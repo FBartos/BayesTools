@@ -3,7 +3,7 @@ scenario_start("random-slope-scales")
 
 ### Description
 # Fit each sleepstudy model in BayesTools and lme4 on the same predictors.
-# Compare on the original predictor units, including a subject's random slope.
+# Compare each pair on its fitted predictor units, including a subject's slope.
 
 testthat::test_that("sleepstudy random slopes on fitted and original scales", {
 
@@ -49,70 +49,64 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     })
   }
 
-  lme4_reference <- function(fit, scaled, name, correlated) {
-    # If b is on fitted units, A b and A V A' are on original units.
-    fixed <- names(lme4::fixef(fit))
-    random <- colnames(lme4::VarCorr(fit)$Subject)
-    A <- diag(length(fixed))
-    dimnames(A) <- list(fixed, fixed)
-    for (x in scaled) {
-      A[x, x] <- 1 / stats::sd(data[[x]])
-      A["(Intercept)", x] <- -mean(data[[x]]) * A[x, x]
-    }
-    B <- A[random, random, drop = FALSE]
+  lme4_reference <- function(fit, name, correlated) {
     labels <- function(x) sub("^Phaselate$", "Phase[late]", sub("^[(]Intercept[)]$", "intercept", x))
-    pairs <- which(lower.tri(B) & (correlated | tcrossprod(B) != 0), arr.ind = TRUE)
     population <- function(model) {
-      V <- B %*% as.matrix(lme4::VarCorr(model)$Subject) %*% t(B)
-      sd <- sqrt(diag(V))
-      rho <- V[pairs] / (sd[pairs[, 1L]] * sd[pairs[, 2L]])
-      rho[!is.finite(rho)] <- NA_real_
-      names(rho) <- if (nrow(pairs)) paste0("cor(", labels(random[pairs[, 2L]]), ",", labels(random[pairs[, 1L]]), ")")
-      c(stats::setNames(drop(A %*% lme4::fixef(model)), labels(fixed)), sigma = stats::sigma(model),
-        stats::setNames(sd, paste0("sd(", labels(random), ")")), rho)
+      fixed <- lme4::fixef(model)
+      V <- lme4::VarCorr(model)$Subject
+      sd <- attr(V, "stddev")
+      random <- labels(names(sd))
+      values <- c(stats::setNames(fixed, labels(names(fixed))), sigma = stats::sigma(model),
+                  stats::setNames(sd, paste0("sd(", random, ")")))
+      if (correlated) {
+        pairs <- which(lower.tri(V), arr.ind = TRUE)
+        rho <- attr(V, "correlation")[pairs]
+        rho[!is.finite(rho)] <- NA_real_
+        names(rho) <- paste0("cor(", random[pairs[, 2L]], ",", random[pairs[, 1L]], ")")
+        values <- c(values, rho)
+      }
+      values
     }
-    reference <- scenario_fit(paste0("lme4_ci_", name), {
+    reference <- scenario_fit(paste0("lme4_fitted_ci_", name), {
       boot <- lme4::bootMer(fit, population, nsim = 499, seed = 319)
       cbind(estimate = boot$t0, t(apply(boot$t, 2L, stats::quantile, c(.025, .975), na.rm = TRUE)))
     })
     colnames(reference) <- c("estimate", "lCI", "uCI")
-    reference <- cbind(reference, SE = c(sqrt(diag(A %*% as.matrix(stats::vcov(fit)) %*% t(A))),
-                                        rep(NA_real_, nrow(reference) - length(fixed))))
-    if (!correlated && !length(scaled) && "(Intercept)" %in% random) {
-      reference <- rbind(reference, "cor(intercept,Days)" = c(0, 0, 0, NA))
-    }
-    # Conditional Days slope for subject 308, in original units.
+    fixed_se <- sqrt(diag(as.matrix(stats::vcov(fit))))
+    names(fixed_se) <- labels(names(fixed_se))
+    reference <- cbind(reference, SE = unname(fixed_se[rownames(reference)]))
     effects <- lme4::ranef(fit, condVar = TRUE)$Subject
     i <- match("308", rownames(effects))
     j <- match("Days", names(effects))
-    slope <- effects[i, j] * B["Days", "Days"]
-    se <- sqrt(attr(effects, "postVar")[j, j, i]) * B["Days", "Days"]
+    slope <- effects[i, j]
+    se <- sqrt(attr(effects, "postVar")[j, j, i])
     rbind(reference, "Subject 308 slope" = c(slope, slope + stats::qnorm(c(.025, .975)) * se, se))
   }
 
+  posterior_draws <- function(fit, parameters, original = FALSE) {
+    draws <- JAGS_estimates_table(fit, return_samples = TRUE, transform_scaled = original,
+                                 random_effects_summary = "full")
+    columns <- ifelse(parameters == "sigma", "sigma", paste0("(mu) ", parameters))
+    scenario_draws(draws, stats::setNames(columns, parameters))
+  }
+
   compare <- function(bayes_fits, lme4_fits, scales, model, correlated = FALSE) {
-    references <- Map(lme4_reference, lme4_fits, scales, paste(model, names(scales), sep = "_"),
+    references <- Map(lme4_reference, lme4_fits, paste(model, names(scales), sep = "_"),
                       MoreArgs = list(correlated = correlated))
+    parameters <- rownames(references[[1L]])
     posteriors <- Map(function(fit, reference, scaled) {
-      draws <- JAGS_estimates_table(fit, return_samples = TRUE, transform_scaled = TRUE,
-                                   random_effects_summary = "full")
-      coefficients <- setdiff(rownames(reference), "Subject 308 slope")
-      induced <- "cor(intercept,Days)" %in% coefficients && !correlated
-      if (induced) coefficients <- setdiff(coefficients, "cor(intercept,Days)")
-      draws <- scenario_draws(draws, stats::setNames(ifelse(coefficients == "sigma", "sigma",
-                                                           paste0("(mu) ", coefficients)), coefficients))
-      # The fitted zero becomes a covariance of -mean(Days) * var(Days) after centering.
-      if (induced) {
-        shift <- if ("Days" %in% scaled) mean(data$Days) else 0
-        draws <- cbind(draws, "cor(intercept,Days)" = -shift * draws[, "sd(Days)"] / draws[, "sd(intercept)"])
-      }
-      prediction <- JAGS_predict_formula(fit, "mu", data = subject, formula_target = "conditional", components = TRUE)
+      draws <- posterior_draws(fit, setdiff(rownames(reference), "Subject 308 slope"))
+      # The prediction API takes raw inputs. Change Days by one fitted unit,
+      # keeping Phase and Late fixed, to get the subject's fitted-scale slope.
+      rows <- subject
+      if ("Days" %in% scaled) rows$Days[2L] <- stats::sd(data$Days)
+      prediction <- JAGS_predict_formula(fit, "mu", data = rows, formula_target = "conditional", components = TRUE)
       random <- prediction$value - prediction$components$fixed
       cbind(draws, "Subject 308 slope" = random[2L, ] - random[1L, ])
     }, bayes_fits, references, scales)
     names(references) <- paste("lme4", names(scales))
     names(posteriors) <- paste("BayesTools", names(scales))
-    list(parameters = unique(unlist(lapply(references, rownames))), references = references, posteriors = posteriors)
+    list(parameters = parameters, references = references, posteriors = posteriors)
   }
 
   ### 1. Random slope without a random intercept ----
@@ -123,7 +117,7 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   slope_only_scaled <- scenario_fit("slope_only_scaled", { fit_bayestools(slope_only, "Days", slope_only_prior) })
   slopes <- compare(list(slope_only_raw, slope_only_scaled), slope_only_lme4, days_scales, "slope_only")
   scenario_comparison("slope-only", slopes$parameters, slopes$references, slopes$posteriors,
-                      main = "Random slope only (original units)", paired = TRUE)
+                      main = "Random slope only (fitted units)", paired = TRUE)
 
   ### 2. Correlated random intercept and slope ----
   intercept_slope <- ~ Days + (1 + Days | Subject)
@@ -136,7 +130,7 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   intercepts <- compare(list(intercept_slope_raw, intercept_slope_scaled), intercept_slope_lme4, days_scales,
                         "intercept_slope", correlated = TRUE)
   scenario_comparison("intercept-slope", intercepts$parameters, intercepts$references, intercepts$posteriors,
-                      main = "Correlated intercept and slope (original units)", paired = TRUE)
+                      main = "Correlated intercept and slope (fitted units)", paired = TRUE)
 
   ### 3. Independent intercept and slope on fitted units ----
   diagonal <- ~ Days + diag(1 + Days | Subject)
@@ -148,7 +142,7 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   diagonal_scaled <- scenario_fit("diagonal_scaled", { fit_bayestools(diagonal, "Days", diagonal_prior) })
   independent <- compare(list(diagonal_raw, diagonal_scaled), diagonal_lme4, days_scales, "diagonal")
   scenario_comparison("diagonal", independent$parameters, independent$references, independent$posteriors,
-                      main = "Diagonal fitted covariance (original units)", paired = TRUE)
+                      main = "Diagonal covariance (fitted units)", paired = TRUE)
 
   ### 4. Two numeric random slopes and an unstructured covariance ----
   two_slopes <- ~ Days + Late + (1 + Days + Late | Subject)
@@ -164,24 +158,14 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   # intervals, and lme4's likelihood maximum and the posterior mean can differ.
   two <- compare(two_slopes_fits, two_slopes_lme4, two_scales, "two_slopes", correlated = TRUE)
   scenario_comparison("two-slopes", two$parameters, two$references, two$posteriors,
-                      main = "Two numeric random slopes (original units)", paired = TRUE)
-  scenario_text("two-slopes-fitted", {
-    # These quantities are on each model's fitted units. For example, scaling
-    # Days multiplies its coefficient by sd(Days) and shifts the intercept.
-    columns <- c(Days = "(mu) Days", Late = "(mu) Late", "sd(intercept)" = "(mu) sd(intercept)",
-                 "cor(intercept,Days)" = "(mu) cor(intercept,Days)", "cor(Days,Late)" = "(mu) cor(Days,Late)")
-    references <- lapply(two_slopes_lme4, function(fit) {
-      V <- lme4::VarCorr(fit)$Subject
-      rho <- attr(V, "correlation")
-      c(lme4::fixef(fit)[c("Days", "Late")], "sd(intercept)" = sqrt(V[1L, 1L]),
-        "cor(intercept,Days)" = rho["(Intercept)", "Days"], "cor(Days,Late)" = rho["Days", "Late"])
-    })
-    posteriors <- lapply(two_slopes_fits, function(fit) {
-      scenario_draws(JAGS_estimates_table(fit, return_samples = TRUE, transform_scaled = FALSE), columns)
-    })
-    names(references) <- paste("lme4", names(two_scales))
-    names(posteriors) <- paste("BayesTools", names(two_scales))
-    scenario_comparison_table(names(columns), references, posteriors, paired = TRUE)
+                      main = "Two numeric random slopes (fitted units)", paired = TRUE)
+  scenario_text("two-slopes-original", {
+    # With an unstructured covariance, the raw lme4 fit is also a direct
+    # reference for all three BayesTools fits on original predictor units.
+    parameters <- setdiff(two$parameters, "Subject 308 slope")
+    posteriors <- lapply(two_slopes_fits, posterior_draws, parameters = parameters, original = TRUE)
+    names(posteriors) <- names(two$posteriors)
+    scenario_comparison_table(parameters, two$references["lme4 raw"], posteriors)
   })
   scenario_text("partial-scale-lkj-prior", {
     # LKJ(1) in dimension three gives (rho + 1) / 2 a Beta(3/2, 3/2) law.
@@ -202,7 +186,7 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   factor_slope_scaled <- scenario_fit("factor_slope_scaled", { fit_bayestools(factor_slope, "Days", factor_slope_prior) })
   factor <- compare(list(factor_slope_raw, factor_slope_scaled), factor_slope_lme4, days_scales, "factor_slope")
   scenario_comparison("factor-slope", factor$parameters, factor$references, factor$posteriors,
-                      main = "Numeric and factor random slopes (original units)", paired = TRUE)
+                      main = "Numeric and factor random slopes (fitted units)", paired = TRUE)
 
   ### 6. A common prior SD allocated over the diagonal block ----
   # Same ML references as step 3. The allocation couples the prior SDs.
@@ -217,5 +201,5 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   allocation_scaled <- scenario_fit("allocation_scaled", { fit_bayestools(diagonal, "Days", allocation_centered_prior, samples = 8000) })
   allocated <- compare(list(allocation_raw, allocation_scaled), diagonal_lme4, days_scales, "diagonal")
   scenario_comparison("allocation", allocated$parameters, allocated$references, allocated$posteriors,
-                      main = "Allocated SDs (original units)", paired = TRUE)
+                      main = "Allocated SDs (fitted units)", paired = TRUE)
 })

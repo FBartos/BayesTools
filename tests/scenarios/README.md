@@ -63,20 +63,20 @@ units throughout.
 6. A diagonal intercept and slope with a common SD allocated across them.
 
 The other sections fit Days raw and standardized. Each comparison pairs the
-fits on the same design and reports coefficients and SDs in original predictor
-units. The lme4 population intervals are 95% percentiles from 499 parametric
+fits on the same design and reports each pair in its fitted predictor units.
+lme4 is fitted directly to the raw or standardized columns for each pair.
+The lme4 population intervals are 95% percentiles from 499 parametric
 bootstrap refits. Correlations use the refits where both SDs are positive.
 The tables also give lme4 fixed-effect standard errors. Subject 308's Days
 slope uses a conditional interval at the fitted ML parameters. BayesTools
 reports posterior means and 95% credible intervals. The allocation example
 reuses the lme4 reference from the diagonal model.
 
-Centering a diagonal intercept and slope induces a correlation on the original
-units. Centering a slope-only block changes where the random contribution is
-zero. The subject slope remains comparable in units of the original predictor.
-`two-slopes-fitted` shows what changes in each design's fitted coordinates.
-The unstructured model's ML estimates agree across designs once transformed
-to common units, and the correlation between its two slopes is invariant.
+`two-slopes-original` compares all three BayesTools fits on original units with
+the direct raw-data lme4 fit. The unstructured covariance allows that comparison.
+Centering changes the covariance restriction in a diagonal block and the zero
+of the random contribution in a slope-only block. Their comparisons use the
+lme4 fit on the matching design.
 The fixed slopes agree closely between packages. The covariance estimates
 have wide intervals with 18 subjects. For the partially standardized fit,
 the Days–Late correlation is −0.77 at the likelihood maximum and has a
