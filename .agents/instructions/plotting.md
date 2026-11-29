@@ -176,7 +176,9 @@ jumps and checked generalized inversion, or a typed model/level limitation.
 model-by-row states. Both backends use the same cumulative probability intervals,
 with ties resolved by input model order. Row order follows first occurrence, and
 group labels identify contiguous runs. The ggplot object carries the displayed
-row count as the integer `n_rows` attribute.
+row count as the integer `n_rows` attribute. Legends use one row above or below the
+panel and one column on either side. The excluded state comes first. Omit
+a redundant legend key with a missing state label while keeping its cell fill.
 
 Plotting density grids are approximations for display. They are not evidence
 for the structural classifications returned by `prior_density_ordinate()`.

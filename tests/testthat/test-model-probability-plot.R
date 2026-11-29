@@ -146,34 +146,57 @@ test_that("states wholly beyond the probability axis are absent from the legend"
   expect_identical(p$data$xmax, cumsum(unname(probabilities[1:2])))
 })
 
-test_that("ggplot legend wraps long model states within the panel width", {
+test_that("legend keys follow the requested edge and omit states labelled on their rows", {
   skip_if_not_test_profile("unit")
-  probabilities <- c(a = 0.4, b = 0.3, c = 0.2, d = 0.1)
-  cells <- data.frame(
-    model = names(probabilities), row = "bias", label = "Publication bias", group = "",
-    state = c("selection", "symmetric", "positive", "negative")
+  fixture <- .model_probability_plot_fixture()
+  withr::local_pdf(file = NULL, width = 10, height = 4)
+  draw_legend <- graphics::legend
+  base_legend <- NULL
+  testthat::local_mocked_bindings(
+    legend = function(..., plot = TRUE){
+      result <- draw_legend(..., plot = plot)
+      if(plot) base_legend <<- result$text
+      result
+    }, .package = "graphics"
   )
-  col <- c(selection = "cornflowerblue", symmetric = "darkgreen")
-  state_labels <- c(
-    selection = "Selection model (four bands)", symmetric = "Symmetric selection model",
-    positive = "Positive small-study effect", negative = "Negative small-study effect"
-  )
-  withr::local_pdf(file = NULL, width = 7, height = 3)
-  for(side in c("bottom", "top")){
-    p <- plot_model_probabilities(
-      probabilities, cells, col = col, state_labels = state_labels,
-      legend = TRUE, legend_position = side, plot_type = "ggplot"
-    )
-    plot_grid <- ggplot2::ggplotGrob(p)
-    guide <- match(paste0("guide-box-", side), plot_grid$layout$name)
-    if(is.na(guide)){
-      guide <- match("guide-box", plot_grid$layout$name)
-    }
-    guide_width <- grid::convertWidth(grid::grobWidth(plot_grid$grobs[[guide]]), "inches", valueOnly = TRUE)
-    panel <- plot_grid$layout[plot_grid$layout$name == "panel", ]
-    margins <- grid::convertWidth(sum(plot_grid$widths[-seq.int(panel$l, panel$r)]), "inches", valueOnly = TRUE)
-    expect_lt(guide_width, grDevices::dev.size("in")[1L] - margins)
+  for(side in c("bottom", "top", "left", "right")){
+    args <- list(model_probabilities = fixture$probabilities, cells = fixture$cells,
+                 col = fixture$col, legend = TRUE, legend_position = side,
+                 state_labels = c(adjustment = NA_character_))
+    do.call(plot_model_probabilities, args)
+    p <- do.call(plot_model_probabilities, c(args, list(plot_type = "ggplot")))
+    scale <- p$scales$get_scales("fill")
+    expect_identical(scale$breaks, c("excluded", "positive", "negative", "included"))
+    expect_identical(unname(scale$palette(5)["adjustment"]), "#6C4590")
+    grid <- ggplot2::ggplotGrob(p)
+    box <- match(paste0("guide-box-", side), grid$layout$name)
+    if(is.na(box)) box <- match("guide-box", grid$layout$name)
+    guide <- grid$grobs[[box]]$grobs[[1L]]$layout
+    labels <- guide[startsWith(guide$name, "label"), ]
+    horizontal <- side %in% c("bottom", "top")
+    expect_length(unique(labels$t), if(horizontal) 1L else 4L)
+    expect_length(unique(labels$l), if(horizontal) 4L else 1L)
+    expect_length(unique(base_legend$y), if(horizontal) 1L else 4L)
+    expect_length(unique(base_legend$x), if(horizontal) 4L else 1L)
   }
+
+  white <- .model_probability_plot_data(
+    fixture$probabilities, fixture$cells, FALSE, NULL, TRUE, c(adjustment = "white"),
+    c(adjustment = NA_character_)
+  )
+  expect_identical(unique(white$outlined$state), "adjustment")
+  expect_identical(white$outlined$model, white$cells$model[white$cells$state == "adjustment"])
+  expect_false("adjustment" %in% names(white$legend_labels))
+
+  only <- data.frame(model = "m", row = "prior", label = "Normal prior", state = "adjustment")
+  base_legend <- NULL
+  plot_model_probabilities(c(m = 1), only, col = fixture$col, legend = TRUE,
+                           state_labels = c(adjustment = NA_character_))
+  expect_null(base_legend)
+  p <- plot_model_probabilities(c(m = 1), only, "ggplot", col = fixture$col, legend = TRUE,
+                                state_labels = c(adjustment = NA_character_))
+  expect_identical(p$theme$legend.position, "none")
+  expect_no_warning(ggplot2::ggplotGrob(p))
 })
 
 test_that("the public model probability plot rejects invalid inputs", {

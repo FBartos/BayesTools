@@ -26,10 +26,11 @@
 #'   `"excluded"` (white). Supply a colour for each other state used in
 #'   `cells`.
 #' @param legend Whether to show a legend for visible states.
-#' @param legend_position Place the legend outside the panel at `"bottom"` or
-#'   `"top"`.
+#' @param legend_position Place the legend in one row at `"bottom"` or `"top"`,
+#'   or in one column at `"left"` or `"right"`.
 #' @param state_labels Named character vector of optional legend labels keyed
-#'   by state. Custom states use their keys as labels by default.
+#'   by state. Use `NA_character_` to omit an entry from the legend. Custom
+#'   states use their keys as labels by default.
 #'
 #' @details
 #' The caller supplies the model states. For example, directional states can
@@ -63,13 +64,13 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
   check_bool(group_labels)
   check_bool(decreasing)
   check_bool(legend)
-  check_char(legend_position, allow_values = c("bottom", "top"), allow_NA = FALSE)
+  check_char(legend_position, allow_values = c("bottom", "top", "left", "right"), allow_NA = FALSE)
   check_char(plot_type, allow_values = c("base", "ggplot"), allow_NA = FALSE)
 
   data <- .model_probability_plot_data(
     model_probabilities, cells, group_labels, labels, decreasing, col, state_labels
   )
-  legend_at <- if(legend) legend_position else "none"
+  legend_at <- if(legend && length(data$legend_labels)) legend_position else "none"
   if(plot_type == "ggplot"){
     return(.model_probability_plot_ggplot(data, legend_at))
   }
@@ -131,7 +132,7 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
     rows$label[label_rows] <- unname(labels)
   }
 
-  palette <- c(positive = "#316DA4", negative = "#BD4E48", included = "#252525", excluded = "#FFFFFF")
+  palette <- c(excluded = "#FFFFFF", positive = "#316DA4", negative = "#BD4E48", included = "#252525")
   legend_labels <- c(positive = "Positive", negative = "Negative", included = "Included", excluded = "Excluded")
   check_char(col, check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   .model_probability_check_names(col, "col")
@@ -144,9 +145,9 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
   rgba <- tryCatch(grDevices::col2rgb(palette, alpha = TRUE), error = function(e){
     stop("The 'col' argument must contain valid R colours.", call. = FALSE)
   })
-  check_char(state_labels, check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
+  check_char(state_labels, check_length = 0, allow_NULL = TRUE)
   .model_probability_check_names(state_labels, "state_labels")
-  if(any(!names(state_labels) %in% names(palette)) || any(!nzchar(state_labels))){
+  if(any(!names(state_labels) %in% names(palette)) || any(!is.na(state_labels) & !nzchar(state_labels))){
     stop("The 'state_labels' argument must contain nonempty labels keyed by states with a colour.", call. = FALSE)
   }
   custom_states <- setdiff(names(palette), names(legend_labels))
@@ -190,9 +191,16 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
   boundaries$colour <- ifelse(pale, "#FFFFFF80", "#68747E80")
 
   visible_states <- names(palette)[names(palette) %in% cells$state]
+  # A row-labelled active state can share the excluded fill (e.g., a no-bias prior).
+  # Outline its cells so that they remain distinguishable from inactive cells.
+  same_fill <- colSums(rgba != rgba[, "excluded"]) == 0L
+  outlined_states <- names(palette)[same_fill & is.na(legend_labels[names(palette)])]
+  outlined <- cells[cells$state %in% outlined_states, ]
+  legend_labels <- legend_labels[visible_states]
   list(
     cells = cells, rows = rows, runs = runs, row_rules = row_rules, boundaries = boundaries,
-    palette = palette[visible_states], legend_labels = legend_labels[visible_states],
+    outlined = outlined,
+    palette = palette[visible_states], legend_labels = legend_labels[!is.na(legend_labels)],
     ticks = c(0, 0.25, 0.50, 0.75, 1), tick_labels = c("0", "0.25", "0.50", "0.75", "1"),
     axis_title = "Posterior Probability", line_colour = line_colour
   )
@@ -223,11 +231,17 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
   legend_cex <- 0.85
   margins <- c(3 * line_inches, left_margin, 0.15, 0.2)
   if(legend_at != "none"){
-    legend_width <- max(graphics::strwidth(data$legend_labels, units = "inches", cex = legend_cex)) + 0.55
-    legend_cols <- max(1L, min(4L, length(data$legend_labels), floor(figure_inches[1L] / legend_width)))
-    legend_rows <- ceiling(length(data$legend_labels) / legend_cols)
-    legend_side <- if(legend_at == "top") 3L else 1L
-    margins[legend_side] <- margins[legend_side] + (legend_rows + 0.5) * line_inches
+    horizontal <- legend_at %in% c("bottom", "top")
+    legend_fill <- unname(data$palette[names(data$legend_labels)])
+    # plot.new() has a full-figure panel here. Measure the same legend that will be drawn.
+    measure <- graphics::legend(0, 0, legend = unname(data$legend_labels), fill = legend_fill,
+                                horiz = horizontal, cex = legend_cex, plot = FALSE)$rect
+    legend_width <- diff(graphics::grconvertX(c(0, measure$w), "user", "inches"))
+    legend_height <- diff(graphics::grconvertY(c(0, measure$h), "user", "inches"))
+    scale <- min(1, figure_inches[1L] / legend_width, figure_inches[2L] / legend_height)
+    legend_cex <- legend_cex * scale
+    side <- match(legend_at, c("bottom", "left", "top", "right"))
+    margins[side] <- margins[side] + scale * (if(horizontal) legend_height else legend_width)
   }
   plot_inches <- figure_inches - c(margins[2L] + margins[4L], margins[1L] + margins[3L])
   if(any(plot_inches <= 0)){
@@ -237,13 +251,18 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
   graphics::par(mai = margins)
   graphics::plot.window(c(0, 1), c(0.5, nrow(rows) + 0.5), xaxs = "i", yaxs = "i")
   graphics::rect(cells$xmin, cells$ymin, cells$xmax, cells$ymax, col = data$palette[cells$state], border = NA)
+  outlined <- data$outlined
+  if(nrow(outlined)){
+    graphics::rect(outlined$xmin, outlined$ymin, outlined$xmax, outlined$ymax,
+                   border = "#525B63", lwd = 1)
+  }
   if(nrow(boundaries)){
     graphics::segments(boundaries$xmin, boundaries$ymin, boundaries$xmin, boundaries$ymax,
                        col = boundaries$colour, lty = 3, lwd = 0.7)
   }
   group_rules <- row_rules[row_rules$group_boundary, ]
   row_rules <- row_rules[!row_rules$group_boundary, ]
-  gutter_x <- graphics::grconvertX(0.1 / figure_inches[1L], "nfc", "user")
+  gutter_x <- graphics::grconvertX((margins[2L] - left_margin + 0.1) / figure_inches[1L], "nfc", "user")
   if(nrow(row_rules)){
     graphics::segments(0, row_rules$y, 1, row_rules$y, lwd = 0.7, col = row_rules$colour)
   }
@@ -255,29 +274,25 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
                  col.ticks = data$line_colour, cex.axis = axis_cex, tcl = -0.2, mgp = c(2, 0.55, 0))
   graphics::title(xlab = data$axis_title, line = 1.85, cex.lab = 0.95 * graphics::par("cex.lab"))
 
-  label_x <- graphics::grconvertX((left_margin - 0.1) / figure_inches[1L], "nfc", "user")
+  label_x <- graphics::grconvertX((margins[2L] - 0.1) / figure_inches[1L], "nfc", "user")
   graphics::text(label_x, rows$y, rows$label, adj = c(1, 0.5), xpd = NA, cex = axis_cex)
   if(nrow(runs)){
     graphics::text(gutter_x, runs$y, runs$label, adj = c(0, 0.5), xpd = NA, cex = group_cex, font = 2)
   }
   if(legend_at != "none"){
-    legend_x <- graphics::grconvertX(0.5, "nfc", "user")
-    inset <- 0.03 / figure_inches[2L]
-    legend_y <- graphics::grconvertY(if(legend_at == "top") 1 - inset else inset, "nfc", "user")
+    xjust <- switch(legend_at, left = 0, right = 1, 0.5)
+    yjust <- switch(legend_at, bottom = 0, top = 1, 0.5)
     graphics::legend(
-      legend_x, legend_y, legend = unname(data$legend_labels), ncol = legend_cols,
-      fill = unname(data$palette), border = data$line_colour, bty = "n", xpd = NA,
-      xjust = 0.5, yjust = if(legend_at == "top") 1 else 0, cex = legend_cex
+      graphics::grconvertX(xjust, "nfc", "user"), graphics::grconvertY(yjust, "nfc", "user"),
+      legend = unname(data$legend_labels), horiz = horizontal, fill = legend_fill,
+      border = data$line_colour, bty = "n", xpd = NA, xjust = xjust, yjust = yjust, cex = legend_cex
     )
   }
 }
 
 .model_probability_plot_ggplot <- function(data, legend_at){
 
-  # Budget display columns for the widest labels, swatches, and spacing.
-  # The output device can be chosen after this plot is constructed.
-  key_widths <- nchar(data$legend_labels, type = "width") + 4L
-  legend_cols <- max(1L, min(4L, sum(cumsum(sort(key_widths, decreasing = TRUE)) <= 64L)))
+  horizontal <- legend_at %in% c("bottom", "top")
   row_rules <- data$row_rules
   group_rules <- row_rules[row_rules$group_boundary, ]
   # Each facet clips strokes at its edge. Draw both halves of the separator.
@@ -302,9 +317,9 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
     ) +
     ggplot2::scale_colour_identity() +
     ggplot2::scale_fill_manual(
-      values = data$palette, breaks = names(data$palette), labels = unname(data$legend_labels),
+      values = data$palette, breaks = names(data$legend_labels), labels = unname(data$legend_labels),
       guide = ggplot2::guide_legend(
-        ncol = legend_cols, order = 1L,
+        nrow = if(horizontal) 1L, ncol = if(!horizontal) 1L, order = 1L,
         override.aes = list(colour = data$line_colour, linewidth = 0.25)
       )
     ) +
@@ -325,6 +340,12 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
       legend.key.size = grid::unit(0.9, "lines")
     )
 
+  if(nrow(data$outlined)){
+    p <- p + ggplot2::geom_rect(
+      ggplot2::aes(xmin = .data$xmin, xmax = .data$xmax, ymin = .data$ymin, ymax = .data$ymax),
+      data = data$outlined, fill = NA, colour = "#525B63", linewidth = 0.35, show.legend = FALSE
+    )
+  }
   if(any(nzchar(data$runs$label))){
     group_names <- stats::setNames(data$runs$label, data$runs$run)
     p <- p + ggplot2::facet_grid(
