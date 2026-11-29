@@ -62,15 +62,22 @@ units throughout.
 5. A diagonal block with a numeric Days slope and a late-phase factor effect.
 6. A diagonal intercept and slope with a common SD allocated across them.
 
-The other sections fit Days raw and standardized. Each figure compares the
-posterior means and 95% intervals with lme4 maximum-likelihood estimates on
-the original predictor units. Read each `*-details` table for both coefficient
-scales, fixed-effect standard errors, random-effect SDs, variances and
-correlations, and conditional random contributions at three observed rows.
-For those contributions, `lme4_se` is the conditional SD at the fitted ML
-parameters. The BayesTools intervals and SDs also integrate uncertainty in
-the model parameters. An `NA` in `lme4_se` means that comparison has
-only an ML point estimate.
+The other sections fit Days raw and standardized. In each figure, the two
+estimates for a predictor design sit next to each other. The population
+figures use original predictor units and show lme4 maximum-likelihood estimates
+with 95% percentile intervals from 499 parametric bootstrap refits, alongside
+BayesTools posterior means and 95% credible intervals. The `*-details` tables
+show fixed-effect standard errors, random-effect SDs, variances and
+correlations, and the fitted and original coefficient views. The allocation
+table shows the fitted view, with the original view shown in the figure.
+`lme4_boot_refits` counts the available bootstrap estimates for each interval.
+The runner caches both the JAGS fits and the bootstrap intervals. The
+allocation model reuses the diagonal model's lme4 reference intervals.
+
+The `*-subjects` figures compare random contributions at three observed rows.
+Their lme4 intervals use the conditional SD at the fitted ML parameters
+(`lme4_se` in the table). The BayesTools intervals also integrate uncertainty
+in the model parameters.
 
 Read the scaled fit against the lme4 fit on the same centered columns. In a
 diagonal model, centering induces a correlation when the covariance is
@@ -81,10 +88,9 @@ original-unit slope is still available, and the row-level contributions use
 the complete fitted design.
 The prior widths are specified on each fitted design. The `*-scale-replay`
 tables check the draw-by-draw scale conversion and the prior-density Jacobian
-for selected numeric, factor, and allocation-derived SDs and variances.
-`log_prior_error` is `NA` where a mixed posterior has no attached scalar
-prior density. `partial-scale-lkj-prior` compares the fitted correlation's
-prior ordinate with the analytic three-dimensional LKJ marginal.
+for selected numeric and factor SDs and variances. `partial-scale-lkj-prior`
+compares the fitted correlation's prior ordinate with the analytic
+three-dimensional LKJ marginal.
 
 Minimal scenario:
 

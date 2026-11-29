@@ -78,7 +78,7 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     }, numeric(1))
     names(re) <- names(re_sd) <- paste0("Subject ", data$Subject[observed_rows], " day ", data$Days[observed_rows])
     list(
-      A = A, B = B, fixed = fixed, vcov = as.matrix(stats::vcov(fit)),
+      fit = fit, A = A, B = B, fixed = fixed, vcov = as.matrix(stats::vcov(fit)),
       covariance = covariance, sigma = stats::sigma(fit), re = re, re_sd = re_sd
     )
   }
@@ -87,6 +87,42 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     x[x == "(Intercept)"] <- "intercept"
     x[x == "Phaselate"] <- "Phase[late]"
     x
+  }
+
+  # Columns for both the observed ML fit and each parametric bootstrap refit.
+  # A zero SD makes the corresponding bootstrap correlation undefined.
+  population_values <- function(fixed, covariance, sigma, A, B, pairs) {
+
+    labels <- coefficient_label(rownames(B))
+    covariance <- B %*% covariance %*% t(B)
+    sds <- sqrt(diag(covariance))
+    names_sd <- paste0("sd(", labels, ")")
+    names_var <- paste0("var(", labels, ")")
+    names_cor <- if (nrow(pairs)) paste0("cor(", labels[pairs[, 2L]], ",", labels[pairs[, 1L]], ")")
+    cors <- covariance[pairs] / (sds[pairs[, 1L]] * sds[pairs[, 2L]])
+    cors[!is.finite(cors)] <- NA_real_
+    c(
+      stats::setNames(drop(A %*% fixed), coefficient_label(rownames(A))), sigma = sigma,
+      stats::setNames(c(sds, diag(covariance), cors), c(names_sd, names_var, names_cor))
+    )
+  }
+
+  lme4_intervals <- function(name, reference, correlated) {
+
+    A <- reference$A
+    B <- reference$B
+    pairs <- which(lower.tri(B) & (correlated | tcrossprod(B) != 0), arr.ind = TRUE)
+    scenario_fit(paste0("lme4_ci_", name), {
+      boot <- lme4::bootMer(reference$fit, nsim = 499, seed = 319, type = "parametric", FUN = function(model) {
+        population_values(lme4::fixef(model), as.matrix(lme4::VarCorr(model)$Subject), stats::sigma(model), A, B, pairs)
+      })
+      intervals <- t(apply(boot$t, 2L, stats::quantile, probs = c(.025, .975), na.rm = TRUE))
+      rownames(intervals) <- names(boot$t0)
+      colnames(intervals) <- c("lower", "upper")
+      # Report how many refits estimated each correlation, including when a
+      # zero SD leaves its correlation undefined.
+      cbind(intervals, refits = colSums(is.finite(boot$t)))
+    })
   }
 
   scale_comparison <- function(fit, reference, original, correlated, re_draws, fitted_draws = NULL) {
@@ -99,17 +135,12 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     }
     fixed_labels <- coefficient_label(rownames(A))
     random_labels <- coefficient_label(rownames(B))
-    fixed <- stats::setNames(drop(A %*% reference$fixed), fixed_labels)
     fixed_se <- stats::setNames(sqrt(diag(A %*% reference$vcov %*% t(A))), fixed_labels)
-    covariance <- B %*% reference$covariance %*% t(B)
     names_sd <- paste0("sd(", random_labels, ")")
     names_var <- paste0("var(", random_labels, ")")
-    pairs <- which(lower.tri(covariance) & (correlated | tcrossprod(B) != 0), arr.ind = TRUE)
+    pairs <- which(lower.tri(B) & (correlated | tcrossprod(B) != 0), arr.ind = TRUE)
     names_cor <- if (nrow(pairs)) paste0("cor(", random_labels[pairs[, 2L]], ",", random_labels[pairs[, 1L]], ")")
-    lme4_values <- c(fixed, sigma = reference$sigma, stats::setNames(
-      c(sqrt(diag(covariance)), diag(covariance), stats::cov2cor(covariance)[pairs]),
-      c(names_sd, names_var, names_cor)
-    ), reference$re)
+    lme4_values <- c(population_values(reference$fixed, reference$covariance, reference$sigma, A, B, pairs), reference$re)
 
     # Fixed coefficients come from the estimates table. The random quantities
     # use the public catalog for the requested scale, as in downstream callers.
@@ -140,27 +171,33 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     detail <- data.frame(
       parameter = names(lme4_values), lme4 = unname(lme4_values),
       lme4_se = unname(lme4_se[names(lme4_values)]),
-      mean = posterior[, "estimate"], posterior_sd = apply(draws, 2L, stats::sd),
-      lower_95 = posterior[, "lCI"], upper_95 = posterior[, "uCI"], row.names = NULL
+      bayes_mean = posterior[, "estimate"], bayes_sd = apply(draws, 2L, stats::sd),
+      bayes_lower = posterior[, "lCI"], bayes_upper = posterior[, "uCI"], row.names = NULL
     )
     detail[-1L] <- lapply(detail[-1L], round, digits = 4)
-    list(values = lme4_values, draws = draws, detail = detail)
+    list(draws = draws, detail = detail)
   }
 
-  compare_fit <- function(fit, formula, scaled, random_design, correlated = FALSE) {
+  compare_fit <- function(name, fit, formula, scaled, random_design, correlated = FALSE) {
 
     reference <- lme4_reference(formula, scaled, random_design)
     prediction <- JAGS_predict_formula(fit, "mu", data = data[observed_rows, ],
                                        formula_target = "conditional", components = TRUE)
     re_draws <- t(prediction$value - prediction$components$fixed)
     colnames(re_draws) <- names(reference$re)
+    intervals <- lme4_intervals(name, reference, correlated)
+    # The conditional-mode intervals are normal intervals at the fitted ML
+    # parameters. They are distinct from the population bootstrap intervals.
+    z <- stats::qnorm(.975)
+    intervals <- rbind(intervals, cbind(lower = reference$re - z * reference$re_sd,
+                                      upper = reference$re + z * reference$re_sd, refits = NA_real_))
     if (!length(scaled)) {
       original <- scale_comparison(fit, reference, original = TRUE, correlated, re_draws)
-      return(list(original = original, detail = data.frame(view = "both", original$detail)))
+      return(list(intervals = intervals, detail = data.frame(view = "both", original$detail)))
     }
     fitted <- scale_comparison(fit, reference, original = FALSE, correlated, re_draws)
     original <- scale_comparison(fit, reference, original = TRUE, correlated, re_draws, fitted$draws)
-    list(original = original, detail = rbind(data.frame(view = "fitted", fitted$detail),
+    list(intervals = intervals, detail = rbind(data.frame(view = "fitted", fitted$detail),
                                              data.frame(view = "original", original$detail)))
   }
 
@@ -168,16 +205,47 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   # includes both views and three per-observation random contributions.
   comparison_inputs <- function(fits) {
 
-    original <- lapply(fits, `[[`, "original")
-    references <- lapply(original, `[[`, "values")
-    posteriors <- lapply(original, `[[`, "draws")
-    parameters <- unique(unlist(lapply(references, names), use.names = FALSE))
-    parameters <- parameters[!grepl("^(var\\(|Subject )", parameters)]
-    names(references) <- paste("lme4", names(fits))
-    names(posteriors) <- names(fits)
     detail <- do.call(rbind, Map(function(fit, name) data.frame(scaling = name, fit$detail), fits, names(fits)))
     rownames(detail) <- NULL
-    list(parameters = parameters, references = references, posteriors = posteriors, detail = detail)
+    # The original-scale rows carry the matching lme4 confidence intervals.
+    intervals <- do.call(rbind, lapply(fits, function(fit) fit$intervals))
+    original_rows <- detail$view != "fitted"
+    detail[original_rows, c("lme4_lower", "lme4_upper", "lme4_boot_refits")] <- round(intervals, 4)
+    detail <- detail[, c("scaling", "view", "parameter", "lme4", "lme4_se", "lme4_lower", "lme4_upper",
+                         "bayes_mean", "bayes_sd", "bayes_lower", "bayes_upper", "lme4_boot_refits")]
+    list(original = detail[original_rows, ], detail = detail)
+  }
+
+  # Each row of a panel pairs lme4 with BayesTools from the same fit design.
+  plot_comparison <- function(comparison, main, subjects = FALSE) {
+
+    data <- comparison$original
+    is_subject <- startsWith(data$parameter, "Subject ")
+    data <- data[if (subjects) is_subject else !is_subject & !startsWith(data$parameter, "var("), ]
+    data$parameter <- factor(data$parameter, levels = unique(data$parameter))
+    scalings <- rev(unique(data$scaling))
+    row <- match(data$scaling, scalings)
+    intervals <- rbind(
+      data.frame(parameter = data$parameter, row = row + .10, engine = "lme4",
+                 estimate = data$lme4, lower = data$lme4_lower, upper = data$lme4_upper),
+      data.frame(parameter = data$parameter, row = row - .10, engine = "BayesTools",
+                 estimate = data$bayes_mean, lower = data$bayes_lower, upper = data$bayes_upper)
+    )
+    columns <- if (nlevels(data$parameter) == 4L) 2L else 3L
+    lme4_interval <- if (subjects) "conditional interval" else "bootstrap confidence interval"
+    ggplot2::ggplot(intervals, ggplot2::aes(x = estimate, y = row, colour = engine, shape = engine)) +
+      ggplot2::geom_segment(ggplot2::aes(x = lower, xend = upper, yend = row), linewidth = .5, na.rm = TRUE) +
+      ggplot2::geom_point(size = 1.7) +
+      ggplot2::facet_wrap(~ parameter, scales = "free_x", ncol = columns) +
+      ggplot2::scale_y_continuous(breaks = seq_along(scalings), labels = scalings, limits = c(.6, length(scalings) + .4)) +
+      ggplot2::scale_colour_manual(values = c(lme4 = "#242424", BayesTools = "#0072B2"), breaks = c("lme4", "BayesTools")) +
+      ggplot2::scale_shape_manual(values = c(lme4 = 5, BayesTools = 19), breaks = c("lme4", "BayesTools")) +
+      ggplot2::labs(title = main, x = NULL, y = NULL, colour = NULL, shape = NULL,
+                    caption = paste0("95% intervals: lme4 ", lme4_interval, " and BayesTools credible interval")) +
+      ggplot2::theme_bw(base_size = 9) +
+      ggplot2::theme(legend.position = "top", panel.grid.minor = ggplot2::element_blank(),
+                     aspect.ratio = if (subjects) .55 else NULL,
+                     plot.caption = ggplot2::element_text(hjust = 0))
   }
 
   # Compare the very same posterior draws without ML or Monte Carlo variation.
@@ -221,13 +289,11 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     fit_bayestools(slope_only, "Days", slope_only_prior)
   })
   slope_only_comparison <- comparison_inputs(list(
-    raw = compare_fit(slope_only_raw, slope_only_lme4, character(), ~ 0 + Days),
-    scaled = compare_fit(slope_only_scaled, slope_only_lme4, "Days", ~ 0 + Days)
+    raw = compare_fit("slope_only_raw", slope_only_raw, slope_only_lme4, character(), ~ 0 + Days),
+    scaled = compare_fit("slope_only_scaled", slope_only_scaled, slope_only_lme4, "Days", ~ 0 + Days)
   ))
-  scenario_comparison(
-    "slope-only", slope_only_comparison$parameters, references = slope_only_comparison$references,
-    posteriors = slope_only_comparison$posteriors, main = "Random slope only (original predictor units)"
-  )
+  scenario_plot("slope-only", plot_comparison(slope_only_comparison, "Random slope only (original units)"))
+  scenario_plot("slope-only-subjects", plot_comparison(slope_only_comparison, "Random contributions with a slope only", subjects = TRUE))
   scenario_text("slope-only-details", slope_only_comparison$detail)
   scenario_text("slope-only-scale-replay", slope_scale_replay(slope_only_scaled, "Days", stats::sd(data$Days)))
 
@@ -245,13 +311,11 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     fit_bayestools(intercept_slope, "Days", intercept_slope_prior)
   })
   intercept_slope_comparison <- comparison_inputs(list(
-    raw = compare_fit(intercept_slope_raw, intercept_slope_lme4, character(), ~ 1 + Days, correlated = TRUE),
-    scaled = compare_fit(intercept_slope_scaled, intercept_slope_lme4, "Days", ~ 1 + Days, correlated = TRUE)
+    raw = compare_fit("intercept_slope_raw", intercept_slope_raw, intercept_slope_lme4, character(), ~ 1 + Days, correlated = TRUE),
+    scaled = compare_fit("intercept_slope_scaled", intercept_slope_scaled, intercept_slope_lme4, "Days", ~ 1 + Days, correlated = TRUE)
   ))
-  scenario_comparison(
-    "intercept-slope", intercept_slope_comparison$parameters, references = intercept_slope_comparison$references,
-    posteriors = intercept_slope_comparison$posteriors, main = "Correlated intercept and slope (original units)"
-  )
+  scenario_plot("intercept-slope", plot_comparison(intercept_slope_comparison, "Correlated intercept and slope (original units)"))
+  scenario_plot("intercept-slope-subjects", plot_comparison(intercept_slope_comparison, "Random contributions with a correlated slope", subjects = TRUE))
   scenario_text("intercept-slope-details", intercept_slope_comparison$detail)
 
   ### 3. Independent random intercept and slope on fitted units ----
@@ -269,13 +333,11 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     fit_bayestools(diagonal, "Days", diagonal_prior)
   })
   diagonal_comparison <- comparison_inputs(list(
-    raw = compare_fit(diagonal_raw, diagonal_lme4, character(), ~ 1 + Days),
-    scaled = compare_fit(diagonal_scaled, diagonal_lme4, "Days", ~ 1 + Days)
+    raw = compare_fit("diagonal_raw", diagonal_raw, diagonal_lme4, character(), ~ 1 + Days),
+    scaled = compare_fit("diagonal_scaled", diagonal_scaled, diagonal_lme4, "Days", ~ 1 + Days)
   ))
-  scenario_comparison(
-    "diagonal", diagonal_comparison$parameters, references = diagonal_comparison$references,
-    posteriors = diagonal_comparison$posteriors, main = "Diagonal fitted covariance (original units)"
-  )
+  scenario_plot("diagonal", plot_comparison(diagonal_comparison, "Diagonal fitted covariance (original units)"))
+  scenario_plot("diagonal-subjects", plot_comparison(diagonal_comparison, "Random contributions with a diagonal covariance", subjects = TRUE))
   scenario_text("diagonal-details", diagonal_comparison$detail)
 
   ### 4. Add a numeric random slope and an unstructured covariance ----
@@ -297,14 +359,12 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     fit_bayestools(two_slopes, c("Days", "Late"), two_slopes_prior)
   })
   two_slopes_comparison <- comparison_inputs(list(
-    raw = compare_fit(two_slopes_raw, two_slopes_lme4, character(), ~ 1 + Days + Late, correlated = TRUE),
-    partial = compare_fit(two_slopes_partial, two_slopes_lme4, "Days", ~ 1 + Days + Late, correlated = TRUE),
-    scaled = compare_fit(two_slopes_scaled, two_slopes_lme4, c("Days", "Late"), ~ 1 + Days + Late, correlated = TRUE)
+    raw = compare_fit("two_slopes_raw", two_slopes_raw, two_slopes_lme4, character(), ~ 1 + Days + Late, correlated = TRUE),
+    partial = compare_fit("two_slopes_partial", two_slopes_partial, two_slopes_lme4, "Days", ~ 1 + Days + Late, correlated = TRUE),
+    scaled = compare_fit("two_slopes_scaled", two_slopes_scaled, two_slopes_lme4, c("Days", "Late"), ~ 1 + Days + Late, correlated = TRUE)
   ))
-  scenario_comparison(
-    "two-slopes", two_slopes_comparison$parameters, references = two_slopes_comparison$references,
-    posteriors = two_slopes_comparison$posteriors, main = "Two numeric random slopes (original units)"
-  )
+  scenario_plot("two-slopes", plot_comparison(two_slopes_comparison, "Two numeric random slopes (original units)"))
+  scenario_plot("two-slopes-subjects", plot_comparison(two_slopes_comparison, "Random contributions with two numeric slopes", subjects = TRUE))
   scenario_text("two-slopes-details", two_slopes_comparison$detail)
   scenario_text("partial-scale-replay", slope_scale_replay(two_slopes_partial, "Late", 1))
   scenario_text("partial-scale-lkj-prior", {
@@ -332,13 +392,11 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     fit_bayestools(factor_slope, "Days", factor_slope_prior)
   })
   factor_slope_comparison <- comparison_inputs(list(
-    raw = compare_fit(factor_slope_raw, factor_slope_lme4, character(), ~ 1 + Days + Phase),
-    scaled = compare_fit(factor_slope_scaled, factor_slope_lme4, "Days", ~ 1 + Days + Phase)
+    raw = compare_fit("factor_slope_raw", factor_slope_raw, factor_slope_lme4, character(), ~ 1 + Days + Phase),
+    scaled = compare_fit("factor_slope_scaled", factor_slope_scaled, factor_slope_lme4, "Days", ~ 1 + Days + Phase)
   ))
-  scenario_comparison(
-    "factor-slope", factor_slope_comparison$parameters, references = factor_slope_comparison$references,
-    posteriors = factor_slope_comparison$posteriors, main = "Numeric and factor random slopes (original units)"
-  )
+  scenario_plot("factor-slope", plot_comparison(factor_slope_comparison, "Numeric and factor random slopes (original units)"))
+  scenario_plot("factor-slope-subjects", plot_comparison(factor_slope_comparison, "Random contributions with a factor slope", subjects = TRUE))
   scenario_text("factor-slope-details", factor_slope_comparison$detail)
   scenario_text("factor-slope-scale-replay", slope_scale_replay(factor_slope_scaled, "Phase[late]", 1))
 
@@ -359,13 +417,10 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     fit_bayestools(diagonal, "Days", allocation_centered_prior, samples = 8000)
   })
   allocation_comparison <- comparison_inputs(list(
-    raw = compare_fit(allocation_raw, diagonal_lme4, character(), ~ 1 + Days),
-    scaled = compare_fit(allocation_scaled, diagonal_lme4, "Days", ~ 1 + Days)
+    raw = compare_fit("diagonal_raw", allocation_raw, diagonal_lme4, character(), ~ 1 + Days),
+    scaled = compare_fit("diagonal_scaled", allocation_scaled, diagonal_lme4, "Days", ~ 1 + Days)
   ))
-  scenario_comparison(
-    "allocation", allocation_comparison$parameters, references = allocation_comparison$references,
-    posteriors = allocation_comparison$posteriors, main = "Allocated diagonal covariance (original units)"
-  )
-  scenario_text("allocation-details", allocation_comparison$detail)
-  scenario_text("allocation-scale-replay", slope_scale_replay(allocation_scaled, "Days", stats::sd(data$Days)))
+  scenario_plot("allocation", plot_comparison(allocation_comparison, "Allocated diagonal covariance (original units)"))
+  scenario_plot("allocation-subjects", plot_comparison(allocation_comparison, "Random contributions with allocated SDs", subjects = TRUE))
+  scenario_text("allocation-details", allocation_comparison$detail[allocation_comparison$detail$view != "original", ])
 })
