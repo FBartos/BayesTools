@@ -248,6 +248,22 @@ test_that("allocated SDs require a complete basis or their own monitored leaf", 
   sd <- sqrt(2 * weights) * 1:3
   draws <- cbind(mu_intercept = 0, 1:3, weights, 5 * weights, sd)
   colnames(draws) <- c("mu_intercept", alloc$source$name, primary, gamma, sd_names)
+  # Saved coordinates can explicitly mark primary weights unavailable while
+  # retaining the complete Gamma basis. Only that basis supplies the SD.
+  both <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws[, !colnames(draws) %in% sd_names])),
+                                      compiled$prior_list, list(mu = compiled$formula_design))
+  coords <- parameter_coordinates(both)
+  coords$monitor_status[coords$coordinate_name %in% primary] <- "unavailable"
+  catalog <- .bt_build_parameter_catalog(coords, compiled$prior_list, list(mu = compiled$formula_design))
+  levels <- catalog$quantities[catalog$quantities$quantity %in% c("sd", "var"), ]
+  expect_identical(levels$status, rep("sampled", 4L))
+  for(i in seq_len(nrow(levels))){
+    key <- levels$extraction_key[[i]]
+    expect_setequal(key$dependencies, c(alloc$source$name, gamma))
+    expected <- sd[, key$index]
+    if(levels$quantity[i] == "var") expected <- expected^2
+    expect_equal(.bt_parameter_draw_random_summary(both, key, draws[, key$dependencies]), expected)
+  }
   for(basis in list(primary, gamma, primary[1L], gamma[2L], c(primary[1L], sd_names[2L]), sd_names)){
     samples <- draws[, c("mu_intercept", alloc$source$name, basis), drop = FALSE]
     fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), compiled$prior_list,
@@ -276,6 +292,7 @@ test_that("allocated SDs require a complete basis or their own monitored leaf", 
       rows <- which(quantities$role %in% c("random_sd", "random_var") & quantities$owner_type == "random_block")
       saved$quantities$status[rows] <- "sampled"
       for(i in rows){
+        saved$quantities$extraction_key[[i]]$dependencies <- c(alloc$source$name, primary[1L])
         saved$quantities$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, saved$quantities[i, ]))
       }
       attr(fit, "parameter_map") <- saved

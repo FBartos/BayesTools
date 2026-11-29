@@ -4426,7 +4426,7 @@ parameter_transform_jacobian <- function(values, transform){
           required <- c(allocation$source$name, .bt_random_effect_summary_allocation_gate_names(allocation),
                         unlist(bases, use.names = FALSE))
           allocation_source_missing <- !all(required %in% monitored)
-          allocation_dependencies <- union(allocation_dependencies, intersect(required, monitored))
+          allocation_dependencies <- intersect(monitored, required)
         }
         correlation_source_dependencies <-
           .bt_parameter_catalog_random_correlation_sources(
