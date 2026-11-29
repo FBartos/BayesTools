@@ -73,6 +73,36 @@ test_that("row-shaped external block shares require a positivity declaration", {
   }
 })
 
+test_that("strictly positive external sources validate available fit and replay coordinates", {
+
+  for(shape in c("scalar", "row")){
+    source <- random_sd_source("sigma", shape = shape, positive = TRUE)
+    case <- .variance_share_fit(source, include_source = FALSE)
+    column <- if(shape == "row") "sigma[2]" else "sigma"
+    supplied <- cbind(case$draws, matrix(1, nrow(case$draws), 1L, dimnames = list(NULL, column)))
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(supplied)), case$priors,
+      attr(case$fit, "formula_design"), attr(case$fit, "formula_scale"))
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), "split: var_prop(x)")
+    expect_true(column %in% selected$quantities$extraction_key[[1L]]$dependencies)
+    supplied[1L, column] <- 0
+    for(original in list(fit, case$fit)){
+      selected <- parameter_catalog_resolve(parameter_catalog(original), "split: var_prop(x)")
+      view <- JAGS_with_draws(original, coda::mcmc(supplied))
+      expect_error(parameter_draws(view, selected), class = "BayesTools_random_effect_allocation_out_of_support")
+      expect_error(parameter_gate_states(view, selected), class = "BayesTools_random_effect_allocation_out_of_support")
+      expect_error(parameter_mixed_posterior(view, selected), class = "BayesTools_random_effect_allocation_out_of_support")
+      expect_error(parameter_draws(original, selected, model_samples = supplied),
+                   class = "BayesTools_random_effect_allocation_out_of_support")
+      expect_error(parameter_gate_states(original, selected, draws = supplied),
+                   class = "BayesTools_random_effect_allocation_out_of_support")
+      # The structural positivity certificate suffices on a replay without a monitor.
+      view <- JAGS_with_draws(original, coda::mcmc(case$draws))
+      expect_equal(as.numeric(as.matrix(parameter_draws(view, selected))), case$weights[, 2L])
+      expect_true(all(parameter_gate_states(view, selected)$defined))
+    }
+  }
+})
+
 test_that("mean-variance shares honor all ancestor factors without underflowing a positive product", {
 
   data <- data.frame(x = 1:6, study = factor(rep(1:3, each = 2)), other = factor(1:6))

@@ -45,6 +45,11 @@ A named list of posterior vectors with class \code{mixed_posteriors} and
 \code{marginal_posterior}. The list can be passed to \link{plot_posterior}, and the
 individual vectors carry their \code{prior_density}, \code{support}, and declared
 \code{atoms} as draw metadata (see \code{\link[=posterior_metadata]{posterior_metadata()}}).
+When requesting \code{"var_prop"} without filters, unavailable variance shares
+and those with no defined draws are omitted if at least one share can be
+returned. The \code{omitted_quantities} attribute then lists their conditions by
+canonical quantity name. Filtered requests and requests with no returnable
+share raise the original condition.
 }
 \description{
 Extracts posterior draws for derived random-effect summary

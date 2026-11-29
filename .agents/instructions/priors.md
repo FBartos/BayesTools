@@ -907,6 +907,10 @@ contribution to definedness. Otherwise, an unverified conditioning event or
 one with probability zero makes the prior unavailable with cause
 `positive_block_variance_prior_unavailable`. Defined posterior rows and
 their support remain available when only the prior certification fails.
+An unfiltered `random_effects_summary_posterior(summary = "var_prop")` returns
+the available marginals and records individually unavailable or empty
+quantities in its named `omitted_quantities` condition list. An explicit
+filter or a request with no available marginal raises the original refusal.
 
 Heights and region probabilities require recorded provenance (the
 `adaptive_evaluation` attribute naming the prior measure): a density grid

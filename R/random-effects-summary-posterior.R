@@ -41,6 +41,11 @@
 #'   `marginal_posterior`. The list can be passed to [plot_posterior], and the
 #'   individual vectors carry their `prior_density`, `support`, and declared
 #'   `atoms` as draw metadata (see [posterior_metadata()]).
+#'   When requesting `"var_prop"` without filters, unavailable variance shares
+#'   and those with no defined draws are omitted if at least one share can be
+#'   returned. The `omitted_quantities` attribute then lists their conditions by
+#'   canonical quantity name. Filtered requests and requests with no returnable
+#'   share raise the original condition.
 #'
 #' @export
 random_effects_summary_posterior <- function(
@@ -115,6 +120,9 @@ random_effects_summary_posterior <- function(
   names(out) <- display_names
   out_prior_list <- vector("list", nrow(quantities))
   names(out_prior_list) <- display_names
+  broad_shares <- identical(summary, "var_prop") &&
+    is.null(allocation) && is.null(component) && is.null(formula_parameter)
+  omitted <- list()
 
   for(i in seq_len(nrow(quantities))){
     quantity  <- quantities[i, , drop = FALSE]
@@ -122,12 +130,18 @@ random_effects_summary_posterior <- function(
     selection <- .bt_parameter_selection_new(catalog, quantity)
     # the catalog quantity's mixed posterior: defined draws, catalog support,
     # canonical prior density, and atoms declared from the gate states
-    values <- .bt_parameter_mixed_posterior(
+    values <- tryCatch(.bt_parameter_mixed_posterior(
       fit            = fit,
       selection      = selection,
       n_grid         = n_prior_points,
       simplify_label = simplify_names
-    )
+    ), BayesTools_variance_share_unavailable = identity,
+       BayesTools_no_defined_posterior_draws = identity)
+    if(inherits(values, "condition")){
+      if(!broad_shares) stop(values)
+      omitted[[quantity$canonical_name]] <- values
+      next
+    }
     attr(values, "parameter") <- display_names[i]
     attr(values, "summary_name") <- key$summary_name
     attr(values, "random_summary") <- summary
@@ -139,6 +153,14 @@ random_effects_summary_posterior <- function(
     out_prior_list[[i]] <- attr(values, "prior_list", exact = TRUE)
   }
 
+  if(length(omitted)){
+    if(length(omitted) == length(out)) stop(omitted[[1L]])
+    retained <- !quantities$canonical_name %in% names(omitted)
+    out <- out[retained]
+    out_prior_list <- out_prior_list[retained]
+    quantities <- quantities[retained, , drop = FALSE]
+    attr(out, "omitted_quantities") <- omitted
+  }
   attr(out, "prior_list") <- out_prior_list
   attr(out, "summary_names") <- vapply(
     quantities$extraction_key,

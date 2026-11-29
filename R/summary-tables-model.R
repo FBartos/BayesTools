@@ -1854,10 +1854,10 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     }
     model_samples[!included, parameter_name] <- NA_real_
     included_draws[[parameter_name]] <- included
-    warnings <- c(
-      warnings,
-      .runjags_conditional_warning(parameter_name, sum(included))
-    )
+    warning <- .runjags_conditional_warning(parameter_name, sum(included))
+    if(length(warning)){
+      warnings <- c(warnings, stats::setNames(warning, parameter_name))
+    }
     if(prior_event$unconditioned){
       unconditioned[[parameter_name]] <- TRUE
     }

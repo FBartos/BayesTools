@@ -115,6 +115,49 @@ test_that("homogeneous diagonal random effects have a shared SD label", {
   attach_test_parameter_map(fit)
 }
 
+test_that("unfiltered share posteriors retain available allocations and record individual refusals", {
+
+  data <- data.frame(x = rep(1:3, 4), z = rep(c(-1, 1), 6),
+                     study = factor(rep(1:4, each = 3)), site = factor(rep(1:2, each = 6)))
+  for(opaque in c(TRUE, FALSE)){
+    result <- JAGS_formula(~ 1 + diag(1 + z | site) + diag(1 + x | study), "mu", data,
+      list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(allocation = list(
+        random_variance_allocation("other", terms = "site", target = "sd_component", scale = "mean_variance",
+          sd_source = if(opaque) random_sd_source("sigma_ext", shape = "row"),
+          sd = if(!opaque) prior_spike_and_slab(prior("gamma", list(2, 1)))),
+        random_variance_allocation("good", terms = "study", target = "sd_component", scale = "mean_variance",
+          sd = prior_spike_and_slab(prior("gamma", list(2, 1)))) )))
+    draws <- .generate_prior_sample_matrix(result$prior_list, 60, seed = 13)
+    allocations <- result$formula_design$random_allocations
+    if(opaque){
+      draws <- cbind(draws, matrix(.5, nrow(draws), nrow(data),
+        dimnames = list(NULL, paste0("sigma_ext[", seq_len(nrow(data)), "]"))))
+      refusal <- "BayesTools_variance_share_unavailable"
+    }else{
+      source <- allocations$other$source$name
+      draws[, c(source, paste0(source, "_indicator"))] <- 0
+      refusal <- "BayesTools_no_defined_posterior_draws"
+    }
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+      formula_design = list(mu = result$formula_design))
+    all <- random_effects_summary_posterior(fit)
+    good <- random_effects_summary_posterior(fit, allocation = "good")
+    omitted <- attr(all, "omitted_quantities", exact = TRUE)
+    expect_setequal(names(omitted), paste0("(mu) other: var_prop(", c("intercept", "z"), ")"))
+    expect_true(all(vapply(omitted, inherits, logical(1), what = refusal)))
+    attr(all, "omitted_quantities") <- NULL
+    expect_identical(all, good)
+    expect_s3_class(plot_posterior(all, names(all)[1L], prior = TRUE, plot_type = "ggplot"), "ggplot")
+    expect_error(random_effects_summary_posterior(fit, allocation = "other"), class = refusal)
+    expect_error(random_effects_summary_posterior(fit, component = "z"), class = refusal)
+  }
+  source <- allocations$good$source$name
+  draws[, c(source, paste0(source, "_indicator"))] <- 0
+  fit <- JAGS_with_draws(fit, coda::mcmc(draws))
+  expect_error(random_effects_summary_posterior(fit), class = "BayesTools_no_defined_posterior_draws")
+})
+
 test_that("within-block share priors use the declared positive-variance population", {
 
   label <- "(mu) allocation: var_prop(x)"

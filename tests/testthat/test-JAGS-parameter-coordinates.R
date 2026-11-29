@@ -1156,7 +1156,7 @@ test_that("saved maps acquire within-block shares without changing their monitor
     attr(saved, "parameter_map") <- legacy
     attr(saved, "fit_contract")$parameter_map_version <- version
     restored <- parameter_map(saved)
-    expect_setequal(restored$quantities$quantity_id, current$quantities$quantity_id)
+    expect_identical(restored$quantities, current$quantities)
     expect_identical(restored$relationships, current$relationships)
     term <- "(mu) split: var_prop(x)"
     read_draws <- function(x) parameter_draws(x, parameter_catalog_resolve(parameter_catalog(x), term))

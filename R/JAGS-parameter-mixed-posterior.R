@@ -1143,7 +1143,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   if(identical(plan$kind, "within_block_share")){
     if(is.null(model_samples)){
       indicator <- intersect(plan$source_indicator, colnames(as.matrix(.fit_to_posterior(fit))))
-      model_samples <- as.matrix(.bt_parameter_draw_dependencies(fit, unique(c(plan$dependencies, indicator))))
+      model_samples <- as.matrix(.bt_variance_share_dependencies(fit, plan$allocation$source,
+        unique(c(plan$dependencies, indicator))))
     }
     shares <- random_allocation_variance_shares(plan$allocation, model_samples, attr(fit, "prior_list", exact = TRUE))
     defined <- !is.na(shares[,plan$column])

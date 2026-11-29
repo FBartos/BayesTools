@@ -832,7 +832,11 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }
 
   key <- quantities$extraction_key[[1L]]
-  dependencies <- if(is.null(model_samples)){
+  dependencies <- if(identical(quantities$definedness, "positive_block_variance")){
+    term <- .bt_parameter_catalog_find_random_term(object, key)
+    allocation <- .bt_parameter_catalog_find_allocation(object, key, term)
+    .bt_variance_share_dependencies(object, allocation$source, key$dependencies, model_samples)
+  }else if(is.null(model_samples)){
     .bt_parameter_draw_dependencies(object, key$dependencies)
   }else{
     if(key$type %in% c("R2_share", "R2_open") && is.matrix(model_samples) && is.numeric(model_samples)){
@@ -4207,6 +4211,10 @@ parameter_transform_jacobian <- function(values, transform){
       share_dependencies <- .bt_parameter_catalog_coordinates(coordinates, required)
       missing_share_sources <- !all(required %in% share_dependencies) ||
         (identical(source$shape, "row") && !isTRUE(source$positive))
+      if(isTRUE(source$positive)){
+        optional <- .bt_parameter_catalog_coordinates(coordinates, source$name)
+        share_dependencies <- union(share_dependencies, intersect(optional, monitored))
+      }
     }
     if(!gate_only) for(i in seq_len(K)){
       raw_name <- .bt_random_effect_summary_name(
@@ -6030,6 +6038,23 @@ parameter_transform_jacobian <- function(values, transform){
     parameters = dependencies,
     include_internal = TRUE
   )
+}
+
+.bt_variance_share_dependencies <- function(fit, source, dependencies, model_samples = NULL){
+
+  if(isTRUE(source$positive)){
+    # Validate before projecting onto required columns. A replay may omit a
+    # recorded source or include rows not present in the original fitted map.
+    if(is.null(model_samples)){
+      for(chain in coda::as.mcmc.list(fit)) .bt_check_positive_share_draws(source, as.matrix(chain))
+    }else if(is.matrix(model_samples) && is.numeric(model_samples)){
+      .bt_check_positive_share_draws(source, model_samples)
+    }
+    optional <- if(identical(source$shape, "row")) .bt_parameter_coordinates_base(dependencies) else dependencies
+    dependencies <- dependencies[optional != source$name]
+  }
+  if(is.null(model_samples)) .bt_parameter_draw_dependencies(fit, dependencies) else
+    .bt_parameter_draw_supplied_dependencies(model_samples, dependencies)
 }
 
 .bt_parameter_draw_supplied_dependencies <- function(model_samples,

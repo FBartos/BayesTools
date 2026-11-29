@@ -722,6 +722,17 @@ random_allocation_variance_shares <- function(allocation, draws, prior_list){
     class = "BayesTools_variance_share_unavailable", allocation = allocation$label, call = NULL))
 }
 
+# Strict positivity supplies definedness without a monitor. When a fit or
+# supplied draw view carries the source, its actual values must honor the declaration.
+.bt_check_positive_share_draws <- function(source, draws){
+
+  columns <- if(identical(source$shape, "row")) .bt_parameter_coordinates_base(colnames(draws)) else colnames(draws)
+  values <- draws[, columns == source$name, drop = FALSE]
+  if(any(!is.finite(values) | values <= 0)){
+    .bt_random_effect_allocation_out_of_support("Draws of SD source '", source$name, "' contradict its strict positivity declaration.")
+  }
+}
+
 .bt_random_allocation_variance_shares <- function(allocation, draws, prior_list){
 
   source <- allocation$source
@@ -731,20 +742,12 @@ random_allocation_variance_shares <- function(allocation, draws, prior_list){
       "' has no declaration of strict positivity at every row."))
   }
   defined <- rep(TRUE, nrow(draws))
-  if(identical(source$shape, "row") && isTRUE(source$positive)){
-    source_rows <- .bt_parameter_coordinates_base(colnames(draws)) == source_name
-    if(any(source_rows)){
-      values <- draws[, source_rows, drop = FALSE]
-      if(any(!is.finite(values) | values <= 0)){
-        .bt_random_effect_allocation_out_of_support("Draws of row SD source '", source_name,
-          "' contradict its strict positivity declaration.")
-      }
-    }
-  }
-  if(identical(source$shape, "scalar") && (!isTRUE(source$positive) || source_name %in% colnames(draws))){
+  if(isTRUE(source$positive)){
+    .bt_check_positive_share_draws(source, draws)
+  }else if(identical(source$shape, "scalar")){
     scale <- .bt_random_effect_parameter_draws(source_name, draws, prior_list)
     if(is.null(scale)) .bt_variance_share_unavailable(allocation, paste0("supply draws of SD source '", source_name, "'."))
-    if(any(!is.finite(scale) | scale < 0) || (isTRUE(source$positive) && any(scale == 0))){
+    if(any(!is.finite(scale) | scale < 0)){
       .bt_random_effect_allocation_out_of_support("Draws of SD source '", source_name, "' contradict its support.")
     }
     defined <- scale > 0

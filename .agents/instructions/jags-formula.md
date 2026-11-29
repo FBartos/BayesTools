@@ -1398,6 +1398,10 @@ by the variance multiplier. The SD multiplier retains its offset index.
 Determine positivity from the common source and each ancestor weight and gate
 before numerical products. A row-specific SD supplies a common definedness
 event only with an explicit positive-source declaration.
+For a declared positive external SD, the catalog also lists source coordinates
+that were monitored. Validate any supplied scalar or row values before
+selecting dependencies, including extra coordinates in a draw view. The
+declaration remains sufficient when the replay omits that optional monitor.
 Inclusion quantities follow the same labels: `inclusion(sd)` for the SD shared
 by all columns, `inclusion(sd(f3:h3))` for the SD prior of a term (the term of
 the prior's own name, never a backend `__xXx__` name or a list of cells),

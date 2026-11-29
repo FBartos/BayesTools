@@ -214,7 +214,9 @@ parameter_map_schema <- function(){
       aliases <- map$aliases
       if(any(added)){
         new_rows <- catalog$quantities[added, , drop = FALSE]
-        quantities <- rbind(quantities, new_rows)
+        # Restore the same native column order as a fresh fit. Draw exports
+        # and coefficient tables consume the catalogue in this order.
+        quantities <- rbind(catalog$quantities, quantities[quantities$provider != "BayesTools", , drop = FALSE])
         aliases <- rbind(aliases, catalog$aliases[catalog$aliases$quantity_id %in% new_rows$quantity_id, , drop = FALSE])
         rownames(quantities) <- rownames(aliases) <- NULL
       }
