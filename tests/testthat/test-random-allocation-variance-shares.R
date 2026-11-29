@@ -153,29 +153,6 @@ test_that("mean-variance shares honor all ancestor factors without underflowing 
     expected <- if(quantity == "var_mult") .5 else sqrt(.5)
     expect_equal(as.numeric(as.matrix(parameter_draws(fit, selected))), rep(expected, 4))
   }
-  # A legacy map could retain a single primary coordinate plus the gate,
-  # even though the full recorded Gamma basis supplies the usable weights.
-  partial <- cbind(draws, matrix(.25, nrow(draws), 1L, dimnames = list(NULL, children[1L])))
-  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(partial)), compiled$prior_list,
-                                      list(mu = compiled$formula_design))
-  current <- parameter_map(fit)
-  saved <- current
-  saved$schema_version <- 24L
-  common <- which(saved$quantities$scale_role == "common" &
-                    saved$quantities$quantity %in% c("var_mult", "sd_mult", "var_prop"))
-  for(i in common){
-    saved$quantities$extraction_key[[i]]$standard_quantity <- NULL
-    if(saved$quantities$quantity[[i]] %in% c("var_mult", "sd_mult")){
-      coords <- current$coordinates$coordinate_name
-      saved$quantities$extraction_key[[i]]$dependencies <- coords[coords %in% c(children[1L], gate)]
-    }
-  }
-  attr(fit, "parameter_map") <- saved
-  attr(fit, "fit_contract")$parameter_map_version <- 24L
-  expect_identical(parameter_map(fit)$quantities, current$quantities)
-  changed <- common[saved$quantities$quantity[common] == "var_mult"][[1L]]
-  attr(fit, "parameter_map")$quantities$extraction_key[[changed]]$dependencies <- gate
-  expect_error(parameter_map(fit), class = "BayesTools_refit_required")
 })
 
 test_that("shares and multipliers require one complete local simplex basis", {
@@ -194,7 +171,6 @@ test_that("shares and multipliers require one complete local simplex basis", {
     samples <- draws[, c(required, basis), drop = FALSE]
     fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), case$priors,
       attr(case$fit, "formula_design"), attr(case$fit, "formula_scale"))
-    map <- parameter_map(fit)
     catalog <- parameter_catalog(fit)
     available <- all(primary %in% basis) || all(auxiliary %in% basis)
     for(quantity in c("var_prop", "var_mult", "sd_mult")){
@@ -210,24 +186,6 @@ test_that("shares and multipliers require one complete local simplex basis", {
           class = if(quantity == "var_prop") "BayesTools_variance_share_unavailable" else "BayesTools_refit_monitoring")
       }
     }
-    if(!identical(basis, primary[1L])) next
-    # Version 24 stored its partial primary-coordinate rows as sampled.
-    # Reconstruct that exact historical declaration from the complete fit.
-    saved <- map
-    saved$schema_version <- 24L
-    complete <- parameter_map(case$fit)
-    for(i in which(saved$quantities$scale_role == "common")){
-      saved$quantities$extraction_key[[i]]$standard_quantity <- NULL
-      if(saved$quantities$quantity[i] %in% c("var_mult", "sd_mult")){
-        saved$quantities$extraction_key[[i]]$dependencies <- primary[1L]
-        saved$quantities$status[i] <- "sampled"
-        src <- match(saved$quantities$quantity_id[i], complete$quantities$quantity_id)
-        saved$quantities$support[i] <- complete$quantities$support[src]
-      }
-    }
-    attr(fit, "parameter_map") <- saved
-    attr(fit, "fit_contract")$parameter_map_version <- 24L
-    expect_identical(parameter_map(fit)$quantities, map$quantities)
   }
 })
 
@@ -268,7 +226,6 @@ test_that("allocated SDs require a complete basis or their own monitored leaf", 
     samples <- draws[, c("mu_intercept", alloc$source$name, basis), drop = FALSE]
     fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), compiled$prior_list,
       list(mu = compiled$formula_design))
-    quantities <- parameter_catalog(fit)$quantities
     estimates <- JAGS_estimates_table(fit, random_effects_summary = "full", return_samples = TRUE)
     for(i in 1:2) for(quantity in c("sd", "var")){
       name <- paste0(quantity, "(level[", letters[i], "])")
@@ -284,22 +241,6 @@ test_that("allocated SDs require a complete basis or their own monitored leaf", 
       }else{
         expect_error(parameter_draws(fit, sel), class = "BayesTools_refit_monitoring")
       }
-    }
-    if(identical(basis, primary[1L])){
-      current <- parameter_map(fit)
-      saved <- current
-      saved$schema_version <- 24L
-      rows <- which(quantities$role %in% c("random_sd", "random_var") & quantities$owner_type == "random_block")
-      saved$quantities$status[rows] <- "sampled"
-      for(i in rows){
-        saved$quantities$extraction_key[[i]]$dependencies <- c(alloc$source$name, primary[1L])
-        saved$quantities$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, saved$quantities[i, ]))
-      }
-      attr(fit, "parameter_map") <- saved
-      attr(fit, "fit_contract")$parameter_map_version <- 24L
-      expect_identical(parameter_map(fit)$quantities, current$quantities)
-      attr(fit, "parameter_map")$quantities$extraction_key[[rows[1L]]]$dependencies <- alloc$source$name
-      expect_error(parameter_map(fit), class = "BayesTools_refit_required")
     }
   }
 })
@@ -348,16 +289,6 @@ test_that("monitored allocated SDs do not certify an unmonitored LKJ correlation
     expect_true(any(endsWith(colnames(table), "sd(x)")))
     expect_identical(any(endsWith(colnames(table), "sd(intercept)")), !original)
   }
-  current <- parameter_map(fit)
-  saved <- current
-  saved$schema_version <- 24L
-  i <- which(saved$quantities$role == "random_correlation")
-  saved$quantities$status[i] <- "sampled"
-  saved$quantities$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, saved$quantities[i, ]))
-  attr(fit, "parameter_map") <- saved
-  attr(fit, "fit_contract")$parameter_map_version <- 24L
-  expect_identical(parameter_map(fit)$quantities, current$quantities)
-
   # Either recorded parameterization recovers the fitted correlation.
   rho <- c(-.5, 0, .5)
   u <- matrix((rho + 1) / 2, ncol = 1L, dimnames = list(NULL, term$correlation$primitive_names))

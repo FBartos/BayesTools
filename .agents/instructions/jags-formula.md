@@ -909,7 +909,7 @@ a second transformation path.
 
 ## Parameter Map
 
-Map schema 25 records the default allocation quantity from the fitted block design, within-block shares of coefficient variance and the directed relationships between public quantities,
+Map schema 26 records the default allocation quantity from the fitted block design, within-block shares of coefficient variance and the directed relationships between public quantities,
 declared scalar or row sources, formula-scoped allocations and their components.
 Use `parameter_relationships()` to traverse source and consumer identities,
 including the exact parent component, ownership and normalization. Use the
@@ -924,11 +924,10 @@ its fitted prior-list entry, including the base entry of an indexed coordinate.
 A provider may use that quantity as a source. Additional provider inputs belong
 to model-defined coordinates and the provider's own derived quantities.
 
-For a saved map 23 or 24 or a complete pre-R² map 22 the fit accessors derive missing
-within-block shares from the stored allocation declarations, preserving existing
-quantity IDs, aliases and provider relationships. A map 22 also gets its native
-relationship table from these declarations. The read view is memoized by its inputs.
-Older maps, experimental R² map 22 recipes and incomplete bindings require refitting.
+Fit and map accessors require the current parameter-map schema. When a saved
+version differs, report the saved and supported versions with
+`BayesTools_refit_required`. Refit the model and regenerate derived catalogs,
+selections and cached results from that fit.
 
 An R² budget owns its total, term shares, realized inclusion events, rate and
 coefficient members. Closed terms have undefined shares even while another
@@ -1261,7 +1260,7 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   tables re-runs validation. The fit contract stores one
   `parameter_map_version`; there are no separate registry/catalog versions or
   fit attributes. Bump `.bt_parameter_map_version` whenever selectors or map
-  semantics change. The verified pre-R² map 22 read path is the compatibility exception.
+  semantics change.
   Version 17 corrects the persisted pure-rescaling classification of named
   random-effect fallback maps; older maps must not be relabelled in place.
   Version 18 gives the spike-and-slab and mixture nodes of a structured

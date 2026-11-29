@@ -1104,12 +1104,12 @@ test_that("formula coefficient transforms require current linked schemas", {
   expect_error(BayesTools:::.bt_validate_formula_coefficient_transform(stale_transform),
     "missing or unsupported")
 
-  unknown_map <- transform
-  unknown_map$parameter_map_version <- unknown_map$parameter_map_version + 1L
-  expect_error(
-    BayesTools:::.bt_validate_formula_coefficient_transform(unknown_map),
-    "missing or unsupported"
-  )
+  for(version in c(22:25, .bt_parameter_map_version + 1L)){
+    stale_map <- transform
+    stale_map$parameter_map_version <- version
+    expect_error(BayesTools:::.bt_validate_formula_coefficient_transform(stale_map),
+                 "missing or unsupported", class = "BayesTools_refit_required")
+  }
 })
 
 test_that("formula coefficient transforms exclude random-effect priors", {

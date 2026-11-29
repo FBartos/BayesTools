@@ -5579,7 +5579,7 @@ test_that("malformed catalogs and stale selections fail closed", {
   broken$schema_version <- BayesTools:::.bt_parameter_map_version + 1L
   expect_error(
     .bt_validate_parameter_catalog(broken),
-    "Refit or rebuild",
+    paste0("Supported version: ", .bt_parameter_map_version),
     class = "BayesTools_refit_required"
   )
 
