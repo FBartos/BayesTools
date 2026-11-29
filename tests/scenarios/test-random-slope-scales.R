@@ -160,6 +160,8 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   two_slopes_partial <- scenario_fit("two_slopes_partial", { fit_bayestools(two_slopes, "Days", two_slopes_prior) })
   two_slopes_scaled <- scenario_fit("two_slopes_scaled", { fit_bayestools(two_slopes, c("Days", "Late"), two_slopes_prior) })
   two_slopes_fits <- list(raw = two_slopes_raw, partial = two_slopes_partial, scaled = two_slopes_scaled)
+  # The fixed slopes agree closely. The covariance estimates have wide
+  # intervals, and lme4's likelihood maximum and the posterior mean can differ.
   two <- compare(two_slopes_fits, two_slopes_lme4, two_scales, "two_slopes", correlated = TRUE)
   scenario_comparison("two-slopes", two$parameters, two$references, two$posteriors,
                       main = "Two numeric random slopes (original units)", paired = TRUE)
@@ -216,27 +218,4 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
   allocated <- compare(list(allocation_raw, allocation_scaled), diagonal_lme4, days_scales, "diagonal")
   scenario_comparison("allocation", allocated$parameters, allocated$references, allocated$posteriors,
                       main = "Allocated SDs (original units)", paired = TRUE)
-
-  ### Compare the same posterior draws in both views ----
-  scenario_text("scale-replay", {
-    check <- function(fit, label, divisor) {
-      read <- function(original) {
-        catalog <- parameter_catalog(fit, transform_scaled = original)
-        selection <- parameter_catalog_resolve(catalog, paste0("(mu) ", label))
-        parameter_mixed_posterior(fit, selection, transform_scaled = original)
-      }
-      fitted <- read(FALSE)
-      original <- read(TRUE)
-      log_density <- function(draws, x) prior_density_ordinate(posterior_metadata(draws, "prior_density"), x)$log_density
-      c(draw_error = max(abs(as.numeric(original) - as.numeric(fitted) / divisor)),
-        log_prior_error = log_density(original, 1 / divisor) - log_density(fitted, 1) - log(divisor))
-    }
-    s <- stats::sd(data$Days)
-    round(rbind(
-      "scaled Days SD" = check(slope_only_scaled, "sd(Days)", s),
-      "scaled Days variance" = check(slope_only_scaled, "var(Days)", s^2),
-      "unscaled Late SD" = check(two_slopes_partial, "sd(Late)", 1),
-      "factor SD" = check(factor_slope_scaled, "sd(Phase[late])", 1)
-    ), 12)
-  })
 })

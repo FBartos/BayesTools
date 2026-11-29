@@ -77,7 +77,11 @@ zero. The subject slope remains comparable in units of the original predictor.
 `two-slopes-fitted` shows what changes in each design's fitted coordinates.
 The unstructured model's ML estimates agree across designs once transformed
 to common units, and the correlation between its two slopes is invariant.
-`scale-replay` compares the same draws and prior density on both scales.
+The fixed slopes agree closely between packages. The covariance estimates
+have wide intervals with 18 subjects. For the partially standardized fit,
+the Days–Late correlation is −0.77 at the likelihood maximum and has a
+posterior median of −0.61 and mean of −0.52. The posterior mean averages over
+the covariance uncertainty and reflects the LKJ and SD priors.
 `partial-scale-lkj-prior` compares the fitted correlation's prior density with
 the analytic three-dimensional LKJ marginal.
 

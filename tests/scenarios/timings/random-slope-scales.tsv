@@ -28,7 +28,6 @@ text	diagonal	0.000000000	0.392481	4.6.0	Windows/x86_64-w64-mingw32
 text	factor-slope	0.000000000	0.447266	4.6.0	Windows/x86_64-w64-mingw32
 text	intercept-slope	0.000000000	0.380469	4.6.0	Windows/x86_64-w64-mingw32
 text	partial-scale-lkj-prior	0.390000000	0.579297	4.6.0	Windows/x86_64-w64-mingw32
-text	scale-replay	2.310000000	0.776465	4.6.0	Windows/x86_64-w64-mingw32
 text	slope-only	0.000000000	0.364844	4.6.0	Windows/x86_64-w64-mingw32
 text	two-slopes	0.000000000	0.426758	4.6.0	Windows/x86_64-w64-mingw32
 text	two-slopes-fitted	0.230000000	0.607519	4.6.0	Windows/x86_64-w64-mingw32
