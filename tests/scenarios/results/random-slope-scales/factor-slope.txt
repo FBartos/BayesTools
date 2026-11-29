@@ -1,37 +1,33 @@
-              source           parameter estimate median    lCI    uCI    SE
-1           lme4 raw           intercept   -0.817     NA -1.052 -0.561 0.122
-2     BayesTools raw           intercept   -0.814 -0.813 -1.086 -0.548    NA
-3        lme4 scaled           intercept   -0.817     NA -1.136 -0.497 0.159
-4  BayesTools scaled           intercept   -0.811 -0.812 -1.172 -0.431    NA
-5           lme4 raw                Days    0.170     NA  0.107  0.231 0.032
-6     BayesTools raw                Days    0.171  0.171  0.102  0.240    NA
-7        lme4 scaled                Days    0.170     NA  0.113  0.224 0.028
-8  BayesTools scaled                Days    0.170  0.170  0.110  0.230    NA
-9           lme4 raw         Phase[late]    0.104     NA -0.208  0.412 0.153
-10    BayesTools raw         Phase[late]    0.096  0.094 -0.212  0.413    NA
-11       lme4 scaled         Phase[late]    0.104     NA -0.233  0.450 0.175
-12 BayesTools scaled         Phase[late]    0.103  0.104 -0.286  0.477    NA
-13          lme4 raw               sigma    0.446     NA  0.394  0.499    NA
-14    BayesTools raw               sigma    0.453  0.452  0.404  0.511    NA
-15       lme4 scaled               sigma    0.449     NA  0.396  0.503    NA
-16 BayesTools scaled               sigma    0.456  0.454  0.404  0.515    NA
-17          lme4 raw       sd(intercept)    0.435     NA  0.187  0.565    NA
-18    BayesTools raw       sd(intercept)    0.492  0.476  0.300  0.765    NA
-19       lme4 scaled       sd(intercept)    0.613     NA  0.364  0.778    NA
-20 BayesTools scaled       sd(intercept)    0.714  0.696  0.444  1.080    NA
-21          lme4 raw            sd(Days)    0.090     NA  0.015  0.122    NA
-22    BayesTools raw            sd(Days)    0.101  0.100  0.046  0.167    NA
-23       lme4 scaled            sd(Days)    0.060     NA  0.000  0.097    NA
-24 BayesTools scaled            sd(Days)    0.068  0.068  0.005  0.140    NA
-25          lme4 raw     sd(Phase[late])    0.303     NA  0.000  0.543    NA
-26    BayesTools raw     sd(Phase[late])    0.322  0.314  0.019  0.709    NA
-27       lme4 scaled     sd(Phase[late])    0.465     NA  0.114  0.654    NA
-28 BayesTools scaled     sd(Phase[late])    0.489  0.491  0.084  0.885    NA
-29          lme4 raw cor(intercept,Days)    0.000     NA  0.000  0.000    NA
-30    BayesTools raw cor(intercept,Days)    0.000  0.000  0.000  0.000    NA
-31       lme4 scaled cor(intercept,Days)   -0.441     NA -0.726  0.000    NA
-32 BayesTools scaled cor(intercept,Days)   -0.418 -0.436 -0.719 -0.039    NA
-33          lme4 raw   Subject 308 slope    0.138     NA  0.042  0.235 0.049
-34    BayesTools raw   Subject 308 slope    0.139  0.140  0.010  0.261    NA
-35       lme4 scaled   Subject 308 slope    0.075     NA -0.015  0.165 0.046
-36 BayesTools scaled   Subject 308 slope    0.084  0.078 -0.020  0.229    NA
+              source         parameter estimate median    lCI    uCI    SE
+1           lme4 raw         intercept   -0.817     NA -1.052 -0.561 0.122
+2     BayesTools raw         intercept   -0.814 -0.813 -1.086 -0.548    NA
+3        lme4 scaled         intercept   -0.052     NA -0.372  0.249 0.150
+4  BayesTools scaled         intercept   -0.047 -0.045 -0.376  0.286    NA
+5           lme4 raw              Days    0.170     NA  0.107  0.231 0.032
+6     BayesTools raw              Days    0.171  0.171  0.102  0.240    NA
+7        lme4 scaled              Days    0.490     NA  0.324  0.645 0.079
+8  BayesTools scaled              Days    0.489  0.489  0.317  0.661    NA
+9           lme4 raw       Phase[late]    0.104     NA -0.208  0.412 0.153
+10    BayesTools raw       Phase[late]    0.096  0.094 -0.212  0.413    NA
+11       lme4 scaled       Phase[late]    0.104     NA -0.233  0.450 0.175
+12 BayesTools scaled       Phase[late]    0.103  0.104 -0.286  0.477    NA
+13          lme4 raw             sigma    0.446     NA  0.394  0.499    NA
+14    BayesTools raw             sigma    0.453  0.452  0.404  0.511    NA
+15       lme4 scaled             sigma    0.449     NA  0.396  0.503    NA
+16 BayesTools scaled             sigma    0.456  0.454  0.404  0.515    NA
+17          lme4 raw     sd(intercept)    0.435     NA  0.187  0.565    NA
+18    BayesTools raw     sd(intercept)    0.492  0.476  0.300  0.765    NA
+19       lme4 scaled     sd(intercept)    0.550     NA  0.310  0.706    NA
+20 BayesTools scaled     sd(intercept)    0.630  0.608  0.405  0.976    NA
+21          lme4 raw          sd(Days)    0.090     NA  0.015  0.122    NA
+22    BayesTools raw          sd(Days)    0.101  0.100  0.046  0.167    NA
+23       lme4 scaled          sd(Days)    0.173     NA  0.000  0.280    NA
+24 BayesTools scaled          sd(Days)    0.196  0.195  0.014  0.402    NA
+25          lme4 raw   sd(Phase[late])    0.303     NA  0.000  0.543    NA
+26    BayesTools raw   sd(Phase[late])    0.322  0.314  0.019  0.709    NA
+27       lme4 scaled   sd(Phase[late])    0.465     NA  0.114  0.654    NA
+28 BayesTools scaled   sd(Phase[late])    0.489  0.491  0.084  0.885    NA
+29          lme4 raw Subject 308 slope    0.138     NA  0.042  0.235 0.049
+30    BayesTools raw Subject 308 slope    0.139  0.140  0.010  0.261    NA
+31       lme4 scaled Subject 308 slope    0.216     NA -0.044  0.477 0.133
+32 BayesTools scaled Subject 308 slope    0.242  0.224 -0.057  0.659    NA

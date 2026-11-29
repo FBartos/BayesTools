@@ -1,29 +1,25 @@
-              source           parameter estimate median    lCI    uCI    SE
-1           lme4 raw           intercept   -0.836     NA -1.059 -0.615 0.119
-2     BayesTools raw           intercept   -0.832 -0.832 -1.089 -0.573    NA
-3        lme4 scaled           intercept   -0.836     NA -1.178 -0.459 0.197
-4  BayesTools scaled           intercept   -0.842 -0.843 -1.273 -0.400    NA
-5           lme4 raw                Days    0.186     NA  0.142  0.238 0.027
-6     BayesTools raw                Days    0.183  0.183  0.125  0.242    NA
-7        lme4 scaled                Days    0.186     NA  0.142  0.237 0.027
-8  BayesTools scaled                Days    0.185  0.185  0.127  0.245    NA
-9           lme4 raw               sigma    0.454     NA  0.403  0.508    NA
-10    BayesTools raw               sigma    0.458  0.457  0.408  0.515    NA
-11       lme4 scaled               sigma    0.454     NA  0.402  0.509    NA
-12 BayesTools scaled               sigma    0.458  0.457  0.408  0.515    NA
-13          lme4 raw       sd(intercept)    0.429     NA  0.204  0.596    NA
-14    BayesTools raw       sd(intercept)    0.476  0.464  0.298  0.718    NA
-15       lme4 scaled       sd(intercept)    0.792     NA  0.552  0.944    NA
-16 BayesTools scaled       sd(intercept)    0.884  0.872  0.667  1.182    NA
-17          lme4 raw            sd(Days)    0.103     NA  0.049  0.136    NA
-18    BayesTools raw            sd(Days)    0.116  0.112  0.075  0.178    NA
-19       lme4 scaled            sd(Days)    0.101     NA  0.052  0.137    NA
-20 BayesTools scaled            sd(Days)    0.114  0.111  0.073  0.174    NA
-21          lme4 raw cor(intercept,Days)    0.000     NA  0.000  0.000    NA
-22    BayesTools raw cor(intercept,Days)    0.000  0.000  0.000  0.000    NA
-23       lme4 scaled cor(intercept,Days)   -0.577     NA -0.773 -0.339    NA
-24 BayesTools scaled cor(intercept,Days)   -0.581 -0.582 -0.785 -0.377    NA
-25          lme4 raw   Subject 308 slope    0.164     NA  0.084  0.244 0.041
-26    BayesTools raw   Subject 308 slope    0.169  0.169  0.072  0.271    NA
-27       lme4 scaled   Subject 308 slope    0.161     NA  0.073  0.249 0.045
-28 BayesTools scaled   Subject 308 slope    0.165  0.164  0.062  0.272    NA
+              source         parameter estimate median    lCI    uCI    SE
+1           lme4 raw         intercept   -0.836     NA -1.059 -0.615 0.119
+2     BayesTools raw         intercept   -0.832 -0.832 -1.089 -0.573    NA
+3        lme4 scaled         intercept    0.000     NA -0.289  0.304 0.156
+4  BayesTools scaled         intercept   -0.010 -0.011 -0.351  0.345    NA
+5           lme4 raw              Days    0.186     NA  0.142  0.238 0.027
+6     BayesTools raw              Days    0.183  0.183  0.125  0.242    NA
+7        lme4 scaled              Days    0.535     NA  0.410  0.682 0.077
+8  BayesTools scaled              Days    0.533  0.533  0.365  0.707    NA
+9           lme4 raw             sigma    0.454     NA  0.403  0.508    NA
+10    BayesTools raw             sigma    0.458  0.457  0.408  0.515    NA
+11       lme4 scaled             sigma    0.454     NA  0.402  0.509    NA
+12 BayesTools scaled             sigma    0.458  0.457  0.408  0.515    NA
+13          lme4 raw     sd(intercept)    0.429     NA  0.204  0.596    NA
+14    BayesTools raw     sd(intercept)    0.476  0.464  0.298  0.718    NA
+15       lme4 scaled     sd(intercept)    0.647     NA  0.407  0.824    NA
+16 BayesTools scaled     sd(intercept)    0.711  0.692  0.502  1.025    NA
+17          lme4 raw          sd(Days)    0.103     NA  0.049  0.136    NA
+18    BayesTools raw          sd(Days)    0.116  0.112  0.075  0.178    NA
+19       lme4 scaled          sd(Days)    0.292     NA  0.150  0.394    NA
+20 BayesTools scaled          sd(Days)    0.328  0.319  0.211  0.500    NA
+21          lme4 raw Subject 308 slope    0.164     NA  0.084  0.244 0.041
+22    BayesTools raw Subject 308 slope    0.169  0.169  0.072  0.271    NA
+23       lme4 scaled Subject 308 slope    0.465     NA  0.211  0.718 0.129
+24 BayesTools scaled Subject 308 slope    0.476  0.473  0.179  0.784    NA
