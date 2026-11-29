@@ -137,7 +137,8 @@ test_that("JAGS_fit_contract_schema describes the contract that the validator en
     fixed = TRUE
   )
 
-  # a stale version of a component is refused for that component only
+  # The fitted-map version is required for every contract read. Other
+  # component versions are checked when the caller requests them.
   for(i in seq_along(versions)){
     stale <- fit
     attr(stale, "fit_contract")[[versions[i]]] <- 0L
@@ -146,10 +147,14 @@ test_that("JAGS_fit_contract_schema describes the contract that the validator en
       error = identity
     )
     expect_s3_class(refused, "BayesTools_refit_required")
-    expect_identical(
-      JAGS_validate_fit_contract(stale, requires = components[-i]),
-      JAGS_fit_contract(stale)
-    )
+    if (components[i] == "parameter_map") {
+      message <- sprintf("Saved version: 0. Supported version: %d.", contract$parameter_map_version)
+      expect_error(JAGS_fit_contract(stale), message, fixed = TRUE, class = "BayesTools_refit_required")
+      expect_error(JAGS_validate_fit_contract(stale, requires = components[-i]),
+                   message, fixed = TRUE, class = "BayesTools_refit_required")
+    } else {
+      expect_identical(JAGS_validate_fit_contract(stale, requires = components[-i]), JAGS_fit_contract(stale))
+    }
   }
 
   # and the contract object itself needs every described field as an integer
