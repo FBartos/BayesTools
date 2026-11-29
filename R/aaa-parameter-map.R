@@ -1,6 +1,6 @@
 # Authoritative fitted parameter map.
 
-.bt_parameter_map_version <- 23L
+.bt_parameter_map_version <- 24L
 
 #' Fitted parameter map and coordinate view
 #'
@@ -8,9 +8,9 @@
 #' `parameter_map()` returns the single versioned parameter map stored by
 #' [JAGS_fit()]. It contains concrete fitted `coordinates`, public semantic `quantities`,
 #' exact `aliases` and directed [parameter_relationships()].
-#' A complete pre-R2 version 22 map is read as version 23. Its saved coordinates,
-#' quantities and aliases are preserved, and its relationships are derived from
-#' the fitted model declarations.
+#' Version 23 maps and complete pre-R2 version 22 maps are upgraded on read.
+#' Saved coordinates and aliases are preserved. Within-block variance shares
+#' and their relationships are derived from the fitted allocation declarations.
 #'
 #' `parameter_coordinates()` returns the coordinate table from that map. Each
 #' row describes one sampled, structural, or unavailable fitted coordinate.
@@ -54,8 +54,8 @@ parameter_map.BayesTools_fit <- function(object, ...){
     )
   }
   contract <- attr(object, "fit_contract", exact = TRUE)
-  if(.bt_parameter_map_v22_pair(map, contract)){
-    return(.bt_parameter_map_from_v22(object, map, contract))
+  if(.bt_parameter_map_needs_upgrade(map, contract)){
+    return(.bt_upgrade_parameter_map(object, map, contract))
   }
   cache <- .bt_parameter_map_cache(map)
   if(!.bt_parameter_map_cache_matches(map, cache)){
@@ -132,50 +132,57 @@ parameter_map_schema <- function(){
   )
 }
 
-# Schema 22 stored the same three parameter tables. Its pre-R2 bindings have
-# all the information needed to add relationships. Keep the saved tables and
-# validate that the declarations still describe their native quantities.
-.bt_parameter_map_v22_pair <- function(map, contract){
+# Complete saved maps provide the original coordinates and allocation bindings.
+# Schema 22 also needs its relationships reconstructed from those bindings.
+.bt_parameter_map_needs_upgrade <- function(map, contract){
 
-  (is.list(map) && identical(map[["schema_version"]], 22L)) ||
-    (is.list(contract) && identical(contract[["parameter_map_version"]], 22L))
+  legacy <- function(version) identical(version, 22L) || identical(version, 23L)
+  (is.list(map) && legacy(map[["schema_version"]])) ||
+    (is.list(contract) && legacy(contract[["parameter_map_version"]]))
 }
 
-.bt_parameter_map_from_v22 <- function(fit, map, contract){
+.bt_upgrade_parameter_map <- function(fit, map, contract){
 
   priors <- attr(fit, "prior_list", exact = TRUE)
   designs <- attr(fit, "formula_design", exact = TRUE)
   scales <- attr(fit, "formula_scale", exact = TRUE)
 
-  .bt_content_memo("parameter_map_v22", list(map, contract, priors, designs, scales), function(){
+  .bt_content_memo("upgrade_parameter_map", list(map, contract, priors, designs, scales), function(){
     refuse <- function(){
       .bt_stop_refit_required("The saved parameter map or its fitted declarations are incomplete or incompatible. ",
                               "Refit the model with the current BayesTools version.")
     }
     .bt_validate_fit_contract_object(contract)
-    # Only a matching pair of version-22 declarations can be upgraded.
-    if(!is.list(map) || !identical(map[["schema_version"]], 22L) ||
-       !identical(contract[["parameter_map_version"]], 22L)){
+    version <- if(is.list(map)) map[["schema_version"]]
+    if(!(identical(version, 22L) || identical(version, 23L)) ||
+       !identical(contract[["parameter_map_version"]], version)){
       .bt_unsupported_parameter_map()
     }
     supported <- .bt_supported_fit_contract()
-    supported$parameter_map <- 22L
+    supported$parameter_map <- version
     if(!identical(unname(contract[-1L]), unname(supported)) ||
        !inherits(map, "BayesTools_parameter_map") ||
-       !identical(names(map), c("schema_version", "coordinates", "quantities", "aliases"))) refuse()
+       !identical(names(map), c("schema_version", "coordinates", "quantities", "aliases",
+                                if(version == 23L) "relationships"))) refuse()
 
     tryCatch({
       .bt_validate_parameter_coordinates(map$coordinates)
       .bt_validate_parameter_catalog_tables(map$quantities, map$aliases)
       native <- map$quantities[map$quantities$provider == "BayesTools", , drop = FALSE]
+      if(version == 23L){
+        .bt_validate_relationships(map$relationships, map$quantities)
+        if(!any(native$quantity == "var_mult" & native$scale_role == "common")){
+          return(.bt_parameter_map_new(map$coordinates, map$quantities, map$aliases, map$relationships))
+        }
+      }
       has_R2 <- function(p){
         is.R2_budget(p) || is.prior.R2(p) || is.prior.R2_budget(p) ||
           !is.null(attr(p, "R2_budget", exact = TRUE)) ||
           (is.prior.mixture(p) && any(vapply(p, has_R2, logical(1))))
       }
-      if(any(native$owner_type == "r2_budget") ||
+      if(version == 22L && (any(native$owner_type == "r2_budget") ||
          any(vapply(native$extraction_key, function(key) key$type %in% c("R2_share", "R2_open"), logical(1))) ||
-         any(vapply(priors, has_R2, logical(1)))) refuse()
+         any(vapply(priors, has_R2, logical(1))))) refuse()
       if(length(priors) && (!is.list(priors) || is.null(names(priors)) || anyNA(names(priors)) ||
          any(!nzchar(names(priors))) || anyDuplicated(names(priors)) || !all(vapply(priors, is.prior, logical(1))))) refuse()
 
@@ -187,7 +194,7 @@ parameter_map_schema <- function(){
         design <- designs[[parameter]]
         if(!identical(design$parameter, parameter) ||
            !is.list(design$prior_list) || !all(names(design$prior_list) %in% names(priors)) ||
-           any(vapply(design$prior_list, has_R2, logical(1))) ||
+           (version == 22L && any(vapply(design$prior_list, has_R2, logical(1)))) ||
            !is.list(design$random_effects) || !is.list(design$random_allocations) ||
            !identical(design$formula_scale, scales[[parameter]])) refuse()
         .bt_validate_formula_design_replay_schema(design)
@@ -199,9 +206,24 @@ parameter_map_schema <- function(){
       rownames(native) <- rownames(expected) <- NULL
       allocation_ids <- native$quantity_id[native$owner_type == "variance_allocation"]
       reported <- catalog$relationships$consumer_id[catalog$relationships$consumer_type == "quantity"]
-      if(nrow(native) != nrow(catalog$quantities) || !identical(native, expected) ||
+      added <- !catalog$quantities$quantity_id %in% native$quantity_id
+      if(any(added & !(catalog$quantities$quantity == "var_prop" & catalog$quantities$scale_role == "common")) ||
+         !identical(native, expected) ||
          !all(allocation_ids %in% reported)) refuse()
-      .bt_parameter_map_new(map$coordinates, map$quantities, map$aliases, catalog$relationships)
+      quantities <- map$quantities
+      aliases <- map$aliases
+      if(any(added)){
+        new_rows <- catalog$quantities[added, , drop = FALSE]
+        quantities <- rbind(quantities, new_rows)
+        aliases <- rbind(aliases, catalog$aliases[catalog$aliases$quantity_id %in% new_rows$quantity_id, , drop = FALSE])
+        rownames(quantities) <- rownames(aliases) <- NULL
+      }
+      relationships <- catalog$relationships
+      if(version == 23L){
+        relationships <- rbind(relationships, map$relationships[map$relationships$provider != "BayesTools", , drop = FALSE])
+        rownames(relationships) <- NULL
+      }
+      .bt_parameter_map_new(map$coordinates, quantities, aliases, relationships)
     }, BayesTools_refit_required = function(e) stop(e), error = function(e) refuse())
   })
 }
@@ -209,7 +231,7 @@ parameter_map_schema <- function(){
 .bt_fit_with_parameter_map <- function(fit, map){
 
   contract <- attr(fit, "fit_contract", exact = TRUE)
-  if(identical(contract[["parameter_map_version"]], 22L)){
+  if(.bt_parameter_map_needs_upgrade(NULL, contract)){
     contract$parameter_map_version <- map$schema_version
     attr(fit, "fit_contract") <- contract
   }

@@ -57,7 +57,11 @@
 #' tables. \code{"standard"} replaces raw implementation parameters with the
 #' semantic quantities corresponding to the fitted prior parameterization:
 #' directly specified block scales, correlations, inclusion probabilities,
-#' allocation aggregate SDs, and variance proportions or multipliers.
+#' allocation aggregate SDs, and variance proportions. Mean-variance
+#' SD-component proportions are summarized on draws where the block variance
+#' is positive. The table reports how many draws contribute to each such row.
+#' Explicitly requested variance or SD multipliers can also be kept in
+#' standard mode with \code{keep_parameters}.
 #' Inclusion indicators do not add allocation-derived component SDs to this
 #' standard set.
 #' \code{"full"} additionally includes deterministic representations such as
@@ -423,7 +427,8 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     coordinates = coordinates,
     mode = random_effects_summary,
     simplify_names = simplify_names,
-    transform_scaled = transform_scaled
+    transform_scaled = transform_scaled,
+    keep_parameters = keep_parameters
   )
   model_samples <- random_summary$model_samples
   prior_list <- random_summary$prior_list
@@ -982,26 +987,29 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   }
 
   catalog <- parameter_catalog(fit)
-  term_shares <- which(parameter_names %in% catalog$quantities$canonical_name[
-    catalog$quantities$definedness == "term_included"
-  ])
-  share_labels <- if(length(term_shares)) make.unique(colnames(model_samples))
-  share_counts <- colSums(!is.na(model_samples[, term_shares, drop = FALSE]))
-  for(i in seq_along(term_shares)){
+  definedness <- catalog$quantities$definedness[match(parameter_names, catalog$quantities$canonical_name)]
+  shares <- which(definedness %in% c("term_included", "positive_block_variance", "allocation_active"))
+  share_labels <- if(length(shares)) make.unique(colnames(model_samples))
+  share_counts <- colSums(!is.na(model_samples[, shares, drop = FALSE]))
+  for(i in seq_along(shares)){
+    row <- shares[[i]]
+    included <- random_included[[parameter_names[[row]]]]
+    eligible <- if(is.null(included)) nrow(model_samples) else sum(included)
+    if(definedness[[row]] == "allocation_active" && share_counts[[i]] == eligible) next
     footnotes <- c(footnotes, .bt_undefined_draws_footnote(
-      share_labels[[term_shares[[i]]]], share_counts[[i]], nrow(model_samples), "term_included"
+      share_labels[[row]], share_counts[[i]], eligible, definedness[[row]]
     ))
   }
 
   # return samples if requested
   if(return_samples){
     attr(model_samples, "prior_list") <- prior_list
-    if(length(term_shares)){
+    if(length(shares)){
       colnames(model_samples) <- share_labels
-      declared <- stats::setNames(rep("term_included", length(term_shares)), colnames(model_samples)[term_shares])
+      declared <- stats::setNames(definedness[shares], share_labels[shares])
       model_samples <- .bt_meta_set(model_samples, "undefined_draws", declared)
     }
-    if(length(term_shares) || length(transform_notes)) attr(model_samples, "footnotes") <- c(footnotes, transform_notes)
+    if(length(shares) || length(transform_notes)) attr(model_samples, "footnotes") <- c(footnotes, transform_notes)
     return(model_samples)
   }
 
@@ -1055,7 +1063,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
       structural          = parameter_names %in% structural_columns
     )
     if(any(!is.na(unavailable))) runjags_summary[!is.na(unavailable), ] <- NA_real_
-    if(any(share_counts == 0L)) runjags_summary[term_shares[share_counts == 0L], ] <- NA_real_
+    if(any(share_counts == 0L)) runjags_summary[shares[share_counts == 0L], ] <- NA_real_
     correlation_notes <- .bt_random_effect_summary_correlation_footnotes(
       model_samples   = model_samples,
       parameter_names = parameter_names,
@@ -1792,7 +1800,23 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     # event of the SD's own prior, and a scalar correlation on that of its
     # correlation prior, as the raw summary conditions that prior
     prior_event <- list(included = NULL, unconditioned = FALSE)
-    if(summary_type %in% c("sd", "var", "sd_mult", "cor", "cor_total")){
+    if(identical(summary_type, "var_prop") && identical(allocation$target, "sd_component") &&
+       identical(allocation$scale, "mean_variance")){
+      if(is.null(quantities)) quantities <- parameter_catalog(fit)$quantities
+      quantity <- quantities[match(parameter_name, quantities$canonical_name), , drop = FALSE]
+      plan <- .bt_parameter_gate_plan(fit, quantity, supplied = colnames(raw_model_samples))
+      if(!length(plan$event_gates)) next
+      states <- .bt_parameter_gate_states(fit, plan, nrow(raw_model_samples),
+                                           model_samples = raw_model_samples, with_event = TRUE)
+      if(is.null(states$event)){
+        stop("Conditional random-effect summaries for '", parameter_name, "' are unavailable: ",
+             states$event_reason, ".", call. = FALSE)
+      }
+      prior_event$included <- states$event
+      # The catalog event already contains the parent gates and the source
+      # mixture's labelled alternative, if present.
+      gate_names <- character()
+    }else if(summary_type %in% c("sd", "var", "sd_mult", "cor", "cor_total")){
       if(is.null(quantities)){
         quantities <- parameter_catalog(fit)$quantities
       }

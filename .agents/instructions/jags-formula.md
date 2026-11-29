@@ -909,7 +909,7 @@ a second transformation path.
 
 ## Parameter Map
 
-Map schema 23 includes the directed relationships between public quantities,
+Map schema 24 includes within-block shares of coefficient variance and the directed relationships between public quantities,
 declared scalar or row sources, formula-scoped allocations and their components.
 Use `parameter_relationships()` to traverse source and consumer identities,
 including the exact parent component, ownership and normalization. Use the
@@ -924,9 +924,10 @@ its fitted prior-list entry, including the base entry of an indexed coordinate.
 A provider may use that quantity as a source. Additional provider inputs belong
 to model-defined coordinates and the provider's own derived quantities.
 
-For a saved pre-R² map 22 with complete fitted declarations, the fit accessors
-preserve its coordinate, quantity and alias tables and derive the new relationship
-table from the stored model metadata. The read view is memoized by its inputs.
+For a saved map 23 or complete pre-R² map 22 the fit accessors derive missing
+within-block shares from the stored allocation declarations, preserving existing
+quantity IDs, aliases and provider relationships. A map 22 also gets its native
+relationship table from these declarations. The read view is memoized by its inputs.
 Older maps, experimental R² map 22 recipes and incomplete bindings require refitting.
 
 An R² budget owns its total, term shares, realized inclusion events, rate and
@@ -1390,7 +1391,13 @@ factor or index levels, and curly braces contrast coefficients that are not a
 level (`sd(g{j})`). Use public `cor`, while any compact backend `rho`
 coordinate remains internal. Total-variance allocations expose `sd_total`,
 `var_total`, and `var_prop(...)`; mean-variance allocations expose `sd_common`,
-`var_common`, `var_mult(...)`, and `sd_mult(...)`.
+`var_common`, `var_prop(...)`, `var_mult(...)`, and `sd_mult(...)`. The new
+within-block fraction is defined on positive-variance draws in fitted
+coefficient units. Its recorded index is the Dirichlet coordinate, also used
+by the variance multiplier. The SD multiplier retains its offset index.
+Determine positivity from the common source and each ancestor weight and gate
+before numerical products. A row-specific SD supplies a common definedness
+event only with an explicit positive-source declaration.
 Inclusion quantities follow the same labels: `inclusion(sd)` for the SD shared
 by all columns, `inclusion(sd(f3:h3))` for the SD prior of a term (the term of
 the prior's own name, never a backend `__xXx__` name or a list of cells),

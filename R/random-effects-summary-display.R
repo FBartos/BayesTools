@@ -434,7 +434,7 @@
 .bt_parameter_catalog_random_summary_samples <- function(
     fit, model_samples, prior_list, coordinates,
     mode = c("standard", "full", "raw", "none"),
-    simplify_names = FALSE, transform_scaled = TRUE){
+    simplify_names = FALSE, transform_scaled = TRUE, keep_parameters = NULL){
 
   mode <- match.arg(mode)
   check_bool(simplify_names, "simplify_names", allow_NA = FALSE)
@@ -461,7 +461,9 @@
   keep <- startsWith(quantities$role, "random_") &
     !quantities$internal & quantities$status != "unavailable"
   if(identical(mode, "standard")){
-    keep <- keep & .bt_parameter_catalog_random_standard_quantities(quantities)
+    multiplier <- quantities$quantity %in% c("var_mult", "sd_mult") &
+      (quantities$canonical_name %in% keep_parameters | quantities$role %in% keep_parameters)
+    keep <- keep & (random_effects_standard_quantities(quantities) | multiplier)
   }
   quantities <- quantities[keep, , drop = FALSE]
   quantities <- .bt_parameter_catalog_random_summary_order(
@@ -535,22 +537,41 @@
   quantities[order(quantity_order, na.last = TRUE), , drop = FALSE]
 }
 
-.bt_parameter_catalog_random_standard_quantities <- function(quantities){
+#' Select standard random-effect quantities from a parameter catalog
+#'
+#' @description Identifies the random-effect rows displayed by
+#' [JAGS_estimates_table()] in standard mode. These include directly specified
+#' block SDs, allocation aggregate SDs, variance proportions, correlations,
+#' and inclusion indicators. Additional quantities such as variance and SD
+#' multipliers are available in full mode.
+#'
+#' @param quantities The `quantities` data frame from [parameter_catalog()]
+#'   or [parameter_catalog_extend()], or a subset of its rows.
+#' @return A logical vector in input order. Internal, unavailable, nonrandom
+#'   and other providers' rows are `FALSE`.
+#' @export
+random_effects_standard_quantities <- function(quantities){
 
-  allocation_derived <- vapply(quantities$extraction_key, function(key){
+  if(!is.data.frame(quantities) ||
+     !all(c("provider", "role", "internal", "status", "quantity", "owner_type", "extraction_key") %in% names(quantities))){
+    stop("'quantities' must be the quantities data frame of a parameter catalog.", call. = FALSE)
+  }
+  selected <- quantities$provider == "BayesTools" & startsWith(quantities$role, "random_") &
+    !quantities$internal & quantities$status != "unavailable"
+  eligible <- quantities[selected, , drop = FALSE]
+  allocation_derived <- vapply(eligible$extraction_key, function(key){
     isTRUE(key$allocation_derived)
   }, logical(1))
-  correlation <- quantities$quantity %in% c("cor", "cor_total")
-  inclusion   <- quantities$quantity == "inclusion"
-  block_scale <- quantities$owner_type == "random_block" &
-    quantities$quantity == "sd" &
+  correlation <- eligible$quantity %in% c("cor", "cor_total")
+  inclusion   <- eligible$quantity == "inclusion"
+  block_scale <- eligible$owner_type == "random_block" &
+    eligible$quantity == "sd" &
     !allocation_derived
-  allocation <- quantities$owner_type == "variance_allocation" &
-    quantities$quantity %in% c(
-      "sd_total", "sd_common", "var_prop", "var_mult", "inclusion"
-    )
+  allocation <- eligible$owner_type == "variance_allocation" &
+    eligible$quantity %in% c("sd_total", "sd_common", "var_prop")
 
-  correlation | inclusion | block_scale | allocation
+  selected[selected] <- correlation | inclusion | block_scale | allocation
+  selected
 }
 
 .bt_parameter_catalog_random_summary_prior <- function(

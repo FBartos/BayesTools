@@ -280,7 +280,11 @@ derived quantities. For gated total-variance allocations, realized
 \code{var_prop(...)} draws are normalized over active components and are \code{NA} on
 draws where its parent gate is closed or no local component is active. The
 normalized allocation weights can remain defined when a separate external
-scale is zero and all realized component variances are zero. Random-effect
+scale is zero and all realized component variances are zero. Within a
+mean-variance SD-component allocation, \code{var_prop(...)} is the weight on
+draws with positive realized block variance and \code{NA} on other draws.
+Its \code{var_mult(...)} and \code{sd_mult(...)} quantities retain their declared
+multiplier units even at zero scale. Random-effect
 correlations (\code{cor(...)} of LKJ blocks; original-scale correlations in a
 block with scaled columns) are \code{NA} on draws where the correlation is
 undefined, i.e. where one of the SDs of its pair is zero; a correlation
@@ -289,7 +293,8 @@ source) cannot be masked and keeps its fitted draws.
 Each catalog quantity declares its \code{definedness} (\code{"always"}, or the reason
 of possibly undefined draws: \code{"correlation"}, \code{"multiple_correlation"} for a
 \code{cor_total}, or \code{"allocation_active"} for the variance shares of gated
-total-variance allocations) and its exact
+total-variance allocations, or \code{"positive_block_variance"} for the shares
+of mean-variance SD-component allocations) and its exact
 \code{support} from the prior provenance of its source coordinates (\code{NULL} when
 it is not derivable). A quantity with point masses in its prior density
 (an SD, variance, total, or variance share of an allocation with inclusion

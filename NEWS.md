@@ -2,7 +2,7 @@
 ### Breaking changes
 - Rebuild previously saved parameter catalogs and selections from the fitted object to record the predictor scale
 - Recreate saved ordered mixed posteriors with a Bernoulli total from the fitted models to recover their component and atom probabilities
-- The fitted parameter map uses schema 23 and can read complete pre-R2 schema 22 fits
+- The fitted parameter map uses schema 24 and reads version 23 and complete pre-R2 version 22 fits
 - BayesTools requires JAGS 5.0.0 or later and rjags 5-5 or later. Thanks to [Matt Denwood](https://github.com/FBartos/BayesTools/pull/87) for the patch to obtain JAGS compiler flags directly from rjags, and to [Martyn Plummer](https://github.com/FBartos/RoBMA/pull/80) for the JAGS 5 C++ API guidance applied to the native module.
 - `JAGS_fit()` returns a `BayesTools_fit` with coda methods on success and the error condition if initial fitting fails. Use `JAGS_extend()` to continue a fit
 - fits created with BayesTools 0.4.0 can be summarized but must be refitted to be continued with `JAGS_extend()`
@@ -14,6 +14,7 @@
 - `JAGS_fit()` counts `adapt` and `burnin` at the fit's thinning like `sample` (as does `JAGS_extend()` for `adapt`), so fits with `thin` above 1 run `thin` times as many burn-in iterations and, where a sampler adapts, adaptation iterations, and their draws can differ from earlier versions
 
 ### Features
+- Random-effect summaries report each coefficient's share of block variance on draws with positive block variance
 - `parameter_declared_prior()` returns the scalar prior of a selected random-effect SD or correlation
 - `transformed_prior_density()` returns the coefficient prior or factor-level marginals used by `plot_transformed_prior()`
 - `parameter_diagnostic_owner()` resolves the mixture indicator owner for a selected random-effect SD, variance or correlation

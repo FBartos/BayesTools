@@ -1068,15 +1068,15 @@ test_that("complete pre-R2 map 22 fits have a coherent metadata-only read view",
   attr(saved, "fit_contract")$parameter_map_version <- 22L
 
   view <- parameter_map(saved)
-  expect_identical(view$schema_version, 23L)
+  expect_identical(view$schema_version, .bt_parameter_map_version)
   for(field in c("coordinates", "quantities", "aliases")) expect_identical(view[[field]], map[[field]])
   owners <- parameter_relationships(saved)
   expect_identical(owners$relation, rep("prior_owns", 2L))
   expect_identical(owners$source_type, rep("prior", 2L))
   expect_identical(owners$source_id, names(priors))
   expect_identical(parameter_map(saved), view)
-  expect_identical(JAGS_fit_contract(saved)$parameter_map_version, 23L)
-  expect_identical(JAGS_validate_fit_contract(saved, "parameter_map")$parameter_map_version, 23L)
+  expect_identical(JAGS_fit_contract(saved)$parameter_map_version, .bt_parameter_map_version)
+  expect_identical(JAGS_validate_fit_contract(saved, "parameter_map")$parameter_map_version, .bt_parameter_map_version)
   expect_identical(attr(saved, "parameter_map"), map)
   expect_identical(attr(saved, "fit_contract")$parameter_map_version, 22L)
 
@@ -1089,11 +1089,11 @@ test_that("complete pre-R2 map 22 fits have a coherent metadata-only read view",
     data.frame(source_id = unname(ids["tau"]), consumer_id = unname(ids["derived_sd"]), relation = "model_input"),
     "RoBMA")
   expect_identical(parameter_relationships(updated)$provider, c(owners$provider, "RoBMA"))
-  expect_identical(attr(updated, "parameter_map")$schema_version, 23L)
-  expect_identical(attr(updated, "fit_contract")$parameter_map_version, 23L)
+  expect_identical(attr(updated, "parameter_map")$schema_version, .bt_parameter_map_version)
+  expect_identical(attr(updated, "fit_contract")$parameter_map_version, .bt_parameter_map_version)
   expect_identical(parameter_relationships(unserialize(serialize(updated, NULL))), parameter_relationships(updated))
   expect_identical(parameter_relationships(saved), owners)
-  expect_identical(JAGS_fit_contract(.bt_parameter_fitted_fit(saved))$parameter_map_version, 23L)
+  expect_identical(JAGS_fit_contract(.bt_parameter_fitted_fit(saved))$parameter_map_version, .bt_parameter_map_version)
 
   unsupported <- paste0("Parameter-map metadata are missing, malformed, or unsupported. ",
                         "Refit the model with the current BayesTools version.")
@@ -1131,6 +1131,40 @@ test_that("complete pre-R2 map 22 fits have a coherent metadata-only read view",
   refuses(bad)
 })
 
+test_that("saved maps acquire within-block shares without changing their monitored draws", {
+
+  dat <- data.frame(x = 1:6, study = factor(rep(1:3, each = 2)))
+  built <- JAGS_formula(~ 1 + diag(1 + x | study), "mu", dat,
+    list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(allocation = random_variance_allocation("split", terms = "study",
+      target = "sd_component", scale = "mean_variance", sd = prior("gamma", list(2, 2)),
+      weights = prior("dirichlet", list(c(2, 3))))))
+  samples <- .generate_prior_sample_matrix(built$prior_list, 10L, seed = 42L)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), built$prior_list,
+    list(mu = built$formula_design))
+  current <- parameter_map(fit)
+  share_ids <- current$quantities$quantity_id[current$quantities$quantity == "var_prop"]
+  expect_length(share_ids, 2L)
+  legacy <- current
+  legacy$quantities <- legacy$quantities[!legacy$quantities$quantity_id %in% share_ids, , drop = FALSE]
+  legacy$aliases <- legacy$aliases[!legacy$aliases$quantity_id %in% share_ids, , drop = FALSE]
+  legacy$relationships <- legacy$relationships[!legacy$relationships$consumer_id %in% share_ids, , drop = FALSE]
+  for(version in c(23L, 22L)){
+    legacy$schema_version <- version
+    if(version == 22L) legacy$relationships <- NULL
+    saved <- fit
+    attr(saved, "parameter_map") <- legacy
+    attr(saved, "fit_contract")$parameter_map_version <- version
+    restored <- parameter_map(saved)
+    expect_setequal(restored$quantities$quantity_id, current$quantities$quantity_id)
+    expect_identical(restored$relationships, current$relationships)
+    term <- "(mu) split: var_prop(x)"
+    read_draws <- function(x) parameter_draws(x, parameter_catalog_resolve(parameter_catalog(x), term))
+    expect_equal(as.numeric(read_draws(saved)[[1L]]), as.numeric(read_draws(fit)[[1L]]))
+    expect_identical(attr(saved, "parameter_map")$schema_version, version)
+  }
+})
+
 test_that("map 22 recovers nested random allocations from their recorded bindings", {
 
   dat <- data.frame(a = factor(rep(1:3, each = 8)), b = factor(rep(1:4, 6)),
@@ -1156,8 +1190,8 @@ test_that("map 22 recovers nested random allocations from their recorded binding
   expect_identical(parameter_relationships(fit), edges)
   continued <- JAGS_extend(fit, autofit_control = list(sample_extend = 10L, max_extend = 1L,
     monitor = "tau", min_ESS = 1, max_Rhat = NULL, max_error = NULL, max_SD_error = NULL))
-  expect_identical(attr(continued, "parameter_map")$schema_version, 23L)
-  expect_identical(attr(continued, "fit_contract")$parameter_map_version, 23L)
+  expect_identical(attr(continued, "parameter_map")$schema_version, .bt_parameter_map_version)
+  expect_identical(attr(continued, "fit_contract")$parameter_map_version, .bt_parameter_map_version)
   expect_identical(parameter_relationships(continued), edges)
 
   incomplete <- fit

@@ -151,6 +151,7 @@ bayestools_test_profile_contexts <- list(
     "random-effects-marginal-update",
     "random-effects-memory",
     "random-effects-structured-local",
+    "random-allocation-variance-shares",
     "random-effects-summary-posterior",
     "robma-facing-exports",
     "selection-kernels",

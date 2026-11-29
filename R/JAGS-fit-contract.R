@@ -25,7 +25,7 @@
 #' `JAGS_fit_contract()` returns the schema contract attached to a fit.
 #' `JAGS_validate_fit_contract()` checks the components named in `requires` and
 #' requires unsupported objects to be refitted rather than adapted.
-#' A complete pre-R2 version 22 parameter map is reported as version 23 after
+#' A version 23 or complete pre-R2 version 22 parameter map is reported as version 24 after
 #' its fitted declarations are validated.
 #'
 #' Every error that asks to refit the model has class
@@ -140,8 +140,8 @@ JAGS_fit_contract <- function(fit){
   contract <- attr(fit, "fit_contract", exact = TRUE)
   .bt_validate_fit_contract_object(contract)
   map <- attr(fit, "parameter_map", exact = TRUE)
-  if(.bt_parameter_map_v22_pair(map, contract)){
-    contract$parameter_map_version <- .bt_parameter_map_from_v22(fit, map, contract)$schema_version
+  if(.bt_parameter_map_needs_upgrade(map, contract)){
+    contract$parameter_map_version <- .bt_upgrade_parameter_map(fit, map, contract)$schema_version
   }
   contract
 }

@@ -1,0 +1,118 @@
+skip_if_not_test_profile("unit")
+
+.variance_share_fit <- function(source, include_source = TRUE){
+
+  data <- data.frame(x = c(2, 4, 6, 8), id = factor(c("a", "a", "b", "b")))
+  allocation <- if(is.prior(source)){
+    random_variance_allocation("split", "id", target = "sd_component", scale = "mean_variance", sd = source)
+  }else{
+    random_variance_allocation("split", "id", target = "sd_component", scale = "mean_variance", sd_source = source)
+  }
+  compiled <- JAGS_formula(~1 + x + diag(1 + x | id), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    formula_scale = TRUE, prior_random = prior_random(allocation = allocation))
+  bound <- compiled$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]
+  weights <- rbind(c(.25, .75), c(0, 1), c(1, 0))
+  columns <- paste0(bound$weight_name, "[", 1:2, "]")
+  draws <- cbind(mu_intercept = 0, mu_x = 0, weights)
+  colnames(draws)[3:4] <- columns
+  if(include_source && identical(bound$source$shape, "scalar")){
+    values <- if(is.prior.point(source)) rep(source$parameters$location, 3L) else c(0, 1e-300, 1)
+    draws <- cbind(draws, values)
+    colnames(draws)[5L] <- bound$source$name
+  }
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                      list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+  list(fit = fit, bound = bound, draws = draws, weights = weights, priors = compiled$prior_list)
+}
+
+test_that("within-block catalog shares use the declared common variance population", {
+
+  case <- .variance_share_fit(prior_spike_and_slab(prior("gamma", list(2, 1))))
+  selection <- function(fit, name, original = TRUE){
+    parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original), paste0("split: ", name), namespace = "mu")
+  }
+  expected <- case$weights
+  expected[1L, ] <- NA_real_
+  expect_equal(unname(random_allocation_variance_shares(case$bound, case$draws, case$priors)), expected)
+  for(i in 1:2){
+    leaf <- c("intercept", "x")[i]
+    var <- selection(case$fit, paste0("var_mult(", leaf, ")"))
+    sd <- selection(case$fit, paste0("sd_mult(", leaf, ")"))
+    expect_identical(var$quantities$extraction_key[[1L]]$index, i)
+    expect_identical(sd$quantities$extraction_key[[1L]]$index, 2L + i)
+    expect_equal(as.numeric(as.matrix(parameter_draws(case$fit, var))), 2 * case$weights[, i])
+    for(original in c(FALSE, TRUE)){
+      selected <- selection(case$fit, paste0("var_prop(", leaf, ")"), original)
+      expect_identical(selected$quantities$extraction_key[[1L]]$index, i)
+      expect_identical(selected$quantities$definedness, "positive_block_variance")
+      expect_equal(selected$quantities$support[[1L]]$bounds, c(0, 1))
+      expect_equal(as.numeric(as.matrix(parameter_draws(case$fit, selected))), expected[, i])
+    }
+  }
+  zero <- .variance_share_fit(prior("point", list(0)))
+  selected <- selection(zero$fit, "var_prop(x)")
+  expect_true(all(is.na(as.matrix(parameter_draws(zero$fit, selected)))))
+})
+
+test_that("row-shaped external block shares require a positivity declaration", {
+
+  for(positive in c(FALSE, TRUE)){
+    case <- .variance_share_fit(random_sd_source("sigma", shape = "row", positive = positive))
+    selected <- parameter_catalog_resolve(parameter_catalog(case$fit), "split: var_prop(x)")
+    if(positive){
+      expect_equal(as.numeric(as.matrix(parameter_draws(case$fit, selected))), case$weights[, 2L])
+      invalid <- cbind(case$draws, "sigma[1]" = c(1, 0, 2))
+      expect_error(random_allocation_variance_shares(case$bound, invalid, case$priors),
+                   class = "BayesTools_random_effect_allocation_out_of_support")
+    }else{
+      expect_identical(selected$quantities$status, "unavailable")
+      expect_error(parameter_draws(case$fit, selected), "strict positivity at every row",
+                   class = "BayesTools_variance_share_unavailable")
+    }
+  }
+})
+
+test_that("mean-variance shares honor all ancestor factors without underflowing a positive product", {
+
+  data <- data.frame(x = 1:6, study = factor(rep(1:3, each = 2)), other = factor(1:6))
+  compiled <- JAGS_formula(~1 + diag(1 + x | study) + id(1 | other), "mu", data,
+    list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(
+      root = random_variance_allocation("root", c(study = "study", other = "other"),
+        sd = prior("gamma", list(2, 1)), inclusion = list(study = prior("point", list(.5)))),
+      split = random_variance_allocation("split", "study", target = "sd_component",
+        scale = "mean_variance", parent = allocation_ref("root", "study"))
+    ))
+  bound <- compiled$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]
+  factor <- bound$parent_factors[[1L]]
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 4L, seed = 6)
+  draws[, bound$source$name] <- c(1, 1, 1e-300, 0)
+  gate <- factor$inclusion_name
+  if(!gate %in% colnames(draws)){
+    extra <- matrix(0, 4L, 1L, dimnames = list(NULL, gate))
+    draws <- cbind(draws, extra)
+  }
+  draws[, gate] <- c(0, 1, 1, 1)
+  parent <- paste0(factor$weight_name, "[", 1:2, "]")
+  draws[, parent] <- rbind(c(.6, .4), c(0, 1), c(1e-120, 1), c(.3, .7))
+  children <- paste0(bound$weight_name, "[", 1:2, "]")
+  draws[, children] <- rep(c(.25, .75), each = 4)
+  expected <- c(NA, NA, .25, NA)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                      list(mu = compiled$formula_design))
+  selected <- parameter_catalog_resolve(parameter_catalog(fit), "split: var_prop(intercept)")
+  expect_true(all(c(bound$source$name, gate, parent, children) %in% selected$quantities$extraction_key[[1L]]$dependencies))
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, selected))), expected)
+  expect_equal(random_allocation_variance_shares(bound, draws, compiled$prior_list)[, 1L], expected)
+  # A fit that retained only the registered Gamma auxiliaries can extract
+  # the same local simplex for the share.
+  eta <- paste0(.JAGS_prior_dirichlet_eta_name(bound$weight_name), "[", 1:2, "]")
+  draws <- cbind(draws, matrix(rep(c(.25, .75), each = 4), ncol = 2L, dimnames = list(NULL, eta)))
+  draws <- draws[, !colnames(draws) %in% children, drop = FALSE]
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                      list(mu = compiled$formula_design))
+  selected <- parameter_catalog_resolve(parameter_catalog(fit), "split: var_prop(intercept)")
+  expect_true(all(eta %in% selected$quantities$extraction_key[[1L]]$dependencies))
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, selected))), expected)
+})

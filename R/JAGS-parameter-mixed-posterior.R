@@ -67,6 +67,9 @@
 #'   and the prior density and atom masses are conditional on definedness.
 #'   For an R-squared term share the reason is `term_included` and
 #'   `omitted_undefined_draws` gives the number of closed draws.
+#'   For a within-block mean-variance share, `positive_block_variance` omits
+#'   draws where the block variance is zero. Its `omitted_undefined_draws`
+#'   count is taken among rows eligible under the requested inclusion event.
 #'   If no fitted draw defines the selected posterior or satisfies its
 #'   requested inclusion condition, the function signals
 #'   `BayesTools_no_defined_posterior_draws`.}
@@ -86,7 +89,11 @@
 #'   when the fit declares scaled predictors. On a fit without scaled
 #'   predictors, either selection gives the same posterior.
 #' @param conditional whether to condition on the inclusion event of the
-#'   quantity: the gates of its allocation chain on for an allocation-derived
+#'   quantity. For a within-block mean-variance share, the event is the
+#'   conjunction of its parent inclusion gates and the declared alternative
+#'   components of its common scale prior, when present. Definedness always
+#'   requires positive block variance. For other quantities the event is
+#'   the gates of its allocation chain on for an allocation-derived
 #'   component SD or variance, and its own inclusion gate on for a variance
 #'   proportion; for a quantity of the fitted coordinates of one mixture or
 #'   spike-and-slab prior (a coefficient, a factor
@@ -392,6 +399,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     }
     if(is.null(states$event)){
       if(identical(plan$kind, "ordered_share")) .bt_ordered_stop(states$event_reason)
+      if(identical(plan$kind, "within_block_share")) stop(errorCondition(
+        paste0("The inclusion event of '", name, "' is unavailable: ", states$event_reason, "."),
+        class = "BayesTools_inclusion_event_unavailable", call = NULL))
       stop(
         "The inclusion event of '", name, "' is unavailable: it combines ",
         "parent-allocation and component inclusion gates. Use ",
@@ -408,13 +418,18 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     ), class = "BayesTools_no_defined_posterior_draws", call = NULL))
   }
 
-  prior_density <- .bt_parameter_prior_density_quantity(
+  prior_density <- tryCatch(.bt_parameter_prior_density_quantity(
     object      = fit,
     selection   = selection,
     n_grid      = n_grid,
     tail_prob   = tail_prob,
     conditional = conditional
-  )
+  ), BayesTools_formula_measure_unavailable = function(e){
+    if(!identical(e$reason, "positive_block_variance_prior_unavailable")) stop(e)
+    e
+  })
+  prior_failure <- if(inherits(prior_density, "condition")) prior_density
+  if(!is.null(prior_failure)) prior_density <- NULL
   atoms <- .bt_parameter_mixed_posterior_atoms(
     fit           = fit,
     quantity      = quantity,
@@ -456,6 +471,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   })
   if(!is.null(prior_density)){
     out <- .bt_meta_set(out, "prior_density", prior_density)
+  }else if(!is.null(prior_failure)){
+    out <- .bt_formula_measure_mark(out, name, "prior_density", prior_failure$detail, cause = prior_failure$reason)
   }
   if(!is.null(atoms)){
     out <- .posterior_atoms_set(out, atoms)
@@ -466,6 +483,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     out <- .bt_meta_set(out, "undefined_draws", stats::setNames(quantity$definedness, name))
     if(identical(quantity$definedness, "term_included")){
       out <- .bt_meta_set(out, "omitted_undefined_draws", sum(!keep))
+    }else if(identical(quantity$definedness, "positive_block_variance")){
+      eligible <- if(conditional) states$event else rep(TRUE, length(keep))
+      out <- .bt_meta_set(out, "omitted_undefined_draws", sum(eligible & !states$defined))
     }
   }
   if(is.character(quantity$formula_parameter) &&
@@ -1022,6 +1042,18 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     NULL
   }
   allocation <- .bt_parameter_catalog_find_allocation(fit, key, random_term)
+  if(identical(quantity$quantity, "var_prop") && identical(allocation$scale, "mean_variance") &&
+     identical(allocation$target, "sd_component")){
+    prior_list <- attr(fit, "prior_list", exact = TRUE)
+    root <- .bt_component_share_root_prior(allocation, prior_list)
+    parent_gates <- gate_names(allocation$parent_factors, "inclusion_name")
+    components <- if(is.prior.mixture(root)) attr(root, "components", exact = TRUE)
+    source_indicator <- if(length(components) && all(components %in% c("null", "alternative")) &&
+                           any(components == "alternative")) paste0(allocation$source$name, "_indicator")
+    return(list(kind = "within_block_share", allocation = allocation, column = key$index,
+      dependencies = key$dependencies, source_prior = root, source_indicator = source_indicator,
+      chain_gates = parent_gates, event_gates = c(parent_gates, source_indicator), event_rule = "AND"))
+  }
   total_variance <- identical(.bt_random_effect_allocation_scale_metadata(
     allocation,
     context = "Random-effect allocation metadata"
@@ -1107,6 +1139,28 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   if(identical(plan$kind, "R2_share")){
     if(is.null(model_samples)) model_samples <- as.matrix(.fit_to_posterior(fit))
     return(.bt_R2_share_states(plan, model_samples))
+  }
+  if(identical(plan$kind, "within_block_share")){
+    if(is.null(model_samples)){
+      indicator <- intersect(plan$source_indicator, colnames(as.matrix(.fit_to_posterior(fit))))
+      model_samples <- as.matrix(.bt_parameter_draw_dependencies(fit, unique(c(plan$dependencies, indicator))))
+    }
+    shares <- random_allocation_variance_shares(plan$allocation, model_samples, attr(fit, "prior_list", exact = TRUE))
+    defined <- !is.na(shares[,plan$column])
+    event <- if(with_event && length(plan$event_gates) && all(plan$event_gates %in% colnames(model_samples))){
+      included <- rep(TRUE, n)
+      for(gate in plan$chain_gates){
+        included <- included & .bt_random_effect_allocation_gate_draws(gate, model_samples) == 1
+      }
+      if(!is.null(plan$source_indicator)){
+        component <- .bt_component_from_indicator(plan$source_prior, model_samples[,plan$source_indicator])
+        included <- included & attr(plan$source_prior, "components", exact = TRUE)[component] == "alternative"
+      }
+      included
+    }
+    return(list(atom = rep(NA_real_, n), defined = defined, event = event, known = TRUE,
+      event_reason = if(is.null(event) && with_event && length(plan$event_gates))
+        "the required block inclusion indicator is unavailable in the supplied draws"))
   }
   gate_columns <- unique(c(
     plan$chain_gates, plan$component_gates, plan$parent_gates

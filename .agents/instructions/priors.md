@@ -896,6 +896,18 @@ its scalar source. Composite quantities have no single declared prior.
 `parameter_prior_density()` uses the same scalar source for these factor SDs
 and their variances, with conditioning applied to the owner before extraction.
 
+The prior of a mean-variance SD-component's `var_prop` is its Dirichlet
+coordinate marginal conditional on positive block variance. The common scale
+and any parent factors cancel from the ratio wherever it is defined. Its
+inclusion event adds parent gates and any declared common-scale alternatives.
+Require positive prior probability for that population and independence of
+the local shares, including numeric parent-Dirichlet and gate declarations.
+A strict positivity contract on a modelled SD can certify the scale's
+contribution to definedness. Otherwise, an unverified conditioning event or
+one with probability zero makes the prior unavailable with cause
+`positive_block_variance_prior_unavailable`. Defined posterior rows and
+their support remain available when only the prior certification fails.
+
 Heights and region probabilities require recorded provenance (the
 `adaptive_evaluation` attribute naming the prior measure): a density grid
 without it has no error control and cannot be refined, so it is used for

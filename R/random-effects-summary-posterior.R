@@ -3,10 +3,10 @@
 #' @description Extracts posterior draws for derived random-effect summary
 #' quantities with their canonical prior densities. For allocation summaries,
 #' the helper keeps raw Dirichlet allocation weights internal and exposes
-#' interpretable scalar summaries such as mean-variance SD-component variance
-#' multipliers. Gated total-variance proportions are normalized over active
-#' components and omit draws on which every component is excluded because a
-#' variance share is undefined there.
+#' each component's share of the variance. Mean-variance SD-component shares
+#' are defined on draws with positive block variance. Gated total-variance
+#' shares are normalized over active components and are defined when at least
+#' one component is active. Both summaries omit undefined draws.
 #'
 #' Each summary is the [parameter_mixed_posterior()] of its catalog quantity:
 #' its prior density is [parameter_prior_density()] (for gated allocations the
@@ -21,11 +21,11 @@
 #'
 #' @param fit model fit created by [JAGS_fit] or a derived-draw view from
 #' [JAGS_with_draws()]. Summaries use its supplied draws and local analysis metadata.
-#' @param summary semantic quantity to extract: `"var_mult"`, `"var_prop"`,
+#' @param summary semantic quantity to extract: `"var_prop"`, `"var_mult"`,
 #'   `"sd_mult"`, `"sd_total"`, `"var_total"`, `"sd_common"`, or
-#'   `"var_common"`. The default `"var_mult"` exists only for mean-variance
-#'   SD-component allocations: for a fit with total-variance allocations it
-#'   stops (request `"var_prop"` or a total instead).
+#'   `"var_common"`. The default `"var_prop"` gives variance shares.
+#'   For mean-variance SD-component allocations, `"var_mult"` gives the
+#'   variance multipliers and `"sd_mult"` their square roots.
 #' @param allocation optional allocation filter. It matches the stable
 #'   allocation `name` given to `random_variance_allocation()` (the
 #'   identifier the backend uses), not the public `display_name`.
@@ -46,7 +46,7 @@
 random_effects_summary_posterior <- function(
     fit,
     summary = c(
-      "var_mult", "var_prop", "sd_mult",
+      "var_prop", "var_mult", "sd_mult",
       "sd_total", "var_total", "sd_common", "var_common"
     ),
     allocation = NULL,
@@ -74,7 +74,8 @@ random_effects_summary_posterior <- function(
   catalog <- parameter_catalog(fit)
   quantities <- catalog$quantities
   keep <- startsWith(quantities$role, "random_") &
-    !quantities$internal & quantities$status != "unavailable" &
+    !quantities$internal &
+    (quantities$status != "unavailable" | quantities$definedness == "positive_block_variance") &
     quantities$quantity == summary
   keys <- quantities$extraction_key
   if(!is.null(allocation)){
@@ -175,9 +176,8 @@ random_effects_summary_posterior <- function(
       "by summary = \"var_prop\"."
     ),
     "var_prop" = paste0(
-      "Variance-proportion summaries are created for true total-variance ",
-      "allocations. Mean-variance SD-component allocations are returned by ",
-      "summary = \"var_mult\"."
+      "Variance-proportion summaries require an allocation with component ",
+      "variance shares."
     ),
     "sd_mult" = paste0(
       "SD-multiplier summaries are available only for SD-component ",

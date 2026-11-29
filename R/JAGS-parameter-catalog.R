@@ -176,7 +176,11 @@
 #' `var_prop(...)` draws are normalized over active components and are `NA` on
 #' draws where its parent gate is closed or no local component is active. The
 #' normalized allocation weights can remain defined when a separate external
-#' scale is zero and all realized component variances are zero. Random-effect
+#' scale is zero and all realized component variances are zero. Within a
+#' mean-variance SD-component allocation, `var_prop(...)` is the weight on
+#' draws with positive realized block variance and `NA` on other draws.
+#' Its `var_mult(...)` and `sd_mult(...)` quantities retain their declared
+#' multiplier units even at zero scale. Random-effect
 #' correlations (`cor(...)` of LKJ blocks; original-scale correlations in a
 #' block with scaled columns) are `NA` on draws where the correlation is
 #' undefined, i.e. where one of the SDs of its pair is zero; a correlation
@@ -185,7 +189,8 @@
 #' Each catalog quantity declares its `definedness` (`"always"`, or the reason
 #' of possibly undefined draws: `"correlation"`, `"multiple_correlation"` for a
 #' `cor_total`, or `"allocation_active"` for the variance shares of gated
-#' total-variance allocations) and its exact
+#' total-variance allocations, or `"positive_block_variance"` for the shares
+#' of mean-variance SD-component allocations) and its exact
 #' `support` from the prior provenance of its source coordinates (`NULL` when
 #' it is not derivable). A quantity with point masses in its prior density
 #' (an SD, variance, total, or variance share of an allocation with inclusion
@@ -495,7 +500,7 @@ parameter_catalog_schema <- function(){
       "Whether the quantity is private implementation metadata.",
       "Relationship to concrete source coordinates: identity, one_to_one_transform, composite, or none.",
       "Exact support of the quantity from the prior provenance of its source coordinates (a posterior_support_attribute() object; a quantity with point masses lists them as the points of a support of type \"mixed\"), or NULL when it is not derivable.",
-      "Draws where the quantity is defined: 'always', or the reason of possibly undefined (NA) draws ('correlation': an SD is zero; 'allocation_active': no allocation component is active; 'term_included': the R-squared term is closed).",
+      "Draws where the quantity is defined: 'always', or the reason of possibly undefined (NA) draws ('correlation': an SD is zero; 'allocation_active': no allocation component is active; 'positive_block_variance': the block variance is zero; 'term_included': the R-squared term is closed).",
       "Structured label parts from which parameter_labels() renders the selector, table, plot, and warning labels of the quantity (NULL for extension quantities described by their display label only).",
       "Serializable plain-data extraction recipe."
     ),
@@ -772,6 +777,17 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }
   unavailable <- quantities$status == "unavailable"
   if(any(unavailable)){
+    unavailable_row <- quantities[which(unavailable)[1L], , drop = FALSE]
+    if(identical(unavailable_row$definedness, "positive_block_variance")){
+      key <- unavailable_row$extraction_key[[1L]]
+      term <- .bt_parameter_catalog_find_random_term(object, key)
+      allocation <- .bt_parameter_catalog_find_allocation(object, key, term)
+      detail <- if(identical(allocation$source$shape, "row") && !isTRUE(allocation$source$positive)){
+        paste0("row-shaped SD source '", allocation$source$name,
+               "' has no declaration of strict positivity at every row.")
+      }else "its fitted SD, simplex or gate coordinates are unavailable."
+      .bt_variance_share_unavailable(allocation, detail)
+    }
     .bt_stop_refit_required(
       "The parameter quantity '", quantities$canonical_name[unavailable][[1L]],
       "' is unavailable in this fit: its source coordinates are not part of ",
@@ -1341,6 +1357,15 @@ parameter_prior_density.BayesTools_fit <- function(
   )
   prior_list <- attr(object, "prior_list", exact = TRUE)
   source_prior <- prior_list[[allocation$weight_name]]
+  if(identical(quantity$quantity, "var_prop") && identical(allocation$scale, "mean_variance") &&
+     identical(allocation$target, "sd_component")){
+    # Each SD component is the same block scale times sqrt(K * w_i).
+    # The ratio is w_i wherever its denominator is positive. Its density
+    # therefore uses the unchanged Dirichlet law only on that population.
+    if(isTRUE(atoms_only)) return(numeric())
+    return(.bt_component_share_prior_density(allocation, prior_list, quantity$canonical_name,
+      key$index, conditional, n_grid, tail_prob))
+  }
   transform <- .bt_parameter_transform_from_quantity(object, quantity)
   if(is.null(transform)){
     if(!identical(quantity$quantity, "var_prop") ||
@@ -1380,6 +1405,82 @@ parameter_prior_density.BayesTools_fit <- function(
     n_grid = n_grid,
     tail_prob = tail_prob
   )
+}
+
+.bt_component_share_root_prior <- function(allocation, prior_list){
+
+  source <- allocation$source
+  if(identical(source$kind, "prior")) return(source$prior)
+  if(identical(source$shape, "scalar")) prior_list[[source$name]]
+}
+
+.bt_component_share_prior_density <- function(allocation, priors, label, index, conditional, n_grid, tail_prob){
+
+  refuse <- function(detail){
+    .bt_formula_density_stop(paste0("Prior density for '", label, "' is unavailable: ", detail, "."),
+      target = label, reason = "positive_block_variance_prior_unavailable", detail = detail)
+  }
+  root <- .bt_component_share_root_prior(allocation, priors)
+  parent_gates <- unlist(lapply(allocation$parent_factors, `[[`, "inclusion_name"), use.names = FALSE)
+  for(gate in parent_gates){
+    owner <- Filter(function(p) identical(attr(p, "random_allocation_indicator", exact = TRUE), gate), priors)
+    possible <- if(length(owner) == 1L) .bt_component_share_positive_source(owner[[1L]], FALSE) else NA
+    if(is.na(possible)) refuse(paste0("the prior opening probability of parent gate '", gate, "' is unknown"))
+    if(!possible) refuse(paste0("parent gate '", gate, "' has zero prior probability of opening"))
+  }
+  group <- if(is.prior.mixture(root)) attr(root, "components", exact = TRUE)
+  has_event <- length(group) > 0L && all(group %in% c("null", "alternative")) && any(group == "alternative")
+  if(!isTRUE(allocation$source$positive)){
+    positive <- .bt_component_share_positive_source(root, conditional && has_event)
+    if(is.na(positive)) refuse("a positive block variance independent of the component weights cannot be certified from its declared scale prior")
+    if(!positive) refuse("the block has zero prior probability of positive variance in the requested population")
+  }else if(conditional && has_event){
+    if(!isTRUE(.bt_component_share_positive_source(root, TRUE))){
+      refuse("positive prior probability of the scale's inclusion event cannot be certified")
+    }
+  }
+  for(factor in allocation$parent_factors){
+    if(!is.null(factor$weight_name)){
+      alpha <- priors[[factor$weight_name]]$parameters$alpha
+      if(!is.numeric(alpha) || !length(alpha) || any(!is.finite(alpha) | alpha <= 0)){
+        refuse("the parent allocation weights do not declare a numeric positive Dirichlet law")
+      }
+    }
+  }
+  beta <- .bt_parameter_prior_density_simplex_marginal(priors[[allocation$weight_name]], index)
+  if(is.null(beta)) refuse("the within-block allocation does not declare a numeric Dirichlet marginal")
+  .bt_parameter_prior_density_scalar(beta, n_grid, tail_prob)
+}
+
+# Positivity of the definition event suffices. Its probability cancels
+# exactly; avoid multiplying tiny component and gate probabilities together.
+.bt_component_share_positive_source <- function(prior, conditional){
+
+  if(!is.prior(prior)) return(NA)
+  if(is.prior.mixture(prior)){
+    if(is.prior.spike_and_slab(prior)){
+      inclusion <- .get_spike_and_slab_inclusion(prior)
+      if(.bt_prior_has_expression(inclusion)) return(NA)
+      # For a nonnegative spike-and-slab SD, only its included slab can
+      # contribute to a positive scale, however small its inclusion odds.
+      active <- .bt_component_share_positive_source(inclusion, FALSE)
+      if(!isTRUE(active)) return(active)
+      return(.bt_component_share_positive_source(.get_spike_and_slab_variable(prior), FALSE))
+    }
+    weights <- attr(prior, "prior_weights", exact = TRUE)
+    if(!is.numeric(weights) || length(weights) != length(prior) || any(!is.finite(weights))) return(NA)
+    active <- weights > 0
+    if(conditional) active <- active & attr(prior, "components", exact = TRUE) == "alternative"
+    possible <- vapply(prior[active], .bt_component_share_positive_source, logical(1), conditional = FALSE)
+    if(anyNA(possible)) return(NA)
+    return(any(possible))
+  }
+  if(!is.prior.simple(prior) || is.prior.factor(prior) || .bt_prior_has_expression(prior) ||
+     any(vapply(prior$truncation, is.expression, logical(1)))) return(NA)
+  if(is.prior.point(prior)) return(prior$parameters$location > 0)
+  if(identical(prior$distribution, "bernoulli")) return(ccdf(prior, 0) > 0)
+  if(is.prior.discrete(prior) || prior$truncation$lower < 0) return(NA)
+  prior$truncation$upper > 0
 }
 
 # The most free inclusion gates whose 2^k states an enumeration expands. Above
@@ -4089,6 +4190,24 @@ parameter_transform_jacobian <- function(values, transform){
       c(allocation$weight_name, allocation_gate_names)
     )
     out$suppress <<- unique(c(out$suppress, dependencies))
+    component_shares <- identical(allocation_type$summary, "var_mult")
+    if(component_shares){
+      source <- allocation$source
+      required <- unique(c(allocation_gate_names, if(!isTRUE(source$positive)) source$name))
+      weight_nodes <- unique(c(allocation$weight_name,
+        unlist(lapply(allocation$parent_factors, `[[`, "weight_name"), use.names = FALSE)))
+      # Either all fitted simplex coordinates or all Gamma auxiliaries suffice.
+      monitored <- coordinates$coordinate_name[coordinates$monitor_status != "unavailable"]
+      for(weight_node in weight_nodes){
+        suffix <- paste0("[", seq_len(prior_list[[weight_node]]$parameters$K), "]")
+        primary <- paste0(weight_node, suffix)
+        required <- c(required, if(all(primary %in% monitored)) primary else
+          paste0(.JAGS_prior_dirichlet_eta_name(weight_node), suffix))
+      }
+      share_dependencies <- .bt_parameter_catalog_coordinates(coordinates, required)
+      missing_share_sources <- !all(required %in% share_dependencies) ||
+        (identical(source$shape, "row") && !isTRUE(source$positive))
+    }
     if(!gate_only) for(i in seq_len(K)){
       raw_name <- .bt_random_effect_summary_name(
         parameter = parameter,
@@ -4137,6 +4256,19 @@ parameter_transform_jacobian <- function(values, transform){
       )
       if(identical(.bt_random_effect_summary_allocation_target(allocation),
                    "sd_component")){
+        if(component_shares){
+          add_definition(
+            raw_name = .bt_random_effect_summary_name(parameter, "var_prop", c(allocation$label, components[i], i)),
+            role = "random_var_prop", parameter = parameter, evaluator = "allocation",
+            dependencies = share_dependencies, metadata = c(metadata, list(index = i)),
+            block = block, term = allocation$label, component = components[i],
+            fitted_scale = "unitless", display_scale = "unitless", owner_type = "variance_allocation",
+            owner_name = allocation_owner, public_owner = allocation_public_owner, quantity = "var_prop",
+            scale_role = scale_role, arguments = components[i], source_type = "identity",
+            source_parameter = allocation$weight_name, source_prior = allocation$weight_name,
+            source_transform = "var_prop", unavailable = missing_share_sources
+          )
+        }
         multiplier_name <- .bt_random_effect_summary_name(
           parameter = parameter,
           type = "sd_mult",
@@ -5331,6 +5463,7 @@ parameter_transform_jacobian <- function(values, transform){
       NULL
     }
     allocation <- .bt_parameter_catalog_find_allocation(object, key, random_term)
+    if(identical(quantity$scale_role, "common")) return("positive_block_variance")
     if(!is.null(allocation) &&
        identical(.bt_random_effect_allocation_scale_metadata(
          allocation,
@@ -6121,6 +6254,9 @@ parameter_transform_jacobian <- function(values, transform){
       key,
       random_term
     )
+    if(identical(key$source_transform, "var_prop") && identical(allocation$scale, "mean_variance")){
+      return(.bt_random_allocation_variance_shares(allocation, model_samples, prior_list)[, key$index])
+    }
     summary <- .bt_random_effect_summary_allocation_samples(
       allocation = allocation,
       random_term = random_term,

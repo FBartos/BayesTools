@@ -22,7 +22,11 @@ when the fit declares scaled predictors. On a fit without scaled
 predictors, either selection gives the same posterior.}
 
 \item{conditional}{whether to condition on the inclusion event of the
-quantity: the gates of its allocation chain on for an allocation-derived
+quantity. For a within-block mean-variance share, the event is the
+conjunction of its parent inclusion gates and the declared alternative
+components of its common scale prior, when present. Definedness always
+requires positive block variance. For other quantities the event is
+the gates of its allocation chain on for an allocation-derived
 component SD or variance, and its own inclusion gate on for a variance
 proportion; for a quantity of the fitted coordinates of one mixture or
 spike-and-slab prior (a coefficient, a factor
@@ -149,6 +153,9 @@ no allocation component is active), the reason; those draws are omitted,
 and the prior density and atom masses are conditional on definedness.
 For an R-squared term share the reason is \code{term_included} and
 \code{omitted_undefined_draws} gives the number of closed draws.
+For a within-block mean-variance share, \code{positive_block_variance} omits
+draws where the block variance is zero. Its \code{omitted_undefined_draws}
+count is taken among rows eligible under the requested inclusion event.
 If no fitted draw defines the selected posterior or satisfies its
 requested inclusion condition, the function signals
 \code{BayesTools_no_defined_posterior_draws}.}

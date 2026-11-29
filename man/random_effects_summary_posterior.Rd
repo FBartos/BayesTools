@@ -6,7 +6,7 @@
 \usage{
 random_effects_summary_posterior(
   fit,
-  summary = c("var_mult", "var_prop", "sd_mult", "sd_total", "var_total", "sd_common",
+  summary = c("var_prop", "var_mult", "sd_mult", "sd_total", "var_total", "sd_common",
     "var_common"),
   allocation = NULL,
   component = NULL,
@@ -19,11 +19,11 @@ random_effects_summary_posterior(
 \item{fit}{model fit created by \link{JAGS_fit} or a derived-draw view from
 \code{\link[=JAGS_with_draws]{JAGS_with_draws()}}. Summaries use its supplied draws and local analysis metadata.}
 
-\item{summary}{semantic quantity to extract: \code{"var_mult"}, \code{"var_prop"},
+\item{summary}{semantic quantity to extract: \code{"var_prop"}, \code{"var_mult"},
 \code{"sd_mult"}, \code{"sd_total"}, \code{"var_total"}, \code{"sd_common"}, or
-\code{"var_common"}. The default \code{"var_mult"} exists only for mean-variance
-SD-component allocations: for a fit with total-variance allocations it
-stops (request \code{"var_prop"} or a total instead).}
+\code{"var_common"}. The default \code{"var_prop"} gives variance shares.
+For mean-variance SD-component allocations, \code{"var_mult"} gives the
+variance multipliers and \code{"sd_mult"} their square roots.}
 
 \item{allocation}{optional allocation filter. It matches the stable
 allocation \code{name} given to \code{random_variance_allocation()} (the
@@ -50,10 +50,10 @@ individual vectors carry their \code{prior_density}, \code{support}, and declare
 Extracts posterior draws for derived random-effect summary
 quantities with their canonical prior densities. For allocation summaries,
 the helper keeps raw Dirichlet allocation weights internal and exposes
-interpretable scalar summaries such as mean-variance SD-component variance
-multipliers. Gated total-variance proportions are normalized over active
-components and omit draws on which every component is excluded because a
-variance share is undefined there.
+each component's share of the variance. Mean-variance SD-component shares
+are defined on draws with positive block variance. Gated total-variance
+shares are normalized over active components and are defined when at least
+one component is active. Both summaries omit undefined draws.
 
 Each summary is the \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} of its catalog quantity:
 its prior density is \code{\link[=parameter_prior_density]{parameter_prior_density()}} (for gated allocations the

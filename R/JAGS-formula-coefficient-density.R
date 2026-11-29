@@ -1122,7 +1122,8 @@ JAGS_formula_prior_density <- function(
     is.integer(transform$parameter_map_version) &&
     length(transform$parameter_map_version) == 1L &&
     !is.na(transform$parameter_map_version) &&
-    identical(transform$parameter_map_version, .bt_parameter_map_version) &&
+    (identical(transform$parameter_map_version, .bt_parameter_map_version) ||
+       identical(transform$parameter_map_version, 23L)) &&
     is.character(transform$parameter) && length(transform$parameter) == 1L &&
     !is.na(transform$parameter) && nzchar(transform$parameter) &&
     identical(transform$target_scale, "original") &&
@@ -2280,4 +2281,4 @@ JAGS_formula_prior_density <- function(
   "structural_target_law_unavailable", "unsupported_contribution_measure",
   "numerical_model_probability_unavailable", "missing_source_context",
   "random_sd_prior_law_unavailable", "random_effect_design_unavailable",
-  "expression_prior_law_unavailable")
+  "expression_prior_law_unavailable", "positive_block_variance_prior_unavailable")

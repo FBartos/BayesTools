@@ -682,6 +682,92 @@
   paste0("var_", .bt_random_effect_allocation_scale_role(allocation))
 }
 
+#' Variance shares of a mean-variance SD-component allocation
+#'
+#' @description Evaluates the within-block fractions on fitted random-coefficient
+#' units for each draw. A component with weight \eqn{w_j} contributes fraction
+#' \eqn{w_j} of the sum of component variances wherever the block variance
+#' is positive. Zero common SDs, closed parent gates and zero parent
+#' weights yield undefined shares. The sign of each factor is evaluated before
+#' multiplying SDs, so a small positive SD retains its shares.
+#'
+#' @param allocation bound SD-component allocation record from a compiled
+#'   random term's `sd_binding$allocations`, as returned by [JAGS_formula()].
+#' @param draws numeric matrix of fitted coordinates with one row per draw.
+#' @param prior_list named list of compiled priors owning these coordinates.
+#' @return A numeric draw-by-component matrix of variance fractions, in the
+#'   declared order of the allocation's weights. Undefined rows contain
+#'   `NA_real_`. An external row-shaped source requires a strict positivity
+#'   declaration for these row-independent shares (see [random_sd_source()]).
+#'   Missing sources raise `BayesTools_variance_share_unavailable`.
+#' @export
+random_allocation_variance_shares <- function(allocation, draws, prior_list){
+
+  .bt_check_random_sd_binding_allocation_record(allocation)
+  .bt_check_random_sd_component_allocation(allocation)
+  if(!identical(allocation$target, "sd_component") || !identical(allocation$scale, "mean_variance") ||
+     length(allocation$inclusion)){
+    stop("Supply a bound mean-variance SD-component allocation without local inclusion gates.", call. = FALSE)
+  }
+  if(!is.matrix(draws) || !is.numeric(draws) || is.null(colnames(draws)) || anyDuplicated(colnames(draws))){
+    stop("'draws' must be a numeric matrix with uniquely named fitted coordinates.", call. = FALSE)
+  }
+  check_list(prior_list, "prior_list")
+  .bt_random_allocation_variance_shares(allocation, draws, prior_list)
+}
+
+.bt_variance_share_unavailable <- function(allocation, detail){
+
+  stop(errorCondition(paste0("Variance shares of allocation '", allocation$label, "' are unavailable: ", detail),
+    class = "BayesTools_variance_share_unavailable", allocation = allocation$label, call = NULL))
+}
+
+.bt_random_allocation_variance_shares <- function(allocation, draws, prior_list){
+
+  source <- allocation$source
+  source_name <- .bt_random_sd_binding_source_name(source)
+  if(identical(source$shape, "row") && !isTRUE(source$positive)){
+    .bt_variance_share_unavailable(allocation, paste0("row-shaped SD source '", source_name,
+      "' has no declaration of strict positivity at every row."))
+  }
+  defined <- rep(TRUE, nrow(draws))
+  if(identical(source$shape, "row") && isTRUE(source$positive)){
+    source_rows <- .bt_parameter_coordinates_base(colnames(draws)) == source_name
+    if(any(source_rows)){
+      values <- draws[, source_rows, drop = FALSE]
+      if(any(!is.finite(values) | values <= 0)){
+        .bt_random_effect_allocation_out_of_support("Draws of row SD source '", source_name,
+          "' contradict its strict positivity declaration.")
+      }
+    }
+  }
+  if(identical(source$shape, "scalar") && (!isTRUE(source$positive) || source_name %in% colnames(draws))){
+    scale <- .bt_random_effect_parameter_draws(source_name, draws, prior_list)
+    if(is.null(scale)) .bt_variance_share_unavailable(allocation, paste0("supply draws of SD source '", source_name, "'."))
+    if(any(!is.finite(scale) | scale < 0) || (isTRUE(source$positive) && any(scale == 0))){
+      .bt_random_effect_allocation_out_of_support("Draws of SD source '", source_name, "' contradict its support.")
+    }
+    defined <- scale > 0
+  }
+  for(factor in allocation$parent_factors){
+    if(!is.null(factor$inclusion_name)){
+      gate <- .bt_random_effect_allocation_gate_draws(factor$inclusion_name, draws)
+      if(is.null(gate)) .bt_variance_share_unavailable(allocation, paste0("supply parent indicator '", factor$inclusion_name, "'."))
+      defined <- defined & gate == 1
+    }
+    if(!is.null(factor$weight_name)){
+      parent <- .bt_random_effect_dirichlet_draws(factor$weight_name, draws, prior_list)
+      if(is.null(parent)) .bt_variance_share_unavailable(allocation, paste0("supply parent weights '", factor$weight_name, "'."))
+      defined <- defined & parent[, factor$index] > 0
+    }
+  }
+  weights <- .bt_random_effect_dirichlet_draws(allocation$weight_name, draws, prior_list)
+  if(is.null(weights)) .bt_variance_share_unavailable(allocation, paste0("supply weights '", allocation$weight_name, "'."))
+  .bt_random_effect_summary_allocation_n_targets(allocation, ncol(weights))
+  weights[!defined, ] <- NA_real_
+  weights
+}
+
 .bt_random_effect_summary_allocation_scale_samples <- function(
     allocation, model_samples, prior_list){
 

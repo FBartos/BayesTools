@@ -15,7 +15,8 @@
 #' \code{definedness} (\code{"correlation"} for original-scale random-effect
 #' correlations, \code{"multiple_correlation"} for their \code{cor_total}
 #' multiple correlations, \code{"allocation_active"} for variance shares of gated
-#' total-variance allocations). Such a row
+#' total-variance allocations, or \code{"positive_block_variance"} for
+#' within-block variance shares of mean-variance SD-component allocations). Such a row
 #' is summarized over its defined draws and a table footnote reports their
 #' share, e.g., "summarized over k of n draws where the correlation is
 #' defined, i.e. both SDs are positive". Any other missing draw is an error.
@@ -279,7 +280,7 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
           )
         )
         par_summary <- rbind(par_summary, .bt_ensemble_draw_summary(defined$values, probs))
-        if(defined$n_defined < defined$n_draws || identical(defined$reason, "term_included")){
+        if(defined$n_defined < defined$n_draws || isTRUE(defined$reason %in% c("term_included", "positive_block_variance"))){
           undefined_footnotes <- c(undefined_footnotes, .bt_undefined_draws_footnote(
             row       = if(is.null(parameter_name)) parameter else parameter_name[column],
             n_defined = defined$n_defined,
@@ -309,7 +310,7 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
       estimates_table <- rbind(estimates_table, par_summary)
 
       rownames(estimates_table)[nrow(estimates_table)] <- parameter_name
-      if(defined$n_defined < defined$n_draws || identical(defined$reason, "term_included")){
+      if(defined$n_defined < defined$n_draws || isTRUE(defined$reason %in% c("term_included", "positive_block_variance"))){
         undefined_footnotes <- c(undefined_footnotes, .bt_undefined_draws_footnote(
           row       = parameter_name,
           n_defined = defined$n_defined,
@@ -350,7 +351,7 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
   )
   names(quantiles) <- probs
 
-  c("Mean" = mean(values), "Median" = stats::median(values), quantiles)
+  c("Mean" = if(length(values)) mean(values) else NA_real_, "Median" = stats::median(values), quantiles)
 }
 
 # The 'undefined_draws' declaration of one sample column: a scalar applies to
