@@ -495,6 +495,15 @@
   }
   atoms <- .posterior_atoms_get(x, allow_partial = TRUE)
   if(is.null(atoms)) atoms <- .posterior_atoms_new(column_names=columns)
+  if(isTRUE(source$single_fit) && is.null(source$projection_context) &&
+     length(source$model) && is.prior.mixture(source$models[[1L]]$total_prior)){
+    # Row subsetting rebuilds the joint law. The retained total indicators
+    # identify every component, including those absent from this population.
+    states <- .bt_ordered_total_components(source$models[[1L]], source$primitives)
+    atoms$component_probabilities <- tabulate(states$component, nbins = length(states$priors)) / length(states$component)
+    atoms$component_log_probabilities <- NULL
+    atoms$model_probability_declaration <- NULL
+  }
   joint_locations <- do.call(cbind,lapply(projections,`[[`,"atom"))
   joint_rows <- rowSums(is.na(joint_locations))==0
   if(!is.null(population)){

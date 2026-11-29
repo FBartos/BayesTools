@@ -519,11 +519,10 @@
       design,
       column_names = colnames(transformed_samples)
     )
-    # Coefficient atoms that declare only their joint law are the complete
-    # declaration of the factor term: every level cell that is not identically
-    # zero takes the scalar law that the transformed joint law implies.
+    # The projected joint table supplies every remaining scalar law only
+    # when its atoms account for the entire source measure.
     if(!inherits(transformed_atoms, "condition") && is.null(posterior_atoms$marginals) &&
-       !is.null(transformed_atoms$marginals)){
+       !is.null(transformed_atoms$marginals) && sum(posterior_atoms$mass) == 1){
       joint <- transformed_atoms
       joint$marginals <- NULL
       for(i in which(vapply(transformed_atoms$marginals, is.null, logical(1)))){

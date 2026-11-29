@@ -864,6 +864,15 @@ the grid is first built, on its first read, as for every deferred grid;
 ordinates, heights and region probabilities of such inputs keep their own
 route checks (maintainer decision, 2026-11-03).
 
+An expression-valued inclusion hyperparameter leaves the spike-and-slab weight
+unavailable; the monitored indicator still supplies observed states and
+conditional draws. The slab law given inclusion is retained for a continuous
+probability prior whose expression arguments directly name separate primitive
+scalar priors with numeric parameters, when the slab itself is autonomous.
+Opaque dependencies leave the conditional prior law and support unavailable.
+An ordered-total restriction changes its bound total; fitted factor source
+metadata survives restricting a mixture to one member.
+
 `parameter_declared_prior(fit, selection)` returns the declared scalar prior for an
 identity random SD, allocation scale, or raw correlation. A treatment-coded or
 independent factor SD uses the scalar marginal of its catalog source coordinate,

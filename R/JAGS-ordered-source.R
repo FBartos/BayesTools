@@ -329,9 +329,9 @@
     return("its original-scale random SD refusals must identify fitted coordinates of its projection design")
   }
   values <- value$continuous_original_sd
-  if(!is.null(values) && (!is.matrix(values) || !is.numeric(values) || nrow(values) != length(value$model) ||
+  if(!is.null(values) && (!is.matrix(values) || !is.numeric(values) || any(!is.finite(values)) || nrow(values) != length(value$model) ||
      is.null(colnames(values)) || anyDuplicated(colnames(values)) || !all(colnames(values) %in% names(refused)))){
-    return("its certified continuous original-scale SD coordinates must align with the retained draw rows")
+    return("its certified continuous original-scale SD coordinates must be finite and align with the retained draw rows")
   }
   if(!is.null(value$projection_context) && (!is.list(value$projection_context) ||
      !is.matrix(value$projection_context$primitives) || nrow(value$projection_context$primitives)!=nrow(value$primitives))){

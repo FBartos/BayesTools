@@ -74,6 +74,84 @@ test_that("whole factor plots select the continuous rows for each plotted column
   }
 })
 
+test_that("mixed contrast cells preserve membership across structural zeros", {
+
+  data <- expand.grid(f = factor(c("A", "B")), h = factor(c("p", "q")))
+  mixture <- prior_mixture(list(prior_factor("point", list(0), contrast = "treatment"),
+    prior_factor("normal", list(0, 1), contrast = "treatment")), is_null = c(TRUE, FALSE))
+  formula <- JAGS_formula(~ f * h, "mu", data, list(intercept = prior("normal", list(0, 1)),
+    f = prior_factor("mnormal", list(0, 1), contrast = "orthonormal"),
+    h = prior_factor("normal", list(0, 1), contrast = "treatment"), "f:h" = mixture))
+  owner <- JAGS_parameter_names("f:h", "mu")
+  draws <- .generate_prior_sample_matrix(formula$prior_list, 4L, seed = 2)
+  draws[, owner] <- c(0, 0, 1, 1.5)
+  draws[, paste0(owner, "_indicator")] <- c(1, 2, 2, 2)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+    formula$prior_list, list(mu = formula$formula_design))
+  raw <- as_mixed_posteriors(fit, owner)
+  cells <- transform_factor_samples(raw)
+  membership <- c(FALSE, TRUE, TRUE, TRUE)
+  atoms <- posterior_metadata(cells[[owner]], "atoms")
+  expect_null(atoms$continuous_rows)
+  for(i in 1:4){
+    expected <- if(i <= 2L) rep(FALSE, 4L) else membership
+    expect_identical(atoms$marginals[[i]]$continuous_rows, expected)
+  }
+  for(x in list(raw, cells)){
+    plot <- .plot_data_samples.factor(x, owner, 64, NULL, NULL, FALSE)
+    expect_equal(plot$density3$samples, -c(0, 1, 1.5) / sqrt(2))
+    expect_equal(plot$density4$samples,  c(0, 1, 1.5) / sqrt(2))
+    expect_s3_class(plot_posterior(x, owner, plot_type = "ggplot"), "ggplot")
+  }
+  order <- c(4L, 1L, 2L, 2L)
+  subset <- .bt_draws_subset_rows(cells[[owner]], order)
+  expect_identical(posterior_metadata(subset, "atoms")$marginals[[3L]]$continuous_rows, membership[order])
+  # A shared component can make each of two coordinates continuous without
+  # certifying their difference (the coordinates could vary together).
+  shared <- .posterior_atoms_new(matrix(c(0, 0), 1), .25, column_names = c("u", "v"),
+    continuous_rows = membership)
+  projected <- .posterior_atoms_linear_transform(shared, rbind(zero = c(0, 0), u = c(1, 0), diff = c(1, -1)))
+  expect_identical(projected$marginals$u$continuous_rows, membership)
+  expect_null(projected$marginals$diff)
+})
+
+test_that("unscaled factor slopes keep the continuous endpoint rows in both coordinates", {
+
+  data <- expand.grid(f = factor(letters[1:3]), x = c(0, 2, 4, 6))
+  data$x <- 2 * data$x / sd(data$x)
+  mixture <- prior_mixture(list(prior_factor("point", list(0), contrast = "treatment"),
+    prior_factor("uniform", list(0, 1), contrast = "treatment")), is_null = c(TRUE, FALSE))
+  formula <- JAGS_formula(~ f * x, "mu", data, list(intercept = prior("normal", list(0, 1)),
+    f = prior_factor("normal", list(0, 1), contrast = "treatment"),
+    x = prior("normal", list(0, 1)), "f:x" = mixture), formula_scale = TRUE)
+  owner <- JAGS_parameter_names("f:x", "mu")
+  draws <- .generate_prior_sample_matrix(formula$prior_list, 4L, seed = 3)
+  coordinates <- .JAGS_prior_factor_names(owner, formula$prior_list[[owner]])
+  values <- cbind(c(0, 0, .5, .8), c(0, .4, 0, .7))
+  draws[, coordinates] <- values
+  draws[, paste0(owner, "_indicator")] <- c(1, 2, 2, 2)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+    formula$prior_list, list(mu = formula$formula_design))
+  continuous <- c(FALSE, TRUE, TRUE, TRUE)
+  for(original in c(FALSE, TRUE)){
+    raw <- as_mixed_posteriors(fit, owner, transform_scaled = original, n_prior_samples = 128)
+    expected <- values / if(original) sd(data$x) else 1
+    atoms <- posterior_metadata(raw[[owner]], "atoms")
+    expect_identical(atoms$continuous_rows, continuous)
+    for(x in list(raw, transform_factor_samples(raw))){
+      plot <- .plot_data_samples.factor(x, owner, 64, NULL, NULL, FALSE)
+      expect_equal(plot$density1$samples, expected[continuous, 1])
+      expect_equal(plot$density2$samples, expected[continuous, 2])
+    }
+    expect_s3_class(plot_posterior(raw, owner, plot_type = "ggplot"), "ggplot")
+    for(i in 1:2) expect_identical(.posterior_atoms_for_column(atoms, i)$continuous_rows, continuous)
+    order <- c(2L, 4L, 1L, 3L)
+    subset <- .bt_draws_subset_rows(raw[[owner]], order)
+    expect_identical(.posterior_atoms_for_column(posterior_metadata(subset, "atoms"), 1L)$continuous_rows,
+      continuous[order])
+  }
+})
+
 test_that("ordered factor atoms use the eligible total states of each fitted model", {
 
   members <- prior_mixture(list(prior("point", list(0)), prior("bernoulli", list(.3)),
@@ -102,6 +180,9 @@ test_that("ordered factor atoms use the eligible total states of each fitted mod
   expect_equal(plotted$density1$samples, c(1, 1.5))
   # A subset of single-fit draws reconditions on the retained rows.
   subset <- .bt_draws_subset_rows(raw[[two$owner]], c(2L, 3L, 4L))
+  expect_equal(posterior_metadata(subset, "atoms")$component_probabilities, c(0, 1/3, 2/3))
+  shuffled <- .bt_draws_subset_rows(raw[[two$owner]], c(4L, 1L, 4L, 3L))
+  expect_equal(posterior_metadata(shuffled, "atoms")$component_probabilities, c(.25, 0, .75))
   margin <- .posterior_atoms_for_column(posterior_metadata(subset, "atoms"), 1L)
   expect_equal(margin$mass, 1/3)
   expect_identical(margin$continuous_rows, c(FALSE, TRUE, TRUE))
@@ -122,6 +203,7 @@ test_that("ordered factor atoms use the eligible total states of each fitted mod
     expect_identical(source$model, 1L)
     p <- if(condition) c(1, 3)/13 else c(.25, .1875)
     joint <- posterior_metadata(mixed[[a$owner]], "atoms")
+    expect_equal(joint$component_probabilities, if(condition) c(9, 4)/13 else c(.75, .25))
     expect_equal(as.numeric(joint$locations), c(0, 0))
     expect_equal(joint$mass, p[[1L]])
     transformed <- transform_factor_samples(mixed)[[a$owner]]
@@ -231,10 +313,45 @@ test_that("a composite ordered SD keeps its certified atom-free original posteri
   owner <- s$quantities$extraction_key[[1L]]$source_prior
   samples <- as_mixed_posteriors(fit, owner, transform_scaled = TRUE, n_prior_samples = 128L)
   expect_true(posterior_atoms_free(samples[[owner]]))
+  source <- .bt_meta_get(samples[[owner]], "ordered_source")
+  for(value in c(NA_real_, Inf, -Inf)){
+    invalid <- source
+    invalid$continuous_original_sd[1L, 1L] <- value
+    expect_match(.bt_ordered_source_validate(invalid), "must be finite", fixed = TRUE)
+  }
   transformed <- transform_factor_samples(samples)[[owner]]
   expect_equal(as.numeric(transformed[, 2L]), as.numeric(expected))
   data <- .plot_data_samples.factor(samples, owner, 64, NULL, NULL, FALSE)
   expect_equal(data$density1$samples, as.numeric(expected))
   expect_error(posterior_measure_check(samples[[owner]], "prior_density", colnames(samples[[owner]])),
                class = "BayesTools_formula_measure_unavailable")
+})
+
+test_that("a selected ordered SD level checks its own original-scale measure", {
+
+  data <- expand.grid(f = ordered(c("low", "mid", "high"), levels = c("low", "mid", "high")),
+                      x = c(2, 4, 6), id = factor(1:3))
+  ordered <- prior_ordered(prior("uniform", list(0, 2)))
+  compiled <- JAGS_formula(~ 1 + x + diag(1 + f*x | id), "mu", data, formula_scale = TRUE,
+    prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    prior_random = prior_random(id = random_block(sd = prior("gamma", list(2, 2)),
+      terms = list(f = ordered, "f:x" = ordered))))
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 12L, seed = 45)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+    list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+  owners <- names(Filter(is.prior.ordered, compiled$prior_list))
+  owner <- owners[[1L]]
+  raw <- as_mixed_posteriors(fit, owners, transform_scaled = TRUE, n_prior_samples = 64L)
+  # An empty refusal list records a certified original-scale projection, also
+  # for an ordinary continuous total that has no discrete total declaration.
+  slope <- .bt_meta_get(raw[[owners[[2L]]]], "ordered_source")
+  expect_identical(unname(slope$original_sd_refusals), character())
+  expect_false(is.null(.bt_ordered_atom_population_view(slope, diag(nrow(slope$projection_design)))))
+  for(samples in list(raw, transform_factor_samples(raw))){
+    expect_s3_class(plot_posterior(samples, owner, level = "mid", plot_type = "ggplot"), "ggplot")
+    expect_error(plot_posterior(samples, owner, level = "high", plot_type = "ggplot"),
+                 class = "BayesTools_formula_atoms_unavailable")
+    expect_error(plot_posterior(samples, owner, plot_type = "ggplot"),
+                 class = "BayesTools_formula_atoms_unavailable")
+  }
 })

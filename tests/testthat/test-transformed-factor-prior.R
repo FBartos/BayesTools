@@ -40,6 +40,30 @@ test_that("the common fitted curve for equal absolute loadings requires centered
   }
 })
 
+test_that("ordered factor level weights retain their coordinates with a null model in either position", {
+  dat <- expand.grid(f = ordered(c("lo", "mid", "hi"), c("lo", "mid", "hi")), id = factor(1:4))
+  built <- JAGS_formula(~ 1 + (0 + f || id), "mu", dat, list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(id = random_block(sd = prior_ordered(prior("normal", list(0, 1), list(0, Inf))))))
+  owner <- names(Filter(is.prior.ordered, built$prior_list))
+  prior_f <- built$prior_list[[owner]]
+  coords <- .prior_linear_prior_columns(owner, prior_f)
+  design <- attr(prior_f, "factor_design")
+  draws <- .generate_prior_sample_matrix(built$prior_list, 12, seed = 1)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), built$prior_list,
+    list(mu = built$formula_design))
+  absent <- structure(list(), class = "null_model", prior_list = stats::setNames(list(prior("point", list(0))), owner))
+  models <- lapply(list(absent, fit), function(x) list(fit = x, prior_weights = 1, marglik = bridgesampling_object(0)))
+  for(order in list(1:2, 2:1)){
+    mixed <- mix_posteriors(models[order], owner, list(order == 1L), n_samples = 20, seed = 2)
+    projected <- transform_factor_samples(mixed)
+    weights <- .prior_factor_level_weight_matrix(projected[[owner]], owner, samples = projected)
+    expect_identical(colnames(weights), coords)
+    expect_equal(unname(weights), unname(design))
+    expect_equal(unname(as.matrix(projected[[owner]])), unname(as.matrix(mixed[[owner]]) %*% t(design)),
+                 ignore_attr = TRUE)
+  }
+})
+
 test_that("a mixed contrast design projects the actual columns of a treatment coefficient prior", {
   dat <- expand.grid(f = factor(c("A", "B")), h = factor(c("P", "Q", "R")), rep = 1:2)
   orth <- prior_factor("mnormal", list(0, .35), contrast = "orthonormal")

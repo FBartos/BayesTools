@@ -337,6 +337,9 @@
 # expression-valued parameter).
 .bt_prior_has_expression <- function(prior){
 
+  if(is.prior.spike_and_slab(prior) && .bt_prior_has_expression(.get_spike_and_slab_inclusion(prior))){
+    return(TRUE)
+  }
   if(is.prior.ordered(prior)){
     return(.bt_prior_has_expression(prior[["total"]]))
   }

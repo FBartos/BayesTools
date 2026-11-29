@@ -933,17 +933,24 @@ posterior_atoms_free <- function(x){
   }
   # A design row that vanishes identically fixes its image at zero whatever the
   # source law is. The rows come from the persisted design, never from draws.
-  zero_rows <- rowSums(design != 0) == 0L
+  n_sources <- rowSums(design != 0)
+  zero_rows <- n_sources == 0L
+  membership <- atoms$continuous_rows
+  need_marginals <- !is.null(atoms$marginals) || any(zero_rows) ||
+    (!is.null(membership) && any(n_sources == 1L) && any(n_sources > 1L))
   if(is.null(column_names)) column_names <- rownames(design)
-  if(is.null(column_names) && (!is.null(atoms$marginals) || any(zero_rows))) column_names <- paste0("value",seq_len(nrow(design)))
+  if(is.null(column_names) && need_marginals) column_names <- paste0("value",seq_len(nrow(design)))
 
-  marginals <- if(!is.null(atoms$marginals) || any(zero_rows)){
+  marginals <- if(need_marginals){
     stats::setNames(lapply(seq_len(nrow(design)), function(i){
       active <- which(design[i, ] != 0)
-      if(length(active) == 0L) return(.posterior_atoms_new(matrix(0, 1L, 1L), 1, column_names = column_names[[i]]))
-      # a source without scalar marginals declares none for the other rows
-      if(length(active) != 1L || is.null(atoms$marginals)) return(NULL)
-      marginal <- atoms$marginals[[active]]
+      if(length(active) == 0L) return(.posterior_atoms_new(matrix(0, 1L, 1L), 1, column_names = column_names[[i]],
+        continuous_rows = if(!is.null(membership)) rep(FALSE, length(membership))))
+      # A common membership mask certifies the continuous rows for each
+      # coordinate. A joint atom table alone cannot certify its marginals.
+      if(length(active) != 1L || (is.null(atoms$marginals) && is.null(membership) &&
+         ncol(atoms$locations) > 1L)) return(NULL)
+      marginal <- .posterior_atoms_for_column(atoms, active)
       if(is.null(marginal)) return(NULL)
       .posterior_atoms_new(marginal$locations * design[i, active], marginal$mass,
         column_names = column_names[[i]], source = paste0(marginal$source, ":linear_transform"),
@@ -964,7 +971,7 @@ posterior_atoms_free <- function(x){
     column_names = column_names,
     source = paste0(atoms$source, ":linear_transform"),
     declared = TRUE,
-    continuous_rows = if(all(rowSums(design != 0) == 1L)) atoms$continuous_rows,
+    continuous_rows = if(all(n_sources == 1L)) membership,
     component_probabilities = atoms$component_probabilities,
     component_log_probabilities = atoms$component_log_probabilities,
     model_probability_declaration = atoms$model_probability_declaration,
@@ -1645,6 +1652,10 @@ posterior_atoms_free <- function(x){
     }
   }
   atoms$marginals <- marginals
+  masks <- lapply(marginals, `[[`, "continuous_rows")
+  if(length(masks) && !is.null(masks[[1L]]) && all(vapply(masks, identical, logical(1), masks[[1L]]))){
+    atoms$continuous_rows <- masks[[1L]]
+  }
   atoms <- .posterior_atoms_from_attribute(atoms)
   if(!is.null(unavailable)){
     .bt_meta_validate("measure_unavailable", unavailable)

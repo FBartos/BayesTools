@@ -586,8 +586,9 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
   names(prior_variable) <- paste0(parameter_name, "_variable")
   init <- .JAGS_get_inits.fun(prior_variable)
 
-  if(!is.prior.point(.get_spike_and_slab_inclusion(prior))){
-    init[[paste0(parameter_name, "_inclusion")]] <- rng(.get_spike_and_slab_inclusion(prior), 1)
+  inclusion <- .get_spike_and_slab_inclusion(prior)
+  if(!is.prior.point(inclusion) && !.is_prior_expression(inclusion)){
+    init[[paste0(parameter_name, "_inclusion")]] <- rng(inclusion, 1)
   }
 
 

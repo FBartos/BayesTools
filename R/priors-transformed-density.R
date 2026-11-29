@@ -227,7 +227,10 @@
 #' For \code{plot_type = "base"}, \code{plot_transformed_prior()} invisibly returns base-plot metadata.
 #' For \code{plot_type = "ggplot"}, returns a \code{ggplot} object. Returns
 #' \code{NULL} when the requested parameter is an identity transform and no
-#' output transformation was requested. A parameter without a prior in
+#' output transformation was requested. An unchanged multi-coordinate
+#' non-centered factor also returns \code{NULL} with \code{factor_levels = TRUE}:
+#' the caller plots its declared prior, including any output transformation.
+#' A parameter without a prior in
 #' \code{prior_list} stops with an error. A prior density that is unavailable
 #' stops with an error of class \code{BayesTools_formula_measure_unavailable};
 #' in particular, the standard deviation of a random-effect block with a scaled
@@ -249,9 +252,15 @@ plot_transformed_prior <- function(prior_list, column_names, formula_scale = NUL
   plot_type <- match.arg(plot_type)
   .check_transformation_input(transformation, transformation_arguments, transformation_settings)
 
+  # An unchanged whole term with no level-deviation projection still uses
+  # its declared prior renderer, which applies any output-axis transformation.
+  owner <- if(isTRUE(factor_levels)) prior_list[[parameter]]
+  declared_factor_plot <- .bt_prior_is_factor_family(owner) &&
+    is.null(.factor_display_centered_contrast(owner)) &&
+    length(.prior_linear_prior_columns(parameter, owner)) > 1L
   law <- transformed_prior_density(
     prior_list, column_names, formula_scale, parameter,
-    omit_identity = is.null(transformation), factor_levels = factor_levels
+    omit_identity = is.null(transformation) || declared_factor_plot, factor_levels = factor_levels
   )
   if(is.null(law)) return(NULL)
 
@@ -411,6 +420,15 @@ print.factor_prior_densities <- function(x, ...){
     metadata <- .add_factor_metadata_from_named_objects(metadata)
   }
 
+  # A null model contributes a scalar point to the model mixture. The
+  # factor owner supplies the columns of the fitted coefficient design.
+  prior <- attr(metadata, "prior_list", exact = TRUE)
+  if(!is.null(prior) && !is.prior(prior)){
+    factors <- Filter(.bt_prior_is_factor_family, prior)
+    prior <- if(length(factors)) factors[[1L]]
+  }
+  prior_columns <- if(is.prior(prior)) .prior_linear_prior_columns(parameter, prior)
+
   if(!is.null(.factor_display_centered_contrast(metadata)) ||
      inherits(metadata, "mixed_posteriors.treatment_transformed") ||
      inherits(metadata, "mixed_posteriors.ordered_transformed")){
@@ -431,16 +449,6 @@ print.factor_prior_densities <- function(x, ...){
       ),
       style = "selector"
     )
-    prior <- attr(metadata, "prior_list")
-    if(!is.null(prior) && !is.prior(prior)){
-      prior_candidates <- prior[vapply(prior, is.prior, logical(1))]
-      prior <- if(length(prior_candidates) > 0) prior_candidates[[1]] else NULL
-    }
-    prior_columns <- if(!is.null(prior) && is.prior(prior)){
-      .prior_linear_prior_columns(parameter, prior)
-    }else{
-      NULL
-    }
     colnames(weights) <- if(length(prior_columns) == ncol(weights)){
       prior_columns
     }else{
@@ -452,16 +460,6 @@ print.factor_prior_densities <- function(x, ...){
   raw_columns <- colnames(as.matrix(sample_metadata))
   weights <- diag(length(raw_columns))
   rownames(weights) <- raw_columns
-  prior <- attr(metadata, "prior_list")
-  if(!is.null(prior) && !is.prior(prior)){
-    prior_candidates <- prior[vapply(prior, is.prior, logical(1))]
-    prior <- if(length(prior_candidates) > 0) prior_candidates[[1]] else NULL
-  }
-  prior_columns <- if(!is.null(prior) && is.prior(prior)){
-    .prior_linear_prior_columns(parameter, prior)
-  }else{
-    NULL
-  }
   colnames(weights) <- if(length(prior_columns) == ncol(weights)){
     prior_columns
   }else{

@@ -94,7 +94,10 @@ attributes as in \code{\link[=JAGS_formula_prior_density]{JAGS_formula_prior_den
 For \code{plot_type = "base"}, \code{plot_transformed_prior()} invisibly returns base-plot metadata.
 For \code{plot_type = "ggplot"}, returns a \code{ggplot} object. Returns
 \code{NULL} when the requested parameter is an identity transform and no
-output transformation was requested. A parameter without a prior in
+output transformation was requested. An unchanged multi-coordinate
+non-centered factor also returns \code{NULL} with \code{factor_levels = TRUE}:
+the caller plots its declared prior, including any output transformation.
+A parameter without a prior in
 \code{prior_list} stops with an error. A prior density that is unavailable
 stops with an error of class \code{BayesTools_formula_measure_unavailable};
 in particular, the standard deviation of a random-effect block with a scaled

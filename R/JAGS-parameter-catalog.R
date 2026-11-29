@@ -971,15 +971,15 @@ parameter_prior_density.BayesTools_fit <- function(
     conditioned <- .bt_parameter_point_conditioned_fit(
       object, point_plan, quantity$canonical_name
     )
+    if(is.null(conditioned)) return(NULL)
   }
   if(key$type %in% c("coordinate", "factor_level")){
     out <- .bt_parameter_prior_density_coordinates(
-      object = object,
+      object = if(is.null(conditioned)) object else conditioned,
       quantity = quantity,
       key = key,
       n_grid = n_grid,
-      tail_prob = tail_prob,
-      conditional = point_plan$owner
+      tail_prob = tail_prob
     )
     if(!is.null(out)){
       attr(out, "parameter_prior_density") <- c(
@@ -1435,7 +1435,7 @@ parameter_prior_density.BayesTools_fit <- function(
 
 .bt_parameter_prior_density_inclusion_probability <- function(prior_object){
 
-  if(is.null(prior_object) || !is.prior(prior_object)){
+  if(is.null(prior_object) || !is.prior(prior_object) || .is_prior_expression(prior_object)){
     return(NA_real_)
   }
   probability <- mean(prior_object)

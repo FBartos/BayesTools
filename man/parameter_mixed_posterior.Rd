@@ -46,7 +46,12 @@ restricted to the event and renormalized (point masses inside the event,
 for example a variance proportion of one, keep their renormalized masses).
 A mixture alternative can include point, Bernoulli, and continuous members.
 Its conditional draws and prior retain the atoms of the included members
-on the selected scale. The declared \code{condition} names the gates
+on the selected scale. A JAGS expression in the prior for an inclusion
+probability leaves its marginal weight unavailable. The monitored
+indicator still selects the conditional draws. A numeric slab retains
+its conditional prior when the continuous inclusion prior depends only on
+separately declared numeric scalar priors; an unverified dependence
+leaves the conditional prior law unavailable. The declared \code{condition} names the gates
 (the component indicator) of the event, and the declared \code{support} is
 that of the event: the catalog support under the restricted prior for a
 point-component quantity, and the catalog support without the points the

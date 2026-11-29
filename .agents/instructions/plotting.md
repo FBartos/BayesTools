@@ -51,6 +51,11 @@ declares `{0, mass 1}` for every row of its persisted design that is
 identically zero, also when the source declares no scalar marginals, so such
 level cells are drawn as spikes at zero; the design decides, never the draws. A usable
 independently certified scalar law takes precedence over a joint-law refusal.
+An identically zero cell has no continuous draws. A cell rescaling one
+coefficient keeps its declared continuous rows, including draws tied with an
+atom in another mixture component. For an original-scale formula coefficient,
+the fitted component and the scalar atom certificate of its transformation
+identify these rows. A multi-coordinate cell needs its own scalar certificate.
 Point layers check transformation images before emitting locations and masses.
 Finite-source saturation or nonfinite images stop with
 `BayesTools_transformation_image_unavailable` (parent `BayesTools_transformation`,

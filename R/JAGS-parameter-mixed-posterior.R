@@ -110,7 +110,12 @@
 #'   for example a variance proportion of one, keep their renormalized masses).
 #'   A mixture alternative can include point, Bernoulli, and continuous members.
 #'   Its conditional draws and prior retain the atoms of the included members
-#'   on the selected scale. The declared `condition` names the gates
+#'   on the selected scale. A JAGS expression in the prior for an inclusion
+#'   probability leaves its marginal weight unavailable. The monitored
+#'   indicator still selects the conditional draws. A numeric slab retains
+#'   its conditional prior when the continuous inclusion prior depends only on
+#'   separately declared numeric scalar priors; an unverified dependence
+#'   leaves the conditional prior law unavailable. The declared `condition` names the gates
 #'   (the component indicator) of the event, and the declared `support` is
 #'   that of the event: the catalog support under the restricted prior for a
 #'   point-component quantity, and the catalog support without the points the
@@ -299,10 +304,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       owner <- priors[[plan$owner]]
       if(identical(plan$origin, "ordered_total")) owner <- owner$total
       members <- unclass(owner)[positive]
-      priors[[plan$owner]] <- if(length(members) == 1L) members[[1L]] else
-        .prior_density_copy_parent_attributes(prior_mixture(members,
-          components = attr(owner, "components", exact = TRUE)[positive]), owner)
-      attr(fit, "prior_list") <- priors
+      retained <- if(length(members) == 1L) members[[1L]] else
+        prior_mixture(members, components = attr(owner, "components", exact = TRUE)[positive])
+      fit <- .bt_parameter_with_restricted_source(fit, plan, retained)
     }
     law <- .bt_parameter_prior_density_quantity(fit, selection,
       n_grid = .prior_linear_density_default_grid(), tail_prob = .prior_linear_density_tail_prob())
@@ -510,6 +514,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # that filtering, using the ordinary marginal producer's existing machinery.
 .bt_parameter_mixed_posterior_components <- function(fit, quantity, sources, keep, plan = NULL){
 
+  if(isFALSE(plan$independent_expression_inclusion)) return(NULL)
   key <- quantity$extraction_key[[1L]]
   if(isTRUE(plan$scalar)){
     return(.bt_scalar_mixture_components(plan$prior, plan$indicator, sources, keep, plan$transform))
@@ -1372,12 +1377,19 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   if(mixture && !indicator_known && is.null(event$reason)){
     event$reason <- "the component indicator of its prior is not monitored"
   }
+  independent_expression_inclusion <- if(is.prior.spike_and_slab(prior)){
+    inclusion <- .get_spike_and_slab_inclusion(prior)
+    if(.is_prior_expression(inclusion)){
+      .bt_parameter_independent_inclusion(fit, prior, inclusion)
+    }
+  }
 
   list(
     kind        = "point",
     origin      = if(random && source$ordered_total) "ordered_total" else "prior",
     owner       = owner,
     prior       = prior,
+    independent_expression_inclusion = independent_expression_inclusion,
     locations   = locations,
     prior_probabilities = if(mixture) .bt_prior_component_probabilities(prior) else 1,
     indicator   = if(mixture && indicator_known) indicator,
@@ -1395,6 +1407,23 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     event_gates = if(mixture && indicator_known && is.null(event$reason)) indicator else character(),
     event_rule  = "AND"
   )
+}
+
+# A continuous probability prior on [0,1] gives a positive inclusion chance.
+# Its unknown marginal probability cancels given inclusion when its symbolic
+# parameters are separate, declared primitive priors and the slab is autonomous.
+.bt_parameter_independent_inclusion <- function(fit, prior, inclusion){
+
+  if(is.prior.point(inclusion) || is.prior.discrete(inclusion) ||
+     .bt_prior_has_expression(.get_spike_and_slab_variable(prior))) return(FALSE)
+  priors <- attr(fit, "prior_list", exact = TRUE)
+  for(parameter in Filter(is.expression, inclusion$parameters)){
+    if(length(parameter) != 1L || !is.symbol(parameter[[1L]])) return(FALSE)
+    hyperprior <- priors[[as.character(parameter[[1L]])]]
+    if(!is.prior.simple(hyperprior) || is.prior.factor(hyperprior) ||
+       is.prior.regularized_term(hyperprior) || .bt_prior_has_expression(hyperprior)) return(FALSE)
+  }
+  TRUE
 }
 
 # The inclusion event of a mixture or spike-and-slab prior with point
@@ -1472,14 +1501,16 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # density of the quantity within the event, as for any prior of that kind.
 .bt_parameter_point_conditioned_fit <- function(fit, plan, name){
 
+  if(isFALSE(plan$independent_expression_inclusion)) return(NULL)
   prior_list <- attr(fit, "prior_list", exact = TRUE)
+  owner <- prior_list[[plan$owner]]
   if(identical(plan$origin, "ordered_total")){
-    # Only this SD's scalar law and support are evaluated on the transient fit.
-    # Its sole coefficient is exactly the total, conditioned on that total's
-    # own indicator. Preserve the conditional relative weights of its slabs.
-    prior_list[[plan$owner]] <- .bt_ordered_total_conditioned(prior_list, plan$owner, name)
-    attr(fit, "prior_list") <- prior_list
-    return(fit)
+    total <- if(isTRUE(plan$independent_expression_inclusion)) .get_spike_and_slab_variable(owner$total) else
+      .bt_ordered_total_conditioned(prior_list, plan$owner, name)
+    return(.bt_parameter_with_restricted_source(fit, plan, total))
+  }
+  if(isTRUE(plan$independent_expression_inclusion)){
+    return(.bt_parameter_with_restricted_source(fit, plan, .get_spike_and_slab_variable(owner)))
   }
   options <- .condition_event_model_options(
     prior_list,
@@ -1493,16 +1524,24 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       call. = FALSE
     )
   }
-  prior_list[[plan$owner]] <- if(length(restricted) == 1L){
+  prior <- if(length(restricted) == 1L){
     restricted[[1L]]
   }else{
-    .prior_density_copy_parent_attributes(
-      prior_mixture(restricted, is_null = rep(FALSE, length(restricted))),
-      prior_list[[plan$owner]]
-    )
+    prior_mixture(restricted, is_null = rep(FALSE, length(restricted)))
   }
-  attr(fit, "prior_list") <- prior_list
+  .bt_parameter_with_restricted_source(fit, plan, prior)
+}
 
+# Retain the owner's fitted coordinate binding when selecting a subset of its
+# mixture. For an ordered SD this changes the total inside the ordered source.
+.bt_parameter_with_restricted_source <- function(fit, plan, prior){
+
+  priors <- attr(fit, "prior_list", exact = TRUE)
+  owner <- priors[[plan$owner]]
+  ordered <- identical(plan$origin, "ordered_total")
+  prior <- .prior_density_copy_parent_attributes(prior, if(ordered) owner$total else owner)
+  priors[[plan$owner]] <- if(ordered) .bt_ordered_localize_total(owner, prior) else prior
+  attr(fit, "prior_list") <- priors
   fit
 }
 
@@ -1546,8 +1585,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # point of the point components and so misdeclare the support of the draws.
 .bt_parameter_point_conditioned_support <- function(fit, plan, quantity){
 
+  restricted <- .bt_parameter_point_conditioned_fit(fit, plan, quantity$canonical_name)
+  if(is.null(restricted)) return(NULL)
   .bt_parameter_catalog_quantity_support(
-    object   = .bt_parameter_point_conditioned_fit(fit, plan, quantity$canonical_name),
+    object   = restricted,
     quantity = quantity
   )
 }

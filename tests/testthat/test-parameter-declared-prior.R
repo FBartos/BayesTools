@@ -559,3 +559,68 @@ test_that("prior gate atoms require every positive-mass point location", {
   selection <- parameter_catalog_resolve(parameter_catalog(fit), "theta")
   expect_equal(parameter_gate_states(fit, selection)$prior_atoms, data.frame(x = c(0, 1), mass = c(.85, .15)))
 })
+
+test_that("expression-valued inclusion weights leave monitored spike and slab states available", {
+
+  a <- prior("uniform", list(1, 2))
+  raw <- cbind(theta = c(0, 1, 0, 0), theta_indicator = c(0, 1, 1, 0),
+    theta_variable = c(1, 1, 0, 1), a = c(1.1, 1.4, 1.7, 1.9))
+  for(dependent in c(FALSE, TRUE)){
+    shape <- if(dependent) expression(exp(theta_variable)) else expression(a)
+    mix <- prior_spike_and_slab(prior("bernoulli", list(.3)), prior("beta", list(shape, 1)))
+    inits <- JAGS_get_inits(list(theta = mix, a = a), chains = 1, seed = 1)[[1L]]
+    expect_false("theta_inclusion" %in% names(inits))
+    expect_true(all(c("a", "theta_variable") %in% names(inits)))
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(raw)), list(theta = mix, a = a))
+    selection <- parameter_catalog_resolve(parameter_catalog(fit), "theta")
+    gates <- parameter_gate_states(fit, selection)
+    expect_null(gates$prior_atoms)
+    expect_true(gates$known)
+    expect_equal(gates$atom, raw[, "theta"])
+    expect_identical(gates$event, raw[, "theta_indicator"] == 1)
+    mixed <- parameter_mixed_posterior(fit, selection)
+    expect_null(posterior_metadata(mixed, "prior_density"))
+    expect_equal(posterior_metadata(mixed, "atoms")$mass, c(.75, .25))
+    conditional <- parameter_mixed_posterior(fit, selection, conditional = TRUE)
+    expect_equal(as.numeric(conditional), c(1, 0))
+    expect_equal(posterior_metadata(conditional, "atoms")$mass, c(.5, .5))
+    law <- posterior_metadata(conditional, "prior_density")
+    if(dependent){
+      expect_null(law)
+      expect_null(posterior_metadata(conditional, "support"))
+    }else{
+      expect_equal(law$points, data.frame(x = 0:1, p = c(.7, .3)))
+    }
+  }
+})
+
+test_that("positive-weight restrictions retain the ordered owner and factor design", {
+
+  for(single in c(FALSE, TRUE)){
+    members <- list(.set_prior_model_weight(prior("point", list(.5)), 0),
+      prior("bernoulli", list(.3), prior_weights = 3))
+    if(!single) members <- c(members, list(prior("point", list(0))))
+    mix <- prior_mixture(members, is_null = seq_along(members) != 2L)
+    for(ordered in c(FALSE, TRUE)){
+      fit <- if(ordered) .declared_ordered_sd_fixture(mix)$fit else .declared_factor_sd_fit(mix, "treatment")
+      selection <- parameter_catalog_resolve(parameter_catalog(fit), if(ordered) "(mu) var(f)" else "(mu) var(f[c])")
+      q <- selection$quantities
+      plan <- .bt_parameter_gate_plan(fit, q)
+      original <- attr(fit, "prior_list")[[plan$owner]]
+      restricted <- .bt_parameter_point_conditioned_fit(fit, plan, q$canonical_name)
+      owner <- attr(restricted, "prior_list")[[plan$owner]]
+      if(ordered){
+        expect_true(is.prior.ordered(owner))
+        expect_equal(.bt_ordered_spec(plan$owner, owner)$coefficient_names,
+          .bt_ordered_spec(plan$owner, original)$coefficient_names)
+      }else{
+        expect_true(is.prior.factor(owner))
+        expect_identical(attr(owner, "factor_design"), attr(original, "factor_design"))
+      }
+      masses <- if(single) c(.7, .3) else c(.775, .225)
+      expect_equal(parameter_gate_states(fit, selection)$prior_atoms, data.frame(x = 0:1, mass = masses))
+      law <- posterior_metadata(parameter_mixed_posterior(fit, selection, conditional = TRUE), "prior_density")
+      expect_equal(law$points, data.frame(x = 0:1, p = c(.7, .3)))
+    }
+  }
+})

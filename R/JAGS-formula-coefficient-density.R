@@ -1890,6 +1890,7 @@ JAGS_formula_prior_density <- function(
   component_keys <- list()
   n_rows <- if(is.null(coefficient)) nrow(data) else 1L
   component_index <- rep(NA_integer_, nrow(state$values) * n_rows)
+  continuous_rows <- rep(NA, length(component_index))
   for(model in seq_along(state$models)){
     record <- state$models[[model]]
     output_transform <- NULL
@@ -2094,6 +2095,7 @@ JAGS_formula_prior_density <- function(
     supports <- list()
     for(component in which(plan$probabilities > 0)){
       this_component_supports <- list()
+      row_continuous <- rep(NA, nrow(weights))
       component_priors <- record$prior_list
       for(owner in colnames(plan$components)) component_priors[[owner]] <- .posterior_atoms_component_prior(
         component_priors[[owner]], plan$components[component, owner], FALSE,
@@ -2134,6 +2136,7 @@ JAGS_formula_prior_density <- function(
         }
         if(component_R2_rows[[row]]){
           continuous <- TRUE
+          row_continuous[[row]] <- TRUE
           supports[[length(supports) + 1L]] <- R2_support
           this_component_supports[[length(this_component_supports) + 1L]] <- R2_support
           next
@@ -2146,8 +2149,12 @@ JAGS_formula_prior_density <- function(
         }
         certificate <- .bt_formula_route_atom_certificate(route)
         if(identical(certificate$type, "unavailable")) atoms_available <- FALSE
-        if(identical(certificate$type, "atom_free")) continuous <- TRUE
+        if(identical(certificate$type, "atom_free")){
+          continuous <- TRUE
+          row_continuous[[row]] <- TRUE
+        }
         if(identical(certificate$type, "point")){
+          row_continuous[[row]] <- FALSE
           locations <- c(locations, certificate$location)
           masses <- c(masses, state$posterior_model_probabilities[[model]] * plan$probabilities[[component]] / nrow(weights))
           log_masses <- c(log_masses, state$posterior_log_model_probabilities[[model]] +
@@ -2173,6 +2180,7 @@ JAGS_formula_prior_density <- function(
       if(length(selected)){
         output_rows <- unlist(lapply(selected, function(row) (row - 1L) * n_rows + seq_len(n_rows)), use.names = FALSE)
         component_index[output_rows] <- global_component
+        continuous_rows[output_rows] <- rep(row_continuous, length(selected))
       }
     }
     model_atoms[[model]] <- data.frame(x = locations, mass = masses, log_mass = log_masses)
@@ -2217,6 +2225,7 @@ JAGS_formula_prior_density <- function(
     }else{
       atoms <- .posterior_atoms_new(locations = matrix(points$x, ncol = 1L), mass = points$mass,
         column_names = column, source = "formula_joint_component_frequencies",
+        continuous_rows = if(length(points$mass) && continuous && !anyNA(continuous_rows)) continuous_rows,
         component_probabilities = posterior_pair$probabilities,
         component_log_probabilities = posterior_pair$logs, model_probability_declaration = posterior_pair$declaration)
       marginal <- .posterior_atoms_set(marginal, atoms)
