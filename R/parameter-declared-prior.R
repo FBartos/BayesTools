@@ -21,6 +21,11 @@
 #' @export
 parameter_declared_prior <- function(object, selection, source = FALSE){
 
+  .bt_random_selection_source(object, selection, source)$prior
+}
+
+.bt_random_selection_source <- function(object, selection, source = TRUE){
+
   if(!inherits(object, "BayesTools_fit")){
     stop("'object' must be a BayesTools fit.", call. = FALSE)
   }
@@ -42,7 +47,23 @@ parameter_declared_prior <- function(object, selection, source = FALSE){
     if(!identity && !unchanged_sd) return(NULL)
   }
 
-  .bt_random_scalar_source_prior(object, key)
+  .bt_random_scalar_source(object, key)
+}
+
+# A random quantity with one scalar source coordinate. For a factor SD the
+# prior and value describe one coefficient, while the indicator belongs to
+# the whole factor. For a unit ordered increment both belong to its total.
+.bt_random_scalar_source <- function(object, key){
+
+  prior <- .bt_random_scalar_source_prior(object, key)
+  if(is.null(prior)) return(NULL)
+  owner <- key$source_prior
+  ordered <- is.prior.ordered(attr(object, "prior_list", exact = TRUE)[[owner]])
+  node <- if(ordered) .prior_ordered_total_name(owner) else owner
+  list(prior = prior, owner = owner,
+       coordinate = if(ordered) node else key$source_parameter,
+       indicator = if(is.prior.mixture(prior)) paste0(node, "_indicator"),
+       ordered_total = ordered)
 }
 
 .bt_random_scalar_source_prior <- function(object, key){

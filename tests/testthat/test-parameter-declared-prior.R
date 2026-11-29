@@ -17,6 +17,22 @@ skip_if_not_test_profile("unit")
     prior_list = result$prior_list, formula_design = list(mu = result$formula_design))
 }
 
+test_that("factor SD diagnostic selections share the term's component indicator", {
+
+  mixture <- prior_mixture(list(prior("point", list(0)), prior("uniform", list(1, 2))),
+                           is_null = c(TRUE, FALSE))
+  fit <- .declared_factor_sd_fit(mixture, "independent")
+  catalog <- parameter_catalog(fit)
+  owner <- names(Filter(is.prior.mixture, attr(fit, "prior_list")))
+  expect_length(owner, 1L)
+  for(label in c("sd(f[a])", "sd(f[b])", "var(f[b])")){
+    selected <- parameter_catalog_resolve(catalog, paste("(mu)", label))
+    expect_identical(parameter_diagnostic_owner(fit, selected), owner)
+  }
+  intercept <- parameter_catalog_resolve(catalog, "(mu) sd(intercept)")
+  expect_null(parameter_diagnostic_owner(fit, intercept))
+})
+
 test_that("individual random factor SDs expose their scalar prior and variance law", {
 
   for(contrast in c("treatment", "independent")){
@@ -280,11 +296,12 @@ test_that("Bernoulli ordered SD totals declare their observed discrete branch an
       }
     }
   }
-  # A binary alternative is atomic. The point-plan condition requires a
-  # continuous alternative, as it does for a scalar point alternative.
+  # The declared alternative is now the binary component.
   fit <- .declared_ordered_sd_fixture(prior_mixture(list(binary, slab), is_null = c(FALSE, TRUE)))$fit
   selection <- parameter_catalog_resolve(parameter_catalog(fit), "(mu) sd(f)")
-  expect_error(parameter_mixed_posterior(fit, selection, conditional = TRUE), "not continuous")
+  binary_posterior <- parameter_mixed_posterior(fit, selection, conditional = TRUE)
+  expect_true(all(binary_posterior %in% 0:1))
+  expect_equal(posterior_metadata(binary_posterior, "prior_density")$points, data.frame(x = 0:1, p = c(.7, .3)))
   fit <- .declared_ordered_sd_fixture(mixture, omit_indicator = TRUE)$fit
   selection <- parameter_catalog_resolve(parameter_catalog(fit), "(mu) sd(f)")
   expect_false(parameter_gate_states(fit, selection)$known)
@@ -292,9 +309,154 @@ test_that("Bernoulli ordered SD totals declare their observed discrete branch an
   for(total in list(binary, mixture)){
     fit <- .declared_ordered_sd_fixture(total, omit_total = TRUE)$fit
     selection <- parameter_catalog_resolve(parameter_catalog(fit), "(mu) sd(f)")
-    expect_false(parameter_gate_states(fit, selection)$known)
-    reason <- if(is.prior.mixture(total)) "ordered total coordinate 'mu__xREx__id_f_ordered_total' is not monitored" else "no inclusion gate"
-    expect_error(parameter_mixed_posterior(fit, selection, conditional = TRUE), reason, fixed = TRUE)
+    states <- parameter_gate_states(fit, selection)
+    expect_false(states$known)
+    if(is.prior.mixture(total)){
+      # The indicator identifies every included row even when the excluded
+      # Bernoulli branch's atom locations are unavailable.
+      included <- as.matrix(coda::as.mcmc.list(fit))[, "mu__xREx__id_f_ordered_total_indicator"] == 2
+      expect_identical(states$event, unname(included))
+      expect_identical(states$continuous, unname(ifelse(included, TRUE, NA)))
+      conditional <- parameter_mixed_posterior(fit, selection, conditional = TRUE)
+      expect_equal(length(conditional), sum(included))
+      expect_length(posterior_metadata(conditional, "atoms")$mass, 0)
+    }else{
+      expect_null(states$event)
+      expect_error(parameter_mixed_posterior(fit, selection, conditional = TRUE), "no inclusion gate")
+    }
+  }
+})
+
+test_that("a selected factor SD uses its shared branch and that level's Bernoulli value", {
+
+  mixture <- prior_mixture(list(prior("point", list(0)), prior("bernoulli", list(.3)),
+    prior("uniform", list(1, 2))), is_null = c(TRUE, TRUE, FALSE))
+  for(contrast in c("treatment", "independent")){
+    fit <- .declared_factor_sd_fit(mixture, contrast)
+    catalog <- parameter_catalog(fit)
+    draws <- as.matrix(coda::as.mcmc.list(fit))
+    for(label in c("(mu) sd(f[b])", "(mu) var(f[c])")){
+      selection <- parameter_catalog_resolve(catalog, label)
+      key <- selection$quantities$extraction_key[[1L]]
+      component <- draws[, paste0(key$source_prior, "_indicator")]
+      expected <- ifelse(component == 1, 0, ifelse(component == 2, draws[, key$source_parameter], NA_real_))
+      states <- parameter_gate_states(fit, selection)
+      expect_true(states$known)
+      expect_equal(states$prior_atoms, data.frame(x = c(0, 1), mass = c(1.7, .3) / 3))
+      expect_equal(states$atom, expected)
+      expect_equal(states$continuous, component == 3)
+      expect_equal(states$event, component == 3)
+      mixed <- parameter_mixed_posterior(fit, selection)
+      expect_equal(posterior_metadata(mixed, "atoms")$mass,
+        c(mean(expected %in% 0), mean(expected %in% 1)))
+      expect_equal(.posterior_components_get(mixed)$index, component)
+      conditional <- parameter_mixed_posterior(fit, selection, conditional = TRUE)
+      power <- if(selection$quantities$quantity == "var") 2 else 1
+      expect_equal(as.numeric(conditional), draws[component == 3, key$source_parameter]^power)
+      # The continuous member stays continuous at the shared endpoint.
+      supplied <- draws[1:3, , drop = FALSE]
+      supplied[, paste0(key$source_prior, "_indicator")] <- 1:3
+      supplied[, key$source_parameter] <- c(0, 1, 1)
+      expect_equal(parameter_gate_states(fit, selection, draws = supplied)$atom, c(0, 1, NA))
+    }
+  }
+})
+
+test_that("direct and ordered declarations have identical mixture supports and boundary Bayes factors", {
+
+  prior <- prior_mixture(list(prior("point", list(0)), prior("uniform", list(1, 2)),
+    prior("uniform", list(3, 4))), is_null = c(TRUE, FALSE, FALSE))
+  data <- data.frame(f = ordered(rep(c("low", "high"), 4), levels = c("low", "high")),
+                     id = factor(rep(1:4, each = 2)))
+  n <- 256L
+  q <- (seq_len(n) - .5) / n
+  values <- as.numeric(rbind(0*q, 1+q, 3+q))
+  component <- rep(1:3, n)
+  for(ordered in c(FALSE, TRUE)){
+    formula <- if(ordered) ~1 + (0 + f || id) else ~1 + (1 | id)
+    spec <- if(ordered) prior_ordered(prior, allocation = 1) else prior
+    compiled <- JAGS_formula(formula, "mu", data, list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(id = random_block(sd = spec)))
+    owner <- compiled$formula_design$random_effects[[1L]]$sd_parameter_names
+    source <- if(ordered) prior_ordered_total_name(owner) else owner
+    draws <- .generate_prior_sample_matrix(compiled$prior_list, length(values), seed = 13)
+    draws[,owner] <- draws[,source] <- values
+    draws[,paste0(source, "_indicator")] <- component
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+      formula_design = list(mu = compiled$formula_design))
+    label <- if(ordered) "(mu) sd(f)" else "(mu) sd(intercept)"
+    selection <- parameter_catalog_resolve(parameter_catalog(fit), label)
+    expect_equal(parameter_gate_states(fit, selection)$event, component > 1)
+    for(cond in c(FALSE, TRUE)){
+      mixed <- parameter_mixed_posterior(fit, selection, conditional = cond)
+      branches <- .posterior_components_get(mixed)
+      expect_equal(branches$index, if(cond) component[component > 1] else component)
+      expect_equal(lapply(branches$supports, `[[`, "bounds"), list(c(0, 0), c(1, 2), c(3, 4)))
+      bf <- hypothesis_BF(fit, paste(label, "= 1.001"), conditional = cond, density_method = "KDE", seed = 13)
+      expect_equal(exp(unname(attr(bf, "raw_log_BF"))), 1, tolerance = .01)
+    }
+  }
+})
+
+test_that("raw coordinate and factor-cell gates distinguish discrete and continuous branches", {
+
+  for(factor in c(FALSE, TRUE)){
+    member <- if(factor) function(distribution, parameters) {
+      prior_factor(distribution, parameters, contrast = "independent")
+    } else prior
+    mix <- prior_mixture(list(member("point", list(0)), member("bernoulli", list(.3)),
+      member("uniform", list(1, 2))), is_null = c(TRUE, TRUE, FALSE))
+    if(factor) mix <- prior_factor_levels(mix, c("a", "b", "c"))
+    draws <- .generate_prior_sample_matrix(list(theta = mix), 100, seed = 5)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), list(theta = mix))
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), if(factor) "theta[b]" else "theta")
+    coordinate <- if(factor) "theta[2]" else "theta"
+    state <- parameter_gate_states(fit, selected)
+    branch <- draws[, "theta_indicator"]
+    expect_equal(state$atom, ifelse(branch == 1, 0, ifelse(branch == 2, draws[,coordinate], NA_real_)))
+    expect_equal(state$event, branch == 3)
+    expect_equal(state$prior_atoms, data.frame(x = c(0,1), mass = c(1.7,.3)/3))
+    partial <- parameter_gate_states(fit, selected, draws = draws[, "theta_indicator", drop = FALSE])
+    expect_false(partial$known)
+    expect_equal(partial$continuous, ifelse(branch == 2, NA, branch == 3))
+    expect_equal(partial$event, branch == 3)
+    conditional <- parameter_mixed_posterior(fit, selected, conditional = TRUE)
+    expect_equal(as.numeric(conditional), unname(draws[branch == 3, coordinate]))
+  }
+})
+
+test_that("conditioning respects Bernoulli, continuous and point alternative labels", {
+
+  members <- list(prior("point", list(.4)), prior("bernoulli", list(.25)),
+                  prior("uniform", list(1, 2), prior_weights = 3))
+  for(point_alt in c(FALSE, TRUE)){
+    flags <- c(!point_alt, point_alt, point_alt)
+    prior <- prior_mixture(members, is_null = flags)
+    fit <- .declared_factor_sd_fit(prior, "treatment")
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), "(mu) var(f[b])")
+    key <- selected$quantities$extraction_key[[1L]]
+    draws <- as.matrix(coda::as.mcmc.list(fit))
+    branch <- draws[, paste0(key$source_prior, "_indicator")]
+    included <- !flags[branch]
+    expect_equal(parameter_gate_states(fit, selected)$event, included)
+    mixed <- parameter_mixed_posterior(fit, selected, conditional = TRUE)
+    expect_equal(as.numeric(mixed), draws[included, key$source_parameter]^2)
+    density <- posterior_metadata(mixed, "prior_density")
+    atoms <- posterior_metadata(mixed, "atoms")
+    if(point_alt){
+      expect_equal(density$points, data.frame(x = .4^2, p = 1))
+      expect_equal(as.numeric(atoms$locations), .4^2)
+      expect_equal(atoms$mass, 1)
+    }else{
+      expect_equal(density$points, data.frame(x = 0:1, p = c(.75, .25)/4))
+      expect_equal(as.numeric(atoms$locations), 0:1)
+      expect_equal(atoms$mass, vapply(0:1, function(point){
+        mean(branch[included] == 2 & draws[included, key$source_parameter] == point)
+      }, numeric(1)))
+      region <- hypothesis_BF(fit, "(mu) var(f[b]) > .5", conditional = TRUE, seed = 1)
+      expected <- stats::qlogis(mean(as.numeric(mixed) > .5)) - stats::qlogis((.25 + 3)/4)
+      expect_equal(unname(attr(region, "raw_log_BF")), expected, tolerance = 1e-8)
+    }
   }
 })
 

@@ -5380,6 +5380,105 @@ test_that("Savage-Dickey prior support is the exact support, not the grid range"
   expect_s3_class(condition, "BayesTools_zero_ordinate")
 })
 
+test_that("raw factor SD atoms keep observed joint Bernoulli states and their predictor units", {
+
+  data <- expand.grid(f = factor(letters[1:3]), x = c(2, 4, 6), id = factor(1:4))
+  mixture <- prior_mixture(list(prior("point", list(0)), prior("bernoulli", list(.3)),
+    prior("uniform", list(1, 2))), is_null = c(TRUE, TRUE, FALSE))
+  formula <- JAGS_formula(~ 1 + x + diag(1 + f + x + f:x | id), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    prior_random = prior_random(id = random_block(sd = prior("gamma", list(2, 1)),
+      terms = list(f = mixture, "f:x" = mixture), contrasts = c(f = "treatment"))),
+    formula_scale = TRUE)
+  samples <- .generate_prior_sample_matrix(formula$prior_list, 24L, seed = 9)
+  owners <- names(formula$prior_list)[vapply(formula$prior_list, is.prior.mixture, logical(1))]
+  # In the Bernoulli branch the two coordinates are opposite. A continuous
+  # draw equals a Bernoulli state on purpose and must retain its branch.
+  values <- rbind(c(0, 0), c(0, 1), c(1, 0), c(1, 1))
+  for(owner in owners){
+    columns <- .JAGS_prior_factor_names(owner, formula$prior_list[[owner]])
+    samples[, columns] <- values[rep(1:4, 6), ]
+    samples[, paste0(owner, "_indicator")] <- rep(c(1, 2, 2, 3), 6)
+  }
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)),
+    formula$prior_list, list(mu = formula$formula_design))
+  raw <- as_mixed_posteriors(fit, owners)
+  original <- as_mixed_posteriors(fit, owners, transform_scaled = TRUE, n_prior_samples = 256)
+  for(owner in owners){
+    atoms <- posterior_metadata(raw[[owner]], "atoms")
+    expect_equal(unname(atoms$locations), unname(values[1:3, ]), ignore_attr = TRUE)
+    expect_equal(atoms$mass, rep(.25, 3))
+    if(grepl("__xXx__", owner, fixed = TRUE)){
+      scaled <- posterior_metadata(original[[owner]], "atoms")
+      expect_equal(unname(scaled$locations), unname(values[1:3, ] / sd(data$x)), ignore_attr = TRUE)
+      expect_equal(scaled$mass, atoms$mass)
+    }else{
+      expect_error(posterior_measure_check(original[[owner]], "atoms"),
+        class = "BayesTools_formula_atoms_unavailable")
+    }
+  }
+})
+
+test_that("fixed factor Bernoulli coordinates scale their joint atoms with their draws", {
+
+  data <- expand.grid(f = factor(letters[1:3]), x = c(2, 4, 6))
+  binary <- prior_factor("bernoulli", list(.5), contrast = "treatment")
+  formula <- JAGS_formula(~ 1 + f * x, "mu", data, formula_scale = TRUE,
+    prior_list = list(intercept = prior("normal", list(0, 1)), f = binary,
+      x = prior("normal", list(0, 1)), "f:x" = binary))
+  owner <- JAGS_parameter_names("f:x", "mu")
+  columns <- .JAGS_prior_factor_names(owner, formula$prior_list[[owner]])
+  samples <- .generate_prior_sample_matrix(formula$prior_list, 16L, seed = 2)
+  states <- rbind(c(0, 1), c(1, 0))
+  samples[, columns] <- states[rep(c(1, 1, 1, 2), 4), ]
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)),
+    formula$prior_list, list(mu = formula$formula_design))
+  scaled <- as_mixed_posteriors(fit, owner, transform_scaled = TRUE, n_prior_samples = 256)[[1L]]
+  atoms <- posterior_metadata(scaled, "atoms")
+  expect_no_error(posterior_measure_check(scaled, "atoms"))
+  expect_equal(as.numeric(atoms$locations), as.numeric(states / sd(data$x)))
+  expect_equal(atoms$mass, c(.75, .25))
+  expect_equal(as.numeric(scaled), as.numeric(samples[, columns] / sd(data$x)))
+})
+
+test_that("Bernoulli slabs validate included states and factor model averages retain joint draws", {
+
+  spike <- prior_spike_and_slab(prior("bernoulli", list(1)))
+  draws <- cbind(decreasing = c(0, 1, 1, 0), decreasing_indicator = c(0, 1, 1, 0))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), list(decreasing = spike))
+  atoms <- posterior_metadata(as_mixed_posteriors(fit, "decreasing")[[1]], "atoms")
+  expect_equal(as.numeric(atoms$locations), c(1, 0))
+  expect_equal(atoms$mass, c(.5, .5))
+  draws[2, 1] <- 0
+  expect_error(as_mixed_posteriors(JAGS_with_draws(fit, coda::mcmc(draws)), "decreasing"),
+    "must take only its declared states", fixed = TRUE)
+
+  data <- data.frame(f = factor(rep(letters[1:3], 3L)), id = factor(rep(1:3, each = 3L)))
+  owner <- "mu__xREx__id_f"
+  models <- lapply(1:2, function(i){
+    prior_f <- if(i == 1L) prior("bernoulli", list(.5)) else prior("uniform", list(1, 2))
+    formula <- JAGS_formula(~ 1 + diag(1 + f | id), "mu", data,
+      list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(id = random_block(sd = prior("gamma", list(2, 1)),
+        terms = list(f = prior_f), contrasts = c(f = "treatment"))))
+    draws <- .generate_prior_sample_matrix(formula$prior_list, 16L, seed = 1)
+    if(i == 1L){
+      columns <- .JAGS_prior_factor_names(owner, formula$prior_list[[owner]])
+      draws[, columns] <- rbind(c(0, 1), c(1, 0))[rep(c(1, 1, 1, 2), 4), ]
+    }
+    list(fit = .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+      formula$prior_list, list(mu = formula$formula_design)),
+      prior_weights = c(1, 3)[i], marglik = bridgesampling_object(0))
+  })
+  for(n in c(1L, 30L)){
+    mixed <- mix_posteriors(models, owner, setNames(list(c(FALSE, FALSE)), owner),
+      n_samples = n, seed = 1)
+    atoms <- posterior_metadata(mixed[[1]], "atoms")
+    expect_equal(as.numeric(atoms$locations), c(0, 1, 1, 0))
+    expect_equal(atoms$mass, .25 * c(.75, .25))
+  }
+})
+
 test_that("point slab atoms use the canonical component indices", {
 
   slab <- prior_spike_and_slab(prior("point", list(3)))

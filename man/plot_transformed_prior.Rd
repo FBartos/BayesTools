@@ -17,7 +17,8 @@ plot_transformed_prior(
   transformation_settings = FALSE,
   plot_type = c("base", "ggplot"),
   par_name = NULL,
-  ...
+  ...,
+  factor_levels = FALSE
 )
 
 transformed_prior_density(
@@ -25,7 +26,8 @@ transformed_prior_density(
   column_names,
   formula_scale = NULL,
   parameter,
-  omit_identity = FALSE
+  omit_identity = FALSE,
+  factor_levels = FALSE
 )
 }
 \arguments{
@@ -63,14 +65,25 @@ transformed scale.}
 
 \item{...}{additional plotting arguments.}
 
+\item{factor_levels}{whether a one-coordinate mean-difference or
+orthonormal factor term should use the marginal of each displayed level
+from its compiled contrast design. The default returns the coefficient
+law. With level projection the result is a named list of
+\code{prior_linear_density} objects, including structural point masses.}
+
 \item{omit_identity}{return \code{NULL} when the coefficient transformation
-is the identity. This allows a caller to use the original prior object.}
+is the identity. This allows a caller to use the original prior object.
+When \code{factor_levels = TRUE}, distinct absolute loadings still require
+individual level marginals even on the fitted predictor scale.}
 }
 \value{
 \code{transformed_prior_density()} returns the original-predictor-scale
 coefficient law as a \code{prior_linear_density} object, including its point
-masses, or \code{NULL} for an identity when \code{omit_identity = TRUE}.
-For a target of a compiled coefficient transform, the returned law records
+masses. For a projected factor term it returns a \code{factor_prior_densities}
+list of marginal laws named by the compiled factor cells. With
+\code{omit_identity = TRUE} it returns \code{NULL} when the existing
+prior already represents the requested display.
+For an individual coefficient of a compiled transform, its law records
 its \code{formula_coefficient_transform} and \code{formula_coefficient_target}
 attributes as in \code{\link[=JAGS_formula_prior_density]{JAGS_formula_prior_density()}}.
 For \code{plot_type = "base"}, \code{plot_transformed_prior()} invisibly returns base-plot metadata.

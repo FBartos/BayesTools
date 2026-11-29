@@ -420,6 +420,11 @@ posterior_atoms_free <- function(x){
     if(length(component_atoms) != length(priors)){
       stop("Within-model atom declarations must match the prior components.", call. = FALSE)
     }
+    positive <- if(is.null(posterior_pair)) probabilities > 0 else is.finite(posterior_pair$logs)
+    refused <- which(positive & vapply(component_atoms, inherits, logical(1),
+                                       what = "BayesTools_formula_measure_unavailable"))
+    if(length(refused)) return(component_atoms[[refused[[1L]]]])
+    component_atoms[!positive] <- list(NULL)
     component_atoms <- lapply(component_atoms, function(atoms){
       if(is.null(atoms)) return(NULL)
       atoms <- .posterior_atoms_from_attribute(atoms)
@@ -905,6 +910,25 @@ posterior_atoms_free <- function(x){
     identical(prior[["distribution"]], "bernoulli")
 }
 
+.posterior_atoms_has_bernoulli <- function(prior){
+
+  if(is.prior.mixture(prior)){
+    return(any(vapply(prior, .posterior_atoms_is_bernoulli, logical(1))))
+  }
+  .posterior_atoms_is_bernoulli(prior)
+}
+
+# Only draws whose selected prior branch is Bernoulli pass through this check.
+# A JAGS-only support bound leaves their point locations unavailable.
+.bt_bernoulli_draws_valid <- function(prior, values){
+
+  if(!is.numeric(prior$truncation$lower) || !is.numeric(prior$truncation$upper)) return(NA)
+  support <- c(0, 1)
+  support <- support[support >= prior$truncation$lower & support <= prior$truncation$upper]
+  if(any(!is.finite(values)) || !all(values %in% support)) return(FALSE)
+  .is_prior_expression(prior) || all(lpdf(prior, as.vector(values)) > -Inf)
+}
+
 # Posterior atoms of a Bernoulli parameter from its draws: the parameter takes
 # only the states its prior declares (.posterior_support_from_prior(): both,
 # or the one a degenerate probability leaves), so those are the atoms, and
@@ -915,12 +939,18 @@ posterior_atoms_free <- function(x){
                                                   column_names = NULL,
                                                   source = "posterior_draws"){
 
-  states <- .posterior_support_from_prior(prior)$points
-  draws <- as.numeric(draws)
-  if(length(draws) == 0L){
+  draws <- matrix(as.numeric(draws), nrow = NROW(draws), ncol = NCOL(draws))
+  if(!nrow(draws)){
     return(NULL)
   }
-  if(anyNA(draws) || !all(draws %in% states)){
+  valid <- .bt_bernoulli_draws_valid(prior, as.numeric(draws))
+  if(is.na(valid)){
+    return(errorCondition("The Bernoulli support bounds depend on the model state.",
+      class = c("BayesTools_formula_atoms_unavailable", "BayesTools_formula_measure_unavailable"),
+      reason = "expression_prior_law_unavailable", call = NULL))
+  }
+  if(!valid){
+    states <- .posterior_support_from_prior(prior)$points
     stop(
       "The draws of the Bernoulli parameter",
       if(length(column_names) == 1L) paste0(" '", column_names, "'") else "",
@@ -929,18 +959,24 @@ posterior_atoms_free <- function(x){
       call. = FALSE
     )
   }
-  mass <- vapply(states, function(state) mean(draws == state), numeric(1))
-  keep <- mass > 0
+  # A factor has one Bernoulli draw per coefficient. Keep the tuples that
+  # occurred together inside this component, including posterior dependence.
+  key <- do.call(paste0, unname(as.list(as.data.frame(draws))))
+  first <- !duplicated(key)
+  index <- match(key, key[first])
+  locations <- draws[first, , drop = FALSE]
+  mass <- tabulate(index, nrow(locations)) / nrow(draws)
+  row_order <- do.call(order, unname(as.list(as.data.frame(locations))))
 
   .posterior_atoms_new(
-    locations = matrix(states[keep], ncol = 1L),
-    mass = mass[keep],
+    locations = locations[row_order, , drop = FALSE],
+    mass = mass[row_order],
     column_names = column_names,
     source = source
   )
 }
 
-# The within-component atoms of the Bernoulli components of a scalar parameter
+# The within-component atoms of the Bernoulli components of a parameter
 # (NULL for the others), from the draws of each component: 'component' is the
 # component index of every draw. NULL when no component is Bernoulli.
 .posterior_atoms_bernoulli_components <- function(priors, draws, component,
@@ -949,17 +985,20 @@ posterior_atoms_free <- function(x){
 
   priors <- as.list(priors)
   bernoulli <- vapply(priors, .posterior_atoms_is_bernoulli, logical(1))
-  if(!any(bernoulli) || is.null(draws) || !is.null(dim(draws)) ||
-     length(draws) != length(component)){
+  if(!any(bernoulli)){
     return(NULL)
   }
+  if(is.null(draws) || NROW(draws) != length(component)){
+    stop("Bernoulli component draws must align with the component indicator.", call. = FALSE)
+  }
+  draws <- matrix(as.numeric(draws), nrow = NROW(draws), ncol = NCOL(draws))
 
   lapply(seq_along(priors), function(i){
     if(!bernoulli[[i]]){
       return(NULL)
     }
     .posterior_atoms_bernoulli_from_draws(
-      priors[[i]], draws[component == i], column_names, source
+      priors[[i]], draws[component == i, , drop = FALSE], column_names, source
     )
   })
 }
@@ -1053,10 +1092,7 @@ posterior_atoms_free <- function(x){
     source = "posterior_indicator",
     null_location = null_location,
     point_locations = point_locations,
-    component_atoms = if(n_columns == 1L){
-      .posterior_atoms_bernoulli_components(components, draws, component,
-                                            column_names)
-    }
+    component_atoms = .posterior_atoms_bernoulli_components(components, draws, component, column_names)
   )
 }
 

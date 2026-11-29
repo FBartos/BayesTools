@@ -25,10 +25,10 @@ predictors, either selection gives the same posterior.}
 quantity: the gates of its allocation chain on for an allocation-derived
 component SD or variance, and its own inclusion gate on for a variance
 proportion; for a quantity of the fitted coordinates of one mixture or
-spike-and-slab prior with point components (a coefficient, a factor
+spike-and-slab prior (a coefficient, a factor
 level, a random-effect SD or variance, or the scalar correlation of a
 structured block on any \code{cor_scale}), the component indicator of that
-prior selecting a continuous component (the \code{"alternative"} components of
+prior selecting an alternative (the \code{"alternative"} components of
 a prior whose components are \code{"null"} and \code{"alternative"}, the event of
 \code{JAGS_estimates_table(conditional = TRUE)} and of
 \verb{as_mixed_posteriors(conditional = <parameter>)}). An allocation total
@@ -43,11 +43,10 @@ gates, which are not one conjunction or disjunction, and is refused
 draws in the
 event are kept, and the prior density is
 restricted to the event and renormalized (point masses inside the event,
-e.g. a variance proportion of one, keep their renormalized masses; the
-prior of a point-component quantity is restricted to its continuous
-components, with their prior probabilities renormalized to 1, on the
-scale of the quantity, and declares no atom, the point components being
-the complement of the event). The declared \code{condition} names the gates
+for example a variance proportion of one, keep their renormalized masses).
+A mixture alternative can include point, Bernoulli, and continuous members.
+Its conditional draws and prior retain the atoms of the included members
+on the selected scale. The declared \code{condition} names the gates
 (the component indicator) of the event, and the declared \code{support} is
 that of the event: the catalog support under the restricted prior for a
 point-component quantity, and the catalog support without the points the
@@ -57,7 +56,7 @@ gate cannot be conditioned, nor can a total of an allocation without
 parent gates that has an ungated component, the coordinates of a
 selection prior (weight function, PET/PEESE, p-hacking), the inclusion
 indicator of a component, a quantity whose prior has other components
-than \code{"null"} and \code{"alternative"} or a point \code{"alternative"} component,
+than \code{"null"} and \code{"alternative"},
 one whose component indicator is not monitored, and a quantity that
 combines several coordinates of which some can take a point mass (e.g.
 original-scale SDs of a block with spike-and-slab SD priors); each stops

@@ -132,6 +132,7 @@ bayestools_test_profile_contexts <- list(
     "priors-density-numeric",
     "priors-informed",
     "priors-linear-density",
+    "transformed-factor-prior",
     "priors-native-missing",
     "priors-nonlocal",
     "priors-numerical",

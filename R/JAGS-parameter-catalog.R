@@ -902,7 +902,7 @@ parameter_prior_density.BayesTools_fit <- function(
 # variance proportion, and any component active for an allocation total. The
 # density of a quantity of the fitted coordinates of one mixture or
 # spike-and-slab prior with point components is that of the prior restricted
-# to its continuous components (.bt_parameter_point_event_components()).
+# to its declared alternative components (.bt_parameter_point_event_components()).
 .bt_parameter_prior_density_quantity <- function(object, selection, n_grid,
                                                  tail_prob,
                                                  conditional = FALSE){
@@ -959,7 +959,7 @@ parameter_prior_density.BayesTools_fit <- function(
     ))
   }
   # the point plan of a mixture or spike-and-slab prior of the fitted
-  # coordinates: conditioning restricts that prior to its continuous components
+  # coordinates: conditioning restricts that prior to its declared alternatives
   point_plan <- if(isTRUE(conditional) &&
                    (key$type %in% c("coordinate", "factor_level", "random_summary"))){
     plan <- .bt_parameter_gate_plan(object, quantity)

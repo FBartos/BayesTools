@@ -987,6 +987,10 @@ select the scale through the catalog they resolve from and do not blank
 selection, and `parameter_mixed_posterior(transform_scaled = TRUE)` refuses a
 selection of the fitted-scale catalog when the fit has scaled predictors. For
 an unscaled fit, the posterior accepts either catalog view with either setting.
+For a scalar random-effect component trace, resolve the same catalog selection
+with `parameter_diagnostic_owner()` and pass its owner to `JAGS_diagnostics()`.
+Factor coordinates may share an indicator, and a certified single ordered
+increment uses the mixture indicator on its total.
 The fit-cache key of the tests contains
 `parameter_catalog.BayesTools_fit` (the fitting file calls it): editing it, or
 what it calls, needs a `fit` profile refresh of the cached fits.

@@ -115,6 +115,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   }
 
   out    <- list()
+  fitted_bernoulli_atoms <- list()
   catalog <- parameter_catalog(model)
 
   for(p in seq_along(parameters)){
@@ -122,15 +123,19 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
     # prepare parameter specific values
     temp_parameter <- parameters[p]
     temp_prior     <- priors[[temp_parameter]]
+    # Decode discrete branches in the fitted coordinates on which they were
+    # declared. Keep their joint atom law for the original-scale mapping.
+    map_atoms <- scaled && .posterior_atoms_has_bernoulli(temp_prior)
+    parameter_samples <- if(map_atoms) original_model_samples else model_samples
 
     if(is.prior.spike_and_slab(temp_prior)){
       # spike and slab priors
-      out[[temp_parameter]] <- .as_mixed_posteriors.spike_and_slab(model_samples, temp_prior, temp_parameter)
+      out[[temp_parameter]] <- .as_mixed_posteriors.spike_and_slab(parameter_samples, temp_prior, temp_parameter)
 
     }else if(is.prior.mixture(temp_prior)){
       # mixture priors
       out[[temp_parameter]] <- .as_mixed_posteriors.mixture(
-        model_samples, temp_prior, temp_parameter,
+        parameter_samples, temp_prior, temp_parameter,
         condition_event[["conditional"]],
         conditional_rule = condition_event[["conditional_rule"]]
       )
@@ -149,7 +154,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
 
     }else if(is.prior.factor(temp_prior)){
       # factor priors
-      out[[temp_parameter]] <- .as_mixed_posteriors.factor(model_samples, temp_prior, temp_parameter)
+      out[[temp_parameter]] <- .as_mixed_posteriors.factor(parameter_samples, temp_prior, temp_parameter)
 
     }else if(is.prior.vector(temp_prior)){
       # vector priors
@@ -157,7 +162,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
 
     }else if(is.prior.simple(temp_prior)){
       # simple priors
-      out[[temp_parameter]] <- .as_mixed_posteriors.simple(model_samples, temp_prior, temp_parameter)
+      out[[temp_parameter]] <- .as_mixed_posteriors.simple(parameter_samples, temp_prior, temp_parameter)
 
     }else if(is.prior.R2_budget(temp_prior)){
       # the realized total of a gated or spiked R-squared budget (an atom at
@@ -167,6 +172,13 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
 
     }else{
       stop("The posterior samples cannot be mixed: unsupported prior distributions.")
+    }
+    if(map_atoms){
+      x <- out[[temp_parameter]]
+      fitted_bernoulli_atoms[temp_parameter] <- list(.posterior_atoms_get(x))
+      columns <- .posterior_atoms_coefficient_columns(x, temp_parameter)
+      x[] <- model_samples[, columns, drop = FALSE]
+      out[[temp_parameter]] <- .bt_meta_refresh(x)
     }
     # the coefficients of a gated R-squared budget term have an atom at zero
     if(is.prior.R2(temp_prior) && .bt_R2_term_is_gated(temp_prior)){
@@ -342,6 +354,10 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       out, model, original_model_samples, priors, formula_scale,
       conditional, conditional_rule, n_grid = n_prior_samples
     )
+    for(owner in names(fitted_bernoulli_atoms)){
+      out[[owner]] <- .as_mixed_posteriors_unscale_bernoulli_atoms(
+        out[[owner]], fitted_bernoulli_atoms[[owner]], owner, model, priors[[owner]])
+    }
   }
   return(out)
 }
@@ -386,7 +402,83 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   out
 }
 
-.as_mixed_posteriors.simple         <- function(model_samples, prior, parameter){
+# Map a monitored Bernoulli component's joint atoms from its fitted units.
+# A composite random SD has no such map. Other coordinates of that owner
+# can still have a certified scalar marginal.
+.as_mixed_posteriors_unscale_bernoulli_atoms <- function(samples, atoms, parameter, fit, prior){
+
+  columns <- .posterior_atoms_coefficient_columns(samples, parameter)
+  labels <- if(is.matrix(samples)) colnames(samples) else parameter
+  if(is.null(atoms)) return(samples)
+  scale <- attr(fit, "formula_scale", exact = TRUE)
+  prefix <- .bt_label_formula_parameter(prior)
+  if(!nzchar(prefix) || !length(scale[[prefix]])) return(.posterior_atoms_set(samples, atoms))
+  random_sd <- isTRUE(attr(prior, "random_sd", exact = TRUE))
+  factors <- rep(1, length(columns))
+  if(random_sd){
+    design <- attr(fit, "formula_design", exact = TRUE)[[prefix]]
+    laws <- .random_sd_original_scale_laws(scale[[prefix]], prefix, .bt_formula_design_random_unscale_view(design))
+    affected <- columns %in% names(laws$scale)
+    factors[affected] <- laws$scale[columns[affected]]
+    refused <- columns %in% names(laws$refused)
+  }else{
+    transform <- JAGS_formula_coefficient_transform(fit, prefix, target_scale = "original")
+    if(!all(columns %in% transform$target_names)) return(samples)
+    coefficients <- transform$matrix[columns, , drop = FALSE]
+    factors <- diag(coefficients[, columns, drop = FALSE])
+    refused <- !is.finite(factors) | rowSums(coefficients != 0, na.rm = TRUE) != 1L |
+      factors == 0 | transform$source_transforms[columns] != "identity" |
+      transform$output_transforms[columns] != "identity"
+  }
+  # The formula producer may have marked the Bernoulli branch unavailable
+  # while evaluating its probability analytically. Its observed atom states
+  # certify every coordinate that is its own pure rescaling.
+  unavailable <- .bt_meta_get(samples, "measure_unavailable")
+  if(!is.null(unavailable)){
+    unavailable <- unavailable[!(unavailable$measure == "atoms" &
+      unavailable$column %in% labels[!refused]), , drop = FALSE]
+    samples <- .bt_meta_set(samples, "measure_unavailable", if(nrow(unavailable)) unavailable)
+  }
+  if(!any(refused)){
+    atoms$locations <- sweep(atoms$locations, 2L, factors, "*")
+    return(.posterior_atoms_set(samples, atoms))
+  }
+
+  # A fixed-coefficient formula can already certify a compound marginal
+  # (e.g. a Bernoulli term plus a continuous term). Keep that declaration.
+  existing <- if(!random_sd) .posterior_atoms_get(samples, allow_partial = TRUE)
+  if(!random_sd && !is.matrix(samples)) return(samples)
+  marginals <- stats::setNames(vector("list", length(columns)), labels)
+  for(i in seq_along(columns)){
+    if(refused[[i]]){
+      reason <- paste0("The original-scale atoms of '", columns[[i]],
+        "' have no certified map from its fitted Bernoulli states. Use 'transform_scaled = FALSE'.")
+      cause <- if(random_sd) laws$refused[[columns[[i]]]] else "unsupported_contribution_measure"
+      if(!is.null(existing$marginals[[i]])){
+        marginals[[i]] <- existing$marginals[[i]]
+      }else{
+        samples <- .bt_formula_measure_mark(samples, labels[[i]], "atoms", reason, cause = cause)
+      }
+    }else{
+      marginal <- .posterior_atoms_for_column(atoms, i)
+      marginal$locations <- marginal$locations * factors[[i]]
+      marginals[[i]] <- marginal
+    }
+  }
+  if(all(vapply(marginals, is.null, logical(1)))) return(.bt_meta_set(samples, "atoms", NULL))
+  if(any(vapply(marginals, function(m) !is.null(m) && !length(m$mass), logical(1)))){
+    return(.posterior_atoms_set(samples, .posterior_atoms_new(column_names = labels,
+      source = atoms$source, component_probabilities = atoms$component_probabilities,
+      marginals = marginals)))
+  }
+  unavailable <- errorCondition(reason, class = c("BayesTools_formula_atoms_unavailable",
+    "BayesTools_formula_measure_unavailable"), reason = cause, call = NULL)
+  .posterior_atoms_set(samples, .posterior_atoms_new(column_names = labels, source = atoms$source,
+    component_probabilities = atoms$component_probabilities, joint_declared = FALSE,
+    joint_unavailable = unavailable, marginals = marginals))
+}
+
+.as_mixed_posteriors.simple         <- function(model_samples, prior, parameter, component_member = FALSE){
 
   # check input
   check_char(parameter, "parameter", check_length = FALSE)
@@ -409,7 +501,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   samples <- .posterior_support_set_from_prior_list(samples, prior)
   samples <- .posterior_atoms_set(
     samples,
-    if(.posterior_atoms_is_bernoulli(prior)){
+    if(!component_member && .posterior_atoms_is_bernoulli(prior)){
       # a Bernoulli parameter takes only its declared states: atoms with the
       # draw frequencies as masses
       .posterior_atoms_bernoulli_from_draws(
@@ -471,7 +563,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
 
   return(samples)
 }
-.as_mixed_posteriors.factor         <- function(model_samples, prior, parameter){
+.as_mixed_posteriors.factor         <- function(model_samples, prior, parameter, component_member = FALSE){
 
   # check input
   check_char(parameter, "parameter", check_length = FALSE)
@@ -530,44 +622,16 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
     }
     class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
 
-  }else if(prior_info[["treatment"]]){
+  }else if(prior_info[["treatment"]] || prior_info[["independent"]]){
 
-    if(prior_info[["levels"]] == 1){
-
-      samples <- .as_mixed_posteriors.simple(model_samples, prior, parameter)
-      samples <- matrix(samples, ncol = 1)
-
-    }else{
-
-      samples <- lapply(1:prior_info[["levels"]], function(i) .as_mixed_posteriors.simple(model_samples, prior, paste0(parameter, "[", i, "]")))
-      samples <- do.call(cbind, samples)
-
-    }
+    columns <- .JAGS_prior_factor_names(parameter, prior)
+    samples <- model_samples[, columns, drop = FALSE]
+    attr(samples, "mcpar") <- NULL
 
     rownames(samples) <- NULL
     # Level cells from the term's design (a full-rank interaction such as
     # `~ g + g:x` includes the first level); cumulative increments of an
     # interaction with an ordered factor are contrast coefficients `{j}`.
-    colnames(samples) <- .bt_label_prior_column_names(parameter, prior)
-    attr(samples, "parameter")  <- parameter
-    attr(samples, "prior_list") <- prior
-    class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
-
-  }else if(prior_info[["independent"]]){
-
-    if(prior_info[["levels"]] == 1){
-
-      samples <- .as_mixed_posteriors.simple(model_samples, prior, parameter)
-      samples <- matrix(samples, ncol = 1)
-
-    }else{
-
-      samples <- lapply(1:prior_info[["levels"]], function(i) .as_mixed_posteriors.simple(model_samples, prior, paste0(parameter, "[", i, "]")))
-      samples <- do.call(cbind, samples)
-
-    }
-
-    rownames(samples) <- NULL
     colnames(samples) <- .bt_label_prior_column_names(parameter, prior)
     attr(samples, "parameter")  <- parameter
     attr(samples, "prior_list") <- prior
@@ -625,7 +689,9 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   )
   samples <- .posterior_atoms_set(
     samples,
-    if(is.null(ordered_atoms)){
+    if(!component_member && .posterior_atoms_is_bernoulli(prior)){
+      .posterior_atoms_bernoulli_from_draws(prior, samples, colnames(samples))
+    }else if(is.null(ordered_atoms)){
       .posterior_atoms_from_priors(
         prior,
         1,
@@ -795,11 +861,11 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   # prepare output objects
   if(is.prior.factor(prior_variable)){
 
-    samples <- .as_mixed_posteriors.factor(model_samples, prior_variable, parameter)
+    samples <- .as_mixed_posteriors.factor(model_samples, prior_variable, parameter, component_member = TRUE)
 
   }else if(is.prior.simple(prior_variable)){
 
-    samples <- .as_mixed_posteriors.simple(model_samples, prior_variable, parameter)
+    samples <- .as_mixed_posteriors.simple(model_samples, prior_variable, parameter, component_member = TRUE)
 
   }
   samples <- .bt_draws_set_component(
@@ -822,7 +888,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       component    = .bt_meta_get(samples, "component"),
       n_columns    = if(is.null(dim(samples))) 1L else ncol(samples),
       column_names = if(is.null(dim(samples))) parameter else colnames(samples),
-      draws        = if(is.null(dim(samples))) as.numeric(samples)
+      draws        = samples
     )
   )
 
@@ -998,7 +1064,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       point_locations = if(inherits(prior, "prior.bias_mixture")){
         .as_mixed_posteriors_bias_points(prior, colnames(samples), if(any(has_selection)) omega_info)
       },
-      draws        = if(is.null(dim(samples))) as.numeric(samples)
+      draws        = samples
     )
   )
 

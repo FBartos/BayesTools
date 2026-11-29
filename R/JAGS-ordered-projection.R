@@ -83,15 +83,12 @@
         .bt_ordered_stop("Ordered discrete total structure is unavailable for this distribution. Use a supported scalar total prior.")
       }
       values <- totals[rows,,drop=FALSE]
-      if(!is.numeric(prior$truncation$lower) || !is.numeric(prior$truncation$upper)){
+      valid <- .bt_bernoulli_draws_valid(prior, values)
+      if(is.na(valid)){
         unavailable[rows] <- TRUE
         next
       }
-      support <- c(0, 1)
-      support <- support[support >= prior$truncation$lower & support <= prior$truncation$upper]
-      invalid <- any(!is.finite(values)) || any(!values %in% support)
-      if(!.is_prior_expression(prior)) invalid <- invalid || any(lpdf(prior, as.vector(values)) == -Inf)
-      if(invalid){
+      if(!valid){
         .bt_ordered_stop("Ordered discrete total draws do not belong to the declared support.", "BayesTools_ordered_invalid_state")
       }
       point[rows,] <- TRUE

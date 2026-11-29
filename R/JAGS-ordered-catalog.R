@@ -144,16 +144,21 @@
 # draws and the prior of an unconditional share do not.
 .bt_ordered_share_states <- function(plan, n, model_samples, with_event = FALSE){
 
+  indicator <- paste0(.prior_ordered_total_name(plan$event_gates), "_indicator")
+  monitored <- indicator %in% colnames(model_samples)
   list(
     atom    = rep(NA_real_, n),
     defined = rep(TRUE, n),
-    event   = if(isTRUE(with_event)){
+    event   = if(isTRUE(with_event) && monitored){
       .condition_event_posterior_mask(
         .condition_event(plan$prior_list, plan$event_gates, "AND"),
         plan$prior_list, model_samples
       )
     },
-    known   = TRUE
+    known   = TRUE,
+    event_reason = if(isTRUE(with_event) && !monitored){
+      paste0("Ordered total indicator '", indicator, "' is unavailable in 'draws'. Include its monitored source coordinate.")
+    }
   )
 }
 
@@ -201,37 +206,21 @@
 # that the posterior ordinate of a total with several bounded alternatives is
 # estimated within each component (and reflected at its own bounds). NULL for
 # other quantities and when the indicator is not monitored.
-.bt_ordered_total_mixture_components <- function(fit, key, sources, keep,
-                                                 owner = NULL, transform = NULL){
+.bt_ordered_total_mixture_components <- function(fit, key, sources, keep){
 
   prior_list <- attr(fit, "prior_list", exact = TRUE)
-  if(is.null(owner)){
-    if(!identical(key$type, "coordinate")) return(NULL)
-    owner <- .bt_ordered_total_owner(prior_list, key$dependencies)
-  }
-  if(is.null(owner) || !.posterior_components_is_mixture(prior_list[[owner]]$total)){
-    return(NULL)
-  }
-  total <- prior_list[[owner]]$total
+  if(!identical(key$type, "coordinate")) return(NULL)
+  owner <- .bt_ordered_total_owner(prior_list, key$dependencies)
+  if(is.null(owner)) return(NULL)
   indicator <- paste0(.prior_ordered_total_name(owner), "_indicator")
-  if(!indicator %in% colnames(sources)){
-    return(NULL)
-  }
-
-  .posterior_components_new(
-    index    = .bt_component_from_indicator(total, sources[keep, indicator]),
-    supports = lapply(seq_along(total), function(component){
-      support <- .posterior_support_from_prior(.posterior_components_component_prior(total, component))
-      if(is.null(transform) || is.null(support)) support else .bt_parameter_catalog_transform_support(support, transform)
-    })
-  )
+  .bt_scalar_mixture_components(prior_list[[owner]]$total, indicator, sources, keep)
 }
 
 # The prior density of the total coordinate of an ordered term (the density of
 # its `total` prior, also for every slice) and of a share (the Beta marginal of
 # its Dirichlet allocation). With 'conditional', the density of a total is
 # that of the total prior restricted to its inclusion event: the mixture of the
-# continuous ('alternative') components (parameter_mixed_posterior(conditional
+# declared 'alternative' components (parameter_mixed_posterior(conditional
 # = TRUE)); a share is independent of the total.
 .bt_parameter_prior_density_ordered <- function(object, quantity, key, n_grid,
                                                 tail_prob, conditional = FALSE){

@@ -860,9 +860,16 @@ identity random SD, allocation scale, or raw correlation. A treatment-coded or
 independent factor SD uses the scalar marginal of its catalog source coordinate,
 including its mixture weights and shared spike-and-slab inclusion law. A vector
 point supplies that coordinate's point. A one-coefficient ordered SD supplies
-its total when the bound projection certifies a multiplier of one. Its SD
-and variance use the total's mixture indicator for atom states and conditioning,
-and the declared total coordinate for the states of a Bernoulli member.
+its total when the bound projection certifies a multiplier of one. Direct SDs,
+factor SDs and those ordered increments use the same scalar source for the
+prior, mixture component supports, per-draw states and diagnostic owner.
+The owner's monitored indicator identifies the component. In a Bernoulli
+component its monitored coordinate gives the state. In a continuous component
+a draw equal to an atom of another component is still continuous. Apply the
+selected SD or variance transformation to point locations and component bounds.
+Inclusion comes from the declared component labels and monitored indicator.
+It can be known even when some atom states are unavailable, or when all
+components are continuous. Conditioning keeps the atoms of included components.
 An SD whose certified pure rescaling factor is exactly one retains its declared prior. With
 `source = TRUE`, a one-to-one variance or transformed correlation also exposes
 its scalar source. Composite quantities have no single declared prior.
@@ -1208,7 +1215,12 @@ a mixture are the frequencies of its indicator): `posterior_atoms_free()` is
 `FALSE` and `plot_posterior()` draws point masses, also for a Bernoulli
 mixture component (within the draws of the component), a Bernoulli model of
 `mix_posteriors()` (within the draws of the model) and a Bernoulli coordinate of
-`parameter_mixed_posterior()`. A draw outside the declared states stops.
+`parameter_mixed_posterior()`. For a factor, count the observed coefficient
+tuples within the declared Bernoulli branch so a joint posterior keeps the
+dependence between coefficients. In a model ensemble, use each fitted model's
+eligible draws for its conditional atom masses, then apply the model's
+posterior probability. A change in the number of display draws leaves those
+probabilities intact. A draw outside the declared states stops.
 
 Draw metadata (supports, atoms, components, undefined draws, prior densities
 and their context, precomputed posterior densities and ordinates, formula

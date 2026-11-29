@@ -89,10 +89,10 @@
 #'   quantity: the gates of its allocation chain on for an allocation-derived
 #'   component SD or variance, and its own inclusion gate on for a variance
 #'   proportion; for a quantity of the fitted coordinates of one mixture or
-#'   spike-and-slab prior with point components (a coefficient, a factor
+#'   spike-and-slab prior (a coefficient, a factor
 #'   level, a random-effect SD or variance, or the scalar correlation of a
 #'   structured block on any `cor_scale`), the component indicator of that
-#'   prior selecting a continuous component (the `"alternative"` components of
+#'   prior selecting an alternative (the `"alternative"` components of
 #'   a prior whose components are `"null"` and `"alternative"`, the event of
 #'   `JAGS_estimates_table(conditional = TRUE)` and of
 #'   `as_mixed_posteriors(conditional = <parameter>)`). An allocation total
@@ -107,11 +107,10 @@
 #'   draws in the
 #'   event are kept, and the prior density is
 #'   restricted to the event and renormalized (point masses inside the event,
-#'   e.g. a variance proportion of one, keep their renormalized masses; the
-#'   prior of a point-component quantity is restricted to its continuous
-#'   components, with their prior probabilities renormalized to 1, on the
-#'   scale of the quantity, and declares no atom, the point components being
-#'   the complement of the event). The declared `condition` names the gates
+#'   for example a variance proportion of one, keep their renormalized masses).
+#'   A mixture alternative can include point, Bernoulli, and continuous members.
+#'   Its conditional draws and prior retain the atoms of the included members
+#'   on the selected scale. The declared `condition` names the gates
 #'   (the component indicator) of the event, and the declared `support` is
 #'   that of the event: the catalog support under the restricted prior for a
 #'   point-component quantity, and the catalog support without the points the
@@ -121,7 +120,7 @@
 #'   parent gates that has an ungated component, the coordinates of a
 #'   selection prior (weight function, PET/PEESE, p-hacking), the inclusion
 #'   indicator of a component, a quantity whose prior has other components
-#'   than `"null"` and `"alternative"` or a point `"alternative"` component,
+#'   than `"null"` and `"alternative"`,
 #'   one whose component indicator is not monitored, and a quantity that
 #'   combines several coordinates of which some can take a point mass (e.g.
 #'   original-scale SDs of a block with spike-and-slab SD priors); each stops
@@ -194,32 +193,34 @@ parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
 #'   from: a numeric matrix with one column per coordinate and one row per
 #'   draw, an `mcmc` or `mcmc.list` object, or a named numeric vector holding
 #'   one draw (as for [JAGS_evaluate_deterministic()]). It must contain the
-#'   gate and indicator coordinates of the quantity. A random SD or variance
-#'   derived from a single ordered increment with a Bernoulli total or Bernoulli
-#'   mixture member also requires the fitted ordered total coordinate. Defaults to the
-#'   posterior draws of `fit`.
+#'   gate and indicator coordinates of the quantity. Supply the fitted value
+#'   coordinate(s) to identify the atom of a Bernoulli branch in each draw.
+#'   For a one-increment ordered SD this is the ordered total coordinate.
+#'   Omitting these values leaves those atom locations unknown and preserves
+#'   inclusion membership from the monitored indicator. Defaults to the posterior
+#'   draws of `fit`.
 #'
 #' @return `NULL` for a quantity without inclusion gates or point components.
 #'   Otherwise a list with the per-draw elements
 #'   \describe{
 #'     \item{`atom`}{the atom of the quantity in the draw, `NA` where the
 #'     quantity is on its continuous part or undefined. When `known` is
-#'     `FALSE`, it holds only the gate atoms.}
+#'     `FALSE`, the known locations are retained.}
 #'     \item{`continuous`}{whether the quantity is on its continuous part
 #'     (defined and not on an atom; `NA` where that is not determined).}
 #'     \item{`defined`}{whether the quantity is defined in the draw (a
 #'     variance proportion is undefined without an active component).}
 #'     \item{`event`}{whether the draw is in the inclusion event of the
 #'     quantity (see [parameter_mixed_posterior()]), or `NULL` when the
-#'     quantity has no such event.}
+#'     quantity has no such event or its membership is unavailable.}
 #'   }
 #'   and the elements
 #'   \describe{
 #'     \item{`known`}{a scalar: `FALSE` when the atom states are not
-#'     determined by the draws (the component indicator of a prior with point
-#'     components is not monitored).}
-#'     \item{`prior_atoms`}{for quantities whose atoms are the point
-#'     components of a mixture, spike-and-slab, or selection prior, a data
+#'     determined for every draw, for example when the required component
+#'     indicator or Bernoulli value coordinate is unavailable.}
+#'     \item{`prior_atoms`}{for supported point and Bernoulli sources,
+#'     including components of mixture, spike-and-slab, and selection priors, a data
 #'     frame with the atom locations `x` and their prior masses `mass` from
 #'     the prior's component weights (inclusion probabilities of
 #'     spike-and-slab priors); `NULL` for the inclusion gates of variance
@@ -246,19 +247,21 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   }
   if(is.null(draws)){
     n <- nrow(as.matrix(.fit_to_posterior(fit)))
-    states <- .bt_parameter_gate_states(fit, plan, n)
+    states <- .bt_parameter_gate_states(fit, plan, n, with_event = TRUE)
   }else{
     draws <- .bt_deterministic_draws_matrix(draws)
-    states <- .bt_parameter_gate_states(fit, plan, nrow(draws), model_samples = draws)
+    states <- .bt_parameter_gate_states(fit, plan, nrow(draws), model_samples = draws, with_event = TRUE)
   }
 
   continuous <- states$defined & is.na(states$atom)
-  if(!isTRUE(states$known)){
+  if(!is.null(states$unavailable)){
+    continuous[states$unavailable] <- NA
+  }else if(!isTRUE(states$known)){
     # a draw off the gate atoms may lie on an unmonitored point component
     continuous[continuous] <- NA
   }
 
-  prior_atoms <- if(!is.null(plan$discrete_total)){
+  prior_atoms <- if(any(plan$bernoulli)){
     # A Bernoulli branch has two possible points. The scalar prior measure
     # supplies their probabilities on the selected scale.
     law <- .bt_parameter_prior_density_quantity(fit, selection,
@@ -285,7 +288,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # excluded); NULL for gate plans.
 .bt_parameter_plan_prior_atoms <- function(plan){
 
-  if(!identical(plan$kind, "point") || is.null(plan$prior_probabilities)){
+  if(!identical(plan$kind, "point") || is.null(plan$prior_probabilities) ||
+     any(!is.finite(plan$prior_probabilities))){
     return(NULL)
   }
   point <- !is.na(plan$locations) & plan$prior_probabilities > 0
@@ -366,6 +370,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       )
     }
     if(is.null(states$event)){
+      if(identical(plan$kind, "ordered_share")) .bt_ordered_stop(states$event_reason)
       stop(
         "The inclusion event of '", name, "' is unavailable: it combines ",
         "parent-allocation and component inclusion gates. Use ",
@@ -468,15 +473,29 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   out
 }
 
+.bt_scalar_mixture_components <- function(prior, indicator, sources, keep, transform = NULL){
+
+  if(!.posterior_components_is_mixture(prior) || is.null(indicator) || !indicator %in% colnames(sources)){
+    return(NULL)
+  }
+
+  .posterior_components_new(
+    index    = .bt_component_from_indicator(prior, sources[keep, indicator]),
+    supports = lapply(seq_along(prior), function(component){
+      support <- .posterior_support_from_prior(.posterior_components_component_prior(prior, component))
+      if(is.null(transform) || is.null(support)) support else .bt_parameter_catalog_transform_support(support, transform)
+    })
+  )
+}
+
 # The semantic numeric columns are filtered public values. Component support
 # decoding instead reads the selected owners' original indicator rows before
 # that filtering, using the ordinary marginal producer's existing machinery.
 .bt_parameter_mixed_posterior_components <- function(fit, quantity, sources, keep, plan = NULL){
 
   key <- quantity$extraction_key[[1L]]
-  if(identical(plan$origin, "ordered_total")){
-    return(.bt_ordered_total_mixture_components(fit, key, sources, keep, owner = plan$owner,
-      transform = .bt_parameter_transform_from_quantity(fit, quantity)))
+  if(isTRUE(plan$scalar)){
+    return(.bt_scalar_mixture_components(plan$prior, plan$indicator, sources, keep, plan$transform))
   }
   if(!key$type %in% c("coordinate", "factor_level") || !length(key$dependencies)) return(NULL)
   ordered <- .bt_ordered_total_mixture_components(fit, key, sources, keep)
@@ -597,7 +616,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     }
     return(NULL)
   }
-  if(is.null(states) || !isTRUE(states$known)){
+  if(is.null(states) || (!isTRUE(states$known) &&
+      (is.null(states$unavailable) || any(states$unavailable[keep])))){
     return(NULL)
   }
 
@@ -907,7 +927,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 #     selects the component and on 0 otherwise.
 #   Every point plan names its source in 'origin': "prior" (the first of
 #   these, the only one with an inclusion event: the draws whose monitored
-#   indicator selects a continuous component, 'event_gates', with the owning
+#   indicator selects an alternative component, 'event_gates', with the owning
 #   prior in 'owner'), "selection" (the coordinates of the selection prior),
 #   and "indicator" (the inclusion indicator of a component).
 .bt_parameter_gate_plan <- function(fit, quantity){
@@ -1042,10 +1062,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # mixture indicator of a prior with a point component is monitored). The
 # states are read from the posterior draws of 'fit', or from 'model_samples'
 # (a matrix of fitted coordinates with one row per draw). With 'with_event',
-# a point plan of a mixture or spike-and-slab prior gives the inclusion event
-# of parameter_mixed_posterior(conditional = TRUE) (the draws of the
-# continuous components); parameter_gate_states() leaves it out (NULL), as the
-# other point plans have none.
+# a point plan of a mixture or spike-and-slab prior gives the same monitored
+# alternative-component membership as parameter_mixed_posterior(conditional = TRUE).
 .bt_parameter_gate_states <- function(fit, plan, n, model_samples = NULL,
                                       with_event = FALSE){
 
@@ -1075,8 +1093,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   }else{
     NULL
   }
-  columns <- unique(c(gate_columns, source$indicator, plan$indicator,
-    if(!isTRUE(plan$unknown)) plan$discrete_total$total_names))
+  gate_columns <- unique(c(gate_columns, source$indicator, plan$indicator))
+  columns <- unique(c(gate_columns, plan$value_coordinates))
   if(is.null(model_samples)){
     model_samples <- if(length(columns) > 0L){
       as.matrix(.bt_parameter_draw_dependencies(fit, columns))
@@ -1084,7 +1102,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       matrix(numeric(), nrow = n, ncol = 0L)
     }
   }else{
-    missing <- setdiff(columns, colnames(model_samples))
+    missing <- setdiff(gate_columns, colnames(model_samples))
     if(length(missing) > 0L){
       stop(
         "The draws do not contain the inclusion indicators ",
@@ -1133,29 +1151,49 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       return(list(atom = rep(NA_real_, n), defined = defined, event = NULL,
                   known = isTRUE(plan$atom_free)))
     }
-    if(!is.null(plan$discrete_total)){
-      spec <- plan$discrete_total
-      states <- .bt_ordered_total_structure(spec, model_samples, model_samples[, spec$total_names, drop = FALSE])
-      atom <- as.numeric(states$location)
-      if(!is.null(plan$transform) && any(!is.na(atom))){
-        atom[!is.na(atom)] <- parameter_transform_forward(atom[!is.na(atom)], plan$transform)
-      }
-      return(list(atom = atom, defined = defined, known = !any(states$unavailable),
-        event = if(isTRUE(with_event) && !is.null(plan$event_components)) plan$event_components[states$component]))
-    }
     component <- if(is.null(plan$indicator)){
       # a prior with one branch
       rep(1L, n)
     }else{
       .bt_component_from_indicator(plan$prior, model_samples[, plan$indicator])
     }
+    atom <- plan$locations[component]
+    unavailable <- rep(FALSE, n)
+    if(length(plan$unresolved)){
+      unavailable <- plan$unresolved[component]
+      members <- if(is.prior.mixture(plan$prior)) plan$prior else list(plan$prior)
+      for(k in which(plan$bernoulli)){
+        rows <- which(component == k)
+        if(!length(rows)) next
+        if(!length(plan$value_coordinates) || !all(plan$value_coordinates %in% colnames(model_samples))){
+          unavailable[rows] <- TRUE
+          next
+        }
+        values <- model_samples[rows, plan$value_coordinates, drop = FALSE]
+        branch <- members[[k]]
+        if(is.prior.factor(branch)) branch <- .bt_random_factor_sd_scalar_prior(branch)
+        valid <- if(is.null(branch)) NA else .bt_bernoulli_draws_valid(branch, values)
+        if(is.na(valid)){
+          unavailable[rows] <- TRUE
+        }else if(!valid){
+          if(identical(plan$origin, "ordered_total")){
+            .bt_ordered_stop("Ordered discrete total draws do not belong to the declared support.", "BayesTools_ordered_invalid_state")
+          }
+          stop("Bernoulli draws of '", plan$owner, "' do not belong to the declared support.", call. = FALSE)
+        }else{
+          projected <- as.numeric(values %*% plan$value_weights)
+          atom[rows] <- if(is.null(plan$transform)) projected else parameter_transform_forward(projected, plan$transform)
+        }
+      }
+    }
     return(list(
-      atom    = plan$locations[component],
+      atom    = atom,
       defined = defined,
       event   = if(isTRUE(with_event) && !is.null(plan$event_components)){
         plan$event_components[component]
       },
-      known   = TRUE
+      unavailable = unavailable,
+      known   = !any(unavailable)
     ))
   }
   if(identical(plan$kind, "var_prop")){
@@ -1264,106 +1302,82 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 .bt_parameter_point_plan <- function(fit, quantity){
 
   key <- quantity$extraction_key[[1L]]
-  transform <- NULL
-  if(key$type %in% c("coordinate", "factor_level")){
-    dependencies <- key$dependencies
-    weights <- if(identical(key$type, "coordinate")) rep(1, length(dependencies)) else key$weights
-  }else if(identical(key$type, "random_summary") &&
-           key$source_type %in% c("identity", "one_to_one_transform") &&
-           is.character(key$source_parameter) && length(key$source_parameter) == 1L &&
-           nzchar(key$source_parameter)){
-    dependencies <- key$source_parameter
+  random <- identical(key$type, "random_summary")
+  if(random){
+    source <- .bt_random_scalar_source(fit, key)
+    if(is.null(source)) return(NULL)
+    prior <- source$prior
+    owner <- source$owner
+    indicator <- source$indicator
+    transform <- .bt_parameter_transform_from_quantity(fit, quantity)
+    columns <- dependencies <- source$coordinate
     weights <- 1
-    if(identical(key$source_type, "one_to_one_transform")){
-      transform <- .bt_parameter_transform_from_quantity(fit, quantity)
-      if(is.null(transform)){
-        return(NULL)
-      }
-    }
-  }else{
-    return(NULL)
-  }
-  if(length(dependencies) == 0L){
-    return(NULL)
-  }
+  }else if(key$type %in% c("coordinate", "factor_level")){
+    dependencies <- key$dependencies
+    if(!length(dependencies)) return(NULL)
+    prior_list <- attr(fit, "prior_list", exact = TRUE)
+    owner <- unique(vapply(dependencies, function(column){
+      name <- .bt_parameter_coordinate_owner(prior_list, column)
+      if(is.null(name)) NA_character_ else name
+    }, character(1)))
+    if(length(owner) != 1L || is.na(owner)) return(NULL)
+    prior <- prior_list[[owner]]
+    indicator <- paste0(owner, "_indicator")
+    columns <- .prior_linear_prior_columns(owner, prior)
+    weights <- if(identical(key$type, "coordinate")) rep(1, length(dependencies)) else key$weights
+    transform <- NULL
+  }else return(NULL)
 
-  prior_list <- attr(fit, "prior_list", exact = TRUE)
-  owners <- unique(vapply(dependencies, function(dependency){
-    owner <- .bt_parameter_coordinate_owner(prior_list, dependency)
-    if(is.null(owner)) NA_character_ else owner
-  }, character(1)))
-  if(length(owners) != 1L || is.na(owners)){
-    return(NULL)
-  }
-  prior <- prior_list[[owners]]
-  ordered_total <- identical(key$type, "random_summary") && is.prior.ordered(prior) &&
-    identical(owners, key$source_prior)
-  if(ordered_total){
-    # The same certificate used for the prior density: the one-coefficient
-    # ordered SD is its single total with unit multiplier before display.
-    prior <- .bt_random_scalar_source_prior(fit, key)
-  }
-  single_total <- ordered_total && (is.prior.point(prior) || is.prior.discrete(prior))
-  if(!single_total && !.posterior_components_is_mixture(prior)){
-    return(NULL)
-  }
-  columns <- .prior_linear_prior_columns(owners, prior)
+  mixture <- .posterior_components_is_mixture(prior)
+  if(!mixture && !is.prior.point(prior) && !is.prior.discrete(prior)) return(NULL)
+  members <- if(mixture) prior else list(prior)
   positions <- match(dependencies, columns)
-  members <- if(single_total) list(prior) else prior
   locations <- vapply(members, function(member){
     location <- .posterior_atoms_point_location(member, length(columns))
     if(is.null(location)) NA_real_ else sum(weights * location[positions])
   }, numeric(1), USE.NAMES = FALSE)
-  if(all(is.na(locations)) && !ordered_total){
-    return(NULL)
+  if(!is.null(transform) && any(!is.na(locations))){
+    locations[!is.na(locations)] <- parameter_transform_forward(locations[!is.na(locations)], transform)
   }
-  if(!is.null(transform)){
-    locations[!is.na(locations)] <- parameter_transform_forward(
-      locations[!is.na(locations)],
-      transform
-    )
-  }
-  discrete_total <- if(ordered_total && any(vapply(members, is.prior.discrete, logical(1)))){
-    .bt_ordered_spec(owners, prior_list[[owners]])
-  }
-  indicator_owner <- if(ordered_total) .prior_ordered_total_name(owners) else owners
-  indicator <- paste0(indicator_owner, "_indicator")
-  coordinates <- parameter_coordinates(fit)
-  required <- c(if(!single_total) indicator, discrete_total$total_names)
-  missing <- required[!coordinates$monitor_status[match(required, coordinates$coordinate_name)] %in% c("sampled", "structural")]
-  known <- !length(missing)
-  atom_free <- ordered_total && all(vapply(members, function(member){
+  bernoulli <- vapply(members, .posterior_atoms_is_bernoulli, logical(1))
+  continuous <- vapply(members, function(member){
     !is.prior.discrete(member) && isFALSE(.bt_prior_has_point_component(member))
-  }, logical(1)))
-  event <- if(single_total){
-    list(components = NULL, reason = if(is.prior.point(prior)) "its ordered total is fixed" else "its ordered total has no inclusion gate")
-  }else .bt_parameter_point_event_components(prior, locations)
-  if(ordered_total && !known && is.null(event$reason)){
-    event$reason <- if(indicator %in% missing){
-      "the component indicator of its prior is not monitored"
-    }else{
-      paste0("its ordered total coordinate '", missing[[1L]], "' is not monitored")
-    }
+  }, logical(1))
+  unresolved <- is.na(locations) & !bernoulli & !continuous
+  atom_free <- all(is.na(locations)) && !any(bernoulli | unresolved)
+  coordinates <- parameter_coordinates(fit)
+  monitored <- coordinates$coordinate_name[coordinates$monitor_status %in% c("sampled", "structural")]
+  indicator_known <- !mixture || indicator %in% monitored
+  event <- if(mixture){
+    .bt_parameter_point_event_components(prior)
+  }else{
+    what <- if(random && source$ordered_total) "its ordered total" else "its prior"
+    list(components = NULL, reason = paste(what, if(is.prior.point(prior)) "is fixed" else "has no inclusion gate"))
+  }
+  if(mixture && !indicator_known && is.null(event$reason)){
+    event$reason <- "the component indicator of its prior is not monitored"
   }
 
   list(
     kind        = "point",
-    origin      = if(ordered_total) "ordered_total" else "prior",
-    owner       = owners,
+    origin      = if(random && source$ordered_total) "ordered_total" else "prior",
+    owner       = owner,
     prior       = prior,
     locations   = locations,
-    prior_probabilities = if(single_total) 1 else .bt_prior_component_probabilities(prior),
-    indicator   = if(known && !single_total) indicator,
-    discrete_total = discrete_total,
+    prior_probabilities = if(mixture) .bt_prior_component_probabilities(prior) else 1,
+    indicator   = if(mixture && indicator_known) indicator,
+    scalar      = random,
+    bernoulli   = bernoulli,
+    unresolved  = unresolved,
+    value_coordinates = if(any(bernoulli) && all(dependencies[weights != 0] %in% monitored)) dependencies[weights != 0],
+    value_weights = weights[weights != 0],
     transform   = transform,
-    unknown     = !known && !atom_free,
+    unknown     = !indicator_known && !atom_free,
     atom_free   = atom_free,
     chain_gates = character(),
-    # the inclusion event (parameter_mixed_posterior(conditional = TRUE)): the
-    # draws whose monitored indicator selects a continuous component
     event_components = event$components,
     event_reason     = event$reason,
-    event_gates = if(known && is.null(event$reason)) indicator else character(),
+    event_gates = if(mixture && indicator_known && is.null(event$reason)) indicator else character(),
     event_rule  = "AND"
   )
 }
@@ -1372,12 +1386,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # components, as the conditional summaries and as_mixed_posteriors() condition
 # it (.bt_random_effect_summary_prior_event(), .condition_event_label_posterior_mask()):
 # the 'alternative' components of a prior whose components are 'null' and
-# 'alternative'. They must be continuous, the point components of the plan
-# being the complement of the event. 'components' is the logical per component
-# of the prior; 'reason' states why the prior has no such event (those
-# conditional summaries and as_mixed_posteriors() then do not condition it, or
-# condition it on a component that has a point location).
-.bt_parameter_point_event_components <- function(prior, locations){
+# 'alternative'. Each included component retains its own continuous or discrete
+# law. 'components' is the logical per component of the prior; 'reason'
+# states why the prior has no such event.
+.bt_parameter_point_event_components <- function(prior){
 
   components <- attr(prior, "components", exact = TRUE)
   if(!is.character(components) || length(components) != length(prior) ||
@@ -1391,22 +1403,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     ))
   }
   event <- components == "alternative"
-  continuous <- vapply(seq_along(prior), function(i){
-    is.na(locations[[i]]) && !is.prior.discrete(prior[[i]]) && isFALSE(.bt_prior_has_point_component(prior[[i]]))
-  }, logical(1))
   if(!any(event)){
     return(list(
       components = NULL,
       reason = "its prior has no 'alternative' component"
-    ))
-  }
-  if(!all(continuous[event])){
-    return(list(
-      components = NULL,
-      reason = paste0(
-        "an 'alternative' component of its prior is not continuous, and the ",
-        "inclusion event cannot contain a point component"
-      )
     ))
   }
 
@@ -1416,7 +1416,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # Stops when the point plan of a quantity has no inclusion event for
 # parameter_mixed_posterior(conditional = TRUE), naming the source of the plan:
 # the point components of a mixture or spike-and-slab prior of the fitted
-# coordinates are conditioned on their continuous components; the branches of a
+# coordinates are conditioned on their declared alternatives; the branches of a
 # selection prior and the inclusion indicator of a component are not.
 .bt_parameter_point_event_check <- function(name, plan){
 
@@ -1450,7 +1450,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 }
 
 # The fit with the prior of a point plan restricted to its inclusion event: the
-# mixture of its continuous ('alternative') components with their prior
+# mixture of its 'alternative' components with their prior
 # probabilities renormalized to 1 (the component itself when there is one), as
 # .condition_event_model_options() builds the models of
 # as_mixed_posteriors(conditional = ). The prior density routes then give the
@@ -1524,7 +1524,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # The declared support of a point-plan quantity within its inclusion event: the
 # catalog support of the quantity under the prior restricted to the event
 # (.bt_parameter_point_conditioned_fit()), from the machinery that declares the
-# unconditional support (the union of the continuous components' supports on
+# unconditional support (the union of the included components' supports on
 # the scale of the quantity, exact where the catalog declares it exact for that
 # prior, and without the points of the point components that the event leaves
 # out). The unconditional support of the catalog would keep the bounds and

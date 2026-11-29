@@ -187,8 +187,15 @@
 #' formula. Standardization information without the fitted design stops with a
 #' \code{BayesTools_formula_transform_unavailable} error.
 #' @param parameter coefficient name to select.
+#' @param factor_levels whether a one-coordinate mean-difference or
+#'   orthonormal factor term should use the marginal of each displayed level
+#'   from its compiled contrast design. The default returns the coefficient
+#'   law. With level projection the result is a named list of
+#'   `prior_linear_density` objects, including structural point masses.
 #' @param omit_identity return \code{NULL} when the coefficient transformation
 #' is the identity. This allows a caller to use the original prior object.
+#' When `factor_levels = TRUE`, distinct absolute loadings still require
+#' individual level marginals even on the fitted predictor scale.
 #' @param n_points number of plotting points. A prior density that needs
 #' numerical integration (a Gaussian convolution, a scale mixture, or a sum of
 #' two non-normal terms) is plotted at no more than 200 equally spaced points
@@ -205,8 +212,11 @@
 #'
 #' @return \code{transformed_prior_density()} returns the original-predictor-scale
 #' coefficient law as a \code{prior_linear_density} object, including its point
-#' masses, or \code{NULL} for an identity when \code{omit_identity = TRUE}.
-#' For a target of a compiled coefficient transform, the returned law records
+#' masses. For a projected factor term it returns a `factor_prior_densities`
+#' list of marginal laws named by the compiled factor cells. With
+#' \code{omit_identity = TRUE} it returns \code{NULL} when the existing
+#' prior already represents the requested display.
+#' For an individual coefficient of a compiled transform, its law records
 #' its \code{formula_coefficient_transform} and \code{formula_coefficient_target}
 #' attributes as in [JAGS_formula_prior_density()].
 #' For \code{plot_type = "base"}, \code{plot_transformed_prior()} invisibly returns base-plot metadata.
@@ -227,7 +237,7 @@ plot_transformed_prior <- function(prior_list, column_names, formula_scale = NUL
                                    transformation_arguments = NULL,
                                    transformation_settings = FALSE,
                                    plot_type = c("base", "ggplot"),
-                                   par_name = NULL, ...){
+                                   par_name = NULL, ..., factor_levels = FALSE){
 
   check_int(n_points, "n_points", lower = 2)
   check_real(x_range, "x_range", check_length = 2, allow_NULL = TRUE)
@@ -236,9 +246,17 @@ plot_transformed_prior <- function(prior_list, column_names, formula_scale = NUL
 
   law <- transformed_prior_density(
     prior_list, column_names, formula_scale, parameter,
-    omit_identity = is.null(transformation)
+    omit_identity = is.null(transformation), factor_levels = factor_levels
   )
   if(is.null(law)) return(NULL)
+
+  if(inherits(law, "factor_prior_densities")){
+    levels <- names(law)
+    data <- .factor_prior_laws_plot_data(law, seq_along(law), levels, levels,
+      n_points, x_range, transformation, transformation_arguments, transformation_settings)
+    return(.plot_prior_list.factor(data, plot_type = plot_type,
+      par_name = if(is.null(par_name)) parameter else par_name, ...))
+  }
 
   plot_data <- .prior_linear_density_to_plot_data(
     law,
@@ -260,13 +278,14 @@ plot_transformed_prior <- function(prior_list, column_names, formula_scale = NUL
 #' @rdname plot_transformed_prior
 #' @export
 transformed_prior_density <- function(prior_list, column_names, formula_scale = NULL,
-                                      parameter, omit_identity = FALSE){
+                                      parameter, omit_identity = FALSE, factor_levels = FALSE){
 
   check_list(prior_list, "prior_list")
   check_char(column_names, "column_names", check_length = FALSE)
   check_list(formula_scale, "formula_scale", allow_NULL = TRUE)
   check_char(parameter, "parameter")
   check_bool(omit_identity, "omit_identity", allow_NA = FALSE)
+  check_bool(factor_levels, "factor_levels", allow_NA = FALSE)
   if(!parameter %in% column_names){
     stop("Parameter '", parameter, "' was not found in 'column_names'.", call. = FALSE)
   }
@@ -276,9 +295,28 @@ transformed_prior_density <- function(prior_list, column_names, formula_scale = 
          "for it. Supply the prior of the parameter or an identity parameter.", call. = FALSE)
   }
 
-  if(omit_identity &&
+  owner <- prior_list[[parameter]]
+  project <- factor_levels && (is.prior.meandif(owner) || is.prior.orthonormal(owner))
+  if(project && !.bt_factor_metadata_complete(owner)){
+    .bt_stop_incomplete_factor_metadata(parameter)
+  }
+  if(omit_identity && !(project && .bt_factor_distinct_cell_scales(owner)) &&
      .plot_transformed_prior_is_identity(prior_list, column_names, formula_scale, parameter)){
     return(NULL)
+  }
+  if(project){
+    design <- .factor_term_design_from_metadata(owner)
+    if(ncol(design$design) != 1L){
+      stop("A single coefficient is required for this factor-level projection.", call. = FALSE)
+    }
+    weights <- design$design
+    colnames(weights) <- parameter
+    rownames(weights) <- design$cell_names
+    context <- .prior_density_build_context(.marginal_posterior_strip_multiply_by(prior_list),
+      column_names = parameter, formula_scale = formula_scale)
+    laws <- .factor_prior_level_laws(context, weights, seq_len(nrow(weights)))
+    return(structure(stats::setNames(laws, design$cell_names),
+      class = c("factor_prior_densities", "list")))
   }
 
   prior_densities <- .generate_transformed_prior_densities(

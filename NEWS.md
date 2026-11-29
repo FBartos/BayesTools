@@ -14,7 +14,8 @@
 
 ### Features
 - `parameter_declared_prior()` returns the scalar prior of a selected random-effect SD or correlation
-- `transformed_prior_density()` returns the coefficient prior used by `plot_transformed_prior()`
+- `transformed_prior_density()` returns the coefficient prior or factor-level marginals used by `plot_transformed_prior()`
+- `parameter_diagnostic_owner()` resolves the mixture indicator owner for a selected random-effect SD, variance or correlation
 - JASP progress updates retain the requested draw count and reuse adapted samplers throughout a fit
 - `plot_model_probabilities()` displays posterior model probabilities and model states in a matrix
 - `plot_posterior()` and `plot_marginal()` can select factor levels by name and draw a separate plot for each selected level; `posterior_factor_columns()` lists the plotted columns of a factor
@@ -37,7 +38,8 @@
 
 ### Fixes
 - Random-effect draws and prior densities respect the selected predictor scale
-- Factor-level SDs and variances retain their coordinate's prior, including mixture and spike-and-slab priors
+- Random-effect SDs and variances retain their scalar prior, discrete point masses, and component bounds for mixture-density estimation
+- `parameter_gate_states()` reports monitored mixture inclusion events for individual draws
 - on Apple silicon, numeric constants in generated JAGS models and the values of compiled hypotheses are exact
 - on Apple silicon, predictions from random effects with non-integer numeric grouping levels no longer stop with a request to refit
 - chains that visit the same values equally often (such as the states of an indicator) get an R-hat of 1 instead of a missing value

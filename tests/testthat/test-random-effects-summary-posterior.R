@@ -2699,8 +2699,10 @@ test_that("conditional point-component posteriors declare the support of the res
     )
   }
   # next to the bound the stale support gave a Bayes factor off by a factor of two
-  near_bound <- hand_bayes_factors(fit, "(mu) sd", sd_mixed, c(1, 2), 1.01)
+  near_bound <- hand_bayes_factors(fit, "(mu) sd", sd_mixed, c(1, 2), 1.01, components = FALSE)
   expect_gt(abs(near_bound[["stale"]] - near_bound[["hand"]]), 0.3)
+  with_components <- hand_bayes_factors(fit, "(mu) sd", sd_mixed, c(1, 2), 1.01)
+  expect_identical(with_components[["stale"]], with_components[["hand"]])
 
   # correlations with a Uniform(0.2, 0.8) slab on the sampling scale
   hand_bounds <- list(
@@ -2721,7 +2723,7 @@ test_that("conditional point-component posteriors declare the support of the res
     # (the point ordinate of the bounded-logit scale is unavailable for any prior)
     if(!identical(cor_scale, "logit")){
       value <- bounds[1L] + 0.005
-      log_bf <- hand_bayes_factors(fit, "(mu) cor", mixed, bounds, value)
+      log_bf <- hand_bayes_factors(fit, "(mu) cor", mixed, bounds, value, components = FALSE)
       expect_identical(log_bf[["one_call"]], log_bf[["hand"]], info = cor_scale)
       expect_gt(abs(log_bf[["stale"]] - log_bf[["hand"]]), 0.3)
       if(identical(cor_scale, "cor")){

@@ -5,6 +5,13 @@ diagnostics, plot-data helpers, and base/ggplot renderers.
 
 ## Architecture
 
+For standalone priors and posterior overlays, project one-coordinate
+effects-coded terms through the persisted factor-cell design. The same
+density context evaluates each level's signed weight after predictor
+unscaling. Preserve every level, including an interaction's structural
+reference cells. A common fitted prior curve is appropriate only when the
+absolute level weights agree for a symmetric one-coordinate factor prior.
+
 Follow the architecture of the plot family being changed. For plot families
 supporting both base graphics and ggplot2, keep statistical computation separate
 from rendering:
@@ -83,6 +90,10 @@ from `.prior_linear_density_to_plot_data()` through `.plot_prior_list.both()`. M
 branches and a monitored indicator, with non-overlapping batches calculated
 separately in each chain in `R/JAGS-diagnostics-indicators.R`. Each branch,
 including each distinct weight function, has its own component trace.
+For a catalog random SD or variance with a single scalar prior source,
+`parameter_diagnostic_owner()` returns the prior-list name of the declared
+component indicator. A two-level ordered SD equal to its total uses the
+outer ordered term, so diagnostics read the total's indicator.
 
 The density diagnostics reflect at the support of the whole prior: a mixture
 takes the union of the continuous supports of its components (points are
