@@ -259,6 +259,17 @@ parameter_map_schema <- function(){
         expected$fixed_value[i] <- state$fixed_value
         expected$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, expected[i, , drop = FALSE]))
       }
+      # Earlier correlation rows took their status from all dependencies,
+      # including the SD monitors, without requiring a complete LKJ basis.
+      for(i in which(native$role == "random_correlation" & native$status != expected$status &
+                     expected$status == "unavailable")){
+        key <- expected$extraction_key[[i]]
+        if(!identical(key$evaluator, "correlation")) refuse()
+        state <- .bt_parameter_catalog_random_status(key, map$coordinates, priors, designs, scales)
+        expected$status[i] <- state$status
+        expected$fixed_value[i] <- state$fixed_value
+        expected$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, expected[i, , drop = FALSE]))
+      }
       allocation_ids <- native$quantity_id[native$owner_type == "variance_allocation"]
       reported <- catalog$relationships$consumer_id[catalog$relationships$consumer_type == "quantity"]
       added <- !catalog$quantities$quantity_id %in% native$quantity_id

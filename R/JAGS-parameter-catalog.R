@@ -4383,6 +4383,7 @@ parameter_transform_jacobian <- function(values, transform){
         !isTRUE(random_term$sd_binding$true_allocation)
       sd_names <- unique(random_term$sd_parameter_names)
       sd_names <- sd_names[!is.na(sd_names)]
+      missing_allocation_lkj <- FALSE
       if(!external_sd && length(sd_names) > 0L){
         components <- .bt_random_effect_summary_sd_components(
           random_term,
@@ -4433,6 +4434,12 @@ parameter_transform_jacobian <- function(values, transform){
             coordinates,
             random_term
           )
+        if(component_sd && identical(random_term$correlation$type, "lkj")){
+          L <- .bt_random_effect_cholesky_names(random_term, random_term$n_columns)
+          primitives <- .bt_random_effect_lkj_primitive_names(random_term, random_term$n_columns)
+          missing_allocation_lkj <- !all(primitives %in% monitored) &&
+            !all(L[lower.tri(L, diag = TRUE)] %in% monitored)
+        }
         # An SD of a scaled block is classified from its own persisted
         # covariance transformation, not from the coordinates the block
         # evaluator reads: it is a one-to-one transform of its coordinate when
@@ -4500,9 +4507,7 @@ parameter_transform_jacobian <- function(values, transform){
               unavailable <- FALSE
               if(.bt_random_effect_summary_requires_correlation(random_term)){
                 if(identical(random_term$correlation$type, "lkj")){
-                  L <- .bt_random_effect_cholesky_names(random_term, random_term$n_columns)
-                  primitives <- .bt_random_effect_lkj_primitive_names(random_term, random_term$n_columns)
-                  unavailable <- !all(primitives %in% dependencies) && !all(L[lower.tri(L, diag = TRUE)] %in% dependencies)
+                  unavailable <- missing_allocation_lkj
                 }else{
                   unavailable <- !length(correlation_source_dependencies)
                 }
@@ -4795,6 +4800,7 @@ parameter_transform_jacobian <- function(values, transform){
             parameter = parameter,
             evaluator = "correlation",
             dependencies = correlation_dependencies,
+            unavailable = missing_allocation_lkj,
             metadata = c(
               term_metadata,
               list(index = i),

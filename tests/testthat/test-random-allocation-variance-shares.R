@@ -322,6 +322,56 @@ test_that("a separately monitored allocated slope respects the requested predict
   }
 })
 
+test_that("monitored allocated SDs do not certify an unmonitored LKJ correlation", {
+  data <- data.frame(x = c(2, 4, 6, 8), id = factor(c("a", "a", "b", "b")))
+  compiled <- JAGS_formula(~1 + x + us(1 + x | id), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    formula_scale = TRUE, prior_random = prior_random(split = random_variance_allocation(
+      "split", "id", target = "sd_component", scale = "mean_variance", sd = prior("gamma", list(2, 1)))))
+  term <- compiled$formula_design$random_effects[[1L]]
+  allocation <- term$sd_binding$allocations[[1L]]
+  draws <- cbind(mu_intercept = 0, mu_x = 0, 1:3, (1:3) / 2, 1:3)
+  colnames(draws)[3:5] <- c(allocation$source$name, term$sd_parameter_names)
+  make_fit <- function(samples){
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), compiled$prior_list,
+      list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+  }
+  fit <- make_fit(draws)
+  for(original in c(FALSE, TRUE)){
+    catalog <- parameter_catalog(fit, transform_scaled = original)
+    cor <- parameter_catalog_resolve(catalog, "cor(intercept,x)", "mu")
+    expect_identical(cor$quantities$status, "unavailable")
+    expect_error(parameter_draws(fit, cor), class = "BayesTools_refit_monitoring")
+    expect_identical(parameter_catalog_resolve(catalog, "sd(x)", "mu")$quantities$status, "sampled")
+    table <- JAGS_estimates_table(fit, random_effects_summary = "full", transform_scaled = original, return_samples = TRUE)
+    expect_false(any(endsWith(colnames(table), "cor(intercept,x)")))
+    expect_true(any(endsWith(colnames(table), "sd(x)")))
+    expect_identical(any(endsWith(colnames(table), "sd(intercept)")), !original)
+  }
+  current <- parameter_map(fit)
+  saved <- current
+  saved$schema_version <- 24L
+  i <- which(saved$quantities$role == "random_correlation")
+  saved$quantities$status[i] <- "sampled"
+  saved$quantities$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, saved$quantities[i, ]))
+  attr(fit, "parameter_map") <- saved
+  attr(fit, "fit_contract")$parameter_map_version <- 24L
+  expect_identical(parameter_map(fit)$quantities, current$quantities)
+
+  # Either recorded parameterization recovers the fitted correlation.
+  rho <- c(-.5, 0, .5)
+  u <- matrix((rho + 1) / 2, ncol = 1L, dimnames = list(NULL, term$correlation$primitive_names))
+  names_L <- .bt_random_effect_cholesky_names(term, 2L)
+  L <- cbind(1, rho, sqrt(1 - rho^2))
+  colnames(L) <- names_L[lower.tri(names_L, diag = TRUE)]
+  for(basis in list(u, L)){
+    recorded <- make_fit(cbind(draws, basis))
+    cor <- parameter_catalog_resolve(parameter_catalog(recorded, FALSE), "cor(intercept,x)", "mu")
+    expect_identical(cor$quantities$status, "sampled")
+    expect_equal(as.numeric(as.matrix(parameter_draws(recorded, cor))), rho)
+  }
+})
+
 test_that("compact variance reporting follows the bound categorical cell or coefficient design", {
 
   dat <- expand.grid(level = factor(letters[1:3]), outcome = factor(LETTERS[1:2]),
