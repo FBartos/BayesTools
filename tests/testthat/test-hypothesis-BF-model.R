@@ -2796,6 +2796,31 @@ test_that("multiple declared atomic locations are not one fixed scalar", {
 
 })
 
+test_that("mixture branches contributing to the same atom give one posterior mass", {
+
+  prior <- prior_mixture(list(prior("point", list(0)), prior("bernoulli", list(0))))
+  rows <- cbind(beta = c(0, 0, 0, 0), beta_indicator = c(1, 2, 1, 2))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(rows)), list(beta = prior))
+  mixed <- as_mixed_posteriors(fit, parameters = "beta", transform_scaled = FALSE)
+  marginal <- marginal_posterior(mixed, "beta", prior_samples = TRUE)
+  for(x in list(mixed$beta, marginal)){
+    atoms <- posterior_metadata(x, "atoms")
+    expect_equal(as.numeric(atoms$locations), 0)
+    expect_equal(atoms$mass, 1)
+  }
+  expect_equal(.hypothesis_fixed_level_value(marginal, posterior_metadata(marginal, "atoms")), 0)
+
+  # Keep adjacent doubles distinct, even when they print alike. Both
+  # branches at (1,0) contribute to that atom, regardless of signed zero.
+  near <- 1 + .Machine$double.eps
+  locations <- cbind(c(1, near, 1, near), c(-0, 0, 0, 1))
+  atoms <- .posterior_atoms_new(locations, c(.25, .125, .25, .375),
+    component_probabilities = c(.25, .125, .25, .375))
+  expect_identical(unname(atoms$locations), unname(locations[c(1, 2, 4), , drop = FALSE]))
+  expect_identical(unname(atoms$mass), c(.5, .125, .375))
+  expect_identical(atoms$component_probabilities, c(.25, .125, .25, .375))
+})
+
 
 test_that("region prior probabilities are evaluated for densities with provenance", {
 

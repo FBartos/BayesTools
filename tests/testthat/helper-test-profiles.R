@@ -112,6 +112,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-random-effect-scaling",
     "marginal-inference-conditioning",
     "model-averaging-edge-cases",
+    "continuous-draw-membership",
     "model-averaging-plots-edge-cases",
     "model-probability-plot",
     "posterior-factor-levels",

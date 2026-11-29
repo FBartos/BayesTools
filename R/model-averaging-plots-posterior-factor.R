@@ -349,7 +349,7 @@ posterior_factor_columns <- function(samples, parameter, level = NULL){
 
 .plot_factor_samples <- function(samples, parameter, prior_list, transformation = NULL){
 
-  if(any(sapply(prior_list, function(x) is.prior.orthonormal(x) | is.prior.meandif(x)))){
+  if(!is.null(.factor_display_centered_contrast(samples[[parameter]]))){
     samples  <- transform_factor_samples(samples)
     if(!is.null(transformation)){
       message("The transformation was applied to the differences from the mean. Note that non-linear transformations do not map from the meandif/orthonormal contrasts to the differences from the mean.")

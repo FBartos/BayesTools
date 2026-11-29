@@ -18,6 +18,12 @@ of posterior draws (\code{posterior_metadata(x, "atoms") <- }). Posterior
 point masses are read only from these metadata: precomputed posterior
 densities (\code{\link[=posterior_density_attribute]{posterior_density_attribute()}}) describe the continuous part
 and carry no point masses.
+Equal joint locations are reported once, with their combined mass over
+all contributing components. Component probabilities remain separate.
+When the producer knows which draws belong to the continuous part, it
+records their row-aligned logical mask in \code{continuous_rows}. A
+continuous draw can have the same numeric value as a discrete draw.
+A mask on a multicolumn declaration applies to every column.
 BayesTools producers can additionally declare positional scalar
 \code{marginals}, named in the full draw-column order. Scalar extraction
 prefers these declarations; a continuous joint measure can have a point

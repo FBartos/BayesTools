@@ -1748,6 +1748,11 @@ JAGS_formula_prior_density <- function(
 .bt_formula_route_atom_certificate <- function(route){
 
   if(!is.null(route$additive_measure)) return(list(type = "atom_free", location = NULL))
+  if(identical(route$provenance$kind, "general_convolution") &&
+     "bernoulli" %in% route$provenance$source_families && is.null(route$multivariate_t) &&
+     .bt_formula_bernoulli_sum_atom_free(route$recipe)){
+    return(list(type = "atom_free", location = NULL))
+  }
   if(route$type %in% c("log_scale_product", "truncated_normal_convolution")){
     return(list(type = "atom_free", location = NULL))
   }
@@ -1763,6 +1768,30 @@ JAGS_formula_prior_density <- function(
   atoms <- .prior_density_ordinate_provenance_atoms(provenance)
   if(!is.null(atoms) && length(atoms) == 0L) return(list(type = "atom_free", location = NULL))
   list(type = "unavailable", location = NULL)
+}
+
+# An independent continuous summand makes a finite shift by Bernoulli states
+# atom-free. This establishes no density ordinate or exact support. Each owner
+# contributes a single scalar coordinate, including a treatment/independent
+# factor level, with its own numeric prior in the current component.
+.bt_formula_bernoulli_sum_atom_free <- function(recipe){
+
+  if(is.null(recipe) || any(!is.finite(recipe$weights)) ||
+     any(!is.na(recipe$source_transforms))) return(FALSE)
+  groups <- .prior_linear_weight_groups(recipe$prior_list, recipe$weights)
+  kind <- vapply(groups, function(group){
+    p <- group$prior
+    if(length(group$weights) != 1L || !is.prior.simple(p) || is.prior.vector(p) ||
+       is.prior.regularized_term(p) || is.prior.R2(p) ||
+       (!is.prior.treatment(p) && !is.prior.independent(p) && length(group$columns) != 1L) ||
+       !.prior_density_ordinate_parameters_numeric(p) ||
+       !is.numeric(p$truncation$lower) || !is.numeric(p$truncation$upper) ||
+       !is.null(attr(p, "multiply_by", exact = TRUE))) return("unknown")
+    if(.posterior_atoms_is_bernoulli(p)) return("bernoulli")
+    if(is.prior.point(p)) return("point")
+    if(.prior_density_simple_continuous(p)) "continuous" else "unknown"
+  }, character(1))
+  all(c("bernoulli", "continuous") %in% kind) && !"unknown" %in% kind
 }
 
 .bt_formula_route_numerical_scale_reason <- function(route){

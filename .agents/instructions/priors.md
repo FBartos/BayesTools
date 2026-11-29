@@ -310,6 +310,15 @@ Unsupported transformations or convolutions return `unknown` rather than a
 guessed structural class. A bare `prior_PET()` or `prior_PEESE()` object is its
 underlying (truncated) simple prior: its ordinate is the primitive one, regular
 and exact, the same ordinate the density-context route returns.
+In an affine formula coefficient, an independent continuous summand with
+nonzero weight makes a sum with Bernoulli or fixed scalar coordinates
+atom-free, including treatment or independent factor coordinates. The atom
+certificate leaves the prior ordinate and support on their existing routes.
+For an affine sum of ordinary Bernoulli and numeric point coordinates with
+declared finite supports, including mixtures of these components,
+`as_mixed_posteriors(transform_scaled = TRUE)` uses the observed joint tuple
+frequencies of the single conditioned fit to report transformed Bernoulli
+coefficients. Draws from the contributing terms must stay aligned.
 Named monotone compositions retain normalized arguments, declared signed
 support hulls and established atoms. Two-term convolutions retain their
 independent primitive terms, signed weights and offset; zero weights need no
@@ -865,7 +874,9 @@ factor SDs and those ordered increments use the same scalar source for the
 prior, mixture component supports, per-draw states and diagnostic owner.
 The owner's monitored indicator identifies the component. In a Bernoulli
 component its monitored coordinate gives the state. In a continuous component
-a draw equal to an atom of another component is still continuous. Apply the
+a draw equal to an atom of another component is still continuous. Keep these
+row states aligned with the retained draws for KDE ordinates and plots;
+aggregate model weights determine the atom masses separately. Apply the
 selected SD or variance transformation to point locations and component bounds.
 Inclusion comes from the declared component labels and monitored indicator.
 It can be known even when some atom states are unavailable, or when all
@@ -1221,6 +1232,9 @@ dependence between coefficients. In a model ensemble, use each fitted model's
 eligible draws for its conditional atom masses, then apply the model's
 posterior probability. A change in the number of display draws leaves those
 probabilities intact. A draw outside the declared states stops.
+An atom table has one row per distinct joint location. Sum contributions
+from different branches at the same location and retain their separate
+component probabilities. Compare coordinates at full numeric precision.
 
 Draw metadata (supports, atoms, components, undefined draws, prior densities
 and their context, precomputed posterior densities and ordinates, formula

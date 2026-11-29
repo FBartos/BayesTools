@@ -5441,6 +5441,49 @@ test_that("fixed factor Bernoulli coordinates scale their joint atoms with their
   expect_equal(as.numeric(scaled), as.numeric(samples[, columns] / sd(data$x)))
 })
 
+test_that("affine Bernoulli factor sums distinguish continuous, discrete and unresolved branches", {
+
+  data <- expand.grid(f = factor(letters[1:3]), x = c(2, 4, 6))
+  binary <- prior_factor("bernoulli", list(.5), contrast = "treatment")
+  normal <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  spike_slab <- prior_spike_and_slab(normal, prior("point", list(.5)))
+  main <- "mu_f"
+  interaction <- JAGS_parameter_names("f:x", "mu")
+  for(family in c("normal", "bernoulli", "spike_slab")){
+    formula <- JAGS_formula(~ f * x, "mu", data, formula_scale = TRUE,
+      prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)),
+        f = binary, "f:x" = switch(family, normal = normal, bernoulli = binary, spike_slab = spike_slab)))
+    draws <- .generate_prior_sample_matrix(formula$prior_list, 12L, seed = 10)
+    if(family == "bernoulli"){
+      # Only two paired joint states visit four Bernoulli source coordinates.
+      rows <- rep(c(1L, 1L, 1L, 2L), 3L)
+      cols <- .JAGS_prior_factor_names(main, formula$prior_list[[main]])
+      draws[, cols] <- rbind(c(1, 0), c(0, 1))[rows, ]
+      cols <- .JAGS_prior_factor_names(interaction, formula$prior_list[[interaction]])
+      draws[, cols] <- rbind(c(0, 1), c(1, 0))[rows, ]
+    }
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+      formula$prior_list, list(mu = formula$formula_design))
+    displayed <- as_mixed_posteriors(fit, main, transform_scaled = TRUE, n_prior_samples = 256)[[main]]
+    if(family == "spike_slab"){
+      # The main effect remains discrete when the Normal interaction is closed.
+      # Its presence in the formula cannot certify the entire sum as atom-free.
+      expect_error(posterior_measure_check(displayed, "atoms"), class = "BayesTools_formula_atoms_unavailable")
+    }else{
+      expect_no_error(posterior_measure_check(displayed, "atoms"))
+      expect_error(posterior_measure_check(displayed, "prior_density"), class = "BayesTools_formula_measure_unavailable")
+      if(family == "normal"){
+        expect_true(posterior_atoms_free(displayed))
+      }else{
+        ratio <- mean(data$x) / sd(data$x)
+        atoms <- posterior_metadata(displayed, "atoms")
+        expect_equal(unname(atoms$locations), rbind(c(-ratio, 1), c(1, -ratio)))
+        expect_equal(atoms$mass, c(.25, .75))
+      }
+    }
+  }
+})
+
 test_that("Bernoulli slabs validate included states and factor model averages retain joint draws", {
 
   spike <- prior_spike_and_slab(prior("bernoulli", list(1)))
@@ -5477,6 +5520,43 @@ test_that("Bernoulli slabs validate included states and factor model averages re
     expect_equal(as.numeric(atoms$locations), c(0, 1, 1, 0))
     expect_equal(atoms$mass, .25 * c(.75, .25))
   }
+})
+
+test_that("Bernoulli atom extraction retains vector monitors and the first joint refusal", {
+
+  testthat::local_mocked_bindings(
+    .extract_posterior_samples = function(fit) c(1, 0, 1, 1),
+    .random_sd_original_scale_laws = function(...) list(
+      scale = c("mu_f[2]" = 2),
+      refused = c("mu_f[1]" = "random_effect_design_unavailable",
+                  "mu_f[3]" = "random_sd_prior_law_unavailable")),
+    .package = "BayesTools")
+  fit <- structure(list(monitor = "b"), class = "BayesTools_fit")
+  pair <- .model_probability_pair(1, 0, "posterior", "ordinary")
+  actual <- .mix_posteriors_bernoulli_atoms(list(fit), list(prior("bernoulli", list(.5))),
+    "b", "b", pair)[[1L]]
+  expect_equal(as.numeric(actual$locations), 0:1)
+  expect_equal(actual$mass, c(.25, .75))
+
+  labels <- c("b", "c", "d")
+  samples <- matrix(1, 4, 3, dimnames = list(NULL, labels))
+  attr(samples, "treatment") <- TRUE
+  atoms <- .posterior_atoms_new(matrix(1, 1, 3), 1, column_names = labels)
+  samples <- .posterior_atoms_set(samples, atoms)
+  samples <- .bt_formula_measure_mark(samples, "b", "atoms", "First coordinate has no fitted design.",
+                                      cause = "random_effect_design_unavailable")
+  sd_prior <- prior("bernoulli", list(.5))
+  attr(sd_prior, "random_sd") <- TRUE
+  attr(sd_prior, "parameter") <- "mu"
+  attr(fit, "formula_scale") <- list(mu = list(mu_x = list(sd = 2)))
+  result <- .as_mixed_posteriors_unscale_bernoulli_atoms(samples, atoms, "mu_f", fit, sd_prior)
+  joint <- posterior_metadata(result, "atoms")
+  expect_false(joint$joint_declared)
+  expect_equal(as.numeric(joint$marginals$c$locations), 2)
+  expect_identical(joint$joint_unavailable$target, "b")
+  expect_identical(joint$joint_unavailable$reason, "random_effect_design_unavailable")
+  refusals <- posterior_metadata(result, "measure_unavailable")
+  expect_identical(refusals$column[refusals$measure == "atoms"], c("b", "d"))
 })
 
 test_that("point slab atoms use the canonical component indices", {

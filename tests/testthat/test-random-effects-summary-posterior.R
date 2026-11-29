@@ -736,6 +736,15 @@ test_that("parameter_mixed_posterior reads source point masses from the mixture 
   }
   common <- random_effects_summary_posterior(fit, summary = "sd_common")
   expect_equal(posterior_metadata(common[[1L]], "atoms")$mass, .5)
+
+  indicator <- paste0(allocation$source_node, "_indicator")
+  unmonitored <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(
+    samples[, setdiff(colnames(samples), indicator), drop = FALSE])),
+    formula_result$prior_list, list(mu = formula_result$formula_design))
+  selected <- parameter_catalog_resolve(parameter_catalog(unmonitored), "(mu) sd(x)")
+  expect_false(parameter_gate_states(unmonitored, selected)$known)
+  expect_identical(parameter_gate_states(unmonitored, selected, draws = samples[2:1, , drop = FALSE])$atom,
+    c(NA_real_, 0))
 })
 
 test_that("parameter_gate_states() gives the allocation gate states of given draws", {

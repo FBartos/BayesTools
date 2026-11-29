@@ -500,6 +500,21 @@
   for(field in c("component", "draw_index", "ordered_total_component")){
     if(!is.null(meta[[field]])) meta[[field]] <- if(is.null(dim(meta[[field]]))) meta[[field]][rows] else meta[[field]][rows, , drop = FALSE]
   }
+  if(!is.null(meta$atoms)){
+    subset_mask <- function(atoms){
+      if(!is.null(atoms$continuous_rows)){
+        if(length(atoms$continuous_rows) != NROW(x)){
+          stop("Posterior continuous rows do not match the number of draws.", call. = FALSE)
+        }
+        atoms$continuous_rows <- atoms$continuous_rows[rows]
+      }
+      atoms
+    }
+    meta$atoms <- subset_mask(meta$atoms)
+    if(!is.null(meta$atoms$marginals)){
+      meta$atoms$marginals <- lapply(meta$atoms$marginals, subset_mask)
+    }
+  }
   if(!is.null(meta$ordered_source)) meta$ordered_source <- .bt_ordered_source_subset(meta$ordered_source, rows)
   if(!is.null(meta$formula_state)) meta$formula_state <- .bt_formula_state_subset(meta$formula_state, rows)
   if(!is.null(meta$hypothesis_evaluation)){

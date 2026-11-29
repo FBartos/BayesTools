@@ -5,12 +5,13 @@ diagnostics, plot-data helpers, and base/ggplot renderers.
 
 ## Architecture
 
-For standalone priors and posterior overlays, project one-coordinate
-effects-coded terms through the persisted factor-cell design. The same
-density context evaluates each level's signed weight after predictor
-unscaling. Preserve every level, including an interaction's structural
-reference cells. A common fitted prior curve is appropriate only when the
-absolute level weights agree for a symmetric one-coordinate factor prior.
+For standalone priors, posterior overlays and plotted draws, the persisted
+factor contrasts determine whether the term displays level deviations.
+A treatment prior on a mixed-contrast interaction's coefficient coordinates
+does not turn the fitted contrast design into a treatment design. Use every
+row and column of that design and preserve reference-cell atoms. Evaluate
+the marginal laws on the requested scale. Multi-coordinate whole terms
+require unchanged coordinates for standalone plots and prints.
 
 Follow the architecture of the plot family being changed. For plot families
 supporting both base graphics and ggplot2, keep statistical computation separate

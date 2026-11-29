@@ -20,7 +20,9 @@ gate and indicator coordinates of the quantity. Supply the fitted value
 coordinate(s) to identify the atom of a Bernoulli branch in each draw.
 For a one-increment ordered SD this is the ordered total coordinate.
 Omitting these values leaves those atom locations unknown and preserves
-inclusion membership from the monitored indicator. Defaults to the posterior
+inclusion membership from the supplied indicator. A supplied gate or value
+coordinate is usable on these rows even if the original fit did not monitor
+it. Defaults to the posterior
 draws of \code{fit}.}
 }
 \value{
@@ -47,7 +49,9 @@ indicator or Bernoulli value coordinate is unavailable.}
 including components of mixture, spike-and-slab, and selection priors, a data
 frame with the atom locations \code{x} and their prior masses \code{mass} from
 the prior's component weights (inclusion probabilities of
-spike-and-slab priors); \code{NULL} for the inclusion gates of variance
+spike-and-slab priors). A positive-probability branch with unknown
+atom locations or masses makes the table unavailable (\code{NULL}).
+It is also \code{NULL} for the inclusion gates of variance
 allocations, whose prior masses are the point masses of
 \code{\link[=parameter_prior_density]{parameter_prior_density()}}.}
 }

@@ -93,11 +93,16 @@
   .plot_factor_level_universe(plot_data, level_names, level_legends, ordered = ordered)
 }
 
-.bt_factor_distinct_cell_scales <- function(prior){
+.bt_factor_needs_cell_priors <- function(prior){
 
-  if(!is.prior.meandif(prior) && !is.prior.orthonormal(prior)) return(FALSE)
+  if(is.null(.factor_display_centered_contrast(prior))) return(FALSE)
   design <- attr(prior, "factor_design", exact = TRUE)
-  is.matrix(design) && ncol(design) == 1L && length(unique(abs(design[, 1L]))) > 1L
+  if(!is.matrix(design)) return(FALSE)
+  # Pure spherical contrast priors give a common level marginal. A mixed
+  # basis or another coefficient family uses all its actual design rows.
+  !is.prior.meandif(prior) && !is.prior.orthonormal(prior) ||
+    any(!attr(prior, "factor_contrasts", exact = TRUE) %in% c("contr.orthonormal", "contr.meandif")) ||
+    any(rowSums(design != 0) == 0)
 }
 
 .plot_data_prior_has_condition <- function(samples, parameter){
@@ -119,7 +124,7 @@
   if(any(vapply(prior_list, is.prior.ordered, logical(1)))){
     return(TRUE)
   }
-  if(any(vapply(prior_list, .bt_factor_distinct_cell_scales, logical(1)))){
+  if(any(vapply(prior_list, .bt_factor_needs_cell_priors, logical(1)))){
     return(TRUE)
   }
 

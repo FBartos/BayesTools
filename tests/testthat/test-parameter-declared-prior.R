@@ -487,3 +487,75 @@ test_that("continuous ordered mixtures retain component metadata independently o
     }
   }
 })
+
+test_that("supplied draws can provide an ordered SD's unmonitored indicator and total", {
+
+  mix <- prior_mixture(list(prior("bernoulli", list(.3)), prior("uniform", list(1, 3))),
+    is_null = c(TRUE, FALSE))
+  fixture <- .declared_ordered_sd_fixture(mix, omit_indicator = TRUE, omit_total = TRUE)
+  selected <- parameter_catalog_resolve(parameter_catalog(fixture$fit), "(mu) var(f)")
+  columns <- c(fixture$indicator, prior_ordered_total_name(fixture$owner))
+  supplied <- matrix(c(2, 1, 1, 2, 1, 0, 1, 2), 4, dimnames = list(NULL, columns))
+  read_states <- function(draws = NULL) parameter_gate_states(fixture$fit, selected, draws)
+  expect_false(read_states()$known)
+  full <- read_states(supplied)
+  expect_true(full$known)
+  expect_equal(full$atom, c(NA, 0, 1, NA))
+  expect_identical(full$event, c(TRUE, FALSE, FALSE, TRUE))
+  expect_identical(read_states(supplied[3L, ])$atom, 1)
+  gate <- read_states(supplied[, 1L, drop = FALSE])
+  expect_identical(gate$event, full$event)
+  expect_identical(gate$continuous, c(TRUE, NA, NA, TRUE))
+  expect_false(gate$known)
+  # Supplying values alone cannot identify the branch at the shared endpoint.
+  values <- read_states(supplied[, 2L, drop = FALSE])
+  expect_false(values$known)
+  expect_null(values$event)
+  expect_true(all(is.na(values$continuous)))
+})
+
+test_that("prior gate atoms require every positive-mass point location", {
+
+  expr <- prior("point", list(expression(a)))
+  indicator <- c(1, 2, 3, 3)
+  for(last in list(prior("uniform", list(1, 2)), prior("bernoulli", list(.3)))){
+    bernoulli <- is.prior.discrete(last)
+    values <- if(bernoulli) c(0, .5, 0, 1) else c(0, .5, 1.2, 1.5)
+    draws <- cbind(theta = values, theta_indicator = indicator)
+    mix <- prior_mixture(list(prior("point", list(0)), expr, last), is_null = c(TRUE, TRUE, FALSE))
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), list(theta = mix))
+    selection <- parameter_catalog_resolve(parameter_catalog(fit), "theta")
+    states <- parameter_gate_states(fit, selection)
+    expect_null(states$prior_atoms)
+    expect_equal(states$atom, if(bernoulli) c(0, NA, 0, 1) else c(0, NA, NA, NA))
+    expect_equal(states$continuous, c(FALSE, NA, !bernoulli, !bernoulli))
+    expect_equal(states$event, indicator == 3)
+  }
+
+  # A Bernoulli value can be decoded when its probability is JAGS-only.
+  mix <- prior_mixture(list(prior("point", list(0)), prior("bernoulli", list(expression(p)))),
+    is_null = c(TRUE, FALSE))
+  draws <- cbind(theta = c(0, 1), theta_indicator = c(1, 2))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), list(theta = mix))
+  selection <- parameter_catalog_resolve(parameter_catalog(fit), "theta")
+  states <- parameter_gate_states(fit, selection)
+  expect_null(states$prior_atoms)
+  expect_equal(states$atom, c(0, 1))
+
+  # A never-included expression-point slab contributes exactly zero mass.
+  spike <- prior_spike_and_slab(expr, prior("point", list(0)))
+  draws <- cbind(theta = c(0, 0), theta_indicator = c(0, 0))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), list(theta = spike))
+  selection <- parameter_catalog_resolve(parameter_catalog(fit), "theta")
+  expect_identical(parameter_gate_states(fit, selection)$prior_atoms, data.frame(x = 0, mass = 1))
+
+  # The two numeric branches account for the entire model prior, including
+  # the Bernoulli branch's contribution to the point at zero.
+  zero <- .set_prior_model_weight(expr, 0)
+  mix <- prior_mixture(list(prior("point", list(0)), zero, prior("bernoulli", list(.3))),
+    is_null = c(TRUE, TRUE, FALSE))
+  draws <- cbind(theta = c(0, 0, 1), theta_indicator = c(1, 3, 3))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), list(theta = mix))
+  selection <- parameter_catalog_resolve(parameter_catalog(fit), "theta")
+  expect_equal(parameter_gate_states(fit, selection)$prior_atoms, data.frame(x = c(0, 1), mass = c(.85, .15)))
+})

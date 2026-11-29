@@ -680,6 +680,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       posterior_pair = posterior_pair,
       n_columns = 1L,
       column_names = parameter,
+      draw_component = model_component,
       component_atoms = .posterior_atoms_merge_components(
         .mix_posteriors_bernoulli_atoms(fits, priors, parameter, parameter, posterior_pair),
         .posterior_atoms_R2_gate_components(priors, fits, 1L, parameter,
@@ -941,7 +942,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     }
     class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
 
-  }else if(priors_info[["treatment"]]){
+  }else if(priors_info[["treatment"]] || priors_info[["independent"]]){
 
     if(levels == 1){
 
@@ -972,42 +973,6 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     # level cells from the term's design (a full-rank interaction such as
     # `~ g + g:x` includes the first level); cumulative increments of an
     # interaction with an ordered factor are contrast coefficients `{j}`
-    factor_prior <- priors[vapply(priors, is.prior.factor, logical(1))][[1]]
-    colnames(samples) <- .bt_label_prior_column_names(parameter, factor_prior)
-    samples <- .bt_meta_set(samples, "draw_index", draw_index)
-    samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-    attr(samples, "parameter")  <- parameter
-    attr(samples, "prior_list") <- priors
-    class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
-
-  }else if(priors_info[["independent"]]){
-
-    if(levels == 1){
-
-      samples <- .mix_posteriors.simple(fits, priors, parameter, post_probs, seed, n_samples)
-
-      draw_index <- .bt_meta_get(samples, "draw_index")
-      model_component <- .bt_meta_get(samples, "component")
-
-      samples <- matrix(samples, ncol = 1)
-
-    }else{
-
-      # keep the same seed across levels
-      if(is.null(seed)){
-        seed <- sample(666666, 1)
-      }
-
-      samples <- lapply(1:levels, function(i) .mix_posteriors.simple(fits, priors, paste0(parameter, "[", i, "]"), post_probs, seed, n_samples))
-
-      draw_index <- .bt_meta_get(samples[[1]], "draw_index")
-      model_component <- .bt_meta_get(samples[[1]], "component")
-
-      samples <- do.call(cbind, samples)
-
-    }
-
-    rownames(samples) <- NULL
     factor_prior <- priors[vapply(priors, is.prior.factor, logical(1))][[1]]
     colnames(samples) <- .bt_label_prior_column_names(parameter, factor_prior)
     samples <- .bt_meta_set(samples, "draw_index", draw_index)
@@ -1071,6 +1036,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       n_columns = ncol(samples),
       column_names = colnames(samples),
       posterior_pair = posterior_pair,
+      draw_component = if(!isTRUE(priors_info[["ordered"]])) .bt_draws_model_component(samples),
       component_atoms = if(isTRUE(priors_info[["ordered"]])){
         .mix_posteriors_ordered_component_atoms(fits, priors, parameter, ncol(samples), colnames(samples),
           log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs),
@@ -1119,6 +1085,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     if(!bernoulli[[i]] || !is.finite(posterior_pair$logs[[i]])) return(NULL)
     fit <- fits[[i]]
     draws <- if(inherits(fit, "stanfit")) .extract_stan(fit) else .extract_posterior_samples(fit)
+    if(!is.matrix(draws)) draws <- matrix(draws, ncol = 1L, dimnames = list(NULL, fit$monitor))
     columns <- if(length(labels) == 1L) parameter else .JAGS_prior_factor_names(parameter, priors[[i]])
     .posterior_atoms_bernoulli_from_draws(priors[[i]], draws[, columns, drop = FALSE], labels)
   })

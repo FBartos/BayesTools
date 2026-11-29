@@ -42,7 +42,8 @@ fitted parameter space.}
 formula. Standardization information without the fitted design stops with a
 \code{BayesTools_formula_transform_unavailable} error.}
 
-\item{parameter}{coefficient name to select.}
+\item{parameter}{the fitted coordinate name, or the factor term's name
+when requesting its level deviations with \code{factor_levels = TRUE}.}
 
 \item{n_points}{number of plotting points. A prior density that needs
 numerical integration (a Gaussian convolution, a scale mixture, or a sum of
@@ -65,22 +66,26 @@ transformed scale.}
 
 \item{...}{additional plotting arguments.}
 
-\item{factor_levels}{whether a one-coordinate mean-difference or
-orthonormal factor term should use the marginal of each displayed level
-from its compiled contrast design. The default returns the coefficient
-law. With level projection the result is a named list of
-\code{prior_linear_density} objects, including structural point masses.}
+\item{factor_levels}{whether a term containing a mean-difference or
+orthonormal factor should use the marginal of each displayed cell from
+its compiled design. This includes a multi-coordinate term when predictor
+scaling leaves its coefficient coordinates unchanged. The default returns
+the law of one coefficient. With level projection the result is a named
+list of \code{prior_linear_density} objects, including structural point masses.}
 
 \item{omit_identity}{return \code{NULL} when the coefficient transformation
 is the identity. This allows a caller to use the original prior object.
-When \code{factor_levels = TRUE}, distinct absolute loadings still require
-individual level marginals even on the fitted predictor scale.}
+When \code{factor_levels = TRUE}, mixed factor codings or a coefficient
+prior without a shared spherical level law can require individual
+cell marginals even on the fitted predictor scale.}
 }
 \value{
 \code{transformed_prior_density()} returns the original-predictor-scale
 coefficient law as a \code{prior_linear_density} object, including its point
 masses. For a projected factor term it returns a \code{factor_prior_densities}
-list of marginal laws named by the compiled factor cells. With
+list of marginal laws named by the compiled factor cells. Its print
+method summarizes atom probabilities and continuous mass by cell, with
+the support hull when it can be derived from the recorded measure. With
 \code{omit_identity = TRUE} it returns \code{NULL} when the existing
 prior already represents the requested display.
 For an individual coefficient of a compiled transform, its law records

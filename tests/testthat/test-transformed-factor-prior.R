@@ -39,3 +39,38 @@ test_that("the common fitted curve for equal absolute loadings requires centered
                  "centered exactly at zero")
   }
 })
+
+test_that("a mixed contrast design projects the actual columns of a treatment coefficient prior", {
+  dat <- expand.grid(f = factor(c("A", "B")), h = factor(c("P", "Q", "R")), rep = 1:2)
+  orth <- prior_factor("mnormal", list(0, .35), contrast = "orthonormal")
+  tr <- prior_factor("normal", list(0, .35), contrast = "treatment")
+  built <- JAGS_formula(~ f * h, "mu", dat,
+    list(intercept = prior("point", list(0)), f = orth, h = tr, `f:h` = tr))
+  priors <- built$prior_list
+  target <- JAGS_parameter_names("f:h", "mu")
+  columns <- unlist(Map(.prior_linear_prior_columns, names(priors), priors), use.names = FALSE)
+  z <- seq(-.5, .5, length.out = 24)
+  raw <- matrix(0, length(z), length(columns), dimnames = list(NULL, columns))
+  coords <- .prior_linear_prior_columns(target, priors[[target]])
+  raw[, coords] <- cbind(z, 2-z)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(raw)), priors,
+    list(mu = built$formula_design))
+  mixed <- as_mixed_posteriors(fit, target, transform_scaled = FALSE)
+  expect_equal(unname(as.matrix(mixed[[target]])), unname(raw[, coords]), ignore_attr = TRUE)
+  displayed <- transform_factor_samples(mixed)
+  expect_equal(unname(as.matrix(displayed[[target]])),
+               unname(raw[, coords] %*% t(attr(priors[[target]], "factor_design"))), ignore_attr = TRUE)
+  expect_identical(transform_factor_samples(displayed), displayed)
+
+  laws <- transformed_prior_density(priors, columns, parameter = target, factor_levels = TRUE,
+                                    omit_identity = TRUE)
+  expect_length(laws, 6L)
+  expect_equal(prior_density_ordinate(laws[[1L]], 0)$point_mass, 1)
+  expect_equal(prior_density_ordinate(laws[[6L]], .1)$log_density,
+               dnorm(.1, sd = .35 / sqrt(2), log = TRUE))
+  text <- capture.output(result <- print(laws))
+  expect_identical(result, laws)
+  expect_length(text, 6L)
+  expect_match(text[2L], "P(X = 0) = 1", fixed = TRUE)
+  expect_match(text[3L], "continuous mass 1", fixed = TRUE)
+})

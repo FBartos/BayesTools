@@ -429,6 +429,15 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
     refused <- !is.finite(factors) | rowSums(coefficients != 0, na.rm = TRUE) != 1L |
       factors == 0 | transform$source_transforms[columns] != "identity" |
       transform$output_transforms[columns] != "identity"
+    if(any(refused)){
+      joint <- .as_mixed_posteriors_discrete_affine_atoms(samples, coefficients, transform, labels)
+      if(!is.null(joint)){
+        joint$component_probabilities <- atoms$component_probabilities
+        atoms <- joint
+        factors[] <- 1
+        refused[] <- FALSE
+      }
+    }
   }
   # The formula producer may have marked the Bernoulli branch unavailable
   # while evaluating its probability analytically. Its observed atom states
@@ -449,14 +458,25 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   existing <- if(!random_sd) .posterior_atoms_get(samples, allow_partial = TRUE)
   if(!random_sd && !is.matrix(samples)) return(samples)
   marginals <- stats::setNames(vector("list", length(columns)), labels)
+  first_refusal <- NULL
+  marked <- unavailable$column[unavailable$measure == "atoms"]
   for(i in seq_along(columns)){
     if(refused[[i]]){
       reason <- paste0("The original-scale atoms of '", columns[[i]],
         "' have no certified map from its fitted Bernoulli states. Use 'transform_scaled = FALSE'.")
       cause <- if(random_sd) laws$refused[[columns[[i]]]] else "unsupported_contribution_measure"
+      if(is.null(first_refusal)){
+        first_refusal <- if(labels[[i]] %in% marked){
+          tryCatch(.bt_formula_measure_check(samples, "atoms", labels[[i]]),
+                   BayesTools_formula_atoms_unavailable = identity)
+        }else{
+          errorCondition(reason, class = c("BayesTools_formula_atoms_unavailable",
+            "BayesTools_formula_measure_unavailable"), target = labels[[i]], reason = cause, call = NULL)
+        }
+      }
       if(!is.null(existing$marginals[[i]])){
         marginals[[i]] <- existing$marginals[[i]]
-      }else{
+      }else if(!labels[[i]] %in% marked){
         samples <- .bt_formula_measure_mark(samples, labels[[i]], "atoms", reason, cause = cause)
       }
     }else{
@@ -471,11 +491,43 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       source = atoms$source, component_probabilities = atoms$component_probabilities,
       marginals = marginals)))
   }
-  unavailable <- errorCondition(reason, class = c("BayesTools_formula_atoms_unavailable",
-    "BayesTools_formula_measure_unavailable"), reason = cause, call = NULL)
   .posterior_atoms_set(samples, .posterior_atoms_new(column_names = labels, source = atoms$source,
     component_probabilities = atoms$component_probabilities, joint_declared = FALSE,
-    joint_unavailable = unavailable, marginals = marginals))
+    joint_unavailable = first_refusal, marginals = marginals))
+}
+
+# On a single conditioned fit, the formula state retains all coefficient
+# coordinates row-for-row. If every active source of a static affine map
+# takes only its declared finite point states, so does the displayed tuple.
+# Counting aligned tuples preserves the dependence between fitted terms.
+.as_mixed_posteriors_discrete_affine_atoms <- function(samples, coefficients, transform, labels){
+
+  if(any(!is.finite(coefficients))) return(NULL)
+  active <- colnames(coefficients)[colSums(coefficients != 0) > 0L]
+  if(!length(active) || any(transform$source_transforms[active] != "identity") ||
+     any(transform$output_transforms[rownames(coefficients)] != "identity")) return(NULL)
+  state <- .bt_meta_get(samples, "formula_state")
+  if(length(state$models) != 1L || nrow(state$values) != NROW(samples) ||
+     !all(active %in% colnames(state$values))) return(NULL)
+  groups <- .prior_linear_weight_groups(state$models[[1L]]$prior_list,
+    stats::setNames(rep(1, length(active)), active))
+  for(group in groups){
+    p <- group$prior
+    members <- if(is.prior.mixture(p)) as.list(p) else list(p)
+    discrete <- vapply(members, function(member){
+      (.posterior_atoms_is_bernoulli(member) || is.prior.point(member)) && !is.prior.vector(member) &&
+        !.is_prior_expression(member) && is.numeric(member$truncation$lower) &&
+        is.numeric(member$truncation$upper) && is.null(attr(member, "multiply_by", exact = TRUE))
+    }, logical(1))
+    if(!all(discrete) || !is.null(attr(p, "multiply_by", exact = TRUE)) ||
+       (is.prior.mixture(p) && is.null(state$models[[1L]]$gate_plan))) return(NULL)
+    support <- .posterior_support_from_prior(p)
+    if(!isTRUE(support$exact) || !identical(support$type, "points") ||
+       !all(state$values[, names(group$weights), drop = FALSE] %in% support$points)) return(NULL)
+  }
+  values <- matrix(as.numeric(samples), nrow = NROW(samples), ncol = NCOL(samples))
+  if(any(!is.finite(values))) return(NULL)
+  .posterior_atoms_observed_tuples(values, labels, source = "fitted_discrete_states")
 }
 
 .as_mixed_posteriors.simple         <- function(model_samples, prior, parameter, component_member = FALSE){

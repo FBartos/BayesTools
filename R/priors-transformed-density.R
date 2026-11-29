@@ -186,16 +186,19 @@
 #' (\code{attr(fit, "formula_scale")}), which carries the fitted design of each
 #' formula. Standardization information without the fitted design stops with a
 #' \code{BayesTools_formula_transform_unavailable} error.
-#' @param parameter coefficient name to select.
-#' @param factor_levels whether a one-coordinate mean-difference or
-#'   orthonormal factor term should use the marginal of each displayed level
-#'   from its compiled contrast design. The default returns the coefficient
-#'   law. With level projection the result is a named list of
-#'   `prior_linear_density` objects, including structural point masses.
+#' @param parameter the fitted coordinate name, or the factor term's name
+#'   when requesting its level deviations with `factor_levels = TRUE`.
+#' @param factor_levels whether a term containing a mean-difference or
+#'   orthonormal factor should use the marginal of each displayed cell from
+#'   its compiled design. This includes a multi-coordinate term when predictor
+#'   scaling leaves its coefficient coordinates unchanged. The default returns
+#'   the law of one coefficient. With level projection the result is a named
+#'   list of `prior_linear_density` objects, including structural point masses.
 #' @param omit_identity return \code{NULL} when the coefficient transformation
 #' is the identity. This allows a caller to use the original prior object.
-#' When `factor_levels = TRUE`, distinct absolute loadings still require
-#' individual level marginals even on the fitted predictor scale.
+#' When `factor_levels = TRUE`, mixed factor codings or a coefficient
+#' prior without a shared spherical level law can require individual
+#' cell marginals even on the fitted predictor scale.
 #' @param n_points number of plotting points. A prior density that needs
 #' numerical integration (a Gaussian convolution, a scale mixture, or a sum of
 #' two non-normal terms) is plotted at no more than 200 equally spaced points
@@ -213,7 +216,9 @@
 #' @return \code{transformed_prior_density()} returns the original-predictor-scale
 #' coefficient law as a \code{prior_linear_density} object, including its point
 #' masses. For a projected factor term it returns a `factor_prior_densities`
-#' list of marginal laws named by the compiled factor cells. With
+#' list of marginal laws named by the compiled factor cells. Its print
+#' method summarizes atom probabilities and continuous mass by cell, with
+#' the support hull when it can be derived from the recorded measure. With
 #' \code{omit_identity = TRUE} it returns \code{NULL} when the existing
 #' prior already represents the requested display.
 #' For an individual coefficient of a compiled transform, its law records
@@ -286,34 +291,40 @@ transformed_prior_density <- function(prior_list, column_names, formula_scale = 
   check_char(parameter, "parameter")
   check_bool(omit_identity, "omit_identity", allow_NA = FALSE)
   check_bool(factor_levels, "factor_levels", allow_NA = FALSE)
-  if(!parameter %in% column_names){
+  owner <- prior_list[[parameter]]
+  whole_factor <- factor_levels && .bt_prior_is_factor_family(owner)
+  project <- whole_factor && !is.null(.factor_display_centered_contrast(owner))
+  if(project && !.bt_factor_metadata_complete(owner)){
+    .bt_stop_incomplete_factor_metadata(parameter)
+  }
+  coordinates <- if(whole_factor) .prior_linear_prior_columns(parameter, owner) else parameter
+  if(!all(coordinates %in% column_names)){
     stop("Parameter '", parameter, "' was not found in 'column_names'.", call. = FALSE)
   }
-  owners <- .prior_linear_active_parameters(prior_list, stats::setNames(1, parameter))
+  owners <- if(whole_factor) parameter else .prior_linear_active_parameters(prior_list, stats::setNames(1, parameter))
   if(!length(owners)){
     stop("The prior density of '", parameter, "' is unavailable: 'prior_list' has no prior ",
          "for it. Supply the prior of the parameter or an identity parameter.", call. = FALSE)
   }
 
-  owner <- prior_list[[parameter]]
-  project <- factor_levels && (is.prior.meandif(owner) || is.prior.orthonormal(owner))
-  if(project && !.bt_factor_metadata_complete(owner)){
-    .bt_stop_incomplete_factor_metadata(parameter)
-  }
-  if(omit_identity && !(project && .bt_factor_distinct_cell_scales(owner)) &&
-     .plot_transformed_prior_is_identity(prior_list, column_names, formula_scale, parameter)){
+  multi <- length(coordinates) > 1L
+  identity <- (omit_identity || multi) && all(vapply(coordinates, function(coordinate){
+    .plot_transformed_prior_is_identity(prior_list, column_names, formula_scale, coordinate)
+  }, logical(1)))
+  if(omit_identity && identity && !(project && .bt_factor_needs_cell_priors(owner))){
     return(NULL)
+  }
+  if(multi && (!identity || !project)){
+    stop("A multi-coordinate whole-factor prior requires unchanged coefficient coordinates ",
+         "and a compiled level-deviation design. Select a single coefficient for its law.", call. = FALSE)
   }
   if(project){
     design <- .factor_term_design_from_metadata(owner)
-    if(ncol(design$design) != 1L){
-      stop("A single coefficient is required for this factor-level projection.", call. = FALSE)
-    }
     weights <- design$design
-    colnames(weights) <- parameter
+    colnames(weights) <- coordinates
     rownames(weights) <- design$cell_names
     context <- .prior_density_build_context(.marginal_posterior_strip_multiply_by(prior_list),
-      column_names = parameter, formula_scale = formula_scale)
+      column_names = coordinates, formula_scale = formula_scale)
     laws <- .factor_prior_level_laws(context, weights, seq_len(nrow(weights)))
     return(structure(stats::setNames(laws, design$cell_names),
       class = c("factor_prior_densities", "list")))
@@ -336,6 +347,34 @@ transformed_prior_density <- function(prior_list, column_names, formula_scale = 
     }
   }
   law
+}
+
+#' @export
+print.factor_prior_densities <- function(x, ...){
+
+  for(level in names(x)){
+    law <- x[[level]]
+    points <- law$points
+    entries <- character()
+    if(NROW(points)){
+      rows <- seq_len(min(3L, nrow(points)))
+      entries <- paste0("P(X = ", format(points$x[rows], digits = 6L, trim = TRUE), ") = ",
+                        format(points$p[rows], digits = 6L, trim = TRUE))
+      if(nrow(points) > length(rows)){
+        entries <- c(entries, paste0(nrow(points) - length(rows), " additional atoms"))
+      }
+    }
+    if(!is.null(law$density) && law$density$mass > 0){
+      entries <- c(entries, paste("continuous mass", format(law$density$mass, digits = 6L)))
+      hull <- .prior_linear_density_support_hull(attr(law, "adaptive_evaluation", exact = TRUE))
+      if(!is.null(hull)){
+        entries <- c(entries, paste0("support hull [", paste(format(hull, digits = 6L, trim = TRUE),
+                                                              collapse = ", "), "]"))
+      }
+    }
+    cat(level, ": ", paste(entries, collapse = ", "), "\n", sep = "")
+  }
+  invisible(x)
 }
 
 .plot_transformed_prior_is_identity <- function(prior_list, column_names, formula_scale, parameter){
@@ -372,8 +411,7 @@ transformed_prior_density <- function(prior_list, column_names, formula_scale = 
     metadata <- .add_factor_metadata_from_named_objects(metadata)
   }
 
-  if(isTRUE(attr(metadata, "orthonormal")) ||
-     isTRUE(attr(metadata, "meandif")) ||
+  if(!is.null(.factor_display_centered_contrast(metadata)) ||
      inherits(metadata, "mixed_posteriors.treatment_transformed") ||
      inherits(metadata, "mixed_posteriors.ordered_transformed")){
     design_info <- .factor_term_design_from_metadata(metadata)
