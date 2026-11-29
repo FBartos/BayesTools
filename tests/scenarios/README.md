@@ -47,6 +47,44 @@ The `regularized-priors`
 certification case checks the normalized Stan densities, cross-engine agreement,
 and the ridge results against independent numerical integration.
 
+### Random slopes on fitted and original scales
+
+Run `test_scenarios(filter = "^random-slope-scales$")` or step through
+[`test-random-slope-scales.R`](test-random-slope-scales.R) in order. The six
+sections use `lme4::sleepstudy` and keep the response in standard-deviation
+units throughout.
+
+1. A random slope for Days with no random intercept.
+2. A correlated random intercept and Days slope.
+3. A diagonal random intercept and Days slope.
+4. An unstructured random intercept and two numeric slopes. Fit with Days and
+   Late raw, with Days standardized, and with both predictors standardized.
+5. A diagonal block with a numeric Days slope and a late-phase factor effect.
+6. A diagonal intercept and slope with a common SD allocated across them.
+
+The other sections fit Days raw and standardized. Each comparison pairs the
+fits on the same design and reports each pair in its fitted predictor units.
+lme4 is fitted directly to the raw or standardized columns for each pair.
+The lme4 population intervals are 95% percentiles from 499 parametric
+bootstrap refits. Correlations use the refits where both SDs are positive.
+The tables also give lme4 fixed-effect standard errors. Subject 308's Days
+slope uses a conditional interval at the fitted ML parameters. BayesTools
+reports posterior means and 95% credible intervals. The allocation example
+reuses the lme4 reference from the diagonal model.
+
+`two-slopes-original` compares all three BayesTools fits on original units with
+the direct raw-data lme4 fit. The unstructured covariance allows that comparison.
+Centering changes the covariance restriction in a diagonal block and the zero
+of the random contribution in a slope-only block. Their comparisons use the
+lme4 fit on the matching design.
+The fixed slopes agree closely between packages. The covariance estimates
+have wide intervals with 18 subjects. For the partially standardized fit,
+the Days–Late correlation is −0.77 at the likelihood maximum and has a
+posterior median of −0.61 and mean of −0.52. The posterior mean averages over
+the covariance uncertainty and reflects the LKJ and SD priors.
+`partial-scale-lkj-prior` compares the fitted correlation's prior density with
+the analytic three-dimensional LKJ marginal.
+
 Minimal scenario:
 
 ```r
@@ -99,7 +137,10 @@ runner reports snapshot differences as test failures.
   the figure and print the table only with `show_table = TRUE`.
   `scenario_comparison_table()` lists reference values (such as lme4 or
   metafor estimates, or an exact reference) and posterior summaries of draws
-  (BayesTools, brms), `scenario_draws()` selects and
+  (BayesTools, brms). A reference matrix can also supply interval endpoints
+  (`lCI`, `uCI`) and standard errors (`SE`) alongside `estimate`. Set
+  `paired = TRUE` to place each reference beside its posterior in list order.
+  `scenario_draws()` selects and
   relabels draws for it, `scenario_bf_table()` and `scenario_log_bf_bridge()`
   tabulate log Bayes factors by method, and `scenario_prediction_table()`
   merges point predictions and prediction draws with their data rows.
