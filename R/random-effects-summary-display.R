@@ -297,27 +297,24 @@
 
 # Table availability is separate from the catalog's surviving-coordinate
 # convention. Never display a fitted intercept as an original-unit intercept.
-.bt_random_effect_table_transform_status <- function(fit, model_samples, coordinates){
+.bt_random_effect_table_transform_status <- function(fit, coordinates){
 
   formula_scale <- attr(fit, "formula_scale", exact = TRUE)
   designs <- attr(fit, "formula_design", exact = TRUE)
-  prior_list <- attr(fit, "prior_list", exact = TRUE)
   unavailable <- character()
   excluded <- quantity_ids <- character()
   quantities <- parameter_catalog(fit)$quantities
   for(parameter in names(formula_scale)){
     design <- designs[[parameter]]
     for(term in .bt_formula_design_random_effects(design)){
-      if(.bt_parameter_catalog_random_sd_is_direct(term, parameter, formula_scale)) next
-      sources <- model_samples
-      if(any(.bt_random_effect_cholesky_names(term, term$n_columns) %in% colnames(sources))){
-        sources <- .bt_parameter_catalog_complete_cholesky_triangle(term, sources)
-      }
-      transformed <- tryCatch(
-        .bt_random_effect_summary_complete_scaled_samples(
-          term, sources, prior_list, parameter, formula_scale, design,
-          complete_correlation = FALSE, shared_leaf = "na"
-        ),
+      leaves <- unique(term$sd_parameter_names)
+      groups <- .random_sd_column_unscale_groups(leaves[!is.na(leaves)], formula_scale[[parameter]], parameter)
+      if(!length(groups)) next
+      group <- groups[[1L]]
+      # Representability is a property of the block's design. Its covariance
+      # draws are needed only by the catalog rows that actually use them.
+      transform <- tryCatch(
+        .random_sd_unscale_matrix(group$column_terms, formula_scale[[parameter]], parameter, term, design$source_data),
         BayesTools_formula_transform_unavailable = function(condition){
           if(!condition$reason %in% c("original_scale_not_identified", "original_scale_not_representable")){
             stop(condition)
@@ -325,7 +322,7 @@
           condition
         }
       )
-      whole_block <- inherits(transformed, "BayesTools_formula_transform_unavailable")
+      whole_block <- inherits(transform, "BayesTools_formula_transform_unavailable")
       # The columns whose original-scale value the block cannot carry (a
       # dropped centering contribution has no column of its numeric group) and
       # the SD leaves shared by columns that are not certified to have one SD
@@ -334,8 +331,13 @@
       unrepresented <- if(whole_block) integer() else
         .random_sd_block_unrepresented_columns(formula_scale[[parameter]], parameter,
                                               term, design$source_data)
-      shared <- if(whole_block) character() else
-        attr(transformed, "unavailable_sd_leaves", exact = TRUE)
+      shared <- unique(group$leaf_names_by_column[duplicated(group$leaf_names_by_column)])
+      if(!whole_block && length(shared)){
+        shared <- shared[!vapply(shared, function(leaf){
+          .random_sd_shared_leaf_is_invariant(transform, group$leaf_names_by_column,
+            which(group$leaf_names_by_column == leaf), .bt_random_effect_summary_requires_correlation(term))
+        }, logical(1))]
+      }
       if(!whole_block && length(unrepresented) == 0L && length(shared) == 0L) next
       block_rows <- quantities$formula_parameter == parameter &
         quantities$quantity %in% c("sd", "var", "cor", "cor_total") &
@@ -354,7 +356,7 @@
                ". Use 'transform_scaled = FALSE' for fitted-scale values.")
       }
       if(whole_block){
-        detail <- if(identical(transformed$reason, "original_scale_not_identified")){
+        detail <- if(identical(transform$reason, "original_scale_not_identified")){
           "the random-effect design is linearly dependent"
         }else{
           "the random-effect block has no certified representation on the original predictor scale"
@@ -440,7 +442,7 @@
   check_bool(simplify_names, "simplify_names", allow_NA = FALSE)
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
   transform_status <- if(transform_scaled && !identical(mode, "none")){
-    .bt_random_effect_table_transform_status(fit, as.matrix(model_samples), coordinates)
+    .bt_random_effect_table_transform_status(fit, coordinates)
   }else{
     list()
   }
@@ -456,7 +458,7 @@
     return(cleaned)
   }
 
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, transform_scaled = transform_scaled)
   quantities <- catalog$quantities
   keep <- startsWith(quantities$role, "random_") &
     !quantities$internal & quantities$status != "unavailable"

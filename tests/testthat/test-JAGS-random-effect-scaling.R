@@ -3844,6 +3844,56 @@ test_that("fallback refusal respects exact zeros, tiny means, rank and range", {
   expect_identical(refusal$reason, "nonfinite_transform")
 })
 
+test_that("semantic tables transform fixed effects and individually monitored allocated SDs", {
+
+  data <- data.frame(x = c(2, 4, 6, 8), id = factor(rep(1:2, each = 2)))
+  model <- JAGS_formula(~ 1 + x + diag(1 + x | id), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    formula_scale = TRUE, prior_random = prior_random(
+      split = random_variance_allocation("split", "id", target = "sd_component",
+        scale = "mean_variance", sd = prior("gamma", list(2, 1)))))
+  term <- model$formula_design$random_effects[[1L]]
+  source <- term$sd_binding$allocations[[1L]]$source$name
+  sd_names <- term$sd_parameter_names
+  for(monitor in c("neither", "intercept", "slope")){
+    raw <- cbind(mu_intercept = c(1, 2, 4), mu_x = c(.2, .4, .6), common = c(1, 2, 3))
+    colnames(raw)[3L] <- source
+    if(monitor != "neither"){
+      raw <- cbind(raw, c(.5, 1, 1.5))
+      colnames(raw)[4L] <- sd_names[if(monitor == "intercept") 1L else 2L]
+    }
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(raw)), model$prior_list,
+      list(mu = model$formula_design), list(mu = model$formula_scale))
+    for(original in c(FALSE, TRUE)){
+      slope <- raw[, "mu_x"] / if(original) sd(data$x) else 1
+      intercept <- raw[, "mu_intercept"] - if(original) mean(data$x) * slope else 0
+      for(mode in c("standard", "full")){
+        table <- JAGS_estimates_table(fit, random_effects_summary = mode, transform_scaled = original,
+          return_samples = TRUE)
+        expect_equal(unname(table[, "(mu) x"]), unname(slope))
+        expect_equal(unname(table[, "(mu) intercept"]), unname(intercept))
+        expect_false(any(grepl("var_prop(", colnames(table), fixed = TRUE)))
+        for(k in c("intercept", "x")){
+          available <- mode == "full" && ((monitor == "slope" && k == "x") ||
+            (monitor == "intercept" && k == "intercept" && !original))
+          for(kind in c("sd", "var")){
+            name <- paste0("(mu) ", kind, "(", k, ")")
+            expect_identical(name %in% colnames(table), available)
+            if(available){
+              sel <- parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original), name)
+              actual <- as.numeric(as.matrix(parameter_draws(fit, sel)))
+              expected <- c(.5, 1, 1.5) / if(original) sd(data$x) else 1
+              if(kind == "var") expected <- expected^2
+              expect_equal(unname(table[, name]), expected)
+              expect_equal(unname(table[, name]), actual)
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
 test_that("tables report unavailable induced intercepts as NA with a note", {
 
 

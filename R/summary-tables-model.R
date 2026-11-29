@@ -75,7 +75,10 @@
 #' \code{"standard"} and \code{"full"} modes always obtain public semantic
 #' quantities from the fitted parameter map,
 #' and omit the internal (unnormalized gamma) allocation nodes of
-#' ordered-factor priors. In every reporting mode, \code{transform_scaled = FALSE}
+#' ordered-factor priors. For partially monitored random blocks, these modes
+#' report the quantities available on the requested scale. An individually
+#' monitored slope SD can therefore be reported even when centering makes
+#' the original intercept SD unavailable. In every reporting mode, \code{transform_scaled = FALSE}
 #' keeps both fixed coefficients and random-effect SDs, variances, and
 #' correlations on the fitted predictor scale; \code{transform_scaled = TRUE}
 #' transforms them to the original predictor scale. Centering changes the
