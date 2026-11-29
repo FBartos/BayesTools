@@ -297,27 +297,24 @@
 
 # Table availability is separate from the catalog's surviving-coordinate
 # convention. Never display a fitted intercept as an original-unit intercept.
-.bt_random_effect_table_transform_status <- function(fit, model_samples, coordinates){
+.bt_random_effect_table_transform_status <- function(fit, coordinates){
 
   formula_scale <- attr(fit, "formula_scale", exact = TRUE)
   designs <- attr(fit, "formula_design", exact = TRUE)
-  prior_list <- attr(fit, "prior_list", exact = TRUE)
   unavailable <- character()
   excluded <- quantity_ids <- character()
   quantities <- parameter_catalog(fit)$quantities
   for(parameter in names(formula_scale)){
     design <- designs[[parameter]]
     for(term in .bt_formula_design_random_effects(design)){
-      if(.bt_parameter_catalog_random_sd_is_direct(term, parameter, formula_scale)) next
-      sources <- model_samples
-      if(any(.bt_random_effect_cholesky_names(term, term$n_columns) %in% colnames(sources))){
-        sources <- .bt_parameter_catalog_complete_cholesky_triangle(term, sources)
-      }
-      transformed <- tryCatch(
-        .bt_random_effect_summary_complete_scaled_samples(
-          term, sources, prior_list, parameter, formula_scale, design,
-          complete_correlation = FALSE, shared_leaf = "na"
-        ),
+      leaves <- unique(term$sd_parameter_names)
+      groups <- .random_sd_column_unscale_groups(leaves[!is.na(leaves)], formula_scale[[parameter]], parameter)
+      if(!length(groups)) next
+      group <- groups[[1L]]
+      # Representability is a property of the block's design. Its covariance
+      # draws are needed only by the catalog rows that actually use them.
+      transform <- tryCatch(
+        .random_sd_unscale_matrix(group$column_terms, formula_scale[[parameter]], parameter, term, design$source_data),
         BayesTools_formula_transform_unavailable = function(condition){
           if(!condition$reason %in% c("original_scale_not_identified", "original_scale_not_representable")){
             stop(condition)
@@ -325,7 +322,7 @@
           condition
         }
       )
-      whole_block <- inherits(transformed, "BayesTools_formula_transform_unavailable")
+      whole_block <- inherits(transform, "BayesTools_formula_transform_unavailable")
       # The columns whose original-scale value the block cannot carry (a
       # dropped centering contribution has no column of its numeric group) and
       # the SD leaves shared by columns that are not certified to have one SD
@@ -334,8 +331,13 @@
       unrepresented <- if(whole_block) integer() else
         .random_sd_block_unrepresented_columns(formula_scale[[parameter]], parameter,
                                               term, design$source_data)
-      shared <- if(whole_block) character() else
-        attr(transformed, "unavailable_sd_leaves", exact = TRUE)
+      shared <- unique(group$leaf_names_by_column[duplicated(group$leaf_names_by_column)])
+      if(!whole_block && length(shared)){
+        shared <- shared[!vapply(shared, function(leaf){
+          .random_sd_shared_leaf_is_invariant(transform, group$leaf_names_by_column,
+            which(group$leaf_names_by_column == leaf), .bt_random_effect_summary_requires_correlation(term))
+        }, logical(1))]
+      }
       if(!whole_block && length(unrepresented) == 0L && length(shared) == 0L) next
       block_rows <- quantities$formula_parameter == parameter &
         quantities$quantity %in% c("sd", "var", "cor", "cor_total") &
@@ -354,7 +356,7 @@
                ". Use 'transform_scaled = FALSE' for fitted-scale values.")
       }
       if(whole_block){
-        detail <- if(identical(transformed$reason, "original_scale_not_identified")){
+        detail <- if(identical(transform$reason, "original_scale_not_identified")){
           "the random-effect design is linearly dependent"
         }else{
           "the random-effect block has no certified representation on the original predictor scale"
@@ -434,13 +436,13 @@
 .bt_parameter_catalog_random_summary_samples <- function(
     fit, model_samples, prior_list, coordinates,
     mode = c("standard", "full", "raw", "none"),
-    simplify_names = FALSE, transform_scaled = TRUE){
+    simplify_names = FALSE, transform_scaled = TRUE, keep_parameters = NULL){
 
   mode <- match.arg(mode)
   check_bool(simplify_names, "simplify_names", allow_NA = FALSE)
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
   transform_status <- if(transform_scaled && !identical(mode, "none")){
-    .bt_random_effect_table_transform_status(fit, as.matrix(model_samples), coordinates)
+    .bt_random_effect_table_transform_status(fit, coordinates)
   }else{
     list()
   }
@@ -456,12 +458,14 @@
     return(cleaned)
   }
 
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, transform_scaled = transform_scaled)
   quantities <- catalog$quantities
   keep <- startsWith(quantities$role, "random_") &
     !quantities$internal & quantities$status != "unavailable"
   if(identical(mode, "standard")){
-    keep <- keep & .bt_parameter_catalog_random_standard_quantities(quantities)
+    requested <- quantities$quantity %in% c("var_prop", "var_mult", "sd_mult") &
+      (quantities$canonical_name %in% keep_parameters | quantities$role %in% keep_parameters)
+    keep <- keep & (random_effects_standard_quantities(quantities) | requested)
   }
   quantities <- quantities[keep, , drop = FALSE]
   quantities <- .bt_parameter_catalog_random_summary_order(
@@ -535,22 +539,61 @@
   quantities[order(quantity_order, na.last = TRUE), , drop = FALSE]
 }
 
-.bt_parameter_catalog_random_standard_quantities <- function(quantities){
+#' Select standard random-effect quantities from a parameter catalog
+#'
+#' @description Identifies the random-effect rows displayed by
+#' [JAGS_estimates_table()] in standard mode. These include directly specified
+#' block SDs, allocation aggregate SDs, correlations, and inclusion indicators.
+#' Allocations across blocks and random-coefficient allocations display
+#' variance shares. Mean-variance allocations across level-specific SDs
+#' display variance multipliers relative to the common variance.
+#'
+#' @param quantities The `quantities` data frame from [parameter_catalog()]
+#'   or [parameter_catalog_extend()], or a subset of its rows.
+#' @return A logical vector in input order. Internal, unavailable, nonrandom
+#'   and other providers' rows are `FALSE`.
+#' @export
+random_effects_standard_quantities <- function(quantities){
 
-  allocation_derived <- vapply(quantities$extraction_key, function(key){
+  if(!is.data.frame(quantities) ||
+     !all(c("provider", "role", "internal", "status", "quantity", "owner_type", "scale_role", "extraction_key") %in% names(quantities))){
+    stop("'quantities' must be the quantities data frame of a parameter catalog.", call. = FALSE)
+  }
+  selected <- quantities$provider == "BayesTools" & startsWith(quantities$role, "random_") &
+    !quantities$internal & quantities$status != "unavailable"
+  eligible <- quantities[selected, , drop = FALSE]
+  allocation_derived <- vapply(eligible$extraction_key, function(key){
     isTRUE(key$allocation_derived)
   }, logical(1))
-  correlation <- quantities$quantity %in% c("cor", "cor_total")
-  inclusion   <- quantities$quantity == "inclusion"
-  block_scale <- quantities$owner_type == "random_block" &
-    quantities$quantity == "sd" &
+  correlation <- eligible$quantity %in% c("cor", "cor_total")
+  inclusion   <- eligible$quantity == "inclusion"
+  block_scale <- eligible$owner_type == "random_block" &
+    eligible$quantity == "sd" &
     !allocation_derived
-  allocation <- quantities$owner_type == "variance_allocation" &
-    quantities$quantity %in% c(
-      "sd_total", "sd_common", "var_prop", "var_mult", "inclusion"
-    )
+  allocation <- eligible$owner_type == "variance_allocation" & (
+    eligible$quantity %in% c("sd_total", "sd_common") | .bt_standard_allocation_quantity(eligible))
 
-  correlation | inclusion | block_scale | allocation
+  selected[selected] <- correlation | inclusion | block_scale | allocation
+  selected
+}
+
+# The preferred relative quantity belongs to its allocation in the catalog.
+# Eligibility is handled separately so that a broad posterior request can
+# retain the reason a standard coefficient share was unavailable.
+.bt_standard_allocation_quantity <- function(quantities){
+
+  allocation <- quantities$provider == "BayesTools" & quantities$owner_type == "variance_allocation"
+  selected <- allocation & quantities$quantity == "var_prop" & quantities$scale_role == "total"
+  common <- allocation & quantities$quantity %in% c("var_prop", "var_mult") & quantities$scale_role == "common"
+  preferred <- vapply(quantities$extraction_key[common], function(key){
+    value <- key[["standard_quantity"]]
+    if(!identical(value, "var_mult") && !identical(value, "var_prop")){
+      .bt_parameter_selection_stop("The allocation has no supported standard quantity. Rebuild the catalog with 'parameter_catalog(fit)'.")
+    }
+    value
+  }, character(1))
+  selected[common] <- quantities$quantity[common] == preferred
+  selected
 }
 
 .bt_parameter_catalog_random_summary_prior <- function(

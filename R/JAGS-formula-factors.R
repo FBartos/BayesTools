@@ -102,6 +102,29 @@
   return(NULL)
 }
 
+# A term's coefficient prior can use a different family from the contrasts
+# of its interacting factors. The compiled axes determine the displayed
+# quantities. Standalone priors and legacy draw objects may lack these axes.
+.factor_display_centered_contrast <- function(x){
+
+  axes <- attr(x, "factor_contrasts", exact = TRUE)
+  if(length(axes)){
+    if("contr.orthonormal" %in% axes) return("contr.orthonormal")
+    if("contr.meandif" %in% axes) return("contr.meandif")
+    return(NULL)
+  }
+  contrast <- .factor_object_contrast_name(x)
+  if(length(contrast) && contrast %in% c("contr.orthonormal", "contr.meandif")) contrast
+}
+
+.factor_needs_centered_transform <- function(x, contrast){
+
+  inherits(x, "mixed_posteriors.factor") &&
+    !inherits(x, c("mixed_posteriors.meandif_transformed", "mixed_posteriors.orthonormal_transformed",
+                   "mixed_posteriors.ordered_transformed", "mixed_posteriors.treatment_transformed")) &&
+    identical(.factor_display_centered_contrast(x), contrast)
+}
+
 .factor_contrast_matrix <- function(level_names, contrast){
 
   switch(
@@ -496,11 +519,10 @@
       design,
       column_names = colnames(transformed_samples)
     )
-    # Coefficient atoms that declare only their joint law are the complete
-    # declaration of the factor term: every level cell that is not identically
-    # zero takes the scalar law that the transformed joint law implies.
+    # The projected joint table supplies every remaining scalar law only
+    # when its atoms account for the entire source measure.
     if(!inherits(transformed_atoms, "condition") && is.null(posterior_atoms$marginals) &&
-       !is.null(transformed_atoms$marginals)){
+       !is.null(transformed_atoms$marginals) && sum(posterior_atoms$mass) == 1){
       joint <- transformed_atoms
       joint$marginals <- NULL
       for(i in which(vapply(transformed_atoms$marginals, is.null, logical(1)))){
@@ -720,7 +742,7 @@ transform_factor_samples <- function(samples){
 #' @title Transform meandif posterior samples into differences from the mean
 #'
 #' @description Transforms posterior samples from model-averaged posterior
-#' distributions based on meandif prior distributions into differences from
+#' distributions with a fitted mean-difference contrast into differences from
 #' the mean.
 #'
 #' @param samples (a list) of mixed posterior distributions created with
@@ -736,7 +758,7 @@ transform_meandif_samples <- function(samples){
   check_list(samples, "samples", allow_NULL = TRUE)
 
   for(i in seq_along(samples)){
-    if(!inherits(samples[[i]],"mixed_posteriors.meandif_transformed") && inherits(samples[[i]], "mixed_posteriors.factor") && isTRUE(attr(samples[[i]], "meandif"))){
+    if(.factor_needs_centered_transform(samples[[i]], "contr.meandif")){
 
       meandif_samples <- .add_factor_metadata_from_named_objects(samples[[i]])
       samples[[i]] <- .transform_factor_contrast_samples(
@@ -755,7 +777,7 @@ transform_meandif_samples <- function(samples){
 #' @title Transform orthonomal posterior samples into differences from the mean
 #'
 #' @description Transforms posterior samples from model-averaged posterior
-#' distributions based on orthonormal prior distributions into differences from
+#' distributions with a fitted orthonormal contrast into differences from
 #' the mean.
 #'
 #' @param samples (a list) of mixed posterior distributions created with
@@ -771,7 +793,7 @@ transform_orthonormal_samples <- function(samples){
   check_list(samples, "samples", allow_NULL = TRUE)
 
   for(i in seq_along(samples)){
-    if(!inherits(samples[[i]],"mixed_posteriors.orthonormal_transformed") && inherits(samples[[i]], "mixed_posteriors.factor") && isTRUE(attr(samples[[i]], "orthonormal"))){
+    if(.factor_needs_centered_transform(samples[[i]], "contr.orthonormal")){
 
       orthonormal_samples <- .add_factor_metadata_from_named_objects(samples[[i]])
       samples[[i]] <- .transform_factor_contrast_samples(

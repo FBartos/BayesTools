@@ -2,7 +2,8 @@
 % Please edit documentation in R/priors-transformed-density.R
 \name{plot_transformed_prior}
 \alias{plot_transformed_prior}
-\title{Plot Transformed Prior Densities}
+\alias{transformed_prior_density}
+\title{Extract or Plot Transformed Prior Densities}
 \usage{
 plot_transformed_prior(
   prior_list,
@@ -16,7 +17,17 @@ plot_transformed_prior(
   transformation_settings = FALSE,
   plot_type = c("base", "ggplot"),
   par_name = NULL,
-  ...
+  ...,
+  factor_levels = FALSE
+)
+
+transformed_prior_density(
+  prior_list,
+  column_names,
+  formula_scale = NULL,
+  parameter,
+  omit_identity = FALSE,
+  factor_levels = FALSE
 )
 }
 \arguments{
@@ -31,7 +42,8 @@ fitted parameter space.}
 formula. Standardization information without the fitted design stops with a
 \code{BayesTools_formula_transform_unavailable} error.}
 
-\item{parameter}{coefficient name to plot.}
+\item{parameter}{the fitted coordinate name, or the factor term's name
+when requesting its level deviations with \code{factor_levels = TRUE}.}
 
 \item{n_points}{number of plotting points. A prior density that needs
 numerical integration (a Gaussian convolution, a scale mixture, or a sum of
@@ -53,12 +65,39 @@ transformed scale.}
 \item{par_name}{optional plotting label.}
 
 \item{...}{additional plotting arguments.}
+
+\item{factor_levels}{whether a term containing a mean-difference or
+orthonormal factor should use the marginal of each displayed cell from
+its compiled design. This includes a multi-coordinate term when predictor
+scaling leaves its coefficient coordinates unchanged. The default returns
+the law of one coefficient. With level projection the result is a named
+list of \code{prior_linear_density} objects, including structural point masses.}
+
+\item{omit_identity}{return \code{NULL} when the coefficient transformation
+is the identity. This allows a caller to use the original prior object.
+When \code{factor_levels = TRUE}, mixed factor codings or a coefficient
+prior without a shared spherical level law can require individual
+cell marginals even on the fitted predictor scale.}
 }
 \value{
-For \code{plot_type = "base"}, invisibly returns base-plot metadata.
+\code{transformed_prior_density()} returns the original-predictor-scale
+coefficient law as a \code{prior_linear_density} object, including its point
+masses. For a projected factor term it returns a \code{factor_prior_densities}
+list of marginal laws named by the compiled factor cells. Its print
+method summarizes atom probabilities and continuous mass by cell, with
+the support hull when it can be derived from the recorded measure. With
+\code{omit_identity = TRUE} it returns \code{NULL} when the existing
+prior already represents the requested display.
+For an individual coefficient of a compiled transform, its law records
+its \code{formula_coefficient_transform} and \code{formula_coefficient_target}
+attributes as in \code{\link[=JAGS_formula_prior_density]{JAGS_formula_prior_density()}}.
+For \code{plot_type = "base"}, \code{plot_transformed_prior()} invisibly returns base-plot metadata.
 For \code{plot_type = "ggplot"}, returns a \code{ggplot} object. Returns
 \code{NULL} when the requested parameter is an identity transform and no
-output transformation was requested. A parameter without a prior in
+output transformation was requested. An unchanged multi-coordinate
+non-centered factor also returns \code{NULL} with \code{factor_levels = TRUE}:
+the caller plots its declared prior, including any output transformation.
+A parameter without a prior in
 \code{prior_list} stops with an error. A prior density that is unavailable
 stops with an error of class \code{BayesTools_formula_measure_unavailable};
 in particular, the standard deviation of a random-effect block with a scaled
@@ -66,9 +105,9 @@ column has no density on this route (it needs the fitted design of the
 block) and is refused rather than returned as an identity.
 }
 \description{
-Plots a prior density after applying the same deterministic
-coefficient transformation used for formula-scale back-transforms. The helper
-supports continuous densities and point-mass priors in the same plot. The
+Extracts or plots a prior density after applying the same deterministic
+coefficient transformation used for formula-scale back-transforms. The law
+includes continuous densities and point masses. The
 density is that of the monitored coefficient: a prior's \code{multiply_by}
 scaling applies only to the linear predictor and is not applied here.
 }

@@ -1119,9 +1119,6 @@ JAGS_formula_prior_density <- function(
       transform$formula_design_version,
       .bt_formula_design_schema_version()
     ) &&
-    is.integer(transform$parameter_map_version) &&
-    length(transform$parameter_map_version) == 1L &&
-    !is.na(transform$parameter_map_version) &&
     identical(transform$parameter_map_version, .bt_parameter_map_version) &&
     is.character(transform$parameter) && length(transform$parameter) == 1L &&
     !is.na(transform$parameter) && nzchar(transform$parameter) &&
@@ -1748,6 +1745,11 @@ JAGS_formula_prior_density <- function(
 .bt_formula_route_atom_certificate <- function(route){
 
   if(!is.null(route$additive_measure)) return(list(type = "atom_free", location = NULL))
+  if(identical(route$provenance$kind, "general_convolution") &&
+     "bernoulli" %in% route$provenance$source_families && is.null(route$multivariate_t) &&
+     .bt_formula_bernoulli_sum_atom_free(route$recipe)){
+    return(list(type = "atom_free", location = NULL))
+  }
   if(route$type %in% c("log_scale_product", "truncated_normal_convolution")){
     return(list(type = "atom_free", location = NULL))
   }
@@ -1763,6 +1765,30 @@ JAGS_formula_prior_density <- function(
   atoms <- .prior_density_ordinate_provenance_atoms(provenance)
   if(!is.null(atoms) && length(atoms) == 0L) return(list(type = "atom_free", location = NULL))
   list(type = "unavailable", location = NULL)
+}
+
+# An independent continuous summand makes a finite shift by Bernoulli states
+# atom-free. This establishes no density ordinate or exact support. Each owner
+# contributes a single scalar coordinate, including a treatment/independent
+# factor level, with its own numeric prior in the current component.
+.bt_formula_bernoulli_sum_atom_free <- function(recipe){
+
+  if(is.null(recipe) || any(!is.finite(recipe$weights)) ||
+     any(!is.na(recipe$source_transforms))) return(FALSE)
+  groups <- .prior_linear_weight_groups(recipe$prior_list, recipe$weights)
+  kind <- vapply(groups, function(group){
+    p <- group$prior
+    if(length(group$weights) != 1L || !is.prior.simple(p) || is.prior.vector(p) ||
+       is.prior.regularized_term(p) || is.prior.R2(p) ||
+       (!is.prior.treatment(p) && !is.prior.independent(p) && length(group$columns) != 1L) ||
+       !.prior_density_ordinate_parameters_numeric(p) ||
+       !is.numeric(p$truncation$lower) || !is.numeric(p$truncation$upper) ||
+       !is.null(attr(p, "multiply_by", exact = TRUE))) return("unknown")
+    if(.posterior_atoms_is_bernoulli(p)) return("bernoulli")
+    if(is.prior.point(p)) return("point")
+    if(.prior_density_simple_continuous(p)) "continuous" else "unknown"
+  }, character(1))
+  all(c("bernoulli", "continuous") %in% kind) && !"unknown" %in% kind
 }
 
 .bt_formula_route_numerical_scale_reason <- function(route){
@@ -1861,6 +1887,7 @@ JAGS_formula_prior_density <- function(
   component_keys <- list()
   n_rows <- if(is.null(coefficient)) nrow(data) else 1L
   component_index <- rep(NA_integer_, nrow(state$values) * n_rows)
+  continuous_rows <- rep(NA, length(component_index))
   for(model in seq_along(state$models)){
     record <- state$models[[model]]
     output_transform <- NULL
@@ -2065,6 +2092,7 @@ JAGS_formula_prior_density <- function(
     supports <- list()
     for(component in which(plan$probabilities > 0)){
       this_component_supports <- list()
+      row_continuous <- rep(NA, nrow(weights))
       component_priors <- record$prior_list
       for(owner in colnames(plan$components)) component_priors[[owner]] <- .posterior_atoms_component_prior(
         component_priors[[owner]], plan$components[component, owner], FALSE,
@@ -2105,6 +2133,7 @@ JAGS_formula_prior_density <- function(
         }
         if(component_R2_rows[[row]]){
           continuous <- TRUE
+          row_continuous[[row]] <- TRUE
           supports[[length(supports) + 1L]] <- R2_support
           this_component_supports[[length(this_component_supports) + 1L]] <- R2_support
           next
@@ -2117,8 +2146,12 @@ JAGS_formula_prior_density <- function(
         }
         certificate <- .bt_formula_route_atom_certificate(route)
         if(identical(certificate$type, "unavailable")) atoms_available <- FALSE
-        if(identical(certificate$type, "atom_free")) continuous <- TRUE
+        if(identical(certificate$type, "atom_free")){
+          continuous <- TRUE
+          row_continuous[[row]] <- TRUE
+        }
         if(identical(certificate$type, "point")){
+          row_continuous[[row]] <- FALSE
           locations <- c(locations, certificate$location)
           masses <- c(masses, state$posterior_model_probabilities[[model]] * plan$probabilities[[component]] / nrow(weights))
           log_masses <- c(log_masses, state$posterior_log_model_probabilities[[model]] +
@@ -2144,6 +2177,7 @@ JAGS_formula_prior_density <- function(
       if(length(selected)){
         output_rows <- unlist(lapply(selected, function(row) (row - 1L) * n_rows + seq_len(n_rows)), use.names = FALSE)
         component_index[output_rows] <- global_component
+        continuous_rows[output_rows] <- rep(row_continuous, length(selected))
       }
     }
     model_atoms[[model]] <- data.frame(x = locations, mass = masses, log_mass = log_masses)
@@ -2188,6 +2222,7 @@ JAGS_formula_prior_density <- function(
     }else{
       atoms <- .posterior_atoms_new(locations = matrix(points$x, ncol = 1L), mass = points$mass,
         column_names = column, source = "formula_joint_component_frequencies",
+        continuous_rows = if(length(points$mass) && continuous && !anyNA(continuous_rows)) continuous_rows,
         component_probabilities = posterior_pair$probabilities,
         component_log_probabilities = posterior_pair$logs, model_probability_declaration = posterior_pair$declaration)
       marginal <- .posterior_atoms_set(marginal, atoms)
@@ -2242,4 +2277,4 @@ JAGS_formula_prior_density <- function(
   "structural_target_law_unavailable", "unsupported_contribution_measure",
   "numerical_model_probability_unavailable", "missing_source_context",
   "random_sd_prior_law_unavailable", "random_effect_design_unavailable",
-  "expression_prior_law_unavailable")
+  "expression_prior_law_unavailable", "positive_block_variance_prior_unavailable")

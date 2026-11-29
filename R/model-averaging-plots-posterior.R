@@ -199,13 +199,21 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
 
   # auto-detect transform_scaled from samples attribute
   transform_scaled <- isTRUE(.bt_meta_get(samples, "transform_scaled"))
+  factor_selection <- NULL
   if(parameter %in% names(samples)){
-    .bt_formula_measure_check(samples[[parameter]], "atoms")
+    measure <- samples[[parameter]]
+    columns <- NULL
+    if(!is.null(level)){
+      factor_selection <- .plot_factor_selection(samples, parameter, level, transformation)
+      measure <- factor_selection$draws
+      columns <- colnames(measure)[factor_selection$selected]
+    }
+    .bt_formula_measure_check(measure, "atoms", columns)
     .bt_linear_weight_space(samples[[parameter]])
     # a prior law that only JAGS evaluates (expression() parameters) is not a
     # refusal of the plot: the posterior is drawn without the prior curve
     if(prior) tryCatch(
-      .bt_formula_measure_check(samples[[parameter]], "prior_density",
+      .bt_formula_measure_check(measure, "prior_density", columns,
                                 except = "expression_prior_law_unavailable"),
       BayesTools_formula_measure_unavailable = function(condition){
         # the prior density of an R2 budget term on a transformed scale is
@@ -559,7 +567,7 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
     if(factor_plot){
       plot_data <- .plot_data_samples.factor(samples, parameter = parameter, n_points = n_points,
                                              transformation = transformation, transformation_arguments = transformation_arguments, transformation_settings = transformation_settings,
-                                             density_method = density_method, level = level)
+                                             density_method = density_method, level = level, selection = factor_selection)
     }else{
       plot_data <- .plot_data_samples.simple(samples, parameter = parameter, n_points = n_points,
                                              transformation = transformation, transformation_arguments = transformation_arguments, transformation_settings = transformation_settings,

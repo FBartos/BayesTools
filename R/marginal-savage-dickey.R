@@ -780,10 +780,24 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
   atom_mass <- sum(posterior_atoms$mass)
   continuous_mass <- .posterior_atoms_continuous_mass(posterior_atoms, kept_metadata[["support"]])
   atom_locations <- posterior_atoms$locations[, 1L]
-  keep <- rep(TRUE, length(sample_values))
-  if(length(atom_locations) > 0L && atom_mass > 0){
-    for(location in atom_locations){
-      keep <- keep & sample_values != location
+  if(!is.null(posterior_atoms$continuous_rows)){
+    if(length(posterior_atoms$continuous_rows) != length(finite)){
+      stop("Posterior continuous rows do not match the number of draws.", call. = FALSE)
+    }
+    keep <- posterior_atoms$continuous_rows[finite]
+  }else{
+    # Legacy or externally supplied masses may have no row assignment.
+    keep <- !sample_values %in% atom_locations
+    if(atom_mass > 0 && !is.null(component_index)){
+      for(i in unique(component_index)){
+        support <- components$supports[[i]]
+        if(!isTRUE(support$exact)) next
+        if(identical(support$type, "points")){
+          keep[component_index == i] <- FALSE
+        }else if(identical(support$type, "interval") && !length(support$points)){
+          keep[component_index == i] <- TRUE
+        }
+      }
     }
   }
   continuous_samples <- sample_values[keep]

@@ -486,12 +486,17 @@
           plan[["conditional"]], sep = "\r"),
     function() {
       tryCatch(
-        provider[["random"]][["mixed_posterior"]](
-          parameter        = parameter,
-          transform_scaled = plan[["transform_scaled"]],
-          conditional      = plan[["conditional"]],
-          selected         = selected
-        ),
+        {
+          sample <- provider[["random"]][["mixed_posterior"]](
+            parameter        = parameter,
+            transform_scaled = plan[["transform_scaled"]],
+            conditional      = plan[["conditional"]],
+            selected         = selected
+          )
+          .hypothesis_model_measure_check(sample[[parameter]], "prior_density")
+          sample
+        },
+        BayesTools_formula_measure_unavailable = identity,
         BayesTools_R2_density_unavailable = identity,
         BayesTools_no_defined_posterior_draws = identity
       )

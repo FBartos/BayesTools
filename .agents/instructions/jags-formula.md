@@ -909,7 +909,7 @@ a second transformation path.
 
 ## Parameter Map
 
-Map schema 23 includes the directed relationships between public quantities,
+Map schema 26 records the default allocation quantity from the fitted block design, within-block shares of coefficient variance and the directed relationships between public quantities,
 declared scalar or row sources, formula-scoped allocations and their components.
 Use `parameter_relationships()` to traverse source and consumer identities,
 including the exact parent component, ownership and normalization. Use the
@@ -924,10 +924,10 @@ its fitted prior-list entry, including the base entry of an indexed coordinate.
 A provider may use that quantity as a source. Additional provider inputs belong
 to model-defined coordinates and the provider's own derived quantities.
 
-For a saved pre-R² map 22 with complete fitted declarations, the fit accessors
-preserve its coordinate, quantity and alias tables and derive the new relationship
-table from the stored model metadata. The read view is memoized by its inputs.
-Older maps, experimental R² map 22 recipes and incomplete bindings require refitting.
+Fit and map accessors require the current parameter-map schema. When a saved
+version differs, report the saved and supported versions with
+`BayesTools_refit_required`. Refit the model and regenerate derived catalogs,
+selections and cached results from that fit.
 
 An R² budget owns its total, term shares, realized inclusion events, rate and
 coefficient members. Closed terms have undefined shares even while another
@@ -976,13 +976,22 @@ change nothing), with the same quantity identifiers, names, and aliases.
 `parameter_draws()`, `parameter_prior_density()`, `parameter_transform()`,
 `parameter_gate_states()`, `random_effects_marginal_update_plan()`, and
 `parameter_mixed_posterior()` accept a selection of either catalog and extract
-it on the scale of its catalog (`.bt_parameter_selection_scale()`: the catalog
-of the fit first, then the fitted-scale catalog; a selection of the latter is
-extracted from the fit without its scales). Downstream packages therefore
+it on the scale recorded in the catalog and selection header (`predictor_scale`
+is `"original"` or `"fitted"`). Validate the selected rows against that
+catalog. Identical rows can have different draws and laws, for example an
+allocated slope SD in a diagonal block. A provider extension preserves the
+view. Selections made before the scale was recorded must be resolved again
+from the fitted object. Downstream packages therefore
 select the scale through the catalog they resolve from and do not blank
 `formula_scale` of the fit. A selection of neither catalog is a stale or foreign
 selection, and `parameter_mixed_posterior(transform_scaled = TRUE)` refuses a
-selection of the fitted-scale catalog. The fit-cache key of the tests contains
+selection of the fitted-scale catalog when the fit has scaled predictors. For
+an unscaled fit, the posterior accepts either catalog view with either setting.
+For a scalar random-effect component trace, resolve the same catalog selection
+with `parameter_diagnostic_owner()` and pass its owner to `JAGS_diagnostics()`.
+Factor coordinates may share an indicator, and a certified single ordered
+increment uses the mixture indicator on its total.
+The fit-cache key of the tests contains
 `parameter_catalog.BayesTools_fit` (the fitting file calls it): editing it, or
 what it calls, needs a `fit` profile refresh of the cached fits.
 
@@ -1251,7 +1260,7 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   tables re-runs validation. The fit contract stores one
   `parameter_map_version`; there are no separate registry/catalog versions or
   fit attributes. Bump `.bt_parameter_map_version` whenever selectors or map
-  semantics change. The verified pre-R² map 22 read path is the compatibility exception.
+  semantics change.
   Version 17 corrects the persisted pure-rescaling classification of named
   random-effect fallback maps; older maps must not be relabelled in place.
   Version 18 gives the spike-and-slab and mixture nodes of a structured
@@ -1381,7 +1390,23 @@ factor or index levels, and curly braces contrast coefficients that are not a
 level (`sd(g{j})`). Use public `cor`, while any compact backend `rho`
 coordinate remains internal. Total-variance allocations expose `sd_total`,
 `var_total`, and `var_prop(...)`; mean-variance allocations expose `sd_common`,
-`var_common`, `var_mult(...)`, and `sd_mult(...)`.
+`var_common`, `var_prop(...)`, `var_mult(...)`, and `sd_mult(...)`. The new
+within-block fraction is defined on positive-variance draws in fitted
+coefficient units. Its recorded index is the Dirichlet coordinate, also used
+by the variance multiplier. The SD multiplier retains its offset index.
+For these three within-block summaries, the extraction key records the
+compact reporting quantity in `standard_quantity`. Use `var_mult` when the
+compiled design allocates a separate SD to each marginal level cell; use
+`var_prop` for coefficient blocks. Classify the term from its formula,
+concrete factor contrasts and SD leaves. Names and observed data patterns
+are insufficient to establish a level basis.
+Determine positivity from the common source and each ancestor weight and gate
+before numerical products. A row-specific SD supplies a common definedness
+event only with an explicit positive-source declaration.
+For a declared positive external SD, the catalog also lists source coordinates
+that were monitored. Validate any supplied scalar or row values before
+selecting dependencies, including extra coordinates in a draw view. The
+declaration remains sufficient when the replay omits that optional monitor.
 Inclusion quantities follow the same labels: `inclusion(sd)` for the SD shared
 by all columns, `inclusion(sd(f3:h3))` for the SD prior of a term (the term of
 the prior's own name, never a backend `__xXx__` name or a list of cells),

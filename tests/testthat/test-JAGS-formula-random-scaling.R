@@ -443,31 +443,21 @@ test_that("transform_scale_samples requires correlations for scaled correlated r
     fixed = TRUE
   )
 
-  # fitted-scale summaries read the catalog's correlation coordinates; the original-scale
-  # table first transforms the block, which needs the monitored correlation samples
-  expect_error(
-    .parameter_catalog_random_summary_samples(
-      model_samples = posterior,
-      prior_list = formula_result$prior_list,
-      formula_design = list(mu = formula_result$formula_design),
-      mode = "standard",
-      formula_scale = list(mu = formula_result$formula_scale),
-      transform_scaled = FALSE
-    ),
-    "missing or invalid canonical correlation coordinates",
-    fixed = TRUE
-  )
-  expect_error(
-    .parameter_catalog_random_summary_samples(
-      model_samples = posterior,
-      prior_list = formula_result$prior_list,
-      formula_design = list(mu = formula_result$formula_design),
-      mode = "standard",
-      formula_scale = list(mu = formula_result$formula_scale)
-    ),
-    "requires random-effect correlation samples",
-    fixed = TRUE
-  )
+  # Both scale views resolve the missing correlation through the catalogue.
+  for (transform_scaled in c(FALSE, TRUE)) {
+    expect_error(
+      .parameter_catalog_random_summary_samples(
+        model_samples = posterior,
+        prior_list = formula_result$prior_list,
+        formula_design = list(mu = formula_result$formula_design),
+        mode = "standard",
+        formula_scale = list(mu = formula_result$formula_scale),
+        transform_scaled = transform_scaled
+      ),
+      "missing or invalid canonical correlation coordinates for block 'id'",
+      fixed = TRUE
+    )
+  }
 })
 
 test_that("JAGS_estimates_table backtransforms random-effect correlations", {

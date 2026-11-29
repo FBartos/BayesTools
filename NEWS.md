@@ -1,9 +1,10 @@
 # development version
 ### Breaking changes
-- The fitted parameter map uses schema 23 and can read complete pre-R2 schema 22 fits
+- Rebuild previously saved parameter catalogs and selections from the fitted object to record the predictor scale
+- Recreate saved ordered mixed posteriors with a Bernoulli total from the fitted models to recover their component and atom probabilities
+- Saved fits with an earlier parameter-map schema must be refitted for use with schema 26
 - BayesTools requires JAGS 5.0.0 or later and rjags 5-5 or later. Thanks to [Matt Denwood](https://github.com/FBartos/BayesTools/pull/87) for the patch to obtain JAGS compiler flags directly from rjags, and to [Martyn Plummer](https://github.com/FBartos/RoBMA/pull/80) for the JAGS 5 C++ API guidance applied to the native module.
 - `JAGS_fit()` returns a `BayesTools_fit` with coda methods on success and the error condition if initial fitting fails. Use `JAGS_extend()` to continue a fit
-- fits created with BayesTools 0.4.0 can be summarized but must be refitted to be continued with `JAGS_extend()`
 - `hypothesis_BF()` and `hypothesis_BF_model()` replace `columns` with `include_densities`, `include_probabilities`, and `include_method`; the `prior` and `posterior` columns are replaced by point densities and region probabilities, the kernel-density method is reported as `"Savage-Dickey (KDE)"`, and table labels keep the notation of the hypothesis, with a constant on the right of a single relation
 - hypothesis statements cannot contain `#` comments
 - a mixture of publication-bias priors must be named `bias` in the prior list
@@ -12,6 +13,10 @@
 - `JAGS_fit()` counts `adapt` and `burnin` at the fit's thinning like `sample` (as does `JAGS_extend()` for `adapt`), so fits with `thin` above 1 run `thin` times as many burn-in iterations and, where a sampler adapts, adaptation iterations, and their draws can differ from earlier versions
 
 ### Features
+- Random-effect summaries report fitted coefficient variance shares for slope blocks and variance multipliers for level-specific heterogeneity
+- `parameter_declared_prior()` returns the scalar prior of a selected random-effect SD or correlation
+- `transformed_prior_density()` returns the coefficient prior or factor-level marginals used by `plot_transformed_prior()`
+- `parameter_diagnostic_owner()` resolves the mixture indicator owner for a selected random-effect SD, variance or correlation
 - JASP progress updates retain the requested draw count and reuse adapted samplers throughout a fit
 - `plot_model_probabilities()` displays posterior model probabilities and model states in a matrix
 - `plot_posterior()` and `plot_marginal()` can select factor levels by name and draw a separate plot for each selected level; `posterior_factor_columns()` lists the plotted columns of a factor
@@ -33,6 +38,9 @@
 - `JAGS_fit()` checks that the chains agree at the end of burn-in, extends burn-in with `autofit`, and warns when they do not (`burnin_max_Rhat`, `burnin_extend` and `burnin_max_extend` in `autofit_control`)
 
 ### Fixes
+- Random-effect draws and prior densities respect the selected predictor scale
+- Random-effect SDs and variances retain their scalar prior, discrete point masses, and component bounds for mixture-density estimation
+- `parameter_gate_states()` reports monitored mixture inclusion events for individual draws
 - on Apple silicon, numeric constants in generated JAGS models and the values of compiled hypotheses are exact
 - on Apple silicon, predictions from random effects with non-integer numeric grouping levels no longer stop with a request to refit
 - chains that visit the same values equally often (such as the states of an indicator) get an R-hat of 1 instead of a missing value

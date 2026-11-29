@@ -115,6 +115,209 @@ test_that("homogeneous diagonal random effects have a shared SD label", {
   attach_test_parameter_map(fit)
 }
 
+test_that("unfiltered share posteriors retain available allocations and record individual refusals", {
+
+  data <- data.frame(x = rep(1:3, 4), z = rep(c(-1, 1), 6),
+                     study = factor(rep(1:4, each = 3)), site = factor(rep(1:2, each = 6)))
+  for(opaque in c(TRUE, FALSE)){
+    result <- JAGS_formula(~ 1 + diag(1 + z | site) + diag(1 + x | study), "mu", data,
+      list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(allocation = list(
+        random_variance_allocation("other", terms = "site", target = "sd_component", scale = "mean_variance",
+          sd_source = if(opaque) random_sd_source("sigma_ext", shape = "row"),
+          sd = if(!opaque) prior_spike_and_slab(prior("gamma", list(2, 1)))),
+        random_variance_allocation("good", terms = "study", target = "sd_component", scale = "mean_variance",
+          sd = prior_spike_and_slab(prior("gamma", list(2, 1)))) )))
+    draws <- .generate_prior_sample_matrix(result$prior_list, 60, seed = 13)
+    allocations <- result$formula_design$random_allocations
+    if(opaque){
+      draws <- cbind(draws, matrix(.5, nrow(draws), nrow(data),
+        dimnames = list(NULL, paste0("sigma_ext[", seq_len(nrow(data)), "]"))))
+      refusal <- "BayesTools_variance_share_unavailable"
+    }else{
+      source <- allocations$other$source$name
+      draws[, c(source, paste0(source, "_indicator"))] <- 0
+      refusal <- "BayesTools_no_defined_posterior_draws"
+    }
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+      formula_design = list(mu = result$formula_design))
+    all <- random_effects_summary_posterior(fit)
+    expect_identical(all, random_effects_summary_posterior(fit, summary = "var_prop"))
+    good <- random_effects_summary_posterior(fit, allocation = "good")
+    omitted <- attr(all, "omitted_quantities", exact = TRUE)
+    expect_setequal(names(omitted), paste0("(mu) other: var_prop(", c("intercept", "z"), ")"))
+    expect_true(all(vapply(omitted, inherits, logical(1), what = refusal)))
+    attr(all, "omitted_quantities") <- NULL
+    expect_identical(all, good)
+    expect_s3_class(plot_posterior(all, names(all)[1L], prior = TRUE, plot_type = "ggplot"), "ggplot")
+    expect_error(random_effects_summary_posterior(fit, allocation = "other"), class = refusal)
+    expect_error(random_effects_summary_posterior(fit, component = "z"), class = refusal)
+  }
+  source <- allocations$good$source$name
+  draws[, c(source, paste0(source, "_indicator"))] <- 0
+  fit <- JAGS_with_draws(fit, coda::mcmc(draws))
+  expect_error(random_effects_summary_posterior(fit), class = "BayesTools_no_defined_posterior_draws")
+})
+
+test_that("default posteriors combine coefficient shares and level-specific variance multipliers", {
+
+  data <- expand.grid(x = c(-1, 1), level = factor(c("a", "b")), id = factor(1:3))
+  result <- JAGS_formula(~ 1 + diag(1 + x | id, name = "slopes") + diag(0 + level | id, name = "cells"),
+    "mu", data, list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(cells = random_block(contrasts = c(level = "independent")),
+      allocation = list(
+        random_variance_allocation("coefficient", "slopes", target = "sd_component",
+          scale = "mean_variance", sd = prior_spike_and_slab(prior("gamma", list(2, 1)))),
+        random_variance_allocation("levels", "cells", target = "sd_component",
+          scale = "mean_variance", sd = prior("gamma", list(2, 1))))))
+  allocations <- result$formula_design$random_allocations
+  draws <- .generate_prior_sample_matrix(result$prior_list, 8L, seed = 36)
+  root <- allocations$coefficient$source$name
+  draws[, root] <- draws[, paste0(root, "_indicator")] <- rep(c(0, 1), each = 4)
+  build <- function(samples){
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), result$prior_list,
+      list(mu = result$formula_design))
+  }
+  fit <- build(draws)
+  extract <- function(fit, ...) random_effects_summary_posterior(fit, ..., n_prior_points = 64)
+  split <- function(owner) paste0(allocations[[owner]]$weight_name, "[2]")
+  slope <- "(mu) coefficient: var_prop(x)"
+  level <- "(mu) levels: var_mult(level[b])"
+  selected <- extract(fit)
+  expect_length(selected, 4L)
+  catalog <- parameter_catalog(fit)$quantities
+  stale <- catalog[catalog$canonical_name == level, , drop = FALSE]
+  stale$extraction_key[[1L]]$standard_quantity <- NULL
+  expect_error(random_effects_standard_quantities(stale), "Rebuild the catalog",
+    class = "BayesTools_parameter_resolution_error")
+  expect_identical(attr(selected[[slope]], "random_summary"), "var_prop")
+  expect_identical(attr(selected[[level]], "random_summary"), "var_mult")
+  expect_equal(as.numeric(selected[[slope]]), unname(draws[draws[, root] > 0, split("coefficient")]))
+  expect_equal(as.numeric(selected[[level]]), 2 * unname(draws[, split("levels")]))
+  standard <- JAGS_estimates_table(fit, return_samples = TRUE)
+  expect_setequal(intersect(colnames(standard), names(extract(fit, "var_prop"))), names(extract(fit, allocation = "coefficient")))
+  expect_setequal(intersect(colnames(standard), names(extract(fit, "var_mult"))), names(extract(fit, allocation = "levels")))
+  full <- JAGS_estimates_table(fit, random_effects_summary = "full", return_samples = TRUE)
+  for(type in c("var_prop", "var_mult", "sd_mult")){
+    explicit <- extract(fit, type)
+    expect_length(explicit, 4L)
+    expect_true(all(names(explicit) %in% colnames(full)))
+    filtered <- JAGS_estimates_table(fit, keep_parameters = paste0("random_", type), return_samples = TRUE)
+    expect_setequal(colnames(filtered), names(explicit))
+    expect_equal(as.numeric(filtered), as.numeric(full[, colnames(filtered), drop = FALSE]))
+  }
+  # When no fitted draw defines the slope shares, the other block's
+  # multipliers remain available in the same unfiltered request.
+  draws[, root] <- draws[, paste0(root, "_indicator")] <- 0
+  closed <- extract(build(draws))
+  expect_identical(names(closed), names(extract(fit, allocation = "levels")))
+  expect_length(attr(closed, "omitted_quantities"), 2L)
+  expect_true(all(vapply(attr(closed, "omitted_quantities"), inherits, logical(1),
+    what = "BayesTools_no_defined_posterior_draws")))
+  expect_error(extract(build(draws), allocation = "coefficient"), class = "BayesTools_no_defined_posterior_draws")
+})
+
+test_that("within-block share priors use the declared positive-variance population", {
+
+  label <- "(mu) allocation: var_prop(x)"
+  values <- c(.03, .4, .86)
+  for(scale_prior in list(prior("point", list(1e-150)), prior("gamma", list(2, 1)),
+                          prior_spike_and_slab(prior("gamma", list(2, 1)),
+                                              prior_inclusion = prior("point", list(.2))))){
+    fit <- .random_effects_mean_variance_allocation_fit(sd = scale_prior)
+    selection <- parameter_catalog_resolve(parameter_catalog(fit), label)
+    law <- parameter_prior_density(fit, selection)
+    expect_equal(vapply(values, function(x) prior_density_ordinate(law, x)$log_density, numeric(1)),
+      stats::dbeta(values, 3, 2, log = TRUE))
+    expect_equal(law$points$x, numeric())
+    expect_equal(selection$quantities$support[[1]]$bounds, c(0, 1))
+    # The mixture on the common scale creates no atom in a defined share.
+    mixed <- parameter_mixed_posterior(fit, selection)
+    expect_true(posterior_atoms_free(mixed))
+  }
+  for(scale_prior in list(prior("point", list(0)),
+                          prior_spike_and_slab(prior("gamma", list(2, 1)),
+                                              prior_inclusion = prior("point", list(0))))){
+    fit <- .random_effects_mean_variance_allocation_fit(sd = scale_prior)
+    selection <- parameter_catalog_resolve(parameter_catalog(fit), label)
+    expect_error(parameter_prior_density(fit, selection), "zero prior probability",
+                 class = "BayesTools_formula_measure_unavailable")
+  }
+})
+
+test_that("an uncertified external SD preserves posterior-only share draws", {
+
+  data <- data.frame(g = factor(rep(1:4, each = 2)), x = rep(c(-1, 2), 4))
+  result <- JAGS_formula(~1 + random(1+x | g, name = "g", covariance = "diag"), "mu", data,
+    list(intercept = prior("normal", list(0, 1))), prior_random = prior_random(
+      random_variance_allocation(name = "split", terms = "g", target = "sd_component", scale = "mean_variance",
+        sd_source = random_sd_source("tau"), weights = prior("dirichlet", list(c(2, 3)))) ))
+  allocation <- result$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]
+  w <- c(.25, .4, .7, .2)
+  draws <- cbind(mu_intercept = 0, tau = c(0, .5, 2, 0), 1-w, w)
+  colnames(draws)[3:4] <- paste0(allocation$weight_name, "[", 1:2, "]")
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+    formula_design = list(mu = result$formula_design))
+  selection <- parameter_catalog_resolve(parameter_catalog(fit), "(mu) split: var_prop(x)")
+  expect_error(parameter_prior_density(fit, selection), class = "BayesTools_formula_measure_unavailable")
+  states <- parameter_gate_states(fit, selection)
+  expect_identical(states$defined, c(FALSE, TRUE, TRUE, FALSE))
+  mixed <- parameter_mixed_posterior(fit, selection)
+  expect_equal(as.numeric(mixed), w[draws[,"tau"] > 0])
+  expect_equal(posterior_metadata(mixed, "omitted_undefined_draws"), 2L)
+  expect_true(posterior_atoms_free(mixed))
+  expect_null(posterior_metadata(mixed, "prior_density"))
+  expect_error(posterior_measure_check(mixed, "prior_density"), class = "BayesTools_formula_measure_unavailable")
+  expect_error(hypothesis_BF(fit, "(mu) split: var_prop(x) > 0.5", seed = 1),
+    class = "BayesTools_formula_measure_unavailable")
+})
+
+test_that("within-block share laws require the local block's parent and common scale", {
+
+  data <- data.frame(study = factor(c("s1", "s1", "s2", "s2")),
+    drug = factor(c("a", "b", "a", "b")), x = c(-1, 0, 1, 2))
+  for(open_probability in c(.3, 0)){
+    result <- JAGS_formula(~ 1 + random(1 + x | study, name = "study", covariance = "diag") +
+      random(1 | drug, name = "drug", covariance = "diag"), "mu", data,
+      list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(
+        root = random_variance_allocation(name = "root", terms = c(study = "study", drug = "drug"),
+          sd = prior_spike_and_slab(prior("gamma", list(2, 1))),
+          inclusion = list(study = prior("point", list(open_probability)))),
+        split = random_variance_allocation(name = "split", terms = "study", target = "sd_component",
+          scale = "mean_variance", parent = allocation_ref("root", "study"),
+          weights = prior("dirichlet", list(c(2, 3)))) ))
+    root <- result$formula_design$random_allocations$root
+    split <- result$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]
+    draws <- matrix(c(0, 1, 1, 2, 0, 1, 1, 1, 1, 0, 1, 1, rep(.5, 8),
+      .1,.2,.3,.4,.9,.8,.7,.6), nrow = 4L)
+    colnames(draws) <- c(root$source$name, paste0(root$source$name, "_indicator"),
+      root$inclusion$study$indicator_name, paste0(root$weight_name, "[",1:2,"]"),
+      paste0(split$weight_name, "[",1:2,"]"))
+    if(open_probability == 0) draws[,root$inclusion$study$indicator_name] <- 0
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+      formula_design = list(mu = result$formula_design))
+    selection <- parameter_catalog_resolve(parameter_catalog(fit), "(mu) split: var_prop(x)")
+    if(open_probability == 0){
+      expect_error(parameter_prior_density(fit, selection), "parent gate.*zero prior probability",
+        class = "BayesTools_formula_measure_unavailable")
+      expect_false(any(parameter_gate_states(fit, selection)$defined))
+      expect_error(parameter_mixed_posterior(fit, selection), class = "BayesTools_no_defined_posterior_draws")
+      next
+    }
+    gates <- parameter_gate_states(fit, selection)
+    expect_identical(gates$event, c(FALSE, FALSE, TRUE, TRUE))
+    expect_identical(gates$defined, gates$event)
+    for(conditional in c(FALSE, TRUE)){
+      post <- parameter_mixed_posterior(fit, selection, conditional = conditional)
+      expect_equal(as.numeric(post), c(.7, .6))
+      expect_equal(posterior_metadata(post, "omitted_undefined_draws"), if(conditional) 0L else 2L)
+      law <- posterior_metadata(post, "prior_density")
+      expect_equal(prior_density_ordinate(law, .41)$log_density, stats::dbeta(.41,3,2,log=TRUE))
+    }
+  }
+})
+
 .random_effects_gated_total_variance_allocation_fit <- function(){
 
   data <- data.frame(
@@ -223,11 +426,8 @@ test_that("random-effect summary posterior extracts mean-variance multipliers", 
   )
   expect_equal(names(intercept_multiplier), "(mu) allocation: var_mult(intercept)")
 
-  expect_error(
-    random_effects_summary_posterior(fit, summary = "var_prop"),
-    "Mean-variance SD-component allocations are returned by summary = \"var_mult\"",
-    fixed = TRUE
-  )
+  proportions <- random_effects_summary_posterior(fit)
+  expect_equal(as.numeric(proportions[["(mu) allocation: var_prop(x)"]]), c(.75, .25))
   expect_s3_class(
     plot_posterior(multipliers, multiplier_name, prior = TRUE, plot_type = "ggplot"),
     "ggplot"
@@ -277,8 +477,8 @@ test_that("full estimates summaries add SD multipliers to standard quantities", 
     colnames(standard),
     c(
       "(mu) allocation: sd_common",
-      "(mu) allocation: var_mult(intercept)",
-      "(mu) allocation: var_mult(x)"
+      "(mu) allocation: var_prop(intercept)",
+      "(mu) allocation: var_prop(x)"
     )
   )
   expect_false(any(grepl(": sd_mult\\(", colnames(standard))))
@@ -288,6 +488,161 @@ test_that("full estimates summaries add SD multipliers to standard quantities", 
   expect_true("(mu) allocation: sd_mult(x)" %in% colnames(full))
   expect_true("(mu) allocation: var_common" %in% colnames(full))
   expect_true("(mu) sd(x)" %in% colnames(full))
+  quantities <- parameter_catalog(fit)$quantities
+  selected <- random_effects_standard_quantities(quantities)
+  expect_setequal(quantities$canonical_name[selected], colnames(standard))
+  index <- which(selected)[1L]
+  rows <- quantities[rep(index, 5L), , drop = FALSE]
+  rows$internal[2L] <- TRUE
+  rows$status[3L] <- "unavailable"
+  rows$provider[4L] <- "Consumer"
+  rows$role[5L] <- "parameter"
+  expect_identical(random_effects_standard_quantities(rows), c(TRUE, FALSE, FALSE, FALSE, FALSE))
+  expect_identical(random_effects_standard_quantities(rows[integer(), , drop = FALSE]), logical())
+  expect_error(random_effects_standard_quantities(list()), "quantities data frame")
+  for(selector in c("random_var_mult", "random_sd_mult", "(mu) allocation: var_mult(x)")){
+    selected <- JAGS_estimates_table(fit, keep_parameters = selector, return_samples = TRUE)
+    expected <- if(startsWith(selector, "random_")){
+      grep(sub("random_", "", selector, fixed = TRUE), colnames(full), fixed = TRUE, value = TRUE)
+    }else selector
+    expect_equal(colnames(selected), expected)
+    expect_equal(as.numeric(selected), as.numeric(full[, expected, drop = FALSE]))
+  }
+})
+
+test_that("within-block share tables retain undefined rows and summarize the positive block", {
+
+  fit <- .random_effects_mean_variance_allocation_fit(
+    sd = prior_spike_and_slab(prior("gamma", list(2, 2))))
+  name <- "(mu) allocation: var_prop(x)"
+  allocation <- attr(fit, "formula_design")$mu$random_allocations[[1L]]
+  raw <- as.matrix(fit$mcmc[[1L]])[rep(1:2, 2), , drop = FALSE]
+  raw[, allocation$source_node] <- c(0, 1, 2, 0)
+  raw <- cbind(raw, as.numeric(raw[, allocation$source_node] > 0))
+  colnames(raw)[ncol(raw)] <- paste0(allocation$source_node, "_indicator")
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(raw)),
+    attr(fit, "prior_list"), attr(fit, "formula_design"))
+  selection <- parameter_catalog_resolve(parameter_catalog(fit), name)
+  for(closed in c(FALSE, TRUE)){
+    if(closed){
+      raw[, allocation$source_node] <- raw[, ncol(raw)] <- 0
+      fit <- JAGS_with_draws(fit, coda::mcmc(raw))
+    }
+    expected <- if(closed) rep(NA_real_, 4) else c(NA, .25, .75, NA)
+    values <- parameter_draws(fit, selection)
+    expect_equal(as.numeric(as.matrix(values)), expected)
+    samples <- JAGS_estimates_table(fit, keep_parameters = name, return_samples = TRUE)
+    expect_equal(as.numeric(samples), expected)
+    expect_identical(posterior_metadata(samples, "undefined_draws"), setNames("positive_block_variance", name))
+    n <- sum(!is.na(expected))
+    note <- paste0(name, ": summarized over ", n, " of 4 draws where the block variance is positive.")
+    expect_true(note %in% attr(samples, "footnotes"))
+    table <- JAGS_estimates_table(fit, keep_parameters = name, diagnostic_columns = c("ESS", "R_hat"))
+    expect_true(note %in% attr(table, "footnotes"))
+    expect_true(all(is.na(table[name, c("ESS", "R_hat")])))
+    if(closed){
+      expect_true(all(is.na(table[name, ])))
+      expect_false(is.nan(table[name, "Mean"]))
+      expect_error(random_effects_summary_posterior(fit, component = "x"),
+        class = "BayesTools_no_defined_posterior_draws")
+    }else{
+      expect_equal(table[name, "Mean"], mean(expected, na.rm = TRUE))
+      plot_ready <- random_effects_summary_posterior(fit, component = "x", n_prior_points = 64)
+      expect_equal(as.numeric(plot_ready[[name]]), expected[!is.na(expected)])
+      ensemble <- ensemble_estimates_table(plot_ready, name)
+      expect_true(note %in% attr(ensemble, "footnotes"))
+    }
+  }
+})
+
+test_that("within-block share conditional summaries use the declared source event before definedness", {
+
+  # A positive null is defined but outside the alternative; a zero
+  # alternative is eligible but undefined. The two counts differ.
+  source <- prior_mixture(list(prior("point", list(1)), prior("point", list(0)),
+    prior("gamma", list(2, 2))), is_null = c(TRUE, FALSE, FALSE))
+  fit <- .random_effects_mean_variance_allocation_fit(sd = source)
+  allocation <- attr(fit, "formula_design")$mu$random_allocations[[1L]]
+  raw <- as.matrix(fit$mcmc[[1L]])[c(1L, 2L, 2L, 1L), , drop = FALSE]
+  raw[, allocation$source_node] <- c(1, 0, 2, 3)
+  raw <- cbind(raw, c(1, 2, 3, 3))
+  colnames(raw)[ncol(raw)] <- paste0(allocation$source_node, "_indicator")
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(raw)),
+    attr(fit, "prior_list"), attr(fit, "formula_design"))
+  name <- "(mu) allocation: var_prop(x)"
+  selection <- parameter_catalog_resolve(parameter_catalog(fit), name)
+  mixed <- parameter_mixed_posterior(fit, selection, conditional = TRUE)
+  expect_equal(as.numeric(mixed), c(.25, .75))
+  expect_equal(posterior_metadata(mixed, "omitted_undefined_draws"), 1L)
+  samples <- JAGS_estimates_table(fit, keep_parameters = name, conditional = TRUE, return_samples = TRUE)
+  expect_equal(as.numeric(samples), c(NA, NA, .25, .75))
+  note <- paste0(name, ": summarized over 2 of 3 draws where the block variance is positive.")
+  expect_true(note %in% attr(samples, "footnotes"))
+  table <- JAGS_estimates_table(fit, keep_parameters = name, conditional = TRUE, remove_diagnostics = TRUE)
+  expect_true(note %in% attr(table, "footnotes"))
+  expect_equal(table[name, "Mean"], mean(as.numeric(mixed)))
+
+  weights <- raw[, paste0(allocation$weight_name, "[2]")]
+  for(type in c("var_mult", "sd_mult")){
+    label <- paste0("(mu) allocation: ", type, "(x)")
+    expected <- if(type == "var_mult") 2 * weights else sqrt(2 * weights)
+    samples <- JAGS_estimates_table(fit, keep_parameters = label, conditional = TRUE, return_samples = TRUE)
+    expect_equal(as.numeric(samples), unname(expected))
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), label)
+    expect_error(parameter_mixed_posterior(fit, selected, conditional = TRUE), "no inclusion gate")
+  }
+})
+
+test_that("within-block share conditional tables respect both ancestor and root inclusion", {
+
+  data <- data.frame(id = factor(rep(1:2, each = 2)), other = factor(rep(1:2, 2)), x = 1:4)
+  source <- prior_mixture(list(prior("point", list(1)), prior("point", list(0)),
+    prior("gamma", list(2, 2))), is_null = c(TRUE, FALSE, FALSE))
+  formula <- JAGS_formula(~ 1 + diag(1 + x | id) + diag(1 | other), "mu", data,
+    list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(
+      root = random_variance_allocation("root", terms = c(id = "id", other = "other"), sd = source,
+        inclusion = list(id = prior("point", list(.5)))),
+      split = random_variance_allocation("split", terms = "id", target = "sd_component",
+        scale = "mean_variance", parent = allocation_ref("root", "id"))
+    ))
+  root <- formula$formula_design$random_allocations$root
+  split <- formula$formula_design$random_allocations$split
+  draws <- .generate_prior_sample_matrix(formula$prior_list, 6L, seed = 6)
+  draws[, root$source_node] <- c(1, 0, 1, 2, 1, 0)
+  draws[, paste0(root$source_node, "_indicator")] <- c(1, 2, 3, 3, 1, 2)
+  draws <- cbind(draws, c(1, 1, 1, 0, 0, 0))
+  colnames(draws)[ncol(draws)] <- root$inclusion$id$indicator_name
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+    formula$prior_list, list(mu = formula$formula_design))
+  name <- "(mu) split: var_prop(x)"
+  selection <- parameter_catalog_resolve(parameter_catalog(fit), name)
+  included <- parameter_mixed_posterior(fit, selection, conditional = TRUE)
+  expected <- draws[3, paste0(split$weight_name, "[2]")]
+  expect_equal(as.numeric(included), unname(expected))
+  table <- JAGS_estimates_table(fit, conditional = TRUE, keep_parameters = name, remove_diagnostics = TRUE)
+  expect_equal(table[name, "Mean"], unname(expected))
+  expect_true(paste0(name, ": summarized over 1 of 2 draws where the block variance is positive.") %in%
+    attr(table, "footnotes"))
+
+  # Each multiplier has a value when the parent or common scale is excluded.
+  # Use the full weight sample in both table modes and for either multiplier.
+  weights <- draws[, paste0(split$weight_name, "[2]")]
+  for(type in c("var_mult", "sd_mult")){
+    label <- paste0("(mu) split: ", type, "(x)")
+    expected <- if(type == "var_mult") 2 * weights else sqrt(2 * weights)
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), label)
+    expect_error(parameter_mixed_posterior(fit, selected, conditional = TRUE), "no inclusion gate")
+    for(mode in c("standard", "full")){
+      samples <- JAGS_estimates_table(fit, keep_parameters = label, random_effects_summary = mode,
+        conditional = TRUE, return_samples = TRUE)
+      expect_equal(as.numeric(samples), unname(expected))
+      estimates <- JAGS_estimates_table(fit, keep_parameters = label, random_effects_summary = mode,
+        conditional = TRUE, remove_diagnostics = TRUE)
+      expect_equal(estimates[label, "Mean"], mean(expected))
+      expect_false(label %in% names(attr(estimates, "warnings")))
+    }
+  }
 })
 
 test_that("known group covariance retains its fitted kernel scale", {
@@ -736,6 +1091,15 @@ test_that("parameter_mixed_posterior reads source point masses from the mixture 
   }
   common <- random_effects_summary_posterior(fit, summary = "sd_common")
   expect_equal(posterior_metadata(common[[1L]], "atoms")$mass, .5)
+
+  indicator <- paste0(allocation$source_node, "_indicator")
+  unmonitored <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(
+    samples[, setdiff(colnames(samples), indicator), drop = FALSE])),
+    formula_result$prior_list, list(mu = formula_result$formula_design))
+  selected <- parameter_catalog_resolve(parameter_catalog(unmonitored), "(mu) sd(x)")
+  expect_false(parameter_gate_states(unmonitored, selected)$known)
+  expect_identical(parameter_gate_states(unmonitored, selected, draws = samples[2:1, , drop = FALSE])$atom,
+    c(NA_real_, 0))
 })
 
 test_that("parameter_gate_states() gives the allocation gate states of given draws", {
@@ -2699,8 +3063,10 @@ test_that("conditional point-component posteriors declare the support of the res
     )
   }
   # next to the bound the stale support gave a Bayes factor off by a factor of two
-  near_bound <- hand_bayes_factors(fit, "(mu) sd", sd_mixed, c(1, 2), 1.01)
+  near_bound <- hand_bayes_factors(fit, "(mu) sd", sd_mixed, c(1, 2), 1.01, components = FALSE)
   expect_gt(abs(near_bound[["stale"]] - near_bound[["hand"]]), 0.3)
+  with_components <- hand_bayes_factors(fit, "(mu) sd", sd_mixed, c(1, 2), 1.01)
+  expect_identical(with_components[["stale"]], with_components[["hand"]])
 
   # correlations with a Uniform(0.2, 0.8) slab on the sampling scale
   hand_bounds <- list(
@@ -2721,7 +3087,7 @@ test_that("conditional point-component posteriors declare the support of the res
     # (the point ordinate of the bounded-logit scale is unavailable for any prior)
     if(!identical(cor_scale, "logit")){
       value <- bounds[1L] + 0.005
-      log_bf <- hand_bayes_factors(fit, "(mu) cor", mixed, bounds, value)
+      log_bf <- hand_bayes_factors(fit, "(mu) cor", mixed, bounds, value, components = FALSE)
       expect_identical(log_bf[["one_call"]], log_bf[["hand"]], info = cor_scale)
       expect_gt(abs(log_bf[["stale"]] - log_bf[["hand"]]), 0.3)
       if(identical(cor_scale, "cor")){

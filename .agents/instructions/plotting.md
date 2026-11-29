@@ -5,6 +5,14 @@ diagnostics, plot-data helpers, and base/ggplot renderers.
 
 ## Architecture
 
+For standalone priors, posterior overlays and plotted draws, the persisted
+factor contrasts determine whether the term displays level deviations.
+A treatment prior on a mixed-contrast interaction's coefficient coordinates
+does not turn the fitted contrast design into a treatment design. Use every
+row and column of that design and preserve reference-cell atoms. Evaluate
+the marginal laws on the requested scale. Multi-coordinate whole terms
+require unchanged coordinates for standalone plots and prints.
+
 Follow the architecture of the plot family being changed. For plot families
 supporting both base graphics and ggplot2, keep statistical computation separate
 from rendering:
@@ -43,6 +51,11 @@ declares `{0, mass 1}` for every row of its persisted design that is
 identically zero, also when the source declares no scalar marginals, so such
 level cells are drawn as spikes at zero; the design decides, never the draws. A usable
 independently certified scalar law takes precedence over a joint-law refusal.
+An identically zero cell has no continuous draws. A cell rescaling one
+coefficient keeps its declared continuous rows, including draws tied with an
+atom in another mixture component. For an original-scale formula coefficient,
+the fitted component and the scalar atom certificate of its transformation
+identify these rows. A multi-coordinate cell needs its own scalar certificate.
 Point layers check transformation images before emitting locations and masses.
 Finite-source saturation or nonfinite images stop with
 `BayesTools_transformation_image_unavailable` (parent `BayesTools_transformation`,
@@ -83,6 +96,10 @@ from `.prior_linear_density_to_plot_data()` through `.plot_prior_list.both()`. M
 branches and a monitored indicator, with non-overlapping batches calculated
 separately in each chain in `R/JAGS-diagnostics-indicators.R`. Each branch,
 including each distinct weight function, has its own component trace.
+For a catalog random SD or variance with a single scalar prior source,
+`parameter_diagnostic_owner()` returns the prior-list name of the declared
+component indicator. A two-level ordered SD equal to its total uses the
+outer ordered term, so diagnostics read the total's indicator.
 
 The density diagnostics reflect at the support of the whole prior: a mixture
 takes the union of the continuous supports of its components (points are

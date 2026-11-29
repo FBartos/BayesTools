@@ -1757,6 +1757,12 @@ test_that("selection-prior coordinates declare the constants of their branches a
     parameter_gate_states(mixture, parameter_catalog_resolve(catalog, "PET"))$atom,
     ifelse(indicator == 3, NA_real_, 0)
   )
+  unmonitored <- .label_test_mock_fit(lapply(chains, function(chain){
+    chain[, setdiff(colnames(chain), "bias_indicator"), drop = FALSE]
+  }), attr(mixture, "prior_list"))
+  pet <- parameter_catalog_resolve(parameter_catalog(unmonitored), "PET")
+  expect_false(parameter_gate_states(unmonitored, pet)$known)
+  expect_identical(parameter_gate_states(unmonitored, pet, draws = c(bias_indicator = 3))$atom, NA_real_)
 })
 
 # Reference: the validator without its memo, which is the pre-memo behaviour.

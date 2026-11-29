@@ -220,19 +220,39 @@
     source <- sources[[i]]
     values[rows, colnames(source)] <- source
   }
-  if(is.null(posterior_pair)){
+  single_fit <- is.null(posterior_pair)
+  if(single_fit){
     if(length(models) != 1L) stop("Ordered model probabilities require an explicit producer owner.", call. = FALSE)
     posterior_pair <- .model_probability_pair(1, 0, "posterior", "ordinary")
   }
   .model_probability_validate(posterior_pair$probabilities, posterior_pair$logs, posterior_pair$declaration)
   structure(list(version = 2L, parameter = parameter, models = models,
-    model = as.integer(model), draw_index = as.integer(draw_index), primitives = values,
+    model = as.integer(model), draw_index = as.integer(draw_index), primitives = values, single_fit = single_fit,
     model_probabilities = posterior_pair$probabilities, model_log_probabilities = posterior_pair$logs,
     model_probability_declaration = posterior_pair$declaration),
     class = c("BayesTools_ordered_source", "list"))
 }
 
-.bt_ordered_source_validate <- function(value){
+# Only the total's component and declared point locations enter the ordered
+# projector's structural decisions. Within such a state it proves constancy
+# from the tensor, independent of the sampled values of any free shares.
+.bt_ordered_atom_population_rows <- function(spec, model_samples, eligible){
+
+  if(!is.null(spec$parameterization)) return(list(rows = matrix(numeric(), 1L, 0L), counts = 1L))
+  values <- .bt_ordered_source_rows(spec, model_samples, eligible)
+  if(!nrow(values)) .bt_ordered_stop("An ordered model with positive posterior probability has no eligible draws.")
+  state <- .bt_ordered_total_structure(spec, values, values[, spec$total_names, drop = FALSE])
+  groups <- .posterior_atom_location_groups(cbind(state$component, state$unavailable, state$location))
+  list(rows = values[!duplicated(groups), , drop = FALSE], counts = tabulate(groups))
+}
+
+.bt_ordered_has_discrete_total <- function(models){
+
+  any(vapply(models, function(spec) is.null(spec$parameterization) &&
+    .posterior_atoms_has_bernoulli(spec$total_prior), logical(1)))
+}
+
+.bt_ordered_source_validate <- function(value, validate_population = TRUE){
 
   if(!inherits(value, "BayesTools_ordered_source") || !is.list(value) ||
      !identical(value$version, 2L) || !is.character(value$parameter) || length(value$parameter) != 1L ||
@@ -252,6 +272,26 @@
     ))
   }
   .model_probability_validate(value$model_probabilities, value$model_log_probabilities, value$model_probability_declaration, normalized = TRUE)
+  if(validate_population){
+    refuse <- function() .bt_ordered_stop(paste0("The ordered draws lack valid eligible-population metadata. ",
+      "Recreate them from the original fitted models."))
+    if(!is.null(value$single_fit) && (!identical(value$single_fit, FALSE) &&
+        (!identical(value$single_fit, TRUE) || length(value$models) != 1L))) refuse()
+    pop <- value$atom_population
+    if(!is.null(pop)){
+      if(!identical(value$single_fit, FALSE) || !is.list(pop) ||
+         !identical(names(pop), c("primitives", "model", "counts")) ||
+         !.bt_meta_is_index(pop$counts) || length(pop$counts) != length(pop$model) ||
+         !setequal(pop$model, which(is.finite(value$model_log_probabilities)))) refuse()
+      view <- value
+      view$atom_population <- view$projection_context <- NULL
+      view$model <- pop$model
+      view$draw_index <- seq_along(pop$model)
+      view$primitives <- pop$primitives
+      if(!is.null(.bt_ordered_source_validate(view, validate_population = FALSE))) refuse()
+    }else if(!isTRUE(value$single_fit) && is.null(value$projection_context) &&
+             .bt_ordered_has_discrete_total(value$models)) refuse()
+  }
   if(!is.null(value$conditioning)){
     declaration <- value$conditioning$model_probability_declaration
     .model_probability_validate(value$conditioning$prior_probs,value$conditioning$log_prior_probs,declaration$prior)
@@ -282,6 +322,17 @@
      any(!is.finite(value$projection_design)) || is.null(colnames(value$projection_design)))){
     return("its projection design must contain finite named fitted-coordinate weights")
   }
+  refused <- value$original_sd_refusals
+  if(!is.null(refused) && (!is.character(refused) || anyNA(refused) ||
+     any(!nzchar(refused)) || length(names(refused)) != length(refused) ||
+     anyDuplicated(names(refused)) || !all(names(refused) %in% colnames(value$projection_design)))){
+    return("its original-scale random SD refusals must identify fitted coordinates of its projection design")
+  }
+  values <- value$continuous_original_sd
+  if(!is.null(values) && (!is.matrix(values) || !is.numeric(values) || any(!is.finite(values)) || nrow(values) != length(value$model) ||
+     is.null(colnames(values)) || anyDuplicated(colnames(values)) || !all(colnames(values) %in% names(refused)))){
+    return("its certified continuous original-scale SD coordinates must be finite and align with the retained draw rows")
+  }
   if(!is.null(value$projection_context) && (!is.list(value$projection_context) ||
      !is.matrix(value$projection_context$primitives) || nrow(value$projection_context$primitives)!=nrow(value$primitives))){
     return("its projection context must have one primitive row per retained draw")
@@ -294,6 +345,7 @@
   source$model <- source$model[rows]
   source$draw_index <- source$draw_index[rows]
   source$primitives <- source$primitives[rows, , drop = FALSE]
+  if(!is.null(source$continuous_original_sd)) source$continuous_original_sd <- source$continuous_original_sd[rows, , drop = FALSE]
   if(!is.null(source$projection_context)) source$projection_context$primitives <- source$projection_context$primitives[rows,,drop=FALSE]
   source
 }

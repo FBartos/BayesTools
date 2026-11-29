@@ -83,15 +83,12 @@
         .bt_ordered_stop("Ordered discrete total structure is unavailable for this distribution. Use a supported scalar total prior.")
       }
       values <- totals[rows,,drop=FALSE]
-      if(!is.numeric(prior$truncation$lower) || !is.numeric(prior$truncation$upper)){
+      valid <- .bt_bernoulli_draws_valid(prior, values)
+      if(is.na(valid)){
         unavailable[rows] <- TRUE
         next
       }
-      support <- c(0, 1)
-      support <- support[support >= prior$truncation$lower & support <= prior$truncation$upper]
-      invalid <- any(!is.finite(values)) || any(!values %in% support)
-      if(!.is_prior_expression(prior)) invalid <- invalid || any(lpdf(prior, as.vector(values)) == -Inf)
-      if(invalid){
+      if(!valid){
         .bt_ordered_stop("Ordered discrete total draws do not belong to the declared support.", "BayesTools_ordered_invalid_state")
       }
       point[rows,] <- TRUE
@@ -271,7 +268,7 @@
   invisible(NULL)
 }
 
-.bt_ordered_source_require_measure <- function(x){
+.bt_ordered_source_require_measure <- function(x, selected = NULL){
 
   source <- .bt_meta_get(x,"ordered_source")
   if(is.null(source)) return(invisible(NULL))
@@ -280,7 +277,8 @@
   columns <- if(is.null(source$projection_design)){
     source$models[[templates[[1L]]]]$coefficient_names
   }else rownames(source$projection_design)
-  for(i in seq_along(columns)){
+  if(is.null(selected)) selected <- seq_along(columns)
+  for(i in selected){
     .bt_ordered_require_measure(.bt_ordered_source_project(source,diag(length(columns))[i,]))
   }
   invisible(NULL)
@@ -363,7 +361,22 @@
   exact <- rep(FALSE,length(source$model))
   state <- rep("unavailable",length(source$model))
   reason <- NULL
-  for(i in seq_along(source$models)){
+  refused <- intersect(names(weights)[weights != 0], names(source$original_sd_refusals))
+  models <- seq_along(source$models)
+  if(length(refused) == 1L && sum(weights != 0) == 1L && refused %in% colnames(source$continuous_original_sd)){
+    values <- source$continuous_original_sd[, refused] * weights[[refused]]
+    state[] <- "continuous"
+    exact[] <- TRUE
+    models <- integer()
+  }else if(length(refused)){
+    column <- refused[[1L]]
+    reason <- errorCondition(paste0("The original-scale atoms of '", column,
+      "' require a joint law for its fitted random-effect block. Use 'transform_scaled = FALSE' for the fitted SD."),
+      class = c("BayesTools_formula_atoms_unavailable", "BayesTools_formula_measure_unavailable"),
+      reason = source$original_sd_refusals[[column]], target = column, call = NULL)
+    return(list(values = values, atom = atom, state = state, exact = exact, reason = reason))
+  }
+  for(i in models){
     rows <- which(source$model==i)
     if(!length(rows)) next
     spec <- source$models[[i]]
@@ -428,9 +441,18 @@
   reason <- .bt_ordered_source_validate(source)
   if(!is.null(reason)) stop(reason, call. = FALSE)
   projections <- lapply(seq_len(nrow(design)),function(i) .bt_ordered_source_project(source,design[i,]))
-  marginals <- lapply(seq_along(projections),function(i){
-    .bt_ordered_source_projection_atoms(source,projections[[i]],columns[[i]],design[i,])
-  })
+  population <- .bt_ordered_atom_population_view(source, design)
+  missing_population <- inherits(population, "BayesTools_formula_atoms_unavailable")
+  if(missing_population){
+    refusal <- population
+    population <- NULL
+  }
+  full <- if(is.null(population) || isTRUE(source$single_fit)) projections else
+    lapply(seq_len(nrow(design)), function(i) .bt_ordered_source_project(population, design[i, ]))
+  marginals <- if(!missing_population) lapply(seq_along(projections),function(i){
+    if(is.null(population)) return(.bt_ordered_source_projection_atoms(source,projections[[i]],columns[[i]],design[i,]))
+    .bt_ordered_population_atoms(population, full[i], columns[i])
+  }) else vector("list", length(projections))
   names(marginals) <- columns
   values <- .bt_draws_plain(x)
   for(i in seq_along(projections)){
@@ -450,6 +472,13 @@
   source$projection_design <- design %*% old_design
   rownames(source$projection_design) <- columns
   x <- .bt_meta_set(x,"ordered_source",source)
+  if(missing_population){
+    # A complete formula contribution evaluated its own joint source states.
+    if(identical(existing$source, "formula_joint_component_frequencies")) return(x)
+    for(column in columns) x <- .bt_formula_measure_mark(x, column, "atoms",
+      conditionMessage(refusal), cause = refusal$reason)
+    return(.bt_meta_set(x, "atoms", NULL))
+  }
   unavailable <- .bt_meta_get(x,"measure_unavailable")
   for(i in seq_along(marginals)){
     if(inherits(marginals[[i]],"BayesTools_formula_measure_unavailable")){
@@ -466,9 +495,31 @@
   }
   atoms <- .posterior_atoms_get(x, allow_partial = TRUE)
   if(is.null(atoms)) atoms <- .posterior_atoms_new(column_names=columns)
+  if(isTRUE(source$single_fit) && is.null(source$projection_context) &&
+     length(source$model) && is.prior.mixture(source$models[[1L]]$total_prior)){
+    # Row subsetting rebuilds the joint law. The retained total indicators
+    # identify every component, including those absent from this population.
+    states <- .bt_ordered_total_components(source$models[[1L]], source$primitives)
+    atoms$component_probabilities <- tabulate(states$component, nbins = length(states$priors)) / length(states$component)
+    atoms$component_log_probabilities <- NULL
+    atoms$model_probability_declaration <- NULL
+  }
   joint_locations <- do.call(cbind,lapply(projections,`[[`,"atom"))
   joint_rows <- rowSums(is.na(joint_locations))==0
-  if(is.null(joint_unavailable) && all(!vapply(marginals,is.null,logical(1))) && nrow(atoms$locations)==0L &&
+  if(!is.null(population)){
+    joint <- .bt_ordered_population_atoms(population, full, columns)
+    if(inherits(joint, "BayesTools_formula_measure_unavailable")){
+      joint_unavailable <- joint
+    }else{
+      if(isTRUE(source$single_fit)){
+        # For a single fit this header describes its total-prior components.
+        joint$component_probabilities <- atoms$component_probabilities
+        joint$component_log_probabilities <- atoms$component_log_probabilities
+        joint$model_probability_declaration <- atoms$model_probability_declaration
+      }
+      atoms <- joint
+    }
+  }else if(is.null(joint_unavailable) && all(!vapply(marginals,is.null,logical(1))) && nrow(atoms$locations)==0L &&
      all(source$model_probabilities[is.finite(source$model_log_probabilities)] >= .Machine$double.xmin) &&
      all(seq_along(source$models)[is.finite(source$model_log_probabilities)] %in% source$model)){
     locations <- unique(joint_locations[joint_rows,,drop=FALSE])
@@ -483,7 +534,7 @@
     atoms <- .posterior_atoms_new(locations,mass,column_names=columns,source="ordered_projection_joint_structure",
       component_probabilities=atoms$component_probabilities)
   }
-  if(nrow(atoms$locations)>0L){
+  if(is.null(population) && nrow(atoms$locations)>0L){
     current_locations <- unique(joint_locations[joint_rows,,drop=FALSE])
     if(nrow(current_locations)==1L && nrow(unique(atoms$locations))==1L){
       atoms$locations[,] <- rep(current_locations[1,],each=nrow(atoms$locations))
@@ -496,6 +547,11 @@
       }
     }
   }
+  for(i in seq_along(marginals)){
+    if(length(marginals[[i]]$mass) && all(projections[[i]]$state %in% c("point", "continuous"))){
+      marginals[[i]]$continuous_rows <- projections[[i]]$state == "continuous"
+    }
+  }
   if(!is.null(joint_unavailable)){
     if(all(vapply(marginals, is.null, logical(1)))) return(.bt_meta_set(x, "atoms", NULL))
     atoms <- .posterior_atoms_new(column_names = columns, source = atoms$source,
@@ -505,6 +561,71 @@
       marginals = marginals, joint_declared = FALSE, joint_unavailable = joint_unavailable)
   }else atoms$marginals <- marginals
   .posterior_atoms_set(x,atoms)
+}
+
+# For a model average use every eligible source state from each fit, including
+# models with a positive probability but no resampled rows. The display rows
+# still decide which actual draws enter the continuous kernel.
+.bt_ordered_atom_population_view <- function(source, design){
+
+  context <- source$projection_context
+  discrete_owner <- .bt_ordered_has_discrete_total(source$models)
+  active <- if(!is.null(context)) colnames(source$projection_design)[colSums(design %*% source$projection_design != 0) > 0]
+  if(is.null(source$original_sd_refusals) && !discrete_owner && !any(vapply(context$models, function(model){
+    any(vapply(model$specs, function(spec) .posterior_atoms_has_bernoulli(spec$total_prior) &&
+      any(active %in% c(spec$total_names, spec$coefficient_names)), logical(1)))
+  }, logical(1)))) return(NULL)
+  if(isTRUE(source$single_fit)){
+    source$counts <- rep.int(1L, length(source$model))
+    return(source)
+  }
+  if(!is.null(context)){
+    available <- vapply(source$models, function(spec) !is.null(spec$parameterization) ||
+      all(active %in% c(spec$coefficient_names, spec$total_names)), logical(1))
+    if(!discrete_owner || !all(available[is.finite(source$model_log_probabilities)])){
+      return(errorCondition("Ordered projection atoms require joint states from the complete fitted models for every contributing parameter.",
+        class = c("BayesTools_formula_atoms_unavailable", "BayesTools_formula_measure_unavailable"),
+        reason = "missing_source_context", call = NULL))
+    }
+    source$projection_context <- NULL
+  }
+  population <- source$atom_population
+  if(is.null(population)) .bt_ordered_stop("The ordered draws do not record the eligible population of their discrete totals. Recreate them from the fit.")
+  source$primitives <- population$primitives
+  source$model <- population$model
+  source$counts <- population$counts
+  source
+}
+
+# A tuple is a joint atom only when every scalar projection is point-valued
+# in that source state. Use the same calculation for an individual marginal.
+.bt_ordered_population_atoms <- function(source, projections, columns){
+
+  unavailable <- vapply(projections, function(p) any(!p$state %in% c("point", "continuous")), logical(1))
+  if(any(unavailable)){
+    reason <- projections[[which(unavailable)[1L]]]$reason
+    if(inherits(reason, "BayesTools_formula_atoms_unavailable")) return(reason)
+    return(errorCondition(if(is.null(reason)) "An ordered source state has no certified point-mass declaration." else conditionMessage(reason),
+      class = c("BayesTools_formula_atoms_unavailable", "BayesTools_formula_measure_unavailable"),
+      reason = "unsupported_contribution_measure", diagnostics = reason, call = NULL))
+  }
+  locations <- do.call(cbind, lapply(projections, `[[`, "atom"))
+  on_atom <- rowSums(is.na(locations)) == 0L
+  by_model <- lapply(seq_along(source$models), function(i){
+    rows <- source$model == i
+    if(!any(rows)) return(NULL)
+    selected <- rows & on_atom
+    tuples <- locations[selected, , drop = FALSE]
+    group <- .posterior_atom_location_groups(tuples)
+    counts <- if(length(group)) as.numeric(rowsum(source$counts[selected], group, reorder = FALSE)) else numeric()
+    .posterior_atoms_new(tuples[!duplicated(group), , drop = FALSE],
+      counts / sum(source$counts[rows]), column_names = columns)
+  })
+  pair <- list(probabilities = source$model_probabilities, logs = source$model_log_probabilities,
+               declaration = source$model_probability_declaration)
+  .posterior_atoms_from_priors(lapply(source$models, `[[`, "prior"), pair$probabilities,
+    n_columns = length(columns), column_names = columns, source = "ordered_projection_structure",
+    posterior_pair = pair, component_atoms = by_model)
 }
 
 # A missing allocated model can contribute only through a complete declaration.

@@ -320,11 +320,15 @@ parameter_source <- function(name, shape = c("scalar", "row"),
 #' @param source JAGS node name or `parameter_source()` object. When `source`
 #'   is a `parameter_source()` object, `shape` must not be supplied separately;
 #'   the shape is inherited from `source`.
+#' @param positive whether the model guarantees that the external SD is
+#'   strictly positive, at every row for a row-shaped source. A log-link
+#'   SD can make this declaration. The default allows a zero SD.
 #'
 #' @return A list-like `random_sd_source` object.
 #' @export
-random_sd_source <- function(source, shape = c("scalar", "row")){
+random_sd_source <- function(source, shape = c("scalar", "row"), positive = FALSE){
 
+  check_bool(positive, "positive", allow_NA = FALSE)
   if(inherits(source, "parameter_source")){
     if(!missing(shape)){
       stop("'shape' must not be supplied when 'source' is already a parameter_source().", call. = FALSE)
@@ -343,6 +347,7 @@ random_sd_source <- function(source, shape = c("scalar", "row")){
     kind = "external",
     owned = FALSE
   )
+  if(positive) out$positive <- TRUE
   class(out) <- c("random_sd_source", "list")
 
   out
@@ -357,6 +362,7 @@ random_sd_source <- function(source, shape = c("scalar", "row")){
     stop("'sd_source' must be created with random_sd_source().", call. = FALSE)
   }
   .bt_check_parameter_source(x$source)
+  if(!is.null(x$positive)) check_bool(x$positive, "source$positive", allow_NA = FALSE)
   if(!identical(x$kind, "external") || !identical(x$owned, FALSE)){
     stop("'sd_source' metadata are inconsistent.", call. = FALSE)
   }

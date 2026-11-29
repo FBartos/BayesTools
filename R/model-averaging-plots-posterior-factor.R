@@ -142,7 +142,7 @@
   return(out)
 }
 .plot_data_samples.factor         <- function(samples, parameter, n_points, transformation, transformation_arguments, transformation_settings,
-                                             density_method = c("KDE", "precomputed"), level = NULL){
+                                             density_method = c("KDE", "precomputed"), level = NULL, selection = NULL){
 
   check_list(samples, "samples", check_names = parameter, allow_other = TRUE)
   density_method <- .posterior_density_method(density_method)
@@ -161,11 +161,11 @@
   posterior_density_conditional_rule <- density_condition$conditional_rule
   posterior_density_condition_key <- density_condition$condition_key
 
-  samples <- .plot_factor_samples(samples, parameter, prior_list, transformation)
-  # the legend label of every level: the level text of its level cell
-  level_parts   <- .bt_draws_label_parts(samples, parameter)
-  level_legends <- .bt_label(level_parts, style = "plot")
-  selected <- .plot_factor_level_indices(level, level_legends)
+  if(is.null(selection)) selection <- .plot_factor_selection(samples, parameter, level, transformation)
+  samples <- selection$draws
+  level_parts <- selection$parts
+  level_legends <- selection$labels
+  selected <- selection$selected
 
   # Declared posterior atoms are authoritative (as for simple parameters):
   # each level uses the point masses and continuous mass of its own column.
@@ -332,10 +332,18 @@ posterior_factor_columns <- function(samples, parameter, level = NULL){
   if(!inherits(samples[[parameter]], "mixed_posteriors.factor")){
     stop("'parameter' must identify a factor-valued posterior.", call. = FALSE)
   }
-  prior_list <- .plot_factor_priors(samples[[parameter]])
-  draws <- .plot_factor_samples(samples, parameter, prior_list)
-  labels <- .bt_label(.bt_draws_label_parts(draws, parameter), style = "plot")
-  colnames(draws)[.plot_factor_level_indices(level, labels)]
+  selection <- .plot_factor_selection(samples, parameter, level)
+  colnames(selection$draws)[selection$selected]
+}
+
+.plot_factor_selection <- function(samples, parameter, level, transformation = NULL){
+
+  priors <- .plot_factor_priors(samples[[parameter]])
+  draws <- .plot_factor_samples(samples, parameter, priors, transformation)
+  parts <- .bt_draws_label_parts(draws, parameter)
+  labels <- .bt_label(parts, style = "plot")
+  list(draws = draws, parts = parts, labels = labels,
+       selected = .plot_factor_level_indices(level, labels))
 }
 
 .plot_factor_priors <- function(draws){
@@ -349,7 +357,7 @@ posterior_factor_columns <- function(samples, parameter, level = NULL){
 
 .plot_factor_samples <- function(samples, parameter, prior_list, transformation = NULL){
 
-  if(any(sapply(prior_list, function(x) is.prior.orthonormal(x) | is.prior.meandif(x)))){
+  if(!is.null(.factor_display_centered_contrast(samples[[parameter]]))){
     samples  <- transform_factor_samples(samples)
     if(!is.null(transformation)){
       message("The transformation was applied to the differences from the mean. Note that non-linear transformations do not map from the meandif/orthonormal contrasts to the differences from the mean.")
@@ -483,7 +491,7 @@ posterior_factor_columns <- function(samples, parameter, level = NULL){
 
 .plot_data_factor_column_atoms <- function(samples, selected = seq_len(ncol(samples))){
 
-  .bt_ordered_source_require_measure(samples)
+  .bt_ordered_source_require_measure(samples, selected)
   posterior_atoms <- .posterior_atoms_get(samples, allow_partial = TRUE)
   if(is.null(posterior_atoms)){
     .plot_data_stop_unknown_atoms()

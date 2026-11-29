@@ -381,7 +381,12 @@
 .bt_meta_get <- function(x, field){
 
   .bt_meta_check_field(field)
-  value <- .bt_meta_current_container(x)[[field]]
+  meta <- .bt_meta_current_container(x)
+  if(identical(field, "atoms") && !is.null(meta$ordered_source)){
+    .bt_validate_once("draw_metadata_ordered_source", meta$ordered_source,
+      function() .bt_meta_validate("ordered_source", meta$ordered_source))
+  }
+  value <- meta[[field]]
   if(!is.null(value) && field %in% c("formula_state", "ordered_source", "prior_context", "measure_unavailable", "model_probabilities")){
     .bt_validate_once(paste0("draw_metadata_", field), value, function() .bt_meta_validate(field, value))
   }
@@ -499,6 +504,21 @@
   }
   for(field in c("component", "draw_index", "ordered_total_component")){
     if(!is.null(meta[[field]])) meta[[field]] <- if(is.null(dim(meta[[field]]))) meta[[field]][rows] else meta[[field]][rows, , drop = FALSE]
+  }
+  if(!is.null(meta$atoms)){
+    subset_mask <- function(atoms){
+      if(!is.null(atoms$continuous_rows)){
+        if(length(atoms$continuous_rows) != NROW(x)){
+          stop("Posterior continuous rows do not match the number of draws.", call. = FALSE)
+        }
+        atoms$continuous_rows <- atoms$continuous_rows[rows]
+      }
+      atoms
+    }
+    meta$atoms <- subset_mask(meta$atoms)
+    if(!is.null(meta$atoms$marginals)){
+      meta$atoms$marginals <- lapply(meta$atoms$marginals, subset_mask)
+    }
   }
   if(!is.null(meta$ordered_source)) meta$ordered_source <- .bt_ordered_source_subset(meta$ordered_source, rows)
   if(!is.null(meta$formula_state)) meta$formula_state <- .bt_formula_state_subset(meta$formula_state, rows)

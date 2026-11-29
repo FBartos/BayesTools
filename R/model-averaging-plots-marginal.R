@@ -305,6 +305,7 @@ plot_marginal <- function(samples, parameter, plot_type = "base", prior = FALSE,
       atoms <- scalar
     }
     out <- as.numeric(level)
+    out <- .posterior_components_set(out, .posterior_components_get(level))
     if(!is.null(atoms)){
       out <- .posterior_atoms_set(out, atoms)
     }

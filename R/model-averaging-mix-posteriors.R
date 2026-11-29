@@ -34,6 +34,12 @@
 #' event, including a Bernoulli total, retains every state. A compound event
 #' must be applied once to full aligned sources; separately conditioned ordered
 #' parameters cannot be combined as joint draws by this function.
+#' For an ordered term with a Bernoulli total or total component, the fitted
+#' draws satisfying the condition determine the atom probabilities within each
+#' model. The model average keeps these probabilities even when no display
+#' draws come from a contributing model. Recreate previously saved mixed
+#' posteriors of these terms from the fitted models if the required
+#' source information is missing.
 #'
 #' Positive model declarations remain active when their visible probability
 #' rounds to zero. Numeric mixed draws remain usable. A prior law or atom law
@@ -680,11 +686,9 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       posterior_pair = posterior_pair,
       n_columns = 1L,
       column_names = parameter,
+      draw_component = model_component,
       component_atoms = .posterior_atoms_merge_components(
-        .posterior_atoms_bernoulli_components(
-          priors, as.numeric(samples), model_component, parameter,
-          source = "posterior_draws"
-        ),
+        .mix_posteriors_bernoulli_atoms(fits, priors, parameter, parameter, posterior_pair),
         .posterior_atoms_R2_gate_components(priors, fits, 1L, parameter,
           log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs))
       )
@@ -873,9 +877,11 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       .bt_ordered_source_model(priors[[i]],parameter,if(inherits(fits[[i]],"BayesTools_fit")) fits[[i]])
     })
     source_samples <- vector("list", length(priors))
+    finite_states <- .bt_ordered_has_discrete_total(source_models)
+    population <- vector("list", length(priors))
 
     sample_counts <- .posterior_mixture_sample_counts(post_probs, n_samples)
-    for(i in seq_along(fits)[sample_counts > 0]){
+    for(i in which(sample_counts > 0 | (finite_states & is.finite(posterior_pair$logs)))){
 
       if(inherits(fits[[i]], "null_model")){
         model_samples <- matrix()
@@ -891,6 +897,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       }
 
       eligible <- if(is.null(ordered_condition)) seq_len(nrow(model_samples)) else ordered_condition$eligible[[i]]
+      if(finite_states) population[[i]] <- .bt_ordered_atom_population_rows(source_models[[i]], model_samples, eligible)
+      if(sample_counts[[i]] == 0L) next
       temp_ind <- eligible[sample(length(eligible),sample_counts[i],replace=TRUE)]
       if(.mix_posteriors_ordered_total_has_indicator(priors[[i]]) && !indicator_name %in% colnames(model_samples)){
         .mix_posteriors_stop_missing_total_indicator(parameter,indicator_name)
@@ -934,9 +942,17 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     colnames(samples) <- .bt_label_prior_column_names(parameter, ordered_prior)
     samples <- .bt_meta_set(samples, "draw_index", draw_index)
     samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-    samples <- .bt_meta_set(samples, "ordered_source",
-      .bt_ordered_source_new(parameter, source_models, source_samples, model_component, draw_index,
-        posterior_pair = posterior_pair))
+    source <- .bt_ordered_source_new(parameter, source_models, source_samples, model_component, draw_index,
+      posterior_pair = posterior_pair)
+    if(finite_states){
+      counts <- lapply(population, `[[`, "counts")
+      models <- rep(seq_along(priors), lengths(counts))
+      full <- .bt_ordered_source_new(parameter, source_models, lapply(population, `[[`, "rows"),
+                                      models, seq_along(models), posterior_pair)
+      source$atom_population <- list(primitives = full$primitives, model = models,
+                                      counts = unlist(counts, use.names = FALSE))
+    }
+    samples <- .bt_meta_set(samples, "ordered_source", source)
     attr(samples, "parameter")  <- parameter
     attr(samples, "prior_list") <- priors
     if(any(!is.na(total_indicator))){
@@ -944,7 +960,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     }
     class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
 
-  }else if(priors_info[["treatment"]]){
+  }else if(priors_info[["treatment"]] || priors_info[["independent"]]){
 
     if(levels == 1){
 
@@ -975,42 +991,6 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     # level cells from the term's design (a full-rank interaction such as
     # `~ g + g:x` includes the first level); cumulative increments of an
     # interaction with an ordered factor are contrast coefficients `{j}`
-    factor_prior <- priors[vapply(priors, is.prior.factor, logical(1))][[1]]
-    colnames(samples) <- .bt_label_prior_column_names(parameter, factor_prior)
-    samples <- .bt_meta_set(samples, "draw_index", draw_index)
-    samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-    attr(samples, "parameter")  <- parameter
-    attr(samples, "prior_list") <- priors
-    class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
-
-  }else if(priors_info[["independent"]]){
-
-    if(levels == 1){
-
-      samples <- .mix_posteriors.simple(fits, priors, parameter, post_probs, seed, n_samples)
-
-      draw_index <- .bt_meta_get(samples, "draw_index")
-      model_component <- .bt_meta_get(samples, "component")
-
-      samples <- matrix(samples, ncol = 1)
-
-    }else{
-
-      # keep the same seed across levels
-      if(is.null(seed)){
-        seed <- sample(666666, 1)
-      }
-
-      samples <- lapply(1:levels, function(i) .mix_posteriors.simple(fits, priors, paste0(parameter, "[", i, "]"), post_probs, seed, n_samples))
-
-      draw_index <- .bt_meta_get(samples[[1]], "draw_index")
-      model_component <- .bt_meta_get(samples[[1]], "component")
-
-      samples <- do.call(cbind, samples)
-
-    }
-
-    rownames(samples) <- NULL
     factor_prior <- priors[vapply(priors, is.prior.factor, logical(1))][[1]]
     colnames(samples) <- .bt_label_prior_column_names(parameter, factor_prior)
     samples <- .bt_meta_set(samples, "draw_index", draw_index)
@@ -1074,13 +1054,17 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       n_columns = ncol(samples),
       column_names = colnames(samples),
       posterior_pair = posterior_pair,
+      draw_component = if(!isTRUE(priors_info[["ordered"]])) .bt_draws_model_component(samples),
       component_atoms = if(isTRUE(priors_info[["ordered"]])){
         .mix_posteriors_ordered_component_atoms(fits, priors, parameter, ncol(samples), colnames(samples),
           log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs),
           eligible = if(!is.null(ordered_condition)) ordered_condition$eligible)
       }else{
-        .posterior_atoms_R2_gate_components(priors, fits, ncol(samples), colnames(samples),
-          log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs))
+        .posterior_atoms_merge_components(
+          .mix_posteriors_bernoulli_atoms(fits, priors, parameter, colnames(samples), posterior_pair),
+          .posterior_atoms_R2_gate_components(priors, fits, ncol(samples), colnames(samples),
+            log_post_probs = posterior_pair$logs)
+        )
       },
       exclusion_probabilities = if(isTRUE(priors_info[["ordered"]])){
         .mix_posteriors_ordered_exclusion_probabilities(fits, priors, parameter, post_probs,
@@ -1107,6 +1091,22 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   }
 
   return(samples)
+}
+
+# Use all retained rows of each positive-weight model, even if the display
+# resampling drew no rows from it. Model probabilities are applied by the caller.
+.mix_posteriors_bernoulli_atoms <- function(fits, priors, parameter, labels, posterior_pair){
+
+  bernoulli <- vapply(priors, .posterior_atoms_is_bernoulli, logical(1))
+  if(!any(bernoulli)) return(NULL)
+  lapply(seq_along(priors), function(i){
+    if(!bernoulli[[i]] || !is.finite(posterior_pair$logs[[i]])) return(NULL)
+    fit <- fits[[i]]
+    draws <- if(inherits(fit, "stanfit")) .extract_stan(fit) else .extract_posterior_samples(fit)
+    if(!is.matrix(draws)) draws <- matrix(draws, ncol = 1L, dimnames = list(NULL, fit$monitor))
+    columns <- if(length(labels) == 1L) parameter else .JAGS_prior_factor_names(parameter, priors[[i]])
+    .posterior_atoms_bernoulli_from_draws(priors[[i]], draws[, columns, drop = FALSE], labels)
+  })
 }
 
 .mix_posteriors_ordered_condition <- function(fits, priors, parameter, inference){

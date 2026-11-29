@@ -229,11 +229,13 @@ to specific parameters}
 
 \item{conditional}{summarizes estimates conditional on being included
 in the model for spike and slab priors. Defaults to \code{FALSE}.
-The standard and full random-effect summaries condition the SD, variance
-and multiplier rows of a random SD with a spike-and-slab or
+The standard and full random-effect summaries condition the SD and
+variance rows of a random SD with a spike-and-slab or
 null/alternative mixture prior on that prior's own inclusion event, as the
 raw summary does. A mixture with other components has no single inclusion
-event: its rows are summarized over all draws and a footnote says so.}
+event: its rows are summarized over all draws and a footnote says so.
+Allocation SD and variance multipliers depend only on the allocation
+weights and are summarized over all draws, including when a gate closes.}
 
 \item{probs}{quantiles for parameter estimates}
 
@@ -347,7 +349,12 @@ diagnostics unless \code{remove_diagnostics = TRUE}.}
 tables. \code{"standard"} replaces raw implementation parameters with the
 semantic quantities corresponding to the fitted prior parameterization:
 directly specified block scales, correlations, inclusion probabilities,
-allocation aggregate SDs, and variance proportions or multipliers.
+allocation aggregate SDs, and variance proportions or level-specific
+variance multipliers. Mean-variance SD-component proportions are
+summarized on draws where the block variance
+is positive. The table reports how many draws contribute to each such row.
+Explicitly requested variance proportions and variance or SD multipliers can be kept in
+standard mode with \code{keep_parameters}.
 Inclusion indicators do not add allocation-derived component SDs to this
 standard set.
 \code{"full"} additionally includes deterministic representations such as
@@ -358,7 +365,10 @@ variance multipliers.
 \code{"standard"} and \code{"full"} modes always obtain public semantic
 quantities from the fitted parameter map,
 and omit the internal (unnormalized gamma) allocation nodes of
-ordered-factor priors. In every reporting mode, \code{transform_scaled = FALSE}
+ordered-factor priors. For partially monitored random blocks, these modes
+report the quantities available on the requested scale. An individually
+monitored slope SD can therefore be reported even when centering makes
+the original intercept SD unavailable. In every reporting mode, \code{transform_scaled = FALSE}
 keeps both fixed coefficients and random-effect SDs, variances, and
 correlations on the fitted predictor scale; \code{transform_scaled = TRUE}
 transforms them to the original predictor scale. Centering changes the

@@ -16,8 +16,14 @@ parameter_gate_states(fit, selection, draws = NULL)
 from: a numeric matrix with one column per coordinate and one row per
 draw, an \code{mcmc} or \code{mcmc.list} object, or a named numeric vector holding
 one draw (as for \code{\link[=JAGS_evaluate_deterministic]{JAGS_evaluate_deterministic()}}). It must contain the
-gate and indicator coordinates of the quantity. Defaults to the
-posterior draws of \code{fit}.}
+gate and indicator coordinates of the quantity. Supply the fitted value
+coordinate(s) to identify the atom of a Bernoulli branch in each draw.
+For a one-increment ordered SD this is the ordered total coordinate.
+Omitting these values leaves those atom locations unknown and preserves
+inclusion membership from the supplied indicator. A supplied gate or value
+coordinate is usable on these rows even if the original fit did not monitor
+it. Defaults to the posterior
+draws of \code{fit}.}
 }
 \value{
 \code{NULL} for a quantity without inclusion gates or point components.
@@ -25,25 +31,27 @@ Otherwise a list with the per-draw elements
 \describe{
 \item{\code{atom}}{the atom of the quantity in the draw, \code{NA} where the
 quantity is on its continuous part or undefined. When \code{known} is
-\code{FALSE}, it holds only the gate atoms.}
+\code{FALSE}, the known locations are retained.}
 \item{\code{continuous}}{whether the quantity is on its continuous part
 (defined and not on an atom; \code{NA} where that is not determined).}
 \item{\code{defined}}{whether the quantity is defined in the draw (a
 variance proportion is undefined without an active component).}
 \item{\code{event}}{whether the draw is in the inclusion event of the
 quantity (see \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}}), or \code{NULL} when the
-quantity has no such event.}
+quantity has no such event or its membership is unavailable.}
 }
 and the elements
 \describe{
 \item{\code{known}}{a scalar: \code{FALSE} when the atom states are not
-determined by the draws (the component indicator of a prior with point
-components is not monitored).}
-\item{\code{prior_atoms}}{for quantities whose atoms are the point
-components of a mixture, spike-and-slab, or selection prior, a data
+determined for every draw, for example when the required component
+indicator or Bernoulli value coordinate is unavailable.}
+\item{\code{prior_atoms}}{for supported point and Bernoulli sources,
+including components of mixture, spike-and-slab, and selection priors, a data
 frame with the atom locations \code{x} and their prior masses \code{mass} from
 the prior's component weights (inclusion probabilities of
-spike-and-slab priors); \code{NULL} for the inclusion gates of variance
+spike-and-slab priors). A positive-probability branch with unknown
+atom locations or masses makes the table unavailable (\code{NULL}).
+It is also \code{NULL} for the inclusion gates of variance
 allocations, whose prior masses are the point masses of
 \code{\link[=parameter_prior_density]{parameter_prior_density()}}.}
 }

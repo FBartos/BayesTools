@@ -454,8 +454,9 @@ test_that("functions reading fitted metadata refuse fits without the current con
   map$schema_version <- map$schema_version - 1L
   attr(previous_map, "parameter_map") <- map
   unsupported_map <- paste0(
-    "Parameter-map metadata are missing, malformed, or unsupported. ",
-    "Refit the model with the current BayesTools version."
+    "Unsupported parameter-map schema. Saved version: ", map$schema_version,
+    ". Supported version: ", parameter_map_schema()$schema_version,
+    ". Refit the model with this version of BayesTools."
   )
 
   for(name in names(calls)){

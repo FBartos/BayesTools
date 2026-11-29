@@ -1467,7 +1467,7 @@ test_that("conditional random-effect SD summaries use the inclusion event of the
     )
     expect_true(any(grepl(
       paste0("Conditional summary for (mu) sd(x) is based on ", sum(included), " samples."),
-      attr(standard, "warnings"),
+      attr(standard, "warnings")[names(attr(standard, "warnings")) == "(mu) sd(x)"],
       fixed = TRUE
     )))
 

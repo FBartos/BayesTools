@@ -256,12 +256,9 @@
     locations <- rbind(locations, location)
     log_masses <- c(log_masses, pair$logs[[i]] + log(fraction))
   }
-  unique_locations <- unique(locations)
-  logs <- vapply(seq_len(nrow(unique_locations)), function(row){
-    selected <- rep(TRUE, nrow(locations))
-    for(column in seq_len(n_columns)) selected <- selected & locations[, column] == unique_locations[row, column]
-    .model_probability_log_sum(log_masses[selected])
-  }, numeric(1))
+  group <- .posterior_atom_location_groups(locations)
+  unique_locations <- locations[!duplicated(group), , drop = FALSE]
+  logs <- vapply(split(log_masses, group), .model_probability_log_sum, numeric(1), USE.NAMES = FALSE)
   masses <- exp(logs)
   lost <- any(masses == 0 | (masses > 0 & masses < .Machine$double.xmin)) ||
     (continuous && length(masses) > 0L && sum(masses) == 1)

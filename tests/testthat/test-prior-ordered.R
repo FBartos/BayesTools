@@ -976,6 +976,7 @@ test_that("ordered scalar measures use declared contractions and exact primitive
   expect_identical(as.numeric(custom),custom_values)
   expect_true(all(.bt_ordered_source_project(.bt_meta_get(custom,"ordered_source"),1)$state=="unavailable"))
   unsupported_source <- .bt_meta_get(scalar,"ordered_source")
+  unsupported_source$single_fit <- FALSE
   unsupported_source$models[[2L]] <- .bt_ordered_source_model(
     prior_factor_levels(prior_factor("normal",list(0,1),contrast="treatment"),levels(data$f)),"mu_f")
   unsupported_source$model[21:40] <- 2L
