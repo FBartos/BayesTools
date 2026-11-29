@@ -4195,6 +4195,7 @@ parameter_transform_jacobian <- function(values, transform){
     )
     out$suppress <<- unique(c(out$suppress, dependencies))
     component_shares <- identical(allocation_type$summary, "var_mult")
+    missing_weight_sources <- FALSE
     weight_metadata <- metadata
     if(component_shares){
       weight_metadata$standard_quantity <- random_allocation_standard_quantity(allocation, random_term)
@@ -4210,12 +4211,15 @@ parameter_transform_jacobian <- function(values, transform){
         weight_coordinates <- if(all(primary %in% monitored)) primary else
           paste0(.JAGS_prior_dirichlet_eta_name(weight_node), suffix)
         required <- c(required, weight_coordinates)
-        if(identical(weight_node, allocation$weight_name) && !identical(weight_coordinates, primary)){
-          dependencies <- .bt_parameter_catalog_coordinates(coordinates, c(weight_coordinates, allocation_gate_names))
+        if(identical(weight_node, allocation$weight_name)){
+          missing_weight_sources <- !all(weight_coordinates %in% monitored)
+          if(!identical(weight_coordinates, primary)){
+            dependencies <- .bt_parameter_catalog_coordinates(coordinates, c(weight_coordinates, allocation_gate_names))
+          }
         }
       }
       share_dependencies <- .bt_parameter_catalog_coordinates(coordinates, required)
-      missing_share_sources <- !all(required %in% share_dependencies) ||
+      missing_share_sources <- !all(required %in% monitored) ||
         (identical(source$shape, "row") && !isTRUE(source$positive))
       if(isTRUE(source$positive)){
         optional <- .bt_parameter_catalog_coordinates(coordinates, source$name)
@@ -4266,7 +4270,8 @@ parameter_transform_jacobian <- function(values, transform){
         }else{
           allocation$weight_name
         },
-        source_transform = allocation_type$summary
+        source_transform = allocation_type$summary,
+        unavailable = missing_weight_sources
       )
       if(identical(.bt_random_effect_summary_allocation_target(allocation),
                    "sd_component")){
@@ -4309,7 +4314,7 @@ parameter_transform_jacobian <- function(values, transform){
           source_type = "one_to_one_transform",
           source_parameter = allocation$weight_name,
           source_prior = allocation$weight_name,
-          source_transform = "sd_mult"
+          source_transform = "sd_mult", unavailable = missing_weight_sources
         )
       }
     }

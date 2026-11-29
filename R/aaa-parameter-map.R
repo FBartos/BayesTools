@@ -212,14 +212,16 @@ parameter_map_schema <- function(){
         }
         key <- expected$extraction_key[[i]]
         if(native$quantity[i] %in% c("var_mult", "sd_mult") &&
-           !identical(native$extraction_key[[i]]$dependencies, key$dependencies)){
+           (!identical(native$extraction_key[[i]]$dependencies, key$dependencies) ||
+            native$status[i] != expected$status[i])){
           term <- .bt_parameter_catalog_find_random_term(fit, key)
           allocation <- .bt_parameter_catalog_find_allocation(fit, key, term)
           primary <- allocation$weight_name
-          eta <- .JAGS_prior_dirichlet_eta_name(primary)
-          if(!eta %in% .bt_parameter_coordinates_base(key$dependencies)) refuse()
+          primary_columns <- paste0(primary, "[", seq_len(allocation$n_targets), "]")
+          monitored <- map$coordinates$coordinate_name[map$coordinates$monitor_status != "unavailable"]
+          if(all(primary_columns %in% monitored)) refuse()
           # Old rows retained whichever primary weight monitors were present,
-          # together with the gates, even if only the Gamma basis was complete.
+          # together with the gates, even when neither simplex basis was complete.
           key$dependencies <- .bt_parameter_catalog_coordinates(map$coordinates,
             c(primary, .bt_random_effect_summary_allocation_gate_names(allocation)))
           state <- .bt_parameter_catalog_random_status(key, map$coordinates, priors, designs, scales)

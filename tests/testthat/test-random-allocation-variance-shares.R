@@ -178,6 +178,59 @@ test_that("mean-variance shares honor all ancestor factors without underflowing 
   expect_error(parameter_map(fit), class = "BayesTools_refit_required")
 })
 
+test_that("shares and multipliers require one complete local simplex basis", {
+
+  case <- .variance_share_fit(prior("gamma", list(2, 1)))
+  weight <- case$bound$weight_name
+  gamma <- .JAGS_prior_dirichlet_eta_name(weight)
+  primary <- paste0(weight, "[", 1:2, "]")
+  auxiliary <- paste0(gamma, "[", 1:2, "]")
+  weights <- rbind(c(.25, .75), c(.4, .6), c(.9, .1))
+  draws <- case$draws
+  draws[, primary] <- weights
+  draws <- cbind(draws, matrix(weights, ncol = 2L, dimnames = list(NULL, auxiliary)))
+  required <- setdiff(colnames(case$draws), primary)
+  for(basis in list(primary, auxiliary, primary[1L], auxiliary[2L], c(primary[1L], auxiliary[2L]), character())){
+    samples <- draws[, c(required, basis), drop = FALSE]
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), case$priors,
+      attr(case$fit, "formula_design"), attr(case$fit, "formula_scale"))
+    map <- parameter_map(fit)
+    catalog <- parameter_catalog(fit)
+    available <- all(primary %in% basis) || all(auxiliary %in% basis)
+    for(quantity in c("var_prop", "var_mult", "sd_mult")){
+      sel <- parameter_catalog_resolve(catalog, paste0("split: ", quantity, "(x)"))
+      expect_identical(sel$quantities$status, if(available) "sampled" else "unavailable")
+      if(available){
+        expected <- switch(quantity, var_prop = c(NA, weights[2:3, 2L]), var_mult = 2 * weights[, 2L],
+                           sd_mult = sqrt(2 * weights[, 2L]))
+        expect_equal(as.numeric(as.matrix(parameter_draws(fit, sel))), expected)
+      }else{
+        expect_null(sel$quantities$support[[1L]])
+        expect_error(parameter_draws(fit, sel),
+          class = if(quantity == "var_prop") "BayesTools_variance_share_unavailable" else "BayesTools_refit_monitoring")
+      }
+    }
+    if(!identical(basis, primary[1L])) next
+    # Version 24 stored its partial primary-coordinate rows as sampled.
+    # Reconstruct that exact historical declaration from the complete fit.
+    saved <- map
+    saved$schema_version <- 24L
+    complete <- parameter_map(case$fit)
+    for(i in which(saved$quantities$scale_role == "common")){
+      saved$quantities$extraction_key[[i]]$standard_quantity <- NULL
+      if(saved$quantities$quantity[i] %in% c("var_mult", "sd_mult")){
+        saved$quantities$extraction_key[[i]]$dependencies <- primary[1L]
+        saved$quantities$status[i] <- "sampled"
+        src <- match(saved$quantities$quantity_id[i], complete$quantities$quantity_id)
+        saved$quantities$support[i] <- complete$quantities$support[src]
+      }
+    }
+    attr(fit, "parameter_map") <- saved
+    attr(fit, "fit_contract")$parameter_map_version <- 24L
+    expect_identical(parameter_map(fit)$quantities, map$quantities)
+  }
+})
+
 test_that("compact variance reporting follows the bound categorical cell or coefficient design", {
 
   dat <- expand.grid(level = factor(letters[1:3]), outcome = factor(LETTERS[1:2]),
