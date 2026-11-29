@@ -62,35 +62,24 @@ units throughout.
 5. A diagonal block with a numeric Days slope and a late-phase factor effect.
 6. A diagonal intercept and slope with a common SD allocated across them.
 
-The other sections fit Days raw and standardized. In each figure, the two
-estimates for a predictor design sit next to each other. The population
-figures use original predictor units and show lme4 maximum-likelihood estimates
-with 95% percentile intervals from 499 parametric bootstrap refits, alongside
-BayesTools posterior means and 95% credible intervals. The `*-details` tables
-show fixed-effect standard errors, random-effect SDs, variances and
-correlations, and the fitted and original coefficient views. The allocation
-table shows the fitted view, with the original view shown in the figure.
-`lme4_boot_refits` counts the available bootstrap estimates for each interval.
-The runner caches both the JAGS fits and the bootstrap intervals. The
-allocation model reuses the diagonal model's lme4 reference intervals.
+The other sections fit Days raw and standardized. Each comparison pairs the
+fits on the same design and reports coefficients and SDs in original predictor
+units. The lme4 population intervals are 95% percentiles from 499 parametric
+bootstrap refits. Correlations use the refits where both SDs are positive.
+The tables also give lme4 fixed-effect standard errors. Subject 308's Days
+slope uses a conditional interval at the fitted ML parameters. BayesTools
+reports posterior means and 95% credible intervals. The allocation example
+reuses the lme4 reference from the diagonal model.
 
-The `*-subjects` figures compare random contributions at three observed rows.
-Their lme4 intervals use the conditional SD at the fitted ML parameters
-(`lme4_se` in the table). The BayesTools intervals also integrate uncertainty
-in the model parameters.
-
-Read the scaled fit against the lme4 fit on the same centered columns. In a
-diagonal model, centering induces a correlation when the covariance is
-expressed in original units. The scenario calculates this correlation from
-the fitted variance draws and the change of units. In the slope-only model,
-centering changes the zero of the subject's random contribution. The
-original-unit slope is still available, and the row-level contributions use
-the complete fitted design.
-The prior widths are specified on each fitted design. The `*-scale-replay`
-tables check the draw-by-draw scale conversion and the prior-density Jacobian
-for selected numeric and factor SDs and variances. `partial-scale-lkj-prior`
-compares the fitted correlation's prior ordinate with the analytic
-three-dimensional LKJ marginal.
+Centering a diagonal intercept and slope induces a correlation on the original
+units. Centering a slope-only block changes where the random contribution is
+zero. The subject slope remains comparable in units of the original predictor.
+`two-slopes-fitted` shows what changes in each design's fitted coordinates.
+The unstructured model's ML estimates agree across designs once transformed
+to common units, and the correlation between its two slopes is invariant.
+`scale-replay` compares the same draws and prior density on both scales.
+`partial-scale-lkj-prior` compares the fitted correlation's prior density with
+the analytic three-dimensional LKJ marginal.
 
 Minimal scenario:
 
@@ -144,7 +133,10 @@ runner reports snapshot differences as test failures.
   the figure and print the table only with `show_table = TRUE`.
   `scenario_comparison_table()` lists reference values (such as lme4 or
   metafor estimates, or an exact reference) and posterior summaries of draws
-  (BayesTools, brms), `scenario_draws()` selects and
+  (BayesTools, brms). A reference matrix can also supply interval endpoints
+  (`lCI`, `uCI`) and standard errors (`SE`) alongside `estimate`. Set
+  `paired = TRUE` to place each reference beside its posterior in list order.
+  `scenario_draws()` selects and
   relabels draws for it, `scenario_bf_table()` and `scenario_log_bf_bridge()`
   tabulate log Bayes factors by method, and `scenario_prediction_table()`
   merges point predictions and prediction draws with their data rows.
