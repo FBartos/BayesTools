@@ -188,6 +188,8 @@ test_that("compact variance reporting follows the bound categorical cell or coef
     list(~1 + har(time | study), NULL, "var_mult"),
     list(~1 + hcs(level | study), NULL, "var_mult"),
     list(~1 + us(0 + level | study), c(level = "independent"), "var_mult"),
+    list(~1 + us(0 + level + time - time | study), c(level = "independent"), "var_mult"),
+    list(~1 + us(0 + level + outcome - outcome | study), c(level = "independent", outcome = "treatment"), "var_mult"),
     list(~1 + diag(0 + level | study), c(level = "independent"), "var_mult"),
     list(~1 + diag(0 + level | study), c(level = "treatment"), "var_prop"),
     list(~1 + us(1 + time | study), NULL, "var_prop"),

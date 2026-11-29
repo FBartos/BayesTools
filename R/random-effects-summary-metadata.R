@@ -711,7 +711,8 @@ random_allocation_standard_quantity <- function(allocation, random_term = NULL){
   # indicators regardless of the factor's usual contrasts (terms code 2).
   terms <- stats::terms(formula_add_intercept(random_term$term_formula))
   coding <- attr(terms, "factors")
-  features <- all.vars(random_term$term_formula)
+  coding <- coding[coding[, 1L] != 0L, , drop = FALSE]
+  features <- rownames(coding)
   if(length(features) == 0L || !all(features %in% names(random_term$xlevels))) return("var_prop")
   leaves <- random_term$sd_leaves$leaf_index_by_column
   if(length(leaves) != prod(lengths(random_term$xlevels[features])) || anyDuplicated(leaves)) return("var_prop")
