@@ -17,7 +17,8 @@ and other providers' rows are \code{FALSE}.
 \description{
 Identifies the random-effect rows displayed by
 \code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}} in standard mode. These include directly specified
-block SDs, allocation aggregate SDs, variance proportions, correlations,
-and inclusion indicators. Additional quantities such as variance and SD
-multipliers are available in full mode.
+block SDs, allocation aggregate SDs, correlations, and inclusion indicators.
+Allocations across blocks and random-coefficient allocations display
+variance shares. Mean-variance allocations across level-specific SDs
+display variance multipliers relative to the common variance.
 }

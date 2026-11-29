@@ -909,7 +909,7 @@ a second transformation path.
 
 ## Parameter Map
 
-Map schema 24 includes within-block shares of coefficient variance and the directed relationships between public quantities,
+Map schema 25 records the default allocation quantity from the fitted block design, within-block shares of coefficient variance and the directed relationships between public quantities,
 declared scalar or row sources, formula-scoped allocations and their components.
 Use `parameter_relationships()` to traverse source and consumer identities,
 including the exact parent component, ownership and normalization. Use the
@@ -924,7 +924,7 @@ its fitted prior-list entry, including the base entry of an indexed coordinate.
 A provider may use that quantity as a source. Additional provider inputs belong
 to model-defined coordinates and the provider's own derived quantities.
 
-For a saved map 23 or complete pre-R² map 22 the fit accessors derive missing
+For a saved map 23 or 24 or a complete pre-R² map 22 the fit accessors derive missing
 within-block shares from the stored allocation declarations, preserving existing
 quantity IDs, aliases and provider relationships. A map 22 also gets its native
 relationship table from these declarations. The read view is memoized by its inputs.
@@ -1395,6 +1395,12 @@ coordinate remains internal. Total-variance allocations expose `sd_total`,
 within-block fraction is defined on positive-variance draws in fitted
 coefficient units. Its recorded index is the Dirichlet coordinate, also used
 by the variance multiplier. The SD multiplier retains its offset index.
+For these three within-block summaries, the extraction key records the
+compact reporting quantity in `standard_quantity`. Use `var_mult` when the
+compiled design allocates a separate SD to each marginal level cell; use
+`var_prop` for coefficient blocks. Classify the term from its formula,
+concrete factor contrasts and SD leaves. Names and observed data patterns
+are insufficient to establish a level basis.
 Determine positivity from the common source and each ancestor weight and gate
 before numerical products. A row-specific SD supplies a common definedness
 event only with an explicit positive-source declaration.

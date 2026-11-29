@@ -1145,11 +1145,14 @@ test_that("saved maps acquire within-block shares without changing their monitor
   current <- parameter_map(fit)
   share_ids <- current$quantities$quantity_id[current$quantities$quantity == "var_prop"]
   expect_length(share_ids, 2L)
-  legacy <- current
-  legacy$quantities <- legacy$quantities[!legacy$quantities$quantity_id %in% share_ids, , drop = FALSE]
-  legacy$aliases <- legacy$aliases[!legacy$aliases$quantity_id %in% share_ids, , drop = FALSE]
-  legacy$relationships <- legacy$relationships[!legacy$relationships$consumer_id %in% share_ids, , drop = FALSE]
-  for(version in c(23L, 22L)){
+  for(version in c(24L, 23L, 22L)){
+    legacy <- current
+    if(version < 24L){
+      legacy$quantities <- legacy$quantities[!legacy$quantities$quantity_id %in% share_ids, , drop = FALSE]
+      legacy$aliases <- legacy$aliases[!legacy$aliases$quantity_id %in% share_ids, , drop = FALSE]
+      legacy$relationships <- legacy$relationships[!legacy$relationships$consumer_id %in% share_ids, , drop = FALSE]
+    }
+    for(i in seq_len(nrow(legacy$quantities))) legacy$quantities$extraction_key[[i]]$standard_quantity <- NULL
     legacy$schema_version <- version
     if(version == 22L) legacy$relationships <- NULL
     saved <- fit

@@ -3,7 +3,8 @@
 #' @description Extracts posterior draws for derived random-effect summary
 #' quantities with their canonical prior densities. For allocation summaries,
 #' the helper keeps raw Dirichlet allocation weights internal and exposes
-#' each component's share of the variance. Mean-variance SD-component shares
+#' variance shares for blocks and random coefficients, and relative variance
+#' multipliers for level-specific SDs. Mean-variance SD-component shares
 #' are defined on draws with positive block variance. Gated total-variance
 #' shares are normalized over active components and are defined when at least
 #' one component is active. Both summaries omit undefined draws.
@@ -21,11 +22,15 @@
 #'
 #' @param fit model fit created by [JAGS_fit] or a derived-draw view from
 #' [JAGS_with_draws()]. Summaries use its supplied draws and local analysis metadata.
-#' @param summary semantic quantity to extract: `"var_prop"`, `"var_mult"`,
+#' @param summary semantic quantity to extract: `"standard"`, `"var_prop"`, `"var_mult"`,
 #'   `"sd_mult"`, `"sd_total"`, `"var_total"`, `"sd_common"`, or
-#'   `"var_common"`. The default `"var_prop"` gives variance shares.
-#'   For mean-variance SD-component allocations, `"var_mult"` gives the
-#'   variance multipliers and `"sd_mult"` their square roots.
+#'   `"var_common"`. The default `"standard"` selects the relative
+#'   quantity for each allocation. It gives variance shares for allocations
+#'   across blocks or random coefficients. For a mean-variance allocation
+#'   across level-specific SDs, such as a heterogeneous AR(1) or compound
+#'   symmetry block, it gives variance multipliers relative to the common
+#'   variance. Explicit `"var_prop"`, `"var_mult"`, and `"sd_mult"`
+#'   select the corresponding catalog quantities on any supported block.
 #' @param allocation optional allocation filter. It matches the stable
 #'   allocation `name` given to `random_variance_allocation()` (the
 #'   identifier the backend uses), not the public `display_name`.
@@ -41,17 +46,17 @@
 #'   `marginal_posterior`. The list can be passed to [plot_posterior], and the
 #'   individual vectors carry their `prior_density`, `support`, and declared
 #'   `atoms` as draw metadata (see [posterior_metadata()]).
-#'   When requesting `"var_prop"` without filters, unavailable variance shares
-#'   and those with no defined draws are omitted if at least one share can be
+#'   When requesting `"standard"` or `"var_prop"` without filters, unavailable variance shares
+#'   and those with no defined draws are omitted if at least one quantity can be
 #'   returned. The `omitted_quantities` attribute then lists their conditions by
 #'   canonical quantity name. Filtered requests and requests with no returnable
-#'   share raise the original condition.
+#'   quantity raise the original condition.
 #'
 #' @export
 random_effects_summary_posterior <- function(
     fit,
     summary = c(
-      "var_prop", "var_mult", "sd_mult",
+      "standard", "var_prop", "var_mult", "sd_mult",
       "sd_total", "var_total", "sd_common", "var_common"
     ),
     allocation = NULL,
@@ -78,10 +83,13 @@ random_effects_summary_posterior <- function(
 
   catalog <- parameter_catalog(fit)
   quantities <- catalog$quantities
+  target <- if(identical(summary, "standard")){
+    .bt_standard_allocation_quantity(quantities)
+  }else quantities$quantity == summary
   keep <- startsWith(quantities$role, "random_") &
     !quantities$internal &
     (quantities$status != "unavailable" | quantities$definedness == "positive_block_variance") &
-    quantities$quantity == summary
+    target
   keys <- quantities$extraction_key
   if(!is.null(allocation)){
     keep <- keep & vapply(keys, function(key){
@@ -120,7 +128,7 @@ random_effects_summary_posterior <- function(
   names(out) <- display_names
   out_prior_list <- vector("list", nrow(quantities))
   names(out_prior_list) <- display_names
-  broad_shares <- identical(summary, "var_prop") &&
+  omit_unavailable_shares <- summary %in% c("standard", "var_prop") &&
     is.null(allocation) && is.null(component) && is.null(formula_parameter)
   omitted <- list()
 
@@ -138,13 +146,13 @@ random_effects_summary_posterior <- function(
     ), BayesTools_variance_share_unavailable = identity,
        BayesTools_no_defined_posterior_draws = identity)
     if(inherits(values, "condition")){
-      if(!broad_shares) stop(values)
+      if(!omit_unavailable_shares || !identical(quantity$quantity, "var_prop")) stop(values)
       omitted[[quantity$canonical_name]] <- values
       next
     }
     attr(values, "parameter") <- display_names[i]
     attr(values, "summary_name") <- key$summary_name
-    attr(values, "random_summary") <- summary
+    attr(values, "random_summary") <- quantity$quantity
     attr(values, "random_summary_label") <- display_names[i]
     attr(values, "random_allocation") <- key$allocation_label
     attr(values, "random_component") <- quantity$component

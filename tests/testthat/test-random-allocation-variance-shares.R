@@ -135,6 +135,7 @@ test_that("mean-variance shares honor all ancestor factors without underflowing 
   expect_true(all(c(bound$source$name, gate, parent, children) %in% selected$quantities$extraction_key[[1L]]$dependencies))
   expect_equal(as.numeric(as.matrix(parameter_draws(fit, selected))), expected)
   expect_equal(random_allocation_variance_shares(bound, draws, compiled$prior_list)[, 1L], expected)
+  expect_equal(random_allocation_weights(bound, draws, compiled$prior_list)[, 1L], rep(.25, 4))
   # A fit that retained only the registered Gamma auxiliaries can extract
   # the same local simplex for the share.
   eta <- paste0(.JAGS_prior_dirichlet_eta_name(bound$weight_name), "[", 1:2, "]")
@@ -145,4 +146,75 @@ test_that("mean-variance shares honor all ancestor factors without underflowing 
   selected <- parameter_catalog_resolve(parameter_catalog(fit), "split: var_prop(intercept)")
   expect_true(all(eta %in% selected$quantities$extraction_key[[1L]]$dependencies))
   expect_equal(as.numeric(as.matrix(parameter_draws(fit, selected))), expected)
+  expect_equal(random_allocation_weights(bound, draws, compiled$prior_list)[, 1L], rep(.25, 4))
+  for(quantity in c("var_mult", "sd_mult")){
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), paste0("split: ", quantity, "(intercept)"))
+    expect_true(all(eta %in% selected$quantities$extraction_key[[1L]]$dependencies))
+    expected <- if(quantity == "var_mult") .5 else sqrt(.5)
+    expect_equal(as.numeric(as.matrix(parameter_draws(fit, selected))), rep(expected, 4))
+  }
+  # A legacy map could retain a single primary coordinate plus the gate,
+  # even though the full recorded Gamma basis supplies the usable weights.
+  partial <- cbind(draws, matrix(.25, nrow(draws), 1L, dimnames = list(NULL, children[1L])))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(partial)), compiled$prior_list,
+                                      list(mu = compiled$formula_design))
+  current <- parameter_map(fit)
+  saved <- current
+  saved$schema_version <- 24L
+  common <- which(saved$quantities$scale_role == "common" &
+                    saved$quantities$quantity %in% c("var_mult", "sd_mult", "var_prop"))
+  for(i in common){
+    saved$quantities$extraction_key[[i]]$standard_quantity <- NULL
+    if(saved$quantities$quantity[[i]] %in% c("var_mult", "sd_mult")){
+      coords <- current$coordinates$coordinate_name
+      saved$quantities$extraction_key[[i]]$dependencies <- coords[coords %in% c(children[1L], gate)]
+    }
+  }
+  attr(fit, "parameter_map") <- saved
+  attr(fit, "fit_contract")$parameter_map_version <- 24L
+  expect_identical(parameter_map(fit)$quantities, current$quantities)
+  changed <- common[saved$quantities$quantity[common] == "var_mult"][[1L]]
+  attr(fit, "parameter_map")$quantities$extraction_key[[changed]]$dependencies <- gate
+  expect_error(parameter_map(fit), class = "BayesTools_refit_required")
+})
+
+test_that("compact variance reporting follows the bound categorical cell or coefficient design", {
+
+  dat <- expand.grid(level = factor(letters[1:3]), outcome = factor(LETTERS[1:2]),
+                     time = 0:1, study = factor(1:3))
+  # Numeric time takes only two values. Its type and the fitted contrasts
+  # determine whether the block describes levels or regression coefficients.
+  cases <- list(
+    list(~1 + har(time | study), NULL, "var_mult"),
+    list(~1 + hcs(level | study), NULL, "var_mult"),
+    list(~1 + us(0 + level | study), c(level = "independent"), "var_mult"),
+    list(~1 + diag(0 + level | study), c(level = "independent"), "var_mult"),
+    list(~1 + diag(0 + level | study), c(level = "treatment"), "var_prop"),
+    list(~1 + us(1 + time | study), NULL, "var_prop"),
+    list(~1 + diag(0 + level:time | study), c(level = "independent"), "var_prop"),
+    list(~1 + diag(0 + level + outcome | study), c(level = "independent", outcome = "independent"), "var_prop"),
+    list(~1 + us(0 + level:outcome | study), c(level = "independent", outcome = "independent"), "var_mult")
+  )
+  for(case in cases){
+    allocation <- random_variance_allocation("coefficient", terms = "study",
+      target = "sd_component", scale = "mean_variance", sd = prior("gamma", list(2, 2)))
+    fit_args <- list(formula = case[[1L]], parameter = "mu", data = dat,
+      prior_list = list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(allocation = allocation, study = random_block(contrasts = case[[2L]])))
+    compiled <- do.call(JAGS_formula, fit_args)
+    term <- compiled$formula_design$random_effects[[1L]]
+    bound <- term$sd_binding$allocations[[1L]]
+    expect_identical(random_allocation_standard_quantity(bound, term), case[[3L]])
+    # Public labels do not determine the interpretation.
+    bound$component_names <- rep("slope", bound$n_targets)
+    expect_identical(random_allocation_standard_quantity(bound, term), case[[3L]])
+    draws <- .generate_prior_sample_matrix(compiled$prior_list, 3L, seed = 65)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+      compiled$prior_list, list(mu = compiled$formula_design))
+    rows <- parameter_catalog(fit)$quantities
+    rows <- rows[rows$quantity %in% c("var_mult", "sd_mult", "var_prop"), ]
+    expect_equal(nrow(rows), 3L * bound$n_targets)
+    expect_true(all(vapply(rows$extraction_key, function(key) identical(key$standard_quantity, case[[3L]]), logical(1))))
+    expect_identical(random_effects_standard_quantities(rows), rows$quantity == case[[3L]])
+  }
 })

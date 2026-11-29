@@ -434,7 +434,9 @@ SD-component allocation inherits its enclosing block's public owner under
 the same one-block/multiple-block rule. Total-variance allocations expose
 realized \code{sd_total}, \code{var_total}, and \code{var_prop(...)};
 mean-variance allocations expose \code{sd_common}, \code{var_common},
-\code{var_mult(...)}, and \code{sd_mult(...)}.
+\code{var_prop(...)}, \code{var_mult(...)}, and \code{sd_mult(...)}. Compact summaries
+show \code{var_mult(...)} when the common variance supplies the SDs of marginal
+levels. For coefficient allocations they show \code{var_prop(...)}.
 
 This is useful for nested or crossed random intercepts when the prior should
 control total heterogeneity separately from how that heterogeneity is

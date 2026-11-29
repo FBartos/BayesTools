@@ -461,9 +461,9 @@
   keep <- startsWith(quantities$role, "random_") &
     !quantities$internal & quantities$status != "unavailable"
   if(identical(mode, "standard")){
-    multiplier <- quantities$quantity %in% c("var_mult", "sd_mult") &
+    requested <- quantities$quantity %in% c("var_prop", "var_mult", "sd_mult") &
       (quantities$canonical_name %in% keep_parameters | quantities$role %in% keep_parameters)
-    keep <- keep & (random_effects_standard_quantities(quantities) | multiplier)
+    keep <- keep & (random_effects_standard_quantities(quantities) | requested)
   }
   quantities <- quantities[keep, , drop = FALSE]
   quantities <- .bt_parameter_catalog_random_summary_order(
@@ -541,9 +541,10 @@
 #'
 #' @description Identifies the random-effect rows displayed by
 #' [JAGS_estimates_table()] in standard mode. These include directly specified
-#' block SDs, allocation aggregate SDs, variance proportions, correlations,
-#' and inclusion indicators. Additional quantities such as variance and SD
-#' multipliers are available in full mode.
+#' block SDs, allocation aggregate SDs, correlations, and inclusion indicators.
+#' Allocations across blocks and random-coefficient allocations display
+#' variance shares. Mean-variance allocations across level-specific SDs
+#' display variance multipliers relative to the common variance.
 #'
 #' @param quantities The `quantities` data frame from [parameter_catalog()]
 #'   or [parameter_catalog_extend()], or a subset of its rows.
@@ -553,7 +554,7 @@
 random_effects_standard_quantities <- function(quantities){
 
   if(!is.data.frame(quantities) ||
-     !all(c("provider", "role", "internal", "status", "quantity", "owner_type", "extraction_key") %in% names(quantities))){
+     !all(c("provider", "role", "internal", "status", "quantity", "owner_type", "scale_role", "extraction_key") %in% names(quantities))){
     stop("'quantities' must be the quantities data frame of a parameter catalog.", call. = FALSE)
   }
   selected <- quantities$provider == "BayesTools" & startsWith(quantities$role, "random_") &
@@ -567,10 +568,29 @@ random_effects_standard_quantities <- function(quantities){
   block_scale <- eligible$owner_type == "random_block" &
     eligible$quantity == "sd" &
     !allocation_derived
-  allocation <- eligible$owner_type == "variance_allocation" &
-    eligible$quantity %in% c("sd_total", "sd_common", "var_prop")
+  allocation <- eligible$owner_type == "variance_allocation" & (
+    eligible$quantity %in% c("sd_total", "sd_common") | .bt_standard_allocation_quantity(eligible))
 
   selected[selected] <- correlation | inclusion | block_scale | allocation
+  selected
+}
+
+# The preferred relative quantity belongs to its allocation in the catalog.
+# Eligibility is handled separately so that a broad posterior request can
+# retain the reason a standard coefficient share was unavailable.
+.bt_standard_allocation_quantity <- function(quantities){
+
+  allocation <- quantities$provider == "BayesTools" & quantities$owner_type == "variance_allocation"
+  selected <- allocation & quantities$quantity == "var_prop" & quantities$scale_role == "total"
+  common <- allocation & quantities$quantity %in% c("var_prop", "var_mult") & quantities$scale_role == "common"
+  preferred <- vapply(quantities$extraction_key[common], function(key){
+    value <- key[["standard_quantity"]]
+    if(!identical(value, "var_mult") && !identical(value, "var_prop")){
+      .bt_parameter_selection_stop("The allocation has no supported standard quantity. Rebuild the catalog with 'parameter_catalog(fit)'.")
+    }
+    value
+  }, character(1))
+  selected[common] <- quantities$quantity[common] == preferred
   selected
 }
 

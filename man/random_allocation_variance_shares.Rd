@@ -2,22 +2,27 @@
 % Please edit documentation in R/random-effects-summary-metadata.R
 \name{random_allocation_variance_shares}
 \alias{random_allocation_variance_shares}
+\alias{random_allocation_weights}
 \title{Variance shares of a mean-variance SD-component allocation}
 \usage{
 random_allocation_variance_shares(allocation, draws, prior_list)
+
+random_allocation_weights(allocation, draws, prior_list)
 }
 \arguments{
-\item{allocation}{bound SD-component allocation record from a compiled
-random term's \code{sd_binding$allocations}, as returned by \code{\link[=JAGS_formula]{JAGS_formula()}}.}
+\item{allocation}{bound allocation record from a compiled random term's
+\code{sd_binding$allocations}, as returned by \code{\link[=JAGS_formula]{JAGS_formula()}}.}
 
 \item{draws}{numeric matrix of fitted coordinates with one row per draw.}
 
 \item{prior_list}{named list of compiled priors owning these coordinates.}
 }
 \value{
-A numeric draw-by-component matrix of variance fractions, in the
-declared order of the allocation's weights. Undefined rows contain
-\code{NA_real_}. An external row-shaped source requires a strict positivity
+A numeric draw-by-component matrix in the declared weight order.
+\code{random_allocation_weights()} returns unconditional local simplex weights.
+\code{random_allocation_variance_shares()} returns realized within-block shares
+of a mean-variance SD-component allocation, with \code{NA_real_} in undefined
+rows. An external row-shaped source requires a strict positivity
 declaration for these row-independent shares (see \code{\link[=random_sd_source]{random_sd_source()}}).
 Missing sources raise \code{BayesTools_variance_share_unavailable}.
 }
@@ -28,4 +33,8 @@ units for each draw. A component with weight \eqn{w_j} contributes fraction
 is positive. Zero common SDs, closed parent gates and zero parent
 weights yield undefined shares. The sign of each factor is evaluated before
 multiplying SDs, so a small positive SD retains its shares.
+\code{random_allocation_weights()} returns the local simplex weights directly,
+also when a zero common scale or a closed gate makes the realized shares
+undefined. Both functions read monitored weights or normalized Gamma
+auxiliaries of the allocation's declared Dirichlet prior.
 }

@@ -682,6 +682,48 @@
   paste0("var_", .bt_random_effect_allocation_scale_role(allocation))
 }
 
+#' Compact reporting quantity of a random variance allocation
+#'
+#' @param allocation A bound variance allocation record from a random term's
+#'   `sd_binding$allocations`, as returned by [JAGS_formula()].
+#' @param random_term The compiled random term containing the allocation.
+#'   Required for a mean-variance SD-component allocation.
+#' @return `"var_mult"` when a common variance supplies a distinct SD to
+#'   each cell of a categorical level design. The multiplier compares the
+#'   level's variance to the common variance. Returns `"var_prop"` for a
+#'   between-block split or an allocation among coefficient terms.
+#' @seealso [random_effects_standard_quantities()], [random_allocation_variance_shares()]
+#' @export
+random_allocation_standard_quantity <- function(allocation, random_term = NULL){
+
+  type <- .bt_random_effect_summary_allocation_type(allocation)
+  if(identical(type$summary, "var_prop")) return("var_prop")
+
+  if(!inherits(random_term$term_formula, "formula") ||
+     !identical(unname(allocation$terms), random_term$block_name) ||
+     is.null(random_term$assign) || is.null(random_term$xlevels) ||
+     is.null(random_term$contrast_matrices) || is.null(random_term$sd_leaves$leaf_index_by_column)){
+    stop("Supply the compiled random term with its bound allocation and factor design.", call. = FALSE)
+  }
+  if(any(random_term$assign == 0L) || length(random_term$model_terms) != 1L) return("var_prop")
+  # The compiler includes an intercept when building factor contrasts, then
+  # removes its column. A sole categorical interaction can also use full
+  # indicators regardless of the factor's usual contrasts (terms code 2).
+  terms <- stats::terms(formula_add_intercept(random_term$term_formula))
+  coding <- attr(terms, "factors")
+  features <- all.vars(random_term$term_formula)
+  if(length(features) == 0L || !all(features %in% names(random_term$xlevels))) return("var_prop")
+  leaves <- random_term$sd_leaves$leaf_index_by_column
+  if(length(leaves) != prod(lengths(random_term$xlevels[features])) || anyDuplicated(leaves)) return("var_prop")
+  level_basis <- vapply(seq_along(features), function(i){
+    if(coding[i, 1L] == 2L) return(TRUE)
+    basis <- random_term$contrast_matrices[[features[[i]]]]
+    is.matrix(basis) && all(basis %in% c(0, 1)) &&
+      all(rowSums(basis) == 1) && all(colSums(basis) == 1)
+  }, logical(1))
+  if(all(level_basis)) "var_mult" else "var_prop"
+}
+
 #' Variance shares of a mean-variance SD-component allocation
 #'
 #' @description Evaluates the within-block fractions on fitted random-coefficient
@@ -690,14 +732,20 @@
 #' is positive. Zero common SDs, closed parent gates and zero parent
 #' weights yield undefined shares. The sign of each factor is evaluated before
 #' multiplying SDs, so a small positive SD retains its shares.
+#' `random_allocation_weights()` returns the local simplex weights directly,
+#' also when a zero common scale or a closed gate makes the realized shares
+#' undefined. Both functions read monitored weights or normalized Gamma
+#' auxiliaries of the allocation's declared Dirichlet prior.
 #'
-#' @param allocation bound SD-component allocation record from a compiled
-#'   random term's `sd_binding$allocations`, as returned by [JAGS_formula()].
+#' @param allocation bound allocation record from a compiled random term's
+#'   `sd_binding$allocations`, as returned by [JAGS_formula()].
 #' @param draws numeric matrix of fitted coordinates with one row per draw.
 #' @param prior_list named list of compiled priors owning these coordinates.
-#' @return A numeric draw-by-component matrix of variance fractions, in the
-#'   declared order of the allocation's weights. Undefined rows contain
-#'   `NA_real_`. An external row-shaped source requires a strict positivity
+#' @return A numeric draw-by-component matrix in the declared weight order.
+#'   `random_allocation_weights()` returns unconditional local simplex weights.
+#'   `random_allocation_variance_shares()` returns realized within-block shares
+#'   of a mean-variance SD-component allocation, with `NA_real_` in undefined
+#'   rows. An external row-shaped source requires a strict positivity
 #'   declaration for these row-independent shares (see [random_sd_source()]).
 #'   Missing sources raise `BayesTools_variance_share_unavailable`.
 #' @export
@@ -709,11 +757,34 @@ random_allocation_variance_shares <- function(allocation, draws, prior_list){
      length(allocation$inclusion)){
     stop("Supply a bound mean-variance SD-component allocation without local inclusion gates.", call. = FALSE)
   }
+  .bt_check_allocation_draw_inputs(draws, prior_list)
+  .bt_random_allocation_variance_shares(allocation, draws, prior_list)
+}
+
+#' @rdname random_allocation_variance_shares
+#' @export
+random_allocation_weights <- function(allocation, draws, prior_list){
+
+  .bt_check_random_sd_binding_allocation_record(allocation)
+  if(isTRUE(allocation$gate_only)) stop("A gate-only allocation has no simplex weights.", call. = FALSE)
+  .bt_check_allocation_draw_inputs(draws, prior_list)
+  .bt_random_allocation_weights(allocation, draws, prior_list)
+}
+
+.bt_check_allocation_draw_inputs <- function(draws, prior_list){
+
   if(!is.matrix(draws) || !is.numeric(draws) || is.null(colnames(draws)) || anyDuplicated(colnames(draws))){
     stop("'draws' must be a numeric matrix with uniquely named fitted coordinates.", call. = FALSE)
   }
   check_list(prior_list, "prior_list")
-  .bt_random_allocation_variance_shares(allocation, draws, prior_list)
+}
+
+.bt_random_allocation_weights <- function(allocation, draws, prior_list){
+
+  weights <- .bt_random_effect_dirichlet_draws(allocation$weight_name, draws, prior_list)
+  if(is.null(weights)) .bt_variance_share_unavailable(allocation, paste0("supply weights '", allocation$weight_name, "'."))
+  .bt_random_effect_summary_allocation_n_targets(allocation, ncol(weights))
+  weights
 }
 
 .bt_variance_share_unavailable <- function(allocation, detail){
@@ -764,9 +835,7 @@ random_allocation_variance_shares <- function(allocation, draws, prior_list){
       defined <- defined & parent[, factor$index] > 0
     }
   }
-  weights <- .bt_random_effect_dirichlet_draws(allocation$weight_name, draws, prior_list)
-  if(is.null(weights)) .bt_variance_share_unavailable(allocation, paste0("supply weights '", allocation$weight_name, "'."))
-  .bt_random_effect_summary_allocation_n_targets(allocation, ncol(weights))
+  weights <- .bt_random_allocation_weights(allocation, draws, prior_list)
   weights[!defined, ] <- NA_real_
   weights
 }

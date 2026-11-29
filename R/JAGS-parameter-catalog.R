@@ -3993,7 +3993,7 @@ parameter_transform_jacobian <- function(values, transform){
       ),
       metadata[names(metadata) %in% c(
         "prior_name", "allocation_label", "parent_allocation", "index",
-        "unit_dimension"
+        "unit_dimension", "standard_quantity"
       )]
     )
     label_parts <- .bt_label_parts(
@@ -4195,7 +4195,9 @@ parameter_transform_jacobian <- function(values, transform){
     )
     out$suppress <<- unique(c(out$suppress, dependencies))
     component_shares <- identical(allocation_type$summary, "var_mult")
+    weight_metadata <- metadata
     if(component_shares){
+      weight_metadata$standard_quantity <- random_allocation_standard_quantity(allocation, random_term)
       source <- allocation$source
       required <- unique(c(allocation_gate_names, if(!isTRUE(source$positive)) source$name))
       weight_nodes <- unique(c(allocation$weight_name,
@@ -4205,8 +4207,12 @@ parameter_transform_jacobian <- function(values, transform){
       for(weight_node in weight_nodes){
         suffix <- paste0("[", seq_len(prior_list[[weight_node]]$parameters$K), "]")
         primary <- paste0(weight_node, suffix)
-        required <- c(required, if(all(primary %in% monitored)) primary else
-          paste0(.JAGS_prior_dirichlet_eta_name(weight_node), suffix))
+        weight_coordinates <- if(all(primary %in% monitored)) primary else
+          paste0(.JAGS_prior_dirichlet_eta_name(weight_node), suffix)
+        required <- c(required, weight_coordinates)
+        if(identical(weight_node, allocation$weight_name) && !identical(weight_coordinates, primary)){
+          dependencies <- .bt_parameter_catalog_coordinates(coordinates, c(weight_coordinates, allocation_gate_names))
+        }
       }
       share_dependencies <- .bt_parameter_catalog_coordinates(coordinates, required)
       missing_share_sources <- !all(required %in% share_dependencies) ||
@@ -4228,7 +4234,7 @@ parameter_transform_jacobian <- function(values, transform){
         parameter = parameter,
         evaluator = "allocation",
         dependencies = dependencies,
-        metadata = c(metadata, list(index = i)),
+        metadata = c(weight_metadata, list(index = i)),
         block = block,
         term = allocation$label,
         component = components[i],
@@ -4268,7 +4274,7 @@ parameter_transform_jacobian <- function(values, transform){
           add_definition(
             raw_name = .bt_random_effect_summary_name(parameter, "var_prop", c(allocation$label, components[i], i)),
             role = "random_var_prop", parameter = parameter, evaluator = "allocation",
-            dependencies = share_dependencies, metadata = c(metadata, list(index = i)),
+            dependencies = share_dependencies, metadata = c(weight_metadata, list(index = i)),
             block = block, term = allocation$label, component = components[i],
             fitted_scale = "unitless", display_scale = "unitless", owner_type = "variance_allocation",
             owner_name = allocation_owner, public_owner = allocation_public_owner, quantity = "var_prop",
@@ -4288,7 +4294,7 @@ parameter_transform_jacobian <- function(values, transform){
           parameter = parameter,
           evaluator = "allocation",
           dependencies = dependencies,
-          metadata = c(metadata, list(index = K + i)),
+          metadata = c(weight_metadata, list(index = K + i)),
           block = block,
           term = allocation$label,
           component = components[i],

@@ -142,6 +142,7 @@ test_that("unfiltered share posteriors retain available allocations and record i
     fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
       formula_design = list(mu = result$formula_design))
     all <- random_effects_summary_posterior(fit)
+    expect_identical(all, random_effects_summary_posterior(fit, summary = "var_prop"))
     good <- random_effects_summary_posterior(fit, allocation = "good")
     omitted <- attr(all, "omitted_quantities", exact = TRUE)
     expect_setequal(names(omitted), paste0("(mu) other: var_prop(", c("intercept", "z"), ")"))
@@ -156,6 +157,64 @@ test_that("unfiltered share posteriors retain available allocations and record i
   draws[, c(source, paste0(source, "_indicator"))] <- 0
   fit <- JAGS_with_draws(fit, coda::mcmc(draws))
   expect_error(random_effects_summary_posterior(fit), class = "BayesTools_no_defined_posterior_draws")
+})
+
+test_that("default posteriors combine coefficient shares and level-specific variance multipliers", {
+
+  data <- expand.grid(x = c(-1, 1), level = factor(c("a", "b")), id = factor(1:3))
+  result <- JAGS_formula(~ 1 + diag(1 + x | id, name = "slopes") + diag(0 + level | id, name = "cells"),
+    "mu", data, list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(cells = random_block(contrasts = c(level = "independent")),
+      allocation = list(
+        random_variance_allocation("coefficient", "slopes", target = "sd_component",
+          scale = "mean_variance", sd = prior_spike_and_slab(prior("gamma", list(2, 1)))),
+        random_variance_allocation("levels", "cells", target = "sd_component",
+          scale = "mean_variance", sd = prior("gamma", list(2, 1))))))
+  allocations <- result$formula_design$random_allocations
+  draws <- .generate_prior_sample_matrix(result$prior_list, 8L, seed = 36)
+  root <- allocations$coefficient$source$name
+  draws[, root] <- draws[, paste0(root, "_indicator")] <- rep(c(0, 1), each = 4)
+  build <- function(samples){
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), result$prior_list,
+      list(mu = result$formula_design))
+  }
+  fit <- build(draws)
+  extract <- function(fit, ...) random_effects_summary_posterior(fit, ..., n_prior_points = 64)
+  split <- function(owner) paste0(allocations[[owner]]$weight_name, "[2]")
+  slope <- "(mu) coefficient: var_prop(x)"
+  level <- "(mu) levels: var_mult(level[b])"
+  selected <- extract(fit)
+  expect_length(selected, 4L)
+  catalog <- parameter_catalog(fit)$quantities
+  stale <- catalog[catalog$canonical_name == level, , drop = FALSE]
+  stale$extraction_key[[1L]]$standard_quantity <- NULL
+  expect_error(random_effects_standard_quantities(stale), "Rebuild the catalog",
+    class = "BayesTools_parameter_resolution_error")
+  expect_identical(attr(selected[[slope]], "random_summary"), "var_prop")
+  expect_identical(attr(selected[[level]], "random_summary"), "var_mult")
+  expect_equal(as.numeric(selected[[slope]]), unname(draws[draws[, root] > 0, split("coefficient")]))
+  expect_equal(as.numeric(selected[[level]]), 2 * unname(draws[, split("levels")]))
+  standard <- JAGS_estimates_table(fit, return_samples = TRUE)
+  expect_setequal(intersect(colnames(standard), names(extract(fit, "var_prop"))), names(extract(fit, allocation = "coefficient")))
+  expect_setequal(intersect(colnames(standard), names(extract(fit, "var_mult"))), names(extract(fit, allocation = "levels")))
+  full <- JAGS_estimates_table(fit, random_effects_summary = "full", return_samples = TRUE)
+  for(type in c("var_prop", "var_mult", "sd_mult")){
+    explicit <- extract(fit, type)
+    expect_length(explicit, 4L)
+    expect_true(all(names(explicit) %in% colnames(full)))
+    filtered <- JAGS_estimates_table(fit, keep_parameters = paste0("random_", type), return_samples = TRUE)
+    expect_setequal(colnames(filtered), names(explicit))
+    expect_equal(as.numeric(filtered), as.numeric(full[, colnames(filtered), drop = FALSE]))
+  }
+  # When no fitted draw defines the slope shares, the other block's
+  # multipliers remain available in the same unfiltered request.
+  draws[, root] <- draws[, paste0(root, "_indicator")] <- 0
+  closed <- extract(build(draws))
+  expect_identical(names(closed), names(extract(fit, allocation = "levels")))
+  expect_length(attr(closed, "omitted_quantities"), 2L)
+  expect_true(all(vapply(attr(closed, "omitted_quantities"), inherits, logical(1),
+    what = "BayesTools_no_defined_posterior_draws")))
+  expect_error(extract(build(draws), allocation = "coefficient"), class = "BayesTools_no_defined_posterior_draws")
 })
 
 test_that("within-block share priors use the declared positive-variance population", {

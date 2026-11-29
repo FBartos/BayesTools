@@ -4909,8 +4909,8 @@ test_that("allocation quantities expose deterministic induced prior densities", 
     sub("^\\(mu\\) ", "", semantic),
     c(
       "sd_common",
-      "var_prop(group[a])",
-      "var_prop(group[b])",
+      "var_mult(group[a])",
+      "var_mult(group[b])",
       "cor(group[a],group[b])"
     )
   )

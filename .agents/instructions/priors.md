@@ -907,9 +907,11 @@ contribution to definedness. Otherwise, an unverified conditioning event or
 one with probability zero makes the prior unavailable with cause
 `positive_block_variance_prior_unavailable`. Defined posterior rows and
 their support remain available when only the prior certification fails.
-An unfiltered `random_effects_summary_posterior(summary = "var_prop")` returns
-the available marginals and records individually unavailable or empty
-quantities in its named `omitted_quantities` condition list. An explicit
+The standard allocation posterior and estimates table use the catalog's
+preferred relative quantity per allocation. An unfiltered standard or
+`summary = "var_prop"` posterior returns the available marginals and
+records individually unavailable or empty shares in its named
+`omitted_quantities` condition list. An explicit
 filter or a request with no available marginal raises the original refusal.
 
 Heights and region probabilities require recorded provenance (the

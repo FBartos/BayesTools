@@ -347,10 +347,11 @@ diagnostics unless \code{remove_diagnostics = TRUE}.}
 tables. \code{"standard"} replaces raw implementation parameters with the
 semantic quantities corresponding to the fitted prior parameterization:
 directly specified block scales, correlations, inclusion probabilities,
-allocation aggregate SDs, and variance proportions. Mean-variance
-SD-component proportions are summarized on draws where the block variance
+allocation aggregate SDs, and variance proportions or level-specific
+variance multipliers. Mean-variance SD-component proportions are
+summarized on draws where the block variance
 is positive. The table reports how many draws contribute to each such row.
-Explicitly requested variance or SD multipliers can also be kept in
+Explicitly requested variance proportions and variance or SD multipliers can be kept in
 standard mode with \code{keep_parameters}.
 Inclusion indicators do not add allocation-derived component SDs to this
 standard set.
