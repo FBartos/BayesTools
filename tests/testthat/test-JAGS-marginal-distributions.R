@@ -5058,11 +5058,11 @@ test_that("mixed ordered spike-and-slab totals declare their within-model spike"
     seed = 1, n_samples = n
   )
 
-  # posterior model probabilities are 1/2; each spike carries the model's
-  # posterior exclusion probability
+  # Each model contributes half its posterior exclusion probability to the
+  # same joint atom at zero.
   atoms <- .bt_meta_get(mixed$mu_f, "atoms")
-  expect_equal(unname(atoms$locations), matrix(0, 2, 2))
-  expect_equal(atoms$mass, .5 * vapply(indicators, function(x) mean(x == 0), numeric(1)), tolerance = 1e-12)
+  expect_equal(unname(atoms$locations), matrix(0, 1, 2))
+  expect_equal(atoms$mass, mean(vapply(indicators, function(x) mean(x == 0), numeric(1))), tolerance = 1e-12)
 
   marginal <- marginal_posterior(mixed, "mu_f", use_formula = FALSE, prior_samples = TRUE)
   for(level in c("mid", "high")){
@@ -5122,8 +5122,8 @@ test_that("ordered mixture totals with a spike(0) component declare their point 
     seed = 1, n_samples = n
   )
   atoms <- .bt_meta_get(mixed$mu_f, "atoms")
-  expect_equal(unname(atoms$locations), matrix(0, 2, 2))
-  expect_equal(atoms$mass, .5 * vapply(indicators, function(x) mean(x == 1L), numeric(1)), tolerance = 1e-12)
+  expect_equal(unname(atoms$locations), matrix(0, 1, 2))
+  expect_equal(atoms$mass, mean(vapply(indicators, function(x) mean(x == 1L), numeric(1))), tolerance = 1e-12)
 
   # prior-only single model: the declared mass is the observed zero fraction
   # and the Savage-Dickey ratio of prior draws is 1 up to KDE error

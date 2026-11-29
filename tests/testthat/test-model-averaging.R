@@ -706,9 +706,8 @@ test_that("random all-spike ensembles of a cached fit plot their atom", {
   fit_simple_spike <- readRDS(file.path(temp_fits_dir, "fit_simple_spike.RDS"))
   marglik_simple_spike <- readRDS(file.path(temp_marglik_dir, "fit_simple_spike.RDS"))
 
-  # copies of one spike model with perturbed evidence: merging their atoms at
-  # one location leaves the atom mass beside one in some of the ensembles
-  # (rounded above one in some, below one in others)
+  # Copies of one spike model with perturbed evidence always have one joint
+  # atom of mass one, up to floating-point rounding.
   set.seed(11)
   outcomes <- character()
   sides <- numeric()
@@ -729,6 +728,16 @@ test_that("random all-spike ensembles of a cached fit plot their atom", {
     }, error = function(e) conditionMessage(e))
     outcomes <- c(outcomes, outcome)
   }
-  expect_true(any(sides > 0) && any(sides < 0))
+  expect_lte(max(abs(sides)), 8 * .Machine$double.eps)
   expect_identical(unique(outcomes), "ok")
+  # Exercise both sides explicitly, including when the fitted weights happen
+  # to sum to exactly one on the test platform.
+  for(delta in c(-.Machine$double.eps, .Machine$double.eps)){
+    atoms <- posterior_metadata(mixed$m, "atoms")
+    expect_length(atoms$mass, 1L)
+    atoms$mass <- 1 + delta
+    posterior_metadata(mixed$m, "atoms") <- atoms
+    expect_identical(.posterior_atoms_continuous_mass(atoms), 0)
+    expect_s3_class(plot_posterior(mixed, "m", plot_type = "ggplot"), "ggplot")
+  }
 })
