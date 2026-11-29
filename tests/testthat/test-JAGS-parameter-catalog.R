@@ -2359,6 +2359,67 @@ test_that("a block of per-column SD sources masks the correlations of the pairs 
   )
 })
 
+test_that("same-named random slopes use their own formula's scale after reload", {
+
+  data <- data.frame(x = rep(c(2, 4, 6, 9), 2), g = factor(rep(c("a", "b"), each = 4)))
+  support <- list(mu = c(1, 2), log_sigma = c(2, 4))
+  sd_draws <- list(mu = c(1.15, 1.46, 1.83), log_sigma = c(2.21, 2.71, 3.8))
+  compile <- function(parameter, formula_scale){
+    JAGS_formula(
+      ~ 1 + diag(0 + x | g), parameter, data,
+      prior_list = list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(g = random_block(sd = prior("uniform", as.list(support[[parameter]])))),
+      formula_scale = formula_scale
+    )
+  }
+  formulas <- list(mu = compile("mu", list(x = TRUE)), log_sigma = compile("log_sigma", FALSE))
+  sd_nodes <- vapply(formulas, function(formula){
+    formula$formula_design$random_effects[[1L]]$sd_parameter_names[[1L]]
+  }, character(1))
+  draws <- cbind(mu_intercept = 0, log_sigma_intercept = 0, sd_draws$mu, sd_draws$log_sigma)
+  colnames(draws)[3:4] <- sd_nodes
+  fit <- .parameter_catalog_test_fit(
+    coda::mcmc.list(coda::mcmc(draws)),
+    prior_list = c(formulas$mu$prior_list, formulas$log_sigma$prior_list),
+    formula_design = lapply(formulas, `[[`, "formula_design"),
+    formula_scale = lapply(formulas, `[[`, "formula_scale")
+  )
+
+  check_views <- function(fit, state){
+    # Returning to the fitted view also checks that reading the original view
+    # did not affect a subsequent selection from the same fit.
+    for(view in c("fitted", "original", "fitted")){
+      catalog <- parameter_catalog(fit, transform_scaled = identical(view, "original"))
+      for(parameter in names(formulas)){
+        k <- if(view == "original" && parameter == "mu") 1 / stats::sd(data$x) else 1
+        bounds <- support[[parameter]] * k
+        midpoint <- mean(bounds)
+        for(power in c(1L, 2L)){
+          term <- if(power == 1L) "sd(x)" else "var(x)"
+          name <- paste0("(", parameter, ") ", term)
+          info <- paste(state, view, name)
+          selection <- parameter_catalog_resolve(catalog, name)
+          expect_identical(selection$predictor_scale, view, info = info)
+          expect_equal(as.numeric(as.matrix(parameter_draws(fit, selection))),
+                       (sd_draws[[parameter]] * k)^power, info = info)
+          expect_equal(selection$quantities$support[[1L]]$bounds, bounds^power, info = info)
+
+          # The SD is uniform on its scaled support. Squaring it divides the
+          # density by 2 * SD at the corresponding point.
+          density <- parameter_prior_density(fit, selection)
+          jacobian <- power * midpoint^(power - 1L)
+          expect_equal(exp(prior_density_ordinate(density, midpoint^power)$log_density),
+                       1 / (diff(bounds) * jacobian), info = info)
+        }
+      }
+    }
+  }
+  check_views(fit, "before reload")
+  path <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(fit, path)
+  check_views(readRDS(path), "after reload")
+})
+
 test_that("a random SD that rescales its own coordinate is one-to-one in a multi-SD scaled block", {
 
   # The SD of the scaled slope is the fitted SD divided by the SD of the
