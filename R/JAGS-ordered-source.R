@@ -322,6 +322,17 @@
      any(!is.finite(value$projection_design)) || is.null(colnames(value$projection_design)))){
     return("its projection design must contain finite named fitted-coordinate weights")
   }
+  refused <- value$original_sd_refusals
+  if(!is.null(refused) && (!is.character(refused) || anyNA(refused) ||
+     any(!nzchar(refused)) || length(names(refused)) != length(refused) ||
+     anyDuplicated(names(refused)) || !all(names(refused) %in% colnames(value$projection_design)))){
+    return("its original-scale random SD refusals must identify fitted coordinates of its projection design")
+  }
+  values <- value$continuous_original_sd
+  if(!is.null(values) && (!is.matrix(values) || !is.numeric(values) || nrow(values) != length(value$model) ||
+     is.null(colnames(values)) || anyDuplicated(colnames(values)) || !all(colnames(values) %in% names(refused)))){
+    return("its certified continuous original-scale SD coordinates must align with the retained draw rows")
+  }
   if(!is.null(value$projection_context) && (!is.list(value$projection_context) ||
      !is.matrix(value$projection_context$primitives) || nrow(value$projection_context$primitives)!=nrow(value$primitives))){
     return("its projection context must have one primitive row per retained draw")
@@ -334,6 +345,7 @@
   source$model <- source$model[rows]
   source$draw_index <- source$draw_index[rows]
   source$primitives <- source$primitives[rows, , drop = FALSE]
+  if(!is.null(source$continuous_original_sd)) source$continuous_original_sd <- source$continuous_original_sd[rows, , drop = FALSE]
   if(!is.null(source$projection_context)) source$projection_context$primitives <- source$projection_context$primitives[rows,,drop=FALSE]
   source
 }

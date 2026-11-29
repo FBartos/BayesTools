@@ -149,3 +149,92 @@ test_that("ordered factor atoms use the eligible total states of each fitted mod
   expect_error(posterior_measure_check(result, "atoms", "q"), "joint states from the complete fitted models",
                class = "BayesTools_formula_atoms_unavailable")
 })
+
+test_that("original-scale raw ordered SDs use their own block's predictor units", {
+
+  data <- expand.grid(f = ordered(c("low", "high"), levels = c("low", "high")),
+                      x = c(2, 4, 6), id = factor(1:3))
+  total <- prior_mixture(list(prior("point", list(0)), prior("bernoulli", list(.3)),
+    prior("uniform", list(1, 2))), is_null = c(TRUE, FALSE, FALSE))
+  ordered <- prior_ordered(total, allocation = 1)
+  values <- c(0, 1, 1, 1.5)
+  for(interaction in c(FALSE, TRUE)){
+    formula <- if(interaction) ~1 + x + diag(1 + f*x | id) else ~1 + x + diag(0 + f | id)
+    overrides <- if(interaction) list(f = ordered, "f:x" = ordered) else list(f = ordered)
+    compiled <- JAGS_formula(formula, "mu", data, formula_scale = TRUE,
+      prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+      prior_random = prior_random(id = random_block(sd = prior("gamma", list(2, 2)), terms = overrides)))
+    owners <- names(Filter(is.prior.ordered, compiled$prior_list))
+    draws <- .generate_prior_sample_matrix(compiled$prior_list, 4L, seed = 17)
+    for(owner in owners){
+      source <- prior_ordered_total_name(owner)
+      draws[, owner] <- draws[, source] <- values
+      draws[, paste0(source, "_indicator")] <- c(1, 2, 3, 3)
+    }
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                        list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+    for(original in c(FALSE, TRUE)) for(condition in c(FALSE, TRUE)){
+      samples <- as_mixed_posteriors(fit, owners, conditional = if(condition) owners,
+                                     transform_scaled = original, n_prior_samples = 128L)
+      projected <- transform_factor_samples(samples)
+      catalog <- parameter_catalog(fit, transform_scaled = original)
+      labels <- if(interaction) c("(mu) sd(f)", "(mu) sd(f:x)") else "(mu) sd(f)"
+      for(i in seq_along(owners)){
+        owner <- owners[[i]]
+        selected <- parameter_catalog_resolve(catalog, labels[[i]])
+        raw <- samples[[owner]]
+        level <- projected[[owner]]
+        take <- if(condition) 2:4 else 1:4
+        expected <- as.numeric(as.matrix(parameter_draws(fit, selected)))[take]
+        expect_equal(as.numeric(raw), expected)
+        expect_equal(as.numeric(level[, 2L]), expected)
+        if(original && interaction && i == 1L){
+          # Centering induces a covariance contribution to the main factor SD.
+          expect_equal(expected, (values * sqrt(1 + (mean(data$x)/stats::sd(data$x))^2))[take])
+          expect_error(posterior_measure_check(raw, "atoms"), class = "BayesTools_formula_atoms_unavailable")
+          expect_error(posterior_measure_check(level, "atoms", colnames(level)[2L]),
+                       class = "BayesTools_formula_atoms_unavailable")
+          expect_error(plot_posterior(samples, owner, plot_type = "ggplot"),
+                       class = "BayesTools_formula_atoms_unavailable")
+          next
+        }
+        factor <- if(original && interaction) 1/stats::sd(data$x) else 1
+        atoms <- if(condition) factor else c(0, factor)
+        mass <- if(condition) 1/3 else c(.25, .25)
+        for(law in list(.posterior_atoms_for_column(posterior_metadata(raw, "atoms"), 1L),
+                        .posterior_atoms_for_column(posterior_metadata(level, "atoms"), 2L))){
+          expect_equal(as.numeric(law$locations), atoms)
+          expect_equal(law$mass, mass)
+        }
+        plot <- .plot_data_samples.factor(samples, owner, 64, NULL, NULL, FALSE)
+        expect_equal(plot$density1$samples, factor * c(1, 1.5))
+      }
+    }
+  }
+})
+
+test_that("a composite ordered SD keeps its certified atom-free original posterior", {
+
+  data <- expand.grid(f = ordered(c("low", "high"), levels = c("low", "high")),
+                      x = c(2, 4, 6), id = factor(1:3))
+  ordered <- prior_ordered(prior("uniform", list(0, 2)), allocation = 1)
+  compiled <- JAGS_formula(~ 1 + x + diag(1 + f*x | id), "mu", data, formula_scale = TRUE,
+    prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    prior_random = prior_random(id = random_block(sd = prior("gamma", list(2, 2)),
+      terms = list(f = ordered, "f:x" = ordered))))
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 16L, seed = 3)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+    list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+  s <- parameter_catalog_resolve(parameter_catalog(fit), "(mu) sd(f)")
+  expected <- parameter_mixed_posterior(fit, s)
+  expect_true(posterior_atoms_free(expected))
+  owner <- s$quantities$extraction_key[[1L]]$source_prior
+  samples <- as_mixed_posteriors(fit, owner, transform_scaled = TRUE, n_prior_samples = 128L)
+  expect_true(posterior_atoms_free(samples[[owner]]))
+  transformed <- transform_factor_samples(samples)[[owner]]
+  expect_equal(as.numeric(transformed[, 2L]), as.numeric(expected))
+  data <- .plot_data_samples.factor(samples, owner, 64, NULL, NULL, FALSE)
+  expect_equal(data$density1$samples, as.numeric(expected))
+  expect_error(posterior_measure_check(samples[[owner]], "prior_density", colnames(samples[[owner]])),
+               class = "BayesTools_formula_measure_unavailable")
+})

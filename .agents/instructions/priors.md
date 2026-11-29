@@ -1241,6 +1241,10 @@ structural total locations; free share values do not determine atom status.
 Subsetting a single fit conditions the empirical frequencies on the retained
 rows. A saved ordered ensemble without the relevant state population must be
 recreated from its fitted models.
+On the original predictor scale, project an ordered random SD's finite total
+states through its block's certified SD multipliers. An unrelated scaled
+fixed predictor leaves the SD unchanged. Preserve the transformed draws of
+a composite SD and refuse its unavailable atom law by the block's cause.
 An atom table has one row per distinct joint location. Sum contributions
 from different branches at the same location and retain their separate
 component probabilities. Compare coordinates at full numeric precision.

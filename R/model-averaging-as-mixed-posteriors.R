@@ -196,10 +196,31 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       retained <- .bt_ordered_source_new(temp_parameter, list(spec),
         list(.bt_ordered_source_rows(spec, original_model_samples, seq_len(nrow(original_model_samples)))),
         rep(1L, length(source_rows)), source_rows)
+      formula_parameter <- .bt_label_formula_parameter(temp_prior)
+      original_sd <- scaled && isTRUE(attr(temp_prior, "random_sd", exact = TRUE))
+      if(original_sd){
+        map <- .as_mixed_posteriors_random_sd_map(model, formula_parameter, spec$coefficient_names)
+        retained$projection_design <- diag(map$factors, nrow = length(map$factors))
+        dimnames(retained$projection_design) <- list(colnames(out[[temp_parameter]]), spec$coefficient_names)
+        retained$original_sd_refusals <- map$refused
+        # A composite can have a certified continuous posterior even though
+        # its prior density is unavailable. Retain its actual original draws.
+        if(length(map$refused)){
+          fitted <- parameter_catalog(model, transform_scaled = FALSE)$quantities
+          fitted <- fitted[fitted$role == "random_sd", , drop = FALSE]
+          coordinates <- vapply(fitted$extraction_key, `[[`, character(1), "source_parameter")
+          point_free <- vapply(names(map$refused), function(column){
+            ids <- fitted$quantity_id[coordinates == column]
+            original <- catalog$quantities[catalog$quantities$quantity_id %in% ids, , drop = FALSE]
+            nrow(original) == 1L && .bt_parameter_point_free(model, original)
+          }, logical(1))
+          columns <- names(map$refused)[point_free]
+          if(length(columns)) retained$continuous_original_sd <- model_samples[, columns, drop = FALSE]
+        }
+      }
       out[[temp_parameter]] <- .bt_meta_set(out[[temp_parameter]], "ordered_source", retained)
       out[[temp_parameter]] <- .bt_meta_set(out[[temp_parameter]], "draw_index", source_rows)
-      formula_parameter <- .bt_label_formula_parameter(temp_prior)
-      if(!scaled || is.null(formula_scale[[formula_parameter]])){
+      if(original_sd || !scaled || is.null(formula_scale[[formula_parameter]])){
         out[[temp_parameter]] <- .bt_ordered_source_semantics(out[[temp_parameter]],
           diag(ncol(out[[temp_parameter]])),colnames(out[[temp_parameter]]))
       }
@@ -405,6 +426,19 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   out
 }
 
+# Certified multipliers of the fitted SD coordinates and their refusals.
+# Coordinates outside a block with scaled predictors keep their fitted units.
+.as_mixed_posteriors_random_sd_map <- function(fit, prefix, columns){
+
+  scale <- attr(fit, "formula_scale", exact = TRUE)[[prefix]]
+  design <- attr(fit, "formula_design", exact = TRUE)[[prefix]]
+  laws <- .random_sd_original_scale_laws(scale, prefix, .bt_formula_design_random_unscale_view(design))
+  factors <- rep(1, length(columns))
+  affected <- columns %in% names(laws$scale)
+  factors[affected] <- laws$scale[columns[affected]]
+  list(factors = factors, refused = laws$refused[intersect(columns, names(laws$refused))])
+}
+
 # Map a monitored Bernoulli component's joint atoms from its fitted units.
 # A composite random SD has no such map. Other coordinates of that owner
 # can still have a certified scalar marginal.
@@ -419,11 +453,9 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   random_sd <- isTRUE(attr(prior, "random_sd", exact = TRUE))
   factors <- rep(1, length(columns))
   if(random_sd){
-    design <- attr(fit, "formula_design", exact = TRUE)[[prefix]]
-    laws <- .random_sd_original_scale_laws(scale[[prefix]], prefix, .bt_formula_design_random_unscale_view(design))
-    affected <- columns %in% names(laws$scale)
-    factors[affected] <- laws$scale[columns[affected]]
-    refused <- columns %in% names(laws$refused)
+    map <- .as_mixed_posteriors_random_sd_map(fit, prefix, columns)
+    factors <- map$factors
+    refused <- columns %in% names(map$refused)
   }else{
     transform <- JAGS_formula_coefficient_transform(fit, prefix, target_scale = "original")
     if(!all(columns %in% transform$target_names)) return(samples)
@@ -467,7 +499,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
     if(refused[[i]]){
       reason <- paste0("The original-scale atoms of '", columns[[i]],
         "' have no certified map from its fitted Bernoulli states. Use 'transform_scaled = FALSE'.")
-      cause <- if(random_sd) laws$refused[[columns[[i]]]] else "unsupported_contribution_measure"
+      cause <- if(random_sd) map$refused[[columns[[i]]]] else "unsupported_contribution_measure"
       if(is.null(first_refusal)){
         first_refusal <- if(labels[[i]] %in% marked){
           tryCatch(.bt_formula_measure_check(samples, "atoms", labels[[i]]),

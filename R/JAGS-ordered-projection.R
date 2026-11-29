@@ -268,7 +268,7 @@
   invisible(NULL)
 }
 
-.bt_ordered_source_require_measure <- function(x){
+.bt_ordered_source_require_measure <- function(x, selected = NULL){
 
   source <- .bt_meta_get(x,"ordered_source")
   if(is.null(source)) return(invisible(NULL))
@@ -277,7 +277,8 @@
   columns <- if(is.null(source$projection_design)){
     source$models[[templates[[1L]]]]$coefficient_names
   }else rownames(source$projection_design)
-  for(i in seq_along(columns)){
+  if(is.null(selected)) selected <- seq_along(columns)
+  for(i in selected){
     .bt_ordered_require_measure(.bt_ordered_source_project(source,diag(length(columns))[i,]))
   }
   invisible(NULL)
@@ -360,7 +361,22 @@
   exact <- rep(FALSE,length(source$model))
   state <- rep("unavailable",length(source$model))
   reason <- NULL
-  for(i in seq_along(source$models)){
+  refused <- intersect(names(weights)[weights != 0], names(source$original_sd_refusals))
+  models <- seq_along(source$models)
+  if(length(refused) == 1L && sum(weights != 0) == 1L && refused %in% colnames(source$continuous_original_sd)){
+    values <- source$continuous_original_sd[, refused] * weights[[refused]]
+    state[] <- "continuous"
+    exact[] <- TRUE
+    models <- integer()
+  }else if(length(refused)){
+    column <- refused[[1L]]
+    reason <- errorCondition(paste0("The original-scale atoms of '", column,
+      "' require a joint law for its fitted random-effect block. Use 'transform_scaled = FALSE' for the fitted SD."),
+      class = c("BayesTools_formula_atoms_unavailable", "BayesTools_formula_measure_unavailable"),
+      reason = source$original_sd_refusals[[column]], target = column, call = NULL)
+    return(list(values = values, atom = atom, state = state, exact = exact, reason = reason))
+  }
+  for(i in models){
     rows <- which(source$model==i)
     if(!length(rows)) next
     spec <- source$models[[i]]
@@ -546,7 +562,7 @@
   context <- source$projection_context
   discrete_owner <- .bt_ordered_has_discrete_total(source$models)
   active <- if(!is.null(context)) colnames(source$projection_design)[colSums(design %*% source$projection_design != 0) > 0]
-  if(!discrete_owner && !any(vapply(context$models, function(model){
+  if(is.null(source$original_sd_refusals) && !discrete_owner && !any(vapply(context$models, function(model){
     any(vapply(model$specs, function(spec) .posterior_atoms_has_bernoulli(spec$total_prior) &&
       any(active %in% c(spec$total_names, spec$coefficient_names)), logical(1)))
   }, logical(1)))) return(NULL)
@@ -579,6 +595,7 @@
   unavailable <- vapply(projections, function(p) any(!p$state %in% c("point", "continuous")), logical(1))
   if(any(unavailable)){
     reason <- projections[[which(unavailable)[1L]]]$reason
+    if(inherits(reason, "BayesTools_formula_atoms_unavailable")) return(reason)
     return(errorCondition(if(is.null(reason)) "An ordered source state has no certified point-mass declaration." else conditionMessage(reason),
       class = c("BayesTools_formula_atoms_unavailable", "BayesTools_formula_measure_unavailable"),
       reason = "unsupported_contribution_measure", diagnostics = reason, call = NULL))

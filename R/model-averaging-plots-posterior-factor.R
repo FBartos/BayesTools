@@ -483,7 +483,7 @@ posterior_factor_columns <- function(samples, parameter, level = NULL){
 
 .plot_data_factor_column_atoms <- function(samples, selected = seq_len(ncol(samples))){
 
-  .bt_ordered_source_require_measure(samples)
+  .bt_ordered_source_require_measure(samples, selected)
   posterior_atoms <- .posterior_atoms_get(samples, allow_partial = TRUE)
   if(is.null(posterior_atoms)){
     .plot_data_stop_unknown_atoms()
