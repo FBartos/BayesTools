@@ -89,6 +89,8 @@
 <url><loc>https://fbartos.github.io/BayesTools/reference/mix_posteriors.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/mpoint.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/parameter_catalog.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/parameter_declared_prior.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/parameter_diagnostic_owner.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/parameter_gate_states.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/parameter_labels.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/parameter_map.html</loc></url>
@@ -145,6 +147,8 @@
 <url><loc>https://fbartos.github.io/BayesTools/reference/prior_weightfunction.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/R2_dirichlet.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/R2_model.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/random_allocation_standard_quantity.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/random_allocation_variance_shares.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_effects_compile.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_effects_correlation_draws.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_effects_dependency_matrix.html</loc></url>
@@ -160,6 +164,7 @@
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_effects_marginal_variance_factors.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_effects_marginal_vcov.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_effects_source_roles.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/random_effects_standard_quantities.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_effects_summary_posterior.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_group_component_names.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/random_group_covariance.html</loc></url>

@@ -20,7 +20,7 @@ or prior_mixture priors - the model-averaging is done within the model."><meta n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9023</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9027</span>
       </span>
     </div>
 
@@ -142,8 +142,11 @@ prior densities when <code>transform_scaled = TRUE</code>. Defaults to 10000.</p
 </dl></div>
     <div id="value">
     <h2>Value</h2>
-    <p><code>as_mix_posteriors</code> returns a named list of mixed posterior
-distributions (either a vector of matrix).</p>
+    <p><code>as_mixed_posteriors</code> returns a named list of mixed posterior
+distributions (vectors or matrices). For an ordered term with a Bernoulli
+total or total component, its fitted states determine the atom masses of
+each selected increment or level. Recreate older mixed posteriors from
+the fitted model if the source information is missing.</p>
     </div>
     <div id="see-also">
     <h2>See also</h2>

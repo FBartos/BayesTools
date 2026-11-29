@@ -19,7 +19,7 @@ explicitly declare that the posterior has no point masses."><meta name="robots" 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9023</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9027</span>
       </span>
     </div>
 
@@ -96,6 +96,12 @@ of posterior draws (<code>posterior_metadata(x, "atoms") &lt;- </code>). Posteri
 point masses are read only from these metadata: precomputed posterior
 densities (<code><a href="posterior_density_attribute.html">posterior_density_attribute()</a></code>) describe the continuous part
 and carry no point masses.
+Equal joint locations are reported once, with their combined mass over
+all contributing components. Component probabilities remain separate.
+When the producer knows which draws belong to the continuous part, it
+records their row-aligned logical mask in <code>continuous_rows</code>. A
+continuous draw can have the same numeric value as a discrete draw.
+A mask on a multicolumn declaration applies to every column.
 BayesTools producers can additionally declare positional scalar
 <code>marginals</code>, named in the full draw-column order. Scalar extraction
 prefers these declarations; a continuous joint measure can have a point

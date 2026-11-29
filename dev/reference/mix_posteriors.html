@@ -20,7 +20,7 @@ for each parameter."><meta name="robots" content="noindex"><!-- mathjax --><scri
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9023</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9027</span>
       </span>
     </div>
 
@@ -181,7 +181,13 @@ original draw indices, and conditional prior contexts preserve the original
 fitted source specifications. A parameterized total without an inclusion
 event, including a Bernoulli total, retains every state. A compound event
 must be applied once to full aligned sources; separately conditioned ordered
-parameters cannot be combined as joint draws by this function.</p>
+parameters cannot be combined as joint draws by this function.
+For an ordered term with a Bernoulli total or total component, the fitted
+draws satisfying the condition determine the atom probabilities within each
+model. The model average keeps these probabilities even when no display
+draws come from a contributing model. Recreate previously saved mixed
+posteriors of these terms from the fitted models if the required
+source information is missing.</p>
 <p>Positive model declarations remain active when their visible probability
 rounds to zero. Numeric mixed draws remain usable. A prior law or atom law
 requiring model probabilities unavailable at full precision is explicitly

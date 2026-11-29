@@ -18,7 +18,7 @@ from JAGS_fit()."><meta name="robots" content="noindex"><!-- mathjax --><script 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9023</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9027</span>
       </span>
     </div>
 
@@ -311,11 +311,13 @@ to specific parameters</p></dd>
 <dt id="arg-conditional">conditional<a class="anchor" aria-label="anchor" href="#arg-conditional"></a></dt>
 <dd><p>summarizes estimates conditional on being included
 in the model for spike and slab priors. Defaults to <code>FALSE</code>.
-The standard and full random-effect summaries condition the SD, variance
-and multiplier rows of a random SD with a spike-and-slab or
+The standard and full random-effect summaries condition the SD and
+variance rows of a random SD with a spike-and-slab or
 null/alternative mixture prior on that prior's own inclusion event, as the
 raw summary does. A mixture with other components has no single inclusion
-event: its rows are summarized over all draws and a footnote says so.</p></dd>
+event: its rows are summarized over all draws and a footnote says so.
+Allocation SD and variance multipliers depend only on the allocation
+weights and are summarized over all draws, including when a gate closes.</p></dd>
 
 
 <dt id="arg-probs">probs<a class="anchor" aria-label="anchor" href="#arg-probs"></a></dt>
@@ -451,7 +453,12 @@ diagnostics unless <code>remove_diagnostics = TRUE</code>.</p></dd>
 tables. <code>"standard"</code> replaces raw implementation parameters with the
 semantic quantities corresponding to the fitted prior parameterization:
 directly specified block scales, correlations, inclusion probabilities,
-allocation aggregate SDs, and variance proportions or multipliers.
+allocation aggregate SDs, and variance proportions or level-specific
+variance multipliers. Mean-variance SD-component proportions are
+summarized on draws where the block variance
+is positive. The table reports how many draws contribute to each such row.
+Explicitly requested variance proportions and variance or SD multipliers can be kept in
+standard mode with <code>keep_parameters</code>.
 Inclusion indicators do not add allocation-derived component SDs to this
 standard set.
 <code>"full"</code> additionally includes deterministic representations such as
@@ -462,7 +469,10 @@ variance multipliers.
 <code>"standard"</code> and <code>"full"</code> modes always obtain public semantic
 quantities from the fitted parameter map,
 and omit the internal (unnormalized gamma) allocation nodes of
-ordered-factor priors. In every reporting mode, <code>transform_scaled = FALSE</code>
+ordered-factor priors. For partially monitored random blocks, these modes
+report the quantities available on the requested scale. An individually
+monitored slope SD can therefore be reported even when centering makes
+the original intercept SD unavailable. In every reporting mode, <code>transform_scaled = FALSE</code>
 keeps both fixed coefficients and random-effect SDs, variances, and
 correlations on the fitted predictor scale; <code>transform_scaled = TRUE</code>
 transforms them to the original predictor scale. Centering changes the
