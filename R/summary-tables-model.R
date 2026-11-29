@@ -14,11 +14,13 @@
 #' the actual retained chain geometry.
 #' @param conditional summarizes estimates conditional on being included
 #' in the model for spike and slab priors. Defaults to \code{FALSE}.
-#' The standard and full random-effect summaries condition the SD, variance
-#' and multiplier rows of a random SD with a spike-and-slab or
+#' The standard and full random-effect summaries condition the SD and
+#' variance rows of a random SD with a spike-and-slab or
 #' null/alternative mixture prior on that prior's own inclusion event, as the
 #' raw summary does. A mixture with other components has no single inclusion
 #' event: its rows are summarized over all draws and a footnote says so.
+#' Allocation SD and variance multipliers depend only on the allocation
+#' weights and are summarized over all draws, including when a gate closes.
 #' @param transformations named list of transformations to be applied
 #' to specific parameters
 #' @param model_description named list with additional description
@@ -1760,7 +1762,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
   for(parameter_name in intersect(colnames(model_samples), names(prior_list))){
     prior <- prior_list[[parameter_name]]
     summary_type <- attr(prior, "random_summary", exact = TRUE)
-    if(is.null(summary_type) || identical(summary_type, "inclusion")){
+    if(is.null(summary_type) || summary_type %in% c("inclusion", "sd_mult", "var_mult")){
       next
     }
 
@@ -1797,7 +1799,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
       !is.na(gate_names) & nzchar(gate_names)
     ])
 
-    # an SD, its variance and its multiplier are conditioned on the inclusion
+    # an SD and its variance are conditioned on the inclusion
     # event of the SD's own prior, and a scalar correlation on that of its
     # correlation prior, as the raw summary conditions that prior
     prior_event <- list(included = NULL, unconditioned = FALSE)
@@ -1817,7 +1819,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
       # The catalog event already contains the parent gates and the source
       # mixture's labelled alternative, if present.
       gate_names <- character()
-    }else if(summary_type %in% c("sd", "var", "sd_mult", "cor", "cor_total")){
+    }else if(summary_type %in% c("sd", "var", "cor", "cor_total")){
       if(is.null(quantities)){
         quantities <- parameter_catalog(fit)$quantities
       }

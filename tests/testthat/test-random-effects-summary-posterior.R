@@ -581,6 +581,16 @@ test_that("within-block share conditional summaries use the declared source even
   table <- JAGS_estimates_table(fit, keep_parameters = name, conditional = TRUE, remove_diagnostics = TRUE)
   expect_true(note %in% attr(table, "footnotes"))
   expect_equal(table[name, "Mean"], mean(as.numeric(mixed)))
+
+  weights <- raw[, paste0(allocation$weight_name, "[2]")]
+  for(type in c("var_mult", "sd_mult")){
+    label <- paste0("(mu) allocation: ", type, "(x)")
+    expected <- if(type == "var_mult") 2 * weights else sqrt(2 * weights)
+    samples <- JAGS_estimates_table(fit, keep_parameters = label, conditional = TRUE, return_samples = TRUE)
+    expect_equal(as.numeric(samples), unname(expected))
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), label)
+    expect_error(parameter_mixed_posterior(fit, selected, conditional = TRUE), "no inclusion gate")
+  }
 })
 
 test_that("within-block share conditional tables respect both ancestor and root inclusion", {
@@ -614,6 +624,25 @@ test_that("within-block share conditional tables respect both ancestor and root 
   expect_equal(table[name, "Mean"], unname(expected))
   expect_true(paste0(name, ": summarized over 1 of 2 draws where the block variance is positive.") %in%
     attr(table, "footnotes"))
+
+  # Each multiplier has a value when the parent or common scale is excluded.
+  # Use the full weight sample in both table modes and for either multiplier.
+  weights <- draws[, paste0(split$weight_name, "[2]")]
+  for(type in c("var_mult", "sd_mult")){
+    label <- paste0("(mu) split: ", type, "(x)")
+    expected <- if(type == "var_mult") 2 * weights else sqrt(2 * weights)
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), label)
+    expect_error(parameter_mixed_posterior(fit, selected, conditional = TRUE), "no inclusion gate")
+    for(mode in c("standard", "full")){
+      samples <- JAGS_estimates_table(fit, keep_parameters = label, random_effects_summary = mode,
+        conditional = TRUE, return_samples = TRUE)
+      expect_equal(as.numeric(samples), unname(expected))
+      estimates <- JAGS_estimates_table(fit, keep_parameters = label, random_effects_summary = mode,
+        conditional = TRUE, remove_diagnostics = TRUE)
+      expect_equal(estimates[label, "Mean"], mean(expected))
+      expect_false(label %in% names(attr(estimates, "warnings")))
+    }
+  }
 })
 
 test_that("known group covariance retains its fitted kernel scale", {
