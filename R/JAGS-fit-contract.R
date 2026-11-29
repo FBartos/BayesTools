@@ -148,7 +148,9 @@ JAGS_fit_contract <- function(fit){
 #' @rdname JAGS_fit_contract
 JAGS_validate_fit_contract <- function(fit, requires = character()){
 
-  check_char(requires, "requires", check_length = FALSE, allow_NA = FALSE)
+  if(!identical(requires, character())){
+    check_char(requires, "requires", check_length = FALSE, allow_NA = FALSE)
+  }
   unknown <- setdiff(requires, .bt_fit_contract_components)
   if(length(unknown) > 0L){
     stop(
