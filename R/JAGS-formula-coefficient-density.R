@@ -1119,11 +1119,7 @@ JAGS_formula_prior_density <- function(
       transform$formula_design_version,
       .bt_formula_design_schema_version()
     ) &&
-    is.integer(transform$parameter_map_version) &&
-    length(transform$parameter_map_version) == 1L &&
-    !is.na(transform$parameter_map_version) &&
-    (identical(transform$parameter_map_version, .bt_parameter_map_version) ||
-       identical(transform$parameter_map_version, 24L) || identical(transform$parameter_map_version, 23L)) &&
+    identical(transform$parameter_map_version, .bt_parameter_map_version) &&
     is.character(transform$parameter) && length(transform$parameter) == 1L &&
     !is.na(transform$parameter) && nzchar(transform$parameter) &&
     identical(transform$target_scale, "original") &&

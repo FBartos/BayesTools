@@ -425,7 +425,8 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
 
   map <- .bt_parameter_fitted_map(fit)
   attr(fit, "formula_scale") <- list()
-  .bt_fit_with_parameter_map(fit, map)
+  attr(fit, "parameter_map") <- map
+  fit
 }
 
 # The fit on the fitted scale of its predictors, and the quantity of 'selection'
@@ -5785,6 +5786,9 @@ parameter_transform_jacobian <- function(values, transform){
 
 .bt_validate_parameter_catalog <- function(catalog){
 
+  if(is.list(catalog) && !is.null(catalog[["schema_version"]])){
+    .bt_check_parameter_map_version(catalog[["schema_version"]], derived = TRUE)
+  }
   if(inherits(catalog, "BayesTools_parameter_catalog") && is.list(catalog) &&
      is.null(catalog[["predictor_scale"]])){
     .bt_parameter_selection_stop(paste0(
@@ -6039,6 +6043,9 @@ parameter_transform_jacobian <- function(values, transform){
 
 .bt_validate_parameter_selection <- function(selection, catalog = NULL){
 
+  if(is.list(selection) && !is.null(selection[["parameter_map_version"]])){
+    .bt_check_parameter_map_version(selection[["parameter_map_version"]], derived = TRUE)
+  }
   valid <- inherits(selection, "BayesTools_parameter_selection") &&
     is.list(selection) &&
     identical(

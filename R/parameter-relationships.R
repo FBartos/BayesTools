@@ -157,7 +157,8 @@ register_parameter_relationships <- function(object, relationships, provider){
     .bt_parameter_map_cache_store(target, .bt_parameter_map_cache(target))
   }
   if(!is_fit) return(target)
-  .bt_fit_with_parameter_map(object, target)
+  attr(object, "parameter_map") <- target
+  object
 }
 
 .bt_relationship_stop <- function(message){
