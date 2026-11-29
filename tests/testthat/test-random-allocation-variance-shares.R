@@ -231,6 +231,80 @@ test_that("shares and multipliers require one complete local simplex basis", {
   }
 })
 
+test_that("allocated SDs require a complete basis or their own monitored leaf", {
+
+  data <- expand.grid(level = factor(c("a", "b")), id = factor(1:3))
+  compiled <- JAGS_formula(~1 + diag(0 + level | id), "mu", data,
+    list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(id = random_block(contrasts = c(level = "independent")),
+      split = random_variance_allocation("split", "id", target = "sd_component",
+        scale = "mean_variance", sd = prior("gamma", list(2, 1)))))
+  term <- compiled$formula_design$random_effects[[1L]]
+  alloc <- term$sd_binding$allocations[[1L]]
+  sd_names <- term$sd_parameter_names
+  primary <- paste0(alloc$weight_name, "[", 1:2, "]")
+  gamma <- paste0(.JAGS_prior_dirichlet_eta_name(alloc$weight_name), "[", 1:2, "]")
+  weights <- rbind(c(.25, .75), c(.5, .5), c(.9, .1))
+  sd <- sqrt(2 * weights) * 1:3
+  draws <- cbind(mu_intercept = 0, 1:3, weights, 5 * weights, sd)
+  colnames(draws) <- c("mu_intercept", alloc$source$name, primary, gamma, sd_names)
+  for(basis in list(primary, gamma, primary[1L], gamma[2L], c(primary[1L], sd_names[2L]), sd_names)){
+    samples <- draws[, c("mu_intercept", alloc$source$name, basis), drop = FALSE]
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), compiled$prior_list,
+      list(mu = compiled$formula_design))
+    quantities <- parameter_catalog(fit)$quantities
+    estimates <- JAGS_estimates_table(fit, random_effects_summary = "full", return_samples = TRUE)
+    for(i in 1:2) for(quantity in c("sd", "var")){
+      name <- paste0(quantity, "(level[", letters[i], "])")
+      sel <- parameter_catalog_resolve(parameter_catalog(fit), name, "mu")
+      available <- all(primary %in% basis) || all(gamma %in% basis) || sd_names[i] %in% basis
+      expect_identical(sel$quantities$status, if(available) "sampled" else "unavailable")
+      column <- endsWith(colnames(estimates), name)
+      expect_equal(sum(column), as.integer(available))
+      if(available){
+        expected <- if(quantity == "sd") sd[, i] else sd[, i]^2
+        expect_equal(as.numeric(as.matrix(parameter_draws(fit, sel))), expected)
+        expect_equal(as.numeric(estimates[, column]), expected)
+      }else{
+        expect_error(parameter_draws(fit, sel), class = "BayesTools_refit_monitoring")
+      }
+    }
+    if(identical(basis, primary[1L])){
+      current <- parameter_map(fit)
+      saved <- current
+      saved$schema_version <- 24L
+      rows <- which(quantities$role %in% c("random_sd", "random_var") & quantities$owner_type == "random_block")
+      saved$quantities$status[rows] <- "sampled"
+      for(i in rows){
+        saved$quantities$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, saved$quantities[i, ]))
+      }
+      attr(fit, "parameter_map") <- saved
+      attr(fit, "fit_contract")$parameter_map_version <- 24L
+      expect_identical(parameter_map(fit)$quantities, current$quantities)
+      attr(fit, "parameter_map")$quantities$extraction_key[[rows[1L]]]$dependencies <- alloc$source$name
+      expect_error(parameter_map(fit), class = "BayesTools_refit_required")
+    }
+  }
+})
+
+test_that("a separately monitored allocated slope respects the requested predictor scale", {
+  case <- .variance_share_fit(prior("gamma", list(2, 1)))
+  design <- attr(case$fit, "formula_design")
+  scales <- attr(case$fit, "formula_scale")
+  sd_names <- design$mu$random_effects[[1L]]$sd_parameter_names
+  primary <- paste0(case$bound$weight_name, "[", 1:2, "]")
+  raw <- cbind(case$draws[, !colnames(case$draws) %in% primary, drop = FALSE], 1:3)
+  colnames(raw)[ncol(raw)] <- sd_names[2L]
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(raw)), case$priors, design, scales)
+  for(original in c(FALSE, TRUE)){
+    cat <- parameter_catalog(fit, transform_scaled = original)
+    s <- parameter_catalog_resolve(cat, "sd(x)", "mu")
+    expected <- if(original) (1:3) / stats::sd(c(2, 4, 6, 8)) else 1:3
+    expect_equal(as.numeric(as.matrix(parameter_draws(fit, s))), expected)
+    expect_identical(parameter_catalog_resolve(cat, "sd(intercept)", "mu")$quantities$status, "unavailable")
+  }
+})
+
 test_that("compact variance reporting follows the bound categorical cell or coefficient design", {
 
   dat <- expand.grid(level = factor(letters[1:3]), outcome = factor(LETTERS[1:2]),

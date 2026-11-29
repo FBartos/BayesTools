@@ -231,6 +231,34 @@ parameter_map_schema <- function(){
           expected$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, expected[i, , drop = FALSE]))
         }
       }
+      # Old allocated SDs used all observed primary weights and omitted Gamma
+      # auxiliaries and standalone SD leaves. Validate the entire saved row.
+      sd_rows <- which(native$owner_type == "random_block" & native$quantity %in% c("sd", "var"))
+      for(i in sd_rows){
+        if(identical(native[i, ], expected[i, ])) next
+        key <- expected$extraction_key[[i]]
+        term <- .bt_parameter_catalog_find_random_term(fit, key)
+        allocations <- term$sd_binding$allocations
+        if(!length(allocations)) refuse()
+        allocation <- allocations[[1L]]
+        if(!identical(allocation$target, "sd_component") || !identical(allocation$scale, "mean_variance") ||
+           !identical(allocation$source$shape, "scalar")) refuse()
+        key$observed_sd_scale <- NULL
+        sources <- unlist(lapply(allocations, .bt_parameter_catalog_allocation_names), use.names = FALSE)
+        key$dependencies <- .bt_parameter_catalog_coordinates(map$coordinates, sources)
+        if(!.bt_parameter_catalog_random_sd_is_direct(term, key$formula_parameter, scales)){
+          key$dependencies <- union(key$dependencies, .bt_parameter_catalog_random_correlation_sources(map$coordinates, term))
+        }
+        state <- if(any(vapply(allocations, .bt_parameter_catalog_allocation_source_missing, logical(1), map$coordinates))){
+          list(status = "unavailable", fixed_value = NA_real_)
+        }else{
+          .bt_parameter_catalog_random_status(key, map$coordinates, priors, designs, scales)
+        }
+        expected$extraction_key[[i]] <- key
+        expected$status[i] <- state$status
+        expected$fixed_value[i] <- state$fixed_value
+        expected$support[i] <- list(.bt_parameter_catalog_quantity_support(fit, expected[i, , drop = FALSE]))
+      }
       allocation_ids <- native$quantity_id[native$owner_type == "variance_allocation"]
       reported <- catalog$relationships$consumer_id[catalog$relationships$consumer_type == "quantity"]
       added <- !catalog$quantities$quantity_id %in% native$quantity_id

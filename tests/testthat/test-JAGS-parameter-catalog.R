@@ -2739,6 +2739,13 @@ test_that("allocation quantities with inclusion gates or point scales declare th
     gates <- unlist(lapply(design$random_allocations,
                            .bt_random_effect_summary_allocation_gate_names))
     columns <- unique(c("mu_intercept", JAGS_to_monitor(result$prior_list), gates))
+    # A JAGS monitor for a Dirichlet vector produces K indexed draw columns.
+    for(node in names(Filter(is.prior.simplex, result$prior_list))){
+      suffix <- paste0("[", seq_len(result$prior_list[[node]]$parameters$K), "]")
+      for(vector in intersect(c(node, .JAGS_prior_dirichlet_eta_name(node)), columns)){
+        columns <- c(setdiff(columns, vector), paste0(vector, suffix))
+      }
+    }
     .prior_monitor_test_fit(result, columns[!columns %in% sd_names])
   }
   split <- function(inclusion = NULL, sd = gamma_scale, ...){

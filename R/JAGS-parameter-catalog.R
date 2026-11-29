@@ -3791,6 +3791,17 @@ parameter_transform_jacobian <- function(values, transform){
   ))
 }
 
+# Select the declared primary simplex or its complete Gamma representation.
+.bt_parameter_catalog_allocation_weights <- function(allocation, prior_list, monitored){
+  nodes <- unique(c(allocation$weight_name,
+    unlist(lapply(allocation$parent_factors, `[[`, "weight_name"), use.names = FALSE)))
+  stats::setNames(lapply(nodes, function(node){
+    suffix <- paste0("[", seq_len(prior_list[[node]]$parameters$K), "]")
+    primary <- paste0(node, suffix)
+    if(all(primary %in% monitored)) primary else paste0(.JAGS_prior_dirichlet_eta_name(node), suffix)
+  }), nodes)
+}
+
 .bt_parameter_catalog_allocation_scale_names <- function(allocation){
 
   if(is.null(allocation) || !is.list(allocation$source) ||
@@ -3993,7 +4004,7 @@ parameter_transform_jacobian <- function(values, transform){
       ),
       metadata[names(metadata) %in% c(
         "prior_name", "allocation_label", "parent_allocation", "index",
-        "unit_dimension", "standard_quantity"
+        "unit_dimension", "standard_quantity", "observed_sd_scale"
       )]
     )
     label_parts <- .bt_label_parts(
@@ -4201,22 +4212,13 @@ parameter_transform_jacobian <- function(values, transform){
       weight_metadata$standard_quantity <- random_allocation_standard_quantity(allocation, random_term)
       source <- allocation$source
       required <- unique(c(allocation_gate_names, if(!isTRUE(source$positive)) source$name))
-      weight_nodes <- unique(c(allocation$weight_name,
-        unlist(lapply(allocation$parent_factors, `[[`, "weight_name"), use.names = FALSE)))
-      # Either all fitted simplex coordinates or all Gamma auxiliaries suffice.
       monitored <- coordinates$coordinate_name[coordinates$monitor_status != "unavailable"]
-      for(weight_node in weight_nodes){
-        suffix <- paste0("[", seq_len(prior_list[[weight_node]]$parameters$K), "]")
-        primary <- paste0(weight_node, suffix)
-        weight_coordinates <- if(all(primary %in% monitored)) primary else
-          paste0(.JAGS_prior_dirichlet_eta_name(weight_node), suffix)
-        required <- c(required, weight_coordinates)
-        if(identical(weight_node, allocation$weight_name)){
-          missing_weight_sources <- !all(weight_coordinates %in% monitored)
-          if(!identical(weight_coordinates, primary)){
-            dependencies <- .bt_parameter_catalog_coordinates(coordinates, c(weight_coordinates, allocation_gate_names))
-          }
-        }
+      bases <- .bt_parameter_catalog_allocation_weights(allocation, prior_list, monitored)
+      required <- c(required, unlist(bases, use.names = FALSE))
+      local <- bases[[allocation$weight_name]]
+      missing_weight_sources <- !all(local %in% monitored)
+      if(!all(.bt_parameter_coordinates_base(local) == allocation$weight_name)){
+        dependencies <- .bt_parameter_catalog_coordinates(coordinates, c(local, allocation_gate_names))
       }
       share_dependencies <- .bt_parameter_catalog_coordinates(coordinates, required)
       missing_share_sources <- !all(required %in% monitored) ||
@@ -4414,6 +4416,18 @@ parameter_transform_jacobian <- function(values, transform){
             .bt_parameter_catalog_allocation_names
           ), use.names = FALSE)
         )
+        # Allocated level SDs can also be recovered from separately monitored leaves.
+        allocation <- if(allocation_sd) random_term$sd_binding$allocations[[1L]]
+        component_sd <- identical(allocation$target, "sd_component") &&
+          identical(allocation$scale, "mean_variance") && identical(allocation$source$shape, "scalar")
+        if(component_sd){
+          monitored <- coordinates$coordinate_name[coordinates$monitor_status != "unavailable"]
+          bases <- .bt_parameter_catalog_allocation_weights(allocation, prior_list, monitored)
+          required <- c(allocation$source$name, .bt_random_effect_summary_allocation_gate_names(allocation),
+                        unlist(bases, use.names = FALSE))
+          allocation_source_missing <- !all(required %in% monitored)
+          allocation_dependencies <- union(allocation_dependencies, intersect(required, monitored))
+        }
         correlation_source_dependencies <-
           .bt_parameter_catalog_random_correlation_sources(
             coordinates,
@@ -4424,7 +4438,7 @@ parameter_transform_jacobian <- function(values, transform){
         # evaluator reads: it is a one-to-one transform of its coordinate when
         # it is a pure rescaling of it (see .random_sd_original_scale_laws()),
         # and a composite otherwise.
-        rescaling <- if(!direct_sd && !allocation_sd){
+        rescaling <- if(!direct_sd && (!allocation_sd || (component_sd && allocation_source_missing))){
           .random_sd_original_scale_laws(
             parameter_scale = formula_scale[[parameter]],
             prefix = parameter,
@@ -4474,7 +4488,28 @@ parameter_transform_jacobian <- function(values, transform){
             coordinates,
             sd_names[i]
           )
-          rescaled <- length(source_coordinate) == 1L &&
+          sd_metadata <- c(term_metadata, list(index = i), unit_metadata)
+          unavailable <- allocation_source_missing
+          if(component_sd && allocation_source_missing){
+            if(sd_names[i] %in% monitored && (direct_sd || sd_names[i] %in% names(rescaling))){
+              dependencies <- sd_names[i]
+              sd_metadata$observed_sd_scale <- if(direct_sd) 1 else unname(rescaling[[sd_names[i]]])
+              unavailable <- FALSE
+            }else if(all(sd_names %in% monitored)){
+              dependencies <- unique(c(sd_names, correlation_source_dependencies))
+              unavailable <- FALSE
+              if(.bt_random_effect_summary_requires_correlation(random_term)){
+                if(identical(random_term$correlation$type, "lkj")){
+                  L <- .bt_random_effect_cholesky_names(random_term, random_term$n_columns)
+                  primitives <- .bt_random_effect_lkj_primitive_names(random_term, random_term$n_columns)
+                  unavailable <- !all(primitives %in% dependencies) && !all(L[lower.tri(L, diag = TRUE)] %in% dependencies)
+                }else{
+                  unavailable <- !length(correlation_source_dependencies)
+                }
+              }
+            }
+          }
+          rescaled <- !allocation_sd && length(source_coordinate) == 1L &&
             sd_names[i] %in% names(rescaling)
           source_type <- if(direct_source){
             "identity"
@@ -4511,7 +4546,7 @@ parameter_transform_jacobian <- function(values, transform){
             parameter = parameter,
             evaluator = "sd",
             dependencies = dependencies,
-            metadata = c(term_metadata, list(index = i), unit_metadata),
+            metadata = sd_metadata,
             block = block,
             term = block,
             component = components[i],
@@ -4528,7 +4563,7 @@ parameter_transform_jacobian <- function(values, transform){
             source_scale = source_scale,
             allocation_derived = allocation_derived,
             status_source = status_source,
-            unavailable = allocation_source_missing
+            unavailable = unavailable
           )
           var_name <- .bt_random_effect_summary_name(
             parameter = parameter,
@@ -4541,7 +4576,7 @@ parameter_transform_jacobian <- function(values, transform){
             parameter = parameter,
             evaluator = "sd_variance",
             dependencies = dependencies,
-            metadata = c(term_metadata, list(index = i), unit_metadata),
+            metadata = sd_metadata,
             block = block,
             term = block,
             component = components[i],
@@ -4580,7 +4615,7 @@ parameter_transform_jacobian <- function(values, transform){
             },
             allocation_derived = allocation_derived,
             status_source = status_source,
-            unavailable = allocation_source_missing
+            unavailable = unavailable
           )
         }
       }
@@ -6213,6 +6248,16 @@ parameter_transform_jacobian <- function(values, transform){
     }
     return(if(identical(evaluator, "allocation_var")) values^2 else values)
   }else if(evaluator %in% c("sd", "sd_variance")){
+    if(!is.null(key$observed_sd_scale)){
+      leaf <- unique(random_term$sd_parameter_names)[[key$index]]
+      if(!identical(key$dependencies, leaf) || !is.numeric(key$observed_sd_scale) ||
+         length(key$observed_sd_scale) != 1L || !is.finite(key$observed_sd_scale) || key$observed_sd_scale <= 0){
+        .bt_stop_refit_required("The selected SD has an invalid monitored-coordinate declaration. Rebuild the parameter map from the fitted model.")
+      }
+      values <- model_samples[, leaf]
+      if(transform_scaled) values <- values * key$observed_sd_scale
+      return(if(identical(evaluator, "sd_variance")) values^2 else values)
+    }
     summary <- .bt_random_effect_summary_sd_samples(
       random_term = random_term,
       model_samples = model_samples,
