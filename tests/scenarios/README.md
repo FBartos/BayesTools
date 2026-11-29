@@ -47,6 +47,45 @@ The `regularized-priors`
 certification case checks the normalized Stan densities, cross-engine agreement,
 and the ridge results against independent numerical integration.
 
+### Random slopes on fitted and original scales
+
+Run `test_scenarios(filter = "^random-slope-scales$")` or step through
+[`test-random-slope-scales.R`](test-random-slope-scales.R) in order. The six
+sections use `lme4::sleepstudy` and keep the response in standard-deviation
+units throughout.
+
+1. A random slope for Days with no random intercept.
+2. A correlated random intercept and Days slope.
+3. A diagonal random intercept and Days slope.
+4. An unstructured random intercept and two numeric slopes. Fit with Days and
+   Late raw, with Days standardized, and with both predictors standardized.
+5. A diagonal block with a numeric Days slope and a late-phase factor effect.
+6. A diagonal intercept and slope with a common SD allocated across them.
+
+The other sections fit Days raw and standardized. Each figure compares the
+posterior means and 95% intervals with lme4 maximum-likelihood estimates on
+the original predictor units. Read each `*-details` table for both coefficient
+scales, fixed-effect standard errors, random-effect SDs, variances and
+correlations, and conditional random contributions at three observed rows.
+For those contributions, `lme4_se` is the conditional SD at the fitted ML
+parameters. The BayesTools intervals and SDs also integrate uncertainty in
+the model parameters. An `NA` in `lme4_se` means that comparison has
+only an ML point estimate.
+
+Read the scaled fit against the lme4 fit on the same centered columns. In a
+diagonal model, centering induces a correlation when the covariance is
+expressed in original units. The scenario calculates this correlation from
+the fitted variance draws and the change of units. In the slope-only model,
+centering changes the zero of the subject's random contribution. The
+original-unit slope is still available, and the row-level contributions use
+the complete fitted design.
+The prior widths are specified on each fitted design. The `*-scale-replay`
+tables check the draw-by-draw scale conversion and the prior-density Jacobian
+for selected numeric, factor, and allocation-derived SDs and variances.
+`log_prior_error` is `NA` where a mixed posterior has no attached scalar
+prior density. `partial-scale-lkj-prior` compares the fitted correlation's
+prior ordinate with the analytic three-dimensional LKJ marginal.
+
 Minimal scenario:
 
 ```r
