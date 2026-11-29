@@ -1,6 +1,7 @@
 # development version
 ### Breaking changes
 - Rebuild previously saved parameter catalogs and selections from the fitted object to record the predictor scale
+- Recreate saved ordered mixed posteriors with a Bernoulli total from the fitted models to recover their component and atom probabilities
 - The fitted parameter map uses schema 23 and can read complete pre-R2 schema 22 fits
 - BayesTools requires JAGS 5.0.0 or later and rjags 5-5 or later. Thanks to [Matt Denwood](https://github.com/FBartos/BayesTools/pull/87) for the patch to obtain JAGS compiler flags directly from rjags, and to [Martyn Plummer](https://github.com/FBartos/RoBMA/pull/80) for the JAGS 5 C++ API guidance applied to the native module.
 - `JAGS_fit()` returns a `BayesTools_fit` with coda methods on success and the error condition if initial fitting fails. Use `JAGS_extend()` to continue a fit

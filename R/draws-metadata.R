@@ -381,7 +381,12 @@
 .bt_meta_get <- function(x, field){
 
   .bt_meta_check_field(field)
-  value <- .bt_meta_current_container(x)[[field]]
+  meta <- .bt_meta_current_container(x)
+  if(identical(field, "atoms") && !is.null(meta$ordered_source)){
+    .bt_validate_once("draw_metadata_ordered_source", meta$ordered_source,
+      function() .bt_meta_validate("ordered_source", meta$ordered_source))
+  }
+  value <- meta[[field]]
   if(!is.null(value) && field %in% c("formula_state", "ordered_source", "prior_context", "measure_unavailable", "model_probabilities")){
     .bt_validate_once(paste0("draw_metadata_", field), value, function() .bt_meta_validate(field, value))
   }

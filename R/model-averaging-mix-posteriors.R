@@ -34,6 +34,12 @@
 #' event, including a Bernoulli total, retains every state. A compound event
 #' must be applied once to full aligned sources; separately conditioned ordered
 #' parameters cannot be combined as joint draws by this function.
+#' For an ordered term with a Bernoulli total or total component, the fitted
+#' draws satisfying the condition determine the atom probabilities within each
+#' model. The model average keeps these probabilities even when no display
+#' draws come from a contributing model. Recreate previously saved mixed
+#' posteriors of these terms from the fitted models if the required
+#' source information is missing.
 #'
 #' Positive model declarations remain active when their visible probability
 #' rounds to zero. Numeric mixed draws remain usable. A prior law or atom law
@@ -871,9 +877,11 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       .bt_ordered_source_model(priors[[i]],parameter,if(inherits(fits[[i]],"BayesTools_fit")) fits[[i]])
     })
     source_samples <- vector("list", length(priors))
+    finite_states <- .bt_ordered_has_discrete_total(source_models)
+    population <- vector("list", length(priors))
 
     sample_counts <- .posterior_mixture_sample_counts(post_probs, n_samples)
-    for(i in seq_along(fits)[sample_counts > 0]){
+    for(i in which(sample_counts > 0 | (finite_states & is.finite(posterior_pair$logs)))){
 
       if(inherits(fits[[i]], "null_model")){
         model_samples <- matrix()
@@ -889,6 +897,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       }
 
       eligible <- if(is.null(ordered_condition)) seq_len(nrow(model_samples)) else ordered_condition$eligible[[i]]
+      if(finite_states) population[[i]] <- .bt_ordered_atom_population_rows(source_models[[i]], model_samples, eligible)
+      if(sample_counts[[i]] == 0L) next
       temp_ind <- eligible[sample(length(eligible),sample_counts[i],replace=TRUE)]
       if(.mix_posteriors_ordered_total_has_indicator(priors[[i]]) && !indicator_name %in% colnames(model_samples)){
         .mix_posteriors_stop_missing_total_indicator(parameter,indicator_name)
@@ -932,9 +942,17 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     colnames(samples) <- .bt_label_prior_column_names(parameter, ordered_prior)
     samples <- .bt_meta_set(samples, "draw_index", draw_index)
     samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-    samples <- .bt_meta_set(samples, "ordered_source",
-      .bt_ordered_source_new(parameter, source_models, source_samples, model_component, draw_index,
-        posterior_pair = posterior_pair))
+    source <- .bt_ordered_source_new(parameter, source_models, source_samples, model_component, draw_index,
+      posterior_pair = posterior_pair)
+    if(finite_states){
+      counts <- lapply(population, `[[`, "counts")
+      models <- rep(seq_along(priors), lengths(counts))
+      full <- .bt_ordered_source_new(parameter, source_models, lapply(population, `[[`, "rows"),
+                                      models, seq_along(models), posterior_pair)
+      source$atom_population <- list(primitives = full$primitives, model = models,
+                                      counts = unlist(counts, use.names = FALSE))
+    }
+    samples <- .bt_meta_set(samples, "ordered_source", source)
     attr(samples, "parameter")  <- parameter
     attr(samples, "prior_list") <- priors
     if(any(!is.na(total_indicator))){

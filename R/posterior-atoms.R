@@ -203,6 +203,13 @@ posterior_atoms_free <- function(x){
     if(anyDuplicated(group)){
       locations <- locations[!duplicated(group), , drop = FALSE]
       mass <- vapply(split(mass, group), sum, numeric(1), USE.NAMES = FALSE)
+      if(ncol(locations) == 1L){
+        # Preserve the ordering of coalesced scalar tables used by
+        # posterior_atom_attribute() and scalar marginals.
+        index <- order(locations[, 1L])
+        locations <- locations[index, , drop = FALSE]
+        mass <- mass[index]
+      }
     }
   }
   if(!is.null(component_probabilities)){

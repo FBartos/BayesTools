@@ -34,8 +34,11 @@
 #' prior densities when \code{transform_scaled = TRUE}. Defaults to 10000.
 #' @inheritParams ensemble_inference
 #'
-#' @return \code{as_mix_posteriors} returns a named list of mixed posterior
-#' distributions (either a vector of matrix).
+#' @return \code{as_mixed_posteriors} returns a named list of mixed posterior
+#' distributions (vectors or matrices). For an ordered term with a Bernoulli
+#' total or total component, its fitted states determine the atom masses of
+#' each selected increment or level. Recreate older mixed posteriors from
+#' the fitted model if the source information is missing.
 #'
 #' @seealso [mix_posteriors]
 #'

@@ -100,6 +100,12 @@ fitted source specifications. A parameterized total without an inclusion
 event, including a Bernoulli total, retains every state. A compound event
 must be applied once to full aligned sources; separately conditioned ordered
 parameters cannot be combined as joint draws by this function.
+For an ordered term with a Bernoulli total or total component, the fitted
+draws satisfying the condition determine the atom probabilities within each
+model. The model average keeps these probabilities even when no display
+draws come from a contributing model. Recreate previously saved mixed
+posteriors of these terms from the fitted models if the required
+source information is missing.
 
 Positive model declarations remain active when their visible probability
 rounds to zero. Numeric mixed draws remain usable. A prior law or atom law

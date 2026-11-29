@@ -1232,6 +1232,15 @@ dependence between coefficients. In a model ensemble, use each fitted model's
 eligible draws for its conditional atom masses, then apply the model's
 posterior probability. A change in the number of display draws leaves those
 probabilities intact. A draw outside the declared states stops.
+For ordered Bernoulli totals, use the ordered tensor projection to certify
+each increment, factor level and joint tuple. Store each represented model's
+complete eligible within-model frequencies, including the states of a
+positive-probability model that contributes no display draw. The model
+average can retain one primitive row per distinct component and tuple of
+structural total locations; free share values do not determine atom status.
+Subsetting a single fit conditions the empirical frequencies on the retained
+rows. A saved ordered ensemble without the relevant state population must be
+recreated from its fitted models.
 An atom table has one row per distinct joint location. Sum contributions
 from different branches at the same location and retain their separate
 component probabilities. Compare coordinates at full numeric precision.
