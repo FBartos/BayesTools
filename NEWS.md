@@ -1,4 +1,4 @@
-# development version
+# version 0.5.0
 ### Breaking changes
 - Rebuild previously saved parameter catalogs and selections from the fitted object to record the predictor scale
 - Recreate saved ordered mixed posteriors with a Bernoulli total from the fitted models to recover their component and atom probabilities
