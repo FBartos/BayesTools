@@ -51,11 +51,12 @@ are \code{"positive"} (blue), \code{"negative"} (red), \code{"included"} (black)
 
 \item{legend}{Whether to show a legend for visible states.}
 
-\item{legend_position}{Place the legend outside the panel at \code{"bottom"} or
-\code{"top"}.}
+\item{legend_position}{Place the legend in one row at \code{"bottom"} or \code{"top"},
+or in one column at \code{"left"} or \code{"right"}.}
 
 \item{state_labels}{Named character vector of optional legend labels keyed
-by state. Custom states use their keys as labels by default.}
+by state. Use \code{NA_character_} to omit an entry from the legend. Custom
+states use their keys as labels by default.}
 }
 \value{
 With \code{plot_type = "base"}, draws a plot and returns \code{NULL}
