@@ -1,10 +1,8 @@
 name: R-CMD-check
 
-# Pushes and pull requests check the CI platforms; post-merge.yaml and
-# release-check.yaml call this workflow for further R versions and platforms.
+# Pull requests check the CI platforms. release-check.yaml calls this workflow
+# for further R versions and platforms.
 on:
-  push:
-    branches: [master, development]
   pull_request:
     branches: [master, development]
   workflow_dispatch:
