@@ -3,8 +3,6 @@ name: R-unit-tests
 # Runs the full developer profile (`all`). post-merge.yaml calls this workflow
 # for the macOS runners.
 on:
-  push:
-    branches: [master, development]
   pull_request:
     branches: [master, development]
   workflow_dispatch:
