@@ -18,7 +18,7 @@ models. Each row uses colour to show the supplied state of each model."><meta na
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9027</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.4.0.9028</span>
       </span>
     </div>
 
@@ -141,13 +141,14 @@ are <code>"positive"</code> (blue), <code>"negative"</code> (red), <code>"includ
 
 
 <dt id="arg-legend-position">legend_position<a class="anchor" aria-label="anchor" href="#arg-legend-position"></a></dt>
-<dd><p>Place the legend outside the panel at <code>"bottom"</code> or
-<code>"top"</code>.</p></dd>
+<dd><p>Place the legend in one row at <code>"bottom"</code> or <code>"top"</code>,
+or in one column at <code>"left"</code> or <code>"right"</code>.</p></dd>
 
 
 <dt id="arg-state-labels">state_labels<a class="anchor" aria-label="anchor" href="#arg-state-labels"></a></dt>
 <dd><p>Named character vector of optional legend labels keyed
-by state. Custom states use their keys as labels by default.</p></dd>
+by state. Use <code>NA_character_</code> to omit an entry from the legend. Custom
+states use their keys as labels by default.</p></dd>
 
 </dl></div>
     <div id="value">
