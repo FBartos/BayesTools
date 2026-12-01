@@ -1148,7 +1148,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 
 # The fitted coordinates of the Dirichlet weights 'weight_names': the
 # monitored simplex, or else its Gamma representation (as the catalog
-# selects them, .bt_parameter_catalog_allocation_weights()).
+# selects them, .bt_parameter_catalog_allocation_weights()); none for a
+# weight node with neither available (its states then read no weights).
 .bt_parameter_gate_plan_weight_columns <- function(fit, weight_names){
 
   if(length(weight_names) == 0L){
@@ -1161,7 +1162,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   unlist(lapply(weight_names, function(node){
     suffix <- paste0("[", seq_len(prior_list[[node]]$parameters$K), "]")
     primary <- paste0(node, suffix)
-    if(all(primary %in% monitored)) primary else paste0(.JAGS_prior_dirichlet_eta_name(node), suffix)
+    eta <- paste0(.JAGS_prior_dirichlet_eta_name(node), suffix)
+    if(all(primary %in% monitored)) primary else if(all(eta %in% monitored)) eta else character()
   }), use.names = FALSE)
 }
 
