@@ -1877,7 +1877,9 @@ parameter_prior_density.BayesTools_fit <- function(
 # original-scale SD of a scaled block that is a pure rescaling c of the fitted
 # SD is c T times the same multiplier: c is folded into the multiplier (the
 # point 1 becomes c, a share sqrt(k S) becomes sqrt(c^2 k S); 0 stays 0), so
-# the atoms, hull, range and route are those of the rescaled product.
+# the atoms, hull, range and route are those of the rescaled product. The
+# nested plotting grid is instead built on the fitted scale and mapped once by
+# c, so it is the fitted grid in the new units.
 .bt_parameter_prior_density_random_component_sd <- function(
     object, key, n_grid, tail_prob, conditional = FALSE, square = FALSE,
     atoms_only = FALSE){
@@ -1918,7 +1920,7 @@ parameter_prior_density.BayesTools_fit <- function(
   if(length(weighted) > 1L){
     return(.bt_parameter_prior_density_nested_component_sd(
       chain, prior_list, 1 - active_probability, n_grid, tail_prob, square,
-      atoms_only = atoms_only, key = key
+      atoms_only = atoms_only
     ))
   }
 
@@ -2118,10 +2120,11 @@ parameter_prior_density.BayesTools_fit <- function(
 # The locations of the atoms of the product grid below: the atom at zero with
 # probability 'zero', the atoms of the scale prior for a term without shares,
 # and for a term with shares only the atom at zero of the scale prior (a share
-# is continuous and positive). The square of each for a variance. NULL when a
-# leaf of the scale prior has no structural density.
+# is continuous and positive), times the grid's 'scale'. The square of each for
+# a variance. NULL when a leaf of the scale prior has no structural density.
 .bt_parameter_prior_density_share_product_atoms <- function(source_prior, terms,
-                                                            zero, square){
+                                                            zero, square,
+                                                            scale = 1){
 
   leaves <- .prior_allocation_source_leaves(source_prior)
   if(is.null(leaves)){
@@ -2136,6 +2139,9 @@ parameter_prior_density.BayesTools_fit <- function(
     locations <- c(locations, if(length(term$shares) == 0L) points else
       points[points == 0])
   }
+  if(scale != 1 && length(locations) > 0L){
+    locations <- scale * locations
+  }
   if(isTRUE(square)){
     locations <- locations^2
   }
@@ -2149,18 +2155,23 @@ parameter_prior_density.BayesTools_fit <- function(
 # exact atom at zero. A product of two or more independent square-root shares
 # has no one-dimensional route, so its product of density grids is a plotting
 # density; the 'provenance_unavailable' attribute names 'what' as the reason,
-# which ordinates report and point hypotheses refuse with.
+# which ordinates report and point hypotheses refuse with. A 'scale' c other
+# than 1 changes the units of the finished SD grid once (x -> c x, density / c,
+# atoms c x), composed with the square for a variance: the grid of c times the
+# product is the product's grid mapped exactly, which a grid built with c in a
+# share is not.
 .bt_parameter_prior_density_share_product_grid <- function(source_prior, terms,
                                                            zero, n_grid,
                                                            tail_prob, square,
                                                            what,
-                                                           atoms_only = FALSE){
+                                                           atoms_only = FALSE,
+                                                           scale = 1){
 
   positive <- Filter(function(term) term$weight > 0, terms)
   terms <- if(length(positive) > 0L) positive else terms[1L]
   if(isTRUE(atoms_only)){
     return(.bt_parameter_prior_density_share_product_atoms(
-      source_prior, terms, zero, square
+      source_prior, terms, zero, square, scale = scale
     ))
   }
   dists <- lapply(terms, function(term){
@@ -2183,8 +2194,11 @@ parameter_prior_density.BayesTools_fit <- function(
       warn = TRUE
     )
   }
+  # x -> exp(a) x^b: the square (c x)^2 has a = 2 log(c), b = 2
   if(isTRUE(square)){
-    dist <- .prior_linear_density_transform(dist, "exp_lin", list(a = 0, b = 2))
+    dist <- .prior_linear_density_transform(dist, "exp_lin", list(a = 2 * log(scale), b = 2))
+  }else if(scale != 1){
+    dist <- .prior_linear_density_transform(dist, "exp_lin", list(a = log(scale), b = 1))
   }
   attr(dist, "provenance_unavailable") <- paste0(
     "The prior density of ", what, " of a nested variance allocation ",
@@ -2197,12 +2211,12 @@ parameter_prior_density.BayesTools_fit <- function(
 # Component SD of a nested allocation: the scale prior times two or more
 # independent square-root shares has no one-dimensional route; its product of
 # density grids (with the exact gate atom at zero) is a plotting density. The
-# chain's scale c enters once, as c^2 in the scale of its first share.
+# grid is built on the fitted scale and the chain's scale c changes its units
+# once (.bt_parameter_prior_density_share_product_grid()).
 .bt_parameter_prior_density_nested_component_sd <- function(chain, prior_list,
                                                             zero, n_grid,
                                                             tail_prob, square,
-                                                            atoms_only = FALSE,
-                                                            key = NULL){
+                                                            atoms_only = FALSE){
 
   shares <- list()
   for(factor in chain$factors){
@@ -2212,14 +2226,6 @@ parameter_prior_density.BayesTools_fit <- function(
     share <- .bt_parameter_prior_density_factor_share(factor, prior_list)
     if(is.null(share)){
       return(NULL)
-    }
-    if(length(shares) == 0L && !identical(chain$scale, 1)){
-      share$scale <- .bt_parameter_prior_density_chain_scale_square(
-        share$scale * chain$scale^2, chain, key, atoms_only = atoms_only
-      )
-      if(is.null(share$scale)){
-        return(NULL)
-      }
     }
     shares[[length(shares) + 1L]] <- share
   }
@@ -2231,7 +2237,8 @@ parameter_prior_density.BayesTools_fit <- function(
     tail_prob    = tail_prob,
     square       = square,
     what         = "an SD component",
-    atoms_only   = atoms_only
+    atoms_only   = atoms_only,
+    scale        = chain$scale
   )
 }
 

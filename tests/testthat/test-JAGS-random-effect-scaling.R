@@ -4751,20 +4751,70 @@ test_that("a rescaling whose square leaves the double range refuses the original
   refused(fit, 1e-160)
 })
 
-test_that("the nested allocation SD keeps its plotting route, rescaled, with its atom at zero", {
+test_that("the nested allocation SD keeps its plotting grid, mapped exactly by the scale, with its atom at zero", {
 
   spec <- alloc_scale_variants()$nested_gated
   setup <- spec$setup()
+  n_grid <- .prior_linear_density_default_grid()
+  tail_prob <- .prior_linear_density_tail_prob()
+  # the fitted-scale grid from the shares directly: T ~ Gamma(2, 2) times
+  # sqrt(W1) (parent 'tot', total-variance, component g: W1 ~ Beta(1.5, 2.5))
+  # times sqrt(2 W2) (child 'gc', mean-variance over 2 columns, slope x:
+  # W2 ~ Beta(2, 1)), with the atom at zero of the parent gate g ~ Beta(3, 2)
+  shares <- list(
+    .prior_allocation_share(alpha = 1.5, beta = 2.5, scale = 1, weight = 1),
+    .prior_allocation_share(alpha = 2, beta = 1, scale = 2, weight = 1))
+  fitted_grid <- function(variance, conditional){
+    dist <- .bt_parameter_prior_density_share_product_dist(alloc_scale_sd_prior(), shares, n_grid, tail_prob)
+    zero <- if(conditional) 0 else 1 - 3 / (3 + 2)
+    if(zero > 0){
+      dist <- .prior_linear_density_normalize(.prior_linear_density_mix(
+        list(.prior_linear_density_point(0), dist), c(zero, 1 - zero),
+        dx = .prior_linear_density_dx(dist), n_grid = n_grid), warn = TRUE)
+    }
+    if(variance){
+      dist <- .prior_linear_density_transform(dist, "exp_lin", list(a = 0, b = 2))
+    }
+    dist
+  }
+  route_only <- function(density){
+    expect_match(attr(density, "provenance_unavailable"), "of an SD component of a nested variance allocation",
+      fixed = TRUE)
+    attr(density, "provenance_unavailable") <- NULL
+    attr(density, "parameter_prior_density") <- NULL
+    density
+  }
+
   for(name in c("(mu) g: sd(x)", "(mu) g: var(x)")){
-    factor <- spec$rescaled[[1L]]^if(grepl("var", name, fixed = TRUE)) 2 else 1
-    original <- parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, name))
-    fitted <- parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, name, FALSE))
-    expect_false(is.null(attr(original, "provenance_unavailable")))
-    expect_identical(original$points, fitted$points)
-    expect_identical(original$points$x, 0)
-    expect_lt(max(abs(range(original$density$x) - factor * range(fitted$density$x))),
-      1e-12 * factor * max(fitted$density$x))
-    expect_identical(original$density$mass, fitted$density$mass)
+    variance <- grepl("var", name, fixed = TRUE)
+    factor <- spec$rescaled[[1L]]^if(variance) 2 else 1
+    for(conditional in c(FALSE, TRUE)){
+      info <- paste(name, if(conditional) "conditional")
+      original <- alloc_scale_density(setup$fit, name, conditional = conditional)
+      fitted <- alloc_scale_density(setup$fit, name, original = FALSE, conditional = conditional)
+      # the fitted scale is the grid of the shares, unchanged by the scale
+      expect_identical(route_only(fitted), fitted_grid(variance, conditional), info = info)
+      # the original scale is that grid in the units of c: x -> c x, density / c
+      expect_identical(length(original$density$x), length(fitted$density$x), info = info)
+      expect_lt(max(abs(original$density$x - factor * fitted$density$x)),
+        1e-12 * factor * max(fitted$density$x), label = info)
+      expect_lt(max(abs(original$density$y - fitted$density$y / factor)),
+        1e-12 * max(fitted$density$y) / factor, label = info)
+      expect_identical(original$density$mass, fitted$density$mass, info = info)
+      expect_identical(alloc_scale_points(original)$x, factor * alloc_scale_points(fitted)$x, info = info)
+      expect_identical(alloc_scale_points(original)$p, alloc_scale_points(fitted)$p, info = info)
+      expect_identical(alloc_scale_points(original)$x, if(conditional) numeric() else 0, info = info)
+      # still a plotting density: ordinates are unknown with the reason recorded
+      route_only(original)
+      ordinate <- prior_density_ordinate(original, factor * 0.3)
+      expect_identical(ordinate$behavior, "unknown", info = info)
+      expect_false(ordinate$exact, info = info)
+    }
+    # the atoms of the support route are those of the grid
+    selection <- alloc_scale_selection(setup$fit, name)
+    atoms <- .bt_parameter_prior_density_random_component_sd(.bt_parameter_selection_fit(setup$fit, selection),
+      alloc_scale_key(setup$fit, name), n_grid, tail_prob, square = variance, atoms_only = TRUE)
+    expect_identical(atoms, alloc_scale_points(alloc_scale_density(setup$fit, name))$x, info = name)
   }
 })
 

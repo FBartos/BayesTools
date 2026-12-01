@@ -1030,7 +1030,8 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   of the fitted SD rescaled by that scale. Its prior law is the allocation
   product with the scale folded into the multiplier (the point 1 becomes `c`,
   a share `sqrt(k S)` becomes `sqrt(c^2 k S)`, and a nested chain's plotting
-  grid carries `c^2` in one share); a `c^2` outside the normal double range is
+  grid is the fitted grid mapped once by `c`: `x -> c x`, density `/ c`,
+  atoms `c x`); a `c^2` outside the normal double range is
   refused (`numerical_scale_unavailable`). Composite keys of maps stored
   without this scale keep their composite behaviour.
 - Square brackets after a factor term always hold a level label, or a cell of
