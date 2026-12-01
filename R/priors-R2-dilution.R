@@ -269,12 +269,21 @@
 # order). A block is residualized on the compulsory directions (projected
 # twice, which keeps the residual orthogonal to working precision), and the
 # singular values d of its residual have three outcomes: d > u(k_t) A_t is a
-# kept direction (kappa_t = 1 / min(kept d)), d <= u(k_t) is absorbed by the
-# compulsory terms (dropped: the reduced residual subspace of a partly
-# absorbed block), and a value in between is unresolved: whether the term
-# has that direction outside the compulsory terms is not determined at
-# working precision, and the configurations that stack the block with
-# another one are undetermined (.bt_R2_dilution_log_determinants()).
+# kept direction (kappa_t = 1 / min(kept d)); d <= u(k_t) agrees with the
+# compulsory terms to working precision and is treated as part of them, the
+# numerical-rank convention of the always-included columns (a regression
+# would alias it), so the block keeps only its remaining directions (the
+# reduced residual subspace of a partly absorbed block) and an alias with
+# another block through such a direction is not detected; and a value in
+# between is unresolved: whether the term has that direction outside the
+# compulsory terms is not determined at working precision, and the
+# configurations that stack the block with another one are undetermined
+# (.bt_R2_dilution_log_determinants()). (Whether a block with a dropped
+# direction should be refused instead is an open decision; this is its one
+# place.) kappa_own = d_1 / min(d) of the block's own unit columns in the
+# factor, before the projection (directions at or below the cut excluded),
+# tells a block whose columns are nearly dependent among themselves from one
+# that the compulsory terms nearly absorb (a large kappa_t either way).
 .bt_R2_dilution_bases <- function(X, compulsory, blocks, budget_name, center){
 
   n <- nrow(X)
@@ -328,15 +337,20 @@
   bases <- lapply(seq_along(blocks), function(t){
     M <- reduced_columns[, owner == t, drop = FALSE]
     loading <- if(ncol(C) > 0L) max(1, sqrt(colSums((weak * crossprod(C, M))^2))) else 1
-    s <- svd(project_out(M), nu = min(dim(M)), nv = 0L)
     cut <- unit(ncol(M))
+    # the condition of the block's own unit columns before the compulsory
+    # directions are projected out (directions at or below the cut excluded):
+    # a diagnostic that separates dependence within the block from absorption
+    own <- svd(M, nu = 0L, nv = 0L)$d
+    own <- own[own > cut * own[[1L]]]
+    s <- svd(project_out(M), nu = min(dim(M)), nv = 0L)
     kept <- s$d > cut * loading
     unresolved <- !kept & s$d > cut
     if(!any(kept | unresolved)){
       .bt_R2_dilution_absorbed(names(blocks)[[t]], budget_name)
     }
     list(Q = s$u[, kept, drop = FALSE], rank = sum(kept), kappa = if(any(kept)) 1 / min(s$d[kept]) else NA_real_,
-         loading = loading, unresolved = s$d[unresolved], cut = cut)
+         kappa_own = own[[1L]] / own[[length(own)]], loading = loading, unresolved = s$d[unresolved], cut = cut)
   })
   names(bases) <- names(blocks)
 
@@ -468,7 +482,9 @@
 # only), kappa_t and the loading A_t of the widest block; when none of them
 # exceeds .bt_R2_dilution_design_amplification, a resolved row owes its
 # uncertainty to the exponent and a singular row to an alias at a small
-# exponent.
+# exponent. A large kappa_t is attributed to the block's own columns when
+# their condition kappa_own also exceeds that amplification, otherwise to
+# near absorption by the compulsory terms.
 .bt_R2_dilution_ambiguous <- function(budget, design, geometry, determinants, worst, open_terms, omega, ambiguity){
 
   label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
@@ -506,9 +522,17 @@
     stacked    = paste0("the design of the terms ", terms, " has the smallest singular value ",
       format(determinants$sigma_min[[worst]], digits = 3), " at working precision, so its weight ", undetermined,
       ". Remove or combine the aliased terms."),
-    block      = paste0("the term '", term, "' is nearly a combination of the terms present in every model (condition number ",
-      format(determinants$kappa[[worst]], digits = 3), "), so the weight of the terms ", terms, " ", undetermined,
-      ". Remove the term, or the always-included term that nearly duplicates it."),
+    block      = if(geometry$bases[[block]]$kappa_own > .bt_R2_dilution_design_amplification){
+      # the residual block is poorly conditioned because its own columns are
+      # nearly dependent, not because the compulsory terms nearly absorb it
+      paste0("the columns of the term '", term, "' are nearly linearly dependent among themselves (condition number ",
+        format(geometry$bases[[block]]$kappa_own, digits = 3), "), so the weight of the terms ", terms, " ", undetermined,
+        ". Recode or remove the term (for an interaction, center its predictor).")
+    }else{
+      paste0("the term '", term, "' is nearly a combination of the terms present in every model (condition number ",
+        format(determinants$kappa[[worst]], digits = 3), "), so the weight of the terms ", terms, " ", undetermined,
+        ". Remove the term, or the always-included term that nearly duplicates it.")
+    },
     loading    = paste0("the term '", term, "' loads on nearly collinear directions of the terms present in every model ",
       compulsory, " (amplification ", format(determinants$loading[[worst]], digits = 3), "), so the weight of the terms ",
       terms, " ", undetermined, ". Remove or combine the nearly collinear terms that are always included, or ",
@@ -621,9 +645,13 @@
 # terms are all gated), the normalized log slab law, the conditional gate
 # probabilities of the sampler, the initial configuration and the provenance
 # of the geometry. Refuses a law that numerical rank decisions leave
-# undetermined (BayesTools_R2_dilution_ambiguous_rank), a slab without a
-# nonsingular configuration, a gated term that the slab never includes, and
-# inclusion probabilities below the resolution of double probabilities.
+# undetermined (BayesTools_R2_dilution_ambiguous_rank; also a slab whose only
+# supported configurations besides the singular ones are unresolved), a slab
+# without a nonsingular configuration, a gated term that the slab never
+# includes, and inclusion probabilities below the resolution of double
+# probabilities. The reported ambiguity bounds the effect of the numerical
+# rank decisions and of the determinant errors; the ordinary rounding of the
+# normalization (about 1e-15) is not part of it.
 .bt_R2_dilution_table <- function(budget, gates, design, X, omega){
 
   K <- gates$K
@@ -657,6 +685,13 @@
   }
   if(!any(is.finite(log_weight))){
     singular <- which(is.finite(log_base))
+    unresolved <- singular[determinants$status[singular] == "unresolved"]
+    if(length(unresolved) > 0L){
+      # no resolved configuration carries mass, so the weights of the
+      # unresolved ones are the whole law: not determined (ambiguity 1)
+      .bt_R2_dilution_ambiguous(budget, design, geometry, determinants, unresolved[[which.max(log_base[unresolved])]],
+                                open_terms, omega, 1)
+    }
     .bt_R2_stop(paste0("The diluted inclusion prior of the R-squared budget '", budget$name, "' has no configuration ",
       "whose design blocks are linearly independent under its slab (e.g., ",
       paste0("'", open_terms(singular[[1L]]), "'", collapse = ", "), "). Remove or combine the aliased terms."))
@@ -713,6 +748,7 @@
         columns = vapply(design$blocks, length, integer(1)),
         rank    = vapply(bases, `[[`, numeric(1), "rank"),
         kappa   = vapply(bases, `[[`, numeric(1), "kappa"),
+        kappa_own = vapply(bases, `[[`, numeric(1), "kappa_own"),
         loading = vapply(bases, `[[`, numeric(1), "loading"),
         unresolved = vapply(bases, function(basis) length(basis$unresolved), integer(1)),
         open    = rep(c("gated", "always"), c(K, length(design$always_open))),

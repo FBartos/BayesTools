@@ -942,14 +942,17 @@ fitted model matrix (after `formula_scale`; directions present in every
 configuration are projected out, the intercept only when it is uncertain and
 then by two-pass centering) and keeps every existing node. The joint columns
 are reduced to a small factor by a tree of Householder QRs over row chunks
-(`.bt_R2_dilution_reduce()`); numerical ranks and log-determinant errors use
-the unit `c eps L max(p, k)` of `R/priors-R2-dilution.R` (depth `L`,
-calibrated against exact rational references, not a proven bound), amplified
-per block by its condition and its loading on weak compulsory directions.
-Compulsory directions at or below the rank cut count as exactly dependent; a
-block direction between the absorbed and kept cuts is unresolved and makes
-its multi-block configurations undetermined. Its gates under the slab read
-conditional probabilities from formula `$data` vectors
+of `max(h0, 2 p)` rows (`.bt_R2_dilution_reduce()`,
+`.bt_R2_dilution_leaf_height`); numerical ranks and log-determinant errors
+use the unit `c eps L max(p, k)` of `R/priors-R2-dilution.R` (depth `L`; `c`
+and `h0` calibrated against exact rational references, not a proven bound),
+amplified per block by its condition and its loading on weak compulsory
+directions. Compulsory directions at or below the rank cut count as exactly
+dependent, and so does a block direction at or below the absorbed cut (the
+block keeps its other directions; an alias through the dropped one is not
+detected); a block direction between the absorbed and kept cuts is
+unresolved and makes its multi-block configurations undetermined. Its gates
+under the slab read conditional probabilities from formula `$data` vectors
 `<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
 `JAGS_fit()` registers these names in its fit-wide node clash check. Under
 the spike the gates keep the undiluted expression. Stage 1 refuses another

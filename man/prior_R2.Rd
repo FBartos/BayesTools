@@ -260,12 +260,18 @@ columns agree to working precision are treated as one column (the
 numerical-rank convention of a regression). A configuration whose
 smallest singular value is within its working-precision error is treated
 as aliased and gets zero weight, as exactly aliased blocks do. A
-direction of a gated term that working precision cannot separate from the
-terms present in every model is unresolved, and the configurations that
-combine that term with another one are undetermined; they are never
-silently given zero or positive weight. The table is refused when these
+direction of a gated term that agrees with the terms present in every
+model to working precision is treated as part of them, so the term keeps
+only its remaining directions (an alias with another term through such a
+direction is not detected). A direction between that cut and the cut
+amplified by the term's loading on nearly collinear terms present in every
+model is unresolved, and the configurations that combine the term with
+another one are then undetermined. The table is refused when these
 decisions and the errors of the resolved determinants leave more than
-\eqn{10^{-8}} of the normalized slab law undetermined.
+\eqn{10^{-8}} of the normalized slab law undetermined. This bound covers
+the effect of the numerical rank decisions and of the determinant errors;
+the ordinary rounding of the normalization (about \eqn{10^{-15}}) is not
+part of it.
 }
 \section{Conditions}{
 

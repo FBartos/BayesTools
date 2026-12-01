@@ -569,6 +569,48 @@ test_that("loadings on nearly collinear compulsory terms widen the bound; refusa
   expect_identical(table$geometry$blocks$rank, c(0, 1))
   expect_identical(exp(table$log_slab[[4L]]), 0)
   expect_lt(table$ambiguity, 1e-8)
+  # with x and y always open in a spiked budget and z gated, every supported
+  # slab configuration is unresolved: the law is undetermined (ambiguity 1),
+  # not linearly dependent (both exact configurations are independent, with
+  # residual directions among b, d and e)
+  weak5 <- transform(expand.grid(a = c(-1, 1), b = c(-1, 1), c = c(-1, 1), d = c(-1, 1), e = c(-1, 1)),
+                     c1 = c, c2 = c + 2^-30 * a, x = a + 2^-40 * b, y = d, z = e)
+  open <- .dil_budget(list(z = prior("spike", list(0.5))), terms = c("z", "x", "y"), total = .dil_spike())
+  error <- expect_error(.dil_bind(~ x + y + z + c1 + c2, weak5, open, priors = compulsory),
+                        class = "BayesTools_R2_dilution_ambiguous_rank")
+  expect_match(conditionMessage(error), paste0("the direction of the term 'x' outside the terms present in every model ",
+    "('c1', 'c2') is not determined at working precision"), fixed = TRUE)
+  expect_match(conditionMessage(error), "is not determined (a relative error up to 1 of the model prior)", fixed = TRUE)
+
+  # the terms present in every model nearly collinear, with the second-order
+  # term dominating: u = c and v = c + 2^-38 a (condition number about 5.5e11)
+  second <- transform(lattice, u = c, v = c + 2^-38 * a, x = b, z = d)
+  error <- expect_error(.dil_bind(~ x + z + u + v, second, .dil_budget(terms = c("x", "z")),
+                                  priors = list(intercept = normal, u = normal, v = normal)),
+                        class = "BayesTools_R2_dilution_ambiguous_rank")
+  expect_match(conditionMessage(error), paste0(
+    "^The diluted inclusion prior of the R-squared budget 'R2' was rejected by diagnostics: the terms present in every ",
+    "model \\('u', 'v'\\) are nearly collinear \\(condition number 5\\.[0-9]+e\\+11\\), so the weight of the terms ",
+    "('x', )?'z' under 'dilution' = 1 is not determined \\(a relative error up to [0-9.e+-]+ of the model prior\\)\\. ",
+    "Remove or combine the nearly collinear terms that are always included, or center a variable before forming its ",
+    "powers or products\\.$"))
+
+  # a term whose own columns are nearly dependent: a balanced f:x interaction
+  # whose predictor varies by 1e-7 in two of three levels (mean-difference
+  # coding; the intercept is the only compulsory direction), not an
+  # always-included duplicate
+  inter <- transform(expand.grid(f = factor(c("A", "B", "C")), a = c(-1, 1), b = c(-1, 1), r = 1:6),
+                     x = ifelse(f == "A", a, 1e-7 * a), z = b)
+  zero <- prior("spike", list(0))
+  error <- expect_error(.dil_bind(~ f * x + z, inter, .dil_budget(terms = c("f:x", "z"), contrast = "meandif"),
+                                  priors = list(intercept = normal, x = zero,
+                                                f = prior_factor("spike", list(0), contrast = "meandif"))),
+                        class = "BayesTools_R2_dilution_ambiguous_rank")
+  expect_match(conditionMessage(error), paste0(
+    "^The diluted inclusion prior of the R-squared budget 'R2' was rejected by diagnostics: the columns of the term 'f:x' ",
+    "are nearly linearly dependent among themselves \\(condition number 70[0-9]{5}\\), so the weight of the terms ",
+    "'z', 'f:x' under 'dilution' = 1 is not determined \\(a relative error up to [0-9.e+-]+ of the model prior\\)\\. ",
+    "Recode or remove the term \\(for an interaction, center its predictor\\)\\.$"))
 
   # a gated term nearly absorbed by a compulsory term
   set.seed(151)
@@ -673,27 +715,43 @@ test_that("a dyadic near-alias at n = 1e5 keeps log D within its error and the l
   }
 })
 
-test_that("a factor direction near the compulsory span is kept: the hidden alias has zero mass or is refused", {
+test_that("a factor direction near the compulsory span: kept, refused, or treated as part of it at working precision", {
 
-  # u - 1[f = B] = 2^-26 x exactly, so the residual span of the factor holds
+  # u - 1[f = B] = 2^-k x exactly, so the residual span of the factor holds
   # that of x and D(f, x) = 0 (exact rank increments 2, 1 and 2 for the union)
   normal <- prior("normal", list(0, 1))
-  g <- expand.grid(f = factor(c("A", "B", "C")), z = c(-1, 1), w = c(-1, 1), rep = 1:8)
-  g$x <- g$z
-  g$u <- as.numeric(g$f == "B") + 2^-26 * g$x
-  g$v <- g$u + 2^-22 * g$w
-  expect_identical(g$u - as.numeric(g$f == "B"), 2^-26 * g$x)
+  hidden <- function(k){
+    g <- expand.grid(f = factor(c("A", "B", "C")), z = c(-1, 1), w = c(-1, 1), rep = 1:8)
+    g$x <- g$z
+    g$u <- as.numeric(g$f == "B") + 2^-k * g$x
+    g$v <- g$u + 2^-22 * g$w
+    expect_identical(g$u - as.numeric(g$f == "B"), 2^-k * g$x)
+    g
+  }
   priors <- list(intercept = normal, u = normal, v = normal)
   budget <- function(dilution) .dil_budget(terms = c("f", "x"), dilution = dilution, contrast = "treatment")
-  table <- .dil_table(.dil_bind(~ f + x + u + v, g, budget(1), priors = priors))
+  # k = 26: the factor keeps the direction (residual about 2^-26), so the
+  # alias is singular with zero mass
+  table <- .dil_table(.dil_bind(~ f + x + u + v, hidden(26), budget(1), priors = priors))
   expect_identical(table$geometry$blocks$rank, c(2, 1))
   expect_identical(table$status[[4L]], "singular")
   expect_lt(.dil_max_abs(exp(table$log_slab), c(1, 1, 1, 0) / 3), 1e-12)
   # at dilution 1e-4 the upper bound of the singular configuration is not
   # small: refused (the factor's small residual direction, condition 3e7)
-  error <- expect_error(.dil_bind(~ f + x + u + v, g, budget(1e-4), priors = priors),
+  error <- expect_error(.dil_bind(~ f + x + u + v, hidden(26), budget(1e-4), priors = priors),
                         class = "BayesTools_R2_dilution_ambiguous_rank")
   expect_match(conditionMessage(error), "the term 'f' is nearly a combination of the terms present in every model", fixed = TRUE)
+  # k = 40: the kept direction is too weak to resolve the alias
+  expect_error(.dil_bind(~ f + x + u + v, hidden(40), budget(1), priors = priors),
+               class = "BayesTools_R2_dilution_ambiguous_rank")
+  # k = 50, the documented convention: the direction (residual about 2^-50)
+  # agrees with the compulsory terms to working precision and is treated as
+  # part of them, so the factor keeps rank 1 of its 2 columns and the alias
+  # through it is not detected (?prior_R2, Details)
+  table <- .dil_table(.dil_bind(~ f + x + u + v, hidden(50), budget(1), priors = priors))
+  expect_identical(table$geometry$blocks$columns, c(2L, 1L))
+  expect_identical(table$geometry$blocks$rank, c(1, 1))
+  expect_lt(.dil_max_abs(exp(table$log_slab), rep(1 / 4, 4)), 1e-12)
 })
 
 test_that("a raw calendar-year cubic among the always-included terms binds with the law of centered powers", {
@@ -871,6 +929,18 @@ test_that("guards: overflowing weights, exponent-driven ambiguity, realized incl
     "'y' is well conditioned \\(no amplification of working-precision error above 1000\\), but the exponent amplifies ",
     "that error in the weight D\\^dilution, so the weight under 'dilution' = 1e\\+08 is not determined \\(a relative ",
     "error up to [0-9.e+-]+ of the model prior\\)\\. Reduce 'dilution'\\.$"))
+
+  # the shift: x and y always open with D = 1/65 exactly (y = a + b / 8) in
+  # both configurations of the orthogonal gated z, so no row has log D = 0;
+  # at dilution 1e308 omega log D overflows unless the largest supported log
+  # D is subtracted first, and with the shift the exponent amplifies the
+  # error of log D
+  shifted <- transform(expand.grid(a = c(-1, 1), b = c(-1, 1), z = c(-1, 1), r = 1:4), x = a, y = a + 2^-3 * b)
+  open_pair <- .dil_budget(list(z = prior("spike", list(0.5))), terms = c("x", "y", "z"), total = .dil_spike(),
+                           dilution = 1e308)
+  error <- expect_error(.dil_bind(~ z + x + y, shifted, open_pair), class = "BayesTools_R2_dilution_ambiguous_rank")
+  expect_match(conditionMessage(error), paste0("the design of the terms ('z', )?'x', 'y' is well conditioned \\(no ",
+    "amplification of working-precision error above 1000\\), but the exponent amplifies"))
 
   # realized inclusion: residual correlation 0.9 with an always-open term at
   # dilution 21.5 gives slab inclusion 0.19^21.5 / (1 + 0.19^21.5) = 3.1e-16
