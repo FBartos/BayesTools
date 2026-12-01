@@ -814,8 +814,9 @@ test_that("non-affine update grids reproduce compiled factor states", {
 
 test_that("the update of an SD shared by several columns drives all of them", {
 
-  # the indicator columns of flag:x and of flag:z share one SD each, so the
-  # catalog index of sd(flag:z) (its SD leaf, 3) is not its first column (4)
+  # in R coding the indicator columns of flag:x and of flag:z share one SD
+  # each, so the catalog index of sd(flag:z) (its SD leaf, 3) is not its first
+  # column (4)
   data <- data.frame(
     id = factor(rep(c("a", "b", "c"), each = 4L)),
     flag = rep(c(TRUE, FALSE), 6L),
@@ -826,7 +827,7 @@ test_that("the update of an SD shared by several columns drives all of them", {
                    "flag:z" = list(4L, 4:5))
   for(structure in c("diag", "us")){
     fit <- .random_update_test_fit(
-      stats::as.formula(paste0("~ 1 + ", structure, "(1 + flag:x + flag:z | id)")), data
+      R_coded(stats::as.formula(paste0("~ 1 + ", structure, "(1 + flag:x + flag:z | id)"))), data
     )
     for(component in names(expected)){
       plan <- .random_update_test_plan(fit, "random_sd", component)

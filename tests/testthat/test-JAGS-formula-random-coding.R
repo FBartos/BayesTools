@@ -1,0 +1,687 @@
+skip_if_not_test_profile("unit")
+
+# Declared and R coding of random-coefficient blocks (attr(formula, "coding")).
+# Block designs are checked against row-wise products of hand-built contrast
+# columns, complete blocks against stats::model.matrix() and the construction
+# of BayesTools 0.5.0 (the block formula with its intercept added back, the
+# intercept column dropped for a block without one), and prediction, marginal
+# covariance, and unscaling against direct computations from the draws.
+
+.rc_data <- function(){
+
+  data <- expand.grid(
+    g  = factor(c("a", "b", "c"), levels = c("a", "b", "c")),
+    h  = factor(c("u", "v", "w"), levels = c("u", "v", "w")),
+    id = factor(c("s1", "s2", "s3", "s4")),
+    KEEP.OUT.ATTRS = FALSE
+  )
+  data$x <- seq(-1.2, 1.4, length.out = nrow(data))
+  data$z <- cos(seq_len(nrow(data)))
+  data
+}
+
+.rc_contrasts <- c("treatment", "meandif", "orthonormal", "independent")
+
+.rc_contrast_matrix <- function(levels, contrast){
+
+  switch(contrast,
+    treatment   = stats::contr.treatment(levels),
+    meandif     = contr.meandif(levels),
+    orthonormal = contr.orthonormal(levels),
+    independent = contr.independent(levels)
+  )
+}
+
+# The columns of a term: row-wise products of the columns of its components,
+# the first component varying fastest ('codings' maps factors to contrasts).
+.rc_term_columns <- function(data, components, codings){
+
+  columns <- matrix(1, nrow(data), 1L)
+  for(component in components){
+    block <- if(component %in% names(codings)){
+      .rc_contrast_matrix(levels(data[[component]]), codings[[component]])[
+        as.integer(data[[component]]), , drop = FALSE]
+    }else{
+      matrix(as.numeric(data[[component]]), ncol = 1L)
+    }
+    columns <- do.call(cbind, lapply(seq_len(ncol(block)), function(j) columns * block[, j]))
+  }
+  unname(columns)
+}
+
+.rc_sd_prior <- function(){
+
+  prior("normal", list(0, 1), truncation = list(0, Inf))
+}
+
+.rc_random <- function(contrasts = NULL, ...){
+
+  prior_random(id = random_block(sd = .rc_sd_prior(), contrasts = contrasts, ...))
+}
+
+.rc_compile <- function(formula, contrasts = NULL, data = .rc_data(),
+                        prior_list = list(intercept = prior("normal", list(0, 1))),
+                        prior_random = .rc_random(contrasts), ...){
+
+  suppressMessages(
+    JAGS_formula(formula, "mu", data, prior_list, prior_random = prior_random, ...),
+    classes = "BayesTools_formula_reference_zero"
+  )
+}
+
+.rc_block <- function(compiled, block = "id"){
+
+  blocks <- compiled$formula_design$random_effects
+  blocks[[match(block, vapply(blocks, `[[`, character(1), "block_name"))]]
+}
+
+# The values of a design matrix, without names or attributes.
+.rc_values <- function(x){
+
+  matrix(as.numeric(x), nrow(x))
+}
+
+# The design columns of one term of a compiled block.
+.rc_term <- function(block, label){
+
+  term_i <- match(label, attr(stats::terms(block$term_formula), "term.labels"))
+  block$model_matrix[, block$assign == term_i, drop = FALSE]
+}
+
+.rc_block_formula <- function(structure, block){
+
+  stats::as.formula(paste0("~ 1 + ", structure, "(", block, " | id)"))
+}
+
+# The contrasts.arg of the factors of a block.
+.rc_contrasts_arg <- function(data, codings){
+
+  stats::setNames(lapply(names(codings), function(factor_name){
+    .rc_contrast_matrix(levels(data[[factor_name]]), codings[[factor_name]])
+  }), names(codings))
+}
+
+# The block design of BayesTools 0.5.0: stats::model.matrix() of the block
+# formula with its intercept added back (R's codes of that formula), and the
+# intercept column dropped for a block without one.
+.rc_050_design <- function(block_formula, data, codings){
+
+  with_intercept <- formula_add_intercept(block_formula)
+  design <- stats::model.matrix(with_intercept, data,
+    contrasts.arg = .rc_contrasts_arg(data, codings))
+  if(attr(stats::terms(block_formula), "intercept") == 0L){
+    assign <- attr(design, "assign")
+    design <- design[, -1L, drop = FALSE]
+    attr(design, "assign") <- assign[-1L]
+  }
+  design
+}
+
+.rc_messages <- function(expr){
+
+  messages <- list()
+  withCallingHandlers(expr, message = function(condition){
+    messages[[length(messages) + 1L]] <<- condition
+    invokeRestart("muffleMessage")
+  })
+  messages
+}
+
+test_that("declared coding builds each block term from its own factor codings", {
+
+  data <- .rc_data()
+  rows <- list(
+    list(block = "1 + g + g:x", terms = list(g = "g", "g:x" = c("g", "x"))),
+    list(block = "0 + g", terms = list(g = "g")),
+    list(block = "0 + g:x", terms = list("g:x" = c("g", "x"))),
+    list(block = "1 + g:h", terms = list("g:h" = c("g", "h")))
+  )
+  problems <- expectation_problems({
+    for(contrast in .rc_contrasts){
+      K <- if(contrast == "independent") 3L else 2L
+      for(row in rows){
+        factors <- intersect(c("g", "h"), unlist(row$terms))
+        codings <- stats::setNames(rep(contrast, length(factors)), factors)
+        # us() with two exchangeable units of a mean-difference or orthonormal
+        # factor is refused (tested below); diag() has the same design
+        structures <- if(row$block == "1 + g + g:x" && contrast %in% c("meandif", "orthonormal")){
+          "diag"
+        }else{
+          c("diag", "us")
+        }
+        for(structure in structures){
+          formula <- .rc_block_formula(structure, row$block)
+          info <- paste(contrast, deparse(formula))
+          block <- .rc_block(.rc_compile(formula, contrasts = codings, data = data))
+          for(label in names(row$terms)){
+            components <- row$terms[[label]]
+            columns <- .rc_term(block, label)
+            expect_identical(ncol(columns), as.integer(K^sum(components %in% factors)), info = paste(info, label))
+            expect_equal(unname(columns), .rc_term_columns(data, components, codings[components[components %in% factors]]),
+              tolerance = 1e-14, info = paste(info, label))
+            # the names are those of the term in its saturated formula; an
+            # independent factor keeps the names of BayesTools 0.5.0
+            naming_formula <- if(contrast == "independent"){
+              formula_add_intercept(block$term_formula)
+            }else{
+              stats::reformulate(paste(components, collapse = "*"))
+            }
+            named <- stats::model.matrix(naming_formula, data,
+              contrasts.arg = .rc_contrasts_arg(data, codings[components[components %in% factors]]))
+            expect_identical(
+              block$raw_column_names[block$assign == match(label, attr(stats::terms(block$term_formula), "term.labels"))],
+              colnames(named)[attr(named, "assign") == match(label, attr(stats::terms(naming_formula), "term.labels"))],
+              info = paste(info, label)
+            )
+          }
+          # without a block intercept, the block has no intercept column
+          expect_identical(any(block$assign == 0L), startsWith(row$block, "1"), info = info)
+        }
+      }
+    }
+  })
+  expect_identical(problems, character())
+
+  # a block contrast override that differs from the fixed-factor contrast
+  # codes every term of the block; without it the block inherits the fixed one
+  normal <- prior("normal", list(0, 1))
+  fixed <- list(intercept = normal, g = prior_factor("mnormal", list(0, 1), contrast = "meandif"))
+  inherited <- .rc_block(.rc_compile(~ 1 + g + diag(1 + g + g:x | id), data = data, prior_list = fixed))
+  override <- .rc_block(.rc_compile(~ 1 + g + diag(1 + g + g:x | id), data = data, prior_list = fixed,
+    contrasts = c(g = "treatment")))
+  expect_equal(unname(.rc_term(inherited, "g:x")), .rc_term_columns(data, c("g", "x"), c(g = "meandif")),
+    tolerance = 1e-14)
+  expect_equal(unname(.rc_term(override, "g")), .rc_term_columns(data, "g", c(g = "treatment")),
+    tolerance = 0)
+  expect_equal(unname(.rc_term(override, "g:x")), .rc_term_columns(data, c("g", "x"), c(g = "treatment")),
+    tolerance = 0)
+  expect_identical(override$raw_column_names, c("(Intercept)", "gb", "gc", "gb:x", "gc:x"))
+})
+
+test_that("blocks with every lower-order term keep the design of stats::model.matrix() and 0.5.0", {
+
+  data <- .rc_data()
+  blocks <- c("1 + g", "1 + g + x + g:x", "1 + g * h", "1 + x + z + x:z", "1 + g * x * z",
+              "1 + x + g + x:g", "0 + x + z + x:z", "1 + (g + h + x)^2")
+  problems <- expectation_problems({
+    for(contrast in .rc_contrasts){
+      for(block in blocks){
+        formula_rhs <- stats::as.formula(paste("~", block))
+        factors <- intersect(c("g", "h"), all.vars(formula_rhs))
+        codings <- stats::setNames(rep(contrast, length(factors)), factors)
+        for(structure in c("id", "diag", "us")){
+          for(coding in c("declared", "R")){
+            formula <- .rc_block_formula(structure, block)
+            attr(formula, "coding") <- coding
+            info <- paste(contrast, structure, coding, block)
+            compiled <- tryCatch(.rc_compile(formula, contrasts = if(length(codings)) codings, data = data),
+              BayesTools_random_effects_exchangeable_units_unavailable = function(condition) condition)
+            if(inherits(compiled, "condition")){
+              # several correlated units of a mean-difference or orthonormal
+              # factor in one us() block are refused in both codings
+              expect_true(structure == "us" && contrast %in% c("meandif", "orthonormal"), info = info)
+              next
+            }
+            random_term <- .rc_block(compiled)
+            reference <- .rc_050_design(formula_rhs, data, codings)
+            expect_equal(.rc_values(random_term$model_matrix), .rc_values(reference), tolerance = 0, info = info)
+            expect_identical(random_term$raw_column_names, colnames(reference), info = info)
+            expect_identical(as.integer(random_term$assign), as.integer(attr(reference, "assign")), info = info)
+            # a block with an intercept is stats::model.matrix() of its formula
+            if(attr(stats::terms(formula_rhs), "intercept") == 1L || length(factors) == 0L){
+              direct <- stats::model.matrix(formula_rhs, data, contrasts.arg = .rc_contrasts_arg(data, codings))
+              expect_identical(random_term$raw_column_names, colnames(direct), info = info)
+              expect_equal(.rc_values(random_term$model_matrix), .rc_values(direct), tolerance = 0, info = info)
+            }
+          }
+        }
+      }
+    }
+  })
+  expect_identical(problems, character())
+})
+
+test_that("R coding of a block reproduces stats::model.matrix() of the written block formula", {
+
+  data <- .rc_data()
+  problems <- expectation_problems({
+    for(contrast in .rc_contrasts){
+      for(block in c("1 + g + g:x", "1 + g:x", "1 + g:h", "1 + g + g:h", "0 + g", "0 + g:x",
+                     "0 + g + g:x", "0 + x + g")){
+        formula_rhs <- stats::as.formula(paste("~", block))
+        factors <- intersect(c("g", "h"), all.vars(formula_rhs))
+        codings <- stats::setNames(rep(contrast, length(factors)), factors)
+        formula <- R_coded(.rc_block_formula("diag", block))
+        info <- paste(contrast, block)
+        random_term <- .rc_block(.rc_compile(formula, contrasts = codings, data = data))
+        direct <- stats::model.matrix(formula_rhs, data, contrasts.arg = .rc_contrasts_arg(data, codings))
+        expect_equal(.rc_values(random_term$model_matrix), .rc_values(direct), tolerance = 0, info = info)
+        expect_identical(as.integer(random_term$assign), as.integer(attr(direct, "assign")), info = info)
+        # with a block intercept, this is the design of BayesTools 0.5.0
+        if(startsWith(block, "1")){
+          reference <- .rc_050_design(formula_rhs, data, codings)
+          expect_identical(random_term$raw_column_names, colnames(reference), info = info)
+          expect_equal(.rc_values(random_term$model_matrix), .rc_values(reference), tolerance = 0, info = info)
+        }
+      }
+    }
+  })
+  expect_identical(problems, character())
+
+  # without a block intercept, R codes the first factor by level indicators,
+  # whatever the block contrast, and its SD prior applies to those levels
+  for(contrast in .rc_contrasts){
+    compiled <- .rc_compile(R_coded(~ 1 + us(0 + g | id)), contrasts = c(g = contrast))
+    random_term <- .rc_block(compiled)
+    expect_identical(random_term$raw_column_names, c("ga", "gb", "gc"), info = contrast)
+    expect_identical(random_term$factor_codes, matrix(2L, 1L, 1L, dimnames = list("g", "g")), info = contrast)
+    sd_prior <- compiled$prior_list$mu__xREx__id_g
+    expect_identical(attr(sd_prior, "factor_contrasts"), c(g = "contr.independent"), info = contrast)
+    expect_identical(unname(random_term$sd_parameter_names),
+      paste0("mu__xREx__id_g[", 1:3, "]"), info = contrast)
+  }
+  # declared coding keeps the block contrast (as BayesTools 0.5.0 did)
+  declared <- .rc_block(.rc_compile(~ 1 + us(0 + g | id), contrasts = c(g = "treatment")))
+  expect_identical(declared$raw_column_names, c("gb", "gc"))
+})
+
+test_that("structured blocks own their index in both codings", {
+
+  data <- .rc_data()
+  data$t <- rep(1:3, length.out = nrow(data))
+  data$time <- as.numeric(data$t) * 1.5
+  normal <- prior("normal", list(0, 1))
+  fields <- c("model_matrix", "raw_column_names", "column_names", "assign", "contrasts",
+              "contrast_matrices", "contrast_owner", "xlevels", "sd_parameter_names",
+              "structured_index", "car", "structure", "n_columns")
+  for(block in c("cs(g | id)", "hcs(g | id)", "ar1(t | id)", "har(t | id)", "car(time | id)",
+                 "cs(g + h | id)")){
+    formula <- stats::as.formula(paste("~ 1 +", block))
+    declared <- .rc_compile(formula, data = data, prior_list = list(intercept = normal))
+    R_mode <- .rc_compile(R_coded(formula), data = data, prior_list = list(intercept = normal))
+    declared_term <- .rc_block(declared)
+    expect_identical(declared_term[fields], .rc_block(R_mode)[fields], info = block)
+    expect_identical(declared$prior_list, R_mode$prior_list, info = block)
+    expect_identical(declared$formula_syntax, R_mode$formula_syntax, info = block)
+    expect_null(declared_term$factor_codes)
+    expect_false("factor_codes" %in% names(declared_term))
+  }
+  # the index is coded by one indicator per level (the design of BayesTools 0.5.0)
+  cs_term <- .rc_block(.rc_compile(~ 1 + cs(g | id), data = data))
+  expect_identical(cs_term$raw_column_names, c("ga", "gb", "gc"))
+  expect_equal(.rc_values(cs_term$model_matrix), .rc_values(stats::model.matrix(~ 0 + g, data)), tolerance = 0)
+
+  # their refusals are the same in both codings
+  refusals <- list(
+    list(~ 1 + cs(1 + g | id), NULL),
+    list(~ 1 + ar1(g + h | id), NULL),
+    list(~ 1 + cs(g | id), c(g = "treatment"))
+  )
+  for(case in refusals){
+    messages <- vapply(list(case[[1L]], R_coded(case[[1L]])), function(formula){
+      conditionMessage(tryCatch(.rc_compile(formula, data = data, contrasts = case[[2L]]),
+        error = identity))
+    }, character(1))
+    expect_identical(messages[[1L]], messages[[2L]], info = deparse(case[[1L]]))
+    expect_false(startsWith(messages[[1L]], "Internal error"), info = deparse(case[[1L]]))
+  }
+})
+
+test_that("the term metadata of a declared omitted-term block follows its codes", {
+
+  data <- .rc_data()
+  levels_g <- c("a", "b", "c")
+  for(contrast in c("treatment", "meandif", "orthonormal", "independent")){
+    compiled <- .rc_compile(~ 1 + diag(1 + g + g:x | id), contrasts = c(g = contrast), data = data)
+    random_term <- .rc_block(compiled)
+    slope_prior <- compiled$prior_list$mu__xREx__id_g__xXx__x
+    expect_identical(random_term$factor_codes["g", "g:x"], if(contrast == "independent") 2L else 1L,
+      info = contrast)
+    if(contrast %in% c("meandif", "orthonormal")){
+      # one exchangeable unit with one scalar SD for each of g and g:x
+      expect_identical(unname(random_term$sd_parameter_names),
+        c("mu__xREx__id_intercept", rep("mu__xREx__id_g", 2L), rep("mu__xREx__id_g__xXx__x", 2L)),
+        info = contrast)
+      expect_identical(unname(random_term$sd_leaves$leaf_terms), c("intercept", "g", "g__xXx__x"),
+        info = contrast)
+      units <- .bt_factor_exchangeable_units("g__xXx__x", 4:5, list(
+        design = unname(.rc_contrast_matrix(levels_g, contrast)),
+        level_names = list(g = levels_g),
+        factor_contrasts = c(g = paste0("contr.", contrast))
+      ))
+      expect_length(units, 1L)
+      expect_identical(units[[1L]]$columns, 4:5)
+    }else{
+      # treatment: the slopes of the non-reference levels; independent: one per level
+      expected_levels <- if(contrast == "treatment") c("b", "c") else levels_g
+      expect_identical(attr(slope_prior, "factor_contrasts"), c(g = paste0("contr.", contrast)),
+        info = contrast)
+      expect_identical(attr(slope_prior, "level_names"), list(g = levels_g), info = contrast)
+      expect_equal(attr(slope_prior, "factor_design"), unname(.rc_contrast_matrix(levels_g, contrast)),
+        tolerance = 0, ignore_attr = TRUE, info = contrast)
+      leaf_terms <- unname(random_term$sd_leaves$leaf_terms)
+      expect_identical(leaf_terms[grepl("__xXx__", leaf_terms, fixed = TRUE)],
+        paste0("g[", expected_levels, "]__xXx__x"), info = contrast)
+    }
+  }
+
+  # an interaction-only block of two treatment factors: (K-1)(H-1) cells
+  compiled <- .rc_compile(~ 1 + diag(1 + g:h | id), data = data)
+  cells <- compiled$prior_list$mu__xREx__id_g__xXx__h
+  expect_identical(attr(cells, "factor_contrasts"), c(g = "contr.treatment", h = "contr.treatment"))
+  expect_identical(unname(.rc_block(compiled)$sd_leaves$leaf_terms[-1L]),
+    c("g[b]__xXx__h[v]", "g[c]__xXx__h[v]", "g[b]__xXx__h[w]", "g[c]__xXx__h[w]"))
+  # R coding records the level-indicator factors as independent (0.5.0)
+  R_cells <- .rc_compile(R_coded(~ 1 + diag(1 + g:h | id)), data = data)$prior_list$mu__xREx__id_g__xXx__h
+  expect_identical(attr(R_cells, "factor_contrasts"), c(g = "contr.independent", h = "contr.independent"))
+
+  # a us() block that is one mean-difference unit (g:x without g and x) is
+  # its diagonal block
+  unit_block <- .rc_block(.rc_compile(~ 1 + us(0 + g:x | id), contrasts = c(g = "meandif"), data = data))
+  expect_identical(unit_block$structure, "diag")
+  expect_identical(unit_block$formula_structure, "us")
+  expect_identical(unname(unit_block$sd_parameter_names), rep("mu__xREx__id_g__xXx__x", 2L))
+})
+
+test_that("the declared-coding notice lists random-coefficient blocks with the fixed-effect terms", {
+
+  data <- .rc_data()
+  normal <- prior("normal", list(0, 1))
+  treatment <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  zero_sd <- prior("spike", list(0))
+
+  messages <- .rc_messages(JAGS_formula(~ 1 + g + g:x + diag(1 + g + g:x | id) + us(0 + h | id2),
+    "mu", transform(data, id2 = id), list(intercept = normal, g = treatment, "g:x" = treatment),
+    prior_random = prior_random(id = random_block(sd = .rc_sd_prior()),
+      id2 = random_block(sd = .rc_sd_prior()))))
+  expect_length(messages, 1L)
+  expect_s3_class(messages[[1L]], c("BayesTools_formula_reference_zero", "BayesTools_formula_message",
+    "message", "condition"), exact = TRUE)
+  expect_identical(conditionMessage(messages[[1L]]), paste0(
+    "Formula for 'mu': ",
+    "'g:x' codes 'g' by treatment contrasts and the formula has no term 'x', so the 'x' coefficient of the reference level 'a' is fixed at zero; ",
+    "in random-effect block 'id', 'g:x' codes 'g' by treatment contrasts and the block has no term 'x', so the 'x' coefficient of the reference level 'a' has no random effect; ",
+    "in random-effect block 'id2', 'h' is coded by treatment contrasts and the block has no intercept, so the reference level 'u' has no random effect. ",
+    "Use prior_factor(contrast = \"independent\") for 'g:x' to obtain one coefficient per level, ",
+    "random_block(contrasts = c(g = \"independent\")) for block 'id' and ",
+    "random_block(contrasts = c(h = \"independent\")) for block 'id2' to obtain one random coefficient per level, ",
+    "or R's coding via attr(formula, \"coding\") <- \"R\".\n"
+  ))
+  expect_identical(messages[[1L]]$terms, "g:x")
+  expect_identical(messages[[1L]]$blocks, c("id", "id2"))
+  expect_identical(messages[[1L]]$predictors, c("g", "h"))
+
+  # a block alone, with the factor coefficients of a two-factor interaction
+  messages <- .rc_messages(JAGS_formula(~ 1 + diag(1 + g:h | id), "mu", data, list(intercept = normal),
+    prior_random = .rc_random()))
+  expect_length(messages, 1L)
+  expect_identical(conditionMessage(messages[[1L]]), paste0(
+    "Formula for 'mu': ",
+    "in random-effect block 'id', 'g:h' codes 'g' by treatment contrasts and the block has no term 'h', so the 'h' coefficients of the reference level 'a' have no random effect; ",
+    "in random-effect block 'id', 'g:h' codes 'h' by treatment contrasts and the block has no term 'g', so the 'g' coefficients of the reference level 'u' have no random effect. ",
+    "Use random_block(contrasts = c(g = \"independent\", h = \"independent\")) for block 'id' to obtain one random coefficient per level, ",
+    "or R's coding via attr(formula, \"coding\") <- \"R\".\n"
+  ))
+  expect_identical(messages[[1L]]$terms, character())
+
+  # no message for independent or other block contrasts, R coding, zero SDs,
+  # complete blocks, structured blocks, or recompilation for an existing fit
+  quiet <- list(
+    list(~ 1 + diag(1 + g + g:x | id), .rc_random(c(g = "independent"))),
+    list(~ 1 + diag(1 + g + g:x | id), .rc_random(c(g = "meandif"))),
+    list(R_coded(~ 1 + diag(1 + g + g:x | id)), .rc_random()),
+    list(R_coded(~ 1 + us(0 + g | id)), .rc_random()),
+    list(~ 1 + diag(1 + g + g:x | id), .rc_random(terms = list("g:x" = zero_sd))),
+    list(~ 1 + id(0 + g | id), prior_random(id = random_block(sd = zero_sd))),
+    list(~ 1 + diag(1 + g * x | id), .rc_random()),
+    list(~ 1 + cs(g | id), .rc_random())
+  )
+  for(case in quiet){
+    expect_length(.rc_messages(JAGS_formula(case[[1L]], "mu", data, list(intercept = normal),
+      prior_random = case[[2L]])), 0L)
+  }
+  expect_length(.rc_messages(.bt_without_formula_notice(JAGS_formula(~ 1 + diag(1 + g + g:x | id),
+    "mu", data, list(intercept = normal), prior_random = .rc_random()))), 0L)
+})
+
+# A fit whose draws are given values of the monitored coordinates of a
+# compiled formula with one block monitoring its group coefficients.
+.rc_coefficient_fit <- function(compiled, n_draws = 3L){
+
+  random_term <- .rc_block(compiled)
+  coefficient_names <- .bt_random_effect_coefficient_names(random_term,
+    random_term$n_groups, random_term$n_columns)
+  sd_names <- unique(random_term$sd_parameter_names)
+  fixed_names <- names(compiled$prior_list)[!grepl("xREx", names(compiled$prior_list), fixed = TRUE)]
+  columns <- c(fixed_names, sd_names, as.vector(coefficient_names))
+  set.seed(4)
+  draws <- matrix(stats::rnorm(n_draws * length(columns)), n_draws,
+    dimnames = list(NULL, columns))
+  draws[, sd_names] <- abs(draws[, sd_names]) + 0.2
+  fit <- coda::mcmc(draws)
+  attr(fit, "formula_design") <- list(mu = compiled$formula_design)
+  list(fit = fit, draws = draws, coefficients = coefficient_names, sd_names = sd_names,
+       random_term = random_term)
+}
+
+test_that("prediction and marginal covariance of a declared omitted-term block follow its design", {
+
+  data <- .rc_data()
+  normal <- prior("normal", list(0, 1))
+  newdata <- data.frame(
+    g  = factor(c("a", "c", "b", "a", "c"), levels = c("a", "b", "c")),
+    id = factor(c("s2", "s4", "s1", "new", "new")),
+    x  = c(0.5, -1, 2, 1, -0.7)
+  )
+  for(contrast in c("treatment", "meandif")){
+    compiled <- .rc_compile(~ 1 + x + diag(1 + g + g:x | id), contrasts = c(g = contrast), data = data,
+      prior_list = list(intercept = normal, x = normal),
+      prior_random = .rc_random(c(g = contrast),
+        monitor = random_monitor(latent = FALSE, coefficients = TRUE, correlation = FALSE)))
+    setup <- .rc_coefficient_fit(compiled)
+    C <- .rc_contrast_matrix(levels(data$g), contrast)[as.integer(newdata$g), , drop = FALSE]
+    Z <- cbind(1, C, C * newdata$x)
+    expect_equal(.rc_values(.bt_random_effect_prediction_data(setup$random_term, newdata,
+      allow_new_groups = TRUE)$model_matrix), .rc_values(Z), tolerance = 1e-14, info = contrast)
+
+    # conditional: each fitted group's coefficients; new groups contribute zero
+    prediction <- JAGS_predict_formula(setup$fit, "mu", data = newdata, components = TRUE,
+      new_levels = "zero")
+    group <- match(as.character(newdata$id), levels(data$id))
+    manual <- vapply(seq_len(nrow(setup$draws)), function(draw){
+      vapply(seq_len(nrow(newdata)), function(row){
+        if(is.na(group[row])) return(0)
+        sum(Z[row, ] * setup$draws[draw, setup$coefficients[group[row], ]])
+      }, numeric(1))
+    }, numeric(nrow(newdata)))
+    expect_equal(unname(prediction$random), manual, tolerance = 1e-12, info = contrast)
+
+    # marginal: Z G Z' within groups, with G the diagonal of the SD draws
+    marginal <- JAGS_predict_formula(setup$fit, "mu", data = newdata, formula_target = "marginal",
+      new_levels = "sample")
+    covariance <- random_effects_marginal_vcov(setup$fit, parameter = "mu", data = newdata,
+      new_levels = "sample")
+    for(draw in seq_len(nrow(setup$draws))){
+      G <- diag(setup$draws[draw, setup$random_term$sd_parameter_names]^2)
+      expected <- Z %*% G %*% t(Z) * outer(as.character(newdata$id), as.character(newdata$id), "==")
+      expect_equal(unname(covariance$samples[draw, , ]), unname(expected), tolerance = 1e-12,
+        info = paste(contrast, draw))
+      expect_equal(unname(marginal$vcov$samples[draw, , ]), unname(expected), tolerance = 1e-12,
+        info = paste(contrast, draw))
+    }
+  }
+
+  # a new level drawn from the block prior has no slope at the reference
+  # level of a treatment-coded g:x whose block omits x
+  compiled <- .rc_compile(~ 1 + diag(0 + g:x | id), data = data,
+    prior_random = .rc_random(monitor = random_monitor(latent = FALSE, coefficients = TRUE,
+      correlation = FALSE)))
+  setup <- .rc_coefficient_fit(compiled)
+  sampled <- JAGS_predict_formula(setup$fit, "mu", data = data.frame(
+    g = factor(c("a", "b"), levels = c("a", "b", "c")), id = factor(c("new", "new")), x = c(2, 2)),
+    components = TRUE, new_levels = "sample", seed = 3)
+  expect_identical(unname(sampled$random[1L, ]), rep(0, nrow(setup$draws)))
+  expect_true(all(sampled$random[2L, ] != 0))
+})
+
+test_that("standardized slopes of declared omitted-term blocks unscale exactly or refuse", {
+
+  data <- .rc_data()
+  normal <- prior("normal", list(0, 1))
+  m <- mean(data$x)
+  s <- stats::sd(data$x)
+  original <- data
+  for(contrast in c("treatment", "meandif")){
+    for(structure in c("diag", "us")){
+      if(structure == "us" && contrast == "meandif") next
+      formula <- stats::as.formula(paste0("~ 1 + x + ", structure, "(1 + g + g:x | id)"))
+      compiled <- .rc_compile(formula, contrasts = c(g = contrast), data = data,
+        prior_list = list(intercept = normal, x = normal), formula_scale = list(x = TRUE))
+      random_term <- .rc_block(compiled)
+      group <- .random_sd_column_unscale_groups(unique(random_term$sd_parameter_names),
+        compiled$formula_scale, "mu")[[1L]]
+      A <- .random_sd_unscale_matrix(group$column_terms, compiled$formula_scale, "mu",
+        random_term, compiled$formula_design$source_data)
+      # the original-scale coefficients A u reproduce the standardized
+      # contributions on every row
+      C <- .rc_contrast_matrix(levels(data$g), contrast)[as.integer(data$g), , drop = FALSE]
+      Z_standardized <- cbind(1, C, C * (data$x - m) / s)
+      Z_original <- cbind(1, C, C * data$x)
+      u <- c(0.4, -0.3, 0.7, 1.1, -0.6)
+      expect_equal(drop(Z_original %*% (A %*% u)), drop(Z_standardized %*% u), tolerance = 1e-12,
+        info = paste(contrast, structure))
+    }
+  }
+
+  # without the main effect, centering needs the level columns of g the block
+  # lacks: the design has no original-scale map, and the random-effect
+  # summaries keep the documented name-paired map that drops the induced
+  # level intercepts
+  for(contrast in c("treatment", "meandif")){
+    compiled <- .rc_compile(~ 1 + x + diag(1 + g:x | id), contrasts = c(g = contrast), data = data,
+      prior_list = list(intercept = normal, x = normal), formula_scale = list(x = TRUE))
+    random_term <- .rc_block(compiled)
+    source_data <- compiled$formula_design$source_data
+    refusal <- expect_error(.bt_formula_unscale_design_transform(
+      .bt_random_effect_unscale_design_spec(random_term, source_data), compiled$formula_scale, "mu"),
+      class = "BayesTools_formula_transform_unavailable")
+    expect_identical(refusal$reason, "original_scale_not_representable", info = contrast)
+    expect_true(.random_sd_block_drops_induced_terms(compiled$formula_scale, "mu", random_term,
+      source_data), info = contrast)
+    group <- .random_sd_column_unscale_groups(unique(random_term$sd_parameter_names),
+      compiled$formula_scale, "mu")[[1L]]
+    A <- .random_sd_unscale_matrix(group$column_terms, compiled$formula_scale, "mu", random_term, source_data)
+    expect_equal(unname(diag(A)), c(1, rep(1 / s, 2L)), tolerance = 1e-14, info = contrast)
+  }
+})
+
+test_that("blocks saved without codes are read with R's codes of the block formula with its intercept", {
+
+  data <- .rc_data()
+  normal <- prior("normal", list(0, 1))
+  newdata <- data.frame(g = factor(c("c", "a"), levels = c("a", "b", "c")),
+    id = factor(c("s1", "s3")), x = c(2, -1))
+  random <- .rc_random(monitor = random_monitor(latent = FALSE, coefficients = TRUE, correlation = FALSE))
+  for(block in c("1 + g + g:x", "0 + g + g:x", "0 + g:x", "0 + g")){
+    formula_rhs <- stats::as.formula(paste("~", block))
+    formula <- .rc_block_formula("diag", block)
+    # a block compiled as BayesTools 0.5.0 did: with the codes of its formula
+    # with the intercept added back
+    legacy_codes <- attr(stats::terms(formula_add_intercept(formula_rhs)), "factors")
+    storage.mode(legacy_codes) <- "integer"
+    as_050 <- formula
+    attr(as_050, "random_factor_codes") <- list(id = legacy_codes)
+    compiled <- .rc_compile(as_050, data = data, prior_random = random)
+    expect_null(attr(compiled$formula, "random_factor_codes"))
+    random_term <- .rc_block(compiled)
+    expect_equal(.rc_values(random_term$model_matrix), .rc_values(.rc_050_design(formula_rhs, data, c(g = "treatment"))),
+      tolerance = 0, info = block)
+    stored <- compiled$formula_design
+    stored$random_effects[[1L]]$factor_codes <- NULL
+    expect_identical(.bt_random_term_factor_codes(stored$random_effects[[1L]]), legacy_codes, info = block)
+
+    # prediction on new data reproduces the stored block
+    setup <- .rc_coefficient_fit(compiled)
+    legacy_fit <- setup$fit
+    attr(legacy_fit, "formula_design") <- list(mu = stored)
+    expect_identical(
+      JAGS_predict_formula(legacy_fit, "mu", data = newdata, components = TRUE)$random,
+      JAGS_predict_formula(setup$fit, "mu", data = newdata, components = TRUE)$random,
+      info = block
+    )
+
+    # a bridge-sampling recompilation takes the stored codes of the block
+    recompiled <- .bt_without_formula_notice(JAGS_formula(
+      .bt_formula_with_fitted_coding(formula, stored, "test"), "mu", data,
+      list(intercept = normal), prior_random = random))
+    expect_identical(.rc_block(recompiled)$model_matrix, random_term$model_matrix, info = block)
+    expect_no_error(.bt_JAGS_bridge_validate_formula_random_design("mu", stored, recompiled$formula_design))
+  }
+
+  # the original-scale map of a stored block is rebuilt from its codes
+  compiled <- .rc_compile(R_coded(~ 1 + x + diag(1 + g + g:x | id)), data = data,
+    prior_list = list(intercept = normal, x = normal), formula_scale = list(x = TRUE))
+  stored_term <- .rc_block(compiled)
+  stored_term$factor_codes <- NULL
+  group <- .random_sd_column_unscale_groups(unique(stored_term$sd_parameter_names),
+    compiled$formula_scale, "mu")[[1L]]
+  expect_identical(
+    .random_sd_unscale_matrix(group$column_terms, compiled$formula_scale, "mu", stored_term,
+      compiled$formula_design$source_data),
+    .random_sd_unscale_matrix(group$column_terms, compiled$formula_scale, "mu", .rc_block(compiled),
+      compiled$formula_design$source_data)
+  )
+  view <- .bt_formula_design_random_unscale_view(compiled$formula_design)
+  expect_identical(view$random_effects[[1L]]$factor_codes, .rc_block(compiled)$factor_codes)
+})
+
+test_that("an omitted-term block has the columns of the complete block for its terms", {
+
+  data <- .rc_data()
+  for(contrast in .rc_contrasts){
+    structures <- if(contrast %in% c("meandif", "orthonormal")) "diag" else c("diag", "us")
+    for(structure in structures){
+      omitted <- .rc_block(.rc_compile(.rc_block_formula(structure, "1 + g + g:x"),
+        contrasts = c(g = contrast), data = data))
+      complete <- .rc_block(.rc_compile(.rc_block_formula(structure, "1 + g * x"),
+        contrasts = c(g = contrast), data = data))
+      info <- paste(contrast, structure)
+      # (an independent factor keeps the column names of BayesTools 0.5.0)
+      for(label in c("g", "g:x")){
+        expect_identical(.rc_values(.rc_term(omitted, label)), .rc_values(.rc_term(complete, label)),
+          info = paste(info, label))
+        if(contrast != "independent"){
+          expect_identical(colnames(.rc_term(omitted, label)), colnames(.rc_term(complete, label)),
+            info = paste(info, label))
+        }
+      }
+    }
+  }
+  # us() with two units of a mean-difference factor is refused alike
+  for(block in c("1 + g + g:x", "1 + g * x")){
+    refusal <- expect_error(.rc_compile(.rc_block_formula("us", block), contrasts = c(g = "meandif"),
+      data = data), class = "BayesTools_random_effects_exchangeable_units_unavailable")
+    expect_identical(refusal$reason, "several_correlated_units", info = block)
+  }
+})
+
+test_that("a block takes the coding of its formula, also from a random_effects_formula() object", {
+
+  data <- .rc_data()
+  random <- random_effects_formula(~ diag(1 + g + g:x | id))
+  attr(random, "coding") <- "R"
+  compiled <- .rc_compile(random, data = data)
+  expect_identical(compiled$formula_design$coding, "R")
+  expect_identical(ncol(.rc_term(.rc_block(compiled), "g:x")), 3L)
+  declared <- .rc_compile(random_effects_formula(~ diag(1 + g + g:x | id)), data = data)
+  expect_identical(ncol(.rc_term(.rc_block(declared), "g:x")), 2L)
+
+  # a logical predictor is one 'TRUE' column in declared coding; R coding
+  # refuses its indicator coding in a factor interaction
+  data$flag <- rep(c(TRUE, FALSE), length.out = nrow(data))
+  flagged <- .rc_block(.rc_compile(~ 1 + diag(1 + flag:g | id), data = data))
+  expect_identical(flagged$raw_column_names, c("(Intercept)", "flagTRUE:gb", "flagTRUE:gc"))
+  refusal <- expect_error(.rc_compile(R_coded(~ 1 + diag(1 + flag:g | id)), data = data),
+    class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "logical_factor_interaction")
+})

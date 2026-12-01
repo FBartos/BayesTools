@@ -1629,7 +1629,7 @@ test_that("random-effect SDs of a block with a factor-by-scaled-slope term follo
   # levels (u0 - m / s times the slopes by level) is not carried by coefficient
   # names.
   cases <- list(
-    list(~ 1 + x + diag(1 + f + f:x | id), ~ f + f:x, block(), list(), NULL),
+    list(R_coded(~ 1 + x + diag(1 + f + f:x | id)), ~ f + f:x, block(), list(), NULL),
     list(~ 1 + x + diag(1 + f * x | id), ~ f * x, block(), list(), NULL),
     list(~ 1 + x + diag(1 + x | id), ~ x, block(), list(), NULL)
   )
@@ -1653,7 +1653,7 @@ test_that("random-effect SDs of a block with a factor-by-scaled-slope term follo
   # scale by P diag(tau_slopes^2) P: the original-scale levels are not
   # exchangeable, and one SD cannot represent them. The accessors refuse the
   # block; the tables keep the identified rows.
-  setup <- random_block_scale_fit(~ 1 + x + diag(1 + f + f:x | id), df, block(contrasts = c(f = "meandif")))
+  setup <- random_block_scale_fit(R_coded(~ 1 + x + diag(1 + f + f:x | id)), df, block(contrasts = c(f = "meandif")))
   refusal <- expect_error(
     transform_scale_samples(setup$fit),
     class = "BayesTools_formula_transform_unavailable"
@@ -1679,7 +1679,7 @@ test_that("random-effect SDs of a block with a factor-by-scaled-slope term follo
     id = factor(c("u", "u", "u", "v", "v", "v"))
   )
   small <- random_block_scale_fit(
-    ~ 1 + x + diag(1 + f + f:x | id), df_small, block(contrasts = c(f = "meandif")), tau = c(1, 2, 4, 5, 6)
+    R_coded(~ 1 + x + diag(1 + f + f:x | id)), df_small, block(contrasts = c(f = "meandif")), tau = c(1, 2, 4, 5, 6)
   )
   expect_equal(
     unname(table_samples(small$fit)[1L, "(mu) sd(intercept)"]),
@@ -1693,7 +1693,7 @@ test_that("every consumer of the original-scale random-effect SDs uses the block
   df <- random_block_scale_data()
   grid <- expand.grid(f = factor(c("a", "b", "c")), x = c(-1, 0, 1, 2))
   setup <- random_block_scale_fit(
-    ~ 1 + x + diag(1 + f + f:x | id), df,
+    R_coded(~ 1 + x + diag(1 + f + f:x | id)), df,
     prior_random(id = random_block(
       sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()
     ))
@@ -1742,7 +1742,7 @@ test_that("a correlated block with a factor-by-scaled-slope term transforms its 
     paste0("mu__xREx__id_xRE_CORx_R[", row, ",", column, "]")
   }))
   setup <- random_block_scale_fit(
-    ~ 1 + x + us(1 + f + f:x | id), df,
+    R_coded(~ 1 + x + us(1 + f + f:x | id)), df,
     prior_random(id = random_block(
       sd = prior("gamma", list(2, 2)), cor = prior_lkj(eta = 1),
       monitor = random_block_scale_monitor(correlation = TRUE)
@@ -1767,8 +1767,8 @@ test_that("blocks that share a grouping variable use their own design", {
   df <- random_block_scale_data()
   grid <- expand.grid(f = factor(c("a", "b", "c")), x = c(-1, 0, 1, 2))
   setup <- random_block_scale_fit(
-    ~ 1 + x + random(1 + x | id, name = "slope", covariance = "diag") +
-      random(1 + f + f:x | id, name = "level", covariance = "diag"),
+    R_coded(~ 1 + x + random(1 + x | id, name = "slope", covariance = "diag") +
+      random(1 + f + f:x | id, name = "level", covariance = "diag")),
     df,
     prior_random(
       slope = random_block(sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()),
@@ -1837,7 +1837,7 @@ test_that("a logical predictor in a block with a scaled slope gets design-derive
   df$flag <- rep(c(TRUE, FALSE), 18)
   grid <- expand.grid(flag = c(FALSE, TRUE), x = c(-1, 0, 1, 2))
   setup <- random_block_scale_fit(
-    ~ 1 + x + diag(1 + flag + flag:x | id), df,
+    R_coded(~ 1 + x + diag(1 + flag + flag:x | id)), df,
     prior_random(id = random_block(
       sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()
     ))
@@ -1923,7 +1923,7 @@ test_that("the weights of a shared random-effect SD leaf are compared relative t
       flag = rep(c(TRUE, FALSE), 24)
     )
     formula_result <- JAGS_formula(
-      ~ 1 + x + z + diag(1 + flag + z + flag:z + flag:x + x:z + flag:x:z | id), "mu", df,
+      R_coded(~ 1 + x + z + diag(1 + flag + z + flag:z + flag:x + x:z + flag:x:z | id)), "mu", df,
       prior_list = list(
         intercept = prior("normal", list(0, 1)),
         x = prior("normal", list(0, 1)),
@@ -1962,7 +1962,7 @@ test_that("unequal shared logical-column SDs refuse even when a different source
   ratio <- mean(data$z) / stats::sd(data$z)
   expect_true(ratio != 0)
   for(extra in c(TRUE, FALSE)){
-    formula <- if(extra) ~1+diag(1+x:flag+z:x+z:x:flag|id) else ~1+diag(1+x:flag+z:x|id)
+    formula <- if(extra) R_coded(~1+diag(1+x:flag+z:x+z:x:flag|id)) else R_coded(~1+diag(1+x:flag+z:x|id))
     compiled <- JAGS_formula(formula, "mu", data, list(intercept = prior("normal", list(0, 1))),
       formula_scale = list(z = TRUE), prior_random = prior_random(id = random_block(
         sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor(),
@@ -2063,7 +2063,7 @@ test_that("ensemble and marginal tables unscale random-effect SDs through the bl
   df <- random_block_scale_data()
   grid <- expand.grid(f = factor(c("a", "b", "c")), x = c(-1, 0, 1, 2))
   setup <- random_block_scale_fit(
-    ~ 1 + x + diag(1 + f + f:x | id), df,
+    R_coded(~ 1 + x + diag(1 + f + f:x | id)), df,
     prior_random(id = random_block(
       sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()
     ))
@@ -2109,9 +2109,9 @@ test_that("a mixture unscales the random-effect SDs of each model with the desig
   block <- prior_random(id = random_block(
     sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()
   ))
-  first <- random_block_scale_fit(~ 1 + x + diag(1 + flag + flag:x | id), df, block)
+  first <- random_block_scale_fit(R_coded(~ 1 + x + diag(1 + flag + flag:x | id)), df, block)
   second <- random_block_scale_fit(
-    ~ 1 + x + diag(1 + flag + flag:x | id), df_numeric, block, tau = first$tau * 1.5
+    R_coded(~ 1 + x + diag(1 + flag + flag:x | id)), df_numeric, block, tau = first$tau * 1.5
   )
   A_first <- random_block_unscale_reference(
     ~ flag + flag:x, expand.grid(flag = c(FALSE, TRUE), x = c(-1, 0, 1, 2)), m, s
@@ -2183,7 +2183,7 @@ test_that("tables without the fitted block design refuse random-effect SDs that 
 
   # `f` and `f:x` without `x`: the induced shifts of the intercept and of the
   # factor levels are not carried by coefficient names
-  setup <- random_block_scale_fit(~ 1 + x + diag(1 + f + f:x | id), df, block)
+  setup <- random_block_scale_fit(R_coded(~ 1 + x + diag(1 + f + f:x | id)), df, block)
   formula_scale <- attr(setup$fit, "formula_scale")
   for(design in c("none", "state")){
     samples <- random_block_table_samples(setup$fit, parameters[[1L]], design)
@@ -2254,7 +2254,7 @@ test_that("a logical predictor in a block with a scaled slope is refused without
   block <- prior_random(id = random_block(
     sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()
   ))
-  setup <- random_block_scale_fit(~ 1 + x + diag(1 + flag + flag:x | id), df, block)
+  setup <- random_block_scale_fit(R_coded(~ 1 + x + diag(1 + flag + flag:x | id)), df, block)
   A <- random_block_unscale_reference(~ flag + flag:x, grid, mean(df$x), stats::sd(df$x))
   expected <- unname(sqrt(diag(A %*% diag(setup$tau[c(1L, 2L, 3L, 3L)]^2) %*% t(A))))[1:3]
   expect_gt(abs(expected[1L] - setup$tau[1L]), 5)
@@ -2439,13 +2439,17 @@ test_that("the no-design gate admits a block only when pairing names gives its d
   admitted <- character()
   refused <- character()
   checked <- 0L
-  for(case in shapes){
+  # every shape in R coding (BayesTools 0.5.0 for a block with an intercept)
+  # and in declared coding
+  for(coding in c("R", "declared")) for(case in shapes){
+    coded <- if(coding == "R") R_coded else identity
     label <- paste0(
+      if(coding == "declared") "declared: ",
       case$block, " [", paste(case$fixed, collapse = ","), "; scaled ",
       paste(case$scaled, collapse = ","), "]",
       if(!is.null(case$contrasts)) paste0(" ", unname(case$contrasts))
     )
-    formula <- stats::as.formula(paste("~ 1 +", paste(case$fixed, collapse = " + "), "+", case$block))
+    formula <- coded(stats::as.formula(paste("~ 1 +", paste(case$fixed, collapse = " + "), "+", case$block)))
     prior_list <- c(
       list(intercept = prior("normal", list(0, 1))),
       stats::setNames(lapply(case$fixed, function(variable) prior("normal", list(0, 1))), case$fixed)
@@ -2495,6 +2499,9 @@ test_that("the no-design gate admits a block only when pairing names gives its d
   expect_true("diag(1 + f + f:x | id) [x; scaled x]" %in% refused)
   expect_true("diag(1 + flag + flag:x | id) [x; scaled x]" %in% refused)
   expect_true("diag(1 + flag + z + flag:z + flag:x + x:z + flag:x:z | id) [x,z; scaled x,z]" %in% refused)
+  # declared coding codes `f:x` by the contrast of `f`, whose columns pair by name
+  expect_true("declared: diag(1 + f + f:x | id) [x; scaled x]" %in% admitted)
+  expect_true("declared: diag(1 + flag + flag:x | id) [x; scaled x]" %in% admitted)
 })
 
 test_that("shared random-effect SD leaves keep one coordinate per design column in the name-paired map", {
@@ -2538,7 +2545,7 @@ test_that("shared random-effect SD leaves keep one coordinate per design column 
   block <- prior_random(id = random_block(
     sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()
   ))
-  setup <- random_block_scale_fit(~ 1 + x + diag(0 + flag:x | id), df, block, tau = 0.8)
+  setup <- random_block_scale_fit(R_coded(~ 1 + x + diag(0 + flag:x | id)), df, block, tau = 0.8)
   expect_identical(length(setup$sd_names), 1L)
   expect_equal(
     unname(transform_scale_samples(setup$fit)[1L, setup$sd_names]), 0.8 / s, tolerance = 1e-12
@@ -2549,7 +2556,7 @@ test_that("shared random-effect SD leaves keep one coordinate per design column 
   # the `flagFALSE:x` column on `1 - flag` has no column: the block has no
   # original-scale representation. Its fallback pairs the false indicator with
   # the true indicator, so original-scale values are unavailable.
-  setup <- random_block_scale_fit(~ 1 + x + diag(0 + flag + flag:x | id), df, block, tau = c(0.5, 0.8))
+  setup <- random_block_scale_fit(coded_as_050(~ 1 + x + diag(0 + flag + flag:x | id)), df, block, tau = c(0.5, 0.8))
   term <- setup$formula_result$formula_design$random_effects[[1L]]
   expect_identical(term$raw_column_names, c("flagTRUE", "flagFALSE:x", "flagTRUE:x"))
   refusal <- expect_error(
@@ -2586,7 +2593,7 @@ test_that("shared random-effect SD leaves keep one coordinate per design column 
   setup <- random_block_scale_fit(~ 1 + x + diag(0 + x | id), df, block, tau = 0.5)
   expect_equal(unname(transform_scale_samples(setup$fit)[1L, setup$sd_names]), 0.5 / s, tolerance = 1e-12)
   grid <- expand.grid(flag = c(FALSE, TRUE), x = c(-1, 0, 1, 2))
-  setup <- random_block_scale_fit(~ 1 + x + diag(1 + flag + flag:x | id), df, block)
+  setup <- random_block_scale_fit(R_coded(~ 1 + x + diag(1 + flag + flag:x | id)), df, block)
   A <- random_block_unscale_reference(~ flag + flag:x, grid, mean(df$x), s)
   expect_equal(
     unname(transform_scale_samples(setup$fit)[1L, setup$sd_names]),
@@ -2870,10 +2877,11 @@ random_block_nearly_centered_data <- function(ratio){
 # A synthetic fit of the block `rhs` over `u`, `v` (and `q`), whose SD draws are
 # draws of their priors: gamma(2, 2) for every SD but the interaction `u:v`, whose
 # prior scale is 1e13 times larger, so that a tiny entry on `u:v` matters.
-random_block_nearly_centered_fit <- function(rhs, scaled, data, n = 4000L, seed = 21){
+random_block_nearly_centered_fit <- function(rhs, scaled, data, n = 4000L, seed = 21,
+                                             coded = identity){
 
   formula_result <- JAGS_formula(
-    stats::as.formula(paste("~ 1 +", paste(scaled, collapse = " + "), "+ diag(", rhs, "| id)")),
+    coded(stats::as.formula(paste("~ 1 +", paste(scaled, collapse = " + "), "+ diag(", rhs, "| id)"))),
     "mu", data,
     prior_list = stats::setNames(
       rep(list(prior("normal", list(0, 1))), length(scaled) + 1L), c("intercept", scaled)
@@ -2945,7 +2953,7 @@ test_that("categorical recoding preserves tiny numeric affine entries across pre
     data <- random_block_nearly_centered_data(4e-13)
     data$v <- data$v * units
     setup <- random_block_nearly_centered_fit(
-      "1 + f + f:q + u + v + u:v", c("q", "u", "v"), data, n = 12L
+      "1 + f + f:q + u + v + u:v", c("q", "u", "v"), data, n = 12L, coded = R_coded
     )
     spec <- BayesTools:::.bt_random_effect_unscale_design_spec(setup$term, data)
     A <- BayesTools:::.bt_formula_unscale_design_transform(spec, setup$formula_result$formula_scale, "mu")$matrix
@@ -2985,7 +2993,7 @@ test_that("categorical hierarchy and indicator partitions keep unrelated SD laws
   for(coding in c("meandif", "orthonormal")) for(rhs in c(
     "f*g+f:x", "1+g+f:g+f:x", "1+g+f:g+f:x+d1+d2"
   )){
-    compiled <- JAGS_formula(stats::as.formula(paste("~1+x+diag(", rhs, "|id)")), "mu", data,
+    compiled <- JAGS_formula(R_coded(stats::as.formula(paste("~1+x+diag(", rhs, "|id)"))), "mu", data,
       list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
       formula_scale = list(x = TRUE), prior_random = prior_random(id = random_block(
         sd = prior("gamma", list(2, 2)), contrasts = c(f = coding, g = coding),
@@ -3013,7 +3021,7 @@ test_that("source logical functions retain the elementary Boolean map on a nonpr
   data <- expand.grid(f = letters[1:3], d1 = c(FALSE, TRUE), d2 = c(FALSE, TRUE),
     d3 = c(FALSE, TRUE), x = c(2, 5), KEEP.OUT.ATTRS = FALSE)
   data$f <- factor(data$f); data$id <- factor(rep(1:4, length.out = nrow(data)))
-  compiled <- JAGS_formula(~1+x+diag(1+d2+d1:d2+d1:x+d3+f|id), "mu", data,
+  compiled <- JAGS_formula(R_coded(~1+x+diag(1+d2+d1:d2+d1:x+d3+f|id)), "mu", data,
     list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
     formula_scale = list(x = TRUE), prior_random = prior_random(id = random_block(
       sd = prior("gamma", list(2, 2)), contrasts = c(f = "meandif"), monitor = random_block_scale_monitor())))
@@ -3043,7 +3051,7 @@ test_that("random rank refusal precedes dropping and matrix support keeps its bo
   data$id <- factor(rep(1:4, length.out = nrow(data)))
   priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
   block <- prior_random(id = random_block(sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()))
-  compiled <- JAGS_formula(~1+x+diag(0+x+x:f:f2|id), "mu", data, priors,
+  compiled <- JAGS_formula(R_coded(~1+x+diag(0+x+x:f:f2|id)), "mu", data, priors,
     formula_scale = list(x = TRUE), prior_random = block)
   term <- compiled$formula_design$random_effects[[1L]]
   refusal <- expect_error(BayesTools:::.random_sd_unscale_matrix(term$sd_parameter_names,
@@ -3087,7 +3095,7 @@ test_that("an entry of the original-scale map that the draws keep makes the SD a
   for(method in names(designs)){
     design <- designs[[method]]
     setup <- random_block_nearly_centered_fit(
-      design$rhs, design$scaled, random_block_nearly_centered_data(4e-13)
+      design$rhs, design$scaled, random_block_nearly_centered_data(4e-13), coded = R_coded
     )
     formula_scale <- setup$formula_result$formula_scale
     spec <- BayesTools:::.bt_random_effect_unscale_design_spec(setup$term, setup$data)
@@ -3148,7 +3156,7 @@ test_that("an entry of the original-scale map that the draws keep makes the SD a
 
     # Both paths retain the nonzero mean left by subtraction-centering.
     centered <- random_block_nearly_centered_fit(
-      design$rhs, design$scaled, random_block_nearly_centered_data(0)
+      design$rhs, design$scaled, random_block_nearly_centered_data(0), coded = R_coded
     )
     A0 <- BayesTools:::.random_sd_unscale_matrix(
       column_terms = centered$term$sd_parameter_names,
@@ -3179,7 +3187,7 @@ test_that("the SDs of a block with a factor-by-slope term are rescalings or comp
 
   df <- random_block_scale_data()
   s <- stats::sd(df$x)
-  setup <- random_block_prior_draw_fit(~ 1 + x + diag(1 + f + f:x | id), df)
+  setup <- random_block_prior_draw_fit(R_coded(~ 1 + x + diag(1 + f + f:x | id)), df)
   parameters <- c("mu__xREx__id_intercept", "mu__xREx__id_f", "mu__xREx__id_f__xXx__x")
   mixed <- as_mixed_posteriors(setup$fit, parameters, transform_scaled = TRUE)
   densities <- posterior_metadata(mixed, "prior_densities")
@@ -3372,7 +3380,7 @@ test_that("the prior draws of the level comparisons unscale the random-effect SD
 
 
   df <- random_block_scale_data()
-  setup <- random_block_prior_draw_fit(~ 1 + x + diag(1 + f + f:x | id), df)
+  setup <- random_block_prior_draw_fit(R_coded(~ 1 + x + diag(1 + f + f:x | id)), df)
   mixed <- as_mixed_posteriors(
     setup$fit, c("mu__xREx__id_intercept", "mu__xREx__id_f", "mu__xREx__id_f__xXx__x"),
     transform_scaled = TRUE
@@ -3586,8 +3594,8 @@ test_that("a scaled random block with a linearly dependent design keeps the fit 
   }
 
   for(formula in list(
-    ~ 1 + x + diag(1 + x + f + x:f:f2 | id),
-    ~ 1 + x + diag(1 + x + x:f:f2 | id)
+    R_coded(~ 1 + x + diag(1 + x + f + x:f:f2 | id)),
+    R_coded(~ 1 + x + diag(1 + x + x:f:f2 | id))
   )){
     label <- paste(deparse(formula), collapse = "")
     setup <- random_block_scale_fit(formula, df, block)
@@ -3655,7 +3663,7 @@ test_that("a scaled random block with a linearly dependent design keeps the fit 
 # Compiler-owned synthetic fixtures: no live fitting is needed to exercise the
 # persisted block map and all public original-scale consumers.
 random_block_fallback_fixture <- function(rhs, contrasts = c(f = "meandif", g = "meandif"),
-                                           data = NULL, scaled = c("x", "z")){
+                                           data = NULL, scaled = c("x", "z"), coded = identity){
 
   if(is.null(data)){
     set.seed(5)
@@ -3669,7 +3677,7 @@ random_block_fallback_fixture <- function(rhs, contrasts = c(f = "meandif", g = 
       id = factor(rep(1:10, length.out = n))
     )
   }
-  formula <- stats::as.formula(paste0("~ 1 + diag(", rhs, " | id)"))
+  formula <- coded(stats::as.formula(paste0("~ 1 + diag(", rhs, " | id)")))
   used <- all.vars(formula)
   contrasts <- contrasts[names(contrasts) %in% used]
   scaled <- intersect(scaled, used)
@@ -3808,26 +3816,29 @@ test_that("fallback certification preserves safe drops and exact design maps", {
 
 test_that("fallback refusal respects exact zeros, tiny means, rank and range", {
 
-  original <- random_block_fallback_fixture("1 + f + f:x + g:z")
+  original <- random_block_fallback_fixture("1 + f + f:x + g:z", coded = R_coded)
   zero <- original$data
   zero$x <- rep(c(-1, 1), nrow(zero) / 2L)
   for(rhs in c("1 + f + f:x + g:z", "0 + flag + flag:x + g:z")){
-    setup <- random_block_fallback_fixture(rhs, data = zero)
+    # R coding of the block; without an intercept, the codes of BayesTools 0.5.0
+    coded <- if(startsWith(rhs, "0")) coded_as_050 else R_coded
+    setup <- random_block_fallback_fixture(rhs, data = zero, coded = coded)
     expect_true(all(is.finite(transform_scale_samples(setup$fit))))
     tiny <- zero
     tiny$x <- tiny$x + 1e-13
-    setup <- random_block_fallback_fixture(rhs, data = tiny)
+    setup <- random_block_fallback_fixture(rhs, data = tiny, coded = coded)
     expect_true(mean(tiny$x) != 0)
     refusal <- expect_error(transform_scale_samples(setup$fit),
       class = "BayesTools_formula_transform_unavailable")
     expect_identical(refusal$reason, "original_scale_not_representable")
   }
-  setup <- random_block_fallback_fixture("0 + flag + flag:x")
+  setup <- random_block_fallback_fixture("0 + flag + flag:x", coded = coded_as_050)
   refusal <- expect_error(transform_scale_samples(setup$fit),
     class = "BayesTools_formula_transform_unavailable")
   expect_identical(refusal$reason, "original_scale_not_representable")
 
-  setup <- random_block_fallback_fixture("1 + f + f:x + h + h:z", c(f = "meandif", h = "independent"))
+  setup <- random_block_fallback_fixture("1 + f + f:x + h + h:z", c(f = "meandif", h = "independent"),
+    coded = R_coded)
   scale <- setup$compiled$formula_scale
   group <- .random_sd_column_unscale_groups(setup$sd_names, scale, "mu")[[1L]]
   refusal <- expect_error(.random_sd_unscale_matrix(group$column_terms, scale, "mu", setup$term, setup$data),
@@ -3908,7 +3919,7 @@ test_that("tables report unavailable induced intercepts as NA with a note", {
   )
 
   # `f:x` induces the level intercepts, which no column of the block carries
-  setup <- random_block_scale_fit(~ 1 + x + diag(1 + f:x | id), df, block)
+  setup <- random_block_scale_fit(R_coded(~ 1 + x + diag(1 + f:x | id)), df, block)
   table <- JAGS_estimates_table(setup$fit, transform_scaled = TRUE)
   expect_true(all(is.na(as.data.frame(table)["(mu) sd(intercept)", ])))
   expect_false(any(is.nan(unlist(as.data.frame(table)["(mu) sd(intercept)", ]))))
@@ -3936,7 +3947,7 @@ test_that("tables report unavailable induced intercepts as NA with a note", {
   }
 
   # blocks whose design is representable report the intercept of a level
-  for(formula in list(~ 1 + x + diag(1 + x | id), ~ 1 + x + diag(1 + f + f:x | id))){
+  for(formula in list(~ 1 + x + diag(1 + x | id), R_coded(~ 1 + x + diag(1 + f + f:x | id)))){
     setup <- random_block_scale_fit(formula, df, block)
     table <- JAGS_estimates_table(setup$fit, transform_scaled = TRUE, remove_diagnostics = TRUE)
     expect_length(attr(table, "footnotes"), 0L)
@@ -4008,7 +4019,7 @@ test_that("a lower-order numeric slope that centering shifts level-specifically 
 
   # B: the centered x of `f:x:z` induces level-specific z slopes, which no column of the block carries
   data <- random_availability_data()
-  setup <- random_availability_fit(~ 1 + x + z + diag(1 + z + f:x:z | id), data, "x")
+  setup <- random_availability_fit(R_coded(~ 1 + x + z + diag(1 + z + f:x:z | id)), data, "x")
   result <- random_availability_means(setup)
   expect_true(is.na(result$mean[["(mu) sd(z)"]]))
   expect_identical(names(attr(result$table, "footnotes")), "(mu) sd(z)")
@@ -4033,7 +4044,7 @@ test_that("every shifted column group is NA when x and z are scaled", {
 
   # C: the intercept, x and z all receive level-specific shifts from `f:x:z`
   data <- random_availability_data()
-  setup <- random_availability_fit(~ 1 + x + z + diag(1 + x + z + f:x:z | id), data, c("x", "z"))
+  setup <- random_availability_fit(R_coded(~ 1 + x + z + diag(1 + x + z + f:x:z | id)), data, c("x", "z"))
   result <- random_availability_means(setup)
   expect_identical(
     names(result$mean)[is.na(result$mean)],
@@ -4066,7 +4077,7 @@ test_that("a shifted slope also removes its correlations, not those among repres
 
 
   data <- random_availability_data()
-  setup <- random_availability_fit(~ 1 + x + z + us(1 + z + f:x:z | id), data, "x", correlated = TRUE)
+  setup <- random_availability_fit(R_coded(~ 1 + x + z + us(1 + z + f:x:z | id)), data, "x", correlated = TRUE)
   result <- random_availability_means(setup)
   unavailable <- names(result$mean)[is.na(result$mean)]
   expect_identical(unavailable, c("(mu) sd(z)", "(mu) cor(intercept,z)", "(mu) cor(z,z:f[a]:x)",
@@ -4082,8 +4093,8 @@ test_that("a correlated block certifies a shared logical-column SD of a common r
   s_x <- stats::sd(data$x)
   s_z <- stats::sd(data$z)
 
-  diagonal <- random_availability_fit(~ 1 + x + z + diag(1 + z + flag:x | id), data, c("x", "z"))
-  correlated <- random_availability_fit(~ 1 + x + z + us(1 + z + flag:x | id), data, c("x", "z"), correlated = TRUE)
+  diagonal <- random_availability_fit(R_coded(~ 1 + x + z + diag(1 + z + flag:x | id)), data, c("x", "z"))
+  correlated <- random_availability_fit(R_coded(~ 1 + x + z + us(1 + z + flag:x | id)), data, c("x", "z"), correlated = TRUE)
   expect_identical(correlated$sd_names, diagonal$sd_names)
   reference <- random_availability_means(diagonal)$mean
   # z and the indicator columns of flag:x are pure rescalings in both blocks:
@@ -4164,7 +4175,7 @@ test_that("unavailable transformed intercept correlations do not hide valid slop
   R_names <- outer(1:4, 1:4, function(i, j) paste0("mu__xREx__id_xRE_CORx_R[", i, ",", j, "]"))
   L_names <- sub("_xRE_CORx_R", "_xRE_CORx_L", R_names, fixed = TRUE)
   setup <- random_block_scale_fit(
-    ~ 1 + x + us(1 + f:x | id), data,
+    R_coded(~ 1 + x + us(1 + f:x | id)), data,
     prior_random(id = random_block(sd = prior("gamma", list(2, 2)),
       cor = prior_lkj(eta = 1), monitor = random_block_scale_monitor(correlation = TRUE))),
     extra = list(values = c(as.vector(R), as.vector(t(chol(R)))),
@@ -4857,7 +4868,7 @@ test_that("an allocated intercept SD beside induced level intercepts is classifi
   # random blocks; decision-rationale.md). The allocated and the direct SD
   # priors of that block are classified alike, so that a change of the rule
   # changes both.
-  formula <- ~ 1 + x + diag(1 + d:x | g)
+  formula <- R_coded(~ 1 + x + diag(1 + d:x | g))
   allocated <- alloc_scale_fit(formula, alloc_scale_component(alpha = rep(1, 4)))$fit
   direct <- alloc_scale_fit(formula, prior_random(g = random_block(sd = alloc_scale_sd_prior())))$fit
   c_x <- 1 / stats::sd(alloc_scale_data()$x)

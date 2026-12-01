@@ -119,9 +119,13 @@ test_that("an interaction is one unit, or one unit per column of a partner codin
     paste0("mu__xREx__id_f__xXx__h[", 1:2, "]")
   )
 
-  # an indicator-coded factor (its margin absent) has level cells, not a unit
-  term <- .unit_term(.unit_formula(~ 1 + x + f + diag(1 + f:x | id), c("x", "f")))
+  # R coding codes a factor whose margin is absent by level cells, not a unit
+  term <- .unit_term(.unit_formula(R_coded(~ 1 + x + f + diag(1 + f:x | id)), c("x", "f")))
   expect_length(term$sd_leaves$units, 0L)
+  # declared coding keeps its mean-difference contrast: one unit
+  term <- .unit_term(.unit_formula(~ 1 + x + f + diag(1 + f:x | id), c("x", "f")))
+  expect_length(term$sd_leaves$units, 1L)
+  expect_identical(term$sd_leaves$units[[1L]]$term, "f__xXx__x")
 })
 
 test_that("us() orders a unit first in its LKJ vine with an identity unit block", {
@@ -555,9 +559,9 @@ test_that("original-scale level cells of a unit need its certified SD; cor_total
   }
   expect_equal(unname(samples[1L, "(mu) sd(x:f)"]), 0.9 / s, tolerance = 1e-12)
 
-  # f next to the indicator-coded f:x: centering shifts the levels of f by
-  # slopes with their own SDs, so the original-scale unit has no one SD
-  carrier <- .unit_carrier(scaled_formula(~ 1 + x + f + us(1 + f + f:x | id), c("x", "f")),
+  # f next to the indicator-coded f:x (R coding): centering shifts the levels
+  # of f by slopes with their own SDs, so the original-scale unit has no one SD
+  carrier <- .unit_carrier(scaled_formula(R_coded(~ 1 + x + f + us(1 + f + f:x | id)), c("x", "f")),
                            sd = c(0.4, 0.6, 0.5, 0.7, 0.8, 0.9),
                            u = seq(0.3, 0.7, length.out = 25L))
   A <- unscale_map(~ f + f:x)
@@ -792,8 +796,9 @@ test_that("original-scale level cells need only the unit's own certified SD", {
   )
   levels <- c("a", "b", "c", "d")
   C <- contr.meandif(levels)
+  # R coding: the logical of x:flag (without flag) is coded by its two levels
   result <- JAGS_formula(
-    ~ 1 + f + us(1 + f + x:flag + x:z | id), "mu", data,
+    R_coded(~ 1 + f + us(1 + f + x:flag + x:z | id)), "mu", data,
     prior_list = list(intercept = prior("normal", list(0, 1)),
                       f = prior_factor("mnormal", list(0, 1), contrast = "meandif")),
     formula_scale = list(z = TRUE),

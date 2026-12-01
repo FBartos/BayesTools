@@ -1858,9 +1858,17 @@ test_that("the SD columns of random interactions are labelled by level cell or e
     labels = paste0("(mu) sd(f[", c("a", "b", "c"), "]:x)")
   )
   cases <- list(
-    # `f:x` without `x` is coded by level indicators whatever the contrast: cells
-    list(~ 1 + diag(1 + f:x | id), c(f = "meandif"), "mu__xREx__id_f__xXx__x", cells),
-    list(~ 1 + diag(1 + f:x | id), c(f = "orthonormal"), "mu__xREx__id_f__xXx__x", cells),
+    # in R coding, `f:x` without `x` is coded by level indicators whatever the
+    # contrast: cells
+    list(R_coded(~ 1 + diag(1 + f:x | id)), c(f = "meandif"), "mu__xREx__id_f__xXx__x", cells),
+    list(R_coded(~ 1 + diag(1 + f:x | id)), c(f = "orthonormal"), "mu__xREx__id_f__xXx__x", cells),
+    # in declared coding it keeps the contrast: one exchangeable unit, or the
+    # slopes of the non-reference levels
+    list(~ 1 + diag(1 + f:x | id), c(f = "meandif"), "mu__xREx__id_f__xXx__x", unit("f:x")),
+    list(~ 1 + diag(1 + f:x | id), c(f = "orthonormal"), "mu__xREx__id_f__xXx__x", unit("f:x")),
+    list(~ 1 + diag(1 + f:x | id), c(f = "treatment"), "mu__xREx__id_f__xXx__x",
+         list(columns = paste0("mu__xREx__id_f[", c("b", "c"), "]__xXx__x"),
+              labels = paste0("(mu) sd(f[", c("b", "c"), "]:x)"))),
     # with the margin `x` in the block the columns are one exchangeable unit
     list(~ 1 + diag(1 + f * x | id), c(f = "meandif"), "mu__xREx__id_f__xXx__x", unit("f:x")),
     list(~ 1 + diag(1 + f * x | id), c(f = "orthonormal"), "mu__xREx__id_f__xXx__x", unit("f:x")),
@@ -1870,7 +1878,7 @@ test_that("the SD columns of random interactions are labelled by level cell or e
          unit("f:g")),
     # independent and treatment contrasts keep their level labels
     list(~ 1 + diag(1 + f:x | id), c(f = "independent"), "mu__xREx__id_f__xXx__x", cells),
-    list(~ 1 + diag(1 + f:x | id), c(f = "treatment"), "mu__xREx__id_f__xXx__x", cells),
+    list(R_coded(~ 1 + diag(1 + f:x | id)), c(f = "treatment"), "mu__xREx__id_f__xXx__x", cells),
     list(~ 1 + diag(1 + f * g | id), c(f = "treatment", g = "treatment"), "mu__xREx__id_f__xXx__g",
          list(columns = paste0("mu__xREx__id_f[", c("b", "c"), "]__xXx__g[q]"),
               labels = paste0("(mu) sd(f[", c("b", "c"), "]:g[q])")))
