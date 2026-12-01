@@ -596,8 +596,21 @@ test_that("designs saved without a coding mode are read by their stored coding",
     )
   }
 
-  # a bridge-sampling recompilation takes the fitted coding and refuses another
+  # a bridge-sampling recompilation takes the fitted coding and compares the
+  # coding of factors only (R's codes mark the numeric `x` of `x:g` in
+  # `~ x + g:x` with 2)
+  slopes <- list(intercept = normal, x = normal, "x:g" = treatment)
+  stored_numeric <- legacy(.tc_compile(~ x + g:x, slopes, data)$formula_design)
+  expect_identical(stored_numeric$terms, .tc_compile(~ x + g:x, slopes, data)$formula_design$terms)
+  expect_identical(unname(attr(stored_numeric$terms, "factors")["x", "x:g"]), 2L)
+  expect_identical(.bt_JAGS_bridge_formula_design_mismatches(
+    list(mu = stored_numeric), list(mu = .tc_compile(~ x + g:x, slopes, data)$formula_design)), character())
   stored <- legacy(.tc_compile(R_coded(~ g + g:x), priors, data)$formula_design)
+  expect_identical(.bt_JAGS_bridge_formula_design_mismatches(
+    list(mu = stored), list(mu = .tc_compile(R_coded(~ g + g:x), priors, data)$formula_design)), character())
+  expect_true("coding of the fixed-effect terms differs for parameter 'mu'" %in%
+    .bt_JAGS_bridge_formula_design_mismatches(
+      list(mu = stored), list(mu = .tc_compile(~ g + g:x, priors, data)$formula_design)))
   expect_identical(attr(.bt_formula_with_fitted_coding(~ g + g:x, stored, "test"), "coding"), "R")
   refusal <- expect_error(.bt_formula_with_fitted_coding(structure(~ g + g:x, coding = "declared"),
     stored, "test"), class = "BayesTools_formula_transform_unavailable")

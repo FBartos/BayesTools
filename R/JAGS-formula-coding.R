@@ -163,20 +163,30 @@
   if(!is.null(coding)){
     return(coding)
   }
+  if(any(.bt_formula_design_coded_codes(design) == 2L)){
+    "R"
+  }else{
+    "declared"
+  }
+}
+
+# The stored codes of the variables that a design codes like factors (factor
+# and unstandardized logical predictors); the codes of numeric variables do
+# not affect the design (R's codes, which designs saved by BayesTools 0.5.0 or
+# earlier store, may mark them 2).
+.bt_formula_design_coded_codes <- function(design){
+
   codes <- .bt_formula_design_factor_codes(design)
   if(!is.matrix(codes) || length(codes) == 0L){
-    return("declared")
+    return(matrix(integer(), 0L, 0L))
   }
   predictor_types <- design$predictor_types
   coded <- rownames(codes)[vapply(rownames(codes), function(variable){
     identical(unname(predictor_types[variable]), "factor") ||
       is.logical(design$model_frame[[variable]])
   }, logical(1))]
-  if(any(codes[coded, , drop = FALSE] == 2L)){
-    "R"
-  }else{
-    "declared"
-  }
+
+  codes[coded, , drop = FALSE]
 }
 
 # A formula recompiled for an existing fit takes the fitted coding mode; an

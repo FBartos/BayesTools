@@ -485,7 +485,7 @@
     mismatches <- c(mismatches, paste0("log-intercept metadata differ for parameter '", parameter, "'"))
   }
   if(!identical(.bt_formula_design_coding(fitted), .bt_formula_design_coding(rebuilt)) ||
-     !identical(.bt_formula_design_factor_codes(fitted), .bt_formula_design_factor_codes(rebuilt))){
+     !identical(.bt_formula_design_coded_codes(fitted), .bt_formula_design_coded_codes(rebuilt))){
     mismatches <- c(mismatches, paste0("coding of the fixed-effect terms differs for parameter '", parameter, "'"))
   }
   if(!identical(dim(fitted$model_matrix), dim(rebuilt$model_matrix)) ||
