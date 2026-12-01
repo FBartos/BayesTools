@@ -1774,18 +1774,27 @@ parameter_prior_density.BayesTools_fit <- function(
 }
 
 # The allocation chain of an allocation-derived component SD: its
-# allocation, the scalar source prior, and the factors (Dirichlet weight,
-# index, scale and optional inclusion gate) from the root allocation to the
-# component. NULL when the component SD is not a direct allocation product.
+# allocation, the scalar source prior, the factors (Dirichlet weight, index,
+# scale and optional inclusion gate) from the root allocation to the
+# component, and the 'scale' that maps the fitted SD to the reported one: 1
+# in a block without a scaled column, and in a scaled block the
+# 'source_scale' of a key that is a pure rescaling of the fitted SD
+# (.bt_parameter_catalog_random_rescaled_composite()). NULL when the
+# component SD is not a direct allocation product, or a composite of several
+# fitted SDs.
 .bt_parameter_prior_density_component_chain <- function(object, key){
 
   random_term <- .bt_parameter_catalog_find_random_term(object, key)
+  scale <- 1
   if(!.bt_parameter_catalog_random_sd_is_direct(
     random_term = random_term,
     parameter = key$formula_parameter,
     formula_scale = attr(object, "formula_scale", exact = TRUE)
   )){
-    return(NULL)
+    if(!.bt_parameter_catalog_random_rescaled_composite(key)){
+      return(NULL)
+    }
+    scale <- key$source_scale
   }
   binding <- random_term$sd_binding
   if(is.null(binding) || !isTRUE(binding$true_allocation) ||
@@ -1821,7 +1830,38 @@ parameter_prior_density.BayesTools_fit <- function(
     return(NULL)
   }
 
-  list(allocation = allocation, source_prior = source_prior, factors = factors)
+  list(allocation = allocation, source_prior = source_prior, factors = factors,
+       scale = scale)
+}
+
+# 'value', a multiple of the square of the chain's scale c that the
+# allocation shares of the SD carry (sqrt(c^2 k S) = c sqrt(k S)), when it is
+# in the normal double range. Outside it the rescaled law cannot be
+# represented: with 'atoms_only' NULL (the catalog support then places no
+# atoms), otherwise a classed refusal naming the scale.
+.bt_parameter_prior_density_chain_scale_square <- function(value, chain, key,
+                                                           atoms_only = FALSE){
+
+  if(is.finite(value) && value >= .Machine$double.xmin){
+    return(value)
+  }
+  if(isTRUE(atoms_only)){
+    return(NULL)
+  }
+  .bt_formula_density_stop(
+    paste0(
+      "The prior law of the original-scale random-effect SD '", key$summary_name,
+      "' is unavailable: the square of its scale ", format(chain$scale, digits = 15L),
+      " (the original-scale SD is that scale times the fitted SD), which its ",
+      "allocation shares carry, lies outside the double range. Use the SD on the ",
+      "fitted scale (transform_scaled = FALSE), or express the predictor in units ",
+      "that bring the scale closer to 1."
+    ),
+    parameter = key$formula_parameter,
+    target    = key$summary_name,
+    scale     = chain$scale,
+    reason    = "numerical_scale_unavailable"
+  )
 }
 
 # The prior density of an allocation-derived component SD (or, with 'square',
@@ -1833,13 +1873,23 @@ parameter_prior_density.BayesTools_fit <- function(
 # 1 for total-variance allocations), or T for a chain of gates only; off it
 # is 0. A nested allocation, whose chain multiplies two or more Dirichlet
 # shares, has no structural route: its product grid is a plotting density,
-# refused for heights and point hypotheses with the reason recorded.
+# refused for heights and point hypotheses with the reason recorded. The
+# original-scale SD of a scaled block that is a pure rescaling c of the fitted
+# SD is c T times the same multiplier: c is folded into the multiplier (the
+# point 1 becomes c, a share sqrt(k S) becomes sqrt(c^2 k S); 0 stays 0), so
+# the atoms, hull, range and route are those of the rescaled product.
 .bt_parameter_prior_density_random_component_sd <- function(
     object, key, n_grid, tail_prob, conditional = FALSE, square = FALSE,
     atoms_only = FALSE){
 
   chain <- .bt_parameter_prior_density_component_chain(object, key)
   if(is.null(chain)){
+    return(NULL)
+  }
+  scale_square <- .bt_parameter_prior_density_chain_scale_square(
+    chain$scale^2, chain, key, atoms_only = atoms_only
+  )
+  if(is.null(scale_square)){
     return(NULL)
   }
   prior_list <- attr(object, "prior_list", exact = TRUE)
@@ -1868,16 +1918,22 @@ parameter_prior_density.BayesTools_fit <- function(
   if(length(weighted) > 1L){
     return(.bt_parameter_prior_density_nested_component_sd(
       chain, prior_list, 1 - active_probability, n_grid, tail_prob, square,
-      atoms_only = atoms_only
+      atoms_only = atoms_only, key = key
     ))
   }
 
   multipliers <- list(.prior_allocation_point(0, 1 - active_probability))
   if(length(weighted) == 0L){
-    multipliers[[2L]] <- .prior_allocation_point(1, active_probability)
+    multipliers[[2L]] <- .prior_allocation_point(chain$scale, active_probability)
   }else{
     share <- .bt_parameter_prior_density_factor_share(weighted[[1L]], prior_list)
     if(is.null(share)){
+      return(NULL)
+    }
+    share$scale <- .bt_parameter_prior_density_chain_scale_square(
+      share$scale * scale_square, chain, key, atoms_only = atoms_only
+    )
+    if(is.null(share$scale)){
       return(NULL)
     }
     share$weight <- active_probability
@@ -2140,11 +2196,13 @@ parameter_prior_density.BayesTools_fit <- function(
 
 # Component SD of a nested allocation: the scale prior times two or more
 # independent square-root shares has no one-dimensional route; its product of
-# density grids (with the exact gate atom at zero) is a plotting density.
+# density grids (with the exact gate atom at zero) is a plotting density. The
+# chain's scale c enters once, as c^2 in the scale of its first share.
 .bt_parameter_prior_density_nested_component_sd <- function(chain, prior_list,
                                                             zero, n_grid,
                                                             tail_prob, square,
-                                                            atoms_only = FALSE){
+                                                            atoms_only = FALSE,
+                                                            key = NULL){
 
   shares <- list()
   for(factor in chain$factors){
@@ -2154,6 +2212,14 @@ parameter_prior_density.BayesTools_fit <- function(
     share <- .bt_parameter_prior_density_factor_share(factor, prior_list)
     if(is.null(share)){
       return(NULL)
+    }
+    if(length(shares) == 0L && !identical(chain$scale, 1)){
+      share$scale <- .bt_parameter_prior_density_chain_scale_square(
+        share$scale * chain$scale^2, chain, key, atoms_only = atoms_only
+      )
+      if(is.null(share$scale)){
+        return(NULL)
+      }
     }
     shares[[length(shares) + 1L]] <- share
   }
@@ -3926,6 +3992,23 @@ parameter_transform_jacobian <- function(values, transform){
   is.null(column_groups) || length(column_groups) == 0L
 }
 
+# Whether a random-effect SD (or variance) key is a composite that is a pure
+# rescaling of the block's fitted SD: an allocated SD of a scaled block whose
+# row of the original-scale map has one nonzero entry, on its own coordinate.
+# It reads the allocation coordinates of its fitted SD, and its draws and
+# prior law are those of the fitted SD rescaled by 'source_scale' (|c|; the
+# variance (|c| sd)^2). Composite keys of maps stored without this
+# classification carry no scale and keep their composite evaluation.
+.bt_parameter_catalog_random_rescaled_composite <- function(key){
+
+  identical(key$type, "random_summary") &&
+    identical(key$source_type, "composite") &&
+    ((identical(key$evaluator, "sd") && identical(key$source_transform, "random_sd")) ||
+       (identical(key$evaluator, "sd_variance") && identical(key$source_transform, "random_var"))) &&
+    is.numeric(key$source_scale) && length(key$source_scale) == 1L &&
+    is.finite(key$source_scale) && key$source_scale > 0
+}
+
 .bt_parameter_catalog_random_definitions <- function(coordinates, prior_list,
                                                      formula_design,
                                                      formula_scale = NULL){
@@ -4445,8 +4528,10 @@ parameter_transform_jacobian <- function(values, transform){
         # covariance transformation, not from the coordinates the block
         # evaluator reads: it is a one-to-one transform of its coordinate when
         # it is a pure rescaling of it (see .random_sd_original_scale_laws()),
-        # and a composite otherwise.
-        rescaling <- if(!direct_sd && (!allocation_sd || (component_sd && allocation_source_missing))){
+        # and a composite otherwise. An allocated SD that is a pure rescaling
+        # stays a composite of its allocation coordinates, rescaled by its
+        # scale (.bt_parameter_catalog_random_rescaled_composite()).
+        rescaling <- if(!direct_sd){
           .random_sd_original_scale_laws(
             parameter_scale = formula_scale[[parameter]],
             prefix = parameter,
@@ -4517,6 +4602,13 @@ parameter_transform_jacobian <- function(values, transform){
           }
           rescaled <- !allocation_sd && length(source_coordinate) == 1L &&
             sd_names[i] %in% names(rescaling)
+          # an allocated SD whose leaf is a pure rescaling reads its
+          # allocation coordinates only (its fitted SD, rescaled)
+          rescaled_allocation <- allocation_sd && !allocation_source_missing &&
+            sd_names[i] %in% names(rescaling)
+          if(rescaled_allocation){
+            dependencies <- allocation_dependencies
+          }
           source_type <- if(direct_source){
             "identity"
           }else if(rescaled){
@@ -4541,7 +4633,7 @@ parameter_transform_jacobian <- function(values, transform){
           }else{
             NULL
           }
-          source_scale <- if(rescaled){
+          source_scale <- if(rescaled || rescaled_allocation){
             unname(rescaling[[sd_names[i]]])
           }else{
             NA_real_
@@ -4607,14 +4699,14 @@ parameter_transform_jacobian <- function(values, transform){
               ""
             },
             source_prior = source_prior,
-            source_transform = if(!direct_source &&
-                                  identical(source_type, "one_to_one_transform")){
+            source_transform = if(rescaled_allocation || (!direct_source &&
+                                  identical(source_type, "one_to_one_transform"))){
               "random_var"
             }else{
               "square"
             },
-            source_scale = if(!direct_source &&
-                              identical(source_type, "one_to_one_transform")){
+            source_scale = if(rescaled_allocation || (!direct_source &&
+                              identical(source_type, "one_to_one_transform"))){
               source_scale
             }else{
               NA_real_
@@ -6269,6 +6361,34 @@ parameter_transform_jacobian <- function(values, transform){
       }
       values <- model_samples[, leaf]
       if(transform_scaled) values <- values * key$observed_sd_scale
+      return(if(identical(evaluator, "sd_variance")) values^2 else values)
+    }
+    if(.bt_parameter_catalog_random_rescaled_composite(key)){
+      # a pure rescaling of the fitted SD: its declared (allocation)
+      # dependencies give the fitted SD, which the scale maps to the original
+      # predictor scale
+      summary <- .bt_random_effect_summary_sd_samples(
+        random_term = random_term,
+        model_samples = model_samples,
+        prior_list = prior_list,
+        parameter = key$formula_parameter,
+        formula_scale = NULL,
+        formula_design = attr(fit, "formula_design", exact = TRUE)[[key$formula_parameter]],
+        shared_leaf = shared_leaf
+      )
+      fitted <- summary$values[, key$index]
+      values <- fitted
+      if(transform_scaled){
+        values <- fitted * key$source_scale
+        # the range edge of the block transform, which forms the SDs from
+        # their squares
+        .random_sd_check_range(
+          source_sd      = cbind(fitted),
+          M              = matrix(1),
+          transformed_sd = cbind(sqrt(values^2)),
+          group_key      = random_term$block_name
+        )
+      }
       return(if(identical(evaluator, "sd_variance")) values^2 else values)
     }
     summary <- .bt_random_effect_summary_sd_samples(

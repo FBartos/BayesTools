@@ -1017,10 +1017,15 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     if(is.null(chain)){
       return(NULL)
     }
+    # the atoms of a rescaled SD are c times those of the fitted SD
+    # (.bt_parameter_gate_states()); a c whose square is not representable has
+    # no rescaled law, refused as by the prior density
+    .bt_parameter_prior_density_chain_scale_square(chain$scale^2, chain, key)
     gates <- gate_names(chain$factors, "inclusion_name")
     return(list(
       kind        = "component",
       square      = identical(key$evaluator, "sd_variance"),
+      scale       = chain$scale,
       source      = chain$allocation$source,
       degenerate  = all(vapply(chain$factors, function(factor){
         is.null(factor$weight_name)
@@ -1330,6 +1335,11 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   }else{
     ifelse(!on | (!is.na(point) & point == 0), 0,
            ifelse(!is.na(point) & !continuous_multiplier, point, NA_real_))
+  }
+  if(identical(plan$kind, "component")){
+    # a rescaled SD (the original-scale SD c times the fitted SD of a scaled
+    # block) puts a point of its scale prior at c times the point
+    atom <- atom * plan$scale
   }
   if(isTRUE(plan$square)){
     atom <- atom^2

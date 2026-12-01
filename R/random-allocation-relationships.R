@@ -104,24 +104,28 @@
       link("allocation_component", port, "random_block", block_id, "scales_block", component, target)
       block_rows <- which(q$owner_type == "random_block" & q$quantity %in% c("sd", "var") &
         vapply(q$extraction_key, function(key) identical(key$random_block, target), logical(1)))
+      # The SDs of a block without a scaled column, and the SDs of a scaled
+      # block that are pure rescalings of their fitted SD, are governed by
+      # their component.
       direct <- .bt_parameter_catalog_random_sd_is_direct(block, parameter, formula_scale)
-      if(per_sd && direct){
+      governed <- direct | vapply(q$extraction_key[block_rows],
+        .bt_parameter_catalog_random_rescaled_composite, logical(1))
+      covariance_rows <- block_rows[!governed]
+      block_rows <- block_rows[governed]
+      if(per_sd){
         sd_names <- unique(block$sd_parameter_names[!is.na(block$sd_parameter_names)])
         block_rows <- block_rows[vapply(q$extraction_key[block_rows], function(key){
           identical(unname(sd_names[key$index]), unname(local$leaf_names[i]))
         }, logical(1))]
       }
-      if(direct){
-        for(kind in c("sd", "var")){
-          leaves <- block_rows[q$quantity[block_rows] == kind]
-          link("allocation_component", port, "quantity", q$quantity_id[leaves],
-            paste0("block_", kind), component, target)
-        }
-      }else{
-        # Back-transformed summaries belong to the covariance block. Its fitted
-        # component shares cannot in general be assigned to individual marginals.
-        link("random_block", block_id, "quantity", q$quantity_id[block_rows], "block_covariance", block = target)
+      for(kind in c("sd", "var")){
+        leaves <- block_rows[q$quantity[block_rows] == kind]
+        link("allocation_component", port, "quantity", q$quantity_id[leaves],
+          paste0("block_", kind), component, target)
       }
+      # Other back-transformed summaries belong to the covariance block. Its
+      # fitted component shares cannot in general be assigned to them.
+      link("random_block", block_id, "quantity", q$quantity_id[covariance_rows], "block_covariance", block = target)
     }
   }
 }
