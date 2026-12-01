@@ -19,7 +19,7 @@ by the plot function."><!-- mathjax --><script src="https://cdnjs.cloudflare.com
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.4.0</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.5.0</span>
       </span>
     </div>
 
@@ -102,6 +102,11 @@ possible options are</p><dl><dt><code>"point"</code></dt>
 <dd><p>for a normal distribution characterized
 by a <code>mean</code> and <code>sd</code> parameters.</p></dd>
 
+<dt><code>"laplace"</code></dt>
+<dd><p>for a double exponential distribution with
+<code>location</code> and positive <code>scale</code>. Its standard deviation is
+<code>sqrt(2) * scale</code>.</p></dd>
+
 <dt><code>"lognormal"</code></dt>
 <dd><p>for a lognormal distribution characterized
 by a <code>meanlog</code> and <code>sdlog</code> parameters.</p></dd>
@@ -179,7 +184,7 @@ and plot methods show one beta marginal per simplex coordinate.</p></dd>
 <dt id="arg-truncation">truncation<a class="anchor" aria-label="anchor" href="#arg-truncation"></a></dt>
 <dd><p>list with two elements, <code>lower</code> and
 <code>upper</code>, that define the lower and upper truncation of the
-distribution. Defaults to <code>list(lower = -Inf, upper = Inf)</code>.
+distribution. Defaults to <code>list(lower = 0, upper = Inf)</code>.
 The truncation is automatically set to the bounds of the support.</p></dd>
 
 
@@ -188,7 +193,11 @@ The truncation is automatically set to the bounds of the support.</p></dd>
 The value is passed into the model fitting function, which creates models
 corresponding to all combinations of prior distributions for each of
 the model parameters and sets the model priors odds to the product
-of its prior distributions.</p></dd>
+of its prior distributions. A <code><a href="prior_mixture.html">prior_mixture()</a></code> whose weights
+cannot be normalized in double precision (their sum overflows or is below
+<code>.Machine$double.xmin</code>) is refused when it is sampled or fitted;
+rescaling all of its weights by a common factor that makes their sum
+representable keeps the odds.</p></dd>
 
 </dl></div>
     <div id="value">

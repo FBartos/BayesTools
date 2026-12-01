@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.4.0</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.5.0</span>
       </span>
     </div>
 
@@ -211,9 +211,13 @@
         </td>
         <td><p>Invert the orientation of Bayes factor bound operators</p></td>
       </tr><tr><td>
-          <p><code><a href="is.prior.html">is.prior()</a></code> <code><a href="is.prior.html">is.prior.point()</a></code> <code><a href="is.prior.html">is.prior.none()</a></code> <code><a href="is.prior.html">is.prior.simple()</a></code> <code><a href="is.prior.html">is.prior.discrete()</a></code> <code><a href="is.prior.html">is.prior.vector()</a></code> <code><a href="is.prior.html">is.prior.simplex()</a></code> <code><a href="is.prior.html">is.prior.PET()</a></code> <code><a href="is.prior.html">is.prior.PEESE()</a></code> <code><a href="is.prior.html">is.prior.weightfunction()</a></code> <code><a href="is.prior.html">is.prior.factor()</a></code> <code><a href="is.prior.html">is.prior.ordered()</a></code> <code><a href="is.prior.html">is.prior.orthonormal()</a></code> <code><a href="is.prior.html">is.prior.treatment()</a></code> <code><a href="is.prior.html">is.prior.independent()</a></code> <code><a href="is.prior.html">is.prior.spike_and_slab()</a></code> <code><a href="is.prior.html">is.prior.meandif()</a></code> <code><a href="is.prior.html">is.prior.mixture()</a></code> </p>
+          <p><code><a href="is.prior.R2.html">is.prior.R2()</a></code> <code><a href="is.prior.R2.html">is.R2_budget()</a></code> </p>
         </td>
-        <td><p>Reports whether x is a a prior object</p></td>
+        <td><p>Check whether an object is an R-squared budget or an R2 term prior</p></td>
+      </tr><tr><td>
+          <p><code><a href="is.prior.html">is.prior()</a></code> <code><a href="is.prior.html">is.prior.point()</a></code> <code><a href="is.prior.html">is.prior.none()</a></code> <code><a href="is.prior.html">is.prior.simple()</a></code> <code><a href="is.prior.html">is.prior.discrete()</a></code> <code><a href="is.prior.html">is.prior.vector()</a></code> <code><a href="is.prior.html">is.prior.simplex()</a></code> <code><a href="is.prior.html">is.prior.PET()</a></code> <code><a href="is.prior.html">is.prior.PEESE()</a></code> <code><a href="is.prior.html">is.prior.weightfunction()</a></code> <code><a href="is.prior.html">is.prior.factor()</a></code> <code><a href="is.prior.html">is.prior.ordered()</a></code> <code><a href="is.prior.html">is.prior.orthonormal()</a></code> <code><a href="is.prior.html">is.prior.treatment()</a></code> <code><a href="is.prior.html">is.prior.independent()</a></code> <code><a href="is.prior.html">is.prior.spike_and_slab()</a></code> <code><a href="is.prior.html">is.prior.meandif()</a></code> <code><a href="is.prior.html">is.prior.mixture()</a></code> <code><a href="is.prior.html">is.prior.regularized()</a></code> <code><a href="is.prior.html">is.prior.regularized_term()</a></code> </p>
+        </td>
+        <td><p>Reports whether x is a prior object</p></td>
       </tr><tr><td>
           <p><code><a href="is_prior_bias.html">is_prior_bias()</a></code> </p>
         </td>
@@ -241,7 +245,7 @@
       </tr><tr><td>
           <p><code><a href="JAGS_check_convergence.html">JAGS_check_convergence()</a></code> </p>
         </td>
-        <td><p>Assess convergence of a runjags model</p></td>
+        <td><p>Assess convergence of a BayesTools JAGS fit</p></td>
       </tr><tr><td>
           <p><code><a href="JAGS_deterministic_nodes.html">JAGS_deterministic_nodes()</a></code> <code><a href="JAGS_deterministic_nodes.html">JAGS_evaluate_deterministic()</a></code> <code><a href="JAGS_deterministic_nodes.html">JAGS_deterministic_evaluator()</a></code> </p>
         </td>
@@ -251,7 +255,7 @@
         </td>
         <td><p>Plot diagnostics of a 'JAGS' model</p></td>
       </tr><tr><td>
-          <p><code><a href="JAGS_draw_geometry.html">JAGS_draw_geometry()</a></code> <code><a href="JAGS_draw_geometry.html">JAGS_draw_geometry_schema()</a></code> <code><a href="JAGS_draw_geometry.html">JAGS_materialize_draws()</a></code> <code><a href="JAGS_draw_geometry.html">JAGS_with_draws()</a></code> <code><a href="JAGS_draw_geometry.html">as.mcmc.list(<i>&lt;BayesTools_draws_view&gt;</i>)</a></code> <code><a href="JAGS_draw_geometry.html">as.mcmc(<i>&lt;BayesTools_draws_view&gt;</i>)</a></code> <code><a href="JAGS_draw_geometry.html">print(<i>&lt;BayesTools_draws_view&gt;</i>)</a></code> </p>
+          <p><code><a href="JAGS_draw_geometry.html">JAGS_draw_geometry()</a></code> <code><a href="JAGS_draw_geometry.html">JAGS_draw_geometry_schema()</a></code> <code><a href="JAGS_draw_geometry.html">JAGS_materialize_draws()</a></code> <code><a href="JAGS_draw_geometry.html">JAGS_with_draws()</a></code> <code><a href="JAGS_draw_geometry.html">as.mcmc.list(<i>&lt;BayesTools_fit&gt;</i>)</a></code> <code><a href="JAGS_draw_geometry.html">as.mcmc(<i>&lt;BayesTools_fit&gt;</i>)</a></code> <code><a href="JAGS_draw_geometry.html">print(<i>&lt;BayesTools_fit&gt;</i>)</a></code> <code><a href="JAGS_draw_geometry.html">summary(<i>&lt;BayesTools_fit&gt;</i>)</a></code> <code><a href="JAGS_draw_geometry.html">print(<i>&lt;BayesTools_draws_view&gt;</i>)</a></code> </p>
         </td>
         <td><p>JAGS draw geometry and deterministic materialization</p></td>
       </tr><tr><td>
@@ -319,6 +323,10 @@
         </td>
         <td><p>Compute marginal likelihood for 'JAGS' priors</p></td>
       </tr><tr><td>
+          <p><code><a href="JAGS_mixture_sources.html">JAGS_mixture_sources()</a></code> </p>
+        </td>
+        <td><p>Resolve the emitted sources of a JAGS mixture</p></td>
+      </tr><tr><td>
           <p><code><a href="JAGS_ordered_density_kernel.html">JAGS_ordered_density_kernel()</a></code> </p>
         </td>
         <td><p>Batched numerical density kernel for ordered primitives</p></td>
@@ -339,13 +347,17 @@
         </td>
         <td><p>Worker clusters with the running package builds</p></td>
       </tr><tr><td>
+          <p><code><a href="JAGS_sampler_sources.html">JAGS_sampler_sources()</a></code> </p>
+        </td>
+        <td><p>Resolve prior sources for JAGS sampler declarations</p></td>
+      </tr><tr><td>
           <p><code><a href="JAGS_to_monitor.html">JAGS_to_monitor()</a></code> </p>
         </td>
         <td><p>Create list of monitored parameters for 'JAGS' model</p></td>
       </tr><tr><td>
           <p><code><a href="kitchen_rolls.html">kitchen_rolls</a></code> </p>
         </td>
-        <td><p>Kitchen Rolls data from Wagenmakers et al. (2015) replication study.</p></td>
+        <td><p>Kitchen Rolls data from Wagenmakers et al. (2015) replication study</p></td>
       </tr><tr><td>
           <p><code><a href="lines.prior.html">lines(<i>&lt;prior&gt;</i>)</a></code> </p>
         </td>
@@ -379,6 +391,14 @@
         </td>
         <td><p>Semantic parameter catalogs and deferred draw extraction</p></td>
       </tr><tr><td>
+          <p><code><a href="parameter_declared_prior.html">parameter_declared_prior()</a></code> </p>
+        </td>
+        <td><p>Declared scalar prior of a random-effect quantity</p></td>
+      </tr><tr><td>
+          <p><code><a href="parameter_diagnostic_owner.html">parameter_diagnostic_owner()</a></code> </p>
+        </td>
+        <td><p>Diagnostic prior owner of a scalar random-effect quantity</p></td>
+      </tr><tr><td>
           <p><code><a href="parameter_gate_states.html">parameter_gate_states()</a></code> </p>
         </td>
         <td><p>Per-draw gate and point states of a catalog quantity</p></td>
@@ -402,6 +422,14 @@
           <p><code><a href="parameter_names.html">format_parameter_names()</a></code> <code><a href="parameter_names.html">JAGS_parameter_names()</a></code> <code><a href="parameter_names.html">JAGS_regex_escape()</a></code> <code><a href="parameter_names.html">JAGS_indexed_parameter_columns()</a></code> <code><a href="parameter_names.html">JAGS_indexed_parameter_matrix()</a></code> <code><a href="parameter_names.html">JAGS_indexed_parameter_vector()</a></code> </p>
         </td>
         <td><p>JAGS parameter-name helpers</p></td>
+      </tr><tr><td>
+          <p><code><a href="parameter_plot_samples.html">parameter_plot_samples()</a></code> </p>
+        </td>
+        <td><p>Plot-ready samples of one selected catalog quantity</p></td>
+      </tr><tr><td>
+          <p><code><a href="parameter_relationships.html">parameter_relationships()</a></code> <code><a href="parameter_relationships.html">register_parameter_relationships()</a></code> </p>
+        </td>
+        <td><p>Registered parameter relationships</p></td>
       </tr><tr><td>
           <p><code><a href="parameter_source.html">parameter_source()</a></code> <code><a href="parameter_source.html">random_sd_source()</a></code> </p>
         </td>
@@ -427,6 +455,10 @@
         </td>
         <td><p>Plot estimates from models</p></td>
       </tr><tr><td>
+          <p><code><a href="plot_model_probabilities.html">plot_model_probabilities()</a></code> </p>
+        </td>
+        <td><p>Plot posterior model probabilities</p></td>
+      </tr><tr><td>
           <p><code><a href="plot_posterior.html">plot_posterior()</a></code> </p>
         </td>
         <td><p>Plot samples from the mixed posterior distributions</p></td>
@@ -435,9 +467,9 @@
         </td>
         <td><p>Plot a list of prior distributions</p></td>
       </tr><tr><td>
-          <p><code><a href="plot_transformed_prior.html">plot_transformed_prior()</a></code> </p>
+          <p><code><a href="plot_transformed_prior.html">plot_transformed_prior()</a></code> <code><a href="plot_transformed_prior.html">transformed_prior_density()</a></code> </p>
         </td>
-        <td><p>Plot Transformed Prior Densities</p></td>
+        <td><p>Extract or Plot Transformed Prior Densities</p></td>
       </tr><tr><td>
           <p><code><a href="point.html">dpoint()</a></code> <code><a href="point.html">rpoint()</a></code> <code><a href="point.html">ppoint()</a></code> <code><a href="point.html">qpoint()</a></code> </p>
         </td>
@@ -458,6 +490,10 @@
           <p><code><a href="posterior_density_method_match.html">posterior_density_method_match()</a></code> <code><a href="posterior_density_method_match.html">posterior_density_method_uses_precomputed()</a></code> </p>
         </td>
         <td><p>Posterior density method helpers</p></td>
+      </tr><tr><td>
+          <p><code><a href="posterior_factor_columns.html">posterior_factor_columns()</a></code> </p>
+        </td>
+        <td><p>Resolve plotted columns of a factor posterior</p></td>
       </tr><tr><td>
           <p><code><a href="posterior_linear_target_checks.html">posterior_formula_measure_check()</a></code> <code><a href="posterior_linear_target_checks.html">posterior_linear_weight_space()</a></code> <code><a href="posterior_linear_target_checks.html">posterior_fitted_linear_weights()</a></code> </p>
         </td>
@@ -555,9 +591,17 @@
         </td>
         <td><p>Creates a prior distribution for PET or PEESE models</p></td>
       </tr><tr><td>
+          <p><code><a href="prior_R2.html">prior_R2()</a></code> </p>
+        </td>
+        <td><p>R-squared variance-budget prior for formula terms</p></td>
+      </tr><tr><td>
           <p><code><a href="prior_random.html">prior_random()</a></code> <code><a href="prior_random.html">random_block()</a></code> <code><a href="prior_random.html">random_variance_allocation()</a></code> <code><a href="prior_random.html">allocation_ref()</a></code> <code><a href="prior_random.html">random_covariance()</a></code> <code><a href="prior_random.html">prior_lkj()</a></code> <code><a href="prior_random.html">random_monitor()</a></code> <code><a href="prior_random.html">random_new_levels()</a></code> </p>
         </td>
         <td><p>Random-effect prior specification</p></td>
+      </tr><tr><td>
+          <p><code><a href="prior_regularized.html">prior_regularized()</a></code> </p>
+        </td>
+        <td><p>Shrink regression coefficients towards zero</p></td>
       </tr><tr><td>
           <p><code><a href="prior_spike_and_slab.html">prior_spike_and_slab()</a></code> </p>
         </td>
@@ -566,6 +610,22 @@
           <p><code><a href="prior_weightfunction.html">prior_weightfunction()</a></code> <code><a href="prior_weightfunction.html">wf_cumulative()</a></code> <code><a href="prior_weightfunction.html">wf_fixed()</a></code> <code><a href="prior_weightfunction.html">wf_independent()</a></code> </p>
         </td>
         <td><p>Creates a prior distribution for a weight function</p></td>
+      </tr><tr><td>
+          <p><code><a href="R2_dirichlet.html">R2_dirichlet()</a></code> <code><a href="R2_dirichlet.html">print(<i>&lt;R2_dirichlet&gt;</i>)</a></code> </p>
+        </td>
+        <td><p>Dirichlet allocation of an R-squared budget</p></td>
+      </tr><tr><td>
+          <p><code><a href="R2_model.html">R2_model()</a></code> <code><a href="R2_model.html">check_R2_model()</a></code> <code><a href="R2_model.html">print(<i>&lt;R2_model&gt;</i>)</a></code> </p>
+        </td>
+        <td><p>Fixed model choices of an R-squared budget prior</p></td>
+      </tr><tr><td>
+          <p><code><a href="random_allocation_standard_quantity.html">random_allocation_standard_quantity()</a></code> </p>
+        </td>
+        <td><p>Compact reporting quantity of a random variance allocation</p></td>
+      </tr><tr><td>
+          <p><code><a href="random_allocation_variance_shares.html">random_allocation_variance_shares()</a></code> <code><a href="random_allocation_variance_shares.html">random_allocation_weights()</a></code> </p>
+        </td>
+        <td><p>Variance shares of a mean-variance SD-component allocation</p></td>
       </tr><tr><td>
           <p><code><a href="random_effects_compile.html">random_effects_compile()</a></code> </p>
         </td>
@@ -626,6 +686,10 @@
           <p><code><a href="random_effects_source_roles.html">random_effects_source_roles()</a></code> </p>
         </td>
         <td><p>Structural source roles of formula random effects</p></td>
+      </tr><tr><td>
+          <p><code><a href="random_effects_standard_quantities.html">random_effects_standard_quantities()</a></code> </p>
+        </td>
+        <td><p>Select standard random-effect quantities from a parameter catalog</p></td>
       </tr><tr><td>
           <p><code><a href="random_effects_summary_posterior.html">random_effects_summary_posterior()</a></code> </p>
         </td>

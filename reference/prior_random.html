@@ -23,7 +23,7 @@ materialized as columns in data before they are referenced by a formula."><!-- m
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.4.0</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.5.0</span>
       </span>
     </div>
 
@@ -551,7 +551,9 @@ SD-component allocation inherits its enclosing block's public owner under
 the same one-block/multiple-block rule. Total-variance allocations expose
 realized <code>sd_total</code>, <code>var_total</code>, and <code>var_prop(...)</code>;
 mean-variance allocations expose <code>sd_common</code>, <code>var_common</code>,
-<code>var_mult(...)</code>, and <code>sd_mult(...)</code>.</p>
+<code>var_prop(...)</code>, <code>var_mult(...)</code>, and <code>sd_mult(...)</code>. Compact summaries
+show <code>var_mult(...)</code> when the common variance supplies the SDs of marginal
+levels. For coefficient allocations they show <code>var_prop(...)</code>.</p>
 <p>This is useful for nested or crossed random intercepts when the prior should
 control total heterogeneity separately from how that heterogeneity is
 allocated across components. The allocation targets named random-effect

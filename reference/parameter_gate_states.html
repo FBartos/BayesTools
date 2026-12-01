@@ -24,7 +24,7 @@ from which parameter_mixed_posterior() declares the posterior atoms."><!-- mathj
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.4.0</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.5.0</span>
       </span>
     </div>
 
@@ -104,8 +104,14 @@ from which <code><a href="parameter_mixed_posterior.html">parameter_mixed_poster
 from: a numeric matrix with one column per coordinate and one row per
 draw, an <code>mcmc</code> or <code>mcmc.list</code> object, or a named numeric vector holding
 one draw (as for <code><a href="JAGS_deterministic_nodes.html">JAGS_evaluate_deterministic()</a></code>). It must contain the
-gate and indicator coordinates of the quantity. Defaults to the
-posterior draws of <code>fit</code>.</p></dd>
+gate and indicator coordinates of the quantity. Supply the fitted value
+coordinate(s) to identify the atom of a Bernoulli branch in each draw.
+For a one-increment ordered SD this is the ordered total coordinate.
+Omitting these values leaves those atom locations unknown and preserves
+inclusion membership from the supplied indicator. A supplied gate or value
+coordinate is usable on these rows even if the original fit did not monitor
+it. Defaults to the posterior
+draws of <code>fit</code>.</p></dd>
 
 </dl></div>
     <div id="value">
@@ -114,7 +120,7 @@ posterior draws of <code>fit</code>.</p></dd>
 Otherwise a list with the per-draw elements</p><dl><dt><code>atom</code></dt>
 <dd><p>the atom of the quantity in the draw, <code>NA</code> where the
 quantity is on its continuous part or undefined. When <code>known</code> is
-<code>FALSE</code>, it holds only the gate atoms.</p></dd>
+<code>FALSE</code>, the known locations are retained.</p></dd>
 
 <dt><code>continuous</code></dt>
 <dd><p>whether the quantity is on its continuous part
@@ -127,20 +133,22 @@ variance proportion is undefined without an active component).</p></dd>
 <dt><code>event</code></dt>
 <dd><p>whether the draw is in the inclusion event of the
 quantity (see <code><a href="parameter_mixed_posterior.html">parameter_mixed_posterior()</a></code>), or <code>NULL</code> when the
-quantity has no such event.</p></dd>
+quantity has no such event or its membership is unavailable.</p></dd>
 
 
 </dl><p>and the elements</p><dl><dt><code>known</code></dt>
 <dd><p>a scalar: <code>FALSE</code> when the atom states are not
-determined by the draws (the component indicator of a prior with point
-components is not monitored).</p></dd>
+determined for every draw, for example when the required component
+indicator or Bernoulli value coordinate is unavailable.</p></dd>
 
 <dt><code>prior_atoms</code></dt>
-<dd><p>for quantities whose atoms are the point
-components of a mixture, spike-and-slab, or selection prior, a data
+<dd><p>for supported point and Bernoulli sources,
+including components of mixture, spike-and-slab, and selection priors, a data
 frame with the atom locations <code>x</code> and their prior masses <code>mass</code> from
 the prior's component weights (inclusion probabilities of
-spike-and-slab priors); <code>NULL</code> for the inclusion gates of variance
+spike-and-slab priors). A positive-probability branch with unknown
+atom locations or masses makes the table unavailable (<code>NULL</code>).
+It is also <code>NULL</code> for the inclusion gates of variance
 allocations, whose prior masses are the point masses of
 <code><a href="parameter_catalog.html">parameter_prior_density()</a></code>.</p></dd>
 

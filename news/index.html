@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.4.0</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.5.0</span>
       </span>
     </div>
 
@@ -63,6 +63,91 @@
       <small>Source: <a href="https://github.com/FBartos/BayesTools/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="page-header" data-toc-text="0.5.0" id="version-050">version 0.5.0<small>2026-11-30</small><a class="anchor" aria-label="anchor" href="#version-050"></a></h2>
+<div class="section level4">
+<h4 id="breaking-changes-0-5-0">Breaking changes<a class="anchor" aria-label="anchor" href="#breaking-changes-0-5-0"></a></h4>
+<ul><li>Rebuild previously saved parameter catalogs and selections from the fitted object to record the predictor scale</li>
+<li>Recreate saved ordered mixed posteriors with a Bernoulli total from the fitted models to recover their component and atom probabilities</li>
+<li>Saved fits with an earlier parameter-map schema must be refitted for use with schema 26</li>
+<li>BayesTools requires JAGS 5.0.0 or later and rjags 5-5 or later. Thanks to <a href="https://github.com/FBartos/BayesTools/pull/87" class="external-link">Matt Denwood</a> for the patch to obtain JAGS compiler flags directly from rjags, and to <a href="https://github.com/FBartos/RoBMA/pull/80" class="external-link">Martyn Plummer</a> for the JAGS 5 C++ API guidance applied to the native module.</li>
+<li>
+<code><a href="../reference/JAGS_fit.html">JAGS_fit()</a></code> returns a <code>BayesTools_fit</code> with coda methods on success and the error condition if initial fitting fails. Use <code><a href="../reference/JAGS_fit.html">JAGS_extend()</a></code> to continue a fit</li>
+<li>
+<code><a href="../reference/hypothesis_BF.html">hypothesis_BF()</a></code> and <code><a href="../reference/hypothesis_BF_model.html">hypothesis_BF_model()</a></code> replace <code>columns</code> with <code>include_densities</code>, <code>include_probabilities</code>, and <code>include_method</code>; the <code>prior</code> and <code>posterior</code> columns are replaced by point densities and region probabilities, the kernel-density method is reported as <code>"Savage-Dickey (KDE)"</code>, and table labels keep the notation of the hypothesis, with a constant on the right of a single relation</li>
+<li>hypothesis statements cannot contain <code>#</code> comments</li>
+<li>a mixture of publication-bias priors must be named <code>bias</code> in the prior list</li>
+<li>removes <code>allow_not_assessable</code> from <code>autofit_control</code> of <code><a href="../reference/JAGS_fit.html">JAGS_fit()</a></code> and <code><a href="../reference/JAGS_fit.html">JAGS_extend()</a></code>; <code><a href="../reference/JAGS_check_convergence.html">JAGS_check_convergence()</a></code> keeps the argument</li>
+<li>automatic fitting stops once every diagnostic that can be assessed meets its criterion and, with <code>silent = FALSE</code>, warns about the diagnostics that cannot be assessed, instead of extending until <code>max_time</code> or <code>max_extend</code>
+</li>
+<li>
+<code><a href="../reference/JAGS_fit.html">JAGS_fit()</a></code> counts <code>adapt</code> and <code>burnin</code> at the fit’s thinning like <code>sample</code> (as does <code><a href="../reference/JAGS_fit.html">JAGS_extend()</a></code> for <code>adapt</code>), so fits with <code>thin</code> above 1 run <code>thin</code> times as many burn-in iterations and, where a sampler adapts, adaptation iterations, and their draws can differ from earlier versions</li>
+</ul></div>
+<div class="section level4">
+<h4 id="features-0-5-0">Features<a class="anchor" aria-label="anchor" href="#features-0-5-0"></a></h4>
+<ul><li>Random-effect summaries report fitted coefficient variance shares for slope blocks and variance multipliers for level-specific heterogeneity</li>
+<li>
+<code><a href="../reference/parameter_declared_prior.html">parameter_declared_prior()</a></code> returns the scalar prior of a selected random-effect SD or correlation</li>
+<li>
+<code><a href="../reference/plot_transformed_prior.html">transformed_prior_density()</a></code> returns the coefficient prior or factor-level marginals used by <code><a href="../reference/plot_transformed_prior.html">plot_transformed_prior()</a></code>
+</li>
+<li>
+<code><a href="../reference/parameter_diagnostic_owner.html">parameter_diagnostic_owner()</a></code> resolves the mixture indicator owner for a selected random-effect SD, variance or correlation</li>
+<li>JASP progress updates retain the requested draw count and reuse adapted samplers throughout a fit</li>
+<li>
+<code><a href="../reference/plot_model_probabilities.html">plot_model_probabilities()</a></code> displays posterior model probabilities and model states in a matrix with legends on any side</li>
+<li>
+<code><a href="../reference/plot_posterior.html">plot_posterior()</a></code> and <code><a href="../reference/plot_marginal.html">plot_marginal()</a></code> can select factor levels by name and draw a separate plot for each selected level; <code><a href="../reference/posterior_factor_columns.html">posterior_factor_columns()</a></code> lists the plotted columns of a factor</li>
+<li>
+<code><a href="../reference/hypothesis_BF.html">hypothesis_BF()</a></code> accepts interval hypotheses such as <code>"-0.1 &lt;= mu &lt;= 0.1"</code> and explicit comparisons with <code>unconstrained</code>
+</li>
+<li>Selection contexts support observation-level publication-bias exemptions</li>
+<li>
+<code><a href="../reference/prior_regularized.html">prior_regularized()</a></code> adds ridge, lasso and horseshoe priors with joint shrinkage for centered factors</li>
+<li>
+<code><a href="../reference/prior.html">prior()</a></code> gains the Laplace distribution</li>
+<li>
+<code><a href="../reference/JAGS_diagnostics.html">JAGS_diagnostics_trace()</a></code> gains <code>statistic</code> and <code>batch_size</code> to trace batched inclusion probabilities, mixture-component probabilities, and switching rates</li>
+<li>
+<code><a href="../reference/JAGS_fit.html">JAGS_extend()</a></code> gains <code>adapt</code> to set the adaptation of one extension, which by default is the fit’s <code>adapt</code> instead of runjags’ 1000 iterations; fits record their adaptation settings in the <code>adaptation</code> attribute</li>
+<li>
+<code><a href="../reference/JAGS_fit.html">JAGS_fit()</a></code> can declare publication-bias mixture branches to a gated sampler (<code>sampler_gates</code>) and blocks of priors to a factor slice sampler (<code>sampler_blocks</code>) of the BayesTools JAGS module</li>
+<li>
+<code><a href="../reference/JAGS_fit.html">JAGS_fit()</a></code> and <code><a href="../reference/JAGS_fit.html">JAGS_extend()</a></code> gain <code>runtime_report</code>, a callback that collects small values from every process that ran chains, parallel workers included, into the <code>runtime_report_values</code> attribute</li>
+<li>
+<code><a href="../reference/prior_R2.html">prior_R2()</a></code> adds R-squared variance-budget priors for BayesTools formula terms as a beta feature</li>
+<li>
+<code><a href="../reference/parameter_relationships.html">parameter_relationships()</a></code> and <code><a href="../reference/parameter_relationships.html">register_parameter_relationships()</a></code> expose allocation sources and consumers</li>
+<li>
+<code><a href="../reference/parameter_plot_samples.html">parameter_plot_samples()</a></code> prepares a selected catalog quantity for posterior plotting</li>
+<li>
+<code><a href="../reference/JAGS_sampler_sources.html">JAGS_sampler_sources()</a></code> and <code><a href="../reference/JAGS_mixture_sources.html">JAGS_mixture_sources()</a></code> identify the JAGS nodes generated by bound priors</li>
+<li>
+<code><a href="../reference/JAGS_fit.html">JAGS_fit()</a></code> supports package-declared joint samplers and optional traces of conditional indicator probabilities</li>
+<li>Nested one-sided cumulative selection priors can share their common weights during fitting</li>
+<li>
+<code>autofit_control$sample_extend = "auto"</code> sizes each automatic extension from the failed convergence check</li>
+<li>
+<code><a href="../reference/JAGS_fit.html">JAGS_fit()</a></code> checks that the chains agree at the end of burn-in, extends burn-in with <code>autofit</code>, and warns when they do not (<code>burnin_max_Rhat</code>, <code>burnin_extend</code> and <code>burnin_max_extend</code> in <code>autofit_control</code>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="fixes-0-5-0">Fixes<a class="anchor" aria-label="anchor" href="#fixes-0-5-0"></a></h4>
+<ul><li>Random-effect draws and prior densities respect the selected predictor scale</li>
+<li>Random-effect SDs and variances retain their scalar prior, discrete point masses, and component bounds for mixture-density estimation</li>
+<li>
+<code><a href="../reference/parameter_gate_states.html">parameter_gate_states()</a></code> reports monitored mixture inclusion events for individual draws</li>
+<li>on Apple silicon, numeric constants in generated JAGS models and the values of compiled hypotheses are exact</li>
+<li>on Apple silicon, predictions from random effects with non-integer numeric grouping levels no longer stop with a request to refit</li>
+<li>chains that visit the same values equally often (such as the states of an indicator) get an R-hat of 1 instead of a missing value</li>
+<li>
+<code><a href="../reference/JAGS_fit.html">JAGS_fit()</a></code> and <code><a href="../reference/JAGS_fit.html">JAGS_extend()</a></code> stop in a session whose numeric locale does not use a decimal point, where JAGS read the numeric constants of a model only up to the decimal point; refit models that were fitted in such a session</li>
+<li>the starting value of the publication-bias indicator of mixtures with selection or p-hacking components is drawn from its prior probabilities; draws differ from earlier versions</li>
+<li>sampling or fitting a mixture prior whose prior weights cannot be normalized (their sum overflows or underflows) stops with an explanation</li>
+<li>on Windows, fits run JAGS’s linear algebra on one thread, which avoids a large slowdown of models with multivariate nodes</li>
+<li>
+<code>chains</code>, <code>adapt</code>, <code>burnin</code>, <code>sample</code>, <code>thin</code>, <code>cores</code>, <code>burnin_extend</code> and <code>sample_extend</code> given within rounding of a whole number run as that number</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="page-header" data-toc-text="0.4.0" id="version-040">version 0.4.0<small>2026-11-03</small><a class="anchor" aria-label="anchor" href="#version-040"></a></h2>
 <div class="section level4">

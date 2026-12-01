@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="index.html">BayesTools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.4.0</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="Released version">0.5.0</span>
       </span>
     </div>
 
@@ -79,6 +79,7 @@
 <a href=".agents/instructions/jags-formula.html">JAGS and formulas</a>: fitting paths, scaling, contrasts, random effects, parameter maps, and marginal likelihoods.</li>
 <li>
 <a href=".agents/instructions/testing.html">Testing</a>: profiles, fit catalogs, cached references, and visual regression.</li>
+<li>For maintainer scenarios, read the <a href="tests/scenarios/README.html">scenario README</a>. Follow the <a href="tests/scenarios/test-pastes.R">Pastes worked example</a> for a comparison with another package. Its <code>scenario_comparison()</code> call produces the paired table and figure. In BayesToolsVerse, use the shared <a href="../.agents/instructions/validation.html#writing-and-reviewing-comparison-scenarios">scenario authoring and review guidance</a>.</li>
 <li>
 <a href=".agents/instructions/plotting.html">Plotting</a>: plot-data and renderer contracts.</li>
 <li>
@@ -99,7 +100,7 @@
 </div>
 <div class="section level2">
 <h2 id="development-and-backend">Development and backend<a class="anchor" aria-label="anchor" href="#development-and-backend"></a></h2>
-<p>Requires R &gt;= 4.3.0 and JAGS 4.x (&gt;= 4.3.0; the native module does not support JAGS 5), through <code>runjags</code>/<code>rjags</code>. In the workspace, use its configured R and private agent library for these commands:</p>
+<p>Requires R &gt;= 4.3.0, JAGS &gt;= 5.0.0 and rjags &gt;= 5-5. BayesTools owns the fitted object, coda coercions and continuation through <code><a href="reference/JAGS_fit.html">JAGS_extend()</a></code>. In the workspace, use its configured R and private agent library for these commands:</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">devtools</span><span class="fu">::</span><span class="fu"><a href="https://devtools.r-lib.org/reference/load_all.html" class="external-link">load_all</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="fu">devtools</span><span class="fu">::</span><span class="fu"><a href="https://devtools.r-lib.org/reference/document.html" class="external-link">document</a></span><span class="op">(</span><span class="op">)</span></span>
@@ -114,7 +115,7 @@ Rscript tools/test-profile.R fit</code></pre>
 <div class="section level2">
 <h2 id="documentation-and-release">Documentation and release<a class="anchor" aria-label="anchor" href="#documentation-and-release"></a></h2>
 <ul><li>Document exports with roxygen2 and <code>\insertCite{key}{BayesTools}</code>; vignettes use Pandoc citations.</li>
-<li>For a completed feature, increment the development version in <code>DESCRIPTION</code> and update <code>NEWS.md</code> for the final feature state: one short line per user-visible change since the last release, revising existing entries instead of recording changes to unreleased work.</li>
+<li>Branches, development versions, NEWS headings, reviews, and releases follow the BayesToolsVerse development workflow (<code>.agents/instructions/development-workflow.md</code> in the parent workspace). Update <code>NEWS.md</code> for the final feature state: one short line per user-visible change since the last release, revising existing entries instead of recording changes to unreleased work.</li>
 <li>Preserve reviewed numerical and visual baselines. Generate candidates for inspection; accept changes only after maintainer review or explicitly delegated review.</li>
 <li>CRAN runs only the <code>cran</code> smoke profile (see the testing guide). Keep <code>AGENTS.md</code>, <code>.agents/</code>, and development-only material excluded through <code>.Rbuildignore</code>; CI workflows belong in <code>.github/workflows/</code>.</li>
 </ul></div>
