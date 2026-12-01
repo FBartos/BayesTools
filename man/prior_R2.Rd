@@ -9,7 +9,8 @@ prior_R2(
   total = prior("beta", list(1, 1)),
   allocation = R2_dirichlet(),
   inclusion = NULL,
-  model = R2_model()
+  model = R2_model(),
+  dilution = 0
 )
 }
 \arguments{
@@ -50,6 +51,10 @@ the coefficient law, the cross-model convention and concentration, the
 residual scale \code{sigma} and the factor contrast (defaults: exact law,
 common convention, inherited concentrations, \code{"sigma"}, orthonormal
 contrasts).}
+
+\item{dilution}{a finite exponent \eqn{\omega \ge 0} (default 0, no
+dilution) that tilts the prior over the configurations of the inclusion
+gates by the redundancy of the selected design blocks; see Details.}
 }
 \value{
 \code{prior_R2} returns an object of class
@@ -219,6 +224,31 @@ region hypothesis \code{"<name>\{total\} > 0"}); the atom at one of a share
 Bridge sampling of a gated or spiked budget is unavailable (the
 fit is itself the model average) and stops with
 \code{BayesTools_R2_gated_unavailable}.
+
+A positive \code{dilution} \eqn{\omega} tilts the declared gate prior
+\eqn{q_0} (the base law above) under the slab by the design:
+\eqn{P(G \mid \textrm{slab}) = q_0(G) D(G)^\omega / Z} over the raw gate
+configurations \eqn{G}, where \eqn{D(G) = \det(Q_S^\top Q_S)} for the
+stacked orthonormal bases \eqn{Q_t} of the selected design blocks. Each
+block (the fitted model-matrix columns of a term, interactions included)
+is residualized on the directions present in every model (a free
+intercept and the terms that are always included with an uncertain
+coefficient; a fixed intercept, as with \code{0 +}, adds none), so two
+scalar predictors with residual correlation \eqn{\rho} have \eqn{D = 1 -
+\rho^2}, mutually orthogonal blocks have \eqn{D = 1}, and \eqn{D} does not
+depend on the coding of a block. With a spike-and-slab \code{total} the
+spike probability is unchanged, the gates keep the base law under the
+spike, and the ungated terms of the budget are selected blocks of every
+slab configuration; a shared inclusion rate keeps its Beta law given the
+gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
+enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
+terms), and every prior law, prior draw and inclusion probability of the
+budget uses this table. Exactly aliased blocks get zero weight; a
+configuration whose numerical rank is not resolved at working precision
+stops with \code{BayesTools_R2_dilution_ambiguous_rank}. Dilution is
+currently available only for a budget that is the only inclusion owner
+of its formula (no other gated or spiked budget, no term prior with a
+point mass at zero) and in fits without random effects.
 }
 \section{Conditions}{
 
@@ -228,7 +258,12 @@ unavailable results with \code{BayesTools_R2_unavailable} (with
 \code{JAGS_formula()} binds it, and \code{BayesTools_R2_density_unavailable}
 for an implied distribution); a coefficient state outside the support of
 the budget with \code{BayesTools_R2_invalid_state} (also
-\code{BayesTools_marglik_out_of_support}). All inherit
+\code{BayesTools_marglik_out_of_support}). A diluted budget without a gated
+term, a gated term absorbed by the terms present in every model, and a slab
+without a nonsingular configuration stop with \code{BayesTools_R2_invalid};
+another inclusion owner of the formula and more than 12 gated terms with
+\code{BayesTools_R2_unavailable}; an unresolved numerical rank with
+\code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
 \code{BayesTools_R2_condition}. Linear combinations of several parameters of
 one budget stop with \code{BayesTools_formula_measure_unavailable}.
 }

@@ -1,0 +1,700 @@
+# Design-based dilution of the inclusion gates of an R-squared budget.
+#
+# With 'dilution' = omega > 0 the raw gates G of a budget (in gates$gated
+# order) keep their undiluted law q0 (independent probabilities or the
+# beta-binomial law of a shared Beta rate, with the nonempty truncation of a
+# spiked budget whose terms are all gated) under the spike B = 0, and follow
+# the tilted law under the slab B = 1 (B = 1 always without a spike):
+#
+#   p(B = 0, G) = p(B = 0) q0(G),
+#   p(B = 1, G) = p(B = 1) q0(G) D(G)^omega / Z,   Z = sum_A q0(A) D(A)^omega.
+#
+# D(G) = det(Q_S' Q_S) for the stacked orthonormal bases Q_t of the selected
+# design blocks S, residualized on the compulsory directions C (present in
+# every configuration of the joint prior, spike state included). Under the
+# slab S holds the open gated terms and, with a spike, the ungated terms of
+# the budget, which vanish under the spike and are therefore not compulsory.
+# The spike probability is untouched and a shared rate keeps theta | G ~
+# Beta(a + |G|, b + K - |G|) in both states. Binding enumerates the 2^K
+# configurations into a table that is the single source of every
+# probability of the budget: the sampler constants, the prior laws and the
+# prior draws (research/dilution/proposal.md in BayesToolsVerse).
+#
+# This stage supports one budget that is the only inclusion owner of its
+# formula, with at most .bt_R2_dilution_max_gates gated terms.
+
+# The largest number of gated terms of a diluted budget (2^K table rows).
+.bt_R2_dilution_max_gates <- 12L
+
+# The constant c of the working-precision error bounds of the singular values
+# (c * eps * max(n, k) * kappa) and of the rank of a residual block.
+.bt_R2_dilution_error_constant <- 4
+
+# The largest relative error of the normalized slab law that numerical rank
+# decisions may leave undetermined before the law is refused.
+.bt_R2_dilution_ambiguity_tolerance <- 1e-8
+
+# The exponent of a budget: 0 when it was not supplied (budgets created
+# without 'dilution' and saved budgets have no field; a supplied exponent is
+# recorded, so that later stages can distinguish it from an omitted one).
+.bt_R2_budget_dilution <- function(budget){
+  if(is.null(budget$dilution)) 0 else budget$dilution
+}
+
+.bt_R2_check_dilution <- function(dilution){
+
+  check_real(dilution, "dilution", lower = 0, allow_NA = FALSE)
+  if(!is.finite(dilution)){
+    stop("The 'dilution' argument must be finite.", call. = FALSE)
+  }
+  as.numeric(dilution)
+}
+
+# ---------------------------------------------------------------------------
+# Roles of the formula terms in the geometry.
+
+# The role of the prior of a formula term outside the diluted budget: "zero"
+# (its contribution is structurally zero), "constant" (a known nonzero
+# coefficient: an offset without an uncertain direction), "compulsory"
+# (present in every configuration with an uncertain coefficient) or "owner"
+# (structurally zero with a probability strictly between 0 and 1: another
+# inclusion owner). Presence follows the structural components: an all-zero
+# point closes the term, nonzero components keep it present.
+.bt_R2_dilution_prior_role <- function(prior){
+
+  if(.bt_R2_is_exclusion_prior(prior)){
+    return("zero")
+  }
+  if(is.prior.ordered(prior)){
+    # the total of an ordered factor carries its structural zero
+    total <- .bt_R2_dilution_prior_role(prior$total)
+    return(if(total %in% c("zero", "owner")) total else "compulsory")
+  }
+  if(is.prior.spike_and_slab(prior)){
+    inclusion <- .get_spike_and_slab_inclusion(prior)
+    p <- if(is.prior.point(inclusion) && !.is_prior_expression(inclusion)) inclusion$parameters[["location"]]
+    if(isTRUE(p == 0)){
+      return("zero")
+    }
+    if(isTRUE(p == 1)){
+      slab <- .get_spike_and_slab_variable(prior)
+      attr(slab, "multiply_by") <- attr(prior, "multiply_by", exact = TRUE)
+      return(.bt_R2_dilution_prior_role(slab))
+    }
+    return("owner")
+  }
+  if(is.prior.mixture(prior)){
+    components <- lapply(.posterior_support_positive_prior_indices(prior), function(i) prior[[i]])
+    zero <- vapply(components, .bt_R2_is_exclusion_prior, logical(1))
+    if(all(zero)){
+      return("zero")
+    }
+    # a mixture of nonzero components is uncertain and always present
+    return(if(any(zero)) "owner" else "compulsory")
+  }
+  if(is.prior.point(prior)){
+    multiplier <- attr(prior, "multiply_by", exact = TRUE)
+    if(.is_prior_expression(prior) || (!is.null(multiplier) && !is.numeric(multiplier))){
+      # an expression or a stochastic multiplier makes the coefficient uncertain
+      return("compulsory")
+    }
+    return(if(is.numeric(multiplier) && all(multiplier == 0)) "zero" else "constant")
+  }
+
+  "compulsory"
+}
+
+# Whether the budget 'budget' owns inclusion events in a formula where it
+# retains the terms 'terms' (prior-list names with their declared labels
+# 'declared'): it has gates or a spike-and-slab total there.
+.bt_R2_budget_owns_inclusion <- function(budget, terms, declared){
+  length(terms) > 0L && !is.null(.bt_R2_gate_structure(budget, terms, declared))
+}
+
+# The design of the dilution of 'budget' (with the gate structure 'gates' and
+# the retained terms 'budget_terms'): the compulsory columns, the gated blocks
+# (in gate order) and the always-open blocks of a spiked budget, as column
+# indices of the model matrix. Refuses another inclusion owner of the formula.
+.bt_R2_dilution_design <- function(budget, gates, budget_terms, prior_list, budgets,
+                                   terms_indexes, model_terms){
+
+  spiked <- !is.null(gates$spike)
+  label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
+  columns_of <- function(term) which(terms_indexes == match(term, model_terms))
+  compulsory <- character()
+  always_open <- character()
+  intercept <- FALSE
+  owners <- character()
+  for(term in model_terms){
+    prior <- prior_list[[term]]
+    if(identical(term, "intercept")){
+      # a nondegenerate intercept (a spike-and-slab one included) is present in
+      # every configuration; a known constant contributes no direction
+      intercept <- !.bt_R2_dilution_prior_role(prior) %in% c("zero", "constant")
+      next
+    }
+    if(term %in% budget_terms){
+      if(!term %in% gates$gated){
+        if(spiked) always_open <- c(always_open, term) else compulsory <- c(compulsory, term)
+      }
+      next
+    }
+    if(is.prior.R2(prior)){
+      other <- budgets[[prior$budget$name]]
+      other_terms <- names(prior_list)[vapply(prior_list, function(p){
+        is.prior.R2(p) && identical(p$budget$name, other$name)
+      }, logical(1))]
+      other_declared <- vapply(other_terms, function(t) prior_list[[t]]$declared, character(1))
+      if(.bt_R2_budget_owns_inclusion(other, other_terms, other_declared)){
+        owners <- c(owners, paste0("the R-squared budget '", other$name, "'"))
+      }else{
+        compulsory <- c(compulsory, term)
+      }
+      next
+    }
+    role <- .bt_R2_dilution_prior_role(prior)
+    if(identical(role, "owner")){
+      owners <- c(owners, paste0("the prior of the term '", label(term), "'"))
+    }else if(identical(role, "compulsory")){
+      compulsory <- c(compulsory, term)
+    }
+  }
+  owners <- unique(owners)
+  if(length(owners) > 0L){
+    .bt_R2_unavailable(paste0(
+      "Dilution of the R-squared budget '", budget$name, "' is not yet available in a formula with another ",
+      "inclusion owner: ", paste(owners, collapse = ", "), " can also exclude terms. ",
+      "Set 'dilution' = 0, or remove the other inclusion."))
+  }
+
+  list(
+    compulsory_terms   = compulsory,
+    intercept          = intercept,
+    compulsory_columns = c(if(intercept) which(terms_indexes == 0), unlist(lapply(compulsory, columns_of), use.names = FALSE)),
+    blocks             = lapply(stats::setNames(c(gates$gated, always_open), c(gates$gated, always_open)), columns_of),
+    always_open        = always_open
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Geometry and the configuration table.
+
+# Orthonormal bases of the residual design blocks. The columns of every block
+# (and of the compulsory design) are scaled to unit Euclidean norm, so that
+# the geometry does not depend on their units; a block is residualized on the
+# compulsory directions (projected twice, which keeps the residual orthogonal
+# to working precision) and keeps the left singular vectors of its residual
+# whose singular values exceed the working-precision noise of unit columns
+# (directions absorbed by the compulsory design are dropped: the reduced
+# residual subspace of a partly absorbed block). The basis carries a relative
+# error of order eps * kappa_t, kappa_t = 1 / (smallest retained singular
+# value).
+.bt_R2_dilution_bases <- function(X, compulsory, blocks, budget_name){
+
+  c0 <- .bt_R2_dilution_error_constant
+  eps <- .Machine$double.eps
+  n <- nrow(X)
+  unit_columns <- function(columns){
+    M <- X[, columns, drop = FALSE]
+    norms <- sqrt(colSums(M^2))
+    M <- M[, norms > 0, drop = FALSE]
+    sweep(M, 2, norms[norms > 0], "/")
+  }
+  C <- matrix(0, n, 0L)
+  if(length(compulsory) > 0L){
+    M <- unit_columns(compulsory)
+    if(ncol(M) > 0L){
+      s <- svd(M, nu = ncol(M), nv = 0L)
+      C <- s$u[, s$d > c0 * eps * max(n, ncol(M)) * s$d[[1L]], drop = FALSE]
+    }
+  }
+  project_out <- function(M){
+    if(ncol(C) == 0L) return(M)
+    M <- M - C %*% crossprod(C, M)
+    M - C %*% crossprod(C, M)
+  }
+  bases <- lapply(names(blocks), function(term){
+    M <- unit_columns(blocks[[term]])
+    s <- if(ncol(M) > 0L) svd(project_out(M), nu = ncol(M), nv = 0L) else list(d = numeric(), u = matrix(0, n, 0L))
+    keep <- s$d > c0 * eps * max(n, ncol(M))
+    if(!any(keep)){
+      .bt_R2_stop(paste0("The term '", gsub("__xXx__", ":", term, fixed = TRUE), "' of the R-squared budget '",
+        budget_name, "' has no design direction outside the compulsory terms (the intercept and the terms ",
+        "present in every model), so 'dilution' cannot weigh its inclusion. Remove the term, or the compulsory ",
+        "term that duplicates it."))
+    }
+    list(Q = s$u[, keep, drop = FALSE], rank = sum(keep), kappa = 1 / min(s$d[keep]))
+  })
+  names(bases) <- names(blocks)
+
+  list(bases = bases, rank_compulsory = ncol(C), n = n)
+}
+
+# log D(S) of every configuration of the K gated blocks (gate 1 the lowest bit
+# of the row code) with the always-open blocks 'always', from the singular
+# values sigma of the stacked bases Q_S: log D = 2 sum(log(sigma)). The
+# absolute error of sigma is at most e_S = c eps max(n, k_S) max(kappa_t);
+# sigma_min <= e_S is singular at working precision (D := 0, with the upper
+# bound min(1, prod((sigma + e_S)^2)) of D kept for the ambiguity check), and
+# otherwise log D has the error bound r_S = 2 sum(e_S / sigma). More open
+# residual columns than n - rank(C) are structurally singular. One block has
+# D = 1 exactly (an orthonormal basis) and no block D = 1.
+.bt_R2_dilution_log_determinants <- function(geometry, K, always){
+
+  c0 <- .bt_R2_dilution_error_constant
+  eps <- .Machine$double.eps
+  bases <- geometry$bases
+  ranks <- vapply(bases, `[[`, numeric(1), "rank")
+  kappa <- vapply(bases, `[[`, numeric(1), "kappa")
+  room <- geometry$n - geometry$rank_compulsory
+  G <- .bt_R2_dilution_gate_matrix(K)
+  # (no connectivity refusal is needed for this support: the gate
+  # probabilities lie strictly in (0, 1); without a spike a configuration with
+  # D > 0 keeps D > 0 when any gate closes (principal minors of a positive
+  # definite Gram matrix), so every supported configuration reaches the empty
+  # one by single-gate moves, and with a spike the base law under B = 0
+  # connects all raw gate states)
+  rows <- vapply(seq_len(nrow(G)), function(r){
+    S <- c(which(G[r, ]), always)
+    k <- sum(ranks[S])
+    if(length(S) <= 1L){
+      return(c(log_D = 0, status = 1, upper = 0, error = 0, sigma_min = 1))
+    }
+    if(k > room){
+      return(c(log_D = -Inf, status = 3, upper = -Inf, error = 0, sigma_min = 0))
+    }
+    sigma <- La.svd(do.call(cbind, lapply(bases[S], `[[`, "Q")), nu = 0L, nv = 0L)$d
+    e_S <- c0 * eps * max(geometry$n, k) * max(kappa[S])
+    if(min(sigma) <= e_S){
+      return(c(log_D = -Inf, status = 2, upper = min(0, 2 * sum(log(sigma + e_S))), error = 0,
+               sigma_min = min(sigma)))
+    }
+    c(log_D = 2 * sum(log(sigma)), status = 1, upper = 0, error = 2 * sum(e_S / sigma), sigma_min = min(sigma))
+  }, c(log_D = 0, status = 0, upper = 0, error = 0, sigma_min = 0))
+
+  list(
+    gates     = G,
+    log_D     = rows["log_D", ],
+    status    = c("resolved", "singular", "structural")[rows["status", ]],
+    upper     = rows["upper", ],
+    error     = rows["error", ],
+    sigma_min = rows["sigma_min", ]
+  )
+}
+
+# The 2^K configurations of K gates: row r has the code r - 1, gate j its bit
+# j - 1 (gate 1 the lowest bit).
+.bt_R2_dilution_gate_matrix <- function(K){
+
+  codes <- seq_len(2^K) - 1
+  G <- vapply(seq_len(K), function(j) (codes %/% 2^(j - 1)) %% 2 == 1, logical(length(codes)))
+  matrix(G, nrow = length(codes), ncol = K)
+}
+
+# log(exp(a) + exp(b)) elementwise, with -Inf for two zero masses.
+.bt_R2_log_add <- function(a, b){
+
+  top <- pmax(a, b)
+  out <- top + log1p(exp(pmin(a, b) - top))
+  out[!is.finite(top)] <- top[!is.finite(top)]
+  out
+}
+
+.bt_R2_log_sum <- function(x){
+
+  top <- max(x)
+  if(!is.finite(top)) return(top)
+  top + log(sum(exp(x - top)))
+}
+
+# P(gate t open | gates 1..t-1) under the normalized log masses 'log_mass' of
+# the 2^K configurations (in code order), from prefix sums in log space: a
+# vector of length 2^(t - 1) per gate, indexed by 1 + the code of the earlier
+# gates. The smaller branch is computed directly (no cancellation), so a
+# small conditional keeps its value; an unreachable prefix gets the harmless
+# placeholder 0. A conditional that the double range cannot represent (a
+# positive branch that would round to probability 0 or 1) is refused: the
+# sampler would give that branch no mass.
+.bt_R2_dilution_conditionals <- function(log_mass, K, budget_name){
+
+  out <- vector("list", K)
+  mass <- log_mass
+  for(t in rev(seq_len(K))){
+    half <- 2^(t - 1)
+    closed <- mass[seq_len(half)]
+    open <- mass[half + seq_len(half)]
+    prefix <- .bt_R2_log_add(closed, open)
+    log_open <- open - prefix
+    log_closed <- closed - prefix
+    p <- ifelse(log_open < log(1 / 2), exp(log_open), -expm1(log_closed))
+    reachable <- is.finite(prefix)
+    p[!reachable] <- 0
+    lost <- reachable & ((is.finite(log_open) & p <= 0) | (is.finite(log_closed) & p >= 1))
+    if(any(lost)){
+      branch <- ifelse(is.finite(log_open) & p <= 0, log_open, log_closed)[lost]
+      .bt_R2_unavailable(paste0("The diluted inclusion prior of the R-squared budget '", budget_name, "' is unavailable: ",
+        "a configuration of its gates has the conditional probability 10^", format(min(branch) / log(10), digits = 4),
+        " given the gates before it, which a double probability of the sampler cannot represent. Reduce 'dilution'."))
+    }
+    out[[t]] <- p
+    mass <- prefix
+  }
+
+  out
+}
+
+# The configuration table of a diluted budget: the K-column raw-gate matrix
+# (gate 1 the lowest bit, gates in gates$gated order), log D, the log base
+# law q0 (normalized, with the nonempty truncation of a spiked budget whose
+# terms are all gated), the normalized log slab law, the conditional gate
+# probabilities of the sampler, the initial configuration and the provenance
+# of the geometry. Refuses a law that numerical rank decisions leave
+# undetermined (BayesTools_R2_dilution_ambiguous_rank) and a slab without a
+# nonsingular configuration.
+.bt_R2_dilution_table <- function(budget, gates, design, X, omega){
+
+  K <- gates$K
+  label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
+  geometry <- .bt_R2_dilution_bases(X, design$compulsory_columns, design$blocks, budget$name)
+  always <- K + seq_along(design$always_open)
+  determinants <- .bt_R2_dilution_log_determinants(geometry, K, always)
+  G <- determinants$gates
+  colnames(G) <- gates$gated
+
+  log_base <- .bt_R2_gate_log_configuration_probability(gates, G)
+  if(gates$truncated){
+    log_base[rowSums(G) == 0] <- -Inf
+    log_base <- log_base - log(.bt_R2_gate_nonempty_probability(gates))
+  }
+  resolved <- determinants$status == "resolved"
+  log_weight <- ifelse(resolved, log_base + omega * determinants$log_D, -Inf)
+  open_terms <- function(r) label(c(gates$gated[G[r, ]], design$always_open))
+  if(!any(is.finite(log_weight))){
+    singular <- which(is.finite(log_base))
+    .bt_R2_stop(paste0("The diluted inclusion prior of the R-squared budget '", budget$name, "' has no configuration ",
+      "whose design blocks are linearly independent under its slab (e.g., ",
+      paste0("'", open_terms(singular[[1L]]), "'", collapse = ", "), "). Remove or combine the aliased terms."))
+  }
+  log_Z <- .bt_R2_log_sum(log_weight[is.finite(log_weight)])
+  log_slab <- log_weight - log_Z
+
+  # the weights that numerical rank decisions leave undetermined, relative to
+  # the resolved slab mass: a configuration set to D = 0 could have weight
+  # q0 * D_upper^omega, and a resolved one has the error w (exp(omega r) - 1)
+  singular <- determinants$status == "singular"
+  ambiguity <- numeric(length(log_slab))
+  ambiguity[singular] <- exp(log_base[singular] + omega * determinants$upper[singular] - log_Z)
+  ambiguity[resolved] <- exp(log_slab[resolved]) * expm1(omega * determinants$error[resolved])
+  if(sum(ambiguity) > .bt_R2_dilution_ambiguity_tolerance){
+    worst <- which.max(ambiguity)
+    stop(structure(list(message = paste0(
+      "The diluted inclusion prior of the R-squared budget '", budget$name, "' was rejected by diagnostics: ",
+      "the design of the terms ", paste0("'", open_terms(worst), "'", collapse = ", "),
+      " has the smallest singular value ", format(determinants$sigma_min[[worst]], digits = 3),
+      " at working precision, so its weight under 'dilution' = ", format(omega),
+      " is not determined (a relative error up to ", format(sum(ambiguity), digits = 3), " of the model prior). ",
+      "Remove or combine the aliased terms."), call = NULL),
+      class = c("BayesTools_R2_dilution_ambiguous_rank", "BayesTools_R2_condition", "error", "condition")))
+  }
+
+  supported <- which(is.finite(log_slab))
+  bases <- geometry$bases
+
+  list(
+    omega       = omega,
+    gated       = gates$gated,
+    always_open = design$always_open,
+    gates       = G,
+    log_D       = determinants$log_D,
+    status      = determinants$status,
+    log_base    = log_base,
+    log_slab    = log_slab,
+    conditional = .bt_R2_dilution_conditionals(log_slab, K, budget$name),
+    # the full configuration when it has mass, otherwise the supported
+    # configuration with the most open gates (the first in table order)
+    init        = supported[which.max(rowSums(G)[supported])],
+    data_names  = rep(NA_character_, K),
+    ambiguity   = sum(ambiguity),
+    geometry    = list(
+      n                  = geometry$n,
+      compulsory_terms   = label(design$compulsory_terms),
+      intercept          = design$intercept,
+      compulsory_columns = colnames(X)[design$compulsory_columns],
+      rank_compulsory    = geometry$rank_compulsory,
+      blocks             = data.frame(
+        term    = label(names(bases)),
+        columns = vapply(design$blocks, length, integer(1)),
+        rank    = vapply(bases, `[[`, numeric(1), "rank"),
+        kappa   = vapply(bases, `[[`, numeric(1), "kappa"),
+        open    = rep(c("gated", "always"), c(K, length(design$always_open))),
+        row.names = NULL, stringsAsFactors = FALSE
+      )
+    )
+  )
+}
+
+# The dilution of a budget at binding: the gate structure 'gates' with its
+# configuration table (gates$dilution). Called by .bt_R2_bind_formula() for a
+# budget with a positive exponent.
+.bt_R2_dilution_bind <- function(budget, gates, budget_terms, prior_list, budgets, parameter,
+                                 model_matrix, terms_indexes, model_terms){
+
+  omega <- .bt_R2_budget_dilution(budget)
+  if(is.null(gates) || gates$K == 0L){
+    .bt_R2_stop(paste0("The R-squared budget '", budget$name, "' has 'dilution' = ", format(omega),
+      " but no gated term in this formula, so there is nothing to dilute. Give the budget 'inclusion' gates ",
+      "or set 'dilution' = 0."))
+  }
+  design <- .bt_R2_dilution_design(budget, gates, budget_terms, prior_list, budgets, terms_indexes, model_terms)
+  if(gates$K > .bt_R2_dilution_max_gates){
+    .bt_R2_unavailable(paste0("Dilution of the R-squared budget '", budget$name, "' is unavailable for ", gates$K,
+      " gated terms: its exact configuration table supports at most ", .bt_R2_dilution_max_gates,
+      " gated terms. Gate fewer terms or set 'dilution' = 0."))
+  }
+  X <- unclass(as.matrix(model_matrix))
+  attr(X, "assign") <- NULL
+  attr(X, "contrasts") <- NULL
+  table <- .bt_R2_dilution_table(budget, gates, design, X, omega)
+  if(gates$K > 1L){
+    table$data_names[-1L] <- paste0(parameter, "_", budget$name, "_gate_slab", seq_len(gates$K)[-1L])
+  }
+  gates$dilution <- table
+
+  gates
+}
+
+# The JAGS data of the diluted budgets of a bound prior list (names without
+# the parameter prefix): the conditional gate probabilities under the slab,
+# one vector per gate after the first, added to the formula data 'data'
+# (their names must be free).
+.bt_R2_dilution_jags_data <- function(data, prior_list, parameter){
+
+  taken <- c(names(data), paste0(parameter, "_", names(prior_list)))
+  for(core in prior_list[vapply(prior_list, is.prior.R2_budget, logical(1))]){
+    table <- core$gates$dilution
+    if(is.null(table)){
+      next
+    }
+    for(t in seq_len(core$gates$K)[-1L]){
+      name <- table$data_names[[t]]
+      if(name %in% taken){
+        .bt_R2_stop(paste0("The constants of the diluted R-squared budget '", core$name, "' would be named '", name,
+          "', which the formula already uses; rename the budget."))
+      }
+      data[[name]] <- table$conditional[[t]]
+    }
+  }
+  data
+}
+
+# ---------------------------------------------------------------------------
+# The sampler and the prior laws of a diluted core.
+
+# The probability of gate t of a diluted core in JAGS: under the slab its
+# conditional given the earlier gates (a constant for gate 1, otherwise the
+# data vector indexed by 1 + the code of the earlier gates); under the spike
+# the existing expression 'base' of the undiluted law.
+.bt_R2_dilution_gate_syntax <- function(core, nodes, t, base){
+
+  table <- core$gates$dilution
+  slab <- if(t == 1L){
+    .JAGS_prior_number(table$conditional[[1L]])
+  }else{
+    earlier <- seq_len(t - 1L)
+    index <- paste0(ifelse(earlier == 1L, "", paste0(.JAGS_prior_number(2^(earlier - 1)), " * ")), nodes$gates[earlier])
+    paste0(table$data_names[[t]], "[1 + ", paste(index, collapse = " + "), "]")
+  }
+  if(is.null(core$gates$spike)){
+    return(slab)
+  }
+
+  paste0(nodes$indicator, " * ", slab, " + (1 - ", nodes$indicator, ") * (", base, ")")
+}
+
+# The joint rows (B, G) of a diluted core with their probabilities and the
+# realized open flags of the terms (B times the gate; B for an ungated term).
+.bt_R2_dilution_joint_rows <- function(core){
+
+  table <- core$gates$dilution
+  on <- if(is.null(core$gates$spike)) 1 else core$gates$spike$p
+  G <- table$gates
+  B <- rep(1, nrow(G))
+  prob <- on * exp(table$log_slab)
+  if(!is.null(core$gates$spike)){
+    B <- c(rep(0, nrow(G)), B)
+    prob <- c((1 - on) * exp(table$log_base), prob)
+    G <- rbind(G, G)
+  }
+  open <- vapply(core$terms, function(term){
+    gate <- core$term_gate[[term]]
+    B * (if(gate > 0L) G[, gate] else 1)
+  }, numeric(nrow(G)))
+
+  list(B = B, G = G, prob = prob, open = matrix(open, nrow = nrow(G), dimnames = list(NULL, core$terms)))
+}
+
+# The states of .bt_R2_core_states() from the configuration table: every
+# slab configuration (restricted by 'fixed' and the condition pattern) is
+# weighted by its tilted probability before the states are aggregated by the
+# key of .bt_R2_states_merge(). The spike-off and slab-empty masses stay
+# separate and a pattern is normalized once.
+.bt_R2_dilution_core_states <- function(core, fixed, target, concentrations, allow, mass){
+
+  gates <- core$gates
+  table <- gates$dilution
+  shared <- identical(gates$law$type, "shared")
+  on <- if(is.null(gates$spike)) 1 else gates$spike$p
+  G <- table$gates
+  keep <- rep(TRUE, nrow(G))
+  for(term in names(fixed)){
+    keep <- keep & G[, core$term_gate[[term]]] == fixed[[term]]
+  }
+  term_alpha <- vapply(core$terms, function(term){
+    if(concentrations && !identical(term, target)) .bt_R2_core_term_alpha(core, term) else 0
+  }, numeric(1))
+  term_units <- vapply(core$terms, function(term) sum(core$unit_term == term), numeric(1))
+  open <- vapply(core$terms, function(term){
+    gate <- core$term_gate[[term]]
+    if(gate > 0L) as.numeric(G[, gate]) else rep(1, nrow(G))
+  }, numeric(nrow(G)))
+  open <- matrix(open, nrow = nrow(G))[keep, , drop = FALSE]
+  prob <- exp(table$log_slab)[keep]
+  states <- list(
+    s     = if(shared) rowSums(G[keep, , drop = FALSE]) else rep(0, sum(keep)),
+    A     = as.vector(open %*% term_alpha),
+    units = pmin(2, as.vector(open %*% term_units)),
+    terms = pmin(2, rowSums(open)),
+    prob  = prob
+  )
+  empty <- states$terms == 0
+  empty_mass <- sum(prob[empty])
+  states <- .bt_R2_states_merge(lapply(states, function(x) x[!empty & prob > 0]), shared, core)
+  keep <- rep(allow[["on"]], length(states$prob))
+
+  list(
+    A     = states$A[keep],
+    units = states$units[keep],
+    terms = states$terms[keep],
+    s     = states$s[keep],
+    prob  = on * states$prob[keep] / mass,
+    empty = if(allow[["empty"]]) on * empty_mass / mass else 0,
+    off   = if(allow[["off"]]) (1 - on) / mass else 0
+  )
+}
+
+# Prior draws of the budget indicator and the raw gates of a diluted core,
+# in the order of its sampler: the spike first, then each gate given the
+# earlier ones with the slab conditional (or the base law under the spike).
+.bt_R2_dilution_gate_draws <- function(core, n){
+
+  gates <- core$gates
+  nodes <- .bt_R2_core_nodes(core)
+  out <- list()
+  indicator <- rep(1, n)
+  if(!is.null(gates$spike)){
+    inclusion <- if(identical(gates$spike$type, "beta")) stats::rbeta(n, gates$spike$a, gates$spike$b) else rep(gates$spike$p, n)
+    indicator <- stats::rbinom(n, 1, inclusion)
+    if(!is.null(nodes$inclusion)) out[[nodes$inclusion]] <- inclusion
+  }
+  g <- matrix(0, n, gates$K)
+  code <- rep(0, n)
+  for(t in seq_len(gates$K)){
+    s <- if(t == 1L) rep(0, n) else rowSums(g[, seq_len(t - 1L), drop = FALSE])
+    g[, t] <- stats::rbinom(n, 1, .bt_R2_gate_probability(gates, t, s, prefix = code, indicator = indicator))
+    code <- code + g[, t] * 2^(t - 1)
+  }
+
+  list(g = g, indicator = indicator, out = out)
+}
+
+# Prior draws of a diluted core conditioned on its pattern: the joint rows
+# of the pattern sampled directly with their probabilities (a Beta inclusion
+# of the spike drawn given the indicator).
+.bt_R2_dilution_pattern_draws <- function(core, n){
+
+  pattern <- core$pattern
+  free <- core
+  free$pattern <- NULL
+  rows <- .bt_R2_dilution_joint_rows(free)
+  keep <- rep(TRUE, length(rows$prob))
+  for(term in names(pattern$flags)){
+    keep <- keep & rows$open[, term] == as.numeric(pattern$flags[[term]])
+  }
+  if(!is.na(pattern$total)){
+    keep <- keep & (rowSums(rows$open) > 0) == pattern$total
+  }
+  candidates <- which(keep & rows$prob > 0)
+  if(length(candidates) == 0L){
+    .bt_R2_unavailable("The condition event of the R-squared budget has prior probability zero; it has no draws.",
+      class = "BayesTools_R2_density_unavailable")
+  }
+  picked <- candidates[sample.int(length(candidates), n, replace = TRUE, prob = rows$prob[candidates])]
+  indicator <- rows$B[picked]
+  out <- list()
+  spike <- free$gates$spike
+  if(identical(spike$type, "beta")){
+    out[[.bt_R2_core_nodes(free)$inclusion]] <- stats::rbeta(n, spike$a + indicator, spike$b + 1 - indicator)
+  }
+
+  .bt_R2_core_draws_given(free, n, matrix(as.numeric(rows$G[picked, , drop = FALSE]), nrow = n), indicator, out)
+}
+
+# The prior law of the shared inclusion rate of a diluted core: the mixture
+# over the joint rows of Beta(a + |G|, b + K - |G|), the base size law with
+# the weight of the spike and the tilted one with the weight of the slab.
+.bt_R2_dilution_rate_law <- function(core){
+
+  law <- core$gates$law
+  K <- core$gates$K
+  rows <- .bt_R2_dilution_joint_rows(core)
+  size <- rowSums(rows$G)
+  weights <- vapply(0:K, function(k) sum(rows$prob[size == k]), numeric(1))
+  .bt_R2_mixture(lapply(0:K, function(k) prior("beta", list(alpha = law$a + k, beta = law$b + K - k))),
+                 weights, rep(FALSE, K + 1L))
+}
+
+# Marginal probabilities of a diluted core (as .bt_R2_gate_marginals()).
+.bt_R2_dilution_marginals <- function(gates, budget_terms){
+
+  table <- gates$dilution
+  on <- if(is.null(gates$spike)) 1 else gates$spike$p
+  slab <- exp(table$log_slab)
+  open <- stats::setNames(rep(on, length(budget_terms)), budget_terms)
+  open[gates$gated] <- on * colSums(table$gates * slab)
+  budget <- if(gates$all_gated && is.null(gates$spike)) sum(slab[rowSums(table$gates) > 0]) else on
+
+  list(budget = budget, open = open)
+}
+
+# Whether the term 'term' of a diluted core can be the only open term, and
+# whether it can be open with another term (the share's atom at one and its
+# continuous part), from the supported configurations.
+.bt_R2_dilution_share_support <- function(core, term){
+
+  states <- .bt_R2_core_term_states(core, term)$open
+  list(alone = any(states$terms == 1 & states$prob > 0), shared = any(states$terms > 1 & states$prob > 0))
+}
+
+# The prior mean of a term of a diluted core: zero when the second Beta shape
+# of the total exceeds 1/2 in every supported configuration where the term is
+# open (NaN otherwise; zero for a term that is never open).
+.bt_R2_dilution_term_mean <- function(prior){
+
+  core <- prior$core
+  states <- .bt_R2_core_term_states(core, prior$term)$open
+  supported <- states$prob > 0
+  if(!any(supported)){
+    return(0)
+  }
+  b <- .bt_R2_core_state_shapes(core, states$A[supported] + .bt_R2_core_term_alpha(core, prior$term))$b
+  if(all(b > 1 / 2)) 0 else NaN
+}
+
+# Whether a gate of a diluted core is structurally constant (its raw marginal
+# over the joint rows is 0 or 1).
+.bt_R2_dilution_structural_gates <- function(core){
+
+  rows <- .bt_R2_dilution_joint_rows(core)
+  p <- colSums(rows$G * rows$prob) / sum(rows$prob)
+  p <= 0 | p >= 1
+}

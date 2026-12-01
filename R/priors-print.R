@@ -194,11 +194,13 @@ print.selection_model <- function(x, ...){
   round_value <- function(value) format(round(value, digits_estimates))
   null <- 1 - .bt_R2_gate_marginals(x$gates, x$terms)$budget
   slab <- paste0("Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), ")")
+  # the exponent of a diluted gate law
+  dilution <- if(!is.null(x$gates$dilution)) paste0("dilution ", format(x$gates$dilution$omega))
   if(short_name){
-    return(paste0("R2 gated(", round_value(null), "; ", slab, ")"))
+    return(paste0("R2 gated(", round_value(null), "; ", slab, if(!is.null(dilution)) paste0("; ", dilution), ")"))
   }
   paste0("R2 gated budget '", x$name, "': R2 = 0 with probability ", round_value(null),
-    ", R2 ~ ", slab, " in the full model")
+    ", R2 ~ ", slab, " in the full model", if(!is.null(dilution)) paste0(", ", dilution))
 }
 
 .print.prior.ordered        <- function(x, short_name, parameter_names, plot, digits_estimates, silent, inline = FALSE){

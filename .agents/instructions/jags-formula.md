@@ -937,6 +937,15 @@ requested result. Use `parameter_plot_samples()` for a selected scalar's
 posterior plot input. The residual SD multiplies predictor contributions,
 and an allocation share remains unitless.
 
+A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
+fitted model matrix (after `formula_scale`; directions present in every
+configuration are projected out, the intercept only when it is uncertain) and
+keeps every existing node. Its gates under the slab read conditional
+probabilities from formula `$data` vectors `<parameter>_<budget>_gate_slab<t>`
+indexed by the code of the earlier gates; under the spike they keep the
+undiluted expression. Stage 1 refuses another inclusion owner of the formula
+and more than `.bt_R2_dilution_max_gates` gated terms.
+
 For a log-intercept formula, `exp(intercept)` aliases the fitted coefficient
 quantity; selection alone does not unscale it. Downstream display scale, such
 as RoBMA's `standardized_coefficients`, is selected independently.

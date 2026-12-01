@@ -64,6 +64,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-R2-bridge",
     "JAGS-R2-catalog",
     "priors-R2-gates",
+    "priors-R2-dilution",
     "JAGS-R2-ownership",
     "JAGS-R2-summary-sources",
     "JAGS-R2-diagnostic-sources",

@@ -1397,6 +1397,10 @@
     # A single gate conditioned on a nonempty slab is open even when the
     # budget is off. The realized term inclusion is its open flag.
     gate_role <- if(prior$gates$K == 1L && isTRUE(prior$gates$truncated)) "structural" else "indicator"
+    if(!is.null(prior$gates$dilution)){
+      # a diluted gate is structural when its joint law fixes it
+      gate_role <- ifelse(.bt_R2_dilution_structural_gates(prior), "structural", "indicator")
+    }
     return(rbind(
       declare(nodes$total, "sampled"),
       declare(nodes$gates, gate_role, exact = TRUE),
