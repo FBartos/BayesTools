@@ -247,10 +247,12 @@ blocks of every slab configuration; a shared inclusion rate keeps its Beta
 law given the gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
 enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
 terms), and every prior law, prior draw and inclusion probability of the
-budget uses this table. Dilution is currently available only for a
-budget that is the only inclusion owner of its formula (no other gated or
-spiked budget, no term prior with a point mass at zero) and in fits
-without random effects.
+budget uses this table. The chains of a diluted budget with aliased gated
+terms start in different maximal nonsingular configurations, so that
+convergence diagnostics show whether the chains move between them.
+Dilution is currently available only for a budget that is the only
+inclusion owner of its formula (no other gated or spiked budget, no term
+prior with a point mass at zero) and in formulas without random effects.
 
 Dilution acts between terms, not within one. The columns of one term (the
 contrasts of a factor, the columns of an interaction) do not penalize one

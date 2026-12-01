@@ -642,10 +642,10 @@
 # The starting rows of the chains (.bt_R2_core_inits()): the supported rows
 # 'supported' (positive slab mass) whose open gates no other supported row
 # contains, ordered by the number of open gates (largest first) and then by
-# row code. Without aliases among the gated terms this is the full
-# configuration alone; aliased terms give one row per maximal nonsingular
-# set of them, so that chains spread over these rows show in the diagnostics
-# whether they move between interchangeable configurations.
+# row code. A design whose full configuration is supported has this row
+# alone; aliased terms give one row per maximal nonsingular set of them, so
+# that chains spread over these rows show in the diagnostics whether they
+# move between interchangeable configurations.
 .bt_R2_dilution_maximal_rows <- function(G, supported){
 
   candidates <- supported[order(-rowSums(G)[supported], supported)]

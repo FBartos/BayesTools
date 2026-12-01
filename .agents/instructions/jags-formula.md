@@ -965,8 +965,8 @@ identifier of the user's model syntax. Under the spike the gates keep the
 undiluted expression. Chains start in the maximal supported configurations of the
 table (`starts`: no other supported row contains their open gates; most
 open gates first, then row code), chain c in row `((c - 1) mod M) + 1`, with
-the budget open; a design without aliased gated terms has the full
-configuration only and draws nothing extra for its starting values. A restart of
+the budget open; a design whose full configuration is supported has that
+row only and draws nothing extra for its starting values. A restart of
 `JAGS_fit()` after a failed attempt starts every chain in the first row
 (the likelihood can give another maximal row zero density) and draws its
 other starting values as the spread starts would.

@@ -440,9 +440,9 @@ is.prior.R2_budget <- function(x){
 # Initial values of chain 'chain': every gate and the budget open, slab draws
 # of the full configuration. A diluted budget starts its gates in a maximal
 # supported configuration of its table (.bt_R2_dilution_maximal_rows()),
-# chain c in row ((c - 1) mod M) + 1 of the M rows; with one row (the full
-# configuration of a design without aliases) every chain starts there, and
-# no starting value draws random numbers beyond those of an undiluted budget.
+# chain c in row ((c - 1) mod M) + 1 of the M rows; with one row (a design
+# whose full configuration is supported) every chain starts there, and no
+# starting value draws random numbers beyond those of an undiluted budget.
 # A restart of JAGS_fit() after a failed attempt starts every chain in the
 # first row (chain = 1, .JAGS_seeded_inits()), since a likelihood can give
 # another maximal row zero density.
