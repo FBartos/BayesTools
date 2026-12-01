@@ -903,3 +903,136 @@ test_that("several correlated units of one term are refused with the remedies of
   expect_identical(ncol(.rc_block(.rc_compile(~ 1 + diag(1 + g + g:x | id), contrasts = c(g = "meandif"),
     data = data))$model_matrix), 5L)
 })
+
+# Removes the coding fields of this version from every copy of the formula
+# metadata of a fit or draws: the mode and codes of the designs, the codes of
+# their random-coefficient blocks, and the codes of the unscaling
+# specifications of the designs' and the object's formula scales (the state
+# BayesTools 0.5.0 saved).
+.rc_legacy_state <- function(x){
+
+  strip_scale <- function(scale){
+    spec <- attr(scale, "unscale_design", exact = TRUE)
+    if(is.list(spec)){
+      spec$factor_codes <- NULL
+      attr(scale, "unscale_design") <- spec
+    }
+    scale
+  }
+  designs <- attr(x, "formula_design", exact = TRUE)
+  for(parameter in names(designs)){
+    designs[[parameter]]$coding <- NULL
+    designs[[parameter]]$factor_codes <- NULL
+    for(random_i in seq_along(designs[[parameter]]$random_effects)){
+      designs[[parameter]]$random_effects[[random_i]]$factor_codes <- NULL
+    }
+    if(!is.null(designs[[parameter]]$formula_scale)){
+      designs[[parameter]]$formula_scale <- strip_scale(designs[[parameter]]$formula_scale)
+    }
+  }
+  attr(x, "formula_design") <- designs
+  scales <- attr(x, "formula_scale", exact = TRUE)
+  for(parameter in names(scales)){
+    if(!is.null(scales[[parameter]])){
+      scales[[parameter]] <- strip_scale(scales[[parameter]])
+    }
+  }
+  if(!is.null(scales)){
+    attr(x, "formula_scale") <- scales
+  }
+  x
+}
+
+# Prior draws carrying the finalized design of 'formula' compiled with the
+# coding of BayesTools 0.5.0 (the internal legacy rebuild: R's codes of the
+# formula and of each block formula with the intercept added), as a fit does.
+.rc_legacy_draws <- function(formula, priors, data, formula_scale, prior_random){
+
+  compiled <- .bt_JAGS_formula_compile(formula, "mu", data, priors, formula_scale = formula_scale,
+    prior_random = prior_random,
+    rebuild = list(coding = "legacy", supplied = NULL, context = "test", parameter = "mu"))
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 4L, seed = 1)
+  attr(draws, "formula_design") <- list(mu = compiled$formula_design)
+  JAGS_formula_draws(draws, formula, "mu", data, priors, formula_scale = formula_scale,
+    prior_random = prior_random)
+}
+
+test_that("bridge sampling rebuilds random blocks saved by BayesTools 0.5.0 from plain formulas and wrappers", {
+
+  data <- .rc_data()
+  normal <- prior("normal", list(0, 1))
+  random <- .rc_random()
+  cases <- list(
+    # neither coding reproduces this block: 'g' by its contrast, 'g:x' by levels
+    list(formula = ~ 1 + us(0 + g + g:x | id), block = ~ 0 + g + g:x, priors = list(intercept = normal), scale = NULL,
+         columns = c("gb", "gc", "ga:x", "gb:x", "gc:x"), accepted = character()),
+    # a scaled block (x is standardized in the block only)
+    list(formula = ~ 1 + us(0 + g + g:x | id), block = ~ 0 + g + g:x, priors = list(intercept = normal),
+         scale = list(x = TRUE), columns = c("gb", "gc", "ga:x", "gb:x", "gc:x"), accepted = character()),
+    # R coding of a block with an intercept is the coding of 0.5.0
+    list(formula = ~ 1 + diag(1 + g + g:x | id), block = ~ 1 + g + g:x, priors = list(intercept = normal),
+         scale = list(x = TRUE), columns = c("(Intercept)", "gb", "gc", "ga:x", "gb:x", "gc:x"),
+         accepted = "R")
+  )
+  for(case in cases){
+    info <- deparse(case$formula)
+    saved <- .rc_legacy_state(.rc_legacy_draws(case$formula, case$priors, data, case$scale, random))
+    design <- attr(saved, "formula_design")$mu
+    stored_term <- design$random_effects[[1L]]
+    expect_false(any(c("coding", "factor_codes") %in% names(design)), info = info)
+    expect_false("factor_codes" %in% names(stored_term), info = info)
+    expect_null(attr(design$formula_scale, "unscale_design")$factor_codes, info = info)
+    expect_identical(stored_term$raw_column_names, case$columns, info = info)
+    block_data <- data
+    if(!is.null(case$scale)){
+      block_data$x <- (data$x - mean(data$x)) / stats::sd(data$x)
+    }
+    expect_equal(.rc_values(stored_term$model_matrix),
+      .rc_values(.rc_050_design(case$block, block_data, c(g = "treatment"))),
+      tolerance = 1e-14, info = info)
+
+    bridge_arguments <- function(formula){
+      list(saved, list(mu = formula), list(mu = data), list(mu = case$priors),
+        if(!is.null(case$scale)) list(mu = case$scale), list(mu = random))
+    }
+    stored_context <- .bt_JAGS_bridge_formula_context(saved, NULL, NULL, NULL, NULL, NULL)
+    for(input in list(case$formula, random_effects_formula(case$formula))){
+      input_info <- paste(info, class(input)[[1L]])
+      # the public bridge formula context accepts the original inputs
+      expect_identical(do.call(.bt_JAGS_bridge_formula_context, bridge_arguments(input)), stored_context,
+        info = input_info)
+      rebuilt <- do.call(.bt_JAGS_bridge_rebuild_formula_context, bridge_arguments(input))$formula_design_list$mu
+      expect_identical(rebuilt$random_effects[[1L]]$model_matrix, stored_term$model_matrix, info = input_info)
+      expect_identical(rebuilt$random_effects[[1L]]$factor_codes, .bt_random_term_factor_codes(stored_term),
+        info = input_info)
+      expect_identical(.bt_JAGS_bridge_formula_design_mismatches(list(mu = design), list(mu = rebuilt)),
+        character(), info = input_info)
+      # an explicit coding must give the stored codes of the block
+      for(coding in c("declared", "R")){
+        coded <- input
+        coded <- .bt_formula_set_coding(coded, coding)
+        if(coding %in% case$accepted){
+          expect_identical(do.call(.bt_JAGS_bridge_formula_context, bridge_arguments(coded)), stored_context,
+            info = paste(input_info, coding))
+        }else{
+          refusal <- expect_error(do.call(.bt_JAGS_bridge_formula_context, bridge_arguments(coded)),
+            class = "BayesTools_formula_transform_unavailable")
+          expect_identical(refusal$reason, "coding_mismatch", info = paste(input_info, coding))
+          expect_identical(refusal$parameter, "mu", info = paste(input_info, coding))
+          expect_match(conditionMessage(refusal), "codes random-effect block 'id' differently", fixed = TRUE,
+            info = paste(input_info, coding))
+        }
+      }
+    }
+  }
+
+  # a rebuilt block with other codes than the stored one is refused by the
+  # bridge comparison
+  saved <- .rc_legacy_state(.rc_legacy_draws(~ 1 + us(0 + g + g:x | id), list(intercept = normal), data,
+    NULL, random))
+  declared <- suppressMessages(JAGS_formula(~ 1 + us(0 + g + g:x | id), "mu", data, list(intercept = normal),
+    prior_random = random), classes = "BayesTools_formula_reference_zero")$formula_design
+  mismatches <- .bt_JAGS_bridge_formula_design_mismatches(list(mu = attr(saved, "formula_design")$mu),
+    list(mu = declared))
+  expect_true(length(mismatches) > 0L)
+})

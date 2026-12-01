@@ -1101,7 +1101,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       coding = coding,
       fitted_codes = rebuild$random_factor_codes[[parsed_random_effects[[random_i]]$block_name]],
       logical_contrasts = rebuild$random_logical_contrasts[[
-        parsed_random_effects[[random_i]]$block_name]]
+        parsed_random_effects[[random_i]]$block_name]],
+      rebuild = rebuild
     )
     notice_cases <- c(notice_cases, temp_random[["notice_cases"]])
     compiled_random_effects[[random_i]] <- temp_random[["random_effect"]]

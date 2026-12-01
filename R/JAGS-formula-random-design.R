@@ -260,7 +260,9 @@
 # coding mode of the formula it is written in ('coding'); 'fitted_codes' are
 # the stored codes of the block and 'logical_contrasts' the contrasts its
 # stored design recorded for its logical predictors (see .bt_model_matrix()),
-# when BayesTools rebuilds a stored design (.bt_formula_rebuild_state()).
+# when BayesTools rebuilds a stored design ('rebuild', the rebuild state of
+# .bt_formula_rebuild_state(), whose explicit coding attribute must give the
+# fitted codes of a block saved by BayesTools 0.5.0).
 .JAGS_random_effect_formula <- function(formula, parameter, data,
                                         prior_random = NULL,
                                         sd_binding_context = NULL,
@@ -268,7 +270,8 @@
                                         compile_mode = c("sampled", "marginalized"),
                                         coding = "declared",
                                         fitted_codes = NULL,
-                                        logical_contrasts = NULL){
+                                        logical_contrasts = NULL,
+                                        rebuild = NULL){
 
   if(is.null(prior_random)){
     stop("Formula random effects require 'prior_random'.", call. = FALSE)
@@ -434,6 +437,26 @@
       coding          = coding,
       fitted          = fitted_codes
     )
+  }
+  # a block saved by BayesTools 0.5.0, recompiled from a formula with an
+  # explicit coding attribute: that coding must give the stored codes of its
+  # factors
+  if(identical(coding, "legacy") && !is.null(rebuild$supplied) && !isTRUE(structure_owned_basis) &&
+     is.matrix(block_codes) && length(block_codes) > 0L){
+    factors <- intersect(rownames(block_codes), names(predictors_type)[predictors_type == "factor"])
+    supplied_codes <- .bt_random_block_codes(formula_terms, data, predictors_type,
+                                             coding = rebuild$supplied)
+    if(!identical(supplied_codes[factors, , drop = FALSE], block_codes[factors, , drop = FALSE])){
+      .bt_formula_coding_mismatch_stop(
+        paste0(
+          rebuild$context, ": the formula has attr(formula, \"coding\") = \"", rebuild$supplied,
+          "\", which codes random-effect block '", random_term$block_name, "' differently ",
+          "from the fitted formula for '", rebuild$parameter, "' (saved by BayesTools 0.5.0 ",
+          "or earlier)."
+        ),
+        parameter = rebuild$parameter
+      )
+    }
   }
   design_preflight <- .bt_random_effect_design_preflight(
     formula = formula,
