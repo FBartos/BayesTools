@@ -2,6 +2,9 @@
 ### Features
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 
+### Fixes
+- `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
+
 # version 0.5.0
 ### Breaking changes
 - Rebuild previously saved parameter catalogs and selections from the fitted object to record the predictor scale
