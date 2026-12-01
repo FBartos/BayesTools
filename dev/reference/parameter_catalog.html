@@ -243,7 +243,15 @@ each coefficient of the pair is one rescaled fitted coefficient (e.g. two
 scaled slopes; the correlation is then the fitted one wherever both SDs are
 positive). An original-scale correlation that mixes fitted coefficients,
 such as that of the intercept and a slope of a centred predictor, combines
-the correlation with the SDs and returns NULL.
+the correlation with the SDs and returns NULL. The same rule holds for
+allocated SDs: on the original scale, an SD that is one fitted SD rescaled
+by a factor c (e.g. the SD of a scaled slope) has the fitted allocation
+law rescaled by c (atoms at c times the fitted atoms; its variance by
+c^2), and any other SD of a block with a scaled predictor combines several
+fitted SDs and returns NULL. When c^2, or the scale of an allocation
+share, lies outside the normal double range, the rescaled law is refused with a
+BayesTools_formula_measure_unavailable condition (reason
+&quot;numerical_scale_unavailable&quot;).
 parameter_transform() returns the one-to-one map from the selected source
 coordinate to its public semantic quantity when that map exists. Composite
 quantities return NULL. The forward, inverse, and Jacobian helpers are the
@@ -267,7 +275,7 @@ formula-scale transformations."><meta name="robots" content="noindex"><!-- mathj
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9001</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9002</span>
       </span>
     </div>
 
@@ -559,7 +567,15 @@ each coefficient of the pair is one rescaled fitted coefficient (e.g. two
 scaled slopes; the correlation is then the fitted one wherever both SDs are
 positive). An original-scale correlation that mixes fitted coefficients,
 such as that of the intercept and a slope of a centred predictor, combines
-the correlation with the SDs and returns <code>NULL</code>.</p>
+the correlation with the SDs and returns <code>NULL</code>. The same rule holds for
+allocated SDs: on the original scale, an SD that is one fitted SD rescaled
+by a factor <code>c</code> (e.g. the SD of a scaled slope) has the fitted allocation
+law rescaled by <code>c</code> (atoms at <code>c</code> times the fitted atoms; its variance by
+<code>c^2</code>), and any other SD of a block with a scaled predictor combines several
+fitted SDs and returns <code>NULL</code>. When <code>c^2</code>, or the scale of an allocation
+share, lies outside the normal double range, the rescaled law is refused with a
+<code>BayesTools_formula_measure_unavailable</code> condition (reason
+<code>"numerical_scale_unavailable"</code>).</p>
 <p><code>parameter_transform()</code> returns the one-to-one map from the selected source
 coordinate to its public semantic quantity when that map exists. Composite
 quantities return <code>NULL</code>. The forward, inverse, and Jacobian helpers are the
