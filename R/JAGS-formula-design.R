@@ -533,7 +533,11 @@ JAGS_formula_design <- function(fit, parameter = NULL){
 #' coordinates (e.g. \code{mu_intercept}, \code{mu_x}, \code{mu_g[1]}), or an
 #' \code{mcmc} or \code{mcmc.list} object (chains are merged). Draws returned
 #' by \code{JAGS_formula_draws()} keep their designs, so that the designs of
-#' several formula parameters can be attached one after another.
+#' several formula parameters can be attached one after another. Draws that
+#' already carry a design of \code{parameter} rebuild it with its fitted
+#' coding (see [JAGS_formula()]); inputs that do not give its columns and
+#' coding stop with an error of class \code{BayesTools_refit_required}, so the
+#' draws are never reinterpreted.
 #' @param data data.frame the formula is fitted to: it determines the factor
 #' levels and the standardization of the design.
 #' @param model_data optional named list of the JAGS model data of the fit, as
@@ -593,24 +597,31 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
 
   # the design of JAGS_fit(): JAGS_formula() and the finalized expressions.
   # Draws that carry a design of 'parameter' (stored draws, possibly from
-  # BayesTools 0.5.0 or earlier) recompile its formula with that design's
-  # coding, without the notice of a first compilation.
+  # BayesTools 0.5.0 or earlier) rebuild that design (its coding and the
+  # contrasts of its logical predictors), without the notice of a first
+  # compilation, and keep their coefficients only if the rebuilt design has
+  # the carried columns.
   carried_design <- if(is.list(formula_design)) formula_design[[parameter]]
   compile <- identity
+  rebuild <- NULL
   if(inherits(carried_design, "BayesTools_formula_design") &&
      inherits(formula, c("formula", "BayesTools_random_effects"))){
-    formula <- .bt_formula_with_fitted_coding(formula, carried_design, "JAGS_formula_draws()")
+    rebuild <- .bt_formula_rebuild_state(formula, carried_design, "JAGS_formula_draws()")
     compile <- .bt_without_formula_notice
   }
-  output <- compile(JAGS_formula(
+  output <- compile(.bt_JAGS_formula_compile(
     formula = formula,
     parameter = parameter,
     data = data,
     prior_list = prior_list,
     formula_scale = formula_scale,
     prior_random = prior_random,
-    random_effects_compile = random_effects_compile
+    random_effects_compile = random_effects_compile,
+    rebuild = rebuild
   ))
+  if(!is.null(rebuild)){
+    .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()")
+  }
   formula_design <- if(is.list(formula_design)) formula_design else list()
   formula_design[[parameter]] <- .bt_formula_expression_finalize_design(
     design = output$formula_design,

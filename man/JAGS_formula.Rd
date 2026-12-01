@@ -32,13 +32,20 @@ created with the formula}
 
 \item{data}{data.frame containing predictors included in the formula. A
 logical predictor is coded by its \code{TRUE} indicator (\code{FALSE} = 0,
-\code{TRUE} = 1, whatever \code{options(contrasts)}); a term in which
-\code{model.matrix()} would code it by one indicator per level (e.g.,
-\code{flag:g} without \code{g}, \code{flag:x} without \code{x}, or
-\code{~ 0 + flag} with R coding) is unavailable, in a fixed formula of
-either coding and in a random-effect term alike,
-unless \code{formula_scale} standardizes the predictor, which makes it
-numeric. Otherwise convert the predictor to a factor or to numeric 0/1.}
+\code{TRUE} = 1, whatever \code{options(contrasts)}; the design of an
+existing fit is rebuilt with the coding it recorded, see Details). This
+covers the logical's own coding in every coding mode; the factors of a term
+that contains it follow the mode (e.g., \code{~ g + flag:g} has two
+\code{g:flag} columns with declared coding and three, as in BayesTools
+0.5.0, with R coding). In a fixed formula of either coding, a term in which
+\code{model.matrix()} would code the logical by one indicator per level
+(e.g., \code{flag:g} without \code{g}, \code{flag:x} without \code{x}, or
+\code{~ 0 + flag} with R coding) is unavailable. In a random-effect term,
+only such an interaction with a factor is unavailable; other terms keep
+that indicator coding, as in BayesTools 0.5.0 (\code{(flag:x | id)} has
+the columns \code{flagFALSE:x} and \code{flagTRUE:x}). None of this
+applies when \code{formula_scale} standardizes the predictor, which makes
+it numeric. Otherwise convert the predictor to a factor or to numeric 0/1.}
 
 \item{prior_list}{named list of prior distribution of parameters specified within
 the \code{formula}. The name \code{"intercept"} is reserved for the intercept:
@@ -171,11 +178,15 @@ prior declares \code{prior_factor(contrast = "independent")}, which
 codes every factor of the term by level indicators (e.g., one slope per
 level of \code{g} in \code{g:x}, one coefficient per cell of \code{g}
 and \code{h} in \code{g:h}) whatever the other terms of the formula, so
-\code{~ g:h}, \code{~ g + g:h}, and \code{~ g * h} give the same
-\code{g:h} columns. Other priors on an interaction of several factors
-take the contrasts of factors that have their own declaration (a main
-effect, or a term in which the factor is the only one), whatever their
-class.}
+\code{~ g:h}, \code{~ g + g:h}, and \code{~ g * h} give the same level
+cells of \code{g:h} with the same public labels (their raw column names
+can differ). When a term in which a factor is the only factor (its main
+effect, or a term such as \code{g:x}) declares a contrast, with or
+without the main effect in the formula, the other priors on an
+interaction of several factors do not take part in that factor's
+agreement and take its contrast, whatever their class. Regularized
+interaction priors (\code{\link[=prior_regularized]{prior_regularized()}}) keep their own contrast
+resolution.}
 \item{\code{"R"} (\code{attr(formula, "coding") <- "R"})}{The design is
 the one \code{stats::model.matrix()} builds for the written formula
 with the factors' contrasts, including its level-indicator coding of a
@@ -186,7 +197,9 @@ Where R codes a factor by level indicators, a treatment prior applies
 its distribution to each level coefficient and the term records the
 independent coding for that factor, while mean-difference,
 orthonormal, and ordered priors are unavailable (a mean-difference or
-orthonormal point mass at zero is accepted). For a formula with an
+orthonormal point mass at zero is accepted). The contrast agreement is
+that of BayesTools 0.5.0: only a main effect exempts the interactions
+of several factors from it. For a formula with an
 intercept, this is the coding of BayesTools 0.5.0. Without an
 intercept, the level cells absorb the intercept, and R-squared budget
 priors (\code{\link[=prior_R2]{prior_R2()}}) are unavailable.}
@@ -206,7 +219,11 @@ coding. The designs of fits saved by BayesTools 0.5.0 or earlier, which
 record no coding, are rebuilt with the coding of that version (R's coding
 of the formula with its intercept added), so they need no refit. An
 explicit \code{"coding"} attribute of a recompiled formula must give the
-fitted coding (see Conditions).
+fitted coding (see Conditions). Every rebuild of a stored design (these
+routes, replay, and prediction) codes a logical predictor by the contrast
+the design recorded: BayesTools 0.5.0 recorded the session's
+\code{options(contrasts)}, for example \code{contr.sum} (a column
+\code{flag1} with \code{FALSE} = 1 and \code{TRUE} = -1).
 
 Limitations:
 \itemize{

@@ -188,22 +188,24 @@
 
   formula_output <- list()
   for(parameter in names(formula_list)){
-    # the formula is recompiled with the fitted coding mode, without the
-    # notice the user saw when it was first compiled
+    # the formula is recompiled as a rebuild of the fitted design (its coding
+    # mode and the contrasts of its logical predictors), without the notice
+    # the user saw when it was first compiled
     fitted_design <- attr(fit, "formula_design", exact = TRUE)[[parameter]]
     formula <- formula_list[[parameter]]
-    if(inherits(fitted_design, "BayesTools_formula_design") &&
-       inherits(formula, c("formula", "BayesTools_random_effects"))){
-      formula <- .bt_formula_with_fitted_coding(formula, fitted_design, "JAGS_bridgesampling()")
+    rebuild <- if(inherits(fitted_design, "BayesTools_formula_design") &&
+                  inherits(formula, c("formula", "BayesTools_random_effects"))){
+      .bt_formula_rebuild_state(formula, fitted_design, "JAGS_bridgesampling()")
     }
-    formula_output[[parameter]] <- .bt_without_formula_notice(JAGS_formula(
+    formula_output[[parameter]] <- .bt_without_formula_notice(.bt_JAGS_formula_compile(
       formula       = formula,
       parameter     = parameter,
       data          = formula_data_list[[parameter]],
       prior_list    = formula_prior_list[[parameter]],
       formula_scale = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
       prior_random  = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
-      random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL
+      random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
+      rebuild       = rebuild
     ))
     priors <- attr(fit, "prior_list", exact = TRUE)
     rebuilt_priors <- formula_output[[parameter]]$prior_list

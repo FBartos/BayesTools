@@ -50,9 +50,16 @@
       direct_contrast <- c(direct_contrast, prior_contrast)
     }
 
+    # With a declaration of the factor's own (a direct prior or override; in
+    # declared coding also a term in which it is the only factor, such as
+    # `g:x`), interactions of several factors take its contrast and do not
+    # take part in the agreement
+    has_declaration <- !is.null(direct_contrast) || (identical(coding, "declared") &&
+      .bt_factor_single_factor_declared(factor_name, model_terms, model_terms_type,
+                                        factor_predictors, prior_list))
     factor_terms <- .bt_factor_contrast_terms(
       factor_name       = factor_name,
-      has_direct        = !is.null(direct_contrast),
+      has_direct        = has_declaration,
       model_terms       = model_terms,
       model_terms_type  = model_terms_type,
       factor_predictors = factor_predictors
@@ -61,7 +68,7 @@
       factor_name  = factor_name,
       factor_terms = factor_terms,
       prior_list   = prior_list,
-      has_direct   = !is.null(direct_contrast)
+      has_direct   = has_declaration
     )
     if(identical(coding, "declared")){
       # Declared coding: a term whose prior declares independent coding has
@@ -148,9 +155,10 @@
   data
 }
 
-# The terms whose priors declare the contrast of a factor: with a direct prior
-# for the factor (its main effect, or a random-block override), the terms in
-# which it is the only factor; otherwise every term that contains it. (An
+# The terms whose priors declare the contrast of a factor: with a declaration
+# of the factor's own (its main effect or a random-block override; in declared
+# coding also a term in which it is the only factor, such as `g:x`), the terms
+# in which it is the only factor; otherwise every term that contains it. (An
 # interaction of several factors otherwise takes the contrasts of its
 # factors, whatever the class of its prior.)
 .bt_factor_contrast_terms <- function(factor_name, has_direct, model_terms,
@@ -172,6 +180,31 @@
   }
 
   factor_terms
+}
+
+# Whether a term in which the factor is the only factor (its main effect, or a
+# term such as `g:x`) declares a contrast for it. Declared coding resolves the
+# factor's contrast from such terms whether or not the formula has the main
+# effect; a regularized interaction declares none there
+# (.bt_factor_term_contrasts()).
+.bt_factor_single_factor_declared <- function(factor_name, model_terms, model_terms_type,
+                                              factor_predictors, prior_list){
+
+  single_terms <- .bt_factor_contrast_terms(
+    factor_name       = factor_name,
+    has_direct        = TRUE,
+    model_terms       = model_terms,
+    model_terms_type  = model_terms_type,
+    factor_predictors = factor_predictors
+  )
+  contrasts <- .bt_factor_term_contrasts(
+    factor_name  = factor_name,
+    factor_terms = single_terms,
+    prior_list   = prior_list,
+    has_direct   = TRUE
+  )
+
+  any(!is.na(contrasts))
 }
 
 # The contrast each term's prior declares for a factor (NA when it declares
@@ -228,7 +261,10 @@
         factor_predictors = factor_predictors
       )
     }
-    declaring <- contrast_terms(factor_name %in% names(prior_list))
+    has_declaration <- factor_name %in% names(prior_list) ||
+      .bt_factor_single_factor_declared(factor_name, model_terms, model_terms_type,
+                                        factor_predictors, prior_list)
+    declaring <- contrast_terms(has_declaration)
     factor_terms <- contrast_terms(FALSE)
     regularized <- vapply(factor_terms, function(term){
       !is.null(prior_list[[term]]) && .bt_regularized_interaction(prior_list[[term]])
@@ -238,7 +274,7 @@
       factor_name  = factor_name,
       factor_terms = factor_terms,
       prior_list   = prior_list,
-      has_direct   = factor_name %in% names(prior_list)
+      has_direct   = has_declaration
     )
     for(term in factor_terms[!is.na(contrasts) & contrasts == "contr.independent"]){
       if(term %in% colnames(independent)){

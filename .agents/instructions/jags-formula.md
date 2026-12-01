@@ -582,34 +582,47 @@ grid, prediction, marginal means, selected-term replay, bridge sampling,
 unscaling, R-squared dimensions) is built by `.bt_fixed_model_matrix()` from
 those codes, and every consumer reads a term's coding from the codes or the
 term's `factor_contrasts` (`contr.independent` for indicator coding), never
-from the formula's structure. `.bt_model_matrix()` gives every logical column
-the treatment coding (`FALSE` = 0, `TRUE` = 1) whatever `options(contrasts)`.
+from the formula's structure. `.bt_model_matrix()` compiles every logical
+column with the treatment coding (`FALSE` = 0, `TRUE` = 1) whatever
+`options(contrasts)`; every rebuild of a stored design (fixed and random
+replay, prediction, bridge sampling, `JAGS_formula_draws()`) codes a logical
+by the contrast its stored model matrix recorded (`contrasts`, 0.5.0 recorded
+the session option), and by treatment when it recorded none. The unscaling
+specification records none, so a 0.5.0 specification with another logical
+coding refuses with `BayesTools_refit_required` (its raw-column guard).
 Designs saved by 0.5.0 or earlier have no mode or codes: their terms'
 `factors` attribute (R's rule for lower-order terms, the intercept added) is
 the code. Recompiling a formula for an existing fit (bridge sampling,
-`JAGS_formula_draws()` on draws carrying the parameter's design) takes the
-fitted mode (`.bt_formula_with_fitted_coding()`, also for
-`random_effects_formula()` objects, which keep their input's attribute); for
-a 0.5.0 design that is the internal `legacy` mode (not settable by users),
-which rebuilds it with those codes and stores no mode or codes. An explicit
-attribute must give the fitted codes, otherwise it stops with
-`BayesTools_formula_transform_unavailable` (`coding_mismatch`), also through
-`JAGS_bridgesampling()`. The bridge comparison compares the effective codes
-of factors and logicals (and modes only when both designs record one), then
-the remaining scale metadata.
+`JAGS_formula_draws()` on draws carrying the parameter's design) passes the
+stored design's rebuild state (`.bt_formula_rebuild_state()`: the fitted mode
+and the recorded logical contrasts, also for `random_effects_formula()`
+objects, which keep their input's attribute) to the internal compiler
+`.bt_JAGS_formula_compile(rebuild = )`; for a 0.5.0 design the mode is the
+internal `legacy` mode, which only that state sets (the public attribute
+accepts only the two strings), and which rebuilds it with those codes and
+stores no mode or codes. An explicit attribute must give the fitted codes,
+otherwise it stops with `BayesTools_formula_transform_unavailable`
+(`coding_mismatch`), also through `JAGS_bridgesampling()`.
+`JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
+its columns and basis (`.bt_formula_rebuilt_design_check()`), otherwise
+`BayesTools_refit_required`. The bridge comparison compares the effective
+codes of factors and logicals (and modes only when both designs record one),
+then the remaining scale metadata.
 
 Declared: a term's columns depend only on the term and its factors' codings
 (row-wise products of contrast columns); an omitted intercept or lower-order
 term is a structural zero in that basis, for every contrast. A factor's terms
-share one contrast; the priors that declare it are those of its main effect
-and of the terms in which it is the only factor, or of all its terms when it
-has no main effect (an interaction of several factors otherwise takes its
-factors' contrasts whatever its prior class). They must agree (the
-conflicting-contrast error names the remedies), except that a term whose prior
-is independent codes every factor of the term by level indicators (code 2),
-in every formula (`~ g:h`, `~ g + g:h`, and `~ g * h` give the same `g:h`
-columns); if all of a factor's terms are independent the factor is
-independent. A regularized interaction keeps its own contrast resolution. A
+share one contrast; the priors that declare it are those of the terms in
+which it is the only factor (its main effect, `g:x`) when one of them declares
+a contrast, with or without the main effect, and otherwise those of all its
+terms (an interaction of several factors otherwise takes its factors'
+contrasts whatever its prior class). They must agree (the conflicting-contrast
+error names the remedies), except that a term whose prior is independent
+codes every factor of the term by level indicators (code 2), in every formula
+(`~ g:h`, `~ g + g:h`, and `~ g * h` give the same `g:h` level cells and
+public labels; raw column names can differ); if all of a factor's terms are
+independent the factor is independent. A regularized interaction keeps its
+own contrast resolution. A
 treatment-coded term whose term without the factor is absent (the intercept,
 for a main effect, when its prior is exactly the structural zero) signals one
 `BayesTools_formula_reference_zero` message per `JAGS_formula()` call, except
@@ -621,7 +634,11 @@ codes with the intercept added (and, in R mode, of the written formula) code
 an unstandardized logical by indicators is refused, as
 `logical_factor_interaction` in a term with a factor and as
 `logical_indicator_coding` otherwise (`flag:x` without `x`, R-mode
-`~ 0 + flag`).
+`~ 0 + flag`). The guarantee covers the logical's own coding; the factors of
+its terms follow the mode (`~ g + flag:g`: two `g:flag` columns and the notice
+when declared, three as in 0.5.0 in R mode). Random blocks refuse only
+`logical_factor_interaction`; their other terms keep R's indicator coding
+(`(flag:x | id)`: `flagFALSE:x`, `flagTRUE:x`).
 
 R: the codes of `stats::model.matrix()` for the written formula, including
 indicators for a factor whose lower-order term is missing and for the first
@@ -633,7 +650,9 @@ ordered priors are refused (`.bt_validate_indicator_coded_factor_priors()`,
 `indicator_coded_factor_prior`, keeping the released `simpleError` class),
 except a mean-difference or orthonormal point mass at zero. Indicator-coded
 terms do not take part in the contrast agreement; when no term codes the
-factor by its contrast they agree among themselves. With an intercept this is
+factor by its contrast they agree among themselves. The agreement is that of
+0.5.0 (also for legacy rebuilds): only a main effect (or direct override)
+exempts the interactions of several factors. With an intercept this is
 the 0.5.0 behavior. Without an intercept the level cells absorb it, so
 R-squared budgets are refused (`BayesTools_R2_unavailable`). Ordered priors
 keep their 0.5.0 outcome in declared coding too: they are refused on a term
