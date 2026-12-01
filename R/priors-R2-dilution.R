@@ -419,7 +419,8 @@
         "the term '", term, "' is ", if(side == "open") "included" else "excluded", " under the slab with probability 10^",
         format(mass[[side]] / log(10), digits = 4), ", below the resolution of double-precision probabilities, so its ",
         "inclusion summaries (which use complements) cannot represent it. ",
-        if(side == "open") "Reduce 'dilution' or remove the nearly aliased term." else "Declare the term without a gate."))
+        if(side == "open") "Reduce 'dilution', remove the nearly aliased term, or use a less extreme inclusion probability." else
+          "Use less extreme inclusion probabilities, or declare the term without a gate."))
     }
   }
 

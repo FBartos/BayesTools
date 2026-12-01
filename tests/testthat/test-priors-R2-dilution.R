@@ -614,7 +614,7 @@ test_that("every gated term has representable slab inclusion, and structural gat
   expect_identical(conditionMessage(error), paste0(
     "The diluted inclusion prior of the R-squared budget 'R2' is unavailable: the term 'y' is included under the slab ",
     "with probability 10^-21.64, below the resolution of double-precision probabilities, so its inclusion summaries ",
-    "(which use complements) cannot represent it. Reduce 'dilution' or remove the nearly aliased term."))
+    "(which use complements) cannot represent it. Reduce 'dilution', remove the nearly aliased term, or use a less extreme inclusion probability."))
 
   # the excluded side: a base probability 1 - 2^-53 leaves a closed mass of
   # about 1e-16, refused before any structural classification
@@ -622,7 +622,7 @@ test_that("every gated term has representable slab inclusion, and structural gat
   error <- expect_error(.dil_bind(~ x + y, d, .dil_budget(list(x = prior("spike", list(1 - 2^-53)), y = fair))),
                         class = "BayesTools_R2_unavailable")
   expect_match(conditionMessage(error), "the term 'x' is excluded under the slab with probability 10^-15.9", fixed = TRUE)
-  expect_match(conditionMessage(error), "Declare the term without a gate.", fixed = TRUE)
+  expect_match(conditionMessage(error), "Use less extreme inclusion probabilities, or declare the term without a gate.", fixed = TRUE)
 
   # a spiked budget with one term, gated: its gate is open in every row
   core <- .dil_bind(~ x, transform(lattice, x = a), .dil_budget(terms = "x", total = .dil_spike()))$prior_list$mu_R2
