@@ -313,8 +313,10 @@ is.prior.R2_budget <- function(x){
 # gates: theta | S ~ Beta(a + s, b + K - s), with s the number of open gates.
 # It is the quantile of an independent uniform at that Beta law, so it does not
 # feed back into the collapsed sampler of the gates (whose law integrates
-# theta out); under a spike-and-slab total the gates keep their slab law when
-# the spike is selected, and so does theta.
+# theta out). Under a spike-and-slab total the gates of an undiluted budget
+# keep their law when the spike is selected; a diluted budget tilts that law
+# under the slab only, so its raw gates keep the base (undiluted) law under
+# the spike. In both cases theta | S keeps Beta(a + s, b + K - s).
 .bt_R2_core_has_rate <- function(core){
   core$gates$K > 0L && identical(core$gates$law$type, "shared")
 }
