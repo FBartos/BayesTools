@@ -4,8 +4,8 @@ skip_if_not_test_profile("unit")
 # (R/priors-R2-dilution.R): the configuration table against the independent
 # reference of helper-R2-dilution.R (residual Gram determinant ratios via
 # lm.fit and pivoted QR, not the package's tree reduction and SVD route) and
-# against frozen exact rational references at large n, the sampler
-# constants, the prior laws and draws, the diagnostics, and the unchanged
+# against frozen exact rational references at large n, the observed tilt
+# node and its data, the prior laws and draws, the diagnostics, and the unchanged
 # undiluted path.
 
 .dil_bind <- function(formula, data, budget, priors = list(intercept = prior("normal", list(0, 1))),
@@ -361,7 +361,148 @@ test_that("states, condition events, draws and pattern draws follow the table", 
   expect_lt(abs(mean(draws[, "mu_R2_gate[3]"]) - p3), 5 * sqrt(p3 * (1 - p3) / n))
 })
 
-test_that("the sampler constants reproduce the table and the spike keeps the base expression", {
+# The joint law of (B, G) that the bound syntax of the core 'mu_R2' implies
+# with the formula data, computed in R without JAGS: the gate lines, the spike
+# line, the row code and the observed tilt node are evaluated as R
+# expressions in every state (sum(), ifelse() and indexing read the same in
+# R), and the products of their Bernoulli probabilities, with the probability
+# of the observation one, are normalized. Rows as
+# .bt_R2_dilution_joint_rows(): the spike-off block first, gate 1 the lowest
+# bit.
+.dil_syntax_law <- function(output){
+
+  core <- output$prior_list$mu_R2
+  K <- core$gates$K
+  lines <- strsplit(.bt_R2_core_syntax(core), "\n", fixed = TRUE)[[1L]]
+  pieces <- regmatches(lines, regexec("^(\\S+) (~|<-) (.*)$", lines))
+  node <- vapply(pieces, `[[`, character(1), 2L)
+  rhs <- vapply(pieces, `[[`, character(1), 4L)
+  bernoulli <- function(name) parse(text = sub("^dbern\\((.*)\\)$", "\\1", rhs[[match(name, node)]]))[[1L]]
+  gate_nodes <- if(K == 1L) "mu_R2_gate" else paste0("mu_R2_gate[", seq_len(K), "]")
+  gate_lines <- lapply(gate_nodes, bernoulli)
+  spiked <- !is.null(core$gates$spike)
+  # (gate 1 varies fastest, the spike state slowest)
+  states <- as.matrix(expand.grid(c(rep(list(0:1), K), list(B = if(spiked) 0:1 else 1))))
+  joint <- apply(states, 1L, function(state){
+    env <- list2env(output$data[grepl("^mu_R2_tilt", names(output$data))])
+    env$mu_R2_gate <- unname(state[seq_len(K)])
+    env$mu_R2_indicator <- state[[K + 1L]]
+    prob <- 1
+    for(t in seq_len(K)){
+      p <- eval(gate_lines[[t]], env)
+      prob <- prob * if(state[[t]] == 1) p else 1 - p
+    }
+    if(spiked){
+      p <- eval(bernoulli("mu_R2_indicator"), env)
+      prob <- prob * if(state[[K + 1L]] == 1) p else 1 - p
+    }
+    env$mu_R2_tilt_code <- eval(parse(text = rhs[[match("mu_R2_tilt_code", node)]]), env)
+    prob * eval(bernoulli("mu_R2_tilt_one"), env)
+  })
+  joint / sum(joint)
+}
+# the syntax lines of a core without its two tilt lines
+.dil_untilted_lines <- function(syntax) grep("^mu_R2_tilt_(code|one) ", strsplit(syntax, "\n", fixed = TRUE)[[1L]],
+                                             value = TRUE, invert = TRUE)
+
+test_that("the tilt node: gates keep the undiluted syntax, data are the oracle's shifted weights and normalizer", {
+
+  set.seed(81)
+  d <- R2_oracle_pair(60, 0.5, seed = 81)
+  d$x3 <- 0.4 * d$x1 - 0.6 * d$x2 + stats::rnorm(60)
+  d$xd <- d$x1
+  fair <- prior("spike", list(0.5))
+  cases <- list(
+    fixed = list(formula = ~ x1 + x2 + x3, omega = 1.5,
+      inclusion = list(x1 = prior("spike", list(0.3)), x2 = prior("spike", list(0.6)), x3 = fair),
+      reference = list(pi = c(0.3, 0.6, 0.5))),
+    shared = list(formula = ~ x1 + x2 + x3, omega = 0.8, inclusion = prior("beta", list(2, 3)),
+      reference = list(a = 2, b = 3)),
+    spiked_open = list(formula = ~ x1 + x2 + x3, omega = 1, inclusion = list(x1 = fair, x2 = fair), on = 0.4,
+      always = "x3", reference = list(pi = c(0.5, 0.5))),
+    spiked_shared = list(formula = ~ x1 + x2 + x3, omega = 2, inclusion = prior("beta", list(2, 3)), on = 0.6,
+      reference = list(a = 2, b = 3, nonempty = TRUE)),
+    aliased = list(formula = ~ x1 + x2 + xd, omega = 1, inclusion = fair, reference = list(pi = rep(0.5, 3)))
+  )
+  for(name in names(cases)){
+    case <- cases[[name]]
+    total <- if(is.null(case$on)) prior("beta", list(1.5, 2)) else .dil_spike(case$on)
+    build <- function(dilution){
+      budget <- if(is.null(dilution)){
+        prior_R2(total = total, inclusion = case$inclusion, model = R2_model(sigma = 1))
+      }else{
+        prior_R2(total = total, inclusion = case$inclusion, model = R2_model(sigma = 1), dilution = dilution)
+      }
+      .dil_bind(case$formula, d, budget)
+    }
+    diluted <- build(case$omega)
+    plain <- build(NULL)
+    core <- diluted$prior_list$mu_R2
+    table <- core$gates$dilution
+    K <- core$gates$K
+
+    # syntax: the undiluted lines unchanged, and the row code and the
+    # observation of the tilt
+    syntax <- .bt_R2_core_syntax(core)
+    expect_identical(.dil_untilted_lines(syntax), strsplit(.bt_R2_core_syntax(plain$prior_list$mu_R2), "\n", fixed = TRUE)[[1L]])
+    expect_identical(.dil_untilted_lines(.JAGS_add_priors.fun(diluted$prior_list)),
+                     strsplit(.JAGS_add_priors.fun(plain$prior_list), "\n", fixed = TRUE)[[1L]])
+    expect_match(syntax, paste0("mu_R2_tilt_code <- 1 + mu_R2_gate[1] + 2 * mu_R2_gate[2]", if(K == 3L) " + 4 * mu_R2_gate[3]",
+                                "\n"), fixed = TRUE)
+    expect_match(syntax, paste0("mu_R2_tilt_one ~ dbern(", if(is.null(case$on)) "mu_R2_tilt[mu_R2_tilt_code])\n" else
+      "mu_R2_indicator * mu_R2_tilt[mu_R2_tilt_code] + (1 - mu_R2_indicator) * mu_R2_tilt_off)\n"), fixed = TRUE)
+
+    # data: the undiluted data and the weights, the normalizer under a spike
+    # and the observation
+    generated <- c("mu_R2_tilt", if(!is.null(case$on)) "mu_R2_tilt_off", "mu_R2_tilt_one")
+    expect_identical(setdiff(names(diluted$data), names(plain$data)), generated)
+    expect_identical(diluted$data[names(plain$data)], plain$data)
+    expect_identical(diluted$data$mu_R2_tilt, table$tilt)
+    expect_identical(diluted$data$mu_R2_tilt_one, 1)
+    expect_identical(unname(table$nodes), c(generated[-length(generated)], "mu_R2_tilt_one", "mu_R2_tilt_code"))
+
+    # the weights against the oracle: exp(omega (log D - shift)), shift the
+    # largest log D of a configuration with base mass; zero on aliased rows
+    design <- .dil_design(case$formula, d)
+    gated <- setdiff(names(design$columns), case$always)
+    reference <- do.call(R2_oracle_law, c(list(design$X, design$columns[gated], design$intercept,
+      always = design$columns[case$always], omega = case$omega, on = if(is.null(case$on)) 1 else case$on), case$reference))
+    log_D <- log(reference$D)
+    shift <- max(log_D[reference$base > 0])
+    weight <- exp(case$omega * (log_D - shift))
+    expect_lt(.dil_max_abs(table$tilt, weight), 1e-12)
+    expect_identical(table$tilt[table$status != "resolved"], rep(0, sum(table$status != "resolved")))
+    # (x1 and its duplicate xd, gates 1 and 3, open together: codes 5 and 7)
+    expect_identical(table$status != "resolved", replace(rep(FALSE, 2^K), if(identical(name, "aliased")) c(6, 8), TRUE))
+    if(is.null(case$on)){
+      expect_null(table$tilt_off)
+    }else{
+      expect_identical(diluted$data$mu_R2_tilt_off, table$tilt_off)
+      expect_lt(abs(table$tilt_off - sum(reference$base * weight)), 1e-12)
+    }
+    # the chains start in a row with positive weight, with the budget open
+    expect_gt(table$tilt[[table$init]], 0)
+    expect_identical(.bt_R2_core_inits(core)[["mu_R2_gate"]], as.numeric(table$gates[table$init, ]))
+
+    # the law that the syntax and data imply is the table's joint law
+    expect_lt(.dil_max_abs(.dil_syntax_law(diluted), .bt_R2_dilution_joint_rows(core)$prob), 1e-12)
+  }
+
+  # the proposal's example: one half-spike budget with two fair gates at
+  # residual correlation 0.9, omega = 1: Z = (1 + 1 + 0.19) / 3 = 0.73
+  d <- R2_oracle_pair(60, 0.9, seed = 61)
+  output <- .dil_bind(~ x1 + x2, d, .dil_budget(total = .dil_spike(0.5)))
+  table <- .dil_table(output)
+  expect_true(output$prior_list$mu_R2$gates$truncated)
+  expect_lt(.dil_max_abs(table$tilt, c(1, 1, 1, 0.19)), 1e-12)
+  expect_lt(abs(table$tilt_off / max(table$tilt) - 0.73), 1e-12)
+  law <- .dil_syntax_law(output)
+  expect_lt(.dil_max_abs(law, .bt_R2_dilution_joint_rows(output$prior_list$mu_R2)$prob), 1e-12)
+  expect_lt(abs(sum(law[5:8]) - 0.5), 1e-12)
+  expect_lt(.dil_max_abs(law[5:8], 0.5 * c(0, 1, 1, 0.19) / 3 / 0.73), 1e-12)
+})
+
+test_that("the conditionals of the prior draws in R reproduce the table", {
 
   set.seed(81)
   d <- R2_oracle_pair(60, 0.5, seed = 81)
@@ -369,11 +510,7 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
   check <- function(output){
     core <- output$prior_list$mu_R2
     table <- core$gates$dilution
-    syntax <- .JAGS_add_priors.fun(output$prior_list)
-    first <- regmatches(syntax, regexec("mu_R2_gate\\[1\\] ~ dbern\\((mu_R2_indicator \\* )?([^ ()+]+)", syntax))[[1L]][[3L]]
-    conditional <- c(list(.JAGS_read_number(first)), lapply(table$data_names[-1L], function(name) output$data[[name]]))
-    expect_identical(conditional[-1L], table$conditional[-1L])
-    expect_identical(conditional[[1L]], table$conditional[[1L]])
+    conditional <- table$conditional
     G <- table$gates
     product <- vapply(seq_len(nrow(G)), function(r){
       prefix <- 0
@@ -392,16 +529,17 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
     expect_identical(product > 0, slab > 0)
     expect_lt(.dil_max_abs(product, slab), 1e-14)
     expect_lt(max(abs(log(product[slab > 0]) - log(slab[slab > 0]))), 1e-3)
-    list(table = table, syntax = syntax)
+    # the sampler's law (base gates and the tilt node) agrees as well
+    expect_lt(.dil_max_abs(.dil_syntax_law(output), .bt_R2_dilution_joint_rows(core)$prob), 1e-12)
+    table
   }
 
   # duplicates x1 and x3: the prefix (1, *, 1) has no mass under the slab,
   # and the prefix (x1, x2) = (1, 1) of the last gate is reachable
-  result <- check(.dil_bind(~ x1 + x2 + x3, d, .dil_budget()))
-  expect_identical(result$table$conditional[[3L]][c(2L, 4L)], c(0, 0))
+  table <- check(.dil_bind(~ x1 + x2 + x3, d, .dil_budget()))
+  expect_identical(table$conditional[[3L]][c(2L, 4L)], c(0, 0))
   unreachable <- .dil_bind(~ x1 + x3 + x2, d, .dil_budget())
   expect_identical(.dil_table(unreachable)$conditional[[3L]][[4L]], 0)
-  expect_match(result$syntax, "mu_R2_gate[3] ~ dbern(mu_R2_gate_slab3[1 + mu_R2_gate[1] + 2 * mu_R2_gate[2]])", fixed = TRUE)
 
   # extreme base probabilities
   check(.dil_bind(~ x1 + x2 + x3, d, .dil_budget(list(x1 = prior("spike", list(1e-12)),
@@ -409,17 +547,15 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
   check(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(1 - 1e-12)),
     x2 = prior("spike", list(1e-12))), dilution = 3)))
 
-  # under the spike: the expression of the undiluted law
+  # under the spike: the base law in R, and the chains start open
   spiked <- .dil_bind(~ x1 + x2, d, .dil_budget(prior("beta", list(1, 1)), total = .dil_spike(0.5)))
-  plain <- .dil_bind(~ x1 + x2, d, .dil_budget(prior("beta", list(1, 1)), total = .dil_spike(0.5), dilution = 0))
-  result <- check(spiked)
-  plain_syntax <- .JAGS_add_priors.fun(plain$prior_list)
-  base <- regmatches(plain_syntax, regexec("mu_R2_gate\\[2\\] ~ dbern\\(([^\n]*)\\)\n", plain_syntax))[[1L]][[2L]]
-  expect_match(result$syntax, paste0("mu_R2_gate[2] ~ dbern(mu_R2_indicator * mu_R2_gate_slab2[1 + mu_R2_gate[1]] + ",
-                                     "(1 - mu_R2_indicator) * (", base, "))"), fixed = TRUE)
-  expect_identical(spiked$data$mu_R2_gate_slab2, .dil_table(spiked)$conditional[[2L]])
+  check(spiked)
+  # (gate 2 under the spike: the truncated shared-rate law, 1 after a closed
+  # gate 1 and (1 + 1) / 3 after an open one)
+  expect_identical(.bt_R2_gate_probability(spiked$prior_list$mu_R2$gates, 2L, s = c(0, 1), prefix = c(0, 1), indicator = c(0, 0)),
+                   c(1, 2 / 3))
   expect_identical(.bt_R2_core_inits(spiked$prior_list$mu_R2)[["mu_R2_gate"]], c(1, 1))
-  expect_identical(setdiff(names(spiked$data), names(plain$data)), "mu_R2_gate_slab2")
+  expect_identical(.bt_R2_core_inits(spiked$prior_list$mu_R2)[["mu_R2_indicator"]], 1)
 })
 
 test_that("exact duplicates get zero mass, a zero mean and a share of one; near aliases are refused", {
@@ -1050,24 +1186,53 @@ test_that("every gated term has representable slab inclusion, and structural gat
   expect_identical(unname(.bt_R2_dilution_structural_gates(core)), c(FALSE, FALSE))
 })
 
-test_that("conditionals below the resolution of the sampler name the gate and the earlier configuration", {
+test_that("weights of the tilt node below the double range are refused; subnormal weights bind", {
 
-  # D = 1 - 0.999^2 at dilution 200: P(x2 open | x1 open) = 10^-539.8,
-  # while both slab marginals are about 1/2
+  # D = 1 - 0.999^2 at dilution 200: the full configuration has the weight
+  # 10^-539.8, while both slab marginals are about 1/2
   d <- R2_oracle_pair(60, 0.999, seed = 161)
   error <- expect_error(.dil_bind(~ x1 + x2, d, .dil_budget(dilution = 200)), class = "BayesTools_R2_unavailable")
   expect_identical(conditionMessage(error), paste0(
-    "The diluted inclusion prior of the R-squared budget 'R2' is unavailable: the gate of the term 'x2' is open under ",
-    "the slab with the conditional probability 10^-539.8 given the earlier gates ('x1' open), which a double ",
-    "probability of the sampler cannot represent. Reduce 'dilution' or use less extreme inclusion probabilities."))
-  # the helper on a constructed table (gate 1 the lowest bit of the row
+    "The diluted inclusion prior of the R-squared budget 'R2' is unavailable: the configuration with the terms 'x1', ",
+    "'x2' has the weight D^dilution = 10^-539.8 relative to the largest configuration, which a double weight of the ",
+    "sampler cannot represent. Reduce 'dilution' or remove the nearly aliased terms."))
+
+  # x = a and y = a + b over the four sign pairs, twice: D(11) = 1/2 exactly;
+  # the weight 2^-1080 underflows, the subnormal 2^-1030 binds
+  lattice <- transform(expand.grid(a = c(-1, 1), b = c(-1, 1), r = 1:2), x = a, y = a + b)
+  error <- expect_error(.dil_bind(~ x + y, lattice, .dil_budget(dilution = 1080)), class = "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(error), "the configuration with the terms 'x', 'y' has the weight D^dilution = 10^-325.1 ",
+               fixed = TRUE)
+  subnormal <- .dil_bind(~ x + y, lattice, .dil_budget(dilution = 1030))
+  table <- .dil_table(subnormal)
+  expect_true(table$tilt[[4L]] > 0 && table$tilt[[4L]] < .Machine$double.xmin)
+  expect_lt(abs(log2(table$tilt[[4L]]) + 1030), 1e-9)
+  expect_identical(subnormal$data$mu_R2_tilt, table$tilt)
+  expect_lt(.dil_max_abs(.dil_syntax_law(subnormal), .bt_R2_dilution_joint_rows(subnormal$prior_list$mu_R2)$prob), 1e-12)
+
+  # the representability of the sampler is that of the weights, not of the
+  # sequential conditionals: with base probability 1e-10 for y and the
+  # weight 2^-1063 (subnormal) of (x, y), P(y open | x open) is about 1e-330,
+  # below the double range, and the budget binds; the conditionals of the R
+  # draws round that branch to 0
+  rare <- .dil_bind(~ x + y, lattice, .dil_budget(list(x = prior("spike", list(0.5)), y = prior("spike", list(1e-10))),
+                                                  dilution = 1063))
+  table <- .dil_table(rare)
+  expect_true(table$tilt[[4L]] > 0)
+  # (P(y open | x open) = 1e-10 w / (1 - 1e-10 + 1e-10 w))
+  expect_lt(log(table$tilt[[4L]]) + log(1e-10), log(.Machine$double.xmin * .Machine$double.eps))
+  expect_identical(table$conditional[[2L]][[2L]], 0)
+  expect_lt(.dil_max_abs(.dil_syntax_law(rare), .bt_R2_dilution_joint_rows(rare$prior_list$mu_R2)$prob), 1e-12)
+
+  # the conditionals of a constructed table (gate 1 the lowest bit of the row
   # code): the closed branch of gate 3 after (a open, b closed), row code 1,
-  # has 1e-40 of the mass of its open branch, row code 5
+  # has 1e-40 of the mass of its open branch, row code 5, and rounds to 1;
+  # the others are exact
   log_mass <- rep(0, 8)
   log_mass[[1L + 1L]] <- -40 * log(10)
-  error <- expect_error(.bt_R2_dilution_conditionals(log_mass - .bt_R2_log_sum(log_mass), 3, "B", c("a", "b", "c")),
-                        class = "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(error), "the gate of the term 'c' is closed under the slab with the conditional probability 10^-40 given the earlier gates ('a' open, 'b' closed)", fixed = TRUE)
+  conditional <- .bt_R2_dilution_conditionals(log_mass - .bt_R2_log_sum(log_mass), 3)
+  expect_identical(conditional[[3L]][[2L]], 1)
+  expect_lt(.dil_max_abs(conditional[[3L]], c(1 / 2, 1, 1 / 2, 1 / 2)), 1e-15)
 })
 
 test_that("structurally zero term priors are neither inclusion owners nor compulsory directions", {
@@ -1094,7 +1259,7 @@ test_that("structurally zero term priors are neither inclusion owners nor compul
   expect_identical(.bt_R2_dilution_prior_role(prior_spike_and_slab(normal, prior_inclusion = prior("spike", list(0.5)))), "owner")
 })
 
-test_that("rare slab inclusion is drawn directly, and generated constants join the fit-wide clash check", {
+test_that("rare slab inclusion is drawn directly; the generated tilt nodes join the clash checks and are not parameters", {
 
   normal <- prior("normal", list(0, 1))
   lattice <- expand.grid(a = c(-1, 1), b = c(-1, 1), c = c(-1, 1), d = c(-1, 1))
@@ -1111,22 +1276,42 @@ test_that("rare slab inclusion is drawn directly, and generated constants join t
   expect_length(draws, 200)
   expect_true(all(draws != 0))
 
-  # a generated constant named like a node of its own formula, and a global
-  # prior named like it
+  # a generated name (the data, the normalizer of a spike and the row code of
+  # the tilt node) used by a node of its own formula, and by a global prior
   d <- R2_oracle_pair(60, 0.5, seed = 172)
-  d$R2_gate_slab2 <- stats::rnorm(60)
-  expect_error(.dil_bind(~ x1 + x2 + R2_gate_slab2, d, .dil_budget(terms = c("x1", "x2")),
-                         priors = list(intercept = normal, R2_gate_slab2 = normal)),
-               paste0("The constants of the diluted R-squared budget 'R2' would be named 'mu_R2_gate_slab2', which the ",
-                      "formula already uses; rename the budget."), fixed = TRUE, class = "BayesTools_R2_invalid")
-  expect_error(
-    JAGS_fit("model{ }", data = list(), prior_list = list(mu_R2_gate_slab2 = normal),
-             formula_list = list(mu = ~ x1 + x2), formula_data_list = list(mu = d),
-             formula_prior_list = list(mu = list(intercept = normal, R2 = .dil_budget())),
-             chains = 1, adapt = 100, burnin = 100, sample = 100, silent = TRUE),
-    paste0("formula parameter 'mu' (the constants of the diluted R-squared budget 'R2') and 'prior_list' define the ",
-           "same JAGS node 'mu_R2_gate_slab2'. Rename a formula parameter or predictor so that the node names differ."),
-    fixed = TRUE)
+  spiked <- .dil_budget(terms = c("x1", "x2"), total = .dil_spike())
+  for(name in c("R2_tilt", "R2_tilt_off", "R2_tilt_one", "R2_tilt_code")){
+    d[[name]] <- stats::rnorm(60)
+    expect_error(.dil_bind(stats::reformulate(c("x1", "x2", name)), d, spiked,
+                           priors = stats::setNames(list(normal, normal), c("intercept", name))),
+                 paste0("The constants of the diluted R-squared budget 'R2' would be named 'mu_", name, "', which the ",
+                        "formula already uses; rename the budget."), fixed = TRUE, class = "BayesTools_R2_invalid")
+    d[[name]] <- NULL
+  }
+  for(node in c("mu_R2_tilt_one", "mu_R2_tilt_code")){
+    expect_error(
+      JAGS_fit("model{ }", data = list(), prior_list = stats::setNames(list(normal), node),
+               formula_list = list(mu = ~ x1 + x2), formula_data_list = list(mu = d),
+               formula_prior_list = list(mu = list(intercept = normal, R2 = .dil_budget())),
+               chains = 1, adapt = 100, burnin = 100, sample = 100, silent = TRUE),
+      paste0("formula parameter 'mu' (the constants of the diluted R-squared budget 'R2') and 'prior_list' define the ",
+             "same JAGS node '", node, "'. Rename a formula parameter or predictor so that the node names differ."),
+      fixed = TRUE)
+  }
+
+  # the tilt nodes are not parameters: a bound model does not monitor them,
+  # and its parameter map and catalog do not contain them
+  output <- .dil_bind(~ x1 + x2, d, spiked)
+  monitor <- JAGS_to_monitor(output$prior_list)
+  expect_false(any(grepl("tilt", monitor, fixed = TRUE)))
+  columns <- c("mu_intercept", "mu_x1", "prior_par_z_mu_x1", "mu_x2", "prior_par_z_mu_x2", "mu_R2", "mu_R2_indicator",
+               "mu_R2_gate[1]", "mu_R2_gate[2]", "mu_R2_open[1]", "mu_R2_open[2]", "mu_R2_allocation[1]",
+               "mu_R2_allocation[2]", "prior_par_eta_mu_R2_allocation[1]", "prior_par_eta_mu_R2_allocation[2]",
+               "mu_R2_variable")
+  expect_setequal(unique(.bt_jags_parameter_base(columns)), monitor)
+  fit <- .prior_monitor_test_fit(output, columns)
+  expect_false(any(grepl("tilt", unlist(parameter_map(fit)), fixed = TRUE)))
+  expect_false(any(grepl("tilt", unlist(parameter_catalog(fit)$quantities), fixed = TRUE)))
 })
 
 test_that("diluted budgets refuse invalid and unavailable specifications with classed conditions", {

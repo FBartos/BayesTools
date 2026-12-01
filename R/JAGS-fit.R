@@ -1401,8 +1401,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       name_map <- formula_output[[parameter]][["formula_design"]][["name_map"]]
       terms <- name_map$term[match(nodes, name_map$jags_name)]
       terms[is.na(terms)] <- nodes[is.na(terms)]
-      # the generated constants of diluted R-squared budgets are data nodes
-      # of the formula
+      # the generated nodes of diluted R-squared budgets (the data of the
+      # tilt node and its row code) are nodes of the formula
       constants <- .bt_R2_dilution_constant_names(formula_output[[parameter]][["prior_list"]])
       data.frame(
         node  = c(nodes, constants),

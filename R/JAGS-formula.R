@@ -736,8 +736,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       formula       = formula,
       data          = data
     )
-    # the conditional gate probabilities of diluted budgets reach JAGS as
-    # formula data, like the design columns
+    # the weights and the observation of the tilt node of diluted budgets
+    # reach JAGS as formula data, like the design columns
     JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
   }
 
