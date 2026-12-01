@@ -226,6 +226,7 @@ bayestools_test_profile_contexts <- list(
     "certification-predictions",
     "certification-regularized-priors",
     "certification-R2-budget-priors",
+    "certification-R2-dilution",
     "certification-savage-dickey-ordinates",
     "certification-scaled-priors",
     "certification-simplex-priors"
