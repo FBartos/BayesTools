@@ -955,7 +955,12 @@ with every component active or a gate-only chain) and mapped shares
 sqrt(k W) (a component SD: W = w_i ~ Beta(a_i, a_- - a_i), k = K for
 mean-variance and 1 for total-variance allocations; a total with the partial
 active set A: W ~ Beta(a_A, a_- - a_A)), with the gate-configuration
-probabilities. The total of a nested allocation is T times the multiplier
+probabilities. On the original predictor scale, an SD that is a pure
+rescaling c of its fitted SD is c T M, with c folded into M (the point 1
+becomes c, a share sqrt(k W) becomes sqrt(c^2 k W)); the plotting grid of a
+nested chain (below) is built on the fitted scale and mapped once by c
+(x -> c x, density / c, atoms c x; c^2 for a variance). The total of a
+nested allocation is T times the multiplier
 chain of its parents (the gates as points, each parent Dirichlet share as a
 Beta share, as for the component SDs) times the own active-set factor of the
 total of a non-nested allocation (`conditional` conditions on a positive
