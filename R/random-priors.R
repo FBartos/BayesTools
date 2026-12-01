@@ -74,8 +74,10 @@
 #' * `"UN"` / `"US"`: unstructured covariance with SD priors and `prior_lkj()`.
 #'
 #' ID/DIAG/US formulas use random-intercept controls on their left side. Factor
-#' coding is resolved separately and can be set explicitly with
-#' `random_block(contrasts = ...)`. The structured index families reject that
+#' coding is resolved separately, one contrast per factor in all terms of the
+#' block, and can be set explicitly with `random_block(contrasts = ...)`; the
+#' formula's coding mode decides how terms without their lower-order terms are
+#' coded (see [JAGS_formula()]). The structured index families reject that
 #' contrast override and reject explicit `1`, `0`, or `-1` terms. HCS is not an
 #' alias for US: HCS has one common pairwise correlation, whereas US estimates
 #' an unrestricted correlation matrix among coefficient columns.
@@ -460,8 +462,12 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL,
 #'   values are `"treatment"` (also spelled `"dummy"`), `"independent"`,
 #'   `"orthonormal"`, `"meandif"`, `"cumulative"`, and `"cumulative_levels"`
 #'   (with or without the `contr.` prefix). Random-block contrasts are resolved independently of
-#'   the fixed-effect design. Correlation structures with a structure-defined
-#'   level basis do not accept this argument.
+#'   the fixed-effect design. The block codes the factor by this contrast in
+#'   all its terms; with the formula's default declared coding, an
+#'   `"independent"` contrast is how a block gets one random coefficient per
+#'   level, also in a term whose lower-order term or block intercept is
+#'   omitted (see [JAGS_formula()]). Correlation structures with a
+#'   structure-defined level basis do not accept this argument.
 #' @export
 random_block <- function(sd = NULL, covariance = NULL, cor = NULL,
                          monitor = NULL, new_levels = NULL, terms = NULL,

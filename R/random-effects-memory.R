@@ -342,7 +342,7 @@
 .bt_random_effect_design_preflight <- function(
     formula,
     data,
-    preserve_no_intercept_contrasts,
+    codes,
     structure,
     block_name){
 
@@ -366,7 +366,7 @@
   prototype_design <- .bt_random_effect_design_matrix(
     formula = formula,
     data = prototype,
-    preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
+    codes = codes,
     structure = structure,
     block_name = block_name
   )

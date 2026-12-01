@@ -1,5 +1,13 @@
-.bt_random_effect_design_matrix <- function(formula, data,
-                                            preserve_no_intercept_contrasts = TRUE,
+# The one builder of random-effect block designs. The index of a structured
+# block (cs(), hcs(), ar1(), har(), car()) is owned by the structure: one
+# indicator per level (or the CAR coordinates), whatever the coding mode. A
+# random-coefficient block (id(), diag(), us()) is built from the codes of its
+# terms ('codes', .bt_random_block_codes() when compiling, otherwise the stored
+# codes of the block, .bt_random_term_factor_codes()): stats::model.matrix() of
+# the block formula with its intercept added back and those codes
+# (.bt_fixed_model_matrix()), and the intercept column dropped again for a
+# block without one.
+.bt_random_effect_design_matrix <- function(formula, data, codes = NULL,
                                             structure = NULL,
                                             car_time_values = NULL,
                                             block_name = NULL){
@@ -12,15 +20,16 @@
     ))
   }
 
+  structure_owned_index <- isTRUE(structure %in% c("cs", "hcs", "ar1", "har"))
   formula_terms <- stats::terms(formula)
   has_intercept <- attr(formula_terms, "intercept") == 1L
   matrix_formula <- formula
-  if(!has_intercept && isTRUE(preserve_no_intercept_contrasts)){
+  if(!has_intercept && !structure_owned_index){
     matrix_formula <- formula_add_intercept(formula)
   }
 
   label <- "Random-effect term"
-  if(!is.null(block_name) && nzchar(block_name)){
+  if(length(block_name) == 1L && !is.na(block_name) && nzchar(block_name)){
     label <- paste0("Random-effect block '", block_name, "'")
   }
   model_frame <- stats::model.frame(matrix_formula, data = data)
@@ -32,17 +41,26 @@
     )
   }
   term_labels <- attr(formula_terms, "term.labels")
-  model_matrix <- if(isTRUE(structure %in% c("cs", "hcs", "ar1", "har")) &&
-                     length(term_labels) == 1L && ncol(model_frame) == 1L &&
-                     is.factor(model_frame[[1L]])){
-    # the index of the covariance structure is coded by one indicator per level
-    .bt_random_effect_index_indicator_matrix(model_frame, term_labels)
+  model_matrix <- if(structure_owned_index){
+    if(length(term_labels) == 1L && ncol(model_frame) == 1L &&
+       is.factor(model_frame[[1L]])){
+      # the structure owns its index: one indicator per level
+      .bt_random_effect_index_indicator_matrix(model_frame, term_labels)
+    }else{
+      .bt_model_matrix(model_frame, formula = matrix_formula, data = data)
+    }
   }else{
-    .bt_model_matrix(model_frame, formula = matrix_formula, data = data)
+    if(is.null(codes)){
+      stop("Internal error: ", label, " requires the codes of its terms.", call. = FALSE)
+    }
+    .bt_fixed_model_matrix(
+      model_frame, codes, data = data,
+      label = paste0("the terms of ", sub("^R", "r", label))
+    )
   }
   .bt_validate_model_matrix_finite(model_matrix, label)
 
-  if(!has_intercept && isTRUE(preserve_no_intercept_contrasts)){
+  if(!has_intercept && !structure_owned_index){
     intercept_column <- which(colnames(model_matrix) == "(Intercept)")
     if(length(intercept_column) == 1L){
       assign    <- attr(model_matrix, "assign")
@@ -56,7 +74,7 @@
   list(
     model_frame = model_frame,
     model_matrix = model_matrix,
-    exact_indicator = structure %in% c("cs", "hcs", "ar1", "har")
+    exact_indicator = structure_owned_index
   )
 }
 

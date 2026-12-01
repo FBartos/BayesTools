@@ -256,11 +256,17 @@
   list(estimates = estimates, limits = limits, exceeded = exceeded)
 }
 
+# Compiles one random-effect block. A random-coefficient block takes the
+# coding mode of the formula it is written in ('coding'); 'fitted_codes' are
+# the stored codes of the block when BayesTools recompiles a formula for an
+# existing fit (.bt_formula_with_fitted_coding()).
 .JAGS_random_effect_formula <- function(formula, parameter, data,
                                         prior_random = NULL,
                                         sd_binding_context = NULL,
                                         group_data = data,
-                                        compile_mode = c("sampled", "marginalized")){
+                                        compile_mode = c("sampled", "marginalized"),
+                                        coding = "declared",
+                                        fitted_codes = NULL){
 
   if(is.null(prior_random)){
     stop("Formula random effects require 'prior_random'.", call. = FALSE)
@@ -305,8 +311,12 @@
   if(length(predictors) == 0L){
     predictors_type <- stats::setNames(character(), character())
   }
-  # A logical predictor that 'formula_scale' standardizes is numeric in 'data'.
-  .bt_validate_logical_factor_interactions(formula_terms, data, predictors_type)
+  # the index of a structured block is owned by its structure, which codes it
+  # by one indicator per level (or by the CAR coordinates) in both coding
+  # modes; the terms of a random-coefficient block are coded by their codes
+  structure_owned_basis <- random_structure %in% c(
+    "cs", "hcs", "ar1", "car", "har"
+  )
   model_terms      <- c(if(has_intercept) "intercept", attr(formula_terms, "term.labels"))
   model_terms_type <- sapply(model_terms, function(model_term){
     model_term <- strsplit(model_term, ":")[[1]]
@@ -409,14 +419,46 @@
     # the index of these structures is coded by one indicator per level
     allow_single_level = random_structure %in% c("cs", "hcs", "ar1", "har")
   )
+  # the codes of the block's terms in its coding mode (stored with the block)
+  block_codes <- if(!isTRUE(structure_owned_basis)){
+    .bt_random_block_codes(
+      block_terms     = formula_terms,
+      data            = data,
+      predictors_type = predictors_type,
+      coding          = coding,
+      fitted          = fitted_codes
+    )
+  }
+  # A logical predictor that 'formula_scale' standardizes is numeric in
+  # 'data'; declared coding codes a logical by its 'TRUE' column in every term.
+  if(!isTRUE(structure_owned_basis)){
+    .bt_validate_logical_factor_interactions(formula_terms, data, predictors_type,
+                                             codes = block_codes)
+  }
+  # the cases of the declared-coding notice (JAGS_formula() signals one message
+  # per formula): a treatment-coded term without its lower-order term in the
+  # block, unless the term's SDs are point masses at zero
+  notice_cases <- if(identical(coding, "declared") && !isTRUE(structure_owned_basis)){
+    .bt_formula_reference_zero_cases(
+      model_terms       = model_terms,
+      model_terms_type  = model_terms_type,
+      written_terms     = formula_terms,
+      has_intercept     = has_intercept,
+      is_zero           = function(model_term){
+        prior <- if(isTRUE(homogeneous_sd)) prior_list[["sd"]] else prior_list[[model_term]]
+        !is.null(prior) && .bt_formula_prior_is_zero(prior)
+      },
+      codes             = block_codes,
+      data              = data,
+      factor_predictors = names(predictors_type)[predictors_type == "factor"],
+      block             = random_term$block_name
+    )
+  }
 
-  preserve_no_intercept_contrasts <- !random_structure %in% c(
-    "cs", "hcs", "ar1", "car", "har"
-  )
   design_preflight <- .bt_random_effect_design_preflight(
     formula = formula,
     data = data,
-    preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
+    codes = block_codes,
     structure = random_structure,
     block_name = random_term$block_name
   )
@@ -440,13 +482,12 @@
     )
   }
 
-  # get the design matrix. For no-intercept random formulas, add an intercept
-  # while constructing the matrix and drop it afterwards. This preserves
-  # BayesTools factor-prior contrasts instead of forcing raw level indicators.
+  # get the design matrix from the codes of the block's terms (built with the
+  # block intercept added back and its column dropped for a block without one)
   random_design <- .bt_random_effect_design_matrix(
     formula,
     data,
-    preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
+    codes = block_codes,
     structure = random_structure,
     block_name = random_term$block_name
   )
@@ -470,9 +511,6 @@
   })
   names(random_xlevels) <- random_factor_predictors
   random_xlevels <- random_xlevels[!vapply(random_xlevels, is.null, logical(1))]
-  structure_owned_basis <- random_structure %in% c(
-    "cs", "hcs", "ar1", "car", "har"
-  )
   random_contrast_matrices <- if(isTRUE(structure_owned_basis)){
     lapply(random_xlevels, function(level_names){
       if(identical(random_structure, "car")){
@@ -552,7 +590,7 @@
         predictors = predictors,
         predictors_type = predictors_type,
         has_intercept = has_intercept,
-        preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
+        codes = block_codes,
         structure = random_structure,
         block_name = random_term$block_name,
         n_block_columns = n_par
@@ -564,7 +602,7 @@
   # the factors of a term that the block design codes by level indicators
   attr(factor_term_design, "indicator_factors") <- function(model_term){
     .bt_random_effect_term_indicator_factors(
-      formula, model_term, predictors_type, data
+      block_codes, model_term, predictors_type, data
     )
   }
 
@@ -1198,6 +1236,11 @@
   }
 
   random_term$model_matrix    <- model_matrix
+  # the codes of the block's terms (1 = by the block contrast, 2 = by level
+  # indicators); a structured block owns its index and has none
+  if(!isTRUE(structure_owned_basis)){
+    random_term["factor_codes"] <- list(block_codes)
+  }
   random_term$raw_column_names <- raw_column_names
   random_term$column_names     <- column_names
   random_term$contrasts        <- attr(model_matrix, "contrasts")
@@ -1265,6 +1308,7 @@
     required_packages = unique(required_packages),
     random_effect  = random_term,
     mean_centering = mean_centering,
-    formula        = formula
+    formula        = formula,
+    notice_cases   = notice_cases
   ))
 }

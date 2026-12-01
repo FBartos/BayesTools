@@ -1,10 +1,10 @@
 # development version
 ### Breaking changes
-- An interaction whose lower-order term is omitted keeps its factor's declared contrast instead of one coefficient per level (`~ g + g:x`)
+- A fixed-effect or random-effect interaction whose lower-order term is omitted keeps its factor's declared contrast instead of one coefficient per level (`~ g + g:x`, `us(1 + g + g:x | id)`)
 
 ### Features
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
-- `attr(formula, "coding") <- "R"` codes the fixed-effect terms of a formula as `stats::model.matrix()` does
+- `attr(formula, "coding") <- "R"` codes the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
 
 ### Fixes
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small

@@ -572,7 +572,8 @@ never fall back. Scalar SD and marginal batch/cache routes forward that state.
 Prediction data cannot shadow retained multiplier constants.
 
 Fixed-factor contrasts belong to `prior_factor()`, independently of the
-terms a formula has. A formula's fixed-effect terms follow its coding mode,
+terms a formula has. A formula's fixed-effect terms and random-coefficient
+blocks (below) follow its coding mode,
 `attr(formula, "coding")`: `"declared"` (default, also when absent) or `"R"`;
 other values are refused. The mode is read once by `JAGS_formula()` and
 stored in the design (`coding`) with the code of every variable in every term
@@ -618,6 +619,33 @@ factor by its contrast they agree among themselves. With an intercept this is
 the 0.5.0 behavior. Ordered priors keep their 0.5.0 outcome in declared
 coding too: they are refused on a term with an omitted lower-order term.
 
+Random-coefficient blocks (`id()`, `diag()`, `us()` / `un()`, bars) take the
+mode of their formula; there is no per-block mode. A block codes each factor
+by one contrast in all its terms (the block override, else the fixed-factor
+contrast, else treatment), with no per-term exception: one random coefficient
+per level comes from an independent block contrast. Declared: every variable
+is coded by its contrast (a factor with an independent block contrast keeps
+the codes of the formula with its intercept: the same columns with R's
+names), so an omitted block intercept or lower-order term is a structural
+zero, no random effect in that direction. R: `stats::model.matrix()`'s codes
+of the written block formula, including the first factor of a block without
+an intercept; such a factor records `contr.independent` in the term and no SD
+prior is refused (with an intercept this is 0.5.0). Each block stores its codes
+(`random_term$factor_codes`); every block design (fitting, memory preflight,
+the term cell grid, prediction and new levels, marginal covariance, unscaling,
+bridge sampling) is built by `.bt_random_effect_design_matrix()` from them,
+with the intercept added back and dropped for a block without one, and the
+level coding of a block term (cell labels, exchangeable units, SD priors) is
+read from them. A block saved without codes (0.5.0 and earlier) is read
+with R's codes of its formula with the intercept added back
+(`.bt_random_term_factor_codes()`), and a formula recompiled for an existing
+fit takes its blocks' fitted codes (internal attribute `random_factor_codes`).
+Treatment-coded block terms without their lower-order term join the formula's
+one `BayesTools_formula_reference_zero` message (field `blocks`) unless their
+SD priors are zero point masses. The index of a structured block (`cs`,
+`hcs`, `ar1`, `har`, `car`) is owned by its structure: one indicator per level
+(or the CAR coordinates) in both modes, and no codes.
+
 An interaction of two or more factors in which a factor is coded by a
 mean-difference or orthonormal contrast takes only a prior that does not
 depend on that basis: a mean-difference or orthonormal prior, or a treatment or
@@ -657,8 +685,8 @@ a coefficient count; fitting stops on incomplete factor metadata. Refusals of
 a single level in the data, which has no contrasts to code
 (`single_level_factor`, raised before base R's contrasts error; structured
 `cs`/`hcs`/`ar1`/`har` indexes may have one level), a logical predictor that
-`model.matrix()` would code by indicators in a factor interaction, fixed
-with R coding or random (`logical_factor_interaction`), a random-only factor with a contrasts
+`model.matrix()` would code by indicators in a factor interaction under R
+coding, fixed or random (`logical_factor_interaction`), a random-only factor with a contrasts
 matrix or an unsupported contrast name (`unsupported_random_factor_contrast`),
 an interaction prior that depends on the basis of a mean-difference or
 orthonormal factor (`basis_dependent_factor_prior`, above), and a homogeneous
@@ -1098,10 +1126,11 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   `JAGS_ordered_parameter_spec()$sampled_parameters` keep the backend names, and
   the earlier labels of the total and its indicator (`f_ordered_total`,
   `f:g_ordered_total[1]`) remain catalog aliases. In a random interaction, a
-  factor that R codes by level indicators (the stored coding of the term: its
-  margin is absent from the block, as in `f:g` without `f` or `g`, or `f:x`
-  without `x`) counts as independent whatever its declared contrast, so the
-  columns of an interaction-only term are level cells (`f[a]:x`), while a
+  factor that the block codes by level indicators (code 2 of the block's
+  stored codes: R coding of a term whose margin is absent from the block, as
+  in `f:g` without `f` or `g`, or `f:x` without `x`) counts as independent
+  whatever its declared contrast, so the columns of such a term are level
+  cells (`f[a]:x`); declared coding keeps the block contrast there. A
   factor coded by an orthonormal or mean-difference contrast keeps the tag gate
   (labels follow the coding, not the declared contrast tag). Every other
   coordinate is contrast coefficient `<parameter>{j}`, labelled so in tables,
@@ -1370,10 +1399,13 @@ Keep the parser's two random-effect families separate:
   `1`, `0`, and `-1` control its intercept. `id()` shares one SD across
   independent columns, `diag()` has one SD per independent column, and `us()`
   has one SD per column plus an unstructured correlation matrix. Reuse existing
-  fixed-factor contrasts by default when available. For example,
+  fixed-factor contrasts by default when available. Their terms follow the
+  formula's coding mode (see "Fixed-factor contrasts belong to
+  `prior_factor()`" above): under the default declared coding,
   `us(0 + group | study)` with independent block contrasts has one correlated
-  coefficient per group level and no random intercept; `0 + group` alone does
-  not require level indicators.
+  coefficient per group level and no random intercept, while `0 + group` or
+  `group:x` without `x` with another contrast keeps that contrast (a
+  structural zero); R coding codes them by level indicators.
 - `cs()` / `hcs()`, `ar1()` / `ar()` / `har()`, and `car()` own an index basis.
   They reject block contrast overrides. `cs()`, `hcs()`, `ar1()`, and `har()`
   reject intercept controls; `car()` has no intercept, so it rejects an explicit

@@ -569,11 +569,13 @@
 # Evaluates the columns of random-effect term 'model_term' at every level cell
 # of the term's factors, as .factor_term_design_from_formula() does for fixed
 # terms: the other factors are held at their first level, the term's
-# continuous components at one, and other continuous predictors at zero.
+# continuous components at one, and other continuous predictors at zero. The
+# grid design is built with the codes of the block ('codes', NULL for a
+# structured block, whose structure owns its index).
 .bt_random_effect_factor_term_design <- function(model_term, model_terms, formula,
                                                  data, predictors,
                                                  predictors_type, has_intercept,
-                                                 preserve_no_intercept_contrasts,
+                                                 codes,
                                                  structure, block_name,
                                                  n_block_columns){
 
@@ -621,7 +623,7 @@
   grid_matrix <- .bt_random_effect_design_matrix(
     formula,
     grid_data,
-    preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
+    codes = codes,
     structure = structure,
     block_name = block_name
   )$model_matrix
@@ -632,13 +634,13 @@
     contrast <- attr(data[[factor_term]], "contrasts")
     if(is.null(contrast)) "contr.treatment" else contrast
   }, character(1))
-  # R codes a factor of an interaction whose margin is absent from the block
-  # (`f:g` without `f` or `g`, `f:x` without `x`) by level indicators, whatever
-  # its declared contrast: the stored coding of the term makes those columns
-  # level cells, so the declared contrast does not bar them from the cell
-  # labels.
+  # A factor that the block codes by level indicators in this term (code 2 of
+  # its stored codes: R coding of a term whose margin is absent from the block,
+  # `f:g` without `f` or `g`, `f:x` without `x`, or of the first factor of a
+  # block without an intercept) has level-cell columns whatever its declared
+  # contrast, so the declared contrast does not bar them from the cell labels.
   indicators <- .bt_random_effect_term_indicator_factors(
-    formula, model_term, predictors_type, data
+    codes, model_term, predictors_type, data
   )
   factor_contrasts[names(factor_contrasts) %in% indicators] <- "contr.independent"
 
@@ -649,11 +651,13 @@
   )
 }
 
-# The factors of a random-effect term that R codes by level indicators in the
-# design of the block formula: the 2 of the `factors` matrix of its terms, which
-# marks a factor whose margin (the term without it) is absent from the block.
-# Ordered contrasts are not touched: their terms keep their own coding.
-.bt_random_effect_term_indicator_factors <- function(formula, model_term,
+# The factors of a random-effect term that the block codes by level indicators:
+# the 2 of the stored codes of the block's terms ('codes',
+# .bt_random_block_codes()), which only R coding gives (declared coding codes a
+# factor by its block contrast; an independent block contrast is level-coded
+# either way). Ordered contrasts are not touched: their terms keep their own
+# coding.
+.bt_random_effect_term_indicator_factors <- function(codes, model_term,
                                                      predictors_type, data){
 
   components <- .bt_random_effect_term_components(model_term)
@@ -661,20 +665,14 @@
     components %in% names(predictors_type) &
       predictors_type[components] == "factor"
   ]
-  coding <- tryCatch(
-    attr(stats::terms(formula), "factors", exact = TRUE),
-    error = function(error) NULL
-  )
   term_label <- gsub("__xXx__", ":", model_term, fixed = TRUE)
-  if(length(factor_terms) == 0L || !is.matrix(coding) ||
-     !term_label %in% colnames(coding)){
+  if(length(factor_terms) == 0L){
     return(character())
   }
 
   factor_terms[vapply(factor_terms, function(factor_term){
     contrast <- attr(data[[factor_term]], "contrasts")
-    factor_term %in% rownames(coding) &&
-      identical(as.integer(coding[factor_term, term_label]), 2L) &&
+    .bt_formula_codes_indicator(codes, factor_term, term_label) &&
       !(is.character(contrast) && .prior_ordered_is_contrast_name(contrast))
   }, logical(1))]
 }

@@ -113,8 +113,12 @@ mapping factor predictors in that block to contrast families. Accepted
 values are \code{"treatment"} (also spelled \code{"dummy"}), \code{"independent"},
 \code{"orthonormal"}, \code{"meandif"}, \code{"cumulative"}, and \code{"cumulative_levels"}
 (with or without the \code{contr.} prefix). Random-block contrasts are resolved independently of
-the fixed-effect design. Correlation structures with a structure-defined
-level basis do not accept this argument.}
+the fixed-effect design. The block codes the factor by this contrast in
+all its terms; with the formula's default declared coding, an
+\code{"independent"} contrast is how a block gets one random coefficient per
+level, also in a term whose lower-order term or block intercept is
+omitted (see \code{\link[=JAGS_formula]{JAGS_formula()}}). Correlation structures with a
+structure-defined level basis do not accept this argument.}
 
 \item{sd_source}{for \code{random_block()}, optional external random-effect SD
 source created with \code{random_sd_source()}. A block-local \code{sd_source}
@@ -306,8 +310,10 @@ using \code{cor ^ abs(t_i - t_j)} with \verb{0 <= cor < 1}.
 }
 
 ID/DIAG/US formulas use random-intercept controls on their left side. Factor
-coding is resolved separately and can be set explicitly with
-\code{random_block(contrasts = ...)}. The structured index families reject that
+coding is resolved separately, one contrast per factor in all terms of the
+block, and can be set explicitly with \code{random_block(contrasts = ...)}; the
+formula's coding mode decides how terms without their lower-order terms are
+coded (see \code{\link[=JAGS_formula]{JAGS_formula()}}). The structured index families reject that
 contrast override and reject explicit \code{1}, \code{0}, or \code{-1} terms. HCS is not an
 alias for US: HCS has one common pairwise correlation, whereas US estimates
 an unrestricted correlation matrix among coefficient columns.

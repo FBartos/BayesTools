@@ -1181,10 +1181,14 @@
     )
   )
 
+  # the stored codes of a random-coefficient block (read as R's codes of the
+  # block formula with its intercept for a block saved without them)
   random_design <- .bt_random_effect_design_matrix(
     random_term$term_formula,
     prediction_data,
-    preserve_no_intercept_contrasts = !random_structure %in% c("cs", "hcs", "ar1", "car", "har"),
+    codes = if(!random_structure %in% c("cs", "hcs", "ar1", "car", "har")){
+      .bt_random_term_factor_codes(random_term)
+    },
     structure = random_structure,
     car_time_values = if(identical(random_structure, "car")) random_term$car$time_values else NULL,
     block_name = random_term$block_name
