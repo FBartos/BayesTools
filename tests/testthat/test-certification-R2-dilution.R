@@ -194,6 +194,98 @@ test_that("one diluted fit reproduces the bridge-sampling model average with the
   expect_true(any(abs(observed - undiluted) > tolerance))
 })
 
+test_that("a shared rate under a spike keeps theta | G ~ Beta(a + |G|, b + K - |G|) and the spike probability", {
+
+  # two shared-rate terms at residual correlation 0.9 under a half spike; the
+  # probability integral transform of the sampled rate at its conditional
+  # Beta law is uniform in both spike states (mean 1/2, second moment 1/3)
+  data <- R2_oracle_pair(80, 0.9, seed = 102)
+  budget <- prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("spike", list(0.5))),
+                     inclusion = prior("beta", list(2, 3)), model = R2_model(sigma = 1), dilution = 1)
+  fit <- JAGS_fit("model{ }", data = list(), prior_list = list(), formula_list = list(mu = ~ x1 + x2),
+                  formula_data_list = list(mu = data),
+                  formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget)),
+                  chains = 4, adapt = 500, burnin = 1000, sample = 25000, seed = 61, silent = TRUE)
+  chains <- R2_dilution_cert_chains(fit, c("mu_R2_indicator", "mu_R2_gate[1]", "mu_R2_gate[2]", "mu_R2_rate"))
+
+  X <- stats::model.matrix(~ x1 + x2, data)
+  reference <- R2_oracle_law(X, list(x1 = 2, x2 = 3), 1, omega = 1, a = 2, b = 3, nonempty = TRUE, on = 0.5)
+  cells <- lapply(chains, function(draws){
+    code <- 1 + draws[, c("mu_R2_gate[1]", "mu_R2_gate[2]")] %*% c(1, 2) + 4 * draws[, "mu_R2_indicator"]
+    outer(as.vector(code), 1:8, "==") * 1
+  })
+  frequency <- colMeans(do.call(rbind, cells))
+  se <- R2_dilution_cert_se(cells)
+  expected <- c(reference$off, reference$on)
+  cat(sprintf("\nshared rate: max |frequency - table| %.4f, max in batch SEs %.2f\n", max(abs(frequency - expected)),
+              max(abs(frequency - expected) / pmax(se, 1e-12))))
+  expect_true(all(abs(frequency - expected) <= 5 * se + 1e-12))
+
+  moments <- lapply(chains, function(draws){
+    k <- draws[, "mu_R2_gate[1]"] + draws[, "mu_R2_gate[2]"]
+    pit <- stats::pbeta(draws[, "mu_R2_rate"], 2 + k, 3 + 2 - k)
+    on <- draws[, "mu_R2_indicator"]
+    cbind(on = on, mean_off = (pit - 1 / 2) * (1 - on), mean_on = (pit - 1 / 2) * on,
+          second_off = (pit^2 - 1 / 3) * (1 - on), second_on = (pit^2 - 1 / 3) * on)
+  })
+  value <- colMeans(do.call(rbind, moments))
+  se <- R2_dilution_cert_se(moments)
+  target <- c(on = 0.5, mean_off = 0, mean_on = 0, second_off = 0, second_on = 0)
+  cat(sprintf("P(B = 1) %.4f; PIT mean given B = 0, 1: %.4f, %.4f; second moment: %.4f, %.4f (batch SEs %s)\n",
+              value[["on"]], 0.5 + value[["mean_off"]] / (1 - value[["on"]]), 0.5 + value[["mean_on"]] / value[["on"]],
+              1 / 3 + value[["second_off"]] / (1 - value[["on"]]), 1 / 3 + value[["second_on"]] / value[["on"]],
+              paste(signif(se, 2), collapse = ", ")))
+  expect_true(all(abs(value - target) <= 5 * se))
+})
+
+test_that("a restored fit extends with its draws kept; prior-only Bayes factors are one and the constants are no parameters", {
+
+  # the proposal's example (half spike, two fair gates, residual correlation
+  # 0.9, Z = 0.73): with a constant likelihood the inclusion Bayes factors
+  # of the gated terms are one
+  data <- R2_oracle_pair(40, 0.9, seed = 72107)
+  budget <- prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("spike", list(0.5))),
+                     inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1), dilution = 1)
+  priors <- list(intercept = prior("normal", list(0, 1)), R2 = budget)
+  fit <- JAGS_fit("model{ }", data = list(), prior_list = list(), formula_list = list(mu = ~ x1 + x2),
+                  formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+                  chains = 4, adapt = 500, burnin = 1000, sample = 20000, seed = 72107, silent = TRUE)
+  restored <- unserialize(serialize(fit, NULL))
+  longer <- JAGS_extend(restored, adapt = 100, autofit_control = list(sample_extend = 2000, max_extend = 1))
+  for(i in seq_along(fit$mcmc)){
+    expect_identical(as.matrix(longer$mcmc[[i]])[seq_len(nrow(fit$mcmc[[i]])), , drop = FALSE], as.matrix(fit$mcmc[[i]]))
+  }
+  expect_identical(nrow(longer$mcmc[[1L]]), nrow(fit$mcmc[[1L]]) + 2000L)
+  expect_identical(longer$model, fit$model)
+  expect_identical(longer$data, fit$data)
+  table <- JAGS_formula(~ x1 + x2, "mu", data, priors)$prior_list$mu_R2$gates$dilution
+  expect_identical(fit$data$mu_R2_gate_slab2, table$conditional[[2L]])
+
+  # the generated constants are data: neither monitored nor summarized
+  expect_false(any(grepl("gate_slab", colnames(longer$mcmc[[1L]]), fixed = TRUE)))
+  expect_false(any(grepl("gate_slab", unlist(parameter_map(longer)), fixed = TRUE)))
+  expect_false(any(grepl("gate_slab", unlist(parameter_catalog(longer)$quantities), fixed = TRUE)))
+  expect_false(any(grepl("gate_slab", rownames(JAGS_estimates_table(longer)), fixed = TRUE)))
+
+  inference <- JAGS_inference_table(longer)
+  rows <- c("(mu) x1", "(mu) x2")
+  prior_open <- 0.5 * 1.19 / 2.19
+  expect_lt(max(abs(inference[rows, "prior_prob"] - prior_open)), 1e-12)
+  open_chains <- R2_dilution_cert_chains(longer, c("mu_R2_open[1]", "mu_R2_open[2]"))
+  se_open <- R2_dilution_cert_se(open_chains)
+  tolerance <- 5 * se_open / (prior_open * (1 - prior_open))
+  cat(sprintf("\nlog BF %s (tolerance %s); P(B = 1) %.4f\n", paste(round(log(inference[rows, "inclusion_BF"]), 4), collapse = ", "),
+              paste(round(tolerance, 4), collapse = ", "), mean(as.matrix(longer$mcmc)[, "mu_R2_indicator"])))
+  expect_true(all(abs(log(inference[rows, "inclusion_BF"])) <= tolerance))
+  # the prior draws in R give the same inclusion probability
+  draws <- transform_prior_samples(longer, n_samples = 40000, seed = 72108)
+  expect_lt(abs(mean(draws[, "mu_R2_open[1]"]) - prior_open), 5 * sqrt(prior_open * (1 - prior_open) / 40000))
+
+  # bridge sampling of the model average is refused as for any gated budget
+  expect_error(JAGS_bridgesampling(longer, log_posterior = function(parameters, data) 0),
+               class = "BayesTools_R2_gated_unavailable")
+})
+
 test_that("an exact integer alias at n = 1e6 has zero mass in every row order", {
 
   # x3 = x1 + x2 exactly (D(111) = 0); the reduction keeps the computed
