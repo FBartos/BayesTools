@@ -79,6 +79,7 @@
     component_names <- allocation$component_names
     target <- .bt_random_variance_allocation_target(allocation)
     scale <- .bt_random_variance_allocation_scale(allocation)
+    gate_action <- .bt_random_variance_allocation_gate_action(allocation)
     gate_only <- .bt_random_variance_allocation_gate_only(allocation, terms)
     if(identical(target, "sd_component") && !is.null(allocation$inclusion)){
       stop(
@@ -176,6 +177,27 @@
         }
       }
 
+      # A redistributing allocation with gates divides its incoming variance
+      # among the open components: each weighted factor reads the gates of
+      # every component (in weight-index order) and the active weight node
+      # s = sum_j I_j w[j]. Without gates, and for a gate-only allocation, the
+      # two actions coincide and the factors are today's.
+      peer_inclusion_names <- NULL
+      active_weight_name <- NULL
+      if(identical(gate_action, "redistribute") && !gate_only &&
+         length(inclusion_info) > 0L){
+        peer_inclusion_names <- rep(NA_character_, length(terms))
+        for(component_inclusion in inclusion_info){
+          peer_inclusion_names[[component_inclusion$index]] <- component_inclusion$indicator_name
+        }
+        active_weight_name <- allocation_names$active_weight_name
+        syntax <- c(syntax, .bt_random_variance_allocation_active_weight_syntax(
+          active_weight_name = active_weight_name,
+          weight_name = weight_name,
+          peer_inclusion_names = peer_inclusion_names
+        ))
+      }
+
       component_meta <- list()
       for(term_i in seq_along(terms)){
         component_key <- paste(label, component_labels[term_i], sep = "::")
@@ -189,7 +211,10 @@
           index = if(gate_only) NA_integer_ else term_i,
           scale = scale,
           n_targets = length(terms),
-          inclusion_name = inclusion_name
+          inclusion_name = inclusion_name,
+          peer_inclusion_names = peer_inclusion_names,
+          active_weight_name = active_weight_name,
+          allocation = if(!is.null(peer_inclusion_names)) label
         )
         expression <- .bt_dnode_allocation_expression(source_name, factor)
         node_name <- .bt_random_variance_allocation_component_name(
@@ -266,6 +291,9 @@
             gate_only = gate_only,
             parameter = parameter
           )
+          allocation_record <- .bt_random_variance_allocation_record_gate_action(
+            allocation_record, gate_action
+          )
           by_block[[terms[term_i]]] <- .bt_random_sd_binding(
             source = source,
             application = "block",
@@ -298,6 +326,9 @@
         inclusion = inclusion_info,
         gate_only = gate_only,
         parameter = parameter
+      )
+      allocation_meta[[label]] <- .bt_random_variance_allocation_record_gate_action(
+        allocation_meta[[label]], gate_action
       )
     }else if(identical(target, "sd_component")){
       block <- terms[[1L]]

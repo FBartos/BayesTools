@@ -72,6 +72,10 @@
 #'   count is taken among rows eligible under the requested inclusion event.
 #'   If no fitted draw defines the selected posterior or satisfies its
 #'   requested inclusion condition, the function signals
+#'   `BayesTools_no_defined_posterior_draws`. A requested inclusion event of
+#'   an allocation-derived quantity with prior probability zero (a gate of
+#'   its conjunction, or every gate of its disjunction, never opens) signals
+#'   `BayesTools_inclusion_event_unavailable`, which also inherits
 #'   `BayesTools_no_defined_posterior_draws`.}
 #'   \item{`condition`}{the conditioning of the draws: unconditional
 #'   (`averaged = TRUE`), or the inclusion event of the quantity.}
@@ -408,6 +412,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
         "'conditional = FALSE'.",
         call. = FALSE
       )
+    }
+    if(isTRUE(plan$kind %in% c("component", "total", "var_prop"))){
+      .bt_parameter_gate_event_check(fit, name, plan)
     }
     keep <- keep & states$event
   }
@@ -776,10 +783,14 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     vapply(node$spec$factors, factor_key, character(1))
   })
   shared <- Reduce(intersect, chain_keys)
+  # the gates a factor reads (with the other components' gates of a
+  # redistributing level, which change only the shared positive factor)
   gates <- function(keep){
     unique(unlist(lapply(nodes, function(node){
       lapply(node$spec$factors, function(factor){
-        if(keep(factor_key(factor) %in% shared)) factor$inclusion_name
+        if(keep(factor_key(factor) %in% shared)){
+          .bt_random_variance_allocation_factor_gate_names(factor)
+        }
       })
     }), use.names = FALSE))
   }
@@ -1017,6 +1028,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     if(is.null(chain)){
       return(NULL)
     }
+    # the own gates of the chain define the inclusion event; the gates of the
+    # other components of a redistributing level only change the multiplier
     # the events do not depend on the scale c of a rescaled SD; its atoms are
     # c times those of the fitted SD (.bt_parameter_gate_states())
     gates <- gate_names(chain$factors, "inclusion_name")
@@ -1026,10 +1039,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       square      = identical(key$evaluator, "sd_variance"),
       scale       = chain$scale,
       source      = chain$allocation$source,
-      degenerate  = all(vapply(chain$factors, function(factor){
-        is.null(factor$weight_name)
-      }, logical(1))),
+      factors     = chain$factors,
       chain_gates = gates,
+      peer_gates  = setdiff(.bt_parameter_factor_gate_names(chain$factors), gates),
       event_gates = gates,
       event_rule  = "AND"
     ))
@@ -1104,13 +1116,153 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     total_variance    = total_variance,
     component_gates   = component_gates,
     parent_gates      = parent_gates,
+    peer_gates        = setdiff(
+      .bt_parameter_factor_gate_names(allocation$parent_factors),
+      c(parent_gates, component_gates)
+    ),
     all_gated         = all_gated,
-    parent_degenerate = all(vapply(allocation$parent_factors, function(factor){
-      is.null(factor$weight_name)
-    }, logical(1))),
     event_gates       = c(if(all_gated) component_gates, parent_gates),
     event_rule        = if(all_gated && length(parent_gates) == 0L) "OR" else "AND"
   )
+}
+
+# The Dirichlet weights whose active weight the states of a gate plan read: the
+# allocation of a variance proportion and the redistributing levels of an SD
+# or a total.
+.bt_parameter_gate_plan_weight_names <- function(plan){
+
+  redistributing <- function(factors){
+    unlist(lapply(Filter(.bt_random_variance_allocation_factor_redistributes, factors),
+                  `[[`, "weight_name"), use.names = FALSE)
+  }
+  if(!is.character(plan$kind) || length(plan$kind) != 1L){
+    return(character())
+  }
+  names <- switch(
+    plan$kind,
+    "var_prop"  = plan$allocation$weight_name,
+    "component" = redistributing(plan$factors),
+    "total"     = c(redistributing(plan$allocation$parent_factors),
+                    if(.bt_random_variance_allocation_redistributes(plan$allocation)) plan$allocation$weight_name),
+    NULL
+  )
+
+  unique(as.character(names))
+}
+
+# The fitted coordinates of the Dirichlet weights 'weight_names': the
+# simplex, or else its Gamma representation (as the catalog selects them,
+# .bt_parameter_catalog_allocation_weights()); none for a weight node with
+# neither available (its states then read no weights). Availability is that
+# of the draws that are read: a structural coordinate, or a sampled one among
+# the columns of the fit's draws (those of a derived-draw view, which may omit
+# coordinates the original fit monitored).
+.bt_parameter_gate_plan_weight_columns <- function(fit, weight_names){
+
+  if(length(weight_names) == 0L){
+    return(character())
+  }
+  coordinates <- parameter_coordinates(fit)
+  columns <- coda::varnames(.extract_posterior_samples(fit, as_list = TRUE))
+  monitored <- coordinates$coordinate_name[
+    coordinates$monitor_status == "structural" |
+      (coordinates$monitor_status == "sampled" & coordinates$coordinate_name %in% columns)
+  ]
+  prior_list <- attr(fit, "prior_list", exact = TRUE)
+
+  unlist(lapply(weight_names, function(node){
+    suffix <- paste0("[", seq_len(prior_list[[node]]$parameters$K), "]")
+    primary <- paste0(node, suffix)
+    eta <- paste0(.JAGS_prior_dirichlet_eta_name(node), suffix)
+    if(all(primary %in% monitored)) primary else if(all(eta %in% monitored)) eta else character()
+  }), use.names = FALSE)
+}
+
+# An allocation inclusion event of prior probability zero (an AND of gates
+# with a gate that never opens, or an OR of gates none of which opens) is
+# diagnosed before it is conditioned on: within it the prior is undefined.
+# The decision reads each gate's probability, never their product, which
+# underflows for positive probabilities such as 1e-200. The condition also
+# carries the class of an event without posterior draws, which this situation
+# signalled before the check. Events whose gate probabilities are not
+# declared are left to the prior density routes.
+.bt_parameter_gate_event_check <- function(fit, name, plan){
+
+  probability <- .bt_random_variance_allocation_gate_probabilities(
+    plan$event_gates, attr(fit, "prior_list", exact = TRUE)
+  )
+  if(length(probability) == 0L || anyNA(probability)){
+    return(invisible(NULL))
+  }
+  impossible <- if(identical(plan$event_rule, "OR")){
+    all(probability <= 0)
+  }else{
+    any(probability <= 0)
+  }
+  if(impossible){
+    stop(errorCondition(paste0(
+      "The inclusion event of '", name, "' is unavailable: it has prior ",
+      "probability zero. Use 'conditional = FALSE'."
+    ), class = c("BayesTools_inclusion_event_unavailable",
+                 "BayesTools_no_defined_posterior_draws"), call = NULL))
+  }
+
+  invisible(NULL)
+}
+
+# The gates the multipliers of a chain of allocation factors read (their own
+# gates and the gates of the other components of a redistributing level).
+.bt_parameter_factor_gate_names <- function(factors){
+
+  unique(unlist(lapply(factors, .bt_random_variance_allocation_factor_gate_names),
+                use.names = FALSE))
+}
+
+# Per-draw state of the multiplier of one allocation factor: 0 (closed), 1 (an
+# identity: an open gate-only factor, or the only open component of a
+# redistributing allocation) or NA (a continuous share). The states come from
+# the gate indicators ('gate_on', a function of a gate name), never from a
+# weight that happens to equal an endpoint: the closed atom is the own gate
+# off. An open redistributing factor whose allocation has zero active weight
+# (its open components all have weight exactly 0, an event of prior
+# probability zero) is 0 by the law but belongs to the continuous state, as
+# an open zero-weight component under removal; it is read from the weights
+# ('weights', draws x K, or NULL when they are not available).
+.bt_parameter_factor_states <- function(factor, gate_on, n, weights = NULL){
+
+  own <- if(is.null(factor$inclusion_name)) rep(TRUE, n) else gate_on(factor$inclusion_name)
+  if(is.null(factor$weight_name)){
+    return(ifelse(own, 1, 0))
+  }
+  if(!.bt_random_variance_allocation_factor_redistributes(factor)){
+    return(ifelse(own, NA_real_, 0))
+  }
+  others <- rep(FALSE, n)
+  open <- matrix(TRUE, nrow = n, ncol = length(factor$peer_inclusion_names))
+  for(k in seq_along(factor$peer_inclusion_names)){
+    name <- factor$peer_inclusion_names[[k]]
+    if(!is.na(name)) open[, k] <- gate_on(name)
+    if(k != factor$index) others <- others | open[, k]
+  }
+  continuous <- others
+  if(!is.null(weights)){
+    continuous <- continuous | rowSums(weights * open) <= 0
+  }
+
+  ifelse(!own, 0, ifelse(continuous, NA_real_, 1))
+}
+
+# Per-draw state of a product of multipliers: 0 when one is 0, 1 when every
+# one is 1, NA (continuous) otherwise.
+.bt_parameter_product_states <- function(states, n){
+
+  zero <- continuous <- rep(FALSE, n)
+  for(state in states){
+    zero <- zero | (!is.na(state) & state == 0)
+    continuous <- continuous | is.na(state)
+  }
+
+  ifelse(zero, 0, ifelse(continuous, NA_real_, 1))
 }
 
 # Per-draw states of a gate plan: 'atom' is the atom location of the quantity
@@ -1168,7 +1320,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
         "the required block inclusion indicator is unavailable in the supplied draws"))
   }
   gate_columns <- unique(c(
-    plan$chain_gates, plan$component_gates, plan$parent_gates
+    plan$chain_gates, plan$component_gates, plan$parent_gates, plan$peer_gates
   ))
   source <- if(plan$kind %in% c("component", "total")){
     .bt_parameter_source_point_plan(fit, plan$source, supplied = colnames(model_samples))
@@ -1176,7 +1328,11 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     NULL
   }
   gate_columns <- unique(c(gate_columns, source$indicator, plan$indicator))
-  columns <- unique(c(gate_columns, plan$value_coordinates))
+  # the active weights of the allocations whose states read them (a variance
+  # proportion, or a redistributing level of an SD or total)
+  weight_names <- .bt_parameter_gate_plan_weight_names(plan)
+  columns <- unique(c(gate_columns, plan$value_coordinates,
+                      if(is.null(model_samples)) .bt_parameter_gate_plan_weight_columns(fit, weight_names)))
   if(is.null(model_samples)){
     model_samples <- if(length(columns) > 0L){
       as.matrix(.bt_parameter_draw_dependencies(fit, columns))
@@ -1218,6 +1374,16 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       out <- out & gate_on(name)
     }
     out
+  }
+  weights_of <- function(weight_name){
+    if(is.null(weight_name) || !weight_name %in% weight_names) return(NULL)
+    .bt_random_effect_dirichlet_draws(weight_name, model_samples,
+                                      attr(fit, "prior_list", exact = TRUE))
+  }
+  factor_states <- function(factors){
+    lapply(factors, function(factor){
+      .bt_parameter_factor_states(factor, gate_on, n, weights_of(factor$weight_name))
+    })
   }
 
   if(identical(plan$kind, "inclusion")){
@@ -1287,9 +1453,17 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     active <- gates$component_gates == 1 & gates$parent_active
     own <- active[, plan$index]
     others <- rowSums(active[, -plan$index, drop = FALSE]) > 0L
+    defined <- own | others
+    # the share is defined where the active weight is positive, as its values:
+    # an open component of zero weight with every other closed has none
+    weights <- weights_of(plan$allocation$weight_name)
+    if(!is.null(weights)){
+      defined <- defined & rowSums(weights * active) > 0
+    }
     return(list(
-      atom    = ifelse(!own & others, 0, ifelse(own & !others, 1, NA_real_)),
-      defined = own | others,
+      atom    = ifelse(defined & !own & others, 0,
+                       ifelse(defined & own & !others, 1, NA_real_)),
+      defined = defined,
       event   = if(length(plan$event_gates) > 0L) all_on(plan$event_gates),
       known   = TRUE
     ))
@@ -1297,16 +1471,17 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 
   point <- .bt_parameter_source_point_draws(source, model_samples, n)
   if(identical(plan$kind, "component")){
-    on <- all_on(plan$chain_gates)
-    continuous_multiplier <- !isTRUE(plan$degenerate)
-    event <- if(length(plan$chain_gates) > 0L) on
+    multiplier <- .bt_parameter_product_states(factor_states(plan$factors), n)
+    event <- if(length(plan$chain_gates) > 0L) all_on(plan$chain_gates)
   }else{
     parent_active <- all_on(plan$parent_gates)
-    any_on <- full <- rep(TRUE, n)
+    any_on <- rep(TRUE, n)
+    own <- rep(1, n)
     if(length(plan$component_gates) > 0L){
       if(isTRUE(plan$allocation$gate_only)){
         # a gate-only total is the source times its gates
-        any_on <- full <- all_on(plan$component_gates)
+        any_on <- all_on(plan$component_gates)
+        own <- ifelse(any_on, 1, 0)
       }else{
         # components without a gate are always active
         states <- .bt_random_effect_summary_allocation_component_gates(
@@ -1315,11 +1490,22 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
           model_samples = model_samples
         )$component_gates == 1
         any_on <- rowSums(states) > 0L
-        full <- rowSums(!states) == 0L
+        own <- if(.bt_random_variance_allocation_redistributes(plan$allocation)){
+          # the open components share the incoming variance; with zero active
+          # weight (an event of prior probability zero) the total is 0 by the
+          # law but continuous, as the closed atom is every gate off
+          weights <- weights_of(plan$allocation$weight_name)
+          positive <- if(is.null(weights)) any_on else rowSums(weights * states) > 0
+          ifelse(!any_on, 0, ifelse(positive, 1, NA_real_))
+        }else{
+          # the retained fraction sum_{j in A} w_j: 1 for the full set
+          ifelse(!any_on, 0, ifelse(rowSums(!states) == 0L, 1, NA_real_))
+        }
       }
     }
-    on <- parent_active & any_on
-    continuous_multiplier <- !(isTRUE(plan$parent_degenerate) & full)
+    multiplier <- .bt_parameter_product_states(
+      c(factor_states(plan$allocation$parent_factors), list(own)), n
+    )
     # the declared event: the component gates (OR) when every component is
     # gated, the parent gates (AND) otherwise; both kinds together are not
     # one conjunction or disjunction of gates
@@ -1329,11 +1515,15 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       any_on
     }
   }
+  # a positive source point is an atom of the quantity only where every
+  # multiplier of its path is an identity; a zero source point stays 0
+  closed <- !is.na(multiplier) & multiplier == 0
+  identity <- !is.na(multiplier) & multiplier == 1
   atom <- if(is.null(point)){
-    ifelse(on, NA_real_, 0)
+    ifelse(closed, 0, NA_real_)
   }else{
-    ifelse(!on | (!is.na(point) & point == 0), 0,
-           ifelse(!is.na(point) & !continuous_multiplier, point, NA_real_))
+    ifelse(closed | (!is.na(point) & point == 0), 0,
+           ifelse(!is.na(point) & identity, point, NA_real_))
   }
   fitted_atom <- atom
   if(identical(plan$kind, "component")){

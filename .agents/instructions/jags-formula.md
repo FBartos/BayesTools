@@ -1484,6 +1484,36 @@ component, `inclusion(<component>)` with the allocation's public
 `component_names`, as `var_prop(<component>)` has them.
 Gate-only roots are slab-plus-inclusion containers and do not publish a root
 `sd_total`; the child-split total is the public realized total.
+A block allocation's `gate_action` decides what a closed gate does to its
+component's variance (incoming SD T, weights w, gates I, active weight
+s = sum_j I_j w_j): `"remove"` (the default; also every declaration, bound
+record and saved fit without the field) gives component SD T I_j sqrt(w_j)
+and realized total variance T^2 s; `"redistribute"` gives T I_j sqrt(w_j / s),
+0 when s = 0, and T^2 1[s > 0]. Each nested node acts on the SD its parent
+component passes down, with its own action. The declaration always carries
+`gate_action`; the bound allocation records (also when a child consumes every
+component) and the bridge metadata carry it only when it is `"redistribute"`,
+so a removal record keeps the fields of a fit that predates the option and
+stored and rebuilt designs compare identical. Only a weighted factor of a
+redistributing node with gates differs from a removal factor: it adds
+`gate_action`, `peer_inclusion_names` (every component's gate in weight-index
+order, `NA` when ungated, its own gate at `index`), `active_weight_name` and
+the owning `allocation`; the model defines s once per node and the factor as
+`I_j * sqrt(w[j] / max(w[j], s + step(-s)))` (never `equals(s, 0)`, which JAGS
+also returns for small positive s). R evaluators, the bridge and the catalog
+compute the multiplier from the weights and the peer gates, which are
+dependencies of the SD (also of an SD-component child's SDs, through its
+parent factors) but not inclusion-event gates. `var_prop` is
+I_j w_j / s under either action, with today's definedness, and `sd_total` /
+`var_total` use the retained fraction (s or 1[s > 0]) separately from s.
+Gate-only and ungated allocations emit the same syntax under either action.
+Gate states classify each factor per draw as closed, identity (an open
+gate-only factor or a sole open redistributed component) or a continuous
+share; a positive source point is an SD atom only on draws whose whole path
+is identity. The closed atom is the gates alone: an open redistributing
+factor (or total) whose open components all have zero weight (s = 0, an
+event of prior probability zero) is 0 by the law but continuous, as an open
+zero-weight component under removal.
 Conditioning a gated total on presence ANDs the binding-factor (parent) gates
 that define a positive realized source, not every nested component gate. A
 total of an allocation without parent gates whose components all have
