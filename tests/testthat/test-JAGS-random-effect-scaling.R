@@ -5188,3 +5188,318 @@ test_that("conditional hypotheses and zero-boundary refusals of a gated rescaled
     expect_identical(conditionMessage(original), conditionMessage(fitted))
   }
 })
+
+# The same block allocation with both components gated and
+# gate_action = "redistribute": a closing gate passes its variance to the open
+# component, so the slope SD sd(x) = c T M has the multiplier M = 0 when g is
+# closed (2/5), M = 1 when g is the sole open component (3/5 * 3/5) and
+# M = sqrt(W), W ~ Beta(1.5, 2.5), when both are open (3/5 * 2/5).
+alloc_scale_redistributed <- function(sd = alloc_scale_sd_prior(), d = prior("beta", list(2, 3))){
+
+  random_variance_allocation(
+    name = "tot", terms = c(g = "g", d = "d"), scale = "total_variance",
+    sd = sd, weights = prior("dirichlet", list(alpha = c(1.5, 2.5))),
+    inclusion = list(g = prior("beta", list(3, 2)), d = d), gate_action = "redistribute"
+  )
+}
+
+alloc_scale_redistributed_block <- ~ 1 + x + random(0 + x | g, name = "g", covariance = "diag") +
+  random(1 | d, name = "d", covariance = "diag")
+
+# The redistributing parent 'tot' of an SD-component child over us(1 + x | g)
+alloc_scale_redistributed_nested <- function(d = prior("beta", list(2, 3)), scale = list(x = TRUE)){
+
+  alloc_scale_fit(~ 1 + x + us(1 + x | g) + random(1 | d, name = "d", covariance = "diag"),
+    prior_random(alloc_scale_redistributed(d = d), random_variance_allocation(
+      name = "gc", parent = allocation_ref("tot", "g"), terms = "g", target = "sd_component",
+      scale = "mean_variance", weights = prior("dirichlet", list(alpha = c(1, 2))))), scale = scale)
+}
+
+# The fitted-scale density of sd(x) = T M (T ~ Gamma(2, 2)) by direct
+# integration over W; given the open gate g, M = 1 has 3/5 and sqrt(W) 2/5.
+alloc_scale_redistributed_density <- function(y, conditional){
+
+  sole <- if(conditional) 3 / 5 else 9 / 25
+  shared <- if(conditional) 2 / 5 else 6 / 25
+  vapply(y, function(value){
+    sole * stats::dgamma(value, 2, 2) + shared * stats::integrate(function(w){
+      stats::dgamma(value / sqrt(w), 2, 2) / sqrt(w) * stats::dbeta(w, 1.5, 2.5)
+    }, 0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+  }, numeric(1))
+}
+
+test_that("the original-scale law of a redistributed allocated SD is its fitted law rescaled by the scale", {
+
+  setup <- alloc_scale_fit(alloc_scale_redistributed_block, prior_random(alloc_scale_redistributed()))
+  c_x <- 1 / stats::sd(setup$data$x)
+  expect_lt(abs(alloc_scale_key(setup$fit, "(mu) g: sd(x)")$source_scale - c_x), 1e-15 * c_x)
+  sd_values <- c(0.05, 0.2, 0.6, 1.2, 2.5)
+  for(conditional in c(FALSE, TRUE)){
+    reference <- alloc_scale_redistributed_density(sd_values, conditional)
+    for(variance in c(FALSE, TRUE)){
+      name <- if(variance) "(mu) g: var(x)" else "(mu) g: sd(x)"
+      factor <- c_x^if(variance) 2 else 1
+      values <- if(variance) sd_values^2 else sd_values
+      info <- paste(name, if(conditional) "conditional")
+      original <- alloc_scale_density(setup$fit, name, conditional = conditional)
+      fitted <- alloc_scale_density(setup$fit, name, original = FALSE, conditional = conditional)
+      # the atom of the closed gate g (2/5) at c times the fitted atom 0, with
+      # its mass; none within the inclusion event
+      expect_identical(alloc_scale_points(original)$x, factor * alloc_scale_points(fitted)$x, info = info)
+      expect_identical(alloc_scale_points(original)$p, alloc_scale_points(fitted)$p, info = info)
+      expect_identical(alloc_scale_points(fitted)$x, if(conditional) numeric() else 0, info = info)
+      if(!conditional) expect_lt(abs(alloc_scale_points(fitted)$p - 2 / 5), 1e-15, label = info)
+      # f_original(y) = f_fitted(y / factor) / factor, and the fitted law is
+      # the direct integral (a variance v has f_sd(sqrt(v)) / (2 sqrt(v)))
+      difference <- alloc_scale_log_ordinates(original, factor * values) -
+        (alloc_scale_log_ordinates(fitted, values) - log(factor))
+      expect_lt(max(abs(difference)), 1e-10, label = info)
+      expected <- if(variance) reference / (2 * sd_values) else reference
+      expect_lt(max(abs(alloc_scale_log_ordinates(fitted, values) - log(expected))), 1e-8, label = info)
+    }
+  }
+
+  # the draws are the redistributed fitted draws times c (c^2 for the variance)
+  for(name in c("(mu) g: sd(x)", "(mu) g: var(x)")){
+    factor <- c_x^if(grepl("var", name, fixed = TRUE)) 2 else 1
+    fitted <- factor * as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name, FALSE))))
+    draws <- as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name))))
+    expect_identical(draws == 0, fitted == 0, info = name)
+    expect_lt(max(abs(draws - fitted)), 1e-12 * max(fitted), label = name)
+  }
+
+  # hypotheses are the fitted-scale hypotheses at the rescaled value
+  for(statement in c(" = 0.3", " > 0.2")){
+    value <- as.numeric(sub("^ [=>] ", "", statement))
+    original <- as.data.frame(hypothesis_BF(setup$fit, paste0("(mu) g: sd(x)", statement),
+      transform_scaled = TRUE, seed = 1))$BF10
+    fitted <- as.data.frame(hypothesis_BF(setup$fit, paste0("(mu) g: sd(x)",
+      sub("[0-9.]+$", format(value / c_x, digits = 17L), statement)), transform_scaled = FALSE, seed = 1))$BF10
+    expect_lt(abs(log(original) - log(fitted)), 1e-8, label = statement)
+  }
+
+  # the allocation total is reported on the fitted scale on either view
+  for(name in c("(mu) tot: sd_total", "(mu) tot: var_total")){
+    original <- alloc_scale_density(setup$fit, name)
+    fitted <- alloc_scale_density(setup$fit, name, original = FALSE)
+    expect_identical(alloc_scale_points(original), alloc_scale_points(fitted), info = name)
+    expect_identical(alloc_scale_log_ordinates(original, sd_values), alloc_scale_log_ordinates(fitted, sd_values),
+      info = name)
+  }
+})
+
+test_that("the fitted-scale law of a redistributed allocated SD does not depend on the scale", {
+
+  setup <- alloc_scale_fit(alloc_scale_redistributed_block, prior_random(alloc_scale_redistributed()))
+  names <- c("(mu) g: sd(x)", "(mu) g: var(x)")
+  data <- setup$data
+  data$x <- data$x * 1e3
+  # another stored scale, and the predictor in other units (c / 1000)
+  others <- list(
+    stored = alloc_scale_with_scale(setup$fit, names, 1e-160),
+    units  = alloc_scale_fit(alloc_scale_redistributed_block, prior_random(alloc_scale_redistributed()),
+      data = data)$fit
+  )
+  expect_lt(abs(alloc_scale_key(others$units, names[[1L]])$source_scale * 1e3 -
+    alloc_scale_key(setup$fit, names[[1L]])$source_scale), 1e-15)
+  values <- c(0.01, 0.1, 0.5, 1.5)
+  for(name in names){
+    reference <- alloc_scale_density(setup$fit, name, original = FALSE)
+    for(other in names(others)){
+      info <- paste(other, name)
+      fit <- others[[other]]
+      density <- alloc_scale_density(fit, name, original = FALSE)
+      expect_identical(alloc_scale_points(density), alloc_scale_points(reference), info = info)
+      expect_identical(alloc_scale_log_ordinates(density, values), alloc_scale_log_ordinates(reference, values),
+        info = info)
+      expect_identical(parameter_draws(fit, alloc_scale_selection(fit, name, FALSE)),
+        parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name, FALSE)), info = info)
+      expect_identical(parameter_gate_states(fit, alloc_scale_selection(fit, name, FALSE)),
+        parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, name, FALSE)), info = info)
+    }
+  }
+})
+
+test_that("a redistributed sole survivor puts the rescaled SD on c times a point of its scale prior", {
+
+  # sd(x) = 2 exactly makes c = 1/2; the scale prior mixes a point at 3 with Gamma(2, 2)
+  data <- alloc_scale_data(x = 3 + c(4, -4, rep(c(2, -2), 7L), 1, 1, -1, -1, 0, 0, 0, 0))
+  expect_identical(stats::sd(data$x), 2)
+  source_prior <- prior_mixture(list(prior("point", list(location = 3)), alloc_scale_sd_prior()),
+    is_null = c(TRUE, FALSE))
+  setup <- alloc_scale_fit(alloc_scale_redistributed_block,
+    prior_random(alloc_scale_redistributed(sd = source_prior)), data = data)
+  expect_identical(alloc_scale_key(setup$fit, "(mu) g: sd(x)")$source_scale, 0.5)
+  # the structural states of the draws: gates and the source component
+  prefix <- "mu__xRE_ALLOCx_tot__"
+  g <- setup$draws[, paste0(prefix, "include_g_indicator")] == 1
+  d <- setup$draws[, paste0(prefix, "include_d_indicator")] == 1
+  point <- setup$draws[, paste0(prefix, "allocation_sd_indicator")] == 1
+  expect_true(all(setup$draws[point, paste0(prefix, "allocation_sd")] == 3))
+  # 0 with g closed, the point 3 passed whole to the sole survivor g, and
+  # continuous otherwise
+  fitted_atom <- ifelse(!g, 0, ifelse(!d & point, 3, NA_real_))
+  expect_true(any(fitted_atom %in% 3) && anyNA(fitted_atom))
+
+  for(variance in c(FALSE, TRUE)){
+    name <- if(variance) "(mu) g: var(x)" else "(mu) g: sd(x)"
+    power <- if(variance) 2 else 1
+    selection <- alloc_scale_selection(setup$fit, name)
+    states <- parameter_gate_states(setup$fit, selection)
+    fitted_states <- parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, name, FALSE))
+    expect_identical(fitted_states$atom, fitted_atom^power, info = name)
+    expect_identical(states$atom, (fitted_atom / 2)^power, info = name)
+    expect_identical(states$event, g, info = name)
+    expect_identical(states$event, fitted_states$event, info = name)
+    # the support and the prior law place the atoms 0 (2/5) and c 3
+    # (3/5 * 3/5 * 1/2)
+    expect_identical(alloc_scale_key_support(setup$fit, name)$points, c(0, 1.5^power), info = name)
+    expect_identical(alloc_scale_key_support(setup$fit, name, FALSE)$points, c(0, 3^power), info = name)
+    mixed <- parameter_mixed_posterior(setup$fit, selection)
+    atoms <- posterior_metadata(mixed, "atoms")
+    expect_identical(as.numeric(atoms$locations), c(0, 1.5^power), info = name)
+    expect_lt(max(abs(atoms$mass - c(mean(!g), mean(g & !d & point)))), 1e-14, label = name)
+    prior_points <- posterior_metadata(mixed, "prior_density")$points
+    expect_identical(prior_points$x, c(0, 1.5^power), info = name)
+    expect_lt(max(abs(prior_points$p - c(2 / 5, 9 / 50))), 1e-15, label = name)
+    # within the inclusion event (g open): the sole survivor's atom, 3/5 * 1/2
+    conditional <- parameter_mixed_posterior(setup$fit, selection, conditional = TRUE)
+    atoms <- posterior_metadata(conditional, "atoms")
+    expect_identical(as.numeric(atoms$locations), 1.5^power, info = name)
+    expect_lt(abs(atoms$mass - sum(g & !d & point) / sum(g)), 1e-14, label = name)
+    prior_points <- posterior_metadata(conditional, "prior_density")$points
+    expect_identical(prior_points$x[prior_points$p > 0], 1.5^power, info = name)
+    expect_lt(abs(sum(prior_points$p) - 3 / 10), 1e-15, label = name)
+  }
+
+  # an atom c 3 that leaves the double range is refused; the representable one is kept
+  names <- c("(mu) g: sd(x)", "(mu) g: var(x)")
+  fit <- alloc_scale_with_scale(setup$fit, names, 1e300)
+  expect_identical(sort(unique(stats::na.omit(parameter_gate_states(fit, alloc_scale_selection(fit, names[[1L]]))$atom))),
+    c(0, 1e300 * 3))
+  refusal <- expect_error(parameter_gate_states(fit, alloc_scale_selection(fit, names[[2L]])),
+    class = "BayesTools_formula_measure_unavailable")
+  expect_identical(refusal$reason, "numerical_scale_unavailable")
+  expect_match(conditionMessage(refusal), "is unavailable: its atom (c * 3)^2, with c = ", fixed = TRUE)
+})
+
+test_that("a redistributed rescaled SD refuses its original-scale law when c^2 or k c^2 leaves the double range", {
+
+  refused <- function(fit, scale, quantity){
+    for(name in c("(mu) g: sd(x)", "(mu) g: var(x)")){
+      refusal <- expect_error(parameter_prior_density(fit, alloc_scale_selection(fit, name)),
+        class = "BayesTools_formula_measure_unavailable")
+      expect_identical(refusal$reason, "numerical_scale_unavailable", info = name)
+      expect_identical(refusal$scale, scale, info = name)
+      expect_match(conditionMessage(refusal), paste0(
+        "The prior law of an original-scale random-effect ", if(grepl("var(", name, fixed = TRUE)) "variance" else "SD",
+        " of block 'g' of formula parameter 'mu' is unavailable: ", quantity, ", with c = "), fixed = TRUE)
+      # the events do not depend on the scale, and the fitted scale keeps its law
+      expect_identical(parameter_gate_states(fit, alloc_scale_selection(fit, name))$event,
+        parameter_gate_states(fit, alloc_scale_selection(fit, name, FALSE))$event, info = name)
+      expect_false(is.null(parameter_prior_density(fit, alloc_scale_selection(fit, name, FALSE))), info = name)
+    }
+    refusal <- expect_error(parameter_mixed_posterior(fit, alloc_scale_selection(fit, "(mu) g: sd(x)")),
+      class = "BayesTools_formula_transform_unavailable")
+    expect_identical(refusal$reason, "numerical_scale_unavailable")
+  }
+  names <- c("(mu) g: sd(x)", "(mu) g: var(x)")
+
+  # a predictor in units of 1e-160: c^2 overflows; the support places no atom
+  data <- alloc_scale_data()
+  data$x <- data$x * 1e-160
+  setup <- alloc_scale_fit(alloc_scale_redistributed_block, prior_random(alloc_scale_redistributed()), data = data)
+  scale <- alloc_scale_key(setup$fit, names[[1L]])$source_scale
+  expect_identical(scale^2, Inf)
+  refused(setup$fit, scale, "the square of c")
+  for(name in names){
+    support <- alloc_scale_key_support(setup$fit, name)
+    expect_identical(support$bounds, c(0, Inf), info = name)
+    expect_length(support$points, 0L)
+    expect_false(support$exact, info = name)
+  }
+
+  # a stored c whose square underflows
+  setup <- alloc_scale_fit(alloc_scale_redistributed_block, prior_random(alloc_scale_redistributed()))
+  refused(alloc_scale_with_scale(setup$fit, names, 1e-160), 1e-160, "the square of c")
+
+  # a finite c^2 whose share scale k c^2 overflows: the redistributing parent's
+  # component g is the only one that can open (d never does), so the child's
+  # mean-variance share sqrt(2 W) (k = 2) is the only share of the chain
+  setup <- alloc_scale_redistributed_nested(d = prior("spike", list(0)))
+  expect_true(is.finite(1e154^2) && !is.finite(2 * 1e154^2))
+  refused(alloc_scale_with_scale(setup$fit, names, 1e154), 1e154, "the scale k c^2 of its allocation share (k = 2)")
+})
+
+test_that("the SDs of an SD-component child of a redistributing parent have the rescaled law", {
+
+  # the parent component g is the sole one that can open: sd(x) = c T sqrt(2 w)
+  # with w ~ Beta(2, 1) when g is open (3/5), and 0 otherwise (2/5)
+  setup <- alloc_scale_redistributed_nested(d = prior("spike", list(0)))
+  s <- stats::sd(setup$data$x)
+  sd_density <- function(y){
+    3 / 5 * stats::integrate(function(w){
+      2 * w * stats::dgamma(y * s / sqrt(2 * w), 2, 2) * s / sqrt(2 * w)
+    }, 0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+  }
+  values <- c(0.01, 0.05, 0.1, 0.2, 0.4, 0.8, 1.5)
+  density <- parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, "(mu) g: sd(x)"))
+  route <- alloc_scale_log_ordinates(density, values)
+  expect_lt(max(abs(route - log(vapply(values, sd_density, numeric(1))))), 1e-8)
+  expect_identical(alloc_scale_points(density)$x, 0)
+  expect_lt(abs(alloc_scale_points(density)$p - 2 / 5), 1e-15)
+
+  # both parent components can open: the chain multiplies two shares, so the
+  # law is a plotting grid, the fitted grid in the units of c
+  setup <- alloc_scale_redistributed_nested()
+  c_x <- 1 / stats::sd(setup$data$x)
+  for(name in c("(mu) g: sd(x)", "(mu) g: var(x)")){
+    variance <- grepl("var", name, fixed = TRUE)
+    factor <- c_x^if(variance) 2 else 1
+    for(conditional in c(FALSE, TRUE)){
+      info <- paste(name, if(conditional) "conditional")
+      original <- alloc_scale_density(setup$fit, name, conditional = conditional)
+      fitted <- alloc_scale_density(setup$fit, name, original = FALSE, conditional = conditional)
+      expect_match(attr(original, "provenance_unavailable"), "of an SD component of a nested variance allocation",
+        fixed = TRUE)
+      expect_identical(length(original$density$x), length(fitted$density$x), info = info)
+      expect_lt(max(abs(original$density$x - factor * fitted$density$x)),
+        1e-12 * factor * max(fitted$density$x), label = info)
+      # the map renormalizes the grid to unit trapezoid area, which the fitted
+      # grid of a mixture of share products has only to about 1e-9
+      area <- sum(diff(fitted$density$x) * (utils::head(fitted$density$y, -1) + utils::tail(fitted$density$y, -1)) / 2)
+      expect_lt(abs(area - 1), 1e-8, label = info)
+      expect_lt(max(abs(original$density$y - fitted$density$y / (factor * area))),
+        1e-12 * max(fitted$density$y) / factor, label = info)
+      expect_identical(original$density$mass, fitted$density$mass, info = info)
+      expect_identical(alloc_scale_points(original)$x, factor * alloc_scale_points(fitted)$x, info = info)
+      expect_identical(alloc_scale_points(original)$p, alloc_scale_points(fitted)$p, info = info)
+      expect_identical(prior_density_ordinate(original, factor * 0.3)$behavior, "unknown", info = info)
+    }
+  }
+})
+
+test_that("the SDs of an SD-component child of a redistributing parent declare the parent's peer gates", {
+
+  # the gate of the parent's other component d changes the SD the parent
+  # passes down, on either scale and without a scaled predictor
+  peer <- "mu__xRE_ALLOCx_tot__include_d_indicator"
+  cases <- list(
+    original = list(scale = list(x = TRUE), original = TRUE),
+    fitted   = list(scale = list(x = TRUE), original = FALSE),
+    unscaled = list(scale = list(), original = TRUE)
+  )
+  for(case in names(cases)){
+    setup <- alloc_scale_redistributed_nested(scale = cases[[case]]$scale)
+    for(name in c("(mu) g: sd(x)", "(mu) g: var(x)", "(mu) g: sd(intercept)")){
+      info <- paste(case, name)
+      dependencies <- alloc_scale_key(setup$fit, name, cases[[case]]$original)$dependencies
+      expect_true(peer %in% dependencies, info = info)
+      selection <- alloc_scale_selection(setup$fit, name, cases[[case]]$original)
+      expect_identical(
+        as.numeric(as.matrix(parameter_draws(setup$fit, selection,
+          model_samples = setup$draws[, dependencies, drop = FALSE]))),
+        as.numeric(as.matrix(parameter_draws(setup$fit, selection))), info = info)
+    }
+  }
+})

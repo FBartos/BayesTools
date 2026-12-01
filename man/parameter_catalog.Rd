@@ -343,7 +343,15 @@ allocation, 1 otherwise) while the gates of its allocation chain are on and
 0 otherwise, and an allocation total (\code{sd_total}, \code{var_total}) is
 T sqrt(sum of w over the active components), 0 without an active
 component and T with all of them, times the allocation chain of its parents
-(their gates and Dirichlet shares) for a nested allocation. Their densities
+(their gates and Dirichlet shares) for a nested allocation. A level with
+\code{gate_action = "redistribute"} instead divides its incoming SD among the
+active components: a component SD is 0 while its gate is off, the incoming
+SD when it is the only active component, and the incoming SD times
+sqrt(V), V ~ Beta(alpha_i, sum of alpha over the other active
+components), for each nonempty set of them; its total is the incoming SD
+with an active component and 0 without one. The levels of a nested
+allocation are independent, and the multiplier of a quantity is the product
+of its levels' multipliers. Their densities
 (and those of the variances) are exact: the atoms at zero, and the
 continuous parts as mixtures over the gate configurations of the scale prior
 and of the one-dimensional integrals over the Beta share margins (e.g., the
@@ -352,7 +360,8 @@ allocation is the scale prior times the gate). SD
 components and totals of nested allocations with two or more allocation
 shares are products of density grids without such provenance, returned for
 plotting only (heights, region probabilities and point hypotheses are
-unavailable, and their ordinates name the reason). The SD of a gate-only
+unavailable, and their ordinates name the reason); their atoms stay exact.
+The SD of a gate-only
 allocation (one term with an inclusion gate) is the scale prior times its
 gate, and an inclusion indicator (of an allocation gate, or
 \code{inclusion(...)} of a component of a spike-and-slab or mixture SD prior) has
