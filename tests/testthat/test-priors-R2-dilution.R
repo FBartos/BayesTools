@@ -596,9 +596,9 @@ test_that("chains start in the maximal supported configurations, spread over the
   expect_identical(.bt_R2_dilution_maximal_rows(.bt_R2_dilution_gate_matrix(3), c(1L, 2L, 3L, 5L, 6L)), c(6L, 3L))
 
   # chain c starts in row ((c - 1) mod M) + 1 with the budget open, so a
-  # multi-chain model starts in both singletons; JAGS_fit() takes the same
-  # per-chain values (also on a restart) and hands each worker its chains'
-  # values; no random numbers are drawn beyond those of the undiluted budget
+  # multi-chain model starts in both singletons; the first attempt of
+  # JAGS_fit() (.JAGS_fit_inits()) takes the same values; no random numbers
+  # are drawn beyond those of the undiluted budget
   inits <- JAGS_get_inits(spiked$prior_list, chains = 3, seed = 11)
   expect_identical(lapply(inits, `[[`, "mu_R2_gate"), list(c(1, 0), c(0, 1), c(1, 0)))
   expect_identical(vapply(inits, `[[`, numeric(1), "mu_R2_indicator"), c(1, 1, 1))
@@ -607,6 +607,24 @@ test_that("chains start in the maximal supported configurations, spread over the
                           chains = 3, seed = 11)
   drop_gates <- function(chains) lapply(chains, function(chain) chain[names(chain) != "mu_R2_gate"])
   expect_identical(drop_gates(inits), drop_gates(plain))
+
+  # a restart of JAGS_fit() starts every chain in the first maximal row
+  # ({x1}) and keeps every other starting value, seeded or not (the unseeded
+  # call draws its seed from the caller's stream as JAGS_get_inits() does)
+  restart <- .JAGS_fit_inits(spiked$prior_list, chains = 3, seed = 11, spread_starts = FALSE)
+  expect_identical(lapply(restart, `[[`, "mu_R2_gate"), rep(list(c(1, 0)), 3))
+  expect_identical(drop_gates(restart), drop_gates(inits))
+  set.seed(5)
+  spread <- JAGS_get_inits(spiked$prior_list, chains = 3, seed = NULL)
+  state <- .Random.seed
+  set.seed(5)
+  expect_identical(.JAGS_fit_inits(spiked$prior_list, chains = 3, seed = NULL), spread)
+  expect_identical(.Random.seed, state)
+  set.seed(5)
+  restart <- .JAGS_fit_inits(spiked$prior_list, chains = 3, seed = NULL, spread_starts = FALSE)
+  expect_identical(.Random.seed, state)
+  expect_identical(lapply(restart, `[[`, "mu_R2_gate"), rep(list(c(1, 0)), 3))
+  expect_identical(drop_gates(restart), drop_gates(spread))
 
   # an ordinary design starts as at stage 1 (8d2adfbc, frozen values for the
   # same seed): every chain in the full configuration, with the starting

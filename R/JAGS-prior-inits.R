@@ -62,21 +62,27 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
 
 # Initial values of JAGS_fit(). A seeded fit draws them inside its own
 # random-number scope, so its state sequence is that of 'set.seed(seed)'; an
-# unseeded fit takes one seed from the caller's stream through
-# JAGS_get_inits().
-.JAGS_fit_inits            <- function(prior_list, chains, seed){
+# unseeded fit takes one seed from the caller's stream and restores the
+# caller's state afterwards, as JAGS_get_inits() does. 'spread_starts' as in
+# .JAGS_seeded_inits() (FALSE on a restart of JAGS_fit()).
+.JAGS_fit_inits            <- function(prior_list, chains, seed, spread_starts = TRUE){
 
-  if(is.null(seed)){
-    return(JAGS_get_inits(prior_list, chains = chains, seed = NULL))
-  }
   .JAGS_check_inits_input(prior_list, chains, seed)
-  .JAGS_seeded_inits(prior_list, chains, seed)
+  if(is.null(seed)){
+    seed <- sample(666666, 1)
+    rng_state <- .bt_rng_state()
+    on.exit(.bt_rng_restore(rng_state), add = TRUE)
+  }
+  .JAGS_seeded_inits(prior_list, chains, seed, spread_starts)
 }
 
 # Initial values and chain seeds of 'seed', drawn in the current random-number
 # stream: callers scope it (JAGS_get_inits() for itself, JAGS_fit() for the
-# whole fit), so that the caller's state is restored afterwards.
-.JAGS_seeded_inits         <- function(prior_list, chains, seed){
+# whole fit), so that the caller's state is restored afterwards. With
+# 'spread_starts = FALSE' every chain takes the starting configuration of
+# chain 1 (the first maximal row of a diluted R-squared budget,
+# .bt_R2_core_inits()); the random numbers drawn are the same.
+.JAGS_seeded_inits         <- function(prior_list, chains, seed, spread_starts = TRUE){
 
   has_priors  <- length(prior_list) > 0
   chain_seeds <- .JAGS_chain_seeds(seed, chains)
@@ -88,7 +94,7 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
   inits <- vector("list", chains)
   for(j in 1:chains){
 
-    temp_inits <- if(has_priors) .JAGS_get_inits.fun(prior_list, chain = j) else list()
+    temp_inits <- if(has_priors) .JAGS_get_inits.fun(prior_list, chain = if(spread_starts) j else 1L) else list()
 
     temp_inits[[".RNG.seed"]] <- chain_seeds[[j]]
     temp_inits[[".RNG.name"]] <- if(chains > 4) "lecuyer::RngStream" else "base::Super-Duper"

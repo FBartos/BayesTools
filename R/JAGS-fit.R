@@ -1118,9 +1118,12 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
               immediate. = TRUE
             )
           }
-          # restart with different inits, seeded from the restart-seed stream
+          # restart with different inits, seeded from the restart-seed stream;
+          # every chain starts in the first maximal configuration of a
+          # diluted R-squared budget, in case the likelihood rules out
+          # another of its spread starts (.bt_R2_core_inits())
           restart_seed <- if(!is.null(seed)) .JAGS_restart_seeds(seed, i)[[i]]
-          model_call$inits <- .JAGS_fit_inits(prior_list, chains = chains, seed = restart_seed)
+          model_call$inits <- .JAGS_fit_inits(prior_list, chains = chains, seed = restart_seed, spread_starts = FALSE)
         }
       }
     }

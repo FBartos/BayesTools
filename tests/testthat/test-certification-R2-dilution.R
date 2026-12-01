@@ -238,6 +238,33 @@ test_that("a shared rate under a spike keeps theta | G ~ Beta(a + |G|, b + K - |
   expect_true(all(abs(value - target) <= 5 * se))
 })
 
+test_that("a restart starts every chain in the first maximal configuration when the likelihood rules out a spread start", {
+
+  # duplicate gated terms start chain 1 in {x1} and chain 2 in {xd}; the
+  # observation keep = 1 ~ dbern(gate[1] (1 - gate[2])) admits {x1} only, so
+  # the first attempt fails and the restart starts both chains in {x1}, the
+  # first maximal row, where they stay
+  data <- R2_dilution_cert_design
+  data$xd <- data$x1
+  priors <- list(intercept = prior("normal", list(0, 1)),
+                 R2 = prior_R2(inclusion = prior("spike", list(0.5)), total = prior("beta", list(2, 3)),
+                               model = R2_model(sigma = 1), dilution = 1))
+  output <- JAGS_formula(~ x1 + xd, "mu", data, priors)
+  expect_identical(lapply(JAGS_get_inits(output$prior_list, chains = 2, seed = 74), `[[`, "mu_R2_gate"), list(c(1, 0), c(0, 1)))
+  fit <- JAGS_fit("model{ keep ~ dbern(mu_R2_gate[1] * (1 - mu_R2_gate[2])) }", data = list(keep = 1),
+                  formula_list = list(mu = ~ x1 + xd), formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+                  chains = 2, adapt = 100, burnin = 200, sample = 2000, seed = 74, autofit_control = list(restarts = 3),
+                  silent = TRUE)
+  expect_s3_class(fit, "BayesTools_fit")
+  restarts <- grep("failed and was restarted", attr(fit, "warnings"), fixed = TRUE, value = TRUE)
+  cat("\n", restarts, "\n", sep = "")
+  expect_length(restarts, 1L)
+  expect_true(startsWith(restarts, "JAGS fitting attempt 1 failed and was restarted"))
+  for(draws in R2_dilution_cert_chains(fit, c("mu_R2_gate[1]", "mu_R2_gate[2]"))){
+    expect_true(all(draws[, "mu_R2_gate[1]"] == 1 & draws[, "mu_R2_gate[2]"] == 0))
+  }
+})
+
 test_that("a restored fit extends with its draws kept; prior-only Bayes factors are one and the constants are no parameters", {
 
   # the proposal's example (half spike, two fair gates, residual correlation

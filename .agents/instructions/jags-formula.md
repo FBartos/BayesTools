@@ -966,7 +966,10 @@ undiluted expression. Chains start in the maximal supported configurations of th
 table (`starts`: no other supported row contains their open gates; most
 open gates first, then row code), chain c in row `((c - 1) mod M) + 1`, with
 the budget open; a design without aliased gated terms has the full
-configuration only and draws nothing extra for its starting values.
+configuration only and draws nothing extra for its starting values. A restart of
+`JAGS_fit()` after a failed attempt starts every chain in the first row
+(the likelihood can give another maximal row zero density) and draws its
+other starting values as the spread starts would.
 Without an observed descendant (prior only) JAGS forward-samples these
 monitored gates exactly. Stage 1 refuses another
 inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
