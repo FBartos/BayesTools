@@ -1181,13 +1181,15 @@
     )
   )
 
+  # the logical predictors keep the contrasts the fitted block recorded
   random_design <- .bt_random_effect_design_matrix(
     random_term$term_formula,
     prediction_data,
     preserve_no_intercept_contrasts = !random_structure %in% c("cs", "hcs", "ar1", "car", "har"),
     structure = random_structure,
     car_time_values = if(identical(random_structure, "car")) random_term$car$time_values else NULL,
-    block_name = random_term$block_name
+    block_name = random_term$block_name,
+    logical_contrasts = random_term$contrasts
   )
   model_matrix <- random_design$model_matrix
   attr(model_matrix, "contrasts") <- random_term$contrasts

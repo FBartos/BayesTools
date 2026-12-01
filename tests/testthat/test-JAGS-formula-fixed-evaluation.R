@@ -97,8 +97,9 @@ test_that("JAGS_evaluate_formula replays interaction-only factor metadata", {
     x = c(-2, -1, 1, 2, 3, 4),
     g = factor(c("a", "b", "c", "a", "b", "c"), levels = c("c", "a", "b"))
   )
+  # R coding of the interaction-only term: one slope per level
   formula_result <- JAGS_formula(
-    ~ x:g,
+    R_coded(~ x:g),
     "mu",
     fitted_data,
     list(
@@ -144,6 +145,24 @@ test_that("JAGS_evaluate_formula replays interaction-only factor metadata", {
   )
 
   expect_equal(unname(drop(prediction)), unname(expected), tolerance = 1e-12)
+
+  # declared coding: treatment slopes of the levels after the reference 'c'
+  declared_result <- suppressMessages(JAGS_formula(
+    ~ x:g, "mu", fitted_data,
+    list(
+      intercept = prior("normal", list(0, 1)),
+      "x:g" = prior_factor("normal", list(0, 1), contrast = "treatment")
+    )
+  ), classes = "BayesTools_formula_reference_zero")
+  declared_posterior <- coda::mcmc(matrix(
+    c(1.5, 0.25, 1.25), nrow = 1,
+    dimnames = list(NULL, c("mu_intercept", "mu_x__xXx__g[1]", "mu_x__xXx__g[2]"))
+  ))
+  attr(declared_posterior, "formula_design") <- list(mu = declared_result$formula_design)
+  declared_prediction <- JAGS_evaluate_formula(declared_posterior, ~ x:g, "mu", newdata,
+    declared_result$prior_list)
+  expect_equal(unname(drop(declared_prediction)),
+    unname(1.5 + newdata$x * c(a = 0.25, b = 1.25, c = 0)[as.character(newdata$g)]), tolerance = 1e-12)
 
   # draws without the fitted design are not evaluated from the priors
   attr(posterior, "formula_design") <- NULL

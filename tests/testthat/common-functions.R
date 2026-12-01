@@ -157,6 +157,14 @@ contract_test_backend_fit <- function(chains = 1L) {
   BayesTools:::.bt_attach_fit_contract(fit)
 }
 
+# A formula with R coding of its fixed-effect terms (attr(formula, "coding")):
+# the design stats::model.matrix() builds, as BayesTools 0.5.0 did for a
+# formula with an intercept.
+R_coded <- function(formula) {
+  attr(formula, "coding") <- "R"
+  formula
+}
+
 # The formula_scale of one formula parameter as a fitted model stores it: the
 # standardization of each predictor in 'scale' (a named list of
 # list(mean, sd)) together with the fitted design of 'formula', which

@@ -256,11 +256,15 @@
   list(estimates = estimates, limits = limits, exceeded = exceeded)
 }
 
+# 'logical_contrasts' are the contrasts the block's stored design recorded for
+# its logical predictors, when a stored design is rebuilt (see
+# .bt_model_matrix()).
 .JAGS_random_effect_formula <- function(formula, parameter, data,
                                         prior_random = NULL,
                                         sd_binding_context = NULL,
                                         group_data = data,
-                                        compile_mode = c("sampled", "marginalized")){
+                                        compile_mode = c("sampled", "marginalized"),
+                                        logical_contrasts = NULL){
 
   if(is.null(prior_random)){
     stop("Formula random effects require 'prior_random'.", call. = FALSE)
@@ -448,7 +452,8 @@
     data,
     preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
     structure = random_structure,
-    block_name = random_term$block_name
+    block_name = random_term$block_name,
+    logical_contrasts = logical_contrasts
   )
   model_frame <- random_design$model_frame
   model_matrix <- random_design$model_matrix

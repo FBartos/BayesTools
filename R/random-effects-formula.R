@@ -169,6 +169,18 @@ random_effects_formula <- function(random, envir = parent.frame(),
   )
   attr(formula, "random_components") <- components
   attr(formula, "random_terms") <- normalized_terms
+  # the coding attribute of the input (see JAGS_formula()) travels with it
+  coding <- unique(Filter(Negate(is.null), c(
+    list(attr(random, "coding", exact = TRUE)),
+    lapply(formulas, attr, which = "coding", exact = TRUE)
+  )))
+  if(length(coding) > 1L){
+    stop("The random-effect formulas have different 'coding' attributes; set one coding.",
+      call. = FALSE)
+  }
+  if(length(coding) == 1L){
+    attr(formula, "coding") <- coding[[1L]]
+  }
 
   out <- list(
     formula = formula,

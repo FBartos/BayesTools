@@ -188,8 +188,9 @@ fit with the closed terms excluded, as a point prior at zero excludes them:
 the coded columns of the open terms do not change. A closed main effect
 therefore leaves its interactions coded as in the full formula (in
 \code{~ f * x} with \code{x} closed, \code{f:x} keeps its coded columns of
-the full formula, not the slopes in every level of \code{f} of a refit of
-\code{~ f + f:x}). With gates only, the empty configuration
+the full formula, which are those of a refit of \code{~ f + f:x} with the
+default declared coding, not the slopes in every level of \code{f} of its
+R coding; see \code{\link[=JAGS_formula]{JAGS_formula()}}). With gates only, the empty configuration
 is the budget null, with prior probability \eqn{\prod_t (1 - \pi_t)} (or
 its beta-binomial value). A spike-and-slab total makes the null its own
 event with the spike weight \eqn{\pi_0}: when every term is gated, the gate
@@ -223,7 +224,10 @@ region hypothesis \code{"<name>\{total\} > 0"}); the atom at one of a share
 \code{"<name>[share: x] >= 1"}.
 Bridge sampling of a gated or spiked budget is unavailable (the
 fit is itself the model average) and stops with
-\code{BayesTools_R2_gated_unavailable}.
+\code{BayesTools_R2_gated_unavailable}. Budgets are unavailable for a
+formula without an intercept under R coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}), whose
+level cells absorb the intercept; the default declared coding keeps the
+structural zero intercept.
 
 A positive \code{dilution} \eqn{\omega} tilts the declared gate prior
 \eqn{q_0} (the base law above) under the slab by the design:
