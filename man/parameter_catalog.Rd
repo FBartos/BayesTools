@@ -111,8 +111,9 @@ on the public quantity scale for \code{parameter_transform_inverse()}.}
 }
 \value{
 \code{parameter_catalog()} and \code{parameter_catalog_extend()} return a
-\code{BayesTools_parameter_catalog}. \code{parameter_catalog_schema()} returns schema
-descriptions. \code{parameter_catalog_resolve()} returns a
+\code{BayesTools_parameter_catalog}. \code{parameter_catalog_schema()} returns the
+allowed \code{predictor_scale} values and descriptions of the catalog tables.
+\code{parameter_catalog_resolve()} returns a
 \code{BayesTools_parameter_selection}. \code{parameter_draws()} returns a
 \code{coda::mcmc.list} for BayesTools-owned quantities.
 \code{parameter_prior_density()} returns a \code{prior_linear_density} or \code{NULL}.
@@ -142,7 +143,30 @@ versions (\code{term_ordered_total}) remain aliases. Each share of a random
 allocation of an ordered term is a derived quantity,
 \verb{<parameter>_ordered_allocation[<level>]} displayed as \code{term[share: level]}
 (support [0, 1], the Beta marginal of the Dirichlet prior); its earlier
-labels (\code{term_ordered_allocation[level]}) are aliases. The level names of transformed summaries,
+labels (\code{term_ordered_allocation[level]}) are aliases. The total of an
+R-squared budget (\code{\link[=prior_R2]{prior_R2()}}) is the quantity of its total coordinate
+\verb{<parameter>_<name>} displayed as \verb{<name>\{total\}} (support [0, 1], the
+Beta prior of the model), and each retained term of a budget that retains
+two or more terms has a derived share quantity
+\verb{<parameter>_<name>_allocation[<term>]} displayed as \verb{<name>[share: <term>]}
+(support [0, 1], the Beta marginal of the Dirichlet allocation summed over
+the term's allocation units); the allocation coordinates of a budget are
+backend coordinates. For a budget with inclusion gates or a spike-and-slab
+total, the total has an atom at zero (the budget null) and the inclusion
+event of the budget indicator, displayed \verb{<name>\{total\} (inclusion)};
+every gated term has a realized inclusion quantity \verb{<parameter>_<name>_open[<term>]}
+displayed as \verb{<term> (inclusion)}, with the Bernoulli prior of its marginal
+inclusion probability. The earlier selector \verb{<parameter>_<name>_gate[<term>]}
+remains an alias of that realized event. A share is undefined (\code{"term_included"}) on
+the draws where its term is closed, with the prior of the share given that
+the term is open. The scalar coefficients of a gated term have an atom at
+zero (the term closed) and are tested on these quantities; the levels and
+coded coefficients of an exact-law factor have a catalog prior law, including
+under gating. For the normal and Laplace kernels, a level that combines
+several coded coefficients has no supported marginal prior law. R-squared quantities record
+\code{owner_type = "r2_budget"}, the declared budget in \code{owner_name}, and their
+\code{quantity} (total, share, term or budget inclusion, inclusion rate, or
+coefficient). The budget total is the parent of its members. The level names of transformed summaries,
 \verb{<parameter>[dif: level]}, and the row labels those summaries display,
 \verb{(formula) term[dif: level]} and \code{term[dif: level]}, are aliases of the
 level quantity. JAGS
@@ -229,8 +253,10 @@ fitted-coordinate \code{support}, \code{status}, \code{fixed_value}, \code{sourc
 blocks with scaled predictors (a bounded SD prior keeps its bounds, an SD
 that the original scale combines from several fitted coefficients is the
 fitted coefficient itself, and an SD fixed on the fitted scale is
-structural). It is the default catalog for a fit without scaled predictors
-and for quantities that the scales do not affect. A selection resolved from
+structural). Catalogs and resolved selections record their \code{predictor_scale}
+(\code{"original"} or \code{"fitted"}), including when both views contain identical
+rows. Rebuild an older catalog from the fit and resolve its selections
+again to supply this scale. A selection resolved from
 either catalog is accepted by \code{parameter_draws()}, \code{parameter_prior_density()},
 \code{parameter_transform()}, \code{parameter_gate_states()},
 \code{random_effects_marginal_update_plan()}, and \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}},
@@ -240,7 +266,8 @@ default catalog from the fit as it is (so blanking the \code{formula_scale} of t
 fit is not needed to extract the fitted scale). A selection that belongs to
 neither catalog stops as described above, and
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} stops for a selection of the fitted-scale
-catalog with \code{transform_scaled = TRUE}.
+catalog with \code{transform_scaled = TRUE} when the fit has scaled predictors.
+For a fit without scaled predictors either view yields the same draws.
 
 \code{parameter_draws()} is the deferred extraction boundary. The BayesTools fit
 method reads only the coordinates declared by the selected
@@ -251,7 +278,13 @@ Downstream packages can provide methods for package-owned
 derived quantities. For gated total-variance allocations, realized
 \code{sd_total} and \code{var_total} draws include the all-off zero branch.
 \code{var_prop(...)} draws are normalized over active components and are \code{NA} on
-draws where the realized allocation total is zero. Random-effect
+draws where its parent gate is closed or no local component is active. The
+normalized allocation weights can remain defined when a separate external
+scale is zero and all realized component variances are zero. Within a
+mean-variance SD-component allocation, \code{var_prop(...)} is the weight on
+draws with positive realized block variance and \code{NA} on other draws.
+Its \code{var_mult(...)} and \code{sd_mult(...)} quantities retain their declared
+multiplier units even at zero scale. Random-effect
 correlations (\code{cor(...)} of LKJ blocks; original-scale correlations in a
 block with scaled columns) are \code{NA} on draws where the correlation is
 undefined, i.e. where one of the SDs of its pair is zero; a correlation
@@ -260,7 +293,8 @@ source) cannot be masked and keeps its fitted draws.
 Each catalog quantity declares its \code{definedness} (\code{"always"}, or the reason
 of possibly undefined draws: \code{"correlation"}, \code{"multiple_correlation"} for a
 \code{cor_total}, or \code{"allocation_active"} for the variance shares of gated
-total-variance allocations) and its exact
+total-variance allocations, or \code{"positive_block_variance"} for the shares
+of mean-variance SD-component allocations) and its exact
 \code{support} from the prior provenance of its source coordinates (\code{NULL} when
 it is not derivable). A quantity with point masses in its prior density
 (an SD, variance, total, or variance share of an allocation with inclusion
@@ -285,7 +319,8 @@ coordinates under the fitted prior, whose \code{multiply_by} scales enter only
 the linear predictor; structural levels are point masses at their fixed
 value), one-to-one transformations, Dirichlet allocation marginals, and
 allocation-derived component SDs. Variance proportions are conditional on
-positive allocation variance. A shared parent inclusion gate cancels from
+an active allocation. They describe the relative gated weights and hence
+can remain defined at a zero external scale. A shared parent inclusion gate cancels from
 that conditional law, leaving the Dirichlet marginal
 \code{Beta(alpha_i, sum(alpha) - alpha_i)}. Independently gated components keep the mixed measure
 over the realized active set: atoms at 0 and 1, and a Beta mixture over

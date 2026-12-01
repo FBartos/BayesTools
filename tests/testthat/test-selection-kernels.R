@@ -117,6 +117,22 @@ test_that("selection metadata omits unused draws while JAGS initialization is pr
     "The 'include_init' argument cannot contain NA/NaN values.", fixed = TRUE)
 })
 
+test_that("publication-bias mixtures compile only under the name 'bias'", {
+
+  mixtures <- list(
+    PET = prior_mixture(list(prior_none(), prior_PET("normal", list(0, 1))), is_null = c(TRUE, FALSE)),
+    selection = prior_mixture(list(prior_none(), prior_weightfunction("one-sided", .05, wf_cumulative(c(1, 1)))),
+                              is_null = c(TRUE, FALSE))
+  )
+  for (kind in names(mixtures)) {
+    expect_match(JAGS_add_priors("model{}", list(bias = mixtures[[kind]])), "bias_indicator", fixed = TRUE)
+    expect_error(JAGS_add_priors("model{}", list(adjustment = mixtures[[kind]])),
+                 "must be named 'bias' in the prior list, not 'adjustment'", fixed = TRUE, info = kind)
+  }
+  # single publication-bias priors keep their own names
+  expect_match(JAGS_add_priors("model{}", list(PET = prior_PET("normal", list(0, 1)))), "PET", fixed = TRUE)
+})
+
 test_that("selection context vector rules follow rows while branch models stay fixed", {
 
   branches <- list(
@@ -657,6 +673,14 @@ test_that("selection backend spec and context helpers expose generic names and r
   )
 
   obs_subset <- selection_context_subset_observations(context, c(2L, 4L))
+  flagged <- context
+  flagged$bias_exempt <- c(TRUE, FALSE, FALSE, TRUE)
+  expect_identical(selection_context_subset_observations(flagged, c(4L, 2L))$bias_exempt,
+                   c(TRUE, FALSE))
+  expect_identical(selection_context_subset_rows(flagged, 2L)$bias_exempt, flagged$bias_exempt)
+  expect_error(selection_context_validate(within(flagged, bias_exempt <- 1:4)), "bias_exempt")
+  expect_error(selection_context_validate(within(flagged, bias_exempt <- c(TRUE, NA))), "bias_exempt")
+  expect_error(selection_context_validate(within(flagged, bias_exempt <- TRUE)), "same length")
   expect_equal(obs_subset$obs_bin, c(2L, 2L))
   expect_equal(obs_subset$yi, c(.2, .3))
   expect_false(identical(obs_subset$native_cache, context$native_cache))
@@ -1026,8 +1050,7 @@ test_that("bias posterior extraction recognizes composed selection and phacking 
     byrow = TRUE
   )
   colnames(model) <- c("bias_indicator", "omega[1]", "omega[2]", "alpha", "pi_null", "phack_kind")
-  model <- coda::mcmc(model)
-  class(model) <- c("mcmc", "BayesTools_fit")
+  model <- test_fit_from_chains(coda::mcmc(model))
   attr(model, "prior_list") <- list(bias = bias)
   model <- attach_test_parameter_map(model)
 
@@ -1073,8 +1096,7 @@ test_that("direct p-hacking and bias priors unpack mixed posteriors", {
     byrow = TRUE
   )
   colnames(ph_model) <- c("omega[1]", "alpha", "pi_null", "phack_kind")
-  ph_model <- coda::mcmc(ph_model)
-  class(ph_model) <- c("mcmc", "BayesTools_fit")
+  ph_model <- test_fit_from_chains(coda::mcmc(ph_model))
   attr(ph_model, "prior_list") <- list(ph = phacking)
   ph_model <- attach_test_parameter_map(ph_model)
 
@@ -1090,8 +1112,7 @@ test_that("direct p-hacking and bias priors unpack mixed posteriors", {
     byrow = TRUE
   )
   colnames(bias_model) <- c("omega[1]", "omega[2]", "alpha", "pi_null", "phack_kind")
-  bias_model <- coda::mcmc(bias_model)
-  class(bias_model) <- c("mcmc", "BayesTools_fit")
+  bias_model <- test_fit_from_chains(coda::mcmc(bias_model))
   attr(bias_model, "prior_list") <- list(pub_bias = bias)
   bias_model <- attach_test_parameter_map(bias_model)
 
@@ -1119,8 +1140,7 @@ test_that("p-hacking report_scale controls public summary coordinates", {
     byrow = TRUE
   )
   colnames(model) <- c("alpha", "pi_null")
-  model <- coda::mcmc(model)
-  class(model) <- c("mcmc", "BayesTools_fit")
+  model <- test_fit_from_chains(coda::mcmc(model))
   model <- attach_test_parameter_map(model)
 
   attr(model, "prior_list") <- list(ph = ph_alpha)
@@ -1759,17 +1779,19 @@ test_that("global breaks must contain the step-selection breaks exactly, as the 
 test_that("the cumulative-weight evaluator returns the literal 1 for the reference bin", {
 
   wf <- prior_weightfunction("one-sided", c(.025, .5), wf_cumulative(c(1, 1, 1)))
-  eta <- c(0.096, 2.027, 2.881)
-  standardized <- eta / sum(eta)
+  eta <- c(0.7, 0.2, 0.4)
+  # the generated syntax adds as JAGS sum() does, in double precision from the
+  # first element on (base sum() may accumulate in long double)
+  standardized <- eta / ((eta[1L] + eta[2L]) + eta[3L])
   # the sum of the standardized auxiliaries is one plus one rounding error here
-  expect_false(sum(standardized) == 1)
+  expect_false((standardized[1L] + standardized[2L]) + standardized[3L] == 1)
 
   omega <- JAGS_marglik_parameters(
     stats::setNames(eta, paste0("eta[", 1:3, "]")),
     list(omega = wf)
   )$omega
   expect_identical(omega[[1L]], 1)
-  expect_identical(omega[-1L], c(sum(standardized[2:3]), standardized[3]))
+  expect_identical(omega[-1L], c(standardized[2L] + standardized[3L], standardized[3L]))
 })
 
 test_that("a context's per-row p-hacking forms take precedence over the branch metadata", {
@@ -1845,7 +1867,7 @@ test_that("generated p-hacking constants read back as the doubles the evaluators
     spec <- .bt_dnode_phacking_spec(list(.selection_branch_info(prior)))
     lines <- strsplit(.bt_dnode_phacking_emit_branch(spec, 1L), "\n", fixed = TRUE)[[1L]]
     lines <- lines[nzchar(lines)]
-    numbers <- as.numeric(vapply(tail(lines, 6L), function(line){
+    numbers <- .JAGS_read_number(vapply(tail(lines, 6L), function(line){
       tail(strsplit(line, " ", fixed = TRUE)[[1L]], 1L)
     }, character(1)))
     expect_identical(

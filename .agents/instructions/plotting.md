@@ -5,6 +5,14 @@ diagnostics, plot-data helpers, and base/ggplot renderers.
 
 ## Architecture
 
+For standalone priors, posterior overlays and plotted draws, the persisted
+factor contrasts determine whether the term displays level deviations.
+A treatment prior on a mixed-contrast interaction's coefficient coordinates
+does not turn the fitted contrast design into a treatment design. Use every
+row and column of that design and preserve reference-cell atoms. Evaluate
+the marginal laws on the requested scale. Multi-coordinate whole terms
+require unchanged coordinates for standalone plots and prints.
+
 Follow the architecture of the plot family being changed. For plot families
 supporting both base graphics and ggplot2, keep statistical computation separate
 from rendering:
@@ -43,6 +51,11 @@ declares `{0, mass 1}` for every row of its persisted design that is
 identically zero, also when the source declares no scalar marginals, so such
 level cells are drawn as spikes at zero; the design decides, never the draws. A usable
 independently certified scalar law takes precedence over a joint-law refusal.
+An identically zero cell has no continuous draws. A cell rescaling one
+coefficient keeps its declared continuous rows, including draws tied with an
+atom in another mixture component. For an original-scale formula coefficient,
+the fitted component and the scalar atom certificate of its transformation
+identify these rows. A multi-coordinate cell needs its own scalar certificate.
 Point layers check transformation images before emitting locations and masses.
 Finite-source saturation or nonfinite images stop with
 `BayesTools_transformation_image_unavailable` (parent `BayesTools_transformation`,
@@ -54,6 +67,11 @@ Mixed continuous-and-point plots keep one probability-axis mapping. Base
 overlays reuse `par("usr")` and warn when a later point mass is off-scale.
 ggplot overlays reuse the mixed plot's stored secondary-axis mapping and issue
 the same clipping warning. Do not invent a fake `usr` for ggplot.
+
+Factor posterior plots select original fitted level labels before legend
+relabelling. Keep the full retained level order for colours and line types.
+Shared prior components and declared atoms appear in each applicable figure.
+Individual ggplots use the original labels as list names.
 
 Individual weight-function omega plots index the k-th omega in the order the
 summary tables (and RoBMA's) print them: ascending p-value intervals,
@@ -74,8 +92,14 @@ the single decision whether a display range is automatic (below).
 `plot.prior_linear_density()` in `R/priors-plot.R` draws a prior linear density
 from `.prior_linear_density_to_plot_data()` through `.plot_prior_list.both()`. Model-averaging plot families live in
 `R/model-averaging-plots*.R`. JAGS diagnostic data and rendering live in
-`R/JAGS-diagnostics.R`. Inspect the current family before adding helpers or
-source files.
+`R/JAGS-diagnostics.R`. Indicator trace statistics use the declared mixture
+branches and a monitored indicator, with non-overlapping batches calculated
+separately in each chain in `R/JAGS-diagnostics-indicators.R`. Each branch,
+including each distinct weight function, has its own component trace.
+For a catalog random SD or variance with a single scalar prior source,
+`parameter_diagnostic_owner()` returns the prior-list name of the declared
+component indicator. A two-level ordered SD equal to its total uses the
+outer ordered term, so diagnostics read the total's indicator.
 
 The density diagnostics reflect at the support of the whole prior: a mixture
 takes the union of the continuous supports of its components (points are
@@ -147,6 +171,14 @@ Posterior-only plots skip prior summaries and transforms of unused prior fields.
 Ordered prior means use declared
 allocation expectations; intervals use structural CDF diagnostics, exact atom
 jumps and checked generalized inversion, or a typed model/level limitation.
+
+`plot_model_probabilities()` takes declared posterior model probabilities and
+model-by-row states. Both backends use the same cumulative probability intervals,
+with ties resolved by input model order. Row order follows first occurrence, and
+group labels identify contiguous runs. The ggplot object carries the displayed
+row count as the integer `n_rows` attribute. Legends use one row above or below the
+panel and one column on either side. The excluded state comes first. Omit
+a redundant legend key with a missing state label while keeping its cell fill.
 
 Plotting density grids are approximations for display. They are not evidence
 for the structural classifications returned by `prior_density_ordinate()`.

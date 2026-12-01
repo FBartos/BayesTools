@@ -197,7 +197,9 @@
 #' the same one-block/multiple-block rule. Total-variance allocations expose
 #' realized `sd_total`, `var_total`, and `var_prop(...)`;
 #' mean-variance allocations expose `sd_common`, `var_common`,
-#' `var_mult(...)`, and `sd_mult(...)`.
+#' `var_prop(...)`, `var_mult(...)`, and `sd_mult(...)`. Compact summaries
+#' show `var_mult(...)` when the common variance supplies the SDs of marginal
+#' levels. For coefficient allocations they show `var_prop(...)`.
 #'
 #' This is useful for nested or crossed random intercepts when the prior should
 #' control total heterogeneity separately from how that heterogeneity is

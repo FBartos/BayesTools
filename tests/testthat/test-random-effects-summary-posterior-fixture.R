@@ -245,7 +245,7 @@ test_that("parameter_mixed_posterior declares the point components of mixture pr
   expect_true(states$known)
   expect_identical(states$atom, ifelse(draws[, "mu_x_indicator"] == 0, 0, NA_real_))
   expect_identical(states$continuous, draws[, "mu_x_indicator"] == 1)
-  expect_null(states$event)
+  expect_identical(states$event, draws[, "mu_x_indicator"] == 1)
   row <- parameter_gate_states(fit, resolve("(mu) var(intercept)"), draws = draws[5L, ])
   expect_identical(row$atom, if(draws[5L, "mu__xREx__g_intercept_indicator"] == 0) 0 else NA_real_)
   expect_error(
@@ -272,9 +272,10 @@ test_that("parameter_mixed_posterior declares the point components of mixture pr
   expect_equal(inclusion_prior$points$p, c(.5, .5), tolerance = 1e-12)
   expect_null(inclusion_prior$density)
   indicator <- draws[, "mu__xREx__g_intercept_indicator"]
-  expect_identical(as.numeric(table(indicator)), c(158, 42))
+  expect_length(indicator, 200L)
+  expect_identical(sort(unique(as.numeric(indicator))), c(0, 1))
   expect_identical(atoms_of("(mu) inclusion(sd(intercept))"),
-                   list(x = c(0, 1), mass = c(158, 42) / 200))
+                   list(x = c(0, 1), mass = c(mean(indicator == 0), mean(indicator == 1))))
   inclusion_draws <- parameter_mixed_posterior(fit, inclusion)
   expect_identical(as.numeric(inclusion_draws), as.numeric(indicator))
   expect_identical(parameter_gate_states(fit, inclusion)$atom, as.numeric(indicator))
@@ -413,16 +414,11 @@ test_that("conditional mixed posteriors of point components keep their continuou
     as.numeric(conditional("(mu) sd(intercept)"))
   )
 
-  # the default mixture of a continuous and a point component has both components
-  # 'alternative', so the event would keep a point component: refused, while the
-  # estimates table conditions it on all draws
-  expect_error(
-    conditional("mu_intercept"),
-    paste0("The inclusion event of 'mu_intercept' is unavailable: an 'alternative' ",
-           "component of its prior is not continuous, and the inclusion event cannot ",
-           "contain a point component. Use 'conditional = FALSE'."),
-    fixed = TRUE
-  )
+  # Both the continuous and point components were labelled alternative.
+  # As in the estimates table, conditioning retains every draw and its atom.
+  all_components <- conditional("mu_intercept")
+  expect_equal(as.numeric(all_components), unname(draws[, "mu_intercept"]))
+  expect_equal(posterior_metadata(all_components, "atoms")$mass, mean(draws[, "mu_intercept"] == .2))
   expect_true(any(grepl("mu_intercept is based on 200 samples", attr(table, "warnings"),
                         fixed = TRUE)))
   # the inclusion indicator of a component is no quantity of an inclusion event

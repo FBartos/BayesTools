@@ -21,8 +21,8 @@ JAGS_fit(
   autofit = FALSE,
   autofit_control = list(max_Rhat = 1.05, min_ESS = 500, max_error = 0.01, max_SD_error =
     0.05, max_time = list(time = 60, unit = "mins"), sample_extend = 1000, restarts = 10,
-    max_extend = 10, check_indicators = FALSE, monitor = NULL, allow_not_assessable =
-    FALSE),
+    max_extend = 10, check_indicators = FALSE, monitor = NULL, burnin_max_Rhat = "auto",
+    burnin_extend = 500, burnin_max_extend = 10),
   parallel = FALSE,
   cores = chains,
   silent = TRUE,
@@ -35,6 +35,12 @@ JAGS_fit(
   runtime_setup = NULL,
   runtime_cache = NULL,
   worker_output = NULL,
+  sampler_gates = FALSE,
+  sampler_blocks = NULL,
+  runtime_report = NULL,
+  sampler_joint = NULL,
+  sampler_probabilities = NULL,
+  sampler_nested_weights = FALSE,
   ...
 )
 
@@ -42,14 +48,15 @@ JAGS_extend(
   fit,
   autofit_control = list(max_Rhat = 1.05, min_ESS = 500, max_error = 0.01, max_SD_error =
     0.05, max_time = list(time = 60, unit = "mins"), sample_extend = 1000, restarts = 10,
-    max_extend = 10, check_indicators = FALSE, monitor = NULL, allow_not_assessable =
-    FALSE),
+    max_extend = 10, check_indicators = FALSE, monitor = NULL),
   parallel = FALSE,
   cores = NULL,
   silent = TRUE,
   runtime_setup = attr(fit, "runtime_setup", exact = TRUE),
   runtime_cache = attr(fit, "runtime_cache", exact = TRUE),
-  worker_output = NULL
+  worker_output = NULL,
+  adapt = NULL,
+  runtime_report = attr(fit, "runtime_report", exact = TRUE)
 )
 }
 \arguments{
@@ -60,7 +67,8 @@ JAGS_extend(
 \item{prior_list}{named list of prior distribution
 (names correspond to the parameter names) of parameters not specified within the
 \code{formula_list}. Factor priors must carry their levels, set with
-\code{\link[=prior_factor_levels]{prior_factor_levels()}}.}
+\code{\link[=prior_factor_levels]{prior_factor_levels()}}, and a mixture of publication-bias priors
+(\code{\link[=prior_mixture]{prior_mixture()}}) must be named \code{bias}.}
 
 \item{formula_list}{named list of formulas to be added to the model
 (names correspond to the parameter name created by each of the formula)}
@@ -80,16 +88,60 @@ be standardized. Defaults to \code{NULL} (no standardization).}
 
 \item{chains}{number of chains to be run, defaults to \code{4}}
 
-\item{adapt}{number of samples used for adapting the MCMC chains, defaults to \code{500}}
+\item{adapt}{length of the adaptation phase in draws per chain at the
+thinning \code{thin}, like \code{sample}: where a sampler adapts, each
+chain runs \code{adapt * thin} adaptation iterations (JAGS runs none for a
+model whose samplers need no adaptation). Defaults to \code{500}. In
+\code{JAGS_extend()}, the adaptation run when the backend builds the
+sampler from the stored chain states (\code{adapt} times the fit's
+\code{thin} iterations); the default \code{NULL} uses the setting of the
+initial fit. A value supplied to \code{JAGS_extend()} applies to that call
+only: the returned fit keeps the initial setting, which later calls without
+\code{adapt} use again.}
 
-\item{burnin}{number of burnin iterations of the MCMC chains, defaults to \code{1000}}
+\item{burnin}{length of burn-in in draws per chain at the thinning
+\code{thin}, like \code{sample}: each chain runs \code{burnin * thin}
+burn-in iterations. Defaults to \code{1000}. Its last draws are checked for
+agreement of the chains before sampling starts, and with \code{autofit}
+burn-in can be extended (see \code{burnin_max_Rhat} in
+\code{autofit_control}); \code{fit$burnin} holds the burn-in that was run,
+in draws.}
 
-\item{sample}{number of sampling iterations of the MCMC chains, defaults to \code{4000}}
+\item{sample}{number of draws to retain per chain, defaults to \code{4000}.
+Each chain runs \code{sample * thin} sampling iterations.}
 
-\item{thin}{thinning interval for the MCMC samples, defaults to \code{1}}
+\item{thin}{thinning interval: one draw is retained every \code{thin}
+iterations. Defaults to \code{1}. \code{adapt}, \code{burnin} and
+\code{sample} count draws at this thinning, so a fit runs
+\code{(adapt + burnin + sample) * thin} iterations per chain (without the
+adaptation iterations when no sampler adapts) and its first retained draw
+is iteration \code{(adapt + burnin) * thin + 1}. The last
+retained draw, iteration \code{(adapt + burnin + sample - 1) * thin + 1},
+must not be numbered beyond \code{.Machine$integer.max}. Burn-in that the
+readiness check of automatic fitting adds counts towards \code{burnin}
+in these positions. \code{chains},
+\code{adapt}, \code{burnin}, \code{sample}, \code{thin} and \code{cores},
+and \code{burnin_extend} and \code{sample_extend} of
+\code{autofit_control}, are whole numbers:
+\code{JAGS_fit()} and \code{JAGS_extend()} run a value accepted within a
+small tolerance of a whole number as the nearest whole number, and refuse
+a value below the minimum of its setting, also within that tolerance.}
 
 \item{autofit}{whether the models should be refitted until convergence criteria
-specified in \code{autofit_control}. Defaults to \code{FALSE}.}
+specified in \code{autofit_control}. Automatic fitting stops once every
+diagnostic that can be assessed meets its criterion, or at \code{max_time}
+or \code{max_extend}. Assessability is judged from the draws available at
+each check. Automatic fitting does not extend a fit for diagnostics that
+cannot be assessed then (a mixture component or indicator state that no
+chain has visited, draws that are constant), so a quantity that only more
+draws would reveal is not waited for; every diagnostic that can be assessed
+still extends the fit. A fit in which nothing can be assessed stops after
+its initial sampling (in \code{JAGS_extend()}, after its first extension).
+When automatic fitting stops with diagnostics that cannot be assessed, a
+warning of class \code{BayesTools_autofit_not_assessable} (also
+\code{BayesTools_fit_diagnostic}) names them unless \code{silent = TRUE};
+it is not stored in the fit's \code{warnings} attribute. Check the returned
+fit with \code{\link[=JAGS_check_convergence]{JAGS_check_convergence()}}. Defaults to \code{FALSE}.}
 
 \item{autofit_control}{a list of arguments controlling the autofit function.
 Convergence thresholds and \code{max_time$time} must be finite and non-missing.
@@ -110,7 +162,36 @@ when the automatic fitting function is stopped. The \code{unit} value
 corresponds to the \code{units} argument of \link[base]{difftime}.}
 \item{max_extend}{number of times after which the automatic fitting function is stopped.}
 \item{sample_extend}{number of samples between each convergence check. Defaults to
-\code{1000}.}
+\code{1000}. With \code{"auto"}, each extension is sized from the
+convergence check that failed, which then assesses every selected
+parameter: with \code{n} retained draws per chain and \code{f} the largest
+required growth over the parameters (\code{min_ESS / ESS},
+\code{(error / max_error)^2}, and \code{(SD_error / max_SD_error)^2} for
+the criteria that are set, and at least \code{2} for an R-hat above
+\code{max_Rhat}; diagnostics that are not assessable add nothing), the
+extension is \code{n * (f - 1) * 1.1} draws per chain rounded up to a
+multiple of 100, then at most \code{2 * n} rounded down to a multiple of
+100, then at least 1000 (the minimum wins when \code{2 * n} is smaller),
+and at most the largest multiple of 100 whose sampling iterations
+(draws times \code{thin}) stay within the backend's integer limit.
+With \code{max_time}, it is then at most the draws per chain that the
+time left allows at the rate observed so far (the time on the
+\code{max_time} clock divided by the retained draws per chain run since
+that clock started; in \code{JAGS_fit()} the clock starts before the
+initial run, so the rate includes its adaptation and burn-in), rounded
+down to a multiple of 100; when that is below 100, the fitting stops with
+the \code{max_time} warning. In \code{JAGS_extend()}, the first extension
+is sized from the check of the supplied fit and, with no rate observed
+yet, is not shortened. Without \code{max_time}, each extension of a fit
+that cannot converge multiplies the draws per chain by about 2.1 (a
+failed R-hat) and up to 3 (large ESS or error deficits), up to
+\code{max_extend}. An
+extension, of either kind, whose last draw would have an iteration
+number beyond \code{.Machine$integer.max}, or whose
+\code{(adapt + sample_extend) * thin} adaptation and sampling iterations
+(which the backend counts for a sampler it rebuilds for the extension)
+would exceed it, is not started: the fitting stops with the last fit and
+a warning of its own.}
 \item{restarts}{maximum number of fitting attempts when the model fails
 to initialize; every failed attempt but the last is retried with new
 initial values (\code{restarts = 1} fits once, without a retry). A
@@ -137,14 +218,78 @@ formulas monitor (such as random-effect correlation matrices and their
 Cholesky factors) are derived and not checked by default. The role of
 every fitted coordinate is stored in the \code{convergence_role} column
 of \code{\link[=parameter_coordinates]{parameter_coordinates()}}.}
-\item{allow_not_assessable}{whether undefined diagnostics for requested
-sampled parameters may be ignored. Defaults to \code{FALSE}.}
+\item{burnin_max_Rhat}{the threshold of the readiness check between
+burn-in and sampling. Defaults to \code{"auto"}, which is
+\code{1.7 + 0.9 / chains} (\code{2.15} for two chains, \code{2} for
+three, \code{1.925} for four); a number fixes the threshold, an omitted
+element takes its default, and \code{NULL} turns the check off. The
+check runs, also without \code{autofit}, in the initial fit of
+\code{JAGS_fit()} (afresh in each restart attempt; not in
+\code{JAGS_extend()} or the automatic extensions after sampling) when
+there are at least two chains, the block of the last
+\code{min(burnin_extend, burnin)} draws of burn-in, taken every
+\code{thin} iterations as in sampling, has at least 100 draws, and JAGS
+assigns the model a sampler. The iterations of the block (its draws
+times \code{thin}) run with the monitors on; their draws are checked and
+then dropped. Each
+chain's block is split into halves, and the chains are ready when the
+point estimate of the potential scale reduction factor over the
+half-chains (\code{coda::gelman.diag()}) is at most \code{burnin_max_Rhat}
+for every quantity that the convergence check assesses (the selection of
+\code{monitor} and \code{check_indicators}; a requested state of an
+indicator, such as \code{"mu_indicator (state 3)"}, that the block does
+not visit is not assessable there). A quantity that is constant over the
+half-chains, or not finite in each of them, is not assessable; one that
+is not finite in some half-chains only fails the check. In a model to
+which JAGS assigns no sampler (every node is drawn directly given its
+parents, as in a model without data) the chains cannot disagree, and the
+whole burn-in runs unmonitored, as with the check off. When the chains are not
+ready, a fit with \code{autofit} extends burn-in by blocks of
+\code{burnin_extend} draws (\code{burnin_extend * thin} iterations),
+each checked alone, until they are
+ready, \code{burnin_max_extend} blocks were added, or \code{max_time} is
+exceeded (checked before each block); a fit without \code{autofit} keeps
+its burn-in. Chains that are still not ready start sampling; a warning
+of class \code{BayesTools_burnin_not_converged} (also
+\code{BayesTools_fit_diagnostic}) is issued once that initial sampling
+of the attempt the fit keeps has finished (a restart attempt that is
+discarded warns nothing), before any automatic extension, whatever
+\code{silent} is, and kept in the fit's \code{warnings} attribute. When no monitored node lacks
+observed descendants, a fit whose chains are ready at once has the same
+draws, final states and samplers as with the check off: monitoring changes
+no sampler, but JAGS samples a monitored node without observed
+descendants (such as a predictive quantity) from the chain's random-number
+stream. The check cannot detect chains that are all in the same wrong
+state. The automatic value falls with the number of chains: for chains
+that agree but are autocorrelated, the statistic has the same typical
+value for any number of chains but varies less the more chains are run,
+so a threshold that falls with the number of chains keeps false alarms
+from becoming more frequent with them and keeps part of the sensitivity
+to one deviating chain that a fixed value loses. A slowly mixing fit can
+exceed the threshold although its chains agree, because the statistic
+grows with the autocorrelation of the block's draws; a larger
+\code{thin} then helps when more widely spaced draws are less
+correlated, while more burn-in is the remedy for chains that have not
+yet reached the same region. With \code{burnin} below 100 the check does
+not run, and with \code{burnin} at most \code{burnin_extend} it checks
+the whole burn-in.}
+\item{burnin_extend}{the number of final burn-in draws, taken every
+\code{thin} iterations, that the readiness check assesses, and of each
+extension of burn-in (\code{burnin_extend * thin} iterations); at least
+\code{100}. Defaults to \code{500}.}
+\item{burnin_max_extend}{the largest number of extensions of burn-in, with
+\code{autofit} only. Defaults to \code{10}. An extension after which the
+last retained draw would have an iteration number beyond
+\code{.Machine$integer.max} is not run; the warning then names that
+limit.}
 }}
 
-\item{parallel}{whether the chains should be run in parallel \code{FALSE}}
+\item{parallel}{whether to distribute chains over PSOCK worker processes.
+Defaults to \code{FALSE}, which runs all chains in the calling process.
+Each sampling process uses one JAGS thread.}
 
-\item{cores}{number of cores used for multithreading if \code{parallel = TRUE},
-defaults to \code{chains}}
+\item{cores}{maximum number of workers when \code{parallel = TRUE},
+defaults to \code{chains}.}
 
 \item{silent}{whether the function should proceed silently, defaults to \code{TRUE}}
 
@@ -152,9 +297,7 @@ defaults to \code{chains}}
 integer between \code{-.Machine$integer.max} and \code{.Machine$integer.max}.
 Draws are reproducible for the same \code{seed}, \code{chains}, and R
 random-number generator settings (\code{RNGkind()}), and, with
-\code{parallel = TRUE}, the same \code{cores}. Parallel draws need not equal
-serial draws with the same seed, because the backend passes each chain's
-initial state to its worker in a serialized text form. Initial values are
+\code{parallel = TRUE}, the same \code{cores} and backend versions. Initial values are
 drawn from the priors after \code{set.seed(seed)}, and each chain's JAGS
 random-number seed is drawn from the same seed with
 \code{sample.int(.Machine$integer.max, chains)} (see
@@ -181,7 +324,7 @@ data and a node that the model syntax defines deterministically (\code{<-} or
 block convergence. A
 node that is stochastic (\code{~}) or depends on a stochastic node is
 checked, and its constant draws are not assessable (see
-\code{autofit_control$allow_not_assessable}). A name that repeats a parameter
+\code{allow_not_assessable} in \code{\link[=JAGS_check_convergence]{JAGS_check_convergence()}}). A name that repeats a parameter
 of \code{prior_list} is refused. A parameter that a formula needs monitored,
 such as the scalar SD source of a random-effect block
 (\code{random_sd_source("tau")}), is added automatically and, when
@@ -258,6 +401,136 @@ output. This setting is call-specific and is not retained with the fit;
 supply it again to \code{JAGS_extend()} when needed. Connection failures stop
 automatic fitting retries and preserve the original backend error.}
 
+\item{sampler_gates}{whether the branch parameters of a publication-bias
+mixture prior (a \code{\link[=prior_mixture]{prior_mixture()}} of \code{\link[=prior_none]{prior_none()}}, \code{\link[=prior_PET]{prior_PET()}},
+\code{\link[=prior_PEESE]{prior_PEESE()}}, \code{\link[=prior_weightfunction]{prior_weightfunction()}}, \code{\link[=prior_phacking]{prior_phacking()}}, and
+\code{\link[=prior_bias]{prior_bias()}} branches) are declared to the gated sampler of the
+BayesTools JAGS module: while its branch is not selected, a parameter is
+drawn directly from its prior instead of by slice sampling. A branch whose
+nodes the model uses outside the mixture composition (in
+\code{model_syntax}, another prior, or a formula) is not gated. Defaults to
+\code{FALSE}.}
+
+\item{sampler_blocks}{optional list of character vectors of names of the
+combined prior list (\code{prior_list} and the formula priors). The scalar
+parameters of the priors of one vector are updated jointly by the factor
+slice sampler of the BayesTools JAGS module, which slice-samples along the
+principal directions of their posterior covariance learned during
+adaptation. A block may contain simple continuous scalar priors, treatment
+and independent factor priors, a single weight function, PET and PEESE
+priors, direct random-effect SDs and scalar correlations with simple
+continuous scalar priors, and the allocation SD and Dirichlet allocation
+weights of a random-effect variance allocation; a prior may be in one block
+only. A
+block that expands to fewer than two parameters is not declared and is
+recorded as declined. \code{sampler_blocks} may also be a function of one
+argument, the combined prior list (formula priors under their final names
+and with their attributes), called once by \code{JAGS_fit()}, that returns
+\code{NULL} or such a list. Defaults to \code{NULL}.
+Neither \code{sampler_gates} nor \code{sampler_blocks} changes the model or
+its posterior distribution, only the draws. Invalid declarations stop with
+an error of class \code{BayesTools_sampler_declaration_error}. The
+declarations are stored in \code{attr(fit, "sampler_declarations")}, which
+\code{JAGS_extend()} keeps: a list of the data frames \code{gates},
+\code{blocks} and \code{declined} (one row per declined gate branch or
+block, with its \code{kind}, \code{prior}, \code{branch} or \code{block},
+\code{nodes} and \code{reason}).
+For successful fits with gate declarations, \code{gate_claims} records the
+sampler assignment for each gate when the reported JAGS node can be matched.
+A gate whose assignment status or sampler differs across workers has
+status \code{"mixed"}.
+A density that cannot be calculated (NaN)
+at a point the factor slice sampler evaluates stops the fit with a JAGS
+error, as with the stock samplers.}
+
+\item{runtime_report}{optional function accepting one \code{context} list,
+as for \code{runtime_setup} but with \code{context$phase = "report"}, that
+reads small values of a process, such as sampler counters. It is called in
+every process that ran chains (the calling process of a serial fit, each
+worker of a parallel fit) after every backend run: the initial run, each
+restart attempt, each automatic extension, and each extension of
+\code{JAGS_extend()}. JASP sampling batches share one report for the initial run.
+An error in a JASP progress callback propagates to the caller. If warmup
+has completed, the reporting callback runs before the error propagates.
+The callback must not change
+inference targets or random-number state, must capture only small settings,
+and returns \code{NULL} or a small serializable value. The values of runs
+that do not give the returned fit (failed attempts and failed extensions)
+are dropped; the callback is still called after them, so that
+read-and-clear state starts the next run clean, but not after a worker
+connection failure. The \code{runtime_report_values} attribute of a fit is
+the list of the kept runs of the call, in order, each a list with one
+element per process (\code{NULL} elements kept in place); it is \code{NULL}
+when no process reported a value, and a fit that failed has none. Callback
+warnings and errors are signalled with the process they came from and
+recorded in the fit's \code{warnings} attribute when the run is kept. A
+callback error leaves \code{NULL} for its process; after a warning, the
+value is kept. A failed transport of the report leaves \code{NULL} for every
+process, with one warning. The callback is stored as the
+\code{runtime_report} attribute; \code{JAGS_extend()} reuses it and reports
+only its own runs (the values of the extended fit are not carried over).
+Callback packages must be listed in \code{required_packages}. Passing
+\code{NULL} disables the report.}
+
+\item{sampler_joint}{optional package callback accepting \code{prior_list},
+\code{formula_design} and \code{data}. It receives the combined bound prior list,
+the finalized formula designs and the combined model and formula data,
+once before compilation. Return \code{NULL} to decline, or a list with a
+nonempty \code{markers} list and optional \code{data} list of named finite numeric
+constants that are referenced by the markers. Each marker specifies a fresh
+\code{name}, an ordered \code{arguments} list and one of \code{tag} or \code{distribution}.
+Each argument contains one or more node references
+(bare names or positive integer subscripts or ranges) or finite numeric
+literals. Multiple entries in one argument are combined with \code{c()}.
+References can come from the existing model and data or the callback's
+numeric constants. Marker names are reserved to the declarations.
+A \code{tag} is a registered deterministic JAGS function with a name prefixed
+with \verb{<lowercased-module>_} for a provider listed in \code{jags_modules}. It must
+return a fixed finite value for admissible arguments. Use a dedicated
+function without aliases. The model must reserve that function for tags
+to prevent JAGS from reusing a scientific node. The tag creates an
+unmonitored terminal node with no observed likelihood contribution.
+The BayesTools finite readout functions are reserved for \code{sampler_probabilities}.
+A \code{distribution} must be a normalized point mass at zero for every
+admissible parent value. Its marker is observed at zero.
+Use a distribution name prefixed with
+\verb{d<lowercased-module>_} for a provider listed in \code{jags_modules}, or use
+the BayesTools block marker \code{dbt_block}. Declare BayesTools blocks through
+one of \code{sampler_joint} or \code{sampler_blocks}. Use \code{sampler_gates} for model-verified
+gates, which take precedence over \code{dbt_block} when both mark a node.
+Supply package and module requirements through \code{required_packages}
+and \code{jags_modules}. The
+validated declaration is stored in the \code{joint} entry of
+\code{attr(fit, "sampler_declarations")}. Extensions reuse the compiled model
+text and data.}
+
+\item{sampler_probabilities}{optional character vector of sampled finite
+indicator node names or scalar indexed references in the compiled model.
+\code{fit$sampler_probabilities} gives one entry per requested indicator.
+The recorder can replace an active JAGS 5 \code{base::Finite} update for a
+full-rank scalar \code{dbern} or \code{dcat} with fixed integer support starting at
+0 or 1, respectively. It preserves competing sampler assignments. Its
+entry is an \code{mcmc.list} with one row per retained draw in the same chain
+and iteration order as the model draws. The columns \code{p[k]} and
+\code{log_p[k]} are conditional probabilities and log probabilities at the
+indicator update in that iteration for support label \code{k}. The columns
+\code{selected} and \code{lower} give the sampled label and the lowest support
+label. Compiled aliases of one node return the same trace. An entry is
+\code{NULL} when no recorder was assigned to that node. A probability trace
+requires the same availability and support labels
+on every worker.
+Extensions append the corresponding rows. By default no probabilities
+are recorded. An incomplete or incompatible recording raises a
+\code{BayesTools_sampler_probabilities_error} backend condition.}
+
+\item{sampler_nested_weights}{logical. Share physical weight coordinates for eligible
+nested cumulative one-sided weights in a publication-bias mixture.
+The scientific priors and public weights are preserved. Unsupported pairs
+and mixtures whose private weight nodes are explicitly used or monitored
+keep their ordinary parameterization. The \code{nested_weights} entry in
+\code{attr(fit, "sampler_declarations")} records the two branch indices when
+sharing was used or the reason it was declined. Defaults to \code{FALSE}.}
+
 \item{...}{additional hidden arguments}
 
 \item{fit}{a 'BayesTools_fit' object (created by \code{JAGS_fit()} function) to be
@@ -266,29 +539,77 @@ extended. A derived-draw view signals
 \code{BayesTools_sampling_unavailable} and
 \code{BayesTools_draws_view_unavailable}, before runtime arguments are forced;
 extend its \code{original_fit} and regenerate it with \code{\link[=JAGS_with_draws]{JAGS_with_draws()}}.
-Fits without the parameter map and fit contract of this version
-of BayesTools (such as fits created by BayesTools 0.3.0) must be refitted:
-they stop with an error of class \code{BayesTools_refit_required} (see
-\code{\link[=JAGS_validate_fit_contract]{JAGS_validate_fit_contract()}}).}
+Fits created by BayesTools 0.4.0 or earlier (runjags fits) and fits
+without the parameter map and fit contract of this version of BayesTools
+must be refitted: they stop with an error of class
+\code{BayesTools_refit_required} (see \code{\link[=JAGS_validate_fit_contract]{JAGS_validate_fit_contract()}}).
+Fitting and extending stop with an error of class
+\code{BayesTools_numeric_locale} in a session whose numeric locale does not
+use a point as the decimal mark (R's default is the \code{"C"} locale):
+JAGS would read the numeric constants of the model only up to the decimal
+point.}
 }
 \value{
-\code{JAGS_fit} returns an object of class 'runjags' and 'BayesTools_fit'.
-\code{JAGS_extend} continues the backend random-number generator state of the
-existing chains; it does not reseed them.
-Stored parameter and RNG states initialize reconstruction; recompilation can
-reset sampler tuning and follows runjags' adaptation policy. The model is
-always recompiled from these stored states, never continued from a compiled
-model left in the session, so extending the same object twice, or a saved and
-reloaded copy of it, gives identical draws. Neither function keeps runjags'
-compiled rjags model (\code{method.options$rjags}) in the returned object;
-\code{runjags::extend.jags()} recompiles a model without it, as after
-reloading.
+A successful fit is a \code{BayesTools_fit}. It contains the sampled
+chains, model and data used for compilation, monitored nodes, and final
+per-chain parameter and RNG states. Extract the chains with
+\code{coda::as.mcmc.list(fit)}. The sampler table \code{fit$samplers} is from
+the most recent successful backend run. For parallel fits it is the first
+worker's table. If worker assignments differ, \code{fit$samplers_by_worker}
+gives each worker's \code{chains} and \code{samplers}. A failed initial fit returns its error
+condition.
+
+\code{JAGS_extend()} rebuilds the sampler from the stored states, adapts
+it for \code{adapt * thin} iterations when needed, then appends draws
+without further burn-in. A saved and reloaded fit extends from the same state.
+Its extensions continue, as automatic fitting in \code{JAGS_fit()}, until
+every diagnostic that can be assessed meets the criteria of
+\code{autofit_control} after an extension, or until \code{max_time} or
+\code{max_extend} stops them. Within one call, automatic extensions
+continue the serial sampler. JASP fits
+also keep parallel worker samplers through progress updates and automatic
+extensions. Other parallel fits rebuild at each extension. The returned fit stores
+ordinary R data and can be serialized with \code{saveRDS()}.
+
+The \code{adaptation} attribute of a fit records the adaptation settings
+in draws at the fit's thinning (the backend adapts for \code{adapt * thin}
+iterations where a sampler adapts): \code{initial}, the \code{adapt} of
+\code{JAGS_fit()}, and \code{extensions}, a data frame with one row
+per backend extension (automatic extensions of \code{JAGS_fit()} and the
+extensions of \code{JAGS_extend()}) giving the \code{adapt} passed to the
+backend and whether the backend \code{rebuilt} the sampler, the only case in
+which it adapts. Warnings of the backend that adaptation was incomplete
+(class \code{BayesTools_adaptation_incomplete}, also
+\code{BayesTools_fit_diagnostic}) are issued and also kept in the fit's
+\code{warnings} attribute.
+
+The \code{burnin_check} attribute of a fit records the readiness check
+between burn-in and sampling (see \code{burnin_max_Rhat} in
+\code{autofit_control}); it is \code{NULL} when the check did not run. It
+runs in the initial fit of \code{JAGS_fit()} only, afresh in each restart
+attempt, and not in \code{JAGS_extend()}, the automatic extensions after
+sampling, or a model without samplers. The record holds
+\code{burnin_max_Rhat} (the threshold used, a number also when it was
+\code{"auto"}), \code{block} (the draws of the checked end of the
+requested burn-in), \code{burnin_extend}, \code{thin} (the thinning of the
+checked draws), \code{blocks} (one row per checked block, with its
+\code{draws} and its largest value \code{Rhat} and \code{parameter}),
+\code{extension} (the draws added to burn-in),
+\code{status} (\code{"ready"}, \code{"not_ready"}, or
+\code{"not_assessable"} when no quantity could be assessed, which makes no
+claim of readiness and extends nothing), \code{stop_reason}
+(\code{"ready"}, \code{"max_extend"}, \code{"max_time"},
+\code{"iteration_limit"}, \code{"no_autofit"}, or \code{"not_assessable"}),
+and \code{failing} (the
+quantities of the last block above the threshold, with their values). Its
+counts are draws at the fit's thinning, as are \code{fit$sample} and
+\code{fit$burnin}, the burn-in that was run; each draw stands for
+\code{thin} iterations, which the iteration numbers of the draws and of
+\code{sampler_probabilities} count.
 }
 \description{
-A wrapper around
-\link[runjags]{run.jags}  that simplifies fitting 'JAGS' models
-with usage with pre-specified model part of the 'JAGS' syntax, data and list
-of prior distributions.
+Compiles JAGS model syntax, data, formulas and priors into
+a model and samples it using \pkg{rjags}.
 }
 \examples{
 \dontrun{

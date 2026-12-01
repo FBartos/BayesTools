@@ -72,8 +72,8 @@ N01 <- prior("normal", list(0, 1))
   if(!monitor_gamma) values <- values[, !startsWith(colnames(values), "prior_par_eta_"), drop = FALSE]
   fit <- structure(
     list(mcmc = coda::mcmc.list(coda::mcmc(values)), sample = n,
-         summary.pars = list(mutate = NULL), monitor = colnames(values)),
-    class = c("runjags", "BayesTools_fit", "list")
+         monitor = colnames(values)),
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list")     <- bound
   attr(fit, "formula_design") <- list(mu = info$formula_design)
@@ -342,6 +342,24 @@ test_that("spike-and-slab and mixture totals refuse point tests of the null with
   expect_error(.ordered_hypothesis_bf(expression_total, "f{total} = 0"), "parameter expression",
                class = "BayesTools_hypothesis_target")
   expect_true(is.finite(.ordered_hypothesis_bf(expression_total, "f[share: mid] > 0.5")$BF))
+})
+
+test_that("indicator traces of a spike-and-slab total use the total's indicator", {
+
+  n <- 200L
+  spike <- prior_spike_and_slab(N01, prior("point", list(.5)))
+  included <- as.numeric(seq_len(n) <= 75L)
+  fit <- .ordered_hypothesis_single(total = spike, n = n, modify = function(sources){
+    sources[, "mu_f_ordered_total_indicator"] <- included
+    sources[, "mu_f_ordered_total_variable"]  <- stats::rnorm(n, .8, .5)
+    sources[, "mu_f_ordered_total"] <- included * sources[, "mu_f_ordered_total_variable"]
+    sources
+  })
+  trace <- function(statistic) ggplot2::ggplot_build(JAGS_diagnostics_trace(
+    fit, "mu_f", plot_type = "ggplot", statistic = statistic, batch_size = 50))$data[[1L]]$y
+  expect_equal(trace("inclusion"), c(1, .5, 0, 0))
+  expect_equal(trace("component"), c(1, .5, 0, 0))
+  expect_equal(trace("switching"), c(0, 1/49, 0, 0))
 })
 
 test_that("shares under a spike-and-slab total follow the prior outside the inclusion event", {
@@ -687,8 +705,8 @@ test_that("ordered totals with several bounded alternatives are tested within ea
   columns <- do.call(cbind, columns[!vapply(columns, is.null, logical(1))])
   fit <- structure(
     list(mcmc = coda::mcmc.list(coda::mcmc(columns)), sample = length(values),
-         summary.pars = list(mutate = NULL), monitor = colnames(columns)),
-    class = c("runjags", "BayesTools_fit", "list")
+         monitor = colnames(columns)),
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list")     <- info$prior_list
   attr(fit, "formula_design") <- list(mu = info$formula_design)
@@ -968,9 +986,9 @@ test_that("the levels of an ordered term are reflected at the bounds of its tota
     g = prior_factor("uniform", list(1, 2), contrast = "treatment")))
   columns <- cbind(mu_intercept = stats::rnorm(n), `mu_g[1]` = stats::runif(n, 1, 2), `mu_g[2]` = stats::runif(n, 1, 2))
   fit <- structure(
-    list(mcmc = coda::mcmc.list(coda::mcmc(columns)), sample = n, summary.pars = list(mutate = NULL),
+    list(mcmc = coda::mcmc.list(coda::mcmc(columns)), sample = n,
          monitor = colnames(columns)),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list")     <- info$prior_list
   attr(fit, "formula_design") <- list(mu = info$formula_design)
@@ -1027,9 +1045,9 @@ test_that("the levels of a spike-and-slab factor are reflected at the bounds of 
                    `mu_g[2]` = variable[, 2] * indicator, mu_g_indicator = indicator, mu_g_inclusion = .5,
                    `mu_g_variable[1]` = variable[, 1], `mu_g_variable[2]` = variable[, 2])
   fit <- structure(
-    list(mcmc = coda::mcmc.list(coda::mcmc(columns)), sample = n, summary.pars = list(mutate = NULL),
+    list(mcmc = coda::mcmc.list(coda::mcmc(columns)), sample = n,
          monitor = colnames(columns)),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list")     <- info$prior_list
   attr(fit, "formula_design") <- list(mu = info$formula_design)

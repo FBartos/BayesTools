@@ -137,7 +137,8 @@ test_that("JAGS_fit_contract_schema describes the contract that the validator en
     fixed = TRUE
   )
 
-  # a stale version of a component is refused for that component only
+  # The fitted-map version is required for every contract read. Other
+  # component versions are checked when the caller requests them.
   for(i in seq_along(versions)){
     stale <- fit
     attr(stale, "fit_contract")[[versions[i]]] <- 0L
@@ -146,10 +147,14 @@ test_that("JAGS_fit_contract_schema describes the contract that the validator en
       error = identity
     )
     expect_s3_class(refused, "BayesTools_refit_required")
-    expect_identical(
-      JAGS_validate_fit_contract(stale, requires = components[-i]),
-      JAGS_fit_contract(stale)
-    )
+    if (components[i] == "parameter_map") {
+      message <- sprintf("Saved version: 0. Supported version: %d.", contract$parameter_map_version)
+      expect_error(JAGS_fit_contract(stale), message, fixed = TRUE, class = "BayesTools_refit_required")
+      expect_error(JAGS_validate_fit_contract(stale, requires = components[-i]),
+                   message, fixed = TRUE, class = "BayesTools_refit_required")
+    } else {
+      expect_identical(JAGS_validate_fit_contract(stale, requires = components[-i]), JAGS_fit_contract(stale))
+    }
   }
 
   # and the contract object itself needs every described field as an integer
@@ -188,8 +193,9 @@ test_that("parameter_catalog_schema describes the tables of parameter_catalog()"
   )
 
   schema <- parameter_catalog_schema()
-  expect_identical(names(schema), c("schema_version", "quantities", "aliases"))
-  for(table in c("quantities", "aliases")){
+  expect_identical(names(schema), c("schema_version", "predictor_scale", "quantities", "aliases", "relationships"))
+  expect_identical(schema$predictor_scale, c("original", "fitted"))
+  for(table in c("quantities", "aliases", "relationships")){
     expect_identical(names(schema[[table]]), c("field", "type", "description"), info = table)
     expect_identical(anyDuplicated(schema[[table]]$field), 0L, info = table)
     expect_true(all(nzchar(schema[[table]]$description)), info = table)
@@ -206,6 +212,7 @@ test_that("parameter_catalog_schema describes the tables of parameter_catalog()"
     expect_identical(schema$schema_version, parameter_map(fit)$schema_version, info = name)
     expect_identical(schema$quantities$field, names(catalog$quantities), info = name)
     expect_identical(schema$aliases$field, names(catalog$aliases), info = name)
+    expect_identical(schema$relationships$field, names(catalog$relationships), info = name)
 
     # and their declared types, also for the columns that hold only NA or lists
     expect_identical(.schema_type_problems(schema$quantities, catalog$quantities), character(), info = name)

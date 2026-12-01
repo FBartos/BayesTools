@@ -337,6 +337,9 @@
 # expression-valued parameter).
 .bt_prior_has_expression <- function(prior){
 
+  if(is.prior.spike_and_slab(prior) && .bt_prior_has_expression(.get_spike_and_slab_inclusion(prior))){
+    return(TRUE)
+  }
   if(is.prior.ordered(prior)){
     return(.bt_prior_has_expression(prior[["total"]]))
   }
@@ -358,12 +361,16 @@
   return(prior)
 }
 
-#' @title Reports whether x is a a prior object
+#' @title Reports whether x is a prior object
 #'
-#' @description Reports whether x is a a prior object. Note that
-#' point priors inherit the prior.simple property
+#' @description Reports whether x is a prior object. Point priors inherit the
+#' prior.simple property. `is.prior.regularized()` identifies a regularization
+#' group declaration. `is.prior.regularized_term()` identifies a coefficient
+#' prior carrying its group's shrinkage model. Fixed-scale ridge and lasso
+#' coefficients represented by ordinary normal and Laplace priors retain
+#' their ordinary prior types.
 #'
-#' @param x an object of test
+#' @param x An object to test.
 #'
 #' @examples
 #' # create some prior distributions
@@ -401,6 +408,8 @@
 #' @export is.prior.ordered
 #' @export is.prior.spike_and_slab
 #' @export is.prior.mixture
+#' @export is.prior.regularized
+#' @export is.prior.regularized_term
 #' @name is.prior
 NULL
 
@@ -489,6 +498,14 @@ is.prior.meandif         <- function(x){
 is.prior.mixture         <- function(x){
   inherits(x, "prior.mixture")
 }
+#' @rdname is.prior
+is.prior.regularized      <- function(x){
+  inherits(x, "prior.regularized")
+}
+#' @rdname is.prior
+is.prior.regularized_term <- function(x){
+  inherits(x, "prior.regularized_term")
+}
 
 .validate_centered_factor_prior <- function(prior, name = "prior"){
 
@@ -505,6 +522,8 @@ is.prior.mixture         <- function(x){
   if(!is.prior.orthonormal(prior) && !is.prior.meandif(prior)){
     return(invisible(TRUE))
   }
+  # Every regularized factor kernel is centered at zero by construction.
+  if(is.prior.regularized_term(prior)) return(invisible(TRUE))
 
   center_name <- switch(
     prior[["distribution"]],
@@ -620,10 +639,13 @@ is.prior.mixture         <- function(x){
   fail()
 }
 
-.check_prior <- function(prior, name = "prior", allow_expressions = FALSE){
+.check_prior <- function(prior, name = "prior", allow_expressions = FALSE, allow_regularized = FALSE){
 
   if(!is.prior(prior))
     stop(paste0("The '", name, "' argument must be a valid prior object."), call. = FALSE)
+
+  if(is.prior.regularized(prior) && !allow_regularized)
+    stop("Place the regularization group in the named 'prior_list' of a formula.", call. = FALSE)
 
   if(!allow_expressions && .is_prior_expression(prior))
     stop(paste0("The '", name, "' argument must not contain parameter expressions."), call. = FALSE)
@@ -705,6 +727,63 @@ is.prior.mixture         <- function(x){
     stop(paste0("The '", name, "' must be finite."), call. = FALSE)
 
   return()
+}
+# The prior weights of one mixture are odds. Constructors and the analytic
+# probability routes (which work on the log scale) accept any positive finite
+# weights. Where a component is drawn from the weights (R's sample() and
+# sample.int() in rng(), the initial values and the prior replays) or the
+# weights are emitted for JAGS's dcat() to draw from, they are normalized by
+# their sum: accumulated in double precision in component order by sample()
+# and JAGS, and by R's sum() (in extended precision where the platform has it)
+# in the factor-mixture prior draws. A sum that overflows turns every
+# probability into zero, and one component is always drawn; JAGS draws from a
+# subnormal sum with the wrong proportions (it scales the sum by a uniform
+# draw). Such weights are refused there rather than rescaled: a common factor
+# keeps the odds, and rescaling here would set small positive weights to zero.
+# A component whose share of a normal sum underflows to zero is admitted; it is
+# simply never drawn from the prior. A single component is always drawn,
+# whatever its weight.
+.check_mixture_prior_weights <- function(prior_weights){
+
+  if(!is.numeric(prior_weights) || length(prior_weights) < 2L){
+    return(invisible(TRUE))
+  }
+  prior_weights <- as.double(prior_weights)
+  total <- 0
+  for(weight in prior_weights){
+    total <- total + weight
+  }
+
+  weights_text <- paste0("The mixture 'prior_weights' (",
+                         paste(vapply(prior_weights, format, character(1), digits = 3), collapse = ", "),
+                         ") cannot be normalized: ")
+  common_factor <- paste("Rescale all 'prior_weights' by a common factor that makes their sum",
+                         "representable; the prior odds stay the same.")
+  if(!is.finite(total) || !is.finite(sum(prior_weights))){
+    .mixture_prior_weights_stop(
+      paste0(weights_text, "their sum overflows in double precision. ", common_factor),
+      prior_weights, Inf)
+  }
+  if(total < .Machine$double.xmin){
+    .mixture_prior_weights_stop(
+      paste0(weights_text, "their sum (", format(total, digits = 17),
+             ") is too small to be represented at full double precision. ", common_factor),
+      prior_weights, total)
+  }
+
+  invisible(TRUE)
+}
+.mixture_prior_weights_stop <- function(message, prior_weights, total){
+
+  stop(structure(
+    list(
+      message       = message,
+      call          = NULL,
+      prior_weights = prior_weights,
+      total         = total
+    ),
+    class = c("BayesTools_mixture_weights_unnormalizable", "BayesTools_prior_input", "error", "condition")
+  ))
 }
 .check_prior_list_unique_names <- function(prior_list, name = "prior_list"){
 

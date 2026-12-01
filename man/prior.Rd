@@ -22,6 +22,9 @@ possible options are
 \code{location} parameter.}
 \item{\code{"normal"}}{for a normal distribution characterized
 by a \code{mean} and \code{sd} parameters.}
+\item{\code{"laplace"}}{for a double exponential distribution with
+\code{location} and positive \code{scale}. Its standard deviation is
+\code{sqrt(2) * scale}.}
 \item{\code{"lognormal"}}{for a lognormal distribution characterized
 by a \code{meanlog} and \code{sdlog} parameters.}
 \item{\code{"cauchy"}}{for a Cauchy distribution characterized
@@ -79,7 +82,11 @@ The truncation is automatically set to the bounds of the support.}
 The value is passed into the model fitting function, which creates models
 corresponding to all combinations of prior distributions for each of
 the model parameters and sets the model priors odds to the product
-of its prior distributions.}
+of its prior distributions. A \code{prior_mixture()} whose weights
+cannot be normalized in double precision (their sum overflows or is below
+\code{.Machine$double.xmin}) is refused when it is sampled or fitted;
+rescaling all of its weights by a common factor that makes their sum
+representable keeps the odds.}
 }
 \value{
 \code{prior} and \code{prior_none} return an object of class 'prior'.

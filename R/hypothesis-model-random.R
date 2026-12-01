@@ -124,7 +124,7 @@
     request   <- attached[["request"]]
   }
 
-  out <- hypothesis_BF.default(
+  out <- .hypothesis_BF_draws(
     posterior      = posterior,
     hypothesis     = hypothesis,
     parameter      = parameter,
@@ -206,11 +206,12 @@
   }
   parameter <- plan[["parameter"]]
   points    <- unique(values)
+  labels    <- vapply(points, .hypothesis_number_label, character(1))
   point     <- .hypothesis_model_plan_random_sd_points(
     plan            = plan,
     hypothesis      = hypothesis_rewrite(
       hypothesis_parse(sprintf(
-        "theta = %.17g vs theta != %.17g", points, points
+        "theta = %s vs theta != %s", labels, labels
       )),
       c(theta = parameter)
     ),
@@ -222,7 +223,7 @@
     seed            = seed,
     method          = method,
     density_control = density_control,
-    columns         = "default"
+    columns         = columns
   )
   unit_log_ordinate <- vapply(points, function(value) {
     prior_density_ordinate(
@@ -246,7 +247,7 @@
     )
   )
 
-  out <- hypothesis_BF.default(
+  out <- .hypothesis_BF_draws(
     posterior      = posterior,
     hypothesis     = hypothesis,
     parameter      = parameter,
@@ -257,6 +258,14 @@
     density_method = "precomputed"
   )
   point_index <- match(values, points)
+  # Replace the synthetic unit-part ordinates with the SD-based ordinates
+  # already converted to the variance scale by the point evaluator.
+  for(column in intersect(c("prior_density", "posterior_density"), names(out))){
+    out[[column]] <- point[[column]][point_index]
+  }
+  if("method" %in% names(out)){
+    out[["method"]] <- paste("transitive", point[["method"]][point_index])
+  }
   point_log_BF <- attr(point, "raw_log_BF", exact = TRUE)[point_index]
   point_left  <- vapply(hypothesis[["statements"]], function(statement) {
     identical(statement[["left"]][["type"]], "point")
@@ -323,6 +332,9 @@
 
     sides <- vapply(c("left", "right"), function(side_name) {
       side <- statement[[side_name]]
+      if(identical(side[["type"]], "unconstrained")){
+        return("unconstrained")
+      }
       operator <- switch(
         side[["type"]],
         point     = "=",
@@ -330,7 +342,7 @@
         stop("Internal error: expected a point statement on a variance.",
              call. = FALSE)
       )
-      paste("theta", operator, sprintf("%.17g", sqrt(side[["value"]])))
+      paste("theta", operator, .hypothesis_number_label(sqrt(side[["value"]])))
     }, character(1))
     if (isTRUE(statement[["explicit"]])) {
       paste(sides[[1L]], "vs", sides[[2L]])
@@ -352,12 +364,13 @@
 .hypothesis_model_plan_sd_restore <- function(out, hypothesis) {
 
   values <- vapply(hypothesis[["statements"]], function(statement) {
-    statement[["left"]][["value"]]
+    side <- if(identical(statement[["left"]][["type"]], "point")) "left" else "right"
+    statement[[side]][["value"]]
   }, numeric(1))
   if (nrow(out) != length(values)) {
     stop("Internal error: variance point rows are misaligned.", call. = FALSE)
   }
-  for (column in intersect(c("prior", "posterior"), names(out))) {
+  for (column in intersect(c("prior_density", "posterior_density"), names(out))) {
     out[[column]] <- out[[column]] / (2 * sqrt(values))
   }
   diagnostics <- attr(out, "numerical_diagnostics", exact = TRUE)
@@ -401,7 +414,7 @@
     selected[["spec"]][["label"]]
   )
 
-  out <- hypothesis_BF.default(
+  out <- .hypothesis_BF_draws(
     posterior      = as.numeric(posterior),
     prior          = prior_values[prior_defined],
     hypothesis     = hypothesis,
@@ -460,8 +473,9 @@
     plan[["refusal"]] <- .hypothesis_model_plan_fixed_refusal(label)
     return(plan)
   }
-  if (identical(plan[["selected"]][["entry"]][["source"]], "ordered")) {
-    plan[["refusal"]] <- .hypothesis_model_plan_ordered_refusal(plan, provider, selected)
+  source <- plan[["selected"]][["entry"]][["source"]]
+  if (isTRUE(.hypothesis_model_formula_marginal(source))) {
+    plan[["refusal"]] <- .hypothesis_model_plan_formula_marginal_refusal(plan, provider, selected)
     if (!is.null(plan[["refusal"]])) {
       return(plan)
     }
@@ -471,18 +485,34 @@
     paste("random_samples", parameter, plan[["transform_scaled"]],
           plan[["conditional"]], sep = "\r"),
     function() {
-      provider[["random"]][["mixed_posterior"]](
-        parameter        = parameter,
-        transform_scaled = plan[["transform_scaled"]],
-        conditional               = plan[["conditional"]],
-        selected                  = selected
+      tryCatch(
+        {
+          sample <- provider[["random"]][["mixed_posterior"]](
+            parameter        = parameter,
+            transform_scaled = plan[["transform_scaled"]],
+            conditional      = plan[["conditional"]],
+            selected         = selected
+          )
+          .hypothesis_model_measure_check(sample[[parameter]], "prior_density")
+          sample
+        },
+        BayesTools_formula_measure_unavailable = identity,
+        BayesTools_R2_density_unavailable = identity,
+        BayesTools_no_defined_posterior_draws = identity
       )
     }
   )
+  if (inherits(samples, "condition")) {
+    # Cache this target's unavailable prior law or empty posterior as we
+    # cache a supported marginal. Point and region plans share that result.
+    plan[["refusal"]] <- .hypothesis_model_refusal_from_condition(samples)
+    return(plan)
+  }
   prior_density <- posterior_metadata(samples[[parameter]], "prior_density")
-  ordered <- identical(plan[["selected"]][["entry"]][["source"]], "ordered")
-  noun    <- if (ordered) "ordered quantity" else "random-effect quantity"
-  nouns   <- if (ordered) "ordered quantities" else "random-effect quantities"
+  ordered <- identical(source, "ordered")
+  R2      <- identical(source, "BayesTools::r2_budget")
+  noun    <- if (R2) "R-squared budget quantity" else if (ordered) "ordered quantity" else "random-effect quantity"
+  nouns   <- if (R2) "R-squared budget quantities" else if (ordered) "ordered quantities" else "random-effect quantities"
   plan[["draws"]]         <- list(samples = samples, posterior = samples[[parameter]])
   plan[["prior_density"]] <- prior_density
   # Region probabilities need a prior density with deterministic provenance;
@@ -541,10 +571,30 @@
     provider[["random"]][["zero_boundary"]](selected)
   }
   zero_alternative <- zero_boundary[["alternative"]]
+  point_mass_advice <- provider[["random_point_mass_advice"]]
+  # the atom of an R-squared share at one (its term is the only open term) is
+  # not an inclusion event: only region hypotheses test it; the atom at zero
+  # of a gated coefficient or of a budget total is the exclusion of its term
+  # (the null of its budget), whose evidence is its inclusion Bayes factor
+  # (the conditional route has no exact ordinate at zero)
+  R2_type <- if (R2) selected[["entry"]][["selection"]][["quantities"]][["extraction_key"]][[1L]][["type"]]
+  if (R2 && identical(R2_type, "R2_share")) {
+    # the qualified label names the share in every fit
+    point_mass_advice <- paste0(
+      "Test the atom at one (the term is the only open term) with the region hypothesis '", label,
+      " >= 1', whose Bayes factor is the posterior to prior odds of the atom."
+    )
+  } else if (R2) {
+    point_mass_advice <- paste0(
+      "The point mass at zero is the exclusion of the term (or the null of the budget): its evidence is the ",
+      "inclusion Bayes factor of runjags_inference_table(), which a region hypothesis excluding zero ",
+      "(e.g., 'R2{total} > 0' for a budget named R2) also gives for a budget total."
+    )
+  }
   point_mass_reason <- paste0(
     "Point-null Bayes factors at %s are unavailable for ", noun,
     " '%s' because its prior has a point mass at %s. ",
-    gsub("%", "%%", provider[["random_point_mass_advice"]], fixed = TRUE)
+    gsub("%", "%%", point_mass_advice, fixed = TRUE)
   )
   plan[["targets"]] <- lapply(seq_len(nrow(refs)), function(i) {
     value  <- refs[["value"]][[i]]
@@ -555,12 +605,33 @@
       prior_ordinate_status(prior_density, value, labels = label_value)[["condition"]],
       "BayesTools_point_mass_at_null"
     )
+    # a bounded R-squared quantity (a share, a total, an inclusion rate) at a
+    # bound that is no atom: the posterior density of the draws has no exact
+    # ordinate on the boundary of the support
+    support <- plan[["support"]]
+    R2_boundary <- R2 && length(support) == 2L &&
+      (value <= support[[1L]] || value >= support[[2L]]) && !identical(
+        prior_ordinate_status(prior_density, value, labels = label_value)[["condition"]],
+        "BayesTools_point_mass_at_null"
+      )
     target <- .hypothesis_model_plan_target(
       value         = value,
       label         = label_value,
       prior_density = prior_density,
       atoms         = posterior_metadata(samples[[parameter]], "atoms"),
-      refusal       = if (!is.null(zero_boundary) && value == 0 && !point_mass) {
+      refusal       = if (R2_boundary) {
+        c(
+          .hypothesis_model_refusal(
+            paste0(
+              "Point-null Bayes factors are unavailable for ", noun, " '", label, "' at ",
+              format(value, digits = 15L, trim = TRUE), " because the value is a bound of its support, ",
+              "where the posterior density of the draws has no exact ordinate. Use a region or directional hypothesis."
+            ),
+            "target"
+          ),
+          list(value_specific = TRUE)
+        )
+      } else if (!is.null(zero_boundary) && value == 0 && !point_mass) {
         c(
           .hypothesis_model_refusal(
             paste0(
@@ -603,16 +674,37 @@
 # predictors a total is tested only when the scale transformation leaves the
 # coefficients of its term unchanged (a share is a unitless fraction of the
 # total and is the same on both scales). NULL when the quantity is tested.
-.hypothesis_model_plan_ordered_refusal <- function(plan, provider, selected) {
+.hypothesis_model_plan_formula_marginal_refusal <- function(plan, provider, selected) {
 
   fit        <- provider[["fit"]]
   quantity   <- selected[["entry"]][["selection"]][["quantities"]]
   key        <- quantity[["extraction_key"]][[1L]]
-  if (identical(key[["type"]], "ordered_allocation")) {
+  if (key[["type"]] %in% c("ordered_allocation", "R2_share")) {
     return(NULL)
   }
   prior_list <- attr(fit, "prior_list", exact = TRUE)
+  # a coefficient (or factor level) of an R-squared budget term tested on its
+  # catalog law: on the original scale of the predictors when the scale
+  # transformation multiplies it by a constant (its law and draws are
+  # rescaled, with the atom of a gate at zero), refused when the original
+  # coefficient combines several fitted coefficients of the budget
+  R2_term <- .bt_R2_term_owner(prior_list, key[["dependencies"]])
+  if (!is.null(R2_term) && isTRUE(plan[["transform_scaled"]]) &&
+      is.null(.bt_R2_original_scale_factor(fit, prior_list[[R2_term]][["parameter"]], key[["dependencies"]]))) {
+    return(.hypothesis_model_refusal(
+      paste0(
+        "The original-scale coefficient '", selected[["spec"]][["label"]], "' combines several fitted ",
+        "coefficients of an R-squared budget, which are dependent: its prior law is unavailable. ",
+        "Test it with 'transform_scaled = FALSE'."
+      ),
+      "target"
+    ))
+  }
   owner      <- .bt_ordered_quantity_owner(quantity, prior_list)
+  # the total of an R-squared budget has its own Beta prior in the model
+  if (is.null(owner)) {
+    return(NULL)
+  }
   total      <- prior_list[[owner]][["total"]]
   label      <- selected[["spec"]][["label"]]
   if (is.prior.point(total) && !.is_prior_expression(total)) {
@@ -736,7 +828,11 @@
     return(refused_cause(
       paste0(
         "Conditional ",
-        if (identical(plan[["selected"]][["entry"]][["source"]], "ordered")) "ordered" else "random-effect",
+        if (identical(plan[["selected"]][["entry"]][["source"]], "BayesTools::r2_budget")) {
+          "R-squared budget"
+        } else if (identical(plan[["selected"]][["entry"]][["source"]], "ordered")) {
+          "ordered"
+        } else "random-effect",
         " hypotheses support 'density_method = \"KDE\"' only."
       ),
       "conditional_random"

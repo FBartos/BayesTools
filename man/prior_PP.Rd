@@ -28,6 +28,9 @@ possible options are
 \code{location} parameter.}
 \item{\code{"normal"}}{for a normal distribution characterized
 by a \code{mean} and \code{sd} parameters.}
+\item{\code{"laplace"}}{for a double exponential distribution with
+\code{location} and positive \code{scale}. Its standard deviation is
+\code{sqrt(2) * scale}.}
 \item{\code{"lognormal"}}{for a lognormal distribution characterized
 by a \code{meanlog} and \code{sdlog} parameters.}
 \item{\code{"cauchy"}}{for a Cauchy distribution characterized
@@ -78,14 +81,18 @@ and plot methods show one beta marginal per simplex coordinate.}
 
 \item{truncation}{list with two elements, \code{lower} and
 \code{upper}, that define the lower and upper truncation of the
-distribution. Defaults to \code{list(lower = -Inf, upper = Inf)}.
+distribution. Defaults to \code{list(lower = 0, upper = Inf)}.
 The truncation is automatically set to the bounds of the support.}
 
 \item{prior_weights}{prior odds associated with a given distribution.
 The value is passed into the model fitting function, which creates models
 corresponding to all combinations of prior distributions for each of
 the model parameters and sets the model priors odds to the product
-of its prior distributions.}
+of its prior distributions. A \code{prior_mixture()} whose weights
+cannot be normalized in double precision (their sum overflows or is below
+\code{.Machine$double.xmin}) is refused when it is sampled or fitted;
+rescaling all of its weights by a common factor that makes their sum
+representable keeps the odds.}
 }
 \value{
 \code{prior_PET} and \code{prior_PEESE} return an object of class 'prior'.

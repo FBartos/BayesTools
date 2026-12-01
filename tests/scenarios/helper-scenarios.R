@@ -206,6 +206,31 @@ scenario_start <- function(name, regenerate = NULL, refit = NULL, update = NULL,
 }
 
 
+# Include the Stan source in the fitted-model cache key. Read lines so that
+# identical programs get the same key in Windows and Unix checkouts.
+scenario_stan_version <- function(file) {
+
+  source <- readLines(file.path(.scenario_config()$root, "stan", file), warn = FALSE)
+  strtoi(substr(digest::digest(source, algo = "sha256"), 1L, 7L), base = 16L) + 1L
+}
+
+
+# Several fits can use the same Stan program with different design matrices.
+scenario_stan_model <- local({
+
+  compiled <- new.env(parent = emptyenv())
+  function(file) {
+
+    key <- paste(file, scenario_stan_version(file))
+    if (is.null(compiled[[key]])) {
+      path <- file.path(.scenario_config()$root, "stan", file)
+      compiled[[key]] <- rstan::stan_model(file = path, auto_write = FALSE)
+    }
+    compiled[[key]]
+  }
+})
+
+
 .scenario_fit_paths <- function(name) {
 
   config <- .scenario_config()
@@ -1582,6 +1607,10 @@ scenario_text <- function(name, code) {
       testthat::succeed()
     } else {
       .scenario_write_lines(output, candidate)
+      if (config[["direct"]] && is.null(.scenario_snapshot_context())) {
+        message("Changed scenario table saved for review: ", candidate)
+        return(invisible(value))
+      }
       testthat::expect_equal(
         output,
         expected,
@@ -1732,11 +1761,15 @@ scenario_plot <- function(name, code) {
       testthat::succeed()
     } else {
       .scenario_copy_file(generated, candidate, "plot candidate")
-      testthat::fail(paste0(
-        "Scenario plot '", config[["name"]], "/", name,
-        "' changed. The old snapshot was kept; the new snapshot is at ",
-        candidate, "."
-      ))
+      if (config[["direct"]]) {
+        message("Changed scenario plot saved for review: ", candidate)
+      } else {
+        testthat::fail(paste0(
+          "Scenario plot '", config[["name"]], "/", name,
+          "' changed. The old snapshot was kept; the new snapshot is at ",
+          candidate, "."
+        ))
+      }
     }
 
     return(invisible(NULL))
@@ -1880,14 +1913,24 @@ scenario_draws <- function(draws, columns) {
 # first the point values of `references` (named numeric vectors, such as ML
 # estimates or an exact reference), then the posterior summaries of
 # `posteriors` (draws matrices named by `parameters`; absent columns give NA).
+# A reference matrix can supply estimate, lCI, uCI, and optionally SE columns.
 scenario_comparison_table <- function(parameters, references = list(),
                                       posteriors = list(), label = "source",
-                                      digits = 3) {
+                                      digits = 3, paired = FALSE) {
 
+  show_se <- any(vapply(references, function(x) "SE" %in% colnames(x), logical(1)))
   reference_rows <- lapply(names(references), function(source) {
-    data.frame(source = source, parameter = parameters,
-               estimate = unname(references[[source]][parameters]),
-               median = NA_real_, lCI = NA_real_, uCI = NA_real_)
+    reference <- references[[source]]
+    rows <- data.frame(source = source, parameter = parameters,
+                       estimate = NA_real_, median = NA_real_, lCI = NA_real_, uCI = NA_real_)
+    if (show_se) rows$SE <- NA_real_
+    if (is.matrix(reference)) {
+      columns <- intersect(c("estimate", "lCI", "uCI", "SE"), colnames(reference))
+      rows[columns] <- reference[match(parameters, rownames(reference)), columns, drop = FALSE]
+    } else {
+      rows$estimate <- unname(reference[parameters])
+    }
+    rows
   })
   posterior_rows <- lapply(names(posteriors), function(source) {
     draws <- posteriors[[source]]
@@ -1898,12 +1941,18 @@ scenario_comparison_table <- function(parameters, references = list(),
         c(estimate = NA_real_, median = NA_real_, lCI = NA_real_, uCI = NA_real_)
       }
     }, numeric(4)))
-    data.frame(source = source, parameter = parameters, summaries,
-               row.names = NULL)
+    rows <- data.frame(source = source, parameter = parameters, summaries, row.names = NULL)
+    if (show_se) rows$SE <- NA_real_
+    rows
   })
   out <- do.call(rbind, c(reference_rows, posterior_rows))
-  out[, 3:6] <- round(out[, 3:6], digits)
-  out <- out[order(match(out$parameter, parameters)), ]
+  out[-c(1L, 2L)] <- round(out[-c(1L, 2L)], digits)
+  sources <- c(names(references), names(posteriors))
+  if (paired) {
+    stopifnot(length(references) == length(posteriors))
+    sources <- as.vector(rbind(names(references), names(posteriors)))
+  }
+  out <- out[order(match(out$parameter, parameters), match(out$source, sources)), ]
   rownames(out) <- NULL
   names(out)[1L] <- label
 
@@ -1920,6 +1969,9 @@ scenario_comparison_plot <- function(table, main = "") {
   sources    <- unique(table[[1L]])
   parameters <- unique(table[["parameter"]])
   posterior  <- vapply(sources, function(source) {
+    any(!is.na(table[["median"]][table[[1L]] == source]))
+  }, logical(1))
+  intervals <- vapply(sources, function(source) {
     any(!is.na(table[["lCI"]][table[[1L]] == source]))
   }, logical(1))
   colours <- character(length(sources))
@@ -1975,7 +2027,7 @@ scenario_comparison_plot <- function(table, main = "") {
     graphics::axis(1, at = seq_len(k), labels = labels, tick = FALSE, cex.axis = 0.75, padj = 0.5)
   }
   graphics::legend(x = (k + 1) / 2, y = 1.08, xjust = 0.5, yjust = 0, horiz = TRUE, xpd = NA, bty = "n",
-                   legend = sources, col = colours, pch = symbols, lwd = ifelse(posterior, 2, NA), cex = 0.85)
+                   legend = sources, col = colours, pch = symbols, lwd = ifelse(intervals, 2, NA), cex = 0.85)
 
   return(invisible(NULL))
 }
@@ -1987,10 +2039,10 @@ scenario_comparison_plot <- function(table, main = "") {
 # of scenario_comparison_table().
 scenario_comparison <- function(name, parameters, references = list(),
                                 posteriors = list(), label = "source",
-                                main = name, show_table = FALSE) {
+                                main = name, show_table = FALSE, paired = FALSE) {
 
   table  <- scenario_comparison_table(parameters, references = references,
-                                      posteriors = posteriors, label = label)
+                                      posteriors = posteriors, label = label, paired = paired)
   config <- .scenario_config()
   if (!show_table && isTRUE(config[["show_output"]])) {
     assign("config", utils::modifyList(config, list(show_output = FALSE)), envir = .scenario_state)

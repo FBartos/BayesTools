@@ -78,10 +78,9 @@ skip_if_not_test_profile("unit")
     list(
       mcmc         = coda::mcmc.list(coda::mcmc(draws)),
       sample       = n,
-      summary.pars = list(mutate = NULL),
       monitor      = columns
     ),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list") <- formula_result$prior_list
   attr(fit, "formula_design") <- stats::setNames(
@@ -780,10 +779,9 @@ test_that("formula prefixes come from the formula parameter, not from name prefi
     list(
       mcmc         = coda::mcmc.list(coda::mcmc(draws)),
       sample       = 20L,
-      summary.pars = list(mutate = NULL),
       monitor      = names(prior_list)
     ),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list") <- prior_list
   attr(fit, "formula_design") <- list(
@@ -1023,10 +1021,9 @@ test_that("model tables and the catalog take formula prefixes from the formula p
     list(
       mcmc         = coda::mcmc.list(coda::mcmc(draws)),
       sample       = 20L,
-      summary.pars = list(mutate = NULL),
       monitor      = names(prior_list)
     ),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list") <- prior_list
   attr(fit, "formula_design") <- list(
@@ -1276,8 +1273,7 @@ test_that("hypotheses reference levels in the catalog's escaped level form", {
   reference <- hypothesis_BF(
     make_posterior(c("A", "B")),
     hypothesis = "mu[A] > mu[B]",
-    seed       = 1,
-    columns    = "all"
+    seed       = 1
   )
   posterior <- make_posterior(c("w{1}", "v}"))
   for(hypothesis in c(
@@ -1285,8 +1281,7 @@ test_that("hypotheses reference levels in the catalog's escaped level form", {
     "mu[w%7B1%7D] > mu[v%7D]",
     "mu[\"w%7B1%7D\"] > `mu[v}]`"
   )){
-    out <- hypothesis_BF(posterior, hypothesis = hypothesis, seed = 1,
-                         columns = "all")
+    out <- hypothesis_BF(posterior, hypothesis = hypothesis, seed = 1)
     expect_equal(attr(out, "raw_BF"), attr(reference, "raw_BF"),
                  tolerance = 1e-12, info = hypothesis)
   }
@@ -1297,10 +1292,9 @@ test_that("hypotheses reference levels in the catalog's escaped level form", {
 
   fit <- list(
     mcmc         = do.call(coda::mcmc.list, lapply(chains, coda::mcmc)),
-    sample       = nrow(chains[[1L]]),
-    summary.pars = list(mutate = NULL)
+    sample       = nrow(chains[[1L]])
   )
-  class(fit) <- c("runjags", "BayesTools_fit")
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- prior_list
   fit <- attach_test_parameter_map(fit)
   fit <- .bt_attach_draw_geometry(fit)
@@ -1763,6 +1757,12 @@ test_that("selection-prior coordinates declare the constants of their branches a
     parameter_gate_states(mixture, parameter_catalog_resolve(catalog, "PET"))$atom,
     ifelse(indicator == 3, NA_real_, 0)
   )
+  unmonitored <- .label_test_mock_fit(lapply(chains, function(chain){
+    chain[, setdiff(colnames(chain), "bias_indicator"), drop = FALSE]
+  }), attr(mixture, "prior_list"))
+  pet <- parameter_catalog_resolve(parameter_catalog(unmonitored), "PET")
+  expect_false(parameter_gate_states(unmonitored, pet)$known)
+  expect_identical(parameter_gate_states(unmonitored, pet, draws = c(bias_indicator = 3))$atom, NA_real_)
 })
 
 # Reference: the validator without its memo, which is the pre-memo behaviour.
@@ -1830,7 +1830,6 @@ test_that("label parts are validated once per content and modifications are rech
 
 test_that("the SD columns of random interactions are labelled by level cell or exchangeable unit", {
 
-  skip_if_not_installed("runjags")
 
   set.seed(5)
   data <- data.frame(

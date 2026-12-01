@@ -1,7 +1,7 @@
 #' @title Create BayesTools model tables
 #'
-#' @description Creates model summary based on a model objects or
-#' provides estimates table for a runjags fit.
+#' @description Creates model summaries and parameter estimates tables for fits
+#' from [JAGS_fit()].
 #'
 #' @param model model object containing a list of \code{priors}
 #' and \code{inference} object, The \code{inference} must be a
@@ -9,16 +9,18 @@
 #' \code{m_number}, marginal likelihood \code{marglik}, prior and
 #' posterior probability \code{prior_prob} and \code{post_prob},
 #' and model inclusion Bayes factor \code{inclusion_BF}
-#' @param fit runjags model fit or a derived-draw view from [JAGS_with_draws()].
+#' @param fit model fitted with [JAGS_fit()] or a derived-draw view from [JAGS_with_draws()].
 #' Estimates and inference describe its supplied draws; chain diagnostics use
 #' the actual retained chain geometry.
 #' @param conditional summarizes estimates conditional on being included
 #' in the model for spike and slab priors. Defaults to \code{FALSE}.
-#' The standard and full random-effect summaries condition the SD, variance
-#' and multiplier rows of a random SD with a spike-and-slab or
+#' The standard and full random-effect summaries condition the SD and
+#' variance rows of a random SD with a spike-and-slab or
 #' null/alternative mixture prior on that prior's own inclusion event, as the
 #' raw summary does. A mixture with other components has no single inclusion
 #' event: its rows are summarized over all draws and a footnote says so.
+#' Allocation SD and variance multipliers depend only on the allocation
+#' weights and are summarized over all draws, including when a gate closes.
 #' @param transformations named list of transformations to be applied
 #' to specific parameters
 #' @param model_description named list with additional description
@@ -57,7 +59,12 @@
 #' tables. \code{"standard"} replaces raw implementation parameters with the
 #' semantic quantities corresponding to the fitted prior parameterization:
 #' directly specified block scales, correlations, inclusion probabilities,
-#' allocation aggregate SDs, and variance proportions or multipliers.
+#' allocation aggregate SDs, and variance proportions or level-specific
+#' variance multipliers. Mean-variance SD-component proportions are
+#' summarized on draws where the block variance
+#' is positive. The table reports how many draws contribute to each such row.
+#' Explicitly requested variance proportions and variance or SD multipliers can be kept in
+#' standard mode with \code{keep_parameters}.
 #' Inclusion indicators do not add allocation-derived component SDs to this
 #' standard set.
 #' \code{"full"} additionally includes deterministic representations such as
@@ -68,7 +75,10 @@
 #' \code{"standard"} and \code{"full"} modes always obtain public semantic
 #' quantities from the fitted parameter map,
 #' and omit the internal (unnormalized gamma) allocation nodes of
-#' ordered-factor priors. In every reporting mode, \code{transform_scaled = FALSE}
+#' ordered-factor priors. For partially monitored random blocks, these modes
+#' report the quantities available on the requested scale. An individually
+#' monitored slope SD can therefore be reported even when centering makes
+#' the original intercept SD unavailable. In every reporting mode, \code{transform_scaled = FALSE}
 #' keeps both fixed coefficients and random-effect SDs, variances, and
 #' correlations on the fitted predictor scale; \code{transform_scaled = TRUE}
 #' transforms them to the original predictor scale. Centering changes the
@@ -104,7 +114,25 @@
 #' coordinate, but they are not catalog quantities and do not select one in
 #' [parameter_catalog_resolve()], hypotheses, or plots (the shares of the
 #' ordered-factor allocations, which the table shows as \code{<term>[share:
-#' <level>]}, are catalog quantities).
+#' <level>]}, and the shares of the terms of R-squared budgets, shown as
+#' \code{<budget>[share: <term>]} in place of the budget's allocation
+#' coordinates, are catalog quantities). An R-squared budget with inclusion
+#' gates or a spike-and-slab total shows inclusion rows as spike-and-slab
+#' priors do (\code{<term> (inclusion)} for every gated term and
+#' \code{<budget>{total} (inclusion)} for a total that can be zero), the
+#' shares on the draws where their terms are open (reported with their
+#' defined draw counts), and with
+#' \code{conditional = TRUE} the coefficients of a gated term (and the total)
+#' on the draws where the term (the budget) is open. Both catalog extraction
+#' and tables normalize the declared Gamma weights over the open units. The
+#' registered realized-open flags include the budget spike. An ungated member
+#' of a spiked budget reads the budget indicator. A view lacking a required
+#' source signals \code{BayesTools_draws_view_coordinate_unavailable} from
+#' estimates extraction or \code{BayesTools_R2_coordinates_unavailable} from
+#' event reconstruction. A fit without the required monitors signals
+#' \code{BayesTools_refit_monitoring} when extracting its quantities.
+#' \code{JAGS_inference_table()} reports the prior and posterior inclusion
+#' probabilities and inclusion Bayes factors.
 #' Internal latent and realized group-coefficient coordinates
 #' are omitted when \code{transform_scaled = TRUE}, including in \code{"raw"}
 #' mode, because those coordinates remain on the fitted standardized scale.
@@ -166,7 +194,7 @@
 #' [parameter_catalog()] quantity id of the quantity the row's label names,
 #' its canonical name or an exact alias such as a transformed factor level
 #' \code{<parameter>[dif: level]}; \code{""} for rows that are not catalog
-#' quantities, such as inclusion rows, mixture components, backend
+#' quantities, such as unregistered inclusion events, mixture components, backend
 #' coordinates, fitted random-effect summaries whose catalog quantity is on
 #' the original scale, ordered-factor allocation shares, and rows whose values
 #' \code{transformations} changed, whose
@@ -192,7 +220,13 @@
 #'
 #' The inference table has a row for every spike-and-slab and mixture prior,
 #' for the spike-and-slab total of an ordered-factor prior (reported under the
-#' term label), and for every random-effect inclusion gate.
+#' term label), for random-effect inclusion gates and for the budget and term
+#' inclusion events of R-squared budgets. The per-row \code{event_quantity_ids}
+#' attribute identifies the catalog quantity of the tested 0/1 event, with
+#' an empty string when no such quantity is registered. \code{parameters}
+#' identifies the tested owner and \code{parameter_roles} distinguishes
+#' \code{r2_budget_inclusion} and \code{r2_term_inclusion}. Subsetting the
+#' table retains the corresponding event IDs, owners and roles.
 #'
 #' An original-scale random-effect correlation is defined in a posterior draw
 #' whenever both of its SDs are positive, including draws with a singular
@@ -340,18 +374,15 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
                                      remove_random_effects = NULL, keep_random_effects = NULL,
                                      remove_random_structures = NULL, keep_random_structures = NULL){
 
-  if(inherits(fit, "runjags")) .check_runjags()
   # most of the code is shared with .diagnostics_plot_data function (keep them in sync on update)
 
   # check fits
-  if(!.bt_is_jags_analysis_fit(fit))
-    stop("'fit' must be a runjags fit")
   if(!inherits(fit, "BayesTools_fit"))
-    stop("'fit' must be a BayesTools fit")
+    stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
   coordinates <- parameter_coordinates(fit)
   prior_list <- attr(fit, "prior_list")
-  check_list(prior_list, "prior_list")
-  if(!all(sapply(prior_list, is.prior)))
+  check_list(prior_list, "prior_list", allow_NULL = TRUE)
+  if(!all(vapply(prior_list, is.prior, logical(1))))
     stop("'prior_list' must be a list of priors.")
   check_list(transformations, "transformations", allow_NULL = TRUE)
   if(!is.null(transformations) && any(!sapply(transformations, function(trans)is.function(trans[["fun"]]))))
@@ -402,7 +433,8 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     coordinates = coordinates,
     mode = random_effects_summary,
     simplify_names = simplify_names,
-    transform_scaled = transform_scaled
+    transform_scaled = transform_scaled,
+    keep_parameters = keep_parameters
   )
   model_samples <- random_summary$model_samples
   prior_list <- random_summary$prior_list
@@ -834,6 +866,29 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     }
   }
 
+  # R-squared budgets show the share of each retained term after the budget
+  # total, in place of the allocation coordinates (raw summaries show the
+  # coordinates). Conditional coefficient and total rows still require their
+  # realized inclusion event when raw coordinates are shown.
+  raw_R2 <- identical(random_effects_summary, "raw")
+  if(!raw_R2 || conditional){
+    R2_budgets <- .bt_JAGS_estimates_R2_budgets(
+      fit               = fit,
+      model_samples     = model_samples,
+      raw_model_samples = raw_model_samples,
+      prior_list        = attr(fit, "prior_list", exact = TRUE),
+      conditional       = conditional,
+      remove_inclusion  = remove_inclusion,
+      raw               = raw_R2
+    )
+    model_samples     <- R2_budgets$model_samples
+    created_parts     <- c(created_parts, R2_budgets$created)
+    inclusion_columns <- c(inclusion_columns, R2_budgets$inclusion_columns)
+    if(length(R2_budgets$warnings)){
+      warnings <- c(warnings, R2_budgets$warnings)
+    }
+  }
+
   # untransformed ordered-factor priors show their total and allocation
   if(!transform_factors){
     ordered <- .bt_JAGS_estimates_ordered_allocations(
@@ -881,6 +936,10 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
 
   # label every column from its label parts: the parameter names are the
   # columns' selectors, the row labels their table labels
+  backend_anchor <- attr(fit, "backend_anchor", exact = TRUE)
+  if(!is.null(backend_anchor)){
+    model_samples <- model_samples[, colnames(model_samples) != backend_anchor, drop = FALSE]
+  }
   column_parts <- .bt_estimates_column_parts(
     columns     = colnames(model_samples),
     fit         = fit,
@@ -933,10 +992,30 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     character()
   }
 
+  catalog <- parameter_catalog(fit)
+  definedness <- catalog$quantities$definedness[match(parameter_names, catalog$quantities$canonical_name)]
+  shares <- which(definedness %in% c("term_included", "positive_block_variance", "allocation_active"))
+  share_labels <- if(length(shares)) make.unique(colnames(model_samples))
+  share_counts <- colSums(!is.na(model_samples[, shares, drop = FALSE]))
+  for(i in seq_along(shares)){
+    row <- shares[[i]]
+    included <- random_included[[parameter_names[[row]]]]
+    eligible <- if(is.null(included)) nrow(model_samples) else sum(included)
+    if(definedness[[row]] == "allocation_active" && share_counts[[i]] == eligible) next
+    footnotes <- c(footnotes, .bt_undefined_draws_footnote(
+      share_labels[[row]], share_counts[[i]], eligible, definedness[[row]]
+    ))
+  }
+
   # return samples if requested
   if(return_samples){
     attr(model_samples, "prior_list") <- prior_list
-    if(length(transform_notes)) attr(model_samples, "footnotes") <- c(footnotes, transform_notes)
+    if(length(shares)){
+      colnames(model_samples) <- share_labels
+      declared <- stats::setNames(definedness[shares], share_labels[shares])
+      model_samples <- .bt_meta_set(model_samples, "undefined_draws", declared)
+    }
+    if(length(shares) || length(transform_notes)) attr(model_samples, "footnotes") <- c(footnotes, transform_notes)
     return(model_samples)
   }
 
@@ -990,6 +1069,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
       structural          = parameter_names %in% structural_columns
     )
     if(any(!is.na(unavailable))) runjags_summary[!is.na(unavailable), ] <- NA_real_
+    if(any(share_counts == 0L)) runjags_summary[shares[share_counts == 0L], ] <- NA_real_
     correlation_notes <- .bt_random_effect_summary_correlation_footnotes(
       model_samples   = model_samples,
       parameter_names = parameter_names,
@@ -1014,7 +1094,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   class(runjags_summary)              <- c("BayesTools_table", "BayesTools_runjags_summary", class(runjags_summary))
   attr(runjags_summary, "type")       <- c(rep("estimate", n_estimate_cols), summary_diagnostic_columns)
   attr(runjags_summary, "parameters") <- parameter_names
-  quantity_ids <- .bt_table_quantity_ids(column_parts, parameter_catalog(fit))
+  quantity_ids <- .bt_table_quantity_ids(column_parts, catalog)
   quantity_ids[quantity_ids %in% c(random_summary$fitted_quantity_ids,
                                   random_summary$unavailable_quantity_ids)] <- ""
   attr(runjags_summary, "quantities") <- .bt_table_quantities(
@@ -1331,13 +1411,11 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
                                      BF_diagnostic_columns = getOption("BayesTools.JAGS_BF_diagnostic_columns", if(BF_diagnostics) "all" else "none")){
 
   # check fits
-  if(!.bt_is_jags_analysis_fit(fit))
-    stop("'fit' must be a runjags fit")
   if(!inherits(fit, "BayesTools_fit"))
-    stop("'fit' must be a BayesTools fit")
+    stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
   prior_list <- attr(fit, "prior_list")
-  check_list(prior_list, "prior_list")
-  if(!all(sapply(prior_list, is.prior)))
+  check_list(prior_list, "prior_list", allow_NULL = TRUE)
+  if(!all(vapply(prior_list, is.prior, logical(1))))
     stop("'prior_list' must be a list of priors.")
   check_char(title, "title", allow_NULL = TRUE)
   check_char(footnotes, "footnotes", check_length = 0, allow_NULL = TRUE)
@@ -1351,11 +1429,12 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
   BF_error_diagnostics  <- "BF_error_percent" %in% BF_diagnostic_columns
 
   # return empty table if none of the priors defines a model component
-  if(!any(sapply(prior_list, function(p){
+  if(!any(vapply(prior_list, function(p){
     is.prior.spike_and_slab(p) | is.prior.mixture(p) |
       .bt_is_random_allocation_inclusion_prior(p) |
-      .bt_is_ordered_spike_and_slab_total(p)
-  }))){
+      .bt_is_ordered_spike_and_slab_total(p) |
+      is.prior.R2_budget(p)
+  }, logical(1)))){
     runjags_summary <- runjags_inference_empty_table(
       title          = title,
       footnotes      = footnotes,
@@ -1380,6 +1459,8 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
   BF_bound_operators <- character()
   BF_log_values <- numeric()
   parameter_roles <- character()
+  event_ids <- character()
+  quantities <- if(!is.null(attr(fit, "parameter_map", exact = TRUE))) parameter_catalog(fit)$quantities
   row_labels <- character()
 
   for(par in names(prior_list)){
@@ -1435,6 +1516,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
       BF_bound_operators <- c(BF_bound_operators, temp_BF_reporting$operator)
       BF_log_values <- c(BF_log_values, temp_BF_reporting$log_value)
       parameter_roles <- c(parameter_roles, "model_inclusion")
+      event_ids <- c(event_ids, .bt_inference_event_id(quantities, indicator_name, "alternative", binary = TRUE))
       row_labels <- c(row_labels, term_label)
     }else if(is.prior.mixture(prior_list[[par]])){
 
@@ -1485,6 +1567,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
         BF_bound_operators <- c(BF_bound_operators, temp_BF_reporting$operator)
         BF_log_values <- c(BF_log_values, temp_BF_reporting$log_value)
         parameter_roles <- c(parameter_roles, mixture_role)
+        event_ids <- c(event_ids, .bt_inference_event_id(quantities, paste0(par, "_indicator"), "alternative"))
         row_labels <- c(row_labels, term_label)
 
       }else{
@@ -1517,6 +1600,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
           BF_bound_operators <- c(BF_bound_operators, temp_BF_reporting$operator)
           BF_log_values <- c(BF_log_values, temp_BF_reporting$log_value)
           parameter_roles <- c(parameter_roles, mixture_role)
+          event_ids <- c(event_ids, .bt_inference_event_id(quantities, paste0(par, "_indicator"), component))
           # a component row names the component after the term, as in 0.3.0
           row_labels <- c(row_labels, paste0(term_label, " [", component, "]"))
         }
@@ -1592,13 +1676,49 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
       )
       BF_log_values <- c(BF_log_values, temp_BF_reporting$log_value)
       parameter_roles <- c(parameter_roles, "random_inclusion")
+      event_ids <- c(event_ids, .bt_inference_event_id(quantities, indicator_name))
       row_labels <- c(row_labels, temp_parameter)
     }
   }
 
+  # gated and spiked R-squared budgets: the budget and every gated term
+  R2_chains <- if(is.null(model_samples_list)) list(model_samples) else model_samples_list
+  for(row in .bt_R2_inference_rows(prior_list, R2_chains, quantities)){
+    temp_prior_prob <- row$prior_prob
+    temp_post_prob  <- mean(unlist(row$indicators, use.names = FALSE))
+    temp_log_BF     <- .inclusion_log_BF.probs(
+      prior_probs = c(null = 1 - temp_prior_prob, alternative = temp_prior_prob),
+      post_probs  = c(null = 1 - temp_post_prob,  alternative = temp_post_prob),
+      is_null     = c(TRUE, FALSE)
+    )
+    temp_BF           <- exp(temp_log_BF)
+    temp_BF_reporting <- .indicator_BF_reporting_value(temp_BF, temp_post_prob, temp_prior_prob,
+                                                       nrow(model_samples), log_BF = temp_log_BF)
+    temp_row <- data.frame(
+      Parameter    = row$parameter,
+      prior_prob   = temp_prior_prob,
+      post_prob    = temp_post_prob,
+      inclusion_BF = temp_BF_reporting$value
+    )
+    if(BF_diagnostics){
+      temp_diagnostics <- .indicator_BF_diagnostics(row$indicators, temp_prior_prob, temp_BF, log_BF = temp_log_BF)
+      temp_row <- cbind(temp_row, .indicator_BF_diagnostic_row(temp_diagnostics)[, BF_diagnostic_columns, drop = FALSE])
+      if(BF_error_diagnostics){
+        temp_label <- .bt_label(row$parts, style = "warning", formula_prefix = formula_prefix)
+        warnings <- c(warnings, .indicator_BF_warnings(temp_label, temp_diagnostics, label = temp_label))
+      }
+    }
+    runjags_summary    <- rbind(runjags_summary, temp_row)
+    BF_bound_operators <- c(BF_bound_operators, temp_BF_reporting$operator)
+    BF_log_values      <- c(BF_log_values, temp_BF_reporting$log_value)
+    parameter_roles    <- c(parameter_roles, row$role)
+    event_ids          <- c(event_ids, row$event_id)
+    row_labels         <- c(row_labels, .bt_label(row$parts, style = "table", formula_prefix = formula_prefix))
+  }
+
   # store parameter names before removing formula attachments
   parameter_names           <- runjags_summary$Parameter
-  rownames(runjags_summary) <- parameter_names
+  rownames(runjags_summary) <- make.unique(parameter_names)
   runjags_summary           <- runjags_summary[,-1]
 
   # format BF and BF MC error on the requested scale
@@ -1619,13 +1739,14 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     attr(runjags_summary[["BF_error_percent"]], "name") <- .BF_error_column_name(BF01)
   }
 
-  # row labels rendered from the priors
-  rownames(runjags_summary) <- row_labels
+  # Distinct formula owners may share an unqualified display label.
+  rownames(runjags_summary) <- make.unique(row_labels)
 
   class(runjags_summary)               <- c("BayesTools_table", "BayesTools_runjags_inference", class(runjags_summary))
   attr(runjags_summary, "type")        <- c("prior_prob", "post_prob", "inclusion_BF", .JAGS_BF_diagnostic_column_types(BF_diagnostic_columns))
   attr(runjags_summary, "parameters")  <- parameter_names
   attr(runjags_summary, "parameter_roles") <- parameter_roles
+  attr(runjags_summary, "event_quantity_ids") <- event_ids
   attr(runjags_summary, "rownames")    <- TRUE
   attr(runjags_summary, "title")       <- title
   attr(runjags_summary, "footnotes")   <- footnotes
@@ -1644,7 +1765,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
   for(parameter_name in intersect(colnames(model_samples), names(prior_list))){
     prior <- prior_list[[parameter_name]]
     summary_type <- attr(prior, "random_summary", exact = TRUE)
-    if(is.null(summary_type) || identical(summary_type, "inclusion")){
+    if(is.null(summary_type) || summary_type %in% c("inclusion", "sd_mult", "var_mult")){
       next
     }
 
@@ -1681,11 +1802,27 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
       !is.na(gate_names) & nzchar(gate_names)
     ])
 
-    # an SD, its variance and its multiplier are conditioned on the inclusion
+    # an SD and its variance are conditioned on the inclusion
     # event of the SD's own prior, and a scalar correlation on that of its
     # correlation prior, as the raw summary conditions that prior
     prior_event <- list(included = NULL, unconditioned = FALSE)
-    if(summary_type %in% c("sd", "var", "sd_mult", "cor", "cor_total")){
+    if(identical(summary_type, "var_prop") && identical(allocation$target, "sd_component") &&
+       identical(allocation$scale, "mean_variance")){
+      if(is.null(quantities)) quantities <- parameter_catalog(fit)$quantities
+      quantity <- quantities[match(parameter_name, quantities$canonical_name), , drop = FALSE]
+      plan <- .bt_parameter_gate_plan(fit, quantity, supplied = colnames(raw_model_samples))
+      if(!length(plan$event_gates)) next
+      states <- .bt_parameter_gate_states(fit, plan, nrow(raw_model_samples),
+                                           model_samples = raw_model_samples, with_event = TRUE)
+      if(is.null(states$event)){
+        stop("Conditional random-effect summaries for '", parameter_name, "' are unavailable: ",
+             states$event_reason, ".", call. = FALSE)
+      }
+      prior_event$included <- states$event
+      # The catalog event already contains the parent gates and the source
+      # mixture's labelled alternative, if present.
+      gate_names <- character()
+    }else if(summary_type %in% c("sd", "var", "cor", "cor_total")){
       if(is.null(quantities)){
         quantities <- parameter_catalog(fit)$quantities
       }
@@ -1723,10 +1860,10 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     }
     model_samples[!included, parameter_name] <- NA_real_
     included_draws[[parameter_name]] <- included
-    warnings <- c(
-      warnings,
-      .runjags_conditional_warning(parameter_name, sum(included))
-    )
+    warning <- .runjags_conditional_warning(parameter_name, sum(included))
+    if(length(warning)){
+      warnings <- c(warnings, stats::setNames(warning, parameter_name))
+    }
     if(prior_event$unconditioned){
       unconditioned[[parameter_name]] <- TRUE
     }
@@ -1932,6 +2069,22 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     is.character(indicator) && length(indicator) == 1L && nzchar(indicator)
 }
 
+# An inference row summarizes a 0/1 event. A mixture's categorical model
+# index is not itself the event for one component. Only a cataloged Bernoulli
+# quantity for that component can identify such an event.
+.bt_inference_event_id <- function(quantities, indicator, component = NULL, binary = FALSE){
+
+  random <- which(quantities$role == "random_inclusion")
+  if(!is.null(component)) random <- random[quantities$component[random] == component]
+  matches <- random[vapply(quantities$extraction_key[random], function(key){
+    identical(key$source_parameter, indicator)
+  }, logical(1))]
+  if(!length(matches) && binary){
+    matches <- which(quantities$canonical_name == indicator & quantities$source_type == "identity")
+  }
+  if(length(matches) == 1L) quantities$quantity_id[[matches]] else ""
+}
+
 # Label parts of the random-effect inclusion quantity whose source is the
 # allocation indicator 'indicator_name'.
 .bt_random_allocation_inference_parts <- function(fit, indicator_name){
@@ -2046,6 +2199,7 @@ runjags_inference_empty_table <- function(title = NULL, footnotes = NULL, warnin
   }
 
   class(empty_table)             <- c("BayesTools_table", "BayesTools_runjags_inference", class(empty_table))
+  attr(empty_table, "event_quantity_ids") <- character()
   attr(empty_table, "type")      <- c("prior_prob", "post_prob", "inclusion_BF", .JAGS_BF_diagnostic_column_types(BF_diagnostic_columns))
   attr(empty_table, "rownames")  <- FALSE
   attr(empty_table, "title")     <- title

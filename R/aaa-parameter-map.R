@@ -1,19 +1,21 @@
 # Authoritative fitted parameter map.
 
-.bt_parameter_map_version <- 22L
+.bt_parameter_map_version <- 26L
 
 #' Fitted parameter map and coordinate view
 #'
 #' @description
 #' `parameter_map()` returns the single versioned parameter map stored by
-#' [JAGS_fit()]. It contains three linked tables: concrete fitted
-#' `coordinates`, public semantic `quantities`, and exact `aliases`.
+#' [JAGS_fit()]. It contains concrete fitted `coordinates`, public semantic `quantities`,
+#' exact `aliases` and directed [parameter_relationships()].
+#' The stored parameter map must use the schema reported by `parameter_map_schema()`.
+#' Refit older saved models with the current version of BayesTools.
 #'
 #' `parameter_coordinates()` returns the coordinate table from that map. Each
 #' row describes one sampled, structural, or unavailable fitted coordinate.
 #' Coordinate names are backend identities, not additional public aliases.
 #'
-#' `parameter_map_schema()` documents all three tables, while
+#' `parameter_map_schema()` documents all four tables, while
 #' `parameter_coordinates_schema()` documents the coordinate view alone.
 #'
 #' @param object a fitted object.
@@ -50,6 +52,8 @@ parameter_map.BayesTools_fit <- function(object, ...){
       "Refit the model with the current BayesTools version."
     )
   }
+  contract <- attr(object, "fit_contract", exact = TRUE)
+  if(is.list(contract)) .bt_check_parameter_map_version(contract[["parameter_map_version"]])
   cache <- .bt_parameter_map_cache(map)
   if(!.bt_parameter_map_cache_matches(map, cache)){
     .bt_validate_parameter_map(map)
@@ -120,17 +124,34 @@ parameter_map_schema <- function(){
     schema_version = .bt_parameter_map_version,
     coordinates = parameter_coordinates_schema(),
     quantities = catalog$quantities,
-    aliases = catalog$aliases
+    aliases = catalog$aliases,
+    relationships = catalog$relationships
   )
 }
 
-.bt_parameter_map_new <- function(coordinates, quantities, aliases){
+.bt_check_parameter_map_version <- function(saved, derived = FALSE){
+
+  if(!identical(saved, .bt_parameter_map_version)){
+    version <- if(is.numeric(saved) && length(saved) == 1L && is.finite(saved)) as.character(saved) else "unknown"
+    .bt_stop_refit_required(
+      "Unsupported parameter-map schema. Saved version: ", version,
+      ". Supported version: ", .bt_parameter_map_version, ". ",
+      if(derived) "Rebuild this catalog or selection from a current fit. Refit the model if its saved map is incompatible."
+      else "Refit the model with this version of BayesTools."
+    )
+  }
+  invisible(TRUE)
+}
+
+.bt_parameter_map_new <- function(coordinates, quantities, aliases,
+                                  relationships = .bt_empty_relationships()){
 
   out <- list(
     schema_version = .bt_parameter_map_version,
     coordinates = coordinates,
     quantities = quantities,
-    aliases = aliases
+    aliases = aliases,
+    relationships = relationships
   )
   class(out) <- c("BayesTools_parameter_map", "list")
   .bt_validate_parameter_map(out)
@@ -227,7 +248,8 @@ parameter_map_schema <- function(){
     isTRUE(cache$validated) &&
     identical(cache$coordinates, map$coordinates) &&
     identical(cache$quantities, map$quantities) &&
-    identical(cache$aliases, map$aliases)
+    identical(cache$aliases, map$aliases) &&
+    identical(cache$relationships, map$relationships)
 }
 
 .bt_parameter_map_cache_store <- function(map, cache){
@@ -239,6 +261,7 @@ parameter_map_schema <- function(){
   cache$coordinates <- map$coordinates
   cache$quantities <- map$quantities
   cache$aliases <- map$aliases
+  cache$relationships <- map$relationships
   # Consumer entries were derived from the map that was here before, so they
   # cannot survive it. BayesTools owns this environment and clears it whole.
   cache$providers <- new.env(parent = emptyenv())
@@ -255,7 +278,7 @@ parameter_map_schema <- function(){
 #'
 #' The cache is keyed by the map \emph{and} by `key`, a value naming everything
 #' else the cached result was derived from. Whenever `key` stops being
-#' [identical()] to the stored one the value is recomputed, so a result that
+#' [base::identical()] to the stored one the value is recomputed, so a result that
 #' also depends on data or priors stays correct when those change. Passing a
 #' `key` that does not cover every input is the one way to use this
 #' incorrectly.
@@ -266,7 +289,7 @@ parameter_map_schema <- function(){
 #' @param map a parameter map, as returned by [parameter_map()].
 #' @param provider name of the calling package.
 #' @param key a value identifying every input other than `map` that `compute`
-#'   depends on. Compared with [identical()].
+#'   depends on. Compared with [base::identical()].
 #' @param compute a function of no arguments returning the value to cache.
 #'
 #' @return The cached or freshly computed value of `compute()`.
@@ -305,12 +328,14 @@ parameter_map_cache <- function(map, provider, key, compute){
   value
 }
 
-.bt_parameter_map_catalog <- function(map){
+.bt_parameter_map_catalog <- function(map, predictor_scale = "original"){
 
   out <- list(
     schema_version = map$schema_version,
+    predictor_scale = predictor_scale,
     quantities = map$quantities,
-    aliases = map$aliases
+    aliases = map$aliases,
+    relationships = map$relationships
   )
   class(out) <- c("BayesTools_parameter_catalog", "list")
   out
@@ -322,24 +347,36 @@ parameter_map_cache <- function(map, provider, key, compute){
     is.list(map) &&
     identical(
       names(map),
-      c("schema_version", "coordinates", "quantities", "aliases")
+      c("schema_version", "coordinates", "quantities", "aliases", "relationships")
     ) &&
     identical(map$schema_version, .bt_parameter_map_version)
 }
 
+.bt_unsupported_parameter_map <- function(){
+
+  .bt_stop_refit_required(
+    "Parameter-map metadata are missing, malformed, or unsupported. ",
+    "Refit the model with the current BayesTools version."
+  )
+}
+
 .bt_validate_parameter_map <- function(map){
 
-  if(!.bt_parameter_map_header_valid(map)){
-    .bt_stop_refit_required(
-      "Parameter-map metadata are missing, malformed, or unsupported. ",
-      "Refit the model with the current BayesTools version."
-    )
-  }
+  if(is.list(map) && !is.null(map[["schema_version"]])) .bt_check_parameter_map_version(map[["schema_version"]])
+  if(!.bt_parameter_map_header_valid(map)) .bt_unsupported_parameter_map()
 
   .bt_validate_parameter_coordinates(map$coordinates)
   .bt_validate_parameter_catalog_tables(map$quantities, map$aliases)
+  .bt_validate_relationships(map$relationships, map$quantities)
 
   native <- map$quantities$provider == "BayesTools"
+  common <- native & map$quantities$scale_role == "common" &
+    map$quantities$quantity %in% c("var_mult", "sd_mult", "var_prop")
+  if(any(!vapply(map$quantities$extraction_key[common], function(key){
+    identical(key$standard_quantity, "var_prop") || identical(key$standard_quantity, "var_mult")
+  }, logical(1)))){
+    .bt_stop_refit_required("Parameter-map allocation quantities lack a valid standard reporting quantity. Rebuild the parameter map from the fitted model.")
+  }
   dependencies <- unique(unlist(
     lapply(map$quantities$extraction_key[native], `[[`, "dependencies"),
     use.names = FALSE
@@ -385,14 +422,16 @@ parameter_map_cache <- function(map, provider, key, compute){
   .bt_parameter_map_new(
     coordinates = coordinates,
     quantities = catalog$quantities,
-    aliases = catalog$aliases
+    aliases = catalog$aliases,
+    relationships = catalog$relationships
   )
 }
 
 # 'data_names' are the names of fully observed model data; they let the
 # convergence roles treat monitored functions of data as constants.
 .bt_attach_parameter_map <- function(fit, monitor_names = NULL,
-                                     data_names = NULL){
+                                     data_names = NULL,
+                                     model_syntax = attr(fit, "model_syntax", exact = TRUE)){
 
   if(inherits(fit, "error")){
     return(fit)
@@ -414,7 +453,7 @@ parameter_map_cache <- function(map, provider, key, compute){
     formula_scale = attr(fit, "formula_scale", exact = TRUE),
     backend_anchor = attr(fit, "backend_anchor", exact = TRUE),
     add_parameters = attr(fit, "add_parameters", exact = TRUE),
-    model_syntax = attr(fit, "model_syntax", exact = TRUE),
+    model_syntax = model_syntax,
     data_names = data_names
   )
   fit

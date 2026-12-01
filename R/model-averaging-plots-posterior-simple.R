@@ -1,6 +1,7 @@
 .plot_data_prior_factor_density_transformed <- function(prior_density_context, samples, parameter, prior_list, n_points, x_range = NULL,
                                                         transformation = NULL, transformation_arguments = NULL,
-                                                        transformation_settings = FALSE, prior_densities = NULL){
+                                                        transformation_settings = FALSE, prior_densities = NULL,
+                                                        selected = NULL){
 
   if(is.null(samples[[parameter]]) || !inherits(samples[[parameter]], "mixed_posteriors.factor")){
     return(NULL)
@@ -34,24 +35,44 @@
     level_legends <- level_legends[!structural_levels]
   }
 
-  plot_data <- list()
-  for(level_i in seq_len(nrow(factor_weights))){
-    if(!is.null(prior_densities)){
-      # Attached laws already describe the current output scale, including
-      # any earlier posterior_transform(); do not rebuild them from sources.
-      level_density <- prior_densities[[rownames(factor_weights)[level_i]]]
-      if(!inherits(level_density, "prior_linear_density")){
+  if(is.null(selected)) selected <- seq_len(nrow(factor_weights))
+  level_names <- rownames(factor_weights)
+  laws <- if(!is.null(prior_densities)){
+    # Attached laws already describe the current output scale.
+    lapply(level_names[selected], function(name){
+      law <- prior_densities[[name]]
+      if(!inherits(law, "prior_linear_density")){
         .bt_formula_density_stop("The factor level has no attached current-scale prior law.",
-          target = rownames(factor_weights)[level_i], reason = "structural_target_law_unavailable")
+          target = name, reason = "structural_target_law_unavailable")
       }
-    }else{
-      weights <- rep(0, length(prior_density_context$column_names))
-      names(weights) <- prior_density_context$column_names
-      weights[colnames(factor_weights)] <- factor_weights[level_i, ]
-      level_density <- .prior_density_from_context(prior_density_context, weights)
-    }
+      law
+    })
+  }else{
+    .factor_prior_level_laws(prior_density_context, factor_weights, selected)
+  }
+  .factor_prior_laws_plot_data(laws, selected, level_names, level_legends,
+    n_points, x_range, transformation, transformation_arguments, transformation_settings,
+    ordered = any(vapply(prior_list, is.prior.ordered, logical(1))), posterior_plot = TRUE)
+}
+
+.factor_prior_level_laws <- function(context, factor_weights, selected){
+
+  lapply(selected, function(i){
+    weights <- stats::setNames(numeric(length(context$column_names)), context$column_names)
+    weights[colnames(factor_weights)] <- factor_weights[i, ]
+    .prior_density_from_context(context, weights)
+  })
+}
+
+.factor_prior_laws_plot_data <- function(laws, selected, level_names, level_legends,
+    n_points, x_range, transformation, transformation_arguments, transformation_settings,
+    ordered = FALSE, posterior_plot = FALSE){
+
+  plot_data <- list()
+  for(i in seq_along(selected)){
+    level_i <- selected[i]
     level_plot_data <- .prior_linear_density_to_plot_data(
-      level_density,
+      laws[[i]],
       n_points                  = n_points,
       x_range                   = x_range,
       transformation            = transformation,
@@ -59,8 +80,8 @@
       transformation_settings   = transformation_settings,
       factor                    = TRUE,
       level                     = level_i,
-      level_name                = rownames(factor_weights)[level_i],
-      posterior_plot            = TRUE
+      level_name                = level_names[level_i],
+      posterior_plot            = posterior_plot
     )
 
     for(data_i in seq_along(level_plot_data)){
@@ -69,8 +90,19 @@
     }
   }
 
-  .plot_factor_level_universe(plot_data, rownames(factor_weights), level_legends,
-    ordered = any(vapply(prior_list, is.prior.ordered, logical(1))))
+  .plot_factor_level_universe(plot_data, level_names, level_legends, ordered = ordered)
+}
+
+.bt_factor_needs_cell_priors <- function(prior){
+
+  if(is.null(.factor_display_centered_contrast(prior))) return(FALSE)
+  design <- attr(prior, "factor_design", exact = TRUE)
+  if(!is.matrix(design)) return(FALSE)
+  # Pure spherical contrast priors give a common level marginal. A mixed
+  # basis or another coefficient family uses all its actual design rows.
+  !is.prior.meandif(prior) && !is.prior.orthonormal(prior) ||
+    any(!attr(prior, "factor_contrasts", exact = TRUE) %in% c("contr.orthonormal", "contr.meandif")) ||
+    any(rowSums(design != 0) == 0)
 }
 
 .plot_data_prior_has_condition <- function(samples, parameter){
@@ -90,6 +122,9 @@
   }
   # the levels of an ordered factor have different priors
   if(any(vapply(prior_list, is.prior.ordered, logical(1)))){
+    return(TRUE)
+  }
+  if(any(vapply(prior_list, .bt_factor_needs_cell_priors, logical(1)))){
     return(TRUE)
   }
 
@@ -196,7 +231,8 @@
 }
 
 .plot_data_prior_density_context <- function(prior_density_context, samples, parameter, prior_list, n_points, x_range = NULL,
-                                             transformation = NULL, transformation_arguments = NULL, transformation_settings = FALSE){
+                                             transformation = NULL, transformation_arguments = NULL, transformation_settings = FALSE,
+                                             selected = NULL){
 
   prior_density_context <- .plot_data_prior_context_for_plot(
     prior_density_context = prior_density_context,
@@ -210,6 +246,7 @@
 
   if(any(vapply(prior_list, is.prior.factor, logical(1)))){
     return(.plot_data_prior_factor_density_transformed(
+      selected                  = selected,
       prior_density_context      = prior_density_context,
       samples                   = samples,
       parameter                 = parameter,
@@ -248,7 +285,7 @@
                                               x_range = NULL,
                                               transformation = NULL,
                                               transformation_arguments = NULL,
-                                              transformation_settings = FALSE){
+                                              transformation_settings = FALSE, selected = NULL){
 
   if(is.null(samples[[parameter]])){
     return(NULL)
@@ -258,7 +295,7 @@
     prior_densities <- .bt_meta_get(samples[[parameter]], "prior_densities")
     if(!is.null(prior_densities) && inherits(samples[[parameter]], "mixed_posteriors.ordered_transformed")){
       return(.plot_data_prior_factor_density_transformed(
-        prior_density_context = NULL, samples = samples, parameter = parameter,
+        selected = selected, prior_density_context = NULL, samples = samples, parameter = parameter,
         prior_list = .simplify_prior_list(attr(samples[[parameter]], "prior_list")),
         n_points = n_points, x_range = x_range, transformation = transformation,
         transformation_arguments = transformation_arguments,

@@ -4,7 +4,8 @@
 #'
 #' @param syntax JAGS model syntax
 #' @param prior_list named list of prior distribution
-#' (names correspond to the parameter names)
+#' (names correspond to the parameter names); a mixture of publication-bias
+#' priors ([prior_mixture()]) must be named \code{bias}
 #'
 #' @details Syntax containing moment, inverse-moment, or inverse-gamma priors
 #' (\code{dbt_invgamma}) uses the BayesTools JAGS module. \code{JAGS_fit()}
@@ -29,6 +30,7 @@ JAGS_add_priors           <- function(syntax, prior_list){
     stop("'prior_list' must be a list of priors.")
   .check_prior_list_unique_names(prior_list)
   .bt_validate_ordered_shared_allocations(prior_list)
+  .bt_regularized_validate_roots(prior_list)
 
   # identify parts of the syntax
   opening_bracket <- .JAGS_model_block_opening(syntax)
@@ -51,7 +53,11 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
   for(i in seq_along(prior_list)){
 
-    if(is.prior.weightfunction(prior_list[[i]])){
+    if(is.prior.regularized(prior_list[[i]])){
+      stop("Bind a regularization group in a formula prior list before generating JAGS priors.", call. = FALSE)
+    }else if(is.prior.regularized_term(prior_list[[i]])){
+      syntax_priors <- paste(syntax_priors, .bt_regularized_jags(prior_list[[i]], names(prior_list)[i]))
+    }else if(is.prior.weightfunction(prior_list[[i]])){
 
       syntax_priors <- paste(syntax_priors, .JAGS_prior.weightfunction(prior_list[[i]]))
 
@@ -66,6 +72,14 @@ JAGS_add_priors           <- function(syntax, prior_list){
     }else if(is.prior.PET(prior_list[[i]]) | is.prior.PEESE(prior_list[[i]])){
 
       syntax_priors <- paste(syntax_priors, .JAGS_prior.PP(prior_list[[i]]))
+
+    }else if(is.prior.R2(prior_list[[i]])){
+
+      syntax_priors <- paste(syntax_priors, .JAGS_prior.R2(prior_list[[i]], names(prior_list)[i]))
+
+    }else if(is.prior.R2_budget(prior_list[[i]])){
+
+      syntax_priors <- paste(syntax_priors, .bt_R2_core_syntax(prior_list[[i]]))
 
     }else if(is.prior.spike_and_slab(prior_list[[i]])){
 
@@ -135,6 +149,15 @@ JAGS_add_priors           <- function(syntax, prior_list){
     prior[["distribution"]],
     "point"     = paste0(parameter_name," = ",number(prior$parameter[["location"]])),
     "normal"    = paste0(parameter_name," ~ dnorm(",number(prior$parameter[["mean"]]),",", number(.JAGS_parameter_to_precision(prior$parameter[["sd"]], "normal")),")"),
+    "laplace"   = {
+      scale <- prior$parameters$scale
+      if(is.numeric(scale) && !is.finite(1 / scale)){
+        .prior_numerical_signal("JAGS syntax", "laplace", "finite", 1L,
+          "The reciprocal Laplace scale exceeds the largest representable JAGS rate", error = TRUE)
+      }
+      rate <- if(is.numeric(scale)) number(1 / scale) else paste0("1/(", scale, ")")
+      paste0(parameter_name, " ~ ddexp(", number(prior$parameters$location), ",", rate, ")")
+    },
     "lognormal" = paste0(parameter_name," ~ dlnorm(",number(prior$parameter[["meanlog"]]),",", number(.JAGS_parameter_to_precision(prior$parameter[["sdlog"]], "lognormal")),")"),
     "t"         = paste0(parameter_name," ~ dt(",number(prior$parameter[["location"]]),",", number(.JAGS_parameter_to_precision(prior$parameter[["scale"]], "t")),",", number(prior$parameter[["df"]]),")"),
     "gamma"     = paste0(parameter_name," ~ dgamma(",number(prior$parameter[["shape"]]),",",number(prior$parameter[["rate"]]),")"),
@@ -496,6 +519,12 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
   if(inherits(prior_list, "prior.bias_mixture")){
 
+    # the compiled indicator ('bias_indicator') and branch nodes have fixed
+    # names, which every consumer of the fit expects under 'bias'
+    if(parameter_name != "bias")
+      stop("A publication-bias mixture must be named 'bias' in the prior list, not '",
+           parameter_name, "'.", call. = FALSE)
+
     # dispatch between publication bias prior mixture and a standard prior mixture
     components        <- .JAGS_bias_mixture_components(prior_list)
     is_PET            <- components$PET
@@ -513,6 +542,7 @@ JAGS_add_priors           <- function(syntax, prior_list){
       stop("Mixture of publication bias and standard priors is not supported.")
 
     prior_weights <- attr(prior_list, "prior_weights")
+    .check_mixture_prior_weights(prior_weights)
     if(any(has_selection) || any(has_phacking)){
       spec <- selection_backend_spec(prior_list, include_init = FALSE)
       syntax <- .JAGS_selection_backend_syntax(spec)
@@ -523,13 +553,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
     if(any(is_PET)){
       if(sum(is_PET) > 1) stop("Only one PET style publication bias adjustment is allowed.")
 
-      named_prior_PET <- prior_list[[which(is_PET)]]
-      class(named_prior_PET) <- class(named_prior_PET)[!class(named_prior_PET) %in% "prior.PET"]
-      named_prior_PET <- list("PET_1" = named_prior_PET)
-
       syntax <- paste0(
         syntax,
-        .JAGS_add_priors.fun(named_prior_PET),
+        .JAGS_prior.bias_term_source(prior_list, "PET"),
         " ", .bt_deterministic_node_emit(
           .bt_dnode_prior_mixture_bias_term(parameter_name, prior_list, "PET")
         ), "\n"
@@ -538,13 +564,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
     if(any(is_PEESE)){
       if(sum(is_PEESE) > 1) stop("Only one PEESE style publication bias adjustment is allowed.")
 
-      named_prior_PEESE <- prior_list[[which(is_PEESE)]]
-      class(named_prior_PEESE) <- class(named_prior_PEESE)[!class(named_prior_PEESE) %in% "prior.PEESE"]
-      named_prior_PEESE <- list("PEESE_1" = named_prior_PEESE)
-
       syntax <- paste0(
         syntax,
-        .JAGS_add_priors.fun(named_prior_PEESE),
+        .JAGS_prior.bias_term_source(prior_list, "PEESE"),
         " ", .bt_deterministic_node_emit(
           .bt_dnode_prior_mixture_bias_term(parameter_name, prior_list, "PEESE")
         ), "\n"
@@ -554,8 +576,13 @@ JAGS_add_priors           <- function(syntax, prior_list){
   }else{
 
     prior_weights    <- attr(prior_list, "prior_weights")
+    .check_mixture_prior_weights(prior_weights)
     prior_weights <- if(numeric_literals){
-      vapply(prior_weights,.prior_ordered_format_number,character(1))
+      # JAGS draws from the weights it reads from these literals, which can
+      # differ from the stored weights in the last digits
+      literals <- vapply(prior_weights,.prior_ordered_format_number,character(1))
+      .check_mixture_prior_weights(.JAGS_read_number(literals))
+      literals
     }else{
       .JAGS_prior_number(prior_weights)
     }
@@ -573,14 +600,33 @@ JAGS_add_priors           <- function(syntax, prior_list){
   return(syntax)
 }
 
+# The prior statement of the PET or PEESE term of a publication-bias mixture,
+# written for its source node ('PET_1', 'PEESE_1'; see
+# .bt_dnode_prior_mixture_bias_term()).
+.JAGS_prior.bias_term_source <- function(prior_list, term){
 
-# The syntax with its JAGS comments ('#' to the end of the line and '/* */')
-# replaced by spaces, so that positions are those of the syntax.
+  is_term <- sapply(prior_list, if(identical(term, "PET")) is.prior.PET else is.prior.PEESE)
+  named_prior <- prior_list[[which(is_term)]]
+  class(named_prior) <- class(named_prior)[!class(named_prior) %in% paste0("prior.", term)]
+  named_prior <- stats::setNames(list(named_prior), paste0(term, "_1"))
+
+  .JAGS_add_priors.fun(named_prior)
+}
+
+
+# Structural view of JAGS source. Match SPECIAL (%+[^% \t\r\n]*%) and comments
+# in one left-to-right pass, so their contents cannot start another token.
+# The greedy leading percent run gives the scanner's longest SPECIAL match.
+# Keep special operators as opaque punctuation. Preserve line endings and
+# source offsets for consumers that edit the original text.
 .JAGS_mask_comments <- function(syntax){
 
-  comments <- gregexpr("(?s)/\\*.*?\\*/|#[^\n]*", syntax, perl = TRUE)
-  regmatches(syntax, comments) <- lapply(regmatches(syntax, comments), function(comment){
-    strrep(" ", nchar(comment))
+  spans <- gregexpr("(?s)%+[^% \t\r\n]*%|/\\*.*?(?:\\*/|\\z)|#[^\r\n]*", syntax, perl = TRUE)
+  regmatches(syntax, spans) <- lapply(regmatches(syntax, spans), function(tokens){
+    special <- startsWith(tokens, "%")
+    tokens[special] <- strrep("%", nchar(tokens[special]))
+    tokens[!special] <- gsub("[^\r\n]", " ", tokens[!special], perl = TRUE)
+    tokens
   })
 
   syntax
@@ -616,10 +662,11 @@ JAGS_add_priors           <- function(syntax, prior_list){
 # The text of a numeric constant of the emitted JAGS syntax. A constant that
 # JAGS reads as another double is sampled as another value than the one the
 # prior declares (an atom would no longer equal its declared location), so the
-# text of as.character() (15 significant digits) is kept where it parses back to
+# text of as.character() (15 significant digits) is kept where it reads back to
 # the same double, and otherwise the shortest of 16 and 17 significant digits
-# that does is used (sprintf() always writes the '.' decimal mark). Text (an
-# expression) is returned as it is.
+# that does is used (sprintf() always writes the '.' decimal mark). The text is
+# read back as JAGS reads it (.JAGS_read_number()), not with as.numeric().
+# Text (an expression) is returned as it is.
 .JAGS_prior_number <- function(value){
 
   if(!is.numeric(value)){
@@ -635,17 +682,29 @@ JAGS_add_priors           <- function(syntax, prior_list){
        nzchar(decimal_mark) && !identical(decimal_mark, ".")){
       text <- gsub(decimal_mark, ".", text, fixed = TRUE)
     }
-    if(!is.finite(x) || identical(as.numeric(text), x)){
+    if(!is.finite(x) || identical(.JAGS_read_number(text), x)){
       return(text)
     }
     for(digits in 16:17){
       text <- sprintf(paste0("%.", digits, "g"), x)
-      if(identical(as.numeric(text), x)){
+      if(identical(.JAGS_read_number(text), x)){
         break
       }
     }
     text
   }, character(1), USE.NAMES = FALSE)
+}
+
+# The doubles JAGS reads from the text of numeric constants: the C library's
+# strtod(), which rounds correctly. as.numeric() can differ in the last digit
+# where R's long double is double (Apple silicon); see src/r-decimal-read.c.
+# The text is read under the "C" numeric locale, whatever the session's
+# LC_NUMERIC (under which JAGS itself cannot be given a model, see
+# .bt_check_numeric_locale()).
+.JAGS_read_number <- function(text){
+
+  .BayesTools_require_native("decimal-reading")
+  .Call("BayesTools_decimal_read", as.character(text), PACKAGE = "BayesTools")
 }
 # The publication-bias role of every component of a bias mixture, shared by the
 # syntax, initial-value, and monitor emitters.

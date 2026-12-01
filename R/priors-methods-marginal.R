@@ -37,10 +37,16 @@
 #' @rdname prior_functions
 mcdf.prior   <- function(x, q, ...){
 
-  prior <- x
+  prior <- .bt_regularized_level_prior(x)
 
   .check_q(as.vector(q))
   .check_prior(prior)
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "mcdf", q))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "mcdf", q))
+  }
 
   if(is.prior.spike_and_slab(prior)){
 
@@ -109,10 +115,16 @@ mcdf.prior   <- function(x, q, ...){
 #' @rdname prior_functions
 mccdf.prior  <- function(x, q, ...){
 
-  prior <- x
+  prior <- .bt_regularized_level_prior(x)
 
   .check_q(as.vector(q))
   .check_prior(prior)
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "mccdf", q))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "mccdf", q))
+  }
 
   if(is.prior.spike_and_slab(prior)){
 
@@ -181,7 +193,7 @@ mccdf.prior  <- function(x, q, ...){
 #' @rdname prior_functions
 mlpdf.prior  <- function(x, y, ...){
 
-  prior <- x
+  prior <- .bt_regularized_level_prior(x)
   x     <- y
 
   .check_x(as.vector(x))
@@ -193,6 +205,12 @@ mlpdf.prior  <- function(x, y, ...){
 # (mpdf() evaluates the same density).
 .prior_marginal_lpdf <- function(prior, x, method){
 
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "mlpdf", x))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "mlpdf", x))
+  }
   if(is.prior.spike_and_slab(prior)){
 
     stop(sprintf("No %s are implemented for spike and slab priors.", method), call. = FALSE)
@@ -260,13 +278,17 @@ mlpdf.prior  <- function(x, y, ...){
 #' @rdname prior_functions
 mpdf.prior   <- function(x, y, ...){
 
-  prior <- x
+  prior <- .bt_regularized_level_prior(x)
   x     <- y
 
   .check_x(as.vector(x))
   .check_prior(prior)
 
-  if(is.prior.simple(prior)){
+  if(is.prior.R2(prior)){
+    lik <- .bt_R2_prior_method(prior, "mpdf", x)
+  }else if(is.prior.R2_budget(prior)){
+    lik <- .bt_R2_core_method(prior, "mpdf", x)
+  }else if(is.prior.simple(prior)){
     lik <- .prior_simple_pdf(prior, x)
   }else{
     log_lik <- .prior_marginal_lpdf(prior, x, "mpdf")
@@ -278,10 +300,16 @@ mpdf.prior   <- function(x, y, ...){
 #' @rdname prior_functions
 mquant.prior <- function(x, p, ...){
 
-  prior <- x
+  prior <- .bt_regularized_level_prior(x)
 
   .check_p(p, log.p = FALSE)
   .check_prior(prior)
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "mquant", p))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "mquant", p))
+  }
 
   if(is.prior.spike_and_slab(prior)){
 

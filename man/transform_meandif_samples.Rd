@@ -16,7 +16,7 @@ distributions (either a vector of matrix).
 }
 \description{
 Transforms posterior samples from model-averaged posterior
-distributions based on meandif prior distributions into differences from
+distributions with a fitted mean-difference contrast into differences from
 the mean.
 }
 \seealso{

@@ -175,6 +175,15 @@ NULL
   )
 }
 
+# The components of 'n' draws from a mixture with the given prior weights, in
+# the random-number stream of rng(): also the starting component of every
+# mixture's indicator in the JAGS initial values.
+.rng_mixture_components <- function(prior_weights, n){
+
+  .check_mixture_prior_weights(prior_weights)
+  sample(seq_along(prior_weights), size = n, replace = TRUE, prob = prior_weights)
+}
+
 # Raw factor coefficients take their dimension from the bound factor levels when
 # the prior itself leaves it unresolved ('K' is NA).
 .prior_factor_resolve_dimension <- function(prior){
@@ -200,11 +209,25 @@ rng.prior   <- function(x, n, ...){
   }else{
     transform_factor_samples <- TRUE
   }
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "rng", n, transform_factor_samples = transform_factor_samples))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "rng", n))
+  }
   if(!is.null(dots[["sample_components"]])){
     check_bool(dots[["sample_components"]], "sample_components")
     sample_components <- dots[["sample_components"]]
   }else{
     sample_components <- FALSE
+  }
+
+  if(is.prior.regularized_term(prior)){
+    draws <- .bt_regularized_draw_columns(prior, "coefficient", n, new.env(parent = emptyenv()))
+    if(!is.prior.factor(prior)) return(as.vector(draws))
+    design <- attr(prior, "factor_design", exact = TRUE)
+    if(transform_factor_samples && is.matrix(design)) draws <- draws %*% t(design)
+    return(unname(draws))
   }
 
   if(is.prior.spike_and_slab(prior)){
@@ -222,8 +245,7 @@ rng.prior   <- function(x, n, ...){
 
   }else if(is.prior.mixture(prior)){
 
-    component_probabilities <- attr(prior, "prior_weights")
-    components              <- sample(seq_along(component_probabilities), size = n, replace = TRUE, prob = component_probabilities)
+    components <- .rng_mixture_components(attr(prior, "prior_weights"), n)
 
     if(sample_components)
       return(components)
@@ -474,6 +496,13 @@ cdf.prior   <- function(x, q, ...){
 
   .check_q(as.vector(q))
   .check_prior(prior)
+  .check_regularized_joint_method(prior, "cdf")
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "cdf", q))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "cdf", q))
+  }
 
   if(is.prior.spike_and_slab(prior)){
 
@@ -514,6 +543,13 @@ ccdf.prior  <- function(x, q, ...){
 
   .check_q(as.vector(q))
   .check_prior(prior)
+  .check_regularized_joint_method(prior, "ccdf")
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "ccdf", q))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "ccdf", q))
+  }
 
   if(is.prior.spike_and_slab(prior)){
 
@@ -555,6 +591,7 @@ lpdf.prior  <- function(x, y, ...){
 
   .check_x(as.vector(x))
   .check_prior(prior)
+  .check_regularized_joint_method(prior, "lpdf")
 
   .prior_joint_lpdf(prior, x, "lpdf")
 }
@@ -562,6 +599,12 @@ lpdf.prior  <- function(x, y, ...){
 # (pdf() evaluates the same density).
 .prior_joint_lpdf <- function(prior, x, method){
 
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "lpdf", x))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "lpdf", x))
+  }
   if(is.prior.spike_and_slab(prior)){
 
     stop(sprintf("No %s are implemented for spike and slab priors.", method), call. = FALSE)
@@ -647,8 +690,13 @@ pdf.prior   <- function(x, y, ...){
 
   .check_x(as.vector(x))
   .check_prior(prior)
+  .check_regularized_joint_method(prior, "pdf")
 
-  if(is.prior.simple(prior)){
+  if(is.prior.R2(prior)){
+    lik <- .bt_R2_prior_method(prior, "pdf", x)
+  }else if(is.prior.R2_budget(prior)){
+    lik <- .bt_R2_core_method(prior, "pdf", x)
+  }else if(is.prior.simple(prior)){
     lik <- .prior_simple_pdf(prior, x)
   }else{
     log_lik <- .prior_joint_lpdf(prior, x, "pdf")
@@ -664,6 +712,13 @@ quant.prior <- function(x, p, ...){
 
   .check_p(p, log.p = FALSE)
   .check_prior(prior)
+  .check_regularized_joint_method(prior, "quant")
+  if(is.prior.R2(prior)){
+    return(.bt_R2_prior_method(prior, "quant", p))
+  }
+  if(is.prior.R2_budget(prior)){
+    return(.bt_R2_core_method(prior, "quant", p))
+  }
 
   if(is.prior.spike_and_slab(prior)){
 
@@ -708,9 +763,12 @@ quant.prior <- function(x, p, ...){
 
 .prior_simple_base_d <- function(prior, x, log = FALSE){
 
+  if(is.prior.regularized_term(prior))
+    return(.regularized_marginal(prior, x, density = TRUE, log = log))
   switch(
     prior[["distribution"]],
     "normal"    = stats::dnorm(x, mean = prior$parameters[["mean"]], sd = prior$parameters[["sd"]], log = log),
+    "laplace"   = .dlaplace_prior(x, prior$parameters$location, prior$parameters$scale, log = log),
     "lognormal" = stats::dlnorm(x, meanlog = prior$parameters[["meanlog"]], sdlog = prior$parameters[["sdlog"]], log = log),
     "t"         = extraDistr::dlst(x, df = prior$parameters[["df"]], mu = prior$parameters[["location"]], sigma = prior$parameters[["scale"]], log = log),
     "gamma"     = stats::dgamma(x, shape = prior$parameters[["shape"]], rate = prior$parameters[["rate"]], log = log),
@@ -727,9 +785,12 @@ quant.prior <- function(x, p, ...){
 
 .prior_simple_base_p <- function(prior, q, lower.tail = TRUE, log.p = FALSE){
 
+  if(is.prior.regularized_term(prior))
+    return(.regularized_marginal(prior, q, density = FALSE, log = log.p, lower.tail = lower.tail))
   switch(
     prior[["distribution"]],
     "normal"    = stats::pnorm(q, mean = prior$parameters[["mean"]], sd = prior$parameters[["sd"]], lower.tail = lower.tail, log.p = log.p),
+    "laplace"   = .plaplace_prior(q, prior$parameters$location, prior$parameters$scale, lower.tail, log.p),
     "lognormal" = stats::plnorm(q, meanlog = prior$parameters[["meanlog"]], sdlog = prior$parameters[["sdlog"]], lower.tail = lower.tail, log.p = log.p),
     # stats::pt keeps the requested tail exact; extraDistr's upper tail is 1 - p.
     "t"         = stats::pt((q - prior$parameters[["location"]]) / prior$parameters[["scale"]], df = prior$parameters[["df"]], lower.tail = lower.tail, log.p = log.p),
@@ -747,9 +808,15 @@ quant.prior <- function(x, p, ...){
 
 .prior_simple_base_q <- function(prior, p, lower.tail = TRUE, log.p = FALSE){
 
+  if(is.prior.regularized_term(prior)){
+    if(log.p && any(is.finite(p) & exp(p) == 0)) .regularized_numerical_unavailable("quantile")
+    q <- .regularized_quantile(prior, if(log.p) exp(p) else p)
+    return(if(lower.tail) q else -q)
+  }
   switch(
     prior[["distribution"]],
     "normal"    = stats::qnorm(p, mean = prior$parameters[["mean"]], sd = prior$parameters[["sd"]], lower.tail = lower.tail, log.p = log.p),
+    "laplace"   = .qlaplace_prior(p, prior$parameters$location, prior$parameters$scale, lower.tail, log.p),
     "lognormal" = stats::qlnorm(p, meanlog = prior$parameters[["meanlog"]], sdlog = prior$parameters[["sdlog"]], lower.tail = lower.tail, log.p = log.p),
     "t"         = prior$parameters[["location"]] + prior$parameters[["scale"]] * stats::qt(p, df = prior$parameters[["df"]], lower.tail = lower.tail, log.p = log.p),
     "gamma"     = stats::qgamma(p, shape = prior$parameters[["shape"]], rate = prior$parameters[["rate"]], lower.tail = lower.tail, log.p = log.p),
@@ -769,6 +836,7 @@ quant.prior <- function(x, p, ...){
   switch(
     prior[["distribution"]],
     "normal"    = stats::rnorm(n, mean = prior$parameters[["mean"]], sd = prior$parameters[["sd"]]),
+    "laplace"   = .qlaplace_prior(stats::runif(n), prior$parameters$location, prior$parameters$scale),
     "lognormal" = stats::rlnorm(n, meanlog = prior$parameters[["meanlog"]], sdlog = prior$parameters[["sdlog"]]),
     "t"         = extraDistr::rlst(n, df = prior$parameters[["df"]], mu = prior$parameters[["location"]], sigma = prior$parameters[["scale"]]),
     "gamma"     = stats::rgamma(n, shape = prior$parameters[["shape"]], rate = prior$parameters[["rate"]]),
@@ -1312,6 +1380,7 @@ quant.prior <- function(x, p, ...){
     C1 <- switch(
       prior[["distribution"]],
       "normal"    = stats::pnorm(prior$truncation[["lower"]], mean = prior$parameters[["mean"]], sd = prior$parameters[["sd"]], lower.tail = TRUE, log.p = FALSE),
+      "laplace"   = .prior_simple_base_p(prior, prior$truncation$lower),
       "lognormal" = stats::plnorm(prior$truncation[["lower"]], meanlog = prior$parameters[["meanlog"]], sdlog = prior$parameters[["sdlog"]], lower.tail = TRUE, log.p = FALSE),
       "t"         = extraDistr::plst(prior$truncation[["lower"]], df = prior$parameters[["df"]], mu = prior$parameters[["location"]], sigma = prior$parameters[["scale"]], lower.tail = TRUE, log.p = FALSE),
       "gamma"     = stats::pgamma(prior$truncation[["lower"]], shape = prior$parameters[["shape"]], rate = prior$parameters[["rate"]], lower.tail = TRUE, log.p = FALSE),
@@ -1336,6 +1405,7 @@ quant.prior <- function(x, p, ...){
     C2 <- switch(
       prior[["distribution"]],
       "normal"    = stats::pnorm(prior$truncation[["upper"]], mean = prior$parameters[["mean"]], sd = prior$parameters[["sd"]], lower.tail = TRUE, log.p = FALSE),
+      "laplace"   = .prior_simple_base_p(prior, prior$truncation$upper),
       "lognormal" = stats::plnorm(prior$truncation[["upper"]], meanlog = prior$parameters[["meanlog"]], sdlog = prior$parameters[["sdlog"]], lower.tail = TRUE, log.p = FALSE),
       "t"         = extraDistr::plst(prior$truncation[["upper"]], df = prior$parameters[["df"]], mu = prior$parameters[["location"]], sigma = prior$parameters[["scale"]], lower.tail = TRUE, log.p = FALSE),
       "gamma"     = stats::pgamma(prior$truncation[["upper"]], shape = prior$parameters[["shape"]], rate = prior$parameters[["rate"]], lower.tail = TRUE, log.p = FALSE),
@@ -1609,7 +1679,9 @@ quant.prior <- function(x, p, ...){
 .is_prior_default_range   <- function(prior){
   switch(
     prior[["distribution"]],
+    "regularized" = TRUE,
     "normal"    = is.infinite(prior$truncation[["lower"]])          & is.infinite(prior$truncation[["upper"]]),
+    "laplace"   = is.infinite(prior$truncation$lower) & is.infinite(prior$truncation$upper),
     "lognormal" = prior$truncation[["lower"]] == 0                  & is.infinite(prior$truncation[["upper"]]),
     "t"         = is.infinite(prior$truncation[["lower"]])          & is.infinite(prior$truncation[["upper"]]),
     "gamma"     = prior$truncation[["lower"]] == 0                  & is.infinite(prior$truncation[["upper"]]),

@@ -49,10 +49,9 @@ source(testthat::test_path("common-functions.R"))
     list(
       mcmc = coda::mcmc.list(samples),
       sample = nrow(samples),
-      summary.pars = list(mutate = NULL),
       monitor = colnames(samples)
     ),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list") <- prior_list
   attach_test_parameter_map(fit)
@@ -75,6 +74,24 @@ source(testthat::test_path("common-functions.R"))
     prior_weights = prior_weight
   )
 }
+
+test_that("averaging centered shrinkage factors retains the joint fitted rows", {
+  group <- prior_regularized("horseshoe", .4, terms = "f", contrast = "meandif")
+  dat <- data.frame(f = factor(rep(letters[1:3], 2)))
+  priors <- JAGS_formula(~ f, "mu", dat,
+    list(intercept = prior("point", list(0)), sh = group))$prior_list
+  models <- lapply(c(1, 100), function(k){
+    x <- k + seq_len(20)
+    samples <- cbind(mu_intercept = 0, x, -x, mu_f_local_1 = 1)
+    colnames(samples)[2:3] <- paste0("mu_f[", 1:2, "]")
+    list(fit = .mock_runjags_fit_for_mixing(samples, priors),
+         marglik = .mock_bridge(0), prior_weights = 1)
+  })
+  out <- mix_posteriors(models, "mu_f", list(mu_f = c(FALSE, FALSE)), seed = 402, n_samples = 80)$mu_f
+  expect_equal(dim(out), c(80L, 2L))
+  expect_equal(as.numeric(out[, 1]), -as.numeric(out[, 2]))
+  expect_true(any(out[, 1] < 100) && any(out[, 1] > 100))
+})
 
 .mock_point_mixing_model <- function(location, logml, prior_weight = 1) {
   posterior <- cbind(
@@ -949,8 +966,7 @@ test_that("marginal_posterior rejects simplex and weightfunction posteriors clea
 
   weightfunction <- prior_weightfunction(steps = .05)
   omega <- seq(.1, .9, length.out = 20)
-  fit <- coda::mcmc(cbind("omega[1]" = rep(1, 20), "omega[2]" = omega))
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(cbind("omega[1]" = rep(1, 20), "omega[2]" = omega)))
   attr(fit, "prior_list") <- list(omega = weightfunction)
   fit <- attach_test_parameter_map(fit)
   samples <- as_mixed_posteriors(fit, parameters = "omega")
@@ -1466,10 +1482,9 @@ test_that("mixed contrast coefficients are never bracketed positions", {
       list(
         mcmc = coda::mcmc.list(samples),
         sample = nrow(samples),
-        summary.pars = list(mutate = NULL),
         monitor = colnames(samples)
       ),
-      class = c("runjags", "BayesTools_fit", "list")
+      class = "BayesTools_fit"
     )
     attr(model_fit, "prior_list") <- list(mu_g = meandif_prior)
     list(
@@ -1522,7 +1537,7 @@ test_that("mixed contrast coefficients are never bracketed positions", {
   ), formula_scale = list(x = TRUE))
   fit <- structure(
     list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples)),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list") <- formula_result$prior_list
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)

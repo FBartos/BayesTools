@@ -40,6 +40,8 @@ than parsing a JAGS name.
 \code{JAGS_fit_contract()} returns the schema contract attached to a fit.
 \code{JAGS_validate_fit_contract()} checks the components named in \code{requires} and
 requires unsupported objects to be refitted rather than adapted.
+A saved fit must use the current parameter-map schema. An incompatible
+map reports the saved and supported versions and requires refitting.
 
 Every error that asks to refit the model has class
 \code{BayesTools_refit_required}: these validators, and every function that

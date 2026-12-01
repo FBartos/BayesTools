@@ -86,11 +86,16 @@ test_that("runtime topology reaches every process and cleanup follows worker exi
   expect_length(contexts, 6L)
 })
 
-test_that("backend transport classification preserves the original condition", {
+test_that("a failed worker call is a transport failure and other errors keep their class", {
 
   backend <- function(...) list(...)
   arguments <- list(value = 3, monitor = c("mu", "tau"))
-  expect_identical(.JAGS_run_backend(backend, arguments, parallel = TRUE), arguments)
+  expect_identical(.JAGS_run_backend(backend, arguments), arguments)
+  run <- function(){
+    .JAGS_run_backend(.bt_rjags_run, list(model = "", data = list(), inits = list(1L, 2L),
+      monitor = "mu", adapt = 100L, burnin = 100L, sample = 100L, thin = 1L, cl = list(1L, 2L),
+      silent = TRUE))
+  }
 
   for(message in c("error reading from connection", "error writing to connection",
       "invalid connection", "connection is not open",
@@ -98,27 +103,36 @@ test_that("backend transport classification preserves the original condition", {
       "error writing to socket", "worker socket is unavailable",
       "connection closed by remote host", "connection refused",
       "broken pipe", "connection reset by peer",
-      "one node produced an error: error writing to connection")){
+      "one node produced an error: error writing to connection", "unknown failure")){
     original <- simpleError(message, call = quote(unserialize(node$con)))
-    failing_backend <- function(...) stop(original)
-    condition <- .JAGS_run_backend(failing_backend, list(), parallel = TRUE)
+    testthat::local_mocked_bindings(clusterApply = function(...) stop(original), .package = "parallel")
+    condition <- run()
     expect_s3_class(condition, "BayesTools_JAGS_worker_connection_error")
     expect_identical(condition$parent, original)
     expect_match(conditionMessage(condition), message, fixed = TRUE)
     expect_match(conditionMessage(condition), "Automatic retries were stopped.", fixed = TRUE)
 
-    # A local backend may fail on an unrelated file connection. Without a
-    # worker topology, preserve its original condition and retry policy.
-    expect_identical(.JAGS_run_backend(failing_backend, list(), parallel = FALSE), original)
+    # The same error outside a worker call (a local backend on an unrelated
+    # file connection, or the coordinator) keeps its condition and retry policy.
+    expect_identical(.JAGS_run_backend(function(...) stop(original), list()), original)
   }
-  original <- simpleError("Node inconsistent with parents")
-  expect_identical(.JAGS_run_backend(function(...) stop(original), list(),
-    parallel = TRUE), original)
+
+  # an error that a worker returns is not a transport failure, whatever its wording
+  returned <- simpleError("error reading from connection")
+  testthat::local_mocked_bindings(
+    clusterApply = function(cl, x, fun, ...) lapply(x, function(input) list(value = returned, warnings = list())),
+    .package = "parallel"
+  )
+  expect_identical(run(), returned)
+  for(original in list(simpleError("Node inconsistent with parents"), errorCondition(
+      "The requested convergence monitor 'connection[2]' is not available in the fitted model.",
+      class = "BayesTools_parameter_not_found"))){
+    expect_identical(.JAGS_run_backend(function(...) stop(original), list()), original)
+  }
 })
 
 test_that("parallel transport failures stop initialization retries immediately", {
 
-  skip_if_not_installed("runjags")
   calls <- stops <- 0L
   original <- simpleError("error writing to connection",
     call = quote(serialize(data, node$con)))
@@ -126,6 +140,7 @@ test_that("parallel transport failures stop initialization retries immediately",
     makePSOCKcluster = function(cores){
       structure(as.list(seq_len(cores)), class = "runtime_test_cluster")
     },
+    clusterCall = function(cl, fun, ...) lapply(cl, function(worker) fun(...)),
     stopCluster = function(cl) stops <<- stops + 1L,
     .package = "parallel"
   )
@@ -137,12 +152,13 @@ test_that("parallel transport failures stop initialization retries immediately",
     .bt_attach_fit_contract = function(fit, ...) fit,
     .package = "BayesTools"
   )
+  # the worker call of the first attempt fails
   testthat::local_mocked_bindings(
-    run.jags = function(...){
+    clusterApply = function(...){
       calls <<- calls + 1L
       stop(original)
     },
-    .package = "runjags"
+    .package = "parallel"
   )
   for(silent in c(TRUE, FALSE)){
     calls <- stops <- 0L
@@ -169,104 +185,6 @@ test_that("parallel transport failures stop initialization retries immediately",
       expect_match(messages[[1L]], conditionMessage(fit), fixed = TRUE)
     }
   }
-})
-
-test_that("JAGS_fit resolves the JAGS executable once per session", {
-
-  skip_if_not_installed("runjags")
-  # runjags' default 'jagspath' option searches for JAGS on every evaluation
-  # (runjags::findjags()); a fresh session state starts without a stored path
-  runjags_default <- expression(findjags())
-  user_option <- runjags::runjags.options()[["jagspath"]]
-  user_cache <- .BayesTools_private$jags_path
-  withr::defer({
-    runjags::runjags.options(jagspath = list(user_option))
-    assign("jags_path", user_cache, envir = .BayesTools_private)
-  })
-  runjags::runjags.options(jagspath = list(runjags_default))
-  .BayesTools_private$jags_path <- NULL
-
-  searches <- 0L
-  backend <- list()
-  testthat::local_mocked_bindings(
-    findjags = function(...){
-      searches <<- searches + 1L
-      "C:/JAGS/x64/bin/jags-terminal.exe"
-    },
-    run.jags = function(...){
-      # runjags' model setup evaluates the 'jagspath' option again
-      backend[[length(backend) + 1L]] <<- list(
-        jags   = list(...)[["jags"]],
-        option = runjags::runjags.getOption("jagspath")
-      )
-      stop("backend probe")
-    },
-    .package = "runjags"
-  )
-  testthat::local_mocked_bindings(
-    .JAGS_require_packages = function(...) invisible(NULL),
-    .JAGS_load_modules = function(...) invisible(NULL),
-    .bt_attach_parameter_map = function(fit, ...) fit,
-    .bt_attach_draw_geometry = function(fit, ...) fit,
-    .bt_attach_fit_contract = function(fit, ...) fit,
-    .package = "BayesTools"
-  )
-  fit <- function(){
-    JAGS_fit(
-      model_syntax = "model{ x ~ dnorm(mu, 1) }", data = list(x = 0),
-      prior_list = list(mu = prior("normal", list(0, 1))),
-      chains = 2, adapt = 50, burnin = 50, sample = 100,
-      autofit_control = list(restarts = 2, sample_extend = 100), silent = TRUE, seed = 1
-    )
-  }
-
-  # two fits with two backend attempts each search once; every attempt gets
-  # the path as its argument and as the option its model setup reads, and
-  # the option is restored afterwards
-  expect_s3_class(fit(), "error")
-  expect_s3_class(fit(), "error")
-  expect_identical(searches, 1L)
-  expect_length(backend, 4L)
-  for(call in backend){
-    expect_identical(call$jags, "C:/JAGS/x64/bin/jags-terminal.exe")
-    expect_identical(call$option, "C:/JAGS/x64/bin/jags-terminal.exe")
-  }
-  expect_identical(runjags::runjags.options()[["jagspath"]], runjags_default)
-
-  # a path set by the user is used as given, without a search, and kept
-  backend <- list()
-  runjags::runjags.options(jagspath = "D:/user/jags-terminal.exe")
-  expect_s3_class(fit(), "error")
-  expect_identical(searches, 1L)
-  expect_identical(backend[[1L]]$jags, "D:/user/jags-terminal.exe")
-  expect_identical(backend[[1L]]$option, "D:/user/jags-terminal.exe")
-  expect_identical(runjags::runjags.options()[["jagspath"]], "D:/user/jags-terminal.exe")
-
-  # changing the option back resolves the path again, once
-  backend <- list()
-  runjags::runjags.options(jagspath = list(runjags_default))
-  expect_s3_class(fit(), "error")
-  expect_s3_class(fit(), "error")
-  expect_identical(searches, 2L)
-  expect_identical(backend[[1L]]$jags, "C:/JAGS/x64/bin/jags-terminal.exe")
-
-  # an unsuccessful search is not kept: the backend searches as before
-  .BayesTools_private$jags_path <- NULL
-  backend <- list()
-  testthat::local_mocked_bindings(
-    findjags = function(...){
-      searches <<- searches + 1L
-      "JAGS not found"
-    },
-    .package = "runjags"
-  )
-  expect_s3_class(fit(), "error")
-  expect_s3_class(fit(), "error")
-  # per fit: one search of the path resolution and one per backend attempt
-  expect_identical(searches, 2L + 2L * (1L + 2L))
-  expect_null(backend[[1L]]$jags)
-  expect_identical(backend[[1L]]$option, "JAGS not found")
-  expect_identical(runjags::runjags.options()[["jagspath"]], runjags_default)
 })
 
 test_that("cleanup reaches surviving nodes after the first worker disconnects", {
@@ -302,10 +220,7 @@ test_that("cleanup reaches surviving nodes after the first worker disconnects", 
 
 test_that("fit retries and extensions use the actual current worker topology", {
 
-  skip_if_not_installed("runjags")
-  basic_fit <- structure(list(end.state = rep("", 4L)),
-    class = c("runjags", "BayesTools_fit"))
-  basic_fit <- contract_test_backend_fit(basic_fit)
+  basic_fit <- contract_test_backend_fit(4L)
   attr(basic_fit, "prior_list") <- list()
   attr(basic_fit, "model_syntax") <- "model{}"
   attr(basic_fit, "required_packages") <- character()
@@ -335,13 +250,16 @@ test_that("fit retries and extensions use the actual current worker topology", {
       cluster_arguments[[length(cluster_arguments) + 1L]] <<- list(...)
       structure(as.list(seq_len(cores)), class = "runtime_test_cluster")
     },
+    clusterCall = function(cl, fun, ...) lapply(cl, function(worker) fun(...)),
     stopCluster = function(cl) events <<- c(events, "stop"),
     clusterApply = function(cl, x, fun, setup) lapply(x, fun, setup = setup),
     .package = "parallel"
   )
   testthat::local_mocked_bindings(
     .JAGS_require_packages = function(...) events <<- c(events, "packages"),
-    .JAGS_load_modules = function(...) events <<- c(events, "modules"),
+    .JAGS_load_modules = function(jags_modules, cl = NULL, ...){
+      events <<- c(events, if(is.null(cl)) "local modules" else "worker modules")
+    },
     .bt_attach_parameter_map = function(fit, ...) fit,
     .bt_attach_draw_geometry = function(fit, ...) fit,
     .bt_attach_fit_contract = function(fit, ...) fit,
@@ -352,20 +270,19 @@ test_that("fit retries and extensions use the actual current worker topology", {
     .package = "BayesTools"
   )
   testthat::local_mocked_bindings(
-    run.jags = function(...){
+    .bt_rjags_fit = function(...){
       events <<- c(events, "fit")
       fit_arguments[[length(fit_arguments) + 1L]] <<- list(...)
       backend_calls <<- backend_calls + 1L
       if(backend_calls == 1L) stop("retry probe")
       basic_fit
     },
-    extend.jags = function(...){
+    .bt_rjags_extend = function(...){
       events <<- c(events, "extend")
       extension_arguments[[length(extension_arguments) + 1L]] <<- list(...)
       basic_fit
     },
-    add.summary = function(fit, ...) fit,
-    .package = "runjags"
+    .package = "BayesTools"
   )
 
   for(parallel in c(FALSE, TRUE)){
@@ -386,7 +303,7 @@ test_that("fit retries and extensions use the actual current worker topology", {
       c("start coordinator", rep("start worker", 3L))
     }else "start local"
     finish_events <- if(parallel) c("stop", "finish coordinator") else "finish local"
-    expect_identical(events, c("packages", "modules", start_events,
+    expect_identical(events, c("packages", "local modules", if(parallel) "worker modules", start_events,
       "fit", "fit", "extend", finish_events))
     expect_identical(attr(fit, "runtime_setup", exact = TRUE), setup)
     expect_null(attr(fit, "worker_output", exact = TRUE))
@@ -396,23 +313,22 @@ test_that("fit retries and extensions use the actual current worker topology", {
     }else{
       expect_length(cluster_arguments, 0L)
     }
-    expect_identical(extension_arguments[[1L]]$method, if(parallel) "rjparallel" else "rjags")
     expect_identical(extension_arguments[[1L]]$cl, fit_arguments[[1L]]$cl)
-    expect_identical(extension_arguments[[1L]]$n.sims, if(parallel) 3L else NULL)
+    expect_length(extension_arguments[[1L]]$cl, if(parallel) 3L else 0L)
     if(parallel){
       expect_identical(vapply(contexts[2:4], `[[`, integer(1), "process_chains"),
         c(2L, 1L, 1L))
     }
 
-    # Changing worker count must override the backend's stored n.sims.
+    # Changing the core count changes the actual number of workers.
     events <- character()
     contexts <- list()
     extended <- JAGS_extend(fit, autofit_control = control,
       parallel = TRUE, cores = 2, silent = TRUE, worker_output = worker_output)
-    expect_identical(events, c("packages", "modules", "start coordinator",
+    expect_identical(events, c("packages", "local modules", "worker modules", "start coordinator",
       "start worker", "start worker", "extend", "stop", "finish coordinator"))
     expect_identical(vapply(contexts[2:3], `[[`, integer(1), "process_chains"), c(2L, 2L))
-    expect_identical(tail(extension_arguments, 1L)[[1L]]$n.sims, 2L)
+    expect_length(tail(extension_arguments, 1L)[[1L]]$cl, 2L)
     expect_identical(attr(extended, "runtime_setup", exact = TRUE), setup)
     expect_identical(tail(cluster_arguments, 1L)[[1L]], list(outfile = normalized_output))
     expect_null(attr(extended, "worker_output", exact = TRUE))
@@ -423,20 +339,19 @@ test_that("fit retries and extensions use the actual current worker topology", {
       parallel = TRUE, cores = 8, silent = TRUE)
     # Logging is an explicit setting for this invocation, not replayed from fit.
     expect_identical(tail(cluster_arguments, 1L)[[1L]], list())
-    expect_identical(tail(extension_arguments, 1L)[[1L]]$n.sims, 4L)
+    expect_length(tail(extension_arguments, 1L)[[1L]]$cl, 4L)
     expect_identical(vapply(contexts[2:5], `[[`, integer(1), "process_chains"), rep(1L, 4L))
 
     events <- character()
     local <- JAGS_extend(capped, autofit_control = control,
       parallel = FALSE, silent = TRUE)
-    expect_identical(events, c("packages", "modules", "start local", "extend", "finish local"))
-    expect_identical(tail(extension_arguments, 1L)[[1L]]$method, "rjags")
-    expect_null(tail(extension_arguments, 1L)[[1L]]$n.sims)
+    expect_identical(events, c("packages", "local modules", "start local", "extend", "finish local"))
+    expect_null(tail(extension_arguments, 1L)[[1L]]$cl)
 
     events <- character()
     disabled <- JAGS_extend(local, autofit_control = control,
       parallel = TRUE, cores = 2, silent = TRUE, runtime_setup = NULL)
-    expect_identical(events, c("packages", "modules", "extend", "stop"))
+    expect_identical(events, c("packages", "local modules", "worker modules", "extend", "stop"))
     expect_null(attr(disabled, "runtime_setup", exact = TRUE))
   }
 
@@ -444,26 +359,27 @@ test_that("fit retries and extensions use the actual current worker topology", {
   setup_failure <- TRUE
   expect_error(JAGS_extend(fit, autofit_control = control,
     parallel = TRUE, cores = 2, silent = TRUE), "worker setup failed", fixed = TRUE)
-  expect_identical(events, c("packages", "modules", "start coordinator",
+  expect_identical(events, c("packages", "local modules", "worker modules", "start coordinator",
     "start worker", "stop", "finish coordinator"))
 
   # A failed parallel extension retains usable draws, while reporting the
-  # worker transport failure instead of suggesting another initialization.
+  # worker transport failure (as the failed worker call classifies it)
+  # instead of suggesting another initialization.
   setup_failure <- FALSE
   extension_calls <- 0L
   testthat::local_mocked_bindings(
-    extend.jags = function(...){
+    .bt_rjags_extend = function(...){
       extension_calls <<- extension_calls + 1L
-      stop("error reading from connection")
+      stop(.JAGS_worker_connection_error(simpleError("error reading from connection")))
     },
-    .package = "runjags"
+    .package = "BayesTools"
   )
   expect_warning(retained <- JAGS_extend(fit, autofit_control = control,
     parallel = TRUE, cores = 2, silent = TRUE),
     "returning the last valid fit.*Parallel JAGS worker communication failed.*error reading from connection")
   expect_identical(extension_calls, 1L)
-  expect_identical(retained$end.state, fit$end.state)
-  expect_s3_class(retained, "runjags")
+  expect_identical(retained$end_state, fit$end_state)
+  expect_s3_class(retained, "BayesTools_fit")
 })
 
 test_that("runtime clusters start workers with the session's builds and stop once", {
@@ -615,4 +531,203 @@ test_that("runtime cluster workers run without startup files and with the sessio
     expect_true(values$vanilla)
   }
   expect_identical(parallel::clusterCall(cl, function() 1L), list(1L, 1L))
+})
+
+test_that("runtime reports run in every process that ran chains and keep process positions", {
+
+  message <- "'runtime_report' must be NULL or a function accepting one context argument."
+  expect_error(.JAGS_validate_runtime_report(list()), message, fixed = TRUE)
+  expect_error(JAGS_fit("model{}", runtime_report = "report"), message, fixed = TRUE)
+
+  cluster <- structure(as.list(seq_len(3L)), class = "runtime_test_cluster")
+  applied <- 0L
+  testthat::local_mocked_bindings(
+    clusterApply = function(cl, x, fun, callback){
+      expect_identical(cl, cluster)
+      expect_identical(environment(fun), baseenv())
+      applied <<- applied + 1L
+      lapply(x, fun, callback = callback)
+    },
+    .package = "parallel"
+  )
+  expect_null(.JAGS_run_runtime_report(NULL, 4L, cluster))
+  expect_identical(applied, 0L)
+
+  contexts <- list()
+  callback <- function(context){
+
+    contexts[[length(contexts) + 1L]] <<- context
+    if(context$process_id == 2L) NULL else context$process_id
+  }
+  set.seed(3)
+  original_rng <- .Random.seed
+  expect_identical(.JAGS_run_runtime_report(callback, 4L), list(1L))
+  expect_identical(contexts[[1L]], list(phase = "report", role = "local",
+    chains = 4L, processes = 1L, process_id = 1L, process_chains = 4L,
+    parallel = FALSE))
+  expect_identical(.JAGS_run_runtime_report(callback, 4L, cluster), list(1L, NULL, 3L))
+  expect_identical(applied, 1L)
+  expect_identical(vapply(contexts[2:4], `[[`, character(1L), "role"), rep("worker", 3L))
+  expect_identical(vapply(contexts[2:4], `[[`, character(1L), "phase"), rep("report", 3L))
+  expect_identical(vapply(contexts[2:4], `[[`, integer(1L), "process_chains"), c(2L, 1L, 1L))
+  expect_identical(.Random.seed, original_rng)
+
+  # warnings and errors of the callback are signalled with their process, an
+  # error leaves NULL in place, and the capture wrapper also returns them
+  failing <- function(context){
+
+    if(context$process_id == 1L) warning("Counter read was partial.", call. = FALSE)
+    if(context$process_id == 2L) stop("Counter read failed.", call. = FALSE)
+    context$process_id
+  }
+  expected_messages <- c("Runtime report in worker 1: Counter read was partial.",
+    "Runtime report in worker 2: Counter read failed.")
+  messages <- character()
+  captured <- withCallingHandlers(.JAGS_capture_runtime_report(failing, 3L, cluster),
+    warning = function(condition){
+      messages <<- c(messages, conditionMessage(condition))
+      invokeRestart("muffleWarning")
+    })
+  expect_identical(captured, list(values = list(1L, NULL, 3L), warnings = expected_messages))
+  expect_identical(messages, expected_messages)
+  expect_warning(value <- .JAGS_run_runtime_report(function(context){
+    stop("Counter read failed.", call. = FALSE)
+  }, 1L), "Runtime report in the local process: Counter read failed.", fixed = TRUE)
+  expect_identical(value, list(NULL))
+
+  # a failed transport leaves NULL for every process, with one warning
+  testthat::local_mocked_bindings(
+    clusterApply = function(cl, x, fun, callback) stop("error reading from connection", call. = FALSE),
+    .package = "parallel"
+  )
+  expect_warning(value <- .JAGS_run_runtime_report(callback, 4L, cluster),
+    "Runtime report could not be completed: error reading from connection", fixed = TRUE)
+  expect_identical(value, list(NULL, NULL, NULL))
+
+  # the stored report: the kept runs, or NULL when no process reported a value
+  expect_null(.JAGS_runtime_report_value(list()))
+  expect_null(.JAGS_runtime_report_value(list(list(NULL), list(NULL, NULL))))
+  runs <- list(list(NULL), list(NULL, 2L))
+  expect_identical(.JAGS_runtime_report_value(runs), runs)
+})
+
+test_that("runtime reports reach real worker processes", {
+
+  # skip only when this machine cannot start PSOCK workers at all; a failure
+  # of JAGS_runtime_cluster() itself must fail the test
+  probe <- tryCatch(
+    parallel::makePSOCKcluster(1L, rscript_args = "--vanilla",
+      setup_timeout = 10, timeout = 30),
+    error = function(e) e
+  )
+  if(inherits(probe, "error")){
+    skip(paste("PSOCK workers could not be started:", conditionMessage(probe)))
+  }
+  parallel::stopCluster(probe)
+
+  cl <- JAGS_runtime_cluster(2, packages = "stats")
+  on.exit(JAGS_runtime_cluster_stop(cl), add = TRUE)
+  report <- function(context){
+
+    list(pid = Sys.getpid(), process_id = context$process_id, role = context$role)
+  }
+  environment(report) <- baseenv()
+  values <- .JAGS_run_runtime_report(report, chains = 2L, cl = cl)
+  expect_length(values, 2L)
+  pids <- vapply(values, `[[`, integer(1L), "pid")
+  expect_identical(anyDuplicated(pids), 0L)
+  expect_false(Sys.getpid() %in% pids)
+  expect_identical(vapply(values, `[[`, integer(1L), "process_id"), 1:2)
+  expect_identical(vapply(values, `[[`, character(1L), "role"), rep("worker", 2L))
+})
+
+test_that("the JAGS thread control changes nothing when the JAGS library is absent", {
+
+  missing <- "BayesTools-test-missing-library.dll"
+  expect_identical(.bt_jags_threads(libraries = missing), NA_integer_)
+  expect_identical(.bt_jags_threads(1L, libraries = missing), NA_integer_)
+  expect_identical(.bt_jags_threads(1L, libraries = c(NA_character_, missing)), NA_integer_)
+  expect_error(.bt_jags_threads(0L), "'threads' must be NA or a positive integer.", fixed = TRUE)
+  for(invalid in list(1.9, c(2L, 0L), integer(0), "1", NULL)){
+    expect_error(.bt_jags_threads(invalid), "'threads' must be one integer.", fixed = TRUE)
+  }
+  if(.Platform$OS.type != "windows"){
+    expect_identical(.bt_jags_threads(), NA_integer_)
+    expect_identical(.bt_jags_threads(1L), NA_integer_)
+  }
+
+  # without a thread control the helper evaluates its expression and sets nothing
+  calls <- list()
+  testthat::local_mocked_bindings(.bt_jags_threads = function(threads = NA_integer_, libraries = .bt_jags_libraries){
+    calls[[length(calls) + 1L]] <<- threads
+    NA_integer_
+  })
+  expect_identical(.bt_with_single_threaded_jags("value"), "value")
+  expect_identical(calls, list(NA_integer_))
+})
+
+test_that("an interrupt right after the count is set leaves the previous count", {
+
+  count <- 3L
+  testthat::local_mocked_bindings(.bt_jags_threads = function(threads = NA_integer_, libraries = .bt_jags_libraries){
+    previous <- count
+    if(!is.na(threads)) count <<- threads
+    if(identical(threads, 1L)) rlang::interrupt()
+    previous
+  })
+  tryCatch(.bt_with_single_threaded_jags(NULL), interrupt = function(condition) NULL)
+  expect_identical(count, 3L)
+})
+
+test_that("JAGS runs its linear algebra on one thread and the previous count returns", {
+
+  original <- .bt_jags_threads()
+  skip_if(is.na(original), "The loaded JAGS library exports no OpenMP thread control (only its Windows build does).")
+  withr::defer(.bt_jags_threads(original))
+
+  missing <- "BayesTools-test-missing-library.dll"
+  expect_identical(.bt_jags_threads(3L), original)
+  expect_identical(.bt_jags_threads(1L, libraries = missing), NA_integer_)
+  expect_identical(.bt_jags_threads(), 3L)
+  expect_identical(.bt_jags_threads(libraries = c(missing, .bt_jags_libraries)), 3L)
+  # a loaded library without the thread controls, and rejected counts, change nothing
+  expect_identical(.bt_jags_threads(1L, libraries = "R.dll"), NA_integer_)
+  for(invalid in list(1.9, c(2L, 0L), integer(0), 0L)){
+    expect_error(.bt_jags_threads(invalid))
+  }
+  expect_identical(.bt_jags_threads(), 3L)
+
+  expect_identical(.bt_with_single_threaded_jags(.bt_jags_threads()), 1L)
+  expect_identical(.bt_jags_threads(), 3L)
+  expect_identical(.bt_with_single_threaded_jags(.bt_with_single_threaded_jags(.bt_jags_threads())), 1L)
+  expect_identical(.bt_jags_threads(), 3L)
+  expect_error(.bt_with_single_threaded_jags(stop("sampler failed")), "sampler failed", fixed = TRUE)
+  expect_identical(.bt_jags_threads(), 3L)
+  tryCatch(.bt_with_single_threaded_jags(rlang::interrupt()), interrupt = function(condition) NULL)
+  expect_identical(.bt_jags_threads(), 3L)
+
+  # a serial chain group
+  testthat::local_mocked_bindings(.bt_rjags_group = function(...) list(threads = .bt_jags_threads()))
+  out <- .bt_rjags_run(model = "", data = list(), inits = list(1L, 2L), monitor = "mu", adapt = 100L,
+    burnin = 100L, sample = 100L, thin = 1L, cl = NULL, silent = TRUE)
+  expect_identical(out$threads, 1L)
+  expect_identical(.bt_jags_threads(), 3L)
+
+  # a step of a PSOCK worker, also a failing one
+  expect_identical(.bt_rjags_worker(NULL, function(input) .bt_jags_threads())$value, 1L)
+  expect_identical(.bt_jags_threads(), 3L)
+  expect_s3_class(.bt_rjags_worker(NULL, function(input) stop("worker failed"))$value, "error")
+  expect_identical(.bt_jags_threads(), 3L)
+
+  # the generator of a BUGS data block
+  compiled <- NULL
+  testthat::local_mocked_bindings(jags.model = function(...){
+    compiled <<- .bt_jags_threads()
+    list(data = function() list(x2 = 2))
+  }, .package = "rjags")
+  prepared <- .bt_rjags_realize_data("data{\n  x2 <- 2 * x\n}\nmodel{\n  y ~ dnorm(x2, 1)\n}",
+    list(x = 1, y = 0.5), 1L, "y")
+  expect_identical(compiled, 1L)
+  expect_identical(prepared$data$x2, 2)
+  expect_identical(.bt_jags_threads(), 3L)
 })

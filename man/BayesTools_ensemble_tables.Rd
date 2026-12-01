@@ -100,7 +100,8 @@ column for a matrix), as set by \code{\link[=parameter_draws]{parameter_draws()}
 \code{definedness} (\code{"correlation"} for original-scale random-effect
 correlations, \code{"multiple_correlation"} for their \code{cor_total}
 multiple correlations, \code{"allocation_active"} for variance shares of gated
-total-variance allocations). Such a row
+total-variance allocations, or \code{"positive_block_variance"} for
+within-block variance shares of mean-variance SD-component allocations). Such a row
 is summarized over its defined draws and a table footnote reports their
 share, e.g., "summarized over k of n draws where the correlation is
 defined, i.e. both SDs are positive". Any other missing draw is an error.}

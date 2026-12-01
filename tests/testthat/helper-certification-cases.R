@@ -8,8 +8,8 @@
 # with --all. 'native' marks a case that runs JAGS, whose key includes the
 # native sources and the JAGS version; a case that reaches a package function
 # calling a native routine includes the native sources without it.
-# 'references' names the directories (relative to tests/) of the reference
-# baselines a case compares with; their reviewed files enter its key.
+# 'references' names directories (relative to tests/) of reference baselines
+# or independent model programs used by a case; their files enter its key.
 bayestools_certification_cases <- function() {
   list(
     `count-marginal-likelihood` = list(
@@ -20,10 +20,13 @@ bayestools_certification_cases <- function() {
       description = "Expensive reference sweeps of prior densities, ordinates, region grids, and quantile estimators moved out of the unit lane.",
       native      = FALSE
     ),
+    `finite-readout` = list(
+      description = "Finite indicator traces against stock JAGS chains and analytic probabilities at the actual sampler update.",
+      native      = TRUE
+    ),
     `fit-assertions` = list(
       description = "Live-fit assertions of the post-fit interface, run when the code they reach changes.",
-      native      = TRUE,
-      references  = "results/JAGS-fit-edge-cases"
+      native      = TRUE
     ),
     `hypothesis-bayes-factors` = list(
       description = "Point and region Bayes factors of hypothesis_BF() against a conjugate posterior.",
@@ -37,8 +40,21 @@ bayestools_certification_cases <- function() {
       description = "Model probabilities, inclusion Bayes factors, and averaged posteriors against exact enumeration.",
       native      = TRUE
     ),
+    `nested-weights` = list(
+      description = "Shared cumulative selection weights and all finite label odds against analytic checks.",
+      native      = TRUE
+    ),
     predictions = list(
       description = "Fixed, conditional, and marginal predictions of JAGS_predict_formula() against the exact Gaussian posterior.",
+      native      = TRUE
+    ),
+    `regularized-priors` = list(
+      description = "Shrinkage posteriors, log marginal likelihoods and Bayes factors against Stan and an exact Gaussian ridge reference.",
+      native      = TRUE,
+      references  = "scenarios/stan"
+    ),
+    `R2-budget-priors` = list(
+      description = "Bridge-sampling Bayes factors of R-squared budget priors in balanced designs against independent quadrature, node parity, predictions, and model averaging.",
       native      = TRUE
     ),
     `savage-dickey-ordinates` = list(
@@ -149,12 +165,13 @@ bayestools_certification_key <- function(case, helper_env,
   }, logical(1)))
   if (runs_jags || calls_native) {
     native_files <- .test_cache_package_src_files(
-      files    = c("Makevars.in", "Makevars.win", "Makevars.win.common", "Makevars.ucrt"),
+      files    = c("Makevars", "Makevars.win", "Makevars.common"),
       patterns = "\\.(c|cc|h)$"
     )
     key <- c(
       key,
-      if (runs_jags) c(jags_version = as.character(rjags::jags.version())),
+      if (runs_jags) c(jags_version = as.character(rjags::jags.version()),
+                       rjags_version = as.character(utils::packageVersion("rjags"))),
       vapply(native_files, .test_cache_file_md5, character(1))
     )
   }

@@ -50,10 +50,12 @@
 #' and a \code{"multiply_by"} attribute on it is an error. For a mixture or
 #' spike-and-slab prior, set the attribute on that prior itself; a component
 #' carrying one is an error.
-#' @param formula_scale named list specifying whether to standardize continuous predictors.
-#' If \code{NULL} (default), no standardization is applied. If a named list is provided,
-#' continuous predictors with \code{TRUE} values will be standardized (mean-centered and
-#' scaled by standard deviation). The intercept is never standardized. Scaled
+#' @param formula_scale \code{TRUE}, \code{FALSE}, or a named list specifying whether to
+#' standardize continuous predictors. If \code{NULL} (default) or \code{FALSE}, no
+#' standardization is applied; \code{TRUE} standardizes every continuous predictor. If a
+#' named list is provided, continuous predictors with \code{TRUE} values will be
+#' standardized (mean-centered and scaled by standard deviation). The intercept is never
+#' standardized. Scaled
 #' predictors are centered in every fixed and random term, including terms
 #' without a free intercept, so the model is specified on the standardized
 #' scale; see Details.
@@ -395,6 +397,25 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     }
   }
 
+  # R-squared budgets (the entries named by their budgets): their terms get
+  # unbound R2 term priors before the defaults fill the remaining terms (see
+  # R/priors-R2.R)
+  R2_entries <- .bt_R2_budget_entries(prior_list)
+  R2_declarations <- prior_list[R2_entries]
+  prior_list <- .bt_regularized_assign_terms(
+    prior_list[!R2_entries], model_terms, model_terms_type, R2_declarations
+  )
+  R2_budgets <- .bt_R2_formula_budgets(R2_declarations, model_terms, prior_list)
+  if(!is.null(R2_budgets)){
+    if(length(parsed_random_effects) > 0L){
+      .bt_R2_unavailable("R-squared budget priors are unavailable in formulas with random effects.")
+    }
+    if(log_intercept){
+      .bt_R2_unavailable("R-squared budget priors are unavailable for formulas with a 'log(intercept)' attribute.")
+    }
+    prior_list <- .bt_R2_assign_terms(R2_budgets, prior_list, model_terms, model_terms_type)
+  }
+
   # handle default priors: __default_factor and __default_continuous
   default_factor_prior     <- prior_list[["__default_factor"]]
   default_continuous_prior <- prior_list[["__default_continuous"]]
@@ -639,6 +660,13 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
           stop("Unsupported matrix-valued factor contrast metadata.", call. = FALSE)
         }
       }, character(1))
+      if(.is_prior_interaction(this_prior) && .bt_regularized_interaction(this_prior)){
+        actual <- attr(this_prior, "factor_contrasts", exact = TRUE)
+        indicators <- names(actual)[term_factor_codes[names(actual), 1L] == 2L]
+        this_prior <- .bt_regularized_resolve_factor(this_prior, gsub("__xXx__", ":", model_terms[i],
+                                                                    fixed = TRUE), actual, indicators)
+        attr(this_prior, "levels") <- sum(terms_indexes == i) + as.integer(!is.prior.independent(this_prior))
+      }
       # a factor coded by a mean-difference or orthonormal contrast in an
       # interaction needs a prior that does not depend on the coding basis
       .bt_validate_basis_invariant_factor_prior(
@@ -692,6 +720,22 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       this_prior -> prior_list[[model_terms[i]]]
     }
 
+  }
+
+  prior_list <- .bt_regularized_bind_terms(prior_list, parameter)
+  # bind the R-squared budgets to the design: coefficient maps, Beta shapes,
+  # and the total and allocation priors of each budget
+  if(!is.null(R2_budgets)){
+    prior_list <- .bt_R2_bind_formula(
+      prior_list    = prior_list,
+      budgets       = R2_budgets,
+      parameter     = parameter,
+      model_matrix  = model_matrix,
+      terms_indexes = terms_indexes,
+      model_terms   = model_terms,
+      formula       = formula,
+      data          = data
+    )
   }
 
   # compile the random effects
@@ -814,6 +858,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     attr(prior_list[[i]], "parameter") <- parameter
   }
   .bt_validate_ordered_shared_allocations(prior_list)
+  .bt_regularized_validate_roots(prior_list)
   if(.JAGS_prior_list_uses_BayesTools_module(prior_list)){
     jags_modules <- c(jags_modules, "BayesTools")
     required_packages <- c(required_packages, "BayesTools")
@@ -883,10 +928,18 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   random_names <- setdiff(generated_names, fixed_jags_names)
   random_name_map <- .bt_formula_name_map_empty()
   if(length(random_names) > 0L){
+    R2_nodes <- .bt_R2_declared_nodes(prior_list)
+    R2_bases <- .bt_parameter_coordinates_base(R2_nodes$coordinate)
     random_terms <- rep("", length(random_names))
     random_roles <- random_names
     random_kinds <- rep("generated", length(random_names))
     for(i in seq_along(random_names)){
+      r2_source <- match(random_names[i], R2_bases)
+      if(!is.na(r2_source)){
+        random_roles[i] <- paste0("r2_", R2_nodes$role[r2_source])
+        random_terms[i] <- R2_nodes$term[r2_source]
+        next
+      }
       matches <- vapply(compiled_random_effects, function(random_term){
         is.character(random_term$parameter_stem) &&
           length(random_term$parameter_stem) == 1L &&

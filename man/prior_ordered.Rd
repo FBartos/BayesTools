@@ -40,7 +40,11 @@ vector; partial named maps may be reused across terms.}
 The value is passed into the model fitting function, which creates models
 corresponding to all combinations of prior distributions for each of
 the model parameters and sets the model priors odds to the product
-of its prior distributions.}
+of its prior distributions. A \code{prior_mixture()} whose weights
+cannot be normalized in double precision (their sum overflows or is below
+\code{.Machine$double.xmin}) is refused when it is sampled or fitted;
+rescaling all of its weights by a common factor that makes their sum
+representable keeps the odds.}
 }
 \value{
 return an object of class 'prior'.
@@ -76,7 +80,7 @@ and has no row). With \code{transform_factors = FALSE}, they report the
 sampled parameters: the total effect, labelled \code{f{total}}, and, for
 random allocations, the allocation share of each increment, labelled by the
 level the increment reaches, \code{f[share: mid]} (see
-\code{\link[=runjags_estimates_table]{runjags_estimates_table()}}, \code{\link[=ensemble_estimates_table]{ensemble_estimates_table()}}, and
+\code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}}, \code{\link[=ensemble_estimates_table]{ensemble_estimates_table()}}, and
 \code{\link[=parameter_labels]{parameter_labels()}} for the labels of terms with several slices or
 predictors). The total (one per slice) and each share of a random
 allocation are quantities of the parameter catalog (\code{\link[=parameter_catalog]{parameter_catalog()}}),

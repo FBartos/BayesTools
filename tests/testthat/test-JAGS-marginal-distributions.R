@@ -204,8 +204,7 @@ source(testthat::test_path("common-functions.R"))
     `mu_x_cont1__xXx__x_fac3md[2]` = seq(0.3, 1.2, length.out = 10)
   )
 
-  fit <- coda::mcmc(posterior)
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(posterior))
   attr(fit, "prior_list") <- formula_result$prior_list
   fit <- attach_test_parameter_map(fit)
 
@@ -2966,8 +2965,7 @@ test_that("marginal_posterior uses transformed treatment metadata for simple fac
 
   posterior <- matrix(rnorm(20), ncol = 1)
   colnames(posterior) <- "mu_x_fac2t"
-  fit <- coda::mcmc(posterior)
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(posterior))
   attr(fit, "prior_list") <- formula_result$prior_list
   fit <- attach_test_parameter_map(fit)
 
@@ -3017,8 +3015,7 @@ test_that("marginal_posterior handles as_mixed_posteriors multi-factor interacti
 
   posterior <- matrix(seq_len(20), nrow = 10, ncol = 2)
   colnames(posterior) <- paste0("mu_a__xXx__b[", 1:2, "]")
-  fit <- coda::mcmc(complete_test_posterior(posterior, formula_result$prior_list))
-  class(fit) <- c("mcmc", "BayesTools_fit")
+  fit <- test_fit_from_chains(coda::mcmc(complete_test_posterior(posterior, formula_result$prior_list)))
   attr(fit, "prior_list") <- formula_result$prior_list
   fit <- attach_test_parameter_map(fit)
 
@@ -3061,8 +3058,7 @@ test_that("marginal_posterior handles one-coefficient as_mixed_posteriors intera
 
   posterior <- matrix(seq_len(10), nrow = 10, ncol = 1)
   colnames(posterior) <- "mu_a__xXx__b"
-  fit <- coda::mcmc(complete_test_posterior(posterior, formula_result$prior_list))
-  class(fit) <- c("mcmc", "BayesTools_fit")
+  fit <- test_fit_from_chains(coda::mcmc(complete_test_posterior(posterior, formula_result$prior_list)))
   attr(fit, "prior_list") <- formula_result$prior_list
   fit <- attach_test_parameter_map(fit)
 
@@ -3386,10 +3382,9 @@ test_that("marginal_estimates_table keeps Bayes factor warnings of scalar parame
     list(
       mcmc = coda::mcmc.list(samples),
       sample = nrow(samples),
-      summary.pars = list(mutate = NULL),
       monitor = colnames(samples)
     ),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list") <- prior_list
   attach_test_parameter_map(fit)
@@ -3511,8 +3506,7 @@ test_that("marginal inference validates its Savage-Dickey settings before model 
   expect_error(marginal_inference(models, "absent", "mu", list(mu = c(FALSE, FALSE)), NULL,
                                   n_samples = "many"), "'n_samples'", fixed = TRUE)
 
-  fit <- coda::mcmc(cbind(theta = stats::rnorm(100)))
-  class(fit) <- c("mcmc", "BayesTools_fit")
+  fit <- test_fit_from_chains(coda::mcmc(cbind(theta = stats::rnorm(100))))
   attr(fit, "prior_list") <- list(theta = prior("normal", list(0, 1)))
   fit <- attach_test_parameter_map(fit)
   call_as <- function(...) as_marginal_inference(
@@ -3782,8 +3776,7 @@ test_that("Savage-Dickey BFs with the null outside the posterior draws warn once
     mu_intercept = 1.5 + .2 * stats::rnorm(n),
     mu_x         = .3 + .05 * stats::rnorm(n)
   )
-  fit <- coda::mcmc(posterior)
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(posterior))
   attr(fit, "prior_list") <- formula_result$prior_list
   fit <- attach_test_parameter_map(fit)
   level_inference <- .collect_warnings_for_test(as_marginal_inference(
@@ -3924,9 +3917,9 @@ test_that("Savage-Dickey mixes per-model ordinates when model supports differ", 
 
   # direct point hypotheses use the same ordinate
   bf <- Savage_Dickey_BF(simple, null_hypothesis = .001)
-  hypothesis <- hypothesis_BF(simple, hypothesis = "mu_intercept = 0.001", columns = "all")
+  hypothesis <- hypothesis_BF(simple, hypothesis = "mu_intercept = 0.001", include_densities = TRUE)
   expect_equal(
-    hypothesis$posterior,
+    hypothesis$posterior_density,
     as.numeric(BayesTools:::.prior_linear_density_height(.bt_meta_get(simple, "prior_density"), .001)) /
       as.numeric(bf),
     tolerance = 1e-12
@@ -4016,8 +4009,7 @@ test_that("Savage-Dickey extrapolation warnings use the components supporting th
 
 .single_fit_for_test <- function(posterior, prior_list){
 
-  fit <- coda::mcmc(posterior)
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(posterior))
   attr(fit, "prior_list") <- prior_list
   fit <- attach_test_parameter_map(fit)
   fit
@@ -4238,23 +4230,23 @@ test_that("linear level hypotheses use the exact support of the combination", {
 
   # B - A is the half-normal coefficient: support [0, Inf) although each level
   # alone is supported on [0, Inf); the null 0 lies on the bound
-  difference <- hypothesis_BF(levels, hypothesis = "mu_f[B] - mu_f[A] = 0", columns = "all", seed = 1)
-  expect_identical(difference$method, "Savage-Dickey")
-  expect_equal(as.numeric(difference$prior), 2 * stats::dnorm(0), tolerance = 1e-6)
+  difference <- hypothesis_BF(levels, hypothesis = "mu_f[B] - mu_f[A] = 0", include_densities = TRUE, include_method = TRUE, seed = 1)
+  expect_identical(difference$method, "Savage-Dickey (KDE)")
+  expect_equal(as.numeric(difference$prior_density), 2 * stats::dnorm(0), tolerance = 1e-6)
   moments <- .reflected_kde_moments_for_test(
     0, h = stats::bw.nrd0(posterior[, "mu_f[1]"]), density = half_normal,
     lower = 0, n = n, n_source = Inf
   )
   # the reflected ordinate (the unreflected KDE gave about half of it)
-  expect_lte(abs(difference$posterior - moments[["mean"]]), 4 * sqrt(moments[["variance"]]))
+  expect_lte(abs(difference$posterior_density - moments[["mean"]]), 4 * sqrt(moments[["variance"]]))
 
   # 2 A + B = 3 intercept + coefficient: [0, Inf); prior by quadrature
-  combination <- hypothesis_BF(levels, hypothesis = "2*mu_f[A] + mu_f[B] = 1", columns = "all", seed = 1)
-  expect_identical(combination$method, "Savage-Dickey")
+  combination <- hypothesis_BF(levels, hypothesis = "2*mu_f[A] + mu_f[B] = 1", include_densities = TRUE, include_method = TRUE, seed = 1)
+  expect_identical(combination$method, "Savage-Dickey (KDE)")
   convolution <- stats::integrate(
     function(t) half_normal(t / 3) / 3 * half_normal(1 - t), 0, 1, rel.tol = 1e-10
   )$value
-  expect_equal(as.numeric(combination$prior), convolution, tolerance = 1e-4)
+  expect_equal(as.numeric(combination$prior_density), convolution, tolerance = 1e-4)
 
   # an unbounded linear expression also uses the exact joint-prior density:
   # B - C = f1 - f2 is the difference of two half-normals, with density
@@ -4263,11 +4255,11 @@ test_that("linear level hypotheses use the exact support of the combination", {
   draws <- data.frame(check.names = FALSE,
                       "mu_f[B]" = as.numeric(levels[["B"]]), "mu_f[C]" = as.numeric(levels[["C"]]),
                       "mu_f[A]" = as.numeric(levels[["A"]]))
-  unbounded <- hypothesis_BF(levels, hypothesis = "mu_f[B] - mu_f[C] = 0", columns = "all", seed = 1)
-  expect_identical(unbounded$method, "Savage-Dickey")
-  expect_equal(as.numeric(unbounded$prior), 1 / sqrt(pi), tolerance = 1e-8)
+  unbounded <- hypothesis_BF(levels, hypothesis = "mu_f[B] - mu_f[C] = 0", include_densities = TRUE, include_method = TRUE, seed = 1)
+  expect_identical(unbounded$method, "Savage-Dickey (KDE)")
+  expect_equal(as.numeric(unbounded$prior_density), 1 / sqrt(pi), tolerance = 1e-8)
   expect_equal(
-    as.numeric(unbounded$posterior),
+    as.numeric(unbounded$posterior_density),
     as.numeric(BayesTools:::.hypothesis_sample_density_height(
       draws[["mu_f[B]"]] - draws[["mu_f[C]"]], 0, "posterior"
     )),
@@ -4324,14 +4316,14 @@ test_that("linear level hypotheses mix per-component ordinates of mixture terms"
 
   # A + B = 2 intercept + coefficient: the real line with the unbounded
   # intercept component, [0, Inf) with the bounded one
-  out <- hypothesis_BF(levels, hypothesis = "mu_f[A] + mu_f[B] = 0.2", columns = "all", seed = 1)
-  expect_identical(out$method, "Savage-Dickey")
+  out <- hypothesis_BF(levels, hypothesis = "mu_f[A] + mu_f[B] = 0.2", include_densities = TRUE, include_method = TRUE, seed = 1)
+  expect_identical(out$method, "Savage-Dickey (KDE)")
   values <- 2 * posterior[, "mu_intercept"] + posterior[, "mu_f[1]"]
   heights <- c(
     .kernel_height_for_test(values[indicator == 1L], .2),
     .kernel_height_for_test(values[indicator == 2L], .2, lower = 0)
   )
-  expect_equal(as.numeric(out$posterior), sum(tabulate(indicator, 2) / n * heights), tolerance = 1e-12)
+  expect_equal(as.numeric(out$posterior_density), sum(tabulate(indicator, 2) / n * heights), tolerance = 1e-12)
 })
 
 test_that("linear level hypotheses treat a structurally fixed level as a constant", {
@@ -4355,10 +4347,10 @@ test_that("linear level hypotheses treat a structurally fixed level as a constan
     parameters = c("mu_intercept", "mu_f")
   )
   levels <- marginal_posterior(mixed, "mu_f", use_formula = FALSE, prior_samples = TRUE)
-  contrast <- hypothesis_BF(levels, hypothesis = "mu_f[B] - mu_f[A] = 0", columns = "all", seed = 1)
-  direct <- hypothesis_BF(levels, hypothesis = "mu_f[B] = 0", columns = "all", seed = 1)
-  expect_identical(contrast$method, "Savage-Dickey")
-  expect_equal(as.numeric(contrast$prior), stats::dnorm(0), tolerance = 1e-12)
+  contrast <- hypothesis_BF(levels, hypothesis = "mu_f[B] - mu_f[A] = 0", include_densities = TRUE, include_method = TRUE, seed = 1)
+  direct <- hypothesis_BF(levels, hypothesis = "mu_f[B] = 0", include_densities = TRUE, seed = 1)
+  expect_identical(contrast$method, "Savage-Dickey (KDE)")
+  expect_equal(as.numeric(contrast$prior_density), stats::dnorm(0), tolerance = 1e-12)
   expect_equal(attr(contrast, "raw_BF"), attr(direct, "raw_BF"), tolerance = 1e-10)
 })
 
@@ -4429,8 +4421,7 @@ test_that("marginal inference gives levels fixed at the null an NA Bayes factor 
   expect_identical(partial_BF[["C"]], bf[["C"]])
 
   # as_marginal_inference on one fit
-  fit <- coda::mcmc(factor_draws())
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(factor_draws()))
   attr(fit, "prior_list") <- list(mu_f = .treatment_factor_prior_for_test(1))
   fit <- attach_test_parameter_map(fit)
   single <- .collect_warnings_for_test(as_marginal_inference(
@@ -4567,7 +4558,7 @@ test_that("use_formula = FALSE prior densities ignore the coefficient's own mult
     mu_x_indicator = indicator,
     sigma = abs(rnorm(n, 2, .1))
   ))
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(fit)
   attr(fit, "prior_list") <- list(mu_x = spike_slab, sigma = sigma_prior)
   fit <- attach_test_parameter_map(fit)
   conditional <- as_mixed_posteriors(
@@ -4603,11 +4594,10 @@ test_that("transform_scaled slope stays raw and intercept uses compiled products
   )
   fit <- list(
     mcmc = coda::mcmc.list(coda::mcmc(posterior)),
-    summary.pars = list(mutate = NULL),
     monitor = colnames(posterior),
     sample = n
   )
-  class(fit) <- c("runjags", "BayesTools_fit")
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- c(formula_result$prior_list, list(sigma = prior("lognormal", list(0, 1))))
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
   attr(fit, "formula_scale") <- list(mu = formula_result$formula_scale)
@@ -4666,8 +4656,7 @@ test_that("marginal_posterior uses log(intercept) for log-intercept formulas", {
   n <- 100
   posterior <- cbind(ls_intercept = stats::rlnorm(n, -1, .2), ls_x = stats::rnorm(n, -.2, .1))
   make_fit <- function(design){
-    fit <- coda::mcmc(posterior)
-    class(fit) <- c("BayesTools_fit", class(fit))
+    fit <- test_fit_from_chains(coda::mcmc(posterior))
     attr(fit, "prior_list") <- formula_result$prior_list
     fit <- attach_test_parameter_map(fit)
     # Only the persisted log(intercept) flag of the design is under test.
@@ -4742,11 +4731,10 @@ test_that("marginal_posterior without prior samples declares scaled log-intercep
   posterior <- cbind(ls_intercept = stats::rlnorm(n, -1, .2), ls_x = stats::rnorm(n, -.2, .1))
   fit <- list(
     mcmc = coda::mcmc.list(coda::mcmc(posterior)),
-    summary.pars = list(mutate = NULL),
     monitor = colnames(posterior),
     sample = n
   )
-  class(fit) <- c("runjags", "BayesTools_fit")
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- formula_result$prior_list
   attr(fit, "formula_design") <- list(ls = formula_result$formula_design)
   attr(fit, "formula_scale") <- list(ls = formula_result$formula_scale)
@@ -4809,8 +4797,7 @@ test_that("intercept-only formulas give the intercept level", {
 
   indicator <- sample(1:2, n, TRUE)
   draws <- ifelse(indicator == 1L, stats::rnorm(n), rng(truncated, n))
-  fit <- coda::mcmc(cbind(mu_intercept = draws, mu_intercept_indicator = indicator))
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(cbind(mu_intercept = draws, mu_intercept_indicator = indicator)))
   attr(fit, "prior_list") <- intercept_only(prior_mixture(
     list(prior("normal", list(0, 1)), truncated), is_null = c(FALSE, FALSE)
   ))
@@ -4860,11 +4847,10 @@ test_that("transform_scaled factor atoms are rescaled for level-labelled columns
   )
   fit <- list(
     mcmc = coda::mcmc.list(coda::mcmc(posterior)),
-    summary.pars = list(mutate = NULL),
     monitor = colnames(posterior),
     sample = n
   )
-  class(fit) <- c("runjags", "BayesTools_fit")
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- formula_result$prior_list
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
   attr(fit, "formula_scale") <- list(mu = formula_result$formula_scale)
@@ -5027,8 +5013,7 @@ test_that("ordered terms add their derived support to the level support, unknown
   posterior <- cbind(mu_intercept = seq(.1, 2, length.out = 20),
                      "mu_f[1]" = .4*total,"mu_f[2]" = .6*total,
                      mu_f_ordered_total=total)
-  fit <- coda::mcmc(posterior)
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(posterior))
   attr(fit, "prior_list") <- formula_result$prior_list
   fit <- attach_test_parameter_map(fit)
   samples <- as_mixed_posteriors(fit, parameters = c("mu_intercept", "mu_f"))
@@ -5073,11 +5058,11 @@ test_that("mixed ordered spike-and-slab totals declare their within-model spike"
     seed = 1, n_samples = n
   )
 
-  # posterior model probabilities are 1/2; each spike carries the model's
-  # posterior exclusion probability
+  # Each model contributes half its posterior exclusion probability to the
+  # same joint atom at zero.
   atoms <- .bt_meta_get(mixed$mu_f, "atoms")
-  expect_equal(unname(atoms$locations), matrix(0, 2, 2))
-  expect_equal(atoms$mass, .5 * vapply(indicators, function(x) mean(x == 0), numeric(1)), tolerance = 1e-12)
+  expect_equal(unname(atoms$locations), matrix(0, 1, 2))
+  expect_equal(atoms$mass, mean(vapply(indicators, function(x) mean(x == 0), numeric(1))), tolerance = 1e-12)
 
   marginal <- marginal_posterior(mixed, "mu_f", use_formula = FALSE, prior_samples = TRUE)
   for(level in c("mid", "high")){
@@ -5137,8 +5122,8 @@ test_that("ordered mixture totals with a spike(0) component declare their point 
     seed = 1, n_samples = n
   )
   atoms <- .bt_meta_get(mixed$mu_f, "atoms")
-  expect_equal(unname(atoms$locations), matrix(0, 2, 2))
-  expect_equal(atoms$mass, .5 * vapply(indicators, function(x) mean(x == 1L), numeric(1)), tolerance = 1e-12)
+  expect_equal(unname(atoms$locations), matrix(0, 1, 2))
+  expect_equal(atoms$mass, mean(vapply(indicators, function(x) mean(x == 1L), numeric(1))), tolerance = 1e-12)
 
   # prior-only single model: the declared mass is the observed zero fraction
   # and the Savage-Dickey ratio of prior draws is 1 up to KDE error
@@ -5146,8 +5131,7 @@ test_that("ordered mixture totals with a spike(0) component declare their point 
   set.seed(12)
   n <- 20000
   prior_draws <- mixture_posterior(sample(1:2, n, TRUE))
-  fit <- coda::mcmc(prior_draws)
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(prior_draws))
   attr(fit, "prior_list") <- list(mu_f = ordered_prior)
   fit <- attach_test_parameter_map(fit)
   samples <- as_mixed_posteriors(fit, parameters = "mu_f", n_prior_samples = 1000)
@@ -5291,8 +5275,7 @@ test_that("ordered point(0) totals are structural zero coefficients", {
     expect_equal(.bt_meta_get(marginal[[level]], "atoms")$mass, .75, tolerance = 1e-12)
   }
 
-  fit <- coda::mcmc(null)
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(coda::mcmc(null))
   attr(fit, "prior_list") <- list(mu_f = null_prior)
   fit <- attach_test_parameter_map(fit)
   single <- as_mixed_posteriors(fit, parameters = "mu_f")
@@ -5395,6 +5378,185 @@ test_that("Savage-Dickey prior support is the exact support, not the grid range"
   condition <- tryCatch(Savage_Dickey_BF(posterior, null_hypothesis = -1, silent = TRUE),
                         error = function(e) e)
   expect_s3_class(condition, "BayesTools_zero_ordinate")
+})
+
+test_that("raw factor SD atoms keep observed joint Bernoulli states and their predictor units", {
+
+  data <- expand.grid(f = factor(letters[1:3]), x = c(2, 4, 6), id = factor(1:4))
+  mixture <- prior_mixture(list(prior("point", list(0)), prior("bernoulli", list(.3)),
+    prior("uniform", list(1, 2))), is_null = c(TRUE, TRUE, FALSE))
+  formula <- JAGS_formula(~ 1 + x + diag(1 + f + x + f:x | id), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    prior_random = prior_random(id = random_block(sd = prior("gamma", list(2, 1)),
+      terms = list(f = mixture, "f:x" = mixture), contrasts = c(f = "treatment"))),
+    formula_scale = TRUE)
+  samples <- .generate_prior_sample_matrix(formula$prior_list, 24L, seed = 9)
+  owners <- names(formula$prior_list)[vapply(formula$prior_list, is.prior.mixture, logical(1))]
+  # In the Bernoulli branch the two coordinates are opposite. A continuous
+  # draw equals a Bernoulli state on purpose and must retain its branch.
+  values <- rbind(c(0, 0), c(0, 1), c(1, 0), c(1, 1))
+  for(owner in owners){
+    columns <- .JAGS_prior_factor_names(owner, formula$prior_list[[owner]])
+    samples[, columns] <- values[rep(1:4, 6), ]
+    samples[, paste0(owner, "_indicator")] <- rep(c(1, 2, 2, 3), 6)
+  }
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)),
+    formula$prior_list, list(mu = formula$formula_design))
+  raw <- as_mixed_posteriors(fit, owners)
+  original <- as_mixed_posteriors(fit, owners, transform_scaled = TRUE, n_prior_samples = 256)
+  for(owner in owners){
+    atoms <- posterior_metadata(raw[[owner]], "atoms")
+    expect_equal(unname(atoms$locations), unname(values[1:3, ]), ignore_attr = TRUE)
+    expect_equal(atoms$mass, rep(.25, 3))
+    if(grepl("__xXx__", owner, fixed = TRUE)){
+      scaled <- posterior_metadata(original[[owner]], "atoms")
+      expect_equal(unname(scaled$locations), unname(values[1:3, ] / sd(data$x)), ignore_attr = TRUE)
+      expect_equal(scaled$mass, atoms$mass)
+    }else{
+      expect_error(posterior_measure_check(original[[owner]], "atoms"),
+        class = "BayesTools_formula_atoms_unavailable")
+    }
+  }
+})
+
+test_that("fixed factor Bernoulli coordinates scale their joint atoms with their draws", {
+
+  data <- expand.grid(f = factor(letters[1:3]), x = c(2, 4, 6))
+  binary <- prior_factor("bernoulli", list(.5), contrast = "treatment")
+  formula <- JAGS_formula(~ 1 + f * x, "mu", data, formula_scale = TRUE,
+    prior_list = list(intercept = prior("normal", list(0, 1)), f = binary,
+      x = prior("normal", list(0, 1)), "f:x" = binary))
+  owner <- JAGS_parameter_names("f:x", "mu")
+  columns <- .JAGS_prior_factor_names(owner, formula$prior_list[[owner]])
+  samples <- .generate_prior_sample_matrix(formula$prior_list, 16L, seed = 2)
+  states <- rbind(c(0, 1), c(1, 0))
+  samples[, columns] <- states[rep(c(1, 1, 1, 2), 4), ]
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)),
+    formula$prior_list, list(mu = formula$formula_design))
+  scaled <- as_mixed_posteriors(fit, owner, transform_scaled = TRUE, n_prior_samples = 256)[[1L]]
+  atoms <- posterior_metadata(scaled, "atoms")
+  expect_no_error(posterior_measure_check(scaled, "atoms"))
+  expect_equal(as.numeric(atoms$locations), as.numeric(states / sd(data$x)))
+  expect_equal(atoms$mass, c(.75, .25))
+  expect_equal(as.numeric(scaled), as.numeric(samples[, columns] / sd(data$x)))
+})
+
+test_that("affine Bernoulli factor sums distinguish continuous, discrete and unresolved branches", {
+
+  data <- expand.grid(f = factor(letters[1:3]), x = c(2, 4, 6))
+  binary <- prior_factor("bernoulli", list(.5), contrast = "treatment")
+  normal <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  spike_slab <- prior_spike_and_slab(normal, prior("point", list(.5)))
+  main <- "mu_f"
+  interaction <- JAGS_parameter_names("f:x", "mu")
+  for(family in c("normal", "bernoulli", "spike_slab")){
+    formula <- JAGS_formula(~ f * x, "mu", data, formula_scale = TRUE,
+      prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)),
+        f = binary, "f:x" = switch(family, normal = normal, bernoulli = binary, spike_slab = spike_slab)))
+    draws <- .generate_prior_sample_matrix(formula$prior_list, 12L, seed = 10)
+    if(family == "bernoulli"){
+      # Only two paired joint states visit four Bernoulli source coordinates.
+      rows <- rep(c(1L, 1L, 1L, 2L), 3L)
+      cols <- .JAGS_prior_factor_names(main, formula$prior_list[[main]])
+      draws[, cols] <- rbind(c(1, 0), c(0, 1))[rows, ]
+      cols <- .JAGS_prior_factor_names(interaction, formula$prior_list[[interaction]])
+      draws[, cols] <- rbind(c(0, 1), c(1, 0))[rows, ]
+    }
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+      formula$prior_list, list(mu = formula$formula_design))
+    displayed <- as_mixed_posteriors(fit, main, transform_scaled = TRUE, n_prior_samples = 256)[[main]]
+    if(family == "spike_slab"){
+      # The main effect remains discrete when the Normal interaction is closed.
+      # Its presence in the formula cannot certify the entire sum as atom-free.
+      expect_error(posterior_measure_check(displayed, "atoms"), class = "BayesTools_formula_atoms_unavailable")
+    }else{
+      expect_no_error(posterior_measure_check(displayed, "atoms"))
+      expect_error(posterior_measure_check(displayed, "prior_density"), class = "BayesTools_formula_measure_unavailable")
+      if(family == "normal"){
+        expect_true(posterior_atoms_free(displayed))
+      }else{
+        ratio <- mean(data$x) / sd(data$x)
+        atoms <- posterior_metadata(displayed, "atoms")
+        expect_equal(unname(atoms$locations), rbind(c(-ratio, 1), c(1, -ratio)))
+        expect_equal(atoms$mass, c(.25, .75))
+      }
+    }
+  }
+})
+
+test_that("Bernoulli slabs validate included states and factor model averages retain joint draws", {
+
+  spike <- prior_spike_and_slab(prior("bernoulli", list(1)))
+  draws <- cbind(decreasing = c(0, 1, 1, 0), decreasing_indicator = c(0, 1, 1, 0))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), list(decreasing = spike))
+  atoms <- posterior_metadata(as_mixed_posteriors(fit, "decreasing")[[1]], "atoms")
+  expect_equal(as.numeric(atoms$locations), c(1, 0))
+  expect_equal(atoms$mass, c(.5, .5))
+  draws[2, 1] <- 0
+  expect_error(as_mixed_posteriors(JAGS_with_draws(fit, coda::mcmc(draws)), "decreasing"),
+    "must take only its declared states", fixed = TRUE)
+
+  data <- data.frame(f = factor(rep(letters[1:3], 3L)), id = factor(rep(1:3, each = 3L)))
+  owner <- "mu__xREx__id_f"
+  models <- lapply(1:2, function(i){
+    prior_f <- if(i == 1L) prior("bernoulli", list(.5)) else prior("uniform", list(1, 2))
+    formula <- JAGS_formula(~ 1 + diag(1 + f | id), "mu", data,
+      list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(id = random_block(sd = prior("gamma", list(2, 1)),
+        terms = list(f = prior_f), contrasts = c(f = "treatment"))))
+    draws <- .generate_prior_sample_matrix(formula$prior_list, 16L, seed = 1)
+    if(i == 1L){
+      columns <- .JAGS_prior_factor_names(owner, formula$prior_list[[owner]])
+      draws[, columns] <- rbind(c(0, 1), c(1, 0))[rep(c(1, 1, 1, 2), 4), ]
+    }
+    list(fit = .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+      formula$prior_list, list(mu = formula$formula_design)),
+      prior_weights = c(1, 3)[i], marglik = bridgesampling_object(0))
+  })
+  for(n in c(1L, 30L)){
+    mixed <- mix_posteriors(models, owner, setNames(list(c(FALSE, FALSE)), owner),
+      n_samples = n, seed = 1)
+    atoms <- posterior_metadata(mixed[[1]], "atoms")
+    expect_equal(as.numeric(atoms$locations), c(0, 1, 1, 0))
+    expect_equal(atoms$mass, .25 * c(.75, .25))
+  }
+})
+
+test_that("Bernoulli atom extraction retains vector monitors and the first joint refusal", {
+
+  testthat::local_mocked_bindings(
+    .extract_posterior_samples = function(fit) c(1, 0, 1, 1),
+    .random_sd_original_scale_laws = function(...) list(
+      scale = c("mu_f[2]" = 2),
+      refused = c("mu_f[1]" = "random_effect_design_unavailable",
+                  "mu_f[3]" = "random_sd_prior_law_unavailable")),
+    .package = "BayesTools")
+  fit <- structure(list(monitor = "b"), class = "BayesTools_fit")
+  pair <- .model_probability_pair(1, 0, "posterior", "ordinary")
+  actual <- .mix_posteriors_bernoulli_atoms(list(fit), list(prior("bernoulli", list(.5))),
+    "b", "b", pair)[[1L]]
+  expect_equal(as.numeric(actual$locations), 0:1)
+  expect_equal(actual$mass, c(.25, .75))
+
+  labels <- c("b", "c", "d")
+  samples <- matrix(1, 4, 3, dimnames = list(NULL, labels))
+  attr(samples, "treatment") <- TRUE
+  atoms <- .posterior_atoms_new(matrix(1, 1, 3), 1, column_names = labels)
+  samples <- .posterior_atoms_set(samples, atoms)
+  samples <- .bt_formula_measure_mark(samples, "b", "atoms", "First coordinate has no fitted design.",
+                                      cause = "random_effect_design_unavailable")
+  sd_prior <- prior("bernoulli", list(.5))
+  attr(sd_prior, "random_sd") <- TRUE
+  attr(sd_prior, "parameter") <- "mu"
+  attr(fit, "formula_scale") <- list(mu = list(mu_x = list(sd = 2)))
+  result <- .as_mixed_posteriors_unscale_bernoulli_atoms(samples, atoms, "mu_f", fit, sd_prior)
+  joint <- posterior_metadata(result, "atoms")
+  expect_false(joint$joint_declared)
+  expect_equal(as.numeric(joint$marginals$c$locations), 2)
+  expect_identical(joint$joint_unavailable$target, "b")
+  expect_identical(joint$joint_unavailable$reason, "random_effect_design_unavailable")
+  refusals <- posterior_metadata(result, "measure_unavailable")
+  expect_identical(refusals$column[refusals$measure == "atoms"], c("b", "d"))
 })
 
 test_that("point slab atoms use the canonical component indices", {
@@ -5815,8 +5977,7 @@ test_that("the kernel posterior ordinate refuses degenerate continuous draws", {
 
   # a direct scalar call stops with the classed condition; a scalar marginal of
   # as_marginal_inference() gets an NA Bayes factor with the reason, as a level does
-  fit <- coda::mcmc(cbind(theta = c(.5, rep(0, 99)), theta_indicator = c(1L, rep(0L, 99))))
-  class(fit) <- c("mcmc", "BayesTools_fit")
+  fit <- test_fit_from_chains(coda::mcmc(cbind(theta = c(.5, rep(0, 99)), theta_indicator = c(1L, rep(0L, 99)))))
   attr(fit, "prior_list") <- list(theta = prior_spike_and_slab(
     prior("normal", list(0, 1)), prior_inclusion = prior("point", list(.5))))
   fit <- attach_test_parameter_map(fit)
@@ -5933,9 +6094,9 @@ test_that("the kernel posterior ordinate refuses constant continuous draws on th
                                             parameters = colnames(posterior)){
   design <- match.arg(design)
   formula_result <- JAGS_formula(formula = formula, parameter = parameter, data = data, prior_list = prior_list)
-  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior)), summary.pars = list(mutate = NULL),
+  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior)),
               monitor = colnames(posterior), sample = nrow(posterior))
-  class(fit) <- c("runjags", "BayesTools_fit")
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- formula_result$prior_list
   if(identical(design, "full")){
     attr(fit, "formula_design") <- stats::setNames(list(formula_result$formula_design), parameter)
@@ -6144,8 +6305,8 @@ test_that("transforming formula marginals of mixed models records the missing pr
     draws <- cbind(mu_intercept = seq(-.3, .3, length.out = 20))
     if(with_factor) draws <- cbind(draws, mu_g = seq(.2, .5, length.out = 20))
     fit <- structure(list(mcmc = coda::mcmc.list(coda::mcmc(draws)), sample = 20L,
-      summary.pars = list(mutate = NULL), monitor = colnames(draws)),
-      class = c("runjags", "BayesTools_fit", "list"))
+      monitor = colnames(draws)),
+      class = "BayesTools_fit")
     attr(fit, "prior_list") <- spec$prior_list
     attr(fit, "formula_design") <- list(mu = spec$formula_design)
     attr(fit, "formula_scale") <- list(mu = spec$formula_scale)
@@ -6201,8 +6362,7 @@ for(contrast in c("treatment", "meandif", "orthonormal")){
         list(intercept = prior("normal", list(0, 1)), fac = prior_factor_i))
       set.seed(1)
       draws <- cbind(mu_intercept = rnorm(60), "mu_fac[1]" = rnorm(60), "mu_fac[2]" = rnorm(60))
-      fit <- coda::mcmc(draws)
-      class(fit) <- c("mcmc", "BayesTools_fit")
+      fit <- test_fit_from_chains(coda::mcmc(draws))
       attr(fit, "prior_list") <- compiled$prior_list
       fit <- attach_test_parameter_map(fit)
       mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_fac"))

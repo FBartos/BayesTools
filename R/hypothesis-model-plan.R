@@ -445,8 +445,10 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   if (is.null(metadata)) {
     metadata <- provider[["metadata"]]()
   }
-  ast        <- .hypothesis_model_ast(hypothesis, metadata[["catalog"]])
-  statements <- hypothesis_render(ast)
+  ast <- .hypothesis_model_ast(hypothesis, metadata[["catalog"]])
+  if (inherits(hypothesis, "BayesTools_hypothesis_ast")) {
+    .bt_validate_hypothesis_ast(ast)
+  }
   # A plan is a function of its statement and arguments (and of the object and
   # its metadata, which the cache is of).
   arguments  <- rlang::hash(list(
@@ -454,7 +456,9 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
     as.numeric(n_samples), metadata
   ))
 
-  lapply(statements, function(statement) {
+  lapply(ast$statements, function(parsed) {
+    statement <- ast
+    statement$statements <- list(parsed)
     .hypothesis_model_plan_cached(
       cache,
       paste("plan", arguments, rlang::hash(statement), sep = "\r"),
@@ -507,7 +511,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   plan <- .hypothesis_model_plan_new(
     statement    = statement,
     hypothesis   = .hypothesis_model_rewrite(
-      hypothesis = .hypothesis_model_ordered_symbols(
+      hypothesis = .hypothesis_model_catalog_symbols(
         .hypothesis_model_insert_level(statement, selected, level_component),
         selected
       ),
@@ -525,8 +529,8 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   )
   entry <- selected[["entry"]]
   plan  <- if (identical(selected[["component"]], provider[["components"]][["random"]]) ||
-               identical(entry[["source"]], "ordered")) {
-    .hypothesis_model_ordered_labels(
+               isTRUE(.hypothesis_model_formula_marginal(entry[["source"]]))) {
+    .hypothesis_model_catalog_labels(
       selected, plan[["label"]], .hypothesis_model_plan_random(plan, provider, cache)
     )
   } else if (identical(entry[["role"]], "formula_coefficient_group")) {
@@ -1089,6 +1093,17 @@ JAGS_formula_coefficient_route <- function(fit, parameter, target,
 #'   build.").
 #' @param refit_class condition classes that precede
 #'   \code{BayesTools_refit_required} in that request, or \code{NULL}.
+#'
+#' @return \code{posterior_formula_measure_check()} returns
+#' \code{invisible(TRUE)} when the draws do not declare \code{measure}
+#' unavailable. \code{posterior_linear_weight_space()} returns
+#' \code{"coefficient"}, \code{"formula_contribution"}, or \code{NULL} for
+#' draws without linear weights. \code{posterior_fitted_linear_weights()}
+#' returns a named numeric vector of weights on the fitted coordinates:
+#' \code{weights} unchanged unless they are formula-contribution weights,
+#' which are returned multiplied by their constant multipliers and without
+#' their zero elements. Each function otherwise stops with the conditions
+#' described above.
 #'
 #' @seealso [posterior_measure_check()], [hypothesis_BF()]
 #' @rdname posterior_linear_target_checks
@@ -1752,9 +1767,9 @@ posterior_fitted_linear_weights <- function(sample, weights,
   if (!inherits(hypothesis, "BayesTools_hypothesis_ast")) {
     hypothesis <- hypothesis_parse(hypothesis)
   }
-  coefficients <- hypothesis_linear_target_side(
-    hypothesis[["statements"]][[1L]][["left"]], plan[["parameter"]]
-  )[["coefficients"]]
+  statement <- hypothesis[["statements"]][[1L]]
+  side <- if (identical(statement$left$type, "unconstrained")) statement$right else statement$left
+  coefficients <- hypothesis_linear_target_side(side, plan[["parameter"]])[["coefficients"]]
 
   paste(
     "combination", plan[["parameter"]],

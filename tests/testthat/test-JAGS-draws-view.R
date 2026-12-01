@@ -6,15 +6,16 @@ skip_if_not_test_profile("unit")
     coda::mcmc(cbind(theta = offset + stats::qnorm((seq_len(60) - .5) / 60)), start = 11, thin = 2)
   }))
   fit <- structure(list(mcmc = chains, sample = 120L, model = "original model",
-                         data = "original data", end.state = list("state"),
-                         monitor = "theta",
-                         summary.pars = list(mutate = NULL)),
-                    class = c("runjags", "BayesTools_fit"))
+                         data = "original data", end_state = list("state"),
+                         monitor = "theta"),
+                    class = "BayesTools_fit")
   attr(fit, "prior_list") <- list(theta = prior("normal", list(0, 1)))
   fit <- attach_test_parameter_map(fit)
   attr(fit, "runtime_setup") <- function(...) stop("Runtime setup must not run.")
   attr(fit, "runtime_cache") <- function(...) stop("Runtime cache must not run.")
   attr(fit, "runtime_state") <- new.env(parent = emptyenv())
+  attr(fit, "runtime_report") <- function(...) stop("Runtime report must not run.")
+  attr(fit, "runtime_report_values") <- list(list("process 1"))
   fit
 }
 
@@ -48,6 +49,9 @@ test_that("derived views preserve original state and local metadata without samp
   expect_null(attr(view, "runtime_setup"))
   expect_null(attr(view, "runtime_cache"))
   expect_null(attr(view, "runtime_state"))
+  expect_null(attr(view, "runtime_report"))
+  expect_null(attr(view, "runtime_report_values"))
+  expect_identical(attr(view$original_fit, "runtime_report_values"), attr(fit, "runtime_report_values"))
   attr(view, "prior_list") <- list(theta = prior("normal", list(1, 2)))
   renewed <- JAGS_with_draws(view, replacement)
   expect_identical(renewed$original_fit, fit)

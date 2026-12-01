@@ -16,16 +16,14 @@ NULL
 #' @return matrix or mcmc.list of posterior samples
 .extract_posterior_samples <- function(fit, as_list = FALSE) {
 
-  if (inherits(fit, "runjags")) {
-    .check_runjags()
-  }
-
+  # A fit of BayesTools 0.4.0 also carries the class 'runjags'; with runjags
+  # attached the coda generics would dispatch to its methods (and warn about
+  # combining chains), so the BayesTools methods are called directly.
+  own_methods <- inherits(fit, "BayesTools_fit")
   if (as_list) {
-    # Use generic function to allow S3 method dispatch (runjags has its own as.mcmc.list method)
-    model_samples <- coda::as.mcmc.list(fit)
+    model_samples <- if (own_methods) as.mcmc.list.BayesTools_fit(fit) else coda::as.mcmc.list(fit)
   } else {
-    # Use generic function to allow S3 method dispatch (runjags has its own as.mcmc method)
-    model_samples <- suppressWarnings(coda::as.mcmc(fit))
+    model_samples <- if (own_methods) as.mcmc.BayesTools_fit(fit) else coda::as.mcmc(fit)
     if(inherits(fit, "BayesTools_draws_view")){
       # Internal matrix readers must not redispatch coda's zero-column
       # as.matrix method; timing remains on the public coda coercions.
@@ -53,9 +51,27 @@ NULL
 
     par_name <- names(prior_list)[i]
 
+    if (.bt_has_regularized_term(prior_list[[i]])) {
+      auxiliary <- .bt_regularized_auxiliary_names(prior_list[[i]])
+      model_samples <- model_samples[, !colnames(model_samples) %in% auxiliary, drop = FALSE]
+    }
+
     if (is.prior.simplex(prior_list[[i]])) {
       aux_pattern <- paste0("^", .JAGS_prior_dirichlet_eta_name(par_name), "(\\[|$)")
       model_samples <- model_samples[, !grepl(aux_pattern, colnames(model_samples)), drop = FALSE]
+    }
+
+    # private coordinates of a gated R-squared budget
+    if (is.prior.R2_budget(prior_list[[i]])) {
+      nodes <- .bt_R2_core_nodes(prior_list[[i]])
+      model_samples <- model_samples[, !.bt_parameter_coordinates_base(colnames(model_samples)) %in%
+        c(sub("\\[.*$", "", nodes$eta[[1L]]), nodes$H, nodes$variable), drop = FALSE]
+    }
+
+    # direction coordinates of R-squared budget terms
+    if (is.prior.R2(prior_list[[i]])) {
+      model_samples <- model_samples[, !.bt_parameter_coordinates_base(colnames(model_samples)) %in%
+        .bt_R2_direction_name(par_name), drop = FALSE]
     }
 
     # weightfunction parameters

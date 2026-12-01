@@ -1,7 +1,7 @@
 ---
 title: "Bayesian t-Test Compared with BayesFactor"
 author: "František Bartoš"
-date: "2nd of April 2022"
+date: "2nd of April 2022 (updated: 27th of November 2026)"
 output:
   rmarkdown::html_vignette:
     self_contained: yes
@@ -78,7 +78,7 @@ legend("topright", legend = c("Counter", "Clock"), fill = c(rgb(0,0,1,1/4), rgb(
 
 ### Implementation with BayesTools
 
-I first specify the model likelihood using the JAGS modeling syntax. Note that JAGS uses mean and precision to define a normal distribution, therefore, I need to specify $\sigma^-2$ as the second parameter. Otherwise, the syntax closely resembles the mathematical notation used to outline the two-sample t-test (notice the substitution of $\delta$ in the place of $\alpha$). See [JAGS user manual](https://people.stat.sc.edu/hansont/stat740/jags_user_manual.pdf) for more details about the syntax and supported distributions.
+I first specify the model likelihood using the JAGS modeling syntax. Note that JAGS uses mean and precision to define a normal distribution, therefore, I need to specify $\sigma^-2$ as the second parameter. Otherwise, the syntax closely resembles the mathematical notation used to outline the two-sample t-test (notice the substitution of $\delta$ in the place of $\alpha$). See [JAGS user manual](https://sourceforge.net/projects/mcmc-jags/files/Manuals/) for more details about the syntax and supported distributions.
 
 ```{r}
 ttest_model <- 
@@ -132,7 +132,7 @@ ttest_data <- list(
 )
 ```
 
-Then, I pass the arguments into the `JAGS_fit()` function that wraps around the runjags R package [@runjags], specifying the prior distributions, preparing the starting values, etc...
+Then, I pass the arguments into the `JAGS_fit()` function that wraps around the rjags R package, specifying the prior distributions, preparing the starting values, etc...
 
 ```{r fit-comparison-models, cache_fits = c("ttest_model_H0", "ttest_model_Hp")}
 ttest_model_H0 <- JAGS_fit(
@@ -150,10 +150,10 @@ ttest_model_Hp <- JAGS_fit(
 ) 
 ```
 
-I can print the estimated model summary with `runjags_estimates_table()` function.
+I can print the estimated model summary with `JAGS_estimates_table()` function.
 
 ```{r}
-runjags_estimates_table(ttest_model_Hp)
+JAGS_estimates_table(ttest_model_Hp)
 ```
 
 To compute the Bayes factor in favor of $\mathcal{H}_0$ over $\mathcal{H}_+$, I need to first obtain the marginal likelihoods. The only additional step is specifying an R function that returns the log likelihood of the model. Here, instead of writing out the loops, I take advantage of the fact that summation on the log scale equals to multiplication on the original scale.

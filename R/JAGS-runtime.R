@@ -14,6 +14,13 @@
   invisible(runtime_cache)
 }
 
+.JAGS_validate_runtime_report <- function(runtime_report){
+
+  if(!is.null(runtime_report) && !is.function(runtime_report)){
+    stop("'runtime_report' must be NULL or a function accepting one context argument.", call. = FALSE)
+  }
+  invisible(runtime_report)
+}
 
 .JAGS_validate_worker_output <- function(worker_output){
 
@@ -33,31 +40,6 @@
 }
 
 
-# The JAGS executable passed to runjags::run.jags(). By default runjags
-# searches for it on every call, and twice per call (the 'jags' argument's
-# default and the method options of runjags' model setup both evaluate the
-# 'jagspath' option, whose default findjags() runs a system command). The path
-# is resolved once per session and reused while the 'jagspath' option is
-# unchanged: a path set with runjags::runjags.options(jagspath = ) is used as
-# given, and changing the option resolves the path again. A search that finds
-# no executable is not kept. runjags still tests the executable and its
-# version (runjags::testjags()) on every call.
-.JAGS_backend_path <- function(){
-
-  option <- runjags::runjags.options()[["jagspath"]]
-  cached <- .BayesTools_private$jags_path
-  if(!is.null(cached) && identical(cached[["option"]], option)){
-    return(cached[["path"]])
-  }
-  path <- runjags::runjags.getOption("jagspath")
-  if(!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path) ||
-     identical(path, "JAGS not found")){
-    return(NULL)
-  }
-  .BayesTools_private$jags_path <- list(option = option, path = path)
-  path
-}
-
 .JAGS_make_cluster <- function(cores, worker_output = NULL, vanilla = FALSE){
 
   arguments <- c(
@@ -68,8 +50,7 @@
   do.call(parallel::makePSOCKcluster, arguments)
 }
 
-# Workers started without the user's startup files receive the calling
-# session's library paths and the given options.
+# Establish the calling session's library paths before loading worker packages.
 .JAGS_initialize_workers <- function(cl, values){
 
   initialize <- function(paths, values){
@@ -108,10 +89,9 @@
   started <- FALSE
   on.exit(if(!started) .JAGS_runtime_cluster_stop(cl), add = TRUE)
 
-  if(vanilla){
-    .JAGS_initialize_workers(cl, options)
-  }
+  .JAGS_initialize_workers(cl, options)
   .JAGS_require_packages(packages, cl, operation = operation)
+  .JAGS_load_modules(jags_modules, warn = warn)
   .JAGS_load_modules(jags_modules, cl, warn = warn)
   runtime$runtime_setup <- runtime_setup
   .JAGS_run_runtime_setup(runtime_setup, chains, cl)
@@ -217,26 +197,25 @@ JAGS_runtime_cluster_stop <- function(cl){
 }
 
 
-.JAGS_run_backend <- function(fun, args, parallel){
+# A failed backend run is returned as its condition, with its class. A
+# parallel worker transport failure arrives classed where the worker call
+# failed (.JAGS_worker_connection_error()).
+.JAGS_run_backend <- function(fun, args){
 
-  result <- tryCatch(do.call(fun, args), error = identity)
-  if(!parallel || !inherits(result, "error")) return(result)
-  # runjags wraps worker conditions in text, so the original socket condition's
-  # class/call need not survive. These transport failures cannot be repaired by
-  # changing JAGS initial values and reusing the same worker connections.
-  # Match the connection/socket class rather than a closed list of phrases:
-  # unknown wording in that class is fail-closed (no retry), not treated as a
-  # restartable JAGS sampler error.
-  transport_failure <- grepl(
-    "\\bconnection\\b|\\bsocket\\b|broken pipe",
-    conditionMessage(result), ignore.case = TRUE
-  )
-  if(!transport_failure) return(result)
+  tryCatch(do.call(fun, args), error = identity)
+}
+
+# A failure of a call to the parallel workers itself (not an error that a
+# worker returned): PSOCK can wrap the socket condition in text, so its
+# class/call need not survive, and any wording is fail-closed (no retry). New
+# JAGS initial values cannot repair the same worker connections.
+.JAGS_worker_connection_error <- function(condition){
+
   errorCondition(
     paste0("Parallel JAGS worker communication failed. Automatic retries were stopped. ",
       "Inspect the first backend error and worker output before refitting. Backend error: ",
-      conditionMessage(result)),
-    class = "BayesTools_JAGS_worker_connection_error", parent = result
+      conditionMessage(condition)),
+    class = "BayesTools_JAGS_worker_connection_error", parent = condition
   )
 }
 
@@ -314,11 +293,80 @@ JAGS_runtime_cluster_stop <- function(cl){
   list(state = state, warnings = messages)
 }
 
+# Runtime reports are small values that a callback reads in every process that
+# ran chains (the calling process of a serial fit, each worker of a parallel
+# fit) after a backend run. The result has one element per process, NULL
+# elements in place, so that positions identify processes. A failed callback
+# leaves NULL for its process; a failed transport leaves NULL for every process.
+.JAGS_run_runtime_report <- function(runtime_report, chains, cl = NULL){
+
+  if(is.null(runtime_report)) return(NULL)
+  processes <- if(is.null(cl)) 1L else length(cl)
+  contexts <- lapply(seq_len(processes), function(process){
+    .JAGS_runtime_context(chains, processes, !is.null(cl), process, "report")
+  })
+  worker <- function(context, callback){
+
+    messages <- character()
+    value <- tryCatch(withCallingHandlers(
+      callback(context),
+      warning = function(condition){
+        messages <<- c(messages, conditionMessage(condition))
+        invokeRestart("muffleWarning")
+      }), error = function(condition){
+        messages <<- c(messages, conditionMessage(condition))
+        NULL
+      })
+    list(value = value, messages = messages)
+  }
+  environment(worker) <- baseenv()
+  results <- tryCatch({
+    if(is.null(cl)) list(worker(contexts[[1L]], runtime_report)) else
+      parallel::clusterApply(cl, contexts, worker, callback = runtime_report)
+  }, error = function(condition){
+    warning("Runtime report could not be completed: ", conditionMessage(condition),
+      call. = FALSE)
+    NULL
+  })
+  if(is.null(results)) return(rep(list(NULL), processes))
+  for(process in seq_along(results)){
+    location <- if(is.null(cl)) "the local process" else paste("worker", process)
+    for(message in results[[process]]$messages){
+      warning("Runtime report in ", location, ": ", message, call. = FALSE)
+    }
+  }
+  lapply(results, `[[`, "value")
+}
+
+# Run the report and keep its warnings, which are signalled as usual, so that
+# the fit that retains the run can also record them.
+.JAGS_capture_runtime_report <- function(runtime_report, chains, cl = NULL){
+
+  messages <- character()
+  values <- withCallingHandlers(
+    .JAGS_run_runtime_report(runtime_report, chains, cl),
+    warning = function(condition){
+      messages <<- c(messages, conditionMessage(condition))
+    }
+  )
+
+  list(values = values, warnings = messages)
+}
+
+# The retained runs of a call, or NULL when no process reported a value.
+.JAGS_runtime_report_value <- function(runs){
+
+  reported <- vapply(runs, function(run){
+    any(!vapply(run, is.null, logical(1L)))
+  }, logical(1L))
+  if(any(reported)) runs else NULL
+}
+
 .JAGS_runtime_context <- function(chains, processes = 1L, parallel = FALSE,
                                   process_id = 1L, phase = "start"){
 
-  # runjags assigns chains round-robin to its simulations, with at most one
-  # simulation per worker. The first workers receive any remaining chains.
+  # The sampler assigns chains round-robin. The first workers receive the
+  # remaining chains when chains do not divide evenly among the workers.
   process_chains <- if(!parallel){
     chains
   }else if(process_id == 0L){
@@ -529,7 +577,9 @@ JAGS_package_builds <- function(packages){
     immutable <- function(value){
 
       if(!typeof(value) %in% c("NULL", "logical", "integer", "double", "complex", "character", "raw", "list")) return(FALSE)
-      if(is.list(value) && !all(vapply(value, immutable, logical(1L)))) return(FALSE)
+      # List classes such as numeric_version can return a new object of the
+      # same class from [[. Walk their underlying elements and attributes.
+      if(is.list(value) && !all(vapply(unclass(value), immutable, logical(1L)))) return(FALSE)
       value_attributes <- attributes(value)
       is.null(value_attributes) || all(vapply(value_attributes, immutable, logical(1L)))
     }
@@ -639,6 +689,9 @@ JAGS_package_builds <- function(packages){
 
   if(isTRUE(prior[["distribution"]] %in% c("invgamma", "moment", "invmoment"))){
     return(TRUE)
+  }
+  if(is.prior.regularized_term(prior)){
+    return(.JAGS_prior_list_uses_BayesTools_module(.bt_regularized_primitives(prior)))
   }
 
   if(is.prior.ordered(prior)){

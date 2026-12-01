@@ -21,7 +21,11 @@
 #' \code{"quadratic"}.
 #' @param alpha prior distribution for the p-hacking severity parameter.
 #' @param report_scale reporting scale for deterministic summaries.
-#' @param prior_weights prior odds associated with a given distribution.
+#' @param prior_weights prior odds associated with a given distribution. A
+#' \code{prior_mixture()} whose weights cannot be normalized in double
+#' precision (their sum overflows or is below \code{.Machine$double.xmin}) is
+#' refused when it is sampled or fitted; rescaling all of its weights by a
+#' common factor that makes their sum representable keeps the odds.
 #'
 #' @return \code{prior_phacking()} returns an object of class \code{"prior"}.
 #'
@@ -320,16 +324,25 @@ phack_backend_constants <- function(form, source, destination, target = .025){
   ))
 }
 
+.selection_backend_prior_weights <- function(branches){
+
+  vapply(branches, function(branch) branch$prior_weights, numeric(1))
+}
+
 #' @title Compile selection priors for backend consumers
 #'
 #' @description \code{selection_backend_spec()} compiles step-selection and
 #' p-hacking prior objects into active backend parameters. The returned object
 #' contains stable p/z geometry, JAGS prior/transform code, monitor names,
 #' initial values, and data constants. Set \code{include_init = FALSE} for
-#' deterministic metadata without drawing unused initial values.
+#' deterministic metadata without drawing unused initial values. The initial
+#' values of a mixture cover every branch, and its \code{bias_indicator}
+#' starts at a branch drawn from the prior weights.
 #'
 #' @param priors a selection prior, p-hacking prior, composed bias prior,
-#' \code{prior_none()}, \code{prior_mixture()}, or a list of those priors.
+#' \code{prior_none()}, \code{prior_mixture()}, or a list of those priors. Several
+#' priors whose \code{prior_weights} cannot be normalized are refused, as a
+#' \code{prior_mixture()} is when it is sampled or fitted.
 #' @param backend backend target. Currently only \code{"jags"} is supported.
 #' @param names named list of backend parameter names for the public nodes
 #' (\code{omega}, \code{alpha}, \code{pi_null}, \code{beta_null},
@@ -369,7 +382,7 @@ selection_backend_spec <- function(priors,
   # The weights 'omega' are the registered 'omega' node: its specification
   # defines the branches, the global break grid, and the weight syntax.
   branches <- .selection_normalize_priors(priors)
-  omega_spec <- .bt_dnode_omega_spec(branches, global_breaks = global_breaks, name = names$omega)
+  omega_spec <- .bt_dnode_omega_spec(priors, global_breaks = global_breaks, name = names$omega)
   branch_info <- omega_spec$branches
 
   has_selection <- vapply(branch_info, function(x) !is.null(x$selection), logical(1))
@@ -401,8 +414,12 @@ selection_backend_spec <- function(priors,
   breaks <- omega_spec$global_cuts
   n_bins <- omega_spec$n_bins
 
-  prior_weights <- vapply(branches, function(x) x$prior_weights, numeric(1))
+  prior_weights <- .selection_backend_prior_weights(branches)
   uses_indicator <- length(branches) > 1L
+  # the 'dcat()' prior and the starting branch draw from these weights
+  if(uses_indicator){
+    .check_mixture_prior_weights(prior_weights)
+  }
 
   prior_code <- character()
   transform_code <- character()
@@ -410,6 +427,9 @@ selection_backend_spec <- function(priors,
 
   if(uses_indicator){
     prior_code <- c(prior_code, paste0("bias_indicator ~ dcat(c(", paste0(.JAGS_prior_number(prior_weights), collapse = ", "), "))"))
+  }
+  if(!is.null(omega_spec$nested)){
+    prior_code <- c(prior_code, .bt_nested_weights_syntax(omega_spec$nested))
   }
 
   for(i in seq_along(branches)){
@@ -459,7 +479,11 @@ selection_backend_spec <- function(priors,
   phacking <- .selection_backend_phacking_info(phacking_priors, names)
 
   init <- if(include_init){
-    .selection_backend_init(branch_info, prior_weights, uses_indicator, global_cuts = breaks, names = names)
+    init <- .selection_backend_init(branch_info, prior_weights, uses_indicator, global_cuts = breaks, names = names)
+    if(!is.null(omega_spec$nested)){
+      init <- .bt_nested_weights_init(omega_spec$nested, init, branch_info)
+    }
+    init
   }else{
     NULL
   }

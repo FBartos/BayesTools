@@ -398,9 +398,7 @@ test_that("JAGS_fit preserves attributes", {
   expect_identical(names(prior_list), c("m", "s"))
   expect_true(all(vapply(prior_list, is.prior, logical(1))))
 
-  # Check class: a BayesTools fit that is also a runjags fit
-  expect_s3_class(fit_simple, "BayesTools_fit")
-  expect_s3_class(fit_simple, "runjags")
+  expect_identical(class(fit_simple), "BayesTools_fit")
   expect_identical(parameter_coordinates(fit_simple)$coordinate_name, c("m", "s"))
 
 })
@@ -456,8 +454,9 @@ test_that("functions reading fitted metadata refuse fits without the current con
   map$schema_version <- map$schema_version - 1L
   attr(previous_map, "parameter_map") <- map
   unsupported_map <- paste0(
-    "Parameter-map metadata are missing, malformed, or unsupported. ",
-    "Refit the model with the current BayesTools version."
+    "Unsupported parameter-map schema. Saved version: ", map$schema_version,
+    ". Supported version: ", parameter_map_schema()$schema_version,
+    ". Refit the model with this version of BayesTools."
   )
 
   for(name in names(calls)){
@@ -726,4 +725,51 @@ test_that("JAGS_check_and_list_autofit_settings validates all parameters", {
   )
   expect_silent(JAGS_check_and_list_autofit_settings(unnamed_time))
 
+})
+
+
+test_that("indicator traces of fitted models match their sampled monitors", {
+
+  skip_if_not_installed("rjags")
+  skip_if_no_fits()
+
+  batch_values <- function(fit, indicator, statistic) lapply(coda::as.mcmc.list(fit), function(chain) {
+    states <- as.numeric(chain[, indicator])
+    as.numeric(tapply(states, (seq_along(states) - 1L) %/% 50L, statistic))
+  })
+  plotted_values <- function(plot) lapply(ggplot2::ggplot_build(plot)$data, `[[`, "y")
+  trace <- function(fit, parameter, statistic) JAGS_diagnostics_trace(
+    fit, parameter, plot_type = "ggplot", statistic = statistic, batch_size = 50)
+
+  # formula mixture and spike-and-slab factor terms, and a plain mixture
+  fit <- readRDS(file.path(temp_fits_dir, "fit_joint_complex.RDS"))
+  for (parameter in c("mu_x_cont1", "sigma")) {
+    expect_equal(plotted_values(trace(fit, parameter, "inclusion")),
+                 batch_values(fit, paste0(parameter, "_indicator"), function(z) mean(z == 2)),
+                 info = parameter)
+  }
+  expect_equal(plotted_values(trace(fit, "mu_x_fac3t", "inclusion")),
+               batch_values(fit, "mu_x_fac3t_indicator", function(z) mean(z == 1)))
+  components <- trace(fit, "mu_intercept", "component")
+  expect_length(components, 3L)
+  for (k in 1:3) {
+    expect_equal(plotted_values(components[[k]]),
+                 batch_values(fit, "mu_intercept_indicator", function(z) mean(z == k)), info = k)
+  }
+  expect_equal(plotted_values(trace(fit, "mu_intercept", "switching")),
+               batch_values(fit, "mu_intercept_indicator", function(z) mean(diff(z) != 0)))
+
+  # a publication-bias mixture of PET, PEESE and weight functions
+  fit <- readRDS(file.path(temp_fits_dir, "fit_bias_petpeese_hetero_wf.RDS"))
+  bias <- attr(fit, "prior_list")$bias
+  # every branch is declared an alternative, so inclusion is unavailable
+  expect_error(trace(fit, "bias", "inclusion"), class = "BayesTools_plot_condition")
+  expect_equal(plotted_values(trace(fit, "bias", "switching")),
+               batch_values(fit, "bias_indicator", function(z) mean(diff(z) != 0)))
+  components <- trace(fit, "bias", "component")
+  expect_length(components, length(bias))
+  for (k in seq_along(bias)) {
+    expect_equal(plotted_values(components[[k]]),
+                 batch_values(fit, "bias_indicator", function(z) mean(z == k)), info = k)
+  }
 })

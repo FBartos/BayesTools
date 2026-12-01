@@ -303,7 +303,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   formula_scale <- .bt_formula_scale_list_complete(formula_scale, fit)
 
   # Get posterior column names for structure matching
-  if(inherits(fit, "runjags") || inherits(fit, "BayesTools_fit")){
+  if(inherits(fit, "BayesTools_fit")){
     posterior <- as.matrix(.fit_to_posterior(fit))
   }else{
     stop("'fit' must be a fitted model object.", call. = FALSE)
@@ -625,6 +625,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     )
   }else if(is.prior.mixture(prior)){
     prior_weights <- attr(prior, "prior_weights")
+    .check_mixture_prior_weights(prior_weights)
     prior_weights <- prior_weights / sum(prior_weights)
     components <- sample(seq_along(prior_weights), size = n_samples, replace = TRUE, prob = prior_weights)
     samples <- matrix(NA_real_, nrow = n_samples, ncol = K)
@@ -706,6 +707,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   }, logical(1))]
   .bt_validate_ordered_shared_allocations(prior_list, bound_only = TRUE)
   allocation_registry <- new.env(parent = emptyenv())
+  regularized_scales <- new.env(parent = emptyenv())
+  R2_registry <- new.env(parent = emptyenv())
 
   if(!is.null(seed)){
     set.seed(seed)
@@ -719,10 +722,17 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
       samples_list[[param_name]] <- matrix(0, nrow = n_samples, ncol = 1)
       colnames(samples_list[[param_name]]) <- param_name
 
+    }else if(.bt_has_regularized_term(prior)){
+      samples_list[[param_name]] <- .bt_regularized_draw_columns(
+        prior, param_name, n_samples, regularized_scales)
+
     }else if(is.prior.none(prior)){
       # No effect prior - use zeros
       samples_list[[param_name]] <- matrix(0, nrow = n_samples, ncol = 1)
       colnames(samples_list[[param_name]]) <- param_name
+
+    }else if(is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)){
+      samples_list[[param_name]] <- .bt_R2_prior_sample_columns(prior, param_name, prior_list, n_samples, R2_registry)
 
     }else if(is.prior.factor(prior) || inherits(prior, "prior.factor_mixture") || inherits(prior, "prior.factor_spike_and_slab")){
       samples_list[[param_name]] <- .generate_factor_prior_sample_matrix(
@@ -778,7 +788,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
       temp_samples <- tryCatch(
         rng(prior, n_samples),
         error = function(e){
-          if(inherits(e, "BayesTools_prior_rng_unavailable")){
+          if(inherits(e, "BayesTools_prior_rng_unavailable") ||
+             inherits(e, "BayesTools_mixture_weights_unnormalizable")){
             stop(e)
           }
           stop(
@@ -820,6 +831,9 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
   # Combine all samples into one matrix
   samples <- do.call(cbind, samples_list)
+  if(length(regularized_scales)){
+    samples <- cbind(samples, do.call(cbind, as.list(regularized_scales)))
+  }
   .prior_numerical_finite(samples, "joint prior")
 
   # Filter to match column_names if provided

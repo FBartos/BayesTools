@@ -258,7 +258,7 @@ test_that("ensemble estimates reject undeclared missing draws", {
     ensemble_estimates_table(list(theta = unknown), parameters = "theta"),
     paste0(
       "Unknown 'undefined_draws' declaration for 'theta'. Use one of ",
-      "\"correlation\", \"multiple_correlation\", \"allocation_active\", \"ordered_parameterization\", \"positive_definite\"."
+      "\"correlation\", \"multiple_correlation\", \"allocation_active\", \"positive_block_variance\", \"term_included\", \"ordered_parameterization\", \"positive_definite\"."
     ),
     fixed = TRUE
   )
@@ -426,7 +426,6 @@ test_that("ensemble_estimates_table handles multi-factor transformed interaction
 
 test_that("runjags_estimates_table unscales before parameter filtering", {
 
-  skip_if_not_installed("runjags")
 
   posterior <- matrix(
     c(
@@ -462,10 +461,9 @@ test_that("runjags_estimates_table unscales before parameter filtering", {
 
   fit <- list(
     mcmc = coda::mcmc.list(coda::mcmc(posterior)),
-    summary.pars = list(mutate = NULL),
     monitor = colnames(posterior)
   )
-  class(fit) <- c("runjags", "BayesTools_fit")
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- prior_list
   attr(fit, "formula_scale") <- list(mu = formula_scale)
   fit <- attach_test_parameter_map(

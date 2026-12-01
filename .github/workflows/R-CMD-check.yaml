@@ -1,10 +1,8 @@
 name: R-CMD-check
 
-# Pushes and pull requests check the CI platforms; post-merge.yaml and
-# release-check.yaml call this workflow for further R versions and platforms.
+# Pull requests check the CI platforms. release-check.yaml calls this workflow
+# for further R versions and platforms.
 on:
-  push:
-    branches: [master, development]
   pull_request:
     branches: [master, development]
   workflow_dispatch:
@@ -46,25 +44,32 @@ jobs:
         uses: r-lib/actions/setup-pandoc@v2
 
       - name: Set up JAGS
-        uses: ./.github/actions/setup-jags
+        uses: ./.github/actions/setup-jags5
 
-      # Cache R packages; the macOS runners differ in architecture only
+      # Runner variables such as ImageOS are not in the expression env context.
+      - name: Read runner image
+        id: runner-image
+        shell: bash
+        run: echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+
+      # Cache R packages per runner image (packages link against its system
+      # libraries) and architecture (the macOS runners differ in it only)
       - name: Cache R packages
         uses: actions/cache@v6
         with:
           path: ${{ env.R_LIBS_USER }}
-          key: ${{ runner.os }}-${{ runner.arch }}-r-${{ steps.setup-r.outputs.installed-r-version }}-cache-v2-${{ hashFiles('**/DESCRIPTION') }}
+          key: ${{ runner.os }}-${{ steps.runner-image.outputs.image }}-${{ runner.arch }}-r-${{ steps.setup-r.outputs.installed-r-version }}-jags5-cache-v1-${{ hashFiles('**/DESCRIPTION') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-r-${{ steps.setup-r.outputs.installed-r-version }}-cache-v2-
+            ${{ runner.os }}-${{ steps.runner-image.outputs.image }}-${{ runner.arch }}-r-${{ steps.setup-r.outputs.installed-r-version }}-jags5-cache-v1-
 
       - name: Cache system dependencies
         if: runner.os == 'Linux'
         uses: actions/cache@v6
         with:
           path: /var/cache/apt
-          key: ${{ runner.os }}-apt-${{ hashFiles('.github/workflows/R-CMD-check.yaml') }}
+          key: ${{ runner.os }}-${{ steps.runner-image.outputs.image }}-apt-${{ hashFiles('.github/workflows/R-CMD-check.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-apt-
+            ${{ runner.os }}-${{ steps.runner-image.outputs.image }}-apt-
 
       - name: Install System Dependencies (Linux)
         if: runner.os == 'Linux'
@@ -87,10 +92,7 @@ jobs:
         run: |
           options(repos = c(CRAN = "https://cloud.r-project.org"))
 
-          # Check installation without loading namespaces: loading RoBMA would
-          # load a cached BayesTools DLL that the installation step cannot
-          # replace on Windows while this process holds it.
-          required_packages <- c('devtools', 'rcmdcheck', 'BayesFactor', 'RoBMA', 'runjags', 'rjags', 'rstan', 'rstanarm', 'brms', 'scales', 'vdiffr', 'testthat', 'covr', 'knitr', 'rmarkdown', 'lme4')
+          required_packages <- c('devtools', 'rcmdcheck', 'BayesFactor', 'rjags', 'rstan', 'rstanarm', 'brms', 'scales', 'vdiffr', 'testthat', 'covr', 'knitr', 'rmarkdown', 'lme4')
           is_installed <- nzchar(vapply(required_packages, function(package) system.file(package = package), character(1)))
           missing_packages <- required_packages[!is_installed]
 

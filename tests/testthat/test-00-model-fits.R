@@ -12,7 +12,7 @@ skip_if_not_test_profile("fit")
 #   case fit-assertions (test-certification-fit-assertions.R), not this file.
 #
 # DEPENDENCIES:
-#   - rjags, runjags, bridgesampling: For model fitting
+#   - rjags, bridgesampling: For model fitting
 #
 # SKIP CONDITIONS:
 #   - skip_on_cran(): Long-running model fitting
@@ -35,7 +35,7 @@ skip_if_not_installed("rjags")
 
 # Load common test helpers
 source(testthat::test_path("common-functions.R"))
-fit_cache_catalog <- bayestools_required_fit_catalog()
+fit_cache_catalog <- bayestools_expected_fit_catalog()
 skip_refit_if_cached(
   "model-fit",
   required_fits = fit_cache_catalog$model_name,
@@ -161,8 +161,11 @@ test_that("Simple prior models fit correctly", {
   )
   model_syntax_thin <- "model{}"
 
+  # adapt and burnin count draws at thin = 3: 150 adaptation and 150 burn-in
+  # iterations (the 100 adaptation iterations of earlier versions are below
+  # the minimum of 50 draws)
   fit_simple_thin <- suppressWarnings(JAGS_fit(model_syntax_thin, data = NULL, prior_list = priors_thin,
-                                               chains = 2, adapt = 100, burnin = 150, sample = 300, thin = 3, seed = 2))
+                                               chains = 2, adapt = 50, burnin = 50, sample = 300, thin = 3, seed = 2))
   result <- save_fit(fit_simple_thin, "fit_simple_thin",
                      simple_priors = TRUE, thinning = TRUE,
                      note = "Simple normal prior with thinning parameter (thin=3)")
@@ -1006,7 +1009,7 @@ test_that("Formula-based interaction models fit correctly", {
     model_syntax = model_syntax, data = data_scale, prior_list = prior_list,
     formula_list = formula_list_scale, formula_data_list = formula_data_list_manual,
     formula_prior_list = formula_prior_list_scale,
-    chains = 2, adapt = 100, burnin = 150, sample = 500, seed = 2)
+    chains = 2, adapt = 5000, burnin = 5000, sample = 5000, seed = 2)
   # Store scaling info as attribute for comparison
   attr(fit_formula_manual_scaled, "manual_scale") <- list(
     mu_x_cont1 = list(mean = x_cont1_mean, sd = x_cont1_sd),
@@ -1026,7 +1029,7 @@ test_that("Formula-based interaction models fit correctly", {
     formula_list = formula_list_scale, formula_data_list = formula_data_list_auto,
     formula_prior_list = formula_prior_list_scale,
     formula_scale_list = formula_scale_list_auto,
-    chains = 2, adapt = 100, burnin = 150, sample = 500, seed = 2)
+    chains = 2, adapt = 5000, burnin = 5000, sample = 5000, seed = 2)
   result <- save_fit(fit_formula_auto_scaled, "fit_formula_auto_scaled",
                      formulas = TRUE, interactions = TRUE, simple_priors = TRUE,
                      note = "Automatic scaling of continuous predictors")
@@ -1633,7 +1636,6 @@ test_that("Advanced JAGS_fit features work correctly", {
       }
     }"
 
-  runjags::runjags.options(silent.jags = TRUE, silent.runjags = TRUE)
 
   # First fit without autofit (should have poor convergence)
   fit_no_autofit <- JAGS_fit(model_syntax_autofit, data_autofit, priors_autofit,
@@ -1647,7 +1649,7 @@ test_that("Advanced JAGS_fit features work correctly", {
 
   summary_no_autofit <- suppressWarnings(summary(fit_no_autofit))
   # Check that convergence is poor
-  expect_true(summary_no_autofit[1,"MCerr"] > 0.069 || summary_no_autofit[1,"MC%ofSD"] > 8)
+  expect_true(summary_no_autofit[1,"MCMC_error"] > 0.069 || summary_no_autofit[1,"MCMC_SD_error"] > 0.08)
 
   # Now fit with autofit using max_error criterion
   fit_autofit_error <- JAGS_fit(model_syntax_autofit, data_autofit, priors_autofit,
@@ -1662,21 +1664,23 @@ test_that("Advanced JAGS_fit features work correctly", {
 
   summary_autofit_error <- summary(fit_autofit_error)
   # Should have better convergence
-  expect_true(summary_autofit_error[1,"MCerr"] < 0.05)
+  expect_lte(summary_autofit_error[1,"MCMC_error"], 0.05)
 
-  # Test autofit with min_ESS criterion
+  # The initial two 100-draw chains have ESS near 200. Use a higher target
+  # so this fixture exercises extension on both Apple Silicon and x86.
   fit_autofit_ess <- JAGS_fit(model_syntax_autofit, data_autofit, priors_autofit,
                               autofit = TRUE,
-                              autofit_control = list(min_ESS = 200, sample_extend = 100),
+                              autofit_control = list(min_ESS = 250, sample_extend = 100),
                               chains = 2, adapt = 100, burnin = 50, sample = 100, seed = 3)
   result <- save_fit(fit_autofit_ess, "fit_autofit_ess",
                      simple_priors = TRUE, autofit = TRUE,
-                     note = "Autofit with min_ESS criterion (> 200)")
+                     note = "Autofit with min_ESS criterion (at least 250)")
   model_registry[["fit_autofit_ess"]] <<- result$registry_entry
   fit_autofit_ess <- result$fit
 
   summary_autofit_ess <- summary(fit_autofit_ess)
-  expect_true(summary_autofit_ess[1,"SSeff"] > 200)
+  expect_gt(nrow(fit_autofit_ess$mcmc[[1L]]), 100L)
+  expect_gte(summary_autofit_ess[1,"ESS"], 250)
 
   # Test 3: parallel - running chains in parallel
   # Note: parallel execution is tested but results should be the same as non-parallel
@@ -1986,8 +1990,6 @@ test_that("Complex models for plotting fit correctly", {
 
   skip_if_not_installed("rjags")
   skip_if_not_installed("bridgesampling")
-  skip_if_not_installed("RoBMA")
-  requireNamespace("RoBMA", quietly = TRUE)
 
   set.seed(1)
 
@@ -2119,8 +2121,6 @@ test_that("Complex models for plotting fit correctly", {
 
   skip_if_not_installed("rjags")
   skip_if_not_installed("bridgesampling")
-  skip_if_not_installed("RoBMA")
-  requireNamespace("RoBMA", quietly = TRUE)
 
   set.seed(1)
 
@@ -2270,7 +2270,6 @@ test_that("Dual parameter regression with log(intercept) and formula_scale fits 
 test_that("Deterministic-node parity models fit correctly", {
 
   skip_if_not_installed("rjags")
-  skip_if_not_installed("runjags")
 
   dnode_data <- function(){
     set.seed(11)
@@ -2680,7 +2679,6 @@ test_that("Deterministic-node parity models fit correctly", {
 test_that("Parameter-label models fit correctly", {
 
   skip_if_not_installed("rjags")
-  skip_if_not_installed("runjags")
 
   syntax <- "model{\nfor(i in 1:N){\n  y[i] ~ dnorm(mu[i], 4)\n}\n}"
   sd_prior <- prior("normal", list(0, 1), list(0, Inf))
@@ -2855,7 +2853,6 @@ test_that("Parameter-label models fit correctly", {
 test_that("Random-effect summary posterior models fit correctly", {
 
   skip_if_not_installed("rjags")
-  skip_if_not_installed("runjags")
 
   syntax <- "model{\nfor(i in 1:N){\n  y[i] ~ dnorm(mu[i], 4)\n}\n}"
 
@@ -3002,7 +2999,6 @@ test_that("Random-effect summary posterior models fit correctly", {
 test_that("Convergence-role and LKJ-diagonal models fit correctly", {
 
   skip_if_not_installed("rjags")
-  skip_if_not_installed("runjags")
 
   # Monitored data: 'N' and 'x' are fully observed, 'y' partly.
   set.seed(50)
@@ -3101,7 +3097,6 @@ test_that("Convergence-role and LKJ-diagonal models fit correctly", {
 test_that("Structured-correlation models for fit-level hypotheses fit correctly", {
 
   skip_if_not_installed("rjags")
-  skip_if_not_installed("runjags")
 
   # One heterogeneous compound-symmetry and one continuous-time AR(1) block,
   # each with a sampled scalar correlation (default prior) that
@@ -3232,7 +3227,6 @@ test_that("Compiled coefficient multiplier states have isolated current-format f
 test_that("Formula draws scaled random fixture is cached", {
 
   skip_if_not_installed("rjags")
-  skip_if_not_installed("runjags")
   set.seed(11)
   data <- data.frame(
     x = stats::rnorm(24, 5, 3),
@@ -3277,7 +3271,6 @@ test_that("Formula draws scaled random fixture is cached", {
 test_that("Formula draws expression data fixture is cached", {
 
   skip_if_not_installed("rjags")
-  skip_if_not_installed("runjags")
   set.seed(3)
   n <- 20
   data <- data.frame(x = stats::rnorm(n))
@@ -3384,9 +3377,9 @@ test_that("JAGS_extend works correctly", {
   )
   extended <- list(serial = fit_extended, parallel = fit_extended2)
 
-  # Check that the extended fits are still BayesTools_fit runjags objects
+  # Extensions preserve the owned fit class.
   expect_true(all(vapply(extended, inherits, logical(1), what = "BayesTools_fit")))
-  expect_true(all(vapply(extended, inherits, logical(1), what = "runjags")))
+  expect_false(any(vapply(extended, inherits, logical(1), what = "runjags")))
 
   # Check that attributes are preserved: the design and the parameter map
   # identical to the fit's
@@ -3406,6 +3399,68 @@ test_that("JAGS_extend works correctly", {
     vapply(extended, n_draws, integer(1)),
     c(serial = expected_draws, parallel = expected_draws)
   )
+
+  # The adaptation of the fit (adapt = 100) reaches the driver for every
+  # extension without 'adapt'; an override applies to its call only.
+  extend_with <- function(fit, ...) JAGS_extend(fit, autofit_control = extend_control, silent = TRUE, ...)
+  # Compare genuine installations across processes before replacing the
+  # coordinator's driver to record calls in the following serial checks.
+  parallel_override <- extend_with(fit_formula, adapt = 400, parallel = TRUE, cores = 2)
+  expect_identical(
+    attr(parallel_override, "adaptation")$extensions,
+    data.frame(adapt = 400L, rebuilt = TRUE)
+  )
+  original_extend <- BayesTools:::.bt_rjags_extend
+  backend_calls <- list()
+  testthat::local_mocked_bindings(
+    .bt_rjags_extend = function(fit, ...){
+      arguments <- list(...)
+      backend_calls[[length(backend_calls) + 1L]] <<- c(
+        arguments["adapt"],
+        list(workers = length(arguments$cl), end_state = fit$end_state)
+      )
+      original_extend(fit, ...)
+    },
+    .package = "BayesTools"
+  )
+  explicit <- extend_with(fit_formula, adapt = 100)
+  override <- extend_with(fit_formula, adapt = 400)
+  after    <- extend_with(override)
+
+  expect_identical(lapply(backend_calls, `[[`, "adapt"), list(100L, 400L, 100L))
+  expect_identical(
+    vapply(backend_calls, `[[`, integer(1), "workers"),
+    c(0L, 0L, 0L)
+  )
+  # the stored chain and generator states start each extension
+  expect_identical(backend_calls[[1L]]$end_state, fit_formula$end_state)
+  expect_identical(backend_calls[[3L]]$end_state, override$end_state)
+
+  no_extensions <- data.frame(adapt = integer(), rebuilt = logical())
+  expect_identical(attr(fit_formula, "adaptation"), list(initial = 100L, extensions = no_extensions))
+  for(fit in list(fit_extended, fit_extended2, explicit)){
+    expect_identical(
+      attr(fit, "adaptation"),
+      list(initial = 100L, extensions = data.frame(adapt = 100L, rebuilt = TRUE))
+    )
+  }
+  expect_identical(
+    attr(after, "adaptation"),
+    list(initial = 100L, extensions = data.frame(adapt = c(400L, 100L), rebuilt = c(TRUE, TRUE)))
+  )
+
+  # the draws: an explicit value equal to the fit's adapts as an omitted one,
+  # and every extension keeps the draws it extends
+  chains <- function(fit) lapply(suppressWarnings(coda::as.mcmc.list(fit)), function(chain){
+    matrix(as.numeric(chain), nrow = nrow(chain), dimnames = list(NULL, colnames(chain)))
+  })
+  expect_identical(chains(explicit), chains(fit_extended))
+  fitted_draws <- chains(fit_formula)
+  n_fitted <- nrow(fitted_draws[[1L]])
+  for(fit in list(fit_extended, fit_extended2, override, parallel_override)){
+    expect_identical(lapply(chains(fit), utils::head, n_fitted), fitted_draws)
+  }
+  expect_identical(lapply(chains(after), utils::head, n_fitted + 1L), chains(override))
 
 })
 

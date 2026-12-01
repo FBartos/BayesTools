@@ -6,8 +6,8 @@
 \usage{
 random_effects_summary_posterior(
   fit,
-  summary = c("var_mult", "var_prop", "sd_mult", "sd_total", "var_total", "sd_common",
-    "var_common"),
+  summary = c("standard", "var_prop", "var_mult", "sd_mult", "sd_total", "var_total",
+    "sd_common", "var_common"),
   allocation = NULL,
   component = NULL,
   formula_parameter = NULL,
@@ -19,11 +19,15 @@ random_effects_summary_posterior(
 \item{fit}{model fit created by \link{JAGS_fit} or a derived-draw view from
 \code{\link[=JAGS_with_draws]{JAGS_with_draws()}}. Summaries use its supplied draws and local analysis metadata.}
 
-\item{summary}{semantic quantity to extract: \code{"var_mult"}, \code{"var_prop"},
+\item{summary}{semantic quantity to extract: \code{"standard"}, \code{"var_prop"}, \code{"var_mult"},
 \code{"sd_mult"}, \code{"sd_total"}, \code{"var_total"}, \code{"sd_common"}, or
-\code{"var_common"}. The default \code{"var_mult"} exists only for mean-variance
-SD-component allocations: for a fit with total-variance allocations it
-stops (request \code{"var_prop"} or a total instead).}
+\code{"var_common"}. The default \code{"standard"} selects the relative
+quantity for each allocation. It gives variance shares for allocations
+across blocks or random coefficients. For a mean-variance allocation
+across level-specific SDs, such as a heterogeneous AR(1) or compound
+symmetry block, it gives variance multipliers relative to the common
+variance. Explicit \code{"var_prop"}, \code{"var_mult"}, and \code{"sd_mult"}
+select the corresponding catalog quantities on any supported block.}
 
 \item{allocation}{optional allocation filter. It matches the stable
 allocation \code{name} given to \code{random_variance_allocation()} (the
@@ -45,15 +49,21 @@ A named list of posterior vectors with class \code{mixed_posteriors} and
 \code{marginal_posterior}. The list can be passed to \link{plot_posterior}, and the
 individual vectors carry their \code{prior_density}, \code{support}, and declared
 \code{atoms} as draw metadata (see \code{\link[=posterior_metadata]{posterior_metadata()}}).
+When requesting \code{"standard"} or \code{"var_prop"} without filters, unavailable variance shares
+and those with no defined draws are omitted if at least one quantity can be
+returned. The \code{omitted_quantities} attribute then lists their conditions by
+canonical quantity name. Filtered requests and requests with no returnable
+quantity raise the original condition.
 }
 \description{
 Extracts posterior draws for derived random-effect summary
 quantities with their canonical prior densities. For allocation summaries,
 the helper keeps raw Dirichlet allocation weights internal and exposes
-interpretable scalar summaries such as mean-variance SD-component variance
-multipliers. Gated total-variance proportions are normalized over active
-components and omit draws on which every component is excluded because a
-variance share is undefined there.
+variance shares for blocks and random coefficients, and relative variance
+multipliers for level-specific SDs. Mean-variance SD-component shares
+are defined on draws with positive block variance. Gated total-variance
+shares are normalized over active components and are defined when at least
+one component is active. Both summaries omit undefined draws.
 
 Each summary is the \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} of its catalog quantity:
 its prior density is \code{\link[=parameter_prior_density]{parameter_prior_density()}} (for gated allocations the

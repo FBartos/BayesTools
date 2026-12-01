@@ -1,7 +1,10 @@
 #' @title Create initial values for 'JAGS' model
 #'
 #' @description Creates initial values for priors in
-#' a 'JAGS' model.
+#' a 'JAGS' model. Every component of a \code{\link{prior_mixture}} is
+#' initialized, and each chain starts in a component drawn from the mixture's
+#' prior weights, including publication-bias mixtures with selection or
+#' p-hacking components.
 #'
 #' @param chains number of chains
 #' @param seed seed for random number generation: a number between
@@ -175,7 +178,11 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
 
   for(i in seq_along(prior_list)){
 
-    if(is.prior.point(prior_list[[i]])){
+    if(is.prior.regularized_term(prior_list[[i]])){
+      # Positive scales are initialized from their declared priors; JAGS can
+      # initialize the centred, zero-location coefficient at its typical value.
+      temp_inits <- c(temp_inits, .JAGS_get_inits.fun(.bt_regularized_primitives(prior_list[[i]])))
+    }else if(is.prior.point(prior_list[[i]])){
 
       next
 
@@ -194,6 +201,14 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
     }else if(is.prior.PET(prior_list[[i]]) | is.prior.PEESE(prior_list[[i]])){
 
       temp_inits <- c(temp_inits, .JAGS_init.PP(prior_list[[i]]))
+
+    }else if(is.prior.R2(prior_list[[i]])){
+
+      temp_inits <- c(temp_inits, .JAGS_init.R2(prior_list[[i]], names(prior_list)[i]))
+
+    }else if(is.prior.R2_budget(prior_list[[i]])){
+
+      temp_inits <- c(temp_inits, .bt_R2_core_inits(prior_list[[i]]))
 
     }else if(is.prior.spike_and_slab(prior_list[[i]])){
 
@@ -571,8 +586,9 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
   names(prior_variable) <- paste0(parameter_name, "_variable")
   init <- .JAGS_get_inits.fun(prior_variable)
 
-  if(!is.prior.point(.get_spike_and_slab_inclusion(prior))){
-    init[[paste0(parameter_name, "_inclusion")]] <- rng(.get_spike_and_slab_inclusion(prior), 1)
+  inclusion <- .get_spike_and_slab_inclusion(prior)
+  if(!is.prior.point(inclusion) && !.is_prior_expression(inclusion)){
+    init[[paste0(parameter_name, "_inclusion")]] <- rng(inclusion, 1)
   }
 
 

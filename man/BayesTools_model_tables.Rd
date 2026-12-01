@@ -220,7 +220,7 @@ accept semantic selectors \code{"random"}, \code{"random_sd"},
 \code{"random_var_prop"}, \code{"random_var_mult"},
 \code{"random_allocation"}, and \code{"random_sd_mult"}.}
 
-\item{fit}{runjags model fit or a derived-draw view from \code{\link[=JAGS_with_draws]{JAGS_with_draws()}}.
+\item{fit}{model fitted with \code{\link[=JAGS_fit]{JAGS_fit()}} or a derived-draw view from \code{\link[=JAGS_with_draws]{JAGS_with_draws()}}.
 Estimates and inference describe its supplied draws; chain diagnostics use
 the actual retained chain geometry.}
 
@@ -229,11 +229,13 @@ to specific parameters}
 
 \item{conditional}{summarizes estimates conditional on being included
 in the model for spike and slab priors. Defaults to \code{FALSE}.
-The standard and full random-effect summaries condition the SD, variance
-and multiplier rows of a random SD with a spike-and-slab or
+The standard and full random-effect summaries condition the SD and
+variance rows of a random SD with a spike-and-slab or
 null/alternative mixture prior on that prior's own inclusion event, as the
 raw summary does. A mixture with other components has no single inclusion
-event: its rows are summarized over all draws and a footnote says so.}
+event: its rows are summarized over all draws and a footnote says so.
+Allocation SD and variance multipliers depend only on the allocation
+weights and are summarized over all draws, including when a gate closes.}
 
 \item{probs}{quantiles for parameter estimates}
 
@@ -347,7 +349,12 @@ diagnostics unless \code{remove_diagnostics = TRUE}.}
 tables. \code{"standard"} replaces raw implementation parameters with the
 semantic quantities corresponding to the fitted prior parameterization:
 directly specified block scales, correlations, inclusion probabilities,
-allocation aggregate SDs, and variance proportions or multipliers.
+allocation aggregate SDs, and variance proportions or level-specific
+variance multipliers. Mean-variance SD-component proportions are
+summarized on draws where the block variance
+is positive. The table reports how many draws contribute to each such row.
+Explicitly requested variance proportions and variance or SD multipliers can be kept in
+standard mode with \code{keep_parameters}.
 Inclusion indicators do not add allocation-derived component SDs to this
 standard set.
 \code{"full"} additionally includes deterministic representations such as
@@ -358,7 +365,10 @@ variance multipliers.
 \code{"standard"} and \code{"full"} modes always obtain public semantic
 quantities from the fitted parameter map,
 and omit the internal (unnormalized gamma) allocation nodes of
-ordered-factor priors. In every reporting mode, \code{transform_scaled = FALSE}
+ordered-factor priors. For partially monitored random blocks, these modes
+report the quantities available on the requested scale. An individually
+monitored slope SD can therefore be reported even when centering makes
+the original intercept SD unavailable. In every reporting mode, \code{transform_scaled = FALSE}
 keeps both fixed coefficients and random-effect SDs, variances, and
 correlations on the fitted predictor scale; \code{transform_scaled = TRUE}
 transforms them to the original predictor scale. Centering changes the
@@ -394,7 +404,25 @@ backend coordinates shown for inspection: their labels describe the
 coordinate, but they are not catalog quantities and do not select one in
 \code{\link[=parameter_catalog_resolve]{parameter_catalog_resolve()}}, hypotheses, or plots (the shares of the
 ordered-factor allocations, which the table shows as \code{<term>[share:
-<level>]}, are catalog quantities).
+<level>]}, and the shares of the terms of R-squared budgets, shown as
+\code{<budget>[share: <term>]} in place of the budget's allocation
+coordinates, are catalog quantities). An R-squared budget with inclusion
+gates or a spike-and-slab total shows inclusion rows as spike-and-slab
+priors do (\code{<term> (inclusion)} for every gated term and
+\code{<budget>{total} (inclusion)} for a total that can be zero), the
+shares on the draws where their terms are open (reported with their
+defined draw counts), and with
+\code{conditional = TRUE} the coefficients of a gated term (and the total)
+on the draws where the term (the budget) is open. Both catalog extraction
+and tables normalize the declared Gamma weights over the open units. The
+registered realized-open flags include the budget spike. An ungated member
+of a spiked budget reads the budget indicator. A view lacking a required
+source signals \code{BayesTools_draws_view_coordinate_unavailable} from
+estimates extraction or \code{BayesTools_R2_coordinates_unavailable} from
+event reconstruction. A fit without the required monitors signals
+\code{BayesTools_refit_monitoring} when extracting its quantities.
+\code{JAGS_inference_table()} reports the prior and posterior inclusion
+probabilities and inclusion Bayes factors.
 Internal latent and realized group-coefficient coordinates
 are omitted when \code{transform_scaled = TRUE}, including in \code{"raw"}
 mode, because those coordinates remain on the fitted standardized scale.}
@@ -455,7 +483,7 @@ row and the columns \code{row} (the row label), \code{quantity_id} (the
 \code{\link[=parameter_catalog]{parameter_catalog()}} quantity id of the quantity the row's label names,
 its canonical name or an exact alias such as a transformed factor level
 \code{<parameter>[dif: level]}; \code{""} for rows that are not catalog
-quantities, such as inclusion rows, mixture components, backend
+quantities, such as unregistered inclusion events, mixture components, backend
 coordinates, fitted random-effect summaries whose catalog quantity is on
 the original scale, ordered-factor allocation shares, and rows whose values
 \code{transformations} changed, whose
@@ -469,8 +497,8 @@ their catalog quantity on the original predictor scale. Subsetting the
 table subsets its quantity table.
 }
 \description{
-Creates model summary based on a model objects or
-provides estimates table for a runjags fit.
+Creates model summaries and parameter estimates tables for fits
+from \code{\link[=JAGS_fit]{JAGS_fit()}}.
 }
 \details{
 For product-space JAGS inclusion Bayes factors, posterior
@@ -486,7 +514,13 @@ the corresponding inclusion/exclusion comparison was not tested.
 
 The inference table has a row for every spike-and-slab and mixture prior,
 for the spike-and-slab total of an ordered-factor prior (reported under the
-term label), and for every random-effect inclusion gate.
+term label), for random-effect inclusion gates and for the budget and term
+inclusion events of R-squared budgets. The per-row \code{event_quantity_ids}
+attribute identifies the catalog quantity of the tested 0/1 event, with
+an empty string when no such quantity is registered. \code{parameters}
+identifies the tested owner and \code{parameter_roles} distinguishes
+\code{r2_budget_inclusion} and \code{r2_term_inclusion}. Subsetting the
+table retains the corresponding event IDs, owners and roles.
 
 An original-scale random-effect correlation is defined in a posterior draw
 whenever both of its SDs are positive, including draws with a singular

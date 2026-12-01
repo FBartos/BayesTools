@@ -1,0 +1,5 @@
+    Alternative:                 Null:    BF error%(BF)
+          mu = 0         unconstrained 3.962         NA
+          mu > 0               mu <= 0 0.778      1.425
+ -0.1 < mu < 0.1         unconstrained 3.831      0.955
+ -0.1 < mu < 0.1 not (-0.1 < mu < 0.1) 5.385      1.478

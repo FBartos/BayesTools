@@ -1,0 +1,25 @@
+              source         parameter estimate median    lCI    uCI    SE
+1           lme4 raw         intercept   -0.836     NA -1.059 -0.615 0.119
+2     BayesTools raw         intercept   -0.833 -0.833 -1.074 -0.592    NA
+3        lme4 scaled         intercept    0.000     NA -0.289  0.304 0.156
+4  BayesTools scaled         intercept    0.001 -0.001 -0.320  0.327    NA
+5           lme4 raw              Days    0.186     NA  0.142  0.238 0.027
+6     BayesTools raw              Days    0.185  0.185  0.124  0.246    NA
+7        lme4 scaled              Days    0.535     NA  0.410  0.682 0.077
+8  BayesTools scaled              Days    0.535  0.536  0.360  0.710    NA
+9           lme4 raw             sigma    0.454     NA  0.403  0.508    NA
+10    BayesTools raw             sigma    0.460  0.458  0.409  0.517    NA
+11       lme4 scaled             sigma    0.454     NA  0.402  0.509    NA
+12 BayesTools scaled             sigma    0.458  0.457  0.409  0.516    NA
+13          lme4 raw     sd(intercept)    0.429     NA  0.204  0.596    NA
+14    BayesTools raw     sd(intercept)    0.431  0.421  0.259  0.664    NA
+15       lme4 scaled     sd(intercept)    0.647     NA  0.407  0.824    NA
+16 BayesTools scaled     sd(intercept)    0.673  0.658  0.481  0.958    NA
+17          lme4 raw          sd(Days)    0.103     NA  0.049  0.136    NA
+18    BayesTools raw          sd(Days)    0.120  0.117  0.079  0.181    NA
+19       lme4 scaled          sd(Days)    0.292     NA  0.150  0.394    NA
+20 BayesTools scaled          sd(Days)    0.333  0.324  0.214  0.506    NA
+21          lme4 raw Subject 308 slope    0.164     NA  0.084  0.244 0.041
+22    BayesTools raw Subject 308 slope    0.169  0.168  0.071  0.270    NA
+23       lme4 scaled Subject 308 slope    0.465     NA  0.211  0.718 0.129
+24 BayesTools scaled Subject 308 slope    0.477  0.475  0.183  0.789    NA

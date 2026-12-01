@@ -12,7 +12,7 @@ parameter_source(
   inputs = NULL
 )
 
-random_sd_source(source, shape = c("scalar", "row"))
+random_sd_source(source, shape = c("scalar", "row"), positive = FALSE)
 }
 \arguments{
 \item{name}{JAGS node name.}
@@ -46,6 +46,10 @@ evaluating draws that lack a declared input, stops with an error.}
 \item{source}{JAGS node name or \code{parameter_source()} object. When \code{source}
 is a \code{parameter_source()} object, \code{shape} must not be supplied separately;
 the shape is inherited from \code{source}.}
+
+\item{positive}{whether the model guarantees that the external SD is
+strictly positive, at every row for a row-shaped source. A log-link
+SD can make this declaration. The default allows a zero SD.}
 }
 \value{
 A list-like \code{parameter_source} object.

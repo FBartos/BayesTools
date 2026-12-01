@@ -20,6 +20,13 @@ For ad hoc `devtools::test()` calls, set `AGENT=1` and pass
 `testthat::LlmReporter$new()`. Run the narrowest relevant profile first; do not
 use repeated full-suite runs as an iteration loop.
 
+The default loads the working checkout. To test an installed build, install
+the current checkout in the private library first, then set
+`BAYESTOOLS_TEST_INSTALLED=true` for that run. Use this for PSOCK fits when
+the local source build and installed worker DLL have different fingerprints.
+Run cached fixture consumers with the same build as their fit generator. CI
+sets this option immediately after installing its checkout.
+
 The runner also has a `filter` mode that runs the test files matching a
 testthat filter, with the profile set to `all`:
 
@@ -105,6 +112,7 @@ This package uses testthat edition 3. Do not add `context()`.
 - The expected fit catalog lives in
   `tests/testthat/helper-expected-fit-catalog.R`. Update the fitting file and
   catalog together when a new cached fit is necessary.
+- All catalog fits are required. The model-fit cache records the JAGS and rjags versions alongside the source files and fitting code.
 - Reuse existing fits whenever possible. Missing or stale required fits are not
   passing release evidence.
 - Fits that exist only to carry structural fixture assertions are saved with
@@ -123,7 +131,8 @@ has been intentionally validated. Do not run `fit` for unrelated plotting,
 summary, documentation, or post-fit changes.
 
 The `model-fit` cache marker hashes what defines the cached objects: the fitting
-test file, the native sources in `src/`, the catalog and registry helpers,
+test file, the native sources in `src/` and the installed headers in
+`inst/include/`, the catalog and registry helpers,
 `DESCRIPTION` without `Version`, `Author`, `Built`, `Packaged`, and the
 publication-only `Repository` and `Date/Publication` fields, and the deparsed code of the
 package functions that the fit generators reach. Reachability is a static,
@@ -185,6 +194,14 @@ is available explicitly with `reporter = "llm"`.
   base R and single-model probabilities with their declared and inferred values;
   finite value mutations must fail these numeric oracles. Structured row
   metadata retains the declared SD/quantile blanks of inclusion rows.
+- Bit identity holds only on one platform: R's random numbers, libm, JAGS
+  draws, base-graphics coordinates, and compiled code whose multiply-adds the
+  compiler fuses (Apple silicon) differ in the last bits elsewhere, and where
+  R's long double is double (Apple silicon) R reads some 16- and 17-digit
+  decimal literals as a neighbouring double. Compare such values with a
+  justified tolerance (write exact literals in hexadecimal), read JAGS
+  constants with `.JAGS_read_number()`, and compare affected snapshots on
+  Windows only (`skip_on_os(c("mac", "linux", "solaris"))`).
 - Do not add redundant matrices, samples, fits, or assertions for coverage
   alone.
 - A test that checks many elements (rows, levels, grid points) makes each check

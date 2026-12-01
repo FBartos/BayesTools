@@ -9,6 +9,22 @@ random-SD rescaling preserves its prior law and why map 17 requires refitting.
 
 ## Prior Contract
 
+`prior_regularized()` uses ordinary zero-centered normal and Laplace laws
+for single fixed-scale coefficients. A prior on the global scale defines a joint
+coefficient law. Use the fitted factor design to resolve shrinkage units as for
+random effects. Within a centered unit of dimension d, group lasso has density
+proportional to exp(-||b||₂ / tau) and one shared Gamma((d+1)/2, rate=1/2)
+variance multiplier. The horseshoe has one standard half-Cauchy local scale per
+unit and its optional slab variance is shared by the entire named group. Keep
+the scale on the coded coefficients for both centered contrasts. Preserve joint draws in contrasts, mixtures and prior
+predictions. For a classical or regularized horseshoe, zero is a continuous
+infinite-density ordinate and has zero point mass. A product-space point
+component introduces its own inclusion indicator.
+For a weighted contrast of two coordinate-wise lasso coefficients in one group, integrate
+the conditional Laplace convolution over its single global scale. Keep the
+repeated-scale limit continuous. Wider unverified shared-lasso product grids
+do not supply display curves; interval hypotheses retain joint prior draws.
+
 Ordinary bound factor mixtures and spikes sample through their exact declared
 factor design. Scalar product components draw independent raw coordinates;
 joint mnormal/mt/mpoint retain their joint calls and mt's common scale.
@@ -32,6 +48,21 @@ interaction, the atom at zero the cell declares) is not a continuous level: the
 common norm is taken over the non-zero rows, and levels whose non-zero rows
 differ in norm have no common marginal and refuse. Priors without a stored
 design keep the single-factor contrast of K + 1 levels.
+
+Mixture weights are odds. Constructors and the analytic probability routes
+accept any positive finite weights. Every place that draws a mixture's
+component from its weights or emits them for JAGS `dcat()` (`rng()` and the
+initial values through `.rng_mixture_components()`, the `dcat()` emissions of
+`JAGS_add_priors()` and `selection_backend_spec()`, the factor-mixture and
+regularized prior replays) first calls `.check_mixture_prior_weights()`, which
+refuses weights whose sum in sequential double addition (as `dcat()` and
+`sample()` form it) overflows or is subnormal, or whose `sum()` (which the
+factor-mixture replay normalizes by) overflows (class
+`BayesTools_mixture_weights_unnormalizable`). The literal emission also checks
+the weights JAGS reads back from the literals. A component whose share of an
+admitted sum underflows is not refused; it is never drawn. A single component
+is never refused. Consumers use the stored weights as they are and never
+rescale them.
 
 `prior()` creates the core `prior` S3 family. Distribution aliases and routing
 live in `R/priors.R`; constructors and parameter normalization live in
@@ -229,7 +260,9 @@ agree - keep at least one test that compiles the real model.
 
 Numeric constants of emitted prior syntax are round-trip literals
 (`.JAGS_prior_number()`: the `as.character()` text where it parses back to the
-same double, otherwise the shortest of 16 and 17 significant digits), so that
+same double, otherwise the shortest of 16 and 17 significant digits), checked
+with the C library's `strtod()` that JAGS uses (`.JAGS_read_number()`), not
+`as.numeric()`, which can differ in the last bit on Apple silicon, so that
 the draws of an atom equal its declared location exactly; the ordered paths
 write 17-digit literals. JAGS cannot bound `dunif`: a truncated uniform prior is
 emitted as the uniform on the intersection of its range and truncation, without
@@ -277,6 +310,15 @@ Unsupported transformations or convolutions return `unknown` rather than a
 guessed structural class. A bare `prior_PET()` or `prior_PEESE()` object is its
 underlying (truncated) simple prior: its ordinate is the primitive one, regular
 and exact, the same ordinate the density-context route returns.
+In an affine formula coefficient, an independent continuous summand with
+nonzero weight makes a sum with Bernoulli or fixed scalar coordinates
+atom-free, including treatment or independent factor coordinates. The atom
+certificate leaves the prior ordinate and support on their existing routes.
+For an affine sum of ordinary Bernoulli and numeric point coordinates with
+declared finite supports, including mixtures of these components,
+`as_mixed_posteriors(transform_scaled = TRUE)` uses the observed joint tuple
+frequencies of the single conditioned fit to report transformed Bernoulli
+coefficients. Draws from the contributing terms must stay aligned.
 Named monotone compositions retain normalized arguments, declared signed
 support hulls and established atoms. Two-term convolutions retain their
 independent primitive terms, signed weights and offset; zero weights need no
@@ -789,9 +831,21 @@ refusals and warnings stay at construction, and the built grid's size, which
 the deferred density reports, is the plan's (a product grid of at most 1024
 values keeps its size unless it is resampled to the combination's spacing, and a
 spacing within a factor of two of the resampling tolerance builds at once). A nonlinear
-map can warn or fail on grid values, so it builds at once, as does every
-smaller grid without an ordered level, which is cheap and keeps the numerical
-diagnostics that only a built grid has. Grid attributes such as `product_grid_resolution`
+map can warn or fail on grid values, so it builds at once. Small grids
+without ordered levels or regularized coefficients retain their numerical
+diagnostics at construction. A single untransformed regularized coefficient
+with a nonzero weight and no multiplier defers even selection of the grid:
+the structural ordinate and region probability require no display quantiles.
+For a single centered direction with one zero spike and one regularized slab,
+the same deferral carries the declared atom location, atom probability and
+continuous mass. The context retains its provenance, and materialization
+checks those masses against the grid built by the ordinary mixture route.
+The default plot range for that direction uses the slab's tail quantiles
+and includes its declared atom. Conditioning down to the single active slab
+retains its quantile range. A fixed zero intercept does not change either
+measure or require a plotting grid.
+Its deferred `n_grid` gives the requested minimum and its materialized grid
+reports the resolved size and spacing. Grid attributes such as `product_grid_resolution`
 belong to the built grid (`.prior_linear_density_materialize()`). A
 builder that mixes or refines grids passes `.defer = FALSE`. The density of a
 context (`.prior_density_from_context()`) defers the same grid with its own
@@ -809,6 +863,56 @@ representable values, or a quadrature that resolves no value) is raised when
 the grid is first built, on its first read, as for every deferred grid;
 ordinates, heights and region probabilities of such inputs keep their own
 route checks (maintainer decision, 2026-11-03).
+
+An expression-valued inclusion hyperparameter leaves the spike-and-slab weight
+unavailable; the monitored indicator still supplies observed states and
+conditional draws. The slab law given inclusion is retained for a continuous
+probability prior whose expression arguments directly name separate primitive
+scalar priors with numeric parameters, when the slab itself is autonomous.
+Opaque dependencies leave the conditional prior law and support unavailable.
+An ordered-total restriction changes its bound total; fitted factor source
+metadata survives restricting a mixture to one member.
+
+`parameter_declared_prior(fit, selection)` returns the declared scalar prior for an
+identity random SD, allocation scale, or raw correlation. A treatment-coded or
+independent factor SD uses the scalar marginal of its catalog source coordinate,
+including its mixture weights and shared spike-and-slab inclusion law. A vector
+point supplies that coordinate's point. A one-coefficient ordered SD supplies
+its total when the bound projection certifies a multiplier of one. Direct SDs,
+factor SDs and those ordered increments use the same scalar source for the
+prior, mixture component supports, per-draw states and diagnostic owner.
+The owner's monitored indicator identifies the component. In a Bernoulli
+component its monitored coordinate gives the state. In a continuous component
+a draw equal to an atom of another component is still continuous. Keep these
+row states aligned with the retained draws for KDE ordinates and plots;
+aggregate model weights determine the atom masses separately. Apply the
+selected SD or variance transformation to point locations and component bounds.
+Inclusion comes from the declared component labels and monitored indicator.
+It can be known even when some atom states are unavailable, or when all
+components are continuous. Conditioning keeps the atoms of included components.
+An SD whose certified pure rescaling factor is exactly one retains its declared prior. With
+`source = TRUE`, a one-to-one variance or transformed correlation also exposes
+its scalar source. Composite quantities have no single declared prior.
+`parameter_prior_density()` uses the same scalar source for these factor SDs
+and their variances, with conditioning applied to the owner before extraction.
+
+The prior of a mean-variance SD-component's `var_prop` is its Dirichlet
+coordinate marginal conditional on positive block variance. The common scale
+and any parent factors cancel from the ratio wherever it is defined. Its
+inclusion event adds parent gates and any declared common-scale alternatives.
+Require positive prior probability for that population and independence of
+the local shares, including numeric parent-Dirichlet and gate declarations.
+A strict positivity contract on a modelled SD can certify the scale's
+contribution to definedness. Otherwise, an unverified conditioning event or
+one with probability zero makes the prior unavailable with cause
+`positive_block_variance_prior_unavailable`. Defined posterior rows and
+their support remain available when only the prior certification fails.
+The standard allocation posterior and estimates table use the catalog's
+preferred relative quantity per allocation. An unfiltered standard or
+`summary = "var_prop"` posterior returns the available marginals and
+records individually unavailable or empty shares in its named
+`omitted_quantities` condition list. An explicit
+filter or a request with no available marginal raises the original refusal.
 
 Heights and region probabilities require recorded provenance (the
 `adaptive_evaluation` attribute naming the prior measure): a density grid
@@ -1149,7 +1253,28 @@ a mixture are the frequencies of its indicator): `posterior_atoms_free()` is
 `FALSE` and `plot_posterior()` draws point masses, also for a Bernoulli
 mixture component (within the draws of the component), a Bernoulli model of
 `mix_posteriors()` (within the draws of the model) and a Bernoulli coordinate of
-`parameter_mixed_posterior()`. A draw outside the declared states stops.
+`parameter_mixed_posterior()`. For a factor, count the observed coefficient
+tuples within the declared Bernoulli branch so a joint posterior keeps the
+dependence between coefficients. In a model ensemble, use each fitted model's
+eligible draws for its conditional atom masses, then apply the model's
+posterior probability. A change in the number of display draws leaves those
+probabilities intact. A draw outside the declared states stops.
+For ordered Bernoulli totals, use the ordered tensor projection to certify
+each increment, factor level and joint tuple. Store each represented model's
+complete eligible within-model frequencies, including the states of a
+positive-probability model that contributes no display draw. The model
+average can retain one primitive row per distinct component and tuple of
+structural total locations; free share values do not determine atom status.
+Subsetting a single fit conditions the empirical frequencies on the retained
+rows. A saved ordered ensemble without the relevant state population must be
+recreated from its fitted models.
+On the original predictor scale, project an ordered random SD's finite total
+states through its block's certified SD multipliers. An unrelated scaled
+fixed predictor leaves the SD unchanged. Preserve the transformed draws of
+a composite SD and refuse its unavailable atom law by the block's cause.
+An atom table has one row per distinct joint location. Sum contributions
+from different branches at the same location and retain their separate
+component probabilities. Compare coordinates at full numeric precision.
 
 Draw metadata (supports, atoms, components, undefined draws, prior densities
 and their context, precomputed posterior densities and ordinates, formula

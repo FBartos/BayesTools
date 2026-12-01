@@ -30,21 +30,60 @@ JAGS_check_and_list_autofit_settings(
 \arguments{
 \item{chains}{number of chains to be run, defaults to \code{4}}
 
-\item{adapt}{number of samples used for adapting the MCMC chains, defaults to \code{500}}
+\item{adapt}{length of the adaptation phase in draws per chain at the
+thinning \code{thin} (\code{adapt * thin} iterations where a sampler
+adapts), defaults to \code{500}}
 
-\item{burnin}{number of burnin iterations of the MCMC chains, defaults to \code{1000}}
+\item{burnin}{length of burn-in in draws per chain at the thinning
+\code{thin}, like \code{sample}: each chain runs \code{burnin * thin}
+burn-in iterations. Defaults to \code{1000}. Its last draws are checked for
+agreement of the chains before sampling starts, and with \code{autofit}
+burn-in can be extended (see \code{burnin_max_Rhat} in
+\code{autofit_control}); \code{fit$burnin} holds the burn-in that was run,
+in draws.}
 
-\item{sample}{number of sampling iterations of the MCMC chains, defaults to \code{4000}}
+\item{sample}{number of draws to retain per chain, defaults to \code{4000}.
+Each chain runs \code{sample * thin} sampling iterations.}
 
-\item{thin}{thinning interval for the MCMC samples, defaults to \code{1}}
+\item{thin}{thinning interval: one draw is retained every \code{thin}
+iterations. Defaults to \code{1}. \code{adapt}, \code{burnin} and
+\code{sample} count draws at this thinning, so a fit runs
+\code{(adapt + burnin + sample) * thin} iterations per chain (without the
+adaptation iterations when no sampler adapts) and its first retained draw
+is iteration \code{(adapt + burnin) * thin + 1}. The last
+retained draw, iteration \code{(adapt + burnin + sample - 1) * thin + 1},
+must not be numbered beyond \code{.Machine$integer.max}. Burn-in that the
+readiness check of automatic fitting adds counts towards \code{burnin}
+in these positions. \code{chains},
+\code{adapt}, \code{burnin}, \code{sample}, \code{thin} and \code{cores},
+and \code{burnin_extend} and \code{sample_extend} of
+\code{autofit_control}, are whole numbers:
+\code{JAGS_fit()} and \code{JAGS_extend()} run a value accepted within a
+small tolerance of a whole number as the nearest whole number, and refuse
+a value below the minimum of its setting, also within that tolerance.}
 
 \item{autofit}{whether the models should be refitted until convergence criteria
-specified in \code{autofit_control}. Defaults to \code{FALSE}.}
+specified in \code{autofit_control}. Automatic fitting stops once every
+diagnostic that can be assessed meets its criterion, or at \code{max_time}
+or \code{max_extend}. Assessability is judged from the draws available at
+each check. Automatic fitting does not extend a fit for diagnostics that
+cannot be assessed then (a mixture component or indicator state that no
+chain has visited, draws that are constant), so a quantity that only more
+draws would reveal is not waited for; every diagnostic that can be assessed
+still extends the fit. A fit in which nothing can be assessed stops after
+its initial sampling (in \code{JAGS_extend()}, after its first extension).
+When automatic fitting stops with diagnostics that cannot be assessed, a
+warning of class \code{BayesTools_autofit_not_assessable} (also
+\code{BayesTools_fit_diagnostic}) names them unless \code{silent = TRUE};
+it is not stored in the fit's \code{warnings} attribute. Check the returned
+fit with \code{\link[=JAGS_check_convergence]{JAGS_check_convergence()}}. Defaults to \code{FALSE}.}
 
-\item{parallel}{whether the chains should be run in parallel \code{FALSE}}
+\item{parallel}{whether to distribute chains over PSOCK worker processes.
+Defaults to \code{FALSE}, which runs all chains in the calling process.
+Each sampling process uses one JAGS thread.}
 
-\item{cores}{number of cores used for multithreading if \code{parallel = TRUE},
-defaults to \code{chains}}
+\item{cores}{maximum number of workers when \code{parallel = TRUE},
+defaults to \code{chains}.}
 
 \item{silent}{whether the function should proceed silently, defaults to \code{TRUE}}
 
@@ -52,9 +91,7 @@ defaults to \code{chains}}
 integer between \code{-.Machine$integer.max} and \code{.Machine$integer.max}.
 Draws are reproducible for the same \code{seed}, \code{chains}, and R
 random-number generator settings (\code{RNGkind()}), and, with
-\code{parallel = TRUE}, the same \code{cores}. Parallel draws need not equal
-serial draws with the same seed, because the backend passes each chain's
-initial state to its worker in a serialized text form. Initial values are
+\code{parallel = TRUE}, the same \code{cores} and backend versions. Initial values are
 drawn from the priors after \code{set.seed(seed)}, and each chain's JAGS
 random-number seed is drawn from the same seed with
 \code{sample.int(.Machine$integer.max, chains)} (see
@@ -104,7 +141,36 @@ when the automatic fitting function is stopped. The \code{unit} value
 corresponds to the \code{units} argument of \link[base]{difftime}.}
 \item{max_extend}{number of times after which the automatic fitting function is stopped.}
 \item{sample_extend}{number of samples between each convergence check. Defaults to
-\code{1000}.}
+\code{1000}. With \code{"auto"}, each extension is sized from the
+convergence check that failed, which then assesses every selected
+parameter: with \code{n} retained draws per chain and \code{f} the largest
+required growth over the parameters (\code{min_ESS / ESS},
+\code{(error / max_error)^2}, and \code{(SD_error / max_SD_error)^2} for
+the criteria that are set, and at least \code{2} for an R-hat above
+\code{max_Rhat}; diagnostics that are not assessable add nothing), the
+extension is \code{n * (f - 1) * 1.1} draws per chain rounded up to a
+multiple of 100, then at most \code{2 * n} rounded down to a multiple of
+100, then at least 1000 (the minimum wins when \code{2 * n} is smaller),
+and at most the largest multiple of 100 whose sampling iterations
+(draws times \code{thin}) stay within the backend's integer limit.
+With \code{max_time}, it is then at most the draws per chain that the
+time left allows at the rate observed so far (the time on the
+\code{max_time} clock divided by the retained draws per chain run since
+that clock started; in \code{JAGS_fit()} the clock starts before the
+initial run, so the rate includes its adaptation and burn-in), rounded
+down to a multiple of 100; when that is below 100, the fitting stops with
+the \code{max_time} warning. In \code{JAGS_extend()}, the first extension
+is sized from the check of the supplied fit and, with no rate observed
+yet, is not shortened. Without \code{max_time}, each extension of a fit
+that cannot converge multiplies the draws per chain by about 2.1 (a
+failed R-hat) and up to 3 (large ESS or error deficits), up to
+\code{max_extend}. An
+extension, of either kind, whose last draw would have an iteration
+number beyond \code{.Machine$integer.max}, or whose
+\code{(adapt + sample_extend) * thin} adaptation and sampling iterations
+(which the backend counts for a sampler it rebuilds for the extension)
+would exceed it, is not started: the fitting stops with the last fit and
+a warning of its own.}
 \item{restarts}{maximum number of fitting attempts when the model fails
 to initialize; every failed attempt but the last is retried with new
 initial values (\code{restarts = 1} fits once, without a retry). A
@@ -131,8 +197,70 @@ formulas monitor (such as random-effect correlation matrices and their
 Cholesky factors) are derived and not checked by default. The role of
 every fitted coordinate is stored in the \code{convergence_role} column
 of \code{\link[=parameter_coordinates]{parameter_coordinates()}}.}
-\item{allow_not_assessable}{whether undefined diagnostics for requested
-sampled parameters may be ignored. Defaults to \code{FALSE}.}
+\item{burnin_max_Rhat}{the threshold of the readiness check between
+burn-in and sampling. Defaults to \code{"auto"}, which is
+\code{1.7 + 0.9 / chains} (\code{2.15} for two chains, \code{2} for
+three, \code{1.925} for four); a number fixes the threshold, an omitted
+element takes its default, and \code{NULL} turns the check off. The
+check runs, also without \code{autofit}, in the initial fit of
+\code{JAGS_fit()} (afresh in each restart attempt; not in
+\code{JAGS_extend()} or the automatic extensions after sampling) when
+there are at least two chains, the block of the last
+\code{min(burnin_extend, burnin)} draws of burn-in, taken every
+\code{thin} iterations as in sampling, has at least 100 draws, and JAGS
+assigns the model a sampler. The iterations of the block (its draws
+times \code{thin}) run with the monitors on; their draws are checked and
+then dropped. Each
+chain's block is split into halves, and the chains are ready when the
+point estimate of the potential scale reduction factor over the
+half-chains (\code{coda::gelman.diag()}) is at most \code{burnin_max_Rhat}
+for every quantity that the convergence check assesses (the selection of
+\code{monitor} and \code{check_indicators}; a requested state of an
+indicator, such as \code{"mu_indicator (state 3)"}, that the block does
+not visit is not assessable there). A quantity that is constant over the
+half-chains, or not finite in each of them, is not assessable; one that
+is not finite in some half-chains only fails the check. In a model to
+which JAGS assigns no sampler (every node is drawn directly given its
+parents, as in a model without data) the chains cannot disagree, and the
+whole burn-in runs unmonitored, as with the check off. When the chains are not
+ready, a fit with \code{autofit} extends burn-in by blocks of
+\code{burnin_extend} draws (\code{burnin_extend * thin} iterations),
+each checked alone, until they are
+ready, \code{burnin_max_extend} blocks were added, or \code{max_time} is
+exceeded (checked before each block); a fit without \code{autofit} keeps
+its burn-in. Chains that are still not ready start sampling; a warning
+of class \code{BayesTools_burnin_not_converged} (also
+\code{BayesTools_fit_diagnostic}) is issued once that initial sampling
+of the attempt the fit keeps has finished (a restart attempt that is
+discarded warns nothing), before any automatic extension, whatever
+\code{silent} is, and kept in the fit's \code{warnings} attribute. When no monitored node lacks
+observed descendants, a fit whose chains are ready at once has the same
+draws, final states and samplers as with the check off: monitoring changes
+no sampler, but JAGS samples a monitored node without observed
+descendants (such as a predictive quantity) from the chain's random-number
+stream. The check cannot detect chains that are all in the same wrong
+state. The automatic value falls with the number of chains: for chains
+that agree but are autocorrelated, the statistic has the same typical
+value for any number of chains but varies less the more chains are run,
+so a threshold that falls with the number of chains keeps false alarms
+from becoming more frequent with them and keeps part of the sensitivity
+to one deviating chain that a fixed value loses. A slowly mixing fit can
+exceed the threshold although its chains agree, because the statistic
+grows with the autocorrelation of the block's draws; a larger
+\code{thin} then helps when more widely spaced draws are less
+correlated, while more burn-in is the remedy for chains that have not
+yet reached the same region. With \code{burnin} below 100 the check does
+not run, and with \code{burnin} at most \code{burnin_extend} it checks
+the whole burn-in.}
+\item{burnin_extend}{the number of final burn-in draws, taken every
+\code{thin} iterations, that the readiness check assesses, and of each
+extension of burn-in (\code{burnin_extend * thin} iterations); at least
+\code{100}. Defaults to \code{500}.}
+\item{burnin_max_extend}{the largest number of extensions of burn-in, with
+\code{autofit} only. Defaults to \code{10}. An extension after which the
+last retained draw would have an iteration number beyond
+\code{.Machine$integer.max} is not run; the warning then names that
+limit.}
 }}
 
 \item{skip_sample_extend}{whether \code{sample_extend}
@@ -141,9 +269,17 @@ is allowed to be NULL and skipped in the check}
 \value{
 \code{JAGS_check_and_list_fit_settings} invisibly returns a
 list of checked fit settings. \code{JAGS_check_and_list_autofit_settings}
-invisibly returns a list of checked autofit settings.
+invisibly returns a list of checked autofit settings, with numeric
+\code{burnin_extend} and \code{sample_extend} as the whole numbers that
+are run.
 }
 \description{
 Checks and lists settings for the
-\link{JAGS_fit} function.
+\link{JAGS_fit} function. \code{adapt}, \code{burnin} and \code{sample} count
+draws at the thinning \code{thin}; settings whose last retained draw,
+iteration \code{(adapt + burnin + sample - 1) * thin + 1}, would be
+numbered beyond \code{.Machine$integer.max} are refused. The settings are
+described as the arguments of \code{\link[=JAGS_fit]{JAGS_fit()}}; the defaults named there are
+those of \code{\link[=JAGS_fit]{JAGS_fit()}}, as these functions require every setting except
+\code{check_mins}, \code{skip_sample_extend} and \code{call}.
 }

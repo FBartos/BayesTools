@@ -312,11 +312,10 @@ test_that("formula metadata exposes exact LKJ primitive coordinate priors", {
   )
   fit <- list(
     mcmc = coda::mcmc.list(coda::mcmc(posterior)),
-    summary.pars = list(mutate = NULL),
     monitor = columns,
     sample = nrow(posterior)
   )
-  class(fit) <- c("runjags", "BayesTools_fit")
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- formula_result$prior_list
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
   attr(fit, "formula_scale") <- list(mu = formula_result$formula_scale)
@@ -478,8 +477,7 @@ test_that("parameter-map accessors reject missing and malformed fitted objects",
     ncol = 1L,
     dimnames = list(NULL, "theta")
   ))
-  fit <- samples
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(samples)
   attr(fit, "prior_list") <- list(theta = prior("normal", list(0, 1)))
 
   expect_error(
@@ -497,10 +495,11 @@ test_that("parameter-map accessors reject missing and malformed fitted objects",
   expect_null(attr(fit, "parameter_registry", exact = TRUE))
   expect_null(attr(fit, "parameter_catalog", exact = TRUE))
   expect_identical(names(map), c(
-    "schema_version", "coordinates", "quantities", "aliases"
+    "schema_version", "coordinates", "quantities", "aliases", "relationships"
   ))
   expect_identical(map$coordinates, coordinates)
   expect_identical(map$quantities, catalog$quantities)
+  expect_identical(map$relationships, catalog$relationships)
   expect_identical(map$aliases, catalog$aliases)
   expect_identical(JAGS_fit_contract(fit)$parameter_map_version,
                    map$schema_version)
@@ -773,8 +772,7 @@ test_that("the parameter-map cache is session-local and never saved with a fit",
     ncol = 1L,
     dimnames = list(NULL, "theta")
   ))
-  fit <- samples
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(samples)
   attr(fit, "prior_list") <- list(theta = prior("normal", list(0, 1)))
   fit <- attach_test_parameter_map(fit)
   fit <- .bt_attach_draw_geometry(fit)
@@ -824,8 +822,7 @@ test_that("parameter_map_cache recomputes when its key or the map changes", {
     ncol = 1L,
     dimnames = list(NULL, "theta")
   ))
-  fit <- samples
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(samples)
   attr(fit, "prior_list") <- list(theta = prior("normal", list(0, 1)))
   fit <- attach_test_parameter_map(fit)
   fit <- .bt_attach_draw_geometry(fit)
@@ -889,10 +886,10 @@ test_that("parameter_map_cache recomputes when its key or the map changes", {
   # A live cache never makes unsupported schema metadata acceptable.
   malformed_schema <- direct_map
   malformed_schema$schema_version <- NA_integer_
-  expect_error(ask(malformed_schema, "a"), "metadata are missing, malformed, or unsupported")
+  expect_error(ask(malformed_schema, "a"), "Saved version: unknown.", fixed = TRUE, class = "BayesTools_refit_required")
   malformed_fit <- replaced
   attr(malformed_fit, "parameter_map") <- malformed_schema
-  expect_error(parameter_map(malformed_fit), "metadata are missing, malformed, or unsupported")
+  expect_error(parameter_map(malformed_fit), "Saved version: unknown.", fixed = TRUE, class = "BayesTools_refit_required")
   malformed_names <- direct_map
   malformed_names$extra <- TRUE
   expect_error(ask(malformed_names, "a"), "metadata are missing, malformed, or unsupported")
@@ -1057,4 +1054,44 @@ test_that("the auxiliary coordinates of a coefficient take the fitted scale of t
   unscaled <- grep("^mu_(z|g)", names(scaled), value = TRUE)
   expect_true(any(grepl("_variable", unscaled, fixed = TRUE)))
   expect_true(all(scaled[unscaled] == "fitted_original"))
+})
+
+test_that("saved fits and standalone catalogs require the current parameter-map schema", {
+
+  fit <- JAGS_fit("model{y ~ dnorm(tau, 1)}", data = list(y = 1), prior_list = list(tau = prior("gamma", list(2, 3))),
+                  chains = 1L, adapt = 100L, burnin = 100L, sample = 100L, seed = 26L, silent = TRUE)
+  catalog <- parameter_catalog(fit)
+  selection <- parameter_catalog_resolve(catalog, "tau")
+  current <- parameter_map_schema()$schema_version
+  expect_identical(JAGS_fit_contract(fit)$parameter_map_version, current)
+  expect_identical(JAGS_validate_fit_contract(fit)$parameter_map_version, current)
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, selection))), as.numeric(fit$mcmc[[1L]][, "tau"]))
+  readers <- list(parameter_map, parameter_coordinates, parameter_relationships,
+    JAGS_fit_contract, JAGS_validate_fit_contract, parameter_catalog,
+    function(x) parameter_catalog(x, transform_scaled = FALSE),
+    function(x) parameter_draws(x, selection), JAGS_extend)
+  for(version in c(22:25, current + 1L)){
+    message <- sprintf("Saved version: %d. Supported version: %d.", version, current)
+    saved <- fit
+    attr(saved, "parameter_map")$schema_version <- version
+    attr(saved, "fit_contract")$parameter_map_version <- version
+    if(version == 22L) attr(saved, "parameter_map")$relationships <- NULL
+    for(read in readers) expect_error(read(saved), message, fixed = TRUE, class = "BayesTools_refit_required")
+    stale_map <- attr(saved, "parameter_map")
+    expect_error(parameter_map_cache(stale_map, "Example", key = 1L, compute = function() TRUE),
+      message, fixed = TRUE, class = "BayesTools_refit_required")
+    stale_catalog <- catalog
+    stale_catalog$schema_version <- version
+    expect_error(parameter_catalog_resolve(stale_catalog, "tau"), message, fixed = TRUE, class = "BayesTools_refit_required")
+    stale_selection <- selection
+    stale_selection$parameter_map_version <- version
+    expect_error(parameter_draws(fit, stale_selection), message, fixed = TRUE, class = "BayesTools_refit_required")
+  }
+  # Neither a cached valid map nor a current contract masks a stale counterpart.
+  for(field in c("parameter_map", "fit_contract")){
+    saved <- fit
+    version_field <- if(field == "parameter_map") "schema_version" else "parameter_map_version"
+    attr(saved, field)[[version_field]] <- 25L
+    for(read in readers) expect_error(read(saved), "Saved version: 25.", fixed = TRUE, class = "BayesTools_refit_required")
+  }
 })

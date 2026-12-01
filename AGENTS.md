@@ -32,6 +32,11 @@ Read the guide relevant to the change and maintain it with the implementation:
   scaling, contrasts, random effects, parameter maps, and marginal likelihoods.
 - [Testing](.agents/instructions/testing.md): profiles, fit catalogs, cached
   references, and visual regression.
+- For maintainer scenarios, read the [scenario README](tests/scenarios/README.md).
+  Follow the [Pastes worked example](tests/scenarios/test-pastes.R) for a
+  comparison with another package. Its `scenario_comparison()` call produces
+  the paired table and figure. In BayesToolsVerse, use the shared
+  [scenario authoring and review guidance](../.agents/instructions/validation.md#writing-and-reviewing-comparison-scenarios).
 - [Plotting](.agents/instructions/plotting.md): plot-data and renderer contracts.
 - [Vignettes](.agents/instructions/vignettes.md): precomputed caches,
   regeneration, and citation style.
@@ -67,8 +72,8 @@ formatting, including the blank line after a function's opening brace.
 
 ## Development and backend
 
-Requires R >= 4.3.0 and JAGS 4.x (>= 4.3.0; the native module does not
-support JAGS 5), through `runjags`/`rjags`. In the
+Requires R >= 4.3.0, JAGS >= 5.0.0 and rjags >= 5-5. BayesTools owns
+the fitted object, coda coercions and continuation through `JAGS_extend()`. In the
 workspace, use its configured R and private agent library for these commands:
 
 ```r
@@ -98,8 +103,10 @@ Native JAGS distributions live in `src/distributions/`; shared kernels are in
 
 - Document exports with roxygen2 and `\insertCite{key}{BayesTools}`;
   vignettes use Pandoc citations.
-- For a completed feature, increment the development version in `DESCRIPTION`
-  and update `NEWS.md` for the final feature state: one short line per
+- Branches, development versions, NEWS headings, reviews, and releases follow
+  the BayesToolsVerse development workflow
+  (`.agents/instructions/development-workflow.md` in the parent workspace).
+  Update `NEWS.md` for the final feature state: one short line per
   user-visible change since the last release, revising existing entries
   instead of recording changes to unreleased work.
 - Preserve reviewed numerical and visual baselines. Generate candidates for

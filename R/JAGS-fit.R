@@ -1,15 +1,14 @@
 #' @title Fits a 'JAGS' model
 #'
-#' @description A wrapper around
-#' \link[runjags]{run.jags}  that simplifies fitting 'JAGS' models
-#' with usage with pre-specified model part of the 'JAGS' syntax, data and list
-#' of prior distributions.
+#' @description Compiles JAGS model syntax, data, formulas and priors into
+#' a model and samples it using \pkg{rjags}.
 #' @param model_syntax jags syntax for the model part
 #' @param data list containing data to fit the model (not including data for the formulas)
 #' @param prior_list named list of prior distribution
 #' (names correspond to the parameter names) of parameters not specified within the
 #' \code{formula_list}. Factor priors must carry their levels, set with
-#' [prior_factor_levels()].
+#' [prior_factor_levels()], and a mixture of publication-bias priors
+#' ([prior_mixture()]) must be named \code{bias}.
 #' @param formula_list named list of formulas to be added to the model
 #' (names correspond to the parameter name created by each of the formula)
 #' @param formula_data_list named list of data frames containing data for each formula
@@ -30,12 +29,56 @@
 #' blocks are sampled and which are compiled as marginalized structural blocks.
 #' Defaults to \code{NULL}, which preserves the current all-sampled behavior.
 #' @param chains number of chains to be run, defaults to \code{4}
-#' @param adapt number of samples used for adapting the MCMC chains, defaults to \code{500}
-#' @param burnin number of burnin iterations of the MCMC chains, defaults to \code{1000}
-#' @param sample number of sampling iterations of the MCMC chains, defaults to \code{4000}
-#' @param thin thinning interval for the MCMC samples, defaults to \code{1}
+#' @param adapt length of the adaptation phase in draws per chain at the
+#' thinning \code{thin}, like \code{sample}: where a sampler adapts, each
+#' chain runs \code{adapt * thin} adaptation iterations (JAGS runs none for a
+#' model whose samplers need no adaptation). Defaults to \code{500}. In
+#' \code{JAGS_extend()}, the adaptation run when the backend builds the
+#' sampler from the stored chain states (\code{adapt} times the fit's
+#' \code{thin} iterations); the default \code{NULL} uses the setting of the
+#' initial fit. A value supplied to \code{JAGS_extend()} applies to that call
+#' only: the returned fit keeps the initial setting, which later calls without
+#' \code{adapt} use again.
+#' @param burnin length of burn-in in draws per chain at the thinning
+#' \code{thin}, like \code{sample}: each chain runs \code{burnin * thin}
+#' burn-in iterations. Defaults to \code{1000}. Its last draws are checked for
+#' agreement of the chains before sampling starts, and with \code{autofit}
+#' burn-in can be extended (see \code{burnin_max_Rhat} in
+#' \code{autofit_control}); \code{fit$burnin} holds the burn-in that was run,
+#' in draws.
+#' @param sample number of draws to retain per chain, defaults to \code{4000}.
+#' Each chain runs \code{sample * thin} sampling iterations.
+#' @param thin thinning interval: one draw is retained every \code{thin}
+#' iterations. Defaults to \code{1}. \code{adapt}, \code{burnin} and
+#' \code{sample} count draws at this thinning, so a fit runs
+#' \code{(adapt + burnin + sample) * thin} iterations per chain (without the
+#' adaptation iterations when no sampler adapts) and its first retained draw
+#' is iteration \code{(adapt + burnin) * thin + 1}. The last
+#' retained draw, iteration \code{(adapt + burnin + sample - 1) * thin + 1},
+#' must not be numbered beyond \code{.Machine$integer.max}. Burn-in that the
+#' readiness check of automatic fitting adds counts towards \code{burnin}
+#' in these positions. \code{chains},
+#' \code{adapt}, \code{burnin}, \code{sample}, \code{thin} and \code{cores},
+#' and \code{burnin_extend} and \code{sample_extend} of
+#' \code{autofit_control}, are whole numbers:
+#' \code{JAGS_fit()} and \code{JAGS_extend()} run a value accepted within a
+#' small tolerance of a whole number as the nearest whole number, and refuse
+#' a value below the minimum of its setting, also within that tolerance.
 #' @param autofit whether the models should be refitted until convergence criteria
-#' specified in \code{autofit_control}. Defaults to \code{FALSE}.
+#' specified in \code{autofit_control}. Automatic fitting stops once every
+#' diagnostic that can be assessed meets its criterion, or at \code{max_time}
+#' or \code{max_extend}. Assessability is judged from the draws available at
+#' each check. Automatic fitting does not extend a fit for diagnostics that
+#' cannot be assessed then (a mixture component or indicator state that no
+#' chain has visited, draws that are constant), so a quantity that only more
+#' draws would reveal is not waited for; every diagnostic that can be assessed
+#' still extends the fit. A fit in which nothing can be assessed stops after
+#' its initial sampling (in \code{JAGS_extend()}, after its first extension).
+#' When automatic fitting stops with diagnostics that cannot be assessed, a
+#' warning of class \code{BayesTools_autofit_not_assessable} (also
+#' \code{BayesTools_fit_diagnostic}) names them unless \code{silent = TRUE};
+#' it is not stored in the fit's \code{warnings} attribute. Check the returned
+#' fit with [JAGS_check_convergence()]. Defaults to \code{FALSE}.
 #' @param autofit_control a list of arguments controlling the autofit function.
 #' Convergence thresholds and \code{max_time$time} must be finite and non-missing.
 #' Set a convergence threshold or \code{max_time} to \code{NULL} to disable that check.
@@ -55,7 +98,36 @@
 #'   corresponds to the \code{units} argument of \link[base]{difftime}.}
 #'   \item{max_extend}{number of times after which the automatic fitting function is stopped.}
 #'   \item{sample_extend}{number of samples between each convergence check. Defaults to
-#'   \code{1000}.}
+#'   \code{1000}. With \code{"auto"}, each extension is sized from the
+#'   convergence check that failed, which then assesses every selected
+#'   parameter: with \code{n} retained draws per chain and \code{f} the largest
+#'   required growth over the parameters (\code{min_ESS / ESS},
+#'   \code{(error / max_error)^2}, and \code{(SD_error / max_SD_error)^2} for
+#'   the criteria that are set, and at least \code{2} for an R-hat above
+#'   \code{max_Rhat}; diagnostics that are not assessable add nothing), the
+#'   extension is \code{n * (f - 1) * 1.1} draws per chain rounded up to a
+#'   multiple of 100, then at most \code{2 * n} rounded down to a multiple of
+#'   100, then at least 1000 (the minimum wins when \code{2 * n} is smaller),
+#'   and at most the largest multiple of 100 whose sampling iterations
+#'   (draws times \code{thin}) stay within the backend's integer limit.
+#'   With \code{max_time}, it is then at most the draws per chain that the
+#'   time left allows at the rate observed so far (the time on the
+#'   \code{max_time} clock divided by the retained draws per chain run since
+#'   that clock started; in \code{JAGS_fit()} the clock starts before the
+#'   initial run, so the rate includes its adaptation and burn-in), rounded
+#'   down to a multiple of 100; when that is below 100, the fitting stops with
+#'   the \code{max_time} warning. In \code{JAGS_extend()}, the first extension
+#'   is sized from the check of the supplied fit and, with no rate observed
+#'   yet, is not shortened. Without \code{max_time}, each extension of a fit
+#'   that cannot converge multiplies the draws per chain by about 2.1 (a
+#'   failed R-hat) and up to 3 (large ESS or error deficits), up to
+#'   \code{max_extend}. An
+#'   extension, of either kind, whose last draw would have an iteration
+#'   number beyond \code{.Machine$integer.max}, or whose
+#'   \code{(adapt + sample_extend) * thin} adaptation and sampling iterations
+#'   (which the backend counts for a sampler it rebuilds for the extension)
+#'   would exceed it, is not started: the fitting stops with the last fit and
+#'   a warning of its own.}
 #'   \item{restarts}{maximum number of fitting attempts when the model fails
 #'   to initialize; every failed attempt but the last is retried with new
 #'   initial values (\code{restarts = 1} fits once, without a retry). A
@@ -82,20 +154,82 @@
 #'   Cholesky factors) are derived and not checked by default. The role of
 #'   every fitted coordinate is stored in the \code{convergence_role} column
 #'   of [parameter_coordinates()].}
-#'   \item{allow_not_assessable}{whether undefined diagnostics for requested
-#'   sampled parameters may be ignored. Defaults to \code{FALSE}.}
+#'   \item{burnin_max_Rhat}{the threshold of the readiness check between
+#'   burn-in and sampling. Defaults to \code{"auto"}, which is
+#'   \code{1.7 + 0.9 / chains} (\code{2.15} for two chains, \code{2} for
+#'   three, \code{1.925} for four); a number fixes the threshold, an omitted
+#'   element takes its default, and \code{NULL} turns the check off. The
+#'   check runs, also without \code{autofit}, in the initial fit of
+#'   \code{JAGS_fit()} (afresh in each restart attempt; not in
+#'   \code{JAGS_extend()} or the automatic extensions after sampling) when
+#'   there are at least two chains, the block of the last
+#'   \code{min(burnin_extend, burnin)} draws of burn-in, taken every
+#'   \code{thin} iterations as in sampling, has at least 100 draws, and JAGS
+#'   assigns the model a sampler. The iterations of the block (its draws
+#'   times \code{thin}) run with the monitors on; their draws are checked and
+#'   then dropped. Each
+#'   chain's block is split into halves, and the chains are ready when the
+#'   point estimate of the potential scale reduction factor over the
+#'   half-chains (\code{coda::gelman.diag()}) is at most \code{burnin_max_Rhat}
+#'   for every quantity that the convergence check assesses (the selection of
+#'   \code{monitor} and \code{check_indicators}; a requested state of an
+#'   indicator, such as \code{"mu_indicator (state 3)"}, that the block does
+#'   not visit is not assessable there). A quantity that is constant over the
+#'   half-chains, or not finite in each of them, is not assessable; one that
+#'   is not finite in some half-chains only fails the check. In a model to
+#'   which JAGS assigns no sampler (every node is drawn directly given its
+#'   parents, as in a model without data) the chains cannot disagree, and the
+#'   whole burn-in runs unmonitored, as with the check off. When the chains are not
+#'   ready, a fit with \code{autofit} extends burn-in by blocks of
+#'   \code{burnin_extend} draws (\code{burnin_extend * thin} iterations),
+#'   each checked alone, until they are
+#'   ready, \code{burnin_max_extend} blocks were added, or \code{max_time} is
+#'   exceeded (checked before each block); a fit without \code{autofit} keeps
+#'   its burn-in. Chains that are still not ready start sampling; a warning
+#'   of class \code{BayesTools_burnin_not_converged} (also
+#'   \code{BayesTools_fit_diagnostic}) is issued once that initial sampling
+#'   of the attempt the fit keeps has finished (a restart attempt that is
+#'   discarded warns nothing), before any automatic extension, whatever
+#'   \code{silent} is, and kept in the fit's \code{warnings} attribute. When no monitored node lacks
+#'   observed descendants, a fit whose chains are ready at once has the same
+#'   draws, final states and samplers as with the check off: monitoring changes
+#'   no sampler, but JAGS samples a monitored node without observed
+#'   descendants (such as a predictive quantity) from the chain's random-number
+#'   stream. The check cannot detect chains that are all in the same wrong
+#'   state. The automatic value falls with the number of chains: for chains
+#'   that agree but are autocorrelated, the statistic has the same typical
+#'   value for any number of chains but varies less the more chains are run,
+#'   so a threshold that falls with the number of chains keeps false alarms
+#'   from becoming more frequent with them and keeps part of the sensitivity
+#'   to one deviating chain that a fixed value loses. A slowly mixing fit can
+#'   exceed the threshold although its chains agree, because the statistic
+#'   grows with the autocorrelation of the block's draws; a larger
+#'   \code{thin} then helps when more widely spaced draws are less
+#'   correlated, while more burn-in is the remedy for chains that have not
+#'   yet reached the same region. With \code{burnin} below 100 the check does
+#'   not run, and with \code{burnin} at most \code{burnin_extend} it checks
+#'   the whole burn-in.}
+#'   \item{burnin_extend}{the number of final burn-in draws, taken every
+#'   \code{thin} iterations, that the readiness check assesses, and of each
+#'   extension of burn-in (\code{burnin_extend * thin} iterations); at least
+#'   \code{100}. Defaults to \code{500}.}
+#'   \item{burnin_max_extend}{the largest number of extensions of burn-in, with
+#'   \code{autofit} only. Defaults to \code{10}. An extension after which the
+#'   last retained draw would have an iteration number beyond
+#'   \code{.Machine$integer.max} is not run; the warning then names that
+#'   limit.}
 #' }
-#' @param parallel whether the chains should be run in parallel \code{FALSE}
-#' @param cores number of cores used for multithreading if \code{parallel = TRUE},
-#'  defaults to \code{chains}
+#' @param parallel whether to distribute chains over PSOCK worker processes.
+#' Defaults to \code{FALSE}, which runs all chains in the calling process.
+#' Each sampling process uses one JAGS thread.
+#' @param cores maximum number of workers when \code{parallel = TRUE},
+#' defaults to \code{chains}.
 #' @param silent whether the function should proceed silently, defaults to \code{TRUE}
 #' @param seed seed for random number generation by \code{JAGS_fit()}: an
 #'   integer between \code{-.Machine$integer.max} and \code{.Machine$integer.max}.
 #'   Draws are reproducible for the same \code{seed}, \code{chains}, and R
 #'   random-number generator settings (\code{RNGkind()}), and, with
-#'   \code{parallel = TRUE}, the same \code{cores}. Parallel draws need not equal
-#'   serial draws with the same seed, because the backend passes each chain's
-#'   initial state to its worker in a serialized text form. Initial values are
+#'   \code{parallel = TRUE}, the same \code{cores} and backend versions. Initial values are
 #'   drawn from the priors after \code{set.seed(seed)}, and each chain's JAGS
 #'   random-number seed is drawn from the same seed with
 #'   \code{sample.int(.Machine$integer.max, chains)} (see
@@ -119,6 +253,102 @@
 #'   output. This setting is call-specific and is not retained with the fit;
 #'   supply it again to \code{JAGS_extend()} when needed. Connection failures stop
 #'   automatic fitting retries and preserve the original backend error.
+#' @param sampler_gates whether the branch parameters of a publication-bias
+#'   mixture prior (a [prior_mixture()] of [prior_none()], [prior_PET()],
+#'   [prior_PEESE()], [prior_weightfunction()], [prior_phacking()], and
+#'   [prior_bias()] branches) are declared to the gated sampler of the
+#'   BayesTools JAGS module: while its branch is not selected, a parameter is
+#'   drawn directly from its prior instead of by slice sampling. A branch whose
+#'   nodes the model uses outside the mixture composition (in
+#'   \code{model_syntax}, another prior, or a formula) is not gated. Defaults to
+#'   \code{FALSE}.
+#' @param sampler_blocks optional list of character vectors of names of the
+#'   combined prior list (\code{prior_list} and the formula priors). The scalar
+#'   parameters of the priors of one vector are updated jointly by the factor
+#'   slice sampler of the BayesTools JAGS module, which slice-samples along the
+#'   principal directions of their posterior covariance learned during
+#'   adaptation. A block may contain simple continuous scalar priors, treatment
+#'   and independent factor priors, a single weight function, PET and PEESE
+#'   priors, direct random-effect SDs and scalar correlations with simple
+#'   continuous scalar priors, and the allocation SD and Dirichlet allocation
+#'   weights of a random-effect variance allocation; a prior may be in one block
+#'   only. A
+#'   block that expands to fewer than two parameters is not declared and is
+#'   recorded as declined. \code{sampler_blocks} may also be a function of one
+#'   argument, the combined prior list (formula priors under their final names
+#'   and with their attributes), called once by \code{JAGS_fit()}, that returns
+#'   \code{NULL} or such a list. Defaults to \code{NULL}.
+#'   Neither \code{sampler_gates} nor \code{sampler_blocks} changes the model or
+#'   its posterior distribution, only the draws. Invalid declarations stop with
+#'   an error of class \code{BayesTools_sampler_declaration_error}. The
+#'   declarations are stored in \code{attr(fit, "sampler_declarations")}, which
+#'   \code{JAGS_extend()} keeps: a list of the data frames \code{gates},
+#'   \code{blocks} and \code{declined} (one row per declined gate branch or
+#'   block, with its \code{kind}, \code{prior}, \code{branch} or \code{block},
+#'   \code{nodes} and \code{reason}).
+#'   For successful fits with gate declarations, \code{gate_claims} records the
+#'   sampler assignment for each gate when the reported JAGS node can be matched.
+#'   A gate whose assignment status or sampler differs across workers has
+#'   status \code{"mixed"}.
+#'   A density that cannot be calculated (NaN)
+#'   at a point the factor slice sampler evaluates stops the fit with a JAGS
+#'   error, as with the stock samplers.
+#' @param sampler_joint optional package callback accepting `prior_list`,
+#'   `formula_design` and `data`. It receives the combined bound prior list,
+#'   the finalized formula designs and the combined model and formula data,
+#'   once before compilation. Return `NULL` to decline, or a list with a
+#'   nonempty `markers` list and optional `data` list of named finite numeric
+#'   constants that are referenced by the markers. Each marker specifies a fresh
+#'   `name`, an ordered `arguments` list and one of `tag` or `distribution`.
+#'   Each argument contains one or more node references
+#'   (bare names or positive integer subscripts or ranges) or finite numeric
+#'   literals. Multiple entries in one argument are combined with `c()`.
+#'   References can come from the existing model and data or the callback's
+#'   numeric constants. Marker names are reserved to the declarations.
+#'   A `tag` is a registered deterministic JAGS function with a name prefixed
+#'   with `<lowercased-module>_` for a provider listed in `jags_modules`. It must
+#'   return a fixed finite value for admissible arguments. Use a dedicated
+#'   function without aliases. The model must reserve that function for tags
+#'   to prevent JAGS from reusing a scientific node. The tag creates an
+#'   unmonitored terminal node with no observed likelihood contribution.
+#'   The BayesTools finite readout functions are reserved for `sampler_probabilities`.
+#'   A `distribution` must be a normalized point mass at zero for every
+#'   admissible parent value. Its marker is observed at zero.
+#'   Use a distribution name prefixed with
+#'   `d<lowercased-module>_` for a provider listed in `jags_modules`, or use
+#'   the BayesTools block marker `dbt_block`. Declare BayesTools blocks through
+#'   one of `sampler_joint` or `sampler_blocks`. Use `sampler_gates` for model-verified
+#'   gates, which take precedence over `dbt_block` when both mark a node.
+#'   Supply package and module requirements through `required_packages`
+#'   and `jags_modules`. The
+#'   validated declaration is stored in the `joint` entry of
+#'   `attr(fit, "sampler_declarations")`. Extensions reuse the compiled model
+#'   text and data.
+#' @param sampler_probabilities optional character vector of sampled finite
+#'   indicator node names or scalar indexed references in the compiled model.
+#'   `fit$sampler_probabilities` gives one entry per requested indicator.
+#'   The recorder can replace an active JAGS 5 `base::Finite` update for a
+#'   full-rank scalar `dbern` or `dcat` with fixed integer support starting at
+#'   0 or 1, respectively. It preserves competing sampler assignments. Its
+#'   entry is an `mcmc.list` with one row per retained draw in the same chain
+#'   and iteration order as the model draws. The columns `p[k]` and
+#'   `log_p[k]` are conditional probabilities and log probabilities at the
+#'   indicator update in that iteration for support label `k`. The columns
+#'   `selected` and `lower` give the sampled label and the lowest support
+#'   label. Compiled aliases of one node return the same trace. An entry is
+#'   `NULL` when no recorder was assigned to that node. A probability trace
+#'   requires the same availability and support labels
+#'   on every worker.
+#'   Extensions append the corresponding rows. By default no probabilities
+#'   are recorded. An incomplete or incompatible recording raises a
+#'   `BayesTools_sampler_probabilities_error` backend condition.
+#' @param sampler_nested_weights logical. Share physical weight coordinates for eligible
+#'   nested cumulative one-sided weights in a publication-bias mixture.
+#'   The scientific priors and public weights are preserved. Unsupported pairs
+#'   and mixtures whose private weight nodes are explicitly used or monitored
+#'   keep their ordinary parameterization. The `nested_weights` entry in
+#'   `attr(fit, "sampler_declarations")` records the two branch indices when
+#'   sharing was used or the reason it was declined. Defaults to `FALSE`.
 #' @param add_parameters vector of additional parameter names that should be
 #' monitored but were not specified in the \code{prior_list}. Automatic fitting
 #' checks their convergence like that of the other parameters. Fully observed
@@ -127,7 +357,7 @@
 #' block convergence. A
 #' node that is stochastic (\code{~}) or depends on a stochastic node is
 #' checked, and its constant draws are not assessable (see
-#' \code{autofit_control$allow_not_assessable}). A name that repeats a parameter
+#' \code{allow_not_assessable} in [JAGS_check_convergence()]). A name that repeats a parameter
 #' of \code{prior_list} is refused. A parameter that a formula needs monitored,
 #' such as the scalar SD source of a random-effect block
 #' (\code{random_sd_source("tau")}), is added automatically and, when
@@ -183,16 +413,49 @@
 #' serialization buffers, and the caller's old fitted object consume memory in
 #' addition to active cache storage. Callback packages must be listed in
 #' \code{required_packages}. Passing \code{NULL} disables capture and restore.
+#' @param runtime_report optional function accepting one \code{context} list,
+#' as for \code{runtime_setup} but with \code{context$phase = "report"}, that
+#' reads small values of a process, such as sampler counters. It is called in
+#' every process that ran chains (the calling process of a serial fit, each
+#' worker of a parallel fit) after every backend run: the initial run, each
+#' restart attempt, each automatic extension, and each extension of
+#' \code{JAGS_extend()}. JASP sampling batches share one report for the initial run.
+#' An error in a JASP progress callback propagates to the caller. If warmup
+#' has completed, the reporting callback runs before the error propagates.
+#' The callback must not change
+#' inference targets or random-number state, must capture only small settings,
+#' and returns \code{NULL} or a small serializable value. The values of runs
+#' that do not give the returned fit (failed attempts and failed extensions)
+#' are dropped; the callback is still called after them, so that
+#' read-and-clear state starts the next run clean, but not after a worker
+#' connection failure. The \code{runtime_report_values} attribute of a fit is
+#' the list of the kept runs of the call, in order, each a list with one
+#' element per process (\code{NULL} elements kept in place); it is \code{NULL}
+#' when no process reported a value, and a fit that failed has none. Callback
+#' warnings and errors are signalled with the process they came from and
+#' recorded in the fit's \code{warnings} attribute when the run is kept. A
+#' callback error leaves \code{NULL} for its process; after a warning, the
+#' value is kept. A failed transport of the report leaves \code{NULL} for every
+#' process, with one warning. The callback is stored as the
+#' \code{runtime_report} attribute; \code{JAGS_extend()} reuses it and reports
+#' only its own runs (the values of the extended fit are not carried over).
+#' Callback packages must be listed in \code{required_packages}. Passing
+#' \code{NULL} disables the report.
 #' @param fit a 'BayesTools_fit' object (created by \code{JAGS_fit()} function) to be
 #' extended. A derived-draw view signals
 #' \code{BayesTools_draws_view_sampling_unavailable}, also
 #' \code{BayesTools_sampling_unavailable} and
 #' \code{BayesTools_draws_view_unavailable}, before runtime arguments are forced;
 #' extend its \code{original_fit} and regenerate it with [JAGS_with_draws()].
-#' Fits without the parameter map and fit contract of this version
-#' of BayesTools (such as fits created by BayesTools 0.3.0) must be refitted:
-#' they stop with an error of class \code{BayesTools_refit_required} (see
-#' [JAGS_validate_fit_contract()]).
+#' Fits created by BayesTools 0.4.0 or earlier (runjags fits) and fits
+#' without the parameter map and fit contract of this version of BayesTools
+#' must be refitted: they stop with an error of class
+#' \code{BayesTools_refit_required} (see [JAGS_validate_fit_contract()]).
+#' Fitting and extending stop with an error of class
+#' \code{BayesTools_numeric_locale} in a session whose numeric locale does not
+#' use a point as the decimal mark (R's default is the \code{"C"} locale):
+#' JAGS would read the numeric constants of the model only up to the decimal
+#' point.
 #' @param ... additional hidden arguments
 #'
 #' @examples \dontrun{
@@ -219,17 +482,62 @@
 #' fit <- JAGS_fit(model_syntax, data, priors_list)
 #' }
 #'
-#' @return \code{JAGS_fit} returns an object of class 'runjags' and 'BayesTools_fit'.
-#' \code{JAGS_extend} continues the backend random-number generator state of the
-#' existing chains; it does not reseed them.
-#' Stored parameter and RNG states initialize reconstruction; recompilation can
-#' reset sampler tuning and follows runjags' adaptation policy. The model is
-#' always recompiled from these stored states, never continued from a compiled
-#' model left in the session, so extending the same object twice, or a saved and
-#' reloaded copy of it, gives identical draws. Neither function keeps runjags'
-#' compiled rjags model (\code{method.options$rjags}) in the returned object;
-#' \code{runjags::extend.jags()} recompiles a model without it, as after
-#' reloading.
+#' @return A successful fit is a \code{BayesTools_fit}. It contains the sampled
+#' chains, model and data used for compilation, monitored nodes, and final
+#' per-chain parameter and RNG states. Extract the chains with
+#' \code{coda::as.mcmc.list(fit)}. The sampler table \code{fit$samplers} is from
+#' the most recent successful backend run. For parallel fits it is the first
+#' worker's table. If worker assignments differ, \code{fit$samplers_by_worker}
+#' gives each worker's \code{chains} and \code{samplers}. A failed initial fit returns its error
+#' condition.
+#'
+#' \code{JAGS_extend()} rebuilds the sampler from the stored states, adapts
+#' it for \code{adapt * thin} iterations when needed, then appends draws
+#' without further burn-in. A saved and reloaded fit extends from the same state.
+#' Its extensions continue, as automatic fitting in \code{JAGS_fit()}, until
+#' every diagnostic that can be assessed meets the criteria of
+#' \code{autofit_control} after an extension, or until \code{max_time} or
+#' \code{max_extend} stops them. Within one call, automatic extensions
+#' continue the serial sampler. JASP fits
+#' also keep parallel worker samplers through progress updates and automatic
+#' extensions. Other parallel fits rebuild at each extension. The returned fit stores
+#' ordinary R data and can be serialized with \code{saveRDS()}.
+#'
+#' The \code{adaptation} attribute of a fit records the adaptation settings
+#' in draws at the fit's thinning (the backend adapts for \code{adapt * thin}
+#' iterations where a sampler adapts): \code{initial}, the \code{adapt} of
+#' \code{JAGS_fit()}, and \code{extensions}, a data frame with one row
+#' per backend extension (automatic extensions of \code{JAGS_fit()} and the
+#' extensions of \code{JAGS_extend()}) giving the \code{adapt} passed to the
+#' backend and whether the backend \code{rebuilt} the sampler, the only case in
+#' which it adapts. Warnings of the backend that adaptation was incomplete
+#' (class \code{BayesTools_adaptation_incomplete}, also
+#' \code{BayesTools_fit_diagnostic}) are issued and also kept in the fit's
+#' \code{warnings} attribute.
+#'
+#' The \code{burnin_check} attribute of a fit records the readiness check
+#' between burn-in and sampling (see \code{burnin_max_Rhat} in
+#' \code{autofit_control}); it is \code{NULL} when the check did not run. It
+#' runs in the initial fit of \code{JAGS_fit()} only, afresh in each restart
+#' attempt, and not in \code{JAGS_extend()}, the automatic extensions after
+#' sampling, or a model without samplers. The record holds
+#' \code{burnin_max_Rhat} (the threshold used, a number also when it was
+#' \code{"auto"}), \code{block} (the draws of the checked end of the
+#' requested burn-in), \code{burnin_extend}, \code{thin} (the thinning of the
+#' checked draws), \code{blocks} (one row per checked block, with its
+#' \code{draws} and its largest value \code{Rhat} and \code{parameter}),
+#' \code{extension} (the draws added to burn-in),
+#' \code{status} (\code{"ready"}, \code{"not_ready"}, or
+#' \code{"not_assessable"} when no quantity could be assessed, which makes no
+#' claim of readiness and extends nothing), \code{stop_reason}
+#' (\code{"ready"}, \code{"max_extend"}, \code{"max_time"},
+#' \code{"iteration_limit"}, \code{"no_autofit"}, or \code{"not_assessable"}),
+#' and \code{failing} (the
+#' quantities of the last block above the threshold, with their values). Its
+#' counts are draws at the fit's thinning, as are \code{fit$sample} and
+#' \code{fit$burnin}, the burn-in that was run; each draw stands for
+#' \code{thin} iterations, which the iteration numbers of the draws and of
+#' \code{sampler_probabilities} count.
 #'
 #' @seealso [JAGS_check_convergence()]
 #'
@@ -237,6 +545,129 @@
 #' @export JAGS_extend
 #' @name JAGS_fit
 NULL
+
+# The adaptation record of a fit: the initial setting and, per backend
+# extension, the requested adaptation length and whether it rebuilt the sampler.
+.bt_adaptation_record <- function(initial){
+
+  list(
+    initial    = as.integer(initial),
+    extensions = data.frame(adapt = integer(), rebuilt = logical())
+  )
+}
+
+.bt_adaptation_add_extension <- function(record, adapt, rebuilt){
+
+  record$extensions <- rbind(
+    record$extensions,
+    data.frame(adapt = as.integer(adapt), rebuilt = rebuilt)
+  )
+  record
+}
+
+# The adaptation policy belongs to the stored fit.
+.bt_fit_adaptation_record <- function(fit){
+
+  record <- attr(fit, "adaptation", exact = TRUE)
+  valid <- is.list(record) && identical(names(record), c("initial", "extensions")) &&
+    is.integer(record$initial) && length(record$initial) == 1L &&
+    !is.na(record$initial) && record$initial >= 0L &&
+    is.data.frame(record$extensions) &&
+    identical(names(record$extensions), c("adapt", "rebuilt"))
+  if(!valid){
+    .bt_stop_refit_required(
+      "The fitted object's adaptation record is malformed. Refit the model with this version of BayesTools."
+    )
+  }
+  record
+}
+
+# Record warnings issued by the sampling process alongside the draws.
+.bt_collect_adaptation_warnings <- function(expr){
+
+  messages <- character()
+  value <- withCallingHandlers(expr, warning = function(condition){
+    if(inherits(condition, "BayesTools_adaptation_incomplete")){
+      messages <<- c(messages, conditionMessage(condition))
+    }
+  })
+  list(value = value, warnings = messages)
+}
+
+# Whether an extension of 'sample' draws per chain keeps its iterations within
+# the integer range. A sampler rebuilt for the extension adapts for
+# 'adapt * thin' iterations and then samples 'sample * thin', which rjags
+# counts as an integer (it numbers the first draw 'adapt * thin + thin' in
+# integer arithmetic); and the public iteration number of the fit's last draw
+# (the chains' coda timing, used by the draw geometry) moves 'sample * thin'
+# further. 'adapt' and 'sample' count draws at the fit's thinning. An
+# extension that would leave the range is not started. An object without
+# 'thin' cannot be run and is left to the backend; chains without timing
+# have no public iteration numbers to keep in range.
+.bt_extension_fits_iterations <- function(fit, sample, adapt){
+
+  thin <- fit[["thin"]]
+  if(length(thin) == 1L && (as.double(adapt) + sample) * thin > .Machine$integer.max){
+    return(FALSE)
+  }
+  timing <- lapply(fit[["mcmc"]], attr, which = "mcpar", exact = TRUE)
+  if(length(timing) == 0L || any(lengths(timing) != 3L)){
+    return(TRUE)
+  }
+  last <- max(vapply(timing, function(mcpar) as.double(mcpar[[2L]]), numeric(1)))
+  last + as.double(sample) * timing[[1L]][[3L]] <= .Machine$integer.max
+}
+
+# The warning of automatic fitting stopped by the integer range of the
+# iteration numbers.
+.bt_iteration_limit_message <- function(sample){
+
+  paste0("The automatic model fitting was terminated due to the iteration limit: an extension of ",
+    format(sample, scientific = FALSE), " draws per chain would number the draws beyond the largest iteration number (",
+    .Machine$integer.max, "). Use a smaller 'adapt', 'burnin', or 'sample' times 'thin' ",
+    "to leave room for extensions.")
+}
+
+# A JASP fit keeps its compiled samplers in its private workers through autofit.
+.bt_run_extension <- function(fit, sample, adapt, cl, silent){
+
+  rebuilt <- if(is.null(cl)) is.null(fit[["live_model"]]) else !isTRUE(fit[["live_model"]])
+  run <- .bt_collect_adaptation_warnings(.JAGS_run_backend(
+    .bt_rjags_extend,
+    list(fit = fit, sample = sample, adapt = as.integer(adapt), cl = cl, silent = silent)
+  ))
+  list(
+    extension = run$value,
+    rebuilt   = rebuilt,
+    warnings  = run$warnings
+  )
+}
+
+# The runtime report after one backend run ('result': the run's fit or error).
+# The callback runs after every attempt, so that a consumer with read-and-clear
+# state starts the next attempt clean, but not when the workers are gone; the
+# values and warnings of a run are retained only when the run succeeded.
+.bt_runtime_report_after_run <- function(reports, runtime_report, result,
+                                         chains, cl = NULL){
+
+  if(is.null(runtime_report) ||
+     inherits(result, "BayesTools_JAGS_worker_connection_error")){
+    return(reports)
+  }
+  report <- .JAGS_capture_runtime_report(runtime_report, chains, cl)
+  if(inherits(result, "error")){
+    return(reports)
+  }
+  list(
+    runs     = c(reports$runs, list(report$values)),
+    warnings = c(reports$warnings, report$warnings)
+  )
+}
+
+.bt_runtime_reports_empty <- function(){
+
+  list(runs = list(), warnings = character())
+}
 
 .bt_append_fit_warnings <- function(fit, messages){
 
@@ -253,13 +684,15 @@ NULL
 #' @rdname JAGS_fit
 JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list = NULL, formula_data_list = NULL, formula_prior_list = NULL, formula_scale_list = NULL,
                      chains = 4, adapt = 500, burnin = 1000, sample = 4000, thin = 1,
-                     autofit = FALSE, autofit_control = list(max_Rhat = 1.05, min_ESS = 500, max_error = 0.01, max_SD_error = 0.05, max_time = list(time = 60, unit = "mins"), sample_extend = 1000, restarts = 10, max_extend = 10, check_indicators = FALSE, monitor = NULL, allow_not_assessable = FALSE),
+                     autofit = FALSE, autofit_control = list(max_Rhat = 1.05, min_ESS = 500, max_error = 0.01, max_SD_error = 0.05, max_time = list(time = 60, unit = "mins"), sample_extend = 1000, restarts = 10, max_extend = 10, check_indicators = FALSE, monitor = NULL, burnin_max_Rhat = "auto", burnin_extend = 500, burnin_max_extend = 10),
                      parallel = FALSE, cores = chains, silent = TRUE, seed = NULL,
                      add_parameters = NULL, required_packages = NULL,
                      formula_random_prior_list = NULL, formula_random_effects_compile_list = NULL,
-                     jags_modules = NULL, runtime_setup = NULL, runtime_cache = NULL, worker_output = NULL, ...){
+                     jags_modules = NULL, runtime_setup = NULL, runtime_cache = NULL, worker_output = NULL,
+                     sampler_gates = FALSE, sampler_blocks = NULL, runtime_report = NULL,
+                     sampler_joint = NULL, sampler_probabilities = NULL, sampler_nested_weights = FALSE, ...){
 
-  .check_runjags()
+  .bt_check_numeric_locale()
   # A seeded fit leaves the caller's random-number state as it found it.
   if(!is.null(seed)){
     rng_state <- .bt_rng_state()
@@ -271,12 +704,34 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   ### check input
   model_syntax <- .check_JAGS_syntax(model_syntax)
   JAGS_check_and_list_fit_settings(chains, adapt, burnin, sample, thin, autofit, parallel, cores, silent, seed)
-  autofit_control <- JAGS_check_and_list_autofit_settings(autofit_control)
+  # The validator accepts counts within a tolerance of a whole number, which
+  # rjags would truncate (a 'thin' of 2 - 1e-9 thins by 1): run the whole
+  # numbers it accepted. 'adapt', 'burnin' and 'sample' count draws at the
+  # fit's thinning; the backend runs each times 'thin' iterations.
+  chains <- .JAGS_whole_count(chains)
+  cores  <- .JAGS_whole_count(cores)
+  adapt  <- .JAGS_whole_count(adapt)
+  burnin <- .JAGS_whole_count(burnin)
+  sample <- .JAGS_whole_count(sample)
+  thin   <- .JAGS_whole_count(thin)
+  # only automatic fitting extends the fit by 'sample_extend'
+  autofit_control <- JAGS_check_and_list_autofit_settings(autofit_control, skip_sample_extend = !autofit)
+  # The readiness check between burn-in and sampling looks at a block of the
+  # last 'burnin_extend' draws of burn-in (all of burn-in when shorter), if
+  # they are at least 100 and there are at least two chains.
+  burnin_settings <- .bt_burnin_check_settings(autofit_control)
+  burnin_max_Rhat <- .bt_burnin_threshold(burnin_settings[["burnin_max_Rhat"]], chains)
+  readiness_block <- min(burnin_settings[["burnin_extend"]], burnin)
+  check_readiness <- !is.null(burnin_max_Rhat) && chains >= 2 && readiness_block >= 100
   check_char(add_parameters, "add_parameters", check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   check_char(required_packages, "required_packages", check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   check_char(jags_modules, "jags_modules", check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   .JAGS_validate_runtime_setup(runtime_setup)
   .JAGS_validate_runtime_cache(runtime_cache)
+  .JAGS_validate_runtime_report(runtime_report)
+  .bt_check_sampler_declaration_arguments(sampler_gates, sampler_blocks)
+  sampler_probabilities <- .bt_sampler_check_plan_arguments(sampler_joint, sampler_probabilities)
+  check_bool(sampler_nested_weights, "sampler_nested_weights", allow_NA = FALSE)
   check_list(formula_list, "formula_list", allow_NULL = TRUE)
   check_list(formula_data_list, "formula_data_list", allow_NULL = is.null(formula_list))
   check_list(formula_prior_list, "formula_prior_list", allow_NULL = is.null(formula_list))
@@ -429,9 +884,6 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   add_parameters <- unique(c(add_parameters, formula_add_parameters))
   jags_modules <- unique(c(jags_modules, formula_jags_modules))
   required_packages <- unique(c(required_packages, formula_required_packages))
-  # Fully observed data are constants of the model; the convergence roles of
-  # monitored deterministic nodes are derived from them.
-  data_names <- names(data)[vapply(data, function(x) !anyNA(x), logical(1))]
 
   if(.JAGS_prior_list_uses_BayesTools_module(prior_list)){
     jags_modules <- unique(c(jags_modules, "BayesTools"))
@@ -440,6 +892,11 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   if(is.null(formula_list)){
     prior_list <- .complete_factor_metadata_prior_list(prior_list)
   }
+  nested_weights <- .bt_nested_weights_bind(
+    prior_list, model_syntax, c(add_parameters, .bt_jags_parameter_base(sampler_probabilities)),
+    sampler_nested_weights, data = data
+  )
+  prior_list <- nested_weights$prior_list
   .bt_validate_jags_add_parameters(add_parameters, prior_list)
 
   backend_monitor <- .bt_add_backend_anchor(
@@ -451,44 +908,66 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   )
   model_syntax <- backend_monitor$model_syntax
   backend_anchor <- backend_monitor$backend_anchor
-  if(autofit){
+  if(autofit || check_readiness){
     .bt_convergence_validate_monitor_names(
       monitor = autofit_control[["monitor"]],
       monitored_names = backend_monitor$monitor
     )
   }
 
+  # Sampler declarations: marker nodes in the final model text and their data.
+  # The markers are known only here, so the module requirement is added before
+  # packages and modules are loaded (workers included).
+  sampler_declarations <- .bt_sampler_declarations(
+    model_text = JAGS_add_priors(syntax = model_syntax, prior_list = prior_list),
+    data = data,
+    prior_list = prior_list,
+    add_parameters = add_parameters,
+    sampler_gates = sampler_gates,
+    sampler_blocks = sampler_blocks
+  )
+  # Package and readout markers are terminal. Gate analysis above concerns
+  # dependencies in the scientific model.
+  sampler_declarations <- .bt_sampler_apply_plan(sampler_declarations, backend_monitor$monitor,
+    prior_list, formula_design_info, data, sampler_joint, sampler_probabilities, jags_modules)
+  if(!is.null(nested_weights$status)){
+    sampler_declarations$declarations$nested_weights <- nested_weights$status
+  }
+  if(sampler_declarations$uses_module){
+    jags_modules <- unique(c(jags_modules, "BayesTools"))
+    required_packages <- unique(c(required_packages, "BayesTools"))
+  }
+
   ### create the model call
   model_call <- list(
-    model     = JAGS_add_priors(syntax = model_syntax, prior_list = prior_list),
-    data      = data,
+    model     = sampler_declarations$model,
+    data      = sampler_declarations$data,
     inits     = .JAGS_fit_inits(prior_list, chains = chains, seed = seed),
     monitor   = backend_monitor$monitor,
-    n.chains  = chains,
     adapt     = adapt,
     burnin    = burnin,
     sample    = sample,
     thin      = thin,
-    summarise = FALSE
+    silent    = silent
   )
+  probability_plan <- sampler_declarations$declarations$probabilities
+  if(length(probability_plan)){
+    model_call$probability_plan <- probability_plan
+  }
 
   # Configure the actual backend topology, including automatic extensions.
+  cl <- NULL
   runtime_started <- FALSE
   if(parallel){
     cl <- .JAGS_runtime_cluster_start(
       cores = min(cores, chains), chains = chains,
-      packages = required_packages, runtime_setup = runtime_setup,
+      packages = unique(c(required_packages, "BayesTools")), runtime_setup = runtime_setup,
       jags_modules = jags_modules, warn = !silent,
       worker_output = worker_output
     )
     on.exit(.JAGS_runtime_cluster_stop(cl), add = TRUE)
     .JAGS_run_runtime_cache(runtime_cache, "restore", chains, cl)
-    model_call <- c(
-      model_call,
-      method = "rjparallel",
-      cl     = list(cl),
-      n.sims = length(cl)
-    )
+    model_call$cl <- cl
   }else{
     on.exit(.JAGS_finish_runtime_setup(
       if(runtime_started) runtime_setup else NULL, chains), add = TRUE)
@@ -497,72 +976,131 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     runtime_started <- TRUE
     .JAGS_run_runtime_setup(runtime_setup, chains)
     .JAGS_run_runtime_cache(runtime_cache, "restore", chains)
-    model_call <- c(
-      model_call,
-      method = "rjags"
-    )
   }
-
-  extension_runtime <- model_call[intersect(c("method", "cl", "n.sims"), names(model_call))]
 
   if(!is.null(seed)){
     set.seed(seed)
   }
 
-  # set silent mode
-  if(silent){
-    user_silent.jags    <- runjags::runjags.getOption("silent.jags")
-    user_silent.runjags <- runjags::runjags.getOption("silent.runjags")
-    on.exit(runjags::runjags.options(silent.jags = user_silent.jags, silent.runjags = user_silent.runjags), add = TRUE)
-    runjags::runjags.options(silent.jags = TRUE, silent.runjags = TRUE)
+  start_time <- .bt_autofit_clock()
+  max_time_exceeded <- function(){
+    elapsed <- .bt_autofit_elapsed(start_time, autofit_control[["max_time"]])
+    !is.null(elapsed) && elapsed[["time"]] > autofit_control[["max_time"]][["time"]]
   }
-
-  # the JAGS executable resolved once per session (.JAGS_backend_path()): the
-  # backend's 'jags' argument, and the 'jagspath' option for its model setup
-  # until JAGS_fit() returns
-  jags_path <- .JAGS_backend_path()
-  if(!is.null(jags_path)){
-    model_call$jags <- jags_path
-    user_jagspath <- runjags::runjags.options()[["jagspath"]]
-    on.exit(runjags::runjags.options(jagspath = list(user_jagspath)), add = TRUE)
-    runjags::runjags.options(jagspath = jags_path)
-  }
-
-  start_time <- Sys.time()
   restart_warnings <- character()
-  # special fitting procedure for JASP
-  # singlcore interrupted fits allowing for bar progression
-  if(isTRUE(dots[["is_JASP"]])){
-
-    model_call_adapt  <- model_call
-    model_call_adapt[["sample"]] <- 1 # at least one burnin & adapt need to be specified
-
-    # adapt & burnin
-    .JASP_progress_bar_start(n = 1, label = paste0(if(!is.null(dots[["is_JASP_prefix"]])) paste0(dots[["is_JASP_prefix"]], ": "), "Adapting and burnin the model"))
-    fit <- .JAGS_run_backend(runjags::run.jags, model_call_adapt, parallel)
-    .JASP_progress_bar_tick()
-
-    # sample
-    .JASP_progress_bar_start(n = 5, label = paste0(if(!is.null(dots[["is_JASP_prefix"]])) paste0(dots[["is_JASP_prefix"]], ": "), "Sampling the model"))
-    for(i in 1:5){
-      if(!inherits(fit, "error")){
-        fit <- .JAGS_run_backend(runjags::extend.jags, c(
-          list(runjags.object = fit, burnin = 0, sample = floor((model_call[["sample"]])/5)),
-          extension_runtime
-        ), parallel)
-        .JASP_progress_bar_tick()
-      }
+  # incomplete-adaptation warnings of the backend runs that the fit keeps
+  adaptation_warnings <- character()
+  # the warning of chains that were not ready at the end of burn-in
+  burnin_warnings <- character()
+  adaptation <- .bt_adaptation_record(adapt)
+  # the runtime reports of the backend runs that the fit keeps
+  reports <- .bt_runtime_reports_empty()
+  report_run <- function(result){
+    reports <<- .bt_runtime_report_after_run(reports, runtime_report, result,
+      chains, if(parallel) cl else NULL)
+  }
+  # set while the readiness check assesses a block of burn-in
+  assessing <- FALSE
+  run_initial <- function(call){
+    assessing <<- FALSE
+    run <- withRestarts(
+      .bt_collect_adaptation_warnings(.JAGS_run_backend(.bt_rjags_fit, call)),
+      BayesTools_jasp_progress_error = function(e, ran){
+        if(ran) report_run(e)
+        stop(e)
+      })
+    report_run(run$value)
+    # An error of the readiness check itself (such as a convergence monitor
+    # that the fitted columns do not contain) is not a sampler failure that
+    # new initial values could repair.
+    if(assessing){
+      stop(run$value)
     }
-
+    if(!inherits(run$value, "error")){
+      adaptation_warnings <<- run$warnings
+      # only the attempt that the fit keeps warns
+      burnin_warnings <<- .bt_burnin_warn(attr(run$value, "burnin_check", exact = TRUE))
+    }
+    run$value
+  }
+  # Keep generated observations fixed when a new set of chain inits is tried.
+  prepared <- tryCatch(.bt_rjags_realize_data(model_call$model, model_call$data,
+    model_call$inits[[1L]][[".RNG.seed"]], model_call$monitor), error = identity)
+  if(!inherits(prepared, "error")){
+    model_call[c("model", "data")] <- prepared
+  }
+  # A BUGS data block can generate observations. Determine convergence roles
+  # from the actual sampled model and its realized, fully observed inputs.
+  sampling_model <- model_call$model
+  data_names <- names(model_call$data)[vapply(model_call$data, function(x) !anyNA(x), logical(1))]
+  # The convergence roles of the fitted coordinates, as the parameter map
+  # stores them, give the selection of the readiness check and of automatic
+  # fitting. The coordinates are built once, from the first columns the
+  # backend returns, and again only for different columns.
+  coordinates_cache <- NULL
+  fit_coordinates <- function(columns){
+    if(is.null(coordinates_cache) || !identical(coordinates_cache$columns, columns)){
+      coordinates_cache <<- list(
+        columns = columns,
+        coordinates = .bt_build_parameter_coordinates(
+          columns = columns,
+          monitor_names = model_call$monitor,
+          prior_list = prior_list,
+          formula_design = formula_design_info,
+          formula_scale = formula_scale_info,
+          backend_anchor = backend_anchor,
+          add_parameters = add_parameters,
+          model_syntax = sampling_model,
+          data_names = data_names
+        )
+      )
+    }
+    coordinates_cache$coordinates
+  }
+  if(check_readiness){
+    model_call$readiness <- list(
+      # in draws, taken every 'thin' iterations
+      block           = as.integer(readiness_block),
+      burnin_max_Rhat = burnin_max_Rhat,
+      burnin_extend   = burnin_settings[["burnin_extend"]],
+      max_extensions  = if(autofit) burnin_settings[["burnin_max_extend"]] else 0,
+      # the burn-in iterations that keep the public iteration number of the
+      # last retained draw within the integer range of the draw geometry
+      extension_room  = .Machine$integer.max - .JAGS_last_iteration(adapt, burnin, sample, thin),
+      autofit         = autofit,
+      time_exceeded   = max_time_exceeded,
+      assess          = function(draws){
+        assessing <<- TRUE
+        values <- .bt_burnin_block_Rhat(
+          block = draws,
+          coordinates = fit_coordinates(colnames(draws[[1L]])),
+          prior_list = prior_list,
+          monitor = autofit_control[["monitor"]],
+          check_indicators = autofit_control[["check_indicators"]]
+        )
+        assessing <<- FALSE
+        values
+      }
+    )
+  }
+  if(inherits(prepared, "error")){
+    fit <- prepared
+    report_run(fit)
+  }else if(isTRUE(dots[["is_JASP"]])){
+    prefix <- dots[["is_JASP_prefix"]]
+    model_call$jasp_prefix <- if(is.null(prefix)) "" else paste0(prefix, ": ")
+    model_call$retain_workers <- autofit
+    fit <- run_initial(model_call)
   }else{
     if(is.null(autofit_control[["restarts"]])){
-      fit <- .JAGS_run_backend(runjags::run.jags, model_call, parallel)
+      fit <- run_initial(model_call)
     }else{
       for(i in 1:autofit_control[["restarts"]]){
-        fit <- .JAGS_run_backend(runjags::run.jags, model_call, parallel)
+        fit <- run_initial(model_call)
         if(!inherits(fit, "error")){
           break
-        }else if(inherits(fit, "BayesTools_JAGS_worker_connection_error")){
+        }else if(inherits(fit, c("BayesTools_JAGS_worker_connection_error",
+                                "BayesTools_sampler_probabilities_error"))){
           break
         }else if(i < autofit_control[["restarts"]]){
           restart_warnings <- c(
@@ -607,41 +1145,17 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     last_valid_capture_warnings <- captured$warnings
     captured_after_success <- TRUE
 
-    # The convergence roles of the fitted coordinates, as the parameter map
-    # stores them, give the selection of the public default check. The
-    # coordinates are built once, from the first fit's columns.
-    convergence_coordinates <- NULL
     autofit_coordinates <- function(fit){
-      if(is.null(convergence_coordinates)){
-        convergence_coordinates <<- .bt_build_parameter_coordinates(
-          columns = colnames(.extract_posterior_samples(fit, as_list = FALSE)),
-          monitor_names = model_call$monitor,
-          prior_list = prior_list,
-          formula_design = formula_design_info,
-          formula_scale = formula_scale_info,
-          backend_anchor = backend_anchor,
-          add_parameters = add_parameters,
-          model_syntax = model_syntax,
-          data_names = data_names
-        )
-      }
-      convergence_coordinates
+      fit_coordinates(colnames(.extract_posterior_samples(fit, as_list = FALSE)))
     }
+    # Fitting stops once every diagnostic that can be assessed meets the
+    # criteria, also when others are not assessable, and then warns about
+    # those (.bt_autofit_check()). sample_extend = "auto" sizes each extension
+    # from the diagnostics of the failed check, which then assesses every
+    # selected quantity.
+    auto_extend <- identical(autofit_control[["sample_extend"]], "auto")
     autofit_converged <- function(fit){
-      convergence_fit <- fit
-      attr(convergence_fit, "prior_list") <- prior_list
-      .bt_check_convergence(
-        fit = convergence_fit,
-        coordinates = autofit_coordinates(fit),
-        max_Rhat = autofit_control[["max_Rhat"]],
-        min_ESS = autofit_control[["min_ESS"]],
-        max_error = autofit_control[["max_error"]],
-        max_SD_error = autofit_control[["max_SD_error"]],
-        fail_fast = TRUE,
-        check_indicators = autofit_control[["check_indicators"]],
-        monitor = autofit_control[["monitor"]],
-        allow_not_assessable = autofit_control[["allow_not_assessable"]]
-      )
+      .bt_autofit_check(fit, autofit_coordinates(fit), prior_list, autofit_control)
     }
     converged <- autofit_converged(fit)
     itteration <- 1
@@ -652,16 +1166,24 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 
     while(!converged){
 
-      if(!is.null(autofit_control[["max_time"]]) && difftime(Sys.time(), start_time, units = autofit_control[["max_time"]][["unit"]]) > autofit_control[["max_time"]][["time"]]){
-        warning_message <- "The automatic model fitting was terminated due to the 'max_time' constraint."
-        fit <- .bt_append_fit_warnings(fit, warning_message)
-        if(!silent){
-          warning(warning_message, immediate. = TRUE)
-        }
-        break
+      elapsed <- .bt_autofit_elapsed(start_time, autofit_control[["max_time"]])
+      stop_constraint <- if(!is.null(elapsed) && elapsed[["time"]] > autofit_control[["max_time"]][["time"]]){
+        "max_time"
+      }else if(!is.null(autofit_control[["max_extend"]]) && itteration > autofit_control[["max_extend"]]){
+        "max_extend"
       }
-      if(!is.null(autofit_control[["max_extend"]]) && itteration > autofit_control[["max_extend"]]){
-        warning_message <- "The automatic model fitting was terminated due to the 'max_extend' constraint."
+      if(is.null(stop_constraint) && auto_extend){
+        # at most what the time left allows at the rate of the draws so far;
+        # the clock started before the initial run, so the rate includes its
+        # adaptation and burn-in
+        time_cap <- .bt_autofit_time_cap(autofit_control[["max_time"]], elapsed[["secs"]],
+          draws = NROW(fit[["mcmc"]][[1L]]))
+        if(time_cap < 100){
+          stop_constraint <- "max_time"
+        }
+      }
+      if(!is.null(stop_constraint)){
+        warning_message <- paste0("The automatic model fitting was terminated due to the '", stop_constraint, "' constraint.")
         fit <- .bt_append_fit_warnings(fit, warning_message)
         if(!silent){
           warning(warning_message, immediate. = TRUE)
@@ -669,12 +1191,26 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         break
       }
 
-      extension <- .JAGS_run_backend(
-        runjags::extend.jags, c(
-          list(runjags.object = fit, sample = autofit_control[["sample_extend"]]),
-          extension_runtime
-        ), parallel
-      )
+      sample_extend <- if(auto_extend){
+        min(.bt_autofit_extension_size_from(converged, fit, autofit_control), time_cap,
+          .bt_autofit_iteration_cap(thin))
+      }else{
+        autofit_control[["sample_extend"]]
+      }
+      # for a fit of this call the public iteration numbers already imply the
+      # bound on 'adapt'; it is passed as in JAGS_extend()
+      if(!.bt_extension_fits_iterations(fit, sample_extend, adapt)){
+        warning_message <- .bt_iteration_limit_message(sample_extend)
+        fit <- .bt_append_fit_warnings(fit, warning_message)
+        if(!silent){
+          warning(warning_message, immediate. = TRUE)
+        }
+        break
+      }
+      run <- .bt_run_extension(fit, sample = sample_extend,
+        adapt = adapt, cl = cl, silent = silent)
+      extension <- run$extension
+      report_run(extension)
 
       if(inherits(extension, "error")){
         warning_message <- paste0(
@@ -692,8 +1228,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         break
       }
 
-      fit <- runjags::add.summary(extension)
+      fit <- extension
       last_valid_fit <- fit
+      adaptation <- .bt_adaptation_add_extension(adaptation, adapt, run$rebuilt)
+      adaptation_warnings <- c(adaptation_warnings, run$warnings)
       captured <- .JAGS_capture_runtime_cache(
         runtime_cache, chains, if(parallel) cl else NULL)
       last_valid_runtime_state <- captured$state
@@ -706,10 +1244,13 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       if(isTRUE(dots[["is_JASP"]]))
         .JASP_progress_bar_tick()
     }
+    .bt_autofit_warn_not_assessable(converged, silent)
   }
 
   # add information to the fitted object
-  fit <- .bt_fit_without_live_model(fit)
+  if(!inherits(fit, "error")){
+    fit[["live_model"]] <- NULL
+  }
   attr(fit, "prior_list")   <- prior_list
   attr(fit, "model_syntax") <- model_syntax
   attr(fit, "add_parameters") <- add_parameters
@@ -717,8 +1258,15 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   attr(fit, "jags_modules") <- jags_modules
   attr(fit, "runtime_setup") <- runtime_setup
   attr(fit, "backend_anchor") <- backend_anchor
-  if(length(restart_warnings) > 0L && !inherits(fit, "error")){
-    fit <- .bt_append_fit_warnings(fit, restart_warnings)
+  if(!inherits(fit, "error") && !is.null(fit$samplers) &&
+     NROW(sampler_declarations$declarations$gates) > 0L){
+    sampler_declarations$declarations$gate_claims <- .bt_sampler_fit_gate_claims(
+      sampler_declarations$declarations$gates, prior_list, fit)
+  }
+  attr(fit, "sampler_declarations") <- sampler_declarations$declarations
+  if(!inherits(fit, "error")){
+    attr(fit, "adaptation") <- adaptation
+    fit <- .bt_append_fit_warnings(fit, c(restart_warnings, adaptation_warnings, burnin_warnings))
   }
   if(!is.null(formula_scale_info)){
     # Keep formula_scale as a nested list keyed by parameter name
@@ -729,16 +1277,17 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     attr(fit, "formula_design") <- formula_design_info
   }
 
-  class(fit) <- c(class(fit), "BayesTools_fit")
   fit <- .bt_attach_parameter_map(
     fit,
     monitor_names = model_call$monitor,
+    model_syntax = sampling_model,
     data_names = data_names
   )
   fit <- .bt_attach_draw_geometry(fit)
   fit <- .bt_attach_fit_contract(fit)
 
   attr(fit, "runtime_cache") <- runtime_cache
+  attr(fit, "runtime_report") <- runtime_report
   if(!inherits(fit, "error")){
     if(isTRUE(extension_failed) || isTRUE(captured_after_success)){
       attr(fit, "runtime_state") <- last_valid_runtime_state
@@ -749,6 +1298,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       attr(fit, "runtime_state") <- captured$state
       fit <- .bt_append_fit_warnings(fit, captured$warnings)
     }
+    attr(fit, "runtime_report_values") <- .JAGS_runtime_report_value(reports$runs)
+    fit <- .bt_append_fit_warnings(fit, reports$warnings)
   }
   return(fit)
 }
@@ -920,12 +1471,14 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 }
 
 #' @rdname JAGS_fit
-JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 500, max_error = 0.01, max_SD_error = 0.05, max_time = list(time = 60, unit = "mins"), sample_extend = 1000, restarts = 10, max_extend = 10, check_indicators = FALSE, monitor = NULL, allow_not_assessable = FALSE),
+JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 500, max_error = 0.01, max_SD_error = 0.05, max_time = list(time = 60, unit = "mins"), sample_extend = 1000, restarts = 10, max_extend = 10, check_indicators = FALSE, monitor = NULL),
                         parallel = FALSE, cores = NULL, silent = TRUE,
                         runtime_setup = attr(fit, "runtime_setup", exact = TRUE),
                         runtime_cache = attr(fit, "runtime_cache", exact = TRUE),
-                        worker_output = NULL){
+                        worker_output = NULL, adapt = NULL,
+                        runtime_report = attr(fit, "runtime_report", exact = TRUE)){
 
+  .bt_check_numeric_locale()
   if(inherits(fit, "BayesTools_draws_view")){
     stop(.bt_draws_view_condition(
       c("BayesTools_draws_view_sampling_unavailable", "BayesTools_sampling_unavailable"),
@@ -933,31 +1486,74 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
       operation = "extension"
     ))
   }
-  if(!inherits(fit, "BayesTools_fit"))
-    stop("'fit' must be a 'BayesTools_fit'")
+  if(inherits(fit, "runjags")){
+    .bt_stop_refit_required(
+      "This fit was produced by runjags. Refit it with JAGS_fit() before extending its chains."
+    )
+  }
+  if(!inherits(fit, "BayesTools_fit") || inherits(fit, "error")){
+    stop("'fit' must be a fitted 'BayesTools_fit'.", call. = FALSE)
+  }
+  backend <- fit[["backend"]]
+  fitted_jags <- if(is.list(backend)) backend[["jags"]]
+  jags_major <- rjags::jags.version()[, 1L]
+  if(!is.character(fitted_jags) || length(fitted_jags) != 1L || is.na(fitted_jags) ||
+     !startsWith(fitted_jags, paste0(jags_major, "."))){
+    .bt_stop_refit_required(
+      "The fit has no compatible JAGS version record. Refit it with JAGS_fit() before extending its chains."
+    )
+  }
+  state <- fit[["end_state"]]
+  chains <- length(fit[["mcmc"]])
+  if(chains == 0L || !is.list(state) || length(state) != chains ||
+     !all(vapply(state, function(chain){
+       is.list(chain) && is.character(chain[[".RNG.name"]]) &&
+         length(chain[[".RNG.name"]]) == 1L && !is.na(chain[[".RNG.name"]]) &&
+         nzchar(chain[[".RNG.name"]]) && is.numeric(chain[[".RNG.state"]]) &&
+         length(chain[[".RNG.state"]]) > 0L
+     }, logical(1)))){
+    .bt_stop_refit_required(
+      "The fit does not contain the final state of every chain. Refit it with JAGS_fit() before extending."
+    )
+  }
 
   check_bool(parallel, "parallel", allow_NA = FALSE)
   check_int(cores, "cores", lower = 1, allow_NULL = TRUE, allow_NA = FALSE)
+  if(!is.null(cores)){
+    cores <- .JAGS_whole_count(cores)
+  }
   check_bool(silent, "silent", allow_NA = FALSE)
+  # Only NULL inherits; any other value is validated as for JAGS_fit() and,
+  # as there, run as the whole number the validator accepted.
+  if(!is.null(adapt)){
+    .JAGS_check_adapt(adapt)
+    adapt <- .JAGS_whole_count(adapt)
+  }
   worker_output <- .JAGS_validate_worker_output(worker_output)
   .JAGS_validate_runtime_setup(runtime_setup)
   .JAGS_validate_runtime_cache(runtime_cache)
+  .JAGS_validate_runtime_report(runtime_report)
   runtime_state <- attr(fit, "runtime_state", exact = TRUE)
   last_valid_runtime_state <- runtime_state
   # Only the local input copy loses these attributes. Retained snapshots must
-  # never travel inside runjags.object to every extension worker.
+  # never travel inside the fit to every extension worker. The input's
+  # runtime report describes earlier runs, not those of this call.
   attr(fit, "runtime_state") <- NULL
   attr(fit, "runtime_cache") <- NULL
+  attr(fit, "runtime_report_values") <- NULL
+  attr(fit, "runtime_report") <- NULL
   # The backend would continue a compiled model still alive in this session,
   # so that an extension depended on earlier in-memory extensions of the same
   # object. Extending from the stored chain states alone makes it depend only
   # on the fitted object, as after saving and reloading it.
-  fit <- .bt_fit_without_live_model(fit)
-  fitted_parameter_map <- attr(fit, "parameter_map", exact = TRUE)
+  fit[["live_model"]] <- NULL
+  fitted_parameter_map <- parameter_map(fit)
   backend_anchor     <- attr(fit, "backend_anchor", exact = TRUE)
+  sampler_declarations <- attr(fit, "sampler_declarations", exact = TRUE)
   formula_design     <- attr(fit, "formula_design", exact = TRUE)
 
   coordinates <- .bt_require_fit_contract(fit)
+  .bt_R2_validate_fitted_owners(fit)
   if(!is.null(formula_design)){
     if(!is.list(formula_design) || is.null(names(formula_design)) ||
        any(!nzchar(names(formula_design))) || anyDuplicated(names(formula_design))){
@@ -967,6 +1563,7 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     }
     JAGS_formula_name_map(fit)
     for(parameter in names(formula_design)){
+      .bt_regularized_check_fitted_priors(formula_design[[parameter]], attr(fit, "prior_list", exact = TRUE))
       .bt_validate_formula_design_replay_schema(
         formula_design[[parameter]],
         context = paste0("JAGS_extend() formula '", parameter, "'")
@@ -1000,9 +1597,23 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     coordinates = coordinates,
     monitor = autofit_control[["monitor"]]
   )
+  # An explicit 'adapt' applies to this call; the record keeps the initial one.
+  adaptation <- .bt_fit_adaptation_record(fit)
+  if(is.null(adapt)){
+    adapt <- adaptation$initial
+  }
+  # 'adapt' counts draws at the fit's thinning: a rebuilt sampler adapts for
+  # 'adapt * thin' iterations, which rjags counts as an integer (an object
+  # without 'thin' cannot be run and is left to the backend)
+  adapt_iterations <- as.double(adapt) * fit[["thin"]]
+  if(length(adapt_iterations) == 1L && adapt_iterations > .Machine$integer.max){
+    stop("The 'adapt' setting of ", format(adapt, scientific = FALSE), " draws at the fit's 'thin' of ",
+      format(fit[["thin"]], scientific = FALSE), " would run ",
+      format(adapt_iterations, scientific = FALSE), " adaptation iterations, beyond the largest iteration count (",
+      .Machine$integer.max, "). Reduce 'adapt'.", call. = FALSE)
+  }
 
-  # The backend uses end.state to determine the chains being extended.
-  chains <- length(fit[["end.state"]])
+  cl <- NULL
   runtime_started <- FALSE
   if(parallel){
     if(is.null(cores)){
@@ -1010,21 +1621,13 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     }
     cl <- .JAGS_runtime_cluster_start(
       cores = min(cores, chains), chains = chains,
-      packages = required_packages, runtime_setup = runtime_setup,
+      packages = unique(c(required_packages, "BayesTools")), runtime_setup = runtime_setup,
       jags_modules = jags_modules, warn = !silent,
       worker_output = worker_output
     )
     on.exit(.JAGS_runtime_cluster_stop(cl), add = TRUE)
     .JAGS_run_runtime_cache(runtime_cache, "restore", chains, cl, runtime_state)
     runtime_state <- NULL
-    refit_call <- list(
-      runjags.object = fit,
-      sample         = autofit_control[["sample_extend"]],
-      method         = "rjparallel",
-      cl             = cl,
-      n.sims         = length(cl),
-      summarise      = FALSE
-    )
   }else{
     on.exit(.JAGS_finish_runtime_setup(
       if(runtime_started) runtime_setup else NULL, chains), add = TRUE)
@@ -1034,43 +1637,48 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     .JAGS_run_runtime_setup(runtime_setup, chains)
     .JAGS_run_runtime_cache(runtime_cache, "restore", chains, state = runtime_state)
     runtime_state <- NULL
-    refit_call <- list(
-      runjags.object = fit,
-      sample         = autofit_control[["sample_extend"]],
-      method         = "rjags",
-      summarise      = FALSE
-    )
   }
 
-
-  # set silent mode
-  if(silent){
-    user_silent.jags    <- runjags::runjags.getOption("silent.jags")
-    user_silent.runjags <- runjags::runjags.getOption("silent.runjags")
-    on.exit(runjags::runjags.options(silent.jags = user_silent.jags, silent.runjags = user_silent.runjags), add = TRUE)
-    runjags::runjags.options(silent.jags = TRUE, silent.runjags = TRUE)
-  }
-
-  start_time <- .bt_jags_extend_time()
+  start_time <- .bt_autofit_clock()
+  supplied_draws <- NROW(fit[["mcmc"]][[1L]])
   iteration  <- 0
   converged  <- FALSE
   last_valid_fit <- fit
   extension_failed <- FALSE
   last_valid_capture_warnings <- character()
   captured_after_success <- FALSE
+  reports <- .bt_runtime_reports_empty()
+  # After each extension, fitting stops once every diagnostic that can be
+  # assessed meets the criteria, also when others are not assessable, and then
+  # warns about those (.bt_autofit_check()).
+  # sample_extend = "auto" sizes each extension when the loop is about to run
+  # it, from the diagnostics of the last failed check (assessing every
+  # selected quantity); the first one from a check of the supplied fit
+  auto_extend <- identical(autofit_control[["sample_extend"]], "auto")
+  extend_converged <- function(fit, max_Rhat = autofit_control[["max_Rhat"]]){
+    .bt_autofit_check(fit, coordinates, prior_list, autofit_control, max_Rhat = max_Rhat)
+  }
+  failed_check <- NULL
 
   while(!converged){
 
-    if(!is.null(autofit_control[["max_time"]]) && difftime(.bt_jags_extend_time(), start_time, units = autofit_control[["max_time"]][["unit"]]) > autofit_control[["max_time"]][["time"]]){
-      warning_message <- "The automatic model fitting was terminated due to the 'max_time' constraint."
-      fit <- .bt_append_fit_warnings(fit, warning_message)
-      if(!silent){
-        warning(warning_message, immediate. = TRUE)
-      }
-      break
+    elapsed <- .bt_autofit_elapsed(start_time, autofit_control[["max_time"]])
+    stop_constraint <- if(!is.null(elapsed) && elapsed[["time"]] > autofit_control[["max_time"]][["time"]]){
+      "max_time"
+    }else if(!is.null(autofit_control[["max_extend"]]) && iteration >= autofit_control[["max_extend"]]){
+      "max_extend"
     }
-    if(!is.null(autofit_control[["max_extend"]]) && iteration >= autofit_control[["max_extend"]]){
-      warning_message <- "The automatic model fitting was terminated due to the 'max_extend' constraint."
+    if(is.null(stop_constraint) && auto_extend){
+      # at most what the time left allows at the rate of the draws of this
+      # call; its first extension has no rate yet and is not capped
+      time_cap <- .bt_autofit_time_cap(autofit_control[["max_time"]], elapsed[["secs"]],
+        draws = NROW(fit[["mcmc"]][[1L]]) - supplied_draws)
+      if(time_cap < 100){
+        stop_constraint <- "max_time"
+      }
+    }
+    if(!is.null(stop_constraint)){
+      warning_message <- paste0("The automatic model fitting was terminated due to the '", stop_constraint, "' constraint.")
       fit <- .bt_append_fit_warnings(fit, warning_message)
       if(!silent){
         warning(warning_message, immediate. = TRUE)
@@ -1078,7 +1686,31 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
       break
     }
 
-    extension <- .JAGS_run_backend(runjags::extend.jags, refit_call, parallel)
+    sample_extend <- if(auto_extend){
+      if(is.null(failed_check)){
+        # With one chain, the check skips R-hat with a warning that the check
+        # after this extension gives; this one only sizes the extension.
+        failed_check <- extend_converged(fit,
+          max_Rhat = if(chains > 1L) autofit_control[["max_Rhat"]])
+      }
+      min(.bt_autofit_extension_size_from(failed_check, fit, autofit_control), time_cap,
+        .bt_autofit_iteration_cap(fit[["thin"]]))
+    }else{
+      autofit_control[["sample_extend"]]
+    }
+    if(!.bt_extension_fits_iterations(fit, sample_extend, adapt)){
+      warning_message <- .bt_iteration_limit_message(sample_extend)
+      fit <- .bt_append_fit_warnings(fit, warning_message)
+      if(!silent){
+        warning(warning_message, immediate. = TRUE)
+      }
+      break
+    }
+    run <- .bt_run_extension(fit, sample = sample_extend,
+      adapt = adapt, cl = cl, silent = silent)
+    extension <- run$extension
+    reports <- .bt_runtime_report_after_run(reports, runtime_report, extension,
+      chains, if(parallel) cl else NULL)
 
     if(inherits(extension, "error")){
       warning_message <- paste0(
@@ -1099,38 +1731,27 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     # The backend returns a new object; carry the fit's warning history.
     fit <- .bt_append_fit_warnings(
       extension,
-      attr(last_valid_fit, "warnings", exact = TRUE)
+      c(attr(last_valid_fit, "warnings", exact = TRUE), run$warnings)
     )
+    adaptation <- .bt_adaptation_add_extension(adaptation, adapt, run$rebuilt)
+    attr(fit, "adaptation") <- adaptation
     last_valid_fit <- fit
     captured <- .JAGS_capture_runtime_cache(
       runtime_cache, chains, if(parallel) cl else NULL)
     last_valid_runtime_state <- captured$state
     last_valid_capture_warnings <- captured$warnings
     captured_after_success <- TRUE
-    convergence_fit <- fit
-    attr(convergence_fit, "prior_list") <- prior_list
-    converged <- .bt_check_convergence(
-      fit = convergence_fit,
-      coordinates = coordinates,
-      max_Rhat = autofit_control[["max_Rhat"]],
-      min_ESS = autofit_control[["min_ESS"]],
-      max_error = autofit_control[["max_error"]],
-      max_SD_error = autofit_control[["max_SD_error"]],
-      fail_fast = TRUE,
-      check_indicators = autofit_control[["check_indicators"]],
-      monitor = autofit_control[["monitor"]],
-      allow_not_assessable = autofit_control[["allow_not_assessable"]]
-    )
+    converged <- extend_converged(fit)
 
-    # update the refit call
     if(!converged){
       iteration <- iteration + 1
-      refit_call$runjags.object <- fit
+      failed_check <- converged
     }
   }
+  .bt_autofit_warn_not_assessable(converged, silent)
 
   # add information to the fitted object
-  fit <- .bt_fit_without_live_model(fit)
+  fit[["live_model"]] <- NULL
   attr(fit, "prior_list")   <- prior_list
   attr(fit, "model_syntax") <- model_syntax
   attr(fit, "add_parameters") <- add_parameters
@@ -1138,6 +1759,11 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
   attr(fit, "jags_modules") <- jags_modules
   attr(fit, "runtime_setup") <- runtime_setup
   attr(fit, "backend_anchor") <- backend_anchor
+  if(!is.null(fit$samplers) && NROW(sampler_declarations$gates) > 0L){
+    sampler_declarations$gate_claims <- .bt_sampler_fit_gate_claims(
+      sampler_declarations$gates, prior_list, fit)
+  }
+  attr(fit, "sampler_declarations") <- sampler_declarations
   if(!is.null(formula_scale)){
     attr(fit, "formula_scale") <- formula_scale
   }
@@ -1145,12 +1771,12 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     attr(fit, "formula_design") <- formula_design
   }
 
-  class(fit) <- unique(c(class(fit), "BayesTools_fit"))
   attr(fit, "parameter_map") <- fitted_parameter_map
   fit <- .bt_attach_draw_geometry(fit)
   fit <- .bt_attach_fit_contract(fit)
 
   attr(fit, "runtime_cache") <- runtime_cache
+  attr(fit, "runtime_report") <- runtime_report
   if(isTRUE(extension_failed) || isTRUE(captured_after_success)){
     attr(fit, "runtime_state") <- last_valid_runtime_state
     fit <- .bt_append_fit_warnings(fit, last_valid_capture_warnings)
@@ -1160,26 +1786,28 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     attr(fit, "runtime_state") <- captured$state
     fit <- .bt_append_fit_warnings(fit, captured$warnings)
   }
+  attr(fit, "runtime_report_values") <- .JAGS_runtime_report_value(reports$runs)
+  fit <- .bt_append_fit_warnings(fit, reports$warnings)
   return(fit)
 }
 
-.bt_jags_extend_time <- function(){
+# The clock of the 'max_time' limit of automatic fitting.
+.bt_autofit_clock <- function(){
   Sys.time()
 }
 
-# runjags keeps the compiled rjags model of a run in 'method.options$rjags':
-# closures over the model's frame (its code, data, and initial values), so it
-# grows with the data. BayesTools continues a live model only within one call
-# (the autofit extensions of JAGS_fit() and JAGS_extend()); JAGS_extend()
-# recompiles from the stored chain states, as runjags does for a model that is
-# absent or no longer alive after saving and reloading. Fits leave without it.
-.bt_fit_without_live_model <- function(fit){
+# The time on that clock since 'start_time', from one reading: 'time' in the
+# unit of 'max_time', which its limit is compared with, and 'secs' in
+# seconds, which the time cap of automatic extensions uses; NULL without a
+# limit, and the clock is then not read.
+.bt_autofit_elapsed <- function(start_time, max_time){
 
-  if(is.list(fit[["method.options"]])){
-    fit[["method.options"]] <- fit[["method.options"]][
-      names(fit[["method.options"]]) != "rjags"
-    ]
+  if(is.null(max_time)){
+    return(NULL)
   }
-
-  fit
+  now <- .bt_autofit_clock()
+  c(
+    time = as.numeric(difftime(now, start_time, units = max_time[["unit"]])),
+    secs = as.numeric(difftime(now, start_time, units = "secs"))
+  )
 }

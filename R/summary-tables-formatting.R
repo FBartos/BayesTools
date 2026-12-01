@@ -184,9 +184,8 @@
   }
 
   random_inclusion <- vapply(
-    prior_list[match(parameter_names, names(prior_list))],
-    function(prior) !is.null(prior) &&
-      identical(attr(prior, "random_summary", exact = TRUE), "inclusion"),
+    prior_list,
+    function(prior) identical(attr(prior, "random_summary", exact = TRUE), "inclusion"),
     logical(1)
   )
 
@@ -203,11 +202,12 @@
 
   indicator_columns <- c(
     inclusion_columns,
+    names(prior_list)[random_inclusion],
     .bt_random_variance_allocation_inclusion_indicator_names(formula_design),
     ordered_total_indicators
   )
 
-  unname(random_inclusion | parameter_names %in% indicator_columns)
+  parameter_names %in% indicator_columns
 }
 
 # 'structural' marks rows of structural constants (declared by their priors,
@@ -297,6 +297,15 @@
         NA
       }
     )
+    if(n_chains > 1 && "R_hat" %in% diagnostic_columns){
+      # chains that visit the same values equally often have an R-hat of 1:
+      # coda returns NaN for them, or a number below 1 where the means differ
+      # in the last bit
+      equal_occupancy <- vapply(seq_len(ncol(diagnostic_samples)), function(column){
+        .bt_equal_state_occupancy(lapply(model_samples_list, function(chain) chain[, column]))
+      }, logical(1))
+      complete_diagnostics[equal_occupancy, "R_hat"] <- 1
+    }
     runjags_diagnostics[complete_columns, ] <- complete_diagnostics
   }
 
@@ -328,6 +337,8 @@
   correlation       = "where the correlation is defined, i.e. both SDs are positive",
   multiple_correlation = "where the multiple correlation is defined and evaluable, i.e. the SDs are positive and the correlation matrix of the factor term is not singular at working precision, with the computed value within its support",
   allocation_active = "where the variance share is defined, i.e. an allocation component is active",
+  positive_block_variance = "where the block variance is positive",
+  term_included     = "where the term is included in its R-squared budget",
   ordered_parameterization = "where the model contains this ordered allocation parameterization",
   positive_definite = "where the correlation matrix is positive definite"
 )

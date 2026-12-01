@@ -598,7 +598,7 @@ test_that("factor catalog quantities reconstruct fitted term-level cells", {
   }
   fit <- structure(
     list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = 20L),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list") <- result$prior_list
   attr(fit, "formula_design") <- list(mu = result$formula_design)
@@ -1443,7 +1443,7 @@ test_that("estimates-table row labels resolve to their catalog quantities", {
     )
     fit <- structure(
       list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = 2L),
-      class = c("runjags", "BayesTools_fit", "list")
+      class = "BayesTools_fit"
     )
     attr(fit, "prior_list") <- result$prior_list
     attr(fit, "formula_design") <- list(mu = result$formula_design)
@@ -2019,14 +2019,21 @@ test_that("LKJ correlation priors are exact where the correlation is an LKJ entr
                                info = "scaled")
   expect_null(density_of(scaled$fit, names[[1L]]))
   expect_null(density_of(scaled$fit, names[[2L]]))
-  # Standardized summaries drop the formula scale: every correlation is then
-  # the fitted-scale LKJ entry.
-  standardized <- scaled$fit
-  attr(standardized, "formula_scale") <- list()
+  # Each fitted-scale selection has its LKJ marginal, even where the two
+  # catalogs give the intercept-slope correlation identical metadata rows.
+  fitted <- parameter_catalog(scaled$fit, transform_scaled = FALSE)
   for(name in names){
-    .expect_lkj_marginal_density(density_of(standardized, name), shape,
-                                 info = paste("standardized", name))
+    selected <- parameter_catalog_resolve(fitted, name)
+    .expect_lkj_marginal_density(parameter_prior_density(scaled$fit, selected),
+                                 shape, info = paste("standardized", name))
   }
+  first_pair <- parameter_catalog_resolve(fitted, names[[1L]])
+  original_pair <- parameter_catalog_resolve(parameter_catalog(scaled$fit), names[[1L]])
+  expect_identical(first_pair$quantities, original_pair$quantities)
+  raw <- transform_prior_samples(scaled$fit, n_samples = 50L, seed = 8, formula_scale = list())
+  fitted_cor <- 2 * raw[, scaled$random_term$correlation$primitive_names[[1L]]] - 1
+  expect_equal(as.numeric(as.matrix(parameter_draws(scaled$fit, first_pair, model_samples = raw))),
+               fitted_cor, tolerance = 1e-12)
 
   # Gated SDs (spike-and-slab priors with a point at zero): the primitives are
   # a priori independent of the SDs and their gates.
@@ -2265,7 +2272,7 @@ test_that("the correlation of a block keeps its fitted draws when its external S
     }
     fit <- structure(
       list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples)),
-      class = c("runjags", "BayesTools_fit", "list")
+      class = "BayesTools_fit"
     )
     attr(fit, "prior_list") <- prior_list
     attr(fit, "formula_design") <- list(mu = result$formula_design)
@@ -2350,6 +2357,67 @@ test_that("a block of per-column SD sources masks the correlations of the pairs 
     "Random-effect summary samples are missing canonical SD coordinates",
     fixed = TRUE
   )
+})
+
+test_that("same-named random slopes use their own formula's scale after reload", {
+
+  data <- data.frame(x = rep(c(2, 4, 6, 9), 2), g = factor(rep(c("a", "b"), each = 4)))
+  support <- list(mu = c(1, 2), log_sigma = c(2, 4))
+  sd_draws <- list(mu = c(1.15, 1.46, 1.83), log_sigma = c(2.21, 2.71, 3.8))
+  compile <- function(parameter, formula_scale){
+    JAGS_formula(
+      ~ 1 + diag(0 + x | g), parameter, data,
+      prior_list = list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(g = random_block(sd = prior("uniform", as.list(support[[parameter]])))),
+      formula_scale = formula_scale
+    )
+  }
+  formulas <- list(mu = compile("mu", list(x = TRUE)), log_sigma = compile("log_sigma", FALSE))
+  sd_nodes <- vapply(formulas, function(formula){
+    formula$formula_design$random_effects[[1L]]$sd_parameter_names[[1L]]
+  }, character(1))
+  draws <- cbind(mu_intercept = 0, log_sigma_intercept = 0, sd_draws$mu, sd_draws$log_sigma)
+  colnames(draws)[3:4] <- sd_nodes
+  fit <- .parameter_catalog_test_fit(
+    coda::mcmc.list(coda::mcmc(draws)),
+    prior_list = c(formulas$mu$prior_list, formulas$log_sigma$prior_list),
+    formula_design = lapply(formulas, `[[`, "formula_design"),
+    formula_scale = lapply(formulas, `[[`, "formula_scale")
+  )
+
+  check_views <- function(fit, state){
+    # Returning to the fitted view also checks that reading the original view
+    # did not affect a subsequent selection from the same fit.
+    for(view in c("fitted", "original", "fitted")){
+      catalog <- parameter_catalog(fit, transform_scaled = identical(view, "original"))
+      for(parameter in names(formulas)){
+        k <- if(view == "original" && parameter == "mu") 1 / stats::sd(data$x) else 1
+        bounds <- support[[parameter]] * k
+        midpoint <- mean(bounds)
+        for(power in c(1L, 2L)){
+          term <- if(power == 1L) "sd(x)" else "var(x)"
+          name <- paste0("(", parameter, ") ", term)
+          info <- paste(state, view, name)
+          selection <- parameter_catalog_resolve(catalog, name)
+          expect_identical(selection$predictor_scale, view, info = info)
+          expect_equal(as.numeric(as.matrix(parameter_draws(fit, selection))),
+                       (sd_draws[[parameter]] * k)^power, info = info)
+          expect_equal(selection$quantities$support[[1L]]$bounds, bounds^power, info = info)
+
+          # The SD is uniform on its scaled support. Squaring it divides the
+          # density by 2 * SD at the corresponding point.
+          density <- parameter_prior_density(fit, selection)
+          jacobian <- power * midpoint^(power - 1L)
+          expect_equal(exp(prior_density_ordinate(density, midpoint^power)$log_density),
+                       1 / (diff(bounds) * jacobian), info = info)
+        }
+      }
+    }
+  }
+  check_views(fit, "before reload")
+  path <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(fit, path)
+  check_views(readRDS(path), "after reload")
 })
 
 test_that("a random SD that rescales its own coordinate is one-to-one in a multi-SD scaled block", {
@@ -2671,6 +2739,13 @@ test_that("allocation quantities with inclusion gates or point scales declare th
     gates <- unlist(lapply(design$random_allocations,
                            .bt_random_effect_summary_allocation_gate_names))
     columns <- unique(c("mu_intercept", JAGS_to_monitor(result$prior_list), gates))
+    # A JAGS monitor for a Dirichlet vector produces K indexed draw columns.
+    for(node in names(Filter(is.prior.simplex, result$prior_list))){
+      suffix <- paste0("[", seq_len(result$prior_list[[node]]$parameters$K), "]")
+      for(vector in intersect(c(node, .JAGS_prior_dirichlet_eta_name(node)), columns)){
+        columns <- c(setdiff(columns, vector), paste0(vector, suffix))
+      }
+    }
     .prior_monitor_test_fit(result, columns[!columns %in% sd_names])
   }
   split <- function(inclusion = NULL, sd = gamma_scale, ...){
@@ -3263,7 +3338,7 @@ test_that("prior sampling includes stored LKJ primitive coordinates", {
     ncol = length(columns),
     dimnames = list(NULL, columns)
   )))
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(fit)
   attr(fit, "prior_list") <- formula_result$prior_list
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
 
@@ -5504,7 +5579,7 @@ test_that("malformed catalogs and stale selections fail closed", {
   broken$schema_version <- BayesTools:::.bt_parameter_map_version + 1L
   expect_error(
     .bt_validate_parameter_catalog(broken),
-    "Refit or rebuild",
+    paste0("Supported version: ", .bt_parameter_map_version),
     class = "BayesTools_refit_required"
   )
 
@@ -5663,7 +5738,7 @@ test_that("gated totals without a source coordinate are unavailable", {
     }
     fit <- structure(
       list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples)),
-      class = c("runjags", "BayesTools_fit", "list")
+      class = "BayesTools_fit"
     )
     attr(fit, "prior_list") <- formula_result$prior_list
     attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
@@ -5765,7 +5840,7 @@ test_that("block SDs scaled by an unmonitored allocation source are unavailable"
     }
     fit <- structure(
       list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples)),
-      class = c("runjags", "BayesTools_fit", "list")
+      class = "BayesTools_fit"
     )
     attr(fit, "prior_list") <- formula_result$prior_list
     attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
@@ -6531,23 +6606,21 @@ test_that("actual extreme LKJ primitives fail with numerical provenance", {
   expect_identical(condition$eta, 1e-300)
   expect_identical(condition$failed_draws, 1:16)
   expect_identical(condition$n_failed, 16L)
+  # the message prints eta with 17 significant digits: R reads the literal
+  # 1e-300 as a neighbouring double where its long double is double (Apple
+  # silicon), whose text is 9.9999999999999936e-301
   expect_identical(conditionMessage(condition), paste0(
     "LKJ prior sampling for block '", block$random_term$block_name,
     "' is numerically unavailable: primitive '", correlation$primitive_names[[1L]],
-    "' produced 16 nonfinite or out-of-support draws outside (0, 1) at K = 2 and eta = 1e-300. Choose a concentration whose primitive draws remain representable inside this interval."))
+    "' produced 16 nonfinite or out-of-support draws outside (0, 1) at K = 2 and eta = ",
+    format(1e-300, digits = 17), ". Choose a concentration whose primitive draws remain representable inside this interval."))
   # The same producer used by transform_prior_samples(), requesting primitives only.
   expect_error(.generate_transformed_prior_samples(
     prior_list = block$formula_result$prior_list, column_names = correlation$primitive_names,
     n_samples = 16L, seed = 1L,
     formula_design = list(mu = block$formula_result$formula_design)
   ), class = "BayesTools_lkj_rng_unavailable")
-  # Compiler-derived synthetic public fixture; this is not a sampler fit.
-  shell <- structure(list(mcmc = coda::mcmc.list(fit), summary.pars = list(mutate = NULL)),
-    class = c("BayesTools_fit", "runjags"))
-  for(name in setdiff(names(attributes(fit)), c("class", "dim", "dimnames", "mcpar", "names"))){
-    attr(shell, name) <- attr(fit, name)
-  }
-  primitive_view <- JAGS_with_draws(shell, coda::mcmc.list(coda::mcmc(
+  primitive_view <- JAGS_with_draws(fit, coda::mcmc.list(coda::mcmc(
     matrix(.5, 2L, length(correlation$primitive_names),
       dimnames = list(NULL, correlation$primitive_names))
   )))
@@ -6604,14 +6677,14 @@ test_that("supplied single MCMC timing survives ordinary and derived extraction"
     quantity <- if(i == 1L) "theta" else "(mu) var(intercept)"
     expected <- if(i == 1L) c(-1, 0, 1) else c(1, 4, 9)
     selected <- parameter_catalog_resolve(parameter_catalog(fit), quantity)
-    input <- coda::mcmc(as.matrix(fit), start = 1001, thin = 5)
+    input <- coda::mcmc(as.matrix(fit$mcmc), start = 1001, thin = 5)
     output <- parameter_draws(fit, selected, model_samples = input)
     expect_identical(attr(output[[1L]], "mcpar"), attr(input, "mcpar"))
     expect_identical(as.numeric(output[[1L]]), expected)
-    plain <- parameter_draws(fit, selected, model_samples = as.matrix(fit))
+    plain <- parameter_draws(fit, selected, model_samples = as.matrix(fit$mcmc))
     expect_identical(attr(plain[[1L]], "mcpar"), c(1, 3, 1))
     expect_identical(as.numeric(plain[[1L]]), expected)
-    matrix_input <- as.matrix(fit)
+    matrix_input <- as.matrix(fit$mcmc)
     attr(matrix_input, "mcpar") <- c(1001, 1011, 5)
     matrix_output <- parameter_draws(fit, selected, model_samples = matrix_input)
     expect_identical(attr(matrix_output[[1L]], "mcpar"), c(1, 3, 1))
@@ -6730,7 +6803,7 @@ test_that("a quantity of a prior with expression parameters keeps its draws and 
 
   fit <- .expression_point_scaled_fit()
   catalog <- parameter_catalog(fit)
-  posterior <- as.matrix(fit)
+  posterior <- as.matrix(fit$mcmc)
   select <- function(name) parameter_catalog_resolve(catalog, name)
 
   # the catalog density is NULL (no R-side law), and the mixed posterior is the draws without it

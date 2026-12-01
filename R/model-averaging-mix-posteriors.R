@@ -34,6 +34,12 @@
 #' event, including a Bernoulli total, retains every state. A compound event
 #' must be applied once to full aligned sources; separately conditioned ordered
 #' parameters cannot be combined as joint draws by this function.
+#' For an ordered term with a Bernoulli total or total component, the fitted
+#' draws satisfying the condition determine the atom probabilities within each
+#' model. The model average keeps these probabilities even when no display
+#' draws come from a contributing model. Recreate previously saved mixed
+#' posteriors of these terms from the fitted models if the required
+#' source information is missing.
 #'
 #' Positive model declarations remain active when their visible probability
 #' rounds to zero. Numeric mixed draws remain usable. A prior law or atom law
@@ -82,11 +88,10 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   check_int(n_samples, "n_samples", lower = 1, allow_NA = FALSE)
   on_failure <- match.arg(on_failure)
   sapply(model_list, function(m)check_list(m, "model_list:model", check_names = c("fit", "marglik", "prior_weights"), all_objects = TRUE, allow_other = TRUE))
-  if(!all(sapply(model_list, function(m) inherits(m[["fit"]], what = "runjags")) | sapply(model_list, function(m)inherits(m[["fit"]], what = "stanfit")) | sapply(model_list, function(m)inherits(m[["fit"]], what = "null_model"))))
-    stop("model_list:fit must contain 'runjags' or 'rstan' models")
-  for(m in model_list){
-    if(inherits(m[["fit"]], "runjags")){
-      .bt_require_fit_contract(m[["fit"]], "model_list:fit")
+  fits <- lapply(model_list, function(m) m[["fit"]])
+  for(fit in fits){
+    if(!inherits(fit, c("stanfit", "null_model"))){
+      .bt_require_fit_contract(fit, "model_list:fit")
     }
   }
   if(!all(unlist(sapply(model_list, function(m) sapply(attr(m[["fit"]], "prior_list"), function(p) is.prior(p))))))
@@ -95,7 +100,6 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
 
 
   # extract the object
-  fits           <- lapply(model_list, function(m) m[["fit"]])
   priors         <- lapply(model_list, function(m) attr(m[["fit"]], "prior_list"))
 
   # The failure policy is resolved for the model list, not per parameter: one
@@ -575,6 +579,13 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   is.prior.point(prior) && !is.expression(prior$parameters[["location"]])
 }
 
+.mix_posteriors_check_fits <- function(fits){
+
+  if(!all(vapply(fits, inherits, logical(1), what = c("BayesTools_fit", "stanfit", "null_model")))){
+    stop("'fits' must contain BayesTools JAGS fits, Stan fits, or null models.", call. = FALSE)
+  }
+}
+
 .mix_posteriors.simple         <- function(fits, priors, parameter, post_probs, seed = NULL, n_samples = 10000, posterior_pair = NULL){
 
   # check input
@@ -585,8 +596,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   if(is.null(posterior_pair)) posterior_pair <- .model_probability_pair(post_probs, log(post_probs), "posterior", "raw")
   check_real(seed, "seed", allow_NULL = TRUE)
   check_int(n_samples, "n_samples")
-  if(!all(sapply(fits, inherits, what = "runjags") | sapply(fits, inherits, what = "stanfit") | sapply(fits, inherits, what = "null_model")))
-    stop("'fits' must be a list of 'runjags' or 'rstan' models")
+  .mix_posteriors_check_fits(fits)
   if(!all(sapply(priors, is.prior.simple) | sapply(priors, is.prior.point)))
     stop("'priors' must be a list of simple priors")
 
@@ -633,7 +643,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     if(inherits(fits[[i]], "null_model")){
       # deal with a possibility of completely null model
       model_samples <- matrix()
-    }else if(inherits(fits[[i]], "runjags")){
+    }else if(inherits(fits[[i]], "BayesTools_fit")){
       model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
       if(!is.matrix(model_samples)){
         # deal with automatic coercion into a vector in case of a single predictor
@@ -676,9 +686,11 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       posterior_pair = posterior_pair,
       n_columns = 1L,
       column_names = parameter,
-      component_atoms = .posterior_atoms_bernoulli_components(
-        priors, as.numeric(samples), model_component, parameter,
-        source = "posterior_draws"
+      draw_component = model_component,
+      component_atoms = .posterior_atoms_merge_components(
+        .mix_posteriors_bernoulli_atoms(fits, priors, parameter, parameter, posterior_pair),
+        .posterior_atoms_R2_gate_components(priors, fits, 1L, parameter,
+          log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs))
       )
     )
   )
@@ -697,9 +709,11 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   if(is.null(posterior_pair)) posterior_pair <- .model_probability_pair(post_probs, log(post_probs), "posterior", "raw")
   check_real(seed, "seed", allow_NULL = TRUE)
   check_int(n_samples, "n_samples")
-  if(!all(sapply(fits, inherits, what = "runjags") | sapply(fits, inherits, what = "stanfit") | sapply(fits, inherits, what = "null_model")))
-    stop("'fits' must be a list of 'runjags' or 'rstan' models")
-  if(!all(sapply(priors, is.prior.vector) | sapply(priors, is.prior.point)))
+  .mix_posteriors_check_fits(fits)
+  vector_prior <- vapply(priors, function(p){
+    is.prior.vector(p) || (is.prior.regularized_term(p) && is.prior.factor(p))
+  }, logical(1))
+  if(!all(vector_prior | sapply(priors, is.prior.point)))
     stop("'priors' must be a list of vector priors")
 
   # When seed is NULL, continue using the current RNG state so mix_posteriors()
@@ -709,7 +723,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   }
 
   # prepare output objects
-  K <- unique(sapply(priors[sapply(priors, is.prior.vector)], function(p) p$parameters[["K"]]))
+  K <- unique(sapply(priors[vector_prior], function(p) p$parameters[["K"]]))
   if(length(K) != 1)
     stop("all vector priors must be of the same length")
 
@@ -725,7 +739,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     if(inherits(fits[[i]], "null_model")){
       # deal with a possibility of completely null model
       model_samples <- matrix()
-    }else if(inherits(fits[[i]], "runjags")){
+    }else if(inherits(fits[[i]], "BayesTools_fit")){
       model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
       if(!is.matrix(model_samples)){
         # deal with automatic coercion into a vector in case of a single predictor
@@ -776,7 +790,9 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       post_probs,
       posterior_pair = posterior_pair,
       n_columns = K,
-      column_names = colnames(samples)
+      column_names = colnames(samples),
+      component_atoms = .posterior_atoms_R2_gate_components(priors, fits, K, colnames(samples),
+        log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs))
     )
   )
   class(samples) <- c("mixed_posteriors", "mixed_posteriors.vector")
@@ -794,8 +810,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   if(is.null(posterior_pair)) posterior_pair <- .model_probability_pair(post_probs, log(post_probs), "posterior", "raw")
   check_real(seed, "seed", allow_NULL = TRUE)
   check_int(n_samples, "n_samples")
-  if(!all(sapply(fits, inherits, what = "runjags") | sapply(fits, inherits, what = "stanfit") | sapply(fits, inherits, what = "null_model")))
-    stop("'fits' must be a list of 'runjags' or 'rstan' models")
+  .mix_posteriors_check_fits(fits)
   if(!all(sapply(priors, is.prior.factor) | sapply(priors, is.prior.point)))
     stop("'priors' must be a list of factor priors")
   priors <- .complete_factor_metadata_prior_list(priors)
@@ -862,13 +877,15 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       .bt_ordered_source_model(priors[[i]],parameter,if(inherits(fits[[i]],"BayesTools_fit")) fits[[i]])
     })
     source_samples <- vector("list", length(priors))
+    finite_states <- .bt_ordered_has_discrete_total(source_models)
+    population <- vector("list", length(priors))
 
     sample_counts <- .posterior_mixture_sample_counts(post_probs, n_samples)
-    for(i in seq_along(fits)[sample_counts > 0]){
+    for(i in which(sample_counts > 0 | (finite_states & is.finite(posterior_pair$logs)))){
 
       if(inherits(fits[[i]], "null_model")){
         model_samples <- matrix()
-      }else if(inherits(fits[[i]], "runjags")){
+      }else if(inherits(fits[[i]], "BayesTools_fit")){
         model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
         if(!is.matrix(model_samples)){
           model_samples <- matrix(model_samples, ncol = 1)
@@ -880,6 +897,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       }
 
       eligible <- if(is.null(ordered_condition)) seq_len(nrow(model_samples)) else ordered_condition$eligible[[i]]
+      if(finite_states) population[[i]] <- .bt_ordered_atom_population_rows(source_models[[i]], model_samples, eligible)
+      if(sample_counts[[i]] == 0L) next
       temp_ind <- eligible[sample(length(eligible),sample_counts[i],replace=TRUE)]
       if(.mix_posteriors_ordered_total_has_indicator(priors[[i]]) && !indicator_name %in% colnames(model_samples)){
         .mix_posteriors_stop_missing_total_indicator(parameter,indicator_name)
@@ -923,9 +942,17 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     colnames(samples) <- .bt_label_prior_column_names(parameter, ordered_prior)
     samples <- .bt_meta_set(samples, "draw_index", draw_index)
     samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-    samples <- .bt_meta_set(samples, "ordered_source",
-      .bt_ordered_source_new(parameter, source_models, source_samples, model_component, draw_index,
-        posterior_pair = posterior_pair))
+    source <- .bt_ordered_source_new(parameter, source_models, source_samples, model_component, draw_index,
+      posterior_pair = posterior_pair)
+    if(finite_states){
+      counts <- lapply(population, `[[`, "counts")
+      models <- rep(seq_along(priors), lengths(counts))
+      full <- .bt_ordered_source_new(parameter, source_models, lapply(population, `[[`, "rows"),
+                                      models, seq_along(models), posterior_pair)
+      source$atom_population <- list(primitives = full$primitives, model = models,
+                                      counts = unlist(counts, use.names = FALSE))
+    }
+    samples <- .bt_meta_set(samples, "ordered_source", source)
     attr(samples, "parameter")  <- parameter
     attr(samples, "prior_list") <- priors
     if(any(!is.na(total_indicator))){
@@ -933,7 +960,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     }
     class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
 
-  }else if(priors_info[["treatment"]]){
+  }else if(priors_info[["treatment"]] || priors_info[["independent"]]){
 
     if(levels == 1){
 
@@ -964,42 +991,6 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     # level cells from the term's design (a full-rank interaction such as
     # `~ g + g:x` includes the first level); cumulative increments of an
     # interaction with an ordered factor are contrast coefficients `{j}`
-    factor_prior <- priors[vapply(priors, is.prior.factor, logical(1))][[1]]
-    colnames(samples) <- .bt_label_prior_column_names(parameter, factor_prior)
-    samples <- .bt_meta_set(samples, "draw_index", draw_index)
-    samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-    attr(samples, "parameter")  <- parameter
-    attr(samples, "prior_list") <- priors
-    class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
-
-  }else if(priors_info[["independent"]]){
-
-    if(levels == 1){
-
-      samples <- .mix_posteriors.simple(fits, priors, parameter, post_probs, seed, n_samples)
-
-      draw_index <- .bt_meta_get(samples, "draw_index")
-      model_component <- .bt_meta_get(samples, "component")
-
-      samples <- matrix(samples, ncol = 1)
-
-    }else{
-
-      # keep the same seed across levels
-      if(is.null(seed)){
-        seed <- sample(666666, 1)
-      }
-
-      samples <- lapply(1:levels, function(i) .mix_posteriors.simple(fits, priors, paste0(parameter, "[", i, "]"), post_probs, seed, n_samples))
-
-      draw_index <- .bt_meta_get(samples[[1]], "draw_index")
-      model_component <- .bt_meta_get(samples[[1]], "component")
-
-      samples <- do.call(cbind, samples)
-
-    }
-
-    rownames(samples) <- NULL
     factor_prior <- priors[vapply(priors, is.prior.factor, logical(1))][[1]]
     colnames(samples) <- .bt_label_prior_column_names(parameter, factor_prior)
     samples <- .bt_meta_set(samples, "draw_index", draw_index)
@@ -1063,10 +1054,17 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       n_columns = ncol(samples),
       column_names = colnames(samples),
       posterior_pair = posterior_pair,
+      draw_component = if(!isTRUE(priors_info[["ordered"]])) .bt_draws_model_component(samples),
       component_atoms = if(isTRUE(priors_info[["ordered"]])){
         .mix_posteriors_ordered_component_atoms(fits, priors, parameter, ncol(samples), colnames(samples),
           log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs),
           eligible = if(!is.null(ordered_condition)) ordered_condition$eligible)
+      }else{
+        .posterior_atoms_merge_components(
+          .mix_posteriors_bernoulli_atoms(fits, priors, parameter, colnames(samples), posterior_pair),
+          .posterior_atoms_R2_gate_components(priors, fits, ncol(samples), colnames(samples),
+            log_post_probs = posterior_pair$logs)
+        )
       },
       exclusion_probabilities = if(isTRUE(priors_info[["ordered"]])){
         .mix_posteriors_ordered_exclusion_probabilities(fits, priors, parameter, post_probs,
@@ -1093,6 +1091,22 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   }
 
   return(samples)
+}
+
+# Use all retained rows of each positive-weight model, even if the display
+# resampling drew no rows from it. Model probabilities are applied by the caller.
+.mix_posteriors_bernoulli_atoms <- function(fits, priors, parameter, labels, posterior_pair){
+
+  bernoulli <- vapply(priors, .posterior_atoms_is_bernoulli, logical(1))
+  if(!any(bernoulli)) return(NULL)
+  lapply(seq_along(priors), function(i){
+    if(!bernoulli[[i]] || !is.finite(posterior_pair$logs[[i]])) return(NULL)
+    fit <- fits[[i]]
+    draws <- if(inherits(fit, "stanfit")) .extract_stan(fit) else .extract_posterior_samples(fit)
+    if(!is.matrix(draws)) draws <- matrix(draws, ncol = 1L, dimnames = list(NULL, fit$monitor))
+    columns <- if(length(labels) == 1L) parameter else .JAGS_prior_factor_names(parameter, priors[[i]])
+    .posterior_atoms_bernoulli_from_draws(priors[[i]], draws[, columns, drop = FALSE], labels)
+  })
 }
 
 .mix_posteriors_ordered_condition <- function(fits, priors, parameter, inference){
@@ -1233,8 +1247,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   if(is.null(posterior_pair)) posterior_pair <- .model_probability_pair(post_probs, log(post_probs), "posterior", "raw")
   check_real(seed, "seed", allow_NULL = TRUE)
   check_int(n_samples, "n_samples")
-  if(!all(sapply(fits, inherits, what = "runjags") | sapply(fits, inherits, what = "stanfit") | sapply(fits, inherits, what = "null_model")))
-    stop("'fits' must be a list of 'runjags' or 'rstan' models")
+  .mix_posteriors_check_fits(fits)
   if(!all(sapply(priors, is.prior.weightfunction) | sapply(priors, .is_prior_weightfunction_null)))
     stop("'priors' must be a list of weightfunction priors or point(1)/none null priors")
 
@@ -1263,7 +1276,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     if(inherits(fits[[i]], "null_model")){
       # deal with a possibility of completely null model
       model_samples <- matrix()
-    }else if(inherits(fits[[i]], "runjags")){
+    }else if(inherits(fits[[i]], "BayesTools_fit")){
       model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
       if(!is.matrix(model_samples)){
         # deal with automatic coercion into a vector in case of a single predictor

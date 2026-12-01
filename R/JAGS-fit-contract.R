@@ -25,6 +25,8 @@
 #' `JAGS_fit_contract()` returns the schema contract attached to a fit.
 #' `JAGS_validate_fit_contract()` checks the components named in `requires` and
 #' requires unsupported objects to be refitted rather than adapted.
+#' A saved fit must use the current parameter-map schema. An incompatible
+#' map reports the saved and supported versions and requires refitting.
 #'
 #' Every error that asks to refit the model has class
 #' `BayesTools_refit_required`: these validators, and every function that
@@ -137,13 +139,18 @@ JAGS_fit_contract <- function(fit){
   }
   contract <- attr(fit, "fit_contract", exact = TRUE)
   .bt_validate_fit_contract_object(contract)
+  map <- attr(fit, "parameter_map", exact = TRUE)
+  .bt_check_parameter_map_version(contract$parameter_map_version)
+  if(is.list(map)) .bt_check_parameter_map_version(map[["schema_version"]])
   contract
 }
 
 #' @rdname JAGS_fit_contract
 JAGS_validate_fit_contract <- function(fit, requires = character()){
 
-  check_char(requires, "requires", check_length = FALSE, allow_NA = FALSE)
+  if(!identical(requires, character())){
+    check_char(requires, "requires", check_length = FALSE, allow_NA = FALSE)
+  }
   unknown <- setdiff(requires, .bt_fit_contract_components)
   if(length(unknown) > 0L){
     stop(

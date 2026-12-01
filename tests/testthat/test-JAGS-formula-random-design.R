@@ -103,6 +103,23 @@ test_that("group ownership retains exact numeric identity and safe display repla
     substring(term$group_component_identity_keys$g, 3L))
   options(old)
 
+  # 17-digit keys read back as the same doubles on every platform: R's own
+  # decimal reader returns a neighbouring double for some of them where long
+  # double is double (Apple silicon), which made ordinary levels fail replay
+  # (the two awkward doubles are written in hexadecimal: R's parser reads a
+  # 17-digit decimal literal in this file as a neighbouring double there)
+  awkward_text <- c("0.089999999999999997", "0.77285443804925302")
+  awkward <- c(0x1.70a3d70a3d70ap-4, 0x1.8bb393affae14p-1, 1.1, 2.675, 1e-200, 1e200)
+  awkward_keys <- BayesTools:::.bt_random_effect_numeric_identity(awkward)
+  expect_identical(awkward_keys[1:2], awkward_text)
+  expect_identical(BayesTools:::.JAGS_read_number(awkward_keys), awkward)
+  expect_identical(BayesTools:::.JAGS_read_number(c(awkward_keys[1L], "level", "Inf", "-Inf")),
+    c(awkward[1L], NA_real_, Inf, -Inf))
+  awkward_term <- compile(data.frame(g = awkward))$formula_design$random_effects[[1L]]
+  expect_identical(awkward_term$n_groups, length(awkward))
+  expect_identical(replay(awkward_term, data.frame(g = rev(awkward)))$group_map,
+    rev(awkward_term$group_map))
+
   kernel <- diag(2)
   dimnames(kernel) <- list(term$group_levels, term$group_levels)
   known <- compile(data, group_covariance = random_group_covariance(kernel))
@@ -494,7 +511,7 @@ test_that("one-component random-effect gates do not create artificial weights", 
       mcmc = coda::mcmc.list(coda::mcmc(samples)),
       sample = nrow(samples)
     ),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   attr(fit, "prior_list") <- result$prior_list
   attr(fit, "formula_design") <- list(mu = result$formula_design)
@@ -3980,7 +3997,6 @@ test_that("JAGS_formula independent random-effect design matches lme4 lFormula o
 
 test_that("random slopes of a two-level factor name the scalar SD node of their prior", {
 
-  testthat::skip_if_not_installed("runjags")
 
   # one contrast column is a scalar node of the SD prior, not an indexed element
   df <- data.frame(
@@ -4036,9 +4052,8 @@ test_that("random slopes of a two-level factor name the scalar SD node of their 
     posterior <- matrix(rep(values, 2L), nrow = 2L, byrow = TRUE,
                         dimnames = list(NULL, names(values)))
     fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior)),
-                summary.pars = list(mutate = NULL),
                 monitor = colnames(posterior), sample = nrow(posterior))
-    class(fit) <- c("runjags", "BayesTools_fit")
+    class(fit) <- "BayesTools_fit"
     attr(fit, "prior_list") <- result$prior_list
     attr(fit, "formula_design") <- list(mu = result$formula_design)
     attr(fit, "formula_scale") <- list(mu = result$formula_scale)
@@ -4101,7 +4116,6 @@ test_that("random slopes of a two-level factor name the scalar SD node of their 
 
 test_that("structured random-effect indexes with a single level compile", {
 
-  testthat::skip_if_not_installed("runjags")
 
   # one index level is one indicator column and has no correlation parameter
   one_level <- data.frame(g = factor(c("a", "a", "b", "b")), time = 0)
@@ -4127,9 +4141,8 @@ test_that("structured random-effect indexes with a single level compile", {
     posterior <- matrix(c(0, 0.5), nrow = 2L, ncol = 2L, byrow = TRUE,
                         dimnames = list(NULL, c("mu_intercept", sd_name)))
     fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior)),
-                summary.pars = list(mutate = NULL),
                 monitor = colnames(posterior), sample = nrow(posterior))
-    class(fit) <- c("runjags", "BayesTools_fit")
+    class(fit) <- "BayesTools_fit"
     attr(fit, "prior_list") <- result$prior_list
     attr(fit, "formula_design") <- list(mu = result$formula_design)
     attr(fit, "formula_scale") <- list(mu = result$formula_scale)
@@ -4321,9 +4334,8 @@ test_that("car() refuses an explicit intercept and accepts the redundant 0 and -
   posterior <- matrix(rep(values, 2L), nrow = 2L, byrow = TRUE,
                       dimnames = list(NULL, names(values)))
   fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior)),
-              summary.pars = list(mutate = NULL),
               monitor = colnames(posterior), sample = nrow(posterior))
-  class(fit) <- c("runjags", "BayesTools_fit")
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- result$prior_list
   attr(fit, "formula_design") <- list(mu = result$formula_design)
   attr(fit, "formula_scale") <- list(mu = result$formula_scale)
@@ -4333,7 +4345,6 @@ test_that("car() refuses an explicit intercept and accepts the redundant 0 and -
 
 test_that("random factor interactions match factors to terms by their exact names", {
 
-  testthat::skip_if_not_installed("runjags")
 
   # factors named x_g and g (and g and age_g) coexist in one term
   df <- data.frame(
@@ -4413,7 +4424,6 @@ test_that("random factor interactions match factors to terms by their exact name
 
 test_that("SD components of mixed-contrast random interactions are level cells only when the column is that cell", {
 
-  testthat::skip_if_not_installed("runjags")
 
   df <- data.frame(
     study = factor(rep(paste0("s", 1:6), each = 12)),

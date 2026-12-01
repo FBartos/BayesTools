@@ -1,9 +1,7 @@
 .fit_to_posterior <- function(fit){
 
   ### check the input and split it on posterior and data
-  if(inherits(fit, "BayesTools_draws_view")){
-    posterior <- .extract_posterior_samples(fit, as_list = FALSE)
-  }else if(inherits(fit, "runjags")){
+  if(inherits(fit, "BayesTools_fit")){
 
     # get posterior and merge chains
     posterior <- .extract_posterior_samples(fit, as_list = FALSE)
@@ -55,6 +53,11 @@
 
     posterior <- do.call(cbind, lapply(converted, `[[`, "samples"))
 
+  }else if(inherits(fit, "runjags")){
+
+    # a fit of the runjags package: its stored chains, merged
+    posterior <- do.call(rbind, .bt_runjags_chains(fit))
+
   }else if(inherits(fit, "mcmc.list")){
 
     # rjags model with rjags::coda.samples or samples extracted via coda::as.mcmc.list
@@ -73,6 +76,27 @@
   }
 
   return(posterior)
+}
+
+# The chains of a fit made with the runjags package (not a BayesTools fit): the
+# coda 'mcmc.list' it keeps in 'mcmc', which its own coda methods read. Taking
+# them directly needs no runjags. Only runjags can add the variables of a
+# stored 'mutate' function, so such a fit is refused with the way around it.
+.bt_runjags_chains <- function(fit){
+
+  if(!inherits(fit[["mcmc"]], "mcmc.list")){
+    stop("The 'runjags' fit stores no posterior draws in its 'mcmc' element.", call. = FALSE)
+  }
+  if(!is.null(fit[["summary.pars"]][["mutate"]])){
+    stop(
+      "The 'runjags' fit stores a 'mutate' function, whose variables only runjags can add. ",
+      "Pass its draws, 'coda::as.mcmc.list(fit)' with runjags loaded, instead of the fit, ",
+      "and priors declared on the fit as 'prior_list'.",
+      call. = FALSE
+    )
+  }
+
+  fit[["mcmc"]]
 }
 
 .bt_fit_mcarray_to_matrix <- function(parameter, fallback_name = NULL){
@@ -462,6 +486,10 @@ JAGS_bridgesampling_posterior <- function(posterior, prior_list, add_parameters 
       }
     }else if(is.prior.mixture(prior)){
       .JAGS_marglik_stop_unsupported_mixture(prior)
+    }else if(is.prior.regularized_term(prior)){
+      owned <- c(owned, parameter_name, as.character(.bt_regularized_bridge_info(prior, parameter_name)))
+    }else if(is.prior.R2(prior)){
+      owned <- c(owned, .bt_JAGS_bridge_owned_R2_names(prior, parameter_name))
     }else if(is.prior.PET(prior)){
       owned <- c(owned, "PET")
     }else if(is.prior.PEESE(prior)){

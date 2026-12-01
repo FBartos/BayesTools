@@ -13,6 +13,12 @@
 #' point masses are read only from these metadata: precomputed posterior
 #' densities ([posterior_density_attribute()]) describe the continuous part
 #' and carry no point masses.
+#' Equal joint locations are reported once, with their combined mass over
+#' all contributing components. Component probabilities remain separate.
+#' When the producer knows which draws belong to the continuous part, it
+#' records their row-aligned logical mask in \code{continuous_rows}. A
+#' continuous draw can have the same numeric value as a discrete draw.
+#' A mask on a multicolumn declaration applies to every column.
 #' BayesTools producers can additionally declare positional scalar
 #' \code{marginals}, named in the full draw-column order. Scalar extraction
 #' prefers these declarations; a continuous joint measure can have a point
@@ -141,6 +147,24 @@ posterior_atoms_free <- function(x){
   return(out)
 }
 
+# The group of each joint location, numbered in order of first occurrence.
+# Match numeric coordinates before building tuple keys: adjacent doubles may
+# print alike, and positive and negative zero denote the same location.
+.posterior_atom_location_groups <- function(locations){
+
+  if(nrow(locations) < 2L) return(seq_len(nrow(locations)))
+  if(!ncol(locations)) return(rep.int(1L, nrow(locations)))
+  key <- locations[, 1L]
+  if(ncol(locations) > 1L){
+    codes <- lapply(seq_len(ncol(locations)), function(i){
+      x <- locations[, i]
+      match(x, unique(x))
+    })
+    key <- do.call(paste, codes)
+  }
+  match(key, unique(key))
+}
+
 .posterior_atoms_new <- function(locations = NULL, mass = numeric(),
                                  column_names = NULL,
                                  source = "structural",
@@ -149,7 +173,8 @@ posterior_atoms_free <- function(x){
                                  marginals = NULL,
                                  component_log_probabilities = NULL,
                                  model_probability_declaration = NULL,
-                                 joint_declared = TRUE, joint_unavailable = NULL){
+                                 joint_declared = TRUE, joint_unavailable = NULL,
+                                 continuous_rows = NULL){
 
   check_bool(declared, "declared", allow_NA = FALSE)
   check_bool(joint_declared, "joint_declared", allow_NA = FALSE)
@@ -172,6 +197,20 @@ posterior_atoms_free <- function(x){
   mass_bound <- .Machine$double.eps * max(8, length(mass))
   if(sum(mass) > 1 + mass_bound){
     stop("Posterior atom masses cannot sum to more than one.", call. = FALSE)
+  }
+  if(length(mass) > 1L){
+    group <- .posterior_atom_location_groups(locations)
+    if(anyDuplicated(group)){
+      locations <- locations[!duplicated(group), , drop = FALSE]
+      mass <- vapply(split(mass, group), sum, numeric(1), USE.NAMES = FALSE)
+      if(ncol(locations) == 1L){
+        # Preserve the ordering of coalesced scalar tables used by
+        # posterior_atom_attribute() and scalar marginals.
+        index <- order(locations[, 1L])
+        locations <- locations[index, , drop = FALSE]
+        mass <- mass[index]
+      }
+    }
   }
   if(!is.null(component_probabilities)){
     component_probabilities <- as.numeric(component_probabilities)
@@ -233,6 +272,12 @@ posterior_atoms_free <- function(x){
     component_probabilities = component_probabilities
   )
   if(!joint_declared) out$joint_unavailable <- joint_unavailable
+  if(!is.null(continuous_rows)){
+    if(!is.logical(continuous_rows) || !is.null(dim(continuous_rows)) || anyNA(continuous_rows)){
+      stop("Posterior continuous rows must be a logical vector without missing values.", call. = FALSE)
+    }
+    out$continuous_rows <- unname(continuous_rows)
+  }
   if(!is.null(marginals)) out$marginals <- marginals
   if(!is.null(model_probability_declaration) || !is.null(component_log_probabilities)){
     out$component_log_probabilities <- component_log_probabilities
@@ -260,6 +305,7 @@ posterior_atoms_free <- function(x){
     column_names = colnames(atoms$locations),
     source = if(is.null(atoms$source)) "unknown" else atoms$source,
     declared = TRUE,
+    continuous_rows = atoms$continuous_rows,
     component_probabilities = atoms$component_probabilities,
     component_log_probabilities = atoms$component_log_probabilities,
     model_probability_declaration = atoms$model_probability_declaration,
@@ -392,7 +438,8 @@ posterior_atoms_free <- function(x){
                                          column_names = NULL,
                                          source = "model_probabilities",
                                          null_location = NULL,
-                                         exclusion_probabilities = NULL, posterior_pair = NULL, point_locations = NULL, component_atoms = NULL){
+                                 exclusion_probabilities = NULL, posterior_pair = NULL, point_locations = NULL, component_atoms = NULL,
+                                 draw_component = NULL){
 
   if(is.prior(priors) && length(probabilities) == 1L){
     priors <- list(priors)
@@ -420,6 +467,11 @@ posterior_atoms_free <- function(x){
     if(length(component_atoms) != length(priors)){
       stop("Within-model atom declarations must match the prior components.", call. = FALSE)
     }
+    positive <- if(is.null(posterior_pair)) probabilities > 0 else is.finite(posterior_pair$logs)
+    refused <- which(positive & vapply(component_atoms, inherits, logical(1),
+                                       what = "BayesTools_formula_measure_unavailable"))
+    if(length(refused)) return(component_atoms[[refused[[1L]]]])
+    component_atoms[!positive] <- list(NULL)
     component_atoms <- lapply(component_atoms, function(atoms){
       if(is.null(atoms)) return(NULL)
       atoms <- .posterior_atoms_from_attribute(atoms)
@@ -429,10 +481,12 @@ posterior_atoms_free <- function(x){
       atoms
     })
   }
-  if(!is.null(posterior_pair)) return(tryCatch(
-    .model_probability_prior_atoms(priors, posterior_pair, n_columns, column_names,
+  if(!is.null(posterior_pair)){
+    atoms <- tryCatch(.model_probability_prior_atoms(priors, posterior_pair, n_columns, column_names,
       source, null_location, exclusion_probabilities, point_locations, component_atoms),
-    BayesTools_formula_measure_unavailable = function(condition) condition))
+      BayesTools_formula_measure_unavailable = function(condition) condition)
+    return(.posterior_atoms_with_component_rows(atoms, priors, draw_component))
+  }
 
   locations <- matrix(numeric(), nrow = 0L, ncol = n_columns)
   masses <- numeric()
@@ -464,7 +518,7 @@ posterior_atoms_free <- function(x){
     }
   }
 
-  .posterior_atoms_new(
+  atoms <- .posterior_atoms_new(
     locations = locations,
     mass = masses,
     column_names = column_names,
@@ -477,6 +531,24 @@ posterior_atoms_free <- function(x){
       .posterior_weightfunction_scalar_laws(priors, probabilities, column_names, source)$marginals
     }else NULL
   )
+  .posterior_atoms_with_component_rows(atoms, priors, draw_component)
+}
+
+# A scalar or coordinatewise continuous prior gives continuous draws even at
+# a value shared with a point or Bernoulli member. A model index certifies
+# the same classification when its fitted prior has one of these exact laws.
+.posterior_atoms_with_component_rows <- function(atoms, priors, component){
+
+  if(is.null(component) || !inherits(atoms, "BayesTools_posterior_atoms") || !length(atoms$mass)) return(atoms)
+  type <- vapply(priors, function(p){
+    if(.posterior_atoms_is_bernoulli(p) || !is.null(.posterior_atoms_point_location(p, ncol(atoms$locations)))) return(FALSE)
+    if(is.prior.simple(p) && !is.prior.point(p) && !is.prior.discrete(p) && !is.prior.mixture(p) &&
+       !is.prior.R2(p) && !is.prior.regularized_term(p)) return(TRUE)
+    NA
+  }, logical(1))
+  continuous <- unname(type[component])
+  if(!anyNA(continuous) && any(type %in% TRUE)) atoms$continuous_rows <- continuous
+  atoms
 }
 
 .posterior_atoms_set <- function(samples, atoms){
@@ -776,6 +848,7 @@ posterior_atoms_free <- function(x){
     column_names = colnames(atoms$locations)[column],
     source = atoms$source,
     declared = TRUE,
+    continuous_rows = atoms$continuous_rows,
     component_probabilities = atoms$component_probabilities,
     component_log_probabilities = atoms$component_log_probabilities,
     model_probability_declaration = atoms$model_probability_declaration
@@ -835,6 +908,7 @@ posterior_atoms_free <- function(x){
     column_names = colnames(atoms$locations),
     source = paste0(atoms$source, ":transformed"),
     declared = TRUE,
+    continuous_rows = atoms$continuous_rows,
     component_probabilities = atoms$component_probabilities,
     component_log_probabilities = atoms$component_log_probabilities,
     model_probability_declaration = atoms$model_probability_declaration,
@@ -859,20 +933,28 @@ posterior_atoms_free <- function(x){
   }
   # A design row that vanishes identically fixes its image at zero whatever the
   # source law is. The rows come from the persisted design, never from draws.
-  zero_rows <- rowSums(design != 0) == 0L
+  n_sources <- rowSums(design != 0)
+  zero_rows <- n_sources == 0L
+  membership <- atoms$continuous_rows
+  need_marginals <- !is.null(atoms$marginals) || any(zero_rows) ||
+    (!is.null(membership) && any(n_sources == 1L) && any(n_sources > 1L))
   if(is.null(column_names)) column_names <- rownames(design)
-  if(is.null(column_names) && (!is.null(atoms$marginals) || any(zero_rows))) column_names <- paste0("value",seq_len(nrow(design)))
+  if(is.null(column_names) && need_marginals) column_names <- paste0("value",seq_len(nrow(design)))
 
-  marginals <- if(!is.null(atoms$marginals) || any(zero_rows)){
+  marginals <- if(need_marginals){
     stats::setNames(lapply(seq_len(nrow(design)), function(i){
       active <- which(design[i, ] != 0)
-      if(length(active) == 0L) return(.posterior_atoms_new(matrix(0, 1L, 1L), 1, column_names = column_names[[i]]))
-      # a source without scalar marginals declares none for the other rows
-      if(length(active) != 1L || is.null(atoms$marginals)) return(NULL)
-      marginal <- atoms$marginals[[active]]
+      if(length(active) == 0L) return(.posterior_atoms_new(matrix(0, 1L, 1L), 1, column_names = column_names[[i]],
+        continuous_rows = if(!is.null(membership)) rep(FALSE, length(membership))))
+      # A common membership mask certifies the continuous rows for each
+      # coordinate. A joint atom table alone cannot certify its marginals.
+      if(length(active) != 1L || (is.null(atoms$marginals) && is.null(membership) &&
+         ncol(atoms$locations) > 1L)) return(NULL)
+      marginal <- .posterior_atoms_for_column(atoms, active)
       if(is.null(marginal)) return(NULL)
       .posterior_atoms_new(marginal$locations * design[i, active], marginal$mass,
         column_names = column_names[[i]], source = paste0(marginal$source, ":linear_transform"),
+        continuous_rows = marginal$continuous_rows,
         component_probabilities = marginal$component_probabilities,
         component_log_probabilities = marginal$component_log_probabilities,
         model_probability_declaration = marginal$model_probability_declaration)
@@ -889,6 +971,7 @@ posterior_atoms_free <- function(x){
     column_names = column_names,
     source = paste0(atoms$source, ":linear_transform"),
     declared = TRUE,
+    continuous_rows = if(all(n_sources == 1L)) membership,
     component_probabilities = atoms$component_probabilities,
     component_log_probabilities = atoms$component_log_probabilities,
     model_probability_declaration = atoms$model_probability_declaration,
@@ -905,6 +988,25 @@ posterior_atoms_free <- function(x){
     identical(prior[["distribution"]], "bernoulli")
 }
 
+.posterior_atoms_has_bernoulli <- function(prior){
+
+  if(is.prior.mixture(prior)){
+    return(any(vapply(prior, .posterior_atoms_is_bernoulli, logical(1))))
+  }
+  .posterior_atoms_is_bernoulli(prior)
+}
+
+# Only draws whose selected prior branch is Bernoulli pass through this check.
+# A JAGS-only support bound leaves their point locations unavailable.
+.bt_bernoulli_draws_valid <- function(prior, values){
+
+  if(!is.numeric(prior$truncation$lower) || !is.numeric(prior$truncation$upper)) return(NA)
+  support <- c(0, 1)
+  support <- support[support >= prior$truncation$lower & support <= prior$truncation$upper]
+  if(any(!is.finite(values)) || !all(values %in% support)) return(FALSE)
+  .is_prior_expression(prior) || all(lpdf(prior, as.vector(values)) > -Inf)
+}
+
 # Posterior atoms of a Bernoulli parameter from its draws: the parameter takes
 # only the states its prior declares (.posterior_support_from_prior(): both,
 # or the one a degenerate probability leaves), so those are the atoms, and
@@ -915,12 +1017,18 @@ posterior_atoms_free <- function(x){
                                                   column_names = NULL,
                                                   source = "posterior_draws"){
 
-  states <- .posterior_support_from_prior(prior)$points
-  draws <- as.numeric(draws)
-  if(length(draws) == 0L){
+  draws <- matrix(as.numeric(draws), nrow = NROW(draws), ncol = NCOL(draws))
+  if(!nrow(draws)){
     return(NULL)
   }
-  if(anyNA(draws) || !all(draws %in% states)){
+  valid <- .bt_bernoulli_draws_valid(prior, as.numeric(draws))
+  if(is.na(valid)){
+    return(errorCondition("The Bernoulli support bounds depend on the model state.",
+      class = c("BayesTools_formula_atoms_unavailable", "BayesTools_formula_measure_unavailable"),
+      reason = "expression_prior_law_unavailable", call = NULL))
+  }
+  if(!valid){
+    states <- .posterior_support_from_prior(prior)$points
     stop(
       "The draws of the Bernoulli parameter",
       if(length(column_names) == 1L) paste0(" '", column_names, "'") else "",
@@ -929,18 +1037,28 @@ posterior_atoms_free <- function(x){
       call. = FALSE
     )
   }
-  mass <- vapply(states, function(state) mean(draws == state), numeric(1))
-  keep <- mass > 0
+  .posterior_atoms_observed_tuples(draws, column_names, source)
+}
+
+# Only for draws already certified to be fully discrete. Index each column
+# by exact numeric equality before forming row keys; distinct finite doubles
+# can print identically. The observed tuples retain posterior dependence.
+.posterior_atoms_observed_tuples <- function(draws, column_names, source){
+
+  index <- .posterior_atom_location_groups(draws)
+  locations <- draws[!duplicated(index), , drop = FALSE]
+  mass <- tabulate(index, nrow(locations)) / nrow(draws)
+  row_order <- do.call(order, unname(as.list(as.data.frame(locations))))
 
   .posterior_atoms_new(
-    locations = matrix(states[keep], ncol = 1L),
-    mass = mass[keep],
+    locations = locations[row_order, , drop = FALSE],
+    mass = mass[row_order],
     column_names = column_names,
     source = source
   )
 }
 
-# The within-component atoms of the Bernoulli components of a scalar parameter
+# The within-component atoms of the Bernoulli components of a parameter
 # (NULL for the others), from the draws of each component: 'component' is the
 # component index of every draw. NULL when no component is Bernoulli.
 .posterior_atoms_bernoulli_components <- function(priors, draws, component,
@@ -949,19 +1067,77 @@ posterior_atoms_free <- function(x){
 
   priors <- as.list(priors)
   bernoulli <- vapply(priors, .posterior_atoms_is_bernoulli, logical(1))
-  if(!any(bernoulli) || is.null(draws) || !is.null(dim(draws)) ||
-     length(draws) != length(component)){
+  if(!any(bernoulli)){
     return(NULL)
   }
+  if(is.null(draws) || NROW(draws) != length(component)){
+    stop("Bernoulli component draws must align with the component indicator.", call. = FALSE)
+  }
+  draws <- matrix(as.numeric(draws), nrow = NROW(draws), ncol = NCOL(draws))
 
   lapply(seq_along(priors), function(i){
     if(!bernoulli[[i]]){
       return(NULL)
     }
     .posterior_atoms_bernoulli_from_draws(
-      priors[[i]], draws[component == i], column_names, source
+      priors[[i]], draws[component == i, , drop = FALSE], column_names, source
     )
   })
+}
+
+# The within-model atoms of the gated R-squared budget terms of a model
+# average: the zero vector (every coefficient of a closed term is exactly
+# zero), with the frequency of the closed draws among the original draws of
+# each model (its gate and budget indicator); NULL for the other priors and
+# for models without posterior probability, and NULL when no prior is a gated
+# R2 term.
+.posterior_atoms_R2_gate_components <- function(priors, fits, n_columns, column_names = NULL,
+                                                log_post_probs = NULL){
+
+  priors <- as.list(priors)
+  gated <- vapply(priors, function(prior) is.prior.R2(prior) && .bt_R2_term_is_gated(prior), logical(1))
+  if(!any(gated)){
+    return(NULL)
+  }
+  lapply(seq_along(priors), function(i){
+    if(!gated[[i]] || (!is.null(log_post_probs) && !is.finite(log_post_probs[[i]]))){
+      return(NULL)
+    }
+    model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
+    if(!is.matrix(model_samples)){
+      model_samples <- matrix(model_samples, ncol = 1L)
+      colnames(model_samples) <- fits[[i]]$monitor
+    }
+    closed <- mean(.bt_R2_term_open_draws(priors[[i]], model_samples) == 0)
+    if(closed <= 0){
+      return(NULL)
+    }
+    .posterior_atoms_new(locations = matrix(0, 1L, n_columns), mass = closed,
+                         column_names = column_names, source = "original_R2_gate_posterior_indicator")
+  })
+}
+
+# Combines within-model atom declarations of different kinds (each prior has
+# at most one).
+.posterior_atoms_merge_components <- function(...){
+
+  declarations <- Filter(Negate(is.null), list(...))
+  if(length(declarations) == 0L){
+    return(NULL)
+  }
+  out <- declarations[[1L]]
+  for(other in declarations[-1L]){
+    for(i in seq_along(out)){
+      if(is.null(out[[i]])) out[i] <- list(other[[i]])
+    }
+  }
+  out
+}
+
+# The point location of a gated R2 term of a formula plan in its component
+# 'row': zero when the term is closed there, NULL (continuous) when open.
+.posterior_atoms_R2_plan_location <- function(plan, row, parameter, n_columns){
+  if(plan$components[row, parameter] == 1L) rep(0, n_columns) else NULL
 }
 
 # Posterior atoms of a mixture or spike-and-slab parameter of a single fit
@@ -998,10 +1174,8 @@ posterior_atoms_free <- function(x){
     source = "posterior_indicator",
     null_location = null_location,
     point_locations = point_locations,
-    component_atoms = if(n_columns == 1L){
-      .posterior_atoms_bernoulli_components(components, draws, component,
-                                            column_names)
-    }
+    component_atoms = .posterior_atoms_bernoulli_components(components, draws, component, column_names),
+    draw_component = if(!is.null(draws) && inherits(prior, c("prior.simple_mixture", "prior.factor_mixture"))) component
   )
 }
 
@@ -1084,7 +1258,7 @@ posterior_atoms_free <- function(x){
   prior_entry
 }
 
-.posterior_atoms_formula_plan <- function(samples, prior_list){
+.posterior_atoms_formula_plan <- function(samples, prior_list, R2_gates = FALSE){
 
   parameter_names <- intersect(names(prior_list), names(samples))
   if(length(parameter_names) == 0L){
@@ -1092,9 +1266,18 @@ posterior_atoms_free <- function(x){
   }
 
   if(inherits(samples, "as_mixed_posteriors")){
+    # with 'R2_gates', the terms of a gated R-squared budget have two
+    # components: closed (1, every coefficient exactly zero) and open (2)
+    R2_gated <- if(R2_gates) parameter_names[vapply(prior_list[parameter_names], function(prior){
+      is.prior.R2(prior) && .bt_R2_term_is_gated(prior)
+    }, logical(1))] else character()
     # the component of each draw: of an ordered prior's total, or of a
     # mixture or spike-and-slab prior (one component otherwise)
     indicators <- lapply(parameter_names, function(parameter){
+      if(parameter %in% R2_gated){
+        values <- as.matrix(samples[[parameter]])
+        return(ifelse(rowSums(values != 0) == 0, 1L, 2L))
+      }
       total_component <- .bt_meta_get(samples[[parameter]], "ordered_total_component")
       if(!is.null(total_component)){
         return(as.integer(total_component))
@@ -1119,7 +1302,8 @@ posterior_atoms_free <- function(x){
       components = indicators[rows, , drop = FALSE],
       probabilities = probabilities,
       index = match(keys, unique_keys),
-      model_mixture = FALSE
+      model_mixture = FALSE,
+      R2_gated = R2_gated
     ))
   }
 
@@ -1265,7 +1449,7 @@ posterior_atoms_free <- function(x){
     model <- rep(attr(ordered,"model",exact=TRUE),each=length(ordered))
     return(.bt_ordered_projection_atoms(states,column_name,model,attr(ordered,"probabilities",exact=TRUE)))
   }
-  plan <- .posterior_atoms_formula_plan(samples, prior_list)
+  plan <- .posterior_atoms_formula_plan(samples, prior_list, R2_gates = TRUE)
   if(is.null(plan)){
     return(NULL)
   }
@@ -1282,9 +1466,12 @@ posterior_atoms_free <- function(x){
     return(NULL)
   }
   missing_owners <- setdiff(active_owners, colnames(plan$components))
+  # (the gated terms of an R2 budget are components of a single-fit plan;
+  # without them their closed draws are not known)
   ordinary <- vapply(prior_list[missing_owners], function(prior){
     is.prior(prior) && !is.prior.mixture(prior) &&
-      !is.prior.spike_and_slab(prior) && !is.prior.ordered(prior)
+      !is.prior.spike_and_slab(prior) && !is.prior.ordered(prior) &&
+      !(is.prior.R2(prior) && .bt_R2_term_is_gated(prior))
   }, logical(1))
   if(!all(ordinary)){
     return(NULL)
@@ -1301,6 +1488,11 @@ posterior_atoms_free <- function(x){
       parameter_columns <- colnames(weights) == parameter |
         startsWith(colnames(weights), paste0(parameter, "["))
       if(!any(parameter_columns)){
+        next
+      }
+      if(parameter %in% plan$R2_gated){
+        location <- .posterior_atoms_R2_plan_location(plan, component_i, parameter, sum(parameter_columns))
+        if(!is.null(location)) coefficient_locations[parameter_columns] <- location
         next
       }
       component_prior <- if(parameter %in% missing_owners){
@@ -1396,6 +1588,11 @@ posterior_atoms_free <- function(x){
       columns <- colnames(design) == parameter |
         startsWith(colnames(design), paste0(parameter, "["))
       if(!any(columns)) next
+      if(parameter %in% plan$R2_gated){
+        point <- .posterior_atoms_R2_plan_location(plan, i, parameter, sum(columns))
+        if(!is.null(point)) component_locations[columns] <- point
+        next
+      }
       component_prior <- .posterior_atoms_component_prior(
         prior_list[[parameter]], plan$components[i, parameter], plan$model_mixture,
         total_component = .posterior_atoms_plan_total_indicator(plan, i, parameter)
@@ -1455,6 +1652,10 @@ posterior_atoms_free <- function(x){
     }
   }
   atoms$marginals <- marginals
+  masks <- lapply(marginals, `[[`, "continuous_rows")
+  if(length(masks) && !is.null(masks[[1L]]) && all(vapply(masks, identical, logical(1), masks[[1L]]))){
+    atoms$continuous_rows <- masks[[1L]]
+  }
   atoms <- .posterior_atoms_from_attribute(atoms)
   if(!is.null(unavailable)){
     .bt_meta_validate("measure_unavailable", unavailable)
@@ -1542,7 +1743,7 @@ posterior_atoms_free <- function(x){
       }, logical(1))]
       raw <- as_mixed_posteriors(model, unique(c(contributors, intersect(conditional, names(prior_list)))),
         conditional, conditional_rule, transform_scaled = FALSE, n_prior_samples = n_grid)
-      plan <- .posterior_atoms_formula_plan(raw, prior_list)
+      plan <- .posterior_atoms_formula_plan(raw, prior_list, R2_gates = TRUE)
       if(!is.null(plan)){
         atoms <- .posterior_atoms_joint_linear(prior_list, plan, weights,
           source_transforms = transform$source_transforms, output_transforms = transform$output_transforms,

@@ -88,6 +88,14 @@ JAGS_marglik_parameters                <- function(samples, prior_list){
 
       parameters <- c(parameters, .JAGS_marglik_parameters.PP(samples, prior_list[[i]]))
 
+    }else if(is.prior.R2(prior_list[[i]])){
+
+      parameters <- c(parameters, .JAGS_marglik_parameters.R2(samples, prior_list[[i]], names(prior_list)[i]))
+
+    }else if(is.prior.R2_budget(prior_list[[i]])){
+
+      .bt_R2_gated_unavailable("The marginal likelihood")
+
     }else if(is.prior.ordered(prior_list[[i]])){
 
       parameters <- c(parameters, .JAGS_marglik_parameters.ordered(samples, prior_list[[i]], names(prior_list)[i]))
@@ -148,6 +156,13 @@ JAGS_marglik_parameters                <- function(samples, prior_list){
   return(parameter)
 }
 .JAGS_marglik_parameter_values          <- function(samples, prior, parameter_names){
+
+  if(is.prior.R2(prior)){
+    return(.bt_JAGS_marglik_compile_R2_parameter_values(
+      prior,
+      .bt_parameter_coordinates_base(parameter_names[[1L]])
+    )(samples))
+  }
 
   if(is.prior.ordered(prior)){
     return(.bt_JAGS_marglik_compile_ordered_parameter_values(
@@ -256,14 +271,10 @@ JAGS_marglik_parameters                <- function(samples, prior_list){
   check_char(parameter_name, "parameter_name")
 
 
-  if(is.prior.treatment(prior) | is.prior.independent(prior)){
+  if(is.prior.treatment(prior) || is.prior.independent(prior) || is.prior.regularized_term(prior)){
 
     parameter <- list()
-    if(.get_prior_factor_levels(prior) == 1){
-      parameter_names <- parameter_name
-    }else{
-      parameter_names <- paste0(parameter_name, "[", 1:.get_prior_factor_levels(prior), "]")
-    }
+    parameter_names <- .JAGS_prior_factor_names(parameter_name, prior)
     parameter[[parameter_name]] <- .JAGS_marglik_parameter_values(samples, prior, parameter_names)
 
   }else if(is.prior.orthonormal(prior) | is.prior.meandif(prior)){

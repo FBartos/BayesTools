@@ -146,6 +146,52 @@ test_that("the fit method equals the three-step extraction of a coefficient", {
 })
 
 
+test_that("unconstrained comparisons report formula region masses on either side", {
+
+  fit <- .hypothesis_model_test_fit()
+  draws <- as.matrix(fit$mcmc[[1L]])
+  targets <- c("x", "f[B]", "f[B] - f[C]")
+  regions <- paste("-0.2 <=", targets, "< 0.4")
+  statements <- c(paste(regions, "vs unconstrained"), paste("unconstrained vs", regions))
+  result <- as.data.frame(hypothesis_BF(fit, statements, include_probabilities = TRUE, seed = 12,
+                                        n_samples = 400))
+
+  # Two independent standard normal treatment coefficients give the contrast variance 2.
+  prior_sd <- c(1, 1, sqrt(2))
+  prior_mass <- stats::pnorm(0.4, sd = prior_sd) - stats::pnorm(-0.2, sd = prior_sd)
+  values <- cbind(draws[, "mu_x"], draws[, "mu_f[1]"], draws[, "mu_f[1]"] - draws[, "mu_f[2]"])
+  posterior_mass <- colMeans(values >= -0.2 & values < 0.4)
+  unit_mass <- rep(1, length(targets))
+
+  expect_equal(result$prior_prob_alt, c(prior_mass, unit_mass))
+  expect_equal(result$prior_prob_null, c(unit_mass, prior_mass))
+  expect_equal(result$posterior_prob_alt, c(posterior_mass, unit_mass))
+  expect_equal(result$posterior_prob_null, c(unit_mass, posterior_mass))
+  expect_equal(result$BF10, c(posterior_mass / prior_mass, prior_mass / posterior_mass))
+  expect_identical(result$Null[seq_along(targets)], rep("unconstrained", length(targets)))
+  expect_identical(tail(result$Alternative, length(targets)), rep("unconstrained", length(targets)))
+
+  point <- as.data.frame(hypothesis_BF(fit, "f[B] - f[C] = 0.1 vs unconstrained",
+                                       include_densities = TRUE, density_method = "normal"))
+  expect_equal(point$prior_density, stats::dnorm(0.1, sd = sqrt(2)))
+  expect_equal(point$posterior_density, stats::dnorm(0.1, mean(values[, 3L]), stats::sd(values[, 3L])))
+  expect_equal(point$BF10, point$posterior_density / point$prior_density)
+
+  # The point and interval use different parameter groups in this fit.
+  mixed <- as.data.frame(hypothesis_BF(
+    fit, c("f[B] - f[C] = 0.1", statements[1L]), density_method = "normal",
+    include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE,
+    seed = 12, n_samples = 400
+  ))
+  expect_equal(mixed$prior_density, c(point$prior_density, NA))
+  expect_equal(mixed$posterior_density, c(point$posterior_density, NA))
+  for(column in c("prior_prob_alt", "posterior_prob_alt", "prior_prob_null", "posterior_prob_null")){
+    expect_equal(mixed[[column]], c(NA_real_, result[[column]][1L]))
+  }
+  expect_identical(mixed$method, c("Savage-Dickey (normal)", "encompassing prior"))
+})
+
+
 test_that("transform_scaled tests coefficients on the original scale", {
 
   fit <- .hypothesis_model_test_fit()
@@ -212,8 +258,8 @@ test_that("whole-factor statements label each row by its level", {
       expect_identical(table$Alternative, paste0("f[", levels, "] > 0"))
       expect_identical(table$Null, paste0("f[", levels, "] <= 0"))
     }else{
-      expect_identical(table$Alternative, paste0("f[", levels, "] != 0"))
-      expect_identical(table$Null, paste0("f[", levels, "] = 0"))
+      expect_identical(table$Alternative, paste0("`f[", levels, "]` != 0"))
+      expect_identical(table$Null, paste0("`f[", levels, "]` = 0"))
     }
   }
 
@@ -1933,7 +1979,7 @@ test_that("exp-affine targets are tested on their own scale with the certified p
   captured <- NULL
   # the engine evaluates a group with the draw-based method directly
   local_mocked_bindings(
-    hypothesis_BF.default = function(posterior, hypothesis, ...){
+    .hypothesis_BF_draws = function(posterior, hypothesis, ...){
       captured <<- list(posterior = posterior, hypothesis = hypothesis, ...)
       structure(
         data.frame(BF = 2, check.names = FALSE),
@@ -1960,7 +2006,7 @@ test_that("exp-affine targets are tested on their own scale with the certified p
     BF01            = FALSE,
     seed            = 1,
     density_control = NULL,
-    columns         = "all"
+    columns = c("Alternative", "Null", "BF", "BF_error")
   )
 
   # no prior draws: the posterior carries the prior density, and the
@@ -2454,7 +2500,7 @@ test_that("variance point statements keep their Bayes factor orientation through
         parameter      = sd,
         seed           = 1,
         density_method = "KDE",
-        columns        = "all"
+        include_densities = TRUE
       ),
       BayesTools_inexact_ordinate = function(warning){
         warned <<- TRUE
@@ -2463,12 +2509,8 @@ test_that("variance point statements keep their Bayes factor orientation through
     )
     expect_true(warned, info = statement)
     restored <- .hypothesis_model_plan_sd_restore(out, original)
-    # the densities are those of the variance: the SD densities over 2 * sd
-    expect_equal(
-      as.numeric(restored[["prior"]]),
-      as.numeric(out[["prior"]]) / (2 * 0.3),
-      tolerance = 1e-12
-    )
+    expect_equal(restored$prior_density, out$prior_density / (2 * 0.3))
+    expect_equal(restored$posterior_density, out$posterior_density / (2 * 0.3))
     .hypothesis_model_restore_hypothesis_labels(out = restored, hypothesis = original)
   }
 
@@ -2588,7 +2630,7 @@ test_that("parameter groups bind producer logs in statement order and export vis
   make_table <- function(parameter, hypothesis){
     hypothesis_BF(
       c(1, 2, 3), prior("normal", list(0, 1)), hypothesis,
-      parameter = parameter, density_method = "normal", columns = "all"
+      parameter = parameter, density_method = "normal"
     )
   }
   first  <- make_table("a", statements[c(1L, 3L)])
@@ -2701,6 +2743,25 @@ test_that("warning ownership distinguishes exact references and expressions", {
   attr(expanded, "hypothesis_ast") <- hypothesis_parse(c("g = 0", "g = 0"))
   expect_identical(warning_rows(expanded, record("g", "g[A]", "A")), c("g[A] (1)", "g[A] (2)"))
 
+  # Unconstrained sides and generated complements are display labels, not
+  # statements; an ordinate warning still reaches every point row of a batch.
+  statements <- c("g[B] = 0.2 vs unconstrained", "unconstrained vs g[B] = 0.2",
+                  "-0.2 <= g[B] < 0.4", "g[B] = 0.2")
+  mixed <- data.frame(
+    Alternative = c("g[B] = 0.2", "unconstrained", "-0.2 <= g[B] < 0.4", "g[B] != 0.2"),
+    Null = c("unconstrained", "g[B] = 0.2", "not (-0.2 <= g[B] < 0.4)", "g[B] = 0.2"),
+    row.names = paste0("g (", 1:4, ")"),
+    check.names = FALSE
+  )
+  attr(mixed, "hypothesis_ast") <- hypothesis_parse(statements)
+  expect_identical(warning_rows(mixed, record("g", "g[B]", "B", value = 0.2)),
+                   c("g (1)", "g (2)", "g (4)"))
+  expect_identical(.hypothesis_model_table_rows_with_labels(mixed, "g[B]"), 1:4)
+  # a generated complement is read through its region
+  complement <- mixed[3L, , drop = FALSE]
+  complement$Alternative <- "unconstrained"
+  expect_identical(.hypothesis_model_table_rows_with_labels(complement, "g[B]"), 1L)
+
 })
 
 
@@ -2733,6 +2794,31 @@ test_that("multiple declared atomic locations are not one fixed scalar", {
   expect_error(posterior_atom_attribute(data.frame(x = c(-.2, .2), mass = c(0, 1))))
   expect_false(.hypothesis_model_plan_draws_fixed(numeric()))
 
+})
+
+test_that("mixture branches contributing to the same atom give one posterior mass", {
+
+  prior <- prior_mixture(list(prior("point", list(0)), prior("bernoulli", list(0))))
+  rows <- cbind(beta = c(0, 0, 0, 0), beta_indicator = c(1, 2, 1, 2))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(rows)), list(beta = prior))
+  mixed <- as_mixed_posteriors(fit, parameters = "beta", transform_scaled = FALSE)
+  marginal <- marginal_posterior(mixed, "beta", prior_samples = TRUE)
+  for(x in list(mixed$beta, marginal)){
+    atoms <- posterior_metadata(x, "atoms")
+    expect_equal(as.numeric(atoms$locations), 0)
+    expect_equal(atoms$mass, 1)
+  }
+  expect_equal(.hypothesis_fixed_level_value(marginal, posterior_metadata(marginal, "atoms")), 0)
+
+  # Keep adjacent doubles distinct, even when they print alike. Both
+  # branches at (1,0) contribute to that atom, regardless of signed zero.
+  near <- 1 + .Machine$double.eps
+  locations <- cbind(c(1, near, 1, near), c(-0, 0, 0, 1))
+  atoms <- .posterior_atoms_new(locations, c(.25, .125, .25, .375),
+    component_probabilities = c(.25, .125, .25, .375))
+  expect_identical(unname(atoms$locations), unname(locations[c(1, 2, 4), , drop = FALSE]))
+  expect_identical(unname(atoms$mass), c(.5, .125, .375))
+  expect_identical(atoms$component_probabilities, c(.25, .125, .25, .375))
 })
 
 
@@ -2802,7 +2888,7 @@ test_that("different level expressions with equal fitted weights are separate gr
   # the groups are those of a request in any order
   expect_identical(groups(rev(equal_weights)), rev(groups(equal_weights)))
 
-  call <- function(statements) hypothesis_BF(fit, statements, seed = 1, columns = "all")
+  call <- function(statements) hypothesis_BF(fit, statements, seed = 1)
   .hypothesis_model_test_expect_combined_equals_single(call, equal_weights, "fit")
   same <- .hypothesis_model_test_expect_combined_equals_single(
     call, c("f[B] - f[A] = 0.1", "f[B] - f[A] = 0.2"), "same expression"
@@ -2823,7 +2909,7 @@ test_that("different level expressions with equal fitted weights are separate gr
                                              c("f[B] - f[A] = 0.1", "f[B] - f[A] = 0.2")),
                               `[[`, character(1), "group")), 1L)
   marginal_call <- function(statements){
-    hypothesis_BF_model(marginal, statements, seed = 1, columns = "all")
+    hypothesis_BF_model(marginal, statements, seed = 1)
   }
   .hypothesis_model_test_expect_combined_equals_single(marginal_call, equal_weights,
                                                        "marginal means")
@@ -2864,7 +2950,7 @@ test_that("different level expressions with equal fitted weights are separate gr
   )
 }
 
-# A runjags-class fit of a standardized LKJ(2) block of two columns, with the
+# An owned fit of a standardized LKJ(2) block of two columns, with the
 # correlation of the two columns drawn from its exact Beta marginal.
 .hypothesis_model_test_scaled_lkj_fit <- function(formula, z, n = 2000L, seed = 5L){
 
@@ -2903,9 +2989,9 @@ test_that("different level expressions with equal fitted weights are separate gr
     list(mu = compiled$formula_design), list(mu = compiled$formula_scale)
   )
   fit <- structure(
-    list(mcmc = chains, sample = n, summary.pars = list(mutate = NULL),
+    list(mcmc = chains, sample = n,
          monitor = colnames(draws)),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   for(name in c("prior_list", "formula_design", "formula_scale", "parameter_map")){
     attr(fit, name) <- attr(carrier, name)
@@ -2933,7 +3019,7 @@ test_that("different level expressions with equal fitted weights are separate gr
 
 # The fit as a model whose density methods are those of the backends of
 # BayesTools: the refusals of backends that other packages register in the
-# session (the fixture tests load RoBMA) are not listed in its eligibility
+# session are not listed in its eligibility
 # table.
 .hypothesis_model_test_own_methods <- function(fit){
 
@@ -3317,7 +3403,7 @@ test_that("the messages name the argument that the provider selects the componen
 })
 
 
-# A runjags-class fit of a standardized block of the nested variance
+# An owned fit of a standardized block of the nested variance
 # allocations of the study and drug terms; it monitors the Cholesky factor of
 # the correlation of the study block and not the primitive LKJ variables.
 .hypothesis_model_test_scaled_allocation_fit <- function(n = 1000L, seed = 42L){
@@ -3357,9 +3443,9 @@ test_that("the messages name the argument that the provider selects the componen
     list(mu = compiled$formula_design), list(mu = compiled$formula_scale)
   )
   fit <- structure(
-    list(mcmc = chains, sample = n, summary.pars = list(mutate = NULL),
+    list(mcmc = chains, sample = n,
          monitor = colnames(draws)),
-    class = c("runjags", "BayesTools_fit", "list")
+    class = "BayesTools_fit"
   )
   for(name in c("prior_list", "formula_design", "formula_scale", "parameter_map")){
     attr(fit, name) <- attr(carrier, name)
@@ -3491,17 +3577,19 @@ test_that("the catalog of the fitted scale describes the fitted coordinates of a
   expect_identical(fixed_row$status, "structural")
   expect_equal(fixed_row$fixed_value, 1.5)
 
-  # a fit without scaled predictors has one catalog, also with the scales
-  # of its formula blanked
+  # identical rows on an unscaled fit still retain the requested view
   plain <- .hypothesis_model_test_scaled_fit(
     prior_random(g = random_block(sd = prior("uniform", list(1, 2)))),
     ~ 1 + x + (0 + x || g), formula_scale = FALSE
   )
-  expect_identical(parameter_catalog(plain, transform_scaled = FALSE), parameter_catalog(plain))
-  blanked <- fit
-  attr(blanked, "formula_scale") <- list()
-  expect_identical(parameter_catalog(blanked), original)
-  expect_identical(parameter_catalog(blanked, transform_scaled = FALSE), fitted)
+  plain_fitted <- parameter_catalog(plain, transform_scaled = FALSE)
+  expect_identical(plain_fitted$quantities, parameter_catalog(plain)$quantities)
+  expect_identical(plain_fitted$predictor_scale, "fitted")
+  expect_identical(parameter_catalog(plain)$predictor_scale, "original")
+  plain_selection <- parameter_catalog_resolve(plain_fitted, "(mu) sd(x)")
+  expect_identical(parameter_mixed_posterior(plain, plain_selection),
+                   parameter_mixed_posterior(plain, plain_selection, transform_scaled = FALSE))
+  expect_identical(parameter_catalog(fit), original)
 
 })
 
@@ -3539,13 +3627,6 @@ test_that("selections of either catalog are extracted on the scale of their cata
   expect_identical(parameter_mixed_posterior(fit, fitted, transform_scaled = FALSE), mixed)
   expect_equal(as.numeric(mixed), as.numeric(as.matrix(fitted_draws)))
   expect_equal(posterior_metadata(mixed, "support")$bounds, c(1, 2))
-  # the fit with the scales blanked (the extraction of a downstream package)
-  blanked <- fit
-  attr(blanked, "formula_scale") <- list()
-  expect_equal(as.numeric(as.matrix(parameter_draws(blanked, original))),
-               as.numeric(as.matrix(fitted_draws)))
-  expect_equal(as.numeric(as.matrix(parameter_draws(blanked, fitted))),
-               as.numeric(as.matrix(fitted_draws)))
   expect_no_error(random_effects_marginal_update_plan(fit, fitted))
   expect_no_error(parameter_gate_states(fit, fitted))
 
@@ -3561,13 +3642,17 @@ test_that("selections of either catalog are extracted on the scale of their cata
   # selections of another catalog are refused by every function
   tampered <- fitted
   tampered$quantities$support[[1L]]$bounds <- c(0, 1)
+  wrong_scale <- fitted
+  wrong_scale$predictor_scale <- "original"
   foreign <- parameter_catalog_resolve(
     parameter_catalog(.hypothesis_model_test_fit(), transform_scaled = FALSE), "sigma"
   )
-  for(selection in list(tampered, foreign)){
+  for(selection in list(tampered, wrong_scale, foreign)){
     for(call in list(
       function() parameter_draws(fit, selection),
       function() parameter_prior_density(fit, selection),
+      function() parameter_declared_prior(fit, selection),
+      function() random_effects_marginal_update_plan(fit, selection),
       function() parameter_transform(fit, selection),
       function() parameter_gate_states(fit, selection),
       function() parameter_mixed_posterior(fit, selection, transform_scaled = FALSE),
@@ -3605,6 +3690,61 @@ test_that("prior draws of a standardized block are extracted with a selection of
   expect_true(all(is.finite(as.matrix(draws))))
   expect_equal(posterior_metadata(draws, "support")[[1L]]$bounds, c(0, Inf))
 
+})
+
+test_that("equal catalog rows retain the predictor scale of their allocated SD", {
+
+  fit <- .hypothesis_model_test_scaled_fit(
+    prior_random(allocation = random_variance_allocation(
+      name = "within", terms = "g", target = "sd_component", scale = "mean_variance",
+      sd = prior("gamma", list(2, 2)), weights = prior("dirichlet", list(c(1, 1)))
+    )),
+    ~ 1 + x + (1 + x || g), n = 100L
+  )
+  catalog <- parameter_catalog(fit, transform_scaled = FALSE)
+  name <- "(mu) sd(x)"
+  original <- parameter_catalog_resolve(parameter_catalog(fit), name)
+  fitted <- parameter_catalog_resolve(catalog, name)
+  expect_identical(original$quantities, fitted$quantities)
+  expect_identical(original$quantity_id, fitted$quantity_id)
+  expect_identical(fitted$predictor_scale, "fitted")
+  expect_identical(original$predictor_scale, "original")
+
+  # A new provider alias must preserve the view of its underlying catalog.
+  alias <- catalog$aliases[match(fitted$quantity_id, catalog$aliases$quantity_id), , drop = FALSE]
+  alias$alias <- "my_slope_sd"
+  alias$simplified <- FALSE
+  extended <- parameter_catalog_extend(catalog, catalog$quantities[0, ], alias, "MyModel")
+  expect_identical(parameter_catalog_resolve(extended, alias$alias), fitted)
+
+  term <- attr(fit, "formula_design")$mu$random_effects[[1L]]
+  allocation <- term$sd_binding$allocations[[1L]]
+  draws <- as.matrix(coda::as.mcmc.list(fit))
+  fitted_sd <- draws[, allocation$source$name] * sqrt(2 * draws[, paste0(allocation$weight_name, "[2]")])
+  original_sd <- fitted_sd / stats::sd(.hypothesis_model_test_x_values())
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, fitted))), fitted_sd)
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, original))), original_sd)
+  expect_identical(parameter_draws(.bt_parameter_fitted_fit(fit), fitted), parameter_draws(fit, fitted))
+  expect_equal(as.numeric(parameter_mixed_posterior(fit, fitted, transform_scaled = FALSE)), fitted_sd)
+  expect_error(parameter_mixed_posterior(fit, fitted, transform_scaled = TRUE),
+               class = "BayesTools_parameter_resolution_error")
+  expect_s3_class(parameter_prior_density(fit, fitted), "prior_linear_density")
+  # The allocation-product density currently covers fitted components. This
+  # original slope is a pure rescaling, but that density route is not implemented.
+  expect_null(parameter_prior_density(fit, original))
+  expect_type(parameter_gate_states(fit, fitted), "list")
+  expect_null(parameter_gate_states(fit, original))
+  expect_identical(random_effects_marginal_update_plan(fit, fitted)$family, "affine")
+  expect_identical(random_effects_marginal_update_plan(fit, original)$reason, "scaled_component_sd")
+
+  unmarked <- fitted
+  unmarked$predictor_scale <- NULL
+  expect_error(parameter_draws(fit, unmarked), "Resolve the parameter again",
+               class = "BayesTools_parameter_resolution_error")
+  old_catalog <- catalog
+  old_catalog$predictor_scale <- NULL
+  expect_error(parameter_catalog_resolve(old_catalog, name), "Rebuild it with 'parameter_catalog",
+               fixed = TRUE, class = "BayesTools_parameter_resolution_error")
 })
 
 

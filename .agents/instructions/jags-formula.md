@@ -14,6 +14,25 @@ Mixtures of ordered prior containers retain constructor and RNG support, but
 JAGS formula binding refuses with the ordered-unavailable condition family.
 Supported mixture or spike-and-slab behavior belongs on the ordered total.
 
+Named `prior_regularized()` groups claim fixed-effect terms before formula
+defaults. Binding uses the fitted factor coding: treatment and independent
+coordinates have separate local scales, while mean-difference and orthonormal
+coordinates form an exchangeable unit per partner column. Use the same unit
+map as random factors. Each centered unit of dimension `d` has one horseshoe
+local scale or one group-lasso variance `W ~ Gamma((d+1)/2, rate=1/2)`.
+The supplied scale is in the fitted contrast coordinates. An interaction-only
+group's explicit contrast must agree with the actual non-indicator factor
+codings. If the group owns a constituent main effect, the mismatch check
+applies to its own factors and separately declared partners keep their coding.
+With an omitted contrast use the fitted basis, including for level summaries
+and a product-space zero component.
+Keep the shared global and slab nodes
+once per group, including when a term belongs to a product-space mixture.
+The coefficient is sampled in its fitted units. Bridge sampling uses the
+normalized conditional coefficient density and each primitive prior once.
+Extension and replay require consistent group declarations across the stored
+fit and formula priors.
+
 Unix builds with an explicit JAGS_ROOT or --with-jags-prefix use that prefix's
 headers, libraries and version, preserving explicit include/lib/version overrides.
 They never inherit unrestricted global pkg-config flags or fall back to unrelated
@@ -152,6 +171,9 @@ take their seeds from the separate stream of `.JAGS_restart_seeds()`. Every
 path that seeds JAGS chains uses these helpers; never derive seeds as
 `seed + chain` or `seed + attempt`, which makes adjacent seeds share streams.
 Seeded functions restore the caller's `.Random.seed` and `RNGkind()`.
+Every mixture, selection and p-hacking bias mixtures included, initializes all
+components and draws its starting component from its prior weights
+(`.rng_mixture_components()`) inside this seeded scope.
 `JAGS_extend()` has no seed: it continues the stored generator state of every
 chain, and no extension replays the streams of the fit.
 
@@ -168,20 +190,344 @@ auxiliary. `JAGS_check_convergence()` reports one message per failed
 criterion with the most extreme value, as 0.3.0 did, followed by the sentence
 that names the failing parameters (the first five and the number of the
 others); the `diagnostics` attribute holds the per-parameter values.
+Both automatic-fitting loops check through `.bt_autofit_check()`, with
+`allow_not_assessable = TRUE`: fitting stops once every diagnostic that can be
+assessed meets the criteria. Assessability is judged from the draws at each
+check, per diagnostic: a diagnostic that is not assessable then (a state no
+chain has visited yet, constant draws) neither extends the fit nor sizes an
+extension, so a quantity that only more draws would reveal is not waited for,
+while the computed diagnostics of the same quantity still count. A loop that
+stops this way signals `BayesTools_autofit_not_assessable` (parent
+`BayesTools_fit_diagnostic`) unless `silent`, with the messages of
+`JAGS_check_convergence()`, and does not store it in the `warnings`
+attribute, since RoBMA stores its own check's message. `autofit_control` has
+no `allow_not_assessable` element (removed after 0.4.0); the argument of
+`JAGS_check_convergence()` only decides what that check reports.
+With `autofit_control$sample_extend = "auto"` the check runs without
+`fail_fast`, so that every selected quantity is assessed, and
+`.bt_autofit_extension_size()` sizes the next extension from those same
+diagnostics when the loop is about to run it; it computes no diagnostics of
+its own. `JAGS_extend()` checks the supplied fit before its first extension,
+without R-hat for one chain, whose warning the later checks give. With
+`max_time`, `.bt_autofit_time_cap()` then shortens the extension, also below
+the 1000 minimum, to what the time left allows at the wall-clock rate observed
+on the `max_time` clock (the retained draws per chain run on that clock over
+its elapsed seconds), and stops the fitting below 100 draws, also once no time
+is left. The first `JAGS_extend()` extension has no rate yet and is not
+shortened. Every automatic extension is also at most
+`.bt_autofit_iteration_cap()`, the largest multiple of 100 retained draws per
+chain whose `draws * thin` sampling iterations fit rjags' signed-integer
+`n.iter`; sizes stay whole doubles until these caps apply. The fixed step
+keeps `fail_fast` and its size.
+
+`adapt`, `burnin` and `sample` of `JAGS_fit()`, and the `adapt` of
+`JAGS_extend()`, count draws at the fit's `thin` (a breaking change after
+0.4.0, where `adapt` and `burnin` counted iterations): the backend runs
+`adapt * thin` adaptation iterations where a sampler adapts (rjags' `adapt()`
+runs none for a model whose samplers need no adaptation), `burnin * thin`
+burn-in and `sample * thin` sampling iterations, and the first retained draw
+is public iteration `(adapt + burnin) * thin + 1` either way.
+`JAGS_check_and_list_fit_settings()` refuses,
+before any backend work and naming the four settings, a fit whose last
+retained draw `(adapt + burnin + sample - 1) * thin + 1` (double arithmetic)
+passes `.Machine$integer.max`; `JAGS_extend()` refuses an `adapt` whose
+`adapt * thin` adaptation iterations pass it. An extension of either
+function, of fixed or `"auto"` size, is not started, with the iteration-limit
+warning (`.bt_extension_fits_iterations()`), when the public number of its
+last draw or its `(adapt + sample_extend) * thin` iterations (double
+arithmetic) would pass it: a sampler rebuilt for the extension counts its
+adaptation and sampling iterations as an integer, and rjags numbers the first
+draw `model$iter() + thin` in integer arithmetic. Both functions then run the
+whole numbers that `check_int()` accepted (`.JAGS_whole_count()`), as does
+`JAGS_check_and_list_autofit_settings()` for numeric `burnin_extend` and
+`sample_extend`: rjags thins by `as.integer(thin)` and trims `n.iter` to a
+multiple of it, so a `thin` of `2 - 1e-9` would thin by 1. A value below a
+setting's minimum is refused also within the tolerance (`check_int()` tests
+the bound first). `fit$burnin`, the readiness record and the `adaptation`
+record count draws at the fit's thinning, like `fit$sample`. From this
+version on, the stored counts of a fit are draws at its thinning; fits saved
+by earlier development versions with `thin` above 1 are read the same way,
+without a compatibility layer.
+
+The readiness check between burn-in and sampling (`R/JAGS-burnin-check.R`)
+runs in the initial run of every `JAGS_fit()` with `burnin_max_Rhat` set, at
+least two chains and a block of `D = min(burnin_extend, burnin)` draws at the
+fit's `thin` (the last `D * thin` iterations of burn-in) with `D` at least
+100; never in `JAGS_extend()` or automatic extensions, and afresh in every
+restart attempt. The omitted `autofit_control` elements take their defaults
+(`.bt_burnin_check_settings()`); the validator does not fill them in, so that
+an explicit `burnin_max_Rhat = NULL` (off) differs from an omission. The
+default `"auto"` resolves to `1.7 + 0.9 / chains` (`.bt_burnin_threshold()`,
+where `JAGS_fit()` knows `chains`); the record stores the resolved number. A model
+whose compiled graph has no sampler (`rjags::list.samplers()` empty after
+adaptation, decided in each process before any burn-in sweep; the processes
+must agree, else an internal error) is not checked: JAGS draws every monitored
+node afresh in each sweep, so the check could only pass and monitoring would
+change the stream. It runs its whole burn-in unmonitored, as with the check
+off, and records no check. Each
+process runs `(burnin - D) * thin` unmonitored sweeps, then the `D * thin` sweeps
+of the block with the fit's monitors on at the fit's `thin` (no probability
+read-outs, never in the retained chunks) through the shared
+`.bt_rjags_samples()`, and keeps its live model. The block's draws are those
+JAGS records at the fit's `thin`, the first sweep of each window of `thin`
+sweeps as in sampling, so the last checked draw is `thin - 1` sweeps before
+the end of burn-in. The coordinator checks the
+blocks of all chains in the original order and, under `autofit`, asks for
+further blocks of `burnin_extend` draws (`burnin_extend * thin` sweeps, each
+checked alone) until ready, `burnin_max_extend` blocks, `max_time` on the
+fit's clock (read before a block), or a block that would number the last
+retained draw beyond `.Machine$integer.max` (stop reason `iteration_limit`,
+with a remedy of its own). Every extension that appends draws (an automatic
+extension after sampling and `JAGS_extend()`, fixed or `"auto"` size) is
+checked the same way, and for the adaptation and sampling iterations of a
+rebuilt sampler (above), before it starts (`.bt_extension_fits_iterations()`);
+one that does not fit is not run, and the fitting stops with the last valid
+fit and its own warning. Within a few `thin` of the limit, or when a live
+sampler continues after an explicit `adapt` near it, rjags' own integer
+counter can still overflow; the extension then fails with the backend's
+message and the last valid fit is returned. Sampling then continues on the same models; serial, PSOCK
+and JASP runs share this staged structure, and only a JASP fit with `autofit`
+keeps its workers' models after sampling. On every exit before a staged
+parallel run completes (an error, an interrupt, a JASP cancellation) its
+unwind path releases the workers' models, unless a worker call is in flight
+(an interrupt leaves its reply pending) or failed. The statistic is the split-chain Gelman-Rubin point
+estimate over `2 x chains` half-chains for the selection of
+`.bt_convergence_select()` (indicators as state occupancies; a requested
+state of a categorical indicator is resolved against its declared states,
+not the states the block visits, and an unvisited one is constant and not
+assessable, while a selector naming no indicator or an impossible state stays
+a terminal error), with the
+degenerate cases decided on the half-chains (so that the middle draw an odd
+block drops cannot decide them) before coda: a value that is not finite in
+every half-chain, or all values equal, not assessed; a value that is not
+finite in some half-chains only, `Inf` (the chains do not agree); every
+half-chain constant at different values, `Inf`; varying half-chains with
+equal means, 1. No assessable quantity records
+`not_assessable` and neither extends nor warns. An error of the check itself
+is not retried as a sampler failure. Only the kept attempt signals
+`BayesTools_burnin_not_converged` (whatever `silent` is), after its initial
+sampling has finished and before any automatic extension (so that a discarded
+restart attempt warns nothing), and stores it once in the fit's warnings. `attr(fit, "burnin_check")` records the check (with
+`thin`; `block`, `blocks$draws` and `extension` in draws at the fit's
+thinning), `fit$burnin` adds the extension's draws, and the public iteration
+numbers count its `extension * thin` sweeps. A
+passing check leaves the draws, end states, samplers and warnings identical
+to the check off, for any `thin`, unless a monitored node has no observed
+descendants: JAGS forward-samples such a node only while it is monitored.
+
+The Windows build of JAGS 5 links its own OpenBLAS and OpenMP runtime; with
+the default thread count every larger BLAS or LAPACK call starts a thread
+team, which makes models with multivariate nodes more than a thousand times
+slower; the draws were identical in every comparison. Every step of a chain
+group (serial and on each PSOCK worker) and the data-block generator
+therefore run inside
+`.bt_with_single_threaded_jags()`, which sets that library's own
+`omp_set_num_threads()` to one (`src/r-jags-threads.c`) and restores the
+previous count on exit (the count applies to the calling thread, on which
+JAGS runs with `n.threads = 1`); elsewhere, or without the library's thread
+controls, nothing is changed, and neither option nor environment variable is involved.
 
 Worker connection failures stop fitting retries; new initial values cannot
 repair the existing cluster. Preserve the original backend condition. Classify
-parallel worker transport by connection/socket wording rather than a closed
-phrase list; unmatched wording in that class is fail-closed (no retry), not a
-restartable sampler error. If cluster shutdown fails, attempt every remaining worker and close failed
+a transport failure where the worker call fails: an error raised by the
+cluster call itself (whatever its wording, fail-closed) becomes
+`BayesTools_JAGS_worker_connection_error` with the original as its parent;
+an error that a worker returns, or one raised on the coordinator, keeps its
+class whatever its message says. If cluster shutdown fails, attempt every remaining worker and close failed
 connections before reporting cleanup failure; do not run the runtime finish
 callback when worker shutdown failed. Explicit worker-output paths are
 call-specific and must not be replayed from a serialized fit.
 After a graceful last-valid-fit return, do not recapture `runtime_state` onto
-the retained fit from the failed attempt. A compiled model is continued only
-within one call: returned fits carry no runjags `method.options$rjags`, and
-`JAGS_extend()` recompiles from the stored chain states, so extending a fit
-and a reloaded copy give identical draws.
+the retained fit from the failed attempt. Serial automatic extensions and JASP
+parallel automatic extensions retain their compiled samplers within one fitting
+call. JASP progress ticks divide the requested draws into at most five batches.
+Only the calling process ticks, after every group completes its batch.
+Returned fits store the compiled model text and data, chain states and RNGs.
+An explicit `JAGS_extend()` rebuilds the sampler, uses the recorded adaptation
+length (or the call-specific override; `adapt * thin` iterations), and starts sampling with zero additional
+burn-in. Record the adaptation settings and rebuild status for each extension.
+The incomplete-adaptation warning (`BayesTools_adaptation_incomplete`) and the
+readiness warning share the parent class `BayesTools_fit_diagnostic`. The
+readiness warning lists up to five values above the threshold. It formats the
+limit first, with two decimals when that reads back as the threshold and
+otherwise rounded down to three, so that the printed limit never reads above
+the threshold (a given value just below 1.501 prints 1.500; the automatic
+value is computed as one division, so six chains give the double 1.85).
+Each listed value then has as many decimals as it takes to read strictly above
+`max(threshold, printed limit)`, and where fifteen are not enough the shortest
+representation that reads back as the value. Both are formatted and compared
+with a decimal point; only the displayed text takes the session's `OutDec`.
+
+The optional `runtime_report` callback (stored as `attr(fit, "runtime_report")`,
+replayed by `JAGS_extend()` like `runtime_cache`) runs with
+`phase = "report"` in every process that ran chains immediately after every
+backend run (initial run including all JASP sampling batches, restart attempts, automatic and
+`JAGS_extend()` extensions), also after a failed run, so that read-and-clear
+consumers start the next attempt clean, but never after a worker connection
+error. Only successful runs enter `attr(fit, "runtime_report_values")` (one
+list per kept run, one element per process, `NULL` kept in place; `NULL`
+overall when nothing was reported), and only their callback warnings enter
+the fit's `warnings`. A callback error leaves `NULL` for its process; after a
+callback warning the value is kept. Base `attr()` matches names partially:
+`runtime_report` is a prefix of `runtime_report_values`, which is harmless
+only because values are never stored without the callback (the reverse
+naming returned the callback for absent values); read both with
+`exact = TRUE` in package code. It is a separate
+callback because released consumers reconfigure on every non-"start" phase of
+`runtime_setup`; do not add phases to `runtime_setup` or route reports through
+`runtime_cache`. `JAGS_extend()` removes the input's values, so a call without
+a successful extension returns none; error fits carry none, and fits without
+the callback are unchanged.
+
+Sampler declarations (`sampler_gates` and `sampler_blocks` of `JAGS_fit()`,
+`R/JAGS-sampler-declarations.R`) add observed marker nodes
+`BayesTools_gate_<k> ~ dbt_gate(<node>, <active>)` and
+`BayesTools_block_<k> ~ dbt_block(<node>, <id>)` with data 0 to the final model
+text. `JAGS_add_priors()` and `attr(fit, "model_syntax")` stay marker-free; the
+BayesTools fit keeps the markers and their data, so extensions recompile them.
+A marker's density is 0 at 0 whatever its parents, so the posterior does not
+change. The factories `BayesTools::GatedSlice` and `BayesTools::FactorSlice`
+(`src/samplers/`) claim only a node whose marker is observed at 0 and names the
+node itself as its first parent (and, for a gate, whose node is no ancestor of
+`<active>` through any path); a declared node that no factory claims keeps a
+stock sampler, possibly another one than without the marker, because conjugate
+samplers do not recognize a marker child. Gates are declared only for the
+continuous, non-point leaves of a publication-bias mixture branch whose nodes the final
+text uses only in the branch's own statements and, multiplied by the branch's
+activity test, in the composition (otherwise the branch is declined with its
+reason). Branches, leaves, node names and activity tests come from the
+emitters' node specifications, never from name patterns. For a bound nested
+selection pair the shared weight leaves are active under either label, and
+the fine-only leaf is active under the fine label. Shared declaration rows
+have a missing single branch ID and retain the full activity expression.
+A closed gate draws
+its node from the node's own distribution and keeps the previous value when a
+deterministic descendant would not be finite. That restore is exact for the
+gates `JAGS_fit()` writes: there a non-finite descendant makes the composed
+node, and with it the likelihood, undefined. A hand-written `dbt_gate` on a
+node with a descendant that can be non-finite while the likelihood stays
+defined would restrict that node's prior to the finite region. Blocks expand prior names to
+scalar leaves; `sampler_blocks` may be a function of the combined prior list,
+called once in the declaration step, so callers can select formula priors by
+their final names and attributes. `JAGS_sampler_sources()` reports these same
+block leaves or their reasons for decline from the bound prior list before
+compilation. A block of fewer than two leaves is declined
+(recorded, not an error). A random-effect prior joins a block only as a simple
+continuous scalar prior (a direct random-effect SD or a scalar structured
+correlation, a leaf under its own name), a plain allocation SD, or Dirichlet
+allocation weights; spike-and-slab, mixture, ordered, point, discrete, vector,
+inclusion, and other random-effect priors (factor SDs, summary priors) are
+refused with `BayesTools_sampler_declaration_error`. A fit with a marker requires the
+BayesTools module and package (workers included), and
+`attr(fit, "sampler_declarations")` records the declared and declined items,
+which `JAGS_extend()` keeps. Its `gate_claims` table reconciles each gate
+with the actual JAGS assignment when the declared name or a direct copy
+from the weight emitter identifies exactly one member. Ambiguous matches
+and missing assignments are unresolved. Both samplers report incomplete adaptation until
+their first update in adaptive mode and draw only from the chain's JAGS
+generator. The factor slice sampler sums the full conditional itself and, like
+the stock slice sampler, stops with a node error when the density is NaN or +Inf
+at a proposal or the current state (a NaN is no evidence of zero density, so a
+rejection could silently truncate the target). With the defaults
+the model text and data handed to rjags are those of a fit without
+declarations.
+
+The block source rules share the bound prior metadata and naming helpers
+with the prior emitters, including factor dimensions and the Dirichlet
+auxiliary names. `JAGS_mixture_sources()` reads the mixture and selection
+node specifications used by the emitters for branch components and global
+selection bins. The prior-root map in `R/JAGS-prior-roots.R` serves
+ordered and regularized name-collision checks and includes deterministic
+names and array shapes. After sampling, `R/JAGS-parameter-coordinates.R`
+combines retained columns with bound priors and formula metadata. The
+catalog builds semantic quantities and extraction keys using those
+coordinates. In the fitted coordinates, `monitor_status = "sampled"` means
+draws were retained, including when the compiler evaluates a deterministic
+R-squared coefficient from its sampled source. The native sampler table
+records actual assignment and may name a coordinate by an equivalent
+compiled alias.
+
+Package sampler callbacks receive the bound priors, finalized formula designs,
+and combined input data once. Their typed declarations add fresh observed
+zero markers or terminal deterministic tags after the legacy gate scan.
+Tags use the lowercase prefix of a declared provider module with a fixed
+finite value at every admitted parent value. Reserve each tag function for
+annotations and register it without aliases. JAGS can reuse a compiled
+logical node for identical calls, so the scientific model cannot call the
+same tag function. Tags have no observed data
+entry, cannot be read by the model or any other declaration, and are excluded
+from scientific monitors. The internal finite readout functions are reserved
+for the recorder. An observed marker uses the BayesTools block marker
+or a distribution prefixed with `d<lowercased-module>_`. Only the scientific
+gate scanner emits `dbt_gate` in this API.
+Its gates take priority over `dbt_block`. Declare BayesTools FactorSlice
+blocks through one fitting argument to avoid ID and compiled alias collisions.
+Marker references must come from model relations or inputs. Each extra
+data key must appear in a marker reference.
+Providers must implement a normalized point mass at zero
+for every admitted parent value. Store the validated declaration plus the final
+model text and data. Compiled sampler ownership comes from the rjags
+assignment table. Gate claims resolve against emitted aliases. Parallel
+fits preserve each worker's table and chain IDs if the tables disagree.
+Gate ownership is summarized across workers, with a mixed status when
+the ownership differs. Recorded indicators must agree across workers
+on readout availability and column labels.
+
+Explicit finite-indicator requests add terminal tags after gate analysis.
+Before compilation, place the recorder immediately before the active stock
+`base::Finite` factory so all earlier owners, including joint updates, keep
+their claims. The virtual monitor resolves the compiled marker's target by
+identity. Aliases of one indicator share its recorder, and other owners give
+a named null entry. Open the virtual monitors in the same `coda.samples()`
+call as the scientific monitors. The sidecar follows the scientific samples'
+retained chain order and iteration labels through extension. Its columns stay
+outside convergence diagnostics and parameter coordinates.
+
+The factor slice algorithm itself is the installed header-only kernel
+`inst/include/BayesTools/factor_slice_kernel.h` (namespace
+`BayesTools::factor_slice`, standard C++ without JAGS or R types; contract at
+its top): `Coordinate` (the member transforms), `slice_along()` (one univariate
+slice update along a direction, templated on the log density and the uniform
+and exponential variate sources) and `Axes` (directions, widths and their
+adaptation). `src/samplers/BTFactorSlice.cc` keeps only the JAGS side. RoBMA's
+block sampler builds on the same header through `LinkingTo: BayesTools`, which
+acts at build time: RoBMA picks up a header change only when it is rebuilt.
+The back-transforms are the original quotients wherever `exp(|u|)` is finite
+and the log-scale distance from the nearer bound only beyond that; there an
+interval member reaches values at subnormal distances from a bound, as a
+one-sided member always could, and a model whose density is not finite at such
+a value stops the fit with the non-finite density error. Precision limit: the
+sampler holds a bounded member through its distance from the anchoring bound
+(for an interval, the nearer bound; near the centre, the span), so it resolves
+the member only relative to that distance: to about 16 significant digits of it
+near the centre of an interval and to about 14 to 15 for a one-sided bound or
+close to a bound. A posterior much narrower than that distance is sampled on a
+coarse grid, with wrong moments or a chain that can freeze; this is not
+detected. Measured on development (a standard normal, 10,000 draws): symmetric
+bounds at 1e13 give 1,969 distinct values with correct moments, at 1e14 296
+with moments within Monte Carlo error, at 1e15 34 and an SD 15% too small, at
+1e16 3 to 5 and an SD up to 60% too large (some chains freeze), at 1e17 a
+frozen chain; one bound at a distance of 1e12 gives 1,416 distinct values, 1e13
+188, 1e14 11, and 1e15 a frozen chain. The ratio of the distance to the
+posterior scale decides (the kernel header lists further measurements).
+Convergence diagnostics can pass on such coarse grids; frozen chains are not
+assessable or fail R-hat. There is no check of the bounds or
+of the starting values: starting values are prior draws, which lie far from a
+bound for vague priors whose posterior does not, and a member far from its bound
+in large units samples correctly; a refusal at a starting distance above 1e10
+was tried and withdrawn in the release audit of November 2026. For such a
+member, declare the block
+without the node; removing the bound instead is valid only when it excludes no
+posterior mass. A two-sided member whose span `upper - lower` is not finite
+stops the fit at construction with a "Factor slice sampler:" node error. An
+additive constant so large that the log densities lose their differences
+breaks the slice arithmetic itself. The kernel's
+numerical behaviour is pinned by FactorSlice's seeded draws: a change must keep
+them bit-identical (compare the draws of the certification case's sampler tests
+between the two builds with `identical()`) unless the algorithm is meant to
+change. `test-factor-slice-kernel.R` compiles a toy that includes only the
+header and samples a bivariate normal; the installed headers enter the
+fit-cache and certification keys with `src/`.
 
 Do not silently repair malformed covariance matrices, alter prior bounds, drop
 formula terms, or substitute a different likelihood target. If a covariance
@@ -563,6 +909,34 @@ a second transformation path.
 
 ## Parameter Map
 
+Map schema 26 records the default allocation quantity from the fitted block design, within-block shares of coefficient variance and the directed relationships between public quantities,
+declared scalar or row sources, formula-scoped allocations and their components.
+Use `parameter_relationships()` to traverse source and consumer identities,
+including the exact parent component, ownership and normalization. Use the
+stored numeric recipe for draws and prior densities. A containment/reporting
+edge alone does not define an equality between random variables. Register a
+model builder's additional declared inputs with
+`register_parameter_relationships()`; keep those rows when extending catalogs,
+requesting the fitted predictor scale, or serializing a fit.
+
+For an ordinary public model coordinate, the native `prior_owns` edge identifies
+its fitted prior-list entry, including the base entry of an indexed coordinate.
+A provider may use that quantity as a source. Additional provider inputs belong
+to model-defined coordinates and the provider's own derived quantities.
+
+Fit and map accessors require the current parameter-map schema. When a saved
+version differs, report the saved and supported versions with
+`BayesTools_refit_required`. Refit the model and regenerate derived catalogs,
+selections and cached results from that fit.
+
+An R² budget owns its total, term shares, realized inclusion events, rate and
+coefficient members. Closed terms have undefined shares even while another
+term is open. Conditions and share summaries consume the same effective-open
+sources as the catalog. A partial draw view needs every source used by the
+requested result. Use `parameter_plot_samples()` for a selected scalar's
+posterior plot input. The residual SD multiplies predictor contributions,
+and an allocation share remains unitless.
+
 For a log-intercept formula, `exp(intercept)` aliases the fitted coefficient
 quantity; selection alone does not unscale it. Downstream display scale, such
 as RoBMA's `standardized_coefficients`, is selected independently.
@@ -602,13 +976,22 @@ change nothing), with the same quantity identifiers, names, and aliases.
 `parameter_draws()`, `parameter_prior_density()`, `parameter_transform()`,
 `parameter_gate_states()`, `random_effects_marginal_update_plan()`, and
 `parameter_mixed_posterior()` accept a selection of either catalog and extract
-it on the scale of its catalog (`.bt_parameter_selection_scale()`: the catalog
-of the fit first, then the fitted-scale catalog; a selection of the latter is
-extracted from the fit without its scales). Downstream packages therefore
+it on the scale recorded in the catalog and selection header (`predictor_scale`
+is `"original"` or `"fitted"`). Validate the selected rows against that
+catalog. Identical rows can have different draws and laws, for example an
+allocated slope SD in a diagonal block. A provider extension preserves the
+view. Selections made before the scale was recorded must be resolved again
+from the fitted object. Downstream packages therefore
 select the scale through the catalog they resolve from and do not blank
 `formula_scale` of the fit. A selection of neither catalog is a stale or foreign
 selection, and `parameter_mixed_posterior(transform_scaled = TRUE)` refuses a
-selection of the fitted-scale catalog. The fit-cache key of the tests contains
+selection of the fitted-scale catalog when the fit has scaled predictors. For
+an unscaled fit, the posterior accepts either catalog view with either setting.
+For a scalar random-effect component trace, resolve the same catalog selection
+with `parameter_diagnostic_owner()` and pass its owner to `JAGS_diagnostics()`.
+Factor coordinates may share an indicator, and a certified single ordered
+increment uses the mixture indicator on its total.
+The fit-cache key of the tests contains
 `parameter_catalog.BayesTools_fit` (the fitting file calls it): editing it, or
 what it calls, needs a `fit` profile refresh of the cached fits.
 
@@ -877,7 +1260,7 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   tables re-runs validation. The fit contract stores one
   `parameter_map_version`; there are no separate registry/catalog versions or
   fit attributes. Bump `.bt_parameter_map_version` whenever selectors or map
-  semantics change; fits with another version must be refitted.
+  semantics change.
   Version 17 corrects the persisted pure-rescaling classification of named
   random-effect fallback maps; older maps must not be relabelled in place.
   Version 18 gives the spike-and-slab and mixture nodes of a structured
@@ -1007,7 +1390,23 @@ factor or index levels, and curly braces contrast coefficients that are not a
 level (`sd(g{j})`). Use public `cor`, while any compact backend `rho`
 coordinate remains internal. Total-variance allocations expose `sd_total`,
 `var_total`, and `var_prop(...)`; mean-variance allocations expose `sd_common`,
-`var_common`, `var_mult(...)`, and `sd_mult(...)`.
+`var_common`, `var_prop(...)`, `var_mult(...)`, and `sd_mult(...)`. The new
+within-block fraction is defined on positive-variance draws in fitted
+coefficient units. Its recorded index is the Dirichlet coordinate, also used
+by the variance multiplier. The SD multiplier retains its offset index.
+For these three within-block summaries, the extraction key records the
+compact reporting quantity in `standard_quantity`. Use `var_mult` when the
+compiled design allocates a separate SD to each marginal level cell; use
+`var_prop` for coefficient blocks. Classify the term from its formula,
+concrete factor contrasts and SD leaves. Names and observed data patterns
+are insufficient to establish a level basis.
+Determine positivity from the common source and each ancestor weight and gate
+before numerical products. A row-specific SD supplies a common definedness
+event only with an explicit positive-source declaration.
+For a declared positive external SD, the catalog also lists source coordinates
+that were monitored. Validate any supplied scalar or row values before
+selecting dependencies, including extra coordinates in a draw view. The
+declaration remains sufficient when the replay omits that optional monitor.
 Inclusion quantities follow the same labels: `inclusion(sd)` for the SD shared
 by all columns, `inclusion(sd(f3:h3))` for the SD prior of a term (the term of
 the prior's own name, never a backend `__xXx__` name or a list of cells),

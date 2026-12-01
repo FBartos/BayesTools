@@ -1,6 +1,6 @@
 # Metadata-only semantic parameter catalog and deferred draw extraction.
 
-.bt_parameter_selection_version <- 1L
+.bt_parameter_selection_version <- 2L
 
 .bt_parameter_catalog_quantity_columns <- c(
   "quantity_id", "canonical_name", "provider", "namespace", "role",
@@ -39,7 +39,30 @@
 #' allocation of an ordered term is a derived quantity,
 #' `<parameter>_ordered_allocation[<level>]` displayed as `term[share: level]`
 #' (support \[0, 1\], the Beta marginal of the Dirichlet prior); its earlier
-#' labels (`term_ordered_allocation[level]`) are aliases. The level names of transformed summaries,
+#' labels (`term_ordered_allocation[level]`) are aliases. The total of an
+#' R-squared budget ([prior_R2()]) is the quantity of its total coordinate
+#' `<parameter>_<name>` displayed as `<name>{total}` (support \[0, 1\], the
+#' Beta prior of the model), and each retained term of a budget that retains
+#' two or more terms has a derived share quantity
+#' `<parameter>_<name>_allocation[<term>]` displayed as `<name>[share: <term>]`
+#' (support \[0, 1\], the Beta marginal of the Dirichlet allocation summed over
+#' the term's allocation units); the allocation coordinates of a budget are
+#' backend coordinates. For a budget with inclusion gates or a spike-and-slab
+#' total, the total has an atom at zero (the budget null) and the inclusion
+#' event of the budget indicator, displayed `<name>{total} (inclusion)`;
+#' every gated term has a realized inclusion quantity `<parameter>_<name>_open[<term>]`
+#' displayed as `<term> (inclusion)`, with the Bernoulli prior of its marginal
+#' inclusion probability. The earlier selector `<parameter>_<name>_gate[<term>]`
+#' remains an alias of that realized event. A share is undefined (`"term_included"`) on
+#' the draws where its term is closed, with the prior of the share given that
+#' the term is open. The scalar coefficients of a gated term have an atom at
+#' zero (the term closed) and are tested on these quantities; the levels and
+#' coded coefficients of an exact-law factor have a catalog prior law, including
+#' under gating. For the normal and Laplace kernels, a level that combines
+#' several coded coefficients has no supported marginal prior law. R-squared quantities record
+#' `owner_type = "r2_budget"`, the declared budget in `owner_name`, and their
+#' `quantity` (total, share, term or budget inclusion, inclusion rate, or
+#' coefficient). The budget total is the parent of its members. The level names of transformed summaries,
 #' `<parameter>[dif: level]`, and the row labels those summaries display,
 #' `(formula) term[dif: level]` and `term[dif: level]`, are aliases of the
 #' level quantity. JAGS
@@ -126,8 +149,10 @@
 #' blocks with scaled predictors (a bounded SD prior keeps its bounds, an SD
 #' that the original scale combines from several fitted coefficients is the
 #' fitted coefficient itself, and an SD fixed on the fitted scale is
-#' structural). It is the default catalog for a fit without scaled predictors
-#' and for quantities that the scales do not affect. A selection resolved from
+#' structural). Catalogs and resolved selections record their `predictor_scale`
+#' (`"original"` or `"fitted"`), including when both views contain identical
+#' rows. Rebuild an older catalog from the fit and resolve its selections
+#' again to supply this scale. A selection resolved from
 #' either catalog is accepted by `parameter_draws()`, `parameter_prior_density()`,
 #' `parameter_transform()`, `parameter_gate_states()`,
 #' `random_effects_marginal_update_plan()`, and [parameter_mixed_posterior()],
@@ -137,7 +162,8 @@
 #' fit is not needed to extract the fitted scale). A selection that belongs to
 #' neither catalog stops as described above, and
 #' [parameter_mixed_posterior()] stops for a selection of the fitted-scale
-#' catalog with `transform_scaled = TRUE`.
+#' catalog with `transform_scaled = TRUE` when the fit has scaled predictors.
+#' For a fit without scaled predictors either view yields the same draws.
 #'
 #' `parameter_draws()` is the deferred extraction boundary. The BayesTools fit
 #' method reads only the coordinates declared by the selected
@@ -148,7 +174,13 @@
 #' derived quantities. For gated total-variance allocations, realized
 #' `sd_total` and `var_total` draws include the all-off zero branch.
 #' `var_prop(...)` draws are normalized over active components and are `NA` on
-#' draws where the realized allocation total is zero. Random-effect
+#' draws where its parent gate is closed or no local component is active. The
+#' normalized allocation weights can remain defined when a separate external
+#' scale is zero and all realized component variances are zero. Within a
+#' mean-variance SD-component allocation, `var_prop(...)` is the weight on
+#' draws with positive realized block variance and `NA` on other draws.
+#' Its `var_mult(...)` and `sd_mult(...)` quantities retain their declared
+#' multiplier units even at zero scale. Random-effect
 #' correlations (`cor(...)` of LKJ blocks; original-scale correlations in a
 #' block with scaled columns) are `NA` on draws where the correlation is
 #' undefined, i.e. where one of the SDs of its pair is zero; a correlation
@@ -157,7 +189,8 @@
 #' Each catalog quantity declares its `definedness` (`"always"`, or the reason
 #' of possibly undefined draws: `"correlation"`, `"multiple_correlation"` for a
 #' `cor_total`, or `"allocation_active"` for the variance shares of gated
-#' total-variance allocations) and its exact
+#' total-variance allocations, or `"positive_block_variance"` for the shares
+#' of mean-variance SD-component allocations) and its exact
 #' `support` from the prior provenance of its source coordinates (`NULL` when
 #' it is not derivable). A quantity with point masses in its prior density
 #' (an SD, variance, total, or variance share of an allocation with inclusion
@@ -182,7 +215,8 @@
 #' the linear predictor; structural levels are point masses at their fixed
 #' value), one-to-one transformations, Dirichlet allocation marginals, and
 #' allocation-derived component SDs. Variance proportions are conditional on
-#' positive allocation variance. A shared parent inclusion gate cancels from
+#' an active allocation. They describe the relative gated weights and hence
+#' can remain defined at a zero external scale. A shared parent inclusion gate cancels from
 #' that conditional law, leaving the Dirichlet marginal
 #' `Beta(alpha_i, sum(alpha) - alpha_i)`. Independently gated components keep the mixed measure
 #' over the realized active set: atoms at 0 and 1, and a Beta mixture over
@@ -279,8 +313,9 @@
 #' @param ... arguments for methods.
 #'
 #' @return `parameter_catalog()` and `parameter_catalog_extend()` return a
-#' `BayesTools_parameter_catalog`. `parameter_catalog_schema()` returns schema
-#' descriptions. `parameter_catalog_resolve()` returns a
+#' `BayesTools_parameter_catalog`. `parameter_catalog_schema()` returns the
+#' allowed `predictor_scale` values and descriptions of the catalog tables.
+#' `parameter_catalog_resolve()` returns a
 #' `BayesTools_parameter_selection`. `parameter_draws()` returns a
 #' `coda::mcmc.list` for BayesTools-owned quantities.
 #' `parameter_prior_density()` returns a `prior_linear_density` or `NULL`.
@@ -316,10 +351,19 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
   JAGS_validate_fit_contract(object, requires = "parameter_map")
   if(!transform_scaled){
-    return(.bt_parameter_map_catalog(.bt_parameter_fitted_map(object)))
+    return(.bt_parameter_map_catalog(.bt_parameter_fitted_map(object), predictor_scale = "fitted"))
   }
 
   .bt_parameter_map_catalog(parameter_map(object))
+}
+
+# A fitted-scale view clears the fit-level scales, and keeps the original
+# formula design. Check both declarations when deciding whether scales differ.
+.bt_parameter_fit_has_scaled_predictors <- function(fit){
+
+  designs <- attr(fit, "formula_design", exact = TRUE)
+  .bt_formula_scale_has_scaled(attr(fit, "formula_scale", exact = TRUE)) ||
+    .bt_formula_scale_has_scaled(lapply(designs, `[[`, "formula_scale"))
 }
 
 # The parameter map of the fitted scale of the predictors. The catalog of a
@@ -336,18 +380,14 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
   map            <- parameter_map(fit)
   prior_list     <- attr(fit, "prior_list", exact = TRUE)
   formula_design <- attr(fit, "formula_design", exact = TRUE)
-  declared <- length(attr(fit, "formula_scale", exact = TRUE)) > 0L ||
-    any(vapply(formula_design, function(design){
-      length(design[["formula_scale"]]) > 0L
-    }, logical(1)))
-  if(!declared){
+  if(!.bt_parameter_fit_has_scaled_predictors(fit)){
     return(map)
   }
 
   parameter_map_cache(
     map      = map,
     provider = "BayesTools.fitted_scale",
-    key      = list(version = 2L, prior_list = prior_list, formula_design = formula_design),
+    key      = list(version = 3L, prior_list = prior_list, formula_design = formula_design),
     compute  = function(){
       catalog <- .bt_build_parameter_catalog(
         coordinates    = map$coordinates,
@@ -355,7 +395,10 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
         formula_design = formula_design,
         formula_scale  = NULL
       )
-      if(identical(catalog$quantities, map$quantities)){
+      provided <- map$relationships$provider != "BayesTools"
+      relationships <- rbind(catalog$relationships, map$relationships[provided, , drop = FALSE])
+      rownames(relationships) <- NULL
+      if(identical(catalog$quantities, map$quantities) && identical(relationships, map$relationships)){
         return(map)
       }
       # The accepted names do not depend on the scale: the aliases of the stored
@@ -371,7 +414,7 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
       aliases <- rbind(aliases, added)
       rownames(aliases) <- NULL
 
-      .bt_parameter_map_new(map$coordinates, catalog$quantities, aliases)
+      .bt_parameter_map_new(map$coordinates, catalog$quantities, aliases, relationships)
     }
   )
 }
@@ -383,7 +426,6 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
   map <- .bt_parameter_fitted_map(fit)
   attr(fit, "formula_scale") <- list()
   attr(fit, "parameter_map") <- map
-
   fit
 }
 
@@ -392,54 +434,26 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
 .bt_parameter_fitted_scale <- function(fit, selection){
 
   fit     <- .bt_parameter_fitted_fit(fit)
-  catalog <- parameter_catalog(fit)
+  catalog <- .bt_parameter_map_catalog(parameter_map(fit), predictor_scale = "fitted")
   rows    <- match(selection$quantity_id, catalog$quantities$quantity_id)
   if(anyNA(rows)){
     stop("The quantity '", selection$quantities$canonical_name[is.na(rows)][1L],
          "' is not available on the fitted scale of the predictors.",
          call. = FALSE)
   }
-  selection <- list(
-    schema_version        = .bt_parameter_selection_version,
-    parameter_map_version = catalog$schema_version,
-    quantity_id           = catalog$quantities$quantity_id[rows],
-    quantities            = catalog$quantities[rows, , drop = FALSE]
-  )
-  class(selection) <- c("BayesTools_parameter_selection", "list")
-  .bt_validate_parameter_selection(selection, catalog = catalog)
+  selection <- .bt_parameter_selection_new(catalog, catalog$quantities[rows, , drop = FALSE])
 
   list(fit = fit, selection = selection)
 }
 
-# Whether the quantities of a selection are rows of a catalog (the selection is
-# validated by .bt_validate_parameter_selection()).
-.bt_parameter_selection_in_catalog <- function(selection, catalog){
-
-  rows <- match(selection$quantity_id, catalog$quantities$quantity_id)
-
-  !anyNA(rows) &&
-    identical(selection$quantities, catalog$quantities[rows, , drop = FALSE])
-}
-
-# The catalog of a fit that a selection belongs to: "original" (the catalog of
-# the fit, which a quantity that does not depend on the predictor scales shares
-# with the catalog of the fitted scale) or "fitted" (the catalog of
-# parameter_catalog(fit, transform_scaled = FALSE) only). A selection of
-# neither stops as a selection of another catalog.
+# Check membership against the declared view. Even when a quantity's rows
+# coincide, extraction of its draws and prior can depend on the predictor scale.
 .bt_parameter_selection_scale <- function(fit, selection){
 
-  .bt_validate_parameter_selection(selection)
-  catalog <- parameter_catalog(fit)
-  if(.bt_parameter_selection_in_catalog(selection, catalog)){
-    return("original")
-  }
-  fitted <- parameter_catalog(fit, transform_scaled = FALSE)
-  if(.bt_parameter_selection_in_catalog(selection, fitted)){
-    return("fitted")
-  }
-
-  .bt_validate_parameter_selection(selection, catalog = catalog)
-  "original"
+  .bt_validate_parameter_selection(selection, catalog = parameter_catalog(
+    fit, transform_scaled = identical(selection$predictor_scale, "original")
+  ))
+  selection$predictor_scale
 }
 
 # The fit that a selection is extracted from: the fit for a selection of its
@@ -481,13 +495,13 @@ parameter_catalog_schema <- function(){
       "Quantity component, or an empty string.",
       "Unambiguous default display label.",
       "Scale of stored dependency coordinates.",
-      "Scale of the selected quantity.",
+      "Display units of this quantity in its catalog view; the predictor units are given by the catalog's predictor_scale.",
       "One of sampled, structural, derived, or unavailable.",
       "Exact structural value; otherwise NA.",
       "Whether the quantity is private implementation metadata.",
       "Relationship to concrete source coordinates: identity, one_to_one_transform, composite, or none.",
       "Exact support of the quantity from the prior provenance of its source coordinates (a posterior_support_attribute() object; a quantity with point masses lists them as the points of a support of type \"mixed\"), or NULL when it is not derivable.",
-      "Draws where the quantity is defined: 'always', or the reason of possibly undefined (NA) draws ('correlation': an SD is zero; 'allocation_active': no allocation component is active).",
+      "Draws where the quantity is defined: 'always', or the reason of possibly undefined (NA) draws ('correlation': an SD is zero; 'allocation_active': no allocation component is active; 'positive_block_variance': the block variance is zero; 'term_included': the R-squared term is closed).",
       "Structured label parts from which parameter_labels() renders the selector, table, plot, and warning labels of the quantity (NULL for extension quantities described by their display label only).",
       "Serializable plain-data extraction recipe."
     ),
@@ -512,8 +526,10 @@ parameter_catalog_schema <- function(){
   )
   list(
     schema_version = .bt_parameter_map_version,
+    predictor_scale = c("original", "fitted"),
     quantities = quantities,
-    aliases = aliases
+    aliases = aliases,
+    relationships = .bt_relationship_schema()
   )
 }
 
@@ -665,14 +681,22 @@ parameter_catalog_resolve <- function(catalog, alias, namespace = NULL,
     )
   }
 
+  out <- .bt_parameter_selection_new(catalog, candidates)
+  .bt_validate_parameter_selection(out)
+  out
+}
+
+# Build a selection from rows of its originating catalog.
+.bt_parameter_selection_new <- function(catalog, quantities){
+
   out <- list(
     schema_version = .bt_parameter_selection_version,
     parameter_map_version = catalog$schema_version,
-    quantity_id = candidates$quantity_id,
-    quantities = candidates
+    predictor_scale = catalog$predictor_scale,
+    quantity_id = quantities$quantity_id,
+    quantities = quantities
   )
   class(out) <- c("BayesTools_parameter_selection", "list")
-  .bt_validate_parameter_selection(out)
   out
 }
 
@@ -754,6 +778,17 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }
   unavailable <- quantities$status == "unavailable"
   if(any(unavailable)){
+    unavailable_row <- quantities[which(unavailable)[1L], , drop = FALSE]
+    if(identical(unavailable_row$definedness, "positive_block_variance")){
+      key <- unavailable_row$extraction_key[[1L]]
+      term <- .bt_parameter_catalog_find_random_term(object, key)
+      allocation <- .bt_parameter_catalog_find_allocation(object, key, term)
+      detail <- if(identical(allocation$source$shape, "row") && !isTRUE(allocation$source$positive)){
+        paste0("row-shaped SD source '", allocation$source$name,
+               "' has no declaration of strict positivity at every row.")
+      }else "its fitted SD, simplex or gate coordinates are unavailable."
+      .bt_variance_share_unavailable(allocation, detail)
+    }
     .bt_stop_refit_required(
       "The parameter quantity '", quantities$canonical_name[unavailable][[1L]],
       "' is unavailable in this fit: its source coordinates are not part of ",
@@ -798,9 +833,16 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }
 
   key <- quantities$extraction_key[[1L]]
-  dependencies <- if(is.null(model_samples)){
+  dependencies <- if(identical(quantities$definedness, "positive_block_variance")){
+    term <- .bt_parameter_catalog_find_random_term(object, key)
+    allocation <- .bt_parameter_catalog_find_allocation(object, key, term)
+    .bt_variance_share_dependencies(object, allocation$source, key$dependencies, model_samples)
+  }else if(is.null(model_samples)){
     .bt_parameter_draw_dependencies(object, key$dependencies)
   }else{
+    if(key$type %in% c("R2_share", "R2_open") && is.matrix(model_samples) && is.numeric(model_samples)){
+      .bt_R2_require_columns(model_samples, key$dependencies)
+    }
     .bt_parameter_draw_supplied_dependencies(
       model_samples,
       key$dependencies
@@ -824,6 +866,10 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       .bt_parameter_draw_factor_level(key, model_samples)
     }else if(identical(key$type, "ordered_allocation")){
       .bt_parameter_draw_ordered_allocation(object, key, model_samples)
+    }else if(identical(key$type, "R2_share")){
+      .bt_parameter_draw_R2_share(object, key, model_samples)
+    }else if(identical(key$type, "R2_open")){
+      .bt_parameter_draw_R2_open(object, key, model_samples)
     }else{
       .bt_parameter_draw_random_summary(
         fit = object,
@@ -877,7 +923,7 @@ parameter_prior_density.BayesTools_fit <- function(
 # variance proportion, and any component active for an allocation total. The
 # density of a quantity of the fitted coordinates of one mixture or
 # spike-and-slab prior with point components is that of the prior restricted
-# to its continuous components (.bt_parameter_point_event_components()).
+# to its declared alternative components (.bt_parameter_point_event_components()).
 .bt_parameter_prior_density_quantity <- function(object, selection, n_grid,
                                                  tail_prob,
                                                  conditional = FALSE){
@@ -911,6 +957,21 @@ parameter_prior_density.BayesTools_fit <- function(
          call. = FALSE)
   }
   key <- quantity$extraction_key[[1L]]
+  if(identical(key$type, "R2_share")){
+    return(.bt_parameter_prior_density_R2_share(object, quantity, key, n_grid, tail_prob))
+  }
+  R2_law <- .bt_R2_quantity_law(object, key, conditional)
+  if(!is.null(R2_law)){
+    out <- .bt_parameter_prior_density_scalar(.bt_R2_grid_law(R2_law), n_grid = n_grid,
+                                              tail_prob = tail_prob)
+    if(!is.null(out)){
+      attr(out, "parameter_prior_density") <- c(
+        list(quantity_id = quantity$quantity_id, source = "fitted_parameter_map"),
+        if(isTRUE(conditional)) list(conditional = "inclusion")
+      )
+    }
+    return(out)
+  }
   if(identical(key$type, "ordered_allocation") ||
      (identical(key$type, "coordinate") &&
       !is.null(.bt_ordered_total_owner(attr(object, "prior_list", exact = TRUE), key$dependencies)))){
@@ -919,7 +980,7 @@ parameter_prior_density.BayesTools_fit <- function(
     ))
   }
   # the point plan of a mixture or spike-and-slab prior of the fitted
-  # coordinates: conditioning restricts that prior to its continuous components
+  # coordinates: conditioning restricts that prior to its declared alternatives
   point_plan <- if(isTRUE(conditional) &&
                    (key$type %in% c("coordinate", "factor_level", "random_summary"))){
     plan <- .bt_parameter_gate_plan(object, quantity)
@@ -931,15 +992,15 @@ parameter_prior_density.BayesTools_fit <- function(
     conditioned <- .bt_parameter_point_conditioned_fit(
       object, point_plan, quantity$canonical_name
     )
+    if(is.null(conditioned)) return(NULL)
   }
   if(key$type %in% c("coordinate", "factor_level")){
     out <- .bt_parameter_prior_density_coordinates(
-      object = object,
+      object = if(is.null(conditioned)) object else conditioned,
       quantity = quantity,
       key = key,
       n_grid = n_grid,
-      tail_prob = tail_prob,
-      conditional = point_plan$owner
+      tail_prob = tail_prob
     )
     if(!is.null(out)){
       attr(out, "parameter_prior_density") <- c(
@@ -1143,32 +1204,9 @@ parameter_prior_density.BayesTools_fit <- function(
 .bt_parameter_prior_density_direct_quantity <- function(
     object, quantity, key, n_grid, tail_prob){
 
-  if(!key$source_type %in% c("identity", "one_to_one_transform")){
+  source_prior <- .bt_random_scalar_source_prior(object, key)
+  if(is.null(source_prior)){
     return(NULL)
-  }
-  prior_list <- attr(object, "prior_list", exact = TRUE)
-  source_prior <- if(nzchar(key$source_prior) &&
-                     key$source_prior %in% names(prior_list)){
-    prior_list[[key$source_prior]]
-  }else{
-    NULL
-  }
-  if(is.null(source_prior) || !is.prior(source_prior)){
-    return(NULL)
-  }
-  if(.prior_linear_prior_dimension(source_prior) != 1L){
-    # one level of an independent factor prior (e.g., the per-level SDs of an
-    # hcs block) has the prior's own scalar distribution as its marginal
-    columns <- .prior_linear_prior_columns(key$source_prior, source_prior)
-    if(!is.prior.independent(source_prior) ||
-       !key$source_parameter %in% columns){
-      return(NULL)
-    }
-    source_prior <- prior(
-      distribution = source_prior$distribution,
-      parameters   = source_prior$parameters,
-      truncation   = source_prior$truncation
-    )
   }
   transform <- .bt_parameter_transform_from_quantity(object, quantity)
   .bt_parameter_prior_density_transformed(
@@ -1324,6 +1362,15 @@ parameter_prior_density.BayesTools_fit <- function(
   )
   prior_list <- attr(object, "prior_list", exact = TRUE)
   source_prior <- prior_list[[allocation$weight_name]]
+  if(identical(quantity$quantity, "var_prop") && identical(allocation$scale, "mean_variance") &&
+     identical(allocation$target, "sd_component")){
+    # Each SD component is the same block scale times sqrt(K * w_i).
+    # The ratio is w_i wherever its denominator is positive. Its density
+    # therefore uses the unchanged Dirichlet law only on that population.
+    if(isTRUE(atoms_only)) return(numeric())
+    return(.bt_component_share_prior_density(allocation, prior_list, quantity$canonical_name,
+      key$index, conditional, n_grid, tail_prob))
+  }
   transform <- .bt_parameter_transform_from_quantity(object, quantity)
   if(is.null(transform)){
     if(!identical(quantity$quantity, "var_prop") ||
@@ -1363,6 +1410,82 @@ parameter_prior_density.BayesTools_fit <- function(
     n_grid = n_grid,
     tail_prob = tail_prob
   )
+}
+
+.bt_component_share_root_prior <- function(allocation, prior_list){
+
+  source <- allocation$source
+  if(identical(source$kind, "prior")) return(source$prior)
+  if(identical(source$shape, "scalar")) prior_list[[source$name]]
+}
+
+.bt_component_share_prior_density <- function(allocation, priors, label, index, conditional, n_grid, tail_prob){
+
+  refuse <- function(detail){
+    .bt_formula_density_stop(paste0("Prior density for '", label, "' is unavailable: ", detail, "."),
+      target = label, reason = "positive_block_variance_prior_unavailable", detail = detail)
+  }
+  root <- .bt_component_share_root_prior(allocation, priors)
+  parent_gates <- unlist(lapply(allocation$parent_factors, `[[`, "inclusion_name"), use.names = FALSE)
+  for(gate in parent_gates){
+    owner <- Filter(function(p) identical(attr(p, "random_allocation_indicator", exact = TRUE), gate), priors)
+    possible <- if(length(owner) == 1L) .bt_component_share_positive_source(owner[[1L]], FALSE) else NA
+    if(is.na(possible)) refuse(paste0("the prior opening probability of parent gate '", gate, "' is unknown"))
+    if(!possible) refuse(paste0("parent gate '", gate, "' has zero prior probability of opening"))
+  }
+  group <- if(is.prior.mixture(root)) attr(root, "components", exact = TRUE)
+  has_event <- length(group) > 0L && all(group %in% c("null", "alternative")) && any(group == "alternative")
+  if(!isTRUE(allocation$source$positive)){
+    positive <- .bt_component_share_positive_source(root, conditional && has_event)
+    if(is.na(positive)) refuse("a positive block variance independent of the component weights cannot be certified from its declared scale prior")
+    if(!positive) refuse("the block has zero prior probability of positive variance in the requested population")
+  }else if(conditional && has_event){
+    if(!isTRUE(.bt_component_share_positive_source(root, TRUE))){
+      refuse("positive prior probability of the scale's inclusion event cannot be certified")
+    }
+  }
+  for(factor in allocation$parent_factors){
+    if(!is.null(factor$weight_name)){
+      alpha <- priors[[factor$weight_name]]$parameters$alpha
+      if(!is.numeric(alpha) || !length(alpha) || any(!is.finite(alpha) | alpha <= 0)){
+        refuse("the parent allocation weights do not declare a numeric positive Dirichlet law")
+      }
+    }
+  }
+  beta <- .bt_parameter_prior_density_simplex_marginal(priors[[allocation$weight_name]], index)
+  if(is.null(beta)) refuse("the within-block allocation does not declare a numeric Dirichlet marginal")
+  .bt_parameter_prior_density_scalar(beta, n_grid, tail_prob)
+}
+
+# Positivity of the definition event suffices. Its probability cancels
+# exactly; avoid multiplying tiny component and gate probabilities together.
+.bt_component_share_positive_source <- function(prior, conditional){
+
+  if(!is.prior(prior)) return(NA)
+  if(is.prior.mixture(prior)){
+    if(is.prior.spike_and_slab(prior)){
+      inclusion <- .get_spike_and_slab_inclusion(prior)
+      if(.bt_prior_has_expression(inclusion)) return(NA)
+      # For a nonnegative spike-and-slab SD, only its included slab can
+      # contribute to a positive scale, however small its inclusion odds.
+      active <- .bt_component_share_positive_source(inclusion, FALSE)
+      if(!isTRUE(active)) return(active)
+      return(.bt_component_share_positive_source(.get_spike_and_slab_variable(prior), FALSE))
+    }
+    weights <- attr(prior, "prior_weights", exact = TRUE)
+    if(!is.numeric(weights) || length(weights) != length(prior) || any(!is.finite(weights))) return(NA)
+    active <- weights > 0
+    if(conditional) active <- active & attr(prior, "components", exact = TRUE) == "alternative"
+    possible <- vapply(prior[active], .bt_component_share_positive_source, logical(1), conditional = FALSE)
+    if(anyNA(possible)) return(NA)
+    return(any(possible))
+  }
+  if(!is.prior.simple(prior) || is.prior.factor(prior) || .bt_prior_has_expression(prior) ||
+     any(vapply(prior$truncation, is.expression, logical(1)))) return(NA)
+  if(is.prior.point(prior)) return(prior$parameters$location > 0)
+  if(identical(prior$distribution, "bernoulli")) return(ccdf(prior, 0) > 0)
+  if(is.prior.discrete(prior) || prior$truncation$lower < 0) return(NA)
+  prior$truncation$upper > 0
 }
 
 # The most free inclusion gates whose 2^k states an enumeration expands. Above
@@ -1418,7 +1541,7 @@ parameter_prior_density.BayesTools_fit <- function(
 
 .bt_parameter_prior_density_inclusion_probability <- function(prior_object){
 
-  if(is.null(prior_object) || !is.prior(prior_object)){
+  if(is.null(prior_object) || !is.prior(prior_object) || .is_prior_expression(prior_object)){
     return(NA_real_)
   }
   probability <- mean(prior_object)
@@ -2686,12 +2809,14 @@ parameter_transform_jacobian <- function(values, transform){
   out
 }
 
-.bt_parameter_catalog_new <- function(quantities, aliases){
+.bt_parameter_catalog_new <- function(quantities, aliases, relationships = .bt_empty_relationships()){
 
   out <- list(
     schema_version = .bt_parameter_map_version,
+    predictor_scale = "original",
     quantities = quantities,
-    aliases = aliases
+    aliases = aliases,
+    relationships = relationships
   )
   class(out) <- c("BayesTools_parameter_catalog", "list")
   .bt_validate_parameter_catalog(out)
@@ -3304,7 +3429,12 @@ parameter_transform_jacobian <- function(values, transform){
       values <- unique(c(
         quantity$canonical_name,
         quantity$display_label,
-        quantity$term,
+        if(!identical(quantity$owner_type, "r2_budget") || identical(quantity$quantity, "coefficient")){
+          quantity$term
+        },
+        if(identical(quantity$owner_type, "r2_budget") && identical(quantity$quantity, "term_inclusion")){
+          paste0(quantity$extraction_key[[1L]]$total, "_gate[", quantity$term, "]")
+        },
         if(nzchar(quantity$term) && nzchar(quantity$component) &&
            .bt_parameter_catalog_is_factor_quantity(quantity)){
           .bt_parameter_catalog_level_alias(
@@ -3662,6 +3792,17 @@ parameter_transform_jacobian <- function(values, transform){
   ))
 }
 
+# Select the declared primary simplex or its complete Gamma representation.
+.bt_parameter_catalog_allocation_weights <- function(allocation, prior_list, monitored){
+  nodes <- unique(c(allocation$weight_name,
+    unlist(lapply(allocation$parent_factors, `[[`, "weight_name"), use.names = FALSE)))
+  stats::setNames(lapply(nodes, function(node){
+    suffix <- paste0("[", seq_len(prior_list[[node]]$parameters$K), "]")
+    primary <- paste0(node, suffix)
+    if(all(primary %in% monitored)) primary else paste0(.JAGS_prior_dirichlet_eta_name(node), suffix)
+  }), nodes)
+}
+
 .bt_parameter_catalog_allocation_scale_names <- function(allocation){
 
   if(is.null(allocation) || !is.list(allocation$source) ||
@@ -3864,7 +4005,7 @@ parameter_transform_jacobian <- function(values, transform){
       ),
       metadata[names(metadata) %in% c(
         "prior_name", "allocation_label", "parent_allocation", "index",
-        "unit_dimension"
+        "unit_dimension", "standard_quantity", "observed_sd_scale"
       )]
     )
     label_parts <- .bt_label_parts(
@@ -4065,6 +4206,29 @@ parameter_transform_jacobian <- function(values, transform){
       c(allocation$weight_name, allocation_gate_names)
     )
     out$suppress <<- unique(c(out$suppress, dependencies))
+    component_shares <- identical(allocation_type$summary, "var_mult")
+    missing_weight_sources <- FALSE
+    weight_metadata <- metadata
+    if(component_shares){
+      weight_metadata$standard_quantity <- random_allocation_standard_quantity(allocation, random_term)
+      source <- allocation$source
+      required <- unique(c(allocation_gate_names, if(!isTRUE(source$positive)) source$name))
+      monitored <- coordinates$coordinate_name[coordinates$monitor_status != "unavailable"]
+      bases <- .bt_parameter_catalog_allocation_weights(allocation, prior_list, monitored)
+      required <- c(required, unlist(bases, use.names = FALSE))
+      local <- bases[[allocation$weight_name]]
+      missing_weight_sources <- !all(local %in% monitored)
+      if(!all(.bt_parameter_coordinates_base(local) == allocation$weight_name)){
+        dependencies <- .bt_parameter_catalog_coordinates(coordinates, c(local, allocation_gate_names))
+      }
+      share_dependencies <- .bt_parameter_catalog_coordinates(coordinates, required)
+      missing_share_sources <- !all(required %in% monitored) ||
+        (identical(source$shape, "row") && !isTRUE(source$positive))
+      if(isTRUE(source$positive)){
+        optional <- .bt_parameter_catalog_coordinates(coordinates, source$name)
+        share_dependencies <- union(share_dependencies, intersect(optional, monitored))
+      }
+    }
     if(!gate_only) for(i in seq_len(K)){
       raw_name <- .bt_random_effect_summary_name(
         parameter = parameter,
@@ -4077,7 +4241,7 @@ parameter_transform_jacobian <- function(values, transform){
         parameter = parameter,
         evaluator = "allocation",
         dependencies = dependencies,
-        metadata = c(metadata, list(index = i)),
+        metadata = c(weight_metadata, list(index = i)),
         block = block,
         term = allocation$label,
         component = components[i],
@@ -4109,10 +4273,24 @@ parameter_transform_jacobian <- function(values, transform){
         }else{
           allocation$weight_name
         },
-        source_transform = allocation_type$summary
+        source_transform = allocation_type$summary,
+        unavailable = missing_weight_sources
       )
       if(identical(.bt_random_effect_summary_allocation_target(allocation),
                    "sd_component")){
+        if(component_shares){
+          add_definition(
+            raw_name = .bt_random_effect_summary_name(parameter, "var_prop", c(allocation$label, components[i], i)),
+            role = "random_var_prop", parameter = parameter, evaluator = "allocation",
+            dependencies = share_dependencies, metadata = c(weight_metadata, list(index = i)),
+            block = block, term = allocation$label, component = components[i],
+            fitted_scale = "unitless", display_scale = "unitless", owner_type = "variance_allocation",
+            owner_name = allocation_owner, public_owner = allocation_public_owner, quantity = "var_prop",
+            scale_role = scale_role, arguments = components[i], source_type = "identity",
+            source_parameter = allocation$weight_name, source_prior = allocation$weight_name,
+            source_transform = "var_prop", unavailable = missing_share_sources
+          )
+        }
         multiplier_name <- .bt_random_effect_summary_name(
           parameter = parameter,
           type = "sd_mult",
@@ -4124,7 +4302,7 @@ parameter_transform_jacobian <- function(values, transform){
           parameter = parameter,
           evaluator = "allocation",
           dependencies = dependencies,
-          metadata = c(metadata, list(index = K + i)),
+          metadata = c(weight_metadata, list(index = K + i)),
           block = block,
           term = allocation$label,
           component = components[i],
@@ -4139,7 +4317,7 @@ parameter_transform_jacobian <- function(values, transform){
           source_type = "one_to_one_transform",
           source_parameter = allocation$weight_name,
           source_prior = allocation$weight_name,
-          source_transform = "sd_mult"
+          source_transform = "sd_mult", unavailable = missing_weight_sources
         )
       }
     }
@@ -4206,6 +4384,7 @@ parameter_transform_jacobian <- function(values, transform){
         !isTRUE(random_term$sd_binding$true_allocation)
       sd_names <- unique(random_term$sd_parameter_names)
       sd_names <- sd_names[!is.na(sd_names)]
+      missing_allocation_lkj <- FALSE
       if(!external_sd && length(sd_names) > 0L){
         components <- .bt_random_effect_summary_sd_components(
           random_term,
@@ -4239,17 +4418,35 @@ parameter_transform_jacobian <- function(values, transform){
             .bt_parameter_catalog_allocation_names
           ), use.names = FALSE)
         )
+        # Allocated level SDs can also be recovered from separately monitored leaves.
+        allocation <- if(allocation_sd) random_term$sd_binding$allocations[[1L]]
+        component_sd <- identical(allocation$target, "sd_component") &&
+          identical(allocation$scale, "mean_variance") && identical(allocation$source$shape, "scalar")
+        if(component_sd){
+          monitored <- coordinates$coordinate_name[coordinates$monitor_status != "unavailable"]
+          bases <- .bt_parameter_catalog_allocation_weights(allocation, prior_list, monitored)
+          required <- c(allocation$source$name, .bt_random_effect_summary_allocation_gate_names(allocation),
+                        unlist(bases, use.names = FALSE))
+          allocation_source_missing <- !all(required %in% monitored)
+          allocation_dependencies <- intersect(monitored, required)
+        }
         correlation_source_dependencies <-
           .bt_parameter_catalog_random_correlation_sources(
             coordinates,
             random_term
           )
+        if(component_sd && identical(random_term$correlation$type, "lkj")){
+          L <- .bt_random_effect_cholesky_names(random_term, random_term$n_columns)
+          primitives <- .bt_random_effect_lkj_primitive_names(random_term, random_term$n_columns)
+          missing_allocation_lkj <- !all(primitives %in% monitored) &&
+            !all(L[lower.tri(L, diag = TRUE)] %in% monitored)
+        }
         # An SD of a scaled block is classified from its own persisted
         # covariance transformation, not from the coordinates the block
         # evaluator reads: it is a one-to-one transform of its coordinate when
         # it is a pure rescaling of it (see .random_sd_original_scale_laws()),
         # and a composite otherwise.
-        rescaling <- if(!direct_sd && !allocation_sd){
+        rescaling <- if(!direct_sd && (!allocation_sd || (component_sd && allocation_source_missing))){
           .random_sd_original_scale_laws(
             parameter_scale = formula_scale[[parameter]],
             prefix = parameter,
@@ -4299,7 +4496,26 @@ parameter_transform_jacobian <- function(values, transform){
             coordinates,
             sd_names[i]
           )
-          rescaled <- length(source_coordinate) == 1L &&
+          sd_metadata <- c(term_metadata, list(index = i), unit_metadata)
+          unavailable <- allocation_source_missing
+          if(component_sd && allocation_source_missing){
+            if(sd_names[i] %in% monitored && (direct_sd || sd_names[i] %in% names(rescaling))){
+              dependencies <- sd_names[i]
+              sd_metadata$observed_sd_scale <- if(direct_sd) 1 else unname(rescaling[[sd_names[i]]])
+              unavailable <- FALSE
+            }else if(all(sd_names %in% monitored)){
+              dependencies <- unique(c(sd_names, correlation_source_dependencies))
+              unavailable <- FALSE
+              if(.bt_random_effect_summary_requires_correlation(random_term)){
+                if(identical(random_term$correlation$type, "lkj")){
+                  unavailable <- missing_allocation_lkj
+                }else{
+                  unavailable <- !length(correlation_source_dependencies)
+                }
+              }
+            }
+          }
+          rescaled <- !allocation_sd && length(source_coordinate) == 1L &&
             sd_names[i] %in% names(rescaling)
           source_type <- if(direct_source){
             "identity"
@@ -4336,7 +4552,7 @@ parameter_transform_jacobian <- function(values, transform){
             parameter = parameter,
             evaluator = "sd",
             dependencies = dependencies,
-            metadata = c(term_metadata, list(index = i), unit_metadata),
+            metadata = sd_metadata,
             block = block,
             term = block,
             component = components[i],
@@ -4353,7 +4569,7 @@ parameter_transform_jacobian <- function(values, transform){
             source_scale = source_scale,
             allocation_derived = allocation_derived,
             status_source = status_source,
-            unavailable = allocation_source_missing
+            unavailable = unavailable
           )
           var_name <- .bt_random_effect_summary_name(
             parameter = parameter,
@@ -4366,7 +4582,7 @@ parameter_transform_jacobian <- function(values, transform){
             parameter = parameter,
             evaluator = "sd_variance",
             dependencies = dependencies,
-            metadata = c(term_metadata, list(index = i), unit_metadata),
+            metadata = sd_metadata,
             block = block,
             term = block,
             component = components[i],
@@ -4405,7 +4621,7 @@ parameter_transform_jacobian <- function(values, transform){
             },
             allocation_derived = allocation_derived,
             status_source = status_source,
-            unavailable = allocation_source_missing
+            unavailable = unavailable
           )
         }
       }
@@ -4585,6 +4801,7 @@ parameter_transform_jacobian <- function(values, transform){
             parameter = parameter,
             evaluator = "correlation",
             dependencies = correlation_dependencies,
+            unavailable = missing_allocation_lkj,
             metadata = c(
               term_metadata,
               list(index = i),
@@ -4732,9 +4949,11 @@ parameter_transform_jacobian <- function(values, transform){
   )
   quantities <- rbind(
     base, factor_map$quantities, random_map$derived,
-    .bt_ordered_share_quantities(coordinates, prior_list)
+    .bt_ordered_share_quantities(coordinates, prior_list),
+    .bt_R2_share_quantities(coordinates, prior_list)
   )
   rownames(quantities) <- NULL
+  quantities <- .bt_R2_register_catalog_owners(quantities, prior_list)
   quantities <- .bt_parameter_catalog_add_support(
     quantities     = quantities,
     prior_list     = prior_list,
@@ -4747,7 +4966,8 @@ parameter_transform_jacobian <- function(values, transform){
     formula_scale = formula_scale,
     legacy_parts = .bt_ordered_legacy_label_parts(prior_list)
   )
-  .bt_parameter_catalog_new(quantities, aliases)
+  .bt_parameter_catalog_new(quantities, aliases,
+    .bt_build_parameter_relationships(quantities, formula_design, prior_list, formula_scale))
 }
 
 # Exact support and definedness of the catalog quantities, declared when the
@@ -4824,6 +5044,15 @@ parameter_transform_jacobian <- function(values, transform){
     return(.posterior_support_point(quantity$fixed_value, source = "catalog"))
   }
   key <- quantity$extraction_key[[1L]]
+  # the supports of the quantities of R-squared budgets are structural (no
+  # configuration of a gated budget is enumerated)
+  R2_support <- .bt_R2_quantity_support(object, key)
+  if(!is.null(R2_support)){
+    return(R2_support)
+  }
+  if(identical(key$type, "R2_share")){
+    return(.posterior_support_new(c(0, 1), source = "catalog", type = "interval"))
+  }
   if(identical(key$type, "ordered_allocation") || identical(key$type, "coordinate")){
     ordered <- .bt_ordered_quantity_support(object, key)
     if(!is.null(ordered)){
@@ -5272,6 +5501,15 @@ parameter_transform_jacobian <- function(values, transform){
 .bt_parameter_catalog_quantity_definedness <- function(object, quantity){
 
   key <- quantity$extraction_key[[1L]]
+  # the share of a gated term is undefined where the term is closed
+  if(identical(key$type, "R2_share")){
+    prior <- attr(object, "prior_list", exact = TRUE)[[key$term]]
+    if(.bt_R2_term_is_gated(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
+       .bt_R2_term_can_close(prior)){
+      return("term_included")
+    }
+    return("always")
+  }
   if(!identical(key$type, "random_summary")){
     return("always")
   }
@@ -5286,6 +5524,7 @@ parameter_transform_jacobian <- function(values, transform){
       NULL
     }
     allocation <- .bt_parameter_catalog_find_allocation(object, key, random_term)
+    if(identical(quantity$scale_role, "common")) return("positive_block_variance")
     if(!is.null(allocation) &&
        identical(.bt_random_effect_allocation_scale_metadata(
          allocation,
@@ -5313,6 +5552,12 @@ parameter_transform_jacobian <- function(values, transform){
         all(is.finite(key$weights)) &&
         length(key$weights) == length(key$dependencies)
     )
+  }
+  if(identical(key$type, "R2_share")){
+    return(.bt_parameter_catalog_valid_R2_share_key(key))
+  }
+  if(identical(key$type, "R2_open")){
+    return(.bt_parameter_catalog_valid_R2_open_key(key))
   }
   if(identical(key$type, "ordered_allocation")){
     return(
@@ -5541,14 +5786,26 @@ parameter_transform_jacobian <- function(values, transform){
 
 .bt_validate_parameter_catalog <- function(catalog){
 
+  if(is.list(catalog) && !is.null(catalog[["schema_version"]])){
+    .bt_check_parameter_map_version(catalog[["schema_version"]], derived = TRUE)
+  }
+  if(inherits(catalog, "BayesTools_parameter_catalog") && is.list(catalog) &&
+     is.null(catalog[["predictor_scale"]])){
+    .bt_parameter_selection_stop(paste0(
+      "The catalog does not record its predictor scale. Rebuild it with 'parameter_catalog(fit)' ",
+      "or 'parameter_catalog(fit, transform_scaled = FALSE)' and resolve the parameter again."
+    ))
+  }
   valid <- inherits(catalog, "BayesTools_parameter_catalog") &&
     is.list(catalog) &&
-    identical(names(catalog), c("schema_version", "quantities", "aliases")) &&
+    identical(names(catalog), c("schema_version", "predictor_scale", "quantities", "aliases", "relationships")) &&
+    (identical(catalog$predictor_scale, "original") || identical(catalog$predictor_scale, "fitted")) &&
     identical(catalog$schema_version, .bt_parameter_map_version)
   if(!valid){
     .bt_stop_refit_required("Parameter catalog metadata are missing or unsupported. Refit or rebuild the catalog with this version of BayesTools.")
   }
   .bt_validate_parameter_catalog_tables(catalog$quantities, catalog$aliases)
+  .bt_validate_relationships(catalog$relationships, catalog$quantities)
   invisible(TRUE)
 }
 
@@ -5786,17 +6043,22 @@ parameter_transform_jacobian <- function(values, transform){
 
 .bt_validate_parameter_selection <- function(selection, catalog = NULL){
 
+  if(is.list(selection) && !is.null(selection[["parameter_map_version"]])){
+    .bt_check_parameter_map_version(selection[["parameter_map_version"]], derived = TRUE)
+  }
   valid <- inherits(selection, "BayesTools_parameter_selection") &&
     is.list(selection) &&
     identical(
       names(selection),
-      c("schema_version", "parameter_map_version", "quantity_id",
+      c("schema_version", "parameter_map_version", "predictor_scale", "quantity_id",
         "quantities")
     ) &&
     identical(selection$schema_version, .bt_parameter_selection_version) &&
+    (identical(selection$predictor_scale, "original") || identical(selection$predictor_scale, "fitted")) &&
     identical(selection$parameter_map_version,
               .bt_parameter_map_version) &&
     is.character(selection$quantity_id) &&
+    is.data.frame(selection$quantities) &&
     length(selection$quantity_id) == nrow(selection$quantities)
   if(!valid){
     .bt_parameter_selection_stop("Parameter selection metadata are missing or unsupported. Resolve the parameter again with this version of BayesTools.")
@@ -5817,7 +6079,7 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(!is.null(catalog)){
     expected <- match(selection$quantity_id, catalog$quantities$quantity_id)
-    if(anyNA(expected)){
+    if(!identical(selection$predictor_scale, catalog$predictor_scale) || anyNA(expected)){
       .bt_parameter_selection_stop("The parameter selection does not belong to this fitted catalog. Resolve the parameter again from this catalog.")
     }
     catalog_rows <- catalog$quantities[expected, , drop = FALSE]
@@ -5835,6 +6097,23 @@ parameter_transform_jacobian <- function(values, transform){
     parameters = dependencies,
     include_internal = TRUE
   )
+}
+
+.bt_variance_share_dependencies <- function(fit, source, dependencies, model_samples = NULL){
+
+  if(isTRUE(source$positive)){
+    # Validate before projecting onto required columns. A replay may omit a
+    # recorded source or include rows not present in the original fitted map.
+    if(is.null(model_samples)){
+      for(chain in coda::as.mcmc.list(fit)) .bt_check_positive_share_draws(source, as.matrix(chain))
+    }else if(is.matrix(model_samples) && is.numeric(model_samples)){
+      .bt_check_positive_share_draws(source, model_samples)
+    }
+    optional <- if(identical(source$shape, "row")) .bt_parameter_coordinates_base(dependencies) else dependencies
+    dependencies <- dependencies[optional != source$name]
+  }
+  if(is.null(model_samples)) .bt_parameter_draw_dependencies(fit, dependencies) else
+    .bt_parameter_draw_supplied_dependencies(model_samples, dependencies)
 }
 
 .bt_parameter_draw_supplied_dependencies <- function(model_samples,
@@ -5982,6 +6261,16 @@ parameter_transform_jacobian <- function(values, transform){
     }
     return(if(identical(evaluator, "allocation_var")) values^2 else values)
   }else if(evaluator %in% c("sd", "sd_variance")){
+    if(!is.null(key$observed_sd_scale)){
+      leaf <- unique(random_term$sd_parameter_names)[[key$index]]
+      if(!identical(key$dependencies, leaf) || !is.numeric(key$observed_sd_scale) ||
+         length(key$observed_sd_scale) != 1L || !is.finite(key$observed_sd_scale) || key$observed_sd_scale <= 0){
+        .bt_stop_refit_required("The selected SD has an invalid monitored-coordinate declaration. Rebuild the parameter map from the fitted model.")
+      }
+      values <- model_samples[, leaf]
+      if(transform_scaled) values <- values * key$observed_sd_scale
+      return(if(identical(evaluator, "sd_variance")) values^2 else values)
+    }
     summary <- .bt_random_effect_summary_sd_samples(
       random_term = random_term,
       model_samples = model_samples,
@@ -6059,6 +6348,9 @@ parameter_transform_jacobian <- function(values, transform){
       key,
       random_term
     )
+    if(identical(key$source_transform, "var_prop") && identical(allocation$scale, "mean_variance")){
+      return(.bt_random_allocation_variance_shares(allocation, model_samples, prior_list)[, key$index])
+    }
     summary <- .bt_random_effect_summary_allocation_samples(
       allocation = allocation,
       random_term = random_term,

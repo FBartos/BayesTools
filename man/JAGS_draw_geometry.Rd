@@ -5,8 +5,10 @@
 \alias{JAGS_draw_geometry_schema}
 \alias{JAGS_materialize_draws}
 \alias{JAGS_with_draws}
-\alias{as.mcmc.list.BayesTools_draws_view}
-\alias{as.mcmc.BayesTools_draws_view}
+\alias{as.mcmc.list.BayesTools_fit}
+\alias{as.mcmc.BayesTools_fit}
+\alias{print.BayesTools_fit}
+\alias{summary.BayesTools_fit}
 \alias{print.BayesTools_draws_view}
 \title{JAGS draw geometry and deterministic materialization}
 \usage{
@@ -18,9 +20,13 @@ JAGS_materialize_draws(fit, parameters = NULL, include_internal = FALSE)
 
 JAGS_with_draws(fit, draws)
 
-\method{as.mcmc.list}{BayesTools_draws_view}(x, ...)
+\method{as.mcmc.list}{BayesTools_fit}(x, vars = NA, ...)
 
-\method{as.mcmc}{BayesTools_draws_view}(x, ...)
+\method{as.mcmc}{BayesTools_fit}(x, vars = NA, ...)
+
+\method{print}{BayesTools_fit}(x, ...)
+
+\method{summary}{BayesTools_fit}(object, ...)
 
 \method{print}{BayesTools_draws_view}(x, ...)
 }
@@ -34,9 +40,24 @@ JAGS_with_draws(fit, draws)
 
 \item{draws}{replacement draws coercible to a \code{coda::mcmc.list}.}
 
-\item{x}{a derived-draw view.}
+\item{x}{a fitted model or a derived-draw view.}
 
-\item{...}{additional arguments.}
+\item{vars}{optional selection of the monitored variables returned by
+\code{coda::as.mcmc.list()} and \code{coda::as.mcmc()}: \code{NA} (default), \code{NULL} or
+an empty vector for all of them, a logical vector with one element per
+variable (missing values count as \code{FALSE}, with a warning), or a
+character vector. A character element selects every variable name that
+contains it, where a leading \code{^} anchors it at the start and a trailing
+\code{$} at the end of the name, and index ranges such as \code{"beta[1:3]"}
+expand to their indices; a quoted element (\code{"'beta'"}) selects only the
+variable of that exact name or the elements of that vector. An element
+that matches no variable and a selection without any variable are errors.}
+
+\item{...}{arguments passed to \code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}} by \code{summary()};
+the coda methods ignore them (such as \code{add.mutate} of fits made with
+runjags).}
+
+\item{object}{a fitted model or a derived-draw view to summarize.}
 }
 \value{
 \code{JAGS_draw_geometry()} returns a \code{BayesTools_draw_geometry} list.
@@ -47,8 +68,14 @@ zero-column list when the fit has no public coordinate.
 }
 \description{
 \code{JAGS_draw_geometry()} returns the retained iteration and chain geometry
-stored from the actual chains returned by JAGS. Geometry is independent of
-which coordinates are public.
+of the fitted chains. Its iterations are BayesTools iteration indices: the
+first retained draw of \code{\link[=JAGS_fit]{JAGS_fit()}} is iteration
+\code{(adapt + burnin) * thin + 1}, where \code{burnin} is the burn-in that ran
+(the requested burn-in and any that the readiness check added) and the
+requested adaptation counts also when JAGS runs no adaptation iterations
+(a model without an adaptive sampler), so the indices can differ from the
+iteration counter of JAGS; extensions continue them. Geometry is
+independent of which coordinates are public.
 
 \code{JAGS_materialize_draws()} reconstructs requested coordinates from the
 fitted parameter map. Sampled coordinates are selected from the fitted

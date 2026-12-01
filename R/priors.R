@@ -10,6 +10,9 @@
 #'   \code{location} parameter.}
 #'   \item{\code{"normal"}}{for a normal distribution characterized
 #'   by a \code{mean} and \code{sd} parameters.}
+#'   \item{\code{"laplace"}}{for a double exponential distribution with
+#'   \code{location} and positive \code{scale}. Its standard deviation is
+#'   \code{sqrt(2) * scale}.}
 #'   \item{\code{"lognormal"}}{for a lognormal distribution characterized
 #'   by a \code{meanlog} and \code{sdlog} parameters.}
 #'   \item{\code{"cauchy"}}{for a Cauchy distribution characterized
@@ -64,7 +67,11 @@
 #' The value is passed into the model fitting function, which creates models
 #' corresponding to all combinations of prior distributions for each of
 #' the model parameters and sets the model priors odds to the product
-#' of its prior distributions.
+#' of its prior distributions. A \code{prior_mixture()} whose weights
+#' cannot be normalized in double precision (their sum overflows or is below
+#' \code{.Machine$double.xmin}) is refused when it is sampled or fitted;
+#' rescaling all of its weights by a common factor that makes their sum
+#' representable keeps the odds.
 #'
 #' @details Moment and inverse-moment priors are symmetric nonlocal priors
 #' with zero density at \code{location}. The \code{mode} parameter is the
@@ -144,6 +151,8 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 
   if(distribution %in% c("norm", "normal")){
     distribution <- "normal"
+  }else if(distribution %in% c("laplace", "doubleexponential")){
+    distribution <- "laplace"
   }else if(distribution %in% c("lnorm", "lognormal")){
     distribution <- "lognormal"
   }else if(distribution %in% c("t", "student", "studentt")){
@@ -220,6 +229,10 @@ prior_none <- function(prior_weights = 1){
 #'
 #' @return \code{prior_PET} and \code{prior_PEESE} return an object of class 'prior'.
 #'
+#' @param truncation list with two elements, \code{lower} and
+#' \code{upper}, that define the lower and upper truncation of the
+#' distribution. Defaults to \code{list(lower = 0, upper = Inf)}.
+#' The truncation is automatically set to the bounds of the support.
 #' @inheritParams prior
 #' @export prior_PET
 #' @export prior_PEESE
@@ -418,7 +431,7 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
 #' sampled parameters: the total effect, labelled \code{f{total}}, and, for
 #' random allocations, the allocation share of each increment, labelled by the
 #' level the increment reaches, \code{f[share: mid]} (see
-#' [runjags_estimates_table()], [ensemble_estimates_table()], and
+#' [JAGS_estimates_table()], [ensemble_estimates_table()], and
 #' [parameter_labels()] for the labels of terms with several slices or
 #' predictors). The total (one per slice) and each share of a random
 #' allocation are quantities of the parameter catalog ([parameter_catalog()]),
@@ -629,7 +642,24 @@ prior_spike_and_slab <- function(prior_parameter,
 #' should be considered as a null distribution. Defaults to \code{rep(FALSE, length(prior_list))}.
 #' @param components a character vector indicating which of the prior distributions
 #' belong to the same mixture component (this is an alternative specification to the \code{is_null} argument).
-#' Defaults to \code{NULL} (i.e., \code{is_null} is used.
+#' Defaults to \code{NULL} (i.e., \code{is_null} is used).
+#'
+#' @details A mixture of publication-bias priors (PET, PEESE, weight function,
+#' p-hacking, composed bias, or none priors) must be named \code{bias} in the
+#' prior list of [JAGS_fit()] and [JAGS_add_priors()].
+#'
+#' The \code{prior_weights} of the components are their prior odds,
+#' and any positive finite weights construct a mixture. Weights that cannot be
+#' normalized in double precision (their sum, accumulated in double precision,
+#' overflows or is below \code{.Machine$double.xmin}) are refused when a
+#' component is drawn from them: when the mixture is sampled (\code{rng()},
+#' initial values, prior draws) or fitted (its JAGS prior). The error has class
+#' \code{BayesTools_mixture_weights_unnormalizable}, which inherits
+#' \code{BayesTools_prior_input}, and the fields \code{prior_weights} and
+#' \code{total} (their sum in double precision). Rescaling all weights by a
+#' common factor that makes their sum representable keeps the odds. A
+#' component whose prior probability underflows to zero is never drawn from
+#' the prior, and a mixture with a single component is never refused.
 #'
 #' @return A prior object of class \code{prior.mixture} (with the classes of a
 #' factor, ordered or simple mixture where the components have them) that

@@ -81,17 +81,17 @@ test_that("bridge callbacks reject undefined priors and retain zero density outs
   )
 })
 
-test_that("bridge chain metadata preserves runjags conversion errors", {
+test_that("bridge chain metadata preserves owned fit conversion errors", {
 
   testthat::local_mocked_bindings(
-    as.mcmc.list = function(...) stop("Malformed runjags chains.", call. = FALSE),
+    as.mcmc.list = function(...) stop("Malformed fit chains.", call. = FALSE),
     .package = "coda"
   )
   expect_error(
     BayesTools:::.bt_JAGS_bridge_chain_metadata(
-      structure(list(), class = "runjags"), matrix(1, nrow = 2)
+      structure(list(), class = "BayesTools_fit"), matrix(1, nrow = 2)
     ),
-    "Malformed runjags chains.", fixed = TRUE
+    "Malformed fit chains.", fixed = TRUE
   )
 })
 
@@ -288,6 +288,35 @@ test_that("JAGS_bridgesampling drives the real upstream sampler on multiple chai
   expect_true(is.finite(explicit[["repetitions"]][["mcse"]]))
   expect_lt(abs(explicit[["logml"]]), 4 * explicit[["repetitions"]][["mcse"]])
   expect_identical(explicit[["diagnostics"]][["chains"]][["count"]], 3L)
+
+  # A fit of the runjags package (documented input of 0.4.0) is read through
+  # the chains it stores in 'mcmc', without runjags: the result is that of the
+  # chains themselves.
+  runjags_arguments <- arguments
+  runjags_arguments[["fit"]] <- structure(list(mcmc = posterior, burnin = 1000, sample = 400), class = "runjags")
+  from_runjags <- do.call(JAGS_bridgesampling, runjags_arguments)
+  expect_identical(from_runjags[["logml"]], result[["logml"]])
+  expect_identical(from_runjags[["diagnostics"]][["chains"]], result[["diagnostics"]][["chains"]])
+  # the fit itself stays the source of the priors it declares
+  declared <- runjags_arguments
+  attr(declared[["fit"]], "prior_list") <- arguments[["prior_list"]]
+  declared[["prior_list"]] <- NULL
+  expect_identical(do.call(JAGS_bridgesampling, declared)[["logml"]], result[["logml"]])
+  # only runjags can add the variables of a stored 'mutate' function
+  runjags_arguments[["fit"]] <- structure(
+    list(mcmc = posterior, summary.pars = list(mutate = function(x) x)), class = "runjags")
+  expect_error(
+    do.call(JAGS_bridgesampling, runjags_arguments),
+    paste0("The 'runjags' fit stores a 'mutate' function, whose variables only runjags can add. ",
+           "Pass its draws, 'coda::as.mcmc.list(fit)' with runjags loaded, instead of the fit, ",
+           "and priors declared on the fit as 'prior_list'."),
+    fixed = TRUE
+  )
+  runjags_arguments[["fit"]] <- structure(list(), class = "runjags")
+  expect_error(
+    do.call(JAGS_bridgesampling, runjags_arguments),
+    "The 'runjags' fit stores no posterior draws in its 'mcmc' element.", fixed = TRUE
+  )
 })
 
 test_that("JAGS_bridgesampling restores the caller's random-number state on the sampler route", {
@@ -667,8 +696,7 @@ test_that("a bridge target without any declared parameter is refused, not evalua
 
   constant <- function(parameters, data) -2.5
   raw <- coda::as.mcmc(matrix(0, nrow = 20, ncol = 1, dimnames = list(NULL, "mu")))
-  fit <- raw
-  class(fit) <- c("mcmc", "BayesTools_fit")
+  fit <- test_fit_from_chains(raw)
   attr(fit, "prior_list") <- list(mu = prior("point", list(0)))
   fit <- attach_test_parameter_map(fit)
 
@@ -695,8 +723,7 @@ test_that("supplied non-formula priors must match the priors stored in the fit",
 
   set.seed(16)
   draws <- cbind(mu = abs(stats::rnorm(400)), sigma = stats::rgamma(400, 2, 2))
-  fit <- coda::as.mcmc(draws)
-  class(fit) <- c("mcmc", "BayesTools_fit")
+  fit <- test_fit_from_chains(coda::as.mcmc(draws))
   attr(fit, "prior_list") <- list(
     mu    = prior("normal", list(0, 1), list(0, Inf)),
     sigma = prior("gamma", list(2, 2))
@@ -743,7 +770,7 @@ test_that("BayesTools fits require the parameter map for bridge replay", {
     ncol = 1,
     dimnames = list(NULL, "mu")
   ))
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- test_fit_from_chains(fit)
 
   expect_error(
     JAGS_bridgesampling(
@@ -867,10 +894,9 @@ test_that("global log-posterior callbacks survive a PSOCK round trip", {
 
 test_that("JAGS_bridgesampling reports the original error of a failed fit", {
 
-  skip_if_not_installed("runjags")
   testthat::local_mocked_bindings(
-    run.jags = function(...) stop("Compilation error on line 1: unknown variable tau"),
-    .package = "runjags"
+    .bt_rjags_fit = function(...) stop("Compilation error on line 1: unknown variable tau"),
+    .package = "BayesTools"
   )
   testthat::local_mocked_bindings(
     .JAGS_require_packages = function(...) invisible(NULL),
@@ -899,7 +925,7 @@ test_that("JAGS_bridgesampling reports the original error of a failed fit", {
     seed = 1
   )
   expect_s3_class(failed, "error")
-  expect_s3_class(failed, "BayesTools_fit")
+  expect_false(inherits(failed, "BayesTools_fit"))
 
   expect_error(
     JAGS_bridgesampling(

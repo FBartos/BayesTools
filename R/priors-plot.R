@@ -116,6 +116,23 @@ plot.prior <- function(x, plot_type = "base",
   # ordered and simplex priors select several figures, others a single one
   check_int(show_figures, "show_figures", check_length = if(is.prior.ordered(x) || is.prior.simplex(x)) 0 else 1, allow_NULL = TRUE)
 
+  # the total of a gated R-squared budget: its prior law (atom at zero)
+  if(is.prior.R2_budget(x)){
+    return(plot(.bt_R2_core_total_law(x), plot_type = plot_type, x_seq = x_seq, xlim = xlim,
+                x_range_quant = x_range_quant, n_points = n_points, n_samples = n_samples,
+                force_samples = force_samples, transformation = transformation,
+                transformation_arguments = transformation_arguments, transformation_settings = transformation_settings,
+                show_figures = show_figures, individual = individual, rescale_x = rescale_x, par_name = par_name, ...))
+  }
+  # a term of a gated R-squared budget: its continuous part and the atom at
+  # zero of the closed term
+  if(is.prior.R2(x) && .bt_R2_term_is_gated(x) && !isTRUE(x$gated_slab)){
+    return(plot_prior_list(.bt_R2_gated_plot_components(x), plot_type = plot_type, x_seq = x_seq, xlim = xlim,
+                           x_range_quant = x_range_quant, n_points = n_points,
+                           n_samples = n_samples, force_samples = force_samples, transformation = transformation,
+                           transformation_arguments = transformation_arguments, transformation_settings = transformation_settings,
+                           show_figures = show_figures, individual = individual, rescale_x = rescale_x, par_name = par_name, ...))
+  }
   # spike-and-slab priors are mixtures whose components carry unit weights;
   # plot them with the inclusion probability
   if(is.prior.spike_and_slab(x)){
@@ -578,9 +595,6 @@ plot.prior_linear_density <- function(x, plot_type = "base", n_points = 1000, xl
 
   if(plot_type == "base"){
     .plot.prior_empty(if(mapped) "both" else "simple", dots)
-    if(mapped){
-      .plot_scale_y2_remember(scale_y2, dots[["ylim2"]])
-    }
     do.call(.lines_prior_mixed_measure, c(list(plot_data), dots_layers))
     return(invisible())
   }
@@ -955,10 +969,19 @@ plot.prior_linear_density <- function(x, plot_type = "base", n_points = 1000, xl
                     cex = cex.lab * graphics::par("cex"), col = col.lab,
                     font = graphics::par("font.lab"))
 
+    .plot_scale_y2_remember(scale_y2, ylim2)
     return(invisible(list(scale_y2 = scale_y2)))
   }
 
+  .plot_scale_y2_remember(if(type == "point") 1, if(type == "point") ylim)
   return(invisible())
+}
+# Out-of-bounds handling of the axis scales that keeps the values outside the
+# limits (as scales::oob_keep()), so that lines leaving the plotted range are
+# clipped by the panel rather than removed.
+.bt_oob_keep <- function(x, range = c(0, 1)){
+
+  x
 }
 .ggplot.prior_empty  <- function(type, dots = list(), ...){
 
@@ -982,17 +1005,19 @@ plot.prior_linear_density <- function(x, plot_type = "base", n_points = 1000, xl
 
     plot <- ggplot2::ggplot()
     plot <- plot + ggplot2::ggtitle(main)
-    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = pretty(xlim), limits = range(pretty(xlim)), oob = scales::oob_keep)
-    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = range(pretty(ylim)), oob = scales::oob_keep)
+    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = pretty(xlim), limits = range(pretty(xlim)), oob = .bt_oob_keep)
+    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = range(pretty(ylim)), oob = .bt_oob_keep)
 
     attr(plot, "sec_axis") <- FALSE
+    plot$bt_scale_y2_state <- list(scale_y2 = 1, ylim2 = ylim,
+      usr = c(NA_real_, NA_real_, range(pretty(ylim))))
 
   }else if(type == "simple"){
 
     plot <- ggplot2::ggplot()
     plot <- plot + ggplot2::ggtitle(main)
-    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = pretty(xlim), limits = range(pretty(xlim)), oob = scales::oob_keep)
-    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = range(pretty(ylim)), oob = scales::oob_keep)
+    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = pretty(xlim), limits = range(pretty(xlim)), oob = .bt_oob_keep)
+    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = range(pretty(ylim)), oob = .bt_oob_keep)
 
     attr(plot, "sec_axis") <- FALSE
 
@@ -1000,8 +1025,8 @@ plot.prior_linear_density <- function(x, plot_type = "base", n_points = 1000, xl
 
     plot <- ggplot2::ggplot()
     plot <- plot + ggplot2::ggtitle(main)
-    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = x_at, labels = x_labels, limits = xlim, oob = scales::oob_keep)
-    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = ylim,            oob = scales::oob_keep)
+    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = x_at, labels = x_labels, limits = xlim, oob = .bt_oob_keep)
+    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = ylim,            oob = .bt_oob_keep)
 
     attr(plot, "sec_axis") <- FALSE
 
@@ -1009,8 +1034,8 @@ plot.prior_linear_density <- function(x, plot_type = "base", n_points = 1000, xl
 
     plot <- ggplot2::ggplot()
     plot <- plot + ggplot2::ggtitle(main)
-    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = pretty(xlim), limits = range(pretty(xlim)), oob = scales::oob_keep)
-    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = range(pretty(ylim)), oob = scales::oob_keep)
+    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = pretty(xlim), limits = range(pretty(xlim)), oob = .bt_oob_keep)
+    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = range(pretty(ylim)), oob = .bt_oob_keep)
 
     attr(plot, "sec_axis") <- FALSE
 
@@ -1026,8 +1051,8 @@ plot.prior_linear_density <- function(x, plot_type = "base", n_points = 1000, xl
 
     plot <- ggplot2::ggplot()
     plot <- plot + ggplot2::ggtitle(main)
-    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = pretty(xlim), limits = range(pretty(xlim)), oob = scales::oob_keep)
-    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = range(c(pretty(ylim), pretty(ylim2) * scale_y2)), oob = scales::oob_keep, sec.axis = ggplot2::sec_axis(~ ., name = ylab2, breaks = pretty(ylim2) * scale_y2, labels = pretty(ylim2)))
+    plot <- plot + ggplot2::scale_x_continuous(name = xlab, breaks = pretty(xlim), limits = range(pretty(xlim)), oob = .bt_oob_keep)
+    plot <- plot + ggplot2::scale_y_continuous(name = ylab, breaks = pretty(ylim), limits = range(c(pretty(ylim), pretty(ylim2) * scale_y2)), oob = .bt_oob_keep, sec.axis = ggplot2::sec_axis(~ ., name = ylab2, breaks = pretty(ylim2) * scale_y2, labels = pretty(ylim2)))
 
     attr(plot, "scale_y2") <- scale_y2
     attr(plot, "sec_axis") <- TRUE
@@ -1302,6 +1327,9 @@ ggplot_add.BayesTools_prior_overlay <- function(object, plot, object_name){
   state <- .plot_scale_y2_state_from_ggplot(plot)
   scale_y2 <- object[["scale_y2"]]
   geoms <- object[["geoms"]]
+  if(is.function(geoms)){
+    geoms <- geoms(if(is.null(state)) scale_y2 else state[["scale_y2"]])
+  }
   if(is.null(scale_y2) && !is.null(state) &&
      is.list(object[["point_builders"]]) &&
      length(object[["point_builders"]]) > 0L){
