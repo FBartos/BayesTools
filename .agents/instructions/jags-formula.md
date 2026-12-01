@@ -1515,6 +1515,14 @@ quantities; fitted table rows that differ from original-scale catalog quantities
 must not carry those quantity IDs. Original-scale availability errors and
 induced-term footnotes apply only when transformation is requested.
 
+The compiler applies no `multiply_by` to random-effect priors. A multiplier
+on any prior of `prior_random()` (an SD of any block, term, or structure, a
+correlation, an allocation total, weight, or gate, or a component of a
+mixture, spike-and-slab, or ordered prior) is refused when the formula is
+compiled (`.bt_check_random_prior_multiply_by()`), with the released message
+and class `BayesTools_random_effects_multiply_by`
+(`BayesTools_random_effects_error`, `simpleError`), instead of being ignored.
+
 Keep the parser's two random-effect families separate:
 
 - `id()`, `diag()`, and `us()` / `un()` are random-coefficient formulas. Plain

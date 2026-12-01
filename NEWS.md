@@ -13,6 +13,7 @@
 - Logical predictors coded by a contrast use `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block keeps its two level columns); saved fits keep the coding they recorded
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
+- A `multiply_by` attribute on a random-effect prior is refused instead of ignored for random intercepts, shared SDs, correlations, allocations, and mixture or ordered components
 
 # version 0.5.0
 ### Breaking changes

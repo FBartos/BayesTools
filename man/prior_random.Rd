@@ -290,6 +290,11 @@ and always require \code{sd}.
 Non-point multivariate (vector) SD priors are unsupported; use
 nonnegative scalar SD priors. Deterministic nonnegative point vectors and
 supported independent factor priors retain their usual behavior.
+The random-effect priors cannot be scaled: a \code{"multiply_by"} attribute on
+any prior of \code{prior_random()} (an SD, correlation, or allocation prior, or
+a component of a mixture, spike-and-slab, or ordered prior) stops the
+formula with an error of class \code{BayesTools_random_effects_multiply_by}
+(also \code{BayesTools_random_effects_error} and \code{simpleError}).
 
 For ordinary estimation, use continuous positive SD priors. Use point or
 mixture priors at zero only when a random-effect component is intentionally

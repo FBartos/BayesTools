@@ -229,10 +229,6 @@
     attr(this_prior, "interaction_terms") <- strsplit(model_term, "__xXx__")[[1]]
   }
 
-  if(!is.null(attr(this_prior, "multiply_by"))){
-    stop("'multiply_by' attribute is inadmissible for random effects", call. = FALSE)
-  }
-
   if(identical(model_terms_type[[term_index]], "continuous")){
     .bt_random_effect_check_scalar_sd_prior(this_prior, model_term)
     sd_parameter_names <- rep(paste0(parameter, "_", model_term), length(columns))

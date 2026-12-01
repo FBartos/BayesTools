@@ -516,6 +516,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   check_list(prior_list, "prior_list")
   .JAGS_formula_check_prior_list(prior_list)
   .bt_check_prior_random(prior_random, allow_NULL = TRUE)
+  .bt_check_random_prior_multiply_by(prior_random)
   .bt_check_random_effects_compile(random_effects_compile, allow_NULL = TRUE)
   # formula_scale can be TRUE/FALSE (apply to all continuous predictors) or a named list
   if(!is.null(formula_scale) && !is.logical(formula_scale) && !is.list(formula_scale)){

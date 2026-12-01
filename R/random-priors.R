@@ -48,6 +48,11 @@
 #' Non-point multivariate (vector) SD priors are unsupported; use
 #' nonnegative scalar SD priors. Deterministic nonnegative point vectors and
 #' supported independent factor priors retain their usual behavior.
+#' The random-effect priors cannot be scaled: a `"multiply_by"` attribute on
+#' any prior of `prior_random()` (an SD, correlation, or allocation prior, or
+#' a component of a mixture, spike-and-slab, or ordered prior) stops the
+#' formula with an error of class `BayesTools_random_effects_multiply_by`
+#' (also `BayesTools_random_effects_error` and `simpleError`).
 #'
 #' For ordinary estimation, use continuous positive SD priors. Use point or
 #' mixture priors at zero only when a random-effect component is intentionally
@@ -1149,6 +1154,85 @@ is.prior_random <- function(x){
          call. = FALSE)
   }
   invisible(TRUE)
+}
+
+# A 'multiply_by' attribute scales the coefficients of a fixed-effect formula
+# term. The random-effect compiler applies no multiplier, so a multiplier on
+# any prior of 'prior_random' (SDs of every block, term, and structure,
+# correlations, allocation totals, weights, and gates; also on a component of
+# a mixture, spike-and-slab, or ordered prior) is refused rather than ignored.
+.bt_check_random_prior_multiply_by <- function(prior_random){
+
+  if(is.null(prior_random)){
+    return(invisible(TRUE))
+  }
+  priors <- .bt_random_prior_objects(prior_random)
+  if(any(vapply(priors, .bt_prior_has_multiply_by, logical(1)))){
+    # a simpleError in BayesTools 0.5.0, which refused it only for slopes
+    stop(errorCondition(
+      "'multiply_by' attribute is inadmissible for random effects",
+      class = c("BayesTools_random_effects_multiply_by",
+                "BayesTools_random_effects_error", "simpleError"),
+      call = NULL
+    ))
+  }
+
+  invisible(TRUE)
+}
+
+# Every prior object declared in a prior_random() specification.
+.bt_random_prior_objects <- function(prior_random){
+
+  covariance_priors <- function(covariance){
+    if(is.null(covariance)) list() else list(covariance$sd, covariance$cor)
+  }
+  block_priors <- function(block){
+    c(
+      list(block$sd),
+      covariance_priors(block$covariance),
+      unlist(lapply(block$terms, function(term){
+        if(inherits(term, "random_block")) block_priors(term) else list(term)
+      }), recursive = FALSE)
+    )
+  }
+  allocation_priors <- function(allocation){
+    c(list(allocation$sd, allocation$weights), unname(as.list(allocation$inclusion)))
+  }
+
+  c(
+    list(prior_random$sd),
+    covariance_priors(prior_random$covariance),
+    unlist(lapply(prior_random$blocks, block_priors), recursive = FALSE),
+    unlist(lapply(.bt_random_allocation_list(prior_random$allocation), allocation_priors),
+           recursive = FALSE)
+  )
+}
+
+# Whether a prior, or a component of it (of a mixture or spike-and-slab
+# prior; the total and allocation priors of an ordered prior), carries a
+# 'multiply_by' attribute.
+.bt_prior_has_multiply_by <- function(x){
+
+  if(is.null(x)){
+    return(FALSE)
+  }
+  if(!is.null(attr(x, "multiply_by", exact = TRUE))){
+    return(TRUE)
+  }
+  components <- if(is.prior.ordered(x)){
+    c(list(x$total), .bt_prior_ordered_allocation_priors(x$allocation))
+  }else if(is.prior.mixture(x)){
+    unclass(x)
+  }
+  any(vapply(components, .bt_prior_has_multiply_by, logical(1)))
+}
+
+.bt_prior_ordered_allocation_priors <- function(spec){
+
+  if(identical(spec$type, "by_factor")){
+    return(unlist(lapply(spec$allocations, .bt_prior_ordered_allocation_priors), recursive = FALSE))
+  }
+  list(spec$prior)
 }
 
 .bt_check_random_covariance <- function(x){
