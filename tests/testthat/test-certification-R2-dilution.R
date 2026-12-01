@@ -191,3 +191,23 @@ test_that("one diluted fit reproduces the bridge-sampling model average with the
   cat(sprintf("undiluted model average %s\n", paste(round(undiluted, 4), collapse = ", ")))
   expect_true(any(abs(observed - undiluted) > tolerance))
 })
+
+test_that("an exact integer alias at n = 1e6 has zero mass in every row order", {
+
+  # x3 = x1 + x2 exactly (D(111) = 0); the reduction keeps the computed
+  # singular value of the alias below its error in any row order
+  n <- 1000000L
+  set.seed(20261203)
+  x1 <- sample(0:9, n, TRUE)
+  x2 <- sample(0:4, n, TRUE) + x1 %/% 3
+  data <- data.frame(x1 = x1, x2 = x2, x3 = x1 + x2)
+  budget <- prior_R2(inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1), dilution = 0.3)
+  laws <- lapply(list(seq_len(n), rev(seq_len(n)), sample(n)), function(order){
+    output <- JAGS_formula(~ x1 + x2 + x3, "mu", data[order, ], list(intercept = prior("normal", list(0, 1)), R2 = budget))
+    table <- output$prior_list$mu_R2$gates$dilution
+    expect_identical(table$status[[8L]], "singular")
+    expect_identical(exp(table$log_slab[[8L]]), 0)
+    exp(table$log_slab)
+  })
+  expect_lt(max(vapply(laws[-1L], function(law) max(abs(law - laws[[1L]])), numeric(1))), 1e-12)
+})

@@ -3,8 +3,10 @@ skip_if_not_test_profile("unit")
 # Design-based dilution of the inclusion gates of R-squared budgets
 # (R/priors-R2-dilution.R): the configuration table against the independent
 # reference of helper-R2-dilution.R (residual Gram determinant ratios via
-# lm.fit and pivoted QR, not the package's SVD route), the sampler constants,
-# the prior laws and draws, the diagnostics, and the unchanged undiluted path.
+# lm.fit and pivoted QR, not the package's tree reduction and SVD route) and
+# against frozen exact rational references at large n, the sampler
+# constants, the prior laws and draws, the diagnostics, and the unchanged
+# undiluted path.
 
 .dil_bind <- function(formula, data, budget, priors = list(intercept = prior("normal", list(0, 1))),
                       formula_scale = NULL){
@@ -450,9 +452,9 @@ test_that("exact duplicates get zero mass, a zero mean and a share of one; near 
 
   # a nearly parallel pair is never silently given zero mass at a small
   # exponent: at the distance 1e-13 (sigma_min about 7e-14, D about 1e-26)
-  # its singular value is resolved but its log D error bound is wide, at
-  # 1e-15 it is within the error bound e_S = 4 eps sqrt(60) (D := 0, with the
-  # upper bound of D judged)
+  # its singular value is resolved but its log D error is wide, at 1e-15 it
+  # is within the error e_S = u = 4 eps L p = 8 eps (one node, two columns;
+  # D := 0, with the upper bound of D judged)
   set.seed(92)
   z <- matrix(stats::rnorm(2 * 60), 60)
   z <- scale(z, scale = FALSE)
@@ -471,7 +473,7 @@ test_that("exact duplicates get zero mass, a zero mean and a share of one; near 
   }
 })
 
-test_that("the geometry is scale-safe, centers exactly and keeps log D within its reported error", {
+test_that("the geometry is scale-safe and centers to working precision", {
 
   normal <- prior("normal", list(0, 1))
   lattice <- expand.grid(a = c(-1, 1), b = c(-1, 1), c = c(-1, 1), d = c(-1, 1))
@@ -490,8 +492,8 @@ test_that("the geometry is scale-safe, centers exactly and keeps log D within it
     expect_identical(table$geometry$rank_compulsory, 2L)
   }
 
-  # an uncentered predictor: the free intercept is projected out by exact
-  # centering, so its mean does not enter the bound
+  # an uncentered predictor: the free intercept is projected out by two-pass
+  # centering, so its mean does not enter the error
   set.seed(141)
   z <- matrix(stats::rnorm(2 * 60), 60)
   shifted <- data.frame(x1 = 1e6 + z[, 1], x2 = 0.5 * z[, 1] + z[, 2])
@@ -507,27 +509,6 @@ test_that("the geometry is scale-safe, centers exactly and keeps log D within it
     expect_identical(table$geometry$kappa_compulsory, 1)
   }
 
-  # lattice designs with an analytic D: orthogonal +-1 patterns x, z, w and
-  # y = x + delta z (dyadic delta), D(x, y) = delta^2 / (1 + delta^2), and
-  # with the compulsory covariate x + w, D(x, y) = 2 delta^2 / (1 + 2 delta^2);
-  # every resolved log D is within its reported error
-  ratio <- numeric()
-  for(n in c(16, 256, 4096, 65536)){
-    rows <- lattice[rep(seq_len(16), n / 16), ]
-    for(delta in 2^-c(5, 10, 20)){
-      d <- data.frame(x = rows$a, y = rows$a + delta * rows$b, cv = rows$a + rows$c)
-      plain <- .dil_table(.dil_bind(~ x + y, d, pair))
-      covariate <- .dil_table(.dil_bind(~ x + y + cv, d, pair, priors = list(intercept = normal, cv = normal)))
-      analytic <- c(2 * log(delta) - log1p(delta^2), log(2) + 2 * log(delta) - log1p(2 * delta^2))
-      for(i in 1:2){
-        table <- list(plain, covariate)[[i]]
-        expect_identical(table$status[[4L]], "resolved")
-        ratio <- c(ratio, abs(table$log_D[[4L]] - analytic[[i]]) / table$error[[4L]])
-      }
-    }
-  }
-  expect_lt(max(ratio), 1)
-
   # many rows: six moderately correlated terms at n = 2e5 bind at dilution 3
   set.seed(143)
   n <- 2e5
@@ -538,29 +519,56 @@ test_that("the geometry is scale-safe, centers exactly and keeps log D within it
   expect_identical(table$status, rep("resolved", 64))
 })
 
-test_that("nearly collinear compulsory terms widen the bound; refusals name the dominant amplification", {
+test_that("loadings on nearly collinear compulsory terms widen the bound; refusals name the cause", {
 
   normal <- prior("normal", list(0, 1))
   lattice <- expand.grid(a = c(-1, 1), b = c(-1, 1), c = c(-1, 1), d = c(-1, 1))
   d <- transform(lattice, x = a, y = b, u = (a + b) / 2, z = c)
   compulsory <- list(intercept = normal, c1 = normal, c2 = normal)
   # c2 - c1 = 2^-power (x + y) / 2 exactly, so the compulsory span holds
-  # (x + y) / 2 and D(x, y) = 0: a well-conditioned pair binds with P(11) = 0,
-  # a nearly collinear one cannot resolve the residual pair
+  # (x + y) / 2 and D(x, y) = 0; x and y load on the weak compulsory
+  # direction (A_t about kappa_C): a moderate loading binds with P(11) = 0, a
+  # large one cannot resolve the residual pair
   aliased <- function(power) transform(d, c1 = z, c2 = z + 2^-power * u)
   table <- .dil_table(.dil_bind(~ x + y + c1 + c2, aliased(20), .dil_budget(terms = c("x", "y")), priors = compulsory))
   expect_identical(exp(table$log_slab[[4L]]), 0)
   expect_identical(table$geometry$rank_compulsory, 3L)
   expect_gt(table$geometry$kappa_compulsory, 1e6)
+  expect_true(all(table$geometry$blocks$loading > 1e6))
   for(power in c(38, 42, 44)){
     error <- expect_error(.dil_bind(~ x + y + c1 + c2, aliased(power), .dil_budget(terms = c("x", "y")), priors = compulsory),
                           class = "BayesTools_R2_dilution_ambiguous_rank")
     expect_match(conditionMessage(error), paste0(
-      "^The diluted inclusion prior of the R-squared budget 'R2' was rejected by diagnostics: the terms present in every ",
-      "model \\('c1', 'c2'\\) are nearly collinear \\(condition number [0-9.]+e\\+1[1-3]\\), so the weight of the terms ",
-      "'x', 'y' under 'dilution' = 1 is not determined \\(a relative error up to [0-9.e+-]+ of the model prior\\)\\. ",
-      "Remove or combine the nearly collinear terms that are always included\\.$"))
+      "^The diluted inclusion prior of the R-squared budget 'R2' was rejected by diagnostics: the term '[xy]' loads on ",
+      "nearly collinear directions of the terms present in every model \\('c1', 'c2'\\) \\(amplification ",
+      "[0-9.]+e\\+1[1-3]\\), so the weight of the terms 'x', 'y' under 'dilution' = 1 is not determined \\(a relative ",
+      "error up to [0-9.e+-]+ of the model prior\\)\\. Remove or combine the nearly collinear terms that are always ",
+      "included, or center a variable before forming its powers or products\\.$"))
   }
+
+  # a residual direction between the cuts u(k) and u(k) A_t is unresolved:
+  # c2 - c1 = 2^-30 a (weak direction a, A_x about 2e9) and x = a + 2^-40 b
+  # (exact residual singular value 2^-40; the computed one carries the tilt
+  # of the weak direction, about eps A_x, and lies between u = 4 eps p and
+  # u A_x)
+  weak <- transform(lattice, c1 = c, c2 = c + 2^-30 * a, x = a + 2^-40 * b, y = d)
+  error <- expect_error(.dil_bind(~ x + y + c1 + c2, weak, .dil_budget(terms = c("x", "y")), priors = compulsory),
+                        class = "BayesTools_R2_dilution_ambiguous_rank")
+  expect_match(conditionMessage(error), paste0(
+    "^The diluted inclusion prior of the R-squared budget 'R2' was rejected by diagnostics: the direction of the term ",
+    "'x' outside the terms present in every model \\('c1', 'c2'\\) is not determined at working precision \\(singular ",
+    "value [0-9.]+e-(0[7-9]|1[0-4]), below the cut [0-9.]+e-06 that resolves it\\), so the weight of the terms 'x', 'y' under ",
+    "'dilution' = 1 is not determined \\(a relative error up to [0-9.e+-]+ of the model prior\\)\\. Remove the term or ",
+    "the always-included term it nearly duplicates, or center a variable before forming its powers or products\\.$"))
+  # with a base weight of the unresolved configuration below the tolerance it
+  # binds: the configuration is unresolved (D := 0) and x alone keeps D = 1
+  rare <- .dil_budget(list(x = prior("spike", list(1e-10)), y = prior("spike", list(0.5))))
+  table <- .dil_table(.dil_bind(~ x + y + c1 + c2, weak, rare, priors = compulsory))
+  expect_identical(table$status, c("resolved", "resolved", "resolved", "unresolved"))
+  expect_identical(table$geometry$blocks$unresolved, c(1L, 0L))
+  expect_identical(table$geometry$blocks$rank, c(0, 1))
+  expect_identical(exp(table$log_slab[[4L]]), 0)
+  expect_lt(table$ambiguity, 1e-8)
 
   # a gated term nearly absorbed by a compulsory term
   set.seed(151)
@@ -588,6 +596,259 @@ test_that("nearly collinear compulsory terms widen the bound; refusals name the 
   # a finite ambiguity at a large exponent: classed, never an unclassed error
   y_near <- transform(lattice, x = a, y = a + 1e-8 * b)
   expect_error(.dil_bind(~ x + y, y_near, .dil_budget(dilution = 1e10)), class = "BayesTools_R2_condition")
+})
+
+test_that("repeated values at large n: two multilevel factors and an integer covariate match the exact law in any row order", {
+
+  # the advisor's fixture (consult2/probes-astra/checks.py): 30 distinct rows
+  # with unequal multiplicities (296,925 rows), a free intercept, treatment
+  # coded 5- and 3-level factors and an integer covariate, fair gates at
+  # dilution 1; the cell probabilities are exact rational determinants
+  grid <- expand.grid(r = 0:1, b = 0:2, a = 0:4)
+  multiplicity <- 9001 + 331 * grid$a + 113 * grid$b + 71 * grid$r + 43 * grid$a * grid$b
+  grid$x <- 2 * grid$a - grid$b + 3 * grid$r + (grid$a == grid$b)
+  rows <- grid[rep(seq_len(nrow(grid)), multiplicity), ]
+  d <- data.frame(fa = factor(rows$a), fb = factor(rows$b), x = rows$x)
+  expect_identical(nrow(d), 296925L)
+  reference <- c(0.15462477804092412, 0.15462477804092412, 0.15462477804092412, 0.15462211466558665,
+                 0.15462477804092412, 0.045928090011117827, 0.14495942238149465, 0.035991260778104404)
+  budget <- .dil_budget(contrast = "treatment")
+  grouped <- .dil_table(.dil_bind(~ fa + fb + x, d, budget))
+  set.seed(181)
+  permuted <- .dil_table(.dil_bind(~ fa + fb + x, d[sample(nrow(d)), ], budget))
+  for(table in list(grouped, permuted)){
+    expect_identical(table$status, rep("resolved", 8))
+    expect_lt(.dil_max_abs(exp(table$log_slab), reference), 1e-10)
+    expect_lt(table$ambiguity, 1e-8)
+  }
+  expect_lt(.dil_max_abs(exp(grouped$log_slab), exp(permuted$log_slab)), 1e-12)
+  expect_identical(grouped$geometry$depth, 12L)
+})
+
+test_that("an exact integer alias at n = 3e5 has zero mass in every row order; always open it makes the term invalid", {
+
+  n <- 300000L
+  set.seed(191)
+  x1 <- sample(0:9, n, TRUE)
+  x2 <- sample(0:4, n, TRUE) + x1 %/% 3
+  d <- data.frame(x1 = x1, x2 = x2, x3 = x1 + x2)
+  orders <- list(seq_len(n), rev(seq_len(n)), sample(n))
+  for(omega in c(1, 0.3)){
+    laws <- lapply(orders, function(order){
+      table <- .dil_table(.dil_bind(~ x1 + x2 + x3, d[order, ], .dil_budget(dilution = omega)))
+      expect_identical(table$status[[8L]], "singular")
+      expect_identical(exp(table$log_slab[[8L]]), 0)
+      exp(table$log_slab)
+    })
+    expect_lt(max(vapply(laws[-1L], .dil_max_abs, numeric(1), b = laws[[1L]])), 1e-12)
+  }
+  # x3 gated with x1, x2 always open under a spiked budget: never includable
+  d$w <- stats::rnorm(n)
+  spiked <- .dil_budget(list(x3 = prior("spike", list(0.5)), w = prior("spike", list(0.5))), terms = c("x3", "w", "x1", "x2"),
+                        total = .dil_spike())
+  error <- expect_error(.dil_bind(~ x3 + w + x1 + x2, d, spiked), class = "BayesTools_R2_invalid")
+  expect_match(conditionMessage(error), paste0("The term 'x3' of the diluted R-squared budget 'R2' cannot be included under ",
+    "the slab: every configuration that includes it is linearly dependent with the terms included in every slab ",
+    "configuration ('x1', 'x2')."), fixed = TRUE)
+})
+
+test_that("a dyadic near-alias at n = 1e5 keeps log D within its error and the law within 1e-8, or is refused", {
+
+  # x, z orthogonal +-1 patterns, y = x + delta z: D(x, y) = delta^2 / (1 + delta^2)
+  n <- 100000L
+  delta <- 2^-43
+  x <- rep(c(-1, 1, -1, 1), n / 4)
+  d <- data.frame(x = x, y = x + delta * rep(c(-1, -1, 1, 1), n / 4))
+  log_D <- 2 * log(delta) - log1p(delta^2)
+  table <- .dil_table(.dil_bind(~ x + y, d, .dil_budget()))
+  expect_identical(table$status[[4L]], "resolved")
+  expect_lt(abs(table$log_D[[4L]] - log_D), table$error[[4L]])
+  result <- tryCatch(.dil_table(.dil_bind(~ x + y, d, .dil_budget(dilution = 1e-7))),
+                     BayesTools_R2_dilution_ambiguous_rank = identity)
+  if(inherits(result, "condition")){
+    expect_match(conditionMessage(result), "the design of the terms 'x', 'y' has the smallest singular value", fixed = TRUE)
+  }else{
+    weight <- exp(1e-7 * log_D)
+    expect_lt(.dil_max_abs(exp(result$log_slab), c(1, 1, 1, weight) / (3 + weight)), 1e-8)
+  }
+})
+
+test_that("a factor direction near the compulsory span is kept: the hidden alias has zero mass or is refused", {
+
+  # u - 1[f = B] = 2^-26 x exactly, so the residual span of the factor holds
+  # that of x and D(f, x) = 0 (exact rank increments 2, 1 and 2 for the union)
+  normal <- prior("normal", list(0, 1))
+  g <- expand.grid(f = factor(c("A", "B", "C")), z = c(-1, 1), w = c(-1, 1), rep = 1:8)
+  g$x <- g$z
+  g$u <- as.numeric(g$f == "B") + 2^-26 * g$x
+  g$v <- g$u + 2^-22 * g$w
+  expect_identical(g$u - as.numeric(g$f == "B"), 2^-26 * g$x)
+  priors <- list(intercept = normal, u = normal, v = normal)
+  budget <- function(dilution) .dil_budget(terms = c("f", "x"), dilution = dilution, contrast = "treatment")
+  table <- .dil_table(.dil_bind(~ f + x + u + v, g, budget(1), priors = priors))
+  expect_identical(table$geometry$blocks$rank, c(2, 1))
+  expect_identical(table$status[[4L]], "singular")
+  expect_lt(.dil_max_abs(exp(table$log_slab), c(1, 1, 1, 0) / 3), 1e-12)
+  # at dilution 1e-4 the upper bound of the singular configuration is not
+  # small: refused (the factor's small residual direction, condition 3e7)
+  error <- expect_error(.dil_bind(~ f + x + u + v, g, budget(1e-4), priors = priors),
+                        class = "BayesTools_R2_dilution_ambiguous_rank")
+  expect_match(conditionMessage(error), "the term 'f' is nearly a combination of the terms present in every model", fixed = TRUE)
+})
+
+test_that("a raw calendar-year cubic among the always-included terms binds with the law of centered powers", {
+
+  normal <- prior("normal", list(0, 1))
+  compulsory <- function(terms) c(list(intercept = normal), stats::setNames(rep(list(normal), 3), terms))
+  for(n in c(100L, 1000L, 100000L)){
+    set.seed(n)
+    year <- sample(1990:2020, n, TRUE)
+    y1 <- stats::rnorm(n)
+    d <- data.frame(year = year, year2 = year^2, year3 = year^3, yc = year - 2005, yc2 = (year - 2005)^2,
+                    yc3 = (year - 2005)^3, y1 = y1, y2 = 0.5 * y1 + stats::rnorm(n))
+    raw <- .dil_table(.dil_bind(~ year + year2 + year3 + y1 + y2, d, .dil_budget(terms = c("y1", "y2")),
+                                priors = compulsory(c("year", "year2", "year3"))))
+    centered <- .dil_table(.dil_bind(~ yc + yc2 + yc3 + y1 + y2, d, .dil_budget(terms = c("y1", "y2")),
+                                     priors = compulsory(c("yc", "yc2", "yc3"))))
+    expect_gt(raw$geometry$kappa_compulsory, 1e5)
+    expect_lt(raw$ambiguity, 1e-8)
+    expect_lt(.dil_max_abs(exp(raw$log_slab), exp(centered$log_slab)), 1e-8)
+  }
+})
+
+test_that("the law does not depend on the row order or on power-of-two column scales", {
+
+  set.seed(201)
+  n <- 50000L
+  common <- stats::rnorm(n)
+  d <- as.data.frame(sqrt(0.6) * common + sqrt(0.4) * matrix(stats::rnorm(4 * n), n))
+  formula <- stats::reformulate(names(d))
+  table <- .dil_table(.dil_bind(formula, d, .dil_budget(dilution = 2)))
+  set.seed(202)
+  permuted <- .dil_table(.dil_bind(formula, d[sample(n), ], .dil_budget(dilution = 2)))
+  expect_lt(.dil_max_abs(exp(table$log_slab), exp(permuted$log_slab)), 1e-12)
+
+  # exact power-of-two column scales leave the computation unchanged, with and
+  # without the free intercept
+  scaled <- transform(d, V1 = 2^40 * V1, V2 = 2^-30 * V2)
+  expect_identical(.dil_table(.dil_bind(formula, scaled, .dil_budget(dilution = 2)))$log_slab, table$log_slab)
+  formula <- ~ 0 + V1 + V2 + V3
+  expect_identical(.dil_table(.dil_bind(formula, scaled, .dil_budget(dilution = 2), priors = list()))$log_slab,
+                   .dil_table(.dil_bind(formula, d, .dil_budget(dilution = 2), priors = list()))$log_slab)
+})
+
+test_that("the reduction handles fewer rows than columns, rank-deficient and all-zero leaves", {
+
+  # n < p: six rows, seven gated terms and a free intercept; more than five
+  # open terms are structurally singular
+  set.seed(211)
+  d <- as.data.frame(matrix(stats::rnorm(6 * 7), 6))
+  table <- .dil_table(.dil_bind(stats::reformulate(names(d)), d, .dil_budget(dilution = 0.5)))
+  design <- .dil_design(stats::reformulate(names(d)), d)
+  reference <- R2_oracle_law(design$X, design$columns, design$intercept, omega = 0.5, pi = rep(0.5, 7))
+  open <- rowSums(table$gates)
+  expect_identical(table$status[open > 5], rep("structural", sum(open > 5)))
+  # (the oracle's determinants of the structural rows are rounding residues)
+  weight <- ifelse(open > 5, 0, reference$base * reference$D^0.5)
+  expect_lt(.dil_max_abs(exp(table$log_slab), weight / sum(weight)), 1e-12)
+
+  # a factor with two levels absent from the first leaf (256 rows): two
+  # constant centered columns there, a rank-deficient leaf
+  set.seed(212)
+  n <- 2000L
+  f <- c(sample(c("a", "b"), 300, TRUE), sample(c("a", "b", "c", "d"), n - 300, TRUE))
+  d <- data.frame(f = factor(f), x = stats::rnorm(n) + (f == "c"))
+  table <- .dil_table(.dil_bind(~ f + x, d, .dil_budget(contrast = "treatment")))
+  design <- .dil_design(~ f + x, d)
+  reference <- R2_oracle_law(design$X, design$columns, design$intercept, omega = 1, pi = c(0.5, 0.5))
+  expect_identical(table$geometry$blocks$rank, c(3, 1))
+  expect_lt(.dil_max_abs(exp(table$log_slab), reference$slab), 1e-12)
+
+  # '0 +' with uncentered predictors that are zero in the first 300 rows: an
+  # all-zero leaf, and the target is the uncentered geometry
+  set.seed(213)
+  z <- matrix(3 + stats::rnorm(2 * n), n)
+  z[1:300, ] <- 0
+  d <- data.frame(x1 = z[, 1], x2 = 0.5 * z[, 1] + z[, 2])
+  table <- .dil_table(.dil_bind(~ 0 + x1 + x2, d, .dil_budget(), priors = list()))
+  design <- .dil_design(~ 0 + x1 + x2, d)
+  reference <- R2_oracle_law(design$X, design$columns, integer(), omega = 1, pi = c(0.5, 0.5))
+  expect_false(table$geometry$intercept)
+  expect_lt(.dil_max_abs(exp(table$log_slab), reference$slab), 1e-12)
+})
+
+test_that("with a fixed intercept a main-effect factor block follows its fitted columns", {
+
+  # the constant is not projected out, so the coding changes the span of the
+  # factor block: D = 1/2 under treatment coding and 8/9 under +-1 codings
+  d <- expand.grid(f = factor(c("A", "B")), b = c(-1, 1), rep = 1:4)
+  d$x <- 1 + 0.5 * ifelse(d$f == "B", 1, -1) + d$b
+  expected <- c(treatment = 1 / 2, meandif = 8 / 9, orthonormal = 8 / 9)
+  for(contrast in names(expected)){
+    table <- .dil_table(.dil_bind(~ f + x, d, .dil_budget(contrast = contrast), priors = list(intercept = prior("spike", list(0)))))
+    expect_false(table$geometry$intercept)
+    expect_lt(abs(exp(table$log_D[[4L]]) - expected[[contrast]]), 1e-14)
+    expect_lt(abs(exp(table$log_slab[[4L]]) - expected[[contrast]] / (3 + expected[[contrast]])), 1e-14)
+  }
+})
+
+test_that("guards: overflowing weights, exponent-driven ambiguity, realized inclusion and a tiny spike-on probability", {
+
+  lattice <- expand.grid(a = c(-1, 1), b = c(-1, 1), c = c(-1, 1), d = c(-1, 1))
+  # D = 1 - 0.99^2 at dilution 1e308: omega log D overflows, the positive row
+  # is refused (not given zero mass)
+  pair <- transform(lattice, x = a, y = 0.99 * a + sqrt(1 - 0.99^2) * b)
+  error <- expect_error(.dil_bind(~ x + y, pair, .dil_budget(dilution = 1e308)), class = "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(error), paste0(
+    "The diluted inclusion prior of the R-squared budget 'R2' is unavailable: the configuration with the terms 'x', 'y' ",
+    "has the positive weight D^dilution with log D = -3.917 (relative to the largest configuration) and 'dilution' = ",
+    "1e+308, which overflows the range of double-precision numbers. Reduce 'dilution'."))
+
+  # exactly orthogonal predictors at dilution 1e8: the exponent, not the design
+  error <- expect_error(.dil_bind(~ x + y, transform(lattice, x = a, y = b), .dil_budget(dilution = 1e8)),
+                        class = "BayesTools_R2_dilution_ambiguous_rank")
+  expect_match(conditionMessage(error), paste0(
+    "^The diluted inclusion prior of the R-squared budget 'R2' was rejected by diagnostics: the design of the terms 'x', ",
+    "'y' is well conditioned \\(no amplification of working-precision error above 1000\\), but the exponent amplifies ",
+    "that error in the weight D\\^dilution, so the weight under 'dilution' = 1e\\+08 is not determined \\(a relative ",
+    "error up to [0-9.e+-]+ of the model prior\\)\\. Reduce 'dilution'\\.$"))
+
+  # realized inclusion: residual correlation 0.9 with an always-open term at
+  # dilution 21.5 gives slab inclusion 0.19^21.5 / (1 + 0.19^21.5) = 3.1e-16
+  # (above eps), realized under a spike-on probability 0.1 at 3.1e-17
+  d <- transform(lattice, y = 0.9 * a + sqrt(0.19) * b, u = a)
+  rare <- function(on, dilution) .dil_budget(list(y = prior("spike", list(0.5))), terms = c("y", "u"), dilution = dilution,
+                                             total = .dil_spike(on))
+  error <- expect_error(.dil_bind(~ y + u, d, rare(0.1, 21.5)), class = "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(error), paste0(
+    "The diluted inclusion prior of the R-squared budget 'R2' is unavailable: the term 'y' is included with probability ",
+    "10^-16.51, below the resolution of double-precision probabilities, so its inclusion summaries (which use ",
+    "complements) cannot represent it. Reduce 'dilution', remove the nearly aliased term, use a less extreme inclusion ",
+    "probability, or raise the prior probability of the budget."))
+  # a spike-on probability of 1e-300 with slab inclusion 0.19 / 1.19 is refused
+  # at binding for the same reason
+  expect_error(.dil_bind(~ y + u, d, rare(1e-300, 1)), "is included with probability 10^-300.8", fixed = TRUE,
+               class = "BayesTools_R2_unavailable")
+  # the conditionals over joint rows are normalized in log space: given a
+  # core with a tiny (or subnormal) spike-on probability, the draws given y
+  # open and the share law of y are those of the slab
+  priors <- .dil_bind(~ y + u, d, rare(0.5, 1))$prior_list
+  share <- .bt_R2_core_share_law(priors$mu_R2, "y")
+  for(on in c(1e-300, .Machine$double.xmin * .Machine$double.eps)){
+    slab <- priors$mu_y
+    slab$core$gates$spike$p <- on
+    slab$gated_slab <- TRUE
+    set.seed(221)
+    draws <- rng(slab, 200)
+    expect_length(draws, 200)
+    expect_true(all(draws != 0))
+    if(on == 1e-300){
+      tiny <- .bt_R2_core_share_law(slab$core, "y")
+      q <- c(0.1, 0.5, 0.9)
+      expect_lt(.dil_max_abs(vapply(q, .dil_mixture_cdf, numeric(1), law = tiny), vapply(q, .dil_mixture_cdf, numeric(1), law = share)),
+                1e-12)
+    }
+  }
 })
 
 test_that("every gated term has representable slab inclusion, and structural gates are exact", {

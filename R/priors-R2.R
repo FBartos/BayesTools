@@ -231,24 +231,36 @@
 #' coefficient; a fixed intercept, as with \code{0 +}, adds none), so two
 #' scalar predictors with residual correlation \eqn{\rho} have \eqn{D = 1 -
 #' \rho^2}, and mutually orthogonal blocks have \eqn{D = 1}. \eqn{D} depends
-#' on the column space of each block, not on its basis: the column space of a
-#' main-effect factor block is the same under every contrast, while an
-#' interaction block is the space of its fitted columns, which follow the
-#' factor \code{contrast} of \code{R2_model()}. With a spike-and-slab
+#' on the column space of each block, not on its basis. With a free intercept
+#' the constant is projected out, and the residual column space of a
+#' main-effect factor block is the same under every contrast; with a fixed
+#' intercept, and for interaction blocks, \eqn{D} follows the fitted columns,
+#' which follow the factor \code{contrast} of \code{R2_model()}. With a spike-and-slab
 #' \code{total} the spike probability is unchanged, the gates keep the base
 #' law under the spike, and the ungated terms of the budget are selected
 #' blocks of every slab configuration; a shared inclusion rate keeps its Beta
 #' law given the gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
 #' enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
 #' terms), and every prior law, prior draw and inclusion probability of the
-#' budget uses this table. Exactly aliased blocks get zero weight, and terms
-#' present in every model that are linearly dependent at working precision
-#' are treated as exactly dependent; a configuration whose numerical rank is
-#' not resolved at working precision stops with
-#' \code{BayesTools_R2_dilution_ambiguous_rank}. Dilution is
-#' currently available only for a budget that is the only inclusion owner
-#' of its formula (no other gated or spiked budget, no term prior with a
-#' point mass at zero) and in fits without random effects.
+#' budget uses this table. Dilution is currently available only for a
+#' budget that is the only inclusion owner of its formula (no other gated or
+#' spiked budget, no term prior with a point mass at zero) and in fits
+#' without random effects.
+#'
+#' The numerical ranks follow one rule. The design columns are first reduced
+#' to a small factor with the same cross-products by a tree of Householder
+#' QR factorizations over row chunks, so that the working-precision error
+#' does not grow with the number of rows. Terms present in every model whose
+#' columns agree to working precision are treated as one column (the
+#' numerical-rank convention of a regression). A configuration whose
+#' smallest singular value is within its working-precision error is treated
+#' as aliased and gets zero weight, as exactly aliased blocks do. A
+#' direction of a gated term that working precision cannot separate from the
+#' terms present in every model is unresolved, and the configurations that
+#' combine that term with another one are undetermined; they are never
+#' silently given zero or positive weight. The table is refused when these
+#' decisions and the errors of the resolved determinants leave more than
+#' \eqn{10^{-8}} of the normalized slab law undetermined.
 #'
 #' @section Conditions:
 #' Invalid budgets and bindings stop with \code{BayesTools_R2_invalid};
@@ -266,9 +278,15 @@
 #' stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
 #' formula, more than 12 gated terms, a slab inclusion or exclusion
 #' probability of a gated term below the resolution of double-precision
-#' probabilities, and a conditional gate probability that the sampler cannot
-#' represent with \code{BayesTools_R2_unavailable}; an unresolved numerical
-#' rank with \code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
+#' probabilities, a realized inclusion probability (with the probability
+#' that the spike is on) below that resolution, a positive configuration
+#' weight \eqn{D^\omega} beyond the range of double-precision numbers, and a
+#' conditional gate probability that the sampler cannot represent with
+#' \code{BayesTools_R2_unavailable}; a slab law that the rank rule leaves
+#' undetermined (an alias at a small exponent, an unresolved direction, a
+#' loading on nearly collinear terms present in every model, or an exponent
+#' that amplifies working-precision error) with
+#' \code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
 #' \code{BayesTools_R2_condition}. A constant name that another formula or
 #' the model's \code{prior_list} uses stops \code{JAGS_fit()} with its error
 #' for clashing node names. Linear combinations of several parameters of

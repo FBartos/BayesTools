@@ -26,23 +26,30 @@
 # The largest number of gated terms of a diluted budget (2^K table rows).
 .bt_R2_dilution_max_gates <- 12L
 
-# The constant c of the working-precision error bounds u(k) of the singular
+# The constant c of the working-precision error unit u(k) of the singular
 # values and of the numerical ranks (.bt_R2_dilution_unit_error()).
 .bt_R2_dilution_error_constant <- 4
 
-# The working-precision error u(k) = c eps sqrt(max(n, k)) of unit columns of
-# length n in a basis of k columns. Rounding errors are modelled as
-# accumulating like a random walk, whose growth is the square root of the
-# dimension: the worst-case factor max(n, k) is the bound for adversarially
-# aligned rounding errors and refused ordinary designs with many rows (about
-# 1e5 rows with 12 gated terms at 'dilution' = 3).
-.bt_R2_dilution_unit_error <- function(n, k){
-  .bt_R2_dilution_error_constant * .Machine$double.eps * sqrt(max(n, k))
+# The working-precision error unit u(k) = c eps L max(p, k) of unit columns
+# in a basis of k columns, after the reduction of the p joint columns to a
+# small factor by a tree of depth L (.bt_R2_dilution_reduce()): the unit of
+# factorizations of matrices with at most max(h, 2 p) rows and p columns
+# (h the leaf height), applied L times. It does not grow with the number of
+# rows. It is calibrated against exact rational references of repeated-value
+# (factor and integer), lattice, shifted and scaled designs and of exact
+# aliases (the constant c), not a proven bound.
+.bt_R2_dilution_unit_error <- function(k, p, depth){
+  .bt_R2_dilution_error_constant * .Machine$double.eps * depth * max(p, k)
 }
 
 # The largest relative error of the normalized slab law that numerical rank
 # decisions may leave undetermined before the law is refused.
 .bt_R2_dilution_ambiguity_tolerance <- 1e-8
+
+# The amplification of working-precision error (an inverse singular value, a
+# condition number or a loading) above which an undetermined weight is
+# attributed to the design rather than to the exponent.
+.bt_R2_dilution_design_amplification <- 1e3
 
 # The exponent of a budget: 0 when it was not supplied (budgets created
 # without 'dilution' and saved budgets have no field; a supplied exponent is
@@ -188,31 +195,73 @@
 # ---------------------------------------------------------------------------
 # Geometry and the configuration table.
 
-# Orthonormal bases of the residual design blocks. With a compulsory
-# intercept ('center') the constant is projected out of every column
-# (compulsory and block) by centering: the doubles of the data are exact, so
-# two-pass centering (the second pass removes the rounding error of the first
-# mean) is the exact projection, and the condition of an uncentered predictor
-# (|mean| / sd) does not enter the error bounds. A constant column (exactly
-# zero after centering) carries no direction and is dropped like a zero
-# column; rank_compulsory still counts the constant. The columns are then
-# scaled to unit Euclidean norm (by their largest absolute entry first, so
-# that the norm neither overflows nor underflows), so that the geometry does
-# not depend on their units.
+# A factor F of the columns of M with F'F = M'M up to rounding and
+# min(nrow(M), ncol(M)) rows, from a balanced tree of Householder QRs over
+# row chunks: leaves of h = max(256, 2 p) rows, adjacent factors merged in
+# pairs (an unpaired factor is carried forward). Every node undoes the column
+# pivoting of its QR (the restored factor need not be triangular; only its
+# Gram matrix matters), and the rank field of a QR is never used. The depth
+# is the number of merge levels plus one (1 for a single node). The rounding
+# of every node is that of a matrix with at most max(h, 2 p) rows, so the
+# error does not accumulate with the number of rows as a single factorization
+# of all rows does for repeated values (factors, integer covariates).
+.bt_R2_dilution_reduce <- function(M){
+
+  factor_node <- function(a){
+    q <- qr(a, LAPACK = TRUE)
+    qr.R(q, complete = FALSE)[, order(q$pivot), drop = FALSE]
+  }
+  n <- nrow(M)
+  height <- max(256L, 2L * ncol(M))
+  starts <- seq.int(1L, n, by = height)
+  factors <- lapply(starts, function(start) factor_node(M[start:min(n, start + height - 1L), , drop = FALSE]))
+  depth <- 1L
+  while(length(factors) > 1L){
+    pairs <- split(seq_along(factors), (seq_along(factors) + 1L) %/% 2L)
+    factors <- lapply(pairs, function(i){
+      if(length(i) == 1L) factors[[i]] else factor_node(rbind(factors[[i[[1L]]]], factors[[i[[2L]]]]))
+    })
+    depth <- depth + 1L
+  }
+
+  list(factor = factors[[1L]], depth = depth)
+}
+
+# Orthonormal bases of the residual design blocks, in the row space of the
+# reduced factor. Every column is prepared alone: a zero column carries no
+# direction and is dropped; with a compulsory intercept ('center') a constant
+# column is dropped too (rank_compulsory still counts the constant), and the
+# constant is projected out of every column (compulsory and block) by
+# centering, after an exact power-of-two prescaling that keeps the sums of
+# the means finite; two-pass centering (the second pass removes most of the
+# rounding error of the first mean) is accurate to working precision, not
+# exact, and the condition of an uncentered predictor (|mean| / sd) does not
+# enter the error unit. The columns are then scaled to unit Euclidean norm
+# (by their largest absolute entry first, so that the norm neither overflows
+# nor underflows), so that the geometry does not depend on their units.
 #
-# The compulsory columns keep the singular directions with d > u(p) d_1
-# (u(k) of .bt_R2_dilution_unit_error(), p compulsory columns); directions at
-# or below this cut are treated as exactly dependent, the standard
-# numerical-rank convention (a regression would alias them). The retained
-# basis has the condition number kappa_C = d_1 / min(retained d) (1 without
-# compulsory columns), and the projection on it has the relative error
-# eps * kappa_C. A block is residualized on the compulsory directions
-# (projected twice, which keeps the residual orthogonal to working precision)
-# and keeps the left singular vectors of its residual with d > u(k_t) kappa_C
-# (directions absorbed by the compulsory design are dropped: the reduced
-# residual subspace of a partly absorbed block). Its basis carries a relative
-# error of order eps * kappa_C * kappa_t, kappa_t = 1 / (smallest retained
-# singular value).
+# The joint matrix M = [compulsory | block 1 | ... | block T] (p columns) is
+# reduced to its factor F (.bt_R2_dilution_reduce(), depth L), and every
+# later step runs on the columns of F, with u(k) of
+# .bt_R2_dilution_unit_error(). The compulsory columns keep their singular
+# directions with d > u(p_C) d_1; directions at or below this cut are treated
+# as exactly dependent, the standard numerical-rank convention: always-included
+# columns that agree to working precision are one column (a regression would
+# alias them). kappa_C = d_1 / min(retained d) (1 without compulsory columns)
+# is a diagnostic. The amplification A_t of a block is its loading on the
+# weak compulsory directions, max(1, max_q sqrt(sum_j ((d_1 / d_j) u_j'q)^2))
+# over its unit columns q: a working-precision error tilts the retained
+# direction u_j by about eps d_1 / d_j, which changes the residual of q in
+# proportion to u_j'q (the change inside the compulsory span is second
+# order). A block is residualized on the compulsory directions (projected
+# twice, which keeps the residual orthogonal to working precision), and the
+# singular values d of its residual have three outcomes: d > u(k_t) A_t is a
+# kept direction (kappa_t = 1 / min(kept d)), d <= u(k_t) is absorbed by the
+# compulsory terms (dropped: the reduced residual subspace of a partly
+# absorbed block), and a value in between is unresolved: whether the term
+# has that direction outside the compulsory terms is not determined at
+# working precision, and the configurations that stack the block with
+# another one are undetermined (.bt_R2_dilution_log_determinants()).
 .bt_R2_dilution_bases <- function(X, compulsory, blocks, budget_name, center){
 
   n <- nrow(X)
@@ -238,56 +287,84 @@
     M <- sweep(M, 2L, apply(abs(M), 2L, max), "/")
     sweep(M, 2L, sqrt(colSums(M^2)), "/")
   }
-  C <- matrix(0, n, 0L)
+  parts <- c(list(unit_columns(compulsory)), lapply(blocks, unit_columns))
+  for(t in which(vapply(parts[-1L], ncol, integer(1)) == 0L)){
+    .bt_R2_dilution_absorbed(names(blocks)[[t]], budget_name)
+  }
+  owner <- rep(seq_along(parts) - 1L, vapply(parts, ncol, integer(1)))
+  reduced <- .bt_R2_dilution_reduce(do.call(cbind, parts))
+  reduced_columns <- reduced$factor
+  p <- length(owner)
+  unit <- function(k) .bt_R2_dilution_unit_error(k, p, reduced$depth)
+
+  C <- matrix(0, nrow(reduced_columns), 0L)
   kappa_C <- 1
-  if(length(compulsory) > 0L){
-    M <- unit_columns(compulsory)
-    if(ncol(M) > 0L){
-      s <- svd(M, nu = min(dim(M)), nv = 0L)
-      keep <- s$d > .bt_R2_dilution_unit_error(n, ncol(M)) * s$d[[1L]]
-      C <- s$u[, keep, drop = FALSE]
-      kappa_C <- s$d[[1L]] / min(s$d[keep])
-    }
+  if(any(owner == 0L)){
+    s <- svd(reduced_columns[, owner == 0L, drop = FALSE], nu = min(nrow(reduced_columns), sum(owner == 0L)), nv = 0L)
+    keep <- s$d > unit(sum(owner == 0L)) * s$d[[1L]]
+    C <- s$u[, keep, drop = FALSE]
+    kappa_C <- s$d[[1L]] / min(s$d[keep])
+    # the inverse relative singular values d_1 / d_j of the retained directions
+    weak <- s$d[[1L]] / s$d[keep]
   }
   project_out <- function(M){
     if(ncol(C) == 0L) return(M)
     M <- M - C %*% crossprod(C, M)
     M - C %*% crossprod(C, M)
   }
-  bases <- lapply(names(blocks), function(term){
-    M <- unit_columns(blocks[[term]])
-    s <- if(ncol(M) > 0L) svd(project_out(M), nu = min(dim(M)), nv = 0L) else list(d = numeric(), u = matrix(0, n, 0L))
-    keep <- s$d > .bt_R2_dilution_unit_error(n, ncol(M)) * kappa_C
-    if(!any(keep)){
-      .bt_R2_stop(paste0("The term '", gsub("__xXx__", ":", term, fixed = TRUE), "' of the R-squared budget '",
-        budget_name, "' has no design direction outside the compulsory terms (the intercept and the terms ",
-        "present in every model), so 'dilution' cannot weigh its inclusion. Remove the term, or the compulsory ",
-        "term that duplicates it."))
+  bases <- lapply(seq_along(blocks), function(t){
+    M <- reduced_columns[, owner == t, drop = FALSE]
+    loading <- if(ncol(C) > 0L) max(1, sqrt(colSums((weak * crossprod(C, M))^2))) else 1
+    s <- svd(project_out(M), nu = min(dim(M)), nv = 0L)
+    cut <- unit(ncol(M))
+    kept <- s$d > cut * loading
+    unresolved <- !kept & s$d > cut
+    if(!any(kept | unresolved)){
+      .bt_R2_dilution_absorbed(names(blocks)[[t]], budget_name)
     }
-    list(Q = s$u[, keep, drop = FALSE], rank = sum(keep), kappa = 1 / min(s$d[keep]))
+    list(Q = s$u[, kept, drop = FALSE], rank = sum(kept), kappa = if(any(kept)) 1 / min(s$d[kept]) else NA_real_,
+         loading = loading, unresolved = s$d[unresolved], cut = cut)
   })
   names(bases) <- names(blocks)
 
-  list(bases = bases, rank_compulsory = ncol(C) + as.integer(center), kappa_compulsory = kappa_C, n = n)
+  list(bases = bases, rank_compulsory = ncol(C) + as.integer(center), kappa_compulsory = kappa_C, n = n,
+       p = p, depth = reduced$depth)
+}
+
+# The refusal of a block without a design direction outside the compulsory
+# terms.
+.bt_R2_dilution_absorbed <- function(term, budget_name){
+
+  .bt_R2_stop(paste0("The term '", gsub("__xXx__", ":", term, fixed = TRUE), "' of the R-squared budget '",
+    budget_name, "' has no design direction outside the compulsory terms (the intercept and the terms ",
+    "present in every model), so 'dilution' cannot weigh its inclusion. Remove the term, or the compulsory ",
+    "term that duplicates it."))
 }
 
 # log D(S) of every configuration of the K gated blocks (gate 1 the lowest bit
 # of the row code) with the always-open blocks 'always', from the singular
 # values sigma of the stacked bases Q_S: log D = 2 sum(log(sigma)). The
-# absolute error of sigma is at most e_S = u(k_S) kappa_C max(kappa_t), the
-# working-precision error of unit columns amplified by the projection on the
-# compulsory basis and by the residual blocks (.bt_R2_dilution_bases());
-# sigma_min <= e_S is singular at working precision (D := 0, with the upper
-# bound min(1, prod((sigma + e_S)^2)) of D kept for the ambiguity check), and
-# otherwise log D has the error bound r_S = -2 sum(log(1 - e_S / sigma)).
-# More open residual columns than n - rank(C) are structurally singular. One
-# block has D = 1 exactly (an orthonormal basis) and no block D = 1. Each row
-# keeps the largest kappa_t of its blocks and its block for the diagnostics.
+# absolute error of sigma is taken as e_S = u(k_S) max_{t in S}(kappa_t A_t)
+# + (u(k_S) kappa_C)^2, the working-precision unit of the reduced columns
+# amplified by the residual blocks and their loadings on the weak compulsory
+# directions, with the second-order effect of the compulsory condition
+# (.bt_R2_dilution_bases()); sigma_min <= e_S is singular at working
+# precision (D := 0, with the upper bound min(1, prod((sigma + e_S)^2)) of D
+# kept for the ambiguity check), and otherwise log D has the error
+# r_S = -2 sum(log(1 - e_S / sigma)). More open residual columns than
+# n - rank(C) are structurally singular. A configuration that stacks a block
+# with an unresolved direction with another block is unresolved (D := 0, with
+# the upper bound D <= 1). One block has D = 1 exactly (an orthonormal basis)
+# and no block D = 1. Each row keeps, for the diagnostics, the block with the
+# largest kappa_t A_t (or its first unresolved block), its kappa_t and A_t
+# and the unit u(k_S).
 .bt_R2_dilution_log_determinants <- function(geometry, K, always){
 
   bases <- geometry$bases
   ranks <- vapply(bases, `[[`, numeric(1), "rank")
   kappa <- vapply(bases, `[[`, numeric(1), "kappa")
+  loading <- vapply(bases, `[[`, numeric(1), "loading")
+  unresolved <- vapply(bases, function(basis) length(basis$unresolved) > 0L, logical(1))
   room <- geometry$n - geometry$rank_compulsory
   G <- .bt_R2_dilution_gate_matrix(K)
   # (no connectivity refusal is needed for this support: the gate
@@ -299,33 +376,42 @@
   rows <- vapply(seq_len(nrow(G)), function(r){
     S <- c(which(G[r, ]), always)
     k <- sum(ranks[S])
+    unit <- .bt_R2_dilution_unit_error(k, geometry$p, geometry$depth)
     if(length(S) <= 1L){
-      return(c(log_D = 0, status = 1, upper = 0, error = 0, sigma_min = 1, kappa = 1, block = 0))
+      return(c(log_D = 0, status = 1, upper = 0, error = 0, sigma_min = 1, kappa = 1, loading = 1, block = 0, unit = unit))
     }
-    widest <- S[[which.max(kappa[S])]]
     if(k > room){
-      return(c(log_D = -Inf, status = 3, upper = -Inf, error = 0, sigma_min = 0, kappa = kappa[[widest]], block = widest))
+      return(c(log_D = -Inf, status = 3, upper = -Inf, error = 0, sigma_min = 0, kappa = NA, loading = NA, block = 0,
+               unit = unit))
     }
+    if(any(unresolved[S])){
+      first <- S[unresolved[S]][[1L]]
+      return(c(log_D = -Inf, status = 4, upper = 0, error = 0, sigma_min = NA, kappa = kappa[[first]],
+               loading = loading[[first]], block = first, unit = unit))
+    }
+    widest <- S[[which.max(kappa[S] * loading[S])]]
     sigma <- La.svd(do.call(cbind, lapply(bases[S], `[[`, "Q")), nu = 0L, nv = 0L)$d
-    e_S <- .bt_R2_dilution_unit_error(geometry$n, k) * geometry$kappa_compulsory * kappa[[widest]]
+    e_S <- unit * kappa[[widest]] * loading[[widest]] + (unit * geometry$kappa_compulsory)^2
+    diagnostics <- c(sigma_min = min(sigma), kappa = kappa[[widest]], loading = loading[[widest]], block = widest,
+                     unit = unit)
     if(min(sigma) <= e_S){
-      return(c(log_D = -Inf, status = 2, upper = min(0, 2 * sum(log(sigma + e_S))), error = 0,
-               sigma_min = min(sigma), kappa = kappa[[widest]], block = widest))
+      return(c(log_D = -Inf, status = 2, upper = min(0, 2 * sum(log(sigma + e_S))), error = 0, diagnostics))
     }
     # (second order: resolved configurations have min(sigma) > e_S)
-    c(log_D = 2 * sum(log(sigma)), status = 1, upper = 0, error = -2 * sum(log1p(-e_S / sigma)),
-      sigma_min = min(sigma), kappa = kappa[[widest]], block = widest)
-  }, c(log_D = 0, status = 0, upper = 0, error = 0, sigma_min = 0, kappa = 0, block = 0))
+    c(log_D = 2 * sum(log(sigma)), status = 1, upper = 0, error = -2 * sum(log1p(-e_S / sigma)), diagnostics)
+  }, c(log_D = 0, status = 0, upper = 0, error = 0, sigma_min = 0, kappa = 0, loading = 0, block = 0, unit = 0))
 
   list(
     gates     = G,
     log_D     = rows["log_D", ],
-    status    = c("resolved", "singular", "structural")[rows["status", ]],
+    status    = c("resolved", "singular", "structural", "unresolved")[rows["status", ]],
     upper     = rows["upper", ],
     error     = rows["error", ],
     sigma_min = rows["sigma_min", ],
     kappa     = rows["kappa", ],
-    block     = rows["block", ]
+    loading   = rows["loading", ],
+    block     = rows["block", ],
+    unit      = rows["unit", ]
   )
 }
 
@@ -361,30 +447,62 @@
 }
 
 # The refusal of a slab law that numerical rank decisions leave undetermined
-# (relative error 'ambiguity'), named by the dominant amplification of its
-# worst configuration 'worst': the smallest stacked singular value, the
-# largest kappa_t of its residual blocks, or the condition number kappa_C of
-# the compulsory basis.
+# (relative error 'ambiguity'), named by the cause in its worst configuration
+# 'worst': an unresolved direction of a block; otherwise the dominant
+# amplification of working-precision error, the condition number kappa_C of
+# the compulsory basis when its second-order term dominates e_S, else the
+# largest of the inverse smallest stacked singular value (resolved rows
+# only), kappa_t and the loading A_t of the widest block; when none of them
+# exceeds .bt_R2_dilution_design_amplification, a resolved row owes its
+# uncertainty to the exponent and a singular row to an alias at a small
+# exponent.
 .bt_R2_dilution_ambiguous <- function(budget, design, geometry, determinants, worst, open_terms, omega, ambiguity){
 
   label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
-  amplification <- c(stacked = 1 / determinants$sigma_min[[worst]], block = determinants$kappa[[worst]],
-                     compulsory = geometry$kappa_compulsory)
   terms <- paste0("'", open_terms(worst), "'", collapse = ", ")
+  compulsory <- paste0("(", paste0("'", label(design$compulsory_terms), "'", collapse = ", "), ")")
+  block <- determinants$block[[worst]]
+  term <- if(block > 0) label(names(geometry$bases)[[block]])
   undetermined <- paste0("under 'dilution' = ", format(omega), " is not determined (a relative error up to ",
                          format(ambiguity, digits = 3), " of the model prior)")
-  message <- switch(names(which.max(amplification)),
+  status <- determinants$status[[worst]]
+  if(identical(status, "unresolved")){
+    cause <- "unresolved"
+  }else{
+    unit <- determinants$unit[[worst]]
+    first <- determinants$kappa[[worst]] * determinants$loading[[worst]]
+    amplification <- c(stacked = if(identical(status, "resolved")) 1 / determinants$sigma_min[[worst]] else 1,
+                       block = determinants$kappa[[worst]], loading = determinants$loading[[worst]],
+                       compulsory = if(unit * geometry$kappa_compulsory^2 > first) geometry$kappa_compulsory else 1)
+    cause <- if(max(amplification) > .bt_R2_dilution_design_amplification) names(which.max(amplification)) else
+      if(identical(status, "resolved")) "exponent" else "stacked"
+  }
+  centering <- "center a variable before forming its powers or products"
+  message <- switch(cause,
+    unresolved = {
+      basis <- geometry$bases[[block]]
+      paste0("the direction of the term '", term, "' outside the terms present in every model ", compulsory,
+        " is not determined at working precision (singular value ", format(max(basis$unresolved), digits = 3),
+        ", below the cut ", format(basis$cut * basis$loading, digits = 3), " that resolves it), so the weight of the terms ",
+        terms, " ", undetermined, ". Remove the term or the always-included term it nearly duplicates, or ",
+        centering, ".")
+    },
+    exponent   = paste0("the design of the terms ", terms, " is well conditioned (no amplification of working-precision ",
+      "error above ", format(.bt_R2_dilution_design_amplification), "), but the exponent amplifies that error in ",
+      "the weight D^dilution, so the weight ", undetermined, ". Reduce 'dilution'."),
     stacked    = paste0("the design of the terms ", terms, " has the smallest singular value ",
       format(determinants$sigma_min[[worst]], digits = 3), " at working precision, so its weight ", undetermined,
       ". Remove or combine the aliased terms."),
-    block      = paste0("the term '", label(names(geometry$bases)[[determinants$block[[worst]]]]),
-      "' is nearly a combination of the terms present in every model (condition number ",
+    block      = paste0("the term '", term, "' is nearly a combination of the terms present in every model (condition number ",
       format(determinants$kappa[[worst]], digits = 3), "), so the weight of the terms ", terms, " ", undetermined,
       ". Remove the term, or the always-included term that nearly duplicates it."),
-    compulsory = paste0("the terms present in every model (", paste0("'", label(design$compulsory_terms), "'", collapse = ", "),
-      ") are nearly collinear (condition number ", format(geometry$kappa_compulsory, digits = 3),
-      "), so the weight of the terms ", terms, " ", undetermined,
-      ". Remove or combine the nearly collinear terms that are always included."))
+    loading    = paste0("the term '", term, "' loads on nearly collinear directions of the terms present in every model ",
+      compulsory, " (amplification ", format(determinants$loading[[worst]], digits = 3), "), so the weight of the terms ",
+      terms, " ", undetermined, ". Remove or combine the nearly collinear terms that are always included, or ",
+      centering, "."),
+    compulsory = paste0("the terms present in every model ", compulsory, " are nearly collinear (condition number ",
+      format(geometry$kappa_compulsory, digits = 3), "), so the weight of the terms ", terms, " ", undetermined,
+      ". Remove or combine the nearly collinear terms that are always included, or ", centering, "."))
   stop(structure(list(message = paste0("The diluted inclusion prior of the R-squared budget '", budget$name,
     "' was rejected by diagnostics: ", message), call = NULL),
     class = c("BayesTools_R2_dilution_ambiguous_rank", "BayesTools_R2_condition", "error", "condition")))
@@ -397,11 +515,14 @@
 # closed mass of exactly zero is a structurally open gate (the single gate of
 # a spiked budget whose terms are all gated). A positive mass below eps is a
 # representability limit: the inclusion summaries use complements, which
-# cannot represent it, so it is refused as unavailable.
+# cannot represent it, so it is refused as unavailable. The consumers form
+# complements of the realized inclusion b s_open (b the probability that the
+# spike is on, 1 without a spike), which is held to the same resolution.
 .bt_R2_dilution_check_inclusion <- function(budget, gates, design, G, log_slab){
 
   label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
   resolution <- log(.Machine$double.eps)
+  log_on <- if(is.null(gates$spike)) 0 else log(gates$spike$p)
   for(j in seq_len(gates$K)){
     term <- label(gates$gated[[j]])
     mass <- c(open = .bt_R2_log_sum(log_slab[G[, j]]), closed = .bt_R2_log_sum(log_slab[!G[, j]]))
@@ -421,6 +542,14 @@
         "inclusion summaries (which use complements) cannot represent it. ",
         if(side == "open") "Reduce 'dilution', remove the nearly aliased term, or use a less extreme inclusion probability." else
           "Use less extreme inclusion probabilities, or declare the term without a gate."))
+    }
+    realized <- log_on + mass[["open"]]
+    if(realized < resolution){
+      .bt_R2_unavailable(paste0("The diluted inclusion prior of the R-squared budget '", budget$name, "' is unavailable: ",
+        "the term '", term, "' is included with probability 10^", format(realized / log(10), digits = 4), ", below the ",
+        "resolution of double-precision probabilities, so its inclusion summaries (which use complements) cannot ",
+        "represent it. Reduce 'dilution', remove the nearly aliased term, use a less extreme inclusion probability, ",
+        "or raise the prior probability of the budget."))
     }
   }
 
@@ -498,8 +627,21 @@
     log_base <- log_base - log(.bt_R2_gate_nonempty_probability(gates))
   }
   resolved <- determinants$status == "resolved"
-  log_weight <- ifelse(resolved, log_base + omega * determinants$log_D, -Inf)
   open_terms <- function(r) label(c(gates$gated[G[r, ]], design$always_open))
+  # log D is shifted by the largest one of the supported rows before the
+  # exponent multiplies it (a common factor cancels; omega log D alone can
+  # overflow); a positive row whose weight the doubles cannot carry is refused
+  supported <- resolved & is.finite(log_base)
+  shift <- if(any(supported)) max(determinants$log_D[supported]) else 0
+  log_weight <- ifelse(resolved, log_base + omega * (determinants$log_D - shift), -Inf)
+  lost <- which(supported & !is.finite(log_weight))
+  if(length(lost) > 0L){
+    .bt_R2_unavailable(paste0("The diluted inclusion prior of the R-squared budget '", budget$name, "' is unavailable: ",
+      "the configuration with the terms ", paste0("'", open_terms(lost[[1L]]), "'", collapse = ", "), " has the ",
+      "positive weight D^dilution with log D = ", format(determinants$log_D[[lost[[1L]]]] - shift, digits = 4),
+      " (relative to the largest configuration) and 'dilution' = ", format(omega), ", which overflows the range of ",
+      "double-precision numbers. Reduce 'dilution'."))
+  }
   if(!any(is.finite(log_weight))){
     singular <- which(is.finite(log_base))
     .bt_R2_stop(paste0("The diluted inclusion prior of the R-squared budget '", budget$name, "' has no configuration ",
@@ -510,13 +652,14 @@
   log_slab <- log_weight - log_Z
 
   # the weights that numerical rank decisions leave undetermined, relative to
-  # the resolved slab mass: a configuration set to D = 0 could have weight
-  # q0 * D_upper^omega, and a resolved one has the error w (exp(omega r) - 1);
-  # in log space, so that a large exponent gives a finite or infinite bound
-  singular <- determinants$status == "singular"
+  # the resolved slab mass: a singular or unresolved configuration set to
+  # D = 0 could have weight q0 * D_upper^omega (D_upper = 1 when unresolved),
+  # and a resolved one has the error w (exp(omega r) - 1); in log space, so
+  # that a large exponent gives a finite or infinite bound
+  singular <- determinants$status %in% c("singular", "unresolved") & is.finite(log_base)
   erroneous <- resolved & is.finite(log_slab) & determinants$error > 0
   log_ambiguity <- rep(-Inf, length(log_slab))
-  log_ambiguity[singular] <- log_base[singular] + omega * determinants$upper[singular] - log_Z
+  log_ambiguity[singular] <- log_base[singular] + omega * (determinants$upper[singular] - shift) - log_Z
   log_ambiguity[erroneous] <- log_slab[erroneous] + .bt_R2_log_expm1(omega * determinants$error[erroneous])
   ambiguity <- exp(.bt_R2_log_sum(log_ambiguity))
   if(ambiguity > .bt_R2_dilution_ambiguity_tolerance){
@@ -546,6 +689,7 @@
     ambiguity   = ambiguity,
     geometry    = list(
       n                  = geometry$n,
+      depth              = geometry$depth,
       compulsory_terms   = label(design$compulsory_terms),
       intercept          = design$intercept,
       compulsory_columns = colnames(X)[design$compulsory_columns],
@@ -556,6 +700,8 @@
         columns = vapply(design$blocks, length, integer(1)),
         rank    = vapply(bases, `[[`, numeric(1), "rank"),
         kappa   = vapply(bases, `[[`, numeric(1), "kappa"),
+        loading = vapply(bases, `[[`, numeric(1), "loading"),
+        unresolved = vapply(bases, function(basis) length(basis$unresolved), integer(1)),
         open    = rep(c("gated", "always"), c(K, length(design$always_open))),
         row.names = NULL, stringsAsFactors = FALSE
       )
@@ -654,18 +800,20 @@
   paste0(nodes$indicator, " * ", slab, " + (1 - ", nodes$indicator, ") * (", base, ")")
 }
 
-# The joint rows (B, G) of a diluted core with their probabilities and the
-# realized open flags of the terms (B times the gate; B for an ungated term).
+# The joint rows (B, G) of a diluted core with their log probabilities and
+# probabilities and the realized open flags of the terms (B times the gate; B
+# for an ungated term). A row has positive mass when its log probability is
+# finite (its probability can underflow under a tiny spike-on probability).
 .bt_R2_dilution_joint_rows <- function(core){
 
   table <- core$gates$dilution
   on <- if(is.null(core$gates$spike)) 1 else core$gates$spike$p
   G <- table$gates
   B <- rep(1, nrow(G))
-  prob <- on * exp(table$log_slab)
+  log_prob <- log(on) + table$log_slab
   if(!is.null(core$gates$spike)){
     B <- c(rep(0, nrow(G)), B)
-    prob <- c((1 - on) * exp(table$log_base), prob)
+    log_prob <- c(log1p(-on) + table$log_base, log_prob)
     G <- rbind(G, G)
   }
   open <- vapply(core$terms, function(term){
@@ -673,7 +821,8 @@
     B * (if(gate > 0L) G[, gate] else 1)
   }, numeric(nrow(G)))
 
-  list(B = B, G = G, prob = prob, open = matrix(open, nrow = nrow(G), dimnames = list(NULL, core$terms)))
+  list(B = B, G = G, log_prob = log_prob, prob = exp(log_prob),
+       open = matrix(open, nrow = nrow(G), dimnames = list(NULL, core$terms)))
 }
 
 # The states of .bt_R2_core_states() from the configuration table: every
@@ -720,8 +869,10 @@
     units = states$units[keep],
     terms = states$terms[keep],
     s     = states$s[keep],
-    prob  = on * states$prob[keep] / mass,
-    empty = if(allow[["empty"]]) on * empty_mass / mass else 0,
+    # (the ratio on / mass first: a pattern conditional never forms the
+    # product of a tiny spike-on probability and a slab mass)
+    prob  = on / mass * states$prob[keep],
+    empty = if(allow[["empty"]]) on / mass * empty_mass else 0,
     off   = if(allow[["off"]]) (1 - on) / mass else 0
   )
 }
@@ -767,12 +918,15 @@
   if(!is.na(pattern$total)){
     keep <- keep & (rowSums(rows$open) > 0) == pattern$total
   }
-  candidates <- which(keep & rows$prob > 0)
+  candidates <- which(keep & is.finite(rows$log_prob))
   if(length(candidates) == 0L){
     .bt_R2_unavailable("The condition event of the R-squared budget has prior probability zero; it has no draws.",
       class = "BayesTools_R2_density_unavailable")
   }
-  picked <- candidates[sample.int(length(candidates), n, replace = TRUE, prob = rows$prob[candidates])]
+  # the candidate rows normalized in log space (a tiny spike-on probability
+  # must not underflow a well-defined conditional)
+  weights <- exp(rows$log_prob[candidates] - max(rows$log_prob[candidates]))
+  picked <- candidates[sample.int(length(candidates), n, replace = TRUE, prob = weights)]
   indicator <- rows$B[picked]
   out <- list()
   spike <- free$gates$spike
@@ -839,6 +993,6 @@
 .bt_R2_dilution_structural_gates <- function(core){
 
   rows <- .bt_R2_dilution_joint_rows(core)
-  G <- rows$G[rows$prob > 0, , drop = FALSE]
+  G <- rows$G[is.finite(rows$log_prob), , drop = FALSE]
   apply(G, 2L, all) | !apply(G, 2L, any)
 }

@@ -58,7 +58,7 @@ bayestools_certification_cases <- function() {
       native      = TRUE
     ),
     `R2-dilution` = list(
-      description = "Diluted R-squared budget gates in live fits: prior-only joint tables and Bayes factors, duplicate-chain connectivity, and the bridge-sampling model average.",
+      description = "Diluted R-squared budget gates in live fits: prior-only joint tables and Bayes factors, duplicate-chain connectivity, the bridge-sampling model average, and an exact alias at one million rows.",
       native      = TRUE
     ),
     `savage-dickey-ordinates` = list(

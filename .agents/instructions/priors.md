@@ -73,7 +73,12 @@ the tilted slab law q0 D^omega / Z, aggregated only after weighting complete
 configurations. It is the only source of the budget's probabilities; an
 omitted or zero `dilution` keeps the undiluted analytic routes unchanged.
 Binding refuses slab inclusion masses below `eps` (summed per side in log
-space), and structural gates are those whose positive-mass rows never vary.
+space) and realized inclusion (times the spike-on probability) below `eps`;
+log D is shifted by its largest supported value before the exponent
+multiplies it, and a positive row whose weight overflows is refused. Joint
+rows carry log probabilities: a row has mass when its log probability is
+finite, and conditionals over joint rows are normalized in log space.
+Structural gates are those whose positive-mass rows never vary.
 
 `prior()` creates the core `prior` S3 family. Distribution aliases and routing
 live in `R/priors.R`; constructors and parameter normalization live in
