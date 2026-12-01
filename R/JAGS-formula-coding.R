@@ -279,10 +279,10 @@
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
 # and every random-effect block (matched by name) keeps its columns, in order,
-# and their coding. Otherwise they refuse, so the coefficients are never
-# reinterpreted. Only the designs are compared: the standardization of the
-# predictors and the levels of the grouping factors come from the supplied
-# inputs, which must be those the draws were fitted with.
+# and their coding. Otherwise they refuse with BayesTools_refit_required.
+# Only the designs are compared: the standardization of the predictors and the
+# levels of the grouping factors come from the supplied inputs, which must be
+# those the draws were fitted with.
 .bt_formula_rebuilt_design_check <- function(stored, rebuilt, context){
 
   by_name <- function(x){

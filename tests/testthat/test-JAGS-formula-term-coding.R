@@ -1314,7 +1314,7 @@ test_that("designs saved with a non-treatment logical contrast are rebuilt with 
   # the unscaling specification records no logical contrast, so without its
   # design it is rebuilt with the treatment coding: a saved specification
   # with another coding refuses instead of reinterpreting the coefficients
-  # (with the design, see the next test)
+  # (with its design, see "unscaling rebuilds a stored design ...")
   scaled_priors <- c(priors, list(x = normal))
   for(state in list(identity, .tc_sum_logical_state)){
     scale <- attr(state(.tc_draws_fit(~ flag + x, scaled_priors, data, list(x = TRUE))), "formula_scale")$mu
@@ -1346,6 +1346,38 @@ test_that("designs saved with a non-treatment logical contrast are rebuilt with 
     expect_identical(attr(rebuilt, "formula_design")$mu$random_effects[[1L]]$model_matrix,
       block$model_matrix, info = info)
   })
+})
+
+test_that("JAGS_formula_draws() keeps a carried design for a reordering of its terms", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  priors <- list(intercept = normal, g = treatment, x = normal, z = normal, "g:x" = treatment)
+  # the terms of the carried formula, with the factor term `g` moved
+  reordered <- ~ z + g + x + g:x
+  for(legacy in c(FALSE, TRUE)){
+    info <- if(legacy) "0.5.0" else "current"
+    carried <- .tc_draws_fit(~ g + x + z + g:x, priors, data)
+    if(legacy){
+      carried <- .tc_legacy_state(carried)
+    }
+    expect_identical(attr(carried, "formula_design")$mu$raw_column_names,
+      c("(Intercept)", "gb", "gc", "x", "z", "gb:x", "gc:x"), info = info)
+    rebuilt <- JAGS_formula_draws(carried, reordered, "mu", data, priors)
+    expect_identical(attr(rebuilt, "formula_design")$mu$raw_column_names,
+      c("(Intercept)", "z", "gb", "gc", "x", "gb:x", "gc:x"), info = info)
+    expect_equal(unclass(JAGS_evaluate_formula(rebuilt, parameter = "mu")),
+      unclass(JAGS_evaluate_formula(carried, parameter = "mu")), tolerance = 1e-14,
+      ignore_attr = TRUE, info = info)
+  }
+
+  # a reordering that recodes a factor is refused: without an intercept, R
+  # coding codes the first factor by level
+  factors <- list(g = treatment, h = treatment)
+  carried <- .tc_draws_fit(R_coded(~ 0 + g + h), factors, data)
+  expect_error(JAGS_formula_draws(carried, R_coded(~ 0 + h + g), "mu", data, factors),
+    class = "BayesTools_refit_required")
 })
 
 test_that("unscaling rebuilds a stored design with the logical contrasts it recorded", {
@@ -1418,38 +1450,6 @@ test_that("unscaling rebuilds a stored design with the logical contrasts it reco
     expect_identical(colnames(original), block$raw_column_names, info = case)
     expect_lt(max(abs(block$model_matrix - original %*% A)), 1e-12, label = case)
   }
-})
-
-test_that("JAGS_formula_draws() keeps a carried design for a reordering of its terms", {
-
-  data <- .tc_data()
-  normal <- prior("normal", list(0, 1))
-  treatment <- .tc_prior("treatment")
-  priors <- list(intercept = normal, g = treatment, x = normal, z = normal, "g:x" = treatment)
-  # the terms of the carried formula, with the factor term `g` moved
-  reordered <- ~ z + g + x + g:x
-  for(legacy in c(FALSE, TRUE)){
-    info <- if(legacy) "0.5.0" else "current"
-    carried <- .tc_draws_fit(~ g + x + z + g:x, priors, data)
-    if(legacy){
-      carried <- .tc_legacy_state(carried)
-    }
-    expect_identical(attr(carried, "formula_design")$mu$raw_column_names,
-      c("(Intercept)", "gb", "gc", "x", "z", "gb:x", "gc:x"), info = info)
-    rebuilt <- JAGS_formula_draws(carried, reordered, "mu", data, priors)
-    expect_identical(attr(rebuilt, "formula_design")$mu$raw_column_names,
-      c("(Intercept)", "z", "gb", "gc", "x", "gb:x", "gc:x"), info = info)
-    expect_equal(unclass(JAGS_evaluate_formula(rebuilt, parameter = "mu")),
-      unclass(JAGS_evaluate_formula(carried, parameter = "mu")), tolerance = 1e-14,
-      ignore_attr = TRUE, info = info)
-  }
-
-  # a reordering that recodes a factor is refused: without an intercept, R
-  # coding codes the first factor by level
-  factors <- list(g = treatment, h = treatment)
-  carried <- .tc_draws_fit(R_coded(~ 0 + g + h), factors, data)
-  expect_error(JAGS_formula_draws(carried, R_coded(~ 0 + h + g), "mu", data, factors),
-    class = "BayesTools_refit_required")
 })
 
 test_that("marginal means without formula state rebuild mixed per-term coding from the stored cell designs", {
