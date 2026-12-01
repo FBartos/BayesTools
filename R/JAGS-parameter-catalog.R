@@ -271,7 +271,7 @@
 #' law rescaled by `c` (atoms at `c` times the fitted atoms; its variance by
 #' `c^2`), and any other SD of a block with a scaled predictor combines several
 #' fitted SDs and returns `NULL`. When `c^2`, or the scale of an allocation
-#' share, lies outside the double range, the rescaled law is refused with a
+#' share, lies outside the normal double range, the rescaled law is refused with a
 #' `BayesTools_formula_measure_unavailable` condition (reason
 #' `"numerical_scale_unavailable"`).
 #'
@@ -1869,7 +1869,7 @@ parameter_prior_density.BayesTools_fit <- function(
 
 # The classed refusal of the original-scale prior law of a rescaled random-
 # effect SD or variance (c times the fitted SD of a scaled block) whose
-# 'quantity' lies outside the double range.
+# 'quantity' lies outside the normal double range.
 .bt_parameter_prior_density_scale_unavailable <- function(key, scale, quantity){
 
   .bt_formula_density_stop(
@@ -1879,7 +1879,7 @@ parameter_prior_density.BayesTools_fit <- function(
       " of block '", key$random_block, "' of formula parameter '",
       key$formula_parameter, "' is unavailable: ", quantity, ", with c = ",
       format(scale, digits = 15L), " the factor from the fitted to the ",
-      "original-scale SD, lies outside the double range. Use the fitted scale ",
+      "original-scale SD, lies outside the normal double range. Use the fitted scale ",
       "(transform_scaled = FALSE), or express the predictor in units that bring ",
       "c closer to 1."
     ),
@@ -6390,15 +6390,27 @@ parameter_transform_jacobian <- function(values, transform){
     }
     return(if(identical(evaluator, "allocation_var")) values^2 else values)
   }else if(evaluator %in% c("sd", "sd_variance")){
+    variance <- identical(evaluator, "sd_variance")
     if(!is.null(key$observed_sd_scale)){
       leaf <- unique(random_term$sd_parameter_names)[[key$index]]
       if(!identical(key$dependencies, leaf) || !is.numeric(key$observed_sd_scale) ||
          length(key$observed_sd_scale) != 1L || !is.finite(key$observed_sd_scale) || key$observed_sd_scale <= 0){
         .bt_stop_refit_required("The selected SD has an invalid monitored-coordinate declaration. Rebuild the parameter map from the fitted model.")
       }
-      values <- model_samples[, leaf]
-      if(transform_scaled) values <- values * key$observed_sd_scale
-      return(if(identical(evaluator, "sd_variance")) values^2 else values)
+      fitted <- model_samples[, leaf]
+      values <- fitted
+      if(transform_scaled && key$observed_sd_scale != 1){
+        values <- fitted * key$observed_sd_scale
+        # the same range check as the rescaled composite below
+        .random_sd_check_range(
+          source_sd      = cbind(fitted),
+          M              = matrix(1),
+          transformed_sd = cbind(if(variance) values^2 else values),
+          group_key      = random_term$block_name,
+          quantity       = if(variance) "variance" else "SD"
+        )
+      }
+      return(if(variance) values^2 else values)
     }
     if(.bt_parameter_catalog_random_rescaled_composite(key)){
       # a pure rescaling of the fitted SD: its declared (allocation)
@@ -6422,11 +6434,12 @@ parameter_transform_jacobian <- function(values, transform){
         .random_sd_check_range(
           source_sd      = cbind(fitted),
           M              = matrix(1),
-          transformed_sd = cbind(if(identical(evaluator, "sd_variance")) values^2 else values),
-          group_key      = random_term$block_name
+          transformed_sd = cbind(if(variance) values^2 else values),
+          group_key      = random_term$block_name,
+          quantity       = if(variance) "variance" else "SD"
         )
       }
-      return(if(identical(evaluator, "sd_variance")) values^2 else values)
+      return(if(variance) values^2 else values)
     }
     summary <- .bt_random_effect_summary_sd_samples(
       random_term = random_term,

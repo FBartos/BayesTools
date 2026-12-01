@@ -1034,14 +1034,16 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   atoms `c x`). Such an SD read from its monitored leaf because the
   allocation source is not monitored (`observed_sd_scale`) has the same law.
   Where `c^2` or the scale `k c^2` of an allocation share leaves the normal
-  double range, `parameter_prior_density()` and `parameter_mixed_posterior()`
-  refuse (`numerical_scale_unavailable`); `parameter_gate_states()` keeps its
-  events and refuses with the same condition only when a reported atom
-  `c * point` (squared for the variance) of a positive point is not finite or
-  rounds to zero, and draws are refused (`nonfinite_transform`) only where
-  `c * sd` (squared for the variance) is not finite or rounds to zero from a
-  positive fitted SD. Composite keys of maps stored without this scale keep
-  their composite behaviour.
+  double range, `parameter_prior_density()` refuses
+  (`numerical_scale_unavailable`), and `parameter_mixed_posterior()` refuses
+  with the same reason, or with `nonfinite_transform` when its draws are
+  refused first; `parameter_gate_states()` keeps its events and refuses with
+  the same condition only when a reported atom `c * point` (squared for the
+  variance) of a positive point is not finite or rounds to zero, and draws,
+  also those read from the monitored leaf, are refused (`nonfinite_transform`)
+  only where `c * sd` (squared for the variance) is not finite or rounds to
+  zero from a positive fitted SD. Composite keys of maps stored without this
+  scale keep their composite behaviour.
 - Square brackets after a factor term always hold a level label, or a cell of
   level labels, never a coordinate position. Every level or cell of a fixed
   factor term (all contrasts, and ordinary factor priors, whose levels are

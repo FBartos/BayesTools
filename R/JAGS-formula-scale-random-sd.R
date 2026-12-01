@@ -783,9 +783,10 @@
 # draw is refused instead of returning an infinite or zero SD; no rescaling is
 # attempted. A zero cannot be told from an exact cancellation under a
 # correlation, so only the uncorrelated transform checks for it
-# (`check_zero`).
+# (`check_zero`). `quantity` names the checked transformed quantity in the
+# refusal ("variance" when `transformed_sd` holds the squared SDs).
 .random_sd_check_range <- function(source_sd, M, transformed_sd, group_key,
-                                   check_zero = TRUE){
+                                   check_zero = TRUE, quantity = "SD"){
 
   finite_source <- rowSums(!is.finite(source_sd)) == 0L
   lost <- rowSums(!is.finite(transformed_sd)) > 0L
@@ -799,8 +800,8 @@
   if(any(lost)){
     .bt_formula_transform_stop(
       paste0(
-        "Original-scale random-effect SDs of block '", group_key,
-        "' are unavailable: the transformed SD of ", sum(lost), " draw",
+        "Original-scale random-effect ", quantity, "s of block '", group_key,
+        "' are unavailable: the transformed ", quantity, " of ", sum(lost), " draw",
         if(sum(lost) > 1L) "s" else "",
         " is not representable in double precision although the fitted-scale ",
         "SDs are finite. Rescale the response or predictors so that the ",

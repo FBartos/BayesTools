@@ -4633,6 +4633,34 @@ test_that("a representable rescaled SD whose square underflows is returned and i
   expect_identical(refusal$draws, 1L)
 })
 
+test_that("a rescaled SD read from its monitored leaf is returned where representable and its variance refused", {
+
+  # without the Dirichlet weights the SD is read from its monitored leaf
+  setup <- alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component(), drop = "__weight")
+  key <- alloc_scale_key(setup$fit, "(mu) sd(x)")
+  expect_identical(key$dependencies, unique(setup$formula_result$formula_design$random_effects[[1L]]$sd_parameter_names)[[2L]])
+  supplied <- setup$draws[1:5, key$dependencies, drop = FALSE]
+  # fitted SDs whose rescaled squares underflow (1) and overflow (2), and an
+  # exact zero (3) and an infinite SD (4), which pass as on the composite path
+  supplied[1:4, 1L] <- c(1e-163, 1e160, 0, Inf)
+  leaf <- as.numeric(supplied[, 1L])
+  draws_of <- function(name, original = TRUE){
+    as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name, original),
+      model_samples = supplied)))
+  }
+  draws <- draws_of("(mu) sd(x)")
+  # the SDs are the rescaled leaf; those of draws 1 and 2 are representable, their squares are not
+  expect_identical(draws, leaf * key$observed_sd_scale)
+  expect_true(draws[[1L]] > 0 && draws[[1L]]^2 == 0)
+  expect_true(is.finite(draws[[2L]]) && draws[[2L]]^2 == Inf)
+  refusal <- expect_error(draws_of("(mu) var(x)"), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "nonfinite_transform")
+  expect_identical(refusal$draws, 1:2)
+  expect_match(conditionMessage(refusal), "the transformed variance of 2 draws is not representable", fixed = TRUE)
+  # the fitted scale is unchanged
+  expect_identical(draws_of("(mu) var(x)", FALSE), leaf^2)
+})
+
 test_that("gate states and supports of a rescaled allocated SD are the fitted ones mapped by its scale", {
 
   variants <- alloc_scale_variants()
@@ -4918,6 +4946,9 @@ test_that("an allocated SD read from its monitored leaf as a pure rescaling has 
           expect_identical(alloc_scale_points(original)$p, alloc_scale_points(reference)$p, info = info)
         }
         expect_identical(alloc_scale_points(original)$x, if(identical(source, "spike")) 0 else numeric(), info = info)
+        # the catalog support places the same atom
+        expect_identical(alloc_scale_key_support(setup$fit, name)$points, if(identical(source, "spike")) 0 else numeric(),
+          info = info)
         # gate states: the fitted events and continuity, the atoms mapped by c
         selection <- alloc_scale_selection(setup$fit, name)
         states <- parameter_gate_states(setup$fit, selection)
@@ -4931,6 +4962,14 @@ test_that("an allocated SD read from its monitored leaf as a pure rescaling has 
           unname(if(variance) leaf_draws^2 else leaf_draws), info = info)
         expect_false(is.null(posterior_metadata(parameter_mixed_posterior(setup$fit, selection), "prior_density")),
           info = info)
+      }
+      # hypotheses are the fitted-scale hypotheses at the rescaled value
+      for(operator in c("=", ">")){
+        original <- as.data.frame(hypothesis_BF(setup$fit, paste("(mu) sd(x)", operator, "0.3"),
+          transform_scaled = TRUE, seed = 1))$BF10
+        fitted <- as.data.frame(hypothesis_BF(setup$fit, paste("(mu) sd(x)", operator, format(0.3 / c_x, digits = 17L)),
+          transform_scaled = FALSE, seed = 1))$BF10
+        expect_lt(abs(log(original) - log(fitted)), 1e-8, label = paste(covariance, source, operator))
       }
       # the intercept SD combines several fitted SDs
       expect_null(parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, "(mu) sd(intercept)")))
@@ -4948,12 +4987,12 @@ test_that("a rescaling whose square leaves the double range refuses the original
       expect_identical(refusal$reason, "numerical_scale_unavailable", info = name)
       expect_identical(refusal$scale, scale, info = name)
       # the message names the public quantity, not its internal name, and the
-      # quantity that left the double range
+      # quantity that left the normal double range
       message <- conditionMessage(refusal)
       expect_match(message, paste0(
         "The prior law of an original-scale random-effect ", if(grepl("var(", name, fixed = TRUE)) "variance" else "SD",
         " of block 'g' of formula parameter 'mu' is unavailable: ", quantity, ", with c = "), fixed = TRUE)
-      expect_match(message, "lies outside the double range", fixed = TRUE)
+      expect_match(message, "lies outside the normal double range", fixed = TRUE)
       expect_false(grepl(alloc_scale_key(fit, name)$summary_name, message, fixed = TRUE), info = name)
       # the events do not depend on the scale, and this SD has no atom
       expect_identical(parameter_gate_states(fit, selection),

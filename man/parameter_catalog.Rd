@@ -375,7 +375,7 @@ by a factor \code{c} (e.g. the SD of a scaled slope) has the fitted allocation
 law rescaled by \code{c} (atoms at \code{c} times the fitted atoms; its variance by
 \code{c^2}), and any other SD of a block with a scaled predictor combines several
 fitted SDs and returns \code{NULL}. When \code{c^2}, or the scale of an allocation
-share, lies outside the double range, the rescaled law is refused with a
+share, lies outside the normal double range, the rescaled law is refused with a
 \code{BayesTools_formula_measure_unavailable} condition (reason
 \code{"numerical_scale_unavailable"}).
 
