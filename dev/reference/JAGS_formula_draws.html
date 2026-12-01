@@ -27,7 +27,7 @@ standardization of data."><meta name="robots" content="noindex"><!-- mathjax -->
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9004</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9005</span>
       </span>
     </div>
 
@@ -112,7 +112,19 @@ matrix or data frame with one column per coordinate, named as the fitted
 coordinates (e.g. <code>mu_intercept</code>, <code>mu_x</code>, <code>mu_g[1]</code>), or an
 <code>mcmc</code> or <code>mcmc.list</code> object (chains are merged). Draws returned
 by <code>JAGS_formula_draws()</code> keep their designs, so that the designs of
-several formula parameters can be attached one after another.</p></dd>
+several formula parameters can be attached one after another. Draws that
+already carry a design of <code>parameter</code> rebuild it with its fitted
+coding (see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>) and keep the rebuilt design only if its fixed
+and random-effect designs have the carried column names and the same coding
+of their variables (codes, factor levels and contrasts, including the
+contrasts recorded for logical predictors), up to the order of the terms;
+otherwise they stop with an error of class <code>BayesTools_refit_required</code>.
+An explicit <code>"coding"</code> attribute of <code>formula</code> that does not give
+the carried coding stops with an error of class
+<code>BayesTools_formula_transform_unavailable</code> with reason
+<code>"coding_mismatch"</code>. The check does not cover the standardization of
+the predictors or the levels of the grouping factors of random effects:
+supply the <code>formula_scale</code> and <code>data</code> the draws were fitted with.</p></dd>
 
 
 <dt id="arg-formula">formula<a class="anchor" aria-label="anchor" href="#arg-formula"></a></dt>
@@ -120,7 +132,9 @@ several formula parameters can be attached one after another.</p></dd>
 left hand side is ignored), or a <code>BayesTools_random_effects</code> object returned
 by <code><a href="random_effects_formula.html">random_effects_formula()</a></code>. If the formula suppresses the intercept with
 <code>0 +</code> or <code>-1</code>, it is converted to include an intercept with a
-spike(0) prior.
+spike(0) prior. The formula can have a <code>"coding"</code> attribute,
+<code>"declared"</code> (the default) or <code>"R"</code>, that sets the coding of its
+fixed-effect terms (see the Details of <code><a href="JAGS_formula.html">JAGS_formula()</a></code>).
 The formula can also have a <code>"log(intercept)"</code> attribute set to <code>TRUE</code>
 to generate syntax of the form <code>log(intercept) + sum(beta_i * x_i)</code>, which
 is useful for parameters that must be positive (e.g., standard deviation).
