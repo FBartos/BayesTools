@@ -313,6 +313,15 @@ is.prior.R2_budget <- function(x){
   }, character(1))
 }
 
+# The JAGS expression that is 1 when the nonnegative sum 'x' is exactly zero
+# (no unit open) and 0 otherwise, for a safe denominator 'x + guard'. JAGS
+# equals(x, 0) compares with a tolerance and is also 1 for small positive x
+# (below about 1e-15), which gamma coordinates of small concentrations reach
+# often; step(-x) compares exactly.
+.bt_R2_zero_guard_syntax <- function(x){
+  paste0("step(-", x, ")")
+}
+
 .bt_R2_core_syntax <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
@@ -360,7 +369,7 @@ is.prior.R2_budget <- function(x){
   for(u in seq_len(core$n_units)){
     shape <- if(identical(core$concentration, "fixed_total")){
       paste0("ifelse(", open[[u]], " > 0, ", num(core$unit_alpha[[u]] * core$fixed_total), " / (", open_alpha,
-             " + equals(", open_alpha, ", 0)), ", num(core$unit_alpha[[u]]), ")")
+             " + ", .bt_R2_zero_guard_syntax(open_alpha), "), ", num(core$unit_alpha[[u]]), ")")
     }else{
       num(core$unit_alpha[[u]])
     }
@@ -370,7 +379,7 @@ is.prior.R2_budget <- function(x){
   if(core$n_units > 1L){
     for(u in seq_len(core$n_units)){
       lines <- c(lines, paste0(nodes$allocation[[u]], " <- ", open[[u]], " * ", nodes$eta[[u]], " / (",
-                               open_eta, " + equals(", open_eta, ", 0))"))
+                               open_eta, " + ", .bt_R2_zero_guard_syntax(open_eta), ")"))
     }
   }
 

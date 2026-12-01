@@ -299,3 +299,44 @@ test_that("one gated fit reproduces the model average of its submodels", {
   inference <- JAGS_inference_table(fit)
   expect_equal(inference["(mu) R2{total}", "post_prob"], 1 - observed[["none"]])
 })
+
+test_that("JAGS gives the open terms of a gated budget their whole allocation at small concentrations", {
+
+  # Gamma coordinates of small allocation concentrations are often below the
+  # tolerance of JAGS equals() (P(Gamma(0.05) < 1e-15) = 0.18), which a
+  # tolerant zero guard of the denominator would treat as the empty
+  # configuration. Whenever a term is open the gated allocation is a Dirichlet
+  # draw over the open terms: it sums to one, and the share of x among two
+  # open terms x and z is Beta(0.05, 0.05), whose mean is 1/2 and whose
+  # variance is 1 / (4 * 1.1).
+  budget <- .R2_prior(terms = c("x", "z", "f"), allocation = prior("dirichlet", list(alpha = c(0.05, 0.05, 0.05))),
+                      law = "exact", convention = "common", concentration = "inherited", sigma = 1,
+                      inclusion = prior("spike", list(0.5)))
+  priors <- JAGS_formula(~ x + z + f, "mu", R2_cert_data, list(intercept = prior("normal", list(0, 1)), R2 = budget))$prior_list
+  syntax <- paste0("model{\n", BayesTools:::.bt_R2_core_syntax(priors$mu_R2), "}")
+  connection <- textConnection(syntax)
+  model <- rjags::jags.model(connection, n.chains = 1, quiet = TRUE,
+                             inits = list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = 20261201))
+  close(connection)
+  draws <- as.matrix(rjags::coda.samples(model, c("mu_R2_allocation", "mu_R2_gate"), n.iter = 40000, progress.bar = "none"))
+  allocation <- draws[, paste0("mu_R2_allocation[", 1:3, "]")]
+  gates <- draws[, paste0("mu_R2_gate[", 1:3, "]")]
+  some_open <- rowSums(gates) > 0
+
+  expect_gt(sum(some_open), 30000)
+  expect_lt(max(abs(rowSums(allocation[some_open, ]) - 1)), 1e-12)
+  expect_true(all(allocation[gates == 0] == 0))
+  expect_true(all(rowSums(allocation[!some_open, , drop = FALSE]) == 0))
+
+  pair <- gates[, 1] == 1 & gates[, 2] == 1 & gates[, 3] == 0
+  share <- allocation[pair, 1]
+  n_pair <- length(share)
+  expect_gt(n_pair, 4000)
+  # five standard errors of the mean and of the second moment of Beta(a, a),
+  # a = 0.05: variance 1 / (4 (2a + 1)), fourth central moment
+  # 3 / (16 (2a + 1) (2a + 3))
+  variance <- 1 / (4 * 1.1)
+  fourth <- 3 / (16 * 1.1 * 3.1)
+  expect_lt(abs(mean(share) - 1 / 2), 5 * sqrt(variance / n_pair))
+  expect_lt(abs(mean((share - 1 / 2)^2) - variance), 5 * sqrt((fourth - variance^2) / n_pair))
+})
