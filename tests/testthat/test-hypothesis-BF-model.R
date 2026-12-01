@@ -3461,10 +3461,15 @@ test_that("the prior draws of a standardized block are extracted with the catalo
   fit <- .hypothesis_model_test_scaled_allocation_fit()
   selection <- .hypothesis_model_test_select(fit, "(mu) study: sd(x)")
   scaled <- .bt_parameter_fitted_scale(fit, selection)
-  # the original-scale SD of the standardized slope needs the Cholesky factor
-  # (not monitored); the fitted-scale SD does not
-  expect_true(any(grepl("_CORx_L", selection$quantities$extraction_key[[1L]]$dependencies)))
-  expect_false(any(grepl("_CORx_L", scaled$selection$quantities$extraction_key[[1L]]$dependencies)))
+  # the original-scale SD of the standardized intercept combines the fitted
+  # SDs through their correlation and needs the Cholesky factor (not
+  # monitored); the fitted-scale SDs, and the original-scale slope SD, a pure
+  # rescaling of its fitted SD, do not
+  intercept <- .hypothesis_model_test_select(fit, "(mu) study: sd(intercept)")
+  expect_true(any(grepl("_CORx_L", intercept$quantities$extraction_key[[1L]]$dependencies)))
+  expect_false(any(grepl("_CORx_L", .bt_parameter_fitted_scale(fit, intercept)$selection$quantities$extraction_key[[1L]]$dependencies)))
+  expect_identical(selection$quantities$extraction_key[[1L]]$dependencies,
+                   scaled$selection$quantities$extraction_key[[1L]]$dependencies)
 
   # region hypotheses on a quantity whose prior has no density with provenance
   # take their prior probabilities from prior draws
@@ -3678,17 +3683,26 @@ test_that("prior draws of a standardized block are extracted with a selection of
   fit <- .hypothesis_model_test_scaled_allocation_fit()
   raw <- transform_prior_samples(fit, n_samples = 200L, seed = 1, formula_scale = list())
   view <- JAGS_with_draws(fit, coda::mcmc.list(coda::mcmc(raw)))
-  original <- .hypothesis_model_test_select(fit, "(mu) study: sd(x)")
+  original <- .hypothesis_model_test_select(fit, "(mu) study: sd(intercept)")
   fitted   <- parameter_catalog_resolve(
-    parameter_catalog(fit, transform_scaled = FALSE), "(mu) study: sd(x)"
+    parameter_catalog(fit, transform_scaled = FALSE), "(mu) study: sd(intercept)"
   )
-  # the original-scale SD needs the Cholesky coordinates, which are not monitored
+  # the original-scale intercept SD needs the Cholesky coordinates, which are
+  # not monitored
   expect_error(parameter_draws(view, original),
                class = "BayesTools_draws_view_coordinate_unavailable")
   draws <- parameter_draws(view, fitted)
   expect_equal(dim(as.matrix(draws)), c(200L, 1L))
   expect_true(all(is.finite(as.matrix(draws))))
   expect_equal(posterior_metadata(draws, "support")[[1L]]$bounds, c(0, Inf))
+  # the original-scale slope SD rescales its fitted SD and needs neither
+  slope <- .hypothesis_model_test_select(fit, "(mu) study: sd(x)")
+  slope_fitted <- parameter_catalog_resolve(
+    parameter_catalog(fit, transform_scaled = FALSE), "(mu) study: sd(x)"
+  )
+  slope_draws <- as.numeric(as.matrix(parameter_draws(view, slope)))
+  expected <- as.numeric(as.matrix(parameter_draws(view, slope_fitted))) / stats::sd(rep(c(2, 4, 6), 4L))
+  expect_lt(max(abs(slope_draws - expected) / expected), 1e-14)
 
 })
 
@@ -3702,7 +3716,9 @@ test_that("equal catalog rows retain the predictor scale of their allocated SD",
     ~ 1 + x + (1 + x || g), n = 100L
   )
   catalog <- parameter_catalog(fit, transform_scaled = FALSE)
-  name <- "(mu) sd(x)"
+  # the intercept SD of the diagonal block reads the same allocation
+  # coordinates on both scales: identical rows, different draws
+  name <- "(mu) sd(intercept)"
   original <- parameter_catalog_resolve(parameter_catalog(fit), name)
   fitted <- parameter_catalog_resolve(catalog, name)
   expect_identical(original$quantities, fitted$quantities)
@@ -3712,7 +3728,7 @@ test_that("equal catalog rows retain the predictor scale of their allocated SD",
 
   # A new provider alias must preserve the view of its underlying catalog.
   alias <- catalog$aliases[match(fitted$quantity_id, catalog$aliases$quantity_id), , drop = FALSE]
-  alias$alias <- "my_slope_sd"
+  alias$alias <- "my_intercept_sd"
   alias$simplified <- FALSE
   extended <- parameter_catalog_extend(catalog, catalog$quantities[0, ], alias, "MyModel")
   expect_identical(parameter_catalog_resolve(extended, alias$alias), fitted)
@@ -3720,8 +3736,10 @@ test_that("equal catalog rows retain the predictor scale of their allocated SD",
   term <- attr(fit, "formula_design")$mu$random_effects[[1L]]
   allocation <- term$sd_binding$allocations[[1L]]
   draws <- as.matrix(coda::as.mcmc.list(fit))
-  fitted_sd <- draws[, allocation$source$name] * sqrt(2 * draws[, paste0(allocation$weight_name, "[2]")])
-  original_sd <- fitted_sd / stats::sd(.hypothesis_model_test_x_values())
+  x <- .hypothesis_model_test_x_values()
+  share <- function(k) draws[, allocation$source$name] * sqrt(2 * draws[, paste0(allocation$weight_name, "[", k, "]")])
+  fitted_sd <- share(1L)
+  original_sd <- sqrt(share(1L)^2 + (mean(x) / stats::sd(x))^2 * share(2L)^2)
   expect_equal(as.numeric(as.matrix(parameter_draws(fit, fitted))), fitted_sd)
   expect_equal(as.numeric(as.matrix(parameter_draws(fit, original))), original_sd)
   expect_identical(parameter_draws(.bt_parameter_fitted_fit(fit), fitted), parameter_draws(fit, fitted))
@@ -3729,11 +3747,26 @@ test_that("equal catalog rows retain the predictor scale of their allocated SD",
   expect_error(parameter_mixed_posterior(fit, fitted, transform_scaled = TRUE),
                class = "BayesTools_parameter_resolution_error")
   expect_s3_class(parameter_prior_density(fit, fitted), "prior_linear_density")
-  # The allocation-product density currently covers fitted components. This
-  # original slope is a pure rescaling, but that density route is not implemented.
   expect_null(parameter_prior_density(fit, original))
+
+  # the slope SD is a pure rescaling of its fitted SD: its original-scale row
+  # carries the scale, and its draws and prior law are the fitted ones rescaled
+  name <- "(mu) sd(x)"
+  original <- parameter_catalog_resolve(parameter_catalog(fit), name)
+  fitted <- parameter_catalog_resolve(catalog, name)
+  expect_identical(original$quantity_id, fitted$quantity_id)
+  original_key <- original$quantities$extraction_key[[1L]]
+  fitted_key <- fitted$quantities$extraction_key[[1L]]
+  expect_identical(original_key[names(original_key) != "source_scale"], fitted_key[names(fitted_key) != "source_scale"])
+  expect_lt(abs(original_key$source_scale * stats::sd(x) - 1), 1e-15)
+  fitted_sd <- share(2L)
+  original_sd <- fitted_sd / stats::sd(x)
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, fitted))), fitted_sd)
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, original))), original_sd)
+  expect_s3_class(parameter_prior_density(fit, fitted), "prior_linear_density")
+  expect_s3_class(parameter_prior_density(fit, original), "prior_linear_density")
   expect_type(parameter_gate_states(fit, fitted), "list")
-  expect_null(parameter_gate_states(fit, original))
+  expect_type(parameter_gate_states(fit, original), "list")
   expect_identical(random_effects_marginal_update_plan(fit, fitted)$family, "affine")
   expect_identical(random_effects_marginal_update_plan(fit, original)$reason, "scaled_component_sd")
 

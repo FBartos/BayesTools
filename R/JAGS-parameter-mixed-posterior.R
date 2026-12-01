@@ -1030,10 +1030,14 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     }
     # the own gates of the chain define the inclusion event; the gates of the
     # other components of a redistributing level only change the multiplier
+    # the events do not depend on the scale c of a rescaled SD; its atoms are
+    # c times those of the fitted SD (.bt_parameter_gate_states())
     gates <- gate_names(chain$factors, "inclusion_name")
     return(list(
       kind        = "component",
+      key         = key,
       square      = identical(key$evaluator, "sd_variance"),
+      scale       = chain$scale,
       source      = chain$allocation$source,
       factors     = chain$factors,
       chain_gates = gates,
@@ -1521,8 +1525,29 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     ifelse(closed | (!is.na(point) & point == 0), 0,
            ifelse(!is.na(point) & identity, point, NA_real_))
   }
+  fitted_atom <- atom
+  if(identical(plan$kind, "component")){
+    # a rescaled SD (the original-scale SD c times the fitted SD of a scaled
+    # block) puts a point of its scale prior at c times the point
+    atom <- atom * plan$scale
+  }
   if(isTRUE(plan$square)){
     atom <- atom^2
+  }
+  if(identical(plan$kind, "component") && plan$scale != 1){
+    # an atom of a positive point that leaves the double range is refused
+    lost <- !is.na(fitted_atom) & fitted_atom > 0 & (!is.finite(atom) | atom == 0)
+    if(any(lost)){
+      location <- format(fitted_atom[which(lost)[1L]], digits = 15L)
+      .bt_parameter_prior_density_scale_unavailable(
+        plan$key, plan$scale,
+        if(isTRUE(plan$square)){
+          paste0("its atom (c * ", location, ")^2")
+        }else{
+          paste0("its atom c * ", location)
+        }
+      )
+    }
   }
 
   list(atom = atom, defined = defined, event = event, known = !is.null(point))
