@@ -363,7 +363,9 @@
       " with a factor prior for the term, or convert ", if(plural) "them" else "it",
       " to numeric 0/1 in the data."
     ),
-    reason = "logical_indicator_coding", predictors = unique_predictors, terms = unique(terms)
+    reason = "logical_indicator_coding", predictors = unique_predictors, terms = unique(terms),
+    # BayesTools 0.5.0 refused these formulas with a plain error
+    .class = "simpleError"
   )
 }
 

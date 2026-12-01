@@ -606,6 +606,8 @@ test_that("logical predictors keep the outcome of BayesTools 0.5.0 in both codin
     for(formula in list(~ flag:x, ~ flag + flag:x, ~ flag:flag2, ~ 0 + flag:x)){
       refusal <- expect_error(compile(formula, coding), class = "BayesTools_formula_transform_unavailable")
       expect_identical(refusal$reason, "logical_indicator_coding", info = paste(coding, deparse(formula)))
+      # a plain error in BayesTools 0.5.0
+      expect_s3_class(refusal, "simpleError")
     }
   }
   refusal <- expect_error(compile(~ flag + flag:x, "declared"), class = "BayesTools_formula_transform_unavailable")
