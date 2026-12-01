@@ -1692,11 +1692,9 @@ parameter_prior_density.BayesTools_fit <- function(
 # number of gates, and the sets are not enumerated. The enumeration of the
 # sets declines above
 # .bt_parameter_prior_density_gated_var_prop_free_gate_limit() free gates with
-# a classed prior-density refusal naming 'what' ('label', when given, is the
-# quantity it is the prior of).
+# a classed prior-density refusal naming 'what'.
 .bt_parameter_prior_density_active_set_law <- function(alpha, index, probability,
-                                                       what, atoms_only = FALSE,
-                                                       label = NULL){
+                                                       what, atoms_only = FALSE){
 
   p_i <- probability[[index]]
   others <- seq_along(alpha)[-index]
@@ -1730,7 +1728,7 @@ parameter_prior_density.BayesTools_fit <- function(
     .bt_formula_density_stop(
       paste0("Independently gated ", what, " prior density is unavailable for more than ",
              limit, " free inclusion gates. It has ", n_free, " free inclusion gates."),
-      target = label, reason = "structural_target_law_unavailable", detail = detail
+      reason = "structural_target_law_unavailable", detail = detail
     )
   }
 
@@ -2655,6 +2653,18 @@ parameter_prior_density.BayesTools_fit <- function(
                                                   conditional = FALSE,
                                                   atoms_only = FALSE){
 
+  if(!isTRUE(conditional)){
+    # a gate that never opens on the path makes the multiplier the point at
+    # zero, whatever the other levels: decided before any level is enumerated
+    own <- unlist(lapply(factors, function(factor){
+      if(!is.null(factor$inclusion_name)){
+        .bt_random_variance_allocation_gate_probabilities(factor$inclusion_name, prior_list)
+      }
+    }), use.names = FALSE)
+    if(any(is.finite(own) & own <= 0)){
+      return(list(zero = 1, terms = list()))
+    }
+  }
   laws <- lapply(factors, .bt_parameter_prior_density_factor_law,
                  prior_list = prior_list, conditional = conditional,
                  atoms_only = atoms_only)

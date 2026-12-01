@@ -1147,16 +1147,23 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 }
 
 # The fitted coordinates of the Dirichlet weights 'weight_names': the
-# monitored simplex, or else its Gamma representation (as the catalog
-# selects them, .bt_parameter_catalog_allocation_weights()); none for a
-# weight node with neither available (its states then read no weights).
+# simplex, or else its Gamma representation (as the catalog selects them,
+# .bt_parameter_catalog_allocation_weights()); none for a weight node with
+# neither available (its states then read no weights). Availability is that
+# of the draws that are read: a structural coordinate, or a sampled one among
+# the columns of the fit's draws (those of a derived-draw view, which may omit
+# coordinates the original fit monitored).
 .bt_parameter_gate_plan_weight_columns <- function(fit, weight_names){
 
   if(length(weight_names) == 0L){
     return(character())
   }
   coordinates <- parameter_coordinates(fit)
-  monitored <- coordinates$coordinate_name[coordinates$monitor_status != "unavailable"]
+  columns <- coda::varnames(.extract_posterior_samples(fit, as_list = TRUE))
+  monitored <- coordinates$coordinate_name[
+    coordinates$monitor_status == "structural" |
+      (coordinates$monitor_status == "sampled" & coordinates$coordinate_name %in% columns)
+  ]
   prior_list <- attr(fit, "prior_list", exact = TRUE)
 
   unlist(lapply(weight_names, function(node){

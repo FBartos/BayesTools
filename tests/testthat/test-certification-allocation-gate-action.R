@@ -4,9 +4,10 @@ skip_if_not_installed("rjags")
 # Gated variance allocations with gate_action = "redistribute" fitted in JAGS:
 # (a) the monitored SD nodes and linear predictor equal the R reconstruction
 #     from the primitive draws (weights, gates, scale or row source);
-# (b) prior-only fits of both actions follow the enumerated multiplier law,
-#     also at the admitted Dirichlet concentration 0.01, where JAGS equals(s, 0)
-#     is true for small positive active weights;
+# (b) prior-only fits of both actions follow the enumerated multiplier law
+#     (its atoms read from the gates), also at the admitted Dirichlet
+#     concentration 0.01, where JAGS equals(s, 0) is true for small positive
+#     active weights;
 #     conditional summaries of the 0.01 fit, whose draws include open
 #     components of weight exactly 0, return;
 # (c) one normal observation of a component of a two-component allocation
@@ -196,16 +197,27 @@ test_that("prior-only fits follow the enumerated multiplier law of both actions"
             format(probability, digits = 4), "indicator ESS", format(ess, digits = 4), "\n")
         expect_lt(abs(mean(indicator) - probability), bound, label = label)
       }
-      expect_indicator(multiplier == 0, law$zero, paste(info, "at 0"))
-      expect_indicator(multiplier == 1, law$one, paste(info, "at 1"))
+      # the atoms are gate events (a continuous multiplier may also round to
+      # an endpoint): 0 where the own gate is closed, 1 under redistribution
+      # where the component is the sole open one
+      own <- posterior[, gate] == 1
+      sole <- own & posterior[, "mu__xRE_ALLOCx_tot__include_s_indicator"] == 0
+      expect_indicator(!own, law$zero, paste(info, "at 0"))
+      expect_indicator(if(identical(action, "redistribute")) sole else rep(FALSE, length(own)),
+                       law$one, paste(info, "at 1"))
+      # the evaluator: a closed component is exactly 0
+      expect_true(all(multiplier[!own] == 0), label = info)
       if(identical(action, "redistribute")){
         # a sole survivor of positive weight passes its incoming SD exactly, at
         # every concentration (JAGS equals(s, 0) would give sqrt(w) there)
         w_g <- posterior[, "mu__xRE_ALLOCx_tot__weight[1]"]
-        sole <- posterior[, gate] == 1 & posterior[, "mu__xRE_ALLOCx_tot__include_s_indicator"] == 0
         cat(info, ": sole-survivor draws", sum(sole), "of which with weight below 1e-15:",
             sum(sole & w_g < 1e-15), "and exactly 0:", sum(sole & w_g == 0), "\n")
         expect_gt(sum(sole), 100L)
+        if(identical(case$alpha, c(.01, 1))){
+          # the fit exercises sole survivors of weight exactly 0
+          expect_gt(sum(sole & w_g == 0), 0L)
+        }
         expect_true(all(multiplier[sole & w_g > 0] == 1), label = info)
         # an open component of weight exactly 0 (s = 0 when it is the only
         # open one) is continuous: the conditional summaries of the SD and the

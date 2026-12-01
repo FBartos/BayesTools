@@ -659,6 +659,35 @@ test_that("nested terms with at most one share have exact redistributed measures
   drug <- conditional(redistributed, "(mu) drug: sd(intercept)")
   expect_identical(drug$points$x[drug$points$p > 0], 2)
   expect_lt(abs(.ga_point_mass(drug, 2) - mass(on[, "drug"] & !on[, "nested"]) / mass(on[, "drug"])), 1e-14)
+
+  # an ungated leaf is conditioned on its ancestor's gate alone: the source
+  # whole when drug (0.5) and paper (0.2) are closed, (1 - 0.5) (1 - 0.2) = 0.4
+  ungated_child <- .ga_formula(prior_random(
+    root = random_variance_allocation(
+      name = "root", terms = c(nested = "nested", drug = "drug"), sd = point,
+      weights = prior("dirichlet", list(alpha = c(2, 3))),
+      inclusion = list(nested = prior("spike", list(.6)), drug = prior("spike", list(.5))),
+      gate_action = "redistribute"
+    ),
+    split = random_variance_allocation(
+      name = "split", terms = c(study = "study", paper = "paper"), parent = allocation_ref("root", "nested"),
+      weights = prior("dirichlet", list(alpha = c(2, 3))), inclusion = list(paper = prior("spike", list(.2))),
+      gate_action = "redistribute"
+    )
+  ), blocks = c("study", "paper", "drug"))
+  states <- expand.grid(nested = 0:1, drug = 0:1, paper = 0:1)
+  ungated_draws <- .ga_nested_draws(c(1, 1), c(1, 1), n = nrow(states))
+  for(gate in names(states)){
+    prefix <- if(identical(gate, "paper")) "mu__xRE_ALLOCx_split__include_" else "mu__xRE_ALLOCx_root__include_"
+    ungated_draws[[paste0(prefix, gate, "_indicator")]] <- states[[gate]]
+  }
+  ungated <- .ga_fit(ungated_child, ungated_draws)
+  leaf <- conditional(ungated, "(mu) study: sd(intercept)")
+  expect_identical(leaf$points$x[leaf$points$p > 0], 2)
+  expect_lt(abs(.ga_point_mass(leaf, 2) - .4), 1e-14)
+  leaf_posterior <- parameter_mixed_posterior(ungated, .ga_selection(ungated, "(mu) study: sd(intercept)"),
+                                              conditional = TRUE)
+  expect_length(leaf_posterior, sum(states$nested == 1))
 })
 
 test_that("an SD-component child of a redistributing parent splits the redistributed SD", {
@@ -823,6 +852,49 @@ test_that("an open component of zero active weight is continuous, not the closed
     }
     expect_lt(abs(zero_mass(component) - 2 / 6), 1e-15, label = source)
     expect_lt(abs(zero_mass(total) - 1 / 6), 1e-15, label = source)
+  }
+})
+
+test_that("gate states read the weights the draws carry: simplex, Gamma coordinates or none", {
+
+  # draws (study, drug) = (1, 1), (1, 0), (0, 1), (0, 0); positive weights
+  # (0.6, 0.4); a point source 2. The states follow from the gates alone:
+  # removal shares as the base revision classified them, redistributed SDs
+  # 0 when the own gate is closed and the source whole on a sole survivor.
+  gates <- cbind(study = c(1, 1, 0, 0), drug = c(1, 0, 1, 0))
+  expected <- list(
+    remove = list("(mu) total: var_prop(study)" = list(atom = c(NA, 1, 0, NA),
+                                                     defined = c(TRUE, TRUE, TRUE, FALSE))),
+    redistribute = list("(mu) study: sd(intercept)" = list(atom = c(NA, 2, 0, 0), defined = rep(TRUE, 4)),
+                        "(mu) total: sd_total"      = list(atom = c(2, 2, 2, 0), defined = rep(TRUE, 4)))
+  )
+  for(action in names(expected)){
+    result <- .ga_one_level(action, sd = prior("point", list(2)))
+    simplex <- .ga_fit(result, .ga_draws(gates, source = 2))
+    weight_name <- result$formula_design$random_allocations$total$weight_name
+    weights <- paste0(weight_name, "[", 1:2, "]")
+    samples <- as.matrix(simplex$mcmc[[1L]])
+    # the Gamma coordinates of the same weights (any common scale)
+    eta <- samples[, weights] * 3
+    colnames(eta) <- paste0(BayesTools:::.JAGS_prior_dirichlet_eta_name(weight_name), "[", 1:2, "]")
+    gamma <- .parameter_catalog_test_fit(
+      coda::mcmc.list(coda::mcmc(cbind(samples[, setdiff(colnames(samples), weights)], eta))),
+      result$prior_list, formula_design = list(mu = result$formula_design)
+    )
+    # a derived-draw view without the weights (the fit monitored them)
+    view <- JAGS_with_draws(simplex, coda::mcmc.list(coda::mcmc(
+      samples[, setdiff(colnames(samples), weights), drop = FALSE])))
+    for(name in names(expected[[action]])){
+      states <- lapply(list(simplex = simplex, gamma = gamma, view = view), function(fit){
+        parameter_gate_states(fit, .ga_selection(fit, name))
+      })
+      for(case in names(states)){
+        info <- paste(action, name, case)
+        expect_identical(states[[case]]$atom, expected[[action]][[name]]$atom, label = info)
+        expect_identical(states[[case]]$defined, expected[[action]][[name]]$defined, label = info)
+        expect_identical(states[[case]], states$simplex, label = info)
+      }
+    }
   }
 })
 
@@ -1126,6 +1198,72 @@ test_that("component atoms are closed forms beyond the free-gate enumeration lim
   expect_identical(as.numeric(parameter_mixed_posterior(never, selection)), 0)
   expect_error(parameter_mixed_posterior(never, selection, conditional = TRUE),
                class = "BayesTools_inclusion_event_unavailable")
+})
+
+test_that("a gate that never opens anywhere on the path makes the SD the point at zero", {
+
+  # a never-open leaf of a redistributing child whose parent component
+  # 'branch' has 21 free peer gates (beyond the enumeration limit); the
+  # child's other component is ungated
+  peers <- paste0("p", seq_len(21L))
+  blocks <- c("leaf", "other", peers)
+  data <- as.data.frame(stats::setNames(rep(list(factor(c("a", "a", "b", "b"))), length(blocks)), blocks))
+  spikes <- function(p) lapply(p, function(x) prior("spike", list(x)))
+  result <- JAGS_formula(
+    formula = stats::as.formula(paste(
+      "~ 1 +", paste0("random(1 | ", blocks, ", name = '", blocks, "', covariance = 'diag')", collapse = " + "))),
+    parameter = "mu", data = data,
+    prior_list = list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(
+      root = random_variance_allocation(
+        name = "root", terms = c("branch", peers), sd = prior("point", list(2)),
+        inclusion = spikes(stats::setNames(c(.3, rep(.5, 21L)), c("branch", peers))),
+        weights = prior("dirichlet", list(alpha = seq_len(22L))), gate_action = "redistribute"
+      ),
+      child = random_variance_allocation(
+        name = "child", terms = c("leaf", "other"), parent = allocation_ref("root", "branch"),
+        inclusion = spikes(c(leaf = 0)), weights = prior("dirichlet", list(alpha = c(2, 3))),
+        gate_action = "redistribute"
+      )
+    )
+  )
+  draws <- list(mu_intercept = c(0, 0), "mu__xRE_ALLOCx_root__allocation_sd" = c(2, 2))
+  for(allocation in result$formula_design$random_allocations){
+    k <- allocation$n_targets
+    draws <- c(draws, stats::setNames(as.list(rep(1 / k, k)), paste0(allocation$weight_name, "[", seq_len(k), "]")))
+    for(record in allocation$inclusion){
+      draws[[record$indicator_name]] <- if(grepl("include_leaf_", record$indicator_name)) c(0, 0) else c(0, 1)
+    }
+  }
+  fit <- .ga_fit(result, draws)
+  selection <- .ga_selection(fit, "(mu) leaf: sd(intercept)")
+  expect_identical(.ga_values(fit, "(mu) leaf: sd(intercept)"), c(0, 0))
+  density <- parameter_prior_density(fit, selection)
+  expect_identical(density$points$x[density$points$p > 0], 0)
+  expect_identical(.ga_point_mass(density, 0), 1)
+  mixed <- parameter_mixed_posterior(fit, selection)
+  expect_identical(as.numeric(mixed), c(0, 0))
+  atoms <- posterior_metadata(mixed, "atoms")
+  expect_identical(as.numeric(atoms$locations), 0)
+  expect_lt(abs(atoms$mass - 1), 1e-15)
+  expect_error(parameter_mixed_posterior(fit, selection, conditional = TRUE),
+               class = "BayesTools_inclusion_event_unavailable")
+})
+
+test_that("nested multiplier laws refuse more than 2^20 combined terms", {
+
+  # two levels of 1025 distinct shares each: 1,050,625 products
+  law <- list(zero = .1, terms = lapply(seq_len(1025L), function(i){
+    list(weight = .9 / 1025, shares = list(BayesTools:::.prior_allocation_share(1, i, 1, 1)))
+  }))
+  error <- expect_error(
+    BayesTools:::.bt_parameter_prior_density_fold_laws(list(law, law)),
+    "1,050,625 multiplier terms, more than the limit of 1,048,576 (2^20)", fixed = TRUE
+  )
+  expect_s3_class(error, "BayesTools_formula_prior_density_unavailable")
+  expect_s3_class(error, "BayesTools_formula_measure_unavailable")
+  expect_identical(error$reason, "structural_target_law_unavailable")
+  expect_null(BayesTools:::.bt_parameter_prior_density_fold_laws(list(law, law), atoms_only = TRUE))
 })
 
 test_that("redistributing gates keep the gated-allocation refusals", {
