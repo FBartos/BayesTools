@@ -1,6 +1,6 @@
 # development version
 ### Fixes
-- Allocation-derived random-effect SDs and variances of a scaled predictor that are a rescaling of their fitted SD now have their prior density, inclusion states, and atoms on the original predictor scale (refit saved models to use them)
+- Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
 
 # version 0.5.0
 ### Breaking changes

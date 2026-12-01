@@ -265,7 +265,15 @@
 #' scaled slopes; the correlation is then the fitted one wherever both SDs are
 #' positive). An original-scale correlation that mixes fitted coefficients,
 #' such as that of the intercept and a slope of a centred predictor, combines
-#' the correlation with the SDs and returns `NULL`.
+#' the correlation with the SDs and returns `NULL`. The same rule holds for
+#' allocated SDs: on the original scale, an SD that is one fitted SD rescaled
+#' by a factor `c` (e.g. the SD of a scaled slope) has the fitted allocation
+#' law rescaled by `c` (atoms at `c` times the fitted atoms; its variance by
+#' `c^2`), and any other SD of a block with a scaled predictor combines several
+#' fitted SDs and returns `NULL`. When `c^2`, or the scale of an allocation
+#' share, lies outside the double range, the rescaled law is refused with a
+#' `BayesTools_formula_measure_unavailable` condition (reason
+#' `"numerical_scale_unavailable"`).
 #'
 #' `parameter_transform()` returns the one-to-one map from the selected source
 #' coordinate to its public semantic quantity when that map exists. Composite
@@ -1779,7 +1787,9 @@ parameter_prior_density.BayesTools_fit <- function(
 # component, and the 'scale' that maps the fitted SD to the reported one: 1
 # in a block without a scaled column, and in a scaled block the
 # 'source_scale' of a key that is a pure rescaling of the fitted SD
-# (.bt_parameter_catalog_random_rescaled_composite()). NULL when the
+# (.bt_parameter_catalog_random_rescaled_composite()) or the
+# 'observed_sd_scale' of a key that reads the monitored SD leaf of such a
+# rescaling when the allocation source is not monitored. NULL when the
 # component SD is not a direct allocation product, or a composite of several
 # fitted SDs.
 .bt_parameter_prior_density_component_chain <- function(object, key){
@@ -1791,10 +1801,15 @@ parameter_prior_density.BayesTools_fit <- function(
     parameter = key$formula_parameter,
     formula_scale = attr(object, "formula_scale", exact = TRUE)
   )){
-    if(!.bt_parameter_catalog_random_rescaled_composite(key)){
+    observed_scale <- key$observed_sd_scale
+    if(.bt_parameter_catalog_random_rescaled_composite(key)){
+      scale <- key$source_scale
+    }else if(is.numeric(observed_scale) && length(observed_scale) == 1L &&
+             is.finite(observed_scale) && observed_scale > 0){
+      scale <- observed_scale
+    }else{
       return(NULL)
     }
-    scale <- key$source_scale
   }
   binding <- random_term$sd_binding
   if(is.null(binding) || !isTRUE(binding$true_allocation) ||
@@ -1834,12 +1849,13 @@ parameter_prior_density.BayesTools_fit <- function(
        scale = scale)
 }
 
-# 'value', a multiple of the square of the chain's scale c that the
-# allocation shares of the SD carry (sqrt(c^2 k S) = c sqrt(k S)), when it is
+# 'value', a quantity that the rescaled law of the chain needs (the square of
+# the chain's scale c, or the scale k c^2 of an allocation share), when it is
 # in the normal double range. Outside it the rescaled law cannot be
 # represented: with 'atoms_only' NULL (the catalog support then places no
-# atoms), otherwise a classed refusal naming the scale.
+# atoms), otherwise a classed refusal that names 'quantity'.
 .bt_parameter_prior_density_chain_scale_square <- function(value, chain, key,
+                                                           quantity,
                                                            atoms_only = FALSE){
 
   if(is.finite(value) && value >= .Machine$double.xmin){
@@ -1848,18 +1864,28 @@ parameter_prior_density.BayesTools_fit <- function(
   if(isTRUE(atoms_only)){
     return(NULL)
   }
+  .bt_parameter_prior_density_scale_unavailable(key, chain$scale, quantity)
+}
+
+# The classed refusal of the original-scale prior law of a rescaled random-
+# effect SD or variance (c times the fitted SD of a scaled block) whose
+# 'quantity' lies outside the double range.
+.bt_parameter_prior_density_scale_unavailable <- function(key, scale, quantity){
+
   .bt_formula_density_stop(
     paste0(
-      "The prior law of the original-scale random-effect SD '", key$summary_name,
-      "' is unavailable: the square of its scale ", format(chain$scale, digits = 15L),
-      " (the original-scale SD is that scale times the fitted SD), which its ",
-      "allocation shares carry, lies outside the double range. Use the SD on the ",
-      "fitted scale (transform_scaled = FALSE), or express the predictor in units ",
-      "that bring the scale closer to 1."
+      "The prior law of an original-scale random-effect ",
+      if(identical(key$evaluator, "sd_variance")) "variance" else "SD",
+      " of block '", key$random_block, "' of formula parameter '",
+      key$formula_parameter, "' is unavailable: ", quantity, ", with c = ",
+      format(scale, digits = 15L), " the factor from the fitted to the ",
+      "original-scale SD, lies outside the double range. Use the fitted scale ",
+      "(transform_scaled = FALSE), or express the predictor in units that bring ",
+      "c closer to 1."
     ),
     parameter = key$formula_parameter,
     target    = key$summary_name,
-    scale     = chain$scale,
+    scale     = scale,
     reason    = "numerical_scale_unavailable"
   )
 }
@@ -1889,7 +1915,8 @@ parameter_prior_density.BayesTools_fit <- function(
     return(NULL)
   }
   scale_square <- .bt_parameter_prior_density_chain_scale_square(
-    chain$scale^2, chain, key, atoms_only = atoms_only
+    chain$scale^2, chain, key, quantity = "the square of c",
+    atoms_only = atoms_only
   )
   if(is.null(scale_square)){
     return(NULL)
@@ -1933,7 +1960,10 @@ parameter_prior_density.BayesTools_fit <- function(
       return(NULL)
     }
     share$scale <- .bt_parameter_prior_density_chain_scale_square(
-      share$scale * scale_square, chain, key, atoms_only = atoms_only
+      share$scale * scale_square, chain, key,
+      quantity = paste0("the scale k c^2 of its allocation share (k = ",
+                        format(share$scale, digits = 15L), ")"),
+      atoms_only = atoms_only
     )
     if(is.null(share$scale)){
       return(NULL)
@@ -6387,12 +6417,12 @@ parameter_transform_jacobian <- function(values, transform){
       values <- fitted
       if(transform_scaled){
         values <- fitted * key$source_scale
-        # the range edge of the block transform, which forms the SDs from
-        # their squares
+        # the rescaled SD (and, for the variance, its square) is refused
+        # where it is not finite or rounds to zero from a positive fitted SD
         .random_sd_check_range(
           source_sd      = cbind(fitted),
           M              = matrix(1),
-          transformed_sd = cbind(sqrt(values^2)),
+          transformed_sd = cbind(if(identical(evaluator, "sd_variance")) values^2 else values),
           group_key      = random_term$block_name
         )
       }
