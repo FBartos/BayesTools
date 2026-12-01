@@ -252,6 +252,17 @@ budget that is the only inclusion owner of its formula (no other gated or
 spiked budget, no term prior with a point mass at zero) and in fits
 without random effects.
 
+Dilution acts between terms, not within one. The columns of one term (the
+contrasts of a factor, the columns of an interaction) do not penalize one
+another, while separate terms that carry nearly the same information do,
+so declaring several columns as separate terms is not equivalent to one
+multi-column term. Powers and products of uncentered predictors are nearly
+collinear with the predictors themselves: a predictor and its square with
+residual correlation 0.985 keep \eqn{1 - \rho^2 = 0.03} of the weight of
+their joint configuration at \eqn{\omega = 1}. Center a predictor before
+forming its powers and products unless that penalty is intended; the full
+model is the same, and its terms are then no longer treated as redundant.
+
 The numerical ranks follow one rule. The design columns are first reduced
 to a small factor with the same cross-products by a tree of Householder
 QR factorizations over row chunks, so that the working-precision error
