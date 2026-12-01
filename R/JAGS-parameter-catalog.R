@@ -239,7 +239,15 @@
 #' 0 otherwise, and an allocation total (`sd_total`, `var_total`) is
 #' T sqrt(sum of w over the active components), 0 without an active
 #' component and T with all of them, times the allocation chain of its parents
-#' (their gates and Dirichlet shares) for a nested allocation. Their densities
+#' (their gates and Dirichlet shares) for a nested allocation. A level with
+#' `gate_action = "redistribute"` instead divides its incoming SD among the
+#' active components: a component SD is 0 while its gate is off, the incoming
+#' SD when it is the only active component, and the incoming SD times
+#' sqrt(V), V ~ Beta(alpha_i, sum of alpha over the other active
+#' components), for each nonempty set of them; its total is the incoming SD
+#' with an active component and 0 without one. The levels of a nested
+#' allocation are independent, and the multiplier of a quantity is the product
+#' of its levels' multipliers. Their densities
 #' (and those of the variances) are exact: the atoms at zero, and the
 #' continuous parts as mixtures over the gate configurations of the scale prior
 #' and of the one-dimensional integrals over the Beta share margins (e.g., the
@@ -248,7 +256,8 @@
 #' components and totals of nested allocations with two or more allocation
 #' shares are products of density grids without such provenance, returned for
 #' plotting only (heights, region probabilities and point hypotheses are
-#' unavailable, and their ordinates name the reason). The SD of a gate-only
+#' unavailable, and their ordinates name the reason); their atoms stay exact.
+#' The SD of a gate-only
 #' allocation (one term with an inclusion gate) is the scale prior times its
 #' gate, and an inclusion indicator (of an allocation gate, or
 #' `inclusion(...)` of a component of a spike-and-slab or mixture SD prior) has
@@ -1666,23 +1675,27 @@ parameter_prior_density.BayesTools_fit <- function(
   )
 }
 
-.bt_parameter_prior_density_gated_var_prop_mixture <- function(
-    alpha, index, probability, n_grid, tail_prob, atoms_only = FALSE){
+# The joint law of the gate of component 'index' and the set B of the other
+# open components of a node with Dirichlet(alpha) weights and independent
+# gates with inclusion probabilities 'probability' (1 for an ungated
+# component), before any normalization: 'own_off_others_on' (its gate off and
+# another on), 'own_alone' (its gate on and every other off), and for the sets
+# B that are not empty, the probabilities 'open_weight' of B without the
+# component's own gate (the weights of all other gates on or off), with the
+# Beta parameter 'open_beta' = sum_{k in B} alpha_k of its share of the open
+# weight. The variance proportion of the component (normalized by the
+# probability that a gate is on) and the multiplier of a redistributing
+# allocation (unnormalized) are both read from it. Above
+# .bt_parameter_prior_density_gated_var_prop_free_gate_limit() free gates the
+# enumeration declines: NULL with 'atoms_only', an error naming 'what'
+# otherwise. With 'atoms_only' the sets are not enumerated.
+.bt_parameter_prior_density_active_set_law <- function(alpha, index, probability,
+                                                       what, atoms_only = FALSE){
 
-  K <- length(alpha)
   p_i <- probability[[index]]
-  others <- seq_len(K)[-index]
+  others <- seq_along(alpha)[-index]
   p_others <- probability[others]
-  alpha_i <- alpha[[index]]
   alpha_others <- alpha[others]
-
-  # The probability that at least one gate is on, from the log complements:
-  # `1 - prod(1 - p)` loses every digit for probabilities near 1e-16.
-  log_all_off <- sum(log1p(-probability))
-  p_positive <- -expm1(log_all_off)
-  if(!is.finite(p_positive) || p_positive <= 0){
-    return(NULL)
-  }
 
   always_off <- p_others <= 0
   always_on <- p_others >= 1
@@ -1696,17 +1709,21 @@ parameter_prior_density.BayesTools_fit <- function(
       return(NULL)
     }
     stop(
-      "Independently gated variance-proportion prior density is unavailable for more than 20 free inclusion gates.",
+      "Independently gated ", what, " prior density is unavailable for more than 20 free inclusion gates.",
       call. = FALSE
     )
   }
 
   log_others_off <- sum(log1p(-p_others))
-  p_others_all_off <- exp(log_others_off)
-  p_atom0 <- (1 - p_i) * -expm1(log_others_off) / p_positive
-  p_atom1 <- p_i * p_others_all_off / p_positive
+  law <- list(
+    p_i               = p_i,
+    alpha_i           = alpha[[index]],
+    log_others_off    = log_others_off,
+    own_off_others_on = (1 - p_i) * -expm1(log_others_off),
+    own_alone         = p_i * exp(log_others_off)
+  )
   if(isTRUE(atoms_only)){
-    return(c(if(p_atom0 > 0) 0, if(p_atom1 > 0) 1))
+    return(law)
   }
 
   mix_weight <- 1
@@ -1717,21 +1734,63 @@ parameter_prior_density.BayesTools_fit <- function(
       mix_beta <- c(mix_beta, mix_beta + free_alpha[[j]])
     }
   }
+  open <- mix_beta > 0
+  law$open_weight <- mix_weight[open]
+  law$open_beta <- mix_beta[open]
 
-  cont_keep <- mix_beta > 0
-  cont_weight <- (p_i / p_positive) * mix_weight[cont_keep]
-  cont_beta <- mix_beta[cont_keep]
-  if(length(cont_beta) > 0L){
-    key <- sprintf("%a", cont_beta)
-    unique_key <- unique(key)
-    grouped_beta <- cont_beta[match(unique_key, key)]
-    grouped_weight <- vapply(unique_key, function(k){
-      sum(cont_weight[key == k])
-    }, numeric(1), USE.NAMES = FALSE)
-  }else{
-    grouped_beta <- numeric()
-    grouped_weight <- numeric()
+  law
+}
+
+# The Beta parameters 'beta' with the summed probabilities 'weight' of equal
+# parameters (exactly equal doubles).
+.bt_parameter_prior_density_group_beta <- function(beta, weight){
+
+  if(length(beta) == 0L){
+    return(list(beta = numeric(), weight = numeric()))
   }
+  key <- sprintf("%a", beta)
+  unique_key <- unique(key)
+  list(
+    beta   = beta[match(unique_key, key)],
+    weight = vapply(unique_key, function(k){
+      sum(weight[key == k])
+    }, numeric(1), USE.NAMES = FALSE)
+  )
+}
+
+.bt_parameter_prior_density_gated_var_prop_mixture <- function(
+    alpha, index, probability, n_grid, tail_prob, atoms_only = FALSE){
+
+  # The probability that at least one gate is on, from the log complements:
+  # `1 - prod(1 - p)` loses every digit for probabilities near 1e-16.
+  log_all_off <- sum(log1p(-probability))
+  p_positive <- -expm1(log_all_off)
+  if(!is.finite(p_positive) || p_positive <= 0){
+    return(NULL)
+  }
+
+  law <- .bt_parameter_prior_density_active_set_law(
+    alpha, index, probability,
+    what = "variance-proportion",
+    atoms_only = atoms_only
+  )
+  if(is.null(law)){
+    return(NULL)
+  }
+  p_i <- law$p_i
+  alpha_i <- law$alpha_i
+  p_atom0 <- law$own_off_others_on / p_positive
+  p_atom1 <- law$own_alone / p_positive
+  if(isTRUE(atoms_only)){
+    return(c(if(p_atom0 > 0) 0, if(p_atom1 > 0) 1))
+  }
+
+  grouped <- .bt_parameter_prior_density_group_beta(
+    beta   = law$open_beta,
+    weight = (p_i / p_positive) * law$open_weight
+  )
+  grouped_beta <- grouped$beta
+  grouped_weight <- grouped$weight
 
   # The measure is one mixture prior (atoms at 0 and 1 and Beta components),
   # so its density carries the deterministic provenance of that prior.
@@ -1843,6 +1902,27 @@ parameter_prior_density.BayesTools_fit <- function(
     return(NULL)
   }
   prior_list <- attr(object, "prior_list", exact = TRUE)
+  if(any(vapply(chain$factors, .bt_random_variance_allocation_factor_redistributes, logical(1)))){
+    # a redistributing level: the product of the per-level multiplier laws
+    law <- .bt_parameter_prior_density_chain_law(
+      factors     = chain$factors,
+      prior_list  = prior_list,
+      conditional = conditional,
+      atoms_only  = atoms_only
+    )
+    if(is.null(law)){
+      return(NULL)
+    }
+    return(.bt_parameter_prior_density_multiplier_measure(
+      source_prior = chain$source_prior,
+      law          = law,
+      n_grid       = n_grid,
+      tail_prob    = tail_prob,
+      square       = square,
+      what         = "an SD component",
+      atoms_only   = atoms_only
+    ))
+  }
   active_probability <- 1
   for(factor in chain$factors){
     if(!is.null(factor$inclusion_name) &&
@@ -1897,6 +1977,25 @@ parameter_prior_density.BayesTools_fit <- function(
     tail_prob    = tail_prob,
     square       = square
   )
+}
+
+# Whether an allocation-derived component SD with a redistributing level is
+# its scale prior times a multiplier that is only 0 or 1 (each redistributing
+# level a certified identity: no other component of it can open), so that the
+# SD behaves at zero as its source does rather than as a product of shares.
+.bt_parameter_prior_density_component_identity <- function(object, key){
+
+  chain <- .bt_parameter_prior_density_component_chain(object, key)
+  if(is.null(chain) ||
+     !any(vapply(chain$factors, .bt_random_variance_allocation_factor_redistributes, logical(1)))){
+    return(FALSE)
+  }
+  law <- .bt_parameter_prior_density_chain_law(
+    chain$factors, attr(object, "prior_list", exact = TRUE), atoms_only = TRUE
+  )
+  !is.null(law) && !any(vapply(law$terms, function(term){
+    term$weight > 0 && length(term$shares) > 0L
+  }, logical(1)))
 }
 
 # Whether a composite random-effect SD is scaled by gate-only allocations
@@ -2304,6 +2403,43 @@ parameter_prior_density.BayesTools_fit <- function(
   prior_list <- attr(object, "prior_list", exact = TRUE)
   square <- identical(key$evaluator, "allocation_var")
 
+  own_redistributes <- .bt_random_variance_allocation_redistributes(allocation)
+  if(own_redistributes ||
+     any(vapply(allocation$parent_factors, .bt_random_variance_allocation_factor_redistributes,
+                logical(1)))){
+    # a redistributing level: the product of the parent levels' multiplier
+    # laws and the own multiplier (the incoming SD, or 0 without an open
+    # component, when the allocation redistributes)
+    own <- if(own_redistributes){
+      .bt_parameter_prior_density_redistributed_total_law(allocation, prior_list, conditional)
+    }else{
+      .bt_parameter_prior_density_allocation_own_multiplier(
+        allocation, prior_list, conditional = conditional, atoms_only = atoms_only
+      )
+    }
+    parents <- .bt_parameter_prior_density_chain_law(
+      factors     = allocation$parent_factors,
+      prior_list  = prior_list,
+      conditional = conditional,
+      atoms_only  = atoms_only
+    )
+    law <- if(!is.null(own) && !is.null(parents)){
+      .bt_parameter_prior_density_fold_laws(list(parents, own), atoms_only = atoms_only)
+    }
+    if(is.null(law)){
+      return(NULL)
+    }
+    return(.bt_parameter_prior_density_multiplier_measure(
+      source_prior = source$prior,
+      law          = law,
+      n_grid       = n_grid,
+      tail_prob    = tail_prob,
+      square       = square,
+      what         = "the total",
+      atoms_only   = atoms_only
+    ))
+  }
+
   own <- .bt_parameter_prior_density_allocation_own_multiplier(
     allocation, prior_list, conditional = conditional,
     atoms_only = atoms_only
@@ -2343,16 +2479,43 @@ parameter_prior_density.BayesTools_fit <- function(
       shares = c(parent_shares, term$shares)
     )
   })
-  terms <- Filter(function(term) term$weight > 0, terms)
+  .bt_parameter_prior_density_multiplier_measure(
+    source_prior = source$prior,
+    law          = list(zero = zero, terms = terms),
+    n_grid       = n_grid,
+    tail_prob    = tail_prob,
+    square       = square,
+    what         = "the total",
+    atoms_only   = atoms_only
+  )
+}
+
+# The prior density (or, with 'atoms_only', the atom locations) of the scale
+# prior T times a multiplier whose law is 'law': the probability 'zero' of 0
+# and the 'terms' with a probability 'weight' and the 'shares' whose product
+# they multiply (none: T itself). When every term of positive probability has
+# at most one share the measure is the .prior_allocation_product_density()
+# mixture (points 0 and 1, the shares with the summed probabilities of equal
+# shares): exact atoms and ordinates. A term with two or more independent
+# shares has no one-dimensional route; the density is then a product of
+# density grids used for plotting only, with exact atoms
+# (.bt_parameter_prior_density_share_product_grid(), naming 'what').
+.bt_parameter_prior_density_multiplier_measure <- function(source_prior, law,
+                                                           n_grid, tail_prob,
+                                                           square, what,
+                                                           atoms_only = FALSE){
+
+  zero <- law$zero
+  terms <- Filter(function(term) term$weight > 0, law$terms)
   if(any(vapply(terms, function(term) length(term$shares) > 1L, logical(1)))){
     return(.bt_parameter_prior_density_share_product_grid(
-      source_prior = source$prior,
+      source_prior = source_prior,
       terms        = terms,
       zero         = zero,
       n_grid       = n_grid,
       tail_prob    = tail_prob,
       square       = square,
-      what         = "the total",
+      what         = what,
       atoms_only   = atoms_only
     ))
   }
@@ -2376,18 +2539,196 @@ parameter_prior_density.BayesTools_fit <- function(
   }
   if(isTRUE(atoms_only)){
     return(.prior_allocation_product_atoms(
-      source_prior = source$prior,
+      source_prior = source_prior,
       multipliers  = multipliers,
       square       = square
     ))
   }
   .prior_allocation_product_density(
-    source_prior = source$prior,
+    source_prior = source_prior,
     multipliers  = multipliers,
     n_grid       = n_grid,
     tail_prob    = tail_prob,
     square       = square
   )
+}
+
+# The multiplier laws of allocation levels. The SD a level passes down is its
+# incoming SD times its multiplier M; the levels of one chain are
+# independent (each has its own weights and gates), so the multiplier of a
+# chain is the product of its levels' multipliers. A law is the probability
+# 'zero' of M = 0 and the 'terms' list(weight, shares) of M = 1 (no share) and
+# M = sqrt(k S) (one .prior_allocation_share()).
+#
+# The law of one factor: a gate-only factor is 0 or 1 by its gate; a removing
+# weighted factor is 0 when its gate is off and sqrt(k w_j),
+# w_j ~ Beta(a_j, a_- - a_j), when it is on; a redistributing factor is 0 when
+# its gate is off, 1 when its component is the only open one (probability
+# p_j prod_{k != j} (1 - p_k)), and sqrt(V), V ~ Beta(a_j, sum_{k in B} a_k),
+# for each nonempty set B of other open components (probability p_j P(B);
+# ungated components are always in B), from the unnormalized active-set
+# enumeration of the variance proportions. With 'conditional', the factor's
+# own gate is on (its inclusion event); the other components' gates keep their
+# law. NULL when a probability or Dirichlet law is not declared, or when the
+# conditioning event has probability zero.
+.bt_parameter_prior_density_factor_law <- function(factor, prior_list,
+                                                   conditional = FALSE,
+                                                   atoms_only = FALSE){
+
+  own <- if(is.null(factor$inclusion_name)) 1 else
+    .bt_random_variance_allocation_gate_probabilities(factor$inclusion_name, prior_list)
+  if(!is.finite(own)){
+    return(NULL)
+  }
+  if(isTRUE(conditional)){
+    if(own <= 0){
+      return(NULL)
+    }
+    own <- 1
+  }
+  if(is.null(factor$weight_name)){
+    return(list(zero = 1 - own, terms = list(list(weight = own, shares = list()))))
+  }
+  if(!.bt_random_variance_allocation_factor_redistributes(factor)){
+    share <- .bt_parameter_prior_density_factor_share(factor, prior_list)
+    if(is.null(share)){
+      return(NULL)
+    }
+    return(list(zero = 1 - own, terms = list(list(weight = own, shares = list(share)))))
+  }
+
+  probability <- .bt_random_variance_allocation_gate_probabilities(
+    factor$peer_inclusion_names, prior_list
+  )
+  weight_prior <- prior_list[[factor$weight_name]]
+  alpha <- if(is.prior.simplex(weight_prior) &&
+              identical(weight_prior$distribution, "dirichlet")) weight_prior$parameters$alpha
+  if(any(!is.finite(probability)) || !is.numeric(alpha) ||
+     length(alpha) != factor$n_targets || any(!is.finite(alpha) | alpha <= 0)){
+    return(NULL)
+  }
+  probability[[factor$index]] <- own
+  law <- .bt_parameter_prior_density_active_set_law(
+    alpha, factor$index, probability,
+    what = "allocation-component",
+    atoms_only = atoms_only
+  )
+  if(is.null(law)){
+    return(NULL)
+  }
+  terms <- list(list(weight = law$own_alone, shares = list()))
+  if(isTRUE(atoms_only)){
+    # the atoms need only whether a share is possible, not which one
+    terms[[2L]] <- list(
+      weight = law$p_i * -expm1(law$log_others_off),
+      shares = list(.prior_allocation_share(law$alpha_i, sum(alpha[-factor$index]), 1, 1))
+    )
+  }else{
+    grouped <- .bt_parameter_prior_density_group_beta(law$open_beta, law$p_i * law$open_weight)
+    for(i in seq_along(grouped$beta)){
+      terms[[length(terms) + 1L]] <- list(
+        weight = grouped$weight[[i]],
+        shares = list(.prior_allocation_share(law$alpha_i, grouped$beta[[i]], 1, 1))
+      )
+    }
+  }
+
+  list(zero = 1 - law$p_i, terms = terms)
+}
+
+# The multiplier law of a chain of allocation factors (from the root), the
+# product of its levels' laws.
+.bt_parameter_prior_density_chain_law <- function(factors, prior_list,
+                                                  conditional = FALSE,
+                                                  atoms_only = FALSE){
+
+  laws <- lapply(factors, .bt_parameter_prior_density_factor_law,
+                 prior_list = prior_list, conditional = conditional,
+                 atoms_only = atoms_only)
+  if(any(vapply(laws, is.null, logical(1)))){
+    return(NULL)
+  }
+
+  .bt_parameter_prior_density_fold_laws(laws, atoms_only = atoms_only)
+}
+
+# The product of independent multiplier laws: 0 when a factor is 0, and
+# otherwise the products of their terms, with the probabilities of terms of
+# equal shares summed. The number of products is bounded before they are
+# formed (above it, NULL with 'atoms_only' and an error otherwise).
+.bt_parameter_prior_density_fold_laws <- function(laws, atoms_only = FALSE){
+
+  limit <- 2^.bt_parameter_prior_density_gated_var_prop_free_gate_limit()
+  if(prod(vapply(laws, function(law) max(1, length(law$terms)), numeric(1))) > limit){
+    if(isTRUE(atoms_only)){
+      return(NULL)
+    }
+    stop(
+      "The prior density of a nested variance allocation is unavailable: its levels ",
+      "combine into more than ", format(limit, big.mark = ","), " multiplier terms.",
+      call. = FALSE
+    )
+  }
+  share_key <- function(share){
+    paste(sprintf("%a", c(share$alpha, share$beta, share$scale)), collapse = ":")
+  }
+  zero <- 0
+  terms <- list(list(weight = 1, shares = list()))
+  for(law in laws){
+    zero <- zero + sum(vapply(terms, `[[`, numeric(1), "weight")) * law$zero
+    products <- list()
+    for(term in terms){
+      for(level in law$terms){
+        weight <- term$weight * level$weight
+        if(weight > 0){
+          products[[length(products) + 1L]] <- list(
+            weight = weight,
+            shares = c(term$shares, level$shares)
+          )
+        }
+      }
+    }
+    keys <- vapply(products, function(term){
+      paste(sort(vapply(term$shares, share_key, character(1))), collapse = "|")
+    }, character(1))
+    terms <- lapply(unique(keys), function(key_i){
+      members <- products[keys == key_i]
+      list(
+        weight = sum(vapply(members, `[[`, numeric(1), "weight")),
+        shares = members[[1L]]$shares
+      )
+    })
+  }
+
+  list(zero = zero, terms = terms)
+}
+
+# The own multiplier of the total of a redistributing allocation: the open
+# components share the incoming variance, so the total is the incoming SD
+# unless every gate is off (probability prod_k (1 - p_k), from the log
+# complements and without enumeration; ungated components are always open).
+# With 'conditional' the empty set drops out. NULL when a probability is not
+# declared or the conditioning event has probability zero.
+.bt_parameter_prior_density_redistributed_total_law <- function(allocation,
+                                                                 prior_list,
+                                                                 conditional = FALSE){
+
+  probability <- .bt_parameter_prior_density_allocation_component_probabilities(
+    allocation, allocation$n_targets
+  )
+  if(is.null(probability)){
+    return(NULL)
+  }
+  log_all_off <- sum(log1p(-probability))
+  any_open <- -expm1(log_all_off)
+  if(isTRUE(conditional)){
+    if(!(any_open > 0)){
+      return(NULL)
+    }
+    return(list(zero = 0, terms = list(list(weight = 1, shares = list()))))
+  }
+
+  list(zero = exp(log_all_off), terms = list(list(weight = any_open, shares = list())))
 }
 
 .bt_parameter_prior_density_simplex_marginal <- function(prior_object,
@@ -3777,7 +4118,7 @@ parameter_transform_jacobian <- function(values, transform){
   }
   factors <- c(allocation$factors, allocation$parent_factors)
   factor_names <- unlist(lapply(factors, function(factor){
-    c(factor$weight_name, factor$inclusion_name)
+    c(factor$weight_name, .bt_random_variance_allocation_factor_gate_names(factor))
   }), use.names = FALSE)
   inclusion_names <- unlist(lapply(allocation$inclusion, function(record){
     record$indicator_name
@@ -3810,7 +4151,7 @@ parameter_transform_jacobian <- function(values, transform){
     return(character())
   }
   factor_names <- unlist(lapply(allocation$parent_factors, function(factor){
-    c(factor$weight_name, factor$inclusion_name)
+    c(factor$weight_name, .bt_random_variance_allocation_factor_gate_names(factor))
   }), use.names = FALSE)
   unique(c(
     .bt_random_sd_binding_source_name(allocation$source),

@@ -931,7 +931,8 @@ the refined grid) and a gated variance proportion as one mixture prior of its
 atoms and Beta components (with a model-averaged, mixture scale prior as
 well). An allocated random-effect SD is its scale prior T times an
 independent multiplier M of the fitted model (shares w ~ Dirichlet(a) over
-all K components of the allocation, not renormalized over active ones), and
+all K components of the allocation, not renormalized over active ones for
+the default `gate_action = "remove"`; see below for `"redistribute"`), and
 its density is the `allocation_product` measure
 (`R/prior-density-allocation.R`): M is a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
@@ -952,7 +953,27 @@ ordinates, region probabilities and plotted densities are exact and share one
 route. SD components and totals of nested allocations with a term of two or
 more independent shares keep a product of density grids without provenance:
 a plotting density whose ordinates are `unknown` with the reason recorded
-(`provenance_unavailable`), refused for heights and point hypotheses. Fitted
+(`provenance_unavailable`), refused for heights and point hypotheses; their
+atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
+the product of per-level multiplier laws (the levels have their own weights
+and gates, so they are independent): a redistributing component is 0 with
+probability 1 - p_j, 1 with probability p_j prod_{k != j} (1 - p_k) (the sole
+open component), and sqrt(V), V ~ Beta(a_j, a_B), with probability
+p_j P(B) for each nonempty set B of other open components (ungated ones
+always in B), from the active-set enumeration of the gated `var_prop` prior
+before its normalization by P(some gate open); a redistributing total is 0
+with probability prod_k (1 - p_k) (log complements, no enumeration limit) and
+1 otherwise; removing and gate-only levels keep their laws above. The levels
+are folded into a zero mass and terms with zero, one or several shares
+(equal terms merged, the expansion bounded before it is formed); terms with at
+most one share use the structural route, a genuine multi-share term the
+plotting grid. `conditional` sets each level's own gate on; the gates of the
+other components keep their law. Gate probabilities come from
+`.bt_random_variance_allocation_gate_probabilities()`, the independent
+Bernoulli law of a standalone node, kept apart from the evaluation of the
+allocation from its weights, gates and action. An allocation event of prior
+probability zero is refused before it is conditioned on
+(`BayesTools_inclusion_event_unavailable`). Fitted
 coordinates and factor levels use the prior-density context of the priors owning their
 coordinates (`multiply_by` stripped). A pairwise correlation of a K-column
 LKJ(eta) block is the LKJ marginal, `2 B - 1` with

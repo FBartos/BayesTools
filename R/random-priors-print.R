@@ -347,7 +347,22 @@
 
   labels <- .bt_format_random_allocation_component_labels(x)
   source_name <- .bt_format_random_allocation_source_name(x)
+  # the open components of a redistributing allocation share the incoming
+  # variance: each takes its weight over the active weight s
+  redistribute <- identical(.bt_random_variance_allocation_gate_action(x), "redistribute") &&
+    !is.null(x$weights) && is.list(x$inclusion) && length(x$inclusion) > 0L
   if(length(labels) == 0L){
+    if(redistribute){
+      return(c(
+        .bt_format_random_prior_equation(
+          "sigma_block[k]",
+          paste0(source_name, " * I_k * sqrt(w[k] / s)"),
+          operator = "="
+        ),
+        .bt_format_random_prior_equation("s", "sum_k I_k * w[k]", operator = "="),
+        "terms: resolved from formula"
+      ))
+    }
     return(c(
       .bt_format_random_prior_equation(
         "sigma_block[k]",
@@ -372,18 +387,26 @@
     }, character(1)))
   }
 
-  vapply(seq_along(labels), function(i){
-    gate <- if(is.list(x$inclusion) && labels[i] %in% names(x$inclusion)){
-      paste0("I_", labels[i], " * ")
-    }else{
-      ""
-    }
+  gates <- vapply(labels, function(label){
+    if(is.list(x$inclusion) && label %in% names(x$inclusion)) paste0("I_", label, " * ") else ""
+  }, character(1), USE.NAMES = FALSE)
+  lines <- vapply(seq_along(labels), function(i){
     .bt_format_random_prior_equation(
       .bt_format_random_sigma_name(labels[i]),
-      paste0(source_name, " * ", gate, "sqrt(w[", i, "])"),
+      paste0(source_name, " * ", gates[i], "sqrt(w[", i, "]",
+             if(redistribute) " / s", ")"),
       operator = "="
     )
   }, character(1))
+  if(redistribute){
+    lines <- c(lines, .bt_format_random_prior_equation(
+      "s",
+      paste0(gates, "w[", seq_along(labels), "]", collapse = " + "),
+      operator = "="
+    ))
+  }
+
+  lines
 }
 
 .bt_format_random_allocation_sd_component_lines <- function(x){
@@ -465,6 +488,9 @@
   }
   if(!identical(scale, "total_variance")){
     lines <- c(lines, paste0("scale: ", scale))
+  }
+  if(identical(.bt_random_variance_allocation_gate_action(x), "redistribute")){
+    lines <- c(lines, "gate_action: redistribute")
   }
 
   c(paste0("allocation: ", label), paste0("  ", lines))

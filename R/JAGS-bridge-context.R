@@ -1687,8 +1687,15 @@
       n_targets = factor$n_targets,
       weight_name = factor$weight_name,
       inclusion_name = factor$inclusion_name,
+      gate_action = factor$gate_action,
+      peer_inclusion_names = factor$peer_inclusion_names,
       gate_evaluator = .bt_JAGS_bridge_compile_allocation_gate_evaluator(
         factor$inclusion_name,
+        posterior_names = posterior_names
+      ),
+      peer_gate_evaluators = lapply(
+        stats::setNames(nm = factor$peer_inclusion_names[!is.na(factor$peer_inclusion_names)]),
+        .bt_JAGS_bridge_compile_allocation_gate_evaluator,
         posterior_names = posterior_names
       )
     )
@@ -1718,6 +1725,11 @@
       },
       gate_of = function(plan){
         plan$gate_evaluator(posterior)
+      },
+      peer_gates_of = function(plan){
+        .bt_dnode_allocation_peer_gates(plan, nrow(posterior), function(name){
+          plan$peer_gate_evaluators[[name]](posterior)
+        })
       }
     )
   }
