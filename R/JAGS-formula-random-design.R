@@ -435,26 +435,6 @@
       fitted          = fitted_codes
     )
   }
-  # the cases of the declared-coding notice (JAGS_formula() signals one message
-  # per formula): a treatment-coded term without its lower-order term in the
-  # block, unless the term's SDs are point masses at zero
-  notice_cases <- if(identical(coding, "declared") && !isTRUE(structure_owned_basis)){
-    .bt_formula_reference_zero_cases(
-      model_terms       = model_terms,
-      model_terms_type  = model_terms_type,
-      written_terms     = formula_terms,
-      has_intercept     = has_intercept,
-      is_zero           = function(model_term){
-        prior <- if(isTRUE(homogeneous_sd)) prior_list[["sd"]] else prior_list[[model_term]]
-        !is.null(prior) && .bt_formula_prior_is_zero(prior)
-      },
-      codes             = block_codes,
-      data              = data,
-      factor_predictors = names(predictors_type)[predictors_type == "factor"],
-      block             = random_term$block_name
-    )
-  }
-
   design_preflight <- .bt_random_effect_design_preflight(
     formula = formula,
     data = data,
@@ -601,16 +581,41 @@
     factor_term_designs[[model_term]]
   }
   # the factors of a term that the block design codes by level indicators
+  # (ordered factors that BayesTools 0.5.0 coded by level indicators keep the
+  # metadata of their contrast, see .bt_random_effect_term_indicator_factors())
+  structural_codes <- .bt_random_block_structural_codes(formula)
   attr(factor_term_design, "indicator_factors") <- function(model_term){
     .bt_random_effect_term_indicator_factors(
-      block_codes, model_term, predictors_type, data
+      block_codes, model_term, predictors_type, data,
+      structural = structural_codes
     )
   }
+  attr(factor_term_design, "block_name") <- random_term$block_name
 
   # Resolve the canonical SD leaves and bindings before choosing a sampled
   # parameterization. Centered eligibility depends on their zero/external
   # support, not only on the user-facing block prior.
-  sd_spec <- .bt_random_effect_sd_spec(
+  # the terms to which R coding gives level cells of a factor that the block's
+  # declared codes code by its contrast (a term without its lower-order term,
+  # or the first factor of a block without an intercept), and whether R coding
+  # gives the block design of BayesTools 0.5.0 (R's codes of the block formula
+  # with its intercept): the remedies of refusals that declared coding of
+  # omitted terms causes
+  R_level_terms <- character()
+  R_coding_as_050 <- FALSE
+  if(identical(coding, "declared") && !isTRUE(structure_owned_basis) &&
+     is.matrix(block_codes) && length(block_codes) > 0L){
+    factors <- intersect(rownames(block_codes), names(predictors_type)[predictors_type == "factor"])
+    R_codes <- .bt_random_block_codes(formula_terms, data, predictors_type, coding = "R")
+    differ <- R_codes[factors, , drop = FALSE] == 2L & block_codes[factors, , drop = FALSE] != 2L
+    R_level_terms <- colnames(block_codes)[colSums(differ) > 0L]
+    R_coding_as_050 <- identical(
+      R_codes[factors, , drop = FALSE],
+      .bt_random_block_structural_codes(formula)[factors, , drop = FALSE]
+    )
+  }
+  R_codes_differ <- length(R_level_terms) > 0L
+  sd_spec <- tryCatch(.bt_random_effect_sd_spec(
     parameter = parameter,
     parameter_suffix = parameter_suffix,
     prior_list = prior_list,
@@ -626,9 +631,51 @@
     has_intercept = has_intercept,
     homogeneous_sd = homogeneous_sd,
     factor_term_design = factor_term_design
-  )
+  ), BayesTools_random_allocation_dimension_mismatch = function(condition){
+    # the SD components of the block: name the block and, where declared
+    # coding of an omitted term changed their number, the remedies
+    .bt_random_allocation_dimension_stop(
+      supplied = condition$supplied,
+      resolved = condition$resolved,
+      block = random_term$block_name,
+      remedy = if(R_codes_differ) paste0(
+        "Declared coding of a term without its lower-order term gives ",
+        condition$resolved, " SD component(s): supply ", condition$resolved,
+        " allocation weights, or use R coding (attr(formula, \"coding\") <- \"R\") ",
+        "to keep one SD component per level cell."
+      )
+    )
+  })
   sd_parameter_names <- sd_spec$sd_parameter_names
   sd_leaves <- sd_spec$sd_leaves
+
+  # the cases of the declared-coding notice (JAGS_formula() signals one message
+  # per formula): a treatment-coded term without its lower-order term in the
+  # block, unless the term's resolved SDs are all point masses at zero (its
+  # SD prior, or the SD sources an allocation or SD binding scales it by)
+  # (the cases name the terms as written, 'g:h'; the model terms and the
+  # prior list name them 'g__xXx__h' by now)
+  notice_cases <- if(identical(coding, "declared") && !isTRUE(structure_owned_basis)){
+    written_labels <- gsub("__xXx__", ":", model_terms, fixed = TRUE)
+    .bt_formula_reference_zero_cases(
+      model_terms       = written_labels,
+      model_terms_type  = stats::setNames(unname(model_terms_type[model_terms]), written_labels),
+      written_terms     = formula_terms,
+      has_intercept     = has_intercept,
+      is_zero           = function(written_label){
+        model_term <- model_terms[match(written_label, written_labels)]
+        .bt_random_effect_term_sd_is_zero(
+          columns        = which(sd_spec$terms_indexes == match(model_term, model_terms)),
+          prior          = if(isTRUE(homogeneous_sd)) prior_list[["sd"]] else prior_list[[model_term]],
+          sd_binding     = if(bound_sd) sd_spec$sd_binding
+        )
+      },
+      codes             = block_codes,
+      data              = data,
+      factor_predictors = names(predictors_type)[predictors_type == "factor"],
+      block             = random_term$block_name
+    )
+  }
   random_scale_terms <- c(random_scale_terms, sd_spec$random_scale_terms)
   add_parameters <- c(add_parameters, sd_spec$add_parameters)
   random_syntax <- c(random_syntax, sd_spec$syntax)
@@ -643,7 +690,12 @@
   lkj_unit_columns <- .bt_random_effect_lkj_unit_columns(
     sd_leaves = sd_leaves,
     structure = random_structure,
-    block_name = random_term$block_name
+    block_name = random_term$block_name,
+    R_coding_terms = if(R_coding_as_050){
+      which(gsub("__xXx__", ":", model_terms, fixed = TRUE) %in% R_level_terms)
+    }else{
+      integer()
+    }
   )
   correlated_columns <- if(length(lkj_unit_columns) == n_par) 1L else n_par
   # A top-level correlation prior applies only when this block has a

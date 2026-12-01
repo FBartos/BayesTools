@@ -678,8 +678,15 @@ zero, no random effect in that direction. R: `stats::model.matrix()`'s codes
 of the written block formula, including the first coded variable of a block
 without an intercept; only factors follow the mode (an unstandardized logical
 keeps its 0.5.0 codes, R's of the block formula with the intercept, in both
-modes); such a factor records `contr.independent` in the term and no SD
-prior is refused (with an intercept this is 0.5.0). Each block stores its codes
+modes); such a factor records `contr.independent` in the term and no scalar
+SD prior is refused (with an intercept this is 0.5.0). Exception kept from
+0.5.0: an ordered factor that 0.5.0 also coded by level indicators (a term
+without its margin; R's codes of the block formula with its intercept are 2)
+keeps its contrast's metadata (numbered coordinates); one that only R's
+no-intercept rule codes by indicators takes the level columns' metadata, and
+an ordered SD prior of another dimension stops with
+`BayesTools_formula_transform_unavailable` and `BayesTools_ordered_unavailable`
+(`indicator_coded_factor_prior`, naming declared coding). Each block stores its codes
 (`random_term$factor_codes`); every block design (fitting, memory preflight,
 the term cell grid, prediction and new levels, marginal covariance, unscaling,
 bridge sampling) is built by `.bt_random_effect_design_matrix()` from them,
@@ -691,7 +698,15 @@ with R's codes of its formula with the intercept added back
 fit takes its blocks' fitted codes from the rebuild state.
 Treatment-coded block terms without their lower-order term join the formula's
 one `BayesTools_formula_reference_zero` message (field `blocks`) unless their
-SD priors are zero point masses. The index of a structured block (`cs`,
+resolved SDs are zero point masses, decided after SD binding (an allocation or
+SD source whose prior is a zero point mass counts). Refusals that declared
+coding of omitted terms newly causes name their remedies: Dirichlet
+allocation weights of another dimension than the resolved SD components
+(`BayesTools_random_allocation_dimension_mismatch`, the counts, and supplying
+that many weights or R coding), and several correlated exchangeable units of
+one term (`several_correlated_units`: `diag()`, another block contrast, and R
+coding when it gives the 0.5.0 design; units of several terms keep the
+released wording). The index of a structured block (`cs`,
 `hcs`, `ar1`, `har`, `car`) is owned by its structure: one indicator per level
 (or the CAR coordinates) in both modes, and no codes.
 

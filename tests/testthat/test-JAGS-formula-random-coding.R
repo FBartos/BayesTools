@@ -202,37 +202,58 @@ test_that("blocks with every lower-order term keep the design of stats::model.ma
 
   data <- .rc_data()
   blocks <- c("1 + g", "1 + g + x + g:x", "1 + g * h", "1 + x + z + x:z", "1 + g * x * z",
-              "1 + x + g + x:g", "0 + x + z + x:z", "1 + (g + h + x)^2")
+              "1 + x + g + x:g", "1 + (g + h + x)^2",
+              "0 + x + z + x:z", "0 + g", "0 + g + x + g:x", "0 + g * h", "0 + x + g + x:g")
+  # The exchangeable units (one SD, uncorrelated coordinates) of a block whose
+  # factors all have one mean-difference or orthonormal contrast: one per term
+  # with a factor coded by that contrast. R coding of a block without an
+  # intercept codes its first factor by level indicators in its first term
+  # (here the factor's main effect), which is then no unit. A us() block with
+  # two or more units of two or more columns is refused.
+  n_units <- function(block, coding){
+    formula_terms <- stats::terms(stats::as.formula(paste("~", block)))
+    factor_terms <- sum(colSums(attr(formula_terms, "factors")[intersect(c("g", "h"),
+      rownames(attr(formula_terms, "factors"))), , drop = FALSE]) > 0L)
+    factor_terms - (coding == "R" && attr(formula_terms, "intercept") == 0L && factor_terms > 0L)
+  }
   problems <- expectation_problems({
     for(contrast in .rc_contrasts){
       for(block in blocks){
         formula_rhs <- stats::as.formula(paste("~", block))
         factors <- intersect(c("g", "h"), all.vars(formula_rhs))
         codings <- stats::setNames(rep(contrast, length(factors)), factors)
+        no_intercept_factor <- attr(stats::terms(formula_rhs), "intercept") == 0L && length(factors) > 0L
         for(structure in c("id", "diag", "us")){
           for(coding in c("declared", "R")){
             formula <- .rc_block_formula(structure, block)
             attr(formula, "coding") <- coding
             info <- paste(contrast, structure, coding, block)
-            compiled <- tryCatch(.rc_compile(formula, contrasts = if(length(codings)) codings, data = data),
-              BayesTools_random_effects_exchangeable_units_unavailable = function(condition) condition)
-            if(inherits(compiled, "condition")){
-              # several correlated units of a mean-difference or orthonormal
-              # factor in one us() block are refused in both codings
-              expect_true(structure == "us" && contrast %in% c("meandif", "orthonormal"), info = info)
+            refused <- structure == "us" && contrast %in% c("meandif", "orthonormal") &&
+              n_units(block, coding) >= 2L
+            if(refused){
+              refusal <- expect_error(.rc_compile(formula, contrasts = if(length(codings)) codings, data = data),
+                class = "BayesTools_random_effects_exchangeable_units_unavailable", info = info)
+              expect_identical(refusal$reason, "several_correlated_units", info = info)
               next
             }
-            random_term <- .rc_block(compiled)
-            reference <- .rc_050_design(formula_rhs, data, codings)
-            expect_equal(.rc_values(random_term$model_matrix), .rc_values(reference), tolerance = 0, info = info)
-            expect_identical(random_term$raw_column_names, colnames(reference), info = info)
-            expect_identical(as.integer(random_term$assign), as.integer(attr(reference, "assign")), info = info)
-            # a block with an intercept is stats::model.matrix() of its formula
-            if(attr(stats::terms(formula_rhs), "intercept") == 1L || length(factors) == 0L){
-              direct <- stats::model.matrix(formula_rhs, data, contrasts.arg = .rc_contrasts_arg(data, codings))
-              expect_identical(random_term$raw_column_names, colnames(direct), info = info)
-              expect_equal(.rc_values(random_term$model_matrix), .rc_values(direct), tolerance = 0, info = info)
-            }
+            random_term <- .rc_block(.rc_compile(formula, contrasts = if(length(codings)) codings, data = data))
+            # the design of BayesTools 0.5.0, the design of stats::model.matrix()
+            # of the written block formula, and the expected design of the coding
+            reference_050 <- .rc_050_design(formula_rhs, data, if(length(codings)) codings)
+            reference_R <- stats::model.matrix(formula_rhs, data,
+              contrasts.arg = if(length(codings)) .rc_contrasts_arg(data, codings))
+            expected <- if(coding == "declared") reference_050 else reference_R
+            expect_equal(.rc_values(random_term$model_matrix), .rc_values(expected), tolerance = 0, info = info)
+            expect_identical(random_term$raw_column_names, colnames(expected), info = info)
+            expect_identical(as.integer(random_term$assign), as.integer(attr(expected, "assign")), info = info)
+            # declared coding of a complete block is the design of 0.5.0; R coding
+            # differs from it only without a block intercept, where R codes the
+            # first factor by level indicators (the same values as an
+            # independent contrast, with R's names)
+            expect_identical(identical(.rc_values(reference_R), .rc_values(reference_050)),
+              !no_intercept_factor || contrast == "independent", info = info)
+            expect_identical(identical(colnames(reference_R), colnames(reference_050)),
+              !no_intercept_factor, info = info)
           }
         }
       }
@@ -344,13 +365,21 @@ test_that("the term metadata of a declared omitted-term block follows its codes"
         info = contrast)
       expect_identical(unname(random_term$sd_leaves$leaf_terms), c("intercept", "g", "g__xXx__x"),
         info = contrast)
-      units <- .bt_factor_exchangeable_units("g__xXx__x", 4:5, list(
-        design = unname(.rc_contrast_matrix(levels_g, contrast)),
-        level_names = list(g = levels_g),
-        factor_contrasts = c(g = paste0("contr.", contrast))
-      ))
-      expect_length(units, 1L)
-      expect_identical(units[[1L]]$columns, 4:5)
+      # the compiled units: the g and g:x contrast columns, each with the
+      # hand-built basis of the contrast on the level cells
+      compiled_units <- random_term$sd_leaves$units
+      expect_length(compiled_units, 2L)
+      expect_identical(lapply(compiled_units, `[[`, "columns"), list(2:3, 4:5), info = contrast)
+      expect_identical(vapply(compiled_units, `[[`, character(1), "term"), c("g", "g__xXx__x"),
+        info = contrast)
+      expect_identical(compiled_units[[2L]]$cells, paste0("g[", levels_g, "]__xXx__x"), info = contrast)
+      for(unit in compiled_units){
+        expect_equal(unname(unit$weights), unname(.rc_contrast_matrix(levels_g, contrast)),
+          tolerance = 1e-14, info = contrast)
+      }
+      # the unit columns of g:x are the hand-built contrast columns times x
+      expect_equal(unname(random_term$model_matrix[, compiled_units[[2L]]$columns]),
+        .rc_term_columns(data, c("g", "x"), c(g = contrast)), tolerance = 1e-14, info = contrast)
     }else{
       # treatment: the slopes of the non-reference levels; independent: one per level
       expected_levels <- if(contrast == "treatment") c("b", "c") else levels_g
@@ -711,4 +740,166 @@ test_that("logical predictors of a block keep the coding and refusals of BayesTo
   R_block <- .rc_block(.rc_compile(R_coded(~ 1 + diag(0 + g + flag | id)), data = data))
   expect_identical(declared$raw_column_names, c("gb", "gc", "flagTRUE"))
   expect_identical(R_block$raw_column_names, c("ga", "gb", "gc", "flagTRUE"))
+})
+
+test_that("R coding of a block without an intercept gives an ordered factor level metadata or a classed refusal", {
+
+  data <- .rc_data()
+  ordered_sd <- prior_ordered(.rc_sd_prior(), allocation = c(0.4, 0.6))
+
+  # an ordered SD prior keeps the ordered basis in declared coding; R coding
+  # codes 'g' by level indicators, whose dimension the ordered prior does not have
+  declared <- .rc_block(.rc_compile(~ 1 + (0 + g || id), data = data,
+    prior_random = prior_random(id = random_block(sd = ordered_sd))))
+  expect_identical(declared$raw_column_names, c("g1", "g2"))
+  refusal <- expect_error(.rc_compile(R_coded(~ 1 + (0 + g || id)), data = data,
+    prior_random = prior_random(id = random_block(sd = ordered_sd))),
+    class = "BayesTools_formula_transform_unavailable")
+  expect_s3_class(refusal, "BayesTools_ordered_unavailable")
+  expect_identical(refusal$reason, "indicator_coded_factor_prior")
+  expect_identical(refusal$terms, "g")
+  expect_identical(refusal$predictors, "g")
+  expect_identical(refusal$block, "id")
+  expect_identical(conditionMessage(refusal), paste0(
+    "Ordered random-effect SD prior for 'g' implies 2 coefficient(s), but the random-effect design ",
+    "has 3 column(s): R coding (attr(formula, \"coding\") <- \"R\") codes 'g' by one indicator per ",
+    "level in random-effect block 'id', which has no intercept, so the ordered basis of its contrast ",
+    "is unavailable. Use declared coding (the default without the attribute) to keep the ordered ",
+    "basis, or a scalar SD prior."
+  ))
+
+  # a scalar SD of such a block: the metadata of its level columns
+  compiled <- .rc_compile(R_coded(~ 1 + diag(0 + g | id)), contrasts = c(g = "cumulative"), data = data)
+  random_term <- .rc_block(compiled)
+  expect_identical(random_term$raw_column_names, c("ga", "gb", "gc"))
+  expect_identical(unname(random_term$sd_leaves$leaf_terms), c("g[a]", "g[b]", "g[c]"))
+  expect_identical(attr(compiled$prior_list$mu__xREx__id_g, "factor_contrasts"), c(g = "contr.independent"))
+  # declared coding keeps the cumulative coordinates
+  declared <- .rc_block(.rc_compile(~ 1 + diag(0 + g | id), contrasts = c(g = "cumulative"), data = data))
+  expect_identical(declared$raw_column_names, c("g1", "g2"))
+  expect_identical(unname(declared$sd_leaves$leaf_terms), c("g[b]", "g{2}"))
+
+  # with a block intercept, R coding reproduces BayesTools 0.5.0, including its
+  # numbered coordinates of an ordered factor coded by level indicators
+  random_term <- .rc_block(.rc_compile(R_coded(~ 1 + diag(1 + g:x | id)), contrasts = c(g = "cumulative"),
+    data = data))
+  expect_identical(random_term$raw_column_names, c("(Intercept)", "ga:x", "gb:x", "gc:x"))
+  expect_identical(unname(random_term$sd_leaves$leaf_terms),
+    c("intercept", "g__xXx__x{1}", "g__xXx__x{2}", "g__xXx__x{3}"))
+})
+
+test_that("the block notice is decided from the resolved SDs of an allocation", {
+
+  data <- .rc_data()
+  normal <- prior("normal", list(0, 1))
+  allocated <- function(sd, weights = NULL){
+    prior_random(id = random_block(), allocation = random_variance_allocation(
+      "split", "id", sd = sd, weights = weights, target = "sd_component", scale = "mean_variance"))
+  }
+  notices <- function(prior_random){
+    messages <- .rc_messages(JAGS_formula(~ 1 + diag(0 + g:h | id), "mu", data, list(intercept = normal),
+      prior_random = prior_random))
+    Filter(function(message) inherits(message, "BayesTools_formula_reference_zero"), messages)
+  }
+  # SDs fixed at zero directly or through the allocated total: no notice
+  expect_length(notices(prior_random(id = random_block(sd = prior("point", list(0))))), 0L)
+  expect_length(notices(allocated(prior("point", list(0)))), 0L)
+  # a positive allocated total: the notice of the block
+  positive <- notices(allocated(.rc_sd_prior()))
+  expect_length(positive, 1L)
+  expect_identical(positive[[1L]]$blocks, "id")
+  expect_identical(positive[[1L]]$predictors, c("g", "h"))
+  expect_length(notices(prior_random(id = random_block(sd = .rc_sd_prior()))), 1L)
+})
+
+test_that("allocation weights of another dimension than the resolved SD components are refused with the counts", {
+
+  data <- .rc_data()
+  normal <- prior("normal", list(0, 1))
+  allocated <- function(K){
+    prior_random(id = random_block(), allocation = random_variance_allocation(
+      "split", "id", sd = .rc_sd_prior(), weights = prior("dirichlet", list(alpha = rep(1, K))),
+      target = "sd_component", scale = "mean_variance"))
+  }
+  compile <- function(formula, K){
+    suppressMessages(JAGS_formula(formula, "mu", data, list(intercept = normal), prior_random = allocated(K)),
+      classes = "BayesTools_formula_reference_zero")
+  }
+  # declared coding resolves (K-1)(H-1) = 4 components of the nine level
+  # cells that BayesTools 0.5.0 allocated
+  refusal <- expect_error(compile(~ 1 + diag(0 + g:h | id), 9L),
+    class = "BayesTools_random_allocation_dimension_mismatch")
+  expect_s3_class(refusal, "BayesTools_random_effects_error")
+  expect_identical(refusal$block, "id")
+  expect_equal(c(refusal$supplied, refusal$resolved), c(9, 4))
+  expect_identical(conditionMessage(refusal), paste0(
+    "The Dirichlet allocation dimension must match the number of targeted random-effect terms. ",
+    "Random-effect block 'id' resolves 4 SD component(s), but the allocation weights have 9. ",
+    "Declared coding of a term without its lower-order term gives 4 SD component(s): supply 4 ",
+    "allocation weights, or use R coding (attr(formula, \"coding\") <- \"R\") to keep one SD ",
+    "component per level cell."
+  ))
+  # both remedies compile
+  expect_length(.rc_block(compile(~ 1 + diag(0 + g:h | id), 4L))$sd_binding$allocations[[1L]]$leaf_names, 4L)
+  expect_length(.rc_block(compile(R_coded(~ 1 + diag(0 + g:h | id)), 9L))$sd_binding$allocations[[1L]]$leaf_names, 9L)
+  # without declared coding of an omitted term, the counts only
+  refusal <- expect_error(compile(R_coded(~ 1 + diag(0 + g:h | id)), 4L),
+    class = "BayesTools_random_allocation_dimension_mismatch")
+  expect_identical(conditionMessage(refusal), paste0(
+    "The Dirichlet allocation dimension must match the number of targeted random-effect terms. ",
+    "Random-effect block 'id' resolves 9 SD component(s), but the allocation weights have 4."
+  ))
+  refusal <- expect_error(compile(~ 1 + diag(1 + g * h | id), 3L),
+    class = "BayesTools_random_allocation_dimension_mismatch")
+  expect_no_match(conditionMessage(refusal), "Declared coding", fixed = TRUE)
+})
+
+test_that("several correlated units of one term are refused with the remedies of one term", {
+
+  data <- .rc_data()
+  units_error <- "BayesTools_random_effects_exchangeable_units_unavailable"
+  one_term <- function(remedy_R, units = "'g:h[v]', 'g:h[w]'"){
+    paste0(
+      "Correlations of random-effect block 'id' are unavailable: structure 'us' correlates several ",
+      "exchangeable units of one term (", units, "), which crosses a meandif or orthonormal ",
+      "factor with three or more levels with a factor of another coding and has one unit per column ",
+      "of that coding, and correlated units are not implemented. Use structure 'diag', or another ",
+      "block contrast (random_block(contrasts = )): contr.treatment or contr.independent for the ",
+      "meandif or orthonormal factors, or a meandif or orthonormal contrast for every factor of the term",
+      if(remedy_R) ", or R coding (attr(formula, \"coding\") <- \"R\"), which codes the block as BayesTools 0.5.0 did",
+      "."
+    )
+  }
+  codings <- c(g = "meandif", h = "treatment")
+  # the units of one term cannot be placed in separate blocks; R coding gives
+  # the design of BayesTools 0.5.0 (level cells), which compiles
+  for(block in c("1 + g:h", "0 + g:h")){
+    refusal <- expect_error(.rc_compile(.rc_block_formula("us", block), contrasts = codings, data = data),
+      class = units_error)
+    expect_identical(refusal$reason, "several_correlated_units", info = block)
+    expect_identical(conditionMessage(refusal), one_term(TRUE), info = block)
+    R_block <- .rc_block(.rc_compile(R_coded(.rc_block_formula("us", block)), contrasts = codings, data = data))
+    expect_identical(R_block$raw_column_names,
+      colnames(.rc_050_design(stats::as.formula(paste("~", block)), data, codings)), info = block)
+  }
+  # R coding of `0 + h + g:h` (whose term R writes `h:g`) is not the design of
+  # 0.5.0 and is not named
+  refusal <- expect_error(.rc_compile(~ 1 + us(0 + h + g:h | id), contrasts = codings, data = data),
+    class = units_error)
+  expect_identical(conditionMessage(refusal), one_term(FALSE, "'h[v]:g', 'h[w]:g'"))
+  # units of several terms keep the released wording
+  refusal <- expect_error(.rc_compile(~ 1 + us(1 + g + g:x | id), contrasts = c(g = "meandif"), data = data),
+    class = units_error)
+  expect_identical(refusal$reason, "several_correlated_units")
+  expect_identical(conditionMessage(refusal), paste0(
+    "Correlations of random-effect block 'id' are unavailable: structure 'us' correlates several ",
+    "meandif or orthonormal factor terms with three or more levels ('g', 'g:x'), each of which is one ",
+    "exchangeable unit, and correlated units are not implemented. Use structure 'diag', place the ",
+    "terms in separate blocks, or code the factors with contr.treatment or contr.independent."
+  ))
+  # and are accepted with R coding (the level slopes of BayesTools 0.5.0) or diag()
+  expect_identical(ncol(.rc_block(.rc_compile(R_coded(~ 1 + us(1 + g + g:x | id)), contrasts = c(g = "meandif"),
+    data = data))$model_matrix), 6L)
+  expect_identical(ncol(.rc_block(.rc_compile(~ 1 + diag(1 + g + g:x | id), contrasts = c(g = "meandif"),
+    data = data))$model_matrix), 5L)
 })

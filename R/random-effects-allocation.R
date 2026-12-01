@@ -114,13 +114,40 @@
     )
   }
   if(K != allocation_prior$parameters[["K"]]){
-    stop(
-      "The Dirichlet allocation dimension must match the number of targeted random-effect terms.",
-      call. = FALSE
+    .bt_random_allocation_dimension_stop(
+      supplied = allocation_prior$parameters[["K"]],
+      resolved = K
     )
   }
 
   allocation_prior
+}
+
+# The refusal of Dirichlet allocation weights whose dimension 'supplied'
+# differs from the 'resolved' number of targets: the released sentence, the
+# counts (for the SD components of random-effect block 'block'), and 'remedy'.
+.bt_random_allocation_dimension_stop <- function(supplied, resolved, block = NULL,
+                                                 remedy = NULL){
+
+  stop(errorCondition(
+    paste0(
+      "The Dirichlet allocation dimension must match the number of targeted random-effect terms. ",
+      if(length(block) == 1L){
+        paste0("Random-effect block '", block, "' resolves ", resolved,
+               " SD component(s), but the allocation weights have ", supplied, ".")
+      }else{
+        paste0("The allocation resolves ", resolved, " target(s), but its weights have ",
+               supplied, ".")
+      },
+      if(!is.null(remedy)) paste0(" ", remedy)
+    ),
+    class = c("BayesTools_random_allocation_dimension_mismatch",
+              "BayesTools_random_effects_error"),
+    supplied = supplied,
+    resolved = resolved,
+    block = block,
+    call = NULL
+  ))
 }
 
 .bt_validate_random_variance_allocation_block_overrides <- function(terms,

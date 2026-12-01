@@ -345,9 +345,32 @@
                                                   random_structure,
                                                   factor_term_design = NULL){
 
+  indicator_factors <- .bt_random_effect_factor_term_indicators(factor_term_design, model_term)
+  # an ordered SD prior on a term whose ordered factor the block codes by
+  # level indicators (R coding of a block without an intercept)
+  ordered_indicators <- indicator_factors[vapply(indicator_factors, function(factor_term){
+    contrast <- attr(data[[factor_term]], "contrasts")
+    is.character(contrast) && .prior_ordered_is_contrast_name(contrast)
+  }, logical(1))]
+  if(is.prior.ordered(prior) && length(ordered_indicators) > 0L){
+    prior <- .bt_random_effect_bind_ordered_sd_prior(
+      prior = prior,
+      parameter = parameter,
+      model_term = model_term,
+      columns = columns,
+      predictors_type = predictors_type,
+      data = data,
+      level_coded = ordered_indicators,
+      block_name = attr(factor_term_design, "block_name", exact = TRUE)
+    )
+    return(list(
+      prior = prior,
+      sd_parameter_names = .bt_random_effect_sd_node_names(parameter, model_term, length(columns))
+    ))
+  }
   contrast <- .bt_random_effect_factor_term_contrast(
     model_term, predictors_type, data,
-    indicator_factors = .bt_random_effect_factor_term_indicators(factor_term_design, model_term)
+    indicator_factors = indicator_factors
   )
   units <- if(!random_structure %in% c("cs", "hcs", "ar1", "car", "har") &&
               contrast %in% c("contr.orthonormal", "contr.meandif", "contr.mixed")){
@@ -459,6 +482,30 @@
   }
 
   list(prior = prior, sd_parameter_names = sd_parameter_names)
+}
+
+# Whether every resolved SD of the block columns 'columns' of one term is a
+# point mass at zero: the term's SD prior 'prior' (or the block's homogeneous
+# SD prior), or, for SDs bound to a source ('sd_binding': an allocation or an
+# SD binding, which scale the source), the prior of the source shared by the
+# block or of the source of each column. An external source, which has no
+# prior here, is not known to be zero.
+.bt_random_effect_term_sd_is_zero <- function(columns, prior = NULL, sd_binding = NULL){
+
+  source_is_zero <- function(source){
+    is.list(source) && identical(source$kind, "prior") && !is.null(source$prior) &&
+      .bt_formula_prior_is_zero(source$prior)
+  }
+  if(is.null(sd_binding)){
+    return(!is.null(prior) && .bt_formula_prior_is_zero(prior))
+  }
+  if(source_is_zero(sd_binding$source)){
+    return(TRUE)
+  }
+  column_sources <- sd_binding$sources_by_column[columns[columns <= length(sd_binding$sources_by_column)]]
+
+  length(columns) > 0L && length(column_sources) == length(columns) &&
+    all(vapply(column_sources, source_is_zero, logical(1)))
 }
 
 # JAGS node names of the SD prior of a random factor term: a sole design column
@@ -640,7 +687,8 @@
   # block without an intercept) has level-cell columns whatever its declared
   # contrast, so the declared contrast does not bar them from the cell labels.
   indicators <- .bt_random_effect_term_indicator_factors(
-    codes, model_term, predictors_type, data
+    codes, model_term, predictors_type, data,
+    structural = .bt_random_block_structural_codes(formula)
   )
   factor_contrasts[names(factor_contrasts) %in% indicators] <- "contr.independent"
 
@@ -655,10 +703,14 @@
 # the 2 of the stored codes of the block's terms ('codes',
 # .bt_random_block_codes()), which only R coding gives (declared coding codes a
 # factor by its block contrast; an independent block contrast is level-coded
-# either way). Ordered contrasts are not touched: their terms keep their own
-# coding.
+# either way). A factor with an ordered contrast that BayesTools 0.5.0 also
+# coded by level indicators (2 in 'structural', R's codes of the block formula
+# with its intercept: a term whose margin is absent from the block) keeps the
+# metadata of its ordered contrast, as in 0.5.0; one that only R's coding of a
+# block without an intercept codes by level indicators is level-coded.
 .bt_random_effect_term_indicator_factors <- function(codes, model_term,
-                                                     predictors_type, data){
+                                                     predictors_type, data,
+                                                     structural = NULL){
 
   components <- .bt_random_effect_term_components(model_term)
   factor_terms <- components[
@@ -672,9 +724,22 @@
 
   factor_terms[vapply(factor_terms, function(factor_term){
     contrast <- attr(data[[factor_term]], "contrasts")
-    .bt_formula_codes_indicator(codes, factor_term, term_label) &&
-      !(is.character(contrast) && .prior_ordered_is_contrast_name(contrast))
+    ordered_as_050 <- is.character(contrast) && .prior_ordered_is_contrast_name(contrast) &&
+      (is.null(structural) || .bt_formula_codes_indicator(structural, factor_term, term_label))
+    .bt_formula_codes_indicator(codes, factor_term, term_label) && !ordered_as_050
   }, logical(1))]
+}
+
+# R's codes of a random-coefficient block formula with its intercept added
+# back: the codes of BayesTools 0.5.0.
+.bt_random_block_structural_codes <- function(formula){
+
+  codes <- attr(stats::terms(formula_add_intercept(formula)), "factors")
+  if(is.matrix(codes)){
+    storage.mode(codes) <- "integer"
+  }
+
+  codes
 }
 
 # The indicator-coded factors of a term, from the term design closure of the
@@ -812,8 +877,14 @@
 # for other structures; a unit of one column is an ordinary column). Several
 # such units are refused: the LKJ prior with several identity unit blocks is
 # not implemented, and making the units mutually uncorrelated would silently
-# change the specified model.
-.bt_random_effect_lkj_unit_columns <- function(sd_leaves, structure, block_name){
+# change the specified model. Units of several terms can be placed in separate
+# blocks; the units of one term (a meandif or orthonormal factor crossed with a
+# factor of another coding) cannot. 'R_coding_terms' are the terms (indexes of
+# the block's model terms, as 'sd_leaves$terms_indexes') to which R coding of
+# the block with its intercept, the block design of BayesTools 0.5.0, gives
+# level cells instead of declared contrast columns.
+.bt_random_effect_lkj_unit_columns <- function(sd_leaves, structure, block_name,
+                                               R_coding_terms = integer()){
 
   if(!identical(structure, "us")){
     return(integer())
@@ -826,7 +897,29 @@
     terms <- vapply(units, function(unit){
       gsub("__xXx__", ":", unit$term, fixed = TRUE)
     }, character(1))
-    stop(errorCondition(
+    unit_terms <- unique(unlist(lapply(units, function(unit){
+      sd_leaves$terms_indexes[unit$columns]
+    })))
+    message <- if(length(unit_terms) == 1L){
+      paste0(
+        "Correlations of random-effect block '", block_name, "' are unavailable: ",
+        "structure 'us' correlates several exchangeable units of one term (",
+        paste0("'", terms, "'", collapse = ", "), "), which crosses a meandif or ",
+        "orthonormal factor with three or more levels with a factor of another ",
+        "coding and has one unit per column of that coding, and correlated units ",
+        "are not implemented. Use structure 'diag', or another block contrast ",
+        "(random_block(contrasts = )): contr.treatment or contr.independent for ",
+        "the meandif or orthonormal factors, or a meandif or orthonormal contrast ",
+        "for every factor of the term",
+        if(all(unit_terms %in% R_coding_terms)){
+          paste0(
+            ", or R coding (attr(formula, \"coding\") <- \"R\"), which codes the ",
+            "block as BayesTools 0.5.0 did"
+          )
+        },
+        "."
+      )
+    }else{
       paste0(
         "Correlations of random-effect block '", block_name, "' are unavailable: ",
         "structure 'us' correlates several meandif or orthonormal factor terms with ",
@@ -834,7 +927,10 @@
         "each of which is one exchangeable unit, and correlated units are not ",
         "implemented. Use structure 'diag', place the terms in separate blocks, or ",
         "code the factors with contr.treatment or contr.independent."
-      ),
+      )
+    }
+    stop(errorCondition(
+      message,
       class = c("BayesTools_random_effects_exchangeable_units_unavailable",
                 "BayesTools_random_effects_error"),
       reason = "several_correlated_units",
@@ -847,9 +943,16 @@
   units[[1L]]$columns
 }
 
+# Binds an ordered SD prior to a factor term. 'level_coded' are its factors
+# with an ordered contrast that the block codes by level indicators (R coding
+# of a block without an intercept, 'block_name'): an ordered prior whose
+# dimension differs from their level columns is refused with a classed
+# condition.
 .bt_random_effect_bind_ordered_sd_prior <- function(prior, parameter,
                                                     model_term, columns,
-                                                    predictors_type, data){
+                                                    predictors_type, data,
+                                                    level_coded = character(),
+                                                    block_name = NULL){
 
   term_components <- .bt_random_effect_term_components(model_term)
   factor_terms <- term_components[
@@ -894,6 +997,30 @@
   prior <- .bt_bind_ordered_prior_metadata(prior, paste0(parameter, "_", model_term))
 
   coefficient_dim <- attr(prior, "coefficient_dim", exact = TRUE)
+  if(!identical(coefficient_dim, length(columns)) && length(level_coded) > 0L){
+    term_label <- gsub("__xXx__", ":", model_term, fixed = TRUE)
+    plural <- length(level_coded) > 1L
+    .bt_formula_transform_stop(
+      paste0(
+        "Ordered random-effect SD prior for '", term_label, "' implies ",
+        coefficient_dim, " coefficient(s), but the random-effect design has ",
+        length(columns), " column(s): R coding (attr(formula, \"coding\") <- \"R\") ",
+        "codes ", paste0("'", level_coded, "'", collapse = " and "),
+        " by one indicator per level in ",
+        if(length(block_name) == 1L) paste0("random-effect block '", block_name, "'") else
+          "the random-effect block",
+        ", which has no intercept, so the ordered basis of ",
+        if(plural) "their contrasts" else "its contrast",
+        " is unavailable. Use declared coding (the default without the attribute) ",
+        "to keep the ordered basis, or a scalar SD prior."
+      ),
+      reason = "indicator_coded_factor_prior",
+      terms = term_label,
+      predictors = level_coded,
+      block = block_name,
+      .class = "BayesTools_ordered_unavailable"
+    )
+  }
   if(!identical(coefficient_dim, length(columns))){
     stop(
       "Ordered random-effect SD prior for '", model_term, "' implies ",
