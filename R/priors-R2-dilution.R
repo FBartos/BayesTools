@@ -845,6 +845,45 @@
   data
 }
 
+# The generated constants of the diluted budgets of the formulas of a fit
+# ('formula_output' of JAGS_fit(), named by formula parameter) must name
+# nothing else that the compiled model defines or reads: the output (linear
+# predictor) or the data of another formula, the model 'data', or an
+# identifier of the user's 'model_syntax' (its data and model blocks, before
+# the formula syntax is added). Otherwise JAGS merges an identical datum
+# silently, observes a node of the user's model at the constants, lets the
+# model read them, or fails at compilation. (.bt_R2_dilution_jags_data()
+# checks the formula's own data and prior names, and
+# .bt_check_formula_node_clashes() the coefficient nodes of the formulas
+# and 'prior_list'.)
+.bt_R2_dilution_check_fit_names <- function(formula_output, data, model_syntax){
+
+  syntax_names <- unique(.bt_sampler_tokens(model_syntax))
+  for(parameter in names(formula_output)){
+    constants <- .bt_R2_dilution_constant_names(formula_output[[parameter]][["prior_list"]])
+    others <- setdiff(names(formula_output), parameter)
+    for(i in seq_along(constants)){
+      name <- constants[[i]]
+      data_owner <- others[vapply(others, function(other) name %in% names(formula_output[[other]][["data"]]), logical(1))]
+      collision <- if(name %in% others){
+        paste0("is the output of the formula '", name, "'")
+      }else if(length(data_owner) > 0L){
+        paste0("the data of the formula '", data_owner[[1L]], "' already use")
+      }else if(name %in% names(data)){
+        "the model 'data' already use"
+      }else if(name %in% syntax_names){
+        "the model syntax already defines or reads"
+      }
+      if(!is.null(collision)){
+        .bt_R2_stop(paste0("The constants of the diluted R-squared budget '", names(constants)[[i]], "' of the formula '",
+          parameter, "' would be named '", name, "', which ", collision, "; rename the budget."))
+      }
+    }
+  }
+
+  invisible(TRUE)
+}
+
 # ---------------------------------------------------------------------------
 # The sampler and the prior laws of a diluted core.
 

@@ -1188,6 +1188,74 @@ test_that("rare slab inclusion is drawn directly, and generated constants join t
     fixed = TRUE)
 })
 
+# JAGS_fit() with the diluted budget 'budget' (constant
+# 'mu_<budget>_gate_slab2') in the formula 'mu' and an optional second
+# formula; the generated names are checked before the model is compiled.
+.dil_names_fit <- function(syntax = "model{ }", data = list(), second = NULL, budget = "R2"){
+  d <- R2_oracle_pair(40, 0.5, seed = 173)
+  d$z_gate_slab2 <- stats::rnorm(40)
+  normal <- prior("normal", list(0, 1))
+  formula_list <- list(mu = ~ x1 + x2)
+  formula_prior_list <- list(mu = stats::setNames(list(normal, .dil_budget()), c("intercept", budget)))
+  if(!is.null(second)){
+    formula_list[[second$name]] <- second$formula
+    formula_prior_list[[second$name]] <- c(list(intercept = normal), second$priors)
+  }
+  JAGS_fit(syntax, data = data, formula_list = formula_list,
+           formula_data_list = stats::setNames(rep(list(d), length(formula_list)), names(formula_list)),
+           formula_prior_list = formula_prior_list, chains = 1, adapt = 100, burnin = 100, sample = 100, silent = TRUE)
+}
+.dil_names_message <- function(collision, budget = "R2"){
+  paste0("The constants of the diluted R-squared budget '", budget, "' of the formula 'mu' would be named 'mu_", budget,
+         "_gate_slab2', which ", collision, "; rename the budget.")
+}
+
+test_that("a generated constant named like the output or the data of another formula is refused", {
+
+  # a second formula whose linear predictor has the constant's name (at stage
+  # 1 JAGS failed to compile with a dimension mismatch)
+  expect_error(.dil_names_fit(second = list(name = "mu_R2_gate_slab2", formula = ~ 1)),
+               .dil_names_message("is the output of the formula 'mu_R2_gate_slab2'"), fixed = TRUE,
+               class = "BayesTools_R2_invalid")
+  # the budget 'b_data_z' of 'mu' generates 'mu_b_data_z_gate_slab2', the
+  # data of the term 'z_gate_slab2' of a formula 'mu_b'
+  expect_error(.dil_names_fit(second = list(name = "mu_b", formula = ~ z_gate_slab2,
+                                            priors = list(z_gate_slab2 = prior("normal", list(0, 1)))), budget = "b_data_z"),
+               .dil_names_message("the data of the formula 'mu_b' already use", budget = "b_data_z"), fixed = TRUE,
+               class = "BayesTools_R2_invalid")
+})
+
+test_that("a generated constant named like model data is refused, also with an identical value", {
+
+  # (at stage 1 an identical value merged silently and another value stopped
+  # the data merge)
+  d <- R2_oracle_pair(40, 0.5, seed = 173)
+  bound <- .dil_bind(~ x1 + x2, d, .dil_budget())
+  for(value in list(bound$data$mu_R2_gate_slab2, c(0.1, 0.9))){
+    expect_error(.dil_names_fit(data = list(mu_R2_gate_slab2 = value)), .dil_names_message("the model 'data' already use"),
+                 fixed = TRUE, class = "BayesTools_R2_invalid")
+  }
+})
+
+test_that("a generated constant that the model syntax defines or reads is refused", {
+
+  # (at stage 1 a stochastic definition was silently observed at the
+  # constants, a deterministic one or a data block failed to compile, and a
+  # read silently used the constants)
+  for(syntax in c("model{ for(i in 1:2){ mu_R2_gate_slab2[i] ~ dbeta(1, 1) } }",
+                  "model{ mu_R2_gate_slab2 <- c(0.3, 0.7) }",
+                  "data{ mu_R2_gate_slab2 <- c(0.3, 0.7) } model{ }",
+                  "model{ z ~ dnorm(mu_R2_gate_slab2[1], 1) }")){
+    expect_error(.dil_names_fit(syntax = syntax, data = list(z = 0.2)),
+                 .dil_names_message("the model syntax already defines or reads"), fixed = TRUE,
+                 class = "BayesTools_R2_invalid")
+  }
+  # a comment that mentions the name is not a node
+  bound <- .dil_bind(~ x1 + x2, R2_oracle_pair(40, 0.5, seed = 173), .dil_budget())
+  expect_invisible(.bt_R2_dilution_check_fit_names(list(mu = bound), list(z = 1),
+                                                   "model{ # mu_R2_gate_slab2\n z ~ dnorm(0, 1) }"))
+})
+
 test_that("diluted budgets refuse invalid and unavailable specifications with classed conditions", {
 
   set.seed(101)
