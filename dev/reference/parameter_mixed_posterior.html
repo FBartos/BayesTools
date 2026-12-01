@@ -79,6 +79,10 @@ draws where the block variance is zero. Its omitted_undefined_draws
 count is taken among rows eligible under the requested inclusion event.
 If no fitted draw defines the selected posterior or satisfies its
 requested inclusion condition, the function signals
+BayesTools_no_defined_posterior_draws. A requested inclusion event of
+an allocation-derived quantity with prior probability zero (a gate of
+its conjunction, or every gate of its disjunction, never opens) signals
+BayesTools_inclusion_event_unavailable, which also inherits
 BayesTools_no_defined_posterior_draws.
 
 condition
@@ -110,7 +114,7 @@ labels.
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9003</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9004</span>
       </span>
     </div>
 
@@ -237,6 +241,10 @@ draws where the block variance is zero. Its <code>omitted_undefined_draws</code>
 count is taken among rows eligible under the requested inclusion event.
 If no fitted draw defines the selected posterior or satisfies its
 requested inclusion condition, the function signals
+<code>BayesTools_no_defined_posterior_draws</code>. A requested inclusion event of
+an allocation-derived quantity with prior probability zero (a gate of
+its conjunction, or every gate of its disjunction, never opens) signals
+<code>BayesTools_inclusion_event_unavailable</code>, which also inherits
 <code>BayesTools_no_defined_posterior_draws</code>.</p></dd>
 
 <dt><code>condition</code></dt>

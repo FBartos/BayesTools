@@ -23,7 +23,7 @@ materialized as columns in data before they are referenced by a formula."><meta 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9003</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9004</span>
       </span>
     </div>
 
@@ -114,6 +114,7 @@ materialized as columns in <code>data</code> before they are referenced by a for
 <span>  scale <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"total_variance"</span>, <span class="st">"mean_variance"</span><span class="op">)</span>,</span>
 <span>  sd_source <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  inclusion <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  gate_action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"remove"</span>, <span class="st">"redistribute"</span><span class="op">)</span>,</span>
 <span>  display_name <span class="op">=</span> <span class="va">name</span>,</span>
 <span>  component_names <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
@@ -267,6 +268,16 @@ gates that define a positive realized source, not every nested component
 gate; a total whose components all have inclusion gates and which also has
 parent gates cannot be conditioned (see <code><a href="parameter_mixed_posterior.html">parameter_mixed_posterior()</a></code>).
 <code>inclusion</code> is not supported with <code>target = "sd_component"</code>.</p></dd>
+
+
+<dt id="arg-gate-action">gate_action<a class="anchor" aria-label="anchor" href="#arg-gate-action"></a></dt>
+<dd><p>what happens to the variance of a component whose
+inclusion gate closes (see the variance allocation section).
+<code>"remove"</code> drops it: the open components keep their preallocated
+variances. <code>"redistribute"</code> divides the incoming variance among the open
+components in proportion to their weights. Both actions have the same gate
+probabilities and variance proportions, and coincide without gates or
+when every gate is open. <code>"redistribute"</code> requires <code>target = "block"</code>.</p></dd>
 
 
 <dt id="arg-display-name">display_name<a class="anchor" aria-label="anchor" href="#arg-display-name"></a></dt>
@@ -513,17 +524,32 @@ allocations can be supplied in
 <code>prior_random()</code>; child allocations can inherit one component of an earlier
 allocation through <code>parent = allocation_ref(...)</code>.</p>
 <p>With <code>scale = "total_variance"</code>, the ungated allocation preserves summed
-component variance. With optional independent component gates, the realized
-component SD and total variance are
+component variance. Optional independent component gates \(I_j\) close
+components; <code>gate_action</code> decides what happens to the variance of a closed
+component. With the active weight \(s = \sum_k I_k w_k\), the default
+<code>gate_action = "remove"</code> drops it and keeps the preallocated variances of
+the open components:
 $$\sigma_j = I_j\sigma_{\mathrm{slab}}\sqrt{w_j}, \quad
-      \sigma_{\mathrm{total}}^2 = \sigma_{\mathrm{slab}}^2
-      \sum_j I_j w_j, \quad w \sim \mathrm{Dirichlet}(\alpha).$$
-Its public aggregate names <code>sd_total</code> and <code>var_total</code> refer to the realized
-gated total. <code>var_prop(j)</code> is the realized share
-\(I_j w_j / \sum_k I_k w_k\), conditional on positive realized total
-variance. It is undefined on all-off draws, which are omitted when the
-variance proportions are summarized. The positive slab scale and raw
-Dirichlet weights remain internal coordinates.</p>
+      \sigma_{\mathrm{total}}^2 = \sigma_{\mathrm{slab}}^2 s, \quad
+      w \sim \mathrm{Dirichlet}(\alpha).$$
+<code>gate_action = "redistribute"</code> divides the incoming variance among the open
+components in proportion to their weights:
+$$\sigma_j = I_j\sigma_{\mathrm{slab}}\sqrt{w_j / s}, \quad
+      \sigma_{\mathrm{total}}^2 = \sigma_{\mathrm{slab}}^2 1[s &gt; 0],$$
+with every component 0 when all are closed. For example, with incoming
+variance 10, weights (0.6, 0.4) and the second component closed, removal
+gives the variances (6, 0) and redistribution (10, 0). The gate
+probabilities do not depend on the action, and the actions coincide when
+every gate is open, without gates, and for a gate-only allocation. A
+nested allocation acts on the SD its parent component actually passes down.
+The public aggregate names <code>sd_total</code> and <code>var_total</code> refer to the
+realized gated total of the allocation (the incoming variance times
+\(s\) or \(1[s &gt; 0]\)). <code>var_prop(j)</code> is the realized share
+\(I_j w_j / s\) under either action, conditional on positive active
+weight; it describes the relative gated weights and is defined also when
+the incoming scale is zero. It is undefined on all-off draws, which are
+omitted when the variance proportions are summarized. The positive slab
+scale and raw Dirichlet weights remain internal coordinates.</p>
 <p>With <code>scale = "mean_variance"</code>, the aggregate SD preserves mean component
 variance:
 $$\sigma_j = \sigma_{\mathrm{common}}\sqrt{K w_j}, \quad
