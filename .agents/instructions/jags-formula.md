@@ -1467,7 +1467,8 @@ the owning `allocation`; the model defines s once per node and the factor as
 `I_j * sqrt(w[j] / max(w[j], s + step(-s)))` (never `equals(s, 0)`, which JAGS
 also returns for small positive s). R evaluators, the bridge and the catalog
 compute the multiplier from the weights and the peer gates, which are
-dependencies of the SD but not inclusion-event gates. `var_prop` is
+dependencies of the SD (also of an SD-component child's SDs, through its
+parent factors) but not inclusion-event gates. `var_prop` is
 I_j w_j / s under either action, with today's definedness, and `sd_total` /
 `var_total` use the retained fraction (s or 1[s > 0]) separately from s.
 Gate-only and ungated allocations emit the same syntax under either action.

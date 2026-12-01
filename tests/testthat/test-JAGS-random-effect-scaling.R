@@ -5469,3 +5469,28 @@ test_that("the SDs of an SD-component child of a redistributing parent have the 
     }
   }
 })
+
+test_that("the SDs of an SD-component child of a redistributing parent declare the parent's peer gates", {
+
+  # the gate of the parent's other component d changes the SD the parent
+  # passes down, on either scale and without a scaled predictor
+  peer <- "mu__xRE_ALLOCx_tot__include_d_indicator"
+  cases <- list(
+    original = list(scale = list(x = TRUE), original = TRUE),
+    fitted   = list(scale = list(x = TRUE), original = FALSE),
+    unscaled = list(scale = list(), original = TRUE)
+  )
+  for(case in names(cases)){
+    setup <- alloc_scale_redistributed_nested(scale = cases[[case]]$scale)
+    for(name in c("(mu) g: sd(x)", "(mu) g: var(x)", "(mu) g: sd(intercept)")){
+      info <- paste(case, name)
+      dependencies <- alloc_scale_key(setup$fit, name, cases[[case]]$original)$dependencies
+      expect_true(peer %in% dependencies, info = info)
+      selection <- alloc_scale_selection(setup$fit, name, cases[[case]]$original)
+      expect_identical(
+        as.numeric(as.matrix(parameter_draws(setup$fit, selection,
+          model_samples = setup$draws[, dependencies, drop = FALSE]))),
+        as.numeric(as.matrix(parameter_draws(setup$fit, selection))), info = info)
+    }
+  }
+})

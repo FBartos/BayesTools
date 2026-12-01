@@ -4941,8 +4941,11 @@ parameter_transform_jacobian <- function(values, transform){
         if(component_sd){
           monitored <- coordinates$coordinate_name[coordinates$monitor_status != "unavailable"]
           bases <- .bt_parameter_catalog_allocation_weights(allocation, prior_list, monitored)
-          required <- c(allocation$source$name, .bt_random_effect_summary_allocation_gate_names(allocation),
-                        unlist(bases, use.names = FALSE))
+          # a redistributing parent level also reads the gates of its other
+          # components (.bt_random_variance_allocation_factor_gate_names())
+          required <- unique(c(allocation$source$name, .bt_random_effect_summary_allocation_gate_names(allocation),
+                               .bt_parameter_factor_gate_names(allocation$parent_factors),
+                               unlist(bases, use.names = FALSE)))
           allocation_source_missing <- !all(required %in% monitored)
           allocation_dependencies <- intersect(monitored, required)
         }
