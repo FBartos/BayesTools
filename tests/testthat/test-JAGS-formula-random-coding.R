@@ -855,6 +855,8 @@ test_that("allocation weights of another dimension than the resolved SD componen
   refusal <- expect_error(compile(~ 1 + diag(0 + g:h | id), 9L),
     class = "BayesTools_random_allocation_dimension_mismatch")
   expect_s3_class(refusal, "BayesTools_random_effects_error")
+  # a plain error in BayesTools 0.5.0
+  expect_s3_class(refusal, "simpleError")
   expect_identical(refusal$block, "id")
   expect_equal(c(refusal$supplied, refusal$resolved), c(9, 4))
   expect_identical(conditionMessage(refusal), dimension(4, 9, paste0(

@@ -173,8 +173,9 @@
       },
       if(!is.null(remedy)) paste0(" ", remedy)
     ),
+    # a plain error in BayesTools 0.5.0
     class = c("BayesTools_random_allocation_dimension_mismatch",
-              "BayesTools_random_effects_error"),
+              "BayesTools_random_effects_error", "simpleError"),
     supplied = supplied,
     resolved = resolved,
     block = block,
