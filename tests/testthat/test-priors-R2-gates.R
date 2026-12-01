@@ -103,6 +103,18 @@ test_that("the core emits the exact sequential gates, the budget indicator and t
   expect_match(linked, "prior_par_H_mu_R2 ~ dgamma(2, 1)", fixed = TRUE)
   fixed <- .JAGS_add_priors.fun(.R2_gate_bind(.R2_gate_budget(concentration = "fixed_total")))
   expect_match(fixed, "prior_par_eta_mu_R2_allocation[1] ~ dgamma(ifelse(mu_R2_gate[1] > 0, 3.5 / (", fixed = TRUE)
+
+  # the denominators are guarded against the empty configuration by an exact
+  # comparison: JAGS equals(x, 0) is also true for small positive sums of
+  # gamma coordinates, which would leave an open term without its allocation
+  gated <- .JAGS_add_priors.fun(.R2_gate_bind(.R2_gate_budget()))
+  for(emitted in list(gated, linked, fixed)){
+    expect_false(grepl("equals(", emitted, fixed = TRUE))
+  }
+  open_eta <- paste0("(", paste0("mu_R2_gate[", 1:3, "] * prior_par_eta_mu_R2_allocation[", 1:3, "]", collapse = " + "), ")")
+  expect_match(gated, paste0("mu_R2_allocation[1] <- mu_R2_gate[1] * prior_par_eta_mu_R2_allocation[1] / (",
+                             open_eta, " + step(-", open_eta, "))"), fixed = TRUE)
+  expect_match(fixed, " + step(-(mu_R2_gate[1] * ", fixed = TRUE)
 })
 
 test_that("prior draws follow the configuration law and the prior of each model", {

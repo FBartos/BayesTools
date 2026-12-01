@@ -892,7 +892,10 @@ its transformed draws remain available, and its prior law is refused. The prior
 density of a composite is unavailable with cause `random_sd_prior_law_unavailable`, and with cause
 `random_effect_design_unavailable` when the context holds no design of its block
 (an older object, or `plot_transformed_prior()`, which has no fit). SDs of blocks
-without a scaled column and of structured blocks keep their fitted law. The
+without a scaled column and of structured blocks keep their fitted law.
+Allocated SDs have no prior-list owner and are not reached here;
+`parameter_prior_density()` gives a pure rescaling among them the fitted law
+rescaled by `|c|` (see the mapping of a random-effect SD below). The
 refusal is raised where the SD's weight is evaluated, never when a context over
 fixed columns is built, and `as_mixed_posteriors()` marks the `prior_density`
 (and the support the same evaluation refuses) of the SD's element, so
@@ -1004,8 +1007,8 @@ change nothing), with the same quantity identifiers, names, and aliases.
 `parameter_mixed_posterior()` accept a selection of either catalog and extract
 it on the scale recorded in the catalog and selection header (`predictor_scale`
 is `"original"` or `"fitted"`). Validate the selected rows against that
-catalog. Identical rows can have different draws and laws, for example an
-allocated slope SD in a diagonal block. A provider extension preserves the
+catalog. Identical rows can have different draws and laws, for example the
+allocated intercept SD of a diagonal block with a scaled slope. A provider extension preserves the
 view. Selections made before the scale was recorded must be resolved again
 from the fitted object. Downstream packages therefore
 select the scale through the catalog they resolve from and do not blank
@@ -1044,7 +1047,29 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   (`.random_sd_original_scale_laws()`) has one nonzero entry, on its own
   coordinate, is a one-to-one transform of that coordinate with the entry as
   its scale (also when the block has other SDs), and any other SD is a
-  composite.
+  composite. An allocated SD (gate-only allocations included) whose row is
+  such a pure rescaling stays a composite of its allocation coordinates only
+  (no correlation coordinates), with `source_transform` `"random_sd"`
+  (`"random_var"` for its variance) and the entry as `source_scale`
+  (`.bt_parameter_catalog_random_rescaled_composite()`): its draws, prior law,
+  gate atoms, support and `block_sd`/`block_var` relationship edges are those
+  of the fitted SD rescaled by that scale. Its prior law is the allocation
+  product with the scale folded into the multiplier (the point 1 becomes `c`,
+  a share `sqrt(k S)` becomes `sqrt(c^2 k S)`, and a nested chain's plotting
+  grid is the fitted grid mapped once by `c`: `x -> c x`, density `/ c`,
+  atoms `c x`). Such an SD read from its monitored leaf because the
+  allocation source is not monitored (`observed_sd_scale`) has the same law.
+  Where `c^2` or the scale `k c^2` of an allocation share leaves the normal
+  double range, `parameter_prior_density()` refuses
+  (`numerical_scale_unavailable`), and `parameter_mixed_posterior()` refuses
+  with the same reason, or with `nonfinite_transform` when its draws are
+  refused first; `parameter_gate_states()` keeps its events and refuses with
+  the same condition only when a reported atom `c * point` (squared for the
+  variance) of a positive point is not finite or rounds to zero, and draws,
+  also those read from the monitored leaf, are refused (`nonfinite_transform`)
+  only where `c * sd` (squared for the variance) is not finite or rounds to
+  zero from a positive fitted SD. Composite keys of maps stored without this
+  scale keep their composite behaviour.
 - Square brackets after a factor term always hold a level label, or a cell of
   level labels, never a coordinate position. Every level or cell of a fixed
   factor term (all contrasts, and ordinary factor priors, whose levels are
@@ -1289,6 +1314,12 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   semantics change.
   Version 17 corrects the persisted pure-rescaling classification of named
   random-effect fallback maps; older maps must not be relabelled in place.
+  Version 26 was kept when 0.5.0.9002 corrected the stored original-scale
+  classification of allocated random-effect SDs (maintainer decision,
+  2026-12-01): 0.5.0 is released and a bump refuses every saved fit, while an
+  older map under the new code keeps its earlier refusal and never returns a
+  different result. Bring a version-preserving correction of a released
+  schema to the maintainer; it is not the default.
   Version 18 gives the spike-and-slab and mixture nodes of a structured
   block's scalar-correlation prior random-effect roles and an
   `inclusion(cor)` quantity, as for SD priors.
@@ -1510,8 +1541,10 @@ has no `held_fixed`. The catalog index of an SD is its SD leaf, not a column:
 several columns lists all of them in `driven_columns`, whose scales the grid's
 candidate replaces (a direct SD) or multiplies by `column_factor` (an
 allocation-derived SD).
-Formula-scaled allocation-derived SDs, and SDs that depend on several fitted
-coordinates, have no exact single-coordinate update and are `unsupported`.
+Formula-scaled allocation-derived SDs (pure rescalings included: the plan's
+candidate values are on the fitted coefficient scale), and SDs that depend on
+several fitted coordinates, have no exact single-coordinate update and are
+`unsupported`.
 Do not make a downstream package reconstruct these quantities from raw JAGS
 columns.
 
