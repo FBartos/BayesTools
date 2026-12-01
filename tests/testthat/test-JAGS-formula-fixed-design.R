@@ -186,9 +186,11 @@ test_that("factor contrast priors agree across main effects and interactions", {
     )
   )
 
+  # R coding (the rule of BayesTools 0.5.0): every term of a complete formula
+  # uses the factor's one contrast
   expect_error(
     JAGS_formula(
-      ~ x * group,
+      R_coded(~ x * group),
       parameter = "mu",
       data = data,
       prior_list = list(
@@ -204,7 +206,7 @@ test_that("factor contrast priors agree across main effects and interactions", {
 
   expect_error(
     JAGS_formula(
-      ~ x * group,
+      R_coded(~ x * group),
       parameter = "mu",
       data = data,
       prior_list = list(
@@ -217,6 +219,35 @@ test_that("factor contrast priors agree across main effects and interactions", {
     "conflicting contrast priors across formula terms",
     fixed = TRUE
   )
+
+  # declared coding: a term whose prior declares independent coding has one
+  # coefficient per level, next to the factor's treatment contrast elsewhere
+  slopes <- JAGS_formula(
+    ~ x * group, "mu", data,
+    list(
+      intercept = prior("normal", list(0, 1)),
+      x = prior("normal", list(0, 1)),
+      group = prior_factor("normal", list(0, 1), contrast = "treatment"),
+      "x:group" = prior_factor("normal", list(0, 1), contrast = "independent")
+    )
+  )
+  expect_identical(slopes$formula_design$raw_column_names,
+    c("(Intercept)", "x", "groupb", "groupc", "x:groupa", "x:groupb", "x:groupc"))
+  expect_identical(unname(slopes$formula_design$model_matrix[, 5:7]),
+    unname(data$x * stats::model.matrix(~ 0 + group, data)), ignore_attr = TRUE)
+  levels_main <- JAGS_formula(
+    ~ x * group, "mu", data,
+    list(
+      intercept = prior("normal", list(0, 1)),
+      x = prior("normal", list(0, 1)),
+      group = prior_factor("normal", list(0, 1), contrast = "independent"),
+      "x:group" = prior_factor("normal", list(0, 1), contrast = "treatment")
+    )
+  )
+  expect_identical(levels_main$formula_design$raw_column_names,
+    c("(Intercept)", "x", "groupa", "groupb", "groupc", "x:groupb", "x:groupc"))
+  expect_identical(attr(levels_main$prior_list$mu_group, "factor_contrasts"), c(group = "contr.independent"))
+  expect_identical(attr(levels_main$prior_list$mu_x__xXx__group, "factor_contrasts"), c(group = "contr.treatment"))
 })
 
 test_that("formula_add_intercept handles grouped and unary no-intercept terms", {
@@ -614,12 +645,21 @@ test_that("JAGS_formula handles character and interaction-only factor predictors
     intercept = prior("normal", list(0, 1)),
     "x:g" = prior_factor("normal", list(0, 1), contrast = "treatment")
   )
-  interaction_result <- JAGS_formula(~ x:g, "mu", interaction_data, interaction_prior)
+  interaction_result <- JAGS_formula(R_coded(~ x:g), "mu", interaction_data, interaction_prior)
   expect_jags_formula_design_matches_model_matrix(
     interaction_result$formula_design,
     formula = ~ x:g,
     data = interaction_data
   )
+  # declared coding keeps the treatment contrast: the slope of the reference
+  # level 'a' is zero
+  declared_result <- suppressMessages(
+    JAGS_formula(~ x:g, "mu", interaction_data, interaction_prior),
+    classes = "BayesTools_formula_reference_zero"
+  )
+  expect_identical(declared_result$formula_design$raw_column_names, c("(Intercept)", "x:gb"))
+  expect_identical(unname(declared_result$formula_design$model_matrix[, 2L]),
+    interaction_data$x * (interaction_data$g == "b"))
 })
 
 test_that("JAGS_formula rejects matrix-valued continuous predictors", {

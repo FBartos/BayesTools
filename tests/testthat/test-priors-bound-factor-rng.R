@@ -62,10 +62,13 @@ test_that("bound spike gates and interaction designs use exact raw and cell dime
   }
   data <- expand.grid(g = factor(c("c", "a", "b")), h = factor(c("u", "v")), x = c(1, 2))
   mixture <- prior_mixture(list(prior_factor("normal", list(0, 1), contrast = "treatment"), prior("point", list(0))))
-  for(formula in list(~ g * h, ~ g + g:x)){
+  for(formula in list(~ g * h, ~ g + g:x, R_coded(~ g + g:x))){
     priors <- list(intercept = prior("point", list(0)), g = mixture,
       h = mixture, `g:h` = mixture, `g:x` = mixture)
-    compiled <- JAGS_formula(formula, "mu", data, priors[c("intercept", attr(stats::terms(formula), "term.labels"))])
+    compiled <- suppressMessages(
+      JAGS_formula(formula, "mu", data, priors[c("intercept", attr(stats::terms(formula), "term.labels"))]),
+      classes = "BayesTools_formula_reference_zero"
+    )
     bound <- tail(compiled$prior_list, 1L)[[1L]]
     set.seed(94)
     raw <- rng(bound, 50, transform_factor_samples = FALSE)

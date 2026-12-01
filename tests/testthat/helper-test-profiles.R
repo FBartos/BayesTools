@@ -44,6 +44,7 @@ bayestools_test_profile_contexts <- list(
     "formula-contribution-state",
     "JAGS-formula-selected-replay",
     "JAGS-formula-point-replay",
+    "JAGS-formula-term-coding",
     "priors-bound-factor-rng",
     "formula-numerical-measures",
     "harrell-davis-quantile",

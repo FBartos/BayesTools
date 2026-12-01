@@ -382,8 +382,10 @@ full_rank_interaction_fit <- function(levels, contrast, formula = ~ g + g:x,
     })
   )
   names(prior_list) <- c("intercept", term_labels)
+  # R coding: an interaction without its lower-order term codes `g` by level
+  # indicators (one coefficient per level), as BayesTools 0.5.0 did
   formula_result <- JAGS_formula(
-    formula    = formula,
+    formula    = R_coded(formula),
     parameter  = "mu",
     data       = data,
     prior_list = prior_list
@@ -602,6 +604,9 @@ test_that("partially full-rank factor interactions are named by their level cell
 
 test_that("mean-difference and orthonormal priors are unavailable for indicator-coded factor terms", {
 
+  # R coding codes `g` of an interaction without its lower-order term by level
+  # indicators (as BayesTools 0.5.0 did); declared coding keeps the contrast
+
   data <- data.frame(
     g = factor(rep(c("a", "b", "c"), each = 4), levels = c("a", "b", "c")),
     h = factor(rep(c("u", "v"), 6), levels = c("u", "v")),
@@ -625,7 +630,7 @@ test_that("mean-difference and orthonormal priors are unavailable for indicator-
     factor_prior <- prior_factor("mnormal", list(0, 1), contrast = contrast)
 
     expect_error(
-      JAGS_formula(~ g + g:x, "mu", data, list(
+      JAGS_formula(R_coded(~ g + g:x), "mu", data, list(
         intercept = normal, g = factor_prior, "g:x" = factor_prior
       )),
       message_for(contrast, "g:x", "g", "x"),
@@ -633,14 +638,14 @@ test_that("mean-difference and orthonormal priors are unavailable for indicator-
     )
     # default factor priors (as RoBMA's model-averaging constructors supply)
     expect_error(
-      JAGS_formula(~ g + g:x, "mu", data, list(
+      JAGS_formula(R_coded(~ g + g:x), "mu", data, list(
         intercept = normal, "__default_factor" = factor_prior
       )),
       message_for(contrast, "g:x", "g", "x"),
       fixed = TRUE
     )
     expect_error(
-      JAGS_formula(~ g + g:x, "mu", data, list(
+      JAGS_formula(R_coded(~ g + g:x), "mu", data, list(
         intercept = normal, g = factor_prior,
         "g:x" = prior_spike_and_slab(factor_prior)
       )),
@@ -648,19 +653,42 @@ test_that("mean-difference and orthonormal priors are unavailable for indicator-
       fixed = TRUE
     )
     expect_error(
-      JAGS_formula(~ g:x, "mu", data, list(
+      JAGS_formula(R_coded(~ g:x), "mu", data, list(
         intercept = normal, "g:x" = factor_prior
       )),
       message_for(contrast, "g:x", "g", "x"),
       fixed = TRUE
     )
     expect_error(
-      JAGS_formula(~ g + g:h, "mu", data, list(
+      JAGS_formula(R_coded(~ g + g:h), "mu", data, list(
         intercept = normal, g = factor_prior, "g:h" = factor_prior
       )),
       message_for(contrast, "g:h", "g", "h"),
       fixed = TRUE
     )
+
+    # declared coding keeps the contrast in each of these terms
+    contrast_columns <- if (contrast == "meandif") {
+      contr.meandif(c("a", "b", "c"))
+    } else {
+      contr.orthonormal(c("a", "b", "c"))
+    }
+    declared <- list(
+      JAGS_formula(~ g + g:x, "mu", data, list(intercept = normal, g = factor_prior, "g:x" = factor_prior)),
+      JAGS_formula(~ g + g:x, "mu", data, list(intercept = normal, "__default_factor" = factor_prior)),
+      JAGS_formula(~ g + g:x, "mu", data, list(intercept = normal, g = factor_prior,
+        "g:x" = prior_spike_and_slab(factor_prior))),
+      JAGS_formula(~ g:x, "mu", data, list(intercept = normal, "g:x" = factor_prior))
+    )
+    for (compiled in declared) {
+      expect_identical(attr(compiled$prior_list$mu_g__xXx__x, "factor_contrasts"),
+        c(g = paste0("contr.", contrast)), info = contrast)
+      expect_equal(unname(compiled$data$mu_data_g__xXx__x),
+        unname(contrast_columns[as.integer(data$g), ] * data$x), tolerance = 1e-12, info = contrast)
+    }
+    declared_gh <- JAGS_formula(~ g + g:h, "mu", data, list(
+      intercept = normal, g = factor_prior, "g:h" = factor_prior))
+    expect_identical(ncol(declared_gh$data$mu_data_g__xXx__h), 2L, info = contrast)
 
     # with the lower-order term, the interaction keeps the contrast basis
     reduced <- JAGS_formula(~ g * x, "mu", data, list(
@@ -693,7 +721,7 @@ test_that("mean-difference and orthonormal priors are unavailable for indicator-
   # treatment and independent priors keep one coefficient per level
   for (contrast in c("treatment", "independent")) {
     factor_prior <- prior_factor("normal", list(0, 1), contrast = contrast)
-    full_rank <- JAGS_formula(~ g + g:x, "mu", data, list(
+    full_rank <- JAGS_formula(R_coded(~ g + g:x), "mu", data, list(
       intercept = normal, g = factor_prior, "g:x" = factor_prior
     ))
     expect_equal(BayesTools:::.get_prior_factor_levels(full_rank$prior_list$mu_g__xXx__x), 3, info = contrast)
@@ -722,21 +750,38 @@ test_that("mean-difference and orthonormal priors are unavailable for indicator-
     tolerance = 1e-12
   )
   expect_error(
-    JAGS_formula(~ g * x, "mu", data, list(
+    JAGS_formula(R_coded(~ g * x), "mu", data, list(
       intercept = normal, g = meandif_prior, x = normal, "g:x" = independent_prior
     )),
     "Factor predictor 'g' has conflicting contrast priors across formula terms.",
     fixed = TRUE
   )
+  # declared coding accepts an independent prior on any term: one slope per
+  # level of `g` next to `x`
+  overparameterized <- JAGS_formula(~ g * x, "mu", data, list(
+    intercept = normal, g = meandif_prior, x = normal, "g:x" = independent_prior
+  ))
+  expect_equal(
+    unname(overparameterized$data$mu_data_g__xXx__x),
+    unname(diag(3)[as.integer(data$g), ] * data$x),
+    tolerance = 0
+  )
 
   # a mean-difference point mass at zero (the null-hypothesis prior of
   # RoBMA's model-averaged terms) fixes every coefficient at zero in any basis
-  null_term <- JAGS_formula(~ g + g:x, "mu", data, list(
+  null_term <- JAGS_formula(R_coded(~ g + g:x), "mu", data, list(
     intercept = normal, g = meandif_prior,
     "g:x" = prior_factor("spike", list(0), contrast = "meandif")
   ))
   expect_equal(attr(null_term$prior_list$mu_g__xXx__x, "factor_design"), diag(3))
   expect_identical(attr(null_term$prior_list$mu_g__xXx__x, "factor_contrasts"), c(g = "contr.independent"))
+  # declared coding keeps its mean-difference basis
+  declared_null <- JAGS_formula(~ g + g:x, "mu", data, list(
+    intercept = normal, g = meandif_prior,
+    "g:x" = prior_factor("spike", list(0), contrast = "meandif")
+  ))
+  expect_equal(attr(declared_null$prior_list$mu_g__xXx__x, "factor_design"),
+    unname(contr.meandif(c("a", "b", "c"))), tolerance = 1e-12)
 })
 
 test_that("interaction priors that depend on a mean-difference or orthonormal basis are unavailable", {
@@ -844,9 +889,16 @@ test_that("interaction priors that depend on a mean-difference or orthonormal ba
   # factor, and terms without a coded factor are not affected
   coded <- prior_factor("mnormal", list(0, 1), contrast = "meandif")
   t_prior <- prior_factor("t", list(0, 1, 3), contrast = "independent")
-  indicator <- fit_formula(~ g + g:h, g = coded, "g:h" = t_prior)
+  indicator <- fit_formula(R_coded(~ g + g:h), g = coded, "g:h" = t_prior)
   expect_identical(attr(indicator$prior_list$mu_g__xXx__h, "factor_contrasts"),
     c(g = "contr.independent", h = "contr.independent"))
+  # declared coding keeps the mean-difference contrast of `g` in `g:h` (an
+  # interaction of several factors takes the contrast of a factor with a main
+  # effect), so the t prior is basis dependent there
+  condition <- expect_error(fit_formula(~ g + g:h, g = coded, "g:h" = t_prior),
+    class = "BayesTools_formula_transform_unavailable")
+  expect_identical(condition$reason, "basis_dependent_factor_prior")
+  expect_identical(condition$predictors, "g")
   ordered_partner <- fit_formula(~ h * o, h = treatment("normal", list(0, 1)),
     o = prior_ordered(prior("point", list(0)), allocation = c(.2, .8)),
     "h:o" = treatment("t", list(0, 1, 3)))
@@ -1154,9 +1206,9 @@ test_that("formula marginal posteriors accept predictors that enter only interac
 
 test_that("JAGS_evaluate_formula codes indicator-coded terms as fitted, also for draws without a fit", {
 
-  # In `~ x + g:z + x:g`, `g:z` precedes `x:g` and codes `g` by level
-  # indicators, so it records the independent coding of `g`; `x:g` codes `g`
-  # by its fitted contrast. Evaluation through the fitted design (attached to
+  # With R coding, in `~ x + g:z + x:g`, `g:z` precedes `x:g` and codes `g` by
+  # level indicators, so it records the independent coding of `g`; `x:g` codes
+  # `g` by its fitted contrast. Evaluation through the fitted design (attached to
   # the draws, or built by JAGS_formula_draws() for draws without a fit)
   # reproduces the fitted JAGS data columns.
   data <- data.frame(
@@ -1178,7 +1230,7 @@ test_that("JAGS_evaluate_formula codes indicator-coded terms as fitted, also for
 
   for (contrast in names(term_priors)) {
     formula_result <- JAGS_formula(
-      ~ x + g:z + x:g, "mu", data,
+      R_coded(~ x + g:z + x:g), "mu", data,
       c(list(intercept = normal, x = normal), term_priors[[contrast]])
     )
     prior_list <- formula_result$prior_list
@@ -1220,10 +1272,29 @@ test_that("JAGS_evaluate_formula codes indicator-coded terms as fitted, also for
 
     # draws without a fit evaluate through the design JAGS_formula_draws() builds
     formula_draws <- JAGS_formula_draws(
-      as.matrix(posterior), ~ x + g:z + x:g, "mu", data,
+      as.matrix(posterior), R_coded(~ x + g:z + x:g), "mu", data,
       c(list(intercept = normal, x = normal), term_priors[[contrast]])
     )
     draws_prediction <- JAGS_evaluate_formula(formula_draws, ~ x + g:z + x:g, "mu", data, prior_list)
     expect_equal(unname(drop(draws_prediction)), unname(expected), tolerance = 1e-12, info = contrast)
   }
+
+  # declared coding codes `g` of `g:z` by its treatment contrast as well, and
+  # evaluates through the same design
+  declared <- suppressMessages(JAGS_formula(
+    ~ x + g:z + x:g, "mu", data, c(list(intercept = normal, x = normal), term_priors$treatment)
+  ), classes = "BayesTools_formula_reference_zero")
+  expect_identical(attr(declared$prior_list$mu_g__xXx__z, "factor_contrasts"), c(g = "contr.treatment"))
+  expect_equal(unname(declared$data$mu_data_g__xXx__z),
+    unname(stats::contr.treatment(3)[as.integer(data$g), ] * data$z), tolerance = 0)
+  declared_draws <- coda::mcmc(matrix(c(0.5, -0.25, -0.6, 0.9, 0.4, -0.8), nrow = 1,
+    dimnames = list(NULL, c("mu_intercept", "mu_x", "mu_g__xXx__z[1]", "mu_g__xXx__z[2]",
+      "mu_x__xXx__g[1]", "mu_x__xXx__g[2]"))))
+  attr(declared_draws, "formula_design") <- list(mu = declared$formula_design)
+  expect_equal(
+    unname(drop(JAGS_evaluate_formula(declared_draws, ~ x + g:z + x:g, "mu", data, declared$prior_list))),
+    0.5 - 0.25 * data$x + c(0, -0.6, 0.9)[as.integer(data$g)] * data$z +
+      c(0, 0.4, -0.8)[as.integer(data$g)] * data$x,
+    tolerance = 1e-12
+  )
 })
