@@ -344,13 +344,14 @@ test_that("JAGS_formula refuses a logical predictor that a random-effect factor 
   }
   remedy <- ", where model.matrix() would code it as a two-level factor. Convert it to a factor, or to numeric 0/1, in the data, or standardize it with 'formula_scale'."
 
-  # R coding codes the logical of such a term by its two levels
-  for(formula in list(
+  # both codings code the logical of such a term by its two levels, as
+  # BayesTools 0.5.0 did
+  for(coded in list(identity, R_coded)) for(formula in list(
     ~ 1 + diag(1 + flag:f | id), ~ 1 + diag(0 + flag:f | id), ~ 1 + us(1 + flag:f | id),
     ~ 1 + diag(1 + flag + flag:f | id), ~ 1 + diag(1 + f:flag | id), ~ 1 + (1 + flag:f | id)
   )){
-    info <- paste(deparse(formula), collapse = "")
-    formula <- R_coded(formula)
+    formula <- coded(formula)
+    info <- paste(c(deparse(formula), attr(formula, "coding")), collapse = "")
     condition <- tryCatch(compile(formula), error = identity)
     expect_s3_class(condition, "BayesTools_formula_transform_unavailable")
     expect_identical(condition$reason, "logical_factor_interaction", info = info)
@@ -363,10 +364,6 @@ test_that("JAGS_formula refuses a logical predictor that a random-effect factor 
     expect_match(conditionMessage(condition), remedy, fixed = TRUE, info = info)
     expect_no_match(conditionMessage(condition), "random-effect design has", fixed = TRUE)
   }
-
-  # declared coding codes the logical by its 'TRUE' column in every term
-  declared <- compile(~ 1 + diag(1 + flag:f | id))$formula_design$random_effects[[1L]]
-  expect_identical(declared$raw_column_names, c("(Intercept)", "flagTRUE:fb", "flagTRUE:fc"))
 
   # a hierarchical interaction, a main effect, a numeric interaction and a
   # standardized logical keep compiling

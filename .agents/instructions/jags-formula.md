@@ -675,8 +675,10 @@ is coded by its contrast (a factor with an independent block contrast keeps
 the codes of the formula with its intercept: the same columns with R's
 names), so an omitted block intercept or lower-order term is a structural
 zero, no random effect in that direction. R: `stats::model.matrix()`'s codes
-of the written block formula, including the first factor of a block without
-an intercept; such a factor records `contr.independent` in the term and no SD
+of the written block formula, including the first coded variable of a block
+without an intercept; only factors follow the mode (an unstandardized logical
+keeps its 0.5.0 codes, R's of the block formula with the intercept, in both
+modes); such a factor records `contr.independent` in the term and no SD
 prior is refused (with an intercept this is 0.5.0). Each block stores its codes
 (`random_term$factor_codes`); every block design (fitting, memory preflight,
 the term cell grid, prediction and new levels, marginal covariance, unscaling,

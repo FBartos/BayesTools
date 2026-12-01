@@ -2500,9 +2500,10 @@ test_that("the no-design gate admits a block only when pairing names gives its d
   expect_true("diag(1 + f + f:x | id) [x; scaled x]" %in% refused)
   expect_true("diag(1 + flag + flag:x | id) [x; scaled x]" %in% refused)
   expect_true("diag(1 + flag + z + flag:z + flag:x + x:z + flag:x:z | id) [x,z; scaled x,z]" %in% refused)
-  # declared coding codes `f:x` by the contrast of `f`, whose columns pair by name
+  # declared coding codes `f:x` by the contrast of `f`, whose columns pair by
+  # name; a logical keeps the coding of BayesTools 0.5.0 in both codings
   expect_true("declared: diag(1 + f + f:x | id) [x; scaled x]" %in% admitted)
-  expect_true("declared: diag(1 + flag + flag:x | id) [x; scaled x]" %in% admitted)
+  expect_true("declared: diag(1 + flag + flag:x | id) [x; scaled x]" %in% refused)
 })
 
 test_that("shared random-effect SD leaves keep one coordinate per design column in the name-paired map", {

@@ -194,12 +194,16 @@
 
 # The codes of the terms of a random-coefficient block ('block_terms', the
 # terms of its written formula; 'data' carries the resolved block contrasts).
-# R coding: the codes stats::model.matrix() uses for the written block formula.
-# Declared coding: every variable by its contrast; a factor whose block
-# contrast is independent keeps the codes of the formula with its intercept,
-# which give the same columns with R's names (those BayesTools 0.5.0 stored).
-# Legacy coding (the rebuild of a design saved by BayesTools 0.5.0): R's codes
-# of the block formula with its intercept added back.
+# Only factors follow the coding mode:
+# - R coding: the codes stats::model.matrix() uses for the written block
+#   formula.
+# - Declared coding: every factor by its contrast; a factor whose block
+#   contrast is independent keeps the codes of the formula with its intercept,
+#   which give the same columns with R's names (those BayesTools 0.5.0 stored).
+# - Legacy coding (the rebuild of a design saved by BayesTools 0.5.0): R's
+#   codes of the block formula with its intercept added back.
+# An unstandardized logical predictor keeps those codes of BayesTools 0.5.0 in
+# every mode (`(flag:x | id)` has the columns `flagFALSE:x` and `flagTRUE:x`).
 # 'fitted' are the stored codes of the block when BayesTools recompiles a
 # formula for an existing fit (the rebuild state, .bt_formula_rebuild_state()):
 # they are used when they match the block terms (designs saved by BayesTools
@@ -221,15 +225,20 @@
     return(structural)
   }
   coded_variables <- .bt_formula_coded_variables(rownames(structural), predictors_type, data)
+  logicals <- coded_variables[vapply(coded_variables, function(variable){
+    is.logical(data[[variable]])
+  }, logical(1))]
   if(identical(coding, "R")){
-    return(.bt_formula_R_codes(block_terms, coded_variables))
+    codes <- .bt_formula_R_codes(block_terms, coded_variables)
+    codes[logicals, ] <- structural[logicals, , drop = FALSE]
+    return(codes)
   }
   independent <- coded_variables[vapply(coded_variables, function(variable){
     contrast <- attr(data[[variable]], "contrasts", exact = TRUE)
     is.character(contrast) && identical(contrast[[1L]], "contr.independent")
   }, logical(1))]
 
-  .bt_formula_declared_codes(structural, keep = independent)
+  .bt_formula_declared_codes(structural, keep = c(independent, logicals))
 }
 
 # The stored codes of a compiled random-coefficient block. A block compiled by

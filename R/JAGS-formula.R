@@ -211,7 +211,9 @@
 #' an intercept, this is the coding of BayesTools 0.5.0. The declared-coding
 #' message also lists the treatment-coded block terms without their
 #' lower-order term (the block intercept, for a main effect), unless their SD
-#' priors are point masses at zero. The index of a structured block
+#' priors are point masses at zero. Only factors follow the coding: a logical
+#' predictor of a block keeps the coding and refusals of BayesTools 0.5.0 in
+#' both codings (see the \code{data} argument). The index of a structured block
 #' (\code{cs()}, \code{hcs()}, \code{ar1()} / \code{ar()}, \code{har()},
 #' \code{car()}) is an argument of its structure, not a formula term: it is
 #' coded by one indicator per level (or by the CAR coordinates) in both

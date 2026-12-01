@@ -108,7 +108,7 @@ skip_if_not_test_profile("unit")
 
   with_intercept <- formula_add_intercept(block_formula)
   design <- stats::model.matrix(with_intercept, data,
-    contrasts.arg = .rc_contrasts_arg(data, codings))
+    contrasts.arg = if(length(codings) > 0L) .rc_contrasts_arg(data, codings))
   if(attr(stats::terms(block_formula), "intercept") == 0L){
     assign <- attr(design, "assign")
     design <- design[, -1L, drop = FALSE]
@@ -674,12 +674,41 @@ test_that("a block takes the coding of its formula, also from a random_effects_f
   declared <- .rc_compile(random_effects_formula(~ diag(1 + g + g:x | id)), data = data)
   expect_identical(ncol(.rc_term(.rc_block(declared), "g:x")), 2L)
 
-  # a logical predictor is one 'TRUE' column in declared coding; R coding
-  # refuses its indicator coding in a factor interaction
+})
+
+test_that("logical predictors of a block keep the coding and refusals of BayesTools 0.5.0 in both codings", {
+
+  data <- .rc_data()
   data$flag <- rep(c(TRUE, FALSE), length.out = nrow(data))
-  flagged <- .rc_block(.rc_compile(~ 1 + diag(1 + flag:g | id), data = data))
-  expect_identical(flagged$raw_column_names, c("(Intercept)", "flagTRUE:gb", "flagTRUE:gc"))
-  refusal <- expect_error(.rc_compile(R_coded(~ 1 + diag(1 + flag:g | id)), data = data),
-    class = "BayesTools_formula_transform_unavailable")
-  expect_identical(refusal$reason, "logical_factor_interaction")
+  for(coding in c("declared", "R")){
+    as_coded <- if(coding == "R") R_coded else identity
+    # the indicator coding of a logical in an interaction with a factor is
+    # refused, as by BayesTools 0.5.0
+    for(block in c("1 + flag:g", "0 + flag:g", "1 + flag + g:flag")){
+      refusal <- expect_error(.rc_compile(as_coded(.rc_block_formula("diag", block)), data = data),
+        class = "BayesTools_formula_transform_unavailable")
+      expect_identical(refusal$reason, "logical_factor_interaction", info = paste(coding, block))
+    }
+    # other blocks code the logical as BayesTools 0.5.0 did: R's codes of the
+    # block formula with its intercept (`flag:x` has the columns `flagFALSE:x`
+    # and `flagTRUE:x`)
+    for(block in c("1 + flag:x", "0 + flag:x", "0 + flag + flag:x", "0 + flag", "1 + flag * x",
+                   "1 + flag + x")){
+      formula_rhs <- stats::as.formula(paste("~", block))
+      compiled <- .rc_block(.rc_compile(as_coded(.rc_block_formula("diag", block)), data = data))
+      expected <- .rc_050_design(formula_rhs, data, NULL)
+      expect_identical(compiled$raw_column_names, colnames(expected), info = paste(coding, block))
+      expect_equal(.rc_values(compiled$model_matrix), .rc_values(expected), tolerance = 0,
+        info = paste(coding, block))
+    }
+    flagged <- .rc_block(.rc_compile(as_coded(~ 1 + diag(1 + flag:x | id)), data = data))
+    expect_identical(flagged$raw_column_names, c("(Intercept)", "flagFALSE:x", "flagTRUE:x"), info = coding)
+  }
+  # the factors of a block with a logical follow the coding: in
+  # `0 + g + flag`, R coding codes 'g' by level indicators and the logical as
+  # BayesTools 0.5.0 did
+  declared <- .rc_block(.rc_compile(~ 1 + diag(0 + g + flag | id), data = data))
+  R_block <- .rc_block(.rc_compile(R_coded(~ 1 + diag(0 + g + flag | id)), data = data))
+  expect_identical(declared$raw_column_names, c("gb", "gc", "flagTRUE"))
+  expect_identical(R_block$raw_column_names, c("ga", "gb", "gc", "flagTRUE"))
 })

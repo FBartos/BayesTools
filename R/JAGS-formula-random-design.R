@@ -313,6 +313,10 @@
   if(length(predictors) == 0L){
     predictors_type <- stats::setNames(character(), character())
   }
+  # logical predictors keep the coding and refusals of BayesTools 0.5.0 in
+  # both coding modes (R's codes of the block formula with its intercept);
+  # a logical predictor that 'formula_scale' standardizes is numeric in 'data'
+  .bt_validate_logical_factor_interactions(formula_terms, data, predictors_type)
   # the index of a structured block is owned by its structure, which codes it
   # by one indicator per level (or by the CAR coordinates) in both coding
   # modes; the terms of a random-coefficient block are coded by their codes
@@ -430,12 +434,6 @@
       coding          = coding,
       fitted          = fitted_codes
     )
-  }
-  # A logical predictor that 'formula_scale' standardizes is numeric in
-  # 'data'; declared coding codes a logical by its 'TRUE' column in every term.
-  if(!isTRUE(structure_owned_basis)){
-    .bt_validate_logical_factor_interactions(formula_terms, data, predictors_type,
-                                             codes = block_codes)
   }
   # the cases of the declared-coding notice (JAGS_formula() signals one message
   # per formula): a treatment-coded term without its lower-order term in the
