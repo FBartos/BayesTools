@@ -17,23 +17,8 @@
 # The spike probability is untouched and a shared rate keeps theta | G ~
 # Beta(a + |G|, b + K - |G|) in both states. Binding enumerates the 2^K
 # configurations into a table that is the single source of every
-# probability of the budget: the weights of the sampler, the prior laws and
-# the prior draws (research/dilution/proposal.md in BayesToolsVerse).
-#
-# In JAGS the gates keep the syntax of the undiluted budget (the base law
-# q0, its nonempty truncation and the shared rate) and one observed node
-# carries the tilt (.bt_R2_dilution_tilt_syntax()). With the row code r = 1 +
-# code(G) and the table's shifted weights w_r = exp(omega (log D_r - shift))
-# (shift the largest log D of a supported row, so w <= 1; w = 0 for a
-# singular, structural or unresolved row), the data
-# '<parameter>_<budget>_tilt_one' = 1 is Bernoulli with probability w_r, and
-# under a spike with B w_r + (1 - B) Z, Z = sum_r q0_r w_r
-# ('<parameter>_<budget>_tilt_off'). Integrating the gates out gives
-# P(B = b, one = 1) = p(B = b) Z for both b, so the spike probability is
-# untouched; under B = 1 the gates have density proportional to q0 w, under
-# B = 0 they keep q0, and a shared rate keeps theta | G because the node does
-# not depend on theta given G. The fitted model therefore contains a
-# synthetic observation that belongs to the prior.
+# probability of the budget: the sampler constants, the prior laws and the
+# prior draws (research/dilution/proposal.md in BayesToolsVerse).
 #
 # This stage supports one budget that is the only inclusion owner of its
 # formula, with at most .bt_R2_dilution_max_gates gated terms.
@@ -608,43 +593,16 @@
   invisible(TRUE)
 }
 
-# The weights of the tilt node must be positive doubles wherever the slab has
-# mass: a supported row (index in 'supported') whose weight 'tilt' underflows
-# to 0 (log weight 'log_tilt', finite) would have no mass in the sampler, and
-# so would every gate state under the spike if the normalizer 'tilt_off'
-# (log 'log_Z') were 0. A subnormal positive weight keeps its mass.
-.bt_R2_dilution_check_tilt <- function(budget, supported, tilt, tilt_off, log_tilt, log_Z, open_terms){
-
-  lost <- supported[tilt[supported] == 0]
-  if(length(lost) > 0L){
-    worst <- lost[[which.min(log_tilt[lost])]]
-    .bt_R2_unavailable(paste0("The diluted inclusion prior of the R-squared budget '", budget$name, "' is unavailable: ",
-      "the configuration with the terms ", paste0("'", open_terms(worst), "'", collapse = ", "), " has the weight ",
-      "D^dilution = 10^", format(log_tilt[[worst]] / log(10), digits = 4), " relative to the largest configuration, ",
-      "which a double weight of the sampler cannot represent. Reduce 'dilution' or remove the nearly aliased terms."))
-  }
-  if(!is.null(tilt_off) && !(is.finite(tilt_off) && tilt_off > 0)){
-    .bt_R2_unavailable(paste0("The diluted inclusion prior of the R-squared budget '", budget$name, "' is unavailable: ",
-      "the normalizer of its slab weights, 10^", format(log_Z / log(10), digits = 4), ", which the sampler uses under ",
-      "the spike, is below the range of double-precision numbers. Reduce 'dilution' or use less extreme inclusion ",
-      "probabilities."))
-  }
-
-  invisible(TRUE)
-}
-
 # P(gate t open | gates 1..t-1) under the normalized log masses 'log_mass' of
 # the 2^K configurations (in code order), from prefix sums in log space: a
 # vector of length 2^(t - 1) per gate, indexed by 1 + the code of the earlier
-# gates, for the sequential prior draws in R (.bt_R2_dilution_gate_draws();
-# the sampler uses the tilt node instead). The smaller branch is computed
-# directly (no cancellation), so a small conditional keeps its value; an
-# unreachable prefix gets the harmless placeholder 0, and a branch without
-# mass gets exactly 0 or 1. A positive branch below the double range (below
-# the smallest double, or a closed branch below 2^-54 of its prefix) rounds
-# to 0 or 1, which changes the law of the draws by less than that relative
-# mass.
-.bt_R2_dilution_conditionals <- function(log_mass, K){
+# gates. The smaller branch is computed directly (no cancellation), so a
+# small conditional keeps its value; an unreachable prefix gets the harmless
+# placeholder 0. A conditional that the double range cannot represent (a
+# positive branch that would round to probability 0 or 1) is refused: the
+# sampler would give that branch no mass. 'labels' are the term labels of the
+# gates.
+.bt_R2_dilution_conditionals <- function(log_mass, K, budget_name, labels){
 
   out <- vector("list", K)
   mass <- log_mass
@@ -656,7 +614,24 @@
     log_open <- open - prefix
     log_closed <- closed - prefix
     p <- ifelse(log_open < log(1 / 2), exp(log_open), -expm1(log_closed))
-    p[!is.finite(prefix)] <- 0
+    reachable <- is.finite(prefix)
+    p[!reachable] <- 0
+    lost_open <- reachable & is.finite(log_open) & p <= 0
+    lost <- lost_open | (reachable & is.finite(log_closed) & p >= 1)
+    if(any(lost)){
+      branch <- ifelse(lost_open, log_open, log_closed)
+      worst <- which(lost)[[which.min(branch[lost])]]
+      earlier <- if(t > 1L){
+        bits <- (worst - 1) %/% 2^(seq_len(t - 1L) - 1) %% 2 == 1
+        paste0(" given the earlier gates (", paste0("'", labels[seq_len(t - 1L)], "' ", ifelse(bits, "open", "closed"),
+                                                     collapse = ", "), ")")
+      }
+      .bt_R2_unavailable(paste0("The diluted inclusion prior of the R-squared budget '", budget_name, "' is unavailable: ",
+        "the gate of the term '", labels[[t]], "' is ", if(lost_open[[worst]]) "open" else "closed",
+        " under the slab with the conditional probability 10^", format(branch[[worst]] / log(10), digits = 4), earlier,
+        ", which a double probability of the sampler cannot represent. ",
+        "Reduce 'dilution' or use less extreme inclusion probabilities."))
+    }
     out[[t]] <- p
     mass <- prefix
   }
@@ -668,17 +643,15 @@
 # (gate 1 the lowest bit, gates in gates$gated order), log D, the log base
 # law q0 (normalized, with the nonempty truncation of a spiked budget whose
 # terms are all gated), the normalized log slab law, the conditional gate
-# probabilities of the prior draws in R, the weights of the sampler's tilt
-# node (with its normalizer under a spike), the initial configuration and
-# the provenance of the geometry. Refuses a law that numerical rank decisions
-# leave undetermined (BayesTools_R2_dilution_ambiguous_rank; also a slab whose
-# only supported configurations besides the singular ones are unresolved), a
-# slab without a nonsingular configuration, a gated term that the slab never
-# includes, inclusion probabilities below the resolution of double
-# probabilities, and weights of the tilt node that doubles cannot represent.
-# The reported ambiguity bounds the effect of the numerical rank decisions and
-# of the determinant errors; the ordinary rounding of the normalization (about
-# 1e-15) is not part of it.
+# probabilities of the sampler, the initial configuration and the provenance
+# of the geometry. Refuses a law that numerical rank decisions leave
+# undetermined (BayesTools_R2_dilution_ambiguous_rank; also a slab whose only
+# supported configurations besides the singular ones are unresolved), a slab
+# without a nonsingular configuration, a gated term that the slab never
+# includes, and inclusion probabilities below the resolution of double
+# probabilities. The reported ambiguity bounds the effect of the numerical
+# rank decisions and of the determinant errors; the ordinary rounding of the
+# normalization (about 1e-15) is not part of it.
 .bt_R2_dilution_table <- function(budget, gates, design, X, omega){
 
   K <- gates$K
@@ -743,16 +716,7 @@
   }
   .bt_R2_dilution_check_inclusion(budget, gates, design, G, log_slab)
 
-  # the weights of the sampler's tilt node: w = exp(omega (log D - shift)) on
-  # the resolved rows (at most 1 on the supported ones; the empty row of a
-  # truncated law has log D = 0 and is never visited), exactly 0 on the
-  # others, and under a spike the normalizer Z = sum q0 w = exp(log_Z) of the
-  # same shifted weights
   supported <- which(is.finite(log_slab))
-  tilt <- ifelse(resolved, exp(omega * (determinants$log_D - shift)), 0)
-  tilt_off <- if(!is.null(gates$spike)) exp(log_Z)
-  .bt_R2_dilution_check_tilt(budget, supported, tilt, tilt_off, omega * (determinants$log_D - shift), log_Z,
-                             open_terms)
   bases <- geometry$bases
 
   list(
@@ -765,13 +729,11 @@
     error       = determinants$error,
     log_base    = log_base,
     log_slab    = log_slab,
-    conditional = .bt_R2_dilution_conditionals(log_slab, K),
-    tilt        = tilt,
-    tilt_off    = tilt_off,
+    conditional = .bt_R2_dilution_conditionals(log_slab, K, budget$name, label(gates$gated)),
     # the full configuration when it has mass, otherwise the supported
-    # configuration with the most open gates (the first in table order); its
-    # weight is positive, so the tilt node starts with positive probability
+    # configuration with the most open gates (the first in table order)
     init        = supported[which.max(rowSums(G)[supported])],
+    data_names  = rep(NA_character_, K),
     ambiguity   = ambiguity,
     geometry    = list(
       n                  = geometry$n,
@@ -818,34 +780,31 @@
   attr(X, "assign") <- NULL
   attr(X, "contrasts") <- NULL
   table <- .bt_R2_dilution_table(budget, gates, design, X, omega)
-  # the generated names of the tilt node (.bt_R2_dilution_tilt_syntax()): its
-  # weights, its normalizer under a spike and its observation (data), and the
-  # row code of the gates (a deterministic node)
-  stem <- paste0(parameter, "_", budget$name, "_tilt")
-  table$nodes <- c(tilt = stem, off = if(!is.null(gates$spike)) paste0(stem, "_off"), one = paste0(stem, "_one"),
-                   code = paste0(stem, "_code"))
+  if(gates$K > 1L){
+    table$data_names[-1L] <- paste0(parameter, "_", budget$name, "_gate_slab", seq_len(gates$K)[-1L])
+  }
   gates$dilution <- table
 
   gates
 }
 
-# The generated node names of the diluted budgets of a bound prior list
-# (named by their budget), which the fit-wide node clash check owns with the
-# formula parameter.
+# The names of the generated constants of the diluted budgets of a bound
+# prior list (named by their budget), which the fit-wide node clash check
+# owns with the formula parameter.
 .bt_R2_dilution_constant_names <- function(prior_list){
 
   names <- lapply(prior_list[vapply(prior_list, is.prior.R2_budget, logical(1))], function(core){
-    nodes <- core$gates$dilution$nodes
-    if(is.null(nodes)) return(character())
-    stats::setNames(unname(nodes), rep(core$name, length(nodes)))
+    table <- core$gates$dilution
+    if(is.null(table) || core$gates$K < 2L) return(character())
+    stats::setNames(table$data_names[-1L], rep(core$name, core$gates$K - 1L))
   })
   c(character(), unlist(unname(names)))
 }
 
 # The JAGS data of the diluted budgets of a bound prior list (names without
-# the parameter prefix): the weights of the tilt node, its normalizer under
-# a spike and its observation one, added to the formula data 'data'. Every
-# generated name, the row code included, must be free.
+# the parameter prefix): the conditional gate probabilities under the slab,
+# one vector per gate after the first, added to the formula data 'data'
+# (their names must be free).
 .bt_R2_dilution_jags_data <- function(data, prior_list, parameter){
 
   taken <- c(names(data), paste0(parameter, "_", names(prior_list)))
@@ -854,16 +813,14 @@
     if(is.null(table)){
       next
     }
-    clash <- intersect(table$nodes, taken)
-    if(length(clash) > 0L){
-      .bt_R2_stop(paste0("The constants of the diluted R-squared budget '", core$name, "' would be named '", clash[[1L]],
-        "', which the formula already uses; rename the budget."))
+    for(t in seq_len(core$gates$K)[-1L]){
+      name <- table$data_names[[t]]
+      if(name %in% taken){
+        .bt_R2_stop(paste0("The constants of the diluted R-squared budget '", core$name, "' would be named '", name,
+          "', which the formula already uses; rename the budget."))
+      }
+      data[[name]] <- table$conditional[[t]]
     }
-    data[[table$nodes[["tilt"]]]] <- table$tilt
-    if(!is.null(table$tilt_off)){
-      data[[table$nodes[["off"]]]] <- table$tilt_off
-    }
-    data[[table$nodes[["one"]]]] <- 1
   }
   data
 }
@@ -871,21 +828,25 @@
 # ---------------------------------------------------------------------------
 # The sampler and the prior laws of a diluted core.
 
-# The observed tilt node of a diluted core (see the header): the row code of
-# the raw gates (gate 1 the lowest bit) and the observation one, Bernoulli
-# with the weight of that row, and under a spike with the normalizer Z where
-# the budget indicator is 0. The gates themselves keep the undiluted syntax.
-.bt_R2_dilution_tilt_syntax <- function(core, nodes){
+# The probability of gate t of a diluted core in JAGS: under the slab its
+# conditional given the earlier gates (a constant for gate 1, otherwise the
+# data vector indexed by 1 + the code of the earlier gates); under the spike
+# the existing expression 'base' of the undiluted law.
+.bt_R2_dilution_gate_syntax <- function(core, nodes, t, base){
 
   table <- core$gates$dilution
-  K <- core$gates$K
-  bits <- paste0(ifelse(seq_len(K) == 1L, "", paste0(.JAGS_prior_number(2^(seq_len(K) - 1)), " * ")), nodes$gates)
-  weight <- paste0(table$nodes[["tilt"]], "[", table$nodes[["code"]], "]")
-  probability <- if(is.null(core$gates$spike)) weight else
-    paste0(nodes$indicator, " * ", weight, " + (1 - ", nodes$indicator, ") * ", table$nodes[["off"]])
+  slab <- if(t == 1L){
+    .JAGS_prior_number(table$conditional[[1L]])
+  }else{
+    earlier <- seq_len(t - 1L)
+    index <- paste0(ifelse(earlier == 1L, "", paste0(.JAGS_prior_number(2^(earlier - 1)), " * ")), nodes$gates[earlier])
+    paste0(table$data_names[[t]], "[1 + ", paste(index, collapse = " + "), "]")
+  }
+  if(is.null(core$gates$spike)){
+    return(slab)
+  }
 
-  c(paste0(table$nodes[["code"]], " <- 1 + ", paste(bits, collapse = " + ")),
-    paste0(table$nodes[["one"]], " ~ dbern(", probability, ")"))
+  paste0(nodes$indicator, " * ", slab, " + (1 - ", nodes$indicator, ") * (", base, ")")
 }
 
 # The joint rows (B, G) of a diluted core with their log probabilities and
@@ -991,8 +952,8 @@
 }
 
 # Prior draws of the budget indicator and the raw gates of a diluted core,
-# drawn in sequence: the spike first, then each gate given the earlier ones
-# with the slab conditional of the table (or the base law under the spike).
+# in the order of its sampler: the spike first, then each gate given the
+# earlier ones with the slab conditional (or the base law under the spike).
 .bt_R2_dilution_gate_draws <- function(core, n){
 
   gates <- core$gates

@@ -242,12 +242,10 @@
 #' law given the gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
 #' enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
 #' terms), and every prior law, prior draw and inclusion probability of the
-#' budget uses this table. The gates keep their declared prior in the model
-#' and one observed node carries the tilt, so the fitted model contains a
-#' synthetic observation that belongs to the prior. Dilution is currently
-#' available only for a budget that is the only inclusion owner of its
-#' formula (no other gated or spiked budget, no term prior with a point mass
-#' at zero) and in fits without random effects.
+#' budget uses this table. Dilution is currently available only for a
+#' budget that is the only inclusion owner of its formula (no other gated or
+#' spiked budget, no term prior with a point mass at zero) and in fits
+#' without random effects.
 #'
 #' Dilution acts between terms, not within one. The columns of one term (the
 #' contrasts of a factor, the columns of an interaction) do not penalize one
@@ -292,23 +290,21 @@
 #' term, a gated term absorbed by the terms present in every model, a slab
 #' without a nonsingular configuration, a gated term that no nonsingular slab
 #' configuration includes (aliased with the ungated terms of a spiked budget),
-#' and a name of the generated nodes of the tilt
-#' (\code{<parameter>_<budget>_tilt}, \code{_tilt_off}, \code{_tilt_one} and
-#' \code{_tilt_code}) that the formula already uses
+#' and a name of the generated conditional-probability constants
+#' (\code{<parameter>_<budget>_gate_slab<t>}) that the formula already uses
 #' stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
 #' formula, more than 12 gated terms, a slab inclusion or exclusion
 #' probability of a gated term below the resolution of double-precision
 #' probabilities, a realized inclusion probability (with the probability
 #' that the spike is on) below that resolution, a positive configuration
 #' weight \eqn{D^\omega} beyond the range of double-precision numbers, and a
-#' positive configuration weight relative to the largest one (or, with a
-#' spike, a normalizer of these weights) that underflows in double precision
-#' with \code{BayesTools_R2_unavailable}; a slab law that the rank rule leaves
+#' conditional gate probability that the sampler cannot represent with
+#' \code{BayesTools_R2_unavailable}; a slab law that the rank rule leaves
 #' undetermined (an alias at a small exponent, an unresolved direction, a
 #' loading on nearly collinear terms present in every model, or an exponent
 #' that amplifies working-precision error) with
 #' \code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
-#' \code{BayesTools_R2_condition}. A generated name that another formula or
+#' \code{BayesTools_R2_condition}. A constant name that another formula or
 #' the model's \code{prior_list} uses stops \code{JAGS_fit()} with its error
 #' for clashing node names. Linear combinations of several parameters of
 #' one budget stop with \code{BayesTools_formula_measure_unavailable}.

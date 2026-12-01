@@ -18,9 +18,8 @@
 # own event (P(S empty) = the spike weight; under the slab P(S) is the gate
 # prior conditioned on S nonempty). No configuration is enumerated, so the
 # number of gated terms is not limited. A diluted budget (R/priors-R2-dilution.R)
-# tilts the slab law of the gates by its exact configuration table
-# (gates$dilution), the single source of its probabilities: in JAGS its gates
-# keep this syntax and one observed node carries the tilt.
+# replaces the slab law of the gates by its exact configuration table
+# (gates$dilution), the single source of its probabilities.
 
 # The gate structure of 'budget' in a model that retains 'budget_terms' (the
 # prior-list names of its retained terms, with their declared labels
@@ -142,8 +141,7 @@
 # The R-side conditional gate probability (the same law as the syntax). A
 # diluted law needs the codes 'prefix' of the earlier gates (gate j the bit j -
 # 1) and the budget indicator: its slab conditional where the indicator is
-# 1, the base law where it is 0 (the law that the syntax of the gates and the
-# tilt node give together).
+# 1, the base law where it is 0.
 .bt_R2_gate_probability <- function(gates, t, s, prefix = NULL, indicator = NULL){
 
   regular <- if(identical(gates$law$type, "shared")){
@@ -353,10 +351,14 @@ is.prior.R2_budget <- function(x){
   gate_sum <- function(k) if(gates$K == 1L) nodes$gates[[1L]] else paste0("sum(", core$total_name, "_gate[1:", k, "])")
 
   # the gates, each given the number of open gates before it (a diluted
-  # budget too: its tilt is the observed node below)
+  # budget: given the earlier gates, under the slab)
   for(t in seq_len(gates$K)){
     s <- if(t == 1L) "0" else gate_sum(t - 1L)
-    lines <- c(lines, paste0(nodes$gates[[t]], " ~ dbern(", .bt_R2_gate_probability_syntax(gates, t, s), ")"))
+    probability <- .bt_R2_gate_probability_syntax(gates, t, s)
+    if(!is.null(gates$dilution)){
+      probability <- .bt_R2_dilution_gate_syntax(core, nodes, t, probability)
+    }
+    lines <- c(lines, paste0(nodes$gates[[t]], " ~ dbern(", probability, ")"))
   }
   # the budget indicator: the spike-and-slab total, or any gate open
   if(!is.null(gates$spike)){
@@ -368,10 +370,6 @@ is.prior.R2_budget <- function(x){
     }
   }else if(!is.null(nodes$indicator)){
     lines <- c(lines, paste0(nodes$indicator, " <- step(", gate_sum(gates$K), " - 0.5)"))
-  }
-  # the tilt of a diluted budget: one observed node (R/priors-R2-dilution.R)
-  if(!is.null(gates$dilution)){
-    lines <- c(lines, .bt_R2_dilution_tilt_syntax(core, nodes))
   }
 
   # the shared inclusion rate given the gates
@@ -439,8 +437,7 @@ is.prior.R2_budget <- function(x){
 
 # Initial values: every gate and the budget open, slab draws of the full
 # configuration (a diluted budget: the configuration of its table with
-# positive slab mass, .bt_R2_dilution_table(), whose positive weight gives
-# the observed tilt node positive probability with the budget open).
+# positive slab mass, .bt_R2_dilution_table()).
 .bt_R2_core_inits <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)

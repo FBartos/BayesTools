@@ -954,26 +954,15 @@ directions. Compulsory directions at or below the rank cut count as exactly
 dependent, and so does a block direction at or below the absorbed cut (the
 block keeps its other directions; an alias through the dropped one is not
 detected); a block direction between the absorbed and kept cuts is
-unresolved and makes its multi-block configurations undetermined. In JAGS the
-gates keep the undiluted syntax (base law, nonempty truncation, shared rate)
-and one observed node carries the tilt: `<parameter>_<budget>_tilt_code <- 1 +
-gate[1] + 2 gate[2] + ...` indexes the formula `$data` vector
-`<parameter>_<budget>_tilt` of the table's shifted weights `w = exp(omega (log D
-- shift))` (shift the largest supported `log D`; exactly 0 on singular,
-structural and unresolved rows), and the datum `<parameter>_<budget>_tilt_one
-= 1` is `dbern(w[code])`, or with a spike `dbern(B w[code] + (1 - B)
-tilt_off)` with `<parameter>_<budget>_tilt_off = sum q0 w` (`exp(log_Z)` of the
-shifted weights). This keeps `P(B)` and, under a shared rate, `theta | G`; the
-fit contains a synthetic observation that belongs to the prior. The table
-keeps the conditionals for the R-side prior draws. The observed node and the
-code are not monitored and enter no parameter map, catalog or summary;
-`JAGS_fit()` registers all four names in its fit-wide node clash check.
-Chains start in the table's `init` row with the budget open, a row with
-positive weight. Stage 1 refuses another inclusion owner of the formula, more
-than `.bt_R2_dilution_max_gates` gated terms, a gated term that no slab
-configuration includes, slab and realized inclusion probabilities below
-`eps`, positive weights that overflow, and a supported row whose weight
-`w` (or, with a spike, the normalizer) underflows to 0 in doubles.
+unresolved and makes its multi-block configurations undetermined. Its gates
+under the slab read conditional probabilities from formula `$data` vectors
+`<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
+`JAGS_fit()` registers these names in its fit-wide node clash check. Under
+the spike the gates keep the undiluted expression. Stage 1 refuses another
+inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
+terms, a gated term that no slab configuration includes, slab and realized
+inclusion probabilities below `eps`, positive weights that overflow, and
+conditionals the sampler cannot represent.
 
 For a log-intercept formula, `exp(intercept)` aliases the fitted coefficient
 quantity; selection alone does not unscale it. Downstream display scale, such
