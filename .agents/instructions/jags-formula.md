@@ -588,9 +588,20 @@ column with the treatment coding (`FALSE` = 0, `TRUE` = 1) whatever
 `options(contrasts)`; every rebuild of a stored design (fixed and random
 replay, prediction, bridge sampling, `JAGS_formula_draws()`) codes a logical
 by the contrast its stored model matrix recorded (`contrasts`, 0.5.0 recorded
-the session option), and by treatment when it recorded none. The unscaling
-specification records none, so a 0.5.0 specification with another logical
-coding refuses with `BayesTools_refit_required` (its raw-column guard).
+the session option), and by treatment when it recorded none. Unscaling does
+too: a random block's specification takes the block's recorded contrasts, and
+a fixed specification, which records none, is completed from its owning design
+wherever that is at hand (`.bt_formula_scale_with_logical_contrasts()`: the
+scale list with the designs, formula states, the coefficient route,
+`as_mixed_posteriors()`, estimates tables, prior samples). Non-treatment
+contrasts only are carried (`logical_contrasts`), so new fits keep their
+specifications. A specification without its design (`transformed_prior_density()`,
+`plot_transformed_prior()`, `ensemble_estimates_table()`) uses treatment and
+refuses with `BayesTools_refit_required` when the rebuilt columns differ (its
+raw-column guard). A fixed term codes a logical by its contrast wherever it
+occurs (indicator coding is refused), so a fixed map depends on that contrast
+only through the column names; random blocks may code a logical by level in
+one term and by its contrast in another, where the basis itself matters.
 Designs saved by 0.5.0 or earlier have no mode or codes: their terms'
 `factors` attribute (R's rule for lower-order terms, the intercept added) is
 the code. Recompiling a formula for an existing fit (bridge sampling,
@@ -606,8 +617,13 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis (`.bt_formula_rebuilt_design_check()`), otherwise
-`BayesTools_refit_required`. The bridge comparison compares the effective
+its columns and basis up to the order of the terms
+(`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
+codes, recorded contrasts and factor levels; each random block, matched by
+name, its columns in order and their contrasts), otherwise
+`BayesTools_refit_required`. It does not check the standardization or the
+grouping-factor levels; the caller supplies the `formula_scale` and data the
+draws were fitted with. The bridge comparison compares the effective
 codes of factors and logicals (and modes only when both designs record one),
 then the remaining scale metadata.
 
@@ -1597,6 +1613,36 @@ component, `inclusion(<component>)` with the allocation's public
 `component_names`, as `var_prop(<component>)` has them.
 Gate-only roots are slab-plus-inclusion containers and do not publish a root
 `sd_total`; the child-split total is the public realized total.
+A block allocation's `gate_action` decides what a closed gate does to its
+component's variance (incoming SD T, weights w, gates I, active weight
+s = sum_j I_j w_j): `"remove"` (the default; also every declaration, bound
+record and saved fit without the field) gives component SD T I_j sqrt(w_j)
+and realized total variance T^2 s; `"redistribute"` gives T I_j sqrt(w_j / s),
+0 when s = 0, and T^2 1[s > 0]. Each nested node acts on the SD its parent
+component passes down, with its own action. The declaration always carries
+`gate_action`; the bound allocation records (also when a child consumes every
+component) and the bridge metadata carry it only when it is `"redistribute"`,
+so a removal record keeps the fields of a fit that predates the option and
+stored and rebuilt designs compare identical. Only a weighted factor of a
+redistributing node with gates differs from a removal factor: it adds
+`gate_action`, `peer_inclusion_names` (every component's gate in weight-index
+order, `NA` when ungated, its own gate at `index`), `active_weight_name` and
+the owning `allocation`; the model defines s once per node and the factor as
+`I_j * sqrt(w[j] / max(w[j], s + step(-s)))` (never `equals(s, 0)`, which JAGS
+also returns for small positive s). R evaluators, the bridge and the catalog
+compute the multiplier from the weights and the peer gates, which are
+dependencies of the SD (also of an SD-component child's SDs, through its
+parent factors) but not inclusion-event gates. `var_prop` is
+I_j w_j / s under either action, with today's definedness, and `sd_total` /
+`var_total` use the retained fraction (s or 1[s > 0]) separately from s.
+Gate-only and ungated allocations emit the same syntax under either action.
+Gate states classify each factor per draw as closed, identity (an open
+gate-only factor or a sole open redistributed component) or a continuous
+share; a positive source point is an SD atom only on draws whose whole path
+is identity. The closed atom is the gates alone: an open redistributing
+factor (or total) whose open components all have zero weight (s = 0, an
+event of prior probability zero) is 0 by the law but continuous, as an open
+zero-weight component under removal.
 Conditioning a gated total on presence ANDs the binding-factor (parent) gates
 that define a positive realized source, not every nested component gate. A
 total of an allocation without parent gates whose components all have

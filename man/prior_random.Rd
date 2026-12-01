@@ -44,6 +44,7 @@ random_variance_allocation(
   scale = c("total_variance", "mean_variance"),
   sd_source = NULL,
   inclusion = NULL,
+  gate_action = c("remove", "redistribute"),
   display_name = name,
   component_names = NULL
 )
@@ -164,6 +165,14 @@ gates that define a positive realized source, not every nested component
 gate; a total whose components all have inclusion gates and which also has
 parent gates cannot be conditioned (see \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}}).
 \code{inclusion} is not supported with \code{target = "sd_component"}.}
+
+\item{gate_action}{what happens to the variance of a component whose
+inclusion gate closes (see the variance allocation section).
+\code{"remove"} drops it: the open components keep their preallocated
+variances. \code{"redistribute"} divides the incoming variance among the open
+components in proportion to their weights. Both actions have the same gate
+probabilities and variance proportions, and coincide without gates or
+when every gate is open. \code{"redistribute"} requires \code{target = "block"}.}
 
 \item{display_name}{public semantic owner used as the parameter-name prefix.
 It defaults to \code{name}; use \code{""} when a single model component needs no
@@ -410,17 +419,32 @@ allocations can be supplied in
 allocation through \code{parent = allocation_ref(...)}.
 
 With \code{scale = "total_variance"}, the ungated allocation preserves summed
-component variance. With optional independent component gates, the realized
-component SD and total variance are
+component variance. Optional independent component gates \eqn{I_j} close
+components; \code{gate_action} decides what happens to the variance of a closed
+component. With the active weight \eqn{s = \sum_k I_k w_k}, the default
+\code{gate_action = "remove"} drops it and keeps the preallocated variances of
+the open components:
 \deqn{\sigma_j = I_j\sigma_{\mathrm{slab}}\sqrt{w_j}, \quad
-      \sigma_{\mathrm{total}}^2 = \sigma_{\mathrm{slab}}^2
-      \sum_j I_j w_j, \quad w \sim \mathrm{Dirichlet}(\alpha).}
-Its public aggregate names \code{sd_total} and \code{var_total} refer to the realized
-gated total. \code{var_prop(j)} is the realized share
-\eqn{I_j w_j / \sum_k I_k w_k}, conditional on positive realized total
-variance. It is undefined on all-off draws, which are omitted when the
-variance proportions are summarized. The positive slab scale and raw
-Dirichlet weights remain internal coordinates.
+      \sigma_{\mathrm{total}}^2 = \sigma_{\mathrm{slab}}^2 s, \quad
+      w \sim \mathrm{Dirichlet}(\alpha).}
+\code{gate_action = "redistribute"} divides the incoming variance among the open
+components in proportion to their weights:
+\deqn{\sigma_j = I_j\sigma_{\mathrm{slab}}\sqrt{w_j / s}, \quad
+      \sigma_{\mathrm{total}}^2 = \sigma_{\mathrm{slab}}^2 1[s > 0],}
+with every component 0 when all are closed. For example, with incoming
+variance 10, weights (0.6, 0.4) and the second component closed, removal
+gives the variances (6, 0) and redistribution (10, 0). The gate
+probabilities do not depend on the action, and the actions coincide when
+every gate is open, without gates, and for a gate-only allocation. A
+nested allocation acts on the SD its parent component actually passes down.
+The public aggregate names \code{sd_total} and \code{var_total} refer to the
+realized gated total of the allocation (the incoming variance times
+\eqn{s} or \eqn{1[s > 0]}). \code{var_prop(j)} is the realized share
+\eqn{I_j w_j / s} under either action, conditional on positive active
+weight; it describes the relative gated weights and is defined also when
+the incoming scale is zero. It is undefined on all-off draws, which are
+omitted when the variance proportions are summarized. The positive slab
+scale and raw Dirichlet weights remain internal coordinates.
 
 With \code{scale = "mean_variance"}, the aggregate SD preserves mean component
 variance:

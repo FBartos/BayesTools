@@ -292,12 +292,15 @@
   for(factor_i in seq_along(factors)){
     factor <- factors[[factor_i]]
     .bt_check_random_variance_allocation_factor(factor)
-    factor_plan[[factor_i]] <- list(
+    factor_plan[[factor_i]] <- .bt_random_variance_allocation_factor(
       weight_name = factor$weight_name,
       index = factor$index,
       scale = factor$scale,
       n_targets = factor$n_targets,
-      inclusion_name = factor$inclusion_name
+      inclusion_name = factor$inclusion_name,
+      peer_inclusion_names = factor$peer_inclusion_names,
+      active_weight_name = factor$active_weight_name,
+      allocation = factor$allocation
     )
   }
 
@@ -320,6 +323,11 @@
         parameter_name = factor$inclusion_name,
         posterior = posterior
       )
+    },
+    peer_gates_of = function(factor){
+      .bt_dnode_allocation_peer_gates(factor, nrow(posterior), function(name){
+        .bt_random_effect_allocation_gate_draws(name, posterior)
+      })
     }
   )
 }
@@ -380,6 +388,9 @@
       !is.na(factor$index)
     if(has_weight){
       label <- paste0(factor$weight_name, "[", factor$index, "]")
+      if(identical(factor$gate_action, "redistribute")){
+        label <- paste0(label, " / ", factor$active_weight_name)
+      }
       if(!is.null(gate)){
         label <- paste0(label, " * ", gate)
       }

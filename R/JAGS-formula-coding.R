@@ -382,25 +382,56 @@
 
 # Routes that replace a stored design with one rebuilt from supplied inputs
 # (JAGS_formula_draws() on draws that carry a design) keep the coefficients of
-# the draws only when the rebuilt design has the stored columns: the same
-# fixed and random column names and the same basis (the effective codes of the
-# coded variables, the contrasts the model matrices recorded, and the concrete
-# contrast matrices and levels of the factors). Otherwise they refuse, so the
-# coefficients are never reinterpreted.
+# the draws only when the rebuilt design has the stored columns, up to the
+# order of the terms (the coefficients of the fixed terms are identified by
+# name): every fixed column keeps its name, its coefficient (term and position
+# in the term), and the coding of its variables (the effective codes of the
+# coded variables, the contrasts the model matrix recorded, also for logical
+# predictors, and the concrete contrast matrices and levels of the factors),
+# and every random-effect block (matched by name) keeps its columns, in order,
+# and their coding. Otherwise they refuse with BayesTools_refit_required.
+# Only the designs are compared: the standardization of the predictors and the
+# levels of the grouping factors come from the supplied inputs, which must be
+# those the draws were fitted with.
 .bt_formula_rebuilt_design_check <- function(stored, rebuilt, context){
 
-  same_block <- function(x, y){
-    identical(x$raw_column_names, y$raw_column_names) &&
-      identical(x$contrasts, y$contrasts) &&
-      identical(x$contrast_matrices, y$contrast_matrices)
+  by_name <- function(x){
+    if(is.null(names(x))) x else x[order(names(x), method = "radix")]
   }
-  stored_random <- .bt_formula_design_random_effects(stored)
-  rebuilt_random <- .bt_formula_design_random_effects(rebuilt)
-  same <- identical(stored$raw_column_names, rebuilt$raw_column_names) &&
-    identical(.bt_formula_design_coded_codes(stored), .bt_formula_design_coded_codes(rebuilt)) &&
-    identical(stored$contrasts, rebuilt$contrasts) &&
-    identical(stored$contrast_matrices, rebuilt$contrast_matrices) &&
-    identical(stored$xlevels, rebuilt$xlevels) &&
+  # the coefficient of each fixed column (its term and position in the term),
+  # named by the column
+  column_coefficients <- function(design){
+    assign <- as.integer(design$assign)
+    term <- as.character(design$model_terms)[assign + if(any(assign == 0L)) 1L else 0L]
+    position <- stats::ave(seq_along(assign), assign, FUN = seq_along)
+    by_name(stats::setNames(paste0(term, "[", position, "]"), design$raw_column_names))
+  }
+  coded_codes <- function(design){
+    codes <- .bt_formula_design_coded_codes(design)
+    codes[order(as.character(rownames(codes)), method = "radix"),
+          order(as.character(colnames(codes)), method = "radix"), drop = FALSE]
+  }
+  blocks <- function(design){
+    random_effects <- .bt_formula_design_random_effects(design)
+    block_names <- vapply(random_effects, function(random_term){
+      block_name <- random_term$block_name
+      if(is.character(block_name) && length(block_name) == 1L) block_name else ""
+    }, character(1))
+    random_effects[order(block_names, method = "radix")]
+  }
+  same_block <- function(x, y){
+    identical(x$block_name, y$block_name) &&
+      identical(x$raw_column_names, y$raw_column_names) &&
+      identical(by_name(x$contrasts), by_name(y$contrasts)) &&
+      identical(by_name(x$contrast_matrices), by_name(y$contrast_matrices))
+  }
+  stored_random <- blocks(stored)
+  rebuilt_random <- blocks(rebuilt)
+  same <- identical(column_coefficients(stored), column_coefficients(rebuilt)) &&
+    identical(coded_codes(stored), coded_codes(rebuilt)) &&
+    identical(by_name(stored$contrasts), by_name(rebuilt$contrasts)) &&
+    identical(by_name(stored$contrast_matrices), by_name(rebuilt$contrast_matrices)) &&
+    identical(by_name(stored$xlevels), by_name(rebuilt$xlevels)) &&
     length(stored_random) == length(rebuilt_random) &&
     all(vapply(seq_along(stored_random), function(i){
       same_block(stored_random[[i]], rebuilt_random[[i]])

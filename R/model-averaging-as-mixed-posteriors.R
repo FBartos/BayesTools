@@ -61,7 +61,9 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   priors <- attr(model, "prior_list")
   ordered_specs <- JAGS_ordered_parameter_spec(model,intersect(parameters,names(priors)[vapply(priors,is.prior.ordered,logical(1))]))
   prior_density_priors <- priors
-  formula_scale <- attr(model, "formula_scale")
+  # the logical predictors of the fitted designs keep their recorded contrasts
+  formula_scale <- .bt_formula_scale_list_with_logical_contrasts(
+    attr(model, "formula_scale"), attr(model, "formula_design", exact = TRUE))
   # Only scaled predictors define an original-scale transformation; entries
   # without one (which still carry their unscale design) map every
   # coefficient to itself.

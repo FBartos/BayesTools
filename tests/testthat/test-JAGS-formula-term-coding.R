@@ -554,6 +554,34 @@ test_that("a term in which a factor is the only one declares its contrast, with 
   independent <- .tc_compile(~ x + h + g:x + g:h, independent_priors, data)
   expect_identical(ncol(.tc_term(independent$formula_design, "h:g")), 9L)
 
+  # the converse: an independent `g:x` declares level coding for `g`, which
+  # the treatment `g:h` takes, as with an independent main effect `g`
+  independent_x <- priors
+  independent_x[["x:g"]] <- .tc_prior("independent")
+  declared <- .tc_compile(~ x + h + g:x + g:h, independent_x, data)
+  main <- .tc_compile(~ x + h + g + g:x + g:h, c(independent_x, list(g = .tc_prior("independent"))), data)
+  for(compiled in list(declared, main)){
+    design <- compiled$formula_design
+    expect_identical(attr(compiled$prior_list$mu_x__xXx__g, "factor_contrasts"), c(g = "contr.independent"))
+    expect_identical(attr(compiled$prior_list$mu_h__xXx__g, "factor_contrasts"),
+      c(h = "contr.treatment", g = "contr.independent"))
+    expect_equal(unname(.tc_term(design, "x:g")), .tc_term_columns(data, c("x", "g"),
+      c(g = "independent")), tolerance = 0)
+    expect_equal(unname(.tc_term(design, "h:g")), .tc_term_columns(data, c("h", "g"),
+      c(h = "treatment", g = "independent")), tolerance = 0)
+  }
+  # a mean-difference `g:z` gives `g` a shared contrast, which `g:h` takes,
+  # while the independent `g:x` keeps one slope per level
+  shared <- .tc_compile(~ x + z + h + g:x + g:z + g:h,
+    c(independent_x, list(z = normal, "z:g" = .tc_prior("meandif"))), data)
+  expect_identical(attr(shared$prior_list$mu_x__xXx__g, "factor_contrasts"), c(g = "contr.independent"))
+  expect_equal(unname(.tc_term(shared$formula_design, "x:g")), .tc_term_columns(data, c("x", "g"),
+    c(g = "independent")), tolerance = 0)
+  expect_identical(attr(shared$prior_list$mu_h__xXx__g, "factor_contrasts"),
+    c(h = "contr.treatment", g = "contr.meandif"))
+  expect_equal(unname(.tc_term(shared$formula_design, "h:g")), .tc_term_columns(data, c("h", "g"),
+    c(h = "treatment", g = "meandif")), tolerance = 0)
+
   # R coding keeps the outcome of BayesTools 0.5.0: without the main effect,
   # every term of `g` takes part in its contrast agreement
   refusal <- expect_error(JAGS_formula(R_coded(~ x + h + g:x + g:h), "mu", data, priors),
@@ -724,6 +752,21 @@ test_that("the coding attribute reaches the design through every formula rewrite
   carried <- JAGS_formula_draws(draws, R_coded(~ g + g:x), "mu", data, priors)
   expect_identical(attr(carried, "formula_design")$mu$coding, "R")
   expect_identical(attr(carried, "formula_design")$mu$factor_codes, compiled$formula_design$factor_codes)
+})
+
+test_that("errors of JAGS_formula() report its call", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  priors <- list(intercept = normal, x = normal)
+  invalid_data <- expect_error(JAGS_formula(~ x, "mu", list(x = 1), priors),
+    "'data' must be a data.frame", fixed = TRUE)
+  expect_s3_class(invalid_data, "simpleError")
+  expect_identical(conditionCall(invalid_data), quote(JAGS_formula(~x, "mu", list(x = 1), priors)))
+  missing_predictor <- expect_error(JAGS_formula(~ y, "mu", data, priors),
+    "The 'y' predictor variable is missing in the data set.", fixed = TRUE)
+  expect_s3_class(missing_predictor, "simpleError")
+  expect_identical(conditionCall(missing_predictor), quote(JAGS_formula(~y, "mu", data, priors)))
 })
 
 test_that("prediction and marginal means of a declared omitted term follow its coefficients", {
@@ -1268,9 +1311,10 @@ test_that("designs saved with a non-treatment logical contrast are rebuilt with 
     class = "BayesTools_refit_required")
   expect_match(conditionMessage(refusal), "JAGS_formula_draws(): the formula inputs give the design of 'mu'",
     fixed = TRUE)
-  # the unscaling specification records no logical contrast, so it is
-  # rebuilt with the treatment coding: a saved specification with another
-  # coding refuses instead of reinterpreting the coefficients
+  # the unscaling specification records no logical contrast, so without its
+  # design it is rebuilt with the treatment coding: a saved specification
+  # with another coding refuses instead of reinterpreting the coefficients
+  # (with its design, see "unscaling rebuilds a stored design ...")
   scaled_priors <- c(priors, list(x = normal))
   for(state in list(identity, .tc_sum_logical_state)){
     scale <- attr(state(.tc_draws_fit(~ flag + x, scaled_priors, data, list(x = TRUE))), "formula_scale")$mu
@@ -1302,6 +1346,110 @@ test_that("designs saved with a non-treatment logical contrast are rebuilt with 
     expect_identical(attr(rebuilt, "formula_design")$mu$random_effects[[1L]]$model_matrix,
       block$model_matrix, info = info)
   })
+})
+
+test_that("JAGS_formula_draws() keeps a carried design for a reordering of its terms", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  priors <- list(intercept = normal, g = treatment, x = normal, z = normal, "g:x" = treatment)
+  # the terms of the carried formula, with the factor term `g` moved
+  reordered <- ~ z + g + x + g:x
+  for(legacy in c(FALSE, TRUE)){
+    info <- if(legacy) "0.5.0" else "current"
+    carried <- .tc_draws_fit(~ g + x + z + g:x, priors, data)
+    if(legacy){
+      carried <- .tc_legacy_state(carried)
+    }
+    expect_identical(attr(carried, "formula_design")$mu$raw_column_names,
+      c("(Intercept)", "gb", "gc", "x", "z", "gb:x", "gc:x"), info = info)
+    rebuilt <- JAGS_formula_draws(carried, reordered, "mu", data, priors)
+    expect_identical(attr(rebuilt, "formula_design")$mu$raw_column_names,
+      c("(Intercept)", "z", "gb", "gc", "x", "gb:x", "gc:x"), info = info)
+    expect_equal(unclass(JAGS_evaluate_formula(rebuilt, parameter = "mu")),
+      unclass(JAGS_evaluate_formula(carried, parameter = "mu")), tolerance = 1e-14,
+      ignore_attr = TRUE, info = info)
+  }
+
+  # a reordering that recodes a factor is refused: without an intercept, R
+  # coding codes the first factor by level
+  factors <- list(g = treatment, h = treatment)
+  carried <- .tc_draws_fit(R_coded(~ 0 + g + h), factors, data)
+  expect_error(JAGS_formula_draws(carried, R_coded(~ 0 + h + g), "mu", data, factors),
+    class = "BayesTools_refit_required")
+})
+
+test_that("unscaling rebuilds a stored design with the logical contrasts it recorded", {
+
+  data <- .tc_data()
+  data$id <- factor(rep(1:3, length.out = nrow(data)))
+  normal <- prior("normal", list(0, 1))
+  random <- prior_random(sd = prior("normal", list(0, 1), truncation = list(0, Inf)))
+  priors <- list(intercept = normal, flag = normal, x = normal, "flag:x" = normal)
+  columns <- c("mu_intercept", "mu_flag", "mu_x", "mu_flag__xXx__x")
+  # contrasts BayesTools 0.5.0 recorded from options(contrasts): contr.sum
+  # (column 'flag1') and a custom contrast with the name of the treatment
+  # column ('flagTRUE'), both with FALSE = 1 and TRUE = -1
+  same_name <- matrix(c(1, -1), 2L, 1L, dimnames = list(c("FALSE", "TRUE"), "TRUE"))
+  cases <- list(same_name = list(contrast = same_name, column = "flagTRUE"),
+                sum = list(contrast = "contr.sum", column = "flag1"))
+  # a design compiled with a recorded contrast of 'flag', as 0.5.0 saved it
+  saved_design <- function(formula, contrast, scaled, prior_random = NULL){
+    rebuild <- c(.tc_legacy_rebuild(), list(logical_contrasts = list(flag = contrast),
+      random_logical_contrasts = list(id = list(flag = contrast))))
+    .bt_JAGS_formula_compile(formula, "mu", data, if(is.null(prior_random)) priors else priors["intercept"],
+      formula_scale = stats::setNames(list(TRUE), scaled), prior_random = prior_random, rebuild = rebuild)
+  }
+
+  for(case in names(cases)){
+    contrast <- cases[[case]]$contrast
+    # fixed `~ flag * x` with `x` standardized (a fixed term codes a logical
+    # by its contrast, so only the column names depend on it): the
+    # original-scale coefficients of the stored basis c(flag) are
+    # b0 - b2 m / s, b1 - b3 m / s, b2 / s, and b3 / s, in the transformation
+    # of the draws, the coefficient transform, the mixed posteriors, and the
+    # estimates table
+    compiled <- saved_design(~ flag * x, contrast, "x")
+    expect_identical(compiled$formula_design$raw_column_names,
+      c("(Intercept)", cases[[case]]$column, "x", paste0(cases[[case]]$column, ":x")), info = case)
+    B <- .generate_prior_sample_matrix(compiled$prior_list, 6L, seed = 3)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(B)), compiled$prior_list,
+      list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+    m <- mean(data$x)
+    s <- stats::sd(data$x)
+    expected <- cbind(B[, "mu_intercept"] - B[, "mu_x"] * m / s,
+      B[, "mu_flag"] - B[, "mu_flag__xXx__x"] * m / s, B[, "mu_x"] / s, B[, "mu_flag__xXx__x"] / s)
+    colnames(expected) <- columns
+    expect_equal(transform_scale_samples(fit)[, columns], expected, tolerance = 1e-12,
+      ignore_attr = TRUE, info = case)
+    transform <- JAGS_formula_coefficient_transform(fit, "mu")
+    expect_equal(.bt_apply_formula_coefficient_transform(B, transform, columns)[, columns], expected,
+      tolerance = 1e-12, ignore_attr = TRUE, info = case)
+    mixed <- as_mixed_posteriors(fit, names(compiled$prior_list), transform_scaled = TRUE)
+    expect_equal(sapply(columns, function(column) as.numeric(mixed[[column]])), expected,
+      tolerance = 1e-12, ignore_attr = TRUE, info = case)
+    estimates <- runjags_estimates_table(fit, transform_scaled = TRUE)
+    expect_equal(estimates[c("(mu) intercept", "(mu) flag", "(mu) x", "(mu) flag:x"), "Mean"],
+      unname(colMeans(expected)), tolerance = 1e-12, info = case)
+
+    # random `(1 + flag:x + x:z + flag:x:z | id)` with `z` standardized: the
+    # block codes `flag` by level indicators in `flag:x` and by its contrast in
+    # `flag:x:z`, so centering `z` moves c(flag) x into the `flag:x` columns.
+    # The original-scale map A of the block satisfies X_s = X_o A with X_o the
+    # block's design on the original scale in its stored basis
+    compiled <- saved_design(~ 1 + (1 + flag:x + x:z + flag:x:z | id), contrast, "z", random)
+    block <- compiled$formula_design$random_effects[[1L]]
+    expect_identical(block$raw_column_names, c("(Intercept)", "flagFALSE:x", "flagTRUE:x", "x:z",
+      paste0(cases[[case]]$column, ":x:z")), info = case)
+    expect_identical(block$contrasts$flag, contrast, info = case)
+    spec <- .bt_random_effect_unscale_design_spec(block, data)
+    A <- .bt_formula_unscale_design_transform(spec, compiled$formula_scale, "mu")$matrix
+    expect_gt(max(abs(A - diag(nrow(A)))), 0.1)
+    original <- stats::model.matrix(~ 1 + flag:x + x:z + flag:x:z, data, contrasts.arg = list(flag = contrast))
+    expect_identical(colnames(original), block$raw_column_names, info = case)
+    expect_lt(max(abs(block$model_matrix - original %*% A)), 1e-12, label = case)
+  }
 })
 
 test_that("marginal means without formula state rebuild mixed per-term coding from the stored cell designs", {

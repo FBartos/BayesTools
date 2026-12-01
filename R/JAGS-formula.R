@@ -227,10 +227,16 @@
 #' of the formula with its intercept added), so they need no refit. An
 #' explicit \code{"coding"} attribute of a recompiled formula must give the
 #' fitted coding (see Conditions). Every rebuild of a stored design (these
-#' routes, replay, and prediction) codes a logical predictor by the contrast
-#' the design recorded: BayesTools 0.5.0 recorded the session's
-#' \code{options(contrasts)}, for example \code{contr.sum} (a column
-#' \code{flag1} with \code{FALSE} = 1 and \code{TRUE} = -1).
+#' routes, replay, prediction, and the unscaling of a fit's coefficients)
+#' codes a logical predictor by the contrast the design recorded: BayesTools
+#' 0.5.0 recorded the session's \code{options(contrasts)}, for example
+#' \code{contr.sum} (a column \code{flag1} with \code{FALSE} = 1 and
+#' \code{TRUE} = -1). Functions that receive a \code{formula_scale} without
+#' its fit ([transformed_prior_density()], [plot_transformed_prior()],
+#' [ensemble_estimates_table()]) rebuild the fixed-effect design with
+#' \code{FALSE} = 0 and \code{TRUE} = 1, and refuse a saved fit whose logical
+#' columns are named otherwise (such as \code{flag1}) with an error of class
+#' \code{BayesTools_refit_required}.
 #'
 #' Limitations:
 #' \itemize{
@@ -451,14 +457,25 @@
 JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                          prior_random = NULL, random_effects_compile = NULL){
 
-  .bt_JAGS_formula_compile(
-    formula                = formula,
-    parameter              = parameter,
-    data                   = data,
-    prior_list             = prior_list,
-    formula_scale          = formula_scale,
-    prior_random           = prior_random,
-    random_effects_compile = random_effects_compile
+  # errors that the compiler raises with its own call report this call
+  public_call <- sys.call()
+  tryCatch(
+    .bt_JAGS_formula_compile(
+      formula                = formula,
+      parameter              = parameter,
+      data                   = data,
+      prior_list             = prior_list,
+      formula_scale          = formula_scale,
+      prior_random           = prior_random,
+      random_effects_compile = random_effects_compile
+    ),
+    error = function(condition){
+      call <- conditionCall(condition)
+      if(is.call(call) && identical(call[[1L]], quote(.bt_JAGS_formula_compile))){
+        condition$call <- public_call
+      }
+      stop(condition)
+    }
   )
 }
 

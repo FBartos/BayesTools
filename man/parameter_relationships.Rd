@@ -79,7 +79,10 @@ A share's definedness, atoms, scale and draw recipe belong to its selected
 quantity. Use \code{\link[=parameter_draws]{parameter_draws()}}, \code{\link[=parameter_gate_states]{parameter_gate_states()}} or
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} to evaluate it. An allocation edge records
 provenance. In particular, a child with its own inclusion gates can
-realize less variance than its incoming component was assigned.
+realize less variance than its incoming component was assigned: under
+\code{gate_action = "remove"} whenever one of its gates is closed, under
+\code{gate_action = "redistribute"} only when every gate of the child is
+closed.
 
 Provider declarations describe inputs of an existing model. A provider can
 declare the inputs of its extension quantities or model-syntax coordinates.

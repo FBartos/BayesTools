@@ -454,7 +454,7 @@
       "weight_name", "leaf_names", "leaf_terms",
       "leaf_index_by_column", "source_node", "weight_suffix",
       "scale_suffix", "sd_component_names", "sd_component_terms", "gate_only",
-      "parameter",
+      "gate_action", "parameter",
       "sd_component_index_by_column", "inclusion"
     )
   )]
@@ -481,7 +481,8 @@
 
   factor[intersect(
     names(factor),
-    c("weight_name", "index", "scale", "n_targets", "inclusion_name")
+    c("weight_name", "index", "scale", "n_targets", "inclusion_name",
+      .bt_random_variance_allocation_redistribution_fields)
   )]
 }
 

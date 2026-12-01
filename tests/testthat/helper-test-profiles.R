@@ -155,6 +155,7 @@ bayestools_test_profile_contexts <- list(
     "random-effects-memory",
     "random-effects-structured-local",
     "random-allocation-variance-shares",
+    "random-allocation-gate-action",
     "random-effects-summary-posterior",
     "robma-facing-exports",
     "selection-kernels",
@@ -217,6 +218,7 @@ bayestools_test_profile_contexts <- list(
     "stochastic-reference-policy"
   ),
   certification = c(
+    "certification-allocation-gate-action",
     "certification-count-marginal-likelihood",
     "certification-density-kernels",
     "certification-finite-readout",

@@ -255,10 +255,16 @@ record no coding, are rebuilt with the coding of that version (R's coding
 of the formula with its intercept added), so they need no refit. An
 explicit \code{"coding"} attribute of a recompiled formula must give the
 fitted coding (see Conditions). Every rebuild of a stored design (these
-routes, replay, and prediction) codes a logical predictor by the contrast
-the design recorded: BayesTools 0.5.0 recorded the session's
-\code{options(contrasts)}, for example \code{contr.sum} (a column
-\code{flag1} with \code{FALSE} = 1 and \code{TRUE} = -1).
+routes, replay, prediction, and the unscaling of a fit's coefficients)
+codes a logical predictor by the contrast the design recorded: BayesTools
+0.5.0 recorded the session's \code{options(contrasts)}, for example
+\code{contr.sum} (a column \code{flag1} with \code{FALSE} = 1 and
+\code{TRUE} = -1). Functions that receive a \code{formula_scale} without
+its fit (\code{\link[=transformed_prior_density]{transformed_prior_density()}}, \code{\link[=plot_transformed_prior]{plot_transformed_prior()}},
+\code{\link[=ensemble_estimates_table]{ensemble_estimates_table()}}) rebuild the fixed-effect design with
+\code{FALSE} = 0 and \code{TRUE} = 1, and refuse a saved fit whose logical
+columns are named otherwise (such as \code{flag1}) with an error of class
+\code{BayesTools_refit_required}.
 
 Limitations:
 \itemize{

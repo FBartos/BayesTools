@@ -220,8 +220,8 @@ JAGS_formula_coefficient_transform <- function(
 
   .bt_formula_coefficient_transform(
     source_names = sources$source,
-    formula_scale = .bt_formula_scale_with_unscale_design(
-      design$formula_scale,
+    formula_scale = .bt_formula_scale_with_logical_contrasts(
+      .bt_formula_scale_with_unscale_design(design$formula_scale, design),
       design
     ),
     log_intercept = design$log_intercept,
@@ -1463,7 +1463,10 @@ JAGS_formula_prior_density <- function(
     any(startsWith(owners, paste0(design$parameter, "_")))
   }, designs)
   if(!length(selected)) return(NULL)
-  scales <- lapply(selected, `[[`, "formula_scale")
+  # the logical predictors of each design keep their recorded contrasts
+  scales <- lapply(selected, function(design){
+    .bt_formula_scale_with_logical_contrasts(design$formula_scale, design)
+  })
   required <- retained_owners <- character()
   for(prefix in names(selected)){
     scale <- scales[[prefix]]

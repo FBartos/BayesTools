@@ -892,7 +892,14 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     (isTRUE(spec$complete) || isFALSE(spec$complete)) &&
     (length(spec$factor_codes) == 0L ||
        (is.integer(spec$factor_codes) && is.matrix(spec$factor_codes) &&
-          all(spec$factor_codes %in% 0:2)))
+          all(spec$factor_codes %in% 0:2))) &&
+    (is.null(spec$logical_contrasts) ||
+       (is.list(spec$logical_contrasts) && length(spec$logical_contrasts) > 0L &&
+          all(names(spec$logical_contrasts) %in% spec$continuous) &&
+          all(vapply(spec$logical_contrasts, function(contrast){
+            (is.character(contrast) && length(contrast) == 1L && !is.na(contrast)) ||
+              (is.matrix(contrast) && is.numeric(contrast) && all(is.finite(contrast)))
+          }, logical(1)))))
   if(!isTRUE(valid)){
     .bt_stop_refit_required(
       "Formula-scale design metadata for parameter '", prefix,
@@ -921,6 +928,62 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   formula_scale
 }
 
+# The contrasts that a design or a random-effect block recorded (the
+# 'contrasts' of its model matrix) for its variables 'continuous' that are
+# not factors, i.e. its logical predictors, when one of them is not the
+# treatment coding with which logical predictors are compiled (BayesTools
+# 0.5.0 recorded the session's options(contrasts), see .bt_model_matrix());
+# NULL otherwise. An unscaling specification that carries them
+# ('logical_contrasts') rebuilds its design with them.
+.bt_formula_recorded_logical_contrasts <- function(contrasts, continuous){
+
+  recorded <- contrasts[intersect(names(contrasts), continuous)]
+  if(length(recorded) == 0L ||
+     all(vapply(recorded, identical, logical(1), "contr.treatment"))){
+    return(NULL)
+  }
+
+  recorded
+}
+
+# The unscaling specification of a fixed design records no logical contrasts:
+# wherever the owning design is at hand, the specification of 'formula_scale'
+# is completed with the contrasts that design recorded for its logical
+# predictors (.bt_formula_recorded_logical_contrasts()). A specification used
+# without its design is rebuilt with the treatment coding, and refuses when
+# the rebuilt columns differ from the fitted ones
+# (.bt_formula_unscale_model_matrix()).
+.bt_formula_scale_with_logical_contrasts <- function(formula_scale, design){
+
+  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  if(!is.list(spec) || !is.null(spec$logical_contrasts) ||
+     !inherits(design, "BayesTools_formula_design")){
+    return(formula_scale)
+  }
+  recorded <- .bt_formula_recorded_logical_contrasts(design$contrasts, spec$continuous)
+  if(!is.null(recorded)){
+    spec$logical_contrasts <- recorded
+    attr(formula_scale, "unscale_design") <- spec
+  }
+
+  formula_scale
+}
+
+.bt_formula_scale_list_with_logical_contrasts <- function(formula_scale, designs){
+
+  if(!is.list(formula_scale) || !is.list(designs)){
+    return(formula_scale)
+  }
+  for(parameter in intersect(names(formula_scale), names(designs))){
+    if(!is.null(formula_scale[[parameter]])){
+      formula_scale[[parameter]] <- .bt_formula_scale_with_logical_contrasts(
+        formula_scale[[parameter]], designs[[parameter]])
+    }
+  }
+
+  formula_scale
+}
+
 # Whether any formula parameter has a scaled predictor.
 .bt_formula_scale_has_scaled <- function(formula_scale){
 
@@ -935,8 +998,8 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   }
 
   for(parameter in intersect(names(formula_scale), names(designs))){
-    formula_scale[[parameter]] <- .bt_formula_scale_with_unscale_design(
-      formula_scale[[parameter]],
+    formula_scale[[parameter]] <- .bt_formula_scale_with_logical_contrasts(
+      .bt_formula_scale_with_unscale_design(formula_scale[[parameter]], designs[[parameter]]),
       designs[[parameter]]
     )
   }
@@ -1062,7 +1125,8 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
       formula,
       data,
       codes = spec$factor_codes,
-      block_name = spec$block_name
+      block_name = spec$block_name,
+      logical_contrasts = spec$logical_contrasts
     )$model_matrix
   }else{
     model_frame <- stats::model.frame(
@@ -1072,8 +1136,10 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     )
     # the fitted codes of a fixed-effect design (specifications saved by
     # BayesTools 0.5.0 and earlier have none: their designs follow R's codes
-    # of the formula)
-    model_matrix <- .bt_coded_model_matrix(model_frame, spec$factor_codes, data = data)
+    # of the formula), and the contrasts the design recorded for its logical
+    # predictors (the treatment coding when the specification carries none)
+    model_matrix <- .bt_coded_model_matrix(model_frame, spec$factor_codes, data = data,
+                                           logical_contrasts = spec$logical_contrasts)
   }
   if(!identical(colnames(model_matrix), spec$raw_column_names) ||
      !identical(as.integer(attr(model_matrix, "assign")), spec$assign)){

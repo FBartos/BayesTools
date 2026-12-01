@@ -229,8 +229,8 @@
   }
 
   fields <- c("block_name", "sd_parameter_names", "term_formula", "xlevels",
-              "contrast_matrices", "model_terms", "assign", "raw_column_names",
-              "factor_codes")
+              "contrasts", "contrast_matrices", "model_terms", "assign",
+              "raw_column_names", "factor_codes")
   blocks <- lapply(blocks, function(block){
     view <- block[intersect(fields, names(block))]
     if(inherits(view$term_formula, "formula")){
@@ -533,8 +533,10 @@
 # The unscale-design specification of a fitted random-effect block, in the
 # format of .bt_formula_unscale_design_spec(): the block's formula (with its
 # own intercept control), factor levels and concrete contrasts, the codes of
-# its terms (.bt_random_term_factor_codes(), with which the block builder
-# rebuilds its design), and its fitted column layout. The variables of the
+# its terms (.bt_random_term_factor_codes()) and the contrasts the block
+# recorded for its logical predictors when they are not the treatment coding
+# (.bt_formula_recorded_logical_contrasts()), with which the block builder
+# rebuilds its design, and its fitted column layout. The variables of the
 # block that are not factors are the
 # continuous ones; those named in 'formula_scale' are the scaled ones, and
 # logical predictors are those that are logical in the fitted source data.
@@ -565,7 +567,7 @@
   formula <- random_term$term_formula
   environment(formula) <- emptyenv()
 
-  list(
+  spec <- list(
     schema_version     = .bt_formula_unscale_design_spec_version,
     formula            = formula,
     continuous         = continuous,
@@ -584,6 +586,9 @@
     block_name         = as.character(random_term$block_name),
     factor_codes       = .bt_random_term_factor_codes(random_term)
   )
+  spec$logical_contrasts <- .bt_formula_recorded_logical_contrasts(random_term$contrasts, continuous)
+
+  spec
 }
 
 # The one zero rule of the original-scale map of a random-effect block (the

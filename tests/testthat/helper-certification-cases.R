@@ -12,6 +12,10 @@
 # or independent model programs used by a case; their files enter its key.
 bayestools_certification_cases <- function() {
   list(
+    `allocation-gate-action` = list(
+      description = "Redistributing variance allocations: JAGS monitors against the R reconstruction, prior-only fits against the enumerated multiplier law, and inclusion Bayes factors against quadrature.",
+      native      = TRUE
+    ),
     `count-marginal-likelihood` = list(
       description = "Bridge-sampling log marginal likelihoods of Poisson and negative-binomial GLMMs against a quadrature and importance-sampling reference.",
       native      = TRUE

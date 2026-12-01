@@ -345,6 +345,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     .check_formula_scale_info(formula_scale)
   }
+  # the logical predictors of the fitted designs keep their recorded contrasts
+  formula_scale <- .bt_formula_scale_list_with_logical_contrasts(formula_scale, formula_design)
 
   expression_points <- .bt_expression_point_prior_names(prior_list)
   needed <- column_names

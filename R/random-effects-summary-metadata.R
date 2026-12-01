@@ -935,21 +935,19 @@ random_allocation_weights <- function(allocation, draws, prior_list){
     allocation,
     context = "Random-effect allocation summary metadata"
   )
+  ungated <- list(
+    active_weight = rep(1, nrow(weights)),
+    total_fraction = rep(1, nrow(weights)),
+    proportions = weights,
+    defined = rep(TRUE, nrow(weights))
+  )
   if(!identical(scale, "total_variance")){
-    return(list(
-      total_fraction = rep(1, nrow(weights)),
-      proportions = weights,
-      defined = rep(TRUE, nrow(weights))
-    ))
+    return(ungated)
   }
   if(length(.bt_random_effect_summary_allocation_gate_names(
     allocation
   )) == 0L){
-    return(list(
-      total_fraction = rep(1, nrow(weights)),
-      proportions = weights,
-      defined = rep(TRUE, nrow(weights))
-    ))
+    return(ungated)
   }
 
   gates <- .bt_random_effect_summary_allocation_component_gates(
@@ -960,9 +958,21 @@ random_allocation_weights <- function(allocation, draws, prior_list){
   component_gates <- gates$component_gates
   parent_active   <- gates$parent_active
 
+  # The active weight s = sum_j I_j w_j defines the realized shares I_j w_j / s
+  # under either gate action. The fraction of the incoming variance that the
+  # allocation retains is s when closed components remove their variance and
+  # 1[s > 0] when the open components share it ('total_fraction': the
+  # realized total variance over the incoming variance).
   gated_weights <- weights * component_gates
-  total_fraction <- rowSums(gated_weights) * as.numeric(parent_active)
-  defined <- parent_active & total_fraction > 0
+  active_weight <- rowSums(gated_weights) * as.numeric(parent_active)
+  total_fraction <- if(identical(
+    .bt_random_variance_allocation_gate_action(allocation), "redistribute"
+  )){
+    as.numeric(active_weight > 0)
+  }else{
+    active_weight
+  }
+  defined <- parent_active & active_weight > 0
   proportions <- matrix(
     NA_real_,
     nrow = nrow(weights),
@@ -971,10 +981,11 @@ random_allocation_weights <- function(allocation, draws, prior_list){
   )
   if(any(defined)){
     proportions[defined, ] <-
-      gated_weights[defined, , drop = FALSE] / total_fraction[defined]
+      gated_weights[defined, , drop = FALSE] / active_weight[defined]
   }
 
   list(
+    active_weight = active_weight,
     total_fraction = total_fraction,
     proportions = proportions,
     defined = defined
