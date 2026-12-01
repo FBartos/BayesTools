@@ -1111,7 +1111,8 @@ test_that("component atoms are closed forms beyond the free-gate enumeration lim
   expect_lt(abs(identity[[1L]]$weight - .3 * 2^-21), 1e-20)
   # the continuous part would enumerate 2^21 sets: a classed refusal
   error <- expect_error(parameter_prior_density(fit, selection),
-                        "unavailable for more than 20 free inclusion gates (21 here).", fixed = TRUE)
+                        "unavailable for more than 20 free inclusion gates. It has 21 free inclusion gates.",
+                        fixed = TRUE)
   expect_s3_class(error, "BayesTools_formula_measure_unavailable")
   expect_identical(error$reason, "structural_target_law_unavailable")
 

@@ -1726,9 +1726,10 @@ parameter_prior_density.BayesTools_fit <- function(
   if(n_free > limit){
     detail <- paste0("it has ", n_free, " free inclusion gates, more than the limit of ", limit,
                      " whose states are enumerated")
+    # the released sentence, then the observed number of free gates
     .bt_formula_density_stop(
       paste0("Independently gated ", what, " prior density is unavailable for more than ",
-             limit, " free inclusion gates (", n_free, " here)."),
+             limit, " free inclusion gates. It has ", n_free, " free inclusion gates."),
       target = label, reason = "structural_target_law_unavailable", detail = detail
     )
   }
