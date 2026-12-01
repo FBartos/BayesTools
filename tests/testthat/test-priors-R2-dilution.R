@@ -622,7 +622,7 @@ test_that("repeated values at large n: two multilevel factors and an integer cov
     expect_lt(table$ambiguity, 1e-8)
   }
   expect_lt(.dil_max_abs(exp(grouped$log_slab), exp(permuted$log_slab)), 1e-12)
-  expect_identical(grouped$geometry$depth, 12L)
+  expect_identical(grouped$geometry$depth, 15L)
 })
 
 test_that("an exact integer alias at n = 3e5 has zero mass in every row order; always open it makes the term invalid", {
@@ -752,8 +752,8 @@ test_that("the reduction handles fewer rows than columns, rank-deficient and all
   weight <- ifelse(open > 5, 0, reference$base * reference$D^0.5)
   expect_lt(.dil_max_abs(exp(table$log_slab), weight / sum(weight)), 1e-12)
 
-  # a factor with two levels absent from the first leaf (256 rows): two
-  # constant centered columns there, a rank-deficient leaf
+  # a factor with two levels absent from the first 300 rows: two constant
+  # centered columns in the first leaves, rank-deficient leaves
   set.seed(212)
   n <- 2000L
   f <- c(sample(c("a", "b"), 300, TRUE), sample(c("a", "b", "c", "d"), n - 300, TRUE))
@@ -775,6 +775,65 @@ test_that("the reduction handles fewer rows than columns, rank-deficient and all
   reference <- R2_oracle_law(design$X, design$columns, integer(), omega = 1, pi = c(0.5, 0.5))
   expect_false(table$geometry$intercept)
   expect_lt(.dil_max_abs(exp(table$log_slab), reference$slab), 1e-12)
+})
+
+test_that("small leaves: an exact sparse-count alias at n = 255 is singular in any row order; the depth follows the leaves", {
+
+  # the design of review3/probes-opus/alias-public.R (n = 255, seed 23)
+  # written out: x1 counts in four rows, x2 binary plus counts in four rows,
+  # x3 = x1 + x2 exactly, a free intercept and three fair gates. One leaf of
+  # 256 rows rounds these nearly constant centered columns systematically
+  # (about 42 eps) beyond the unit of one node, and classified the alias as
+  # resolved (P(111) = 0.125 at dilution 1e-8)
+  n <- 255L
+  x1 <- numeric(n)
+  x1[c(137L, 152L, 205L, 236L)] <- c(3, 4, 2, 1)
+  x2 <- as.numeric(strsplit(paste0(
+    "1011011001111000011100011101011111110000111011100100111010001001",
+    "0110110010110111000001001100101010100111000111101100010111010001",
+    "1111010111110000101101101100011011001100000000011000111110110110",
+    "000010011011000100110111011000100100111111110010100011001100011"), "")[[1L]])
+  x2[c(19L, 41L, 67L, 229L)] <- x2[c(19L, 41L, 67L, 229L)] + c(1, 9, 7, 5)
+  d <- data.frame(x1 = x1, x2 = x2, x3 = x1 + x2)
+  expect_identical(d$x3 - d$x1, d$x2)
+  # the reference law at dilution 1e-8: the oracle's log D of the pairs (one
+  # block has D = 1) and zero weight for the exact alias
+  design <- .dil_design(~ x1 + x2 + x3, d)
+  reference <- R2_oracle_log_D(design$X, design$columns, design$intercept)$log_D
+  weight <- c(exp(1e-8 * reference[-8L]), 0)
+  for(rows in list(seq_len(n), rev(seq_len(n)))){
+    table <- .dil_table(.dil_bind(~ x1 + x2 + x3, d[rows, ], .dil_budget(dilution = 1)))
+    expect_identical(table$status[[8L]], "singular")
+    expect_identical(exp(table$log_slab[[8L]]), 0)
+    result <- tryCatch(.dil_table(.dil_bind(~ x1 + x2 + x3, d[rows, ], .dil_budget(dilution = 1e-8))),
+                       BayesTools_R2_dilution_ambiguous_rank = identity)
+    if(!inherits(result, "condition")){
+      expect_lt(.dil_max_abs(exp(result$log_slab), weight / sum(weight)), 1e-8)
+    }
+  }
+  # x1 and x2 always open in a spiked budget: x3 can never be included
+  d$w <- cos(seq_len(n))
+  spiked <- .dil_budget(list(x3 = prior("spike", list(0.5)), w = prior("spike", list(0.5))), terms = c("x3", "w", "x1", "x2"),
+                        total = .dil_spike())
+  error <- expect_error(.dil_bind(~ x3 + w + x1 + x2, d, spiked), class = "BayesTools_R2_invalid")
+  expect_match(conditionMessage(error), "The term 'x3' of the diluted R-squared budget 'R2' cannot be included under the slab",
+               fixed = TRUE)
+
+  # the depth at the leaf boundary: one node for h0 rows of a narrow design
+  # and for 2 p > h0 rows of a wide one, two levels for one more row; the
+  # factor keeps the cross-products of the unit columns
+  h0 <- .bt_R2_dilution_leaf_height
+  wide <- h0 %/% 2L + 4L
+  unit_columns <- function(rows, p){
+    M <- outer(seq_len(rows), seq_len(p), function(i, j) cos(0.7 * i * j + j))
+    sweep(M, 2L, sqrt(colSums(M^2)), "/")
+  }
+  for(shape in list(c(h0, 3L, 1L), c(h0 + 1L, 3L, 2L), c(2L * wide, wide, 1L), c(2L * wide + 1L, wide, 2L))){
+    M <- unit_columns(shape[[1L]], shape[[2L]])
+    reduced <- .bt_R2_dilution_reduce(M)
+    expect_identical(reduced$depth, shape[[3L]])
+    expect_lt(.dil_max_abs(crossprod(reduced$factor), crossprod(M)), 1e-12)
+  }
 })
 
 test_that("with a fixed intercept a main-effect factor block follows its fitted columns", {

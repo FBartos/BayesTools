@@ -33,11 +33,17 @@
 # The working-precision error unit u(k) = c eps L max(p, k) of unit columns
 # in a basis of k columns, after the reduction of the p joint columns to a
 # small factor by a tree of depth L (.bt_R2_dilution_reduce()): the unit of
-# factorizations of matrices with at most max(h, 2 p) rows and p columns
-# (h the leaf height), applied L times. It does not grow with the number of
-# rows. It is calibrated against exact rational references of repeated-value
-# (factor and integer), lattice, shifted and scaled designs and of exact
-# aliases (the constant c), not a proven bound.
+# one small factorization (a leaf of max(h0, 2 p) rows or a merge of two
+# factors of at most p rows each), applied L times. It does not grow with
+# the number of rows. The leaf height h0 bounds the systematic rounding of
+# nearly constant columns (repeated values, sparse counts), whose error grows
+# with the rows of one factorization. The unit is calibrated against exact
+# rational references (the constant c and h0), not a proven bound: sparse
+# counts, binary plus sparse counts, small, shifted (2^40 + small) and
+# repeated non-dyadic values and factor dummies at n = 8 to 20000 (around
+# the leaf boundaries), widths p = 3 to 48, with and without a free
+# intercept, with exact aliases, near-aliases and well-conditioned pairs;
+# lattice, multilevel-factor, integer and alias designs up to n = 1e6.
 .bt_R2_dilution_unit_error <- function(k, p, depth){
   .bt_R2_dilution_error_constant * .Machine$double.eps * depth * max(p, k)
 }
@@ -195,16 +201,23 @@
 # ---------------------------------------------------------------------------
 # Geometry and the configuration table.
 
+# The leaf height h0 of the tree reduction: a leaf has max(h0, 2 p) rows.
+.bt_R2_dilution_leaf_height <- 32L
+
 # A factor F of the columns of M with F'F = M'M up to rounding and
 # min(nrow(M), ncol(M)) rows, from a balanced tree of Householder QRs over
-# row chunks: leaves of h = max(256, 2 p) rows, adjacent factors merged in
-# pairs (an unpaired factor is carried forward). Every node undoes the column
-# pivoting of its QR (the restored factor need not be triangular; only its
-# Gram matrix matters), and the rank field of a QR is never used. The depth
-# is the number of merge levels plus one (1 for a single node). The rounding
-# of every node is that of a matrix with at most max(h, 2 p) rows, so the
-# error does not accumulate with the number of rows as a single factorization
-# of all rows does for repeated values (factors, integer covariates).
+# row chunks: leaves of h = max(h0, 2 p) rows (h0 =
+# .bt_R2_dilution_leaf_height), adjacent factors merged in pairs (an
+# unpaired factor is carried forward). Every node undoes the column pivoting
+# of its QR (the restored factor need not be triangular; only its Gram matrix
+# matters), and the rank field of a QR is never used. The depth is the number
+# of merge levels plus one (1 for a single node). Every node is a small
+# factorization (a leaf, or two stacked factors of at most p rows each), so
+# that the unit of .bt_R2_dilution_unit_error() covers the leaves as it covers
+# the merges: the rounding of nearly constant columns (repeated values, sparse
+# counts) is systematic within a factorization and grows with its rows, but
+# it does not accumulate with the number of rows as in a single
+# factorization of all rows.
 .bt_R2_dilution_reduce <- function(M){
 
   factor_node <- function(a){
@@ -212,7 +225,7 @@
     qr.R(q, complete = FALSE)[, order(q$pivot), drop = FALSE]
   }
   n <- nrow(M)
-  height <- max(256L, 2L * ncol(M))
+  height <- max(.bt_R2_dilution_leaf_height, 2L * ncol(M))
   starts <- seq.int(1L, n, by = height)
   factors <- lapply(starts, function(start) factor_node(M[start:min(n, start + height - 1L), , drop = FALSE]))
   depth <- 1L
