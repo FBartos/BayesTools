@@ -56,14 +56,14 @@
 #' listed terms (the other terms are always included). A Beta prior in the
 #' list is marginally its mean probability for its term; a shared rate needs
 #' the single-prior form.
+#' @param dilution a finite exponent \eqn{\omega \ge 0} (default 0, no
+#' dilution) that tilts the prior over the configurations of the inclusion
+#' gates by the redundancy of the selected design blocks; see Details.
 #' @param model the fixed model choices of the budget, from [R2_model()]:
 #' the coefficient law, the cross-model convention and concentration, the
 #' residual scale \code{sigma} and the factor contrast (defaults: exact law,
 #' common convention, inherited concentrations, \code{"sigma"}, orthonormal
 #' contrasts).
-#' @param dilution a finite exponent \eqn{\omega \ge 0} (default 0, no
-#' dilution) that tilts the prior over the configurations of the inclusion
-#' gates by the redundancy of the selected design blocks; see Details.
 #'
 #' @details
 #' R-squared budgets are a beta feature for BayesTools formulas. The
@@ -374,7 +374,7 @@
 #' @seealso [R2_model()], [R2_dirichlet()], [JAGS_formula()], [prior_factor()]
 #' @export
 prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation = R2_dirichlet(),
-                     inclusion = NULL, model = R2_model(), dilution = 0){
+                     inclusion = NULL, dilution = 0, model = R2_model()){
 
   dilution_supplied <- !missing(dilution)
   shapes <- .bt_R2_validated({
