@@ -7,9 +7,10 @@
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the fixed-effect terms of a formula as `stats::model.matrix()` does
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
+- `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 
 ### Fixes
-- Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)`, and saved fits keep the coding they recorded, except in `transformed_prior_density()`, `plot_transformed_prior()`, and `ensemble_estimates_table()`, which assume that coding when unscaling
+- Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)`; saved fits keep the coding they recorded
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
 

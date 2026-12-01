@@ -20,6 +20,33 @@
   scale
 }
 
+# The action of an allocation's closing gates. A declaration, bound record or
+# saved fit without the field predates the option and removes variance.
+.bt_random_variance_allocation_gate_action <- function(allocation){
+
+  gate_action <- allocation$gate_action
+  if(is.null(gate_action)){
+    return("remove")
+  }
+  check_char(gate_action, "allocation$gate_action",
+             allow_values = c("remove", "redistribute"), allow_NA = FALSE)
+
+  gate_action
+}
+
+# A bound allocation record (block record, allocation metadata) stores the
+# action only when it redistributes: a removal record keeps exactly the fields
+# of a fit that predates the option, so stored and rebuilt designs of removal
+# fits compare identical across versions.
+.bt_random_variance_allocation_record_gate_action <- function(record, gate_action){
+
+  if(identical(gate_action, "redistribute")){
+    record$gate_action <- gate_action
+  }
+
+  record
+}
+
 .bt_random_variance_allocation_terms <- function(allocation, block_names,
                                                  used_blocks, n_allocations){
 
@@ -159,8 +186,35 @@
     scale_suffix = scale_suffix,
     weight_suffix = weight_suffix,
     scale_name = paste0(parameter, "_", scale_suffix),
-    weight_name = paste0(parameter, "_", weight_suffix)
+    weight_name = paste0(parameter, "_", weight_suffix),
+    # the internal sum of the open weights of a redistributing allocation
+    active_weight_name = paste0(parameter, "__xRE_ALLOCx_", label, "__active_weight")
   )
+}
+
+# The allocation that owns a factor's weights and gates, and so the law of
+# their configuration: recorded on a redistributing factor; for other
+# factors, the allocation record (from 'allocations', e.g. a formula design's
+# 'random_allocations') that declares the factor's weights or, for a
+# gate-only factor, its gate. NULL when none does.
+.bt_random_variance_allocation_factor_owner <- function(factor, allocations){
+
+  if(!is.null(factor$allocation)){
+    return(factor$allocation)
+  }
+  for(allocation in allocations){
+    declared <- if(is.null(factor$weight_name)){
+      isTRUE(allocation$gate_only) && !is.null(factor$inclusion_name) &&
+        factor$inclusion_name %in% unlist(lapply(allocation$inclusion, `[[`, "indicator_name"))
+    }else{
+      identical(allocation$weight_name, factor$weight_name)
+    }
+    if(declared){
+      return(allocation$label)
+    }
+  }
+
+  NULL
 }
 
 .bt_random_variance_allocation_component_name <- function(parameter, label,
@@ -228,17 +282,117 @@
   unique(indicators)
 }
 
+# One factor of an allocation chain: the component 'index' of the Dirichlet
+# weights 'weight_name' (none for a gate-only factor) and its own inclusion
+# gate. A weighted factor of a redistributing allocation with at least one
+# gate also records how its multiplier reads the other components:
+# 'peer_inclusion_names', the gate of every component in weight-index order
+# (NA for an ungated component, its own gate at 'index'), the allocation's
+# active-weight node 'active_weight_name', and the 'allocation' that owns the
+# weights and gates. A factor without 'gate_action' removes variance, as every
+# factor of a fit that predates the option.
 .bt_random_variance_allocation_factor <- function(weight_name, index, scale,
                                                   n_targets,
-                                                  inclusion_name = NULL){
+                                                  inclusion_name = NULL,
+                                                  peer_inclusion_names = NULL,
+                                                  active_weight_name = NULL,
+                                                  allocation = NULL){
 
-  list(
+  factor <- list(
     weight_name = weight_name,
     index = index,
     scale = scale,
     n_targets = n_targets,
     inclusion_name = inclusion_name
   )
+  if(!is.null(peer_inclusion_names)){
+    factor$gate_action <- "redistribute"
+    factor$peer_inclusion_names <- peer_inclusion_names
+    factor$active_weight_name <- active_weight_name
+    factor$allocation <- allocation
+  }
+
+  factor
+}
+
+# Whether a factor divides its incoming variance among the open components.
+.bt_random_variance_allocation_factor_redistributes <- function(factor){
+
+  identical(factor$gate_action, "redistribute")
+}
+
+# Whether a bound block allocation divides its incoming variance among its open
+# components: a weighted allocation with gates whose action redistributes
+# (without gates, and for a gate-only allocation, the actions coincide).
+.bt_random_variance_allocation_redistributes <- function(allocation){
+
+  identical(.bt_random_variance_allocation_gate_action(allocation), "redistribute") &&
+    identical(allocation$target, "block") && !isTRUE(allocation$gate_only) &&
+    length(allocation$inclusion) > 0L
+}
+
+# The law of the gate configuration of an allocation node, kept apart from the
+# evaluation of the allocation from its weights, gates and action: the
+# independent Bernoulli gates of standalone allocations, as the prior inclusion
+# probability of each gate in 'gate_names' (1 for NA, an ungated component;
+# NA when a probability is not available).
+.bt_random_variance_allocation_gate_probabilities <- function(gate_names,
+                                                              prior_list){
+
+  vapply(gate_names, function(name){
+    if(is.na(name)) 1 else .bt_parameter_prior_density_gate_probability(prior_list, name)
+  }, numeric(1), USE.NAMES = FALSE)
+}
+
+# The gate names a factor's value reads: its own gate and, for a
+# redistributing factor, the gates of the other components.
+.bt_random_variance_allocation_factor_gate_names <- function(factor){
+
+  names <- c(factor$inclusion_name, factor$peer_inclusion_names)
+  unique(names[!is.na(names) & nzchar(names)])
+}
+
+.bt_random_variance_allocation_redistribution_fields <- c(
+  "gate_action", "peer_inclusion_names", "active_weight_name", "allocation"
+)
+
+.bt_check_random_variance_allocation_redistribution <- function(factor){
+
+  fields <- .bt_random_variance_allocation_redistribution_fields
+  present <- fields %in% names(factor)
+  if(!any(present)){
+    return(invisible(TRUE))
+  }
+  malformed <- function(){
+    stop("Redistributing random-effect allocation factor metadata are malformed.", call. = FALSE)
+  }
+  if(!all(present) || !identical(factor$gate_action, "redistribute") ||
+     is.null(factor$weight_name) ||
+     !identical(factor$scale, "total_variance")){
+    malformed()
+  }
+  peers <- factor$peer_inclusion_names
+  if(!is.character(peers) || length(peers) != factor$n_targets ||
+     all(is.na(peers)) || any(!is.na(peers) & !nzchar(peers)) ||
+     anyDuplicated(peers[!is.na(peers)])){
+    malformed()
+  }
+  own <- peers[[factor$index]]
+  if(!identical(if(is.na(own)) NULL else own, factor$inclusion_name)){
+    stop(
+      "Redistributing random-effect allocation factor metadata must list the factor's own ",
+      "inclusion gate at its weight index.",
+      call. = FALSE
+    )
+  }
+  for(field in c("active_weight_name", "allocation")){
+    value <- factor[[field]]
+    if(!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(value)){
+      malformed()
+    }
+  }
+
+  invisible(TRUE)
 }
 
 .bt_check_random_variance_allocation_factor <- function(factor){
@@ -279,6 +433,7 @@
     check_char(factor$inclusion_name, "factor$inclusion_name",
                allow_NA = FALSE)
   }
+  .bt_check_random_variance_allocation_redistribution(factor)
 
   invisible(TRUE)
 }

@@ -19,6 +19,18 @@
 # The R evaluator applies the same chain to draws of the source, the weights,
 # and the gates. Each factor multiplies by its multiplier and then by its gate;
 # the gates are 0/1 indicators, so the product equals the JAGS product exactly.
+#
+# A factor of a redistributing allocation with gates (gate_action
+# "redistribute") divides the incoming variance among the open components:
+# its multiplier is sqrt(w[j] / s) with the active weight
+# s = sum_k I_k w[k] (an ungated component contributes w[k]), and 0 when
+# s = 0. The model defines s once per allocation and the factor as
+#   I_j * sqrt(w[j] / max(w[j], s + step(-s)))
+# step(-s) is 1 exactly when s = 0 (JAGS equals() is also true for small
+# positive values, which Dirichlet weights of concentration 0.01 reach), the
+# max() bounds the ratio of a closed component and the outer gate keeps it at
+# exactly 0. The R evaluator computes the same expression from the weights and
+# the gates of every component, summed in the same order.
 
 .bt_dnode_allocation_multiplier_expression <- function(weight_name, index,
                                                        scale, n_targets){
@@ -37,18 +49,82 @@
   if(is.null(factor$weight_name)){
     return(factor$inclusion_name)
   }
-  multiplier <- .bt_dnode_allocation_multiplier_expression(
-    weight_name = factor$weight_name,
-    index = factor$index,
-    scale = factor$scale,
-    n_targets = factor$n_targets
-  )
+  multiplier <- if(.bt_random_variance_allocation_factor_redistributes(factor)){
+    weight <- paste0(factor$weight_name, "[", factor$index, "]")
+    paste0(
+      "sqrt(", weight, " / max(", weight, ", ",
+      factor$active_weight_name, " + step(-", factor$active_weight_name, ")))"
+    )
+  }else{
+    .bt_dnode_allocation_multiplier_expression(
+      weight_name = factor$weight_name,
+      index = factor$index,
+      scale = factor$scale,
+      n_targets = factor$n_targets
+    )
+  }
 
   if(!is.null(factor$inclusion_name)){
     multiplier <- paste0(factor$inclusion_name, " * ", multiplier)
   }
 
   multiplier
+}
+
+# The active weight node of a redistributing allocation: the sum of the
+# weights of its open components, in weight-index order.
+.bt_random_variance_allocation_active_weight_syntax <- function(active_weight_name,
+                                                                weight_name,
+                                                                peer_inclusion_names){
+
+  terms <- vapply(seq_along(peer_inclusion_names), function(j){
+    weight <- paste0(weight_name, "[", j, "]")
+    if(is.na(peer_inclusion_names[[j]])) weight else paste0(peer_inclusion_names[[j]], " * ", weight)
+  }, character(1))
+
+  paste0(active_weight_name, " <- ", paste(terms, collapse = " + "))
+}
+
+# The multiplier sqrt(w_j / s) of a redistributing factor (0 where s = 0) from
+# draws of the weights (draws x K) and of the gates of every component (draws
+# x K, ones for an ungated component), with the arithmetic of the model.
+.bt_dnode_allocation_redistributed_multiplier <- function(weights, gates, index){
+
+  active <- 0
+  for(k in seq_len(ncol(weights))){
+    active <- active + gates[, k] * weights[, k]
+  }
+  own <- weights[, index]
+
+  sqrt(own / pmax(own, active + (active <= 0)))
+}
+
+# The gates of every component of a redistributing factor (draws x K, ones
+# for an ungated component), read by 'gate_values' (a function of a gate name
+# returning its 0/1 draws, or NULL when they are missing).
+.bt_dnode_allocation_peer_gates <- function(factor, n, gate_values){
+
+  names <- factor$peer_inclusion_names
+  gates <- matrix(1, nrow = n, ncol = length(names))
+  for(k in which(!is.na(names))){
+    values <- gate_values(names[[k]])
+    if(is.null(values)){
+      .bt_random_effect_allocation_missing_gate_stop(names[[k]])
+    }
+    gates[, k] <- values
+  }
+
+  gates
+}
+
+.bt_random_effect_allocation_missing_gate_stop <- function(name){
+
+  stop(
+    "Random-effect allocation inclusion samples are missing Bernoulli indicator '",
+    name,
+    "'.",
+    call. = FALSE
+  )
 }
 
 .bt_dnode_allocation_factors_expression <- function(factors){
@@ -94,10 +170,13 @@
 
 # The factor chain applied to 'base' (draws of the source, or 1). The
 # consumer supplies how a factor's Dirichlet weights (a draws x K matrix, or
-# NULL when unavailable) and its gate (a 0/1 vector; ones without a gate) are
-# read, so that draws, bridge rows, and supplied parameter values share the
-# arithmetic. Returns NULL when weights are unavailable.
-.bt_dnode_allocation_chain <- function(base, factors, weights_of, gate_of){
+# NULL when unavailable), its gate (a 0/1 vector; ones without a gate) and, for
+# a redistributing factor, the gates of every component
+# (.bt_dnode_allocation_peer_gates()) are read, so that draws, bridge rows, and
+# supplied parameter values share the arithmetic. Returns NULL when weights
+# are unavailable.
+.bt_dnode_allocation_chain <- function(base, factors, weights_of, gate_of,
+                                       peer_gates_of = NULL){
 
   out <- base
   for(factor in factors){
@@ -107,20 +186,27 @@
       if(is.null(weights)){
         return(NULL)
       }
-      multiplier <- .bt_dnode_allocation_multiplier(
-        weights = weights[, factor$index],
-        scale = factor$scale,
-        n_targets = factor$n_targets
-      )
+      multiplier <- if(.bt_random_variance_allocation_factor_redistributes(factor)){
+        if(is.null(peer_gates_of)){
+          stop("Redistributing random-effect allocation factors require the gates of every component.",
+               call. = FALSE)
+        }
+        .bt_dnode_allocation_redistributed_multiplier(
+          weights = weights,
+          gates = peer_gates_of(factor),
+          index = factor$index
+        )
+      }else{
+        .bt_dnode_allocation_multiplier(
+          weights = weights[, factor$index],
+          scale = factor$scale,
+          n_targets = factor$n_targets
+        )
+      }
     }
     gate <- gate_of(factor)
     if(is.null(gate)){
-      stop(
-        "Random-effect allocation inclusion samples are missing Bernoulli indicator '",
-        factor$inclusion_name,
-        "'.",
-        call. = FALSE
-      )
+      .bt_random_effect_allocation_missing_gate_stop(factor$inclusion_name)
     }
     out <- out * multiplier * gate
   }
@@ -129,7 +215,8 @@
 }
 
 # The coordinates a chain of allocation factors reads: the Dirichlet weights
-# and the inclusion gates of every factor.
+# and the inclusion gates of every factor, including the gates of the other
+# components that a redistributing factor reads.
 .bt_dnode_allocation_factor_dependencies <- function(factors){
 
   unlist(lapply(factors, function(factor){
@@ -137,7 +224,7 @@
       if(!is.null(factor$weight_name)){
         paste0(factor$weight_name, "[", seq_len(factor$n_targets), "]")
       },
-      factor$inclusion_name
+      .bt_random_variance_allocation_factor_gate_names(factor)
     )
   }), use.names = FALSE)
 }
@@ -197,6 +284,11 @@
         parameter_name = factor$inclusion_name,
         posterior = lookup$draws
       )
+    },
+    peer_gates_of = function(factor){
+      .bt_dnode_allocation_peer_gates(factor, lookup$n, function(name){
+        .bt_random_effect_allocation_gate_draws(name, lookup$draws)
+      })
     }
   )
 }
@@ -233,7 +325,10 @@
     }
     factor_plans <- lapply(factors, function(factor){
       out <- list(
-        gate = if(is.null(factor$inclusion_name)) NULL else position(factor$inclusion_name)
+        gate = if(is.null(factor$inclusion_name)) NULL else position(factor$inclusion_name),
+        peer_gates = if(.bt_random_variance_allocation_factor_redistributes(factor)){
+          stats::setNames(position(factor$peer_inclusion_names), factor$peer_inclusion_names)
+        }
       )
       if(is.null(factor$weight_name)){
         return(out)
@@ -305,6 +400,14 @@
           as.numeric(draws[, gate]),
           factor$inclusion_name
         )
+      },
+      peer_gates_of = function(factor){
+        positions <- plan$factors[[factor$plan_index]]$peer_gates
+        .bt_dnode_allocation_peer_gates(factor, lookup$n, function(name){
+          column <- positions[[name]]
+          if(is.na(column)) NULL else
+            .bt_random_effect_allocation_gate_values(as.numeric(draws[, column]), name)
+        })
       }
     )
     if(is.null(values)){

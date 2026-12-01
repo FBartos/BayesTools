@@ -974,10 +974,16 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
       .hypothesis_model_default_sd_pair(scaled[["fit"]], scaled[["selection"]])
     },
     zero_boundary = function(selected){
-      quantity <- selected_on_scale(selected)[["selection"]][["quantities"]]
+      scaled   <- selected_on_scale(selected)
+      quantity <- scaled[["selection"]][["quantities"]]
       key      <- quantity[["extraction_key"]][[1L]]
       if(!identical(quantity[["quantity"]], "sd") ||
          !isTRUE(key[["allocation_derived"]])){
+        return(NULL)
+      }
+      # an SD whose redistributing levels can only pass the whole incoming SD
+      # (or none) is its source times gates: zero is no product boundary
+      if(.bt_parameter_prior_density_component_identity(scaled[["fit"]], key)){
         return(NULL)
       }
 

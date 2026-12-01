@@ -5416,13 +5416,16 @@ test_that("independently gated proportion mixtures fold fixed inclusion gates", 
 })
 
 
-test_that("the gate-state enumerations decline above 20 free gates: an error for a density, NULL for the atoms", {
+test_that("the gate-state enumerations decline above 20 free gates: an error for a density, NULL for enumerated atoms", {
 
-  # Both routes decline at the same limit. A density cannot be returned, so it
-  # stops with a message naming the limit; the atoms route returns NULL (not
-  # derivable), which the catalog support turns into an inexact hull when the
-  # chain has atoms (test "quantities with structural atoms that the catalog
-  # cannot derive declare an inexact support").
+  # A density cannot be returned above the limit, so it stops with a classed
+  # condition naming the limit. The atoms of a variance proportion are closed
+  # forms (its own gate alone or every gate but its own off) and are returned
+  # whatever the number of gates; the atoms of an allocation total need the
+  # enumeration, so that route returns NULL (not derivable), which the catalog
+  # support turns into an inexact hull when the chain has atoms (test
+  # "quantities with structural atoms that the catalog cannot derive declare
+  # an inexact support").
   gate <- function(probability) prior("spike", list(location = probability))
   limit <- BayesTools:::.bt_parameter_prior_density_gated_var_prop_free_gate_limit()
   expect_identical(limit, 20L)
@@ -5435,12 +5438,14 @@ test_that("the gate-state enumerations decline above 20 free gates: an error for
     )
   }
   expect_identical(mixture(limit, atoms_only = TRUE), c(0, 1))
-  expect_null(mixture(limit + 1L, atoms_only = TRUE))
-  expect_error(
+  expect_identical(mixture(limit + 1L, atoms_only = TRUE), c(0, 1))
+  error <- expect_error(
     mixture(limit + 1L, atoms_only = FALSE),
-    "Independently gated variance-proportion prior density is unavailable for more than 20 free inclusion gates.",
+    paste("Independently gated variance-proportion prior density is unavailable for more than 20 free",
+          "inclusion gates. It has 21 free inclusion gates."),
     fixed = TRUE
   )
+  expect_s3_class(error, "BayesTools_formula_measure_unavailable")
 
   # the allocation-total multiplier: the free gates of all components
   K <- limit + 2L
