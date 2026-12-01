@@ -825,7 +825,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   formula <- design$formula
   environment(formula) <- emptyenv()
 
-  list(
+  spec <- list(
     schema_version    = .bt_formula_unscale_design_spec_version,
     formula           = formula,
     continuous        = continuous,
@@ -841,6 +841,13 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     owner_scope       = "compiler",
     complete          = FALSE
   )
+  # the stored codes of the fixed-effect terms (absent in designs saved by
+  # BayesTools 0.5.0 and earlier, which follow R's codes of the formula)
+  if(!is.null(design$factor_codes)){
+    spec$factor_codes <- design$factor_codes
+  }
+
+  spec
 }
 
 .bt_formula_unscale_design_spec_check <- function(spec, prefix){
@@ -882,7 +889,10 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
        (!is.null(names(spec$state_constants)) && !anyNA(names(spec$state_constants)) &&
           all(nzchar(names(spec$state_constants))) && !anyDuplicated(names(spec$state_constants)))) &&
     spec$owner_scope %in% c("compiler", "fit", "prior_only") &&
-    (isTRUE(spec$complete) || isFALSE(spec$complete))
+    (isTRUE(spec$complete) || isFALSE(spec$complete)) &&
+    (length(spec$factor_codes) == 0L ||
+       (is.integer(spec$factor_codes) && is.matrix(spec$factor_codes) &&
+          all(spec$factor_codes %in% 0:2)))
   if(!isTRUE(valid)){
     .bt_stop_refit_required(
       "Formula-scale design metadata for parameter '", prefix,
@@ -1059,7 +1069,10 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
       data = data,
       na.action = stats::na.fail
     )
-    model_matrix <- .bt_model_matrix(model_frame, formula = formula, data = data)
+    # the fitted codes of a fixed-effect design (specifications saved by
+    # BayesTools 0.5.0 and earlier, and those of random blocks, have none:
+    # their designs follow R's codes of the formula)
+    model_matrix <- .bt_fixed_model_matrix(model_frame, spec$factor_codes, data = data)
   }
   if(!identical(colnames(model_matrix), spec$raw_column_names) ||
      !identical(as.integer(attr(model_matrix, "assign")), spec$assign)){

@@ -1,3 +1,11 @@
+# development version
+### Breaking changes
+- An interaction whose lower-order term is omitted keeps its factor's declared contrast instead of one coefficient per level (`~ g + g:x`)
+
+### Features
+- Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
+- `attr(formula, "coding") <- "R"` codes the fixed-effect terms of a formula as `stats::model.matrix()` does
+
 # version 0.5.0
 ### Breaking changes
 - Rebuild previously saved parameter catalogs and selections from the fitted object to record the predictor scale

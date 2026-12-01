@@ -182,15 +182,22 @@
 
   formula_output <- list()
   for(parameter in names(formula_list)){
-    formula_output[[parameter]] <- JAGS_formula(
-      formula       = formula_list[[parameter]],
+    # the formula is recompiled with the fitted coding mode, without the
+    # notice the user saw when it was first compiled
+    fitted_design <- attr(fit, "formula_design", exact = TRUE)[[parameter]]
+    formula <- formula_list[[parameter]]
+    if(inherits(fitted_design, "BayesTools_formula_design") && inherits(formula, "formula")){
+      formula <- .bt_formula_with_fitted_coding(formula, fitted_design, "JAGS_bridgesampling()")
+    }
+    formula_output[[parameter]] <- .bt_without_formula_notice(JAGS_formula(
+      formula       = formula,
       parameter     = parameter,
       data          = formula_data_list[[parameter]],
       prior_list    = formula_prior_list[[parameter]],
       formula_scale = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
       prior_random  = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
       random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL
-    )
+    ))
     priors <- attr(fit, "prior_list", exact = TRUE)
     rebuilt_priors <- formula_output[[parameter]]$prior_list
     priors <- c(rebuilt_priors, priors[setdiff(names(priors), names(rebuilt_priors))])
@@ -476,6 +483,10 @@
   }
   if(!identical(isTRUE(fitted$log_intercept), isTRUE(rebuilt$log_intercept))){
     mismatches <- c(mismatches, paste0("log-intercept metadata differ for parameter '", parameter, "'"))
+  }
+  if(!identical(.bt_formula_design_coding(fitted), .bt_formula_design_coding(rebuilt)) ||
+     !identical(.bt_formula_design_factor_codes(fitted), .bt_formula_design_factor_codes(rebuilt))){
+    mismatches <- c(mismatches, paste0("coding of the fixed-effect terms differs for parameter '", parameter, "'"))
   }
   if(!identical(dim(fitted$model_matrix), dim(rebuilt$model_matrix)) ||
      !identical(colnames(fitted$model_matrix), colnames(rebuilt$model_matrix))){

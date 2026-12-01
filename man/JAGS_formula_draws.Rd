@@ -28,7 +28,9 @@ several formula parameters can be attached one after another.}
 left hand side is ignored), or a \code{BayesTools_random_effects} object returned
 by \code{\link[=random_effects_formula]{random_effects_formula()}}. If the formula suppresses the intercept with
 \code{0 +} or \code{-1}, it is converted to include an intercept with a
-spike(0) prior.
+spike(0) prior. The formula can have a \code{"coding"} attribute,
+\code{"declared"} (the default) or \code{"R"}, that sets the coding of its
+fixed-effect terms (see the Details of \code{\link[=JAGS_formula]{JAGS_formula()}}).
 The formula can also have a \code{"log(intercept)"} attribute set to \code{TRUE}
 to generate syntax of the form \code{log(intercept) + sum(beta_i * x_i)}, which
 is useful for parameters that must be positive (e.g., standard deviation).

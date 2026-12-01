@@ -23,7 +23,11 @@ Returns the fitted formula design metadata stored by
 exact model matrix used for JAGS data construction, replayable expression
 syntax and dependencies, JAGS-safe coefficient names, contrast and factor-
 level metadata, rank diagnostics, prior metadata, and formula-scale
-information.
+information. Its \code{coding} element is the coding mode of the
+fixed-effect terms (\code{"declared"} or \code{"R"}; see \code{\link[=JAGS_formula]{JAGS_formula()}}) and
+\code{factor_codes} the code of each variable in each term (1 for the
+factor's contrast, 2 for level indicators); designs saved by BayesTools
+0.5.0 or earlier lack both.
 }
 \seealso{
 \code{\link[=JAGS_fit]{JAGS_fit()}} \code{\link[=JAGS_formula]{JAGS_formula()}}

@@ -126,7 +126,9 @@
                                         jags_data_names,
                                         name_map,
                                         random_allocations = list(),
-                                        random_effects_interface = NULL){
+                                        random_effects_interface = NULL,
+                                        coding = "declared",
+                                        factor_codes = NULL){
 
   formula_terms <- stats::terms(formula)
   attr(formula_terms, ".Environment") <- emptyenv()
@@ -199,7 +201,11 @@
     jags_data_names    = jags_data_names,
     name_map           = name_map,
     random_allocations = random_allocations,
-    random_effects_interface = random_effects_interface
+    random_effects_interface = random_effects_interface,
+    # the coding mode and the code of each variable in each fixed-effect term
+    # (1 = by the factor's contrast, 2 = by level indicators)
+    coding             = coding,
+    factor_codes       = factor_codes
   )
   class(out) <- c("BayesTools_formula_design", "list")
 
@@ -258,10 +264,14 @@
 # the interaction does not describe: the coefficient vector and the design
 # would disagree only when the model is fitted. A logical predictor that
 # 'formula_scale' standardizes is numeric in the design and is not refused.
+# Declared coding codes a logical by its 'TRUE' column in every term, so only
+# R coding ('codes', the R codes of the fixed formula) and random-effect terms
+# are checked.
 .bt_validate_logical_factor_interactions <- function(formula_terms, data, predictors_type,
-                                                     formula_scale = NULL){
+                                                     formula_scale = NULL,
+                                                     codes = attr(formula_terms, "factors")){
 
-  coding <- attr(formula_terms, "factors")
+  coding <- codes
   if(!is.matrix(coding) || length(coding) == 0L){
     return(invisible(TRUE))
   }
@@ -411,7 +421,11 @@
 #' exact model matrix used for JAGS data construction, replayable expression
 #' syntax and dependencies, JAGS-safe coefficient names, contrast and factor-
 #' level metadata, rank diagnostics, prior metadata, and formula-scale
-#' information.
+#' information. Its \code{coding} element is the coding mode of the
+#' fixed-effect terms (\code{"declared"} or \code{"R"}; see [JAGS_formula()]) and
+#' \code{factor_codes} the code of each variable in each term (1 for the
+#' factor's contrast, 2 for level indicators); designs saved by BayesTools
+#' 0.5.0 or earlier lack both.
 #'
 #' @param fit a fitted object returned by [JAGS_fit()].
 #' @param parameter optional formula parameter name. If \code{NULL}, all stored

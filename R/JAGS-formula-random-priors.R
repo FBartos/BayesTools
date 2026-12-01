@@ -7,7 +7,8 @@
                                              validate_direct_factor_prior = TRUE,
                                              contrast_overrides = NULL,
                                              term_factors = NULL,
-                                             allow_single_level = FALSE){
+                                             allow_single_level = FALSE,
+                                             coding = NULL){
 
   factor_predictors <- names(predictors_type)[predictors_type == "factor"]
   if(length(factor_predictors) == 0L){
@@ -49,52 +50,41 @@
       direct_contrast <- c(direct_contrast, prior_contrast)
     }
 
-    factor_terms <- model_terms[
-      model_terms_type == "factor" &
-        vapply(model_terms, function(term){
-          factor_name %in% .bt_random_effect_term_components(term)
-        }, logical(1))
-    ]
-    if(!is.null(direct_contrast)){
-      factor_terms <- factor_terms[
-        vapply(factor_terms, function(term){
-          components <- .bt_random_effect_term_components(term)
-          sum(components %in% factor_predictors) == 1L
-        }, logical(1))
-      ]
+    factor_terms <- .bt_factor_contrast_terms(
+      factor_name       = factor_name,
+      has_direct        = !is.null(direct_contrast),
+      model_terms       = model_terms,
+      model_terms_type  = model_terms_type,
+      factor_predictors = factor_predictors
+    )
+    factor_term_contrasts <- .bt_factor_term_contrasts(
+      factor_name  = factor_name,
+      factor_terms = factor_terms,
+      prior_list   = prior_list,
+      has_direct   = !is.null(direct_contrast)
+    )
+    if(identical(coding, "declared")){
+      # Declared coding: a term whose prior declares independent coding has
+      # one coefficient per level of the factor (the per-term exception), so
+      # it does not compete with the contrast of the factor's other terms; it
+      # sets the contrast only when every term of the factor is independent.
+      # The factor's main-effect prior is one of these terms.
+      direct_contrast <- contrast_overrides[[factor_name]]
+      excluded <- !is.na(factor_term_contrasts) &
+        factor_term_contrasts == "contr.independent"
+    }else{
+      # A term that codes the factor by level indicators (value 2 in the R
+      # codes of the formula, e.g., `g` in the `g:x` term of `~ g + g:x`)
+      # does not use the factor's contrast, so its prior does not compete
+      # with the contrast of the terms that do; it sets the contrast only
+      # when no other term or direct prior does.
+      excluded <- vapply(factor_terms, function(term){
+        .bt_formula_codes_indicator(term_factors, factor_name, term)
+      }, logical(1))
     }
-    factor_term_contrasts <- vapply(factor_terms, function(term){
-      if(term %in% names(prior_list)){
-        prior <- prior_list[[term]]
-        contrast <- .factor_object_contrast_name(prior)
-        if(.bt_regularized_interaction(prior)){
-          if(!is.null(direct_contrast)) return(NA_character_)
-          # A previously bound interaction can have a different fitted
-          # coding for each factor. The reporting class cannot supply them.
-          bound <- unique(unlist(lapply(.bt_regularized_factor_parts(prior), function(p){
-            attr(p, "factor_contrasts", exact = TRUE)[factor_name]
-          }), use.names = FALSE))
-          bound <- bound[!is.na(bound)]
-          if(length(bound) == 1L) contrast <- bound
-        }
-        if(is.null(contrast)) NA_character_ else contrast
-      }else{
-        NA_character_
-      }
-    }, character(1))
-    # A term that codes the factor by level indicators (value 2 in the terms
-    # "factors" attribute, e.g., `g` in the `g:x` term of `~ g + g:x`) does
-    # not use the factor's contrast, so its prior does not compete with the
-    # contrast of the terms that do; it sets the contrast only when no other
-    # term or direct prior does.
-    indicator_coded <- vapply(factor_terms, function(term){
-      !is.null(term_factors) && term %in% colnames(term_factors) &&
-        factor_name %in% rownames(term_factors) &&
-        term_factors[factor_name, term] == 2
-    }, logical(1))
     contrast_names <- unique(c(
       direct_contrast,
-      factor_term_contrasts[!is.na(factor_term_contrasts) & !indicator_coded]
+      factor_term_contrasts[!is.na(factor_term_contrasts) & !excluded]
     ))
     if(length(contrast_names) == 0L){
       contrast_names <- unique(factor_term_contrasts[!is.na(factor_term_contrasts)])
@@ -104,6 +94,16 @@
       stop(
         context, " '", factor_name,
         "' has conflicting contrast priors across formula terms.",
+        if(!is.null(coding)) paste0(
+          " Use one contrast for the terms of '", factor_name, "', ",
+          "prior_factor(contrast = \"independent\") for a term that should ",
+          "have one coefficient per level of '", factor_name, "'",
+          if(identical(coding, "declared")){
+            paste0(", or R's coding via attr(formula, \"coding\") <- \"R\".")
+          }else{
+            "."
+          }
+        ),
         call. = FALSE
       )
     }
@@ -146,6 +146,96 @@
   }
 
   data
+}
+
+# The terms whose priors declare the contrast of a factor: with a direct prior
+# for the factor (its main effect, or a random-block override), the terms in
+# which it is the only factor; otherwise every term that contains it. (An
+# interaction of several factors otherwise takes the contrasts of its
+# factors, whatever the class of its prior.)
+.bt_factor_contrast_terms <- function(factor_name, has_direct, model_terms,
+                                      model_terms_type, factor_predictors){
+
+  factor_terms <- model_terms[
+    model_terms_type == "factor" &
+      vapply(model_terms, function(term){
+        factor_name %in% .bt_random_effect_term_components(term)
+      }, logical(1))
+  ]
+  if(isTRUE(has_direct)){
+    factor_terms <- factor_terms[
+      vapply(factor_terms, function(term){
+        components <- .bt_random_effect_term_components(term)
+        sum(components %in% factor_predictors) == 1L
+      }, logical(1))
+    ]
+  }
+
+  factor_terms
+}
+
+# The contrast each term's prior declares for a factor (NA when it declares
+# none).
+.bt_factor_term_contrasts <- function(factor_name, factor_terms, prior_list,
+                                      has_direct){
+
+  vapply(factor_terms, function(term){
+    if(term %in% names(prior_list)){
+      prior <- prior_list[[term]]
+      contrast <- .factor_object_contrast_name(prior)
+      if(.bt_regularized_interaction(prior)){
+        if(isTRUE(has_direct)) return(NA_character_)
+        # A previously bound interaction can have a different fitted
+        # coding for each factor. The reporting class cannot supply them.
+        bound <- unique(unlist(lapply(.bt_regularized_factor_parts(prior), function(p){
+          attr(p, "factor_contrasts", exact = TRUE)[factor_name]
+        }), use.names = FALSE))
+        bound <- bound[!is.na(bound)]
+        if(length(bound) == 1L) contrast <- bound
+      }
+      if(is.null(contrast)) NA_character_ else contrast
+    }else{
+      NA_character_
+    }
+  }, character(1))
+}
+
+# The per-term exceptions of declared coding: a factor is coded by level
+# indicators in a term whose prior declares independent coding when the
+# factor's shared contrast is not independent. 'codes' gives the shape (the
+# terms "factors" attribute); 'data' carries the resolved contrasts.
+.bt_declared_independent_cells <- function(codes, data, predictors_type,
+                                           model_terms, model_terms_type,
+                                           prior_list){
+
+  independent <- matrix(FALSE, nrow(codes), ncol(codes), dimnames = dimnames(codes))
+  factor_predictors <- names(predictors_type)[predictors_type == "factor"]
+  for(factor_name in intersect(factor_predictors, rownames(codes))){
+    shared <- attr(data[[factor_name]], "contrasts", exact = TRUE)
+    if(is.character(shared) && identical(shared[[1L]], "contr.independent")){
+      next
+    }
+    factor_terms <- .bt_factor_contrast_terms(
+      factor_name       = factor_name,
+      has_direct        = factor_name %in% names(prior_list),
+      model_terms       = model_terms,
+      model_terms_type  = model_terms_type,
+      factor_predictors = factor_predictors
+    )
+    contrasts <- .bt_factor_term_contrasts(
+      factor_name  = factor_name,
+      factor_terms = factor_terms,
+      prior_list   = prior_list,
+      has_direct   = factor_name %in% names(prior_list)
+    )
+    for(term in factor_terms[!is.na(contrasts) & contrasts == "contr.independent"]){
+      if(term %in% colnames(independent)){
+        independent[factor_name, term] <- TRUE
+      }
+    }
+  }
+
+  independent
 }
 
 .bt_random_effect_apply_factor_prior_contrasts <- function(data,

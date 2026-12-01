@@ -344,7 +344,8 @@
   return(x)
 }
 
-.factor_term_design_from_formula <- function(formula, data, predictors, predictors_type, term_index, term_components, factor_terms, has_intercept){
+.factor_term_design_from_formula <- function(formula, data, predictors, predictors_type, term_index, term_components, factor_terms, has_intercept,
+                                             factor_codes = NULL){
 
   level_names <- lapply(factor_terms, function(factor_term) levels(data[[factor_term]]))
   names(level_names) <- factor_terms
@@ -369,7 +370,7 @@
   }
 
   grid_model_frame <- stats::model.frame(formula, data = grid_data)
-  grid_model_matrix <- .bt_model_matrix(grid_model_frame, formula = formula, data = grid_data)
+  grid_model_matrix <- .bt_fixed_model_matrix(grid_model_frame, factor_codes, data = grid_data)
   grid_terms_indexes <- attr(grid_model_matrix, "assign")
   if(has_intercept){
     grid_terms_indexes <- grid_terms_indexes + 1

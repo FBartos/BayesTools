@@ -1,18 +1,25 @@
-# Replay a selected set of existing terms with its original factor coding.
+# Replay a selected set of existing terms with its original factor coding:
+# the stored codes of the fitted design (.bt_formula_design_factor_codes()).
 .bt_formula_selected_terms <- function(formula, design){
 
   requested <- stats::terms(formula)
   fitted <- design$terms
   requested_factors <- attr(requested, "factors")
   fitted_factors <- attr(fitted, "factors")
+  fitted_codes <- .bt_formula_design_factor_codes(design)
   fitted_labels <- attr(fitted, "term.labels")
   requested_labels <- attr(requested, "term.labels")
   if(length(fitted_labels) == 0L && length(fitted_factors) == 0L){
     fitted_factors <- matrix(integer(), 0L, 0L,
       dimnames = list(character(), character()))
   }
+  if(length(fitted_labels) == 0L && length(fitted_codes) == 0L){
+    fitted_codes <- fitted_factors
+  }
   if(!inherits(fitted, "terms") || !is.matrix(fitted_factors) ||
-     length(fitted_labels) != ncol(fitted_factors)){
+     length(fitted_labels) != ncol(fitted_factors) ||
+     !is.matrix(fitted_codes) || !identical(dimnames(fitted_codes), dimnames(fitted_factors)) ||
+     !identical(fitted_codes > 0L, fitted_factors > 0L)){
     .bt_stop_refit_required("Fitted formula terms are malformed. Refit the model with this version of BayesTools.")
   }
   identity <- function(factors, column){
@@ -53,7 +60,7 @@
   if(!is.null(predvars)){
     attr(selected, "predvars") <- as.call(c(list(as.name("list")), as.list(predvars)[needed + 1L]))
   }
-  attr(selected, "factors") <- fitted_factors[needed, matched, drop = FALSE]
+  attr(selected, "factors") <- fitted_codes[needed, matched, drop = FALSE]
   attr(selected, "term.labels") <- fitted_labels[matched]
   attr(selected, "order") <- attr(fitted, "order", exact = TRUE)[matched]
   attr(selected, "intercept") <- 1L

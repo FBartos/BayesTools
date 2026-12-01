@@ -1,6 +1,6 @@
-# Reconstruct ordered-factor term data from the design stored by JAGS_formula().
-# stats::model.matrix() expands the first no-intercept factor to level indicators,
-# even when a full-rank ordered contrast was supplied.
+# Reconstruct ordered-factor term data from the design stored by JAGS_formula():
+# the cell rows of the stored factor design, which hold the fitted ordered
+# contrast whatever the formula's other terms.
 .marginal_posterior_term_data <- function(model_matrix, terms_indexes, term_index,
                                           data, prior_info, term_name){
 
@@ -444,7 +444,12 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
       ### get the design matrix
       evaluation_formula <- if(attr(stats::terms(formula), "intercept") == 0L) formula_add_intercept(formula) else formula
       model_frame  <- stats::model.frame(evaluation_formula, data = data, na.action = NULL)
-      model_matrix <- .bt_model_matrix(model_frame, data = model_frame, formula = evaluation_formula)
+      # the fitted coding of each term, recorded in its factor metadata
+      model_matrix <- .bt_fixed_model_matrix(
+        model_frame,
+        .marginal_posterior_factor_codes(model_frame, priors_info, formula_parameter),
+        data = model_frame
+      )
 
       # replaces NAs by zero to omit the corresponding coefficients
       model_matrix[is.na(model_matrix)] <- 0
@@ -1546,6 +1551,35 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
   }
 
   marginal
+}
+
+# The codes of the fitted design of the formula terms (see
+# .bt_fixed_model_matrix()) from their stored factor metadata: a factor is
+# coded by level indicators in a term whose fitted coding of it is independent
+# while the factor's contrast in 'model_frame' is not (R's coding of an
+# omitted lower-order term, or a term whose prior declares independent
+# coding); otherwise by its contrast.
+.marginal_posterior_factor_codes <- function(model_frame, priors_info, formula_parameter){
+
+  codes <- attr(attr(model_frame, "terms"), "factors")
+  if(!is.matrix(codes) || length(codes) == 0L){
+    return(NULL)
+  }
+  storage.mode(codes) <- "integer"
+  codes[codes > 0L] <- 1L
+  for(term in colnames(codes)){
+    info <- priors_info[[JAGS_parameter_names(term, formula_parameter = formula_parameter)]]
+    factor_contrasts <- info[["factor_contrasts"]]
+    for(variable in intersect(rownames(codes)[codes[, term] > 0L], names(factor_contrasts))){
+      shared <- attr(model_frame[[variable]], "contrasts", exact = TRUE)
+      if(identical(unname(factor_contrasts[[variable]]), "contr.independent") &&
+         !(is.character(shared) && identical(shared[[1L]], "contr.independent"))){
+        codes[variable, term] <- 2L
+      }
+    }
+  }
+
+  codes
 }
 
 # Information on a formula predictor that has no main-effect term and enters

@@ -183,8 +183,9 @@ fit with the closed terms excluded, as a point prior at zero excludes them:
 the coded columns of the open terms do not change. A closed main effect
 therefore leaves its interactions coded as in the full formula (in
 \code{~ f * x} with \code{x} closed, \code{f:x} keeps its coded columns of
-the full formula, not the slopes in every level of \code{f} of a refit of
-\code{~ f + f:x}). With gates only, the empty configuration
+the full formula, which are those of a refit of \code{~ f + f:x} with the
+default declared coding, not the slopes in every level of \code{f} of its
+R coding; see \code{\link[=JAGS_formula]{JAGS_formula()}}). With gates only, the empty configuration
 is the budget null, with prior probability \eqn{\prod_t (1 - \pi_t)} (or
 its beta-binomial value). A spike-and-slab total makes the null its own
 event with the spike weight \eqn{\pi_0}: when every term is gated, the gate
