@@ -967,7 +967,7 @@ open gates first, then row code), chain c in row `((c - 1) mod M) + 1`, with
 the budget open; a design without aliased gated terms has the full
 configuration only and draws nothing extra for its starting values.
 Without an observed descendant (prior only) JAGS forward-samples these
-gates exactly. Stage 1 refuses another
+monitored gates exactly. Stage 1 refuses another
 inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
 terms, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and
