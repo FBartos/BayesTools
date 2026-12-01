@@ -838,12 +838,39 @@
        open = matrix(open, nrow = nrow(G), dimnames = list(NULL, core$terms)))
 }
 
+# The joint rows (of .bt_R2_dilution_joint_rows()) in the pattern 'flags'
+# (open flags of core terms) and 'total' (the budget-on flag, NA when it is
+# not labelled).
+.bt_R2_dilution_pattern_rows <- function(rows, flags, total = NA){
+
+  keep <- rep(TRUE, length(rows$log_prob))
+  for(term in names(flags)){
+    keep <- keep & rows$open[, term] == as.numeric(flags[[term]])
+  }
+  if(!is.na(total)){
+    keep <- keep & (rowSums(rows$open) > 0) == total
+  }
+  keep
+}
+
+# The log probability of a pattern of a diluted core, summed over its joint
+# rows in log space (-Inf for an impossible pattern).
+.bt_R2_dilution_pattern_log_mass <- function(core, flags, total = NA){
+
+  rows <- .bt_R2_dilution_joint_rows(core)
+  log_prob <- rows$log_prob[.bt_R2_dilution_pattern_rows(rows, flags, total)]
+  if(length(log_prob) == 0L) -Inf else .bt_R2_log_sum(log_prob)
+}
+
 # The states of .bt_R2_core_states() from the configuration table: every
 # slab configuration (restricted by 'fixed' and the condition pattern) is
 # weighted by its tilted probability before the states are aggregated by the
 # key of .bt_R2_states_merge(). The spike-off and slab-empty masses stay
-# separate and a pattern is normalized once.
-.bt_R2_dilution_core_states <- function(core, fixed, target, concentrations, allow, mass){
+# separate, and the rows are normalized by the log probability 'log_mass' of
+# the pattern (0 without one) in log space before they are exponentiated: a
+# subnormal or underflowing pattern probability with a finite logarithm keeps
+# finite normalized states.
+.bt_R2_dilution_core_states <- function(core, fixed, target, concentrations, allow, log_mass){
 
   gates <- core$gates
   table <- gates$dilution
@@ -864,7 +891,7 @@
     if(gate > 0L) as.numeric(G[, gate]) else rep(1, nrow(G))
   }, numeric(nrow(G)))
   open <- matrix(open, nrow = nrow(G))[keep, , drop = FALSE]
-  prob <- exp(table$log_slab)[keep]
+  prob <- exp(log(on) + table$log_slab[keep] - log_mass)
   states <- list(
     s     = if(shared) rowSums(G[keep, , drop = FALSE]) else rep(0, sum(keep)),
     A     = as.vector(open %*% term_alpha),
@@ -882,11 +909,9 @@
     units = states$units[keep],
     terms = states$terms[keep],
     s     = states$s[keep],
-    # (the ratio on / mass first: a pattern conditional never forms the
-    # product of a tiny spike-on probability and a slab mass)
-    prob  = on / mass * states$prob[keep],
-    empty = if(allow[["empty"]]) on / mass * empty_mass else 0,
-    off   = if(allow[["off"]]) (1 - on) / mass else 0
+    prob  = states$prob[keep],
+    empty = if(allow[["empty"]]) empty_mass else 0,
+    off   = if(allow[["off"]]) exp(log1p(-on) - log_mass) else 0
   )
 }
 
@@ -924,13 +949,7 @@
   free <- core
   free$pattern <- NULL
   rows <- .bt_R2_dilution_joint_rows(free)
-  keep <- rep(TRUE, length(rows$prob))
-  for(term in names(pattern$flags)){
-    keep <- keep & rows$open[, term] == as.numeric(pattern$flags[[term]])
-  }
-  if(!is.na(pattern$total)){
-    keep <- keep & (rowSums(rows$open) > 0) == pattern$total
-  }
+  keep <- .bt_R2_dilution_pattern_rows(rows, pattern$flags, pattern$total)
   candidates <- which(keep & is.finite(rows$log_prob))
   if(length(candidates) == 0L){
     .bt_R2_unavailable("The condition event of the R-squared budget has prior probability zero; it has no draws.",

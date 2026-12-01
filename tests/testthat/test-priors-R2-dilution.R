@@ -910,6 +910,33 @@ test_that("guards: overflowing weights, exponent-driven ambiguity, realized incl
   }
 })
 
+test_that("states given a pattern with a subnormal probability are normalized in log space", {
+
+  # x = a and y = a + b over the four sign pairs, twice: D(11) = 1/2 exactly,
+  # so at dilution 1030 P(11) = 2^-1030 / (3 + 2^-1030), a subnormal double;
+  # given both gates open the law is the same at every exponent
+  d <- transform(expand.grid(a = c(-1, 1), b = c(-1, 1), r = 1:2), x = a, y = a + b)
+  conditioned <- function(dilution){
+    priors <- .dil_bind(~ x + y, d, .dil_budget(dilution = dilution))$prior_list
+    event <- .condition_event(priors, c("mu_x", "mu_y"), conditional_rule = "AND")
+    options <- .condition_event_model_options(priors, event)
+    expect_length(options$prior_lists, 1L)
+    list(table = priors$mu_R2$gates$dilution, law = options$prior_lists[[1L]])
+  }
+  tiny <- conditioned(1030)
+  p11 <- exp(tiny$table$log_slab[[4L]])
+  expect_true(p11 > 0 && p11 < .Machine$double.xmin)
+  states <- .bt_R2_core_states(tiny$law$mu_x$core)
+  expect_identical(states$empty, 0)
+  expect_identical(states$off, 0)
+  expect_lt(abs(sum(states$prob) - 1), 1e-15)
+  unit <- conditioned(1)
+  expect_lt(abs(BayesTools::var(unit$law$mu_x) - 0.75), 1e-12)
+  expect_lt(abs(mean(unit$law$mu_R2) - 3 / 7), 1e-12)
+  expect_lt(abs(BayesTools::var(tiny$law$mu_x) - BayesTools::var(unit$law$mu_x)), 1e-12)
+  expect_lt(abs(mean(tiny$law$mu_R2) - mean(unit$law$mu_R2)), 1e-12)
+})
+
 test_that("every gated term has representable slab inclusion, and structural gates are exact", {
 
   normal <- prior("normal", list(0, 1))

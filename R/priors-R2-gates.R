@@ -681,7 +681,7 @@ is.prior.R2_budget <- function(x){
   }
   if(!is.null(gates$dilution)){
     return(.bt_R2_dilution_core_states(core, fixed, target, concentrations, allow,
-                                       mass = if(is.null(pattern)) 1 else pattern$mass))
+                                       log_mass = if(is.null(pattern)) 0 else pattern$log_mass))
   }
   states <- list(
     s     = 0,
@@ -1671,10 +1671,14 @@ is.prior.R2_budget <- function(x){
 # labelled terms (named by core term names), and 'total', the budget-on flag
 # (NA when it is not labelled). With the spike, every term is closed and the
 # budget off; otherwise the ungated terms are open and the gated terms follow
-# their gates. It needs the gate law only (no concentrations).
+# their gates. It needs the gate law only (no concentrations). A diluted core
+# sums its joint rows in log space (.bt_R2_pattern_log_mass()).
 .bt_R2_pattern_mass <- function(core, flags, total = NA){
 
   core$pattern <- NULL
+  if(!is.null(core$gates$dilution)){
+    return(exp(.bt_R2_dilution_pattern_log_mass(core, flags, total)))
+  }
   on <- if(is.null(core$gates$spike)) 1 else core$gates$spike$p
   off <- if(!any(flags) && !isTRUE(total)) 1 - on else 0
   gated <- core$term_gate[names(flags)] > 0L
@@ -1686,11 +1690,25 @@ is.prior.R2_budget <- function(x){
   off + (if(!isFALSE(total)) sum(states$prob) else 0) + (if(!isTRUE(total)) states$empty else 0)
 }
 
-# The core 'core' conditioned on the pattern ('flags', 'total').
+# The log probability of a pattern (as .bt_R2_pattern_mass()): finite for a
+# positive pattern of a diluted core even when its probability underflows.
+.bt_R2_pattern_log_mass <- function(core, flags, total = NA){
+
+  core$pattern <- NULL
+  if(!is.null(core$gates$dilution)){
+    return(.bt_R2_dilution_pattern_log_mass(core, flags, total))
+  }
+  log(.bt_R2_pattern_mass(core, flags, total))
+}
+
+# The core 'core' conditioned on the pattern ('flags', 'total'), with the
+# probability of the pattern and its logarithm (a diluted core normalizes its
+# states in log space).
 .bt_R2_condition_core <- function(core, flags, total = NA){
 
   core$pattern <- NULL
-  core$pattern <- list(flags = flags, total = total, mass = .bt_R2_pattern_mass(core, flags, total))
+  core$pattern <- list(flags = flags, total = total, mass = .bt_R2_pattern_mass(core, flags, total),
+                       log_mass = .bt_R2_pattern_log_mass(core, flags, total))
   core
 }
 
@@ -1701,14 +1719,16 @@ is.prior.R2_budget <- function(x){
   conditioned <- .bt_R2_condition_core(core, flags, total)
   laws <- lapply(members, function(member){
     prior <- prior_list[[member]]
+    # (positive probabilities by their logarithm: a diluted pattern can
+    # underflow)
     if(is.prior.R2_budget(prior)){
-      on <- if(isFALSE(total)) 0 else .bt_R2_pattern_mass(core, flags, TRUE)
-      return(if(on > 0) .bt_R2_condition_core(prior, flags, total) else prior("spike", list(0)))
+      on <- !isFALSE(total) && is.finite(.bt_R2_pattern_log_mass(core, flags, TRUE))
+      return(if(on) .bt_R2_condition_core(prior, flags, total) else prior("spike", list(0)))
     }
     term <- prior$term
-    open <- if(term %in% names(flags)) as.numeric(flags[[term]]) else
-      .bt_R2_pattern_mass(core, c(flags, stats::setNames(TRUE, term)), total)
-    if(open <= 0){
+    open <- if(term %in% names(flags)) flags[[term]] else
+      is.finite(.bt_R2_pattern_log_mass(core, c(flags, stats::setNames(TRUE, term)), total))
+    if(!open){
       # a closed factor keeps its coded coefficients (a factor point)
       return(if(is.prior.factor(prior)) prior_factor("spike", list(0), contrast = prior$budget$contrast) else
         prior("spike", list(0)))
@@ -1751,8 +1771,8 @@ is.prior.R2_budget <- function(x){
       pattern <- grid[i, ]
       flags <- stats::setNames(pattern[!is.na(term_of)], term_of[!is.na(term_of)])
       total <- if(any(is.na(term_of))) pattern[is.na(term_of)][[1L]] else NA
-      mass <- .bt_R2_pattern_mass(core, flags, total)
-      if(!(mass > 0)){
+      log_mass <- .bt_R2_pattern_log_mass(core, flags, total)
+      if(!is.finite(log_mass)){
         next
       }
       values <- unlist(lapply(seq_along(labelled), function(j){
@@ -1762,8 +1782,8 @@ is.prior.R2_budget <- function(x){
       options[[length(options) + 1L]] <- list(
         family       = budget,
         prior        = NULL,
-        probability  = mass,
-        log_probability = log(mass),
+        probability  = .bt_R2_pattern_mass(core, flags, total),
+        log_probability = log_mass,
         values       = values,
         replace      = TRUE,
         replacements = .bt_R2_pattern_laws(prior_list, members, core, flags, total)
