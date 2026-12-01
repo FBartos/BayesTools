@@ -226,6 +226,15 @@
     )
   })
   names(contrasts_arg) <- contrast_names
+  # model.matrix() codes a logical predictor as a two-level factor with the
+  # session's contrasts option; it always gets the treatment coding (FALSE = 0,
+  # TRUE = 1, column 'flagTRUE')
+  response <- attr(attr(model_frame, "terms"), "response")
+  logical_names <- names(model_frame)[vapply(model_frame, is.logical, logical(1))]
+  if(isTRUE(response > 0L)){
+    logical_names <- setdiff(logical_names, names(model_frame)[[response]])
+  }
+  contrasts_arg[logical_names] <- rep(list("contr.treatment"), length(logical_names))
 
   model_matrix <- stats::model.matrix(
     model_frame,

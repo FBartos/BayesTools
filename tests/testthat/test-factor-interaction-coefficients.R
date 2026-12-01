@@ -840,11 +840,19 @@ test_that("interaction priors that depend on a mean-difference or orthonormal ba
       expect_null(conditionCall(condition))
     }
 
-    # the same refusal for an independent-coded t prior and the default factor prior
+    # the same refusal for an independent-coded t prior under R coding (the
+    # meaning of BayesTools 0.5.0) and the default factor prior; declared
+    # coding codes every factor of an independent term by level, so the term
+    # has no mean-difference or orthonormal factor
     expect_error(
-      on_hg(prior_factor("t", list(0, 1, 3), contrast = "independent")),
+      fit_formula(R_coded(~ h * g), h = treatment("normal", list(0, 1)), g = coded,
+        "h:g" = prior_factor("t", list(0, 1, 3), contrast = "independent")),
       message_for("h:g", "g", label), fixed = TRUE, class = "BayesTools_formula_transform_unavailable"
     )
+    level_coded <- on_hg(prior_factor("t", list(0, 1, 3), contrast = "independent"))
+    expect_identical(attr(level_coded$prior_list$mu_h__xXx__g, "factor_contrasts"),
+      c(h = "contr.independent", g = "contr.independent"))
+    expect_identical(sum(level_coded$formula_design$assign == 3L), 9L)
     expect_error(
       fit_formula(~ h * g, h = treatment("normal", list(0, 1)), g = coded,
         "__default_factor" = treatment("t", list(0, 1, 3))),
@@ -892,13 +900,12 @@ test_that("interaction priors that depend on a mean-difference or orthonormal ba
   indicator <- fit_formula(R_coded(~ g + g:h), g = coded, "g:h" = t_prior)
   expect_identical(attr(indicator$prior_list$mu_g__xXx__h, "factor_contrasts"),
     c(g = "contr.independent", h = "contr.independent"))
-  # declared coding keeps the mean-difference contrast of `g` in `g:h` (an
-  # interaction of several factors takes the contrast of a factor with a main
-  # effect), so the t prior is basis dependent there
-  condition <- expect_error(fit_formula(~ g + g:h, g = coded, "g:h" = t_prior),
-    class = "BayesTools_formula_transform_unavailable")
-  expect_identical(condition$reason, "basis_dependent_factor_prior")
-  expect_identical(condition$predictors, "g")
+  # declared coding codes both factors of the independent `g:h` by level,
+  # whatever the main effect of `g`, so the t prior has no coded factor
+  declared_indicator <- fit_formula(~ g + g:h, g = coded, "g:h" = t_prior)
+  expect_identical(attr(declared_indicator$prior_list$mu_g__xXx__h, "factor_contrasts"),
+    c(g = "contr.independent", h = "contr.independent"))
+  expect_identical(sum(declared_indicator$formula_design$assign == 2L), 9L)
   ordered_partner <- fit_formula(~ h * o, h = treatment("normal", list(0, 1)),
     o = prior_ordered(prior("point", list(0)), allocation = c(.2, .8)),
     "h:o" = treatment("t", list(0, 1, 3)))

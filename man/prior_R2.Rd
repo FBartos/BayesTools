@@ -219,7 +219,10 @@ region hypothesis \code{"<name>\{total\} > 0"}); the atom at one of a share
 \code{"<name>[share: x] >= 1"}.
 Bridge sampling of a gated or spiked budget is unavailable (the
 fit is itself the model average) and stops with
-\code{BayesTools_R2_gated_unavailable}.
+\code{BayesTools_R2_gated_unavailable}. Budgets are unavailable for a
+formula without an intercept under R coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}), whose
+level cells absorb the intercept; the default declared coding keeps the
+structural zero intercept.
 }
 \section{Conditions}{
 

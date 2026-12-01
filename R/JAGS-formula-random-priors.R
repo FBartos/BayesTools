@@ -201,9 +201,13 @@
 }
 
 # The per-term exceptions of declared coding: a factor is coded by level
-# indicators in a term whose prior declares independent coding when the
-# factor's shared contrast is not independent. 'codes' gives the shape (the
-# terms "factors" attribute); 'data' carries the resolved contrasts.
+# indicators in every term whose prior declares independent coding (also an
+# interaction of several factors, whatever the other terms of the formula)
+# when the factor's shared contrast is not independent. A regularized
+# interaction keeps its own contrast resolution: it counts only where it
+# declares the factor's contrast (.bt_factor_contrast_terms()). 'codes' gives
+# the shape (the terms "factors" attribute); 'data' carries the resolved
+# contrasts.
 .bt_declared_independent_cells <- function(codes, data, predictors_type,
                                            model_terms, model_terms_type,
                                            prior_list){
@@ -215,13 +219,21 @@
     if(is.character(shared) && identical(shared[[1L]], "contr.independent")){
       next
     }
-    factor_terms <- .bt_factor_contrast_terms(
-      factor_name       = factor_name,
-      has_direct        = factor_name %in% names(prior_list),
-      model_terms       = model_terms,
-      model_terms_type  = model_terms_type,
-      factor_predictors = factor_predictors
-    )
+    contrast_terms <- function(has_direct){
+      .bt_factor_contrast_terms(
+        factor_name       = factor_name,
+        has_direct        = has_direct,
+        model_terms       = model_terms,
+        model_terms_type  = model_terms_type,
+        factor_predictors = factor_predictors
+      )
+    }
+    declaring <- contrast_terms(factor_name %in% names(prior_list))
+    factor_terms <- contrast_terms(FALSE)
+    regularized <- vapply(factor_terms, function(term){
+      !is.null(prior_list[[term]]) && .bt_regularized_interaction(prior_list[[term]])
+    }, logical(1))
+    factor_terms <- factor_terms[!regularized | factor_terms %in% declaring]
     contrasts <- .bt_factor_term_contrasts(
       factor_name  = factor_name,
       factor_terms = factor_terms,

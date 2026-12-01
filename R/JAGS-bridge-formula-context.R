@@ -95,6 +95,12 @@
   ), error = function(e){
     e
   })
+  # an explicit coding attribute that disagrees with the fitted coding keeps
+  # its class and reason
+  if(inherits(rebuilt_context, "BayesTools_formula_transform_unavailable") &&
+     identical(rebuilt_context$reason, "coding_mismatch")){
+    stop(rebuilt_context)
+  }
   if(inherits(rebuilt_context, "error")){
     .bt_JAGS_bridge_stop_formula_mismatch(
       paste0("formula inputs could not be rebuilt: ", conditionMessage(rebuilt_context))
@@ -186,7 +192,8 @@
     # notice the user saw when it was first compiled
     fitted_design <- attr(fit, "formula_design", exact = TRUE)[[parameter]]
     formula <- formula_list[[parameter]]
-    if(inherits(fitted_design, "BayesTools_formula_design") && inherits(formula, "formula")){
+    if(inherits(fitted_design, "BayesTools_formula_design") &&
+       inherits(formula, c("formula", "BayesTools_random_effects"))){
       formula <- .bt_formula_with_fitted_coding(formula, fitted_design, "JAGS_bridgesampling()")
     }
     formula_output[[parameter]] <- .bt_without_formula_notice(JAGS_formula(
@@ -484,7 +491,12 @@
   if(!identical(isTRUE(fitted$log_intercept), isTRUE(rebuilt$log_intercept))){
     mismatches <- c(mismatches, paste0("log-intercept metadata differ for parameter '", parameter, "'"))
   }
-  if(!identical(.bt_formula_design_coding(fitted), .bt_formula_design_coding(rebuilt)) ||
+  # the effective codes of the factors and logicals decide the design; the
+  # modes are compared when both designs record one (a design saved by
+  # BayesTools 0.5.0 or earlier has none)
+  fitted_coding <- .bt_formula_design_coding(fitted)
+  rebuilt_coding <- .bt_formula_design_coding(rebuilt)
+  if((!"legacy" %in% c(fitted_coding, rebuilt_coding) && !identical(fitted_coding, rebuilt_coding)) ||
      !identical(.bt_formula_design_coded_codes(fitted), .bt_formula_design_coded_codes(rebuilt))){
     mismatches <- c(mismatches, paste0("coding of the fixed-effect terms differs for parameter '", parameter, "'"))
   }
@@ -543,11 +555,32 @@
   if(!is.null(random_mismatch)){
     mismatches <- c(mismatches, random_mismatch)
   }
-  if(!identical(fitted$formula_scale, rebuilt$formula_scale)){
+  if(!.bt_JAGS_bridge_formula_scale_equal(fitted$formula_scale, rebuilt$formula_scale)){
     mismatches <- c(mismatches, paste0("formula scaling metadata differ for parameter '", parameter, "'"))
   }
 
   mismatches
+}
+
+# Formula-scale metadata are equal when the effective codes of their unscaling
+# specifications (stored, or derived from the formula of one saved by
+# BayesTools 0.5.0 or earlier, which stores none) and the remaining metadata
+# are.
+.bt_JAGS_bridge_formula_scale_equal <- function(x, y){
+
+  x_spec <- attr(x, "unscale_design", exact = TRUE)
+  y_spec <- attr(y, "unscale_design", exact = TRUE)
+  if(is.list(x_spec) && is.list(y_spec)){
+    if(!identical(.bt_formula_design_coded_codes(x_spec), .bt_formula_design_coded_codes(y_spec))){
+      return(FALSE)
+    }
+    x_spec$factor_codes <- NULL
+    y_spec$factor_codes <- NULL
+    attr(x, "unscale_design") <- x_spec
+    attr(y, "unscale_design") <- y_spec
+  }
+
+  identical(x, y)
 }
 
 .bt_JAGS_bridge_formula_prior_metadata_equal <- function(x, y){

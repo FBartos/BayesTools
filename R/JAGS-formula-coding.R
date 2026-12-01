@@ -17,18 +17,66 @@
 # - R: the codes of stats::model.matrix() for the written formula, including
 #   level indicators for a factor whose lower-order term is missing and for
 #   the first coded variable of a no-intercept formula.
+# - legacy (internal; users cannot set it): the coding of designs saved by
+#   BayesTools 0.5.0 or earlier, R's codes of the formula after the intercept
+#   is added back. Formulas recompiled for such a fit use it, and the design
+#   they give stores no mode or codes, as the saved one.
 
 .bt_formula_coding_modes <- c("declared", "R")
+
+# The internal coding mode of a formula recompiled for a design saved by
+# BayesTools 0.5.0 or earlier. 'supplied' is the mode of an explicit coding
+# attribute of the recompiled formula, which must give the stored codes
+# (checked by JAGS_formula()); 'context' and 'parameter' name the caller and
+# the formula parameter in that refusal.
+.bt_formula_legacy_coding <- function(supplied = NULL, context = NULL, parameter = NULL){
+
+  structure("legacy", class = "BayesTools_legacy_coding",
+    supplied = supplied, context = context, parameter = parameter)
+}
+
+# The coding attribute of a formula or of a random_effects_formula() object
+# (whose formula can carry it as well; the two must agree).
+.bt_formula_coding_attribute <- function(formula){
+
+  coding <- attr(formula, "coding", exact = TRUE)
+  if(inherits(formula, "BayesTools_random_effects")){
+    nested <- attr(formula$formula, "coding", exact = TRUE)
+    if(is.null(coding)){
+      coding <- nested
+    }else if(!is.null(nested) && !identical(coding, nested)){
+      stop(
+        "The 'coding' attribute of the random_effects_formula() object differs ",
+        "from that of its formula; set one coding.",
+        call. = FALSE
+      )
+    }
+  }
+
+  coding
+}
+
+# Sets the coding attribute of a formula or of a random_effects_formula()
+# object (and of its formula).
+.bt_formula_set_coding <- function(formula, coding){
+
+  if(inherits(formula, "BayesTools_random_effects")){
+    attr(formula[["formula"]], "coding") <- coding
+  }
+  attr(formula, "coding") <- coding
+
+  formula
+}
 
 # The coding mode of a formula (or of a random_effects_formula() object).
 .bt_formula_coding_mode <- function(formula){
 
-  coding <- attr(formula, "coding", exact = TRUE)
-  if(is.null(coding) && inherits(formula, "BayesTools_random_effects")){
-    coding <- attr(formula$formula, "coding", exact = TRUE)
-  }
+  coding <- .bt_formula_coding_attribute(formula)
   if(is.null(coding)){
     return("declared")
+  }
+  if(inherits(coding, "BayesTools_legacy_coding")){
+    return("legacy")
   }
   if(!is.character(coding) || length(coding) != 1L || is.na(coding) ||
      !coding %in% .bt_formula_coding_modes){
@@ -151,63 +199,112 @@
   codes
 }
 
-# The coding mode of a formula design. A design saved by BayesTools 0.5.0 or
-# earlier has no mode: it was built with R's rule for lower-order terms and
-# the declared rule for the intercept. Without a factor coded by level
-# indicators it is a declared design; otherwise it reproduces R's coding of a
-# formula with an intercept. (Such a design does not record whether the
-# written formula had no intercept; its stored codes reproduce it either way.)
+# The coding mode of a formula design: "declared", "R", or "legacy" for a
+# design saved by BayesTools 0.5.0 or earlier (or rebuilt for one), which
+# stores no mode: R's codes of its formula with the intercept added back.
 .bt_formula_design_coding <- function(design){
 
   coding <- design$coding
-  if(!is.null(coding)){
-    return(coding)
+  if(is.null(coding)){
+    return("legacy")
   }
-  if(any(.bt_formula_design_coded_codes(design) == 2L)){
-    "R"
-  }else{
-    "declared"
-  }
+
+  coding
 }
 
 # The stored codes of the variables that a design codes like factors (factor
 # and unstandardized logical predictors); the codes of numeric variables do
 # not affect the design (R's codes, which designs saved by BayesTools 0.5.0 or
-# earlier store, may mark them 2).
+# earlier store, may mark them 2). 'design' is a formula design or the
+# unscaling specification of one.
 .bt_formula_design_coded_codes <- function(design){
 
   codes <- .bt_formula_design_factor_codes(design)
   if(!is.matrix(codes) || length(codes) == 0L){
     return(matrix(integer(), 0L, 0L))
   }
-  predictor_types <- design$predictor_types
-  coded <- rownames(codes)[vapply(rownames(codes), function(variable){
-    identical(unname(predictor_types[variable]), "factor") ||
-      is.logical(design$model_frame[[variable]])
-  }, logical(1))]
+  coded <- if(!is.null(design$predictor_types)){
+    rownames(codes)[vapply(rownames(codes), function(variable){
+      identical(unname(design$predictor_types[variable]), "factor") ||
+        is.logical(design$model_frame[[variable]])
+    }, logical(1))]
+  }else{
+    c(names(design$factor_levels),
+      names(design$continuous_logical)[design$continuous_logical])
+  }
 
-  codes[coded, , drop = FALSE]
+  codes[intersect(rownames(codes), coded), , drop = FALSE]
 }
 
 # A formula recompiled for an existing fit takes the fitted coding mode; an
-# explicit attribute that disagrees with it is refused.
+# explicit attribute that disagrees with it is refused. For a design saved by
+# BayesTools 0.5.0 or earlier, the formula takes the internal legacy mode,
+# which rebuilds the stored design; an explicit attribute is accepted when it
+# gives the stored codes (checked by JAGS_formula()).
 .bt_formula_with_fitted_coding <- function(formula, design, context){
 
   fitted_coding <- .bt_formula_design_coding(design)
-  supplied <- attr(formula, "coding", exact = TRUE)
-  if(!is.null(supplied) && !identical(.bt_formula_coding_mode(formula), fitted_coding)){
-    .bt_formula_transform_stop(
+  supplied <- .bt_formula_coding_attribute(formula)
+  supplied_mode <- if(!is.null(supplied)) .bt_formula_coding_mode(formula)
+  if(identical(supplied_mode, "legacy")){
+    supplied_mode <- NULL
+  }
+  if(identical(fitted_coding, "legacy")){
+    return(.bt_formula_set_coding(formula, .bt_formula_legacy_coding(
+      supplied = supplied_mode, context = context, parameter = design$parameter
+    )))
+  }
+  if(!is.null(supplied_mode) && !identical(supplied_mode, fitted_coding)){
+    .bt_formula_coding_mismatch_stop(
       paste0(
-        context, ": the formula has attr(formula, \"coding\") = \"", supplied,
+        context, ": the formula has attr(formula, \"coding\") = \"", supplied_mode,
         "\", but the fitted formula for '", design$parameter, "' uses the \"",
         fitted_coding, "\" coding."
       ),
-      reason = "coding_mismatch", parameter = design$parameter
+      parameter = design$parameter
     )
   }
-  attr(formula, "coding") <- fitted_coding
 
-  formula
+  .bt_formula_set_coding(formula, fitted_coding)
+}
+
+.bt_formula_coding_mismatch_stop <- function(message, parameter){
+
+  .bt_formula_transform_stop(
+    paste0(message, " Remove the attribute to rebuild the fitted coding."),
+    reason = "coding_mismatch", parameter = parameter
+  )
+}
+
+# The declared codes of a formula: every variable by its contrast, except the
+# factors of a term whose prior declares independent coding (factors whose
+# shared contrast in 'data' is independent keep R's codes 'structural_codes',
+# which give the same columns with R's names).
+.bt_formula_declared_factor_codes <- function(structural_codes, data,
+                                              predictors_type, model_terms,
+                                              model_terms_type, prior_list){
+
+  if(!is.matrix(structural_codes) || length(structural_codes) == 0L){
+    return(structural_codes)
+  }
+  independent_factors <- names(predictors_type)[vapply(names(predictors_type), function(predictor){
+    contrast <- attr(data[[predictor]], "contrasts", exact = TRUE)
+    predictors_type[[predictor]] == "factor" &&
+      is.character(contrast) && identical(contrast[[1L]], "contr.independent")
+  }, logical(1))]
+
+  .bt_formula_declared_codes(
+    structural_codes,
+    keep        = independent_factors,
+    independent = .bt_declared_independent_cells(
+      codes            = structural_codes,
+      data             = data,
+      predictors_type  = predictors_type,
+      model_terms      = model_terms,
+      model_terms_type = model_terms_type,
+      prior_list       = prior_list
+    )
+  )
 }
 
 # Whether a prior is a point mass at zero in every component.

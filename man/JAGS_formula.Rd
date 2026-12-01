@@ -31,10 +31,12 @@ In that case, the intercept prior must have strictly positive support.}
 created with the formula}
 
 \item{data}{data.frame containing predictors included in the formula. A
-logical predictor is coded as a two-level indicator; an interaction of a
-logical predictor with a factor in which \code{model.matrix()} would code it
-by indicators (e.g., \code{flag:g} without \code{g}) is unavailable in a
-fixed formula with R coding and in a random-effect term,
+logical predictor is coded by its \code{TRUE} indicator (\code{FALSE} = 0,
+\code{TRUE} = 1, whatever \code{options(contrasts)}); a term in which
+\code{model.matrix()} would code it by one indicator per level (e.g.,
+\code{flag:g} without \code{g}, \code{flag:x} without \code{x}, or
+\code{~ 0 + flag} with R coding) is unavailable, in a fixed formula of
+either coding and in a random-effect term alike,
 unless \code{formula_scale} standardizes the predictor, which makes it
 numeric. Otherwise convert the predictor to a factor or to numeric 0/1.}
 
@@ -165,12 +167,15 @@ zero, and under mean-difference or orthonormal contrasts the average
 slope is zero. Likewise, \code{~ 0 + group} is \code{~ group} with a
 structural zero intercept. All terms of a factor share one contrast,
 and their priors must agree on it; the one exception is a term whose
-prior declares \code{prior_factor(contrast = "independent")}, which has
-one coefficient per level of its factor (e.g., one slope per level of
-\code{g} in \code{g:x}) whether or not its lower-order terms are in the
-formula. (An interaction of several factors takes the contrasts of
-factors that have a main effect, whatever the class of its prior.) A
-logical predictor is coded by its \code{TRUE} column in every term.}
+prior declares \code{prior_factor(contrast = "independent")}, which
+codes every factor of the term by level indicators (e.g., one slope per
+level of \code{g} in \code{g:x}, one coefficient per cell of \code{g}
+and \code{h} in \code{g:h}) whatever the other terms of the formula, so
+\code{~ g:h}, \code{~ g + g:h}, and \code{~ g * h} give the same
+\code{g:h} columns. Other priors on an interaction of several factors
+take the contrasts of factors that have their own declaration (a main
+effect, or a term in which the factor is the only one), whatever their
+class.}
 \item{\code{"R"} (\code{attr(formula, "coding") <- "R"})}{The design is
 the one \code{stats::model.matrix()} builds for the written formula
 with the factors' contrasts, including its level-indicator coding of a
@@ -182,7 +187,9 @@ its distribution to each level coefficient and the term records the
 independent coding for that factor, while mean-difference,
 orthonormal, and ordered priors are unavailable (a mean-difference or
 orthonormal point mass at zero is accepted). For a formula with an
-intercept, this is the coding of BayesTools 0.5.0.}
+intercept, this is the coding of BayesTools 0.5.0. Without an
+intercept, the level cells absorb the intercept, and R-squared budget
+priors (\code{\link[=prior_R2]{prior_R2()}}) are unavailable.}
 }
 A term gets one coefficient per level of a factor with an independent
 prior on that term, or with R coding of a formula that omits the term's
@@ -192,6 +199,14 @@ factor (the intercept, for a main effect) fixes the reference level's
 coefficient at zero; \code{JAGS_formula()} and \code{JAGS_fit()} then
 signal one message per formula listing those terms (see Conditions), unless
 the term's prior is a point mass at zero.
+
+A formula recompiled for an existing fit (by \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}, or by
+\code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}} for draws that carry its design) takes the fitted
+coding. The designs of fits saved by BayesTools 0.5.0 or earlier, which
+record no coding, are rebuilt with the coding of that version (R's coding
+of the formula with its intercept added), so they need no refit. An
+explicit \code{"coding"} attribute of a recompiled formula must give the
+fitted coding (see Conditions).
 
 Limitations:
 \itemize{
@@ -271,9 +286,17 @@ of a \code{cs()}, \code{hcs()}, \code{ar1()}, or \code{har()} block is coded
 by one indicator per level and may have a single level.
 \item \code{"logical_factor_interaction"}: a logical predictor in an
 interaction with a factor that \code{model.matrix()} would code by
-indicators, in a fixed formula with R coding or a random-effect term
+indicators, in a fixed formula (either coding) or a random-effect term
 (see the \code{data} argument; the fields \code{predictors} and
 \code{terms} name them).
+\item \code{"logical_indicator_coding"}: a logical predictor in another
+fixed-effect term that \code{model.matrix()} would code by indicators
+(\code{flag:x} without \code{x}, \code{flag:flag2} without
+\code{flag2}, or \code{~ 0 + flag} with R coding; the fields
+\code{predictors} and \code{terms} name them).
+\item \code{"coding_mismatch"}: a formula recompiled for an existing fit
+whose \code{"coding"} attribute does not give the fitted coding (the
+field \code{parameter} names the formula parameter).
 \item \code{"unsupported_random_factor_contrast"}: a factor used only in a
 random-effect block that carries a contrasts matrix or an unsupported
 contrast name (the field \code{predictor} names it; set the coding with
@@ -282,7 +305,8 @@ contrast name (the field \code{predictor} names it; set the coding with
 mean-difference or orthonormal prior (other than a point mass at zero)
 on a term that R codes by level indicators, because the formula omits
 a lower-order term or the intercept (see Details; the fields
-\code{terms} and \code{predictors} name the term and the factors).
+\code{terms} and \code{predictors} name the term and the factors; the
+condition also has class \code{simpleError}, as in BayesTools 0.5.0).
 An ordered prior on such a term, and in either coding on a term with an
 omitted lower-order term, is refused with class
 \code{BayesTools_ordered_unavailable}.

@@ -582,12 +582,21 @@ grid, prediction, marginal means, selected-term replay, bridge sampling,
 unscaling, R-squared dimensions) is built by `.bt_fixed_model_matrix()` from
 those codes, and every consumer reads a term's coding from the codes or the
 term's `factor_contrasts` (`contr.independent` for indicator coding), never
-from the formula's structure. Designs saved by 0.5.0 or earlier have no
-codes: their terms' `factors` attribute (R's rule for lower-order terms, the
-intercept added) is the code, and their mode is R when it codes a factor by
-indicators, else declared; recompiling a formula for an existing fit (bridge
-sampling) takes the fitted mode, and an explicit mismatching attribute stops
-with `BayesTools_formula_transform_unavailable` (`coding_mismatch`).
+from the formula's structure. `.bt_model_matrix()` gives every logical column
+the treatment coding (`FALSE` = 0, `TRUE` = 1) whatever `options(contrasts)`.
+Designs saved by 0.5.0 or earlier have no mode or codes: their terms'
+`factors` attribute (R's rule for lower-order terms, the intercept added) is
+the code. Recompiling a formula for an existing fit (bridge sampling,
+`JAGS_formula_draws()` on draws carrying the parameter's design) takes the
+fitted mode (`.bt_formula_with_fitted_coding()`, also for
+`random_effects_formula()` objects, which keep their input's attribute); for
+a 0.5.0 design that is the internal `legacy` mode (not settable by users),
+which rebuilds it with those codes and stores no mode or codes. An explicit
+attribute must give the fitted codes, otherwise it stops with
+`BayesTools_formula_transform_unavailable` (`coding_mismatch`), also through
+`JAGS_bridgesampling()`. The bridge comparison compares the effective codes
+of factors and logicals (and modes only when both designs record one), then
+the remaining scale metadata.
 
 Declared: a term's columns depend only on the term and its factors' codings
 (row-wise products of contrast columns); an omitted intercept or lower-order
@@ -596,14 +605,23 @@ share one contrast; the priors that declare it are those of its main effect
 and of the terms in which it is the only factor, or of all its terms when it
 has no main effect (an interaction of several factors otherwise takes its
 factors' contrasts whatever its prior class). They must agree (the
-conflicting-contrast error names the remedies), except that a declaring term
-whose prior is independent has one coefficient per level of the factor (code
-2), whether or not its lower-order terms are present; if all are independent
-the factor is independent. Logical predictors are one `TRUE` column in every
-term. A treatment-coded term whose term without the factor is absent (the
-intercept, for a main effect) signals one `BayesTools_formula_reference_zero`
-message per `JAGS_formula()` call, except for zero point priors; internal
-recompilation for an existing fit muffles it (`.bt_without_formula_notice()`).
+conflicting-contrast error names the remedies), except that a term whose prior
+is independent codes every factor of the term by level indicators (code 2),
+in every formula (`~ g:h`, `~ g + g:h`, and `~ g * h` give the same `g:h`
+columns); if all of a factor's terms are independent the factor is
+independent. A regularized interaction keeps its own contrast resolution. A
+treatment-coded term whose term without the factor is absent (the intercept,
+for a main effect, when its prior is exactly the structural zero) signals one
+`BayesTools_formula_reference_zero` message per `JAGS_formula()` call, except
+for zero point priors; internal recompilation for an existing fit muffles it
+(`.bt_without_formula_notice()`).
+
+Logical predictors keep their 0.5.0 outcomes in both modes: a formula whose R
+codes with the intercept added (and, in R mode, of the written formula) code
+an unstandardized logical by indicators is refused, as
+`logical_factor_interaction` in a term with a factor and as
+`logical_indicator_coding` otherwise (`flag:x` without `x`, R-mode
+`~ 0 + flag`).
 
 R: the codes of `stats::model.matrix()` for the written formula, including
 indicators for a factor whose lower-order term is missing and for the first
@@ -611,12 +629,21 @@ coded variable of a no-intercept formula (the structural zero intercept is
 kept). Where R codes a factor by indicators, a treatment prior keeps its
 distribution on the level coefficients and the term records
 `contr.independent` for that factor; mean-difference, orthonormal, and
-ordered priors are refused (`.bt_validate_indicator_coded_factor_priors()`),
+ordered priors are refused (`.bt_validate_indicator_coded_factor_priors()`,
+`indicator_coded_factor_prior`, keeping the released `simpleError` class),
 except a mean-difference or orthonormal point mass at zero. Indicator-coded
 terms do not take part in the contrast agreement; when no term codes the
 factor by its contrast they agree among themselves. With an intercept this is
-the 0.5.0 behavior. Ordered priors keep their 0.5.0 outcome in declared
-coding too: they are refused on a term with an omitted lower-order term.
+the 0.5.0 behavior. Without an intercept the level cells absorb it, so
+R-squared budgets are refused (`BayesTools_R2_unavailable`). Ordered priors
+keep their 0.5.0 outcome in declared coding too: they are refused on a term
+with an omitted lower-order term.
+
+Marginal means without formula state rebuild the design from the terms'
+contrast metadata; a factor term whose coefficient columns that design does
+not give (a factor coded differently by its terms) is evaluated from its
+stored per-term `factor_design`, and refuses with `BayesTools_refit_required`
+without it.
 
 An interaction of two or more factors in which a factor is coded by a
 mean-difference or orthonormal contrast takes only a prior that does not
@@ -636,7 +663,8 @@ ordered prior also carries `BayesTools_ordered_unavailable`), reason
 three or more levels the changes of basis are rotations and, among priors with
 independent coordinates, only the normal is invariant under every rotation, so
 any other prior would define a different level-effect prior for each basis. A
-term whose coded factor is indicator-coded, and terms without a
+term whose coded factor is indicator-coded (in declared coding, every term
+whose prior is independent), and terms without a
 mean-difference or orthonormal factor, are not affected. Heavier tails that keep
 exchangeability come from the mean-difference or orthonormal `mt` and `mcauchy`
 priors.
@@ -658,7 +686,8 @@ a single level in the data, which has no contrasts to code
 (`single_level_factor`, raised before base R's contrasts error; structured
 `cs`/`hcs`/`ar1`/`har` indexes may have one level), a logical predictor that
 `model.matrix()` would code by indicators in a factor interaction, fixed
-with R coding or random (`logical_factor_interaction`), a random-only factor with a contrasts
+or random (`logical_factor_interaction`), or in another fixed term
+(`logical_indicator_coding`, above), a random-only factor with a contrasts
 matrix or an unsupported contrast name (`unsupported_random_factor_contrast`),
 an interaction prior that depends on the basis of a mean-difference or
 orthonormal factor (`basis_dependent_factor_prior`, above), and a homogeneous

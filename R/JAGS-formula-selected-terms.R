@@ -60,7 +60,7 @@
   if(!is.null(predvars)){
     attr(selected, "predvars") <- as.call(c(list(as.name("list")), as.list(predvars)[needed + 1L]))
   }
-  attr(selected, "factors") <- fitted_codes[needed, matched, drop = FALSE]
+  attr(selected, "factors") <- fitted_factors[needed, matched, drop = FALSE]
   attr(selected, "term.labels") <- fitted_labels[matched]
   attr(selected, "order") <- attr(fitted, "order", exact = TRUE)[matched]
   attr(selected, "intercept") <- 1L
@@ -69,5 +69,6 @@
   data_classes <- attr(fitted, "dataClasses")
   if(!is.null(data_classes)) attr(selected, "dataClasses") <- data_classes[needed]
   columns <- which(design$assign %in% c(0L, matched))
-  list(terms = selected, raw_column_names = design$raw_column_names[columns])
+  list(terms = selected, codes = fitted_codes[needed, matched, drop = FALSE],
+       raw_column_names = design$raw_column_names[columns])
 }
