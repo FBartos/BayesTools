@@ -1499,9 +1499,10 @@ random_block_unscale_reference <- function(rhs, grid, m, s, contrasts = list()){
   A
 }
 
-random_block_scale_fit <- function(formula, data, prior_random, extra = NULL, tau = NULL){
+random_block_scale_fit <- function(formula, data, prior_random, extra = NULL, tau = NULL,
+                                   compile = JAGS_formula){
 
-  formula_result <- JAGS_formula(
+  formula_result <- compile(
     formula, "mu", data,
     prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
     formula_scale = list(x = TRUE),
@@ -2556,7 +2557,8 @@ test_that("shared random-effect SD leaves keep one coordinate per design column 
   # the `flagFALSE:x` column on `1 - flag` has no column: the block has no
   # original-scale representation. Its fallback pairs the false indicator with
   # the true indicator, so original-scale values are unavailable.
-  setup <- random_block_scale_fit(coded_as_050(~ 1 + x + diag(0 + flag + flag:x | id)), df, block, tau = c(0.5, 0.8))
+  setup <- random_block_scale_fit(~ 1 + x + diag(0 + flag + flag:x | id), df, block, tau = c(0.5, 0.8),
+    compile = JAGS_formula_as_050)
   term <- setup$formula_result$formula_design$random_effects[[1L]]
   expect_identical(term$raw_column_names, c("flagTRUE", "flagFALSE:x", "flagTRUE:x"))
   refusal <- expect_error(
@@ -3663,7 +3665,8 @@ test_that("a scaled random block with a linearly dependent design keeps the fit 
 # Compiler-owned synthetic fixtures: no live fitting is needed to exercise the
 # persisted block map and all public original-scale consumers.
 random_block_fallback_fixture <- function(rhs, contrasts = c(f = "meandif", g = "meandif"),
-                                           data = NULL, scaled = c("x", "z"), coded = identity){
+                                           data = NULL, scaled = c("x", "z"), coded = identity,
+                                           compile = JAGS_formula){
 
   if(is.null(data)){
     set.seed(5)
@@ -3681,7 +3684,7 @@ random_block_fallback_fixture <- function(rhs, contrasts = c(f = "meandif", g = 
   used <- all.vars(formula)
   contrasts <- contrasts[names(contrasts) %in% used]
   scaled <- intersect(scaled, used)
-  compiled <- JAGS_formula(
+  compiled <- compile(
     formula, "mu", data, list(intercept = prior("normal", list(0, 1))),
     formula_scale = stats::setNames(rep(list(TRUE), length(scaled)), scaled),
     prior_random = prior_random(id = random_block(
@@ -3821,18 +3824,20 @@ test_that("fallback refusal respects exact zeros, tiny means, rank and range", {
   zero$x <- rep(c(-1, 1), nrow(zero) / 2L)
   for(rhs in c("1 + f + f:x + g:z", "0 + flag + flag:x + g:z")){
     # R coding of the block; without an intercept, the codes of BayesTools 0.5.0
-    coded <- if(startsWith(rhs, "0")) coded_as_050 else R_coded
-    setup <- random_block_fallback_fixture(rhs, data = zero, coded = coded)
+    as_050 <- startsWith(rhs, "0")
+    coded <- if(as_050) identity else R_coded
+    compile <- if(as_050) JAGS_formula_as_050 else JAGS_formula
+    setup <- random_block_fallback_fixture(rhs, data = zero, coded = coded, compile = compile)
     expect_true(all(is.finite(transform_scale_samples(setup$fit))))
     tiny <- zero
     tiny$x <- tiny$x + 1e-13
-    setup <- random_block_fallback_fixture(rhs, data = tiny, coded = coded)
+    setup <- random_block_fallback_fixture(rhs, data = tiny, coded = coded, compile = compile)
     expect_true(mean(tiny$x) != 0)
     refusal <- expect_error(transform_scale_samples(setup$fit),
       class = "BayesTools_formula_transform_unavailable")
     expect_identical(refusal$reason, "original_scale_not_representable")
   }
-  setup <- random_block_fallback_fixture("0 + flag + flag:x", coded = coded_as_050)
+  setup <- random_block_fallback_fixture("0 + flag + flag:x", compile = JAGS_formula_as_050)
   refusal <- expect_error(transform_scale_samples(setup$fit),
     class = "BayesTools_formula_transform_unavailable")
   expect_identical(refusal$reason, "original_scale_not_representable")

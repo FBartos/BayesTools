@@ -258,15 +258,17 @@
 
 # Compiles one random-effect block. A random-coefficient block takes the
 # coding mode of the formula it is written in ('coding'); 'fitted_codes' are
-# the stored codes of the block when BayesTools recompiles a formula for an
-# existing fit (.bt_formula_with_fitted_coding()).
+# the stored codes of the block and 'logical_contrasts' the contrasts its
+# stored design recorded for its logical predictors (see .bt_model_matrix()),
+# when BayesTools rebuilds a stored design (.bt_formula_rebuild_state()).
 .JAGS_random_effect_formula <- function(formula, parameter, data,
                                         prior_random = NULL,
                                         sd_binding_context = NULL,
                                         group_data = data,
                                         compile_mode = c("sampled", "marginalized"),
                                         coding = "declared",
-                                        fitted_codes = NULL){
+                                        fitted_codes = NULL,
+                                        logical_contrasts = NULL){
 
   if(is.null(prior_random)){
     stop("Formula random effects require 'prior_random'.", call. = FALSE)
@@ -489,7 +491,8 @@
     data,
     codes = block_codes,
     structure = random_structure,
-    block_name = random_term$block_name
+    block_name = random_term$block_name,
+    logical_contrasts = logical_contrasts
   )
   model_frame <- random_design$model_frame
   model_matrix <- random_design$model_matrix

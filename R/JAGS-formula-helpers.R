@@ -1237,9 +1237,10 @@
     if(is.prior.ordered(this_prior)){
       .bt_ordered_stop(message, "BayesTools_ordered_unavailable")
     }
+    # BayesTools 0.5.0 raised this refusal as a simpleError; the class stays
     .bt_formula_transform_stop(
       message, reason = "indicator_coded_factor_prior",
-      terms = model_term, predictors = indicator_factors
+      terms = model_term, predictors = indicator_factors, .class = "simpleError"
     )
   }
 

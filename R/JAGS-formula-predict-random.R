@@ -1182,7 +1182,8 @@
   )
 
   # the stored codes of a random-coefficient block (read as R's codes of the
-  # block formula with its intercept for a block saved without them)
+  # block formula with its intercept for a block saved without them); the
+  # logical predictors keep the contrasts the fitted block recorded
   random_design <- .bt_random_effect_design_matrix(
     random_term$term_formula,
     prediction_data,
@@ -1191,7 +1192,8 @@
     },
     structure = random_structure,
     car_time_values = if(identical(random_structure, "car")) random_term$car$time_values else NULL,
-    block_name = random_term$block_name
+    block_name = random_term$block_name,
+    logical_contrasts = random_term$contrasts
   )
   model_matrix <- random_design$model_matrix
   attr(model_matrix, "contrasts") <- random_term$contrasts

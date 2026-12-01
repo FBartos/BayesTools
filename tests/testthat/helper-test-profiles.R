@@ -66,6 +66,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-R2-bridge",
     "JAGS-R2-catalog",
     "priors-R2-gates",
+    "priors-R2-dilution",
     "JAGS-R2-ownership",
     "JAGS-R2-summary-sources",
     "JAGS-R2-diagnostic-sources",
@@ -227,6 +228,7 @@ bayestools_test_profile_contexts <- list(
     "certification-predictions",
     "certification-regularized-priors",
     "certification-R2-budget-priors",
+    "certification-R2-dilution",
     "certification-savage-dickey-ordinates",
     "certification-scaled-priors",
     "certification-simplex-priors"

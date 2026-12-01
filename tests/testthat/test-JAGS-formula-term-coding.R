@@ -81,6 +81,18 @@ skip_if_not_test_profile("unit")
     "factor_cell_names")]
 }
 
+# A prior-draw fit of a compiled formula (coefficients drawn from the priors).
+.tc_prior_fit <- function(compiled, n = 24L){
+
+  values <- .generate_prior_sample_matrix(compiled$prior_list, n, seed = 91)
+  fit <- structure(list(mcmc = coda::mcmc.list(coda::mcmc(values)), sample = n,
+    monitor = colnames(values)), class = "BayesTools_fit")
+  attr(fit, "prior_list") <- compiled$prior_list
+  attr(fit, "formula_design") <- list(mu = compiled$formula_design)
+  attr(fit, "formula_scale") <- list(mu = compiled$formula_scale)
+  list(fit = attach_test_parameter_map(fit), values = values)
+}
+
 .tc_reference_zero_message <- function(cases, terms){
 
   paste0(
@@ -327,10 +339,16 @@ test_that("R coding follows stats::model.matrix() for omitted terms and no inter
   expect_identical(condition$reason, "indicator_coded_factor_prior")
   expect_identical(condition$terms, "g")
   expect_identical(condition$predictors, "g")
+  # the refusal keeps the simpleError class of BayesTools 0.5.0
+  expect_s3_class(condition, c("BayesTools_formula_transform_unavailable", "simpleError",
+    "error", "condition"), exact = TRUE)
   condition <- expect_error(
     JAGS_formula(R_coded(~ g + g:x), "mu", data, list(intercept = normal, g = meandif, "g:x" = meandif)),
     class = "BayesTools_formula_transform_unavailable"
   )
+  expect_s3_class(condition, c("BayesTools_formula_transform_unavailable", "simpleError",
+    "error", "condition"), exact = TRUE)
+  expect_identical(condition$reason, "indicator_coded_factor_prior")
   expect_identical(conditionMessage(condition), paste0(
     "The 'meandif' prior of the factor term 'g:x' is unavailable: the formula has no term 'x', so ",
     "'g:x' codes 'g' by level indicators and has one coefficient per level instead of 'meandif' ",
@@ -405,6 +423,8 @@ test_that("declared treatment coding of an omitted term signals one classed mess
       "g:x" = prior_mixture(list(prior_factor("spike", list(0), contrast = "treatment"),
         prior_factor("point", list(0), contrast = "treatment"))))),
     list(~ 0 + g, list(intercept = normal, g = treatment)),
+    # an intercept point prior other than the structural zero (exactly 0)
+    list(~ 0 + g, list(intercept = prior("point", list(1e-10)), g = treatment)),
     list(R_coded(~ g + g:x), list(intercept = normal, g = treatment, "g:x" = treatment)),
     list(R_coded(~ 0 + g), list(g = treatment)),
     list(~ g + g:x, list(intercept = normal, g = treatment, "g:x" = .tc_prior("independent"))),
@@ -420,6 +440,261 @@ test_that("declared treatment coding of an omitted term signals one classed mess
   capture(.bt_without_formula_notice(JAGS_formula(~ g + g:x, "mu", data,
     list(intercept = normal, g = treatment, "g:x" = treatment))))
   expect_length(messages, 0L)
+
+  # the structural zero intercept is exactly 0, or 1 for a log(intercept)
+  # formula
+  capture(JAGS_formula(~ 0 + g, "mu", data, list(intercept = prior("point", list(0)), g = treatment)))
+  expect_length(messages, 1L)
+  log_formula <- ~ 0 + g
+  attr(log_formula, "log(intercept)") <- TRUE
+  capture(JAGS_formula(log_formula, "mu", data, list(intercept = prior("point", list(1)), g = treatment)))
+  expect_length(messages, 1L)
+  capture(JAGS_formula(log_formula, "mu", data, list(intercept = prior("point", list(1 + 1e-10)), g = treatment)))
+  expect_length(messages, 0L)
+})
+
+test_that("an independent prior codes every factor of its term by level, in every formula", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  independent <- .tc_prior("independent")
+  meandif <- .tc_prior("meandif")
+  formulas <- list(~ g:h, ~ g + g:h, ~ g * h)
+  priors_for <- function(formula, main, interaction = independent){
+    labels <- attr(stats::terms(formula), "term.labels")
+    c(list(intercept = normal, "g:h" = interaction), list(g = main, h = main)[intersect(c("g", "h"), labels)])
+  }
+  for(contrast in c("treatment", "meandif")){
+    main <- .tc_prior(contrast)
+    columns <- list()
+    for(formula in formulas){
+      info <- paste(contrast, deparse(formula))
+      messages <- 0L
+      compiled <- withCallingHandlers(
+        JAGS_formula(formula, "mu", data, priors_for(formula, main)),
+        BayesTools_formula_reference_zero = function(condition){
+          messages <<- messages + 1L
+          invokeRestart("muffleMessage")
+        }
+      )
+      # the notice does not recommend the independent prior already supplied
+      expect_identical(messages, 0L, info = info)
+      columns[[info]] <- .tc_term(compiled$formula_design, "g:h")
+      expect_identical(ncol(columns[[info]]), 9L, info = info)
+      expect_equal(unname(columns[[info]]), .tc_term_columns(data, c("g", "h"),
+        c(g = "independent", h = "independent")), tolerance = 0, info = info)
+      expect_identical(unname(attr(compiled$prior_list$mu_g__xXx__h, "factor_contrasts")),
+        rep("contr.independent", 2L), info = info)
+    }
+    # the same columns whatever the other terms (a factor all of whose terms
+    # are independent, here `h` of ~ g + g:h, keeps the column names of
+    # BayesTools 0.5.0)
+    expect_identical(unname(columns[[2L]]), unname(columns[[1L]]), info = contrast)
+    expect_identical(unname(columns[[3L]]), unname(columns[[1L]]), info = contrast)
+
+    # R coding keeps the meaning of BayesTools 0.5.0: 9, 9, and 4 columns
+    for(i in seq_along(formulas)){
+      R_design <- JAGS_formula(R_coded(formulas[[i]]), "mu", data,
+        priors_for(formulas[[i]], main))$formula_design
+      expect_identical(ncol(.tc_term(R_design, "g:h")), c(9L, 9L, 4L)[[i]],
+        info = paste(contrast, deparse(formulas[[i]])))
+    }
+  }
+
+  # a term coded by level through an independent prior has no
+  # mean-difference factor, so its prior need not be invariant to that basis;
+  # R coding codes it by the contrasts and refuses it, as BayesTools 0.5.0
+  t_priors <- list(intercept = normal, g = meandif, h = meandif,
+    "g:h" = prior_factor("t", list(location = 0, scale = 1, df = 3), contrast = "independent"))
+  accepted <- .tc_compile(~ g * h, t_priors, data)
+  expect_identical(ncol(.tc_term(accepted$formula_design, "g:h")), 9L)
+  expect_identical(accepted$prior_list$mu_g__xXx__h$distribution, "t")
+  refusal <- expect_error(JAGS_formula(R_coded(~ g * h), "mu", data, t_priors),
+    class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "basis_dependent_factor_prior")
+
+  # other priors on an interaction of factors with their own declarations
+  # take the factors' contrasts (the rule of BayesTools 0.5.0)
+  for(coding in c("declared", "R")){
+    formula <- ~ g * h
+    attr(formula, "coding") <- coding
+    compiled <- .tc_compile(formula, priors_for(~ g * h, meandif, .tc_prior("treatment")), data)
+    expect_identical(ncol(.tc_term(compiled$formula_design, "g:h")), 4L, info = coding)
+    expect_identical(unname(attr(compiled$prior_list$mu_g__xXx__h, "factor_contrasts")),
+      rep("contr.meandif", 2L), info = coding)
+  }
+})
+
+test_that("a term in which a factor is the only one declares its contrast, with or without the main effect", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  priors <- list(intercept = normal, x = normal, h = .tc_prior("treatment"),
+    "x:g" = .tc_prior("meandif"), "h:g" = .tc_prior("treatment"))
+  with_main <- c(priors, list(g = .tc_prior("meandif")))
+
+  # declared coding: `g:x` declares the mean-difference contrast of `g`, which
+  # the interaction `g:h` takes, as it does when the formula has the main
+  # effect `g`
+  declared <- .tc_compile(~ x + h + g:x + g:h, priors, data)
+  main <- .tc_compile(~ x + h + g + g:x + g:h, with_main, data)
+  for(compiled in list(declared, main)){
+    design <- compiled$formula_design
+    expect_identical(attr(compiled$prior_list$mu_x__xXx__g, "factor_contrasts"), c(g = "contr.meandif"))
+    expect_identical(attr(compiled$prior_list$mu_h__xXx__g, "factor_contrasts"),
+      c(h = "contr.treatment", g = "contr.meandif"))
+    expect_equal(unname(.tc_term(design, "x:g")), .tc_term_columns(data, c("x", "g"),
+      c(g = "meandif")), tolerance = 0)
+    expect_equal(unname(.tc_term(design, "h:g")), .tc_term_columns(data, c("h", "g"),
+      c(h = "treatment", g = "meandif")), tolerance = 0)
+  }
+  # an independent prior keeps its per-term coding
+  independent_priors <- priors
+  independent_priors[["h:g"]] <- .tc_prior("independent")
+  independent <- .tc_compile(~ x + h + g:x + g:h, independent_priors, data)
+  expect_identical(ncol(.tc_term(independent$formula_design, "h:g")), 9L)
+
+  # R coding keeps the outcome of BayesTools 0.5.0: without the main effect,
+  # every term of `g` takes part in its contrast agreement
+  refusal <- expect_error(JAGS_formula(R_coded(~ x + h + g:x + g:h), "mu", data, priors),
+    "Factor predictor 'g' has conflicting contrast priors across formula terms.", fixed = TRUE)
+  expect_s3_class(refusal, "simpleError")
+  R_main <- JAGS_formula(R_coded(~ x + h + g + g:x + g:h), "mu", data, with_main)
+  expect_identical(attr(R_main$prior_list$mu_h__xXx__g, "factor_contrasts"),
+    c(h = "contr.treatment", g = "contr.meandif"))
+})
+
+test_that("logical predictors are coded FALSE = 0 and TRUE = 1 whatever options(contrasts)", {
+
+  data <- .tc_data()
+  data$id <- factor(rep(1:3, length.out = nrow(data)))
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  random <- prior_random(sd = prior("normal", list(0, 1), truncation = list(0, Inf)))
+  cases <- list(
+    list(formula = ~ flag + (flag | id), priors = list(intercept = normal, flag = normal),
+         random = random),
+    list(formula = ~ flag * g, priors = list(intercept = normal, flag = normal, g = treatment,
+         "flag:g" = treatment)),
+    list(formula = ~ flag * x, priors = list(intercept = normal, flag = normal, x = normal,
+         "flag:x" = normal))
+  )
+  newdata <- data[c(2L, 1L, 5L, 9L), ]
+  for(coding in c("declared", "R")) for(case in cases){
+    formula <- case$formula
+    attr(formula, "coding") <- coding
+    info <- paste(coding, deparse(case$formula))
+    compile <- function() .tc_compile(formula, case$priors, data, prior_random = case$random)
+    default <- compile()
+    session <- withr::with_options(list(contrasts = c("contr.sum", "contr.poly")), compile())
+    expect_identical(session$formula_design$raw_column_names, default$formula_design$raw_column_names, info = info)
+    expect_identical(session$formula_design$model_matrix, default$formula_design$model_matrix, info = info)
+    expect_identical(session$data, default$data, info = info)
+    flag_column <- default$formula_design$model_matrix[, "flagTRUE"]
+    expect_identical(unname(flag_column), as.numeric(data$flag), info = info)
+    if(is.null(case$random)){
+      # prediction replays the fitted design under either option
+      fit <- .tc_prior_fit(session)$fit
+      replay <- JAGS_evaluate_formula(fit, parameter = "mu")
+      predicted <- withr::with_options(list(contrasts = c("contr.sum", "contr.poly")),
+        JAGS_evaluate_formula(fit, parameter = "mu", data = newdata))
+      expect_identical(JAGS_evaluate_formula(fit, parameter = "mu", data = newdata), predicted, info = info)
+      expect_equal(unclass(predicted), unclass(replay)[c(2L, 1L, 5L, 9L), , drop = FALSE],
+        tolerance = 1e-14, ignore_attr = TRUE, info = info)
+    }
+  }
+})
+
+test_that("logical predictors keep the outcome of BayesTools 0.5.0 in both codings", {
+
+  data <- .tc_data()
+  data$flag2 <- rep(c(TRUE, FALSE), length.out = nrow(data))
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  priors_for <- function(formula){
+    out <- list(intercept = normal)
+    for(label in attr(stats::terms(formula), "term.labels")){
+      out[[label]] <- if("g" %in% strsplit(label, ":", fixed = TRUE)[[1L]]) treatment else normal
+    }
+    out
+  }
+  compile <- function(formula, coding){
+    attr(formula, "coding") <- coding
+    .tc_compile(formula, priors_for(formula), data)
+  }
+
+  # formulas BayesTools 0.5.0 accepted: the design of stats::model.matrix()
+  # (with the intercept) in both codings
+  for(formula in list(~ flag, ~ flag * x, ~ x + flag:x, ~ flag * g, ~ flag + flag2 + flag:flag2)){
+    expected <- stats::model.matrix(formula, data)
+    for(coding in c("declared", "R")){
+      design <- compile(formula, coding)$formula_design
+      info <- paste(coding, deparse(formula))
+      expect_identical(design$raw_column_names, colnames(expected), info = info)
+      expect_identical(unname(design$model_matrix), unname(expected), ignore_attr = TRUE, info = info)
+    }
+  }
+  declared <- compile(~ 0 + flag, "declared")$formula_design
+  expect_identical(declared$raw_column_names, c("(Intercept)", "flagTRUE"))
+
+  # `~ g + flag:g`, accepted by BayesTools 0.5.0 and in both codings: the
+  # logical is coded by its TRUE indicator in both, while the factor follows
+  # the coding (R: one column per level, the design of 0.5.0; declared:
+  # treatment contrasts, with the notice)
+  formula <- ~ g + flag:g
+  expected <- stats::model.matrix(formula, data)
+  R_design <- compile(formula, "R")$formula_design
+  expect_identical(R_design$raw_column_names, colnames(expected))
+  expect_identical(unname(R_design$model_matrix), unname(expected), ignore_attr = TRUE)
+  notices <- 0L
+  declared <- withCallingHandlers(JAGS_formula(formula, "mu", data, priors_for(formula)),
+    BayesTools_formula_reference_zero = function(condition){
+      notices <<- notices + 1L
+      invokeRestart("muffleMessage")
+    })$formula_design
+  expect_identical(notices, 1L)
+  R_cells <- unname(.tc_term(R_design, "g:flag"))
+  declared_cells <- unname(.tc_term(declared, "g:flag"))
+  expect_identical(c(ncol(R_cells), ncol(declared_cells)), c(3L, 2L))
+  expect_identical(declared$raw_column_names, c("(Intercept)", "gb", "gc", "gb:flagTRUE", "gc:flagTRUE"))
+  expect_equal(R_cells, .tc_term_columns(data, c("g", "flag"), c(g = "independent")), tolerance = 0)
+  expect_equal(declared_cells, .tc_term_columns(data, c("g", "flag"), c(g = "treatment")), tolerance = 0)
+  # the logical column of each cell is the same in both codings
+  expect_identical(declared_cells, R_cells[, 2:3])
+
+  # formulas BayesTools 0.5.0 refused: with its class and reason where it
+  # had them, otherwise 'logical_indicator_coding'
+  for(coding in c("declared", "R")){
+    refusal <- expect_error(compile(~ flag:g, coding), class = "BayesTools_formula_transform_unavailable")
+    expect_identical(refusal$reason, "logical_factor_interaction", info = coding)
+    for(formula in list(~ flag:x, ~ flag + flag:x, ~ flag:flag2, ~ 0 + flag:x)){
+      refusal <- expect_error(compile(formula, coding), class = "BayesTools_formula_transform_unavailable")
+      expect_identical(refusal$reason, "logical_indicator_coding", info = paste(coding, deparse(formula)))
+      # a plain error in BayesTools 0.5.0
+      expect_s3_class(refusal, "simpleError")
+    }
+  }
+  refusal <- expect_error(compile(~ flag + flag:x, "declared"), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(conditionMessage(refusal), paste0(
+    "The logical predictor 'flag' is unavailable where model.matrix() would code it by one ",
+    "indicator per level (FALSE and TRUE): 'flag' in 'flag:x' (the formula has no term 'x'). ",
+    "Add 'x' to the formula, convert it to a factor with a factor prior for the term, or convert ",
+    "it to numeric 0/1 in the data."
+  ))
+  expect_identical(refusal$predictors, "flag")
+  expect_identical(refusal$terms, "flag:x")
+  refusal <- expect_error(compile(~ flag:flag2, "R"), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$predictors, c("flag", "flag2"))
+  # R coding of a no-intercept formula codes its first logical by indicators
+  refusal <- expect_error(compile(~ 0 + flag, "R"), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "logical_indicator_coding")
+  expect_identical(conditionMessage(refusal), paste0(
+    "The logical predictor 'flag' is unavailable where model.matrix() would code it by one ",
+    "indicator per level (FALSE and TRUE): 'flag' in 'flag' (the formula has no intercept). ",
+    "Add the intercept to the formula (or use declared coding, the default without ",
+    "attr(formula, \"coding\") <- \"R\"), convert it to a factor with a factor prior for the term, ",
+    "or convert it to numeric 0/1 in the data."
+  ))
 })
 
 test_that("the coding attribute reaches the design through every formula rewrite", {
@@ -451,17 +726,6 @@ test_that("the coding attribute reaches the design through every formula rewrite
   expect_identical(attr(carried, "formula_design")$mu$factor_codes, compiled$formula_design$factor_codes)
 })
 
-.tc_prior_fit <- function(compiled, n = 24L){
-
-  values <- .generate_prior_sample_matrix(compiled$prior_list, n, seed = 91)
-  fit <- structure(list(mcmc = coda::mcmc.list(coda::mcmc(values)), sample = n,
-    monitor = colnames(values)), class = "BayesTools_fit")
-  attr(fit, "prior_list") <- compiled$prior_list
-  attr(fit, "formula_design") <- list(mu = compiled$formula_design)
-  attr(fit, "formula_scale") <- list(mu = compiled$formula_scale)
-  list(fit = attach_test_parameter_map(fit), values = values)
-}
-
 test_that("prediction and marginal means of a declared omitted term follow its coefficients", {
 
   data <- .tc_data()
@@ -479,6 +743,9 @@ test_that("prediction and marginal means of a declared omitted term follow its c
       (B[, c("mu_g__xXx__x[1]", "mu_g__xXx__x[2]")] %*% t(G * newdata$x)))
     prediction <- suppressMessages(JAGS_evaluate_formula(setup$fit, ~ g + g:x, "mu", newdata))
     expect_equal(unclass(prediction), manual, tolerance = 1e-12, ignore_attr = TRUE, info = contrast)
+    # a selected term is replayed with its stored codes
+    selected <- .bt_formula_selected_terms(~ g:x, compiled$formula_design)
+    expect_identical(selected$codes, compiled$formula_design$factor_codes[c("g", "x"), "g:x", drop = FALSE])
 
     # the marginal mean of g:x at level l and x = 1 is intercept + g[l] + slope[l]
     samples <- as_mixed_posteriors(setup$fit, names(compiled$prior_list))
@@ -567,6 +834,129 @@ test_that("declared omitted-term coefficients are labelled like those of the com
   expect_true(all(omitted_rows %in% rownames(runjags_estimates_table(complete))))
 })
 
+# Removes the coding fields of this version from every copy of the formula
+# metadata of a fit or draws (the designs, and the unscaling specifications of
+# the designs' and the object's formula scales): the state BayesTools 0.5.0
+# saved.
+.tc_legacy_state <- function(x){
+
+  strip_scale <- function(scale){
+    spec <- attr(scale, "unscale_design", exact = TRUE)
+    if(is.list(spec)){
+      spec$factor_codes <- NULL
+      attr(scale, "unscale_design") <- spec
+    }
+    scale
+  }
+  designs <- attr(x, "formula_design", exact = TRUE)
+  for(parameter in names(designs)){
+    designs[[parameter]]$coding <- NULL
+    designs[[parameter]]$factor_codes <- NULL
+    if(!is.null(designs[[parameter]]$formula_scale)){
+      designs[[parameter]]$formula_scale <- strip_scale(designs[[parameter]]$formula_scale)
+    }
+  }
+  attr(x, "formula_design") <- designs
+  scales <- attr(x, "formula_scale", exact = TRUE)
+  for(parameter in names(scales)){
+    if(!is.null(scales[[parameter]])){
+      scales[[parameter]] <- strip_scale(scales[[parameter]])
+    }
+  }
+  if(!is.null(scales)){
+    attr(x, "formula_scale") <- scales
+  }
+  x
+}
+
+# The rebuild state of a design saved by BayesTools 0.5.0 or earlier (the
+# internal compiler argument that only rebuilds of stored designs set).
+.tc_legacy_rebuild <- function(){
+
+  list(coding = "legacy", supplied = NULL, context = "test", parameter = "mu")
+}
+
+# Prior draws carrying the finalized design of 'formula' (as a fit does);
+# 'legacy' compiles it with the coding of BayesTools 0.5.0 (R's codes of the
+# formula with the intercept added), which JAGS_formula_draws() then rebuilds.
+.tc_draws_fit <- function(formula, priors, data, formula_scale = NULL, legacy = FALSE,
+                          prior_random = NULL){
+
+  compiled <- if(legacy){
+    .bt_JAGS_formula_compile(formula, "mu", data, priors, formula_scale = formula_scale,
+      prior_random = prior_random, rebuild = .tc_legacy_rebuild())
+  }else{
+    .tc_compile(formula, priors, data, formula_scale = formula_scale, prior_random = prior_random)
+  }
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 4L, seed = 1)
+  if(legacy){
+    attr(draws, "formula_design") <- list(mu = compiled$formula_design)
+  }
+  suppressMessages(JAGS_formula_draws(draws, formula, "mu", data, priors, formula_scale = formula_scale,
+    prior_random = prior_random), classes = "BayesTools_formula_reference_zero")
+}
+
+# The state BayesTools 0.5.0 saved for a logical predictor 'flag' of a design
+# compiled under options(contrasts = c("contr.sum", "contr.poly")): the column
+# 'flag1' (FALSE = 1, TRUE = -1) and the recorded contrast "contr.sum", in the
+# fixed design (and its unscaling specifications) and in its random blocks,
+# without the coding fields of this version (.tc_legacy_state()). These are
+# the fields in which BayesTools 0.5.0 designs compiled under the sum and the
+# treatment options differ.
+.tc_sum_logical_state <- function(x){
+
+  rename <- function(names) replace(names, names == "flagTRUE", "flag1")
+  recode <- function(matrix){
+    column <- colnames(matrix) == "flagTRUE"
+    if(any(column)){
+      matrix[, column] <- 1 - 2 * matrix[, column]
+      colnames(matrix) <- rename(colnames(matrix))
+      contrasts <- attr(matrix, "contrasts", exact = TRUE)
+      contrasts[["flag"]] <- "contr.sum"
+      attr(matrix, "contrasts") <- contrasts
+    }
+    matrix
+  }
+  rename_scale <- function(scale){
+    spec <- attr(scale, "unscale_design", exact = TRUE)
+    if(is.list(spec)){
+      spec$raw_column_names <- rename(spec$raw_column_names)
+      attr(scale, "unscale_design") <- spec
+    }
+    scale
+  }
+  x <- .tc_legacy_state(x)
+  designs <- attr(x, "formula_design", exact = TRUE)
+  design <- designs$mu
+  if("flagTRUE" %in% design$raw_column_names){
+    design$model_matrix <- recode(design$model_matrix)
+    design$raw_column_names <- rename(design$raw_column_names)
+    design$column_names <- rename(design$column_names)
+    design$contrasts[["flag"]] <- "contr.sum"
+    names(design$aliased) <- rename(names(design$aliased))
+    design$formula_scale <- rename_scale(design$formula_scale)
+  }
+  for(i in seq_along(design$random_effects)){
+    term <- design$random_effects[[i]]
+    if("flagTRUE" %in% term$raw_column_names){
+      term$model_matrix <- recode(term$model_matrix)
+      term$raw_column_names <- rename(term$raw_column_names)
+      term$column_names <- rename(term$column_names)
+      term$contrasts[["flag"]] <- "contr.sum"
+      term$sd_leaves$column_names <- rename(term$sd_leaves$column_names)
+      design$random_effects[[i]] <- term
+    }
+  }
+  designs$mu <- design
+  attr(x, "formula_design") <- designs
+  scales <- attr(x, "formula_scale", exact = TRUE)
+  if(!is.null(scales$mu)){
+    scales$mu <- rename_scale(scales$mu)
+    attr(x, "formula_scale") <- scales
+  }
+  x
+}
+
 test_that("designs saved without a coding mode are read by their stored coding", {
 
   data <- .tc_data()
@@ -580,12 +970,11 @@ test_that("designs saved without a coding mode are read by their stored coding",
     design
   }
 
-  # R's coding of an omitted lower-order term with an intercept: R coding
+  # prediction reads R's codes of the formula with the intercept added
   for(formula in list(R_coded(~ g + g:x), ~ g * x)){
     compiled <- .tc_compile(formula, if(identical(formula, ~ g * x)) c(priors, list(x = normal)) else priors, data)
     stored <- legacy(compiled$formula_design)
-    expect_identical(.bt_formula_design_coding(stored),
-      if(identical(formula, ~ g * x)) "declared" else "R")
+    expect_identical(.bt_formula_design_coding(stored), "legacy")
     expect_identical(.bt_formula_design_factor_codes(stored), compiled$formula_design$factor_codes)
     setup <- .tc_prior_fit(compiled)
     fit_legacy <- setup$fit
@@ -596,12 +985,11 @@ test_that("designs saved without a coding mode are read by their stored coding",
     )
   }
 
-  # a bridge-sampling recompilation takes the fitted coding and compares the
-  # coding of factors only (R's codes mark the numeric `x` of `x:g` in
-  # `~ x + g:x` with 2)
+  # the bridge comparison compares the codes of factors only (R's codes mark
+  # the numeric `x` of `x:g` in `~ x + g:x` with 2), and the modes only when
+  # both designs record one
   slopes <- list(intercept = normal, x = normal, "x:g" = treatment)
   stored_numeric <- legacy(.tc_compile(~ x + g:x, slopes, data)$formula_design)
-  expect_identical(stored_numeric$terms, .tc_compile(~ x + g:x, slopes, data)$formula_design$terms)
   expect_identical(unname(attr(stored_numeric$terms, "factors")["x", "x:g"]), 2L)
   expect_identical(.bt_JAGS_bridge_formula_design_mismatches(
     list(mu = stored_numeric), list(mu = .tc_compile(~ x + g:x, slopes, data)$formula_design)), character())
@@ -611,10 +999,344 @@ test_that("designs saved without a coding mode are read by their stored coding",
   expect_true("coding of the fixed-effect terms differs for parameter 'mu'" %in%
     .bt_JAGS_bridge_formula_design_mismatches(
       list(mu = stored), list(mu = .tc_compile(~ g + g:x, priors, data)$formula_design)))
-  expect_identical(attr(.bt_formula_with_fitted_coding(~ g + g:x, stored, "test"), "coding"), "R")
-  refusal <- expect_error(.bt_formula_with_fitted_coding(structure(~ g + g:x, coding = "declared"),
-    stored, "test"), class = "BayesTools_formula_transform_unavailable")
+  declared <- .tc_compile(~ g * x, c(priors, list(x = normal)), data)$formula_design
+  R_design <- .tc_compile(R_coded(~ g * x), c(priors, list(x = normal)), data)$formula_design
+  expect_true("coding of the fixed-effect terms differs for parameter 'mu'" %in%
+    .bt_JAGS_bridge_formula_design_mismatches(list(mu = declared), list(mu = R_design)))
+
+  # a formula recompiled for the stored design is rebuilt with its internal
+  # legacy coding, which gives the stored design and stores no mode; an
+  # explicit attribute must give the stored codes
+  rebuild <- function(formula){
+    .bt_JAGS_formula_compile(formula, "mu", data, priors,
+      rebuild = .bt_formula_rebuild_state(formula, stored, "test"))$formula_design
+  }
+  expect_identical(.bt_formula_rebuild_state(~ g + g:x, stored, "test")$coding, "legacy")
+  rebuilt <- rebuild(~ g + g:x)
+  expect_false(any(c("coding", "factor_codes") %in% names(rebuilt)))
+  expect_identical(rebuilt$model_matrix, stored$model_matrix)
+  expect_identical(rebuild(R_coded(~ g + g:x))$model_matrix, stored$model_matrix)
+  refusal <- expect_error(rebuild(structure(~ g + g:x, coding = "declared")),
+    class = "BayesTools_formula_transform_unavailable")
   expect_identical(refusal$reason, "coding_mismatch")
+  expect_identical(conditionMessage(refusal), paste0(
+    "test: the formula has attr(formula, \"coding\") = \"declared\", which codes the fixed-effect ",
+    "terms differently from the fitted formula for 'mu' (saved by BayesTools 0.5.0 or earlier). ",
+    "Remove the attribute to rebuild the fitted coding."
+  ))
+})
+
+test_that("the legacy coding cannot be requested through the coding attribute", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  priors <- list(intercept = normal, g = treatment, "g:x" = treatment)
+  invalid <- "The 'coding' attribute of the formula must be \"declared\" or \"R\"."
+  stored <- .tc_compile(~ g + g:x, priors, data)$formula_design
+  # the public attribute accepts only the strings "declared" and "R"
+  for(coding in list("legacy", structure("arbitrary", class = "BayesTools_legacy_coding"),
+                     structure("declared", class = "BayesTools_legacy_coding"))){
+    formula <- structure(~ g + g:x, coding = coding)
+    expect_error(JAGS_formula(formula, "mu", data, priors), invalid, fixed = TRUE)
+    expect_error(JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }",
+      data = list(N = nrow(data), y = data$x), prior_list = list(),
+      formula_list = list(mu = formula), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = priors), chains = 1, adapt = 100, burnin = 100, sample = 100,
+      silent = TRUE), invalid, fixed = TRUE)
+    # nor through the rebuild of a stored design
+    expect_error(.bt_formula_rebuild_state(formula, stored, "test"), invalid, fixed = TRUE)
+  }
+  # new designs store their mode and codes, never the legacy state
+  for(formula in list(~ g + g:x, structure(~ g + g:x, coding = "declared"), R_coded(~ g + g:x))){
+    design <- .tc_compile(formula, priors, data)$formula_design
+    expect_true(design$coding %in% c("declared", "R"))
+    expect_true(is.matrix(design$factor_codes))
+    expect_identical(.bt_formula_design_coding(design), design$coding)
+  }
+})
+
+test_that("fits saved by BayesTools 0.5.0 rebuild their design for bridge sampling", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  slopes <- list(intercept = normal, g = treatment, "g:x" = treatment)
+  # the written formula, the coding of the design BayesTools 0.5.0 stored for
+  # it (R's codes with the intercept added), and the codings whose explicit
+  # attribute gives those codes
+  cases <- list(
+    list(formula = ~ g * x, build = identity, priors = c(slopes, list(x = normal)),
+         scale = list(x = TRUE), accepted = c("declared", "R")),
+    list(formula = ~ g + g:x, build = R_coded, priors = slopes, scale = list(x = TRUE),
+         accepted = "R"),
+    list(formula = ~ 0 + g, build = identity, priors = slopes["g"], accepted = "declared"),
+    list(formula = ~ 0 + g + g:x, build = identity, priors = slopes[-1L], legacy = TRUE,
+         accepted = character())
+  )
+  for(case in cases){
+    info <- deparse(case$formula)
+    current <- .tc_draws_fit(case$build(case$formula), case$priors, data, case$scale,
+      legacy = isTRUE(case$legacy))
+    saved <- .tc_legacy_state(current)
+    design <- attr(saved, "formula_design")$mu
+    expect_false(any(c("coding", "factor_codes") %in% names(design)), info = info)
+    expect_null(attr(design$formula_scale, "unscale_design")$factor_codes, info = info)
+    if(!is.null(case$scale)){
+      expect_null(attr(attr(saved, "formula_scale")$mu, "unscale_design")$factor_codes, info = info)
+    }
+    # the stored design keeps its codes when read without the fields
+    expect_identical(.bt_formula_design_coded_codes(design),
+      .bt_formula_design_coded_codes(attr(current, "formula_design")$mu), info = info)
+
+    context <- function(formula){
+      .bt_JAGS_bridge_formula_context(
+        fit                       = saved,
+        formula_list              = list(mu = formula),
+        formula_data_list         = list(mu = data),
+        formula_prior_list        = list(mu = case$priors),
+        formula_scale_list        = if(!is.null(case$scale)) list(mu = case$scale),
+        formula_random_prior_list = NULL
+      )
+    }
+    expect_identical(context(case$formula),
+      .bt_JAGS_bridge_formula_context(saved, NULL, NULL, NULL, NULL, NULL), info = info)
+    for(coding in c("declared", "R")){
+      formula <- case$formula
+      attr(formula, "coding") <- coding
+      if(coding %in% case$accepted){
+        expect_no_error(context(formula), message = paste(info, coding))
+      }else{
+        refusal <- expect_error(context(formula), class = "BayesTools_formula_transform_unavailable")
+        expect_identical(refusal$reason, "coding_mismatch", info = paste(info, coding))
+      }
+    }
+  }
+
+  # the classed mismatch reaches the caller of JAGS_bridgesampling()
+  saved <- .tc_legacy_state(.tc_draws_fit(~ 0 + g + g:x, slopes[-1L], data, legacy = TRUE))
+  current <- .tc_draws_fit(~ g + g:x, slopes, data)
+  bridge <- function(fit, formula, priors){
+    JAGS_bridgesampling(fit, log_posterior = function(parameters, data) 0, data = list(),
+      formula_list = list(mu = formula), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = priors))
+  }
+  for(refusal in list(
+    expect_error(bridge(saved, R_coded(~ 0 + g + g:x), slopes[-1L]), class = "BayesTools_formula_transform_unavailable"),
+    expect_error(bridge(current, R_coded(~ g + g:x), slopes), class = "BayesTools_formula_transform_unavailable")
+  )){
+    expect_identical(refusal$reason, "coding_mismatch")
+    expect_identical(refusal$parameter, "mu")
+  }
+
+  # JAGS_formula_draws() on stored draws rebuilds the carried design
+  rebuilt <- JAGS_formula_draws(saved, ~ 0 + g + g:x, "mu", data, slopes[-1L])
+  expect_false(any(c("coding", "factor_codes") %in% names(attr(rebuilt, "formula_design")$mu)))
+  expect_identical(attr(rebuilt, "formula_design")$mu$model_matrix,
+    attr(saved, "formula_design")$mu$model_matrix)
+  expect_identical(attr(rebuilt, "formula_design")$mu$raw_column_names,
+    c("(Intercept)", "gb", "gc", "ga:x", "gb:x", "gc:x"))
+})
+
+test_that("random_effects_formula() objects keep and resolve the coding attribute", {
+
+  data <- .tc_data()
+  data$id <- factor(rep(1:3, length.out = nrow(data)))
+  normal <- prior("normal", list(0, 1))
+  random <- prior_random(sd = prior("normal", list(0, 1), truncation = list(0, Inf)))
+  wrapper <- random_effects_formula(R_coded(~ (1 | id)))
+  expect_identical(attr(wrapper$formula, "coding"), "R")
+  expect_identical(.bt_formula_coding_mode(wrapper), "R")
+  R_design <- JAGS_formula(wrapper, "mu", data, list(intercept = normal), prior_random = random)$formula_design
+  expect_identical(R_design$coding, "R")
+
+  # the bridge rebuild of a wrapper for an existing fit takes the fitted
+  # coding; a disagreeing attribute, outer or nested, is refused
+  fit <- .tc_draws_fit(wrapper, list(intercept = normal), data, prior_random = random)
+  expect_identical(attr(fit, "formula_design")$mu$coding, "R")
+  bridge <- function(entry, formula){
+    entry(fit, formula_list = list(mu = formula), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = normal)), formula_scale_list = NULL,
+      formula_random_prior_list = list(mu = random))
+  }
+  plain <- random_effects_formula(~ (1 | id))
+  expect_null(attr(plain$formula, "coding"))
+  rebuilt <- bridge(.bt_JAGS_bridge_rebuild_formula_context, plain)$formula_design_list$mu
+  expect_identical(rebuilt$coding, "R")
+  expect_identical(rebuilt$factor_codes, R_design$factor_codes)
+  expect_identical(bridge(.bt_JAGS_bridge_formula_context, plain),
+    .bt_JAGS_bridge_formula_context(fit, NULL, NULL, NULL, NULL, NULL))
+  for(mismatched in list(random_effects_formula(structure(~ (1 | id), coding = "declared")),
+                         structure(plain, coding = "declared"))){
+    for(entry in list(.bt_JAGS_bridge_rebuild_formula_context, .bt_JAGS_bridge_formula_context)){
+      refusal <- expect_error(bridge(entry, mismatched), class = "BayesTools_formula_transform_unavailable")
+      expect_identical(refusal$reason, "coding_mismatch")
+      expect_identical(refusal$parameter, "mu")
+    }
+  }
+  conflicting <- wrapper
+  attr(conflicting, "coding") <- "declared"
+  expect_error(.bt_formula_coding_mode(conflicting), "differs from that of its formula", fixed = TRUE)
+  expect_error(random_effects_formula(list(a = R_coded(~ (1 | id)), b = structure(~ (1 | g), coding = "declared"))),
+    "different 'coding' attributes", fixed = TRUE)
+})
+
+test_that("the bridge comparison reads absent stored codes as the codes they imply", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  priors <- list(intercept = normal, g = treatment, "g:x" = treatment)
+  # a design saved without codes (as BayesTools 0.5.0 saved it) against a
+  # rebuilt one carrying the equivalent explicit codes, in the design and in
+  # its unscaling specification
+  current <- .tc_draws_fit(R_coded(~ g + g:x), priors, data, list(x = TRUE))
+  stored <- attr(.tc_legacy_state(current), "formula_design")$mu
+  rebuilt <- attr(current, "formula_design")$mu
+  expect_null(stored$factor_codes)
+  expect_null(attr(stored$formula_scale, "unscale_design")$factor_codes)
+  expect_identical(attr(rebuilt$formula_scale, "unscale_design")$factor_codes, rebuilt$factor_codes)
+  expect_identical(rebuilt$factor_codes["g", "g:x"], 2L)
+  expect_identical(.bt_JAGS_bridge_formula_design_mismatches(list(mu = stored), list(mu = rebuilt)),
+    character())
+  expect_true(.bt_JAGS_bridge_formula_scale_equal(stored$formula_scale, rebuilt$formula_scale))
+
+  # a changed code is rejected: in the design, and in the unscaling
+  # specification alone
+  changed <- rebuilt
+  changed$factor_codes["g", "g:x"] <- 1L
+  expect_true("coding of the fixed-effect terms differs for parameter 'mu'" %in%
+    .bt_JAGS_bridge_formula_design_mismatches(list(mu = stored), list(mu = changed)))
+  spec <- attr(rebuilt$formula_scale, "unscale_design")
+  spec$factor_codes["g", "g:x"] <- 1L
+  changed <- rebuilt
+  attr(changed$formula_scale, "unscale_design") <- spec
+  expect_false(.bt_JAGS_bridge_formula_scale_equal(stored$formula_scale, changed$formula_scale))
+  expect_identical(.bt_JAGS_bridge_formula_design_mismatches(list(mu = stored), list(mu = changed)),
+    "formula scaling metadata differ for parameter 'mu'")
+})
+
+test_that("designs saved with a non-treatment logical contrast are rebuilt with it", {
+
+  data <- .tc_data()
+  data$id <- factor(rep(1:3, length.out = nrow(data)))
+  normal <- prior("normal", list(0, 1))
+  random <- prior_random(sd = prior("normal", list(0, 1), truncation = list(0, Inf)))
+  sum_coded <- function(flag) ifelse(flag, -1, 1)
+  rows <- c(3L, 1L, 2L, 7L)
+  sessions <- list(c("contr.treatment", "contr.poly"), c("contr.sum", "contr.poly"),
+    c("contr.helmert", "contr.poly"))
+  stored_context <- function(saved) .bt_JAGS_bridge_formula_context(saved, NULL, NULL, NULL, NULL, NULL)
+
+  # fixed `~ flag`: replay, prediction, the bridge rebuild, and
+  # JAGS_formula_draws() use the stored basis (FALSE = 1, TRUE = -1) under
+  # any session contrasts
+  priors <- list(intercept = normal, flag = normal)
+  saved <- .tc_sum_logical_state(.tc_draws_fit(~ flag, priors, data))
+  design <- attr(saved, "formula_design")$mu
+  expect_identical(design$raw_column_names, c("(Intercept)", "flag1"))
+  expect_identical(unname(design$model_matrix[, "flag1"]), sum_coded(data$flag))
+  B <- as.matrix(saved)
+  manual <- t(B[, "mu_intercept"] + outer(B[, "mu_flag"], sum_coded(data$flag)))
+  for(session in sessions) withr::with_options(list(contrasts = session), {
+    info <- session[[1L]]
+    expect_equal(unclass(JAGS_evaluate_formula(saved, parameter = "mu")), manual,
+      tolerance = 1e-14, ignore_attr = TRUE, info = info)
+    expect_equal(unclass(JAGS_evaluate_formula(saved, parameter = "mu", data = data[rows, ])),
+      manual[rows, , drop = FALSE], tolerance = 1e-14, ignore_attr = TRUE, info = info)
+    expect_identical(.bt_JAGS_bridge_formula_context(saved, list(mu = ~ flag), list(mu = data),
+      list(mu = priors), NULL, NULL), stored_context(saved), info = info)
+    rebuilt <- JAGS_formula_draws(saved, ~ flag, "mu", data, priors)
+    expect_identical(attr(rebuilt, "formula_design")$mu$model_matrix, design$model_matrix, info = info)
+    expect_equal(unclass(JAGS_evaluate_formula(rebuilt, parameter = "mu")), manual,
+      tolerance = 1e-14, ignore_attr = TRUE, info = info)
+  })
+
+  # a rebuilt design without the stored columns never replaces the carried
+  # one: the treatment basis in place of the stored sum basis (the rebuild of
+  # a design recording the treatment contrast for 'flag1'), or another formula
+  current <- attr(.tc_draws_fit(~ flag, priors, data), "formula_design")$mu
+  expect_error(.bt_formula_rebuilt_design_check(design, current, "test"),
+    class = "BayesTools_refit_required")
+  unrecorded <- saved
+  designs <- attr(unrecorded, "formula_design")
+  designs$mu$contrasts$flag <- "contr.treatment"
+  attr(unrecorded, "formula_design") <- designs
+  expect_error(JAGS_formula_draws(unrecorded, ~ flag, "mu", data, priors),
+    class = "BayesTools_refit_required")
+  refusal <- expect_error(JAGS_formula_draws(saved, ~ flag + x, "mu", data, c(priors, list(x = normal))),
+    class = "BayesTools_refit_required")
+  expect_match(conditionMessage(refusal), "JAGS_formula_draws(): the formula inputs give the design of 'mu'",
+    fixed = TRUE)
+  # the unscaling specification records no logical contrast, so it is
+  # rebuilt with the treatment coding: a saved specification with another
+  # coding refuses instead of reinterpreting the coefficients
+  scaled_priors <- c(priors, list(x = normal))
+  for(state in list(identity, .tc_sum_logical_state)){
+    scale <- attr(state(.tc_draws_fit(~ flag + x, scaled_priors, data, list(x = TRUE))), "formula_scale")$mu
+    transform <- function() .bt_formula_unscale_design_transform(attr(scale, "unscale_design"), scale, "mu")
+    if(identical(state, identity)){
+      expect_no_error(transform())
+    }else{
+      expect_error(transform(), class = "BayesTools_refit_required")
+    }
+  }
+
+  # random `(1 + flag | id)`: the block is rebuilt with its stored basis
+  formula <- ~ 1 + (1 + flag | id)
+  random_priors <- list(intercept = normal)
+  saved <- .tc_sum_logical_state(.tc_draws_fit(formula, random_priors, data, prior_random = random))
+  block <- attr(saved, "formula_design")$mu$random_effects[[1L]]
+  expect_identical(block$raw_column_names, c("(Intercept)", "flag1"))
+  expect_identical(unname(block$model_matrix[, "flag1"]), sum_coded(data$flag))
+  for(session in sessions) withr::with_options(list(contrasts = session), {
+    info <- session[[1L]]
+    replay <- .bt_random_effect_prediction_data(block, data)$model_matrix
+    expect_identical(colnames(replay), block$column_names, info = info)
+    expect_identical(as.vector(replay), as.vector(block$model_matrix), info = info)
+    predicted <- .bt_random_effect_prediction_data(block, data[rows, ])$model_matrix
+    expect_identical(unname(predicted[, "flag1"]), sum_coded(data$flag[rows]), info = info)
+    expect_identical(.bt_JAGS_bridge_formula_context(saved, list(mu = formula), list(mu = data),
+      list(mu = random_priors), NULL, list(mu = random)), stored_context(saved), info = info)
+    rebuilt <- JAGS_formula_draws(saved, formula, "mu", data, random_priors, prior_random = random)
+    expect_identical(attr(rebuilt, "formula_design")$mu$random_effects[[1L]]$model_matrix,
+      block$model_matrix, info = info)
+  })
+})
+
+test_that("marginal means without formula state rebuild mixed per-term coding from the stored cell designs", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  newdata <- data.frame(g = factor(c("a", "b", "c"), levels = c("a", "b", "c")), x = 1)
+  without_state <- function(samples){
+    samples <- .bt_meta_set(samples, "formula_state", NULL)
+    for(name in names(samples)){
+      samples[[name]] <- .bt_meta_set(samples[[name]], "formula_state", NULL)
+    }
+    samples
+  }
+  cases <- list(c("independent", "treatment"), c("independent", "meandif"),
+    c("independent", "orthonormal"), c("treatment", "independent"), c("meandif", "independent"))
+  for(case in cases){
+    info <- paste(case, collapse = " / ")
+    compiled <- .tc_compile(~ g + g:x, list(intercept = normal, g = .tc_prior(case[[1L]]),
+      "g:x" = .tc_prior(case[[2L]])), data)
+    setup <- .tc_prior_fit(compiled)
+    expected <- unclass(JAGS_evaluate_formula(setup$fit, ~ g + g:x, "mu", newdata))
+    samples <- without_state(as_mixed_posteriors(setup$fit, names(compiled$prior_list)))
+    marginal <- marginal_posterior(samples, "mu_g__xXx__x", formula = ~ g + g:x)
+    for(i in seq_len(nrow(newdata))){
+      expect_equal(as.numeric(marginal[[paste0(letters[i], ", 1SD")]]), as.numeric(expected[i, ]),
+        tolerance = 1e-12, info = paste(info, letters[i]))
+    }
+    # without the stored cell design of the slopes their coding is unknown
+    if(case[[1L]] == "independent"){
+      attr(samples$mu_g__xXx__x, "factor_design") <- NULL
+      expect_error(marginal_posterior(samples, "mu_g__xXx__x", formula = ~ g + g:x),
+        class = "BayesTools_refit_required")
+    }
+  }
 })
 
 test_that("regularized, ordered, and R-squared priors on declared omitted terms", {
@@ -654,4 +1376,17 @@ test_that("regularized, ordered, and R-squared priors on declared omitted terms"
   expect_equal(R2$prior_list$mu_R2_allocation$parameters$alpha, c(1, 1, 1, 1))
   R2_R <- .tc_compile(R_coded(~ g + g:x), list(intercept = normal, R2 = budget), data)
   expect_identical(R2_R$prior_list$mu_g__xXx__x$d, 3L)
+
+  # R coding without an intercept codes the factor by level cells, which
+  # absorb the intercept: the budget's explained variance is not defined.
+  # Declared coding keeps the budget of BayesTools 0.5.0 (2 columns of 'g',
+  # the requested Beta(4, 5) total)
+  conditioning <- prior_R2(terms = "g", total = prior("beta", list(4, 5)),
+    model = R2_model(law = "normal", convention = "conditioning", contrast = "treatment", sigma = 1))
+  refusal <- expect_error(JAGS_formula(R_coded(~ 0 + g), "mu", data, list(B = conditioning)),
+    class = "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(refusal), "Use declared coding", fixed = TRUE)
+  declared <- .tc_compile(~ 0 + g, list(B = conditioning), data)
+  expect_identical(declared$prior_list$mu_g$d, 2L)
+  expect_identical(unname(unlist(declared$prior_list$mu_B$parameters)), c(4, 5))
 })

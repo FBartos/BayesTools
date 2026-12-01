@@ -6,11 +6,14 @@
 # codes of the block, .bt_random_term_factor_codes()): stats::model.matrix() of
 # the block formula with its intercept added back and those codes
 # (.bt_fixed_model_matrix()), and the intercept column dropped again for a
-# block without one.
+# block without one. 'logical_contrasts': the contrasts a stored block design
+# recorded for its logical predictors, with which it is rebuilt (see
+# .bt_model_matrix()).
 .bt_random_effect_design_matrix <- function(formula, data, codes = NULL,
                                             structure = NULL,
                                             car_time_values = NULL,
-                                            block_name = NULL){
+                                            block_name = NULL,
+                                            logical_contrasts = NULL){
 
   if(identical(structure, "car")){
     return(.bt_random_effect_car_design_matrix(
@@ -47,7 +50,8 @@
       # the structure owns its index: one indicator per level
       .bt_random_effect_index_indicator_matrix(model_frame, term_labels)
     }else{
-      .bt_model_matrix(model_frame, formula = matrix_formula, data = data)
+      .bt_model_matrix(model_frame, formula = matrix_formula, data = data,
+                       logical_contrasts = logical_contrasts)
     }
   }else{
     if(is.null(codes)){
@@ -55,6 +59,7 @@
     }
     .bt_fixed_model_matrix(
       model_frame, codes, data = data,
+      logical_contrasts = logical_contrasts,
       label = paste0("the terms of ", sub("^R", "r", label))
     )
   }

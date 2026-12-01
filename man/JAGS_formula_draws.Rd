@@ -22,7 +22,11 @@ matrix or data frame with one column per coordinate, named as the fitted
 coordinates (e.g. \code{mu_intercept}, \code{mu_x}, \code{mu_g[1]}), or an
 \code{mcmc} or \code{mcmc.list} object (chains are merged). Draws returned
 by \code{JAGS_formula_draws()} keep their designs, so that the designs of
-several formula parameters can be attached one after another.}
+several formula parameters can be attached one after another. Draws that
+already carry a design of \code{parameter} rebuild it with its fitted
+coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}); inputs that do not give its columns and
+coding stop with an error of class \code{BayesTools_refit_required}, so the
+draws are never reinterpreted.}
 
 \item{formula}{formula specifying the right hand side of the assignment (the
 left hand side is ignored), or a \code{BayesTools_random_effects} object returned

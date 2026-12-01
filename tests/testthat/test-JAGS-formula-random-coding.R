@@ -586,13 +586,11 @@ test_that("blocks saved without codes are read with R's codes of the block formu
     formula_rhs <- stats::as.formula(paste("~", block))
     formula <- .rc_block_formula("diag", block)
     # a block compiled as BayesTools 0.5.0 did: with the codes of its formula
-    # with the intercept added back
+    # with the intercept added back (through the internal rebuild state)
     legacy_codes <- attr(stats::terms(formula_add_intercept(formula_rhs)), "factors")
     storage.mode(legacy_codes) <- "integer"
-    as_050 <- formula
-    attr(as_050, "random_factor_codes") <- list(id = legacy_codes)
-    compiled <- .rc_compile(as_050, data = data, prior_random = random)
-    expect_null(attr(compiled$formula, "random_factor_codes"))
+    compiled <- suppressMessages(JAGS_formula_as_050(formula, "mu", data, list(intercept = normal),
+      prior_random = random), classes = "BayesTools_formula_reference_zero")
     random_term <- .rc_block(compiled)
     expect_equal(.rc_values(random_term$model_matrix), .rc_values(.rc_050_design(formula_rhs, data, c(g = "treatment"))),
       tolerance = 0, info = block)
@@ -611,9 +609,9 @@ test_that("blocks saved without codes are read with R's codes of the block formu
     )
 
     # a bridge-sampling recompilation takes the stored codes of the block
-    recompiled <- .bt_without_formula_notice(JAGS_formula(
-      .bt_formula_with_fitted_coding(formula, stored, "test"), "mu", data,
-      list(intercept = normal), prior_random = random))
+    recompiled <- .bt_without_formula_notice(.bt_JAGS_formula_compile(
+      formula, "mu", data, list(intercept = normal), prior_random = random,
+      rebuild = .bt_formula_rebuild_state(formula, stored, "test")))
     expect_identical(.rc_block(recompiled)$model_matrix, random_term$model_matrix, info = block)
     expect_no_error(.bt_JAGS_bridge_validate_formula_random_design("mu", stored, recompiled$formula_design))
   }

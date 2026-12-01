@@ -186,7 +186,11 @@
   out
 }
 
-.bt_model_matrix <- function(model_frame, formula, data = model_frame){
+# 'logical_contrasts' (named by predictor) are the contrasts a stored design's
+# model matrix recorded for its logical predictors (its "contrasts"
+# attribute), with which the design is rebuilt.
+.bt_model_matrix <- function(model_frame, formula, data = model_frame,
+                             logical_contrasts = NULL){
 
   factor_names <- names(model_frame)[vapply(model_frame, is.factor, logical(1))]
   supported_contrasts <- c(
@@ -226,6 +230,21 @@
     )
   })
   names(contrasts_arg) <- contrast_names
+  # model.matrix() codes a logical predictor as a two-level factor with the
+  # session's contrasts option. A design is compiled with the treatment
+  # coding (FALSE = 0, TRUE = 1, column 'flagTRUE'); a stored design is rebuilt
+  # with the contrast it recorded for the logical (designs saved by
+  # BayesTools 0.5.0 recorded the session's option), or with the treatment
+  # coding when it recorded none.
+  response <- attr(attr(model_frame, "terms"), "response")
+  logical_names <- names(model_frame)[vapply(model_frame, is.logical, logical(1))]
+  if(isTRUE(response > 0L)){
+    logical_names <- setdiff(logical_names, names(model_frame)[[response]])
+  }
+  contrasts_arg[logical_names] <- lapply(logical_names, function(logical_name){
+    stored <- if(is.list(logical_contrasts)) logical_contrasts[[logical_name]]
+    if(is.null(stored)) "contr.treatment" else stored
+  })
 
   model_matrix <- stats::model.matrix(
     model_frame,

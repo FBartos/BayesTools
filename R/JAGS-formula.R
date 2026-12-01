@@ -19,12 +19,21 @@
 #' @param parameter valid unindexed JAGS node name of the parameter to be
 #' created with the formula
 #' @param data data.frame containing predictors included in the formula. A
-#' logical predictor is coded as a two-level indicator; an interaction of a
-#' logical predictor with a factor in which \code{model.matrix()} would code it
-#' by indicators (e.g., \code{flag:g} without \code{g}) is unavailable with R
-#' coding, in fixed-effect terms and in random-coefficient blocks,
-#' unless \code{formula_scale} standardizes the predictor, which makes it
-#' numeric. Otherwise convert the predictor to a factor or to numeric 0/1.
+#' logical predictor is coded by its \code{TRUE} indicator (\code{FALSE} = 0,
+#' \code{TRUE} = 1, whatever \code{options(contrasts)}; the design of an
+#' existing fit is rebuilt with the coding it recorded, see Details). This
+#' covers the logical's own coding in every coding mode; the factors of a term
+#' that contains it follow the mode (e.g., \code{~ g + flag:g} has two
+#' \code{g:flag} columns with declared coding and three, as in BayesTools
+#' 0.5.0, with R coding). In a fixed formula of either coding, a term in which
+#' \code{model.matrix()} would code the logical by one indicator per level
+#' (e.g., \code{flag:g} without \code{g}, \code{flag:x} without \code{x}, or
+#' \code{~ 0 + flag} with R coding) is unavailable. In a random-effect term,
+#' only such an interaction with a factor is unavailable; other terms keep
+#' that indicator coding, as in BayesTools 0.5.0 (\code{(flag:x | id)} has
+#' the columns \code{flagFALSE:x} and \code{flagTRUE:x}). None of this
+#' applies when \code{formula_scale} standardizes the predictor, which makes
+#' it numeric. Otherwise convert the predictor to a factor or to numeric 0/1.
 #' @param prior_list named list of prior distribution of parameters specified within
 #' the \code{formula}. The name \code{"intercept"} is reserved for the intercept:
 #' no other predictor or prior name may contain the substring \code{"intercept"}.
@@ -139,12 +148,19 @@
 #'     slope is zero. Likewise, \code{~ 0 + group} is \code{~ group} with a
 #'     structural zero intercept. All terms of a factor share one contrast,
 #'     and their priors must agree on it; the one exception is a term whose
-#'     prior declares \code{prior_factor(contrast = "independent")}, which has
-#'     one coefficient per level of its factor (e.g., one slope per level of
-#'     \code{g} in \code{g:x}) whether or not its lower-order terms are in the
-#'     formula. (An interaction of several factors takes the contrasts of
-#'     factors that have a main effect, whatever the class of its prior.) A
-#'     logical predictor is coded by its \code{TRUE} column in every term.}
+#'     prior declares \code{prior_factor(contrast = "independent")}, which
+#'     codes every factor of the term by level indicators (e.g., one slope per
+#'     level of \code{g} in \code{g:x}, one coefficient per cell of \code{g}
+#'     and \code{h} in \code{g:h}) whatever the other terms of the formula, so
+#'     \code{~ g:h}, \code{~ g + g:h}, and \code{~ g * h} give the same level
+#'     cells of \code{g:h} with the same public labels (their raw column names
+#'     can differ). When a term in which a factor is the only factor (its main
+#'     effect, or a term such as \code{g:x}) declares a contrast, with or
+#'     without the main effect in the formula, the other priors on an
+#'     interaction of several factors do not take part in that factor's
+#'     agreement and take its contrast, whatever their class. Regularized
+#'     interaction priors ([prior_regularized()]) keep their own contrast
+#'     resolution.}
 #'   \item{\code{"R"} (\code{attr(formula, "coding") <- "R"})}{The design is
 #'     the one \code{stats::model.matrix()} builds for the written formula
 #'     with the factors' contrasts, including its level-indicator coding of a
@@ -155,8 +171,12 @@
 #'     its distribution to each level coefficient and the term records the
 #'     independent coding for that factor, while mean-difference,
 #'     orthonormal, and ordered priors are unavailable (a mean-difference or
-#'     orthonormal point mass at zero is accepted). For a formula with an
-#'     intercept, this is the coding of BayesTools 0.5.0.}
+#'     orthonormal point mass at zero is accepted). The contrast agreement is
+#'     that of BayesTools 0.5.0: only a main effect exempts the interactions
+#'     of several factors from it. For a formula with an
+#'     intercept, this is the coding of BayesTools 0.5.0. Without an
+#'     intercept, the level cells absorb the intercept, and R-squared budget
+#'     priors ([prior_R2()]) are unavailable.}
 #' }
 #' A term gets one coefficient per level of a factor with an independent
 #' prior on that term, or with R coding of a formula that omits the term's
@@ -196,6 +216,18 @@
 #' \code{car()}) is an argument of its structure, not a formula term: it is
 #' coded by one indicator per level (or by the CAR coordinates) in both
 #' codings.
+#'
+#' A formula recompiled for an existing fit (by [JAGS_bridgesampling()], or by
+#' [JAGS_formula_draws()] for draws that carry its design) takes the fitted
+#' coding. The designs of fits saved by BayesTools 0.5.0 or earlier, which
+#' record no coding, are rebuilt with the coding of that version (R's coding
+#' of the formula with its intercept added), so they need no refit. An
+#' explicit \code{"coding"} attribute of a recompiled formula must give the
+#' fitted coding (see Conditions). Every rebuild of a stored design (these
+#' routes, replay, and prediction) codes a logical predictor by the contrast
+#' the design recorded: BayesTools 0.5.0 recorded the session's
+#' \code{options(contrasts)}, for example \code{contr.sum} (a column
+#' \code{flag1} with \code{FALSE} = 1 and \code{TRUE} = -1).
 #'
 #' Limitations:
 #' \itemize{
@@ -276,11 +308,19 @@
 #'     has no contrasts to code (the field \code{predictor} names it). The index
 #'     of a \code{cs()}, \code{hcs()}, \code{ar1()}, or \code{har()} block is coded
 #'     by one indicator per level and may have a single level.
-#'   \item \code{"logical_factor_interaction"}: with R coding, a logical
-#'     predictor in an interaction with a factor that \code{model.matrix()}
-#'     would code by indicators, in a fixed-effect term or a random-coefficient
-#'     block (see the \code{data} argument; the fields \code{predictors} and
+#'   \item \code{"logical_factor_interaction"}: a logical predictor in an
+#'     interaction with a factor that \code{model.matrix()} would code by
+#'     indicators, in a fixed formula (either coding) or a random-effect term
+#'     (see the \code{data} argument; the fields \code{predictors} and
 #'     \code{terms} name them).
+#'   \item \code{"logical_indicator_coding"}: a logical predictor in another
+#'     fixed-effect term that \code{model.matrix()} would code by indicators
+#'     (\code{flag:x} without \code{x}, \code{flag:flag2} without
+#'     \code{flag2}, or \code{~ 0 + flag} with R coding; the fields
+#'     \code{predictors} and \code{terms} name them).
+#'   \item \code{"coding_mismatch"}: a formula recompiled for an existing fit
+#'     whose \code{"coding"} attribute does not give the fitted coding (the
+#'     field \code{parameter} names the formula parameter).
 #'   \item \code{"unsupported_random_factor_contrast"}: a factor used only in a
 #'     random-effect block that carries a contrasts matrix or an unsupported
 #'     contrast name (the field \code{predictor} names it; set the coding with
@@ -289,7 +329,8 @@
 #'     mean-difference or orthonormal prior (other than a point mass at zero)
 #'     on a term that R codes by level indicators, because the formula omits
 #'     a lower-order term or the intercept (see Details; the fields
-#'     \code{terms} and \code{predictors} name the term and the factors).
+#'     \code{terms} and \code{predictors} name the term and the factors; the
+#'     condition also has class \code{simpleError}, as in BayesTools 0.5.0).
 #'     An ordered prior on such a term, and in either coding on a term with an
 #'     omitted lower-order term, is refused with class
 #'     \code{BayesTools_ordered_unavailable}.
@@ -396,12 +437,31 @@
 JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                          prior_random = NULL, random_effects_compile = NULL){
 
+  .bt_JAGS_formula_compile(
+    formula                = formula,
+    parameter              = parameter,
+    data                   = data,
+    prior_list             = prior_list,
+    formula_scale          = formula_scale,
+    prior_random           = prior_random,
+    random_effects_compile = random_effects_compile
+  )
+}
+
+# The compiler of JAGS_formula(). 'rebuild' (internal) is the state of a
+# formula recompiled for a stored design (see .bt_formula_rebuild_state()):
+# its fitted coding mode, including the legacy mode of designs saved by
+# BayesTools 0.5.0 or earlier, and the contrasts the stored design recorded
+# for its logical predictors.
+.bt_JAGS_formula_compile <- function(formula, parameter, data, prior_list, formula_scale = NULL,
+                                     prior_random = NULL, random_effects_compile = NULL,
+                                     rebuild = NULL){
+
   formula_input <- formula
-  # the coding mode of the fixed-effect terms and random-coefficient blocks
-  # (attr(formula, "coding")), and the fitted codes of the blocks when
-  # BayesTools recompiles a formula for an existing fit
-  coding <- .bt_formula_coding_mode(formula_input)
-  fitted_random_codes <- attr(formula_input, "random_factor_codes", exact = TRUE)
+  # the coding mode of the fixed-effect terms and random-coefficient blocks:
+  # attr(formula, "coding"), or the fitted coding of the stored design that is
+  # rebuilt (whose blocks are rebuilt with their stored codes)
+  coding <- if(is.null(rebuild)) .bt_formula_coding_mode(formula_input) else rebuild$coding
   formula <- .bt_formula_random_formula(formula)
   if(!inherits(formula, "formula"))
     stop("'formula' must be a formula", call. = FALSE)
@@ -508,9 +568,10 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
   # the coding of each variable in each fixed-effect term: R's codes of the
   # written formula (level indicators for a factor whose lower-order term is
-  # missing and for the first coded variable without an intercept), and the
-  # codes of the formula with the intercept added (R's rule for lower-order
-  # terms only; the rule of BayesTools 0.5.0 and earlier)
+  # missing and for the first coded variable without an intercept; in the
+  # legacy mode, of the formula with the intercept added), and the codes of
+  # the formula with the intercept added (R's rule for lower-order terms only;
+  # the rule of BayesTools 0.5.0 and earlier)
   structural_codes <- attr(formula_terms, "factors")
   if(is.matrix(structural_codes)){
     storage.mode(structural_codes) <- "integer"
@@ -524,10 +585,22 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     data            = data,
     formula_scale   = formula_scale
   )
-  R_codes <- .bt_formula_R_codes(written_terms, coded_variables)
+  R_codes <- if(identical(coding, "legacy")){
+    structural_codes
+  }else{
+    .bt_formula_R_codes(written_terms, coded_variables)
+  }
+  # logical predictors keep the outcome of BayesTools 0.5.0 in both codings:
+  # a logical that R's codes of the formula (with the intercept added, as
+  # 0.5.0 evaluated them; and of the written formula under R coding) code by
+  # level indicators is refused
+  .bt_validate_logical_factor_interactions(formula_terms, data, predictors_type, formula_scale,
+                                           codes = structural_codes)
+  .bt_validate_logical_indicator_coding(structural_codes, data, formula_scale,
+                                        has_intercept = TRUE)
   if(identical(coding, "R")){
-    .bt_validate_logical_factor_interactions(formula_terms, data, predictors_type, formula_scale,
-                                             codes = R_codes)
+    .bt_validate_logical_indicator_coding(R_codes, data, formula_scale,
+                                          has_intercept = !no_intercept_specified)
   }
   model_terms      <- c(if(has_intercept) "intercept", attr(formula_terms, "term.labels"))
   model_terms_type <- sapply(model_terms, function(model_term){
@@ -568,6 +641,17 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     }
     if(log_intercept){
       .bt_R2_unavailable("R-squared budget priors are unavailable for formulas with a 'log(intercept)' attribute.")
+    }
+    # R coding of a formula without an intercept codes its first factor by
+    # level cells, which absorb the intercept: the explained variance of the
+    # budget is not defined
+    if(identical(coding, "R") && no_intercept_specified){
+      .bt_R2_unavailable(paste0(
+        "R-squared budget priors are unavailable for formulas without an intercept ",
+        "under R coding (attr(formula, \"coding\") <- \"R\"), whose level cells absorb ",
+        "the intercept. Use declared coding (the default without the attribute), ",
+        "which keeps the structural zero intercept and the contrasts of the factors."
+      ))
     }
     prior_list <- .bt_R2_assign_terms(R2_budgets, prior_list, model_terms, model_terms_type)
   }
@@ -639,7 +723,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     model_terms        = model_terms,
     model_terms_type   = model_terms_type,
     predictors_type    = predictors_type,
-    term_factors       = if(identical(coding, "R")) R_codes else structural_codes,
+    term_factors       = if(identical(coding, "declared")) structural_codes else R_codes,
     structural_factors = structural_codes,
     coding             = coding,
     ordered_only       = identical(coding, "declared")
@@ -661,37 +745,49 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     term_factors = R_codes,
     coding = coding
   )
-  # the codes of the fitted design: R's codes, or the declared codes (every
-  # variable by its contrast, except the factors of a term whose prior
-  # declares independent coding; factors whose shared contrast is independent
-  # keep R's codes, which give the same columns with R's names)
-  independent_factors <- names(predictors_type)[vapply(names(predictors_type), function(predictor){
-    contrast <- attr(data[[predictor]], "contrasts", exact = TRUE)
-    predictors_type[[predictor]] == "factor" &&
-      is.character(contrast) && identical(contrast[[1L]], "contr.independent")
-  }, logical(1))]
-  factor_codes <- if(identical(coding, "R")){
-    R_codes
-  }else{
-    .bt_formula_declared_codes(
-      structural_codes,
-      keep = independent_factors,
-      independent = if(is.matrix(structural_codes) && length(structural_codes) > 0L){
-        .bt_declared_independent_cells(
-          codes            = structural_codes,
-          data             = data,
-          predictors_type  = predictors_type,
-          model_terms      = model_terms,
-          model_terms_type = model_terms_type,
-          prior_list       = prior_list
-        )
-      }
+  # the codes of the fitted design: R's codes (legacy: of the formula with
+  # the intercept added), or the declared codes (every variable by its
+  # contrast, except the factors of a term whose prior declares independent
+  # coding)
+  declared_codes <- function(){
+    .bt_formula_declared_factor_codes(
+      structural_codes = structural_codes,
+      data             = data,
+      predictors_type  = predictors_type,
+      model_terms      = model_terms,
+      model_terms_type = model_terms_type,
+      prior_list       = prior_list
     )
+  }
+  factor_codes <- if(identical(coding, "declared")) declared_codes() else R_codes
+  # a formula recompiled for a design saved by BayesTools 0.5.0 or earlier
+  # with an explicit coding attribute: that coding must give the stored codes
+  supplied_coding <- if(identical(coding, "legacy")) rebuild$supplied
+  if(!is.null(supplied_coding) && is.matrix(structural_codes) && length(structural_codes) > 0L){
+    supplied_codes <- if(identical(supplied_coding, "R")){
+      .bt_formula_R_codes(written_terms, coded_variables)
+    }else{
+      declared_codes()
+    }
+    if(!identical(supplied_codes[coded_variables, , drop = FALSE],
+                  structural_codes[coded_variables, , drop = FALSE])){
+      .bt_formula_coding_mismatch_stop(
+        paste0(
+          rebuild$context, ": the formula has ",
+          "attr(formula, \"coding\") = \"", supplied_coding, "\", which codes the ",
+          "fixed-effect terms differently from the fitted formula for '",
+          rebuild$parameter, "' (saved by BayesTools 0.5.0 or earlier)."
+        ),
+        parameter = rebuild$parameter
+      )
+    }
   }
   # the cases of the declared-coding notice, signalled once per formula
   # together with those of its random-coefficient blocks (below)
   notice_cases <- list()
   if(identical(coding, "declared")){
+    # the intercept is absent when the formula suppresses it and its prior is
+    # the structural zero (exactly 0, or 1 for a log(intercept) formula)
     intercept_prior <- if(is.null(explicit_intercept_prior)) prior_list[["intercept"]] else explicit_intercept_prior
     intercept_location <- if(is.prior.point(intercept_prior)) intercept_prior$parameters[["location"]]
     notice_cases <- .bt_formula_reference_zero_cases(
@@ -699,7 +795,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       model_terms_type  = model_terms_type,
       written_terms     = written_terms,
       has_intercept     = !no_intercept_specified ||
-        !isTRUE(all.equal(intercept_location, if(log_intercept) 1 else 0)),
+        !isTRUE(intercept_location == if(log_intercept) 1 else 0),
       is_zero           = function(model_term){
         prior <- prior_list[[model_term]]
         is.null(prior) || .bt_formula_prior_is_zero(prior)
@@ -750,7 +846,10 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   if(anyNA(model_frame)){
     stop("Formula predictors contain missing values.", call. = FALSE)
   }
-  model_matrix <- .bt_fixed_model_matrix(model_frame, factor_codes, data = data)
+  # a stored design is rebuilt with the contrasts it recorded for its logical
+  # predictors
+  model_matrix <- .bt_fixed_model_matrix(model_frame, factor_codes, data = data,
+                                         logical_contrasts = rebuild$logical_contrasts)
   .bt_validate_model_matrix_finite(model_matrix, "Formula")
   raw_column_names <- colnames(model_matrix)
   semantic_model_terms <- model_terms
@@ -951,6 +1050,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       coding        = coding,
       factor_codes  = factor_codes
     )
+    # the conditional gate probabilities of diluted budgets reach JAGS as
+    # formula data, like the design columns
+    JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
   }
 
   # compile the random effects
@@ -995,7 +1097,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       group_data = random_effect_unscaled_data,
       compile_mode = compile_mode,
       coding = coding,
-      fitted_codes = fitted_random_codes[[parsed_random_effects[[random_i]]$block_name]]
+      fitted_codes = rebuild$random_factor_codes[[parsed_random_effects[[random_i]]$block_name]],
+      logical_contrasts = rebuild$random_logical_contrasts[[
+        parsed_random_effects[[random_i]]$block_name]]
     )
     notice_cases <- c(notice_cases, temp_random[["notice_cases"]])
     compiled_random_effects[[random_i]] <- temp_random[["random_effect"]]
@@ -1093,7 +1197,6 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     attr(formula, "log(intercept)") <- TRUE
   }
   attr(formula, "coding") <- if(identical(coding, "R")) "R"
-  attr(formula, "random_factor_codes") <- NULL
 
   output <- list(
     formula_syntax = NULL, # emitted from the fitted design below
@@ -1139,7 +1242,6 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   design_formula <- formula
   attr(design_formula, "log(intercept)") <- NULL
   attr(design_formula, "coding") <- NULL
-  attr(design_formula, "random_factor_codes") <- NULL
 
   fixed_jags_names <- paste0(parameter, "_", model_terms)
   fixed_name_map <- .bt_formula_name_map(
@@ -1246,8 +1348,10 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     name_map          = name_map,
     random_allocations = random_sd_binding_context$allocations,
     random_effects_interface = random_effects_interface,
-    coding            = coding,
-    factor_codes      = factor_codes
+    # a design rebuilt for one saved by BayesTools 0.5.0 or earlier stores
+    # no mode or codes, as the saved design
+    coding            = if(!identical(coding, "legacy")) coding,
+    factor_codes      = if(!identical(coding, "legacy")) factor_codes
   )
   # The formula syntax is the registered 'linear_predictor' node of the fitted
   # design, followed by the random-effect syntax. It ends with a complete line:
