@@ -6,6 +6,7 @@
 ### Features
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the fixed-effect terms of a formula as `stats::model.matrix()` does
+- `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 
 ### Fixes
 - Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)`

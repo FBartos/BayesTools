@@ -995,6 +995,30 @@ requested result. Use `parameter_plot_samples()` for a selected scalar's
 posterior plot input. The residual SD multiplies predictor contributions,
 and an allocation share remains unitless.
 
+A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
+fitted model matrix (after `formula_scale`; directions present in every
+configuration are projected out, the intercept only when it is uncertain and
+then by two-pass centering) and keeps every existing node. The joint columns
+are reduced to a small factor by a tree of Householder QRs over row chunks
+of `max(h0, 2 p)` rows (`.bt_R2_dilution_reduce()`,
+`.bt_R2_dilution_leaf_height`); numerical ranks and log-determinant errors
+use the unit `c eps L max(p, k)` of `R/priors-R2-dilution.R` (depth `L`; `c`
+and `h0` calibrated against exact rational references, not a proven bound),
+amplified per block by its condition and its loading on weak compulsory
+directions. Compulsory directions at or below the rank cut count as exactly
+dependent, and so does a block direction at or below the absorbed cut (the
+block keeps its other directions; an alias through the dropped one is not
+detected); a block direction between the absorbed and kept cuts is
+unresolved and makes its multi-block configurations undetermined. Its gates
+under the slab read conditional probabilities from formula `$data` vectors
+`<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
+`JAGS_fit()` registers these names in its fit-wide node clash check. Under
+the spike the gates keep the undiluted expression. Stage 1 refuses another
+inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
+terms, a gated term that no slab configuration includes, slab and realized
+inclusion probabilities below `eps`, positive weights that overflow, and
+conditionals the sampler cannot represent.
+
 For a log-intercept formula, `exp(intercept)` aliases the fitted coefficient
 quantity; selection alone does not unscale it. Downstream display scale, such
 as RoBMA's `standardized_coefficients`, is selected independently.

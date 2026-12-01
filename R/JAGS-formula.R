@@ -971,6 +971,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       coding        = coding,
       factor_codes  = factor_codes
     )
+    # the conditional gate probabilities of diluted budgets reach JAGS as
+    # formula data, like the design columns
+    JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
   }
 
   # compile the random effects

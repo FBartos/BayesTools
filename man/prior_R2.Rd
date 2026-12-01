@@ -9,6 +9,7 @@ prior_R2(
   total = prior("beta", list(1, 1)),
   allocation = R2_dirichlet(),
   inclusion = NULL,
+  dilution = 0,
   model = R2_model()
 )
 }
@@ -44,6 +45,10 @@ of probability priors named by term labels for independent gates of the
 listed terms (the other terms are always included). A Beta prior in the
 list is marginally its mean probability for its term; a shared rate needs
 the single-prior form.}
+
+\item{dilution}{a finite exponent \eqn{\omega \ge 0} (default 0, no
+dilution) that tilts the prior over the configurations of the inclusion
+gates by the redundancy of the selected design blocks; see Details.}
 
 \item{model}{the fixed model choices of the budget, from \code{\link[=R2_model]{R2_model()}}:
 the coefficient law, the cross-model convention and concentration, the
@@ -223,6 +228,65 @@ fit is itself the model average) and stops with
 formula without an intercept under R coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}), whose
 level cells absorb the intercept; the default declared coding keeps the
 structural zero intercept.
+
+A positive \code{dilution} \eqn{\omega} tilts the declared gate prior
+\eqn{q_0} (the base law above) under the slab by the design:
+\eqn{P(G \mid \textrm{slab}) = q_0(G) D(G)^\omega / Z} over the raw gate
+configurations \eqn{G}, where \eqn{D(G) = \det(Q_S^\top Q_S)} for the
+stacked orthonormal bases \eqn{Q_t} of the selected design blocks. Each
+block (the fitted model-matrix columns of a term, interactions included)
+is residualized on the directions present in every model (a free
+intercept and the terms that are always included with an uncertain
+coefficient; a fixed intercept, as with \code{0 +}, adds none), so two
+scalar predictors with residual correlation \eqn{\rho} have \eqn{D = 1 -
+\rho^2}, and mutually orthogonal blocks have \eqn{D = 1}. \eqn{D} depends
+on the column space of each block, not on its basis. With a free intercept
+the constant is projected out, and the residual column space of a
+main-effect factor block is the same under every contrast; with a fixed
+intercept, and for interaction blocks, \eqn{D} follows the fitted columns,
+which follow the factor \code{contrast} of \code{R2_model()}. With a spike-and-slab
+\code{total} the spike probability is unchanged, the gates keep the base
+law under the spike, and the ungated terms of the budget are selected
+blocks of every slab configuration; a shared inclusion rate keeps its Beta
+law given the gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
+enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
+terms), and every prior law, prior draw and inclusion probability of the
+budget uses this table. Dilution is currently available only for a
+budget that is the only inclusion owner of its formula (no other gated or
+spiked budget, no term prior with a point mass at zero) and in fits
+without random effects.
+
+Dilution acts between terms, not within one. The columns of one term (the
+contrasts of a factor, the columns of an interaction) do not penalize one
+another, while separate terms that carry nearly the same information do,
+so declaring several columns as separate terms is not equivalent to one
+multi-column term. Powers and products of uncentered predictors are nearly
+collinear with the predictors themselves: a predictor and its square with
+residual correlation 0.985 keep \eqn{1 - \rho^2 = 0.03} of the weight of
+their joint configuration at \eqn{\omega = 1}. Center a predictor before
+forming its powers and products unless that penalty is intended; the full
+model is the same, and its terms are then no longer treated as redundant.
+
+The numerical ranks follow one rule. The design columns are first reduced
+to a small factor with the same cross-products by a tree of Householder
+QR factorizations over row chunks, so that the working-precision error
+does not grow with the number of rows. Terms present in every model whose
+columns agree to working precision are treated as one column (the
+numerical-rank convention of a regression). A configuration whose
+smallest singular value is within its working-precision error is treated
+as aliased and gets zero weight, as exactly aliased blocks do. A
+direction of a gated term that agrees with the terms present in every
+model to working precision is treated as part of them, so the term keeps
+only its remaining directions (an alias with another term through such a
+direction is not detected). A direction between that cut and the cut
+amplified by the term's loading on nearly collinear terms present in every
+model is unresolved, and the configurations that combine the term with
+another one are then undetermined. The table is refused when these
+decisions and the errors of the resolved determinants leave more than
+\eqn{10^{-8}} of the normalized slab law undetermined. This bound covers
+the effect of the numerical rank decisions and of the determinant errors;
+the ordinary rounding of the normalization (about \eqn{10^{-15}}) is not
+part of it.
 }
 \section{Conditions}{
 
@@ -232,8 +296,27 @@ unavailable results with \code{BayesTools_R2_unavailable} (with
 \code{JAGS_formula()} binds it, and \code{BayesTools_R2_density_unavailable}
 for an implied distribution); a coefficient state outside the support of
 the budget with \code{BayesTools_R2_invalid_state} (also
-\code{BayesTools_marglik_out_of_support}). All inherit
-\code{BayesTools_R2_condition}. Linear combinations of several parameters of
+\code{BayesTools_marglik_out_of_support}). A diluted budget without a gated
+term, a gated term absorbed by the terms present in every model, a slab
+without a nonsingular configuration, a gated term that no nonsingular slab
+configuration includes (aliased with the ungated terms of a spiked budget),
+and a name of the generated conditional-probability constants
+(\code{<parameter>_<budget>_gate_slab<t>}) that the formula already uses
+stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
+formula, more than 12 gated terms, a slab inclusion or exclusion
+probability of a gated term below the resolution of double-precision
+probabilities, a realized inclusion probability (with the probability
+that the spike is on) below that resolution, a positive configuration
+weight \eqn{D^\omega} beyond the range of double-precision numbers, and a
+conditional gate probability that the sampler cannot represent with
+\code{BayesTools_R2_unavailable}; a slab law that the rank rule leaves
+undetermined (an alias at a small exponent, an unresolved direction, a
+loading on nearly collinear terms present in every model, or an exponent
+that amplifies working-precision error) with
+\code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
+\code{BayesTools_R2_condition}. A constant name that another formula or
+the model's \code{prior_list} uses stops \code{JAGS_fit()} with its error
+for clashing node names. Linear combinations of several parameters of
 one budget stop with \code{BayesTools_formula_measure_unavailable}.
 }
 
