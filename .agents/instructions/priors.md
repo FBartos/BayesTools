@@ -978,7 +978,9 @@ formed); both limits refuse with the classed
 `BayesTools_formula_measure_unavailable` (cause
 `structural_target_law_unavailable`); terms with at
 most one share use the structural route, a genuine multi-share term the
-plotting grid. `conditional` sets each level's own gate on; the gates of the
+plotting grid; on the original predictor scale a pure rescaling c is folded
+into these terms as above (range checks of c^2 and k c^2 included).
+`conditional` sets each level's own gate on; the gates of the
 other components keep their law. Gate probabilities come from
 `.bt_random_variance_allocation_gate_probabilities()`, the independent
 Bernoulli law of a standalone node, kept apart from the evaluation of the

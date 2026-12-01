@@ -1970,7 +1970,9 @@ parameter_prior_density.BayesTools_fit <- function(
 # point 1 becomes c, a share sqrt(k S) becomes sqrt(c^2 k S); 0 stays 0), so
 # the atoms, hull, range and route are those of the rescaled product. The
 # nested plotting grid is instead built on the fitted scale and mapped once by
-# c, so it is the fitted grid in the new units.
+# c, so it is the fitted grid in the new units. A chain with a redistributing
+# level folds c into the product of its levels' laws in the same way
+# (.bt_parameter_prior_density_multiplier_measure()).
 .bt_parameter_prior_density_random_component_sd <- function(
     object, key, n_grid, tail_prob, conditional = FALSE, square = FALSE,
     atoms_only = FALSE){
@@ -2005,7 +2007,10 @@ parameter_prior_density.BayesTools_fit <- function(
       tail_prob    = tail_prob,
       square       = square,
       what         = "an SD component",
-      atoms_only   = atoms_only
+      atoms_only   = atoms_only,
+      scale        = chain$scale,
+      chain        = chain,
+      key          = key
     ))
   }
   active_probability <- 1
@@ -2609,10 +2614,18 @@ parameter_prior_density.BayesTools_fit <- function(
 # shares has no one-dimensional route; the density is then a product of
 # density grids used for plotting only, with exact atoms
 # (.bt_parameter_prior_density_share_product_grid(), naming 'what').
+# A 'scale' c other than 1 (the rescaled component SD 'key' of 'chain',
+# .bt_parameter_prior_density_component_chain()) is folded in as in
+# .bt_parameter_prior_density_random_component_sd(): the point 1 becomes c, a
+# share sqrt(k S) becomes sqrt(c^2 k S) with k c^2 range-checked, 0 stays 0,
+# and the product grid is mapped once by c.
 .bt_parameter_prior_density_multiplier_measure <- function(source_prior, law,
                                                            n_grid, tail_prob,
                                                            square, what,
-                                                           atoms_only = FALSE){
+                                                           atoms_only = FALSE,
+                                                           scale = 1,
+                                                           chain = NULL,
+                                                           key = NULL){
 
   zero <- law$zero
   terms <- Filter(function(term) term$weight > 0, law$terms)
@@ -2625,13 +2638,14 @@ parameter_prior_density.BayesTools_fit <- function(
       tail_prob    = tail_prob,
       square       = square,
       what         = what,
-      atoms_only   = atoms_only
+      atoms_only   = atoms_only,
+      scale        = scale
     ))
   }
 
   multipliers <- list(
     .prior_allocation_point(0, zero),
-    .prior_allocation_point(1, sum(vapply(terms, function(term){
+    .prior_allocation_point(scale, sum(vapply(terms, function(term){
       if(length(term$shares) == 0L) term$weight else 0
     }, numeric(1))))
   )
@@ -2645,6 +2659,17 @@ parameter_prior_density.BayesTools_fit <- function(
     members <- shared[index]
     share <- members[[1L]]$shares[[1L]]
     share$weight <- sum(vapply(members, `[[`, numeric(1), "weight"))
+    if(scale != 1){
+      share$scale <- .bt_parameter_prior_density_chain_scale_square(
+        share$scale * scale^2, chain, key,
+        quantity = paste0("the scale k c^2 of its allocation share (k = ",
+                          format(share$scale, digits = 15L), ")"),
+        atoms_only = atoms_only
+      )
+      if(is.null(share$scale)){
+        return(NULL)
+      }
+    }
     multipliers[[length(multipliers) + 1L]] <- share
   }
   if(isTRUE(atoms_only)){
