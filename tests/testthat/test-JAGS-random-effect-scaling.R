@@ -5259,6 +5259,15 @@ test_that("the original-scale law of a redistributed allocated SD is its fitted 
     }
   }
 
+  # the draws are the redistributed fitted draws times c (c^2 for the variance)
+  for(name in c("(mu) g: sd(x)", "(mu) g: var(x)")){
+    factor <- c_x^if(grepl("var", name, fixed = TRUE)) 2 else 1
+    fitted <- factor * as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name, FALSE))))
+    draws <- as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name))))
+    expect_identical(draws == 0, fitted == 0, info = name)
+    expect_lt(max(abs(draws - fitted)), 1e-12 * max(fitted), label = name)
+  }
+
   # hypotheses are the fitted-scale hypotheses at the rescaled value
   for(statement in c(" = 0.3", " > 0.2")){
     value <- as.numeric(sub("^ [=>] ", "", statement))
