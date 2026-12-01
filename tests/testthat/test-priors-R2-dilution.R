@@ -552,24 +552,32 @@ test_that("the law of the generated model is the table's joint law and the indep
   expect_lt(max(shifted$log_D[is.finite(shifted$log_slab)]), log(0.9))
 
   # a sequential conditional is formed in log space from the table, not
-  # from rounded weights: three fair gates with D(110) / D(111) = 0.6 at
-  # dilution 1074, where both slab weights lie near the smallest subnormal,
-  # give P(x3 open | x1, x2 open) = 0.6 / 1.6
+  # from rounded weights: three fair gates with [D(111) / D(110)]^1074 = 0.6
+  # at dilution 1074, where both slab weights lie near the smallest
+  # subnormal, give P(x3 open | x1, x2 open) = 0.6 / 1.6 = 0.375; the
+  # emitted constant (index 1 + the code 3 of the earlier gates) carries it
   lattice <- expand.grid(a = c(-1, 1), b = c(-1, 1), c = c(-1, 1), r = 1:4)
   rho2 <- -expm1(log(0.6) / 1074)
   lattice <- transform(lattice, x1 = a, x2 = a + b, x3 = sqrt(rho2) * a + sqrt(1 - rho2) * c)
   rare <- .dil_bind(~ x1 + x2 + x3, lattice, .dil_budget(fair, dilution = 1074))
   expect_lt(abs(.dil_table(rare)$conditional[[3L]][[4L]] - 0.375), 1e-9)
+  emitted <- rare$data$mu_R2_gate_slab3[[4L]]
+  expect_gt(emitted, 0)
+  expect_lt(abs(emitted - 0.375), 1e-9)
   expect_lt(.dil_max_abs(.dil_syntax_law(rare), .bt_R2_dilution_joint_rows(rare$prior_list$mu_R2)$prob), 1e-12)
 
   # a subnormal conditional binds and keeps its mass; one below the double
   # range is refused (x and y = x + b over the four sign pairs, twice: D(11)
-  # = 1/2 exactly, so P(y open | x open) is about 2^-dilution)
+  # = 1/2 exactly, so P(y open | x open) is about 2^-dilution); the emitted
+  # constant (index 1 + the code 1 of gate 1) carries it
   lattice <- transform(expand.grid(a = c(-1, 1), b = c(-1, 1), r = 1:2), x = a, y = a + b)
   subnormal <- .dil_bind(~ x + y, lattice, .dil_budget(dilution = 1030))
   conditional <- .dil_table(subnormal)$conditional[[2L]][[2L]]
   expect_true(conditional > 0 && conditional < .Machine$double.xmin)
   expect_lt(abs(log2(conditional) + 1030), 1e-9)
+  emitted <- subnormal$data$mu_R2_gate_slab2[[2L]]
+  expect_gt(emitted, 0)
+  expect_lt(abs(log(emitted) + 1030 * log(2)), 1e-9)
   expect_lt(.dil_max_abs(.dil_syntax_law(subnormal), .bt_R2_dilution_joint_rows(subnormal$prior_list$mu_R2)$prob), 1e-12)
   expect_error(.dil_bind(~ x + y, lattice, .dil_budget(dilution = 1080)),
                "the gate of the term 'y' is open under the slab with the conditional probability 10^-325.1", fixed = TRUE,

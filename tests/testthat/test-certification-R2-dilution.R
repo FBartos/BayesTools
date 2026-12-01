@@ -88,14 +88,15 @@ test_that("prior-only fits sample the joint (B, G) table and give inclusion Baye
   }
 })
 
-test_that("chains of duplicate gated terms start in both singletons and visit both under spikes of 0.5 and 0.95", {
+test_that("chains of duplicate gated terms start in both singletons and visit both at slab probabilities 0.5 and 0.95", {
 
   # x1 and its duplicate xd, fair gates, prior only: under the slab the two
   # singletons have 1/2 each (their union is singular); under the spike the
   # gates keep the nonempty fair base law (each configuration 1/3), so P(gate
-  # 1 open) = 0.5 p + (2 / 3) (1 - p) with p the spike probability. The
-  # package starts chain 1 in {x1} and chain 2 in {xd}; every chain must
-  # visit both singletons and match the law cell by cell on its own.
+  # 1 open) = 0.5 p + (2 / 3) (1 - p) with p = P(B = 1), the slab
+  # probability (0.5 and 0.95). The package starts chain 1 in {x1} and chain
+  # 2 in {xd}; every chain must visit both singletons and match the law cell
+  # by cell on its own.
   data <- R2_dilution_cert_design
   data$xd <- data$x1
   for(on in c(0.5, 0.95)){
@@ -120,7 +121,7 @@ test_that("chains of duplicate gated terms start in both singletons and visit bo
       se <- R2_dilution_cert_se(list(cells))
       gate <- draws[, "mu_R2_gate[1]", drop = FALSE]
       se_gate <- R2_dilution_cert_se(list(gate))
-      cat(sprintf("\nduplicates, spike %.2f, chain %d: singletons %.4f, %.4f (expected %.4f); P(gate 1 open) %.4f (expected %.4f, batch SE %.4f); max cell deviation in batch SEs %.2f\n",
+      cat(sprintf("\nduplicates, slab probability %.2f, chain %d: singletons %.4f, %.4f (expected %.4f); P(gate 1 open) %.4f (expected %.4f, batch SE %.4f); max cell deviation in batch SEs %.2f\n",
                   on, index, frequency[[6L]], frequency[[7L]], expected[[6L]], mean(gate), gate_one, se_gate,
                   max(abs(frequency - expected) / pmax(se, 1e-12))))
       expect_true(all(frequency[6:7] > 0))
@@ -198,7 +199,8 @@ test_that("a shared rate under a spike keeps theta | G ~ Beta(a + |G|, b + K - |
 
   # two shared-rate terms at residual correlation 0.9 under a half spike; the
   # probability integral transform of the sampled rate at its conditional
-  # Beta law is uniform in both spike states (mean 1/2, second moment 1/3)
+  # Beta law is uniform given the spike state and the number of open gates
+  # (mean 1/2, second moment 1/3)
   data <- R2_oracle_pair(80, 0.9, seed = 102)
   budget <- prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("spike", list(0.5))),
                      inclusion = prior("beta", list(2, 3)), model = R2_model(sigma = 1), dilution = 1)
@@ -221,21 +223,30 @@ test_that("a shared rate under a spike keeps theta | G ~ Beta(a + |G|, b + K - |
               max(abs(frequency - expected) / pmax(se, 1e-12))))
   expect_true(all(abs(frequency - expected) <= 5 * se + 1e-12))
 
+  # the transform is checked within each (B, |G|) stratum with at least 2000
+  # of the 100000 draws: the four with |G| > 0 (|G| = 0 is truncated; the
+  # rarest, B = 1 and |G| = 2, had 4453), through the deviations
+  # (PIT - 1/2) and (PIT^2 - 1/3) times the stratum indicator, each of mean 0
+  strata <- c("B = 0, |G| = 1", "B = 0, |G| = 2", "B = 1, |G| = 1", "B = 1, |G| = 2")
   moments <- lapply(chains, function(draws){
     k <- draws[, "mu_R2_gate[1]"] + draws[, "mu_R2_gate[2]"]
     pit <- stats::pbeta(draws[, "mu_R2_rate"], 2 + k, 3 + 2 - k)
-    on <- draws[, "mu_R2_indicator"]
-    cbind(on = on, mean_off = (pit - 1 / 2) * (1 - on), mean_on = (pit - 1 / 2) * on,
-          second_off = (pit^2 - 1 / 3) * (1 - on), second_on = (pit^2 - 1 / 3) * on)
+    member <- outer(sprintf("B = %d, |G| = %d", draws[, "mu_R2_indicator"], k), strata, "==") * 1
+    cbind(on = draws[, "mu_R2_indicator"], member, (pit - 1 / 2) * member, (pit^2 - 1 / 3) * member)
   })
-  value <- colMeans(do.call(rbind, moments))
+  pooled <- do.call(rbind, moments)
+  value <- colMeans(pooled)
   se <- R2_dilution_cert_se(moments)
-  target <- c(on = 0.5, mean_off = 0, mean_on = 0, second_off = 0, second_on = 0)
-  cat(sprintf("P(B = 1) %.4f; PIT mean given B = 0, 1: %.4f, %.4f; second moment: %.4f, %.4f (batch SEs %s)\n",
-              value[["on"]], 0.5 + value[["mean_off"]] / (1 - value[["on"]]), 0.5 + value[["mean_on"]] / value[["on"]],
-              1 / 3 + value[["second_off"]] / (1 - value[["on"]]), 1 / 3 + value[["second_on"]] / value[["on"]],
-              paste(signif(se, 2), collapse = ", ")))
-  expect_true(all(abs(value - target) <= 5 * se))
+  share <- value[1L + seq_along(strata)]
+  count <- colSums(pooled[, 1L + seq_along(strata), drop = FALSE])
+  deviation <- 1L + length(strata) + seq_len(2L * length(strata))
+  cat(sprintf("P(B = 1) %.4f (batch SE %.4f)\n", value[[1L]], se[[1L]]))
+  cat(sprintf("%s: %5.0f draws; PIT mean %.4f, second moment %.4f (batch SEs %.4f, %.4f)\n", strata, count,
+              0.5 + value[deviation[seq_along(strata)]] / share, 1 / 3 + value[deviation[-seq_along(strata)]] / share,
+              se[deviation[seq_along(strata)]] / share, se[deviation[-seq_along(strata)]] / share), sep = "")
+  expect_true(all(count >= 2000))
+  expect_lt(abs(value[[1L]] - 0.5), 5 * se[[1L]])
+  expect_true(all(abs(value[deviation]) <= 5 * se[deviation]))
 })
 
 test_that("a restart starts every chain in the first maximal configuration when the likelihood rules out a spread start", {
