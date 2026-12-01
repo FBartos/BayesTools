@@ -615,9 +615,6 @@
   }
   attr(factor_term_design, "block_name") <- random_term$block_name
 
-  # Resolve the canonical SD leaves and bindings before choosing a sampled
-  # parameterization. Centered eligibility depends on their zero/external
-  # support, not only on the user-facing block prior.
   # the terms to which R coding gives level cells of a factor that the block's
   # declared codes code by its contrast (a term without its lower-order term,
   # or the first factor of a block without an intercept), and whether R coding
@@ -638,6 +635,9 @@
     )
   }
   R_codes_differ <- length(R_level_terms) > 0L
+  # Resolve the canonical SD leaves and bindings before choosing a sampled
+  # parameterization. Centered eligibility depends on their zero/external
+  # support, not only on the user-facing block prior.
   sd_spec <- tryCatch(.bt_random_effect_sd_spec(
     parameter = parameter,
     parameter_suffix = parameter_suffix,

@@ -880,9 +880,9 @@
 # change the specified model. Units of several terms can be placed in separate
 # blocks; the units of one term (a meandif or orthonormal factor crossed with a
 # factor of another coding) cannot. 'R_coding_terms' are the terms (indexes of
-# the block's model terms, as 'sd_leaves$terms_indexes') to which R coding of
-# the block with its intercept, the block design of BayesTools 0.5.0, gives
-# level cells instead of declared contrast columns.
+# the block's model terms, as 'sd_leaves$terms_indexes') to which R coding,
+# when it gives the block design of BayesTools 0.5.0, gives level cells
+# instead of declared contrast columns.
 .bt_random_effect_lkj_unit_columns <- function(sd_leaves, structure, block_name,
                                                R_coding_terms = integer()){
 
