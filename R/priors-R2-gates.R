@@ -1088,8 +1088,8 @@ is.prior.R2_budget <- function(x){
 # budget.
 .bt_R2_gated_term_rng <- function(prior, n){
 
-  draw <- function(m){
-    draws <- .bt_R2_core_draws(prior$core, m)
+  draw <- function(m, core = prior$core){
+    draws <- .bt_R2_core_draws(core, m)
     directions <- matrix(.bt_R2_direction_rng(prior$law, m * prior$d), nrow = m)
     colnames(directions) <- .bt_R2_direction_coordinates(prior, "R2_term")
     draws <- cbind(draws, directions)
@@ -1099,6 +1099,19 @@ is.prior.R2_budget <- function(x){
   }
   if(!isTRUE(prior$gated_slab)){
     return(draw(n)$values)
+  }
+  if(!is.null(prior$core$gates$dilution)){
+    # a diluted core draws the rows with the term open directly: its pattern
+    # intersected with the open term (an empty intersection has no draws)
+    pattern <- prior$core$pattern
+    flags <- if(is.null(pattern)) logical() else pattern$flags
+    if(prior$term %in% names(flags) && !flags[[prior$term]]){
+      .bt_R2_unavailable("The condition event of the R-squared budget has prior probability zero; it has no draws.",
+        class = "BayesTools_R2_density_unavailable")
+    }
+    flags[[prior$term]] <- TRUE
+    open <- .bt_R2_condition_core(prior$core, flags, if(is.null(pattern)) NA else pattern$total)
+    return(draw(n, open)$values)
   }
   # the continuous part of the term, given that it is open
   out <- matrix(numeric(), 0L, prior$d)
@@ -1216,13 +1229,16 @@ is.prior.R2_budget <- function(x){
   if(gate > 0L) nodes$open[[gate]] else if(!is.null(core$gates$spike)) nodes$indicator
 }
 
-# Whether the term 'term' (a core term name) can be the only open term: every
-# other term is gated (a diluted core: a supported configuration has it alone).
-.bt_R2_core_term_can_be_alone <- function(core, term){
+# Whether the term 'term' (a core term name) can be the only open term (the
+# share's atom at one) and whether it can be open with another term (its
+# continuous part): a diluted core reads its supported configurations; an
+# undiluted one has the term alone when every other term is gated and keeps
+# the continuous part.
+.bt_R2_core_share_support <- function(core, term){
   if(!is.null(core$gates$dilution)){
-    return(.bt_R2_dilution_share_support(core, term)$alone)
+    return(.bt_R2_dilution_share_support(core, term))
   }
-  all(core$term_gate[setdiff(core$terms, term)] > 0L)
+  list(alone = all(core$term_gate[setdiff(core$terms, term)] > 0L), shared = TRUE)
 }
 
 # The structural support of a quantity of a gated or spiked budget (NULL for
@@ -1239,20 +1255,11 @@ is.prior.R2_budget <- function(x){
     if(is.null(record$core)){
       return(NULL)
     }
-    if(!is.null(record$core$gates$dilution)){
-      # the supported configurations of the table: alone, with another term
-      support <- .bt_R2_dilution_share_support(record$core, record$terms[[key$term]]$key)
-      return(.posterior_support_from_prior(if(support$alone && support$shared){
-        .bt_R2_mixture(list(prior("spike", list(1)), continuous), c(0.5, 0.5), c(FALSE, FALSE))
-      }else if(support$alone){
-        prior("spike", list(1))
-      }else{
-        continuous
-      }, source = "catalog"))
-    }
-    alone <- .bt_R2_core_term_can_be_alone(record$core, record$terms[[key$term]]$key)
-    return(.posterior_support_from_prior(if(alone){
+    support <- .bt_R2_core_share_support(record$core, record$terms[[key$term]]$key)
+    return(.posterior_support_from_prior(if(support$alone && support$shared){
       .bt_R2_mixture(list(prior("spike", list(1)), continuous), c(0.5, 0.5), c(FALSE, FALSE))
+    }else if(support$alone){
+      prior("spike", list(1))
     }else{
       continuous
     }, source = "catalog"))
