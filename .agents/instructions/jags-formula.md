@@ -587,9 +587,20 @@ column with the treatment coding (`FALSE` = 0, `TRUE` = 1) whatever
 `options(contrasts)`; every rebuild of a stored design (fixed and random
 replay, prediction, bridge sampling, `JAGS_formula_draws()`) codes a logical
 by the contrast its stored model matrix recorded (`contrasts`, 0.5.0 recorded
-the session option), and by treatment when it recorded none. The unscaling
-specification records none, so a 0.5.0 specification with another logical
-coding refuses with `BayesTools_refit_required` (its raw-column guard).
+the session option), and by treatment when it recorded none. Unscaling does
+too: a random block's specification takes the block's recorded contrasts, and
+a fixed specification, which records none, is completed from its owning design
+wherever that is at hand (`.bt_formula_scale_with_logical_contrasts()`: the
+scale list with the designs, formula states, the coefficient route,
+`as_mixed_posteriors()`, estimates tables, prior samples). Non-treatment
+contrasts only are carried (`logical_contrasts`), so new fits keep their
+specifications. A specification without its design (`transformed_prior_density()`,
+`plot_transformed_prior()`, `ensemble_estimates_table()`) uses treatment and
+refuses with `BayesTools_refit_required` when the rebuilt columns differ (its
+raw-column guard). A fixed term codes a logical by its contrast wherever it
+occurs (indicator coding is refused), so a fixed map depends on that contrast
+only through the column names; random blocks may code a logical by level in
+one term and by its contrast in another, where the basis itself matters.
 Designs saved by 0.5.0 or earlier have no mode or codes: their terms'
 `factors` attribute (R's rule for lower-order terms, the intercept added) is
 the code. Recompiling a formula for an existing fit (bridge sampling,
@@ -604,8 +615,13 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis (`.bt_formula_rebuilt_design_check()`), otherwise
-`BayesTools_refit_required`. The bridge comparison compares the effective
+its columns and basis up to the order of the terms
+(`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
+codes, recorded contrasts and factor levels; each random block, matched by
+name, its columns in order and their contrasts), otherwise
+`BayesTools_refit_required`. It does not check the standardization or the
+grouping-factor levels; the caller supplies the `formula_scale` and data the
+draws were fitted with. The bridge comparison compares the effective
 codes of factors and logicals (and modes only when both designs record one),
 then the remaining scale metadata.
 

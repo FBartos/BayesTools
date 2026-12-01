@@ -535,9 +535,17 @@ JAGS_formula_design <- function(fit, parameter = NULL){
 #' by \code{JAGS_formula_draws()} keep their designs, so that the designs of
 #' several formula parameters can be attached one after another. Draws that
 #' already carry a design of \code{parameter} rebuild it with its fitted
-#' coding (see [JAGS_formula()]); inputs that do not give its columns and
-#' coding stop with an error of class \code{BayesTools_refit_required}, so the
-#' draws are never reinterpreted.
+#' coding (see [JAGS_formula()]) and keep the rebuilt design only if its fixed
+#' and random-effect designs have the carried column names and the same coding
+#' of their variables (codes, factor levels and contrasts, including the
+#' contrasts recorded for logical predictors), up to the order of the terms;
+#' otherwise they stop with an error of class \code{BayesTools_refit_required}.
+#' An explicit \code{"coding"} attribute of \code{formula} that does not give
+#' the carried coding stops with an error of class
+#' \code{BayesTools_formula_transform_unavailable} with reason
+#' \code{"coding_mismatch"}. The check does not cover the standardization of
+#' the predictors or the levels of the grouping factors of random effects:
+#' supply the \code{formula_scale} and \code{data} the draws were fitted with.
 #' @param data data.frame the formula is fitted to: it determines the factor
 #' levels and the standardization of the design.
 #' @param model_data optional named list of the JAGS model data of the fit, as
@@ -600,7 +608,8 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # BayesTools 0.5.0 or earlier) rebuild that design (its coding and the
   # contrasts of its logical predictors), without the notice of a first
   # compilation, and keep their coefficients only if the rebuilt design has
-  # the carried columns.
+  # the carried columns and their coding (.bt_formula_rebuilt_design_check();
+  # the standardization and the grouping levels come from the caller).
   carried_design <- if(is.list(formula_design)) formula_design[[parameter]]
   compile <- identity
   rebuild <- NULL
