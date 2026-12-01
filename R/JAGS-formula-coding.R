@@ -1,14 +1,14 @@
-# Coding of the fixed-effect terms of a formula.
+# Coding of the fixed-effect terms and random-coefficient blocks of a formula.
 #
 # A formula has a coding mode, read from attr(formula, "coding"):
-# "declared" (the default) or "R". The design of the fixed-effect terms is
-# built by stats::model.matrix() from a terms object whose "factors" attribute
-# holds the coding of each variable in each term (1 = by the factor's
-# contrast, 2 = by level indicators); the formula design stores these codes
-# ('factor_codes') and the mode ('coding'), and every route that builds a
-# fixed-effect design (fitting, the term cell grid, prediction, marginal means,
-# selected-term replay, bridge sampling, unscaling) goes through
-# .bt_fixed_model_matrix() with the stored codes.
+# "declared" (the default) or "R". The design of the fixed-effect terms and of
+# each random-coefficient block is built by stats::model.matrix() from a terms
+# object whose "factors" attribute holds the coding of each variable in each
+# term (1 = by the factor's contrast, 2 = by level indicators); the formula
+# design stores these codes ('factor_codes', and those of each block) and the
+# mode ('coding'), and every route that builds a design (fitting, the term cell
+# grid, prediction, marginal means, selected-term replay, bridge sampling,
+# unscaling) goes through .bt_coded_model_matrix() with the stored codes.
 #
 # - declared: a term's columns depend only on the term and the coding of its
 #   factors: a factor is coded by its shared contrast, or by level indicators
@@ -152,13 +152,12 @@
     term %in% colnames(codes) && isTRUE(codes[variable, term] == 2L)
 }
 
-# The one builder of fixed-effect design matrices: stats::model.matrix() of
-# the model frame's terms with the stored codes (and, for a stored design, the
-# contrasts it recorded for its logical predictors; see .bt_model_matrix()).
-# Random-coefficient block designs are built with it too
-# (.bt_random_effect_design_matrix(); 'label' names their terms in the
-# refusal).
-.bt_fixed_model_matrix <- function(model_frame, codes, data = model_frame,
+# The one builder of coded design matrices, of the fixed-effect terms and (via
+# .bt_random_effect_design_matrix()) of random-coefficient blocks:
+# stats::model.matrix() of the model frame's terms with the stored codes (and,
+# for a stored design, the contrasts it recorded for its logical predictors;
+# see .bt_model_matrix()). 'label' names the terms in the refusal.
+.bt_coded_model_matrix <- function(model_frame, codes, data = model_frame,
                                    logical_contrasts = NULL,
                                    label = "the fixed-effect terms"){
 

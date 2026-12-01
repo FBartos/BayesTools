@@ -330,13 +330,24 @@ columns: the LKJ prior is restricted to an identity unit block (density
 \code{det(R)^(eta - 1)}), and the summaries report the correlation with each
 level of the factor, \code{cor(x, f[a])}, and the multiple correlation with the
 whole term, \code{cor_total(x, f)}, instead of correlations of contrast columns.
-A US/UN block with more than one such term of three or more levels is
+A US/UN block with more than one such unit of two or more columns is
 refused (class \code{BayesTools_random_effects_exchangeable_units_unavailable},
 reason \code{"several_correlated_units"}), as is a factor or vector SD prior on a
 unit (reason \code{"unit_sd_prior"}); a US/UN block that is one such term is its
 diagonal block, and a two-level factor has one column and is an ordinary
-column of the LKJ prior. Use treatment or independent contrasts for one SD
-per level.
+column of the LKJ prior. When the units come from several terms, place them
+in separate blocks, use structure DIAG, or use treatment or independent
+contrasts. When they come from one term (\code{us(1 + f:h | id)} with a
+mean-difference \code{f} of three or more levels and a treatment \code{h}), use
+structure DIAG or another block contrast: treatment or independent for \code{f},
+or a mean-difference or orthonormal contrast for every factor of the term.
+With declared coding, the units of a term without its lower-order term are
+those of its contrast columns: \code{us(1 + f + f:x | id)} or \code{us(1 + f:h | id)}
+with a mean-difference \code{f} of three or more levels, which BayesTools 0.5.0
+accepted by coding \code{f:x} or \code{f:h} by level cells, is refused; R coding
+(\code{attr(formula, "coding") <- "R"}) codes such a block with an intercept as
+BayesTools 0.5.0 did. Use treatment or independent contrasts for one SD per
+level.
 
 The formula parser owns the actual structure used by a block. Supplying a
 conflicting \code{structure} in \code{random_covariance()} is rejected when the formula

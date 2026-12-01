@@ -580,7 +580,7 @@ stored in the design (`coding`) with the code of every variable in every term
 (`factor_codes`, shaped like the terms `factors` attribute: 1 = the factor's
 contrast, 2 = level indicators). Every fixed design (fitting, the term cell
 grid, prediction, marginal means, selected-term replay, bridge sampling,
-unscaling, R-squared dimensions) is built by `.bt_fixed_model_matrix()` from
+unscaling, R-squared dimensions) is built by `.bt_coded_model_matrix()` from
 those codes, and every consumer reads a term's coding from the codes or the
 term's `factor_contrasts` (`contr.independent` for indicator coding), never
 from the formula's structure. `.bt_model_matrix()` compiles every logical

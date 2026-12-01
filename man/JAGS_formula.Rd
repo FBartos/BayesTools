@@ -239,7 +239,9 @@ random-effect SD priors then apply to those level columns. For a block with
 an intercept, this is the coding of BayesTools 0.5.0. The declared-coding
 message also lists the treatment-coded block terms without their
 lower-order term (the block intercept, for a main effect), unless their SD
-priors are point masses at zero. The index of a structured block
+priors are point masses at zero. Only factors follow the coding: a logical
+predictor of a block keeps the coding and refusals of BayesTools 0.5.0 in
+both codings (see the \code{data} argument). The index of a structured block
 (\code{cs()}, \code{hcs()}, \code{ar1()} / \code{ar()}, \code{har()},
 \code{car()}) is an argument of its structure, not a formula term: it is
 coded by one indicator per level (or by the CAR coordinates) in both
@@ -277,7 +279,18 @@ then has no random effect in that direction.
 \item In R coding, a random-coefficient block without an intercept codes
 its first factor by level indicators, so \code{us(0 + g | id)} has one
 random coefficient per level whatever the block contrast (BayesTools
-0.5.0 kept the contrast, as declared coding does).
+0.5.0 kept the contrast, as declared coding does). An ordered block
+contrast is then replaced by the level columns, and an ordered SD prior
+for them is refused (use declared coding to keep the ordered basis).
+With a block intercept, R coding keeps the treatment of ordered
+contrasts of BayesTools 0.5.0.
+\item In declared coding, a \code{us()} block in which a mean-difference
+or orthonormal factor of three or more levels is coded by its contrast
+in several terms, such as \code{us(1 + g + g:x | id)}, has several
+exchangeable units and is refused (see \code{\link[=prior_random]{prior_random()}}). BayesTools
+0.5.0 accepted it by coding \code{g:x} by level slopes; use
+\code{diag()}, a treatment or independent block contrast, or R coding,
+which codes such a block with an intercept as BayesTools 0.5.0 did.
 }
 
 When using default priors (\code{"__default_continuous"} or \code{"__default_factor"}),

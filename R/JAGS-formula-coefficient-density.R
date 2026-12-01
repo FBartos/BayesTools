@@ -1635,7 +1635,7 @@ JAGS_formula_prior_density <- function(
     terms = stats::terms(spec$formula), assign = spec$assign,
     raw_column_names = spec$raw_column_names, factor_codes = spec$factor_codes))
   frame <- stats::model.frame(selected$terms, data = fitted_data, na.action = NULL)
-  matrix <- .bt_fixed_model_matrix(frame, selected$codes, data = frame)
+  matrix <- .bt_coded_model_matrix(frame, selected$codes, data = frame)
   if(anyDuplicated(colnames(matrix)) || length(selected$raw_column_names) != ncol(matrix) ||
      !setequal(colnames(matrix), selected$raw_column_names)){
     .bt_stop_refit_required("Selected formula columns disagree with their fitted design. Refit the model with this version of BayesTools.")

@@ -5,7 +5,7 @@
 # terms ('codes', .bt_random_block_codes() when compiling, otherwise the stored
 # codes of the block, .bt_random_term_factor_codes()): stats::model.matrix() of
 # the block formula with its intercept added back and those codes
-# (.bt_fixed_model_matrix()), and the intercept column dropped again for a
+# (.bt_coded_model_matrix()), and the intercept column dropped again for a
 # block without one. 'logical_contrasts': the contrasts a stored block design
 # recorded for its logical predictors, with which it is rebuilt (see
 # .bt_model_matrix()).
@@ -57,7 +57,7 @@
     if(is.null(codes)){
       stop("Internal error: ", label, " requires the codes of its terms.", call. = FALSE)
     }
-    .bt_fixed_model_matrix(
+    .bt_coded_model_matrix(
       model_frame, codes, data = data,
       logical_contrasts = logical_contrasts,
       label = paste0("the terms of ", sub("^R", "r", label))

@@ -1205,7 +1205,7 @@ is.R2_budget <- function(x){
     }
   }
   # the package resolves its own contrast functions (namespace-only callers)
-  model_matrix <- .bt_fixed_model_matrix(model_frame, codes)
+  model_matrix <- .bt_coded_model_matrix(model_frame, codes)
   assign <- attr(model_matrix, "assign")
   full_keys <- .bt_R2_term_key(attr(stats::terms(full_formula), "term.labels"))
   vapply(.bt_R2_term_key(declared), function(key){

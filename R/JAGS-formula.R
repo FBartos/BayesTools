@@ -251,7 +251,18 @@
 #'   \item In R coding, a random-coefficient block without an intercept codes
 #'     its first factor by level indicators, so \code{us(0 + g | id)} has one
 #'     random coefficient per level whatever the block contrast (BayesTools
-#'     0.5.0 kept the contrast, as declared coding does).
+#'     0.5.0 kept the contrast, as declared coding does). An ordered block
+#'     contrast is then replaced by the level columns, and an ordered SD prior
+#'     for them is refused (use declared coding to keep the ordered basis).
+#'     With a block intercept, R coding keeps the treatment of ordered
+#'     contrasts of BayesTools 0.5.0.
+#'   \item In declared coding, a \code{us()} block in which a mean-difference
+#'     or orthonormal factor of three or more levels is coded by its contrast
+#'     in several terms, such as \code{us(1 + g + g:x | id)}, has several
+#'     exchangeable units and is refused (see [prior_random()]). BayesTools
+#'     0.5.0 accepted it by coding \code{g:x} by level slopes; use
+#'     \code{diag()}, a treatment or independent block contrast, or R coding,
+#'     which codes such a block with an intercept as BayesTools 0.5.0 did.
 #' }
 #'
 #' When using default priors (\code{"__default_continuous"} or \code{"__default_factor"}),
@@ -850,7 +861,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
   # a stored design is rebuilt with the contrasts it recorded for its logical
   # predictors
-  model_matrix <- .bt_fixed_model_matrix(model_frame, factor_codes, data = data,
+  model_matrix <- .bt_coded_model_matrix(model_frame, factor_codes, data = data,
                                          logical_contrasts = rebuild$logical_contrasts)
   .bt_validate_model_matrix_finite(model_matrix, "Formula")
   raw_column_names <- colnames(model_matrix)

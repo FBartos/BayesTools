@@ -1073,7 +1073,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     # the fitted codes of a fixed-effect design (specifications saved by
     # BayesTools 0.5.0 and earlier have none: their designs follow R's codes
     # of the formula)
-    model_matrix <- .bt_fixed_model_matrix(model_frame, spec$factor_codes, data = data)
+    model_matrix <- .bt_coded_model_matrix(model_frame, spec$factor_codes, data = data)
   }
   if(!identical(colnames(model_matrix), spec$raw_column_names) ||
      !identical(as.integer(attr(model_matrix, "assign")), spec$assign)){
