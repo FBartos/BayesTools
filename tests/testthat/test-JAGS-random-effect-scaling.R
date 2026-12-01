@@ -1870,6 +1870,60 @@ test_that("a logical predictor in a block with a scaled slope gets design-derive
   )
 })
 
+test_that("a block saved by BayesTools 0.5.0 with a sum-coded logical unscales its SDs in that basis", {
+
+  # BayesTools 0.5.0 coded a logical in a block by the session's
+  # options(contrasts) and recorded that contrast: under contr.sum the column
+  # `flag1` with FALSE = 1 and TRUE = -1. The saved block has no codes.
+  df <- random_block_scale_data()
+  df$flag <- rep(c(TRUE, FALSE), 18)
+  compile_050_sum <- function(formula, parameter, data, ...){
+    compiled <- .bt_JAGS_formula_compile(formula, parameter, data, ...,
+      rebuild = list(coding = "legacy", supplied = NULL, context = "test", parameter = parameter,
+                     random_logical_contrasts = list(id = list(flag = "contr.sum"))))
+    compiled$formula_design$coding <- NULL
+    compiled$formula_design$factor_codes <- NULL
+    compiled$formula_design$random_effects[[1L]]$factor_codes <- NULL
+    spec <- attr(compiled$formula_scale, "unscale_design", exact = TRUE)
+    spec$factor_codes <- NULL
+    attr(compiled$formula_scale, "unscale_design") <- spec
+    compiled
+  }
+  setup <- random_block_scale_fit(
+    ~ 1 + x + diag(1 + flag + x + flag:x | id), df,
+    prior_random(id = random_block(
+      sd = prior("gamma", list(2, 2)), monitor = random_block_scale_monitor()
+    )),
+    compile = compile_050_sum
+  )
+  block <- setup$formula_result$formula_design$random_effects[[1L]]
+  expect_identical(block$raw_column_names, c("(Intercept)", "flag1", "x", "flag1:x"))
+  expect_identical(block$contrasts$flag, "contr.sum")
+  expect_null(block$factor_codes)
+
+  # the original-scale SDs of the block are those of the map A of its recorded
+  # basis, X_scaled = X_original A, whatever the session's contrasts
+  m <- mean(df$x)
+  s <- stats::sd(df$x)
+  grid <- expand.grid(flag = c(FALSE, TRUE), x = c(-1, 0, 1, 2))
+  sum_flag <- ifelse(grid$flag, -1, 1)
+  Z_original <- cbind(1, sum_flag, grid$x, sum_flag * grid$x)
+  Z_scaled <- cbind(1, sum_flag, (grid$x - m) / s, sum_flag * (grid$x - m) / s)
+  A <- qr.solve(Z_original, Z_scaled)
+  expected <- unname(sqrt(diag(A %*% diag(setup$tau^2) %*% t(A))))
+  # centering moves the `flag1:x` SD into the `flag1` one
+  expect_gt(abs(expected[2L] - setup$tau[2L]), 1)
+  for(session in c("contr.sum", "contr.helmert", "contr.treatment")){
+    withr::with_options(list(contrasts = c(session, "contr.poly")), {
+      transformed <- transform_scale_samples(setup$fit)
+      expect_equal(unname(transformed[1L, setup$sd_names]), expected, tolerance = 1e-10, info = session)
+      table <- as.data.frame(JAGS_estimates_table(setup$fit, transform_scaled = TRUE))
+      expect_equal(unname(table[grep("sd(", rownames(table), fixed = TRUE), "Mean"]), expected,
+        tolerance = 1e-10, info = session)
+    })
+  }
+})
+
 test_that("the weights of a shared random-effect SD leaf are compared relative to their magnitude", {
 
 
