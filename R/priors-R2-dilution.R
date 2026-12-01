@@ -546,7 +546,8 @@
   on <- if(is.null(gates$spike)) 1 else gates$spike$p
   G <- table$gates
   keep <- rep(TRUE, nrow(G))
-  for(term in names(fixed)){
+  # (as in the forward pass, 'fixed' restricts the gated terms only)
+  for(term in names(fixed)[core$term_gate[names(fixed)] > 0L]){
     keep <- keep & G[, core$term_gate[[term]]] == fixed[[term]]
   }
   term_alpha <- vapply(core$terms, function(term){
