@@ -158,6 +158,10 @@ draws where the block variance is zero. Its \code{omitted_undefined_draws}
 count is taken among rows eligible under the requested inclusion event.
 If no fitted draw defines the selected posterior or satisfies its
 requested inclusion condition, the function signals
+\code{BayesTools_no_defined_posterior_draws}. A requested inclusion event of
+an allocation-derived quantity with prior probability zero (a gate of
+its conjunction, or every gate of its disjunction, never opens) signals
+\code{BayesTools_inclusion_event_unavailable}, which also inherits
 \code{BayesTools_no_defined_posterior_draws}.}
 \item{\code{condition}}{the conditioning of the draws: unconditional
 (\code{averaged = TRUE}), or the inclusion event of the quantity.}

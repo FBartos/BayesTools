@@ -360,6 +360,7 @@
           operator = "="
         ),
         .bt_format_random_prior_equation("s", "sum_k I_k * w[k]", operator = "="),
+        .bt_format_random_prior_equation("sigma_block[k]", "0 if s = 0", operator = "="),
         "terms: resolved from formula"
       ))
     }
@@ -399,11 +400,20 @@
     )
   }, character(1))
   if(redistribute){
-    lines <- c(lines, .bt_format_random_prior_equation(
-      "s",
-      paste0(gates, "w[", seq_along(labels), "]", collapse = " + "),
-      operator = "="
-    ))
+    lines <- c(
+      lines,
+      .bt_format_random_prior_equation(
+        "s",
+        paste0(gates, "w[", seq_along(labels), "]", collapse = " + "),
+        operator = "="
+      ),
+      # every gate closed: no variance to share
+      .bt_format_random_prior_equation(
+        paste(vapply(labels, .bt_format_random_sigma_name, character(1)), collapse = " = "),
+        "0 if s = 0",
+        operator = "="
+      )
+    )
   }
 
   lines

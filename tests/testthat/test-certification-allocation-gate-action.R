@@ -7,11 +7,17 @@ skip_if_not_installed("rjags")
 # (b) prior-only fits of both actions follow the enumerated multiplier law,
 #     also at the admitted Dirichlet concentration 0.01, where JAGS equals(s, 0)
 #     is true for small positive active weights;
+#     conditional summaries of the 0.01 fit, whose draws include open
+#     components of weight exactly 0, return;
 # (c) one normal observation of a component of a two-component allocation
 #     reproduces the first-gate inclusion Bayes factors recomputed here by
-#     quadrature, under both actions.
-# The references are base-R enumeration and quadrature. Monte Carlo bounds use
-# the effective sample sizes of the indicators.
+#     quadrature, under both actions;
+# (d) a removal fit whose design was built before the gate action (no
+#     gate_action field) bridge-samples alike with its stored design and with
+#     its formula inputs supplied again.
+# The references are base-R enumeration and quadrature. The Monte Carlo bound
+# of every tested indicator uses the effective sample size of that
+# indicator's own 0/1 series.
 
 .cert_ga_allocation <- function(action, alpha = c(2, 3), p = c(.3, .7), sd = prior("gamma", list(2, 2)),
                                 sd_source = NULL, terms = c(g = "g", s = "s")){
@@ -65,6 +71,34 @@ skip_if_not_installed("rjags")
   chains <- lapply(fit$mcmc, function(chain) as.numeric(chain[, column]))
   if(all(vapply(chains, function(x) length(unique(x)) == 1L, logical(1)))) return(Inf)
   sum(vapply(chains, function(x) coda::effectiveSize(coda::mcmc(x)), numeric(1)))
+}
+
+# The effective sample size of a tested indicator, a 0/1 series over the
+# chain-major posterior rows of 'fit': the ESS of each chain's series, summed.
+# A chain on which the indicator is constant has no autocorrelation to
+# estimate and contributes its length.
+.cert_ga_indicator_ess <- function(fit, indicator){
+  lengths <- vapply(fit$mcmc, nrow, integer(1))
+  stopifnot(length(indicator) == sum(lengths))
+  chains <- split(as.numeric(indicator), rep(seq_along(lengths), lengths))
+  sum(vapply(chains, function(x){
+    if(length(unique(x)) == 1L) length(x) else unname(coda::effectiveSize(coda::mcmc(x)))
+  }, numeric(1)))
+}
+
+# The design without the fields the gate action added: 'gate_action' on any
+# record and the redistribution fields of a factor record.
+.cert_ga_strip_gate_action <- function(x){
+  if(!is.list(x)) return(x)
+  out <- lapply(x, .cert_ga_strip_gate_action)
+  attributes(out) <- attributes(x)
+  fields <- if(all(c("weight_name", "index", "scale", "n_targets") %in% names(out))){
+    BayesTools:::.bt_random_variance_allocation_redistribution_fields
+  }else{
+    "gate_action"
+  }
+  out[intersect(names(out), fields)] <- NULL
+  out
 }
 
 .cert_ga_switch_rate <- function(fit, column){
@@ -151,12 +185,19 @@ test_that("prior-only fits follow the enumerated multiplier law of both actions"
       gate <- "mu__xRE_ALLOCx_tot__include_g_indicator"
       multiplier <- posterior[, "mu__xREx__g_intercept"] / source
       law <- .cert_ga_law(case$alpha, case$p, 1L, action)
-      ess <- min(.cert_ga_ess(fit, gate), .cert_ga_ess(fit, "mu__xRE_ALLOCx_tot__include_s_indicator"))
       cat("\n", info, ": gate switching rate", format(.cert_ga_switch_rate(fit, gate), digits = 3),
-          ", indicator ESS", format(ess, digits = 4), "\n")
-      bound <- function(probability) 5 * sqrt(max(probability * (1 - probability), 1e-4) / ess)
-      expect_lt(abs(mean(multiplier == 0) - law$zero), bound(law$zero), label = info)
-      expect_lt(abs(mean(multiplier == 1) - law$one), bound(law$one), label = info)
+          ", gate ESS", format(.cert_ga_ess(fit, gate), digits = 4), "and",
+          format(.cert_ga_ess(fit, "mu__xRE_ALLOCx_tot__include_s_indicator"), digits = 4), "\n")
+      # 5 standard errors of the indicator's mean, from its own ESS
+      expect_indicator <- function(indicator, probability, label){
+        ess <- .cert_ga_indicator_ess(fit, indicator)
+        bound <- 5 * sqrt(max(probability * (1 - probability), 1e-4) / ess)
+        cat(label, ": frequency", format(mean(indicator), digits = 4), "expected",
+            format(probability, digits = 4), "indicator ESS", format(ess, digits = 4), "\n")
+        expect_lt(abs(mean(indicator) - probability), bound, label = label)
+      }
+      expect_indicator(multiplier == 0, law$zero, paste(info, "at 0"))
+      expect_indicator(multiplier == 1, law$one, paste(info, "at 1"))
       if(identical(action, "redistribute")){
         # a sole survivor of positive weight passes its incoming SD exactly, at
         # every concentration (JAGS equals(s, 0) would give sqrt(w) there)
@@ -166,10 +207,22 @@ test_that("prior-only fits follow the enumerated multiplier law of both actions"
             sum(sole & w_g < 1e-15), "and exactly 0:", sum(sole & w_g == 0), "\n")
         expect_gt(sum(sole), 100L)
         expect_true(all(multiplier[sole & w_g > 0] == 1), label = info)
+        # an open component of weight exactly 0 (s = 0 when it is the only
+        # open one) is continuous: the conditional summaries of the SD and the
+        # total and a conditional hypothesis return
+        catalog <- parameter_catalog(fit)
+        component <- parameter_mixed_posterior(
+          fit, parameter_catalog_resolve(catalog, "(mu) g: sd(intercept)"), conditional = TRUE)
+        expect_identical(length(component), sum(posterior[, gate] == 1), label = info)
+        total <- parameter_mixed_posterior(
+          fit, parameter_catalog_resolve(catalog, "(mu) tot: sd_total"), conditional = TRUE)
+        expect_identical(length(total), sum(rowSums(
+          posterior[, c(gate, "mu__xRE_ALLOCx_tot__include_s_indicator")]) > 0), label = info)
+        expect_no_error(hypothesis_BF(fit, "(mu) g: sd(intercept) > 1", conditional = TRUE, seed = 1))
       }
       for(m in c(.2, .5, .8)){
         expected <- .cert_ga_law_cdf(law, case$alpha[[1L]], m)
-        expect_lt(abs(mean(multiplier <= m) - expected), bound(expected), label = paste(info, m))
+        expect_indicator(multiplier <= m, expected, paste(info, "CDF at", m))
       }
       # the realized total: the incoming SD unless every gate is off
       # (redistribution), the retained sqrt(s) (removal)
@@ -231,4 +284,42 @@ test_that("first-gate inclusion Bayes factors of one normal observation match qu
         "ESS", format(ess, digits = 5), "\n")
     expect_lt(abs(log(bf) - log(reference[[action]])), 5 * se_log_bf, label = action)
   }
+})
+
+test_that("a removal fit saved before the gate action bridge-samples with its formula inputs", {
+
+  formula_inputs <- list(
+    formula_list = list(mu = ~ 1 + random(1 | g, name = "g", covariance = "diag") +
+                          random(1 | s, name = "s", covariance = "diag")),
+    formula_data_list = list(mu = .cert_ga_data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)))),
+    formula_random_prior_list = list(mu = prior_random(random_variance_allocation(
+      name = "tot", terms = c(g = "g", s = "s"), sd = prior("gamma", list(2, 2)),
+      weights = prior("dirichlet", list(alpha = c(2, 3)))
+    )))
+  )
+  data <- list(y = .cert_ga_data$y)
+  fit <- suppressWarnings(do.call(JAGS_fit, c(list(
+    model_syntax = "model{\n  for(i in 1:N_mu){\n    y[i] ~ dnorm(mu[i], 1)\n  }\n}",
+    data = data, chains = 2, adapt = 200, burnin = 300, sample = 1000, seed = 41, silent = TRUE
+  ), formula_inputs)))
+  # the design as the base revision's binder built it: without the fields the
+  # gate action added, which a removal design no longer carries (so the
+  # fixture cannot drift from what the branch produces); saved and read back
+  legacy <- fit
+  attr(legacy, "formula_design") <- .cert_ga_strip_gate_action(attr(fit, "formula_design"))
+  expect_identical(attr(legacy, "formula_design"), attr(fit, "formula_design"))
+  path <- tempfile(fileext = ".rds")
+  saveRDS(legacy, path)
+  legacy <- readRDS(path)
+  log_posterior <- function(parameters, data) sum(stats::dnorm(data$y, parameters$mu, 1, log = TRUE))
+  bridge <- function(...){
+    JAGS_bridgesampling(legacy, log_posterior = log_posterior, data = data, seed = 42, ...)$logml
+  }
+  stored <- bridge()
+  supplied <- do.call(bridge, formula_inputs)
+  cat("\nlog marginal likelihood: stored design", format(stored, digits = 10),
+      ", formula inputs supplied", format(supplied, digits = 10), "\n")
+  expect_true(is.finite(stored))
+  expect_identical(supplied, stored)
 })

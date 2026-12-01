@@ -289,8 +289,10 @@
             weight_suffix = weight_suffix,
             inclusion = inclusion_info,
             gate_only = gate_only,
-            gate_action = gate_action,
             parameter = parameter
+          )
+          allocation_record <- .bt_random_variance_allocation_record_gate_action(
+            allocation_record, gate_action
           )
           by_block[[terms[term_i]]] <- .bt_random_sd_binding(
             source = source,
@@ -323,8 +325,10 @@
         weight_suffix = weight_suffix,
         inclusion = inclusion_info,
         gate_only = gate_only,
-        gate_action = gate_action,
         parameter = parameter
+      )
+      allocation_meta[[label]] <- .bt_random_variance_allocation_record_gate_action(
+        allocation_meta[[label]], gate_action
       )
     }else if(identical(target, "sd_component")){
       block <- terms[[1L]]
@@ -360,8 +364,7 @@
         weights = allocation$weights,
         weight_name = allocation_names$weight_name,
         weight_suffix = allocation_names$weight_suffix,
-        inclusion = list(),
-        gate_action = gate_action
+        inclusion = list()
       )
       by_block[[block]] <- .bt_random_sd_binding(
         source = source,
@@ -389,8 +392,7 @@
         weight_name = allocation_names$weight_name,
         scale_suffix = source$scale_suffix,
         weight_suffix = allocation_names$weight_suffix,
-        inclusion = list(),
-        gate_action = gate_action
+        inclusion = list()
       )
       used_blocks <- c(used_blocks, block)
     }

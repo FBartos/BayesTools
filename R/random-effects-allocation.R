@@ -34,6 +34,19 @@
   gate_action
 }
 
+# A bound allocation record (block record, allocation metadata) stores the
+# action only when it redistributes: a removal record keeps exactly the fields
+# of a fit that predates the option, so stored and rebuilt designs of removal
+# fits compare identical across versions.
+.bt_random_variance_allocation_record_gate_action <- function(record, gate_action){
+
+  if(identical(gate_action, "redistribute")){
+    record$gate_action <- gate_action
+  }
+
+  record
+}
+
 .bt_random_variance_allocation_terms <- function(allocation, block_names,
                                                  used_blocks, n_allocations){
 

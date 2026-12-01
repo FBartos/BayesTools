@@ -66,9 +66,8 @@ skip_if_not_test_profile("unit")
     name = "total", terms = c(study = "study", drug = "drug"), sd = sd,
     weights = prior("dirichlet", list(alpha = alpha)), inclusion = inclusion
   )
-  if(!is.null(action)){
-    allocation$gate_action <- action
-  }
+  # NULL: a stored declaration without the field (before the option)
+  allocation$gate_action <- action
   .ga_formula(prior_random(allocation = allocation))
 }
 
@@ -332,23 +331,56 @@ test_that("one level: component SDs, totals and shares under both actions", {
   }
 })
 
-.ga_nested <- function(root_action, child_action){
+# A root (nested 0.6, drug 0.5; Dirichlet(2, 3)) whose nested component a
+# child splits (study 'study_p', paper 0.6; Dirichlet(2, 3)), or, with
+# 'gate_only_child', passes to study alone through a gate of probability 0.3.
+.ga_nested <- function(root_action, child_action, sd = prior("gamma", list(2, 2)),
+                       study_p = .3, gate_only_child = FALSE){
+  child <- if(gate_only_child){
+    random_variance_allocation(
+      name = "split", terms = c(study = "study"), parent = allocation_ref("root", "nested"),
+      inclusion = list(study = prior("spike", list(study_p))), gate_action = child_action
+    )
+  }else{
+    random_variance_allocation(
+      name = "split", terms = c(study = "study", paper = "paper"),
+      parent = allocation_ref("root", "nested"),
+      weights = prior("dirichlet", list(alpha = c(2, 3))),
+      inclusion = list(study = prior("spike", list(study_p)), paper = prior("spike", list(.6))),
+      gate_action = child_action
+    )
+  }
   .ga_formula(prior_random(
     root = random_variance_allocation(
       name = "root", terms = c(nested = "nested", drug = "drug"),
-      sd = prior("gamma", list(2, 2)),
+      sd = sd,
       weights = prior("dirichlet", list(alpha = c(2, 3))),
       inclusion = list(nested = prior("spike", list(.6)), drug = prior("spike", list(.5))),
       gate_action = root_action
     ),
-    split = random_variance_allocation(
-      name = "split", terms = c(study = "study", paper = "paper"),
-      parent = allocation_ref("root", "nested"),
-      weights = prior("dirichlet", list(alpha = c(2, 3))),
-      inclusion = list(study = prior("spike", list(.3)), paper = prior("spike", list(.6))),
-      gate_action = child_action
-    )
-  ), blocks = c("study", "paper", "drug"))
+    split = child
+  ), blocks = if(gate_only_child) c("study", "drug") else c("study", "paper", "drug"))
+}
+
+# Every configuration of the independent gates 'probability' (named): the 0/1
+# 'states' (a data frame, one row per configuration) and their probabilities.
+.ga_gate_states <- function(probability){
+  states <- expand.grid(rep(list(0:1), length(probability)))
+  names(states) <- names(probability)
+  list(states = states, weight = apply(as.matrix(states), 1L, function(state){
+    prod(ifelse(state == 1, probability, 1 - probability))
+  }))
+}
+
+.ga_region <- function(density, lower, upper){
+  as.numeric(BayesTools:::.prior_linear_density_region_probability(density, list(
+    intervals = matrix(c(lower, upper), 1L),
+    indicator = function(x) x > lower & x <= upper
+  )))
+}
+
+.ga_point_mass <- function(density, x){
+  sum(density$points$p[density$points$x == x])
 }
 
 .ga_nested_draws <- function(root_gates, child_gates, n = 1L){
@@ -480,7 +512,9 @@ test_that("redistributed SDs, totals and shares have the enumerated prior measur
     exact <- .ga_masses[["one"]] * stats::dgamma(value, 2, 2) + .ga_masses[["share"]] * product
     ordinate <- prior_density_ordinate(density, value)
     expect_true(ordinate$exact)
-    expect_lt(abs(exp(ordinate$log_density) / exact - 1), 1e-5)
+    # an absolute bound: the reference quadrature (relative tolerance 1e-10)
+    # of a density below 1 (0.32 and 0.09 here); the two agree to 1e-16
+    expect_lt(abs(exp(ordinate$log_density) - exact), 1e-8)
   }
 
   # a source mixture with a zero and a positive point
@@ -525,6 +559,154 @@ test_that("a two-share nested path keeps exact atoms and a plotting-only density
   ), blocks = c("study", "paper", "drug")), .ga_nested_draws(c(1, 1), c(1, 1)))
   point_support <- .ga_selection(point_fit, "(mu) study: sd(intercept)")$quantities$support[[1L]]
   expect_identical(point_support$points, c(0, 2))
+})
+
+test_that("an ungated peer is always among the components sharing the redistributed variance", {
+
+  # Dirichlet(1, 2, 3); study and paper gated (0.6, 0.5), drug ungated; a
+  # point source 2
+  result <- .ga_formula(prior_random(allocation = random_variance_allocation(
+    name = "total", terms = c(study = "study", paper = "paper", drug = "drug"),
+    sd = prior("point", list(2)), weights = prior("dirichlet", list(alpha = c(1, 2, 3))),
+    inclusion = list(study = prior("spike", list(.6)), paper = prior("spike", list(.5))),
+    gate_action = "redistribute"
+  )), blocks = c("study", "paper", "drug"))
+  fit <- .ga_fit(result, list(
+    mu_intercept = 0,
+    "mu__xRE_ALLOCx_total__include_study_indicator" = 1,
+    "mu__xRE_ALLOCx_total__include_paper_indicator" = 1
+  ))
+  gates <- .ga_gate_states(c(study = .6, paper = .5))
+  open_alpha <- as.numeric(as.matrix(gates$states) %*% c(1, 2))
+  # the ungated drug passes the source whole when both gated peers are closed
+  # (0.2); otherwise its squared multiplier is Beta(3, sum of the open alphas)
+  drug <- parameter_prior_density(fit, .ga_selection(fit, "(mu) drug: sd(intercept)"))
+  expect_true(prior_density_has_provenance(drug))
+  expect_identical(drug$points$x[drug$points$p > 0], 2)
+  expect_lt(abs(.ga_point_mass(drug, 2) - sum(gates$weight[open_alpha == 0])), 1e-14)
+  for(y in c(.6, 1.2, 1.8)){
+    expected <- sum(gates$weight[open_alpha > 0] * stats::pbeta((y / 2)^2, 3, open_alpha[open_alpha > 0]))
+    expect_lt(abs(.ga_region(drug, 0, y) - expected), 1e-6, label = paste("drug CDF at", y))
+  }
+  # a gated component is never the sole survivor next to an ungated one
+  study <- parameter_prior_density(fit, .ga_selection(fit, "(mu) study: sd(intercept)"))
+  expect_identical(study$points$x[study$points$p > 0], 0)
+  expect_lt(abs(.ga_point_mass(study, 0) - .4), 1e-14)
+})
+
+test_that("nested terms with at most one share have exact redistributed measures", {
+
+  point <- prior("point", list(2))
+  draws <- .ga_nested_draws(c(1, 1), c(1, 1))
+  gates <- .ga_gate_states(c(nested = .6, drug = .5, study = .3, paper = .6))
+  on <- gates$states == 1
+  mass <- function(event) sum(gates$weight[event])
+  # the root share of the nested component (drug also open): Beta(2, 3)
+  root_share <- function(y) stats::pbeta((y / 2)^2, 2, 3)
+  expect_exact <- function(density, atoms, continuous, label){
+    expect_true(prior_density_has_provenance(density), label = label)
+    expect_identical(density$points$x[density$points$p > 0], as.numeric(names(atoms)), label = label)
+    expect_lt(.ga_max_abs(density$points$p[density$points$p > 0], atoms), 1e-14, label = label)
+    for(y in c(.4, 1, 1.6)){
+      expect_lt(abs(.ga_region(density, 0, y) - continuous(y)), 1e-6, label = paste(label, y))
+    }
+  }
+
+  # a gate-only child under a redistributing root: the source whole when
+  # nested is the sole root survivor and the child's gate is on (0.09)
+  gate_only <- .ga_fit(.ga_nested("redistribute", "redistribute", sd = point, gate_only_child = TRUE), draws)
+  expect_exact(
+    parameter_prior_density(gate_only, .ga_selection(gate_only, "(mu) study: sd(intercept)")),
+    atoms = stats::setNames(c(1 - mass(on[, "nested"] & on[, "study"]),
+                              mass(on[, "nested"] & !on[, "drug"] & on[, "study"])), c(0, 2)),
+    continuous = function(y) mass(on[, "nested"] & on[, "drug"] & on[, "study"]) * root_share(y),
+    label = "gate-only child"
+  )
+
+  # the child's total passes what its parent component received when some
+  # child component is open: the source whole on a sole root survivor (0.216)
+  child_open <- on[, "study"] | on[, "paper"]
+  redistributed <- .ga_fit(.ga_nested("redistribute", "redistribute", sd = point), draws)
+  expect_exact(
+    parameter_prior_density(redistributed, .ga_selection(redistributed, "(mu) split: sd_total")),
+    atoms = stats::setNames(c(1 - mass(on[, "nested"] & child_open),
+                              mass(on[, "nested"] & !on[, "drug"] & child_open)), c(0, 2)),
+    continuous = function(y) mass(on[, "nested"] & on[, "drug"] & child_open) * root_share(y),
+    label = "redistribute/redistribute split total"
+  )
+  # under a removing root the parent component is always a share
+  removed <- .ga_fit(.ga_nested("remove", "redistribute", sd = point), draws)
+  expect_exact(
+    parameter_prior_density(removed, .ga_selection(removed, "(mu) split: sd_total")),
+    atoms = c("0" = 1 - mass(on[, "nested"] & child_open)),
+    continuous = function(y) mass(on[, "nested"] & child_open) * root_share(y),
+    label = "remove/redistribute split total"
+  )
+
+  # conditional on its own path gates the leaf is the source whole when drug
+  # and paper are closed (0.2), and drug when nested is closed (0.4)
+  conditional <- function(fit, name){
+    BayesTools:::.bt_parameter_prior_density_quantity(
+      object = fit, selection = .ga_selection(fit, name),
+      n_grid = BayesTools:::.prior_linear_density_default_grid(),
+      tail_prob = BayesTools:::.prior_linear_density_tail_prob(), conditional = TRUE
+    )
+  }
+  leaf <- conditional(redistributed, "(mu) study: sd(intercept)")
+  expect_identical(leaf$points$x[leaf$points$p > 0], 2)
+  event <- on[, "nested"] & on[, "study"]
+  expect_lt(abs(.ga_point_mass(leaf, 2) - mass(event & !on[, "drug"] & !on[, "paper"]) / mass(event)), 1e-14)
+  drug <- conditional(redistributed, "(mu) drug: sd(intercept)")
+  expect_identical(drug$points$x[drug$points$p > 0], 2)
+  expect_lt(abs(.ga_point_mass(drug, 2) - mass(on[, "drug"] & !on[, "nested"]) / mass(on[, "drug"])), 1e-14)
+})
+
+test_that("an SD-component child of a redistributing parent splits the redistributed SD", {
+
+  data <- data.frame(study = factor(rep(c("s1", "s2", "s3"), each = 4)), x = rep(c(-1, 1), 6),
+                     drug = factor(rep(c("a", "b", "c"), 4)))
+  result <- JAGS_formula(
+    formula = ~ 1 + random(1 + x | study, name = "study", covariance = "diag") +
+      random(1 | drug, name = "drug", covariance = "diag"),
+    parameter = "mu", data = data,
+    prior_list = list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(
+      root = random_variance_allocation(
+        name = "root", terms = c(study = "study", drug = "drug"), sd = prior("point", list(2)),
+        weights = prior("dirichlet", list(alpha = c(2, 3))),
+        inclusion = list(study = prior("spike", list(.6)), drug = prior("spike", list(.5))),
+        gate_action = "redistribute"
+      ),
+      split = random_variance_allocation(
+        name = "split", terms = "study", target = "sd_component",
+        parent = allocation_ref("root", "study"), weights = prior("dirichlet", list(alpha = c(1, 2)))
+      )
+    )
+  )
+  # root gates (study, drug): both open, study alone, study closed; root
+  # weights (0.6, 0.4), child weights (0.3, 0.7)
+  study_gate <- c(1, 1, 0)
+  drug_gate <- c(1, 0, 1)
+  samples <- cbind(
+    "mu_intercept" = 0, "mu__xRE_ALLOCx_root__allocation_sd" = 2,
+    "mu__xRE_ALLOCx_root__weight[1]" = .6, "mu__xRE_ALLOCx_root__weight[2]" = .4,
+    "mu__xRE_ALLOCx_root__include_study_indicator" = study_gate,
+    "mu__xRE_ALLOCx_root__include_drug_indicator" = drug_gate,
+    "mu__xRE_ALLOCx_split__weight[1]" = .3, "mu__xRE_ALLOCx_split__weight[2]" = .7
+  )
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), result$prior_list,
+                                     formula_design = list(mu = result$formula_design))
+  # the root passes the study component 2 sqrt(0.6 / s) when its gate is on,
+  # s = 0.6 + 0.4 I_drug; the child splits it by sqrt(w_k)
+  incoming <- 2 * study_gate * sqrt(.6 / (.6 * study_gate + .4 * drug_gate))
+  for(k in 1:2){
+    name <- paste0("(mu) study: sd(", c("intercept", "x")[k], ")")
+    expect_lt(.ga_max_abs(.ga_values(fit, name), incoming * sqrt(c(.3, .7)[k])), 1e-14, label = name)
+    # the zero atom: the study gate off
+    density <- parameter_prior_density(fit, .ga_selection(fit, name))
+    expect_identical(density$points$x[density$points$p > 0], 0, label = name)
+    expect_lt(abs(.ga_point_mass(density, 0) - .4), 1e-14, label = name)
+  }
 })
 
 test_that("R-side prior draws follow the redistributed measure", {
@@ -596,10 +778,52 @@ test_that("gate states classify sole survivors from the structure, not from valu
     expect_true(is.na(share_states$atom), label = action)
     expect_identical(.ga_values(fit, "(mu) total: sd_total"), 0, label = action)
   }
-  redistributed <- .ga_fit(.ga_one_level("redistribute", sd = prior("point", list(2))),
-                           .ga_draws(zero_weight, source = 2, weights = c(0, 1)))
-  expect_identical(states_of(redistributed, "(mu) study: sd(intercept)")$atom, 0)
-  expect_identical(states_of(redistributed, "(mu) total: sd_total")$atom, 0)
+})
+
+test_that("an open component of zero active weight is continuous, not the closed atom", {
+
+  # draw 1: study open with weight exactly 0 and drug closed (s = 0, an event
+  # of prior probability zero: the SD and the total are 0 by the law); draw 2:
+  # both open; draw 3: study closed; draws 4-5: study the sole survivor; draw
+  # 6: both closed
+  gates <- cbind(study = c(1, 1, 0, 1, 1, 0), drug = c(0, 1, 1, 0, 0, 0))
+  draws <- .ga_draws(gates, source = 2)
+  draws[["mu__xRE_ALLOCx_total__weight[1]"]] <- c(0, rep(.6, 5))
+  draws[["mu__xRE_ALLOCx_total__weight[2]"]] <- c(1, rep(.4, 5))
+  component <- "(mu) study: sd(intercept)"
+  total <- "(mu) total: sd_total"
+  for(source in c("point", "gamma")){
+    point <- identical(source, "point")
+    fit <- .ga_fit(.ga_one_level("redistribute", sd = if(point) prior("point", list(2)) else prior("gamma", list(2, 2))),
+                   draws)
+    expect_identical(.ga_values(fit, component), c(0, 2 * sqrt(.6), 0, 2, 2, 0), label = source)
+    expect_identical(.ga_values(fit, total), c(0, 2, 2, 2, 2, 0), label = source)
+    # the closed atom is the gates alone
+    expect_identical(parameter_gate_states(fit, .ga_selection(fit, component))$atom,
+                     if(point) c(NA, NA, 0, 2, 2, 0) else c(NA, NA, 0, NA, NA, 0), label = source)
+    expect_identical(parameter_gate_states(fit, .ga_selection(fit, total))$atom,
+                     if(point) c(NA, 2, 2, 2, 2, 0) else c(NA, NA, NA, NA, NA, 0), label = source)
+
+    # within the inclusion events the zero-weight draw is on the continuous part
+    conditional <- parameter_mixed_posterior(fit, .ga_selection(fit, component), conditional = TRUE)
+    expect_identical(as.numeric(conditional), c(0, 2 * sqrt(.6), 2, 2), label = source)
+    atoms <- posterior_metadata(conditional, "atoms")
+    expect_identical(as.numeric(atoms$locations), if(point) 2 else numeric(), label = source)
+    if(point) expect_lt(abs(atoms$mass - .5), 1e-15, label = source)
+    conditional_total <- parameter_mixed_posterior(fit, .ga_selection(fit, total), conditional = TRUE)
+    expect_identical(as.numeric(conditional_total), c(0, 2, 2, 2, 2), label = source)
+    atoms <- posterior_metadata(conditional_total, "atoms")
+    expect_identical(as.numeric(atoms$locations), if(point) 2 else numeric(), label = source)
+    if(point) expect_lt(abs(atoms$mass - .8), 1e-15, label = source)
+
+    # the unconditional zero atom counts only the closed-gate draws
+    zero_mass <- function(name){
+      atoms <- posterior_metadata(parameter_mixed_posterior(fit, .ga_selection(fit, name)), "atoms")
+      atoms$mass[as.numeric(atoms$locations) == 0]
+    }
+    expect_lt(abs(zero_mass(component) - 2 / 6), 1e-15, label = source)
+    expect_lt(abs(zero_mass(total) - 1 / 6), 1e-15, label = source)
+  }
 })
 
 test_that("conditional posteriors of redistributed quantities keep sole-survivor atoms", {
@@ -626,46 +850,125 @@ test_that("conditional posteriors of redistributed quantities keep sole-survivor
   expect_identical(total_prior$points$x[total_prior$points$p > 0], 2)
   expect_lt(abs(sum(total_prior$points$p) - 1), 1e-14)
 
-  # an inclusion event of prior probability zero is diagnosed
-  never <- .ga_fit(.ga_one_level("redistribute", list(study = prior("spike", list(0)),
-                                                      drug = prior("spike", list(.7)))),
-                   .ga_draws(gates))
-  expect_error(
-    parameter_mixed_posterior(never, .ga_selection(never, "(mu) study: sd(intercept)"),
-                              conditional = TRUE),
-    class = "BayesTools_inclusion_event_unavailable"
-  )
 })
 
-test_that("records without the gate action replay as removal", {
+test_that("inclusion events of prior probability zero are decided gate by gate", {
 
+  zero_class <- c("BayesTools_inclusion_event_unavailable", "BayesTools_no_defined_posterior_draws")
+  gates <- cbind(study = c(1, 1, 0), drug = c(1, 0, 1))
+  for(action in c("remove", "redistribute")){
+    # a gate that never opens: the event of the SD (AND) is impossible, and
+    # the refusal keeps the class of an event without posterior draws
+    never <- .ga_fit(.ga_one_level(action, list(study = prior("spike", list(0)),
+                                                drug = prior("spike", list(.7)))),
+                     .ga_draws(gates))
+    error <- expect_error(
+      parameter_mixed_posterior(never, .ga_selection(never, "(mu) study: sd(intercept)"),
+                                conditional = TRUE),
+      "The inclusion event of '(mu) study: sd(intercept)' is unavailable: it has prior probability zero.",
+      fixed = TRUE
+    )
+    expect_true(all(zero_class %in% class(error)), label = action)
+    # every gate never opens: the event of the total (OR) is impossible
+    none <- .ga_fit(.ga_one_level(action, list(study = prior("spike", list(0)),
+                                               drug = prior("spike", list(0)))),
+                    .ga_draws(gates))
+    expect_error(parameter_mixed_posterior(none, .ga_selection(none, "(mu) total: sd_total"),
+                                           conditional = TRUE),
+                 class = "BayesTools_inclusion_event_unavailable")
+
+    # two path gates of prior probability 1e-200: their conjunction is
+    # positive (the product underflows), so draws in it give a result
+    tiny <- .ga_formula(prior_random(
+      root = random_variance_allocation(
+        "root", c(nested = "nested", drug = "drug"), sd = prior("point", list(2)),
+        weights = prior("dirichlet", list(c(2, 3))),
+        inclusion = list(nested = prior("spike", list(1e-200))), gate_action = action),
+      split = random_variance_allocation(
+        "split", c(study = "study", paper = "paper"), parent = allocation_ref("root", "nested"),
+        weights = prior("dirichlet", list(c(2, 3))),
+        inclusion = list(study = prior("spike", list(1e-200))), gate_action = action)
+    ), blocks = c("study", "paper", "drug"))
+    draws <- .ga_nested_draws(c(1, 1), c(1, 1))
+    draws[["mu__xRE_ALLOCx_root__allocation_sd"]] <- 2
+    fit <- .ga_fit(tiny, draws)
+    conditional <- parameter_mixed_posterior(fit, .ga_selection(fit, "(mu) study: sd(intercept)"),
+                                             conditional = TRUE)
+    # every component open (drug and paper are ungated): both actions give
+    # 2 sqrt(0.6) sqrt(0.25)
+    expect_lt(abs(as.numeric(conditional) - 2 * sqrt(.6 * .25)), 1e-14, label = action)
+
+    # a total combining parent and component gates keeps its own refusal, also
+    # when a component gate never opens
+    mixed <- .ga_fit(.ga_nested(action, action, study_p = 0), .ga_nested_draws(c(1, 0), c(0, 1)))
+    error <- expect_error(
+      parameter_mixed_posterior(mixed, .ga_selection(mixed, "(mu) split: sd_total"), conditional = TRUE),
+      "it combines parent-allocation and component inclusion gates.",
+      fixed = TRUE
+    )
+    expect_false(inherits(error, "BayesTools_inclusion_event_unavailable"), label = action)
+  }
+})
+
+# A design without the fields the gate action added (as built before the
+# option existed): 'gate_action' on any record, and the redistribution fields
+# of a factor record (weight_name, index, scale, n_targets, ...).
+.ga_strip_gate_action <- function(x){
+  if(!is.list(x)) return(x)
+  out <- lapply(x, .ga_strip_gate_action)
+  attributes(out) <- attributes(x)
+  fields <- if(all(c("weight_name", "index", "scale", "n_targets") %in% names(out))){
+    BayesTools:::.bt_random_variance_allocation_redistribution_fields
+  }else{
+    "gate_action"
+  }
+  out[intersect(names(out), fields)] <- NULL
+  out
+}
+
+test_that("removal records keep the fields of designs that predate the gate action", {
+
+  # only a redistributing allocation records its action: the bound records
+  # and allocation metadata of removal designs (gated, ungated, nested and an
+  # SD-component child) equal the same design without the new fields, as the
+  # base revision built it
+  removal <- list(
+    gated   = .ga_one_level("remove", sd = prior("point", list(2))),
+    ungated = .ga_formula(prior_random(allocation = random_variance_allocation(
+      name = "total", terms = c(study = "study", drug = "drug"), sd = prior("gamma", list(2, 2)),
+      weights = prior("dirichlet", list(alpha = c(2, 3)))))),
+    nested  = .ga_nested("remove", "remove"),
+    sd_component = JAGS_formula(
+      formula = ~ 1 + random(1 + x | study, name = "study", covariance = "diag") +
+        random(1 | drug, name = "drug", covariance = "diag"),
+      parameter = "mu", data = cbind(.ga_data, x = c(-1, 1, -1, 1)),
+      prior_list = list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(
+        root = random_variance_allocation(
+          name = "root", terms = c(study = "study", drug = "drug"), sd = prior("gamma", list(2, 2)),
+          inclusion = list(drug = prior("spike", list(.5)))),
+        split = random_variance_allocation(
+          name = "split", terms = "study", target = "sd_component",
+          parent = allocation_ref("root", "study"))))
+  )
+  for(case in names(removal)){
+    design <- removal[[case]]$formula_design
+    expect_identical(.ga_strip_gate_action(design), design, label = case)
+    expect_false("gate_action" %in% unlist(lapply(design$random_allocations, names)), label = case)
+  }
+  # a redistributing design records its action on the bound records
+  redistribute <- .ga_one_level("redistribute")$formula_design
+  expect_identical(redistribute$random_allocations$total$gate_action, "redistribute")
+  expect_identical(redistribute$random_effects[[2L]]$sd_binding$allocations[[1L]]$gate_action, "redistribute")
+
+  # a stored declaration without the field compiles to the same removal design
+  # and replays the removal law
+  legacy <- .ga_one_level(NULL, sd = prior("point", list(2)))
+  expect_identical(legacy$formula_design, removal$gated$formula_design)
   gates <- cbind(study = c(1, 1, 0, 0), drug = c(1, 0, 1, 0))
-  remove <- .ga_one_level("remove", sd = prior("point", list(2)))
-  legacy <- remove
-  strip <- function(x){
-    if(!is.list(x)) return(x)
-    out <- lapply(x, strip)
-    attributes(out) <- attributes(x)
-    out$gate_action <- NULL
-    out
-  }
-  legacy$formula_design$random_allocations <- strip(legacy$formula_design$random_allocations)
-  legacy$formula_design$random_effects <- lapply(legacy$formula_design$random_effects, function(term){
-    term$sd_binding$allocations <- strip(term$sd_binding$allocations)
-    term
-  })
-  expect_null(legacy$formula_design$random_allocations$total$gate_action)
-  expect_null(legacy$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]$gate_action)
-  fits <- lapply(list(remove = remove, legacy = legacy), .ga_fit, draws = .ga_draws(gates, source = 2))
-  for(name in c("(mu) study: sd(intercept)", "(mu) total: sd_total", "(mu) total: var_prop(study)")){
-    expect_identical(.ga_values(fits$legacy, name), .ga_values(fits$remove, name), label = name)
-    expect_identical(.ga_selection(fits$legacy, name)$quantities$support,
-                     .ga_selection(fits$remove, name)$quantities$support, label = name)
-    expect_identical(parameter_gate_states(fits$legacy, .ga_selection(fits$legacy, name))$atom,
-                     parameter_gate_states(fits$remove, .ga_selection(fits$remove, name))$atom,
-                     label = name)
-  }
-  expect_lt(.ga_max_abs(.ga_values(fits$legacy, "(mu) total: var_total"), c(4, 2.4, 1.6, 0)), 1e-12)
+  fit <- .ga_fit(legacy, .ga_draws(gates, source = 2))
+  expect_lt(.ga_max_abs(.ga_values(fit, "(mu) total: var_total"), c(4, 2.4, 1.6, 0)), 1e-12)
+  expect_lt(.ga_max_abs(.ga_values(fit, "(mu) study: var(intercept)"), c(2.4, 2.4, 0, 0)), 1e-12)
 })
 
 test_that("a missing gate of another component stops like a missing own gate", {
@@ -762,6 +1065,68 @@ test_that("zero is a product boundary of a redistributed SD unless its path is a
   expect_false(identity_of(0, action = "remove"))
 })
 
+test_that("component atoms are closed forms beyond the free-gate enumeration limit", {
+
+  # 22 components: the first with its own gate probability 'own', 21 free
+  # peers of probability 0.5; Dirichlet(1, ..., 22); a point source 2
+  k <- 22L
+  components <- paste0("g", seq_len(k))
+  data <- as.data.frame(stats::setNames(rep(list(factor(c("a", "a", "b", "b"))), k), components))
+  build <- function(own){
+    result <- JAGS_formula(
+      formula = stats::as.formula(paste(
+        "~ 1 +", paste0("random(1 | ", components, ", name = '", components, "', covariance = 'diag')",
+                        collapse = " + "))),
+      parameter = "mu", data = data,
+      prior_list = list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(random_variance_allocation(
+        name = "tot", terms = components, sd = prior("point", list(2)),
+        weights = prior("dirichlet", list(alpha = seq_len(k))),
+        inclusion = stats::setNames(lapply(c(own, rep(.5, k - 1L)), function(p) prior("spike", list(p))),
+                                    components),
+        gate_action = "redistribute"
+      ))
+    )
+    allocation <- result$formula_design$random_allocations$tot
+    .ga_fit(result, c(
+      list(mu_intercept = 0, "mu__xRE_ALLOCx_tot__allocation_sd" = 2),
+      stats::setNames(as.list(rep(c(0, 1), c(1L, k - 1L))),
+                      vapply(allocation$inclusion, `[[`, character(1), "indicator_name")),
+      stats::setNames(as.list(rep(1 / k, k)), paste0(allocation$weight_name, "[", seq_len(k), "]"))
+    ))
+  }
+  name <- "(mu) g1: sd(intercept)"
+
+  # the atoms: 0 with probability 0.7 and the source whole with probability
+  # 0.3 * 2^-21 (every peer closed)
+  fit <- build(.3)
+  selection <- .ga_selection(fit, name)
+  expect_identical(selection$quantities$support[[1L]]$points, c(0, 2))
+  chain <- BayesTools:::.bt_parameter_prior_density_component_chain(fit, selection$quantities$extraction_key[[1L]])
+  law <- BayesTools:::.bt_parameter_prior_density_chain_law(chain$factors, attr(fit, "prior_list"),
+                                                            atoms_only = TRUE)
+  expect_lt(abs(law$zero - .7), 1e-15)
+  identity <- Filter(function(term) length(term$shares) == 0L, law$terms)
+  expect_length(identity, 1L)
+  expect_lt(abs(identity[[1L]]$weight - .3 * 2^-21), 1e-20)
+  # the continuous part would enumerate 2^21 sets: a classed refusal
+  error <- expect_error(parameter_prior_density(fit, selection),
+                        "unavailable for more than 20 free inclusion gates (21 here).", fixed = TRUE)
+  expect_s3_class(error, "BayesTools_formula_measure_unavailable")
+  expect_identical(error$reason, "structural_target_law_unavailable")
+
+  # a component that never opens is the point at zero, and its inclusion
+  # event is refused
+  never <- build(0)
+  selection <- .ga_selection(never, name)
+  density <- parameter_prior_density(never, selection)
+  expect_identical(density$points$x[density$points$p > 0], 0)
+  expect_identical(.ga_point_mass(density, 0), 1)
+  expect_identical(as.numeric(parameter_mixed_posterior(never, selection)), 0)
+  expect_error(parameter_mixed_posterior(never, selection, conditional = TRUE),
+               class = "BayesTools_inclusion_event_unavailable")
+})
+
 test_that("redistributing gates keep the gated-allocation refusals", {
 
   result <- .ga_one_level("redistribute")
@@ -798,6 +1163,7 @@ test_that("printing shows the redistributed component equations and the action",
     "  sigma_study = sigma_total * I_study * sqrt(w[1] / s)",
     "  sigma_drug = sigma_total * sqrt(w[2] / s)",
     "  s = I_study * w[1] + w[2]",
+    "  sigma_study = sigma_drug = 0 if s = 0",
     "  gate_action: redistribute"
   ) %in% printed))
   resolved <- utils::capture.output(print(random_variance_allocation(
@@ -806,12 +1172,13 @@ test_that("printing shows the redistributed component equations and the action",
   )))
   expect_true(all(c(
     "  sigma_block[k] = sigma_total * I_k * sqrt(w[k] / s)",
-    "  s = sum_k I_k * w[k]"
+    "  s = sum_k I_k * w[k]",
+    "  sigma_block[k] = 0 if s = 0"
   ) %in% resolved))
   removal <- utils::capture.output(print(random_variance_allocation(
     "total", terms = c(study = "study", drug = "drug"), sd = prior("gamma", list(2, 2)),
     inclusion = inclusion
   )))
   expect_true("  sigma_study = sigma_total * I_study * sqrt(w[1])" %in% removal)
-  expect_false(any(grepl("gate_action", removal, fixed = TRUE)))
+  expect_false(any(grepl("gate_action|if s = 0", removal)))
 })

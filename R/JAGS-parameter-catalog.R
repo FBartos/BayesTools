@@ -1498,10 +1498,12 @@ parameter_prior_density.BayesTools_fit <- function(
 }
 
 # The most free inclusion gates whose 2^k states an enumeration expands. Above
-# it the routes decline alike: a density stops with a message naming the limit,
-# and the atoms-only route returns NULL (not derivable), which
-# .bt_parameter_catalog_random_support() turns into an inexact hull when the
-# chain has atoms.
+# it a density stops with a message naming the limit, and an atoms-only route
+# that needs the enumeration (the total of a removing allocation) returns NULL
+# (not derivable), which .bt_parameter_catalog_random_support() turns into an
+# inexact hull when the chain has atoms. The active-set law of a component
+# (.bt_parameter_prior_density_active_set_law()) has closed-form atoms and
+# enumerates only for its continuous part.
 .bt_parameter_prior_density_gated_var_prop_free_gate_limit <- function(){
   20L
 }
@@ -1685,34 +1687,21 @@ parameter_prior_density.BayesTools_fit <- function(
 # Beta parameter 'open_beta' = sum_{k in B} alpha_k of its share of the open
 # weight. The variance proportion of the component (normalized by the
 # probability that a gate is on) and the multiplier of a redistributing
-# allocation (unnormalized) are both read from it. Above
-# .bt_parameter_prior_density_gated_var_prop_free_gate_limit() free gates the
-# enumeration declines: NULL with 'atoms_only', an error naming 'what'
-# otherwise. With 'atoms_only' the sets are not enumerated.
+# allocation (unnormalized) are both read from it. The closed-form atom
+# probabilities come first: with 'atoms_only' they are returned whatever the
+# number of gates, and the sets are not enumerated. The enumeration of the
+# sets declines above
+# .bt_parameter_prior_density_gated_var_prop_free_gate_limit() free gates with
+# a classed prior-density refusal naming 'what' ('label', when given, is the
+# quantity it is the prior of).
 .bt_parameter_prior_density_active_set_law <- function(alpha, index, probability,
-                                                       what, atoms_only = FALSE){
+                                                       what, atoms_only = FALSE,
+                                                       label = NULL){
 
   p_i <- probability[[index]]
   others <- seq_along(alpha)[-index]
   p_others <- probability[others]
   alpha_others <- alpha[others]
-
-  always_off <- p_others <= 0
-  always_on <- p_others >= 1
-  free <- !always_off & !always_on
-  fixed_beta <- sum(alpha_others[always_on])
-  free_alpha <- alpha_others[free]
-  free_p <- p_others[free]
-  n_free <- length(free_p)
-  if(n_free > .bt_parameter_prior_density_gated_var_prop_free_gate_limit()){
-    if(isTRUE(atoms_only)){
-      return(NULL)
-    }
-    stop(
-      "Independently gated ", what, " prior density is unavailable for more than 20 free inclusion gates.",
-      call. = FALSE
-    )
-  }
 
   log_others_off <- sum(log1p(-p_others))
   law <- list(
@@ -1724,6 +1713,24 @@ parameter_prior_density.BayesTools_fit <- function(
   )
   if(isTRUE(atoms_only)){
     return(law)
+  }
+
+  always_off <- p_others <= 0
+  always_on <- p_others >= 1
+  free <- !always_off & !always_on
+  fixed_beta <- sum(alpha_others[always_on])
+  free_alpha <- alpha_others[free]
+  free_p <- p_others[free]
+  n_free <- length(free_p)
+  limit <- .bt_parameter_prior_density_gated_var_prop_free_gate_limit()
+  if(n_free > limit){
+    detail <- paste0("it has ", n_free, " free inclusion gates, more than the limit of ", limit,
+                     " whose states are enumerated")
+    .bt_formula_density_stop(
+      paste0("Independently gated ", what, " prior density is unavailable for more than ",
+             limit, " free inclusion gates (", n_free, " here)."),
+      target = label, reason = "structural_target_law_unavailable", detail = detail
+    )
   }
 
   mix_weight <- 1
@@ -1750,11 +1757,11 @@ parameter_prior_density.BayesTools_fit <- function(
   }
   key <- sprintf("%a", beta)
   unique_key <- unique(key)
+  # one pass over the keys (grouped in order of first appearance)
+  groups <- split(weight, factor(key, levels = unique_key))
   list(
     beta   = beta[match(unique_key, key)],
-    weight = vapply(unique_key, function(k){
-      sum(weight[key == k])
-    }, numeric(1), USE.NAMES = FALSE)
+    weight = vapply(groups, sum, numeric(1), USE.NAMES = FALSE)
   )
 }
 
@@ -2531,8 +2538,9 @@ parameter_prior_density.BayesTools_fit <- function(
     share <- term$shares[[1L]]
     paste(sprintf("%a", c(share$alpha, share$beta, share$scale)), collapse = ":")
   }, character(1))
-  for(key_i in unique(keys)){
-    members <- shared[keys == key_i]
+  # one pass over the keys (grouped in order of first appearance)
+  for(index in split(seq_along(shared), factor(keys, levels = unique(keys)))){
+    members <- shared[index]
     share <- members[[1L]]$shares[[1L]]
     share$weight <- sum(vapply(members, `[[`, numeric(1), "weight"))
     multipliers[[length(multipliers) + 1L]] <- share
@@ -2607,6 +2615,10 @@ parameter_prior_density.BayesTools_fit <- function(
      length(alpha) != factor$n_targets || any(!is.finite(alpha) | alpha <= 0)){
     return(NULL)
   }
+  if(own <= 0){
+    # a component that never opens is the point at zero, whatever its peers
+    return(list(zero = 1, terms = list()))
+  }
   probability[[factor$index]] <- own
   law <- .bt_parameter_prior_density_active_set_law(
     alpha, factor$index, probability,
@@ -2655,18 +2667,23 @@ parameter_prior_density.BayesTools_fit <- function(
 # The product of independent multiplier laws: 0 when a factor is 0, and
 # otherwise the products of their terms, with the probabilities of terms of
 # equal shares summed. The number of products is bounded before they are
-# formed (above it, NULL with 'atoms_only' and an error otherwise).
+# formed (above it, NULL with 'atoms_only' and a classed prior-density refusal
+# otherwise).
 .bt_parameter_prior_density_fold_laws <- function(laws, atoms_only = FALSE){
 
   limit <- 2^.bt_parameter_prior_density_gated_var_prop_free_gate_limit()
-  if(prod(vapply(laws, function(law) max(1, length(law$terms)), numeric(1))) > limit){
+  n_products <- prod(vapply(laws, function(law) max(1, length(law$terms)), numeric(1)))
+  if(n_products > limit){
     if(isTRUE(atoms_only)){
       return(NULL)
     }
-    stop(
-      "The prior density of a nested variance allocation is unavailable: its levels ",
-      "combine into more than ", format(limit, big.mark = ","), " multiplier terms.",
-      call. = FALSE
+    detail <- paste0("its levels combine into ", format(n_products, big.mark = ",", scientific = FALSE),
+                     " multiplier terms, more than the limit of ",
+                     format(limit, big.mark = ","), " (2^",
+                     .bt_parameter_prior_density_gated_var_prop_free_gate_limit(), ")")
+    .bt_formula_density_stop(
+      paste0("The prior density of a nested variance allocation is unavailable: ", detail, "."),
+      reason = "structural_target_law_unavailable", detail = detail
     )
   }
   share_key <- function(share){
@@ -2691,13 +2708,15 @@ parameter_prior_density.BayesTools_fit <- function(
     keys <- vapply(products, function(term){
       paste(sort(vapply(term$shares, share_key, character(1))), collapse = "|")
     }, character(1))
-    terms <- lapply(unique(keys), function(key_i){
-      members <- products[keys == key_i]
+    # one pass over the keys (grouped in order of first appearance)
+    groups <- split(seq_along(products), factor(keys, levels = unique(keys)))
+    terms <- unname(lapply(groups, function(index){
+      members <- products[index]
       list(
         weight = sum(vapply(members, `[[`, numeric(1), "weight")),
         shares = members[[1L]]$shares
       )
-    })
+    }))
   }
 
   list(zero = zero, terms = terms)

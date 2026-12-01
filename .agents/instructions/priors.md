@@ -963,17 +963,26 @@ p_j P(B) for each nonempty set B of other open components (ungated ones
 always in B), from the active-set enumeration of the gated `var_prop` prior
 before its normalization by P(some gate open); a redistributing total is 0
 with probability prod_k (1 - p_k) (log complements, no enumeration limit) and
-1 otherwise; removing and gate-only levels keep their laws above. The levels
-are folded into a zero mass and terms with zero, one or several shares
-(equal terms merged, the expansion bounded before it is formed); terms with at
+1 otherwise; removing and gate-only levels keep their laws above. The atoms
+of a redistributing component (masses at 0 and 1) are closed forms available
+whatever the number of gates, and a component that never opens is the point
+0; only its continuous part enumerates the sets B, up to 20 free peer gates.
+The levels are folded into a zero mass and terms with zero, one or several
+shares (equal terms merged in one pass, the expansion bounded before it is
+formed); both limits refuse with the classed
+`BayesTools_formula_measure_unavailable` (cause
+`structural_target_law_unavailable`); terms with at
 most one share use the structural route, a genuine multi-share term the
 plotting grid. `conditional` sets each level's own gate on; the gates of the
 other components keep their law. Gate probabilities come from
 `.bt_random_variance_allocation_gate_probabilities()`, the independent
 Bernoulli law of a standalone node, kept apart from the evaluation of the
 allocation from its weights, gates and action. An allocation event of prior
-probability zero is refused before it is conditioned on
-(`BayesTools_inclusion_event_unavailable`). Fitted
+probability zero (a gate of a conjunction, or every gate of a disjunction,
+with probability exactly 0; never the underflowing product) is refused before
+it is conditioned on, after the refusal of a total that combines parent and
+component gates (`BayesTools_inclusion_event_unavailable`, also
+`BayesTools_no_defined_posterior_draws`). Fitted
 coordinates and factor levels use the prior-density context of the priors owning their
 coordinates (`multiply_by` stripped). A pairwise correlation of a K-column
 LKJ(eta) block is the LKJ marginal, `2 B - 1` with
