@@ -1233,6 +1233,17 @@ test_that("weights of the tilt node below the double range are refused; subnorma
   conditional <- .bt_R2_dilution_conditionals(log_mass - .bt_R2_log_sum(log_mass), 3)
   expect_identical(conditional[[3L]][[2L]], 1)
   expect_lt(.dil_max_abs(conditional[[3L]], c(1 / 2, 1, 1 / 2, 1 / 2)), 1e-15)
+
+  # the normalizer of a spiked budget is checked by the same rule (the largest
+  # weight is 1, so only base masses below the double range reach it): the
+  # check on constructed weights with Z = 10^-330
+  open_terms <- function(r) c("x", "y")[c(r %in% c(2, 4), r %in% c(3, 4))]
+  expect_invisible(.bt_R2_dilution_check_tilt(list(name = "R2"), 1:4, c(1, 1, 1, 0.5), 0.73, log(c(1, 1, 1, 0.5)),
+                                              log(0.73), open_terms))
+  error <- expect_error(.bt_R2_dilution_check_tilt(list(name = "R2"), 1:4, c(1, 1, 1, 0.5), 0, log(c(1, 1, 1, 0.5)),
+                                                   -330 * log(10), open_terms), class = "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(error), "the normalizer of its slab weights, 10^-330, which the sampler uses under the spike",
+               fixed = TRUE)
 })
 
 test_that("structurally zero term priors are neither inclusion owners nor compulsory directions", {
