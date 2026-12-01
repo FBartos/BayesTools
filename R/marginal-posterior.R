@@ -1,12 +1,28 @@
-# Reconstruct ordered-factor term data from the design stored by JAGS_formula().
-# stats::model.matrix() expands the first no-intercept factor to level indicators,
-# even when a full-rank ordered contrast was supplied.
+# Reconstruct factor term data from the design stored by JAGS_formula(): the
+# cell rows of the stored per-term factor design, which hold the fitted coding
+# of the term whatever the formula's other terms. Ordered terms always use
+# it; other factor terms use it when the design rebuilt from their contrast
+# metadata does not have their coefficient columns (a factor whose terms code
+# it differently, e.g., an independent main effect with contrast-coded
+# slopes), and must be refitted when it is missing.
 .marginal_posterior_term_data <- function(model_matrix, terms_indexes, term_index,
                                           data, prior_info, term_name){
 
   term_data <- model_matrix[, terms_indexes == term_index, drop = FALSE]
-  if(!isTRUE(prior_info[["ordered"]])){
+  ordered <- isTRUE(prior_info[["ordered"]])
+  if(!ordered && !(isTRUE(prior_info[["factor"]]) &&
+                   !identical(as.numeric(ncol(term_data)), as.numeric(prior_info[["levels"]])))){
     return(term_data)
+  }
+  incomplete <- function(detail = "are incomplete"){
+    if(ordered){
+      stop("Ordered factor metadata for '", term_name, "' ", detail, ".", call. = FALSE)
+    }
+    .bt_stop_refit_required(
+      "The stored factor design of '", term_name, "' is needed to rebuild its ",
+      "coding and its factor metadata ", detail, ". Refit the model with this ",
+      "version of BayesTools."
+    )
   }
 
   factor_terms <- prior_info[["factor_terms"]]
@@ -16,18 +32,18 @@
   if(is.null(factor_terms) || length(factor_terms) == 0L ||
      is.null(factor_design) || is.null(level_names) ||
      any(!factor_terms %in% names(data))){
-    stop("Ordered factor metadata for '", term_name, "' are incomplete.", call. = FALSE)
+    incomplete()
   }
 
   if(!is.list(level_names)){
     if(length(factor_terms) != 1L){
-      stop("Ordered factor metadata for '", term_name, "' are incomplete.", call. = FALSE)
+      incomplete()
     }
     level_names <- stats::setNames(list(level_names), factor_terms)
   }else{
     if(is.null(names(level_names))){
       if(length(level_names) != length(factor_terms)){
-        stop("Ordered factor metadata for '", term_name, "' are incomplete.", call. = FALSE)
+        incomplete()
       }
       names(level_names) <- factor_terms
     }
@@ -35,18 +51,14 @@
   }
 
   if(any(vapply(level_names, is.null, logical(1)))){
-    stop("Ordered factor metadata for '", term_name, "' are incomplete.", call. = FALSE)
+    incomplete()
   }
 
   factor_design <- as.matrix(factor_design)
   cell_grid <- .factor_cell_grid(level_names)
   if(nrow(factor_design) != nrow(cell_grid) ||
      ncol(factor_design) != prior_info[["levels"]]){
-    stop(
-      "Ordered factor metadata for '", term_name,
-      "' do not match its coefficient shape.",
-      call. = FALSE
-    )
+    incomplete("do not match its coefficient shape")
   }
 
   term_data <- matrix(0, nrow = nrow(data), ncol = ncol(factor_design))
@@ -64,7 +76,7 @@
     cell_index <- which(cell_match)
     if(length(cell_index) != 1L){
       stop(
-        "Factor values for ordered term '", term_name,
+        "Factor values for ", if(ordered) "ordered ", "term '", term_name,
         "' do not match its stored levels.",
         call. = FALSE
       )
@@ -76,7 +88,7 @@
   for(continuous_term in continuous_terms){
     if(!continuous_term %in% names(data) || !is.numeric(data[[continuous_term]])){
       stop(
-        "Continuous component '", continuous_term, "' of ordered term '",
+        "Continuous component '", continuous_term, "' of ", if(ordered) "ordered ", "term '",
         term_name, "' cannot be evaluated from 'at'.",
         call. = FALSE
       )
@@ -105,7 +117,10 @@
 #' With \code{use_formula = TRUE} and no attached formula state, orthonormal or
 #' mean-difference factor posteriors whose stored contrast basis differs from the
 #' current contrasts stop with the same error class; \code{use_formula = FALSE}
-#' keeps using the stored design.
+#' keeps using the stored design. A factor term whose coding the contrasts of
+#' its factors do not determine (e.g., contrast-coded slopes of a factor with
+#' an independent main effect) is evaluated from its stored per-term factor
+#' design, and stops with the same error class when that design is missing.
 #' @param parameter parameter of interest
 #' @param formula model formula (needs to be specified if \code{parameter} was part of a formula)
 #' @param at named list with predictor levels of the formula for which marginalization
@@ -444,7 +459,12 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
       ### get the design matrix
       evaluation_formula <- if(attr(stats::terms(formula), "intercept") == 0L) formula_add_intercept(formula) else formula
       model_frame  <- stats::model.frame(evaluation_formula, data = data, na.action = NULL)
-      model_matrix <- .bt_model_matrix(model_frame, data = model_frame, formula = evaluation_formula)
+      # the fitted coding of each term, recorded in its factor metadata
+      model_matrix <- .bt_fixed_model_matrix(
+        model_frame,
+        .marginal_posterior_factor_codes(model_frame, priors_info, formula_parameter),
+        data = model_frame
+      )
 
       # replaces NAs by zero to omit the corresponding coefficients
       model_matrix[is.na(model_matrix)] <- 0
@@ -1546,6 +1566,35 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
   }
 
   marginal
+}
+
+# The codes of the fitted design of the formula terms (see
+# .bt_fixed_model_matrix()) from their stored factor metadata: a factor is
+# coded by level indicators in a term whose fitted coding of it is independent
+# while the factor's contrast in 'model_frame' is not (R's coding of an
+# omitted lower-order term, or a term whose prior declares independent
+# coding); otherwise by its contrast.
+.marginal_posterior_factor_codes <- function(model_frame, priors_info, formula_parameter){
+
+  codes <- attr(attr(model_frame, "terms"), "factors")
+  if(!is.matrix(codes) || length(codes) == 0L){
+    return(NULL)
+  }
+  storage.mode(codes) <- "integer"
+  codes[codes > 0L] <- 1L
+  for(term in colnames(codes)){
+    info <- priors_info[[JAGS_parameter_names(term, formula_parameter = formula_parameter)]]
+    factor_contrasts <- info[["factor_contrasts"]]
+    for(variable in intersect(rownames(codes)[codes[, term] > 0L], names(factor_contrasts))){
+      shared <- attr(model_frame[[variable]], "contrasts", exact = TRUE)
+      if(identical(unname(factor_contrasts[[variable]]), "contr.independent") &&
+         !(is.character(shared) && identical(shared[[1L]], "contr.independent"))){
+        codes[variable, term] <- 2L
+      }
+    }
+  }
+
+  codes
 }
 
 # Information on a formula predictor that has no main-effect term and enters

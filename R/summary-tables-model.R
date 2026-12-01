@@ -423,7 +423,9 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
 
   formula_scale <- NULL
   if(transform_scaled){
-    formula_scale <- attr(fit, "formula_scale")
+    # the logical predictors of the fitted designs keep their recorded contrasts
+    formula_scale <- .bt_formula_scale_list_with_logical_contrasts(
+      attr(fit, "formula_scale"), attr(fit, "formula_design", exact = TRUE))
   }
 
   random_summary <- .bt_parameter_catalog_random_summary_samples(

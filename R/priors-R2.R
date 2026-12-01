@@ -183,8 +183,9 @@
 #' the coded columns of the open terms do not change. A closed main effect
 #' therefore leaves its interactions coded as in the full formula (in
 #' \code{~ f * x} with \code{x} closed, \code{f:x} keeps its coded columns of
-#' the full formula, not the slopes in every level of \code{f} of a refit of
-#' \code{~ f + f:x}). With gates only, the empty configuration
+#' the full formula, which are those of a refit of \code{~ f + f:x} with the
+#' default declared coding, not the slopes in every level of \code{f} of its
+#' R coding; see [JAGS_formula()]). With gates only, the empty configuration
 #' is the budget null, with prior probability \eqn{\prod_t (1 - \pi_t)} (or
 #' its beta-binomial value). A spike-and-slab total makes the null its own
 #' event with the spike weight \eqn{\pi_0}: when every term is gated, the gate
@@ -218,7 +219,10 @@
 #' \code{"<name>[share: x] >= 1"}.
 #' Bridge sampling of a gated or spiked budget is unavailable (the
 #' fit is itself the model average) and stops with
-#' \code{BayesTools_R2_gated_unavailable}.
+#' \code{BayesTools_R2_gated_unavailable}. Budgets are unavailable for a
+#' formula without an intercept under R coding (see [JAGS_formula()]), whose
+#' level cells absorb the intercept; the default declared coding keeps the
+#' structural zero intercept.
 #'
 #' A positive \code{dilution} \eqn{\omega} tilts the declared gate prior
 #' \eqn{q_0} (the base law above) under the slab by the design:
@@ -1170,8 +1174,13 @@ is.R2_budget <- function(x){
 }
 
 # Number of design columns of every declared term of a budget in the full
-# candidate model (all formula terms and all declared terms).
-.bt_R2_declared_dimensions <- function(budget, formula, data){
+# candidate model (all formula terms and all declared terms). Under declared
+# coding a term's columns do not depend on the other terms: the declared
+# terms that the formula omits are coded by their factors' contrasts, and the
+# formula terms keep their fitted codes ('factor_codes'). Under R coding the
+# full candidate formula is coded as stats::model.matrix() codes it.
+.bt_R2_declared_dimensions <- function(budget, formula, data, coding = "R",
+                                       factor_codes = NULL){
 
   declared <- budget$terms
   formula_labels <- attr(stats::terms(formula), "term.labels")
@@ -1186,8 +1195,17 @@ is.R2_budget <- function(x){
   }
   full_formula <- stats::reformulate(full_labels)
   model_frame <- stats::model.frame(full_formula, data = data, na.action = stats::na.pass)
+  codes <- NULL
+  if(identical(coding, "declared")){
+    codes <- .bt_formula_declared_codes(attr(stats::terms(full_formula), "factors"))
+    if(is.matrix(codes) && is.matrix(factor_codes)){
+      fitted_terms <- intersect(colnames(codes), colnames(factor_codes))
+      fitted_rows <- intersect(rownames(codes), rownames(factor_codes))
+      codes[fitted_rows, fitted_terms] <- factor_codes[fitted_rows, fitted_terms]
+    }
+  }
   # the package resolves its own contrast functions (namespace-only callers)
-  model_matrix <- .bt_model_matrix(model_frame, full_formula)
+  model_matrix <- .bt_fixed_model_matrix(model_frame, codes)
   assign <- attr(model_matrix, "assign")
   full_keys <- .bt_R2_term_key(attr(stats::terms(full_formula), "term.labels"))
   vapply(.bt_R2_term_key(declared), function(key){
@@ -1254,7 +1272,8 @@ is.R2_budget <- function(x){
 # metric, coefficient maps, budget shapes, and the injected total and
 # allocation priors. Called before the prior names get the parameter prefix.
 .bt_R2_bind_formula <- function(prior_list, budgets, parameter, model_matrix,
-                                terms_indexes, model_terms, formula, data){
+                                terms_indexes, model_terms, formula, data,
+                                coding = "R", factor_codes = NULL){
 
   r2_terms <- names(prior_list)[vapply(prior_list, is.prior.R2, logical(1))]
   for(budget in budgets){
@@ -1274,7 +1293,7 @@ is.R2_budget <- function(x){
     if(identical(budget$law, "exact") || identical(budget$concentration, "fixed_total")){
       unit_reference <- sum(budget$alpha)
     }else if(budget$convention %in% c("conditioning", "linked")){
-      dims <- .bt_R2_declared_dimensions(budget, formula, data)
+      dims <- .bt_R2_declared_dimensions(budget, formula, data, coding, factor_codes)
       unit_reference <- sum(budget$alpha * dims)
     }else{
       unit_reference <- NA_real_

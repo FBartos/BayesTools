@@ -62,8 +62,8 @@ A group that supplies a factor main effect can use its requested contrast
 for that factor while a separately specified partner retains its own coding.
 If the group supplies only the interaction, an explicit \code{contrast} must
 match the fitted coding of every constituent that uses a contrast. Omit
-\code{contrast} to inherit a mixed design. Formula-forced level indicators keep
-their indicator coding.
+\code{contrast} to inherit a mixed design. Level indicators of R coding or of an
+independent term (see \code{\link[=JAGS_formula]{JAGS_formula()}}) keep their indicator coding.
 
 For a unit of dimension \eqn{d}, write \eqn{b} for its vector of coded
 coefficients and \eqn{\tau} for the global scale. Ridge gives

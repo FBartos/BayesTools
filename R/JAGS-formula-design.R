@@ -126,7 +126,9 @@
                                         jags_data_names,
                                         name_map,
                                         random_allocations = list(),
-                                        random_effects_interface = NULL){
+                                        random_effects_interface = NULL,
+                                        coding = "declared",
+                                        factor_codes = NULL){
 
   formula_terms <- stats::terms(formula)
   attr(formula_terms, ".Environment") <- emptyenv()
@@ -201,6 +203,11 @@
     random_allocations = random_allocations,
     random_effects_interface = random_effects_interface
   )
+  # the coding mode and the code of each variable in each fixed-effect term
+  # (1 = by the factor's contrast, 2 = by level indicators); a design rebuilt
+  # for one saved by BayesTools 0.5.0 or earlier has neither
+  out$coding       <- coding
+  out$factor_codes <- factor_codes
   class(out) <- c("BayesTools_formula_design", "list")
 
   return(out)
@@ -258,10 +265,13 @@
 # the interaction does not describe: the coefficient vector and the design
 # would disagree only when the model is fitted. A logical predictor that
 # 'formula_scale' standardizes is numeric in the design and is not refused.
+# Fixed formulas are checked with R's codes of the formula with the intercept
+# added ('codes'), as BayesTools 0.5.0 checked them, in both codings.
 .bt_validate_logical_factor_interactions <- function(formula_terms, data, predictors_type,
-                                                     formula_scale = NULL){
+                                                     formula_scale = NULL,
+                                                     codes = attr(formula_terms, "factors")){
 
-  coding <- attr(formula_terms, "factors")
+  coding <- codes
   if(!is.matrix(coding) || length(coding) == 0L){
     return(invisible(TRUE))
   }
@@ -299,6 +309,63 @@
       "or standardize ", if(plural) "them" else "it", " with 'formula_scale'."
     ),
     reason = "logical_factor_interaction", predictors = predictors, terms = terms
+  )
+}
+
+# A logical predictor that the fixed-effect codes 'codes' mark for level
+# indicators (2) in any other term (e.g., `flag` in `flag:x` without `x`, or
+# in `flag` of `~ 0 + flag` under R coding) would have one column per level,
+# which its scalar prior does not describe; it is refused, as BayesTools 0.5.0
+# refused it (there with the plain error of a matrix-valued continuous term).
+# Run after .bt_validate_logical_factor_interactions(), which covers the terms
+# with a factor. 'has_intercept' is FALSE for R's codes of a written formula
+# without an intercept.
+.bt_validate_logical_indicator_coding <- function(codes, data, formula_scale = NULL,
+                                                  has_intercept = TRUE){
+
+  if(!is.matrix(codes) || length(codes) == 0L){
+    return(invisible(TRUE))
+  }
+  logical_predictors <- rownames(codes)[vapply(rownames(codes), function(predictor){
+    is.logical(data[[predictor]]) && !.bt_should_scale_predictor(formula_scale, predictor)
+  }, logical(1))]
+  indicator_coded <- codes[logical_predictors, , drop = FALSE] == 2L
+  if(!any(indicator_coded)){
+    return(invisible(TRUE))
+  }
+
+  position <- which(indicator_coded, arr.ind = TRUE)
+  predictors <- rownames(indicator_coded)[position[, "row"]]
+  terms <- colnames(indicator_coded)[position[, "col"]]
+  missing <- vapply(seq_along(terms), function(i){
+    paste0(setdiff(strsplit(terms[[i]], ":", fixed = TRUE)[[1L]], predictors[[i]]), collapse = ":")
+  }, character(1))
+  cases <- paste0(
+    "'", predictors, "' in '", terms, "' (the formula has no ",
+    ifelse(nzchar(missing), paste0("term '", missing, "'"), "intercept"), ")"
+  )
+  missing <- unique(missing)
+  unique_predictors <- unique(predictors)
+  plural <- length(unique_predictors) > 1L
+  .bt_formula_transform_stop(
+    paste0(
+      "The logical predictor", if(plural) "s " else " ",
+      paste0("'", unique_predictors, "'", collapse = ", "),
+      if(plural) " are" else " is",
+      " unavailable where model.matrix() would code ", if(plural) "them" else "it",
+      " by one indicator per level (FALSE and TRUE): ", paste0(cases, collapse = "; "),
+      ". Add ", paste0(ifelse(nzchar(missing), paste0("'", missing, "'"), "the intercept"),
+        collapse = " and "), " to the formula",
+      if(!has_intercept) paste0(
+        " (or use declared coding, the default without attr(formula, \"coding\") <- \"R\")"
+      ),
+      ", convert ", if(plural) "them" else "it", " to ", if(plural) "factors" else "a factor",
+      " with a factor prior for the term, or convert ", if(plural) "them" else "it",
+      " to numeric 0/1 in the data."
+    ),
+    reason = "logical_indicator_coding", predictors = unique_predictors, terms = unique(terms),
+    # BayesTools 0.5.0 refused these formulas with a plain error
+    .class = "simpleError"
   )
 }
 
@@ -411,7 +478,11 @@
 #' exact model matrix used for JAGS data construction, replayable expression
 #' syntax and dependencies, JAGS-safe coefficient names, contrast and factor-
 #' level metadata, rank diagnostics, prior metadata, and formula-scale
-#' information.
+#' information. Its \code{coding} element is the coding mode of the
+#' fixed-effect terms (\code{"declared"} or \code{"R"}; see [JAGS_formula()]) and
+#' \code{factor_codes} the code of each variable in each term (1 for the
+#' factor's contrast, 2 for level indicators); designs saved by BayesTools
+#' 0.5.0 or earlier lack both.
 #'
 #' @param fit a fitted object returned by [JAGS_fit()].
 #' @param parameter optional formula parameter name. If \code{NULL}, all stored
@@ -462,7 +533,19 @@ JAGS_formula_design <- function(fit, parameter = NULL){
 #' coordinates (e.g. \code{mu_intercept}, \code{mu_x}, \code{mu_g[1]}), or an
 #' \code{mcmc} or \code{mcmc.list} object (chains are merged). Draws returned
 #' by \code{JAGS_formula_draws()} keep their designs, so that the designs of
-#' several formula parameters can be attached one after another.
+#' several formula parameters can be attached one after another. Draws that
+#' already carry a design of \code{parameter} rebuild it with its fitted
+#' coding (see [JAGS_formula()]) and keep the rebuilt design only if its fixed
+#' and random-effect designs have the carried column names and the same coding
+#' of their variables (codes, factor levels and contrasts, including the
+#' contrasts recorded for logical predictors), up to the order of the terms;
+#' otherwise they stop with an error of class \code{BayesTools_refit_required}.
+#' An explicit \code{"coding"} attribute of \code{formula} that does not give
+#' the carried coding stops with an error of class
+#' \code{BayesTools_formula_transform_unavailable} with reason
+#' \code{"coding_mismatch"}. The check does not cover the standardization of
+#' the predictors or the levels of the grouping factors of random effects:
+#' supply the \code{formula_scale} and \code{data} the draws were fitted with.
 #' @param data data.frame the formula is fitted to: it determines the factor
 #' levels and the standardization of the design.
 #' @param model_data optional named list of the JAGS model data of the fit, as
@@ -520,16 +603,34 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     )
   }
 
-  # the design of JAGS_fit(): JAGS_formula() and the finalized expressions
-  output <- JAGS_formula(
+  # the design of JAGS_fit(): JAGS_formula() and the finalized expressions.
+  # Draws that carry a design of 'parameter' (stored draws, possibly from
+  # BayesTools 0.5.0 or earlier) rebuild that design (its coding and the
+  # contrasts of its logical predictors), without the notice of a first
+  # compilation, and keep their coefficients only if the rebuilt design has
+  # the carried columns and their coding (.bt_formula_rebuilt_design_check();
+  # the standardization and the grouping levels come from the caller).
+  carried_design <- if(is.list(formula_design)) formula_design[[parameter]]
+  compile <- identity
+  rebuild <- NULL
+  if(inherits(carried_design, "BayesTools_formula_design") &&
+     inherits(formula, c("formula", "BayesTools_random_effects"))){
+    rebuild <- .bt_formula_rebuild_state(formula, carried_design, "JAGS_formula_draws()")
+    compile <- .bt_without_formula_notice
+  }
+  output <- compile(.bt_JAGS_formula_compile(
     formula = formula,
     parameter = parameter,
     data = data,
     prior_list = prior_list,
     formula_scale = formula_scale,
     prior_random = prior_random,
-    random_effects_compile = random_effects_compile
-  )
+    random_effects_compile = random_effects_compile,
+    rebuild = rebuild
+  ))
+  if(!is.null(rebuild)){
+    .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()")
+  }
   formula_design <- if(is.list(formula_design)) formula_design else list()
   formula_design[[parameter]] <- .bt_formula_expression_finalize_design(
     design = output$formula_design,

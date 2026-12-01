@@ -22,13 +22,27 @@ matrix or data frame with one column per coordinate, named as the fitted
 coordinates (e.g. \code{mu_intercept}, \code{mu_x}, \code{mu_g[1]}), or an
 \code{mcmc} or \code{mcmc.list} object (chains are merged). Draws returned
 by \code{JAGS_formula_draws()} keep their designs, so that the designs of
-several formula parameters can be attached one after another.}
+several formula parameters can be attached one after another. Draws that
+already carry a design of \code{parameter} rebuild it with its fitted
+coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}) and keep the rebuilt design only if its fixed
+and random-effect designs have the carried column names and the same coding
+of their variables (codes, factor levels and contrasts, including the
+contrasts recorded for logical predictors), up to the order of the terms;
+otherwise they stop with an error of class \code{BayesTools_refit_required}.
+An explicit \code{"coding"} attribute of \code{formula} that does not give
+the carried coding stops with an error of class
+\code{BayesTools_formula_transform_unavailable} with reason
+\code{"coding_mismatch"}. The check does not cover the standardization of
+the predictors or the levels of the grouping factors of random effects:
+supply the \code{formula_scale} and \code{data} the draws were fitted with.}
 
 \item{formula}{formula specifying the right hand side of the assignment (the
 left hand side is ignored), or a \code{BayesTools_random_effects} object returned
 by \code{\link[=random_effects_formula]{random_effects_formula()}}. If the formula suppresses the intercept with
 \code{0 +} or \code{-1}, it is converted to include an intercept with a
-spike(0) prior.
+spike(0) prior. The formula can have a \code{"coding"} attribute,
+\code{"declared"} (the default) or \code{"R"}, that sets the coding of its
+fixed-effect terms (see the Details of \code{\link[=JAGS_formula]{JAGS_formula()}}).
 The formula can also have a \code{"log(intercept)"} attribute set to \code{TRUE}
 to generate syntax of the form \code{log(intercept) + sum(beta_i * x_i)}, which
 is useful for parameters that must be positive (e.g., standard deviation).

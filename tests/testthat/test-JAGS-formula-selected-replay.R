@@ -66,9 +66,10 @@ test_that("replay and selected terms follow the fitted variable order, not the o
   treatment <- prior_factor("normal", list(0, 1), contrast = "treatment")
 
   # `a:b + b` lists `b` before `a:b`, so the expression's first appearance of
-  # variables (a, b) differs from the fitted variable order.
+  # variables (a, b) differs from the fitted variable order. With R coding,
+  # `a:b` codes `b` by level indicators.
   draws <- cbind(mu_intercept = 1, mu_b = 3, "mu_a__xXx__b[1]" = 7, "mu_a__xXx__b[2]" = 11)
-  carrier <- JAGS_formula_draws(draws, ~ a:b + b, "mu", data,
+  carrier <- JAGS_formula_draws(draws, R_coded(~ a:b + b), "mu", data,
     list(intercept = normal, b = treatment, "a:b" = treatment))
   design <- attr(carrier, "formula_design")$mu
   fitted <- drop(design$model_matrix %*% c(1, 3, 7, 11))
@@ -78,6 +79,20 @@ test_that("replay and selected terms follow the fitted variable order, not the o
     drop(JAGS_evaluate_formula(carrier, parameter = "mu", data = data[rows, ])),
     fitted[rows]
   )
+
+  # Declared coding codes `b` by its contrast in `a:b` as well.
+  declared <- suppressMessages(JAGS_formula_draws(cbind(mu_intercept = 1, mu_b = 3, mu_a__xXx__b = 7), ~ a:b + b, "mu", data,
+    list(intercept = normal, b = treatment, "a:b" = treatment)),
+    classes = "BayesTools_formula_reference_zero")
+  declared_design <- attr(declared, "formula_design")$mu
+  expect_identical(declared_design$raw_column_names, c("(Intercept)", "byes", "ayes:byes"))
+  declared_fitted <- drop(declared_design$model_matrix %*% c(1, 3, 7))
+  expect_equal(declared_fitted, 1 + 3 * (data$b == "yes") + 7 * (data$a == "yes" & data$b == "yes"),
+    ignore_attr = TRUE)
+  expect_equal(drop(JAGS_evaluate_formula(declared, parameter = "mu", data = data[rows, ])),
+    declared_fitted[rows])
+  expect_equal(unname(drop(JAGS_evaluate_formula(declared, ~ 0 + a:b, "mu", data = data[rows, ]))),
+    unname(7 * (data$a == "yes" & data$b == "yes"))[rows])
 
   # A selection of a full-factorial fit keeps the fitted coding of each column.
   draws_full <- cbind(mu_intercept = 1, mu_a = 2, mu_b = 3, mu_a__xXx__b = 7)
