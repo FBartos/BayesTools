@@ -1288,6 +1288,12 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   semantics change.
   Version 17 corrects the persisted pure-rescaling classification of named
   random-effect fallback maps; older maps must not be relabelled in place.
+  Version 26 was kept when 0.5.0.9002 corrected the stored original-scale
+  classification of allocated random-effect SDs (maintainer decision,
+  2026-12-01): 0.5.0 is released and a bump refuses every saved fit, while an
+  older map under the new code keeps its earlier refusal and never returns a
+  different result. Bring a version-preserving correction of a released
+  schema to the maintainer; it is not the default.
   Version 18 gives the spike-and-slab and mixture nodes of a structured
   block's scalar-correlation prior random-effect roles and an
   `inclusion(cor)` quantity, as for SD priors.
