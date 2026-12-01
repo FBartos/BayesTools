@@ -596,9 +596,9 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL,
                                        scale = c("total_variance", "mean_variance"),
                                        sd_source = NULL,
                                        inclusion = NULL,
+                                       gate_action = c("remove", "redistribute"),
                                        display_name = name,
-                                       component_names = NULL,
-                                       gate_action = c("remove", "redistribute")){
+                                       component_names = NULL){
 
   check_char(terms, "terms", check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   if(!is.null(terms) && anyDuplicated(terms)){

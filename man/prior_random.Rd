@@ -44,9 +44,9 @@ random_variance_allocation(
   scale = c("total_variance", "mean_variance"),
   sd_source = NULL,
   inclusion = NULL,
+  gate_action = c("remove", "redistribute"),
   display_name = name,
-  component_names = NULL,
-  gate_action = c("remove", "redistribute")
+  component_names = NULL
 )
 
 allocation_ref(allocation_name, component)
@@ -162,6 +162,14 @@ gate; a total whose components all have inclusion gates and which also has
 parent gates cannot be conditioned (see \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}}).
 \code{inclusion} is not supported with \code{target = "sd_component"}.}
 
+\item{gate_action}{what happens to the variance of a component whose
+inclusion gate closes (see the variance allocation section).
+\code{"remove"} drops it: the open components keep their preallocated
+variances. \code{"redistribute"} divides the incoming variance among the open
+components in proportion to their weights. Both actions have the same gate
+probabilities and variance proportions, and coincide without gates or
+when every gate is open. \code{"redistribute"} requires \code{target = "block"}.}
+
 \item{display_name}{public semantic owner used as the parameter-name prefix.
 It defaults to \code{name}; use \code{""} when a single model component needs no
 disambiguating prefix.}
@@ -170,14 +178,6 @@ disambiguating prefix.}
 in the same order as \code{terms}. Internal component identifiers remain the
 (sanitized) names of \code{terms}. A sole \code{""} suppresses the redundant public
 component argument for a one-component allocation.}
-
-\item{gate_action}{what happens to the variance of a component whose
-inclusion gate closes (see the variance allocation section).
-\code{"remove"} drops it: the open components keep their preallocated
-variances. \code{"redistribute"} divides the incoming variance among the open
-components in proportion to their weights. Both actions have the same gate
-probabilities and variance proportions, and coincide without gates or
-when every gate is open. \code{"redistribute"} requires \code{target = "block"}.}
 
 \item{allocation_name}{allocation name referenced by \code{allocation_ref()}.}
 
