@@ -349,7 +349,10 @@ in separate blocks, use structure DIAG, or use treatment or independent
 contrasts. When they come from one term (\code{us(1 + f:h | id)} with a
 mean-difference \code{f} of three or more levels and a treatment \code{h}), use
 structure DIAG or another block contrast: treatment or independent for \code{f},
-or a mean-difference or orthonormal contrast for every factor of the term.
+or a mean-difference or orthonormal contrast for every factor of the term
+(the error names only the contrasts and codings that leave the block at
+most one such unit: in \code{us(1 + h + f:h | id)} with \code{h} of three or more
+levels, a mean-difference \code{h} also makes \code{h} a unit).
 With declared coding, the units of a term without its lower-order term are
 those of its contrast columns: \code{us(1 + f + f:x | id)} or \code{us(1 + f:h | id)}
 with a mean-difference \code{f} of three or more levels, which BayesTools 0.5.0

@@ -104,7 +104,10 @@
 #' contrasts. When they come from one term (`us(1 + f:h | id)` with a
 #' mean-difference `f` of three or more levels and a treatment `h`), use
 #' structure DIAG or another block contrast: treatment or independent for `f`,
-#' or a mean-difference or orthonormal contrast for every factor of the term.
+#' or a mean-difference or orthonormal contrast for every factor of the term
+#' (the error names only the contrasts and codings that leave the block at
+#' most one such unit: in `us(1 + h + f:h | id)` with `h` of three or more
+#' levels, a mean-difference `h` also makes `h` a unit).
 #' With declared coding, the units of a term without its lower-order term are
 #' those of its contrast columns: `us(1 + f + f:x | id)` or `us(1 + f:h | id)`
 #' with a mean-difference `f` of three or more levels, which BayesTools 0.5.0

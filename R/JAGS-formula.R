@@ -206,8 +206,11 @@
 #' With R coding, the block design is the one \code{stats::model.matrix()}
 #' builds for the written block formula with the block contrasts, including
 #' its level-indicator coding of a factor whose lower-order term is missing
-#' from the block and of the first factor of a block without an intercept; the
-#' random-effect SD priors then apply to those level columns. For a block with
+#' from the block and of the first coded variable of a block without an
+#' intercept, except that a logical predictor keeps its coding of BayesTools
+#' 0.5.0 (\code{diag(0 + flag + g | id)} has the columns \code{flagTRUE},
+#' \code{gb}, and \code{gc}); the random-effect SD priors then apply to those
+#' level columns. For a block with
 #' an intercept, this is the coding of BayesTools 0.5.0. The declared-coding
 #' message also lists the treatment-coded block terms without their
 #' lower-order term (the block intercept, for a main effect), unless their SDs
@@ -256,11 +259,16 @@
 #'     the reference level; in a random-coefficient block, the reference level
 #'     then has no random effect in that direction.
 #'   \item In R coding, a random-coefficient block without an intercept codes
-#'     its first factor by level indicators, so \code{us(0 + g | id)} has one
-#'     random coefficient per level whatever the block contrast (BayesTools
-#'     0.5.0 kept the contrast, as declared coding does). An ordered block
-#'     contrast is then replaced by the level columns, and an ordered SD prior
-#'     for them is refused (use declared coding to keep the ordered basis).
+#'     its first coded variable by level indicators, so \code{us(0 + g | id)}
+#'     has one random coefficient per level whatever the block contrast
+#'     (BayesTools 0.5.0 kept the contrast, as declared coding does); a
+#'     logical predictor keeps its coding of BayesTools 0.5.0 instead
+#'     (\code{diag(0 + flag + g | id)} has the columns \code{flagTRUE},
+#'     \code{gb}, and \code{gc}, where \code{stats::model.matrix()} gives
+#'     \code{flagFALSE}, \code{flagTRUE}, \code{gb}, and \code{gc}). An
+#'     ordered block contrast is then replaced by the level columns, and an
+#'     ordered SD prior for them is refused, whatever its number of
+#'     coefficients (use declared coding to keep the ordered basis).
 #'     With a block intercept, R coding keeps the treatment of ordered
 #'     contrasts of BayesTools 0.5.0.
 #'   \item In declared coding, a \code{us()} block in which a mean-difference

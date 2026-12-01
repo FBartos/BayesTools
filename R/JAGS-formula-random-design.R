@@ -581,39 +581,89 @@
 
   # The level cells coded by a factor term's design columns, which SD factor
   # priors of the term carry as their factor design and the SD component
-  # labels are read from. A term's design is built once per block.
-  factor_term_designs <- list()
-  factor_term_design <- function(model_term){
+  # labels are read from, for the codes of the block's terms and the factor
+  # contrasts of 'term_data'. A term's design is built once per block.
+  structural_codes <- .bt_random_block_structural_codes(formula)
+  new_factor_term_design <- function(codes, term_data, n_block_columns){
 
-    if(is.null(factor_term_designs[[model_term]])){
-      factor_term_designs[[model_term]] <<- .bt_random_effect_factor_term_design(
-        model_term = model_term,
-        model_terms = model_terms,
-        formula = formula,
-        data = data,
-        predictors = predictors,
-        predictors_type = predictors_type,
-        has_intercept = has_intercept,
-        codes = block_codes,
-        structure = random_structure,
-        block_name = random_term$block_name,
-        n_block_columns = n_par
+    term_designs <- list()
+    factor_term_design <- function(model_term){
+
+      if(is.null(term_designs[[model_term]])){
+        term_designs[[model_term]] <<- .bt_random_effect_factor_term_design(
+          model_term = model_term,
+          model_terms = model_terms,
+          formula = formula,
+          data = term_data,
+          predictors = predictors,
+          predictors_type = predictors_type,
+          has_intercept = has_intercept,
+          codes = codes,
+          structure = random_structure,
+          block_name = random_term$block_name,
+          n_block_columns = n_block_columns
+        )
+      }
+
+      term_designs[[model_term]]
+    }
+    # the factors of a term that the block design codes by level indicators
+    # (ordered factors that BayesTools 0.5.0 coded by level indicators keep
+    # the metadata of their contrast, see
+    # .bt_random_effect_term_indicator_factors())
+    attr(factor_term_design, "indicator_factors") <- function(model_term){
+      .bt_random_effect_term_indicator_factors(
+        codes, model_term, predictors_type, term_data,
+        structural = structural_codes
       )
     }
+    attr(factor_term_design, "block_name") <- random_term$block_name
 
-    factor_term_designs[[model_term]]
+    factor_term_design
   }
-  # the factors of a term that the block design codes by level indicators
-  # (ordered factors that BayesTools 0.5.0 coded by level indicators keep the
-  # metadata of their contrast, see .bt_random_effect_term_indicator_factors())
-  structural_codes <- .bt_random_block_structural_codes(formula)
-  attr(factor_term_design, "indicator_factors") <- function(model_term){
-    .bt_random_effect_term_indicator_factors(
-      block_codes, model_term, predictors_type, data,
-      structural = structural_codes
-    )
+  factor_term_design <- new_factor_term_design(block_codes, data, n_par)
+
+  # The resolved SD components of this block with other codes of its terms
+  # ('alternative_codes', in R coding) or other block contrasts of some
+  # factors ('contrasts', c(h = "contr.treatment")): the refusals below name
+  # an alternative as a remedy only when it gives the block a valid number of
+  # SD components or of correlated units. NULL when the alternative block does
+  # not build.
+  alternative_sd_leaves <- function(alternative_codes = NULL, contrasts = NULL){
+
+    tryCatch({
+      alternative_data <- data
+      for(factor_name in names(contrasts)){
+        stats::contrasts(alternative_data[[factor_name]]) <- contrasts[[factor_name]]
+      }
+      if(is.null(alternative_codes)){
+        alternative_codes <- .bt_random_block_codes(formula_terms, alternative_data, predictors_type,
+                                                    coding = coding, fitted = fitted_codes)
+      }
+      alternative_matrix <- .bt_random_effect_design_matrix(
+        formula,
+        alternative_data,
+        codes = alternative_codes,
+        structure = random_structure,
+        block_name = random_term$block_name,
+        logical_contrasts = logical_contrasts
+      )$model_matrix
+      colnames(alternative_matrix) <- gsub(":", "__xXx__", colnames(alternative_matrix))
+      .bt_random_effect_resolved_sd_leaves(
+        parameter = parameter,
+        model_matrix = alternative_matrix,
+        model_terms = model_terms,
+        model_terms_type = model_terms_type,
+        predictors_type = predictors_type,
+        data = alternative_data,
+        random_structure = random_structure,
+        has_intercept = has_intercept,
+        homogeneous_sd = homogeneous_sd,
+        factor_term_design = new_factor_term_design(alternative_codes, alternative_data,
+                                                    ncol(alternative_matrix))
+      )
+    }, error = function(condition) NULL)
   }
-  attr(factor_term_design, "block_name") <- random_term$block_name
 
   # the terms to which R coding gives level cells of a factor that the block's
   # declared codes code by its contrast (a term without its lower-order term,
@@ -623,6 +673,7 @@
   # omitted terms causes
   R_level_terms <- character()
   R_coding_as_050 <- FALSE
+  R_codes <- NULL
   if(identical(coding, "declared") && !isTRUE(structure_owned_basis) &&
      is.matrix(block_codes) && length(block_codes) > 0L){
     factors <- intersect(rownames(block_codes), names(predictors_type)[predictors_type == "factor"])
@@ -656,16 +707,16 @@
     factor_term_design = factor_term_design
   ), BayesTools_random_allocation_dimension_mismatch = function(condition){
     # the SD components of the block: name the block and, where declared
-    # coding of an omitted term changed their number, the remedies
+    # coding of an omitted term changed their number, the remedies with the
+    # number of SD components R coding resolves
     .bt_random_allocation_dimension_stop(
       supplied = condition$supplied,
       resolved = condition$resolved,
       block = random_term$block_name,
-      remedy = if(R_codes_differ) paste0(
-        "Declared coding of a term without its lower-order term gives ",
-        condition$resolved, " SD component(s): supply ", condition$resolved,
-        " allocation weights, or use R coding (attr(formula, \"coding\") <- \"R\") ",
-        "to keep one SD component per level cell."
+      remedy = if(R_codes_differ) .bt_random_allocation_coding_remedy(
+        supplied   = condition$supplied,
+        resolved   = condition$resolved,
+        R_resolved = length(alternative_sd_leaves(alternative_codes = R_codes)$leaf_names)
       )
     )
   })
@@ -718,6 +769,25 @@
       which(gsub("__xXx__", ":", model_terms, fixed = TRUE) %in% R_level_terms)
     }else{
       integer()
+    },
+    alternative_units = function(alternative, term){
+      leaves <- if(identical(alternative, "R")){
+        alternative_sd_leaves(alternative_codes = R_codes)
+      }else{
+        # the factors of the term, and which of them are meandif or orthonormal
+        term_factors <- intersect(.bt_random_effect_term_components(model_terms[term]),
+                                  names(predictors_type)[predictors_type == "factor"])
+        exchangeable <- vapply(term_factors, function(factor_name){
+          attr(data[[factor_name]], "contrasts")[1L] %in% c("contr.meandif", "contr.orthonormal")
+        }, logical(1))
+        alternative_sd_leaves(contrasts = if(identical(alternative, "treatment")){
+          stats::setNames(rep("contr.treatment", sum(exchangeable)), term_factors[exchangeable])
+        }else{
+          stats::setNames(rep("contr.meandif", sum(!exchangeable)), term_factors[!exchangeable])
+        })
+      }
+      if(is.null(leaves)) NA_integer_ else
+        sum(vapply(leaves$units, function(unit) length(unit$columns) >= 2L, logical(1)))
     }
   )
   correlated_columns <- if(length(lkj_unit_columns) == n_par) 1L else n_par

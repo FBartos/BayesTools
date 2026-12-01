@@ -748,7 +748,7 @@ test_that("R coding of a block without an intercept gives an ordered factor leve
   ordered_sd <- prior_ordered(.rc_sd_prior(), allocation = c(0.4, 0.6))
 
   # an ordered SD prior keeps the ordered basis in declared coding; R coding
-  # codes 'g' by level indicators, whose dimension the ordered prior does not have
+  # codes 'g' by level indicators, which replace the ordered basis
   declared <- .rc_block(.rc_compile(~ 1 + (0 + g || id), data = data,
     prior_random = prior_random(id = random_block(sd = ordered_sd))))
   expect_identical(declared$raw_column_names, c("g1", "g2"))
@@ -761,12 +761,29 @@ test_that("R coding of a block without an intercept gives an ordered factor leve
   expect_identical(refusal$predictors, "g")
   expect_identical(refusal$block, "id")
   expect_identical(conditionMessage(refusal), paste0(
-    "Ordered random-effect SD prior for 'g' implies 2 coefficient(s), but the random-effect design ",
-    "has 3 column(s): R coding (attr(formula, \"coding\") <- \"R\") codes 'g' by one indicator per ",
-    "level in random-effect block 'id', which has no intercept, so the ordered basis of its contrast ",
-    "is unavailable. Use declared coding (the default without the attribute) to keep the ordered ",
-    "basis, or a scalar SD prior."
+    "Ordered random-effect SD prior for 'g' requires the ordered basis of the contrast of 'g', but ",
+    "R coding (attr(formula, \"coding\") <- \"R\") codes it by one indicator per level in ",
+    "random-effect block 'id', which has no intercept. Use declared coding (the default without the ",
+    "attribute) to keep the ordered basis, or a scalar SD prior."
   ))
+
+  # `cumulative_levels` has one increment per level, as many as R coding's
+  # level columns: binding the increments to the level SDs would be another
+  # model, so R coding is refused alike, and declared coding keeps the
+  # cumulative design of the levels
+  levels_sd <- prior_ordered(.rc_sd_prior(), allocation = c(0.6, 0.3, 0.1), contrast = "cumulative_levels")
+  declared <- .rc_block(.rc_compile(~ 1 + diag(0 + g | id), data = data,
+    prior_random = prior_random(id = random_block(sd = levels_sd))))
+  expect_equal(.rc_values(declared$model_matrix),
+    .rc_values(contr.ordered_cumulative_levels(levels(data$g))[as.integer(data$g), , drop = FALSE]),
+    tolerance = 0)
+  refusal <- expect_error(.rc_compile(R_coded(~ 1 + diag(0 + g | id)), data = data,
+    prior_random = prior_random(id = random_block(sd = levels_sd))),
+    class = "BayesTools_formula_transform_unavailable")
+  expect_s3_class(refusal, "BayesTools_ordered_unavailable")
+  expect_identical(refusal$reason, "indicator_coded_factor_prior")
+  expect_identical(refusal$terms, "g")
+  expect_identical(refusal$block, "id")
 
   # a scalar SD of such a block: the metadata of its level columns
   compiled <- .rc_compile(R_coded(~ 1 + diag(0 + g | id)), contrasts = c(g = "cumulative"), data = data)
@@ -821,27 +838,62 @@ test_that("allocation weights of another dimension than the resolved SD componen
       "split", "id", sd = .rc_sd_prior(), weights = prior("dirichlet", list(alpha = rep(1, K))),
       target = "sd_component", scale = "mean_variance"))
   }
-  compile <- function(formula, K){
+  compile <- function(formula, K, data = .rc_data()){
     suppressMessages(JAGS_formula(formula, "mu", data, list(intercept = normal), prior_random = allocated(K)),
       classes = "BayesTools_formula_reference_zero")
   }
+  dimension <- function(resolved, supplied, remedy){
+    paste0(
+      "The Dirichlet allocation dimension must match the number of targeted random-effect terms. ",
+      "Random-effect block 'id' resolves ", resolved, " SD component(s), but the allocation weights have ",
+      supplied, ". ", remedy
+    )
+  }
   # declared coding resolves (K-1)(H-1) = 4 components of the nine level
-  # cells that BayesTools 0.5.0 allocated
+  # cells that BayesTools 0.5.0 and R coding allocate: nine weights are
+  # refused with R coding as a change of mode alone
   refusal <- expect_error(compile(~ 1 + diag(0 + g:h | id), 9L),
     class = "BayesTools_random_allocation_dimension_mismatch")
   expect_s3_class(refusal, "BayesTools_random_effects_error")
   expect_identical(refusal$block, "id")
   expect_equal(c(refusal$supplied, refusal$resolved), c(9, 4))
-  expect_identical(conditionMessage(refusal), paste0(
-    "The Dirichlet allocation dimension must match the number of targeted random-effect terms. ",
-    "Random-effect block 'id' resolves 4 SD component(s), but the allocation weights have 9. ",
+  expect_identical(conditionMessage(refusal), dimension(4, 9, paste0(
     "Declared coding of a term without its lower-order term gives 4 SD component(s): supply 4 ",
-    "allocation weights, or use R coding (attr(formula, \"coding\") <- \"R\") to keep one SD ",
-    "component per level cell."
-  ))
+    "allocation weights, or use R coding (attr(formula, \"coding\") <- \"R\"), which gives 9 SD ",
+    "components, as many as the supplied weights."
+  )))
   # both remedies compile
   expect_length(.rc_block(compile(~ 1 + diag(0 + g:h | id), 4L))$sd_binding$allocations[[1L]]$leaf_names, 4L)
   expect_length(.rc_block(compile(R_coded(~ 1 + diag(0 + g:h | id)), 9L))$sd_binding$allocations[[1L]]$leaf_names, 9L)
+  # eight weights match neither coding: R coding is named with its number
+  refusal <- expect_error(compile(~ 1 + diag(0 + g:h | id), 8L),
+    class = "BayesTools_random_allocation_dimension_mismatch")
+  expect_equal(c(refusal$supplied, refusal$resolved), c(8, 4))
+  expect_identical(conditionMessage(refusal), dimension(4, 8, paste0(
+    "Declared coding of a term without its lower-order term gives 4 SD component(s): supply 4 ",
+    "allocation weights, or supply 9 allocation weights with R coding (attr(formula, \"coding\") <- ",
+    "\"R\"), which gives 9 SD components."
+  )))
+  expect_error(compile(R_coded(~ 1 + diag(0 + g:h | id)), 8L),
+    class = "BayesTools_random_allocation_dimension_mismatch")
+  # with two levels each, declared coding resolves a single SD component,
+  # which takes no allocation; R coding allocates the four level cells
+  two_levels <- .rc_data()
+  two_levels <- two_levels[two_levels$g != "c" & two_levels$h != "w", ]
+  two_levels$g <- droplevels(two_levels$g)
+  two_levels$h <- droplevels(two_levels$h)
+  refusal <- expect_error(compile(~ 1 + diag(0 + g:h | id), 4L, data = two_levels),
+    class = "BayesTools_random_allocation_dimension_mismatch")
+  expect_identical(refusal$block, "id")
+  expect_equal(c(refusal$supplied, refusal$resolved), c(4, 1))
+  expect_identical(conditionMessage(refusal), dimension(1, 4, paste0(
+    "A single SD component takes no allocation (SD-component variance allocation requires at least ",
+    "two resolved SD components). Declared coding of a term without its lower-order term gives 1 SD ",
+    "component(s): use R coding (attr(formula, \"coding\") <- \"R\"), which gives 4 SD components, as ",
+    "many as the supplied weights."
+  )))
+  expect_length(.rc_block(compile(R_coded(~ 1 + diag(0 + g:h | id)), 4L, data = two_levels))$sd_binding$
+    allocations[[1L]]$leaf_names, 4L)
   # without declared coding of an omitted term, the counts only
   refusal <- expect_error(compile(R_coded(~ 1 + diag(0 + g:h | id)), 4L),
     class = "BayesTools_random_allocation_dimension_mismatch")
@@ -858,14 +910,15 @@ test_that("several correlated units of one term are refused with the remedies of
 
   data <- .rc_data()
   units_error <- "BayesTools_random_effects_exchangeable_units_unavailable"
-  one_term <- function(remedy_R, units = "'g:h[v]', 'g:h[w]'"){
+  one_term <- function(remedy_R, units = "'g:h[v]', 'g:h[w]'", remedy_exchangeable = TRUE){
     paste0(
       "Correlations of random-effect block 'id' are unavailable: structure 'us' correlates several ",
       "exchangeable units of one term (", units, "), which crosses a meandif or orthonormal ",
       "factor with three or more levels with a factor of another coding and has one unit per column ",
       "of that coding, and correlated units are not implemented. Use structure 'diag', or another ",
       "block contrast (random_block(contrasts = )): contr.treatment or contr.independent for the ",
-      "meandif or orthonormal factors, or a meandif or orthonormal contrast for every factor of the term",
+      "meandif or orthonormal factors",
+      if(remedy_exchangeable) ", or a meandif or orthonormal contrast for every factor of the term",
       if(remedy_R) ", or R coding (attr(formula, \"coding\") <- \"R\"), which codes the block as BayesTools 0.5.0 did",
       "."
     )
@@ -883,10 +936,33 @@ test_that("several correlated units of one term are refused with the remedies of
       colnames(.rc_050_design(stats::as.formula(paste("~", block)), data, codings)), info = block)
   }
   # R coding of `0 + h + g:h` (whose term R writes `h:g`) is not the design of
-  # 0.5.0 and is not named
+  # 0.5.0 and is not named; a meandif `h` would make `h` a unit besides
+  # `h:g`, so that contrast is not named either
   refusal <- expect_error(.rc_compile(~ 1 + us(0 + h + g:h | id), contrasts = codings, data = data),
     class = units_error)
-  expect_identical(conditionMessage(refusal), one_term(FALSE, "'h[v]:g', 'h[w]:g'"))
+  expect_identical(conditionMessage(refusal), one_term(FALSE, "'h[v]:g', 'h[w]:g'", remedy_exchangeable = FALSE))
+  expect_error(.rc_compile(~ 1 + us(0 + h + g:h | id), contrasts = c(g = "meandif", h = "meandif"),
+    data = data), class = units_error)
+  expect_no_error(.rc_compile(~ 1 + us(0 + h + g:h | id), contrasts = c(g = "treatment", h = "treatment"),
+    data = data))
+
+  # `1 + g + g:h` with treatment `g` and meandif `h`: R coding codes `g` by
+  # level indicators in `g:h`, which gives three units (refused, as by
+  # BayesTools 0.5.0), and a meandif `g` makes `g` a unit besides `g:h`, so
+  # neither is named; a treatment `h` and diag() compile
+  codings <- c(g = "treatment", h = "meandif")
+  refusal <- expect_error(.rc_compile(~ 1 + us(1 + g + g:h | id), contrasts = codings, data = data),
+    class = units_error)
+  expect_identical(refusal$reason, "several_correlated_units")
+  expect_identical(conditionMessage(refusal), one_term(FALSE, "'g[b]:h', 'g[c]:h'", remedy_exchangeable = FALSE))
+  refusal <- expect_error(.rc_compile(R_coded(~ 1 + us(1 + g + g:h | id)), contrasts = codings, data = data),
+    class = units_error)
+  expect_length(refusal$terms, 3L)
+  expect_error(.rc_compile(~ 1 + us(1 + g + g:h | id), contrasts = c(g = "meandif", h = "meandif"),
+    data = data), class = units_error)
+  expect_no_error(.rc_compile(~ 1 + us(1 + g + g:h | id), contrasts = c(g = "treatment", h = "treatment"),
+    data = data))
+  expect_no_error(.rc_compile(~ 1 + diag(1 + g + g:h | id), contrasts = codings, data = data))
   # units of several terms keep the released wording
   refusal <- expect_error(.rc_compile(~ 1 + us(1 + g + g:x | id), contrasts = c(g = "meandif"), data = data),
     class = units_error)

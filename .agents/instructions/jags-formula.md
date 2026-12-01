@@ -694,13 +694,15 @@ zero, no random effect in that direction. R: `stats::model.matrix()`'s codes
 of the written block formula, including the first coded variable of a block
 without an intercept; only factors follow the mode (an unstandardized logical
 keeps its 0.5.0 codes, R's of the block formula with the intercept, in both
-modes); such a factor records `contr.independent` in the term and no scalar
-SD prior is refused (with an intercept this is 0.5.0). Exception kept from
-0.5.0: an ordered factor that 0.5.0 also coded by level indicators (a term
-without its margin; R's codes of the block formula with its intercept are 2)
-keeps its contrast's metadata (numbered coordinates); one that only R's
-no-intercept rule codes by indicators takes the level columns' metadata, and
-an ordered SD prior of another dimension stops with
+modes, also as the first coded variable: `diag(0 + flag + g | id)` gives
+`flagTRUE, gb, gc`); such a factor records `contr.independent` in the term
+and no scalar SD prior is refused (with an intercept this is 0.5.0).
+Exception kept from 0.5.0: an ordered factor that 0.5.0 also coded by level
+indicators (a term without its margin; R's codes of the block formula with
+its intercept are 2) keeps its contrast's metadata (numbered coordinates);
+one that only R's no-intercept rule codes by indicators takes the level
+columns' metadata, and an ordered SD prior on it stops, whatever its
+dimension (the increments would otherwise bind to level SDs), with
 `BayesTools_formula_transform_unavailable` and `BayesTools_ordered_unavailable`
 (`indicator_coded_factor_prior`, naming declared coding). Each block stores its codes
 (`random_term$factor_codes`); every block design (fitting, memory preflight,
@@ -716,12 +718,17 @@ Treatment-coded block terms without their lower-order term join the formula's
 one `BayesTools_formula_reference_zero` message (field `blocks`) unless their
 resolved SDs are zero point masses, decided after SD binding (an allocation or
 SD source whose prior is a zero point mass counts). Refusals that declared
-coding of omitted terms newly causes name their remedies: Dirichlet
-allocation weights of another dimension than the resolved SD components
-(`BayesTools_random_allocation_dimension_mismatch`, the counts, and supplying
-that many weights or R coding), and several correlated exchangeable units of
-one term (`several_correlated_units`: `diag()`, another block contrast, and R
-coding when it gives the 0.5.0 design; units of several terms keep the
+coding of omitted terms newly causes name their remedies, each only when it
+compiles (the block is resolved again under the alternative coding or block
+contrast): Dirichlet allocation weights of another dimension than the
+resolved SD components (`BayesTools_random_allocation_dimension_mismatch`,
+the block and both counts, also for a single SD component, which takes no
+allocation; supplying the declared number of weights, and R coding with the
+number of components it resolves, as a change of mode alone only when the
+supplied weights match it), and several correlated exchangeable units of one
+term (`several_correlated_units`: `diag()`, the block contrasts that leave at
+most one unit of several columns, and R coding when it gives the 0.5.0 design
+and that design has at most one such unit; units of several terms keep the
 released wording). The index of a structured block (`cs`,
 `hcs`, `ar1`, `har`, `car`) is owned by its structure: one indicator per level
 (or the CAR coordinates) in both modes, and no codes.

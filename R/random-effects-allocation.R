@@ -152,7 +152,8 @@
 
 # The refusal of Dirichlet allocation weights whose dimension 'supplied'
 # differs from the 'resolved' number of targets: the released sentence, the
-# counts (for the SD components of random-effect block 'block'), and 'remedy'.
+# counts (for the SD components of random-effect block 'block'), that a
+# single SD component takes no allocation, and 'remedy'.
 .bt_random_allocation_dimension_stop <- function(supplied, resolved, block = NULL,
                                                  remedy = NULL){
 
@@ -166,6 +167,10 @@
         paste0("The allocation resolves ", resolved, " target(s), but its weights have ",
                supplied, ".")
       },
+      if(resolved == 1L){
+        paste0(" A single SD component takes no allocation (SD-component variance allocation ",
+               "requires at least two resolved SD components).")
+      },
       if(!is.null(remedy)) paste0(" ", remedy)
     ),
     class = c("BayesTools_random_allocation_dimension_mismatch",
@@ -175,6 +180,32 @@
     block = block,
     call = NULL
   ))
+}
+
+# The remedies of an allocation dimension refusal of a block in which declared
+# coding of a term without its lower-order term gives 'resolved' SD components
+# and R coding 'R_resolved' (0 when the R-coded block does not build): the
+# declared number of weights when it can be allocated, and R coding with its
+# number, as a change of mode alone only when the 'supplied' weights match it.
+.bt_random_allocation_coding_remedy <- function(supplied, resolved, R_resolved){
+
+  R_coding <- "R coding (attr(formula, \"coding\") <- \"R\")"
+  remedies <- c(
+    if(resolved >= 2L) paste0("supply ", resolved, " allocation weights"),
+    if(R_resolved >= 2L && R_resolved == supplied){
+      paste0("use ", R_coding, ", which gives ", R_resolved,
+             " SD components, as many as the supplied weights")
+    }else if(R_resolved >= 2L){
+      paste0("supply ", R_resolved, " allocation weights with ", R_coding,
+             ", which gives ", R_resolved, " SD components")
+    }
+  )
+
+  paste0(
+    "Declared coding of a term without its lower-order term gives ", resolved, " SD component(s)",
+    if(length(remedies) > 0L) paste0(": ", paste(remedies, collapse = ", or ")),
+    "."
+  )
 }
 
 .bt_validate_random_variance_allocation_block_overrides <- function(terms,
