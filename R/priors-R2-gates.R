@@ -435,17 +435,20 @@ is.prior.R2_budget <- function(x){
     if(!identical(core$convention, "linked")) nodes$variable)
 }
 
-# Initial values: every gate and the budget open, slab draws of the full
-# configuration (a diluted budget: the configuration of its table with
-# positive slab mass, .bt_R2_dilution_table()).
-.bt_R2_core_inits <- function(core){
+# Initial values of chain 'chain': every gate and the budget open, slab draws
+# of the full configuration. A diluted budget starts its gates in a maximal
+# supported configuration of its table (.bt_R2_dilution_maximal_rows()),
+# chain c in row ((c - 1) mod M) + 1 of the M rows; with one row (the full
+# configuration of a design without aliases) every chain starts there, and
+# no starting value draws random numbers beyond those of an undiluted budget.
+.bt_R2_core_inits <- function(core, chain = 1L){
 
   nodes <- .bt_R2_core_nodes(core)
   init <- list()
   if(core$gates$K > 0L){
     table <- core$gates$dilution
     init[[paste0(core$total_name, "_gate")]] <- if(is.null(table)) rep(1, core$gates$K) else
-      as.numeric(table$gates[table$init, ])
+      as.numeric(table$gates[table$starts[[(chain - 1L) %% length(table$starts) + 1L]], ])
   }
   if(!is.null(nodes$rate_u)){
     init[[nodes$rate_u]] <- stats::runif(1)

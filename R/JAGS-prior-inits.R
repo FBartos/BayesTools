@@ -88,7 +88,7 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
   inits <- vector("list", chains)
   for(j in 1:chains){
 
-    temp_inits <- if(has_priors) .JAGS_get_inits.fun(prior_list) else list()
+    temp_inits <- if(has_priors) .JAGS_get_inits.fun(prior_list, chain = j) else list()
 
     temp_inits[[".RNG.seed"]] <- chain_seeds[[j]]
     temp_inits[[".RNG.name"]] <- if(chains > 4) "lecuyer::RngStream" else "base::Super-Duper"
@@ -171,7 +171,9 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
   sample.int(.Machine$integer.max, restarts)
 }
 
-.JAGS_get_inits.fun        <- function(prior_list){
+# (the chain index 'chain' places the gates of a diluted R-squared budget,
+# .bt_R2_core_inits())
+.JAGS_get_inits.fun        <- function(prior_list, chain = 1L){
 
   temp_inits <- list()
   ordered_allocation_keys <- character()
@@ -208,7 +210,7 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
 
     }else if(is.prior.R2_budget(prior_list[[i]])){
 
-      temp_inits <- c(temp_inits, .bt_R2_core_inits(prior_list[[i]]))
+      temp_inits <- c(temp_inits, .bt_R2_core_inits(prior_list[[i]], chain))
 
     }else if(is.prior.spike_and_slab(prior_list[[i]])){
 

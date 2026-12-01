@@ -639,12 +639,34 @@
   out
 }
 
+# The starting rows of the chains (.bt_R2_core_inits()): the supported rows
+# 'supported' (positive slab mass) whose open gates no other supported row
+# contains, ordered by the number of open gates (largest first) and then by
+# row code. Without aliases among the gated terms this is the full
+# configuration alone; aliased terms give one row per maximal nonsingular
+# set of them, so that chains spread over these rows show in the diagnostics
+# whether they move between interchangeable configurations.
+.bt_R2_dilution_maximal_rows <- function(G, supported){
+
+  candidates <- supported[order(-rowSums(G)[supported], supported)]
+  maximal <- integer()
+  for(r in candidates){
+    # (a row inside a larger supported row is inside a maximal one, which
+    # this order finds first; row r has the code r - 1)
+    if(!any(bitwAnd(r - 1L, maximal - 1L) == r - 1L)){
+      maximal <- c(maximal, r)
+    }
+  }
+
+  maximal
+}
+
 # The configuration table of a diluted budget: the K-column raw-gate matrix
 # (gate 1 the lowest bit, gates in gates$gated order), log D, the log base
 # law q0 (normalized, with the nonempty truncation of a spiked budget whose
 # terms are all gated), the normalized log slab law, the conditional gate
-# probabilities of the sampler, the initial configuration and the provenance
-# of the geometry. Refuses a law that numerical rank decisions leave
+# probabilities of the sampler, the starting rows of the chains and the
+# provenance of the geometry. Refuses a law that numerical rank decisions leave
 # undetermined (BayesTools_R2_dilution_ambiguous_rank; also a slab whose only
 # supported configurations besides the singular ones are unresolved), a slab
 # without a nonsingular configuration, a gated term that the slab never
@@ -730,9 +752,7 @@
     log_base    = log_base,
     log_slab    = log_slab,
     conditional = .bt_R2_dilution_conditionals(log_slab, K, budget$name, label(gates$gated)),
-    # the full configuration when it has mass, otherwise the supported
-    # configuration with the most open gates (the first in table order)
-    init        = supported[which.max(rowSums(G)[supported])],
+    starts      = .bt_R2_dilution_maximal_rows(G, supported),
     data_names  = rep(NA_character_, K),
     ambiguity   = ambiguity,
     geometry    = list(

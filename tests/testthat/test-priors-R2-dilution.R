@@ -422,6 +422,65 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
   expect_identical(setdiff(names(spiked$data), names(plain$data)), "mu_R2_gate_slab2")
 })
 
+test_that("chains start in the maximal supported configurations, spread over the chains", {
+
+  d <- R2_oracle_pair(60, 0.5, seed = 81)
+  set.seed(82)
+  d$x3 <- 0.4 * d$x1 - 0.6 * d$x2 + stats::rnorm(60)
+  d$xd <- d$x1
+  d$xs <- d$x1 + d$x2
+
+  # duplicates: the singletons {x1} and {xd}, not their union; the exact sum
+  # alias xs = x1 + x2: the three pairs; an ordinary design: the full row
+  spiked <- .dil_bind(~ x1 + xd, d, .dil_budget(total = .dil_spike(0.5)))
+  expect_identical(.dil_table(spiked)$starts, c(2L, 3L))
+  expect_identical(.dil_table(.dil_bind(~ x1 + xd, d, .dil_budget()))$starts, c(2L, 3L))
+  expect_identical(.dil_table(.dil_bind(~ x1 + x2 + xs, d, .dil_budget()))$starts, c(4L, 6L, 7L))
+  expect_identical(.dil_table(.dil_bind(~ x1 + x2 + x3, d, .dil_budget()))$starts, 8L)
+  # (the helper on a constructed support: row 6 = {1, 3} contains rows 2 =
+  # {1} and 5 = {3}, and row 3 = {2} is maximal although smaller)
+  expect_identical(.bt_R2_dilution_maximal_rows(.bt_R2_dilution_gate_matrix(3), c(1L, 2L, 3L, 5L, 6L)), c(6L, 3L))
+
+  # chain c starts in row ((c - 1) mod M) + 1 with the budget open, so a
+  # multi-chain model starts in both singletons; JAGS_fit() takes the same
+  # per-chain values (also on a restart) and hands each worker its chains'
+  # values; no random numbers are drawn beyond those of the undiluted budget
+  inits <- JAGS_get_inits(spiked$prior_list, chains = 3, seed = 11)
+  expect_identical(lapply(inits, `[[`, "mu_R2_gate"), list(c(1, 0), c(0, 1), c(1, 0)))
+  expect_identical(vapply(inits, `[[`, numeric(1), "mu_R2_indicator"), c(1, 1, 1))
+  expect_identical(.JAGS_fit_inits(spiked$prior_list, chains = 3, seed = 11), inits)
+  plain <- JAGS_get_inits(.dil_bind(~ x1 + xd, d, .dil_budget(total = .dil_spike(0.5), dilution = 0))$prior_list,
+                          chains = 3, seed = 11)
+  drop_gates <- function(chains) lapply(chains, function(chain) chain[names(chain) != "mu_R2_gate"])
+  expect_identical(drop_gates(inits), drop_gates(plain))
+
+  # an ordinary design starts as at stage 1 (8d2adfbc, frozen values for the
+  # same seed): every chain in the full configuration, with the starting
+  # values of the undiluted budget
+  ordinary <- function(dilution){
+    budget <- if(is.null(dilution)){
+      prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("beta", list(2, 2))),
+               inclusion = prior("beta", list(2, 3)), model = R2_model(sigma = 1))
+    }else{
+      prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("beta", list(2, 2))),
+               inclusion = prior("beta", list(2, 3)), model = R2_model(sigma = 1), dilution = dilution)
+    }
+    output <- JAGS_formula(~ x1 + x2 + x3, "mu", d, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+    JAGS_get_inits(output$prior_list, chains = 3, seed = 2026)
+  }
+  inits <- ordinary(1.5)
+  expect_identical(inits, ordinary(NULL))
+  expect_identical(lapply(inits, `[[`, "mu_R2_gate"), rep(list(c(1, 1, 1)), 3))
+  expect_identical(vapply(inits, `[[`, integer(1), ".RNG.seed"), c(853315193L, 601901350L, 237766255L))
+  current <- rbind(vapply(inits, `[[`, numeric(1), "mu_R2_rate_u"), vapply(inits, `[[`, numeric(1), "mu_R2_inclusion"),
+                   vapply(inits, `[[`, numeric(1), "mu_R2_variable"), vapply(inits, `[[`, numeric(1), "mu_intercept"))
+  frozen <- rbind(c(0.25250117876566947, 0.0054345168173313141, 0.95826916582882404),
+                  c(0.55739007610990043, 0.57244504239103045, 0.8103701378838416),
+                  c(0.2933208984418717, 0.37954199849133718, 0.40227195953529887),
+                  c(0.52058907291852308, -0.40821470433792822, -1.3920288797713041))
+  expect_lt(.dil_max_abs(current, frozen), 1e-14)
+})
+
 test_that("exact duplicates get zero mass, a zero mean and a share of one; near aliases are refused", {
 
   set.seed(91)

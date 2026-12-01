@@ -958,7 +958,14 @@ unresolved and makes its multi-block configurations undetermined. Its gates
 under the slab read conditional probabilities from formula `$data` vectors
 `<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
 `JAGS_fit()` registers these names in its fit-wide node clash check. Under
-the spike the gates keep the undiluted expression. Stage 1 refuses another
+the spike the gates keep the undiluted
+expression. Chains start in the maximal supported configurations of the
+table (`starts`: no other supported row contains their open gates; most
+open gates first, then row code), chain c in row `((c - 1) mod M) + 1`, with
+the budget open; a design without aliased gated terms has the full
+configuration only and draws nothing extra for its starting values.
+Without an observed descendant (prior only) JAGS forward-samples these
+gates exactly. Stage 1 refuses another
 inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
 terms, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and
