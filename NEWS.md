@@ -1,4 +1,7 @@
 # development version
+### Features
+- `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
+
 ### Fixes
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)

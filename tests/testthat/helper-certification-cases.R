@@ -57,6 +57,10 @@ bayestools_certification_cases <- function() {
       description = "Bridge-sampling Bayes factors of R-squared budget priors in balanced designs against independent quadrature, node parity, predictions, and model averaging.",
       native      = TRUE
     ),
+    `R2-dilution` = list(
+      description = "Diluted R-squared budget gates in live fits: prior-only joint tables and Bayes factors, duplicate-chain connectivity, the bridge-sampling model average, and an exact alias at one million rows.",
+      native      = TRUE
+    ),
     `savage-dickey-ordinates` = list(
       description = "Savage-Dickey Bayes factors at nulls away from the posterior mode against exact conjugate ordinates.",
       native      = TRUE
