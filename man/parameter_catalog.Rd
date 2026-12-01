@@ -369,7 +369,15 @@ each coefficient of the pair is one rescaled fitted coefficient (e.g. two
 scaled slopes; the correlation is then the fitted one wherever both SDs are
 positive). An original-scale correlation that mixes fitted coefficients,
 such as that of the intercept and a slope of a centred predictor, combines
-the correlation with the SDs and returns \code{NULL}.
+the correlation with the SDs and returns \code{NULL}. The same rule holds for
+allocated SDs: on the original scale, an SD that is one fitted SD rescaled
+by a factor \code{c} (e.g. the SD of a scaled slope) has the fitted allocation
+law rescaled by \code{c} (atoms at \code{c} times the fitted atoms; its variance by
+\code{c^2}), and any other SD of a block with a scaled predictor combines several
+fitted SDs and returns \code{NULL}. When \code{c^2}, or the scale of an allocation
+share, lies outside the normal double range, the rescaled law is refused with a
+\code{BayesTools_formula_measure_unavailable} condition (reason
+\code{"numerical_scale_unavailable"}).
 
 \code{parameter_transform()} returns the one-to-one map from the selected source
 coordinate to its public semantic quantity when that map exists. Composite

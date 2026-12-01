@@ -4215,3 +4215,976 @@ test_that("dropping numeric interaction slopes retains an identified intercept",
     }
   }
 })
+
+# Allocated random-effect SDs that are pure rescalings on the original predictor
+# scale: synthetic fits whose draws are prior draws of the monitored coordinates.
+alloc_scale_data <- function(x = NULL){
+
+  set.seed(11)
+  data <- data.frame(
+    x = stats::rnorm(24L, 5, 3),
+    z = stats::rnorm(24L, -2, 0.5),
+    flag = rep(c(TRUE, FALSE), 12L),
+    g = factor(rep(sprintf("g%d", 1:6), each = 4L)),
+    d = factor(rep(c("a", "b", "c"), 8L))
+  )
+  if(!is.null(x)) data$x <- x
+  data
+}
+
+# The columns a fit of 'formula_result' monitors: the prior coordinates (a
+# direct SD prior of several leaves by its leaves), the inclusion indicators of
+# its allocations, and per block the SD leaves and the LKJ nodes.
+alloc_scale_columns <- function(formula_result){
+
+  priors <- formula_result$prior_list
+  design <- formula_result$formula_design
+  leaves <- unlist(lapply(design$random_effects, function(term) term$sd_parameter_names), use.names = FALSE)
+  columns <- unlist(lapply(names(priors), function(name){
+    prior <- priors[[name]]
+    if(is.prior.simplex(prior)){
+      return(paste0(name, "[", seq_along(prior$parameters$alpha), "]"))
+    }
+    if(any(startsWith(leaves, paste0(name, "[")))){
+      return(character())
+    }
+    c(if(is.prior.mixture(prior)) paste0(name, "_indicator"), name)
+  }), use.names = FALSE)
+  columns <- c(columns, .bt_random_variance_allocation_inclusion_indicator_names(list(mu = design)))
+  for(term in design$random_effects){
+    columns <- c(columns, unique(term$sd_parameter_names))
+    if(identical(term$correlation$type, "lkj")){
+      K <- term$n_columns
+      columns <- c(columns,
+        .prior_monitor_matrix_names(term$correlation$cholesky_name, K),
+        .prior_monitor_matrix_names(term$correlation$correlation_name, K),
+        term$correlation$primitive_names)
+    }
+  }
+  unique(columns)
+}
+
+# 'drop', a pattern of monitored columns removed from the fit (e.g. the
+# Dirichlet weights, so that the SDs are read from their monitored leaves)
+alloc_scale_fit <- function(formula, prior_random, data = alloc_scale_data(),
+                            scale = list(x = TRUE), n = 2000L, seed = 7L, drop = NULL){
+
+  fixed <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  if("z" %in% all.vars(formula)) fixed$z <- prior("normal", list(0, 1))
+  formula_result <- JAGS_formula(formula, "mu", data, prior_list = fixed,
+    formula_scale = scale, prior_random = prior_random)
+  placeholder <- .prior_monitor_test_fit(formula_result, alloc_scale_columns(formula_result))
+  draws <- transform_prior_samples(placeholder, n_samples = n, seed = seed, formula_scale = list())
+  if(!is.null(drop)){
+    draws <- draws[, !grepl(drop, colnames(draws)), drop = FALSE]
+  }
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), formula_result$prior_list,
+    list(mu = formula_result$formula_design), list(mu = formula_result$formula_scale))
+
+  list(fit = fit, draws = draws, data = data, formula_result = formula_result)
+}
+
+alloc_scale_sd_prior <- function(){
+
+  prior("gamma", list(2, 2))
+}
+
+alloc_scale_component <- function(scale = "mean_variance", sd = alloc_scale_sd_prior(), alpha = c(1, 2)){
+
+  prior_random(random_variance_allocation(
+    name = "gc", terms = "g", target = "sd_component", scale = scale, sd = sd,
+    weights = prior("dirichlet", list(alpha = alpha))
+  ))
+}
+
+alloc_scale_gated_total <- function(){
+
+  random_variance_allocation(
+    name = "tot", terms = c(g = "g", d = "d"), scale = "total_variance",
+    sd = alloc_scale_sd_prior(), weights = prior("dirichlet", list(alpha = c(1.5, 2.5))),
+    inclusion = list(g = prior("beta", list(3, 2)))
+  )
+}
+
+# The variants: the fixture, and the original-scale SDs that are pure
+# rescalings with their factor |c| (1 / sd of their predictor).
+alloc_scale_variants <- function(){
+
+  data <- alloc_scale_data()
+  c_x <- 1 / stats::sd(data$x)
+  c_z <- 1 / stats::sd(data$z)
+  center0 <- alloc_scale_data(x = rep(c(-3, -1, 1, 3), 6L))
+  stopifnot(mean(center0$x) == 0)
+  list(
+    mean_var_us = list(
+      setup = function() alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component()),
+      rescaled = c("(mu) sd(x)" = c_x), composite = "(mu) sd(intercept)", correlated = TRUE),
+    mean_var_diag = list(
+      setup = function() alloc_scale_fit(~ 1 + x + diag(1 + x | g), alloc_scale_component()),
+      rescaled = c("(mu) sd(x)" = c_x), composite = "(mu) sd(intercept)", correlated = FALSE),
+    total_var_us = list(
+      setup = function() alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component("total_variance")),
+      rescaled = c("(mu) sd(x)" = c_x), composite = "(mu) sd(intercept)", correlated = TRUE),
+    two_slopes_us = list(
+      setup = function() alloc_scale_fit(~ 1 + x + z + us(1 + x + z | g),
+        alloc_scale_component(alpha = c(1, 2, 3)), scale = list(x = TRUE, z = TRUE)),
+      rescaled = c("(mu) sd(x)" = c_x, "(mu) sd(z)" = c_z), composite = "(mu) sd(intercept)", correlated = TRUE),
+    mean_var_us_center0 = list(
+      setup = function() alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component(), data = center0),
+      rescaled = c("(mu) sd(intercept)" = 1, "(mu) sd(x)" = 1 / stats::sd(center0$x)), composite = character()),
+    spike_source = list(
+      setup = function() alloc_scale_fit(~ 1 + x + diag(1 + x | g), alloc_scale_component(sd = prior_mixture(list(
+        prior("point", list(location = 0)), alloc_scale_sd_prior()), is_null = c(TRUE, FALSE)))),
+      rescaled = c("(mu) sd(x)" = c_x), composite = "(mu) sd(intercept)", correlated = FALSE),
+    nested_gated = list(
+      setup = function() alloc_scale_fit(~ 1 + x + us(1 + x | g) + random(1 | d, name = "d", covariance = "diag"),
+        prior_random(alloc_scale_gated_total(), random_variance_allocation(
+          name = "gc", parent = allocation_ref("tot", "g"), terms = "g", target = "sd_component",
+          scale = "mean_variance", weights = prior("dirichlet", list(alpha = c(1, 2)))))),
+      rescaled = c("(mu) g: sd(x)" = c_x), composite = "(mu) g: sd(intercept)", correlated = TRUE),
+    block_slope = list(
+      setup = function() alloc_scale_fit(~ 1 + x + random(0 + x | g, name = "g", covariance = "diag") +
+        random(1 | d, name = "d", covariance = "diag"), prior_random(alloc_scale_gated_total())),
+      rescaled = c("(mu) g: sd(x)" = c_x), composite = character()),
+    gate_only_slope = list(
+      setup = function() alloc_scale_fit(~ 1 + x + random(0 + x | g, name = "g", covariance = "diag"),
+        prior_random(random_variance_allocation(name = "tot", terms = c(g = "g"), sd = alloc_scale_sd_prior(),
+          inclusion = list(g = prior("beta", list(3, 2)))))),
+      rescaled = c("(mu) sd(x)" = c_x), composite = character())
+  )
+}
+
+# A gate-only slope whose scale prior mixes a point at 3 with Gamma(2, 2), and
+# a predictor with sd(x) = 2 exactly (c = 1/2)
+alloc_scale_point_mixture_fit <- function(){
+
+  data <- alloc_scale_data(x = 3 + c(4, -4, rep(c(2, -2), 7L), 1, 1, -1, -1, 0, 0, 0, 0))
+  stopifnot(stats::sd(data$x) == 2)
+  alloc_scale_fit(~ 1 + x + random(0 + x | g, name = "g", covariance = "diag"),
+    prior_random(random_variance_allocation(name = "tot", terms = c(g = "g"),
+      sd = prior_mixture(list(prior("point", list(location = 3)), alloc_scale_sd_prior()),
+        is_null = c(TRUE, FALSE)),
+      inclusion = list(g = prior("beta", list(3, 2))))), data = data)
+}
+
+# 'fit' with the stored original-scale keys of 'names' carrying 'scale' (an SD
+# whose scale leaves the double range cannot be standardized portably from data)
+alloc_scale_with_scale <- function(fit, names, scale){
+
+  map <- attr(fit, "parameter_map")
+  quantities <- map$quantities
+  for(name in names){
+    row <- match(name, quantities$canonical_name)
+    quantities$extraction_key[[row]]$source_scale <- scale
+  }
+  attr(fit, "parameter_map") <- .bt_parameter_map_new(map$coordinates, quantities, map$aliases, map$relationships)
+  fit
+}
+
+alloc_scale_variance_name <- function(name){
+
+  sub("sd(", "var(", name, fixed = TRUE)
+}
+
+alloc_scale_selection <- function(fit, name, original = TRUE){
+
+  parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original), name)
+}
+
+alloc_scale_key <- function(fit, name, original = TRUE){
+
+  quantities <- parameter_catalog(fit, transform_scaled = original)$quantities
+  quantities$extraction_key[[match(name, quantities$canonical_name)]]
+}
+
+alloc_scale_points <- function(density){
+
+  if(is.null(density$points)) data.frame(x = numeric(), p = numeric()) else density$points
+}
+
+alloc_scale_log_ordinates <- function(density, values){
+
+  vapply(values, function(value) prior_density_ordinate(density, value)$log_density, numeric(1))
+}
+
+# parameter_prior_density() of the selection, also conditional on its
+# inclusion event (as parameter_mixed_posterior(conditional = TRUE) uses it)
+alloc_scale_density <- function(fit, name, original = TRUE, conditional = FALSE){
+
+  selection <- alloc_scale_selection(fit, name, original)
+  .bt_parameter_prior_density_quantity(.bt_parameter_selection_fit(fit, selection), selection,
+    n_grid = .prior_linear_density_default_grid(), tail_prob = .prior_linear_density_tail_prob(),
+    conditional = conditional)
+}
+
+test_that("allocated SDs that are pure rescalings declare their scale and their allocation dependencies", {
+
+  for(variant in names(alloc_scale_variants())){
+    spec <- alloc_scale_variants()[[variant]]
+    setup <- spec$setup()
+    for(name in names(spec$rescaled)){
+      for(variance in c(FALSE, TRUE)){
+        quantity <- if(variance) alloc_scale_variance_name(name) else name
+        info <- paste(variant, quantity)
+        original <- alloc_scale_key(setup$fit, quantity)
+        fitted <- alloc_scale_key(setup$fit, quantity, original = FALSE)
+        # the fitted-scale key is the composite of the allocation coordinates
+        expect_identical(fitted$source_type, "composite", info = info)
+        expect_identical(fitted$source_transform, if(variance) "square" else "random_sd", info = info)
+        expect_identical(fitted$source_scale, NA_real_, info = info)
+        # the original-scale key reads the same coordinates and carries |c|
+        expect_identical(original$source_type, "composite", info = info)
+        expect_identical(original$source_parameter, "", info = info)
+        expect_identical(original$source_transform, if(variance) "random_var" else "random_sd", info = info)
+        expect_lt(abs(original$source_scale - spec$rescaled[[name]]), 1e-15 * spec$rescaled[[name]])
+        expect_identical(original$dependencies, fitted$dependencies, info = info)
+        expect_false(any(grepl("_xRE_CORx_", original$dependencies, fixed = TRUE)), info = info)
+        expect_identical(original$allocation_derived, fitted$allocation_derived, info = info)
+      }
+    }
+    # an SD that combines several fitted SDs keeps its composite key
+    for(name in spec$composite){
+      for(variance in c(FALSE, TRUE)){
+        quantity <- if(variance) alloc_scale_variance_name(name) else name
+        info <- paste(variant, quantity)
+        original <- alloc_scale_key(setup$fit, quantity)
+        expect_identical(original$source_scale, NA_real_, info = info)
+        expect_identical(original$source_transform, if(variance) "square" else "random_sd", info = info)
+        expect_null(parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, quantity)))
+        if(isTRUE(spec$correlated)){
+          expect_true(any(grepl("_xRE_CORx_", original$dependencies, fixed = TRUE)), info = info)
+        }
+      }
+    }
+  }
+})
+
+test_that("the prior law of a rescaled allocated SD is its fitted law rescaled by the scale", {
+
+  variants <- alloc_scale_variants()
+  for(variant in setdiff(names(variants), "nested_gated")){
+    spec <- variants[[variant]]
+    setup <- spec$setup()
+    for(name in names(spec$rescaled)){
+      for(variance in c(FALSE, TRUE)){
+        quantity <- if(variance) alloc_scale_variance_name(name) else name
+        factor <- spec$rescaled[[name]]^if(variance) 2 else 1
+        for(conditional in c(FALSE, TRUE)){
+          info <- paste(variant, quantity, if(conditional) "conditional")
+          original <- alloc_scale_density(setup$fit, quantity, conditional = conditional)
+          fitted <- alloc_scale_density(setup$fit, quantity, original = FALSE, conditional = conditional)
+          expect_false(is.null(original), info = info)
+          expect_false(is.null(fitted), info = info)
+          # atoms at the mapped locations with the same probabilities
+          original_points <- alloc_scale_points(original)
+          fitted_points <- alloc_scale_points(fitted)
+          expect_identical(nrow(original_points), nrow(fitted_points), info = info)
+          if(nrow(fitted_points) > 0L){
+            expect_lt(max(abs(original_points$x - factor * fitted_points$x)), 1e-15, label = info)
+            expect_lt(max(abs(original_points$p - fitted_points$p)), 1e-15, label = info)
+          }
+          # route ordinates: f_original(y) = f_fitted(y / factor) / factor
+          values <- factor * c(0.005, 0.02, 0.1, 0.3, 0.7, 1, 1.6, 2.5, 4)
+          difference <- alloc_scale_log_ordinates(original, values) -
+            (alloc_scale_log_ordinates(fitted, values / factor) - log(factor))
+          expect_lt(max(abs(difference)), 1e-10, label = info)
+        }
+      }
+    }
+  }
+})
+
+alloc_scale_key_support <- function(fit, name, original = TRUE){
+
+  quantities <- parameter_catalog(fit, transform_scaled = original)$quantities
+  quantities$support[[match(name, quantities$canonical_name)]]
+}
+
+test_that("the original-scale law of an allocated slope SD agrees with direct integration of its product", {
+
+  # sd(x) = T sqrt(2 w) / s with T ~ Gamma(2, 2) and w ~ Beta(2, 1), the second
+  # share of a mean-variance Dirichlet(1, 2) over K = 2 components
+  setup <- alloc_scale_variants()$mean_var_us$setup()
+  s <- stats::sd(setup$data$x)
+  sd_density <- function(y){
+    stats::integrate(function(w){
+      2 * w * stats::dgamma(y * s / sqrt(2 * w), 2, 2) * s / sqrt(2 * w)
+    }, 0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+  }
+  values <- c(0.01, 0.05, 0.1, 0.2, 0.4, 0.8, 1.5)
+  reference <- log(vapply(values, sd_density, numeric(1)))
+  route <- alloc_scale_log_ordinates(parameter_prior_density(
+    setup$fit, alloc_scale_selection(setup$fit, "(mu) sd(x)")), values)
+  expect_lt(max(abs(route - reference)), 1e-8)
+  # the variance v = sd^2: f(v) = f_sd(sqrt(v)) / (2 sqrt(v))
+  variances <- values^2
+  reference <- log(vapply(sqrt(variances), sd_density, numeric(1)) / (2 * sqrt(variances)))
+  route <- alloc_scale_log_ordinates(parameter_prior_density(
+    setup$fit, alloc_scale_selection(setup$fit, "(mu) var(x)")), variances)
+  expect_lt(max(abs(route - reference)), 1e-8)
+})
+
+test_that("the original-scale laws of a gated chain and of a point-mixture scale prior agree with their closed forms", {
+
+  # the gated block-target slope: sd(x) = c T sqrt(W) G with T ~ Gamma(2, 2),
+  # W ~ Beta(1.5, 2.5) (total variance, component g) and the gate
+  # G ~ Bernoulli(3 / 5); its variance v = sd^2 has f(v) = f_sd(sqrt(v)) / (2 sqrt(v))
+  setup <- alloc_scale_variants()$block_slope$setup()
+  c_x <- 1 / stats::sd(setup$data$x)
+  sd_density <- function(y){
+    stats::integrate(function(w){
+      stats::dgamma(y / (c_x * sqrt(w)), 2, 2) / (c_x * sqrt(w)) * stats::dbeta(w, 1.5, 2.5)
+    }, 0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+  }
+  values <- c_x * c(0.05, 0.2, 0.6, 1.2, 2.5)
+  reference <- vapply(values, sd_density, numeric(1))
+  for(conditional in c(FALSE, TRUE)){
+    included <- if(conditional) 1 else 3 / 5
+    for(variance in c(FALSE, TRUE)){
+      name <- if(variance) "(mu) g: var(x)" else "(mu) g: sd(x)"
+      info <- paste(name, if(conditional) "conditional")
+      density <- alloc_scale_density(setup$fit, name, conditional = conditional)
+      expected <- if(variance) included * reference / (2 * values) else included * reference
+      route <- alloc_scale_log_ordinates(density, if(variance) values^2 else values)
+      expect_lt(max(abs(route - log(expected))), 1e-8, label = info)
+      points <- alloc_scale_points(density)
+      if(conditional){
+        expect_identical(nrow(points), 0L, info = info)
+      }else{
+        expect_identical(points$x, 0, info = info)
+        expect_lt(abs(points$p - 2 / 5), 1e-15, label = info)
+      }
+    }
+  }
+
+  # the gate-only slope with the scale prior 1/2 point(3) + 1/2 Gamma(2, 2) and
+  # c = 1/2: sd(x) = c T G has the atoms 0 (gate off, 2/5) and c 3 = 1.5
+  # (3/5 * 1/2) and the continuous part 3/10 dgamma(y / c, 2, 2) / c; given
+  # the open gate, the atom 1.5 (1/2) and 1/2 dgamma(y / c, 2, 2) / c
+  setup <- alloc_scale_point_mixture_fit()
+  c_x <- 1 / 2
+  values <- c(0.1, 0.4, 0.9, 1.7, 3)
+  for(conditional in c(FALSE, TRUE)){
+    continuous <- if(conditional) 1 / 2 else 3 / 10
+    atoms <- if(conditional){
+      data.frame(x = 1.5, p = 1 / 2)
+    }else{
+      data.frame(x = c(0, 1.5), p = c(2 / 5, 3 / 10))
+    }
+    for(variance in c(FALSE, TRUE)){
+      name <- if(variance) "(mu) var(x)" else "(mu) sd(x)"
+      info <- paste(name, if(conditional) "conditional")
+      density <- alloc_scale_density(setup$fit, name, conditional = conditional)
+      expected <- continuous * stats::dgamma(values / c_x, 2, 2) / c_x
+      if(variance) expected <- expected / (2 * values)
+      route <- alloc_scale_log_ordinates(density, if(variance) values^2 else values)
+      expect_lt(max(abs(route - log(expected))), 1e-12, label = info)
+      points <- alloc_scale_points(density)
+      expect_identical(points$x, if(variance) atoms$x^2 else atoms$x, info = info)
+      expect_lt(max(abs(points$p - atoms$p)), 1e-15, label = info)
+    }
+  }
+})
+
+test_that("draws of a rescaled allocated SD are the fitted SD over the predictor SD and need no correlation coordinates", {
+
+  for(variant in c("mean_var_us", "two_slopes_us", "total_var_us")){
+    spec <- alloc_scale_variants()[[variant]]
+    setup <- spec$setup()
+    for(name in names(spec$rescaled)){
+      info <- paste(variant, name)
+      # the original-scale slope is the fitted slope over the predictor's SD
+      predictor <- sub(".*sd\\((.*)\\)$", "\\1", name)
+      fitted <- as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name, FALSE))))
+      expected <- fitted / stats::sd(setup$data[[predictor]])
+      selection <- alloc_scale_selection(setup$fit, name)
+      draws <- as.numeric(as.matrix(parameter_draws(setup$fit, selection)))
+      expect_lt(max(abs(draws - expected) / expected), 1e-12, label = info)
+      # supplied draws of the declared dependencies alone
+      dependencies <- alloc_scale_key(setup$fit, name)$dependencies
+      supplied <- setup$draws[, dependencies, drop = FALSE]
+      expect_identical(as.numeric(as.matrix(parameter_draws(setup$fit, selection, model_samples = supplied))),
+        draws, info = info)
+      variance <- alloc_scale_selection(setup$fit, alloc_scale_variance_name(name))
+      expect_identical(as.numeric(as.matrix(parameter_draws(setup$fit, variance, model_samples = supplied))),
+        draws^2, info = info)
+    }
+  }
+})
+
+test_that("a representable rescaled SD whose square underflows is returned and its variance refused", {
+
+  setup <- alloc_scale_variants()$mean_var_us$setup()
+  dependencies <- alloc_scale_key(setup$fit, "(mu) sd(x)")$dependencies
+  source <- setup$formula_result$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]$source$name
+  supplied <- setup$draws[1:5, dependencies, drop = FALSE]
+  supplied[1L, source] <- 1e-163
+  draws_of <- function(name, original = TRUE){
+    as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name, original),
+      model_samples = supplied)))
+  }
+  fitted <- draws_of("(mu) sd(x)", FALSE)
+  draws <- draws_of("(mu) sd(x)")
+  # the SD of the first draw is positive and representable, its square is not
+  expect_true(fitted[[1L]] > 0 && draws[[1L]] > 0 && draws[[1L]]^2 == 0)
+  expect_lt(max(abs(draws / (fitted / stats::sd(setup$data$x)) - 1)), 1e-12)
+  refusal <- expect_error(draws_of("(mu) var(x)"), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "nonfinite_transform")
+  expect_identical(refusal$draws, 1L)
+})
+
+test_that("a rescaled SD read from its monitored leaf is returned where representable and its variance refused", {
+
+  # without the Dirichlet weights the SD is read from its monitored leaf
+  setup <- alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component(), drop = "__weight")
+  key <- alloc_scale_key(setup$fit, "(mu) sd(x)")
+  expect_identical(key$dependencies, unique(setup$formula_result$formula_design$random_effects[[1L]]$sd_parameter_names)[[2L]])
+  supplied <- setup$draws[1:5, key$dependencies, drop = FALSE]
+  # fitted SDs whose rescaled squares underflow (1) and overflow (2), and an
+  # exact zero (3) and an infinite SD (4), which pass as on the composite path
+  supplied[1:4, 1L] <- c(1e-163, 1e160, 0, Inf)
+  leaf <- as.numeric(supplied[, 1L])
+  draws_of <- function(name, original = TRUE){
+    as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name, original),
+      model_samples = supplied)))
+  }
+  draws <- draws_of("(mu) sd(x)")
+  # the SDs are the rescaled leaf; those of draws 1 and 2 are representable, their squares are not
+  expect_identical(draws, leaf * key$observed_sd_scale)
+  expect_true(draws[[1L]] > 0 && draws[[1L]]^2 == 0)
+  expect_true(is.finite(draws[[2L]]) && draws[[2L]]^2 == Inf)
+  refusal <- expect_error(draws_of("(mu) var(x)"), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "nonfinite_transform")
+  expect_identical(refusal$draws, 1:2)
+  expect_match(conditionMessage(refusal), "the transformed variance of 2 draws is not representable", fixed = TRUE)
+  # the fitted scale is unchanged
+  expect_identical(draws_of("(mu) var(x)", FALSE), leaf^2)
+})
+
+test_that("gate states and supports of a rescaled allocated SD are the fitted ones mapped by its scale", {
+
+  variants <- alloc_scale_variants()
+  for(variant in c("spike_source", "nested_gated", "block_slope", "gate_only_slope")){
+    spec <- variants[[variant]]
+    setup <- spec$setup()
+    for(name in names(spec$rescaled)){
+      for(variance in c(FALSE, TRUE)){
+        quantity <- if(variance) alloc_scale_variance_name(name) else name
+        factor <- spec$rescaled[[name]]^if(variance) 2 else 1
+        info <- paste(variant, quantity)
+        original <- parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, quantity))
+        fitted <- parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, quantity, FALSE))
+        expect_false(is.null(original), info = info)
+        expect_identical(original$event, fitted$event, info = info)
+        expect_identical(original$continuous, fitted$continuous, info = info)
+        expect_identical(original$atom, factor * fitted$atom, info = info)
+        expect_true(any(original$atom %in% 0), info = info)
+        support <- alloc_scale_key_support(setup$fit, quantity)
+        fitted_support <- alloc_scale_key_support(setup$fit, quantity, FALSE)
+        expect_identical(support$type, "mixed", info = info)
+        expect_identical(support$type, fitted_support$type, info = info)
+        expect_identical(support$exact, fitted_support$exact, info = info)
+        expect_identical(support$bounds, fitted_support$bounds, info = info)
+        expect_identical(support$points, factor * fitted_support$points, info = info)
+      }
+    }
+  }
+
+  # an open gate puts the SD on c times a positive point of the scale prior:
+  # sd(x) = 2 exactly makes c = 1/2, and the point 3 gives the SD 1.5 and the
+  # variance 2.25
+  setup <- alloc_scale_point_mixture_fit()
+  expect_identical(alloc_scale_key(setup$fit, "(mu) sd(x)")$source_scale, 0.5)
+  for(variance in c(FALSE, TRUE)){
+    quantity <- if(variance) "(mu) var(x)" else "(mu) sd(x)"
+    expected <- if(variance) 2.25 else 1.5
+    original <- parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, quantity))
+    fitted <- parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, quantity, FALSE))
+    expect_identical(sort(unique(stats::na.omit(original$atom))), c(0, expected))
+    expect_identical(sort(unique(stats::na.omit(fitted$atom))), c(0, if(variance) 9 else 3))
+    expect_identical(is.na(original$atom), is.na(fitted$atom))
+    expect_identical(original$event, fitted$event)
+    density <- parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, quantity))
+    expect_identical(density$points$x, c(0, expected))
+    expect_identical(alloc_scale_key_support(setup$fit, quantity)$points, c(0, expected))
+  }
+})
+
+test_that("a rescaled allocated SD is governed by its allocation component, a composite SD by the covariance block", {
+
+  edges <- function(fit, name){
+    relationships <- parameter_relationships(fit)
+    quantities <- parameter_catalog(fit)$quantities
+    id <- quantities$quantity_id[match(name, quantities$canonical_name)]
+    relationships[relationships$consumer_id == id, , drop = FALSE]
+  }
+  setup <- alloc_scale_variants()$mean_var_us$setup()
+  for(kind in c("sd", "var")){
+    slope <- edges(setup$fit, paste0("(mu) ", kind, "(x)"))
+    expect_identical(slope$relation, paste0("block_", kind))
+    expect_identical(slope$source_type, "allocation_component")
+    expect_identical(slope$component, "x")
+    intercept <- edges(setup$fit, paste0("(mu) ", kind, "(intercept)"))
+    expect_identical(intercept$relation, "block_covariance")
+    expect_identical(intercept$source_type, "random_block")
+  }
+  # the slope has the edges of the fitted-scale map
+  fitted <- .bt_parameter_fitted_map(setup$fit)$relationships
+  original <- parameter_relationships(setup$fit)
+  quantities <- parameter_catalog(setup$fit)$quantities
+  ids <- quantities$quantity_id[quantities$canonical_name %in% c("(mu) sd(x)", "(mu) var(x)")]
+  original <- original[original$consumer_id %in% ids, , drop = FALSE]
+  fitted <- fitted[fitted$consumer_id %in% ids, , drop = FALSE]
+  rownames(original) <- rownames(fitted) <- NULL
+  expect_identical(original, fitted)
+
+  setup <- alloc_scale_variants()$block_slope$setup()
+  for(kind in c("sd", "var")){
+    slope <- edges(setup$fit, paste0("(mu) g: ", kind, "(x)"))
+    expect_identical(slope$relation, paste0("block_", kind))
+    expect_identical(slope$component, "g")
+  }
+})
+
+test_that("the original-scale law of an allocated slope SD scales inversely with the units of its predictor", {
+
+  values <- c(0.01, 0.05, 0.2, 0.6, 1.5)
+  base <- alloc_scale_data()
+  reference <- alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component(), data = base)
+  reference <- parameter_prior_density(reference$fit, alloc_scale_selection(reference$fit, "(mu) sd(x)"))
+  for(units in c(1e3, 1e-3)){
+    data <- base
+    data$x <- data$x * units
+    setup <- alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component(), data = data)
+    density <- parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, "(mu) sd(x)"))
+    # the SD in units u is sd / u: f_u(y) = u f(u y)
+    difference <- alloc_scale_log_ordinates(density, values / units) -
+      (alloc_scale_log_ordinates(reference, values) + log(units))
+    expect_lt(max(abs(difference)), 1e-10, label = paste("units", units))
+  }
+})
+
+test_that("allocated SDs that combine several fitted SDs keep no prior law on the original scale", {
+
+  # centering by subtraction leaves a numerically nonzero mean: the intercept
+  # SD reads the slope SD through the retained entry
+  data <- alloc_scale_data()
+  data$x <- data$x - mean(data$x)
+  expect_true(mean(data$x) != 0 && abs(mean(data$x)) < 1e-14)
+  setup <- alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component(), data = data)
+  for(name in c("(mu) sd(intercept)", "(mu) var(intercept)")){
+    expect_identical(alloc_scale_key(setup$fit, name)$source_scale, NA_real_)
+    expect_null(parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, name)))
+    expect_null(parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, name)))
+  }
+  expect_false(is.null(parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, "(mu) sd(x)"))))
+
+  # a shared leaf whose columns transform with different factors: only
+  # `flagTRUE:x` picks up the induced term of `flag:x:z`
+  setup <- alloc_scale_fit(~ 1 + x + z + diag(1 + flag + z + flag:z + flag:x + x:z + flag:x:z | g),
+    prior_random(random_variance_allocation(name = "gc", terms = "g", target = "sd_component",
+      scale = "mean_variance", sd = alloc_scale_sd_prior())), scale = list(x = TRUE, z = TRUE))
+  design <- attr(setup$fit, "formula_design")$mu
+  laws <- .random_sd_original_scale_laws(attr(setup$fit, "formula_scale")$mu, "mu",
+    .bt_formula_design_random_unscale_view(design))
+  shared <- "mu__xREx__g_flag__xXx__x"
+  expect_identical(laws$refused[[shared]], "random_sd_prior_law_unavailable")
+  leaves <- unique(design$random_effects[[1L]]$sd_parameter_names)
+  quantities <- parameter_catalog(setup$fit)$quantities
+  rows <- which(quantities$owner_type == "random_block" & quantities$quantity == "sd" &
+    vapply(quantities$extraction_key, function(key) identical(leaves[key$index], shared), logical(1)))
+  expect_length(rows, 1L)
+  name <- quantities$canonical_name[[rows]]
+  expect_identical(alloc_scale_key(setup$fit, name)$source_scale, NA_real_)
+  expect_null(parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, name)))
+})
+
+test_that("interaction, factor-by-slope and shared logical-by-slope SDs that are pure rescalings get the rescaled law", {
+
+  data <- alloc_scale_data()
+  c_x <- 1 / stats::sd(data$x)
+  c_z <- 1 / stats::sd(data$z)
+  designs <- list(
+    interaction = list(
+      formula = ~ 1 + x + z + us(1 + x + z + x:z | g), alpha = c(1, 2, 3, 4), scale = list(x = TRUE, z = TRUE),
+      rescaled = c("(mu) sd(x:z)" = c_x * c_z),
+      composite = c("(mu) sd(intercept)", "(mu) sd(x)", "(mu) sd(z)")),
+    factor_slope = list(
+      formula = ~ 1 + x + us(1 + x + d + d:x | g), alpha = rep(1, 6), scale = list(x = TRUE),
+      rescaled = c("(mu) sd(x)" = c_x, "(mu) sd(x:d[b])" = c_x, "(mu) sd(x:d[c])" = c_x),
+      composite = c("(mu) sd(intercept)", "(mu) sd(d[b])", "(mu) sd(d[c])")),
+    # the columns flag[FALSE]:x and flag[TRUE]:x share one SD leaf
+    logical_shared = list(
+      formula = ~ 1 + x + z + us(0 + z + flag:x | g), alpha = c(1, 2), scale = list(x = TRUE, z = TRUE),
+      rescaled = c("(mu) sd(z)" = c_z, "(mu) sd(flag:x)" = c_x),
+      composite = character())
+  )
+  for(design in names(designs)){
+    spec <- designs[[design]]
+    setup <- alloc_scale_fit(spec$formula, alloc_scale_component(alpha = spec$alpha), scale = spec$scale)
+    for(name in names(spec$rescaled)){
+      info <- paste(design, name)
+      scale <- spec$rescaled[[name]]
+      key <- alloc_scale_key(setup$fit, name)
+      expect_lt(abs(key$source_scale - scale), 1e-14 * scale, label = info)
+      expect_false(any(grepl("_xRE_CORx_", key$dependencies, fixed = TRUE)), info = info)
+      # the fitted law in the units of c, and the fitted draws times c
+      original <- alloc_scale_density(setup$fit, name)
+      fitted <- alloc_scale_density(setup$fit, name, original = FALSE)
+      values <- scale * c(0.05, 0.3, 1, 2)
+      difference <- alloc_scale_log_ordinates(original, values) -
+        (alloc_scale_log_ordinates(fitted, values / scale) - log(scale))
+      expect_lt(max(abs(difference)), 1e-10, label = info)
+      draws <- as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name))))
+      fitted_draws <- as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, name, FALSE))))
+      expect_lt(max(abs(draws / (fitted_draws * scale) - 1)), 1e-12, label = info)
+    }
+    for(name in spec$composite){
+      info <- paste(design, name)
+      key <- alloc_scale_key(setup$fit, name)
+      expect_identical(key$source_scale, NA_real_, info = info)
+      expect_true(any(grepl("_xRE_CORx_", key$dependencies, fixed = TRUE)), info = info)
+      expect_null(parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, name)))
+    }
+  }
+})
+
+test_that("an allocated intercept SD beside induced level intercepts is classified as its direct analog", {
+
+  # The NA that JAGS_estimates_table(transform_scaled = TRUE) reports for the
+  # intercept of diag(1 + d:x | g) is a reporting rule that does not redefine
+  # the inference accessors or the parameter catalog (jags-formula.md, scaled
+  # random blocks; decision-rationale.md). The allocated and the direct SD
+  # priors of that block are classified alike, so that a change of the rule
+  # changes both.
+  formula <- ~ 1 + x + diag(1 + d:x | g)
+  allocated <- alloc_scale_fit(formula, alloc_scale_component(alpha = rep(1, 4)))$fit
+  direct <- alloc_scale_fit(formula, prior_random(g = random_block(sd = alloc_scale_sd_prior())))$fit
+  c_x <- 1 / stats::sd(alloc_scale_data()$x)
+  scales <- c("(mu) sd(intercept)" = 1, "(mu) sd(d[a]:x)" = c_x, "(mu) sd(d[b]:x)" = c_x, "(mu) sd(d[c]:x)" = c_x)
+  for(name in names(scales)){
+    allocated_key <- alloc_scale_key(allocated, name)
+    direct_key <- alloc_scale_key(direct, name)
+    expect_identical(direct_key$source_type, "one_to_one_transform", info = name)
+    expect_identical(allocated_key$source_type, "composite", info = name)
+    expect_identical(allocated_key$source_scale, direct_key$source_scale, info = name)
+    expect_lt(abs(allocated_key$source_scale - scales[[name]]), 1e-15 * scales[[name]], label = name)
+    expect_false(is.null(parameter_prior_density(allocated, alloc_scale_selection(allocated, name))), info = name)
+    expect_false(is.null(parameter_prior_density(direct, alloc_scale_selection(direct, name))), info = name)
+  }
+})
+
+test_that("a stored map without the rescaling classification keeps its composite behaviour", {
+
+  setup <- alloc_scale_variants()$mean_var_us$setup()
+  fit <- setup$fit
+  primitive <- attr(fit, "formula_design")$mu$random_effects[[1L]]$correlation$primitive_names
+  # the original-scale keys as maps stored before the classification hold them
+  map <- attr(fit, "parameter_map")
+  quantities <- map$quantities
+  for(name in c("(mu) sd(x)", "(mu) var(x)")){
+    row <- match(name, quantities$canonical_name)
+    key <- quantities$extraction_key[[row]]
+    key$source_scale <- NA_real_
+    if(identical(key$evaluator, "sd_variance")) key$source_transform <- "square"
+    key$dependencies <- c(key$dependencies, primitive)
+    quantities$extraction_key[[row]] <- key
+  }
+  relationships <- .bt_build_parameter_relationships(quantities, attr(fit, "formula_design"),
+    attr(fit, "prior_list"), attr(fit, "formula_scale"))
+  old_fit <- fit
+  attr(old_fit, "parameter_map") <- .bt_parameter_map_new(map$coordinates, quantities, map$aliases, relationships)
+  for(name in c("(mu) sd(x)", "(mu) var(x)")){
+    selection <- alloc_scale_selection(old_fit, name)
+    expect_identical(selection$quantities$extraction_key[[1L]]$source_scale, NA_real_)
+    expect_null(parameter_prior_density(old_fit, selection))
+    expect_null(parameter_gate_states(old_fit, selection))
+    expect_null(parameter_transform(old_fit, selection))
+    old <- as.numeric(as.matrix(parameter_draws(old_fit, selection)))
+    new <- as.numeric(as.matrix(parameter_draws(fit, alloc_scale_selection(fit, name))))
+    expect_lt(max(abs(old - new) / new), 1e-12)
+    mixed <- parameter_mixed_posterior(old_fit, selection)
+    expect_null(posterior_metadata(mixed, "prior_density"))
+    expect_identical(as.numeric(mixed), old)
+  }
+  edges <- parameter_relationships(old_fit)
+  ids <- quantities$quantity_id[quantities$canonical_name %in% c("(mu) sd(x)", "(mu) var(x)")]
+  expect_setequal(edges$relation[edges$consumer_id %in% ids], "block_covariance")
+})
+
+test_that("an allocated SD read from its monitored leaf as a pure rescaling has the fitted law rescaled", {
+
+  c_x <- 1 / stats::sd(alloc_scale_data()$x)
+  spike <- prior_mixture(list(prior("point", list(location = 0)), alloc_scale_sd_prior()), is_null = c(TRUE, FALSE))
+  for(covariance in c("us", "diag")){
+    formula <- if(identical(covariance, "us")) ~ 1 + x + us(1 + x | g) else ~ 1 + x + diag(1 + x | g)
+    for(source in c("gamma", "spike")){
+      component <- alloc_scale_component(sd = if(identical(source, "spike")) spike else alloc_scale_sd_prior())
+      # without the Dirichlet weights the SDs are read from their monitored leaves
+      setup <- alloc_scale_fit(formula, component, drop = "__weight")
+      unscaled <- alloc_scale_fit(formula, component, drop = "__weight", scale = list())
+      leaf <- unique(setup$formula_result$formula_design$random_effects[[1L]]$sd_parameter_names)[[2L]]
+      for(variance in c(FALSE, TRUE)){
+        name <- if(variance) "(mu) var(x)" else "(mu) sd(x)"
+        factor <- c_x^if(variance) 2 else 1
+        info <- paste(covariance, source, name)
+        # the key is unchanged: the monitored leaf and its scale
+        key <- alloc_scale_key(setup$fit, name)
+        expect_identical(key$dependencies, leaf, info = info)
+        expect_lt(abs(key$observed_sd_scale - c_x), 1e-15 * c_x, label = info)
+        expect_identical(key$source_scale, NA_real_, info = info)
+        # the fitted law of the same fit, and the unscaled analog's law, in the units of c
+        original <- alloc_scale_density(setup$fit, name)
+        expect_false(is.null(original), info = info)
+        values <- factor * c(0.02, 0.1, 0.3, 0.7, 1, 1.6, 2.5)
+        for(reference in list(alloc_scale_density(setup$fit, name, original = FALSE),
+                              alloc_scale_density(unscaled$fit, name))){
+          difference <- alloc_scale_log_ordinates(original, values) -
+            (alloc_scale_log_ordinates(reference, values / factor) - log(factor))
+          expect_lt(max(abs(difference)), 1e-10, label = info)
+          expect_identical(alloc_scale_points(original)$x, factor * alloc_scale_points(reference)$x, info = info)
+          expect_identical(alloc_scale_points(original)$p, alloc_scale_points(reference)$p, info = info)
+        }
+        expect_identical(alloc_scale_points(original)$x, if(identical(source, "spike")) 0 else numeric(), info = info)
+        # the catalog support places the same atom
+        expect_identical(alloc_scale_key_support(setup$fit, name)$points, if(identical(source, "spike")) 0 else numeric(),
+          info = info)
+        # gate states: the fitted events and continuity, the atoms mapped by c
+        selection <- alloc_scale_selection(setup$fit, name)
+        states <- parameter_gate_states(setup$fit, selection)
+        fitted_states <- parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, name, FALSE))
+        expect_identical(states$event, fitted_states$event, info = info)
+        expect_identical(states$continuous, fitted_states$continuous, info = info)
+        expect_identical(states$atom, factor * fitted_states$atom, info = info)
+        # the draws are the monitored leaf rescaled; the mixed posterior carries the law
+        leaf_draws <- setup$draws[, leaf] * key$observed_sd_scale
+        expect_identical(as.numeric(as.matrix(parameter_draws(setup$fit, selection))),
+          unname(if(variance) leaf_draws^2 else leaf_draws), info = info)
+        expect_false(is.null(posterior_metadata(parameter_mixed_posterior(setup$fit, selection), "prior_density")),
+          info = info)
+      }
+      # hypotheses are the fitted-scale hypotheses at the rescaled value
+      for(operator in c("=", ">")){
+        original <- as.data.frame(hypothesis_BF(setup$fit, paste("(mu) sd(x)", operator, "0.3"),
+          transform_scaled = TRUE, seed = 1))$BF10
+        fitted <- as.data.frame(hypothesis_BF(setup$fit, paste("(mu) sd(x)", operator, format(0.3 / c_x, digits = 17L)),
+          transform_scaled = FALSE, seed = 1))$BF10
+        expect_lt(abs(log(original) - log(fitted)), 1e-8, label = paste(covariance, source, operator))
+      }
+      # the intercept SD combines several fitted SDs
+      expect_null(parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, "(mu) sd(intercept)")))
+    }
+  }
+})
+
+test_that("a rescaling whose square leaves the double range refuses the original-scale prior law", {
+
+  refused <- function(fit, scale, quantity){
+    for(name in c("(mu) sd(x)", "(mu) var(x)")){
+      selection <- alloc_scale_selection(fit, name)
+      refusal <- expect_error(parameter_prior_density(fit, selection),
+        class = "BayesTools_formula_measure_unavailable")
+      expect_identical(refusal$reason, "numerical_scale_unavailable", info = name)
+      expect_identical(refusal$scale, scale, info = name)
+      # the message names the public quantity, not its internal name, and the
+      # quantity that left the normal double range
+      message <- conditionMessage(refusal)
+      expect_match(message, paste0(
+        "The prior law of an original-scale random-effect ", if(grepl("var(", name, fixed = TRUE)) "variance" else "SD",
+        " of block 'g' of formula parameter 'mu' is unavailable: ", quantity, ", with c = "), fixed = TRUE)
+      expect_match(message, "lies outside the normal double range", fixed = TRUE)
+      expect_false(grepl(alloc_scale_key(fit, name)$summary_name, message, fixed = TRUE), info = name)
+      # the events do not depend on the scale, and this SD has no atom
+      expect_identical(parameter_gate_states(fit, selection),
+        parameter_gate_states(fit, alloc_scale_selection(fit, name, FALSE)), info = name)
+      # the fitted scale keeps its law
+      expect_false(is.null(parameter_prior_density(fit, alloc_scale_selection(fit, name, FALSE))), info = name)
+    }
+  }
+  # the mixed posterior reads the prior law and refuses with it
+  mixed_refused <- function(fit, name, reason){
+    refusal <- expect_error(parameter_mixed_posterior(fit, alloc_scale_selection(fit, name)),
+      class = "BayesTools_formula_transform_unavailable")
+    expect_identical(refusal$reason, reason, info = name)
+  }
+
+  # a predictor in units of 1e-160: c = 1 / sd(x) is about 4e159 and c^2 overflows
+  data <- alloc_scale_data()
+  data$x <- data$x * 1e-160
+  setup <- alloc_scale_fit(~ 1 + x + us(1 + x | g), alloc_scale_component(), data = data)
+  scale <- alloc_scale_key(setup$fit, "(mu) sd(x)")$source_scale
+  expect_lt(abs(scale * stats::sd(data$x) - 1), 1e-14)
+  expect_identical(scale^2, Inf)
+  refused(setup$fit, scale, "the square of c")
+  mixed_refused(setup$fit, "(mu) sd(x)", "numerical_scale_unavailable")
+  # the catalog is built: its support places no atom it cannot represent
+  expect_identical(alloc_scale_key_support(setup$fit, "(mu) sd(x)")$bounds, c(0, Inf))
+  # the SDs c sd are representable and returned; their squares are refused
+  fitted <- as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, "(mu) sd(x)", FALSE))))
+  draws <- as.numeric(as.matrix(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, "(mu) sd(x)"))))
+  expect_true(all(is.finite(draws)))
+  expect_lt(max(abs(draws / (fitted * scale) - 1)), 1e-15)
+  refusal <- expect_error(parameter_draws(setup$fit, alloc_scale_selection(setup$fit, "(mu) var(x)")),
+    class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "nonfinite_transform")
+  mixed_refused(setup$fit, "(mu) var(x)", "nonfinite_transform")
+
+  # a scale whose square underflows the normal double range
+  fit <- alloc_scale_with_scale(alloc_scale_variants()$mean_var_us$setup()$fit, c("(mu) sd(x)", "(mu) var(x)"), 1e-160)
+  expect_true(1e-160^2 < .Machine$double.xmin)
+  refused(fit, 1e-160, "the square of c")
+  mixed_refused(fit, "(mu) sd(x)", "numerical_scale_unavailable")
+
+  # a finite c^2 whose allocation share's scale k c^2 (k = 2 components) overflows
+  fit <- alloc_scale_with_scale(alloc_scale_variants()$mean_var_us$setup()$fit, c("(mu) sd(x)", "(mu) var(x)"), 1e154)
+  expect_true(is.finite(1e154^2) && !is.finite(2 * 1e154^2))
+  refused(fit, 1e154, "the scale k c^2 of its allocation share (k = 2)")
+})
+
+test_that("gate states of a rescaled SD refuse only an atom that leaves the double range", {
+
+  # the gate-only slope with a point 3 in its scale prior: its atoms are 0 and c 3
+  setup <- alloc_scale_point_mixture_fit()
+  names <- c("(mu) sd(x)", "(mu) var(x)")
+  states_of <- function(fit, name) parameter_gate_states(fit, alloc_scale_selection(fit, name))
+  fitted <- parameter_gate_states(setup$fit, alloc_scale_selection(setup$fit, "(mu) sd(x)", FALSE))
+  refused <- function(fit, name, scale, atom){
+    refusal <- expect_error(states_of(fit, name), class = "BayesTools_formula_measure_unavailable")
+    expect_identical(refusal$reason, "numerical_scale_unavailable", info = name)
+    expect_identical(refusal$scale, scale, info = name)
+    expect_match(conditionMessage(refusal), paste0("is unavailable: its atom ", atom, ", with c = "), fixed = TRUE)
+  }
+
+  # c = 1e300: c^2 overflows (the prior law is refused), but the SD's atoms 0
+  # and c 3 are representable; the variance's atom (c 3)^2 is not
+  fit <- alloc_scale_with_scale(setup$fit, names, 1e300)
+  expect_error(parameter_prior_density(fit, alloc_scale_selection(fit, "(mu) sd(x)")),
+    class = "BayesTools_formula_measure_unavailable")
+  states <- states_of(fit, "(mu) sd(x)")
+  expect_identical(states$event, fitted$event)
+  expect_identical(states$continuous, fitted$continuous)
+  expect_identical(states$atom, 1e300 * fitted$atom)
+  expect_identical(sort(unique(stats::na.omit(states$atom))), c(0, 1e300 * 3))
+  refused(fit, "(mu) var(x)", 1e300, "(c * 3)^2")
+
+  # c = 1e308: the SD's atom c 3 overflows
+  refused(alloc_scale_with_scale(setup$fit, names, 1e308), "(mu) sd(x)", 1e308, "c * 3")
+
+  # c = 1e-200: the SD's atom c 3 is representable, the variance's rounds to zero
+  fit <- alloc_scale_with_scale(setup$fit, names, 1e-200)
+  expect_identical(sort(unique(stats::na.omit(states_of(fit, "(mu) sd(x)")$atom))), c(0, 1e-200 * 3))
+  refused(fit, "(mu) var(x)", 1e-200, "(c * 3)^2")
+})
+
+test_that("the nested allocation SD keeps its plotting grid, mapped exactly by the scale, with its atom at zero", {
+
+  spec <- alloc_scale_variants()$nested_gated
+  setup <- spec$setup()
+  n_grid <- .prior_linear_density_default_grid()
+  tail_prob <- .prior_linear_density_tail_prob()
+  # the fitted-scale grid from the shares directly: T ~ Gamma(2, 2) times
+  # sqrt(W1) (parent 'tot', total-variance, component g: W1 ~ Beta(1.5, 2.5))
+  # times sqrt(2 W2) (child 'gc', mean-variance over 2 columns, slope x:
+  # W2 ~ Beta(2, 1)), with the atom at zero of the parent gate g ~ Beta(3, 2)
+  shares <- list(
+    .prior_allocation_share(alpha = 1.5, beta = 2.5, scale = 1, weight = 1),
+    .prior_allocation_share(alpha = 2, beta = 1, scale = 2, weight = 1))
+  fitted_grid <- function(variance, conditional){
+    dist <- .bt_parameter_prior_density_share_product_dist(alloc_scale_sd_prior(), shares, n_grid, tail_prob)
+    zero <- if(conditional) 0 else 1 - 3 / (3 + 2)
+    if(zero > 0){
+      dist <- .prior_linear_density_normalize(.prior_linear_density_mix(
+        list(.prior_linear_density_point(0), dist), c(zero, 1 - zero),
+        dx = .prior_linear_density_dx(dist), n_grid = n_grid), warn = TRUE)
+    }
+    if(variance){
+      dist <- .prior_linear_density_transform(dist, "exp_lin", list(a = 0, b = 2))
+    }
+    dist
+  }
+  route_only <- function(density){
+    expect_match(attr(density, "provenance_unavailable"), "of an SD component of a nested variance allocation",
+      fixed = TRUE)
+    attr(density, "provenance_unavailable") <- NULL
+    attr(density, "parameter_prior_density") <- NULL
+    density
+  }
+
+  for(name in c("(mu) g: sd(x)", "(mu) g: var(x)")){
+    variance <- grepl("var", name, fixed = TRUE)
+    factor <- spec$rescaled[[1L]]^if(variance) 2 else 1
+    for(conditional in c(FALSE, TRUE)){
+      info <- paste(name, if(conditional) "conditional")
+      original <- alloc_scale_density(setup$fit, name, conditional = conditional)
+      fitted <- alloc_scale_density(setup$fit, name, original = FALSE, conditional = conditional)
+      # the fitted scale is the grid of the shares, unchanged by the scale
+      expect_identical(route_only(fitted), fitted_grid(variance, conditional), info = info)
+      # the original scale is that grid in the units of c: x -> c x, density / c
+      expect_identical(length(original$density$x), length(fitted$density$x), info = info)
+      expect_lt(max(abs(original$density$x - factor * fitted$density$x)),
+        1e-12 * factor * max(fitted$density$x), label = info)
+      expect_lt(max(abs(original$density$y - fitted$density$y / factor)),
+        1e-12 * max(fitted$density$y) / factor, label = info)
+      expect_identical(original$density$mass, fitted$density$mass, info = info)
+      expect_identical(alloc_scale_points(original)$x, factor * alloc_scale_points(fitted)$x, info = info)
+      expect_identical(alloc_scale_points(original)$p, alloc_scale_points(fitted)$p, info = info)
+      expect_identical(alloc_scale_points(original)$x, if(conditional) numeric() else 0, info = info)
+      # still a plotting density: ordinates are unknown with the reason recorded
+      route_only(original)
+      ordinate <- prior_density_ordinate(original, factor * 0.3)
+      expect_identical(ordinate$behavior, "unknown", info = info)
+      expect_false(ordinate$exact, info = info)
+    }
+    # the atoms of the support route are those of the grid
+    selection <- alloc_scale_selection(setup$fit, name)
+    atoms <- .bt_parameter_prior_density_random_component_sd(.bt_parameter_selection_fit(setup$fit, selection),
+      alloc_scale_key(setup$fit, name), n_grid, tail_prob, square = variance, atoms_only = TRUE)
+    expect_identical(atoms, alloc_scale_points(alloc_scale_density(setup$fit, name))$x, info = name)
+  }
+})
+
+test_that("hypotheses on a rescaled allocated SD agree with the fitted-scale hypotheses at the rescaled value", {
+
+  log_bf <- function(fit, statement, transform_scaled){
+    log(as.data.frame(hypothesis_BF(fit, statement, transform_scaled = transform_scaled, seed = 1))$BF10)
+  }
+  variants <- alloc_scale_variants()
+  for(variant in c("mean_var_us", "gate_only_slope")){
+    spec <- variants[[variant]]
+    setup <- spec$setup()
+    name <- names(spec$rescaled)[[1L]]
+    scale <- spec$rescaled[[1L]]
+    for(statement in c(" = 0.1", " = 0.3", " > 0.2")){
+      value <- as.numeric(sub("^ [=>] ", "", statement))
+      fitted_statement <- paste0(name, sub("[0-9.]+$", format(value / scale, digits = 17L), statement))
+      expect_lt(abs(log_bf(setup$fit, paste0(name, statement), TRUE) - log_bf(setup$fit, fitted_statement, FALSE)),
+        1e-8, label = paste(variant, statement))
+    }
+  }
+})
+
+test_that("conditional hypotheses and zero-boundary refusals of a gated rescaled SD match the fitted scale", {
+
+  spec <- alloc_scale_variants()$block_slope
+  setup <- spec$setup()
+  name <- names(spec$rescaled)[[1L]]
+  scale <- spec$rescaled[[1L]]
+  hypothesis <- function(statement, transform_scaled, conditional){
+    hypothesis_BF(setup$fit, statement, transform_scaled = transform_scaled, seed = 1, conditional = conditional)
+  }
+  for(conditional in c(FALSE, TRUE)){
+    for(operator in c("=", ">")){
+      info <- paste(operator, if(conditional) "conditional")
+      original <- as.data.frame(hypothesis(paste(name, operator, "0.3"), TRUE, conditional))$BF10
+      fitted <- as.data.frame(hypothesis(paste(name, operator, format(0.3 / scale, digits = 17L)), FALSE,
+        conditional))$BF10
+      expect_lt(abs(log(original) - log(fitted)), 1e-8, label = info)
+    }
+    # zero: the point mass of the closed gate, and given the open gate the
+    # nonregular product boundary of the scale and the allocation weight
+    expected <- if(conditional) "BayesTools_hypothesis_target" else "BayesTools_point_mass_at_null"
+    original <- expect_error(hypothesis(paste(name, "= 0"), TRUE, conditional), class = expected)
+    fitted <- expect_error(hypothesis(paste(name, "= 0"), FALSE, conditional), class = expected)
+    expect_identical(conditionMessage(original), conditionMessage(fitted))
+  }
+})
