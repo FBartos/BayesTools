@@ -789,7 +789,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     }
 
     .bt_check_formula_node_clashes(formula_output, prior_list)
-    .bt_R2_dilution_check_fit_names(formula_output, data, model_syntax)
+    .bt_R2_dilution_check_fit_names(formula_output, data, model_syntax, prior_list)
     formula_prior_output <- do.call(c, unname(lapply(
       formula_output,
       function(output) output[["prior_list"]]

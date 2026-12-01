@@ -959,9 +959,10 @@ under the slab read conditional probabilities from formula `$data` vectors
 `<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
 `JAGS_fit()` registers these names in its fit-wide node clash check and,
 before compiling, refuses (`BayesTools_R2_invalid`) a constant named like
-another formula's output or data, the model `data`, or an identifier of the
-user's model syntax. Under the spike the gates keep the undiluted
-expression. Chains start in the maximal supported configurations of the
+another formula's output or data, the model `data`, the root of a
+`prior_list` name (`<name>[1]` is an element of the node `<name>`), or an
+identifier of the user's model syntax. Under the spike the gates keep the
+undiluted expression. Chains start in the maximal supported configurations of the
 table (`starts`: no other supported row contains their open gates; most
 open gates first, then row code), chain c in row `((c - 1) mod M) + 1`, with
 the budget open; a design without aliased gated terms has the full

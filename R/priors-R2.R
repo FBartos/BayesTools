@@ -293,7 +293,8 @@
 #' and a name of the generated conditional-probability constants
 #' (\code{<parameter>_<budget>_gate_slab<t>}) that the formula already uses
 #' (or, in \code{JAGS_fit()}, the output or data of another formula, the
-#' model \code{data}, or a node that the model syntax defines or reads)
+#' model \code{data}, the node of an indexed \code{prior_list} entry such as
+#' \code{<name>[1]}, or a node that the model syntax defines or reads)
 #' stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
 #' formula, more than 12 gated terms, a slab inclusion or exclusion
 #' probability of a gated term below the resolution of double-precision

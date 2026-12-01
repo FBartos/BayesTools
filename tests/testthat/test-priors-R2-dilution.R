@@ -1360,7 +1360,7 @@ test_that("rare slab inclusion is drawn directly, and generated constants join t
 # JAGS_fit() with the diluted budget 'budget' (constant
 # 'mu_<budget>_gate_slab2') in the formula 'mu' and an optional second
 # formula; the generated names are checked before the model is compiled.
-.dil_names_fit <- function(syntax = "model{ }", data = list(), second = NULL, budget = "R2"){
+.dil_names_fit <- function(syntax = "model{ }", data = list(), second = NULL, budget = "R2", prior_list = NULL){
   d <- R2_oracle_pair(40, 0.5, seed = 173)
   d$z_gate_slab2 <- stats::rnorm(40)
   normal <- prior("normal", list(0, 1))
@@ -1370,7 +1370,7 @@ test_that("rare slab inclusion is drawn directly, and generated constants join t
     formula_list[[second$name]] <- second$formula
     formula_prior_list[[second$name]] <- c(list(intercept = normal), second$priors)
   }
-  JAGS_fit(syntax, data = data, formula_list = formula_list,
+  JAGS_fit(syntax, data = data, prior_list = prior_list, formula_list = formula_list,
            formula_data_list = stats::setNames(rep(list(d), length(formula_list)), names(formula_list)),
            formula_prior_list = formula_prior_list, chains = 1, adapt = 100, burnin = 100, sample = 100, silent = TRUE)
 }
@@ -1423,6 +1423,26 @@ test_that("a generated constant that the model syntax defines or reads is refuse
   bound <- .dil_bind(~ x1 + x2, R2_oracle_pair(40, 0.5, seed = 173), .dil_budget())
   expect_invisible(.bt_R2_dilution_check_fit_names(list(mu = bound), list(z = 1),
                                                    "model{ # mu_R2_gate_slab2\n z ~ dnorm(0, 1) }"))
+})
+
+test_that("a generated constant that an indexed 'prior_list' entry names is refused", {
+
+  # (an entry 'mu_R2_gate_slab2[1]' is emitted as an element of the node
+  # 'mu_R2_gate_slab2'; without the check JAGS observed it at the first
+  # constant, every draw 0.5)
+  beta <- prior("beta", list(2, 2))
+  expect_error(.dil_names_fit(prior_list = list(`mu_R2_gate_slab2[1]` = beta)),
+               .dil_names_message("the 'prior_list' entry 'mu_R2_gate_slab2[1]' already defines"), fixed = TRUE,
+               class = "BayesTools_R2_invalid")
+  # an unrelated indexed entry, and one whose root only starts like the
+  # constant, fit and are sampled (rjags does not match the initial value of
+  # an indexed entry to its node and warns)
+  fit <- withCallingHandlers(
+    .dil_names_fit(prior_list = list(`w[1]` = beta, `mu_R2_gate_slab20[1]` = beta)),
+    warning = function(w) if(startsWith(conditionMessage(w), "Unused initial value")) invokeRestart("muffleWarning"))
+  draws <- as.matrix(fit$mcmc[[1L]])
+  expect_gt(length(unique(draws[, "w[1]"])), 1L)
+  expect_gt(length(unique(draws[, "mu_R2_gate_slab20[1]"])), 1L)
 })
 
 test_that("diluted budgets refuse invalid and unavailable specifications with classed conditions", {
