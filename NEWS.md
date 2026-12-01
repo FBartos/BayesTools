@@ -1,5 +1,6 @@
 # development version
 ### Features
+- `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 
 ### Fixes

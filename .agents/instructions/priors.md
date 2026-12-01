@@ -64,6 +64,22 @@ admitted sum underflows is not refused; it is never drawn. A single component
 is never refused. Consumers use the stored weights as they are and never
 rescale them.
 
+A gated or spiked R² budget has one gate law, read through
+`.bt_R2_gate_marginals()`, `.bt_R2_core_states()`, `.bt_R2_core_rate_law()`
+and `.bt_R2_core_draws()`; consumers do not reconstruct it from `gates$law`.
+With `dilution` > 0 the binding stores the exact configuration table
+(`gates$dilution`, `R/priors-R2-dilution.R`): the base law under the spike,
+the tilted slab law q0 D^omega / Z, aggregated only after weighting complete
+configurations. It is the only source of the budget's probabilities; an
+omitted or zero `dilution` keeps the undiluted analytic routes unchanged.
+Binding refuses slab inclusion masses below `eps` (summed per side in log
+space) and realized inclusion (times the spike-on probability) below `eps`;
+log D is shifted by its largest supported value before the exponent
+multiplies it, and a positive row whose weight overflows is refused. Joint
+rows carry log probabilities: a row has mass when its log probability is
+finite, and conditionals over joint rows are normalized in log space.
+Structural gates are those whose positive-mass rows never vary.
+
 `prior()` creates the core `prior` S3 family. Distribution aliases and routing
 live in `R/priors.R`; constructors and parameter normalization live in
 `R/priors-constructors.R`; joint and marginal methods live in

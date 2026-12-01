@@ -17,7 +17,9 @@
 # to nonempty configurations when a spike-and-slab total makes the null its
 # own event (P(S empty) = the spike weight; under the slab P(S) is the gate
 # prior conditioned on S nonempty). No configuration is enumerated, so the
-# number of gated terms is not limited.
+# number of gated terms is not limited. A diluted budget (R/priors-R2-dilution.R)
+# replaces the slab law of the gates by its exact configuration table
+# (gates$dilution), the single source of its probabilities.
 
 # The gate structure of 'budget' in a model that retains 'budget_terms' (the
 # prior-list names of its retained terms, with their declared labels
@@ -136,8 +138,11 @@
   paste0("ifelse(", s, " > 0, ", regular, ", ", .JAGS_prior_number(gates$p_trunc[[t]]), ")")
 }
 
-# The R-side conditional gate probability (the same law as the syntax).
-.bt_R2_gate_probability <- function(gates, t, s){
+# The R-side conditional gate probability (the same law as the syntax). A
+# diluted law needs the codes 'prefix' of the earlier gates (gate j the bit j -
+# 1) and the budget indicator: its slab conditional where the indicator is
+# 1, the base law where it is 0.
+.bt_R2_gate_probability <- function(gates, t, s, prefix = NULL, indicator = NULL){
 
   regular <- if(identical(gates$law$type, "shared")){
     (gates$law$a + s) / (gates$law$a + gates$law$b + (t - 1))
@@ -146,6 +151,13 @@
   }
   if(gates$truncated){
     regular[s == 0] <- gates$p_trunc[[t]]
+  }
+  if(!is.null(gates$dilution)){
+    if(is.null(prefix)){
+      stop("Internal: a diluted gate law needs the codes of the earlier gates.", call. = FALSE)
+    }
+    slab <- gates$dilution$conditional[[t]][1L + prefix]
+    regular <- if(is.null(indicator)) slab else ifelse(indicator == 1, slab, regular)
   }
 
   regular
@@ -190,12 +202,16 @@
   by_s[s + 1L]
 }
 
-# Prior probability of the gate configurations 'open' (see above), with the
-# truncation of a spiked budget whose terms are all gated (the empty
-# configuration then has probability zero under the slab).
+# Prior probability of the gate configurations 'open' under the slab (see
+# above), with the truncation of a spiked budget whose terms are all gated
+# (the empty configuration then has probability zero under the slab); the
+# tilted table of a diluted budget.
 .bt_R2_gate_configuration_probability <- function(gates, open){
 
   open <- matrix(as.logical(open), ncol = gates$K)
+  if(!is.null(gates$dilution)){
+    return(exp(gates$dilution$log_slab[1L + as.vector(open %*% 2^(seq_len(gates$K) - 1))]))
+  }
   base <- exp(.bt_R2_gate_log_configuration_probability(gates, open))
   if(gates$truncated){
     base <- ifelse(rowSums(open) == 0, 0, base / .bt_R2_gate_nonempty_probability(gates))
@@ -208,6 +224,9 @@
 # each retained term being open (named by the prior-list term names).
 .bt_R2_gate_marginals <- function(gates, budget_terms){
 
+  if(!is.null(gates$dilution)){
+    return(.bt_R2_dilution_marginals(gates, budget_terms))
+  }
   on_spike <- if(is.null(gates$spike)) 1 else gates$spike$p
   open <- stats::setNames(rep(on_spike, length(budget_terms)), budget_terms)
   if(gates$K > 0L){
@@ -331,10 +350,15 @@ is.prior.R2_budget <- function(x){
   # the number of open gates among the first k (a single gate is a scalar)
   gate_sum <- function(k) if(gates$K == 1L) nodes$gates[[1L]] else paste0("sum(", core$total_name, "_gate[1:", k, "])")
 
-  # the gates, each given the number of open gates before it
+  # the gates, each given the number of open gates before it (a diluted
+  # budget: given the earlier gates, under the slab)
   for(t in seq_len(gates$K)){
     s <- if(t == 1L) "0" else gate_sum(t - 1L)
-    lines <- c(lines, paste0(nodes$gates[[t]], " ~ dbern(", .bt_R2_gate_probability_syntax(gates, t, s), ")"))
+    probability <- .bt_R2_gate_probability_syntax(gates, t, s)
+    if(!is.null(gates$dilution)){
+      probability <- .bt_R2_dilution_gate_syntax(core, nodes, t, probability)
+    }
+    lines <- c(lines, paste0(nodes$gates[[t]], " ~ dbern(", probability, ")"))
   }
   # the budget indicator: the spike-and-slab total, or any gate open
   if(!is.null(gates$spike)){
@@ -412,13 +436,16 @@ is.prior.R2_budget <- function(x){
 }
 
 # Initial values: every gate and the budget open, slab draws of the full
-# configuration.
+# configuration (a diluted budget: the configuration of its table with
+# positive slab mass, .bt_R2_dilution_table()).
 .bt_R2_core_inits <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
   init <- list()
   if(core$gates$K > 0L){
-    init[[paste0(core$total_name, "_gate")]] <- rep(1, core$gates$K)
+    table <- core$gates$dilution
+    init[[paste0(core$total_name, "_gate")]] <- if(is.null(table)) rep(1, core$gates$K) else
+      as.numeric(table$gates[table$init, ])
   }
   if(!is.null(nodes$rate_u)){
     init[[nodes$rate_u]] <- stats::runif(1)
@@ -447,6 +474,10 @@ is.prior.R2_budget <- function(x){
   if(!is.null(core$pattern)){
     return(.bt_R2_core_pattern_draws(core, n))
   }
+  if(!is.null(core$gates$dilution)){
+    state <- .bt_R2_dilution_gate_draws(core, n)
+    return(.bt_R2_core_draws_given(core, n, state$g, state$indicator, state$out))
+  }
   nodes <- .bt_R2_core_nodes(core)
   gates <- core$gates
   out <- list()
@@ -461,6 +492,19 @@ is.prior.R2_budget <- function(x){
     indicator <- stats::rbinom(n, 1, inclusion)
     if(!is.null(nodes$inclusion)) out[[nodes$inclusion]] <- inclusion
   }
+
+  .bt_R2_core_draws_given(core, n, g, indicator, out)
+}
+
+# The joint prior draws of a core given its raw gates 'g' (an n x K matrix),
+# its budget indicator and the columns 'out' already drawn (the inclusion
+# probability of the spike): the allocation coordinates with the shapes of
+# the configuration, the slab total, the realized total, the shared rate
+# given the gates and the gated allocation.
+.bt_R2_core_draws_given <- function(core, n, g, indicator, out){
+
+  nodes <- .bt_R2_core_nodes(core)
+  gates <- core$gates
   open_term <- vapply(core$terms, function(term){
     gate <- core$term_gate[[term]]
     indicator * (if(gate > 0L) g[, gate] else 1)
@@ -524,6 +568,9 @@ is.prior.R2_budget <- function(x){
 # condition event, see .bt_R2_condition_core()): the draws of the pattern.
 .bt_R2_core_pattern_draws <- function(core, n){
 
+  if(!is.null(core$gates$dilution)){
+    return(.bt_R2_dilution_pattern_draws(core, n))
+  }
   pattern <- core$pattern
   free <- core
   free$pattern <- NULL
@@ -631,6 +678,10 @@ is.prior.R2_budget <- function(x){
     allow["on"] <- allow[["on"]] && spike_open && !isFALSE(pattern$total)
     allow["empty"] <- allow[["empty"]] && spike_open && !isTRUE(pattern$total)
     allow["off"] <- allow[["off"]] && !any(flags) && !isTRUE(pattern$total)
+  }
+  if(!is.null(gates$dilution)){
+    return(.bt_R2_dilution_core_states(core, fixed, target, concentrations, allow,
+                                       log_mass = if(is.null(pattern)) 0 else pattern$log_mass))
   }
   states <- list(
     s     = 0,
@@ -837,6 +888,9 @@ is.prior.R2_budget <- function(x){
 # Beta(a + 1, b + j) with the weights B(a + 1, b + j) / (B(a, b) (1 - c)).
 .bt_R2_core_rate_law <- function(core){
 
+  if(!is.null(core$gates$dilution)){
+    return(.bt_R2_dilution_rate_law(core))
+  }
   law <- core$gates$law
   if(!core$gates$truncated){
     return(prior("beta", list(alpha = law$a, beta = law$b)))
@@ -1043,8 +1097,8 @@ is.prior.R2_budget <- function(x){
 # budget.
 .bt_R2_gated_term_rng <- function(prior, n){
 
-  draw <- function(m){
-    draws <- .bt_R2_core_draws(prior$core, m)
+  draw <- function(m, core = prior$core){
+    draws <- .bt_R2_core_draws(core, m)
     directions <- matrix(.bt_R2_direction_rng(prior$law, m * prior$d), nrow = m)
     colnames(directions) <- .bt_R2_direction_coordinates(prior, "R2_term")
     draws <- cbind(draws, directions)
@@ -1054,6 +1108,19 @@ is.prior.R2_budget <- function(x){
   }
   if(!isTRUE(prior$gated_slab)){
     return(draw(n)$values)
+  }
+  if(!is.null(prior$core$gates$dilution)){
+    # a diluted core draws the rows with the term open directly: its pattern
+    # intersected with the open term (an empty intersection has no draws)
+    pattern <- prior$core$pattern
+    flags <- if(is.null(pattern)) logical() else pattern$flags
+    if(prior$term %in% names(flags) && !flags[[prior$term]]){
+      .bt_R2_unavailable("The condition event of the R-squared budget has prior probability zero; it has no draws.",
+        class = "BayesTools_R2_density_unavailable")
+    }
+    flags[[prior$term]] <- TRUE
+    open <- .bt_R2_condition_core(prior$core, flags, if(is.null(pattern)) NA else pattern$total)
+    return(draw(n, open)$values)
   }
   # the continuous part of the term, given that it is open
   out <- matrix(numeric(), 0L, prior$d)
@@ -1171,10 +1238,16 @@ is.prior.R2_budget <- function(x){
   if(gate > 0L) nodes$open[[gate]] else if(!is.null(core$gates$spike)) nodes$indicator
 }
 
-# Whether the term 'term' (a core term name) can be the only open term: every
-# other term is gated.
-.bt_R2_core_term_can_be_alone <- function(core, term){
-  all(core$term_gate[setdiff(core$terms, term)] > 0L)
+# Whether the term 'term' (a core term name) can be the only open term (the
+# share's atom at one) and whether it can be open with another term (its
+# continuous part): a diluted core reads its supported configurations; an
+# undiluted one has the term alone when every other term is gated and keeps
+# the continuous part.
+.bt_R2_core_share_support <- function(core, term){
+  if(!is.null(core$gates$dilution)){
+    return(.bt_R2_dilution_share_support(core, term))
+  }
+  list(alone = all(core$term_gate[setdiff(core$terms, term)] > 0L), shared = TRUE)
 }
 
 # The structural support of a quantity of a gated or spiked budget (NULL for
@@ -1191,9 +1264,11 @@ is.prior.R2_budget <- function(x){
     if(is.null(record$core)){
       return(NULL)
     }
-    alone <- .bt_R2_core_term_can_be_alone(record$core, record$terms[[key$term]]$key)
-    return(.posterior_support_from_prior(if(alone){
+    support <- .bt_R2_core_share_support(record$core, record$terms[[key$term]]$key)
+    return(.posterior_support_from_prior(if(support$alone && support$shared){
       .bt_R2_mixture(list(prior("spike", list(1)), continuous), c(0.5, 0.5), c(FALSE, FALSE))
+    }else if(support$alone){
+      prior("spike", list(1))
     }else{
       continuous
     }, source = "catalog"))
@@ -1545,6 +1620,10 @@ is.prior.R2_budget <- function(x){
     return(if(prior$shapes$b > 1 / 2) 0 else NaN)
   }
   core <- prior$core
+  if(!is.null(core$gates$dilution)){
+    # the largest configuration need not have mass under the tilted law
+    return(.bt_R2_dilution_term_mean(prior))
+  }
   flags <- core$pattern$flags
   open <- if(is.null(flags)) rep(TRUE, core$n_units) else !core$unit_term %in% names(flags)[!flags]
   if(!any(open)){
@@ -1592,10 +1671,14 @@ is.prior.R2_budget <- function(x){
 # labelled terms (named by core term names), and 'total', the budget-on flag
 # (NA when it is not labelled). With the spike, every term is closed and the
 # budget off; otherwise the ungated terms are open and the gated terms follow
-# their gates. It needs the gate law only (no concentrations).
+# their gates. It needs the gate law only (no concentrations). A diluted core
+# sums its joint rows in log space (.bt_R2_pattern_log_mass()).
 .bt_R2_pattern_mass <- function(core, flags, total = NA){
 
   core$pattern <- NULL
+  if(!is.null(core$gates$dilution)){
+    return(exp(.bt_R2_dilution_pattern_log_mass(core, flags, total)))
+  }
   on <- if(is.null(core$gates$spike)) 1 else core$gates$spike$p
   off <- if(!any(flags) && !isTRUE(total)) 1 - on else 0
   gated <- core$term_gate[names(flags)] > 0L
@@ -1607,11 +1690,25 @@ is.prior.R2_budget <- function(x){
   off + (if(!isFALSE(total)) sum(states$prob) else 0) + (if(!isTRUE(total)) states$empty else 0)
 }
 
-# The core 'core' conditioned on the pattern ('flags', 'total').
+# The log probability of a pattern (as .bt_R2_pattern_mass()): finite for a
+# positive pattern of a diluted core even when its probability underflows.
+.bt_R2_pattern_log_mass <- function(core, flags, total = NA){
+
+  core$pattern <- NULL
+  if(!is.null(core$gates$dilution)){
+    return(.bt_R2_dilution_pattern_log_mass(core, flags, total))
+  }
+  log(.bt_R2_pattern_mass(core, flags, total))
+}
+
+# The core 'core' conditioned on the pattern ('flags', 'total'), with the
+# probability of the pattern and its logarithm (a diluted core normalizes its
+# states in log space).
 .bt_R2_condition_core <- function(core, flags, total = NA){
 
   core$pattern <- NULL
-  core$pattern <- list(flags = flags, total = total, mass = .bt_R2_pattern_mass(core, flags, total))
+  core$pattern <- list(flags = flags, total = total, mass = .bt_R2_pattern_mass(core, flags, total),
+                       log_mass = .bt_R2_pattern_log_mass(core, flags, total))
   core
 }
 
@@ -1622,14 +1719,16 @@ is.prior.R2_budget <- function(x){
   conditioned <- .bt_R2_condition_core(core, flags, total)
   laws <- lapply(members, function(member){
     prior <- prior_list[[member]]
+    # (positive probabilities by their logarithm: a diluted pattern can
+    # underflow)
     if(is.prior.R2_budget(prior)){
-      on <- if(isFALSE(total)) 0 else .bt_R2_pattern_mass(core, flags, TRUE)
-      return(if(on > 0) .bt_R2_condition_core(prior, flags, total) else prior("spike", list(0)))
+      on <- !isFALSE(total) && is.finite(.bt_R2_pattern_log_mass(core, flags, TRUE))
+      return(if(on) .bt_R2_condition_core(prior, flags, total) else prior("spike", list(0)))
     }
     term <- prior$term
-    open <- if(term %in% names(flags)) as.numeric(flags[[term]]) else
-      .bt_R2_pattern_mass(core, c(flags, stats::setNames(TRUE, term)), total)
-    if(open <= 0){
+    open <- if(term %in% names(flags)) flags[[term]] else
+      is.finite(.bt_R2_pattern_log_mass(core, c(flags, stats::setNames(TRUE, term)), total))
+    if(!open){
       # a closed factor keeps its coded coefficients (a factor point)
       return(if(is.prior.factor(prior)) prior_factor("spike", list(0), contrast = prior$budget$contrast) else
         prior("spike", list(0)))
@@ -1672,8 +1771,8 @@ is.prior.R2_budget <- function(x){
       pattern <- grid[i, ]
       flags <- stats::setNames(pattern[!is.na(term_of)], term_of[!is.na(term_of)])
       total <- if(any(is.na(term_of))) pattern[is.na(term_of)][[1L]] else NA
-      mass <- .bt_R2_pattern_mass(core, flags, total)
-      if(!(mass > 0)){
+      log_mass <- .bt_R2_pattern_log_mass(core, flags, total)
+      if(!is.finite(log_mass)){
         next
       }
       values <- unlist(lapply(seq_along(labelled), function(j){
@@ -1683,8 +1782,8 @@ is.prior.R2_budget <- function(x){
       options[[length(options) + 1L]] <- list(
         family       = budget,
         prior        = NULL,
-        probability  = mass,
-        log_probability = log(mass),
+        probability  = .bt_R2_pattern_mass(core, flags, total),
+        log_probability = log_mass,
         values       = values,
         replace      = TRUE,
         replacements = .bt_R2_pattern_laws(prior_list, members, core, flags, total)
