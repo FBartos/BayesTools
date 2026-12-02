@@ -2360,6 +2360,34 @@ test_that("a numeric multiplier of a fixed-effect term is written as a JAGS cons
   expect_match(compile("sigma")$formula_syntax, "sigma * mu_x * mu_data_x[i]", fixed = TRUE)
 })
 
+test_that("a mean-centered block writes the multipliers of the fixed terms it absorbs as JAGS constants", {
+
+  # the block's location reads the effective coefficients of the fixed terms
+  # (.bt_dnode_linear_predictor_term_column_expressions())
+  data <- data.frame(g = factor(rep(1:4, each = 3L)), x = rep(c(-1, 0, 1), 4L))
+  data$w <- c(-1, 0.25, 1, 2)[as.integer(data$g)]
+  compile <- function(){
+    scaled <- function(multiplier){
+      out <- prior("normal", list(0, 1))
+      attr(out, "multiply_by") <- multiplier
+      out
+    }
+    JAGS_formula(~ 1 + x + w + diag(1 + x | g), "mu", data,
+      list(intercept = prior("normal", list(0, 1)), x = scaled(0.1 + 0.2), w = scaled(2.5)),
+      prior_random = prior_random(g = random_block(sd = prior("normal", list(0, 0.7), list(0, Inf)),
+        parameterization = "mean_centered")))$formula_syntax
+  }
+  reference <- compile()
+  withr::local_options(OutDec = ",")
+  syntax <- compile()
+  expect_identical(syntax, reference)
+  expect_false(grepl("[0-9],[0-9]", syntax))
+  # the block's own assignments, not only the linear predictor, hold the constants
+  block_lines <- grep("^\\s*mu\\[i\\]", strsplit(syntax, "\n")[[1L]], value = TRUE, invert = TRUE)
+  expect_true(any(grepl("0.30000000000000004 * mu_x", block_lines, fixed = TRUE)))
+  expect_true(any(grepl("2.5 * mu_w", block_lines, fixed = TRUE)))
+})
+
 test_that("numeric constants of the emitted JAGS syntax parse back to the declared doubles", {
 
   # `number` is the first capture of `pattern` in the syntax of `prior_list`
