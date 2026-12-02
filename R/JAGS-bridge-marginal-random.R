@@ -762,6 +762,15 @@
     if(is.null(sd_draws)){
       return(NULL)
     }
+    # the SD parameters (also those the bridge context shares) times their
+    # multipliers scale the coefficients
+    sd_draws <- .bt_random_effect_apply_sd_multipliers(
+      sd_draws = sd_draws,
+      random_term = random_term,
+      posterior = posterior,
+      prior_list = prior_list,
+      parameters = parameters
+    )
     .bt_random_effect_marginal_covariance_validate_draw_matrix(
       draws = sd_draws,
       n_draws = 1L,
@@ -985,7 +994,8 @@
       random_term = random_term,
       n_columns = n_columns,
       posterior = posterior,
-      prior_list = prior_list
+      prior_list = prior_list,
+      effective = FALSE
     )
   }else{
     block_plan$sd_evaluator$posterior_draws(posterior, parameters = parameters)
@@ -993,6 +1003,15 @@
   if(is.null(sd_draws)){
     return(NULL)
   }
+  # the effective SDs of the columns (the SD parameters times their
+  # multipliers) scale the coefficients
+  sd_draws <- .bt_random_effect_apply_sd_multipliers(
+    sd_draws = sd_draws,
+    random_term = random_term,
+    posterior = posterior,
+    prior_list = prior_list,
+    parameters = parameters
+  )
   .bt_random_effect_marginal_covariance_validate_draw_matrix(
     draws = sd_draws,
     n_draws = nrow(posterior),
@@ -1202,7 +1221,8 @@
       random_term = random_term,
       n_columns = n_columns,
       posterior = posterior,
-      prior_list = prior_list
+      prior_list = prior_list,
+      effective = FALSE
     )
   } else {
     sd_values <- block_plan$sd_evaluator$posterior_values(
@@ -1214,7 +1234,8 @@
         random_term = random_term,
         n_columns = n_columns,
         posterior = posterior,
-        prior_list = prior_list
+        prior_list = prior_list,
+        effective = FALSE
       )
     }else{
       matrix(sd_values, nrow = 1L)
@@ -1226,6 +1247,14 @@
       n_columns = n_columns
     )
   }
+  # the effective SDs of the columns scale the coefficients
+  sd_draws <- .bt_random_effect_apply_sd_multipliers(
+    sd_draws = sd_draws,
+    random_term = random_term,
+    posterior = posterior,
+    prior_list = prior_list,
+    parameters = source_parameters
+  )
   .bt_random_effect_marginal_covariance_validate_draw_matrix(
     draws = sd_draws,
     n_draws = 1L,

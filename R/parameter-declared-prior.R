@@ -15,13 +15,21 @@
 #' in \code{[0, 1]}. A composite quantity has no single source prior.
 #'
 #' @return A scalar `prior` object, including a scalar mixture or spike-and-slab
-#' prior. Returns `NULL` for a quantity without a supported declaration of this
-#' kind. [parameter_prior_density()] gives the law on the selected quantity's
-#' own scale when available, including for derived quantities.
+#' prior. The prior of an SD whose `multiply_by` multiplier the fitted model
+#' applied keeps that attribute (the SD is stated in units of the multiplier);
+#' otherwise the prior has none. Returns `NULL` for a quantity without a
+#' supported declaration of this kind. [parameter_prior_density()] gives the
+#' law on the selected quantity's own scale when available, including for
+#' derived quantities.
 #' @export
 parameter_declared_prior <- function(object, selection, source = FALSE){
 
-  .bt_random_selection_source(object, selection, source)$prior
+  declared <- .bt_random_selection_source(object, selection, source)
+  prior <- declared$prior
+  if(!is.null(prior) && !is.null(declared$multiply_by)){
+    attr(prior, "multiply_by") <- declared$multiply_by
+  }
+  prior
 }
 
 .bt_random_selection_source <- function(object, selection, source = TRUE){
@@ -47,7 +55,56 @@ parameter_declared_prior <- function(object, selection, source = FALSE){
     if(!identity && !unchanged_sd) return(NULL)
   }
 
-  .bt_random_scalar_source(object, key)
+  out <- .bt_random_scalar_source(object, key)
+  if(!is.null(out)){
+    out$multiply_by <- .bt_random_scalar_source_multiply_by(object, key)
+  }
+  out
+}
+
+# The 'multiply_by' multiplier that the fitted design applied to the SD to
+# which the random quantity of 'key' belongs: the multiplier its block records
+# ('sd_multiply_by') for the columns whose SD is the prior-list node
+# 'key$source_prior', the SD parameter itself or the total SD of a variance
+# allocation (.bt_formula_design_random_sd_multipliers()). NULL without one:
+# a design saved without the record (BayesTools 0.5.0, and fits rebuilt
+# before multipliers were applied), columns recorded without a multiplier, an
+# external scalar SD source (whose blocks record none), and a correlation.
+# The decision reads the record only, never the attribute of the prior.
+.bt_random_scalar_source_multiply_by <- function(object, key){
+
+  node <- key$source_prior
+  if(identical(key$evaluator, "rho") || identical(key$source_transform, "lkj2") ||
+     !is.character(node) || length(node) != 1L || !nzchar(node)){
+    return(NULL)
+  }
+  design <- attr(object, "formula_design", exact = TRUE)[[key$formula_parameter]]
+  multipliers <- list()
+  for(term in .bt_formula_design_random_effects(design)){
+    source <- term$sd_binding$source
+    allocated <- isTRUE(term$sd_binding$true_allocation) && is.list(source) &&
+      identical(source$name, node)
+    columns <- if(allocated){
+      seq_len(term$n_columns)
+    }else{
+      which(.bt_parameter_coordinates_base(term$sd_parameter_names) == node)
+    }
+    if(length(columns) == 0L){
+      next
+    }
+    # a block saved without the record applied none
+    record <- if(is.list(term$sd_multiply_by)) term$sd_multiply_by[columns] else vector("list", length(columns))
+    multipliers <- c(multipliers, record)
+  }
+  multipliers <- unique(multipliers)
+  if(length(multipliers) == 0L || (length(multipliers) == 1L && is.null(multipliers[[1L]]))){
+    return(NULL)
+  }
+  if(length(multipliers) != 1L){
+    stop("The SD '", node, "' of the formula design records inconsistent 'multiply_by' multipliers.",
+         call. = FALSE)
+  }
+  multipliers[[1L]]
 }
 
 # A random quantity with one scalar source coordinate. For a factor SD the
@@ -89,8 +146,12 @@ parameter_declared_prior <- function(object, selection, source = FALSE){
   if(!is.prior(owner)){
     return(NULL)
   }
-  # a random-effect quantity reads the raw node: a 'multiply_by' attribute of
-  # its prior scales no random-effect term (.bt_allocation_scale_prior())
+  # the law of an SD node without its 'multiply_by' attribute: an applied
+  # multiplier scales the block's effective SD, not the SD parameter, and an
+  # unapplied one (a design saved without the record, an external scalar
+  # source) scales no random-effect term (.bt_allocation_scale_prior()). The
+  # density routes would scale by a kept attribute; parameter_declared_prior()
+  # restores an applied one from the design record.
   owner <- .bt_prior_without_multiply_by(owner)
   columns <- .prior_linear_prior_columns(key$source_prior, owner)
   index <- match(key$source_parameter, columns)

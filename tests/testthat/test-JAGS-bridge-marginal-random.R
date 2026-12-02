@@ -2236,3 +2236,44 @@ test_that("marginalization requests cover several formula parameters and refuse 
   )
   expect_identical(.bt_JAGS_bridge_marginal_random_spec(designs, NULL, "marginal"), list())
 })
+
+test_that("the public marginal bridge likelihood uses the multiplied random-effect SDs", {
+
+  data <- data.frame(study = factor(c("a", "a", "b", "c")))
+  y <- c(-0.1, 0.2, 0.4, -0.3)
+  sampling_covariance <- diag(c(0.2, 0.3, 0.4, 0.5))
+  # declared SD 0.4 times the multiplier 2
+  expected_random_covariance <- 0.8^2 * outer(data$study, data$study, "==")
+  expected <- .bridge_marginal_random_mvn(y, rep(0, nrow(data)),
+                                          sampling_covariance + expected_random_covariance)
+  for(multiplier in list(2, "multiplier")){
+    sd_prior <- prior("point", list(0.4))
+    attr(sd_prior, "multiply_by") <- multiplier
+    formula_result <- JAGS_formula(~ 1 + diag(1 | study), "mu", data,
+                                   list(intercept = prior("point", list(0))),
+                                   prior_random = prior_random(study = random_block(sd = sd_prior)))
+    random_term <- formula_result$formula_design$random_effects[[1L]]
+    z_names <- as.vector(.bt_random_effect_latent_names(random_term, random_term$n_groups,
+                                                         random_term$n_columns))
+    fit <- .bridge_marginal_random_fit(formula_result, stats::setNames(c(-0.2, 0.3, 0.1), z_names))
+    if(is.character(multiplier)){
+      # a named multiplier with a point prior at 2
+      attr(fit, "prior_list") <- c(attr(fit, "prior_list"), list(multiplier = prior("point", list(2))))
+    }
+    result <- JAGS_bridgesampling(
+      fit = fit,
+      data = list(y = y),
+      bridge_context = "marginal",
+      formula_random_effects_marginalize_list = list(
+        mu = list(blocks = "study", row_blocks = list(1:2, 3L, 4L))
+      ),
+      log_posterior = function(parameters, data, bridge_context){
+        random_covariance <- .bridge_marginal_random_dense(bridge_context$marginalized_random$mu)
+        expect_equal(unname(random_covariance), unname(expected_random_covariance), tolerance = 1e-12)
+        .bridge_marginal_random_mvn(data$y, parameters$mu, sampling_covariance + random_covariance)
+      }
+    )
+    expect_identical(result$aggregation$rule, "exact_zero_dimensional", info = format(multiplier))
+    expect_equal(result$logml, expected, tolerance = 1e-12, info = format(multiplier))
+  }
+})

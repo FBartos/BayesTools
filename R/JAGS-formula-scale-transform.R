@@ -65,6 +65,15 @@
 #' \code{"original_scale_not_representable"}; use fitted-scale output or include
 #' the needed lower-order terms in the block. A block that the fitted design does not hold (hand-built
 #' random-effect SD metadata) is transformed by the same pairing of names.
+#' The SDs of a block whose SD priors carry \code{multiply_by} multipliers
+#' (see [prior_random()]) are transformed on their declared scale, with which
+#' the multiplier commutes when every original-scale column combines columns
+#' of one multiplier (an omitted multiplier is 1); an original-scale SD that
+#' combines columns with different multipliers has no declared scale and is
+#' unavailable, with reason \code{"random_sd_multiplier"}. The original-scale
+#' correlations are those of the effective covariance (the SDs times their
+#' multipliers), which needs the draws of a named multiplier where a column
+#' combines columns of different multipliers.
 #'
 #' @return A numeric matrix of posterior samples transformed back to the
 #' original predictor scale, with chains merged in their existing order.
@@ -84,6 +93,7 @@
 #' \code{"missing_fitted_design"},
 #' \code{"original_scale_not_representable"},
 #' \code{"original_scale_not_identified"},
+#' \code{"random_sd_multiplier"},
 #' \code{"homogeneous_scaled_block"} (hand-built metadata of a homogeneous-SD
 #' block with a scaled slope, which \code{JAGS_formula()} refuses), or
 #' \code{"nonfinite_transform"})

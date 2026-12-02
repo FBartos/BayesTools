@@ -379,7 +379,8 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
       samples = samples,
       random_term = random_term,
       prior_list = prior_list,
-      parameters = parameters
+      parameters = parameters,
+      effective = TRUE
     )
     contribution <- .bt_random_effect_structured_contribution_from_latent(
       random_term = random_term,
@@ -411,13 +412,20 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
     )
   }
   sd_values <- if(!is.null(value_plan)){
-    value_plan$sd_evaluator$values(samples, parameters = parameters)
+    .bt_JAGS_marglik_random_effect_effective_sd(
+      sd_values = value_plan$sd_evaluator$values(samples, parameters = parameters),
+      samples = samples,
+      random_term = random_term,
+      prior_list = prior_list,
+      parameters = parameters
+    )
   }else{
     .bt_JAGS_marglik_random_effect_sd_values(
       samples = samples,
       random_term = random_term,
       prior_list = prior_list,
-      parameters = parameters
+      parameters = parameters,
+      effective = TRUE
     )
   }
   if(structure %in% c("diag", "id")){
@@ -476,7 +484,8 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
     samples = samples,
     random_term = random_term,
     prior_list = prior_list,
-    parameters = parameters
+    parameters = parameters,
+    effective = TRUE
   )
   rho <- .bt_JAGS_marglik_random_effect_rho(samples, random_term)
   coefficients <- vector("list", layout$n_groups)
@@ -948,11 +957,28 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
   )
 }
 
+# The SD of each column of a block for one bridge state 'samples': the SD
+# parameters, or with 'effective' TRUE the effective SDs that scale the random
+# effects (times the 'multiply_by' multipliers of their priors).
 .bt_JAGS_marglik_random_effect_sd_values <- function(samples, random_term,
-                                                     prior_list, parameters = NULL){
+                                                     prior_list, parameters = NULL,
+                                                     effective){
 
+  check_bool(effective, "effective")
   evaluator <- .bt_JAGS_bridge_compile_random_sd_evaluator(random_term, prior_list)
-  if(!is.null(evaluator)) return(evaluator$values(samples, parameters = parameters))
+  if(!is.null(evaluator)){
+    values <- evaluator$values(samples, parameters = parameters)
+    if(effective){
+      values <- .bt_JAGS_marglik_random_effect_effective_sd(
+        sd_values = values,
+        samples = samples,
+        random_term = random_term,
+        prior_list = prior_list,
+        parameters = parameters
+      )
+    }
+    return(values)
+  }
 
   .bt_JAGS_marglik_check_random_effect_dirichlet_samples(
     samples = samples,
@@ -970,7 +996,9 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
       random_term = random_term,
       n_columns = random_term$n_columns,
       posterior = posterior,
-      prior_list = prior_list
+      prior_list = prior_list,
+      effective = effective,
+      parameters = parameters
     ),
     error = function(e){
       if(.bt_JAGS_marglik_random_effect_support_error(e)){
@@ -990,6 +1018,24 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
   }
 
   unname(sd_draws[1L, ])
+}
+
+# The effective SDs of a block's columns for one bridge state from its SD
+# parameters 'sd_values' (.bt_random_effect_apply_sd_multipliers()).
+.bt_JAGS_marglik_random_effect_effective_sd <- function(sd_values, samples,
+                                                       random_term, prior_list,
+                                                       parameters = NULL){
+
+  if(!.bt_random_effect_has_sd_multipliers(random_term)){
+    return(sd_values)
+  }
+  unname(.bt_random_effect_apply_sd_multipliers(
+    sd_draws = matrix(sd_values, nrow = 1L),
+    random_term = random_term,
+    posterior = .bt_JAGS_marglik_random_effect_posterior_row(samples),
+    prior_list = prior_list,
+    parameters = parameters
+  )[1L, ])
 }
 
 .bt_JAGS_marglik_row_indexed_external_sd_stop <- function(random_term){

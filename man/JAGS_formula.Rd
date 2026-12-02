@@ -91,7 +91,9 @@ attribute (a number or the name of another parameter) that multiplies the
 term's contribution to the linear predictor; the intercept prior cannot be
 scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
 or spike-and-slab prior, set the attribute on that prior itself; a component
-carrying one is an error. Random-effect priors cannot be scaled (see
+carrying one is an error. The same attribute \code{m} on a random-effect SD
+prior states the SD in units of the multiplier: the random effects have the
+SD \code{m * sd}, and the SD parameter keeps its declared prior (see
 \code{\link[=prior_random]{prior_random()}}).}
 
 \item{formula_scale}{\code{TRUE}, \code{FALSE}, or a named list specifying whether to
@@ -331,9 +333,15 @@ The defaults are only applied to terms that are not already in the prior list.
 
 Formula random effects require \code{prior_random}. Random-effect SD priors in
 \code{prior_list} using \code{"term|group"} names are no longer supported.
-A \code{"multiply_by"} attribute on a random-effect prior that the formula
-uses is refused with class \code{BayesTools_random_effects_multiply_by}
-(see \code{\link[=prior_random]{prior_random()}}).
+A \code{"multiply_by"} attribute \code{m} on a random-effect SD prior
+multiplies the effective SD of the columns whose SD it owns,
+\code{<block>_xRE_STDx[j] = m * sd}, which scales the latent effects,
+coefficients, and covariances in every compile mode and parameterization;
+the SD parameter keeps its declared prior and scale. The fitted design
+records the multiplier of each column's SD (\code{sd_multiply_by}). On a
+correlation, allocation weight or inclusion prior, or a component of a
+prior, the attribute is refused with class
+\code{BayesTools_random_effects_multiply_by} (see \code{\link[=prior_random]{prior_random()}}).
 Continuous fixed-effect terms must expand to one design-matrix column.
 Matrix-valued continuous predictors are not currently supported.
 Fixed formulas support literal data-column names and standard formula

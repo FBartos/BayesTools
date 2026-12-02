@@ -303,6 +303,7 @@
     needed <- union(needed, .bt_formula_predictor_multiplier_dependencies(design))
     random_terms <- .bt_formula_design_random_effects(design)
     needed <- union(needed, unlist(lapply(random_terms, `[[`, "sd_parameter_names"), use.names = FALSE))
+    needed <- union(needed, .bt_formula_design_random_sd_multiplier_parameters(design))
     for(term in random_terms){
       if(.bt_random_effect_has_row_indexed_external_sd(term)){
         source <- .bt_random_effect_row_indexed_source(term)

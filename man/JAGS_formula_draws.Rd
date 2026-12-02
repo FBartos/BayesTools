@@ -98,7 +98,9 @@ attribute (a number or the name of another parameter) that multiplies the
 term's contribution to the linear predictor; the intercept prior cannot be
 scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
 or spike-and-slab prior, set the attribute on that prior itself; a component
-carrying one is an error. Random-effect priors cannot be scaled (see
+carrying one is an error. The same attribute \code{m} on a random-effect SD
+prior states the SD in units of the multiplier: the random effects have the
+SD \code{m * sd}, and the SD parameter keeps its declared prior (see
 \code{\link[=prior_random]{prior_random()}}).}
 
 \item{formula_scale}{\code{TRUE}, \code{FALSE}, or a named list specifying whether to

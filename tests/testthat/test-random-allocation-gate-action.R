@@ -331,6 +331,30 @@ test_that("one level: component SDs, totals and shares under both actions", {
   }
 })
 
+test_that("a multiplier on the total SD scales the component covariances under both actions", {
+
+  # m = 2 on the total SD: the covariance of the model whose total SD draw is
+  # m times the declared one, and the declared shares
+  gates <- rbind(c(1, 0), c(0, 1), c(1, 1), c(0, 0))
+  colnames(gates) <- c("study", "drug")
+  multiplied_sd <- prior("gamma", list(2, 2))
+  attr(multiplied_sd, "multiply_by") <- 2
+  for(action in c("remove", "redistribute")){
+    fit <- .ga_fit(.ga_one_level(action, sd = multiplied_sd), .ga_draws(gates))
+    declared <- .ga_fit(.ga_one_level(action), .ga_draws(gates))
+    reference <- .ga_fit(.ga_one_level(action), .ga_draws(gates, source = 2 * sqrt(10)))
+    covariance <- function(object) random_effects_marginal_vcov(object, parameter = "mu")$samples
+    expect_lt(.ga_max_abs(covariance(fit), covariance(reference)), 1e-12, label = action)
+    expect_gt(.ga_max_abs(covariance(fit), covariance(declared)), 1, label = action)
+    for(component in c("study", "drug")){
+      name <- paste0("(mu) total: var_prop(", component, ")")
+      expect_identical(.ga_values(fit, name), .ga_values(declared, name), label = paste(action, name))
+    }
+    expect_identical(.ga_values(fit, "(mu) total: sd_total"), .ga_values(declared, "(mu) total: sd_total"),
+                     label = action)
+  }
+})
+
 # A root (nested 0.6, drug 0.5; Dirichlet(2, 3)) whose nested component a
 # child splits (study 'study_p', paper 0.6; Dirichlet(2, 3)), or, with
 # 'gate_only_child', passes to study alone through a gate of probability 0.3.
