@@ -65,11 +65,13 @@ testthat::test_that("sleepstudy random intercept and slope under an R-squared bu
   phi   <- eta / rowSums(eta)
   colnames(phi) <- units
   sigma <- draws[, "sigma"]
+  correlation <- JAGS_estimates_table(fit, return_samples = TRUE)[, "(mu) cor(intercept,Days)"]
   bayestools_draws <- cbind(
     slope          = sigma * draws[, "mu_Days"],
     sigma          = sigma,
     sd_intercept   = sigma * draws[, "mu__xREx__Subject_intercept"],
     sd_slope       = sigma * draws[, "mu__xREx__Subject_Days"],
+    correlation    = correlation,
     R2_total       = draws[, "mu_R2"],
     R2_marginal    = draws[, "mu_R2"] * phi[, "Days"] * draws[, "mu_R2_fixed_share_Days"],
     share_Days     = phi[, "Days"],
@@ -92,6 +94,7 @@ testthat::test_that("sleepstudy random intercept and slope under an R-squared bu
     sigma           = stats::sigma(fit_lme4),
     sd_intercept    = sd_lme4[[1L]],
     sd_slope        = sd_lme4[[2L]],
+    correlation     = attr(vc, "correlation")[2L, 1L],
     R2_total        = V_total / (V_total + stats::sigma(fit_lme4)^2),
     R2_marginal     = V_fixed / (V_total + stats::sigma(fit_lme4)^2),
     share_Days      = (V_fixed + V_random[["Days"]]) / V_total,
