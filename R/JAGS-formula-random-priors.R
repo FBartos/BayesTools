@@ -34,13 +34,19 @@
     )
   }
 
+  # the override of one factor; 'contrast_overrides' is a named character
+  # vector that may name only some of the factors (NULL for the others)
+  contrast_override <- function(factor_name){
+    if(factor_name %in% names(contrast_overrides)) contrast_overrides[[factor_name]]
+  }
+
   for(factor_name in factor_predictors){
     .bt_validate_categorical_values(
       data[[factor_name]],
       factor_name,
       context = context
     )
-    direct_contrast <- contrast_overrides[[factor_name]]
+    direct_contrast <- contrast_override(factor_name)
 
     if(factor_name %in% names(prior_list)){
       prior_contrast <- .factor_object_contrast_name(prior_list[[factor_name]])
@@ -79,7 +85,7 @@
       # it does not compete with the contrast of the factor's other terms; it
       # sets the contrast only when every term of the factor is independent.
       # The factor's main-effect prior is one of these terms.
-      direct_contrast <- contrast_overrides[[factor_name]]
+      direct_contrast <- contrast_override(factor_name)
       excluded <- !is.na(factor_term_contrasts) &
         factor_term_contrasts == "contr.independent"
     }else{

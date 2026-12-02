@@ -1238,3 +1238,32 @@ test_that("the cases of the declared-coding notice reproduce its sentences", {
     expect_cases(notice[[1L]], records("g:x", "g", "a", "id", "x", character_x))
   }
 })
+
+test_that("block contrasts may name only some of the block's factors", {
+
+  # a factor that 'contrasts' does not name keeps the block's default
+  # treatment contrast (BayesTools 0.5.0 stopped with "subscript out of bounds")
+  data <- .rc_data()
+  for(formula in list(~ 1 + diag(1 + g:x + h | id), ~ 1 + diag(1 + g + h | id), ~ 1 + us(1 + g + h | id))){
+    for(named in c("g", "h")){
+      other <- setdiff(c("g", "h"), named)
+      partial <- .rc_compile(formula, contrasts = stats::setNames("independent", named), data = data)
+      explicit <- .rc_compile(formula, data = data,
+        contrasts = stats::setNames(c("independent", "treatment"), c(named, other)))
+      expect_identical(partial, explicit, info = paste(deparse(formula), named))
+      expect_false(identical(partial, .rc_compile(formula, data = data)), info = paste(deparse(formula), named))
+    }
+  }
+
+  # the remedy of the declared-coding notice names only the factors with a case
+  normal <- prior("normal", list(0, 1))
+  formula <- ~ 1 + diag(1 + g:x + h | id)
+  notice <- .rc_messages(JAGS_formula(formula, "mu", data, list(intercept = normal), prior_random = .rc_random()))
+  expect_length(notice, 1L)
+  expect_identical(notice[[1L]]$cases$factor, "g")
+  expect_true(grepl("random_block(contrasts = c(g = \"independent\")) for block 'id'",
+    conditionMessage(notice[[1L]]), fixed = TRUE))
+  remedied <- .rc_messages(JAGS_formula(formula, "mu", data, list(intercept = normal),
+    prior_random = .rc_random(c(g = "independent"))))
+  expect_length(remedied, 0L)
+})
