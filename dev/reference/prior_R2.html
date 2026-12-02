@@ -24,7 +24,7 @@ prior list under a name that is not a formula term, which names the budget
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9005</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9006</span>
       </span>
     </div>
 
@@ -327,10 +327,12 @@ blocks of every slab configuration; a shared inclusion rate keeps its Beta
 law given the gates. The \(2^K\) configurations of the \(K\) gated terms are
 enumerated when <code><a href="JAGS_formula.html">JAGS_formula()</a></code> binds the budget (at most 12 gated
 terms), and every prior law, prior draw and inclusion probability of the
-budget uses this table. Dilution is currently available only for a
-budget that is the only inclusion owner of its formula (no other gated or
-spiked budget, no term prior with a point mass at zero) and in fits
-without random effects.</p>
+budget uses this table. The chains of a diluted budget with aliased gated
+terms start in different maximal nonsingular configurations, so that
+convergence diagnostics show whether the chains move between them.
+Dilution is currently available only for a budget that is the only
+inclusion owner of its formula (no other gated or spiked budget, no term
+prior with a point mass at zero) and in formulas without random effects.</p>
 <p>Dilution acts between terms, not within one. The columns of one term (the
 contrasts of a factor, the columns of an interaction) do not penalize one
 another, while separate terms that carry nearly the same information do,
@@ -378,6 +380,9 @@ without a nonsingular configuration, a gated term that no nonsingular slab
 configuration includes (aliased with the ungated terms of a spiked budget),
 and a name of the generated conditional-probability constants
 (<code>&lt;parameter&gt;_&lt;budget&gt;_gate_slab&lt;t&gt;</code>) that the formula already uses
+(or, in <code><a href="JAGS_fit.html">JAGS_fit()</a></code>, the output or data of another formula, the
+model <code>data</code>, the node of an indexed <code>prior_list</code> entry such as
+<code>&lt;name&gt;[1]</code>, or a node that the model syntax defines or reads)
 stop with <code>BayesTools_R2_invalid</code>; another inclusion owner of the
 formula, more than 12 gated terms, a slab inclusion or exclusion
 probability of a gated term below the resolution of double-precision
@@ -390,10 +395,11 @@ undetermined (an alias at a small exponent, an unresolved direction, a
 loading on nearly collinear terms present in every model, or an exponent
 that amplifies working-precision error) with
 <code>BayesTools_R2_dilution_ambiguous_rank</code>. All inherit
-<code>BayesTools_R2_condition</code>. A constant name that another formula or
-the model's <code>prior_list</code> uses stops <code><a href="JAGS_fit.html">JAGS_fit()</a></code> with its error
-for clashing node names. Linear combinations of several parameters of
-one budget stop with <code>BayesTools_formula_measure_unavailable</code>.</p>
+<code>BayesTools_R2_condition</code>. A constant name that a coefficient of
+another formula or the model's <code>prior_list</code> uses stops
+<code><a href="JAGS_fit.html">JAGS_fit()</a></code> with its error for clashing node names. Linear
+combinations of several parameters of one budget stop with
+<code>BayesTools_formula_measure_unavailable</code>.</p>
     </div>
     <div id="see-also">
     <h2>See also</h2>
