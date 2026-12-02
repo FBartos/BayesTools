@@ -57,13 +57,21 @@
   term$name
 }
 
+# The multiplier of a fixed term as a JAGS factor: a parameter name as it is, a
+# number as a JAGS constant (.JAGS_prior_number(): with a decimal point
+# whatever options(OutDec), and digits that read back as the declared double).
+.bt_dnode_linear_predictor_multiplier_syntax <- function(term){
+
+  if(!is.null(term$multiply_by)) paste0(.JAGS_prior_number(term$multiply_by), " * ")
+}
+
 # JAGS syntax of one fixed term.
 .bt_dnode_linear_predictor_term_syntax <- function(term){
 
   if(identical(term$type, "intercept")){
     return(if(isTRUE(term$log)) paste0("log(", term$name, ")") else term$name)
   }
-  multiplier <- if(!is.null(term$multiply_by)) paste0(term$multiply_by, " * ")
+  multiplier <- .bt_dnode_linear_predictor_multiplier_syntax(term)
   if(identical(term$type, "continuous")){
     return(paste0(multiplier, term$name, " * ", term$data_name, "[i]"))
   }
@@ -78,7 +86,7 @@
   if(identical(term$type, "intercept")){
     return(.bt_dnode_linear_predictor_term_syntax(term))
   }
-  multiplier <- if(!is.null(term$multiply_by)) paste0(term$multiply_by, " * ")
+  multiplier <- .bt_dnode_linear_predictor_multiplier_syntax(term)
   paste0(multiplier, .bt_dnode_linear_predictor_coefficient_names(term))
 }
 

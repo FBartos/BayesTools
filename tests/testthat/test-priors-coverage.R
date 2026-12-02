@@ -2331,6 +2331,35 @@ test_that("numeric constants are written with a decimal point under options(OutD
   )))
 })
 
+test_that("a numeric multiplier of a fixed-effect term is written as a JAGS constant under options(OutDec)", {
+
+  data <- data.frame(x = c(-1, 0, 1, 2), f = factor(c("a", "b", "a", "b")))
+  compile <- function(multiplier){
+    slope <- prior("normal", list(0, 1))
+    attr(slope, "multiply_by") <- multiplier
+    level <- prior_factor("normal", list(0, 1), contrast = "treatment")
+    attr(level, "multiply_by") <- multiplier
+    JAGS_formula(~ 1 + x + f, "mu", data, list(intercept = prior("normal", list(0, 1)), x = slope, f = level))
+  }
+  multipliers <- c(2.5, 0.1 + 0.2, 1e-20, 123456789.125)
+  reference <- lapply(multipliers, compile)
+  withr::local_options(OutDec = ",")
+  for(i in seq_along(multipliers)){
+    # as.character() writes "2,5" here, which JAGS cannot parse
+    expect_no_warning(compiled <- compile(multipliers[[i]]))
+    expect_identical(compiled$formula_syntax, reference[[i]]$formula_syntax)
+    expect_false(grepl("[0-9],[0-9]", compiled$formula_syntax))
+    # JAGS reads the constant back as the declared double, for both terms
+    written <- regmatches(compiled$formula_syntax,
+      gregexpr("[^ ]+(?= \\* (mu_x \\*|inprod\\(mu_f,))", compiled$formula_syntax, perl = TRUE))[[1L]]
+    expect_identical(.JAGS_read_number(written), rep(multipliers[[i]], 2L))
+  }
+  expect_match(compile(2.5)$formula_syntax, "mu_intercept + 2.5 * mu_x * mu_data_x[i] + 2.5 * inprod(mu_f, mu_data_f[i,])",
+    fixed = TRUE)
+  # a parameter name is written as it is
+  expect_match(compile("sigma")$formula_syntax, "sigma * mu_x * mu_data_x[i]", fixed = TRUE)
+})
+
 test_that("numeric constants of the emitted JAGS syntax parse back to the declared doubles", {
 
   # `number` is the first capture of `pattern` in the syntax of `prior_list`
