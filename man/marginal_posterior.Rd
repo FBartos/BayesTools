@@ -27,7 +27,10 @@ from models fitted with this version: they stop with an error of class
 With \code{use_formula = TRUE} and no attached formula state, orthonormal or
 mean-difference factor posteriors whose stored contrast basis differs from the
 current contrasts stop with the same error class; \code{use_formula = FALSE}
-keeps using the stored design.}
+keeps using the stored design. A factor term whose coding the contrasts of
+its factors do not determine (e.g., contrast-coded slopes of a factor with
+an independent main effect) is evaluated from its stored per-term factor
+design, and stops with the same error class when that design is missing.}
 
 \item{parameter}{parameter of interest}
 

@@ -138,21 +138,22 @@ test_that("JAGS_formula refuses a logical predictor that a factor interaction co
 
   # model.matrix() codes the logical by indicators: one column per FALSE/TRUE
   # cell, which the declared factor design (one column per factor cell) lacks.
+  # Both codings refuse it, as BayesTools 0.5.0 did.
   refused <- list(
     list(~ flag:g, "flag:g"), list(~ g:flag, "g:flag"), list(~ flag + flag:g, "flag:g"),
     list(~ 0 + flag:g, "flag:g"), list(~ flag:h, "flag:h"), list(~ flag:x:g, "flag:x:g"),
     list(~ flag:g:h, "flag:g:h")
   )
-  for(case in refused){
+  for(case in refused) for(coding in list(identity, R_coded)){
     expect_error(
-      JAGS_formula(case[[1L]], "mu", data, priors_for(case[[1L]])),
+      JAGS_formula(coding(case[[1L]]), "mu", data, priors_for(case[[1L]])),
       paste0("The logical predictor 'flag' is unavailable in the interaction term '", case[[2L]], "'", remedy),
       fixed = TRUE,
       info = deparse(case[[1L]])
     )
   }
   expect_error(
-    JAGS_formula(~ flag:g + flag2:h, "mu", data, priors_for(~ flag:g + flag2:h)),
+    JAGS_formula(R_coded(~ flag:g + flag2:h), "mu", data, priors_for(~ flag:g + flag2:h)),
     paste0(
       "The logical predictors 'flag', 'flag2' are unavailable in the interaction terms 'flag:g', 'flag2:h', ",
       "where model.matrix() would code them as a two-level factor. Convert them to factors, or to numeric 0/1, in the data, or standardize them with 'formula_scale'."
@@ -161,13 +162,13 @@ test_that("JAGS_formula refuses a logical predictor that a factor interaction co
   )
   # the refusal precedes the prior checks
   expect_error(
-    JAGS_formula(~ flag:g, "mu", data, list(intercept = prior("normal", list(0, 1)))),
+    JAGS_formula(R_coded(~ flag:g), "mu", data, list(intercept = prior("normal", list(0, 1)))),
     "logical predictor 'flag' is unavailable",
     fixed = TRUE
   )
   # F318 (2): a classed refusal naming the predictors and the terms
   condition <- tryCatch(
-    JAGS_formula(~ flag:g + flag2:h, "mu", data, priors_for(~ flag:g + flag2:h)),
+    JAGS_formula(R_coded(~ flag:g + flag2:h), "mu", data, priors_for(~ flag:g + flag2:h)),
     error = identity
   )
   expect_s3_class(condition, "BayesTools_formula_transform_unavailable")
@@ -181,8 +182,10 @@ test_that("JAGS_formula refuses a logical predictor that a factor interaction co
     ~ flag, ~ flag * g, ~ flag * h, ~ flag * x, ~ g + g:flag, ~ g:h + flag:g:h,
     ~ flag * g * x, ~ flag * flag2
   )
+  accepted <- c(accepted, lapply(accepted, R_coded))
   for(formula in accepted){
-    compiled <- JAGS_formula(formula, "mu", data, priors_for(formula))
+    compiled <- suppressMessages(JAGS_formula(formula, "mu", data, priors_for(formula)),
+      classes = "BayesTools_formula_reference_zero")
     columns <- colnames(compiled$formula_design$model_matrix)
     expect_true(any(grepl("flagTRUE", columns, fixed = TRUE)), info = deparse(formula))
     expect_false(any(grepl("flagFALSE", columns, fixed = TRUE)), info = deparse(formula))
@@ -211,8 +214,9 @@ test_that("JAGS_formula standardizes a logical predictor in a factor interaction
   coefficient_names <- c("mu_intercept", "mu_x", paste0("mu_flag__xXx__g[", 1:3, "]"))
   beta <- c(0.5, -1, 2, 3, -4)
 
-  # a standardized logical is numeric in the design: the interaction multiplies
-  # the standardized flag with the level indicators of `g`
+  # a standardized logical is numeric in the design: with R coding the
+  # interaction multiplies the standardized flag with the level indicators of
+  # `g`
   standardized_flag <- (data$flag - mean(data$flag)) / stats::sd(data$flag)
   standardized_x <- (data$x - mean(data$x)) / stats::sd(data$x)
   cases <- list(
@@ -222,7 +226,7 @@ test_that("JAGS_formula standardizes a logical predictor in a factor interaction
   )
   for(case in cases){
     info <- paste(deparse(case$scale), collapse = "")
-    compiled <- JAGS_formula(~ x + flag:g, "mu", data, priors, formula_scale = case$scale)
+    compiled <- JAGS_formula(R_coded(~ x + flag:g), "mu", data, priors, formula_scale = case$scale)
     design <- compiled$formula_design$model_matrix
     expect_identical(ncol(design), 5L, info = info)
 
@@ -232,15 +236,22 @@ test_that("JAGS_formula standardizes a logical predictor in a factor interaction
 
     carrier <- JAGS_formula_draws(
       matrix(beta, 1L, dimnames = list(NULL, coefficient_names)),
-      ~ x + flag:g, "mu", data, priors, formula_scale = case$scale
+      R_coded(~ x + flag:g), "mu", data, priors, formula_scale = case$scale
     )
     expect_equal(unname(drop(JAGS_evaluate_formula(carrier, parameter = "mu"))), independent, info = info)
+
+    # declared coding multiplies it with the treatment contrast of `g`
+    declared <- suppressMessages(JAGS_formula(~ x + flag:g, "mu", data, priors, formula_scale = case$scale),
+      classes = "BayesTools_formula_reference_zero")$formula_design$model_matrix
+    expect_identical(ncol(declared), 4L, info = info)
+    expect_equal(unname(drop(declared %*% beta[c(1, 2, 4, 5)])),
+      0.5 - 1 * case$x + drop(standardized_flag * (indicators[, 2:3] %*% c(3, -4))), info = info)
   }
 
-  # a logical that stays logical in the design is still refused
-  for(scale in list(NULL, FALSE, list(x = TRUE), list(flag = FALSE, x = TRUE))){
+  # a logical that stays logical in the design is still refused, in both codings
+  for(coding in list(identity, R_coded)) for(scale in list(NULL, FALSE, list(x = TRUE), list(flag = FALSE, x = TRUE))){
     expect_error(
-      JAGS_formula(~ x + flag:g, "mu", data, priors, formula_scale = scale),
+      JAGS_formula(coding(~ x + flag:g), "mu", data, priors, formula_scale = scale),
       "The logical predictor 'flag' is unavailable in the interaction term 'flag:g'",
       fixed = TRUE,
       info = paste(deparse(scale), collapse = "")

@@ -122,13 +122,23 @@ test_that("centered interactions share only within the fitted partner column", {
     }
   }
   centered <- prior_regularized("horseshoe", global, contrast = "orthonormal")
-  subset <- JAGS_formula(~ f + f:h, "mu", dat,
+  # R coding codes `f` of `f:h` (and both factors of `f:h` alone) by level
+  # indicators
+  subset <- JAGS_formula(R_coded(~ f + f:h), "mu", dat,
     list(intercept = prior("point", list(0)), sh = centered))$prior_list$mu_f__xXx__h
   expect_identical(unname(attr(subset, "factor_contrasts")), c("contr.independent", "contr.orthonormal"))
   expect_identical(subset$regularization$unit_index, rep(1:3, 3))
   expect_length(subset$regularization$local_names, 3L)
-  expect_error(JAGS_formula(~ f:h, "mu", dat, list(intercept = prior("point", list(0)), sh = centered)),
+  expect_error(JAGS_formula(R_coded(~ f:h), "mu", dat, list(intercept = prior("point", list(0)), sh = centered)),
     "codes 'f' and 'h' by level indicators")
+  # declared coding keeps the orthonormal coding of both: one exchangeable unit
+  for(formula in list(~ f + f:h, ~ f:h)){
+    declared <- JAGS_formula(formula, "mu", dat,
+      list(intercept = prior("point", list(0)), sh = centered))$prior_list$mu_f__xXx__h
+    expect_identical(unname(attr(declared, "factor_contrasts")), c("contr.orthonormal", "contr.orthonormal"))
+    expect_identical(declared$regularization$unit_index, rep(1L, 6L))
+    expect_length(declared$regularization$local_names, 1L)
+  }
   ordinary <- JAGS_formula(~ f * h, "mu", dat, list(intercept = prior("point", list(0)),
     sh = prior_regularized("lasso", .7, contrast = "treatment")))$prior_list$mu_f__xXx__h
   expect_identical(ordinary$distribution, "laplace")

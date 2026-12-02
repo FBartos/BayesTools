@@ -572,25 +572,113 @@ never fall back. Scalar SD and marginal batch/cache routes forward that state.
 Prediction data cannot shadow retained multiplier constants.
 
 Fixed-factor contrasts belong to `prior_factor()`, independently of the
-intercept. Removing the intercept specifies a structural zero intercept and
-preserves the prior-owned factor basis; it does not silently select indicator
-or treatment coding as ordinary `stats::model.matrix()` can do. An interaction
-without one of its lower-order terms (`g:x` in `~ g + g:x`) codes that factor
-by level indicators, as `stats::model.matrix()` does (value 2 in the terms
-`factors` attribute), and has one coefficient per level. Such a term does not
-use the factor's contrast: it records the independent (identity) coding for
-that factor in its `factor_contrasts`, and its prior does not take part in the
-agreement of contrast priors across the factor's terms (so `g` mean-difference
-with `g:x` independent is valid). When no term codes the factor by its
-contrast (no main effect and no contrast-coded interaction, e.g.
-`~ g:x + g:z`), the agreement check applies among its indicator-coded terms
-instead: they must agree on one contrast. Treatment and independent priors
-apply to those level coefficients and name them from the term design;
-mean-difference,
-orthonormal, and ordered priors are defined on contrast coefficients and are
-rejected for such a term. The one exception is a mean-difference or
-orthonormal point mass at zero; an ordered prior is rejected even when its
-total is zero.
+terms a formula has. A formula's fixed-effect terms follow its coding mode,
+`attr(formula, "coding")`: `"declared"` (default, also when absent) or `"R"`;
+other values are refused. The mode is read once by `JAGS_formula()` and
+stored in the design (`coding`) with the code of every variable in every term
+(`factor_codes`, shaped like the terms `factors` attribute: 1 = the factor's
+contrast, 2 = level indicators). Every fixed design (fitting, the term cell
+grid, prediction, marginal means, selected-term replay, bridge sampling,
+unscaling, R-squared dimensions) is built by `.bt_fixed_model_matrix()` from
+those codes, and every consumer reads a term's coding from the codes or the
+term's `factor_contrasts` (`contr.independent` for indicator coding), never
+from the formula's structure. `.bt_model_matrix()` compiles every logical
+column with the treatment coding (`FALSE` = 0, `TRUE` = 1) whatever
+`options(contrasts)`; every rebuild of a stored design (fixed and random
+replay, prediction, bridge sampling, `JAGS_formula_draws()`) codes a logical
+by the contrast its stored model matrix recorded (`contrasts`, 0.5.0 recorded
+the session option), and by treatment when it recorded none. Unscaling does
+too: a random block's specification takes the block's recorded contrasts, and
+a fixed specification, which records none, is completed from its owning design
+wherever that is at hand (`.bt_formula_scale_with_logical_contrasts()`: the
+scale list with the designs, formula states, the coefficient route,
+`as_mixed_posteriors()`, estimates tables, prior samples). Non-treatment
+contrasts only are carried (`logical_contrasts`), so new fits keep their
+specifications. A specification without its design (`transformed_prior_density()`,
+`plot_transformed_prior()`, `ensemble_estimates_table()`) uses treatment and
+refuses with `BayesTools_refit_required` when the rebuilt columns differ (its
+raw-column guard). A fixed term codes a logical by its contrast wherever it
+occurs (indicator coding is refused), so a fixed map depends on that contrast
+only through the column names; random blocks may code a logical by level in
+one term and by its contrast in another, where the basis itself matters.
+Designs saved by 0.5.0 or earlier have no mode or codes: their terms'
+`factors` attribute (R's rule for lower-order terms, the intercept added) is
+the code. Recompiling a formula for an existing fit (bridge sampling,
+`JAGS_formula_draws()` on draws carrying the parameter's design) passes the
+stored design's rebuild state (`.bt_formula_rebuild_state()`: the fitted mode
+and the recorded logical contrasts, also for `random_effects_formula()`
+objects, which keep their input's attribute) to the internal compiler
+`.bt_JAGS_formula_compile(rebuild = )`; for a 0.5.0 design the mode is the
+internal `legacy` mode, which only that state sets (the public attribute
+accepts only the two strings), and which rebuilds it with those codes and
+stores no mode or codes. An explicit attribute must give the fitted codes,
+otherwise it stops with `BayesTools_formula_transform_unavailable`
+(`coding_mismatch`), also through `JAGS_bridgesampling()`.
+`JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
+its columns and basis up to the order of the terms
+(`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
+codes, recorded contrasts and factor levels; each random block, matched by
+name, its columns in order and their contrasts), otherwise
+`BayesTools_refit_required`. It does not check the standardization or the
+grouping-factor levels; the caller supplies the `formula_scale` and data the
+draws were fitted with. The bridge comparison compares the effective
+codes of factors and logicals (and modes only when both designs record one),
+then the remaining scale metadata.
+
+Declared: a term's columns depend only on the term and its factors' codings
+(row-wise products of contrast columns); an omitted intercept or lower-order
+term is a structural zero in that basis, for every contrast. A factor's terms
+share one contrast; the priors that declare it are those of the terms in
+which it is the only factor (its main effect, `g:x`) when one of them declares
+a contrast, with or without the main effect, and otherwise those of all its
+terms (an interaction of several factors otherwise takes its factors'
+contrasts whatever its prior class). They must agree (the conflicting-contrast
+error names the remedies), except that a term whose prior is independent
+codes every factor of the term by level indicators (code 2), in every formula
+(`~ g:h`, `~ g + g:h`, and `~ g * h` give the same `g:h` level cells and
+public labels; raw column names can differ); if all of a factor's terms are
+independent the factor is independent. A regularized interaction keeps its
+own contrast resolution. A
+treatment-coded term whose term without the factor is absent (the intercept,
+for a main effect, when its prior is exactly the structural zero) signals one
+`BayesTools_formula_reference_zero` message per `JAGS_formula()` call, except
+for zero point priors; internal recompilation for an existing fit muffles it
+(`.bt_without_formula_notice()`).
+
+Logical predictors keep their 0.5.0 outcomes in both modes: a formula whose R
+codes with the intercept added (and, in R mode, of the written formula) code
+an unstandardized logical by indicators is refused, as
+`logical_factor_interaction` in a term with a factor and as
+`logical_indicator_coding` otherwise (`flag:x` without `x`, R-mode
+`~ 0 + flag`). The guarantee covers the logical's own coding; the factors of
+its terms follow the mode (`~ g + flag:g`: two `g:flag` columns and the notice
+when declared, three as in 0.5.0 in R mode). Random blocks refuse only
+`logical_factor_interaction`; their other terms keep R's indicator coding
+(`(flag:x | id)`: `flagFALSE:x`, `flagTRUE:x`).
+
+R: the codes of `stats::model.matrix()` for the written formula, including
+indicators for a factor whose lower-order term is missing and for the first
+coded variable of a no-intercept formula (the structural zero intercept is
+kept). Where R codes a factor by indicators, a treatment prior keeps its
+distribution on the level coefficients and the term records
+`contr.independent` for that factor; mean-difference, orthonormal, and
+ordered priors are refused (`.bt_validate_indicator_coded_factor_priors()`,
+`indicator_coded_factor_prior`, keeping the released `simpleError` class),
+except a mean-difference or orthonormal point mass at zero. Indicator-coded
+terms do not take part in the contrast agreement; when no term codes the
+factor by its contrast they agree among themselves. The agreement is that of
+0.5.0 (also for legacy rebuilds): only a main effect (or direct override)
+exempts the interactions of several factors. With an intercept this is
+the 0.5.0 behavior. Without an intercept the level cells absorb it, so
+R-squared budgets are refused (`BayesTools_R2_unavailable`). Ordered priors
+keep their 0.5.0 outcome in declared coding too: they are refused on a term
+with an omitted lower-order term.
+
+Marginal means without formula state rebuild the design from the terms'
+contrast metadata; a factor term whose coefficient columns that design does
+not give (a factor coded differently by its terms) is evaluated from its
+stored per-term `factor_design`, and refuses with `BayesTools_refit_required`
+without it.
 
 An interaction of two or more factors in which a factor is coded by a
 mean-difference or orthonormal contrast takes only a prior that does not
@@ -610,7 +698,8 @@ ordered prior also carries `BayesTools_ordered_unavailable`), reason
 three or more levels the changes of basis are rotations and, among priors with
 independent coordinates, only the normal is invariant under every rotation, so
 any other prior would define a different level-effect prior for each basis. A
-term whose coded factor is indicator-coded, and terms without a
+term whose coded factor is indicator-coded (in declared coding, every term
+whose prior is independent), and terms without a
 mean-difference or orthonormal factor, are not affected. Heavier tails that keep
 exchangeability come from the mean-difference or orthonormal `mt` and `mcauchy`
 priors.
@@ -631,8 +720,9 @@ a coefficient count; fitting stops on incomplete factor metadata. Refusals of
 a single level in the data, which has no contrasts to code
 (`single_level_factor`, raised before base R's contrasts error; structured
 `cs`/`hcs`/`ar1`/`har` indexes may have one level), a logical predictor that
-`model.matrix()` would code by indicators in a factor interaction, fixed or
-random (`logical_factor_interaction`), a random-only factor with a contrasts
+`model.matrix()` would code by indicators in a factor interaction, fixed
+or random (`logical_factor_interaction`), or in another fixed term
+(`logical_indicator_coding`, above), a random-only factor with a contrasts
 matrix or an unsupported contrast name (`unsupported_random_factor_contrast`),
 an interaction prior that depends on the basis of a mean-difference or
 orthonormal factor (`basis_dependent_factor_prior`, above), and a homogeneous
@@ -957,8 +1047,21 @@ detected); a block direction between the absorbed and kept cuts is
 unresolved and makes its multi-block configurations undetermined. Its gates
 under the slab read conditional probabilities from formula `$data` vectors
 `<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
-`JAGS_fit()` registers these names in its fit-wide node clash check. Under
-the spike the gates keep the undiluted expression. Stage 1 refuses another
+`JAGS_fit()` registers these names in its fit-wide node clash check and,
+before compiling, refuses (`BayesTools_R2_invalid`) a constant named like
+another formula's output or data, the model `data`, the root of a
+`prior_list` name (`<name>[1]` is an element of the node `<name>`), or an
+identifier of the user's model syntax. Under the spike the gates keep the
+undiluted expression. Chains start in the maximal supported configurations of the
+table (`starts`: no other supported row contains their open gates; most
+open gates first, then row code), chain c in row `((c - 1) mod M) + 1`, with
+the budget open; a design whose full configuration is supported has that
+row only and draws nothing extra for its starting values. A restart of
+`JAGS_fit()` after a failed attempt starts every chain in the first row
+(the likelihood can give another maximal row zero density) and draws its
+other starting values as the spread starts would.
+Without an observed descendant (prior only) JAGS forward-samples these
+monitored gates exactly. Stage 1 refuses another
 inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
 terms, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and

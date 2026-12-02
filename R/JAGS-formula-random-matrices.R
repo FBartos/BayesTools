@@ -1,8 +1,11 @@
+# 'logical_contrasts': the contrasts a stored block design recorded for its
+# logical predictors, with which it is rebuilt (see .bt_model_matrix()).
 .bt_random_effect_design_matrix <- function(formula, data,
                                             preserve_no_intercept_contrasts = TRUE,
                                             structure = NULL,
                                             car_time_values = NULL,
-                                            block_name = NULL){
+                                            block_name = NULL,
+                                            logical_contrasts = NULL){
 
   if(identical(structure, "car")){
     return(.bt_random_effect_car_design_matrix(
@@ -38,7 +41,8 @@
     # the index of the covariance structure is coded by one indicator per level
     .bt_random_effect_index_indicator_matrix(model_frame, term_labels)
   }else{
-    .bt_model_matrix(model_frame, formula = matrix_formula, data = data)
+    .bt_model_matrix(model_frame, formula = matrix_formula, data = data,
+                     logical_contrasts = logical_contrasts)
   }
   .bt_validate_model_matrix_finite(model_matrix, label)
 

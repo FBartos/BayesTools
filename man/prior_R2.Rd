@@ -188,8 +188,9 @@ fit with the closed terms excluded, as a point prior at zero excludes them:
 the coded columns of the open terms do not change. A closed main effect
 therefore leaves its interactions coded as in the full formula (in
 \code{~ f * x} with \code{x} closed, \code{f:x} keeps its coded columns of
-the full formula, not the slopes in every level of \code{f} of a refit of
-\code{~ f + f:x}). With gates only, the empty configuration
+the full formula, which are those of a refit of \code{~ f + f:x} with the
+default declared coding, not the slopes in every level of \code{f} of its
+R coding; see \code{\link[=JAGS_formula]{JAGS_formula()}}). With gates only, the empty configuration
 is the budget null, with prior probability \eqn{\prod_t (1 - \pi_t)} (or
 its beta-binomial value). A spike-and-slab total makes the null its own
 event with the spike weight \eqn{\pi_0}: when every term is gated, the gate
@@ -223,7 +224,10 @@ region hypothesis \code{"<name>\{total\} > 0"}); the atom at one of a share
 \code{"<name>[share: x] >= 1"}.
 Bridge sampling of a gated or spiked budget is unavailable (the
 fit is itself the model average) and stops with
-\code{BayesTools_R2_gated_unavailable}.
+\code{BayesTools_R2_gated_unavailable}. Budgets are unavailable for a
+formula without an intercept under R coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}), whose
+level cells absorb the intercept; the default declared coding keeps the
+structural zero intercept.
 
 A positive \code{dilution} \eqn{\omega} tilts the declared gate prior
 \eqn{q_0} (the base law above) under the slab by the design:
@@ -247,10 +251,12 @@ blocks of every slab configuration; a shared inclusion rate keeps its Beta
 law given the gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
 enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
 terms), and every prior law, prior draw and inclusion probability of the
-budget uses this table. Dilution is currently available only for a
-budget that is the only inclusion owner of its formula (no other gated or
-spiked budget, no term prior with a point mass at zero) and in fits
-without random effects.
+budget uses this table. The chains of a diluted budget with aliased gated
+terms start in different maximal nonsingular configurations, so that
+convergence diagnostics show whether the chains move between them.
+Dilution is currently available only for a budget that is the only
+inclusion owner of its formula (no other gated or spiked budget, no term
+prior with a point mass at zero) and in formulas without random effects.
 
 Dilution acts between terms, not within one. The columns of one term (the
 contrasts of a factor, the columns of an interaction) do not penalize one
@@ -298,6 +304,9 @@ without a nonsingular configuration, a gated term that no nonsingular slab
 configuration includes (aliased with the ungated terms of a spiked budget),
 and a name of the generated conditional-probability constants
 (\code{<parameter>_<budget>_gate_slab<t>}) that the formula already uses
+(or, in \code{JAGS_fit()}, the output or data of another formula, the
+model \code{data}, the node of an indexed \code{prior_list} entry such as
+\code{<name>[1]}, or a node that the model syntax defines or reads)
 stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
 formula, more than 12 gated terms, a slab inclusion or exclusion
 probability of a gated term below the resolution of double-precision
@@ -310,10 +319,11 @@ undetermined (an alias at a small exponent, an unresolved direction, a
 loading on nearly collinear terms present in every model, or an exponent
 that amplifies working-precision error) with
 \code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
-\code{BayesTools_R2_condition}. A constant name that another formula or
-the model's \code{prior_list} uses stops \code{JAGS_fit()} with its error
-for clashing node names. Linear combinations of several parameters of
-one budget stop with \code{BayesTools_formula_measure_unavailable}.
+\code{BayesTools_R2_condition}. A constant name that a coefficient of
+another formula or the model's \code{prior_list} uses stops
+\code{JAGS_fit()} with its error for clashing node names. Linear
+combinations of several parameters of one budget stop with
+\code{BayesTools_formula_measure_unavailable}.
 }
 
 \examples{

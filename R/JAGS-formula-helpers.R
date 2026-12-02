@@ -1134,23 +1134,34 @@
 
   invisible(TRUE)
 }
-# A formula term codes a factor by level indicators instead of its contrast
-# when the term without that factor is not in the formula (the value 2 in the
-# terms "factors" attribute that stats::model.matrix() follows), e.g., `g` in
-# the `g:x` term of `~ g + g:x`. The term then has one coefficient per level
-# of that factor. Mean-difference and orthonormal priors are defined on
-# contrast coefficients, so on such a term they would be applied to the level
-# coefficients as independent priors; they are rejected instead. A point mass
-# at zero (such as the null-hypothesis spike of a model-averaged term) fixes
-# every coefficient at zero in any basis and is accepted.
+# In R coding a formula term codes a factor by level indicators instead of its
+# contrast when the term without that factor is not in the formula (the value
+# 2 in the terms "factors" attribute that stats::model.matrix() follows),
+# e.g., `g` in the `g:x` term of `~ g + g:x`, and for the first coded factor
+# of a formula without an intercept (`g` in `~ 0 + g`). The term then has one
+# coefficient per level of that factor. Mean-difference and orthonormal
+# priors are defined on contrast coefficients, so on such a term they would be
+# applied to the level coefficients as independent priors; they are rejected
+# instead. A point mass at zero (such as the null-hypothesis spike of a
+# model-averaged term) fixes every coefficient at zero in any basis and is
+# accepted. Ordered priors keep their outcome of BayesTools 0.5.0 in declared
+# coding as well ('ordered_only'): they are rejected on a term with an omitted
+# lower-order term ('codes' are then R's codes of the formula with an
+# intercept).
 .bt_validate_indicator_coded_factor_priors <- function(prior_list, model_terms,
                                                        model_terms_type,
                                                        predictors_type,
-                                                       term_factors){
+                                                       term_factors,
+                                                       structural_factors = term_factors,
+                                                       coding = "R",
+                                                       ordered_only = FALSE){
 
   factor_predictors <- names(predictors_type)[predictors_type == "factor"]
   for(model_term in model_terms[model_terms_type[model_terms] == "factor"]){
     this_prior <- prior_list[[model_term]]
+    if(isTRUE(ordered_only) && !is.prior.ordered(this_prior)){
+      next
+    }
     contrast <- if(is.prior.meandif(this_prior)){
       "meandif"
     }else if(is.prior.orthonormal(this_prior)){
@@ -1158,11 +1169,7 @@
     }else if(is.prior.ordered(this_prior)){
       this_prior$contrast
     }
-    zero_prior <- if(is.prior.mixture(this_prior)){
-      all(vapply(this_prior, .posterior_atoms_is_zero_point, logical(1)))
-    }else{
-      .posterior_atoms_is_zero_point(this_prior)
-    }
+    zero_prior <- .bt_formula_prior_is_zero(this_prior)
     if(is.null(contrast) || (zero_prior && !is.prior.ordered(this_prior))){
       next
     }
@@ -1188,26 +1195,53 @@
       next
     }
 
-    missing_terms <- vapply(indicator_factors, function(indicator_factor){
-      paste0(setdiff(components, indicator_factor), collapse = ":")
-    }, character(1))
-    message <- paste0(
-      "The '", contrast, "' prior of the factor term '", model_term,
-      "' is unavailable: the formula has no term ",
-      paste0("'", missing_terms, "'", collapse = " or "),
-      ", so '", model_term, "' codes ",
-      paste0("'", indicator_factors, "'", collapse = " and "),
-      " by level indicators and has one coefficient per level instead of '",
-      contrast, "' contrast coefficients. Add ",
-      paste0("'", missing_terms, "'", collapse = " and "),
-      " to the formula to keep the '", contrast, "' contrast, or use ",
-      "prior_factor(contrast = \"independent\") for one independent ",
-      "coefficient per level."
-    )
+    # a factor coded by indicators only because the formula has no intercept
+    no_intercept <- indicator_factors[
+      structural_factors[indicator_factors, model_term] != 2
+    ]
+    if(length(no_intercept) > 0L){
+      message <- paste0(
+        "The '", contrast, "' prior of the factor term '", model_term,
+        "' is unavailable: the formula has no intercept, so R's coding codes ",
+        paste0("'", no_intercept, "'", collapse = " and "),
+        if(!identical(model_term, paste0(no_intercept, collapse = ":"))) paste0(" in '", model_term, "'"),
+        " by level indicators and gives one coefficient ",
+        "per level instead of '", contrast, "' contrast coefficients. Add an ",
+        "intercept to the formula or use declared coding (the default without ",
+        "attr(formula, \"coding\") <- \"R\") to keep the '", contrast,
+        "' contrast, or use prior_factor(contrast = \"independent\") for one ",
+        "independent coefficient per level."
+      )
+    }else{
+      missing_terms <- vapply(indicator_factors, function(indicator_factor){
+        paste0(setdiff(components, indicator_factor), collapse = ":")
+      }, character(1))
+      message <- paste0(
+        "The '", contrast, "' prior of the factor term '", model_term,
+        "' is unavailable: the formula has no term ",
+        paste0("'", missing_terms, "'", collapse = " or "),
+        ", so '", model_term, "' codes ",
+        paste0("'", indicator_factors, "'", collapse = " and "),
+        " by level indicators and has one coefficient per level instead of '",
+        contrast, "' contrast coefficients. Add ",
+        paste0("'", missing_terms, "'", collapse = " and "),
+        " to the formula to keep the '", contrast, "' contrast, or use ",
+        "prior_factor(contrast = \"independent\") for one independent ",
+        "coefficient per level.",
+        if(identical(coding, "R") && !is.prior.ordered(this_prior)) paste0(
+          " Declared coding, the default without attr(formula, \"coding\") <- ",
+          "\"R\", also keeps the '", contrast, "' contrast."
+        )
+      )
+    }
     if(is.prior.ordered(this_prior)){
       .bt_ordered_stop(message, "BayesTools_ordered_unavailable")
     }
-    stop(message, call. = FALSE)
+    # BayesTools 0.5.0 raised this refusal as a simpleError; the class stays
+    .bt_formula_transform_stop(
+      message, reason = "indicator_coded_factor_prior",
+      terms = model_term, predictors = indicator_factors, .class = "simpleError"
+    )
   }
 
   invisible(TRUE)

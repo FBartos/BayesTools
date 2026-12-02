@@ -88,46 +88,49 @@ test_that("prior-only fits sample the joint (B, G) table and give inclusion Baye
   }
 })
 
-test_that("chains started at opposite singletons of duplicate gated terms under a spike visit both", {
+test_that("chains of duplicate gated terms start in both singletons and visit both at slab probabilities 0.5 and 0.95", {
 
+  # x1 and its duplicate xd, fair gates, prior only: under the slab the two
+  # singletons have 1/2 each (their union is singular); under the spike the
+  # gates keep the nonempty fair base law (each configuration 1/3), so P(gate
+  # 1 open) = 0.5 p + (2 / 3) (1 - p) with p = P(B = 1), the slab
+  # probability (0.5 and 0.95). The package starts chain 1 in {x1} and chain
+  # 2 in {xd}; every chain must visit both singletons and match the law cell
+  # by cell on its own.
   data <- R2_dilution_cert_design
   data$xd <- data$x1
-  budget <- R2_dilution_cert_budget(prior_spike_and_slab(prior("beta", list(1, 2)), prior_inclusion = prior("spike", list(0.5))),
-                                    inclusion = prior("spike", list(0.5)))
-  output <- JAGS_formula(~ x1 + xd, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
-  priors <- output$prior_list
-  priors$mu_x1 <- NULL
-  priors$mu_xd <- NULL
-  priors$mu_intercept <- NULL
-  table <- priors$mu_R2$gates$dilution
-  # the gates of the generated sampler with its formula constants
-  model <- JAGS_add_priors("model{ }", priors)
-  inits <- lapply(1:2, function(chain){
-    list(mu_R2_gate = if(chain == 1L) c(1, 0) else c(0, 1), mu_R2_indicator = 1,
-         .RNG.name = "base::Mersenne-Twister", .RNG.seed = 20261200L + chain)
-  })
-  connection <- textConnection(model)
-  on.exit(close(connection))
-  sampler <- rjags::jags.model(connection, data = output$data["mu_R2_gate_slab2"], inits = inits, n.chains = 2L,
-                               n.adapt = 0L, quiet = TRUE)
-  draws <- rjags::coda.samples(sampler, c("mu_R2_indicator", "mu_R2_gate", "mu_R2_open"), n.iter = 20000L,
-                               progress.bar = "none")
-  chains <- lapply(draws, as.matrix)
-  for(chain in chains){
-    open <- chain[, c("mu_R2_open[1]", "mu_R2_open[2]")]
-    expect_true(all(colSums(open) > 0))
-    expect_false(any(rowSums(open) == 2))
+  for(on in c(0.5, 0.95)){
+    priors <- list(intercept = prior("normal", list(0, 1)),
+                   R2 = R2_dilution_cert_budget(prior_spike_and_slab(prior("beta", list(1, 2)), prior_inclusion = prior("spike", list(on))),
+                                                inclusion = prior("spike", list(0.5))))
+    output <- JAGS_formula(~ x1 + xd, "mu", data, priors)
+    expect_identical(exp(output$prior_list$mu_R2$gates$dilution$log_slab), c(0, 0.5, 0.5, 0))
+    expect_identical(lapply(JAGS_get_inits(output$prior_list, chains = 2, seed = 41), `[[`, "mu_R2_gate"), list(c(1, 0), c(0, 1)))
+    fit <- JAGS_fit("model{ }", data = list(), prior_list = list(sigma = prior("lognormal", list(0, 1))),
+                    formula_list = list(mu = ~ x1 + xd), formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+                    chains = 2, adapt = 500, burnin = 1000, sample = 25000, seed = 41, silent = TRUE)
+    chains <- R2_dilution_cert_chains(fit, c("mu_R2_gate[1]", "mu_R2_gate[2]", "mu_R2_indicator"))
+    expected <- c((1 - on) * c(0, 1, 1, 1) / 3, on * c(0, 0.5, 0.5, 0))
+    gate_one <- 0.5 * on + 2 / 3 * (1 - on)
+    ess <- coda::effectiveSize(coda::mcmc.list(lapply(chains, coda::mcmc)))
+    for(index in seq_along(chains)){
+      draws <- chains[[index]]
+      code <- 1 + draws[, c("mu_R2_gate[1]", "mu_R2_gate[2]")] %*% c(1, 2) + 4 * draws[, "mu_R2_indicator"]
+      cells <- outer(as.vector(code), 1:8, "==") * 1
+      frequency <- colMeans(cells)
+      se <- R2_dilution_cert_se(list(cells))
+      gate <- draws[, "mu_R2_gate[1]", drop = FALSE]
+      se_gate <- R2_dilution_cert_se(list(gate))
+      cat(sprintf("\nduplicates, slab probability %.2f, chain %d: singletons %.4f, %.4f (expected %.4f); P(gate 1 open) %.4f (expected %.4f, batch SE %.4f); max cell deviation in batch SEs %.2f\n",
+                  on, index, frequency[[6L]], frequency[[7L]], expected[[6L]], mean(gate), gate_one, se_gate,
+                  max(abs(frequency - expected) / pmax(se, 1e-12))))
+      expect_true(all(frequency[6:7] > 0))
+      expect_identical(frequency[[8L]], 0)
+      expect_true(all(abs(frequency - expected) <= 5 * se + 1e-12))
+      expect_lt(abs(mean(gate) - gate_one), 5 * se_gate)
+    }
+    cat(sprintf("gate ESS %s of %d draws\n", paste(round(ess[1:2]), collapse = ", "), 2L * 25000L))
   }
-  # off 1/2 (the base law of the gates under it), each singleton 1/4
-  cells <- lapply(chains, function(chain){
-    cbind(off = 1 - chain[, "mu_R2_indicator"], x1 = chain[, "mu_R2_open[1]"], xd = chain[, "mu_R2_open[2]"])
-  })
-  frequency <- colMeans(do.call(rbind, cells))
-  se <- R2_dilution_cert_se(cells)
-  cat(sprintf("\nduplicates: off %.4f, x1 %.4f, xd %.4f (batch SEs %s)\n", frequency[1], frequency[2], frequency[3],
-              paste(round(se, 4), collapse = ", ")))
-  expect_true(all(abs(frequency - c(0.5, 0.25, 0.25)) <= 5 * se))
-  expect_identical(exp(table$log_slab), c(0, 0.5, 0.5, 0))
 })
 
 test_that("one diluted fit reproduces the bridge-sampling model average with the table's prior model weights", {
@@ -190,6 +193,135 @@ test_that("one diluted fit reproduces the bridge-sampling model average with the
   undiluted <- undiluted / sum(undiluted)
   cat(sprintf("undiluted model average %s\n", paste(round(undiluted, 4), collapse = ", ")))
   expect_true(any(abs(observed - undiluted) > tolerance))
+})
+
+test_that("a shared rate under a spike keeps theta | G ~ Beta(a + |G|, b + K - |G|) and the spike probability", {
+
+  # two shared-rate terms at residual correlation 0.9 under a half spike; the
+  # probability integral transform of the sampled rate at its conditional
+  # Beta law is uniform given the spike state and the number of open gates
+  # (mean 1/2, second moment 1/3)
+  data <- R2_oracle_pair(80, 0.9, seed = 102)
+  budget <- prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("spike", list(0.5))),
+                     inclusion = prior("beta", list(2, 3)), model = R2_model(sigma = 1), dilution = 1)
+  fit <- JAGS_fit("model{ }", data = list(), prior_list = list(), formula_list = list(mu = ~ x1 + x2),
+                  formula_data_list = list(mu = data),
+                  formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget)),
+                  chains = 4, adapt = 500, burnin = 1000, sample = 25000, seed = 61, silent = TRUE)
+  chains <- R2_dilution_cert_chains(fit, c("mu_R2_indicator", "mu_R2_gate[1]", "mu_R2_gate[2]", "mu_R2_rate"))
+
+  X <- stats::model.matrix(~ x1 + x2, data)
+  reference <- R2_oracle_law(X, list(x1 = 2, x2 = 3), 1, omega = 1, a = 2, b = 3, nonempty = TRUE, on = 0.5)
+  cells <- lapply(chains, function(draws){
+    code <- 1 + draws[, c("mu_R2_gate[1]", "mu_R2_gate[2]")] %*% c(1, 2) + 4 * draws[, "mu_R2_indicator"]
+    outer(as.vector(code), 1:8, "==") * 1
+  })
+  frequency <- colMeans(do.call(rbind, cells))
+  se <- R2_dilution_cert_se(cells)
+  expected <- c(reference$off, reference$on)
+  cat(sprintf("\nshared rate: max |frequency - table| %.4f, max in batch SEs %.2f\n", max(abs(frequency - expected)),
+              max(abs(frequency - expected) / pmax(se, 1e-12))))
+  expect_true(all(abs(frequency - expected) <= 5 * se + 1e-12))
+
+  # the transform is checked within each (B, |G|) stratum with at least 2000
+  # of the 100000 draws: the four with |G| > 0 (|G| = 0 is truncated; the
+  # rarest, B = 1 and |G| = 2, had 4453), through the deviations
+  # (PIT - 1/2) and (PIT^2 - 1/3) times the stratum indicator, each of mean 0
+  strata <- c("B = 0, |G| = 1", "B = 0, |G| = 2", "B = 1, |G| = 1", "B = 1, |G| = 2")
+  moments <- lapply(chains, function(draws){
+    k <- draws[, "mu_R2_gate[1]"] + draws[, "mu_R2_gate[2]"]
+    pit <- stats::pbeta(draws[, "mu_R2_rate"], 2 + k, 3 + 2 - k)
+    member <- outer(sprintf("B = %d, |G| = %d", draws[, "mu_R2_indicator"], k), strata, "==") * 1
+    cbind(on = draws[, "mu_R2_indicator"], member, (pit - 1 / 2) * member, (pit^2 - 1 / 3) * member)
+  })
+  pooled <- do.call(rbind, moments)
+  value <- colMeans(pooled)
+  se <- R2_dilution_cert_se(moments)
+  share <- value[1L + seq_along(strata)]
+  count <- colSums(pooled[, 1L + seq_along(strata), drop = FALSE])
+  deviation <- 1L + length(strata) + seq_len(2L * length(strata))
+  cat(sprintf("P(B = 1) %.4f (batch SE %.4f)\n", value[[1L]], se[[1L]]))
+  cat(sprintf("%s: %5.0f draws; PIT mean %.4f, second moment %.4f (batch SEs %.4f, %.4f)\n", strata, count,
+              0.5 + value[deviation[seq_along(strata)]] / share, 1 / 3 + value[deviation[-seq_along(strata)]] / share,
+              se[deviation[seq_along(strata)]] / share, se[deviation[-seq_along(strata)]] / share), sep = "")
+  expect_true(all(count >= 2000))
+  expect_lt(abs(value[[1L]] - 0.5), 5 * se[[1L]])
+  expect_true(all(abs(value[deviation]) <= 5 * se[deviation]))
+})
+
+test_that("a restart starts every chain in the first maximal configuration when the likelihood rules out a spread start", {
+
+  # duplicate gated terms start chain 1 in {x1} and chain 2 in {xd}; the
+  # observation keep = 1 ~ dbern(gate[1] (1 - gate[2])) admits {x1} only, so
+  # the first attempt fails and the restart starts both chains in {x1}, the
+  # first maximal row, where they stay
+  data <- R2_dilution_cert_design
+  data$xd <- data$x1
+  priors <- list(intercept = prior("normal", list(0, 1)),
+                 R2 = prior_R2(inclusion = prior("spike", list(0.5)), total = prior("beta", list(2, 3)),
+                               model = R2_model(sigma = 1), dilution = 1))
+  output <- JAGS_formula(~ x1 + xd, "mu", data, priors)
+  expect_identical(lapply(JAGS_get_inits(output$prior_list, chains = 2, seed = 74), `[[`, "mu_R2_gate"), list(c(1, 0), c(0, 1)))
+  fit <- JAGS_fit("model{ keep ~ dbern(mu_R2_gate[1] * (1 - mu_R2_gate[2])) }", data = list(keep = 1),
+                  formula_list = list(mu = ~ x1 + xd), formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+                  chains = 2, adapt = 100, burnin = 200, sample = 2000, seed = 74, autofit_control = list(restarts = 3),
+                  silent = TRUE)
+  expect_s3_class(fit, "BayesTools_fit")
+  restarts <- grep("failed and was restarted", attr(fit, "warnings"), fixed = TRUE, value = TRUE)
+  cat("\n", restarts, "\n", sep = "")
+  expect_length(restarts, 1L)
+  expect_true(startsWith(restarts, "JAGS fitting attempt 1 failed and was restarted"))
+  for(draws in R2_dilution_cert_chains(fit, c("mu_R2_gate[1]", "mu_R2_gate[2]"))){
+    expect_true(all(draws[, "mu_R2_gate[1]"] == 1 & draws[, "mu_R2_gate[2]"] == 0))
+  }
+})
+
+test_that("a restored fit extends with its draws kept; prior-only Bayes factors are one and the constants are no parameters", {
+
+  # the proposal's example (half spike, two fair gates, residual correlation
+  # 0.9, Z = 0.73): with a constant likelihood the inclusion Bayes factors
+  # of the gated terms are one
+  data <- R2_oracle_pair(40, 0.9, seed = 72107)
+  budget <- prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("spike", list(0.5))),
+                     inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1), dilution = 1)
+  priors <- list(intercept = prior("normal", list(0, 1)), R2 = budget)
+  fit <- JAGS_fit("model{ }", data = list(), prior_list = list(), formula_list = list(mu = ~ x1 + x2),
+                  formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+                  chains = 4, adapt = 500, burnin = 1000, sample = 20000, seed = 72107, silent = TRUE)
+  restored <- unserialize(serialize(fit, NULL))
+  longer <- JAGS_extend(restored, adapt = 100, autofit_control = list(sample_extend = 2000, max_extend = 1))
+  for(i in seq_along(fit$mcmc)){
+    expect_identical(as.matrix(longer$mcmc[[i]])[seq_len(nrow(fit$mcmc[[i]])), , drop = FALSE], as.matrix(fit$mcmc[[i]]))
+  }
+  expect_identical(nrow(longer$mcmc[[1L]]), nrow(fit$mcmc[[1L]]) + 2000L)
+  expect_identical(longer$model, fit$model)
+  expect_identical(longer$data, fit$data)
+  table <- JAGS_formula(~ x1 + x2, "mu", data, priors)$prior_list$mu_R2$gates$dilution
+  expect_identical(fit$data$mu_R2_gate_slab2, table$conditional[[2L]])
+
+  # the generated constants are data: neither monitored nor summarized
+  expect_false(any(grepl("gate_slab", colnames(longer$mcmc[[1L]]), fixed = TRUE)))
+  expect_false(any(grepl("gate_slab", unlist(parameter_map(longer)), fixed = TRUE)))
+  expect_false(any(grepl("gate_slab", unlist(parameter_catalog(longer)$quantities), fixed = TRUE)))
+  expect_false(any(grepl("gate_slab", rownames(JAGS_estimates_table(longer)), fixed = TRUE)))
+
+  inference <- JAGS_inference_table(longer)
+  rows <- c("(mu) x1", "(mu) x2")
+  prior_open <- 0.5 * 1.19 / 2.19
+  expect_lt(max(abs(inference[rows, "prior_prob"] - prior_open)), 1e-12)
+  open_chains <- R2_dilution_cert_chains(longer, c("mu_R2_open[1]", "mu_R2_open[2]"))
+  se_open <- R2_dilution_cert_se(open_chains)
+  tolerance <- 5 * se_open / (prior_open * (1 - prior_open))
+  cat(sprintf("\nlog BF %s (tolerance %s); P(B = 1) %.4f\n", paste(round(log(inference[rows, "inclusion_BF"]), 4), collapse = ", "),
+              paste(round(tolerance, 4), collapse = ", "), mean(as.matrix(longer$mcmc)[, "mu_R2_indicator"])))
+  expect_true(all(abs(log(inference[rows, "inclusion_BF"])) <= tolerance))
+  # the prior draws in R give the same inclusion probability
+  draws <- transform_prior_samples(longer, n_samples = 40000, seed = 72108)
+  expect_lt(abs(mean(draws[, "mu_R2_open[1]"]) - prior_open), 5 * sqrt(prior_open * (1 - prior_open) / 40000))
+
+  # bridge sampling of the model average is refused as for any gated budget
+  expect_error(JAGS_bridgesampling(longer, log_posterior = function(parameters, data) 0),
+               class = "BayesTools_R2_gated_unavailable")
 })
 
 test_that("an exact integer alias at n = 1e6 has zero mass in every row order", {

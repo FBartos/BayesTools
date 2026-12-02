@@ -639,12 +639,34 @@
   out
 }
 
+# The starting rows of the chains (.bt_R2_core_inits()): the supported rows
+# 'supported' (positive slab mass) whose open gates no other supported row
+# contains, ordered by the number of open gates (largest first) and then by
+# row code. A design whose full configuration is supported has this row
+# alone; aliased terms give one row per maximal nonsingular set of them, so
+# that chains spread over these rows show in the diagnostics whether they
+# move between interchangeable configurations.
+.bt_R2_dilution_maximal_rows <- function(G, supported){
+
+  candidates <- supported[order(-rowSums(G)[supported], supported)]
+  maximal <- integer()
+  for(r in candidates){
+    # (a row inside a larger supported row is inside a maximal one, which
+    # this order finds first; row r has the code r - 1)
+    if(!any(bitwAnd(r - 1L, maximal - 1L) == r - 1L)){
+      maximal <- c(maximal, r)
+    }
+  }
+
+  maximal
+}
+
 # The configuration table of a diluted budget: the K-column raw-gate matrix
 # (gate 1 the lowest bit, gates in gates$gated order), log D, the log base
 # law q0 (normalized, with the nonempty truncation of a spiked budget whose
 # terms are all gated), the normalized log slab law, the conditional gate
-# probabilities of the sampler, the initial configuration and the provenance
-# of the geometry. Refuses a law that numerical rank decisions leave
+# probabilities of the sampler, the starting rows of the chains and the
+# provenance of the geometry. Refuses a law that numerical rank decisions leave
 # undetermined (BayesTools_R2_dilution_ambiguous_rank; also a slab whose only
 # supported configurations besides the singular ones are unresolved), a slab
 # without a nonsingular configuration, a gated term that the slab never
@@ -730,9 +752,7 @@
     log_base    = log_base,
     log_slab    = log_slab,
     conditional = .bt_R2_dilution_conditionals(log_slab, K, budget$name, label(gates$gated)),
-    # the full configuration when it has mass, otherwise the supported
-    # configuration with the most open gates (the first in table order)
-    init        = supported[which.max(rowSums(G)[supported])],
+    starts      = .bt_R2_dilution_maximal_rows(G, supported),
     data_names  = rep(NA_character_, K),
     ambiguity   = ambiguity,
     geometry    = list(
@@ -823,6 +843,52 @@
     }
   }
   data
+}
+
+# The generated constants of the diluted budgets of the formulas of a fit
+# ('formula_output' of JAGS_fit(), named by formula parameter) must name
+# nothing else that the compiled model defines or reads: the output (linear
+# predictor) or the data of another formula, the model 'data', the node of
+# an entry of the model's 'prior_list' (the root of its name: an entry
+# 'name[1]' is emitted as an element of the node 'name'), or an identifier of
+# the user's 'model_syntax' (its data and model blocks, before the formula
+# syntax is added). Otherwise JAGS merges an identical datum silently,
+# observes a node of the user's model at the constants, lets the model read
+# them, or fails at compilation. (.bt_R2_dilution_jags_data() checks the
+# formula's own data and prior names, and .bt_check_formula_node_clashes()
+# the coefficient nodes of the formulas and the unindexed 'prior_list'
+# names.)
+.bt_R2_dilution_check_fit_names <- function(formula_output, data, model_syntax, prior_list = NULL){
+
+  syntax_names <- unique(.bt_sampler_tokens(model_syntax))
+  prior_names  <- names(prior_list)
+  prior_roots  <- trimws(.bt_jags_parameter_base(prior_names))
+  for(parameter in names(formula_output)){
+    constants <- .bt_R2_dilution_constant_names(formula_output[[parameter]][["prior_list"]])
+    others <- setdiff(names(formula_output), parameter)
+    for(i in seq_along(constants)){
+      name <- constants[[i]]
+      data_owner <- others[vapply(others, function(other) name %in% names(formula_output[[other]][["data"]]), logical(1))]
+      prior_owner <- prior_names[prior_roots == name]
+      collision <- if(name %in% others){
+        paste0("is the output of the formula '", name, "'")
+      }else if(length(data_owner) > 0L){
+        paste0("the data of the formula '", data_owner[[1L]], "' already use")
+      }else if(name %in% names(data)){
+        "the model 'data' already use"
+      }else if(length(prior_owner) > 0L){
+        paste0("the 'prior_list' entry '", prior_owner[[1L]], "' already defines")
+      }else if(name %in% syntax_names){
+        "the model syntax already defines or reads"
+      }
+      if(!is.null(collision)){
+        .bt_R2_stop(paste0("The constants of the diluted R-squared budget '", names(constants)[[i]], "' of the formula '",
+          parameter, "' would be named '", name, "', which ", collision, "; rename the budget."))
+      }
+    }
+  }
+
+  invisible(TRUE)
 }
 
 # ---------------------------------------------------------------------------

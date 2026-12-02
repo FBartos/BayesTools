@@ -313,8 +313,10 @@ is.prior.R2_budget <- function(x){
 # gates: theta | S ~ Beta(a + s, b + K - s), with s the number of open gates.
 # It is the quantile of an independent uniform at that Beta law, so it does not
 # feed back into the collapsed sampler of the gates (whose law integrates
-# theta out); under a spike-and-slab total the gates keep their slab law when
-# the spike is selected, and so does theta.
+# theta out). Under a spike-and-slab total the gates of an undiluted budget
+# keep their law when the spike is selected; a diluted budget tilts that law
+# under the slab only, so its raw gates keep the base (undiluted) law under
+# the spike. In both cases theta | S keeps Beta(a + s, b + K - s).
 .bt_R2_core_has_rate <- function(core){
   core$gates$K > 0L && identical(core$gates$law$type, "shared")
 }
@@ -435,17 +437,23 @@ is.prior.R2_budget <- function(x){
     if(!identical(core$convention, "linked")) nodes$variable)
 }
 
-# Initial values: every gate and the budget open, slab draws of the full
-# configuration (a diluted budget: the configuration of its table with
-# positive slab mass, .bt_R2_dilution_table()).
-.bt_R2_core_inits <- function(core){
+# Initial values of chain 'chain': every gate and the budget open, slab draws
+# of the full configuration. A diluted budget starts its gates in a maximal
+# supported configuration of its table (.bt_R2_dilution_maximal_rows()),
+# chain c in row ((c - 1) mod M) + 1 of the M rows; with one row (a design
+# whose full configuration is supported) every chain starts there, and no
+# starting value draws random numbers beyond those of an undiluted budget.
+# A restart of JAGS_fit() after a failed attempt starts every chain in the
+# first row (chain = 1, .JAGS_seeded_inits()), since a likelihood can give
+# another maximal row zero density.
+.bt_R2_core_inits <- function(core, chain = 1L){
 
   nodes <- .bt_R2_core_nodes(core)
   init <- list()
   if(core$gates$K > 0L){
     table <- core$gates$dilution
     init[[paste0(core$total_name, "_gate")]] <- if(is.null(table)) rep(1, core$gates$K) else
-      as.numeric(table$gates[table$init, ])
+      as.numeric(table$gates[table$starts[[(chain - 1L) %% length(table$starts) + 1L]], ])
   }
   if(!is.null(nodes$rate_u)){
     init[[nodes$rate_u]] <- stats::runif(1)

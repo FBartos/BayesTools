@@ -5,8 +5,9 @@ skip_if_not_test_profile("unit")
 # reference of helper-R2-dilution.R (residual Gram determinant ratios via
 # lm.fit and pivoted QR, not the package's tree reduction and SVD route) and
 # against frozen exact rational references at large n, the sampler
-# constants, the prior laws and draws, the diagnostics, and the unchanged
-# undiluted path.
+# constants and the law of the generated model, the starting configurations
+# of the chains, the reserved names of the constants, the prior laws and
+# draws, the diagnostics, and the unchanged undiluted path.
 
 .dil_bind <- function(formula, data, budget, priors = list(intercept = prior("normal", list(0, 1))),
                       formula_scale = NULL){
@@ -361,6 +362,51 @@ test_that("states, condition events, draws and pattern draws follow the table", 
   expect_lt(abs(mean(draws[, "mu_R2_gate[3]"]) - p3), 5 * sqrt(p3 * (1 - p3) / n))
 })
 
+# The joint law of (B, G) that the bound syntax of the core 'mu_R2' implies
+# with the formula data, computed in R without JAGS: the spike line and the
+# gate lines (with the lookup vectors '<parameter>_<budget>_gate_slab<t>' of
+# the formula data) are evaluated as R expressions in every state (sum(),
+# ifelse() and indexing read the same in R) and their Bernoulli
+# probabilities multiplied, without normalization. A Beta spike inclusion
+# enters through its mean, since the joint law is linear in it. Rows as
+# .bt_R2_dilution_joint_rows(): the spike-off block first, gate 1 the lowest
+# bit.
+.dil_syntax_law <- function(output){
+
+  core <- output$prior_list$mu_R2
+  K <- core$gates$K
+  spike <- core$gates$spike
+  lines <- strsplit(.bt_R2_core_syntax(core), "\n", fixed = TRUE)[[1L]]
+  pieces <- regmatches(lines, regexec("^(\\S+) (~|<-) (.*)$", lines))
+  node <- vapply(pieces, `[[`, character(1), 2L)
+  rhs <- vapply(pieces, `[[`, character(1), 4L)
+  arguments <- function(name, distribution){
+    parse(text = paste0("c(", sub(paste0("^", distribution, "\\((.*)\\)$"), "\\1", rhs[[match(name, node)]]), ")"))[[1L]]
+  }
+  gate_lines <- lapply(if(K == 1L) "mu_R2_gate" else paste0("mu_R2_gate[", seq_len(K), "]"), arguments, "dbern")
+  # (gate 1 varies fastest, the spike state slowest)
+  states <- as.matrix(expand.grid(c(rep(list(0:1), K), list(B = if(is.null(spike)) 1 else 0:1))))
+  apply(states, 1L, function(state){
+    env <- list2env(output$data[grepl("^mu_R2_gate_slab", names(output$data))])
+    env$mu_R2_gate <- unname(state[seq_len(K)])
+    env$mu_R2_indicator <- state[[K + 1L]]
+    prob <- 1
+    if(!is.null(spike)){
+      if(identical(spike$type, "beta")){
+        shapes <- eval(arguments("mu_R2_inclusion", "dbeta"), env)
+        env$mu_R2_inclusion <- shapes[[1L]] / sum(shapes)
+      }
+      p <- eval(arguments("mu_R2_indicator", "dbern"), env)
+      prob <- prob * if(state[[K + 1L]] == 1) p else 1 - p
+    }
+    for(t in seq_len(K)){
+      p <- eval(gate_lines[[t]], env)
+      prob <- prob * if(state[[t]] == 1) p else 1 - p
+    }
+    prob
+  })
+}
+
 test_that("the sampler constants reproduce the table and the spike keeps the base expression", {
 
   set.seed(81)
@@ -370,7 +416,7 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
     core <- output$prior_list$mu_R2
     table <- core$gates$dilution
     syntax <- .JAGS_add_priors.fun(output$prior_list)
-    first <- regmatches(syntax, regexec("mu_R2_gate\\[1\\] ~ dbern\\((mu_R2_indicator \\* )?([^ ()+]+)", syntax))[[1L]][[3L]]
+    first <- regmatches(syntax, regexec("mu_R2_gate(\\[1\\])? ~ dbern\\((mu_R2_indicator \\* )?([^ ()+]+)", syntax))[[1L]][[4L]]
     conditional <- c(list(.JAGS_read_number(first)), lapply(table$data_names[-1L], function(name) output$data[[name]]))
     expect_identical(conditional[-1L], table$conditional[-1L])
     expect_identical(conditional[[1L]], table$conditional[[1L]])
@@ -392,6 +438,9 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
     expect_identical(product > 0, slab > 0)
     expect_lt(.dil_max_abs(product, slab), 1e-14)
     expect_lt(max(abs(log(product[slab > 0]) - log(slab[slab > 0]))), 1e-3)
+    # the law of the generated model, spike state included, is the table's
+    # joint law (also at the extreme base probabilities below)
+    expect_lt(.dil_max_abs(.dil_syntax_law(output), .bt_R2_dilution_joint_rows(core)$prob), 1e-12)
     list(table = table, syntax = syntax)
   }
 
@@ -408,6 +457,15 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
     x2 = prior("spike", list(1 - 1e-12)), x3 = prior("spike", list(0.5))))))
   check(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(1 - 1e-12)),
     x2 = prior("spike", list(1e-12))), dilution = 3)))
+  # with a spike and an ungated term; all gated with a spike, the nonempty
+  # truncation leaves x2 excluded under the slab with probability 1e-24,
+  # which the inclusion rule refuses
+  for(p in c(1e-12, 1 - 1e-12)){
+    check(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(p))), total = .dil_spike(0.5), dilution = 3)))
+  }
+  expect_error(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(1e-12)),
+    x2 = prior("spike", list(1 - 1e-12))), total = .dil_spike(0.5), dilution = 3)),
+    "the term 'x2' is excluded under the slab with probability 10^-24", fixed = TRUE, class = "BayesTools_R2_unavailable")
 
   # under the spike: the expression of the undiluted law
   spiked <- .dil_bind(~ x1 + x2, d, .dil_budget(prior("beta", list(1, 1)), total = .dil_spike(0.5)))
@@ -420,6 +478,187 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
   expect_identical(spiked$data$mu_R2_gate_slab2, .dil_table(spiked)$conditional[[2L]])
   expect_identical(.bt_R2_core_inits(spiked$prior_list$mu_R2)[["mu_R2_gate"]], c(1, 1))
   expect_identical(setdiff(names(spiked$data), names(plain$data)), "mu_R2_gate_slab2")
+})
+
+test_that("the law of the generated model is the table's joint law and the independent oracle's", {
+
+  d <- R2_oracle_pair(60, 0.5, seed = 81)
+  set.seed(82)
+  d$x3 <- 0.4 * d$x1 - 0.6 * d$x2 + stats::rnorm(60)
+  d$x4 <- 0.3 * d$x3 + stats::rnorm(60)
+  d$xd <- d$x1
+  fair <- prior("spike", list(0.5))
+  fixed <- list(x1 = prior("spike", list(0.3)), x2 = prior("spike", list(0.6)), x3 = fair)
+  shared <- prior("beta", list(2, 3))
+  beta_spike <- function(a, b) prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("beta", list(a, b)))
+  # the terms of the formula that 'inclusion' does not name are ungated; 'on'
+  # is the probability that the spike is on (the mean of a Beta inclusion),
+  # absent without a spike; 'reference' gives the oracle's base law
+  cases <- list(
+    fixed             = list(formula = ~ x1 + x2 + x3, inclusion = fixed, omega = 1.5,
+                             reference = list(pi = c(0.3, 0.6, 0.5))),
+    shared            = list(formula = ~ x1 + x2 + x3, inclusion = shared, omega = 0.8, reference = list(a = 2, b = 3)),
+    fixed_spike       = list(formula = ~ x1 + x2 + x3, inclusion = fixed, omega = 1.5, total = .dil_spike(0.4), on = 0.4,
+                             reference = list(pi = c(0.3, 0.6, 0.5))),
+    shared_spike      = list(formula = ~ x1 + x2 + x3, inclusion = shared, omega = 2, total = .dil_spike(0.6), on = 0.6,
+                             reference = list(a = 2, b = 3)),
+    fixed_beta_spike  = list(formula = ~ x1 + x2 + x3, inclusion = fixed, omega = 1.5, total = beta_spike(2, 3), on = 0.4,
+                             reference = list(pi = c(0.3, 0.6, 0.5))),
+    shared_beta_spike = list(formula = ~ x1 + x2 + x3, inclusion = shared, omega = 2, total = beta_spike(3, 1), on = 0.75,
+                             reference = list(a = 2, b = 3)),
+    ungated_spike     = list(formula = ~ x1 + x2 + x3, inclusion = list(x1 = fair, x2 = fair), omega = 1,
+                             total = .dil_spike(0.4), on = 0.4, reference = list(pi = c(0.5, 0.5))),
+    alias             = list(formula = ~ x1 + x2 + xd, inclusion = fair, omega = 1, reference = list(pi = rep(0.5, 3))),
+    alias_spike       = list(formula = ~ x1 + xd, inclusion = fair, omega = 1, total = .dil_spike(0.5), on = 0.5,
+                             reference = list(pi = c(0.5, 0.5))),
+    single            = list(formula = ~ x1 + x2, inclusion = list(x1 = prior("spike", list(0.3))), omega = 2,
+                             reference = list(pi = 0.3)),
+    single_spike      = list(formula = ~ x1 + x2, inclusion = list(x1 = prior("spike", list(0.3))), omega = 2,
+                             total = beta_spike(2, 2), on = 0.5, reference = list(pi = 0.3)),
+    single_term       = list(formula = ~ x1, inclusion = prior("spike", list(0.3)), omega = 2, total = .dil_spike(0.4),
+                             on = 0.4, reference = list(pi = 0.3)),
+    # two correlated ungated terms in every slab configuration: no
+    # configuration has D = 1, so the table shifts log D
+    shifted           = list(formula = ~ x1 + x2 + x3 + x4, inclusion = list(x3 = fair, x4 = prior("spike", list(0.7))),
+                             omega = 1.5, total = .dil_spike(0.3), on = 0.3, reference = list(pi = c(0.5, 0.7)))
+  )
+  for(name in names(cases)){
+    case <- cases[[name]]
+    total <- if(is.null(case$total)) prior("beta", list(1.5, 2)) else case$total
+    output <- .dil_bind(case$formula, d, .dil_budget(case$inclusion, dilution = case$omega, total = total))
+    core <- output$prior_list$mu_R2
+    table <- core$gates$dilution
+    rows <- .bt_R2_dilution_joint_rows(core)
+    law <- .dil_syntax_law(output)
+    expect_lt(.dil_max_abs(law, rows$prob), 1e-12, label = paste(name, "syntax law vs table"))
+
+    # the independent oracle: ungated terms are compulsory without a spike and
+    # open in every slab configuration with one (all gated with a spike: the
+    # nonempty base law)
+    design <- .dil_design(case$formula, d)
+    ungated <- setdiff(names(design$columns), table$gated)
+    spiked <- !is.null(case$on)
+    reference <- do.call(R2_oracle_law, c(list(design$X, design$columns[table$gated],
+      compulsory = c(design$intercept, if(!spiked) unlist(design$columns[ungated], use.names = FALSE)),
+      always = if(spiked) design$columns[ungated] else list(), omega = case$omega,
+      nonempty = spiked && length(ungated) == 0L, on = if(spiked) case$on else 1), case$reference))
+    expected <- if(spiked) c(reference$off, reference$on) else reference$on
+    expect_lt(.dil_max_abs(rows$prob, expected), 1e-12, label = paste(name, "table vs oracle"))
+    expect_lt(.dil_max_abs(law, expected), 1e-12, label = paste(name, "syntax law vs oracle"))
+  }
+  # (the shifted case has no supported configuration with D = 1)
+  shifted <- .dil_table(.dil_bind(~ x1 + x2 + x3 + x4, d, .dil_budget(cases$shifted$inclusion, dilution = 1.5,
+                                                                       total = .dil_spike(0.3))))
+  expect_lt(max(shifted$log_D[is.finite(shifted$log_slab)]), log(0.9))
+
+  # a sequential conditional is formed in log space from the table, not
+  # from rounded weights: three fair gates with [D(111) / D(110)]^1074 = 0.6
+  # at dilution 1074, where both slab weights lie near the smallest
+  # subnormal, give P(x3 open | x1, x2 open) = 0.6 / 1.6 = 0.375; the
+  # emitted constant (index 1 + the code 3 of the earlier gates) carries it
+  lattice <- expand.grid(a = c(-1, 1), b = c(-1, 1), c = c(-1, 1), r = 1:4)
+  rho2 <- -expm1(log(0.6) / 1074)
+  lattice <- transform(lattice, x1 = a, x2 = a + b, x3 = sqrt(rho2) * a + sqrt(1 - rho2) * c)
+  rare <- .dil_bind(~ x1 + x2 + x3, lattice, .dil_budget(fair, dilution = 1074))
+  expect_lt(abs(.dil_table(rare)$conditional[[3L]][[4L]] - 0.375), 1e-9)
+  emitted <- rare$data$mu_R2_gate_slab3[[4L]]
+  expect_gt(emitted, 0)
+  expect_lt(abs(emitted - 0.375), 1e-9)
+  expect_lt(.dil_max_abs(.dil_syntax_law(rare), .bt_R2_dilution_joint_rows(rare$prior_list$mu_R2)$prob), 1e-12)
+
+  # a subnormal conditional binds and keeps its mass; one below the double
+  # range is refused (x and y = x + b over the four sign pairs, twice: D(11)
+  # = 1/2 exactly, so P(y open | x open) is about 2^-dilution); the emitted
+  # constant (index 1 + the code 1 of gate 1) carries it
+  lattice <- transform(expand.grid(a = c(-1, 1), b = c(-1, 1), r = 1:2), x = a, y = a + b)
+  subnormal <- .dil_bind(~ x + y, lattice, .dil_budget(dilution = 1030))
+  conditional <- .dil_table(subnormal)$conditional[[2L]][[2L]]
+  expect_true(conditional > 0 && conditional < .Machine$double.xmin)
+  expect_lt(abs(log2(conditional) + 1030), 1e-9)
+  emitted <- subnormal$data$mu_R2_gate_slab2[[2L]]
+  expect_gt(emitted, 0)
+  expect_lt(abs(log(emitted) + 1030 * log(2)), 1e-9)
+  expect_lt(.dil_max_abs(.dil_syntax_law(subnormal), .bt_R2_dilution_joint_rows(subnormal$prior_list$mu_R2)$prob), 1e-12)
+  expect_error(.dil_bind(~ x + y, lattice, .dil_budget(dilution = 1080)),
+               "the gate of the term 'y' is open under the slab with the conditional probability 10^-325.1", fixed = TRUE,
+               class = "BayesTools_R2_unavailable")
+})
+
+test_that("chains start in the maximal supported configurations, spread over the chains", {
+
+  d <- R2_oracle_pair(60, 0.5, seed = 81)
+  set.seed(82)
+  d$x3 <- 0.4 * d$x1 - 0.6 * d$x2 + stats::rnorm(60)
+  d$xd <- d$x1
+  d$xs <- d$x1 + d$x2
+
+  # duplicates: the singletons {x1} and {xd}, not their union; the exact sum
+  # alias xs = x1 + x2: the three pairs; an ordinary design: the full row
+  spiked <- .dil_bind(~ x1 + xd, d, .dil_budget(total = .dil_spike(0.5)))
+  expect_identical(.dil_table(spiked)$starts, c(2L, 3L))
+  expect_identical(.dil_table(.dil_bind(~ x1 + xd, d, .dil_budget()))$starts, c(2L, 3L))
+  expect_identical(.dil_table(.dil_bind(~ x1 + x2 + xs, d, .dil_budget()))$starts, c(4L, 6L, 7L))
+  expect_identical(.dil_table(.dil_bind(~ x1 + x2 + x3, d, .dil_budget()))$starts, 8L)
+  # (the helper on a constructed support: row 6 = {1, 3} contains rows 2 =
+  # {1} and 5 = {3}, and row 3 = {2} is maximal although smaller)
+  expect_identical(.bt_R2_dilution_maximal_rows(.bt_R2_dilution_gate_matrix(3), c(1L, 2L, 3L, 5L, 6L)), c(6L, 3L))
+
+  # chain c starts in row ((c - 1) mod M) + 1 with the budget open, so a
+  # multi-chain model starts in both singletons; the first attempt of
+  # JAGS_fit() (.JAGS_fit_inits()) takes the same values; no random numbers
+  # are drawn beyond those of the undiluted budget
+  inits <- JAGS_get_inits(spiked$prior_list, chains = 3, seed = 11)
+  expect_identical(lapply(inits, `[[`, "mu_R2_gate"), list(c(1, 0), c(0, 1), c(1, 0)))
+  expect_identical(vapply(inits, `[[`, numeric(1), "mu_R2_indicator"), c(1, 1, 1))
+  expect_identical(.JAGS_fit_inits(spiked$prior_list, chains = 3, seed = 11), inits)
+  plain <- JAGS_get_inits(.dil_bind(~ x1 + xd, d, .dil_budget(total = .dil_spike(0.5), dilution = 0))$prior_list,
+                          chains = 3, seed = 11)
+  drop_gates <- function(chains) lapply(chains, function(chain) chain[names(chain) != "mu_R2_gate"])
+  expect_identical(drop_gates(inits), drop_gates(plain))
+
+  # a restart of JAGS_fit() starts every chain in the first maximal row
+  # ({x1}) and keeps every other starting value, seeded or not (the unseeded
+  # call draws its seed from the caller's stream as JAGS_get_inits() does)
+  restart <- .JAGS_fit_inits(spiked$prior_list, chains = 3, seed = 11, spread_starts = FALSE)
+  expect_identical(lapply(restart, `[[`, "mu_R2_gate"), rep(list(c(1, 0)), 3))
+  expect_identical(drop_gates(restart), drop_gates(inits))
+  set.seed(5)
+  spread <- JAGS_get_inits(spiked$prior_list, chains = 3, seed = NULL)
+  state <- .Random.seed
+  set.seed(5)
+  expect_identical(.JAGS_fit_inits(spiked$prior_list, chains = 3, seed = NULL), spread)
+  expect_identical(.Random.seed, state)
+  set.seed(5)
+  restart <- .JAGS_fit_inits(spiked$prior_list, chains = 3, seed = NULL, spread_starts = FALSE)
+  expect_identical(.Random.seed, state)
+  expect_identical(lapply(restart, `[[`, "mu_R2_gate"), rep(list(c(1, 0)), 3))
+  expect_identical(drop_gates(restart), drop_gates(spread))
+
+  # an ordinary design starts as at stage 1 (8d2adfbc, frozen values for the
+  # same seed): every chain in the full configuration, with the starting
+  # values of the undiluted budget
+  ordinary <- function(dilution){
+    budget <- if(is.null(dilution)){
+      prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("beta", list(2, 2))),
+               inclusion = prior("beta", list(2, 3)), model = R2_model(sigma = 1))
+    }else{
+      prior_R2(total = prior_spike_and_slab(prior("beta", list(1.5, 2)), prior_inclusion = prior("beta", list(2, 2))),
+               inclusion = prior("beta", list(2, 3)), model = R2_model(sigma = 1), dilution = dilution)
+    }
+    output <- JAGS_formula(~ x1 + x2 + x3, "mu", d, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+    JAGS_get_inits(output$prior_list, chains = 3, seed = 2026)
+  }
+  inits <- ordinary(1.5)
+  expect_identical(inits, ordinary(NULL))
+  expect_identical(lapply(inits, `[[`, "mu_R2_gate"), rep(list(c(1, 1, 1)), 3))
+  expect_identical(vapply(inits, `[[`, integer(1), ".RNG.seed"), c(853315193L, 601901350L, 237766255L))
+  current <- rbind(vapply(inits, `[[`, numeric(1), "mu_R2_rate_u"), vapply(inits, `[[`, numeric(1), "mu_R2_inclusion"),
+                   vapply(inits, `[[`, numeric(1), "mu_R2_variable"), vapply(inits, `[[`, numeric(1), "mu_intercept"))
+  frozen <- rbind(c(0.25250117876566947, 0.0054345168173313141, 0.95826916582882404),
+                  c(0.55739007610990043, 0.57244504239103045, 0.8103701378838416),
+                  c(0.2933208984418717, 0.37954199849133718, 0.40227195953529887),
+                  c(0.52058907291852308, -0.40821470433792822, -1.3920288797713041))
+  expect_lt(.dil_max_abs(current, frozen), 1e-14)
 })
 
 test_that("exact duplicates get zero mass, a zero mean and a share of one; near aliases are refused", {
@@ -1127,6 +1366,109 @@ test_that("rare slab inclusion is drawn directly, and generated constants join t
     paste0("formula parameter 'mu' (the constants of the diluted R-squared budget 'R2') and 'prior_list' define the ",
            "same JAGS node 'mu_R2_gate_slab2'. Rename a formula parameter or predictor so that the node names differ."),
     fixed = TRUE)
+
+  # the constants are formula data, not parameters: a bound model does not
+  # monitor them, and its parameter map and catalog do not contain them
+  output <- .dil_bind(~ x1 + x2, d, .dil_budget(terms = c("x1", "x2"), total = .dil_spike()))
+  expect_identical(output$data$mu_R2_gate_slab2, .dil_table(output)$conditional[[2L]])
+  monitor <- JAGS_to_monitor(output$prior_list)
+  expect_false(any(grepl("slab", monitor, fixed = TRUE)))
+  columns <- c("mu_intercept", "mu_x1", "prior_par_z_mu_x1", "mu_x2", "prior_par_z_mu_x2", "mu_R2", "mu_R2_indicator",
+               "mu_R2_gate[1]", "mu_R2_gate[2]", "mu_R2_open[1]", "mu_R2_open[2]", "mu_R2_allocation[1]",
+               "mu_R2_allocation[2]", "prior_par_eta_mu_R2_allocation[1]", "prior_par_eta_mu_R2_allocation[2]",
+               "mu_R2_variable")
+  expect_setequal(unique(.bt_jags_parameter_base(columns)), monitor)
+  fit <- .prior_monitor_test_fit(output, columns)
+  expect_false(any(grepl("gate_slab", unlist(parameter_map(fit)), fixed = TRUE)))
+  expect_false(any(grepl("gate_slab", unlist(parameter_catalog(fit)$quantities), fixed = TRUE)))
+})
+
+# JAGS_fit() with the diluted budget 'budget' (constant
+# 'mu_<budget>_gate_slab2') in the formula 'mu' and an optional second
+# formula; the generated names are checked before the model is compiled.
+.dil_names_fit <- function(syntax = "model{ }", data = list(), second = NULL, budget = "R2", prior_list = NULL){
+  d <- R2_oracle_pair(40, 0.5, seed = 173)
+  d$z_gate_slab2 <- stats::rnorm(40)
+  normal <- prior("normal", list(0, 1))
+  formula_list <- list(mu = ~ x1 + x2)
+  formula_prior_list <- list(mu = stats::setNames(list(normal, .dil_budget()), c("intercept", budget)))
+  if(!is.null(second)){
+    formula_list[[second$name]] <- second$formula
+    formula_prior_list[[second$name]] <- c(list(intercept = normal), second$priors)
+  }
+  JAGS_fit(syntax, data = data, prior_list = prior_list, formula_list = formula_list,
+           formula_data_list = stats::setNames(rep(list(d), length(formula_list)), names(formula_list)),
+           formula_prior_list = formula_prior_list, chains = 1, adapt = 100, burnin = 100, sample = 100, silent = TRUE)
+}
+.dil_names_message <- function(collision, budget = "R2"){
+  paste0("The constants of the diluted R-squared budget '", budget, "' of the formula 'mu' would be named 'mu_", budget,
+         "_gate_slab2', which ", collision, "; rename the budget.")
+}
+
+test_that("a generated constant named like the output or the data of another formula is refused", {
+
+  # a second formula whose linear predictor has the constant's name (at stage
+  # 1 JAGS failed to compile with a dimension mismatch)
+  expect_error(.dil_names_fit(second = list(name = "mu_R2_gate_slab2", formula = ~ 1)),
+               .dil_names_message("is the output of the formula 'mu_R2_gate_slab2'"), fixed = TRUE,
+               class = "BayesTools_R2_invalid")
+  # the budget 'b_data_z' of 'mu' generates 'mu_b_data_z_gate_slab2', the
+  # data of the term 'z_gate_slab2' of a formula 'mu_b'
+  expect_error(.dil_names_fit(second = list(name = "mu_b", formula = ~ z_gate_slab2,
+                                            priors = list(z_gate_slab2 = prior("normal", list(0, 1)))), budget = "b_data_z"),
+               .dil_names_message("the data of the formula 'mu_b' already use", budget = "b_data_z"), fixed = TRUE,
+               class = "BayesTools_R2_invalid")
+})
+
+test_that("a generated constant named like model data is refused, also with an identical value", {
+
+  # (at stage 1 an identical value merged silently and another value stopped
+  # the data merge)
+  d <- R2_oracle_pair(40, 0.5, seed = 173)
+  bound <- .dil_bind(~ x1 + x2, d, .dil_budget())
+  for(value in list(bound$data$mu_R2_gate_slab2, c(0.1, 0.9))){
+    expect_error(.dil_names_fit(data = list(mu_R2_gate_slab2 = value)), .dil_names_message("the model 'data' already use"),
+                 fixed = TRUE, class = "BayesTools_R2_invalid")
+  }
+})
+
+test_that("a generated constant that the model syntax defines or reads is refused", {
+
+  # (at stage 1 a stochastic definition was silently observed at the
+  # constants, a deterministic one or a data block failed to compile, and a
+  # read silently used the constants)
+  for(syntax in c("model{ for(i in 1:2){ mu_R2_gate_slab2[i] ~ dbeta(1, 1) } }",
+                  "model{ mu_R2_gate_slab2 <- c(0.3, 0.7) }",
+                  "data{ mu_R2_gate_slab2 <- c(0.3, 0.7) } model{ }",
+                  "model{ z ~ dnorm(mu_R2_gate_slab2[1], 1) }")){
+    expect_error(.dil_names_fit(syntax = syntax, data = list(z = 0.2)),
+                 .dil_names_message("the model syntax already defines or reads"), fixed = TRUE,
+                 class = "BayesTools_R2_invalid")
+  }
+  # a comment that mentions the name is not a node
+  bound <- .dil_bind(~ x1 + x2, R2_oracle_pair(40, 0.5, seed = 173), .dil_budget())
+  expect_invisible(.bt_R2_dilution_check_fit_names(list(mu = bound), list(z = 1),
+                                                   "model{ # mu_R2_gate_slab2\n z ~ dnorm(0, 1) }"))
+})
+
+test_that("a generated constant that an indexed 'prior_list' entry names is refused", {
+
+  # (an entry 'mu_R2_gate_slab2[1]' is emitted as an element of the node
+  # 'mu_R2_gate_slab2'; without the check JAGS observed it at the first
+  # constant, every draw 0.5)
+  beta <- prior("beta", list(2, 2))
+  expect_error(.dil_names_fit(prior_list = list(`mu_R2_gate_slab2[1]` = beta)),
+               .dil_names_message("the 'prior_list' entry 'mu_R2_gate_slab2[1]' already defines"), fixed = TRUE,
+               class = "BayesTools_R2_invalid")
+  # an unrelated indexed entry, and one whose root only starts like the
+  # constant, fit and are sampled (rjags does not match the initial value of
+  # an indexed entry to its node and warns)
+  fit <- withCallingHandlers(
+    .dil_names_fit(prior_list = list(`w[1]` = beta, `mu_R2_gate_slab20[1]` = beta)),
+    warning = function(w) if(startsWith(conditionMessage(w), "Unused initial value")) invokeRestart("muffleWarning"))
+  draws <- as.matrix(fit$mcmc[[1L]])
+  expect_gt(length(unique(draws[, "w[1]"])), 1L)
+  expect_gt(length(unique(draws[, "mu_R2_gate_slab20[1]"])), 1L)
 })
 
 test_that("diluted budgets refuse invalid and unavailable specifications with classed conditions", {

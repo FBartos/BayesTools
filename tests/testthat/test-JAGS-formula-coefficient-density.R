@@ -220,7 +220,7 @@ test_that("categorical rank precedes missing subsets and positional redundant ma
   normal <- prior("normal", list(0, 1))
   data <- expand.grid(f = letters[1:3], f2 = c("u", "v"), x = c(2, 5), KEEP.OUT.ATTRS = FALSE)
   data$f <- factor(data$f); data$f2 <- factor(data$f2)
-  compiled <- JAGS_formula(~x+x:f:f2, "mu", data,
+  compiled <- JAGS_formula(R_coded(~x+x:f:f2), "mu", data,
     list(intercept = normal, x = normal,
       "x:f:f2" = prior_factor("normal", list(0, 1), contrast = "treatment")), formula_scale = list(x = TRUE))
   refusal <- expect_error(.bt_formula_unscale_design_transform(
@@ -243,7 +243,7 @@ test_that("large mean to SD ratios do not destroy categorical identifiability", 
   normal <- prior("normal", list(0, 1))
   data <- expand.grid(f = letters[1:3], x = c(2, 5), KEEP.OUT.ATTRS = FALSE)
   data$f <- factor(data$f); data$x <- data$x + 1e9
-  compiled <- JAGS_formula(~f+f:x, "mu", data,
+  compiled <- JAGS_formula(R_coded(~f+f:x), "mu", data,
     list(intercept = normal, f = prior_factor("mnormal", list(0, 1), contrast = "meandif"),
       "f:x" = prior_factor("normal", list(0, 1), contrast = "treatment")), formula_scale = list(x = TRUE))
   spec <- attr(compiled$formula_scale, "unscale_design")
@@ -633,8 +633,9 @@ test_that("the original-scale check refuses designs with too many factor-level c
 
 test_that("formula coefficient transforms follow the fitted design for nested slopes", {
 
-  # ~ f/x fits one slope per level (full indicator coding of f:x) next to a
-  # treatment-coded f, so f:x column k is not coded like f column k.
+  # With R coding, ~ f/x fits one slope per level (full indicator coding of
+  # f:x) next to a treatment-coded f, so f:x column k is not coded like f
+  # column k.
   data <- data.frame(
     x = c(1, 3, 7, 2, 6, 11, 4, 5, 9),
     f = factor(rep(c("A", "B", "C"), each = 3L), levels = c("A", "B", "C"))
@@ -644,9 +645,9 @@ test_that("formula coefficient transforms follow the fitted design for nested sl
     f = prior_factor("normal", list(0, 1), contrast = "treatment"),
     "f:x" = prior_factor("normal", list(0, 1), contrast = "treatment")
   )
-  scaled <- JAGS_formula(~ f/x, "mu", data, prior_list,
+  scaled <- JAGS_formula(R_coded(~ f/x), "mu", data, prior_list,
                          formula_scale = list(x = TRUE))
-  original <- JAGS_formula(~ f/x, "mu", data, prior_list)
+  original <- JAGS_formula(R_coded(~ f/x), "mu", data, prior_list)
   source_names <- .formula_coefficient_source_names(scaled)
   expect_identical(
     source_names,
@@ -722,9 +723,9 @@ test_that("JAGS_formula formula-scale metadata carry the fitted design", {
     f = prior_factor("normal", list(0, 1), contrast = "treatment"),
     "f:x" = prior_factor("normal", list(0, 1), contrast = "treatment")
   )
-  scaled <- JAGS_formula(~ f/x, "mu", data, prior_list,
+  scaled <- JAGS_formula(R_coded(~ f/x), "mu", data, prior_list,
                          formula_scale = list(x = TRUE))
-  original <- JAGS_formula(~ f/x, "mu", data, prior_list)
+  original <- JAGS_formula(R_coded(~ f/x), "mu", data, prior_list)
   expect_false(is.null(attr(scaled$formula_scale, "unscale_design")))
   # the design keeps its fitted formula-scale copy (compared on bridge rebuilds)
   expect_identical(attr(scaled$formula_design$formula_scale, "unscale_design"),
@@ -912,7 +913,7 @@ test_that("design-derived unscaling accepts exact maps under extreme centering",
     f = prior_factor("normal", list(0, 1), contrast = "treatment"),
     "f:x" = prior_factor("normal", list(0, 1), contrast = "treatment")
   )
-  nested <- JAGS_formula(~ f/x, "mu", nested_data, nested_priors,
+  nested <- JAGS_formula(R_coded(~ f/x), "mu", nested_data, nested_priors,
                          formula_scale = list(x = TRUE))
   nested_names <- .formula_coefficient_source_names(nested)
   nested_transform <- JAGS_formula_coefficient_transform(

@@ -220,8 +220,8 @@ JAGS_formula_coefficient_transform <- function(
 
   .bt_formula_coefficient_transform(
     source_names = sources$source,
-    formula_scale = .bt_formula_scale_with_unscale_design(
-      design$formula_scale,
+    formula_scale = .bt_formula_scale_with_logical_contrasts(
+      .bt_formula_scale_with_unscale_design(design$formula_scale, design),
       design
     ),
     log_intercept = design$log_intercept,
@@ -1463,7 +1463,10 @@ JAGS_formula_prior_density <- function(
     any(startsWith(owners, paste0(design$parameter, "_")))
   }, designs)
   if(!length(selected)) return(NULL)
-  scales <- lapply(selected, `[[`, "formula_scale")
+  # the logical predictors of each design keep their recorded contrasts
+  scales <- lapply(selected, function(design){
+    .bt_formula_scale_with_logical_contrasts(design$formula_scale, design)
+  })
   required <- retained_owners <- character()
   for(prefix in names(selected)){
     scale <- scales[[prefix]]
@@ -1633,9 +1636,9 @@ JAGS_formula_prior_density <- function(
   }
   selected <- .bt_formula_selected_terms(formula, list(
     terms = stats::terms(spec$formula), assign = spec$assign,
-    raw_column_names = spec$raw_column_names))
+    raw_column_names = spec$raw_column_names, factor_codes = spec$factor_codes))
   frame <- stats::model.frame(selected$terms, data = fitted_data, na.action = NULL)
-  matrix <- .bt_model_matrix(frame, data = frame, formula = selected$terms)
+  matrix <- .bt_fixed_model_matrix(frame, selected$codes, data = frame)
   if(anyDuplicated(colnames(matrix)) || length(selected$raw_column_names) != ncol(matrix) ||
      !setequal(colnames(matrix), selected$raw_column_names)){
     .bt_stop_refit_required("Selected formula columns disagree with their fitted design. Refit the model with this version of BayesTools.")
