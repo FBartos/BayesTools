@@ -1859,3 +1859,80 @@ test_that("summaries and labels of a zero factor point match its prior_factor() 
   }
   expect_identical(parameter_catalog(plain), parameter_catalog(spike))
 })
+
+test_that("a plain zero prior is accepted as a component of a factor mixture and takes the term's coding", {
+
+  # RoBMA passes plain zero nulls (prior("point", list(0)), prior_none()) next
+  # to a factor alternative; the zero component takes the coding of its term
+  # and leaves the coding of the other terms unchanged.
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  nulls <- list(point = prior("point", list(0)), none = prior_none())
+
+  for(contrast in .tc_contrasts){
+    alternative <- .tc_prior(contrast)
+    explicit <- prior_mixture(list(prior_factor("spike", list(0), contrast = contrast), alternative))
+
+    for(null in names(nulls)){
+      mixture <- prior_mixture(list(nulls[[null]], alternative))
+      expect_true(is.prior.mixture(mixture), info = paste(contrast, null))
+      expect_length(mixture, 2L)
+
+      cases <- list(
+        list(formula = ~ g,       term = "g",   others = character(),
+             priors = list(intercept = normal, g = mixture)),
+        list(formula = ~ g + g:x, term = "g:x", others = "g",
+             priors = list(intercept = normal, g = alternative, "g:x" = mixture)),
+        list(formula = ~ g * x,   term = "g:x", others = c("g", "x"),
+             priors = list(intercept = normal, g = alternative, x = normal, "g:x" = mixture))
+      )
+      for(case in cases){
+        info <- paste(contrast, null, deparse(case$formula))
+        compiled <- .tc_compile(case$formula, case$priors, data)
+        design <- compiled$formula_design
+
+        # the term has the columns of its declared coding
+        expect_equal(
+          .tc_values(.tc_term(design, case$term)),
+          .tc_term_columns(data, strsplit(case$term, ":", fixed = TRUE)[[1L]], c(g = contrast)),
+          tolerance = 1e-14, info = info
+        )
+
+        # the whole design, and the priors of the other terms, are those of the
+        # alternative alone on the term
+        reference_priors <- case$priors
+        reference_priors[[case$term]] <- alternative
+        reference <- .tc_compile(case$formula, reference_priors, data)
+        expect_identical(design$model_matrix, reference$formula_design$model_matrix, info = info)
+        expect_identical(compiled$data, reference$data, info = info)
+        for(other in case$others){
+          expect_identical(
+            compiled$prior_list[[paste0("mu_", other)]],
+            reference$prior_list[[paste0("mu_", other)]],
+            info = paste(info, other)
+          )
+        }
+
+        # both components are bound as factor priors with the term's coding;
+        # the zero component is a point at zero
+        bound <- compiled$prior_list[[paste0("mu_", gsub(":", "__xXx__", case$term, fixed = TRUE))]]
+        expect_true(is.prior.mixture(bound), info = info)
+        zero <- which(vapply(bound, is.prior.point, logical(1)))
+        expect_length(zero, 1L)
+        expect_true(is.prior.factor(bound[[zero]]), info = info)
+        expect_identical(bound[[zero]]$parameters$location, 0, info = info)
+        expect_identical(.tc_metadata(bound[[zero]]), .tc_metadata(bound[[-zero]]), info = info)
+        expect_identical(
+          .tc_metadata(bound[[-zero]]),
+          .tc_metadata(reference$prior_list[[paste0("mu_", gsub(":", "__xXx__", case$term, fixed = TRUE))]]),
+          info = info
+        )
+
+        # and the compile is that of the explicit prior_factor() zero spike
+        explicit_priors <- case$priors
+        explicit_priors[[case$term]] <- explicit
+        expect_identical(compiled, .tc_compile(case$formula, explicit_priors, data), info = info)
+      }
+    }
+  }
+})
