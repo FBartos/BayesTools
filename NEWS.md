@@ -13,6 +13,7 @@
 - Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)`; saved fits keep the coding they recorded
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
+- Prior densities and probabilities of `prior_ordered()` levels whose allocation concentrations give Beta shares with shapes that sum to 2 only up to rounding (e.g., `c(0.4, 1.6)`)
 
 # version 0.5.0
 ### Breaking changes
