@@ -1455,8 +1455,9 @@ parameter_prior_density.BayesTools_fit <- function(
 # attribute: the chain reads the raw node. The model applies no multiplier of
 # a prior-list node to the chain (on a formula coefficient it scales only the
 # coefficient's linear-predictor term), and an applied multiplier of an owned
-# SD prior scales the effective SDs of the blocks, which the original-scale
-# quantities read, not T (a design saved without the record applied none).
+# SD prior scales the effective SDs of the blocks (the random effects, their
+# prediction and marginal covariance), not T or the SDs derived from it on
+# either scale (a design saved without the record applied none).
 # The SDs, variances and totals of either chain are T times the same
 # multipliers, so they then have the same laws. NULL for anything else (a
 # row-shaped source, a node without a prior-list entry, a vector prior or one

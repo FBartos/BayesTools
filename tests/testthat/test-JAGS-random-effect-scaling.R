@@ -5950,12 +5950,12 @@ test_that("the laws of an allocation chain are those of its scale prior without 
   # record (BayesTools 0.5.0) applied none. A numeric or named attribute on
   # the scale prior, external or owned, recorded or not, leaves the laws of
   # the component SD and variance, of the common SD (the node itself), and of
-  # the nested child those of the same prior without it: on both scales
-  # without a recorded multiplier, on the fitted scale with one (the
-  # original-scale quantities of an applied multiplier are covered in
-  # test-JAGS-formula-random-multiplier.R). The declared prior of the common
-  # SD and of its variance carries the attribute only where the design
-  # records it, the owned twin compiled with it.
+  # the nested child those of the same prior without it, on both scales: the
+  # columns of an allocated block share one multiplier, so an original-scale
+  # SD stays the predictor-scale factor times the declared SD (the effective
+  # SDs are covered in test-JAGS-formula-random-multiplier.R). The declared
+  # prior of the common SD and of its variance carries the attribute only
+  # where the design records it, the owned twin compiled with it.
   variants <- alloc_external_variants()
   targets <- list(component_mean = c("(mu) sd(x)", "(mu) var(x)", "(mu) gc: sd_common"),
     nested = c("(mu) g: sd(x)", "(mu) gc: sd_common"))
@@ -5978,7 +5978,7 @@ test_that("the laws of an allocation chain are those of its scale prior without 
         expect_identical(recorded_multipliers(marked$owned),
           rep(list(if(record) list(by) else "none"), n_blocks), info = paste(variant, by, record))
         for(route in c("external", "owned")){
-          for(original in if(record) FALSE else c(FALSE, TRUE)){
+          for(original in c(FALSE, TRUE)){
             expect_identical(alloc_external_quantities(marked[[route]], original)$support,
               alloc_external_quantities(plain[[route]], original)$support)
             for(name in targets[[variant]]){
