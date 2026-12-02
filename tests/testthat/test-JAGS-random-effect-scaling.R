@@ -5849,9 +5849,10 @@ test_that("the laws of an allocation chain are those of its scale prior without 
   # linear-predictor term of a formula coefficient; the model applies it
   # neither to a prior-list node nor to an owned SD prior. A numeric or named
   # attribute on the scale prior, external or owned, leaves the laws of the
-  # component SD and of the nested child those of the same prior without it.
+  # component SD, of the common SD (the node itself), and of the nested child
+  # those of the same prior without it.
   variants <- alloc_external_variants()
-  targets <- list(component_mean = c("(mu) sd(x)", "(mu) var(x)"),
+  targets <- list(component_mean = c("(mu) sd(x)", "(mu) var(x)", "(mu) gc: sd_common"),
     nested = c("(mu) g: sd(x)", "(mu) gc: sd_common"))
   for(variant in names(targets)){
     plain <- alloc_external_twins(variants[[variant]])

@@ -89,6 +89,9 @@ parameter_declared_prior <- function(object, selection, source = FALSE){
   if(!is.prior(owner)){
     return(NULL)
   }
+  # a random-effect quantity reads the raw node: a 'multiply_by' attribute of
+  # its prior scales no random-effect term (.bt_allocation_scale_prior())
+  owner <- .bt_prior_without_multiply_by(owner)
   columns <- .prior_linear_prior_columns(key$source_prior, owner)
   index <- match(key$source_parameter, columns)
   if(is.na(index)){
