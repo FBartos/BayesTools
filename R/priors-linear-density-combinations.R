@@ -2689,10 +2689,11 @@
 # u_T = 2 log(|d| / T) - log(k), with P(U < u) bounded by
 # .prior_beta_product_log_lower_tail_bound(). The quadratures add it to their
 # error estimates, so a value whose omitted part could exceed the accepted
-# error is refused. A factor without such a cap (a bounded tail, or a family
-# whose tail is not known to be monotone) evaluates every node, and an
-# argument that is not a normal double or whose log density lost its range
-# stops the quadrature, as for a Beta share.
+# error is refused (Inf when the supremum has no finite logarithm). A side
+# bounded by the factor's support omits nothing; without a cap (no
+# representable start of the scan) every node is evaluated, and an argument
+# that is not a normal double or whose log density lost its range stops the
+# quadrature, as for a Beta share.
 .prior_scale_product_law_integrand_parts <- function(spec){
 
   factor_lpdf <- .prior_simple_lpdf_evaluator(spec$factor, purpose = "natural_integral")
@@ -2752,15 +2753,22 @@
 # t >= T, from the closed-form log density
 # (.prior_scale_product_factor_log_density(); the t family's primitive
 # density is computed on the natural scale and rounded once it is
-# subnormal). T is the largest power of ten from the start of the factor's
-# decreasing tail (.prior_scale_product_factor_tail_start()) up to which its
-# log density is finite at every power of ten: the density decreases there, so
-# it is representable at every smaller argument of the tail as well. On a
-# side that the factor's support bounds, the cap is the bound and nothing is
-# omitted (the density is a structural zero beyond it; log_argument -Inf
-# without support on that side). No cap (log_argument Inf, every node
-# evaluated) for families whose tail is not known to be monotone, and when the
-# log density is not finite at the start of the tail.
+# subnormal). T is the largest power of ten from the first power of ten at or
+# above both the start of the factor's decreasing tail
+# (.prior_scale_product_factor_tail_start()) and the start of its support on
+# that side (a lower truncation bound; minus an upper bound on side -1) up to
+# which its log density is finite at every power of ten: t f_L(side t)
+# decreases there (the truncation only rescales it), so the density is
+# representable at every smaller argument of the tail as well. On a side that
+# the factor's support bounds, the cap is the bound and nothing is omitted
+# (the density is a structural zero beyond it; log_argument -Inf without
+# support on that side). A cap whose supremum has no finite logarithm bounds
+# nothing: its 'log_sup' is Inf, so the values it would omit a part of are
+# refused. No cap (log_argument Inf, every node evaluated, and a value with a
+# node whose argument or log density is not representable is refused) when
+# the factor's family has no known tail start (every family that
+# .prior_density_simple_continuous() admits has one or a bounded support), or
+# when its log density is not finite at the first power of ten of the scan.
 .prior_scale_product_law_factor_cap <- function(prior, lpdf, side){
 
   none <- list(log_argument = Inf, log_sup = -Inf)
@@ -2772,10 +2780,19 @@
     return(list(log_argument = if(bound > 0) log(bound) else -Inf, log_sup = -Inf))
   }
   start <- .prior_scale_product_factor_tail_start(prior, side)
-  if(!is.finite(start) || start < 0){
+  support_start <- if(side > 0) prior$truncation$lower else -prior$truncation$upper
+  if(!is.finite(start) || start < 0 || !is.numeric(support_start) || is.na(support_start)){
     return(none)
   }
-  exponents <- seq(max(0, ceiling(log10(start))), 308)
+  first <- max(start, support_start, .Machine$double.xmin)
+  exponent <- ceiling(log10(first))
+  if(10^exponent < first){
+    exponent <- exponent + 1
+  }
+  if(!is.finite(exponent) || exponent > 308){
+    return(none)
+  }
+  exponents <- seq(exponent, 308)
   arguments <- side * 10^exponents
   log_density <- tryCatch(lpdf(arguments), error = function(e) NULL)
   if(is.null(log_density)){
@@ -2788,25 +2805,27 @@
   if(last < 1L){
     return(none)
   }
-  log_sup <- exponents[last] * log(10) +
-    .prior_scale_product_factor_log_density(prior, arguments[last])
-  if(is.na(log_sup) || log_sup == Inf){
-    return(none)
+  log_argument <- exponents[last] * log(10)
+  log_sup <- log_argument + .prior_scale_product_factor_log_density(prior, arguments[last])
+  if(!is.finite(log_sup)){
+    return(list(log_argument = log_argument, log_sup = Inf))
   }
-  list(log_argument = exponents[last] * log(10), log_sup = log_sup)
+  list(log_argument = log_argument, log_sup = log_sup)
 }
 
 # The log density of a primitive factor at one argument from its closed form
 # on the log scale (the t family; the families whose primitive log density is
-# computed on the log scale use it), with the truncation's log normalizer.
+# computed on the log scale use it), with the truncation's log normalizer. The
+# t kernel log(1 + z^2 / nu) is the softplus of l = 2 log|z| - log(nu), so
+# that z^2 / nu does not overflow (df = 1e-230 at z = 1e93).
 .prior_scale_product_factor_log_density <- function(prior, x){
 
   parameters <- prior$parameters
   log_density <- if(identical(prior$distribution, "t")){
     nu <- parameters$df
-    z <- (x - parameters$location) / parameters$scale
-    log_kernel <- if(abs(z) < 1e100) log1p(z^2 / nu) else 2 * log(abs(z)) - log(nu) + log1p(nu / z^2)
-    lgamma((nu + 1) / 2) - lgamma(nu / 2) - log(nu * pi) / 2 - log(parameters$scale) -
+    l <- 2 * (log(abs(x - parameters$location)) - log(parameters$scale)) - log(nu)
+    log_kernel <- if(l > 0) l + log1p(exp(-l)) else log1p(exp(l))
+    lgamma((nu + 1) / 2) - lgamma(nu / 2) - (log(nu) + log(pi)) / 2 - log(parameters$scale) -
       (nu + 1) / 2 * log_kernel
   }else{
     .prior_simple_base_d(prior, x, log = TRUE)
@@ -2822,11 +2841,31 @@
 # s + |mu| / nu otherwise (where the derivative 1 / t - (nu + 1) (t - mu) /
 # (nu s^2 + (t - mu)^2) is negative from there on); laplace max(mu, s); gamma
 # shape / rate; lognormal exp(meanlog); inverse gamma scale / shape;
-# exponential 1 / rate.
+# exponential 1 / rate. For the moment and inverse-moment families
+# (R/distributions-nonlocal.R) with order n, tau and (inverse moment) df nu,
+# d = t - mu is the distance from mu = side * location and f(x) =
+# r^a exp(-r) / (Gamma(a) d) (times n for the inverse moment), with r = d^2 /
+# (2 tau), a = n + 1/2 (moment) and r = (tau / d^2)^n, a = nu / (2 n)
+# (inverse moment). The derivative of log(t f(side t)) is
+#   moment:          1 / t + 2 n / d - d / tau,
+#   inverse moment:  1 / t - (nu + 1) / d + 2 n tau^n d^(-2 n - 1).
+# With mu >= 0 (1 / t <= 1 / d) it is at most (2 n + 1) / d - d / tau, negative
+# for d > sqrt((2 n + 1) tau), and (-nu + 2 n tau^n d^(-2 n)) / d, negative for
+# d > (2 n tau^n / nu)^(1 / (2 n)): the starts mu plus these. With mu < 0 (d > t)
+# the moment derivative is at most ((2 n + 1) - t^2 / tau) / t: the start
+# sqrt((2 n + 1) tau); for the inverse moment, t >= 2 |mu| / nu bounds
+# 1 / t - (nu + 1) / d by -nu / ((2 + nu) t), so the derivative is at most
+# (-nu / (2 + nu) + 2 n tau^n t^(-2 n)) / t: the start max(2 |mu| / nu,
+# (2 n tau^n (2 + nu) / nu)^(1 / (2 n))).
 .prior_scale_product_factor_tail_start <- function(prior, side){
 
   parameters <- prior$parameters
   positive_only <- function(value) if(side > 0) value else NA_real_
+  # (c tau^n / nu)^(1 / (2 n)) from logarithms (tau^n may overflow)
+  invmoment_root <- function(log_c){
+    n <- parameters$order
+    exp((log_c + log(2 * n) + n * log(parameters$tau) - log(parameters$df)) / (2 * n))
+  }
   out <- switch(
     prior$distribution,
     "normal"    = {
@@ -2842,6 +2881,18 @@
     "lognormal" = positive_only(exp(parameters$meanlog)),
     "invgamma"  = positive_only(parameters$scale / parameters$shape),
     "exp"       = positive_only(1 / parameters$rate),
+    "moment"    = {
+      mu <- side * parameters$location
+      max(mu, 0) + exp((log(2 * parameters$order + 1) + log(parameters$tau)) / 2)
+    },
+    "invmoment" = {
+      mu <- side * parameters$location
+      if(mu >= 0){
+        mu + invmoment_root(0)
+      }else{
+        max(-2 * mu / parameters$df, invmoment_root(log(2 + parameters$df)))
+      }
+    },
     NA_real_
   )
   if(!is.numeric(out) || length(out) != 1L) NA_real_ else unname(out)
@@ -3867,7 +3918,8 @@
 # total as kernel_error * value before the acceptance criterion; a positive
 # 'omitted_error' bounds a part of the integral that the integrand leaves out
 # (the far tail of a scale product over the Beta-product law) and is added
-# to the error of the total as it is.
+# to the error of the total as it is (a total refused for it keeps no display
+# estimate).
 .prior_conditional_normal_quadrature <- function(integrand, points, n_grid,
                                                  zero_message,
                                                  exact_piece = NULL,
@@ -3956,9 +4008,14 @@
   relative_error <- integral$abs.error / abs(integral$value)
   accepted <- accept(integral)
   # a total that only misses the relative criterion is kept as a display
-  # estimate (plotted curves); it is never an ordinate or a probability
+  # estimate (plotted curves); it is never an ordinate or a probability. A
+  # total refused for its omitted part (whose omitted part alone exceeds the
+  # criterion, or without which it would be accepted) has none: the integral
+  # leaves that part out, so the estimate is low by up to it
+  omission_refused <- omitted_error > 0 &&
+    (omitted_error > bound || integral$abs.error - omitted_error <= bound)
   estimate <- if(!accepted && identical(integral$message, "OK") &&
-                 is.finite(integral$value) && integral$value > 0){
+                 is.finite(integral$value) && integral$value > 0 && !omission_refused){
     integral$value
   }
   if(!isTRUE(accepted)){

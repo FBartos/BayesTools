@@ -1719,15 +1719,14 @@
     if(!isTRUE(plan$batch)){
       tolerance$relative <- .prior_linear_density_refinement_tolerance()$relative
     }
+    # the omitted far tail of a scale product over the Beta-product law
+    # enters the batched values' error estimates; a value it refuses takes
+    # its ordinate, which adds it to its error as well (and, when refused
+    # for it, keeps no display estimate)
     batched <- .prior_density_quadrature_batch(
-      plan$integrand, plan$breakpoints, tolerance
+      plan$integrand, plan$breakpoints, tolerance,
+      omitted = if(is.function(plan$omitted)) exp(plan$omitted())
     )
-    if(is.function(plan$omitted)){
-      # a value whose omitted part could exceed its tolerance takes its
-      # ordinate, which adds that part to its error
-      omitted <- plan$omitted()
-      batched[!is.na(batched) & omitted > log(tolerance$relative) + log(batched)] <- NA_real_
-    }
     out[!zero & !plan$special] <- batched
   }
   ordinate <- which(!zero & (plan$special | is.na(out)))
@@ -1736,9 +1735,10 @@
     height <- .prior_density_ordinate_height_value(result)
     if(is.na(height) && is.null(result$provenance$inverse_moment)){
       # display only: a quadrature that converged but misses the relative
-      # acceptance criterion of ordinates (a far-tail density) is drawn; the
-      # quadrature of an offset ordinate is its inverse moment E[1 / |s|],
-      # not the density, so such an offset is not drawn
+      # acceptance criterion of ordinates (a far-tail density) is drawn,
+      # unless it was refused for a part its integrand omits (it then has no
+      # estimate); the quadrature of an offset ordinate is its inverse moment
+      # E[1 / |s|], not the density, so such an offset is not drawn
       estimate <- result$provenance$integration$estimate
       if(is.numeric(estimate) && length(estimate) == 1L && is.finite(estimate)){
         height <- estimate

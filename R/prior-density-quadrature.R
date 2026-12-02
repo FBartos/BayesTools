@@ -333,19 +333,24 @@
 # infinite ends allowed) of integrand(nodes, index) (or its split form, see
 # .prior_density_quadrature_evaluate()) for each value j, refined
 # in one batched loop. Returns the integrals, NA where the acceptance
-# criterion is not met (including zero and non-finite integrals). A numerical
-# condition (e.g. a piece without a representable node transport) discards
-# only the values it concerns: a failing batch is halved until the failing
-# values are isolated, and those are NA.
+# criterion is not met (including zero and non-finite integrals). An optional
+# 'omitted' (per value, nonnegative) bounds a part of the value's integral that
+# the integrand leaves out: it is added to the value's error estimate before
+# the criterion, and a value whose omitted part alone reaches its criterion is
+# not refined further (NA). A numerical condition (e.g. a piece without a
+# representable node transport) discards only the values it concerns: a
+# failing batch is halved until the failing values are isolated, and those
+# are NA.
 .prior_density_quadrature_batch <- function(integrand, breakpoints,
-                                            tolerance = .prior_density_quadrature_tolerance()){
+                                            tolerance = .prior_density_quadrature_tolerance(),
+                                            omitted = NULL){
 
   n_values <- length(breakpoints)
   attempt <- function(selected){
     kept <- rep(list(numeric()), n_values)
     kept[selected] <- breakpoints[selected]
     tryCatch(
-      .prior_density_quadrature_batch_values(integrand, kept, tolerance)[selected],
+      .prior_density_quadrature_batch_values(integrand, kept, tolerance, omitted)[selected],
       BayesTools_numerical_condition = function(condition){
         if(length(selected) == 1L){
           return(NA_real_)
@@ -362,12 +367,15 @@
   out
 }
 
-.prior_density_quadrature_batch_values <- function(integrand, breakpoints, tolerance){
+.prior_density_quadrature_batch_values <- function(integrand, breakpoints, tolerance, omitted = NULL){
 
   n_values <- length(breakpoints)
   out <- rep(NA_real_, n_values)
   if(n_values == 0L){
     return(out)
+  }
+  if(is.null(omitted)){
+    omitted <- rep(0, n_values)
   }
   rules <- .prior_density_quadrature_rules()
 
@@ -426,9 +434,11 @@
     total_error <- per_value(error, sum)
     bound <- tolerance$relative * abs(total)
     accepted <- active & is.finite(total) & total > 0 & is.finite(total_error) &
-      total_error <= bound
+      total_error + omitted <= bound
     out[accepted] <- total[accepted]
     active <- active & !accepted
+    # refinement cannot reduce an omitted part that alone reaches the criterion
+    active[which(active & omitted > 0 & omitted >= bound)] <- FALSE
     # a value whose refinement has produced too many intervals ends (NA)
     active[tabulate(index, nbins = n_values) > tolerance$max_intervals] <- FALSE
     if(!any(active) || round > tolerance$max_rounds){

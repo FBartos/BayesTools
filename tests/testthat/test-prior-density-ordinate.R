@@ -2800,9 +2800,8 @@ test_that("far tails of scale products over two Beta shares match the reduced on
   # the factor caps: the largest power of ten with a finite log density on the
   # decreasing tail (t f(t) decreases beyond the scale for the half-Cauchy),
   # with the supremum from the closed form (2 / (pi t) up to relative 1e-322:
-  # the primitive density, subnormal there, is rounded to -741.955), the
-  # support bound of a bounded factor, none for a family without a known
-  # monotone tail
+  # the primitive density, subnormal there, is rounded to -741.955), and the
+  # support bound of a bounded factor
   halfcauchy <- factors$halfcauchy$prior
   cap <- .prior_scale_product_law_factor_cap(halfcauchy, .prior_simple_lpdf_evaluator(halfcauchy, "natural_integral"), 1)
   expect_identical(cap$log_argument, 161 * log(10))
@@ -2814,6 +2813,200 @@ test_that("far tails of scale products over two Beta shares match the reduced on
   expect_identical(.prior_scale_product_law_factor_cap(halfcauchy, NULL, -1), list(log_argument = -Inf, log_sup = -Inf))
   expect_identical(.prior_scale_product_factor_tail_start(prior("normal", list(0, 2), list(0, Inf)), 1), 2)
   expect_identical(.prior_scale_product_factor_tail_start(prior("gamma", list(2, 4)), -1), NA_real_)
+})
+
+test_that("every admitted scale prior bounds the far tail of a two-share product", {
+
+  # Beta(1, 1) x Beta(2, 1) is Beta(1, 2), so the two-share route must meet the
+  # one-share route of the reduced law. A lower truncation put the first power
+  # of ten of the cap's scan outside the support, and the moment and
+  # inverse-moment families had no tail start: without a cap every node was
+  # evaluated, the deep nodes of the infinite piece of u refused every value,
+  # and the display density stopped after 100-200 s. Every family that
+  # .prior_density_simple_continuous() admits (regularized terms are not
+  # admitted) has a cap now, from the first power of ten at or above both the
+  # tail start and the truncation, or its bounded support. The display
+  # densities resolve all their values; the time bound is generous (the
+  # slowest, the bounded and the truncated factors, take up to about 11 s at
+  # this budget: the jump of the factor at its bound leaves most values to
+  # their ordinates, as on a1122b7a).
+  k <- 2
+  families <- list(
+    normal    = function(lower) prior("normal", list(0, 1), list(lower, Inf)),
+    t3        = function(lower) prior("t", list(0, 1, 3), list(lower, Inf)),
+    cauchy    = function(lower) prior("cauchy", list(0, 1), list(lower, Inf)),
+    laplace   = function(lower) prior("laplace", list(0, 1), list(lower, Inf)),
+    gamma     = function(lower) prior("gamma", list(2, 2), list(lower, Inf)),
+    lognormal = function(lower) prior("lognormal", list(0, 1), list(lower, Inf)),
+    invgamma  = function(lower) prior("invgamma", list(1, 1), list(lower, Inf)),
+    exp       = function(lower) prior("exp", list(1), list(lower, Inf)),
+    beta      = function(lower) prior("beta", list(2, 2), list(lower, 1)),
+    uniform   = function(lower) prior("uniform", list(0, 2), list(lower, 2)),
+    moment    = function(lower) prior("moment", list(mode = 1), list(lower, Inf)),
+    invmoment = function(lower) prior("invmoment", list(mode = 1, df = 1), list(lower, Inf))
+  )
+  truncations <- c(normal = 2, t3 = 2, cauchy = 2, laplace = 2, gamma = 1.5, lognormal = 2, invgamma = 2,
+                   exp = 2, beta = .2, uniform = .5, moment = 2, invmoment = 2)
+  route <- function(factor, multiplier){
+    .prior_density_route_allocation_product(list(source_prior = factor, n_grid = 1024L, multipliers = list(multiplier)))
+  }
+  for(name in names(families)){
+    for(lower in c(0, truncations[[name]])){
+      factor <- families[[name]](lower)
+      info <- paste(name, lower)
+      expect_true(.prior_density_simple_continuous(factor), label = info)
+      cap <- .prior_scale_product_law_factor_cap(factor, .prior_simple_lpdf_evaluator(factor, "natural_integral"), 1)
+      expect_true(is.finite(cap$log_argument), label = info)
+      expect_false(is.na(cap$log_sup) || cap$log_sup == Inf, label = info)
+      two <- route(factor, .prior_allocation_share_product(c(1, 2), c(1, 1), k, 1))
+      one <- route(factor, .prior_allocation_share(1, 2, k, 1))
+      for(y in c(.3, 1, 3, 10, 30)){
+        reference <- .prior_density_route_ordinate(one, y)
+        result <- .prior_density_route_ordinate(two, y)
+        expect_true(result$exact, label = paste(info, y))
+        expect_identical(result$behavior, reference$behavior, info = paste(info, y))
+        if(is.finite(reference$log_density)){
+          expect_lt(abs(result$log_density - reference$log_density), 1e-6, label = paste(info, y))
+        }else{
+          expect_identical(result$log_density, reference$log_density, info = paste(info, y))
+        }
+      }
+      elapsed <- system.time(
+        density <- .prior_allocation_product_density(
+          factor, list(.prior_allocation_share_product(c(1, 2), c(1, 1), k, 1)), n_grid = 64L)
+      )[["elapsed"]]
+      expect_lt(elapsed, 60, label = info)
+      expect_length(density$density$x, 64L)
+      expect_true(all(is.finite(density$density$y)), label = info)
+    }
+  }
+
+  # the tail starts of the moment and inverse-moment families (d the distance
+  # from the location mu on the side): log(t f(t)) decreases beyond them on
+  # both sides, also for a location of either sign, and at location 0 they are
+  # the maximizers of t f(t), sqrt((2 n + 1) tau) and (2 n tau^n / nu)^(1 / (2 n))
+  nonlocal <- list(
+    prior("moment", list(location = 0, tau = 2, order = 2)),
+    prior("moment", list(location = 1.5, tau = .3, order = 1)),
+    prior("moment", list(location = -2, tau = 4, order = 3)),
+    prior("invmoment", list(location = 0, tau = 2, order = 2, df = 3)),
+    prior("invmoment", list(location = 1.5, tau = .3, order = 1, df = .5)),
+    prior("invmoment", list(location = -2, tau = 4, order = 3, df = 8))
+  )
+  for(p in nonlocal){
+    for(side in c(1, -1)){
+      start <- .prior_scale_product_factor_tail_start(p, side)
+      t <- start * exp(seq(0, log(1e4), length.out = 2000))
+      expect_lte(max(diff(log(t) + .prior_simple_base_d(p, side * t, log = TRUE))), 0)
+    }
+  }
+  argmax <- function(p) stats::optimize(function(t) log(t) + .prior_simple_base_d(p, t, log = TRUE),
+                                        c(.01, 20), maximum = TRUE, tol = 1e-10)$maximum
+  expect_equal(.prior_scale_product_factor_tail_start(nonlocal[[1L]], 1), sqrt(10), tolerance = 1e-14)
+  expect_lt(abs(argmax(nonlocal[[1L]]) - sqrt(10)), 1e-6)
+  expect_equal(.prior_scale_product_factor_tail_start(nonlocal[[4L]], 1), (16 / 3)^(1 / 4), tolerance = 1e-14)
+  expect_lt(abs(argmax(nonlocal[[4L]]) - (16 / 3)^(1 / 4)), 1e-6)
+})
+
+test_that("the Student-t cap bounds its omitted part in logarithms or refuses the value", {
+
+  # With df = 1e-230 the closed form of the t log density overflowed in
+  # z^2 / nu at the cap 1e93: the supremum was -Inf, the cap still dropped the
+  # deep nodes and their part counted as zero, a 10.6% density error with
+  # exact = TRUE at SD 1e10 for Beta(0.01, 1) shares. log(1 + z^2 / nu) is now
+  # a softplus in logarithms, so the bound is finite and refuses such values.
+  # Reference: f(y) = c y^-(df + 1) E[M^df] with M = sqrt(S_1 S_2) and the exact
+  # Beta moments, relative approximation error below df / (2 y^2).
+  df <- 1e-230
+  scale <- prior("t", list(0, 1, df), list(0, Inf))
+  log_c <- log(2) + lgamma((df + 1) / 2) - lgamma(df / 2) - log(pi) / 2 + df * log(df) / 2
+  cap <- .prior_scale_product_law_factor_cap(scale, .prior_simple_lpdf_evaluator(scale, "natural_integral"), 1)
+  log_t <- cap$log_argument
+  closed <- log(2) + lgamma((df + 1) / 2) - lgamma(df / 2) - (log(df) + log(pi)) / 2 - (df + 1) / 2 * (2 * log_t - log(df))
+  expect_true(is.finite(cap$log_sup))
+  expect_lt(abs(cap$log_sup - (log_t + closed)), 1e-10)
+  accepted <- 0L
+  for(a in c(.005, .01, .02, .05)){
+    route <- .prior_allocation_leaf_route(list(prior = scale), .prior_allocation_share_product(c(a, a), c(1, 1), 1, 1),
+                                          4096L, NULL)
+    for(y in c(.1, 1, 1e10)){
+      info <- paste(a, y)
+      reference <- log_c - (df + 1) * log(y) - 2 * log1p(df / (2 * a))
+      result <- .prior_density_route_ordinate(route, y)
+      if(isTRUE(result$exact)){
+        accepted <- accepted + 1L
+        expect_lt(abs(result$log_density - reference), 1e-4, label = info)
+      }else{
+        expect_true(is.na(result$log_density), label = info)
+      }
+    }
+  }
+  # the Beta(0.05, 1) shares omit about 1e-7 of the density and are returned
+  expect_gte(accepted, 3L)
+})
+
+test_that("a value refused for its omitted far tail is not drawn", {
+
+  # The omitted part enters the error of batched display values together with
+  # their quadrature error, and an ordinate refused for it keeps no display
+  # estimate: with a cap forced to T = 10 on a half-Cauchy scale, the value at
+  # SD 2 (omitted bound 0.024 against a budget of 6e-6) was drawn from its
+  # truncated integral, 5% low. Reference: -log(S_1 S_2) ~ Gamma(2, 1) for two
+  # uniform shares, f(x) = int w e^(-w / 2) f_T(x e^(w / 2)) dw.
+  cap <- .prior_scale_product_law_factor_cap
+  testthat::local_mocked_bindings(
+    .prior_scale_product_law_factor_cap = function(prior, lpdf, side){
+      if(side < 0) return(cap(prior, lpdf, side))
+      list(log_argument = log(10), log_sup = log(10 * 2 * stats::dcauchy(10)))
+    },
+    .package = "BayesTools"
+  )
+  scale <- prior("cauchy", list(0, 1), list(0, Inf))
+  route <- .prior_allocation_leaf_route(list(prior = scale), .prior_allocation_share_product(c(1, 1), c(1, 1), 1, 1),
+                                        1024L, NULL)
+  reference <- function(x) stats::integrate(function(w) w * exp(-w / 2) * 2 * stats::dcauchy(x * exp(w / 2)),
+                                             0, Inf, rel.tol = 1e-12)$value
+  refused <- .prior_density_route_ordinate(route, 2)
+  expect_false(refused$exact)
+  expect_gt(refused$provenance$integration$omitted_error, refused$provenance$integration$error_bound)
+  expect_null(refused$provenance$integration$estimate)
+  x <- c(1e-4, 2)
+  drawn <- .prior_density_route_density(route, x)
+  expect_true(is.na(drawn[2L]))
+  expect_lt(abs(drawn[1L] / reference(x[1L]) - 1), 1e-4)
+
+  # the criterion: the omitted part and the quadrature error together; a
+  # total whose omitted part alone exceeds it keeps no estimate, one refused
+  # for its quadrature error alone keeps it
+  normal <- function(nodes, index) stats::dnorm(nodes)
+  batched <- .prior_density_quadrature_batch(normal, rep(list(c(-Inf, 0, Inf)), 3L), omitted = c(0, 5e-9, 1e-6))
+  expect_lt(max(abs(batched[1:2] - 1)), 1e-8)
+  expect_true(is.na(batched[3L]))
+  omitted <- .prior_conditional_normal_quadrature(stats::dnorm, c(-Inf, 0, Inf), 1024L,
+                                                   zero_message = "zero", omitted_error = 1e-3)
+  expect_true(is.na(omitted$value))
+  expect_null(omitted$integration$estimate)
+  # a piece of value 1e-3 (budget 1e-7) with a quadrature error of 1e-6 or 5e-8
+  piece_error <- 1e-6
+  testthat::local_mocked_bindings(
+    .prior_conditional_normal_piece = function(integrand, lower, upper, n_grid, relative, absolute, log_integrand = NULL){
+      list(value = 1e-3, abs.error = piece_error, message = "OK", evaluations = 21L)
+    },
+    .package = "BayesTools"
+  )
+  total <- function(omitted_error){
+    .prior_conditional_normal_quadrature(function(x) rep(1e-3, length(x)), c(0, 1), 64L,
+                                         zero_message = "zero", omitted_error = omitted_error)
+  }
+  # refused for the quadrature error alone (omitted 1e-9): drawn
+  expect_identical(total(1e-9)$integration$estimate, 1e-3)
+  # the omitted part alone exceeds the budget: not drawn
+  expect_null(total(2e-7)$integration$estimate)
+  # each within the budget, together beyond it: refused for the omitted part
+  piece_error <- 5e-8
+  expect_true(is.na(total(6e-8)$value))
+  expect_null(total(6e-8)$integration$estimate)
+  expect_equal(total(1e-8)$value, 1e-3)
 })
 
 test_that("exact reductions collapse products of Beta shares", {

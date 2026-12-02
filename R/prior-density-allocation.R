@@ -422,9 +422,13 @@
       y[1L] <- .prior_density_route_density(route, x[1L])
     }
     finite <- is.finite(y)
-    if(sum(finite) < size / 2){
+    product_kernel <- any(vapply(multipliers, function(multiplier){
+      identical(multiplier$type, "share_product")
+    }, logical(1)))
+    if(product_kernel && sum(finite) < size / 2){
       # a curve of a few knots (e.g. per-value ordinates whose quadratures
       # exceed a small evaluation budget) is not a display of the density
+      # (laws of two shares; one-share displays keep their earlier result)
       stop(paste0(
         "The allocation product prior density is unavailable: it was resolved at only ", sum(finite),
         " of its ", size, " display values with the evaluation budget n_grid = ", n_grid,
