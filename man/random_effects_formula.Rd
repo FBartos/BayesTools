@@ -35,6 +35,13 @@ entry retains its name. Unnamed
 random-effect terms inside a list entry are auto-named from the component
 label. Explicit \verb{name =} arguments define the final random-effect block name
 and are the names targeted by \code{prior_random()} block overrides.
+Several unnamed terms on one grouping factor in a formula (or in a list
+entry) are named after the factor as \pkg{lme4} names them, with \verb{_} for
+its \code{.}: \code{g}, \code{g_1}, \code{g_2}, ... in formula order (prefixed by the
+component label in lists, \code{a_g}, \code{a_g_1}); see \code{\link[=JAGS_formula]{JAGS_formula()}}. Such
+terms must be named when \code{group_covariance} or the \code{prior_random()} of the
+model addresses a block by name, and an automatic name that equals another
+block name is refused (class \code{BayesTools_random_effect_block_names}).
 The fitted \code{\link[=parameter_map]{parameter_map()}} links concrete \code{\link[=parameter_coordinates]{parameter_coordinates()}} to
 public quantities declared by \code{\link[=parameter_catalog]{parameter_catalog()}}. Their canonical form is
 \verb{(formula) owner: quantity(arguments)}, with \verb{owner: } omitted for exactly one
