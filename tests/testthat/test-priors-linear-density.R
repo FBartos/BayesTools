@@ -3693,6 +3693,46 @@ test_that("a positive point scale times two shares evaluates the product kernel 
                list(behavior = "regular", log_density = stats::dbeta(1, .5, 1, log = TRUE), exact = TRUE), tolerance = 1e-14)
 })
 
+test_that("display densities of two-share laws singular at a product of one are batched", {
+
+  # b_1 + b_2 < 1 makes the density of u = log(S_1 S_2) behave as
+  # (-u)^(b_1 + b_2 - 1) at u = 0, where the map is sqrt(k) > 0; the coordinate
+  # v = -(-u)^(b_1 + b_2) on [-1, 0] removes it, so the display values are
+  # batched (accepted at a relative error of 1e-8) instead of one ordinate
+  # each (about 60 s for the Dirichlet(0.3, 0.3) x Dirichlet(0.3, 0.3) grid, 73 s
+  # for the second law, and one usable knot with n_grid = 32). They meet the
+  # per-value ordinates within 1e-6 relative (measured 2e-12); the time bound
+  # is generous (about a second each).
+  halfnormal <- prior("normal", list(0, 1), list(0, Inf))
+  cases <- list(
+    list(source = prior("gamma", list(2, 2)), multiplier = .prior_allocation_share_product(c(.3, .3), c(.3, .3), 2, 1)),
+    list(source = halfnormal, multiplier = .prior_allocation_share_product(c(.6, 1.1), c(.25, .25), 1, 1)),
+    list(source = halfnormal, multiplier = .prior_allocation_share_product(c(.6, 1.1), c(.05, .05), 1, 1))
+  )
+  for(case in cases){
+    for(square in c(FALSE, TRUE)){
+      info <- paste(c(case$multiplier$alpha, case$multiplier$beta, square), collapse = " ")
+      elapsed <- system.time(
+        density <- .prior_allocation_product_density(case$source, list(case$multiplier), square = square)
+      )[["elapsed"]]
+      expect_lt(elapsed, 20, label = info)
+      route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
+      x <- density$density$x[unique(round(seq(2, length(density$density$x), length.out = 12)))]
+      ordinates <- vapply(x, function(value) exp(.prior_density_route_ordinate(route, value)$log_density), numeric(1))
+      expect_lt(max(abs(.prior_density_route_density(route, x) / ordinates - 1)), 1e-6, label = info)
+      small <- .prior_allocation_product_density(case$source, list(case$multiplier), n_grid = 32L, square = square)
+      expect_gte(length(small$density$x), 30, label = info)
+    }
+  }
+  # a budget that leaves too few usable display values is reported (a
+  # strongly singular one-share leaf takes per-value ordinates, whose rules
+  # need more than 16 evaluations)
+  expect_error(
+    .prior_allocation_product_density(halfnormal, list(.prior_allocation_share(.05, .05, 1, 1)), n_grid = 16L),
+    "resolved at only 0 of its 16 display values with the evaluation budget n_grid = 16", fixed = TRUE
+  )
+})
+
 test_that("allocation multipliers are validated", {
 
   leaf <- prior("point", list(1))

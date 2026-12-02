@@ -28,9 +28,10 @@
 # node at the limits of a rule carries mass; other values are integrated by
 # stats::integrate() over the logistic share of the distance
 # (.bt_R2_density_integrate()), and a value that also fails there stops with a
-# numerical condition. The accepted step difference bounds the error of the
-# coarser step, so it bounds the error of the returned value; the
-# scale-product quadratures add it to their error estimates. The R2 kernel of
+# numerical condition. The accepted step difference is an error estimate, not
+# a bound (comparisons with high-precision references found errors of at most
+# 3.8e-9 where it accepted 1e-6); the scale-product quadratures add it to
+# their error estimates. The R2 kernel of
 # the same integral (.bt_R2_density_log_h()) is not used: its pieces keep the
 # decay exp(-(a_2 - a_1) y) inside one long piece, where its step check fails
 # for distances beyond about 50 (a difference of 6e-5 for Beta(1.5, 2.5) x
@@ -68,9 +69,14 @@
 # Beta(a, b + c). 'shares' are lists with 'alpha', 'beta' and 'scale' (the
 # shares sqrt(scale * S)); the scales of a reduced pair multiply. Pairs are
 # reduced until none matches (the result does not depend on the order of the
-# shares for chains of matching pairs).
+# shares for chains of matching pairs). a + b matches a shape within four
+# machine epsilons relative (0.1 + 0.2 is not 0.3 in floating point; the
+# Dirichlet shapes of a chain are sums of declared concentrations).
 .prior_beta_product_reduce <- function(shares){
 
+  matches <- function(alpha, sum){
+    abs(alpha - sum) <= 4 * .Machine$double.eps * max(abs(alpha), abs(sum))
+  }
   repeat{
     n <- length(shares)
     if(n < 2L){
@@ -79,7 +85,7 @@
     pair <- NULL
     for(i in seq_len(n)){
       for(j in seq_len(n)){
-        if(i != j && shares[[j]]$alpha == shares[[i]]$alpha + shares[[i]]$beta){
+        if(i != j && matches(shares[[j]]$alpha, shares[[i]]$alpha + shares[[i]]$beta)){
           pair <- c(i, j)
           break
         }
@@ -98,8 +104,8 @@
   }
 }
 
-# Accepted error of the log density h (the step-halving difference of the
-# double-exponential quadrature, and the relative tolerance of its
+# Accepted error estimate of the log density h (the step-halving difference of
+# the double-exponential quadrature, and the relative tolerance of its
 # stats::integrate() fallback, far below it).
 .prior_beta_product_kernel_error <- function(){
 
@@ -325,6 +331,36 @@
   sum(law$beta) < .prior_density_quadrature_strong_exponent()
 }
 
+# The coordinate v of an integral over u in (-Inf, 0) whose integrand behaves
+# as (-u)^(B - 1) at u = 0 (h of a law with B = b_1 + b_2 < 1, times a factor
+# that is smooth there, the map being sqrt(k) > 0): v = u below -1 and
+# v = -(-u)^B on [-1, 0], continuous and increasing, so that the integrand
+# times du / dv = (-v)^(1 / B - 1) / B is finite and positive at v = 0 and the
+# far tail keeps its coordinate. 'points' maps break points (adding -1, where
+# the Jacobian has a kink), 'from' maps nodes back to u and 'log_jacobian'
+# is log(du / dv).
+.prior_beta_product_end_map <- function(power){
+
+  near <- function(x) x > -1
+  list(
+    points = function(u){
+      v <- u
+      v[near(u)] <- -(-u[near(u)])^power
+      sort(unique(c(v, if(min(u) < -1 && max(u) > -1) -1)))
+    },
+    from = function(v){
+      u <- v
+      u[near(v)] <- -(-v[near(v)])^(1 / power)
+      u
+    },
+    log_jacobian = function(v){
+      out <- numeric(length(v))
+      out[near(v)] <- (1 / power - 1) * log(-v[near(v)]) - log(power)
+      out
+    }
+  )
+}
+
 # The behavior of f_P at 0: the exponent a_min, the multiplicity m of a_min
 # (m = 2: a log(1 / p) factor) and log C of f_P(p) ~ C p^(a_min - 1)
 # log(1 / p)^(m - 1).
@@ -367,14 +403,35 @@
   )
 }
 
-# log E[T^(-s)] of an untruncated gamma scale prior (shape > s); NA otherwise.
+# log E[T^(-s)] of a scale prior T: closed forms for the untruncated gamma
+# (s log(rate) + lgamma(shape - s) - lgamma(shape), shape > s), lognormal
+# (-s meanlog + s^2 sdlog^2 / 2) and inverse-gamma (1 / T ~ Gamma(shape,
+# rate = scale): lgamma(shape + s) - lgamma(shape) - s log(scale)) families;
+# for a prior whose support starts above 0 (E[T^(-s)] finite for every s) the
+# quadrature of f(t) t^(-s) of .prior_density_inverse_moment() (NA when it is
+# rejected); NA otherwise.
 .prior_beta_product_factor_log_inverse_moment <- function(prior, s){
 
-  if(!identical(prior$distribution, "gamma") || !isTRUE(prior$truncation$lower == 0) ||
-     !isTRUE(prior$truncation$upper == Inf) || prior$parameters$shape <= s){
-    return(NA_real_)
+  parameters <- prior$parameters
+  lower <- prior$truncation$lower
+  untruncated <- isTRUE(lower == 0) && isTRUE(prior$truncation$upper == Inf)
+  if(untruncated && identical(prior$distribution, "gamma")){
+    if(parameters$shape <= s){
+      return(NA_real_)
+    }
+    return(s * log(parameters$rate) + lgamma(parameters$shape - s) - lgamma(parameters$shape))
   }
-  s * log(prior$parameters$rate) + lgamma(prior$parameters$shape - s) - lgamma(prior$parameters$shape)
+  if(untruncated && identical(prior$distribution, "lognormal")){
+    return(-s * parameters$meanlog + s^2 * parameters$sdlog^2 / 2)
+  }
+  if(untruncated && identical(prior$distribution, "invgamma")){
+    return(lgamma(parameters$shape + s) - lgamma(parameters$shape) - s * log(parameters$scale))
+  }
+  if(is.numeric(lower) && length(lower) == 1L && isTRUE(lower > 0)){
+    moment <- .prior_density_inverse_moment(prior, .prior_linear_density_default_grid(), power = s)
+    return(if(isTRUE(is.finite(moment$log_value))) moment$log_value else NA_real_)
+  }
+  NA_real_
 }
 
 # The power of the density of X = scale * T * sqrt(k P) at 0 (T the scale
@@ -384,8 +441,9 @@
 # the multiplicity of r among (d, 2 a_min with multiplicity m) (the poles of
 # the Mellin transforms add). With j = 1, C = c_T E[M^(-d)] when d = r (c_T the
 # coefficient of the scale prior) and c_M E[T^(-r)] when 2 a_min = r (c_M =
-# 2 C_P k^(-a_min), C_P of .prior_beta_product_zero(); E[T^(-r)] is closed
-# form for an untruncated gamma prior and NA otherwise), times scale^(-r).
+# 2 C_P k^(-a_min), C_P of .prior_beta_product_zero(); E[T^(-r)] of
+# .prior_beta_product_factor_log_inverse_moment(), NA where it has no value),
+# times scale^(-r).
 # NULL when the exponent of the scale prior is not known. The square of an SD
 # reads it (.prior_density_ordinate_exp_lin_boundary()).
 .prior_beta_product_scale_zero <- function(factor, law, k, scale = 1){

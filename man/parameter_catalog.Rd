@@ -335,7 +335,10 @@ stops) or when an owning prior has parameters given as \code{expression()}s
 density). The density records
 the source prior and transform it was built from, so its heights and region
 probabilities are evaluated on that prior's structural route (bounded-logit
-correlations on the refined numerical grid). Allocated SDs are the scale
+correlations on the refined numerical grid). Its stored grid
+(\code{density$x}, \code{density$y} and \code{density$mass}) is a display representation
+normalized to the continuous mass, not a table of heights: read heights with
+\code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. Allocated SDs are the scale
 prior T times an independent multiplier of the fitted model, whose
 Dirichlet weights w span all components of the allocation: a component
 SD is T sqrt(k w_i) (k the number of components of a mean-variance

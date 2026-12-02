@@ -2828,6 +2828,47 @@ test_that("exact reductions collapse products of Beta shares", {
   # no match: unchanged
   shares <- list(share(1, 1), share(1, 3), share(.5, .25))
   expect_identical(.prior_beta_product_reduce(shares), shares)
+  # a + b matches up to rounding: 0.1 + 0.2 is not 0.3 in floating point
+  expect_equal(.prior_beta_product_reduce(list(share(.1, .2), share(.3, 1))), list(share(.1, 1.2)))
+  expect_equal(.prior_beta_product_reduce(list(share(.3, 1), share(.1, .2))), list(share(.1, 1.2)))
+  shares <- list(share(.1, .2), share(.3 + 1e-14, 1))
+  expect_identical(.prior_beta_product_reduce(shares), shares)
+})
+
+test_that("the variance of a two-share SD at zero has closed inverse moments of more scale priors", {
+
+  # Beta(1, 0.65) x Beta(1.5, 0.65) has sqrt(S_1 S_2) = Q ~ Beta(2, 1.3)
+  # (Legendre duplication), so V = T^2 Q^2 has f_V(0) = E[T^-2] / (2 B(2, 1.3)):
+  # E[T^-2] = e^2 for a lognormal(0, 1), 2 / 0.15^2 for an inverse gamma(1,
+  # 0.15) (1 / T ~ Gamma(1, 0.15)), and 1 / 2 for a Uniform(1, 2) (quadrature
+  # of the bounded-below prior; the review's limits 2.40212620684 and
+  # -0.291020973717). Dirichlet(1.5, 2.5) x Dirichlet(1, 2) margins with k = 2
+  # against the review's high-precision oracle at 1e-24 (lognormal 3.7917594692,
+  # inverse gamma 6.27914661951). Each limit also meets the ordinate at 1e-24.
+  variance_at <- function(scale, alpha, beta, k, value = 0){
+    route <- .prior_density_route_allocation_product(list(
+      source_prior = scale, n_grid = 1024L, multipliers = list(.prior_allocation_share_product(alpha, beta, k, 1)),
+      output_transformation_arguments = list(a = 0, b = 2)))
+    .prior_density_route_ordinate(route, value)
+  }
+  scales <- list(
+    lognormal = list(prior = prior("lognormal", list(0, 1)), log_moment = 2, oracle = 3.7917594692),
+    invgamma  = list(prior = prior("invgamma", list(1, .15)), log_moment = log(2 / .15^2), oracle = 6.27914661951),
+    uniform   = list(prior = prior("uniform", list(1, 2)), log_moment = -log(2))
+  )
+  for(name in names(scales)){
+    scale <- scales[[name]]
+    ordinate <- variance_at(scale$prior, c(1, 1.5), c(.65, .65), 1)
+    expect_identical(ordinate$behavior, "regular", info = name)
+    expect_lt(abs(ordinate$log_density - (scale$log_moment - log(2) - lbeta(2, 1.3))), 1e-10, label = name)
+    expect_lt(abs(ordinate$log_density - variance_at(scale$prior, c(1, 1.5), c(.65, .65), 1, 1e-24)$log_density), 1e-4,
+              label = name)
+    if(!is.null(scale$oracle)){
+      expect_lt(abs(variance_at(scale$prior, c(1.5, 1), c(2.5, 2), 2)$log_density - scale$oracle), 1e-9, label = name)
+    }
+  }
+  expect_equal(-log(2) - log(2) - lbeta(2, 1.3), -0.291020973717, tolerance = 1e-11)
+  expect_equal(2 - log(2) - lbeta(2, 1.3), 2.40212620684, tolerance = 1e-11)
 })
 
 test_that("quadrature ordinates are exact only within a relative error bound", {

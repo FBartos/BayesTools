@@ -639,8 +639,9 @@ the positive convolution of the two log-Beta densities, evaluated by
 double-exponential rules on pieces split at its features (both factors'
 bulk, the transitions at distance 1 from the ends, the exponential decay
 exp(-(a_2 - a_1) y), end layers and the mode) and accepted when the steps h
-and 2 h agree within 1e-6 in log (the step 2 h is the less accurate, so that
-difference bounds the error), otherwise integrated by `stats::integrate()`
+and 2 h agree within 1e-6 in log (an error estimate, not a bound; the
+high-precision reference comparisons found errors of at most 3.8e-9 where it
+accepted), otherwise integrated by `stats::integrate()`
 at 1e-10, and otherwise a numerical condition; never the closed form
 G p^(a_1 - 1) (1 - p)^(b_1 + b_2 - 1) 2F1(a_1 + b_1 - a_2, b_2; b_1 + b_2; 1 - p),
 which cancels near integer a_2 - a_1 (tests only). Its ordinates and region
@@ -656,12 +657,27 @@ x^(r - 1) log(1 / x)^(j - 1) with r = min(d, 2 a_min) for a scale prior with
 f_T(t) ~ t^(d - 1) and j the multiplicity of r (the poles of the Mellin
 transforms add), so the square (the variance) at 0 is zero, finite or
 infinite by r / 2 - 1 and j, with the finite value from c_T E[M^(-d)] or
-c_M E[T^(-r)] (closed form for an untruncated gamma T, `unknown` otherwise).
-Nodes whose factor argument exceeds 1e100 carry nothing (their part is
-bounded by P(T > 1e100)). Batched plotted values of this leaf share one
+c_M E[T^(-r)] (closed forms for an untruncated gamma, lognormal and inverse
+gamma T, the quadrature of t^(-r) f_T(t) for a T bounded away from 0,
+`unknown` otherwise). The infinite piece of u reaches factor arguments
+t = |d| / m(u) beyond the range of the primitive log densities (a t density
+with 3 degrees of freedom is -Inf from about 1e81): nodes beyond the cap T of
+the factor (the largest power of ten up to which its log density is finite on
+its decreasing tail, from the closed-form start of the decrease of t f(t);
+the support bound of a bounded factor) carry nothing, and the omitted part,
+at most T f_T(T) P(U < u_T) / |d| with u_T = 2 log(|d| / T) - log(k) and the
+Chernoff bound P(U < u) <= E[P^(-s)] e^(s u), is added to the error estimate
+(a batched display value it could move takes its ordinate). A family without
+a known monotone tail evaluates every node, and a node whose log density lost
+its range refuses the value. Both routes then return wherever the density is
+in the normal double range (half-Cauchy far tails through 1e153.5, half-t(3)
+through 1e77). Batched plotted values of this leaf share one
 partition of u (the quantiles of U and a grid of at most a quarter of the
 interquartile range of log T, at most 512 points), so the density of U is
-evaluated once per node for all values. Products of three or more shares
+evaluated once per node for all values; with b_1 + b_2 < 1 they are batched
+in the coordinate v = u below -1 and -(-u)^(b_1 + b_2) on [-1, 0], which
+removes the singularity of h at u = 0 (the map is sqrt(k) there). Exact
+reductions match a + b within four machine epsilons. Products of three or more shares
 keep a plotting density (below). The route provenance of a scale product
 retains natural/log inverse moments, availability/reason and an operand
 floating-resolution diagnostic. This diagnostic is not a rigorous
@@ -982,7 +998,10 @@ independent multiplier M of the fitted model (shares w ~ Dirichlet(a) over
 all K components of the allocation, not renormalized over active ones for
 the default `gate_action = "remove"`; see below for `"redistribute"`), and
 its density is the `allocation_product` measure
-(`R/prior-density-allocation.R`): M is a finite mixture of points (0 when a
+(`R/prior-density-allocation.R`; its stored grid of at most 256 values is a
+display representation normalized to the continuous mass, refused when fewer
+than half of its values resolve within the budget `n_grid`; heights come from
+the route): M is a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
 with every component active or a gate-only chain) and mapped shares
 sqrt(k W) (a component SD: W = w_i ~ Beta(a_i, a_- - a_i), k = K for

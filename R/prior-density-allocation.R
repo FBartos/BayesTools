@@ -422,6 +422,15 @@
       y[1L] <- .prior_density_route_density(route, x[1L])
     }
     finite <- is.finite(y)
+    if(sum(finite) < size / 2){
+      # a curve of a few knots (e.g. per-value ordinates whose quadratures
+      # exceed a small evaluation budget) is not a display of the density
+      stop(paste0(
+        "The allocation product prior density is unavailable: it was resolved at only ", sum(finite),
+        " of its ", size, " display values with the evaluation budget n_grid = ", n_grid,
+        ". Increase 'n_grid'."
+      ), call. = FALSE)
+    }
     densities[[1L]] <- list(x = x[finite], y = y[finite], mass = continuous_mass)
   }
   out <- .prior_linear_density_coalesce(

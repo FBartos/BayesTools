@@ -2326,14 +2326,18 @@
 # and beta (alpha > 1) families, otherwise the quadrature of f(s) / |s| over
 # the support, split at zero and the prior's quantiles, with the acceptance
 # criterion of the conditional-normal quadrature (value NA when rejected).
-.prior_density_inverse_moment <- function(prior, n_grid){
+# With 'power' p other than 1, E[|s|^(-p)] by that quadrature only (the
+# variance of a nested SD at zero, R/prior-density-beta-product.R).
+.prior_density_inverse_moment <- function(prior, n_grid, power = 1){
 
   family <- prior$distribution
   parameters <- prior$parameters
   lower <- prior$truncation$lower
   upper <- prior$truncation$upper
   operands <- NULL
-  log_value <- if(identical(family, "gamma") && lower == 0 && upper == Inf && parameters$shape > 1){
+  log_value <- if(power != 1){
+    NULL
+  }else if(identical(family, "gamma") && lower == 0 && upper == Inf && parameters$shape > 1){
     operands <- c(log(parameters$rate), log(parameters$shape - 1))
     operands[1L] - operands[2L]
   }else if(identical(family, "invgamma") && lower == 0 && upper == Inf){
@@ -2368,7 +2372,7 @@
     function(s){
       out <- numeric(length(s))
       active <- s != 0
-      log_kernel <- -log(abs(s[active]))
+      log_kernel <- -power * log(abs(s[active]))
       if(any(!is.finite(log_kernel))){
         .prior_numerical_signal("inverse-moment integration kernel", prior$distribution, "log",
           which(active)[!is.finite(log_kernel)], "The required kernel lost representable range", error = TRUE)
@@ -2853,7 +2857,11 @@
 # factor has a strong singularity at any bound,
 # .prior_density_strong_singularity()) where the multiplier's density is
 # infinite at a nonzero finite bound, and at the image of a nonzero finite
-# bound where the factor's density is infinite.
+# bound where the factor's density is infinite. The law of log(S_1 S_2) with
+# b_1 + b_2 < 1 is singular at u = 0, where its map is sqrt(k) > 0: its
+# values are batched in the coordinate of .prior_beta_product_end_map(),
+# which removes the singularity (a Dirichlet(0.3, 0.3) x Dirichlet(0.3, 0.3)
+# display grid took 60 s by per-value ordinates).
 .prior_scale_product_density_plan <- function(spec, x, singular = FALSE){
 
   hull <- .prior_scale_product_hull(spec)
@@ -2862,9 +2870,10 @@
                         !.prior_density_affine_full_precision(x, spec$offset, spec$scale))
   setup <- .prior_scale_product_breakpoint_setup(spec)
   factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
+  law <- .prior_beta_product_is(spec$multiplier)
   # with a square-root map, a share density that is infinite at zero is not
   # cancelled by the factor's tail (a heavy-tailed factor leaves s^(a - 1/2))
-  batch <- !any(setup$multiplier$singular & (spec$bounds != 0 | !is.null(spec$map))) &&
+  batch <- !any(setup$multiplier$singular & (spec$bounds != 0 | (!is.null(spec$map) & !law))) &&
     !any(.prior_density_singular_bounds(spec$factor) & factor_bounds != 0)
   strong_multiplier <- function(){
     if(.prior_beta_product_is(spec$multiplier)){
@@ -2879,21 +2888,38 @@
   }
   distance <- (x[!zero & !special] - spec$offset) / spec$scale
   parts <- .prior_scale_product_integrand_parts(spec)
-  breakpoints <- if(batch && .prior_beta_product_is(spec$multiplier)){
+  breakpoints <- if(batch && law){
     .prior_scale_product_law_common_breakpoints(spec, distance, setup)
   }
   if(is.null(breakpoints)){
     breakpoints <- .prior_scale_product_breakpoints_values(spec, distance, setup)
   }
+  integrand <- list(
+    shared = parts$shared,
+    value  = function(shared, index) parts$value(shared, distance[index]),
+    log_value = function(shared, index) parts$log_value(shared, distance[index])
+  )
+  if(law && sum(spec$multiplier$beta) < 1){
+    map <- .prior_beta_product_end_map(sum(spec$multiplier$beta))
+    breakpoints <- lapply(breakpoints, map$points)
+    log_value <- function(shared, index){
+      parts$log_value(shared, distance[index]) + shared$log_jacobian
+    }
+    integrand <- list(
+      shared = function(v){
+        shared <- parts$shared(map$from(v))
+        shared$log_jacobian <- map$log_jacobian(v)
+        shared
+      },
+      value  = function(shared, index) exp(log_value(shared, index)),
+      log_value = log_value
+    )
+  }
   list(
     batch       = batch,
     zero        = zero,
     special     = special,
-    integrand   = list(
-      shared = parts$shared,
-      value  = function(shared, index) parts$value(shared, distance[index]),
-      log_value = function(shared, index) parts$log_value(shared, distance[index])
-    ),
+    integrand   = integrand,
     breakpoints = breakpoints,
     # log bounds of the parts the integrand omits (the far tail of the
     # Beta-product law), per batched value
