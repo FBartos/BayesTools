@@ -6280,6 +6280,16 @@ test_that("the laws of an allocation chain are those of its scale prior without 
           rep(list(if(record) list(NULL) else "none"), n_blocks), info = paste(variant, by, record))
         expect_identical(recorded_multipliers(marked$owned),
           rep(list(if(record) list(by) else "none"), n_blocks), info = paste(variant, by, record))
+        if(record && variant == "nested"){
+          # the effective SDs of every column of the nested chain carry the
+          # multiplier of its root, while the laws below stay the unmarked ones
+          compiled <- JAGS_formula(spec$formula, "mu", plain$data, formula_scale = list(x = TRUE),
+            prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+            prior_random = spec$allocations(list(sd = spec$tau)))
+          effective <- grep("_xRE_STDx\\[[0-9]+\\] = ", strsplit(compiled$formula_syntax, "\n")[[1L]], value = TRUE)
+          expect_length(effective, 3L)
+          expect_true(all(grepl(paste0("] = ", by, " * "), effective, fixed = TRUE)), info = paste(by))
+        }
         for(route in c("external", "owned")){
           for(original in c(FALSE, TRUE)){
             expect_identical(alloc_external_quantities(marked[[route]], original)$support,
@@ -6289,7 +6299,7 @@ test_that("the laws of an allocation chain are those of its scale prior without 
                 info <- paste(variant, by, record, route, name, if(original) "original" else "fitted",
                   if(conditional) "conditional")
                 law <- alloc_external_law(plain[[route]], name, original, conditional, c(0.3, 1))
-                if(!original && !conditional){
+                if(!conditional && (!original || variant == "nested")){
                   expect_false(is.null(law) || !is.null(law$refusal), info = info)
                 }
                 expect_identical(alloc_external_law(marked[[route]], name, original, conditional, c(0.3, 1)), law,
