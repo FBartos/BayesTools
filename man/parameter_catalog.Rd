@@ -342,7 +342,10 @@ normalized to the continuous mass, not a table of heights: read heights with
 variance with a term of three or more independent allocation shares: its
 stored grid is a plotting grid whose heights are lattice cell masses over
 their cell widths (per unit of the continuous mass), not renormalized over
-the grid, and \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} has no value for it (\code{unknown}).
+the grid. Its exact continuous ordinate is unavailable:
+\code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
+grid's approximate height as \code{log_density}, while its atom probabilities
+are exact.
 Allocated SDs are the scale
 prior T times an independent multiplier of the fitted model, whose
 Dirichlet weights w span all components of the allocation: a component

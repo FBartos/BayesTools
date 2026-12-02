@@ -3801,16 +3801,20 @@ test_that("display densities of two-share laws singular at a product of one are 
   # a budget that leaves too few usable display values of a two-share law is
   # reported (a scale prior singular at its upper bound 1 takes per-value
   # ordinates, whose rules need more than 16 evaluations); one-share laws keep
-  # their earlier results at small budgets (a curve of one knot for
-  # Gamma(2, 2) times the square root of an arcsine share at 16 to 64)
+  # their earlier results at small budgets: for Gamma(2, 2) times the square
+  # root of an arcsine share at 16 to 64, origin/development (ed857748) gives a
+  # curve of one knot at 0 of height 1 and continuous mass 1, without atoms
   expect_error(
     .prior_allocation_product_density(prior("beta", list(.5, .5)),
                                       list(.prior_allocation_share_product(c(1, 2), c(1, 1), 1, 1)), n_grid = 16L),
     "resolved at only 0 of its 16 display values with the evaluation budget n_grid = 16", fixed = TRUE
   )
   for(n_grid in c(16L, 32L, 64L)){
-    expect_s3_class(.prior_allocation_product_density(prior("gamma", list(2, 2)), list(.prior_allocation_share(.5, .5, 1, 1)),
-                                                      n_grid = n_grid), "prior_linear_density")
+    small <- .prior_allocation_product_density(prior("gamma", list(2, 2)), list(.prior_allocation_share(.5, .5, 1, 1)),
+                                               n_grid = n_grid)
+    expect_s3_class(small, "prior_linear_density")
+    expect_identical(small$density, list(x = 0, y = 1, mass = 1), info = n_grid)
+    expect_identical(nrow(small$points), 0L, info = n_grid)
   }
 })
 

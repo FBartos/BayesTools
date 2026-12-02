@@ -2830,46 +2830,95 @@ test_that("every admitted scale prior bounds the far tail of a two-share product
   # slowest, the bounded and the truncated factors, take up to about 11 s at
   # this budget: the jump of the factor at its bound leaves most values to
   # their ordinates, as on a1122b7a).
+  # Each family is also truncated above (the bounded ones below their native
+  # end), and every ordinate, also at SD 1e-10, meets a direct integral: with
+  # S = S_1 S_2 ~ Beta(1, 2), f(y) = int_{t > y / sqrt(k)} f_T(t) 4 y / (k t^2)
+  # (1 - y^2 / (k t^2)) dt, in log t on pieces refined toward the lower end
+  # (the one-share route of the reduced law is not a reliable reference in
+  # the lower tail: at 1e-10 the review of #136 found it refusing many
+  # factors and 67 too low in log for an inverse-moment factor). Bound 1e-6
+  # in log (measured at most 4.0e-7, the inverse moment at 1e-10); values
+  # above the upper truncation are structural zeros. The display part keeps
+  # the native and lower-truncated factors.
   k <- 2
   families <- list(
-    normal    = function(lower) prior("normal", list(0, 1), list(lower, Inf)),
-    t3        = function(lower) prior("t", list(0, 1, 3), list(lower, Inf)),
-    cauchy    = function(lower) prior("cauchy", list(0, 1), list(lower, Inf)),
-    laplace   = function(lower) prior("laplace", list(0, 1), list(lower, Inf)),
-    gamma     = function(lower) prior("gamma", list(2, 2), list(lower, Inf)),
-    lognormal = function(lower) prior("lognormal", list(0, 1), list(lower, Inf)),
-    invgamma  = function(lower) prior("invgamma", list(1, 1), list(lower, Inf)),
-    exp       = function(lower) prior("exp", list(1), list(lower, Inf)),
-    beta      = function(lower) prior("beta", list(2, 2), list(lower, 1)),
-    uniform   = function(lower) prior("uniform", list(0, 2), list(lower, 2)),
-    moment    = function(lower) prior("moment", list(mode = 1), list(lower, Inf)),
-    invmoment = function(lower) prior("invmoment", list(mode = 1, df = 1), list(lower, Inf))
+    normal    = function(lower, upper = Inf) prior("normal", list(0, 1), list(lower, upper)),
+    t3        = function(lower, upper = Inf) prior("t", list(0, 1, 3), list(lower, upper)),
+    cauchy    = function(lower, upper = Inf) prior("cauchy", list(0, 1), list(lower, upper)),
+    laplace   = function(lower, upper = Inf) prior("laplace", list(0, 1), list(lower, upper)),
+    gamma     = function(lower, upper = Inf) prior("gamma", list(2, 2), list(lower, upper)),
+    lognormal = function(lower, upper = Inf) prior("lognormal", list(0, 1), list(lower, upper)),
+    invgamma  = function(lower, upper = Inf) prior("invgamma", list(1, 1), list(lower, upper)),
+    exp       = function(lower, upper = Inf) prior("exp", list(1), list(lower, upper)),
+    beta      = function(lower, upper = 1) prior("beta", list(2, 2), list(lower, upper)),
+    uniform   = function(lower, upper = 2) prior("uniform", list(0, 2), list(lower, upper)),
+    moment    = function(lower, upper = Inf) prior("moment", list(mode = 1), list(lower, upper)),
+    invmoment = function(lower, upper = Inf) prior("invmoment", list(mode = 1, df = 1), list(lower, upper))
   )
   truncations <- c(normal = 2, t3 = 2, cauchy = 2, laplace = 2, gamma = 1.5, lognormal = 2, invgamma = 2,
                    exp = 2, beta = .2, uniform = .5, moment = 2, invmoment = 2)
+  upper_truncations <- c(normal = 3, t3 = 3, cauchy = 3, laplace = 3, gamma = 3, lognormal = 3, invgamma = 3,
+                         exp = 3, beta = .8, uniform = 1.5, moment = 3, invmoment = 3)
   route <- function(factor, multiplier){
     .prior_density_route_allocation_product(list(source_prior = factor, n_grid = 1024L, multipliers = list(multiplier)))
   }
+  direct <- function(factor, y){
+    from <- log(max(y / sqrt(k), factor$truncation$lower))
+    to <- min(log(factor$truncation$upper), from + 40)
+    if(from >= to){
+      return(-Inf)
+    }
+    log_integrand <- function(z){
+      log(4 * y / k) - z + log1p(-pmin(1, exp(2 * (log(y / sqrt(k)) - z)))) + lpdf(factor, exp(z))
+    }
+    breaks <- unique(c(pmin(from + c(0, 10^(-6:0), 2:40), to), to))
+    pieces <- seq_len(length(breaks) - 1L)
+    # each piece is scaled by its largest value; pieces below e^-80 of the
+    # largest are negligible
+    shifts <- vapply(pieces, function(i) max(log_integrand(seq(breaks[i], breaks[i + 1L], length.out = 65L))),
+                     numeric(1))
+    pieces <- pieces[shifts > max(shifts) - 80]
+    logs <- vapply(pieces, function(i){
+      shifts[i] + log(stats::integrate(function(z) exp(log_integrand(z) - shifts[i]), breaks[i], breaks[i + 1L],
+                                       rel.tol = 1e-11, abs.tol = 0)$value)
+    }, numeric(1))
+    max(logs) + log(sum(exp(logs - max(logs))))
+  }
   for(name in names(families)){
-    for(lower in c(0, truncations[[name]])){
-      factor <- families[[name]](lower)
-      info <- paste(name, lower)
+    factors <- list(families[[name]](0), families[[name]](truncations[[name]]),
+                    families[[name]](0, upper_truncations[[name]]))
+    for(case in seq_along(factors)){
+      factor <- factors[[case]]
+      info <- paste(name, factor$truncation$lower, factor$truncation$upper)
       expect_true(.prior_density_simple_continuous(factor), label = info)
       cap <- .prior_scale_product_law_factor_cap(factor, .prior_simple_lpdf_evaluator(factor, "natural_integral"), 1)
       expect_true(is.finite(cap$log_argument), label = info)
       expect_false(is.na(cap$log_sup) || cap$log_sup == Inf, label = info)
       two <- route(factor, .prior_allocation_share_product(c(1, 2), c(1, 1), k, 1))
-      one <- route(factor, .prior_allocation_share(1, 2, k, 1))
-      for(y in c(.3, 1, 3, 10, 30)){
-        reference <- .prior_density_route_ordinate(one, y)
+      one <- if(case < 3L) route(factor, .prior_allocation_share(1, 2, k, 1))
+      for(y in c(1e-10, .3, 1, 3, 10, 30)){
         result <- .prior_density_route_ordinate(two, y)
+        integral <- direct(factor, y)
         expect_true(result$exact, label = paste(info, y))
+        expect_identical(result$behavior, if(is.finite(integral)) "regular" else "zero", info = paste(info, y))
+        if(is.finite(integral)){
+          expect_lt(abs(result$log_density - integral), 1e-6, label = paste(info, y))
+        }else{
+          expect_identical(result$log_density, -Inf, info = paste(info, y))
+        }
+        if(is.null(one) || y < .3){
+          next
+        }
+        reference <- .prior_density_route_ordinate(one, y)
         expect_identical(result$behavior, reference$behavior, info = paste(info, y))
         if(is.finite(reference$log_density)){
           expect_lt(abs(result$log_density - reference$log_density), 1e-6, label = paste(info, y))
         }else{
           expect_identical(result$log_density, reference$log_density, info = paste(info, y))
         }
+      }
+      if(case == 3L){
+        next
       }
       elapsed <- system.time(
         density <- .prior_allocation_product_density(
@@ -2982,6 +3031,22 @@ test_that("a value refused for its omitted far tail is not drawn", {
   batched <- .prior_density_quadrature_batch(normal, rep(list(c(-Inf, 0, Inf)), 3L), omitted = c(0, 5e-9, 1e-6))
   expect_lt(max(abs(batched[1:2] - 1)), 1e-8)
   expect_true(is.na(batched[3L]))
+  # each within the budget, together beyond it, in the batch (the path of the
+  # display values): integrals of 1 (budget 1e-8) with quadrature errors of
+  # 6e-9 accept omitted parts of 0 and 3e-9 and refuse 6e-9, which is accepted
+  # without quadrature error; no refinement, so only the criterion decides
+  paired <- testthat::with_mocked_bindings(
+    .prior_density_quadrature_batch(normal, rep(list(c(-1, 1)), 4L),
+                                    tolerance = list(relative = 1e-8, max_rounds = 0L, max_intervals = 32L),
+                                    omitted = c(0, 3e-9, 6e-9, 6e-9)),
+    .prior_density_quadrature_evaluate = function(integrand, lower, upper, kind, anchor, index, rules,
+                                                  physical_lower = lower, physical_upper = upper,
+                                                  log_scale = rep(0, length(lower))){
+      list(value = rep(1, length(index)), error = c(6e-9, 6e-9, 6e-9, 0)[index])
+    },
+    .package = "BayesTools"
+  )
+  expect_identical(paired, c(1, 1, NA, 1))
   omitted <- .prior_conditional_normal_quadrature(stats::dnorm, c(-Inf, 0, Inf), 1024L,
                                                    zero_message = "zero", omitted_error = 1e-3)
   expect_true(is.na(omitted$value))
