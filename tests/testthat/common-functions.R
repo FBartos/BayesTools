@@ -165,6 +165,28 @@ R_coded <- function(formula) {
   formula
 }
 
+# JAGS_formula() with the random-coefficient blocks compiled with the codes
+# BayesTools 0.5.0 used: R's codes of the block formula with its intercept
+# added back (how a block saved without codes is read). The codes go through
+# the internal rebuild state of a recompiled formula
+# (.bt_JAGS_formula_compile(rebuild = ), see .bt_formula_rebuild_state()),
+# with declared coding of the fixed-effect terms. For a block with an intercept
+# this is R coding; neither coding reproduces it for a block without an
+# intercept whose terms omit a lower-order term, such as
+# `us(0 + f + x:f | id)`.
+JAGS_formula_as_050 <- function(formula, ...) {
+  codes <- list()
+  for (term in BayesTools:::.bt_formula_random_terms(formula)) {
+    block_codes <- attr(stats::terms(formula_add_intercept(term$term_formula)), "factors")
+    storage.mode(block_codes) <- "integer"
+    codes[[term$block_name]] <- block_codes
+  }
+  BayesTools:::.bt_JAGS_formula_compile(
+    formula, ...,
+    rebuild = list(coding = "declared", random_factor_codes = codes)
+  )
+}
+
 # The formula_scale of one formula parameter as a fitted model stores it: the
 # standardization of each predictor in 'scale' (a named list of
 # list(mean, sd)) together with the fitted design of 'formula', which

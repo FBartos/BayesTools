@@ -48,6 +48,19 @@
 #' Non-point multivariate (vector) SD priors are unsupported; use
 #' nonnegative scalar SD priors. Deterministic nonnegative point vectors and
 #' supported independent factor priors retain their usual behavior.
+#' The random-effect priors cannot be scaled: a `"multiply_by"` attribute on
+#' a prior of `prior_random()` that the formula uses (an SD or correlation
+#' prior of one of its blocks, an allocation prior, or a component or
+#' inclusion prior of a mixture, spike-and-slab, or ordered prior) stops the
+#' formula with an error of class `BayesTools_random_effects_multiply_by`
+#' (also `BayesTools_random_effects_error` and `simpleError`). Priors the
+#' formula does not use are not checked. BayesTools 0.5.0 ignored such an
+#' attribute where it did not refuse it (for example, on a random intercept);
+#' its fits replay from their inputs with or without the attribute in bridge
+#' sampling and in [JAGS_formula_draws()] of draws that carry the fitted design
+#' (such as draws returned by [JAGS_formula_draws()]). Raw draws without a
+#' design, such as `fit$mcmc`, are compiled as a new formula and refuse the
+#' attribute.
 #'
 #' For ordinary estimation, use continuous positive SD priors. Use point or
 #' mixture priors at zero only when a random-effect component is intentionally
@@ -74,8 +87,10 @@
 #' * `"UN"` / `"US"`: unstructured covariance with SD priors and `prior_lkj()`.
 #'
 #' ID/DIAG/US formulas use random-intercept controls on their left side. Factor
-#' coding is resolved separately and can be set explicitly with
-#' `random_block(contrasts = ...)`. The structured index families reject that
+#' coding is resolved separately, one contrast per factor in all terms of the
+#' block, and can be set explicitly with `random_block(contrasts = ...)`; the
+#' formula's coding mode decides how terms without their lower-order terms are
+#' coded (see [JAGS_formula()]). The structured index families reject that
 #' contrast override and reject explicit `1`, `0`, or `-1` terms. HCS is not an
 #' alias for US: HCS has one common pairwise correlation, whereas US estimates
 #' an unrestricted correlation matrix among coefficient columns.
@@ -92,13 +107,27 @@
 #' `det(R)^(eta - 1)`), and the summaries report the correlation with each
 #' level of the factor, `cor(x, f[a])`, and the multiple correlation with the
 #' whole term, `cor_total(x, f)`, instead of correlations of contrast columns.
-#' A US/UN block with more than one such term of three or more levels is
+#' A US/UN block with more than one such unit of two or more columns is
 #' refused (class `BayesTools_random_effects_exchangeable_units_unavailable`,
 #' reason `"several_correlated_units"`), as is a factor or vector SD prior on a
 #' unit (reason `"unit_sd_prior"`); a US/UN block that is one such term is its
 #' diagonal block, and a two-level factor has one column and is an ordinary
-#' column of the LKJ prior. Use treatment or independent contrasts for one SD
-#' per level.
+#' column of the LKJ prior. When the units come from several terms, place them
+#' in separate blocks, use structure DIAG, or use treatment or independent
+#' contrasts. When they come from one term (`us(1 + f:h | id)` with a
+#' mean-difference `f` of three or more levels and a treatment `h`), use
+#' structure DIAG or another block contrast: treatment or independent for `f`,
+#' or a mean-difference or orthonormal contrast for every factor of the term
+#' (the error names only the contrasts and codings that leave the block at
+#' most one such unit: in `us(1 + h + f:h | id)` with `h` of three or more
+#' levels, a mean-difference `h` also makes `h` a unit).
+#' With declared coding, the units of a term without its lower-order term are
+#' those of its contrast columns: `us(1 + f + f:x | id)` or `us(1 + f:h | id)`
+#' with a mean-difference `f` of three or more levels, which BayesTools 0.5.0
+#' accepted by coding `f:x` or `f:h` by level cells, is refused; R coding
+#' (`attr(formula, "coding") <- "R"`) codes such a block with an intercept as
+#' BayesTools 0.5.0 did. Use treatment or independent contrasts for one SD per
+#' level.
 #'
 #' The formula parser owns the actual structure used by a block. Supplying a
 #' conflicting `structure` in `random_covariance()` is rejected when the formula
@@ -475,8 +504,12 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL,
 #'   values are `"treatment"` (also spelled `"dummy"`), `"independent"`,
 #'   `"orthonormal"`, `"meandif"`, `"cumulative"`, and `"cumulative_levels"`
 #'   (with or without the `contr.` prefix). Random-block contrasts are resolved independently of
-#'   the fixed-effect design. Correlation structures with a structure-defined
-#'   level basis do not accept this argument.
+#'   the fixed-effect design. The block codes the factor by this contrast in
+#'   all its terms; with the formula's default declared coding, an
+#'   `"independent"` contrast is how a block gets one random coefficient per
+#'   level, also in a term whose lower-order term or block intercept is
+#'   omitted (see [JAGS_formula()]). Correlation structures with a
+#'   structure-defined level basis do not accept this argument.
 #' @export
 random_block <- function(sd = NULL, covariance = NULL, cor = NULL,
                          monitor = NULL, new_levels = NULL, terms = NULL,
@@ -1129,6 +1162,94 @@ is.prior_random <- function(x){
          call. = FALSE)
   }
   invisible(TRUE)
+}
+
+# A 'multiply_by' attribute scales the coefficients of a fixed-effect formula
+# term. The random-effect compiler applies no multiplier, so a multiplier on a
+# random-effect prior that the formula uses is refused rather than ignored:
+# the priors each block of the formula compiles (its SDs after term overrides
+# and allocation binding, and its correlation after the block's dimension is
+# resolved; .bt_check_random_block_multiply_by()) and its variance
+# allocations (totals, weights, and gates;
+# .bt_check_random_allocation_multiply_by()), also on a component of a
+# mixture, spike-and-slab (and its inclusion prior), or ordered prior (the
+# allocations bound to its term). Priors of 'prior_random' that the formula
+# does not use are not checked.
+# A formula recompiled for an existing fit (the rebuild state of
+# .bt_formula_rebuild_state()) skips these checks: BayesTools 0.5.0 fitted
+# such multipliers and ignored them, so the rebuild ignores them as fitted.
+# The multipliers 0.5.0 refused (on the SD prior of a slope or factor term,
+# .bt_random_effect_sd_term_spec()) cannot be in a saved fit and stay refused.
+.bt_random_multiply_by_stop <- function(){
+
+  # a simpleError in BayesTools 0.5.0, which refused it only for slopes
+  stop(errorCondition(
+    "'multiply_by' attribute is inadmissible for random effects",
+    class = c("BayesTools_random_effects_multiply_by",
+              "BayesTools_random_effects_error", "simpleError"),
+    call = NULL
+  ))
+}
+
+# 'sd_priors': the SD priors a block compiles (.bt_random_effect_sd_spec(),
+# after its term overrides and any allocation binding); 'cor': its correlation
+# prior after .bt_random_block_resolve_correlation(), or NULL.
+.bt_check_random_block_multiply_by <- function(sd_priors, cor){
+
+  if(any(vapply(c(unname(sd_priors), list(cor)), .bt_prior_has_multiply_by, logical(1)))){
+    .bt_random_multiply_by_stop()
+  }
+
+  invisible(TRUE)
+}
+
+# The variance allocations of 'prior_random', which a formula with random
+# effects uses (.bt_random_sd_binding_context()).
+.bt_check_random_allocation_multiply_by <- function(prior_random){
+
+  allocation_priors <- unlist(lapply(.bt_random_allocation_list(prior_random$allocation), function(allocation){
+    c(list(allocation$sd, allocation$weights), unname(as.list(allocation$inclusion)))
+  }), recursive = FALSE)
+  if(any(vapply(allocation_priors, .bt_prior_has_multiply_by, logical(1)))){
+    .bt_random_multiply_by_stop()
+  }
+
+  invisible(TRUE)
+}
+
+# Whether a prior, or a component of it (of a mixture or spike-and-slab
+# prior, and the inclusion prior of a spike-and-slab prior; the total and
+# allocation priors of an ordered prior, only those bound to its term's
+# ordered factors once it is bound), carries a 'multiply_by' attribute.
+.bt_prior_has_multiply_by <- function(x){
+
+  if(is.null(x)){
+    return(FALSE)
+  }
+  if(!is.null(attr(x, "multiply_by", exact = TRUE))){
+    return(TRUE)
+  }
+  components <- if(is.prior.ordered(x)){
+    ordered_metadata <- attr(x, "ordered_metadata", exact = TRUE)
+    c(list(x$total), if(is.null(ordered_metadata)){
+      .bt_prior_ordered_allocation_priors(x$allocation)
+    }else{
+      lapply(unname(ordered_metadata$allocations), function(record) record$spec$prior)
+    })
+  }else if(is.prior.spike_and_slab(x)){
+    c(unclass(x), list(.get_spike_and_slab_inclusion(x)))
+  }else if(is.prior.mixture(x)){
+    unclass(x)
+  }
+  any(vapply(components, .bt_prior_has_multiply_by, logical(1)))
+}
+
+.bt_prior_ordered_allocation_priors <- function(spec){
+
+  if(identical(spec$type, "by_factor")){
+    return(unlist(lapply(spec$allocations, .bt_prior_ordered_allocation_priors), recursive = FALSE))
+  }
+  list(spec$prior)
 }
 
 .bt_check_random_covariance <- function(x){

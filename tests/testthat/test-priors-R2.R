@@ -340,6 +340,44 @@ test_that("factor terms are excluded by scalar or factor zero spikes", {
   expect_true(is.prior.orthonormal(default_contrast$prior_list$mu_f))
 })
 
+test_that("an excluded factor term keeps only its model weight, as in BayesTools 0.5.0", {
+
+  data <- .R2_test_data()
+  normal <- prior("normal", list(0, 1))
+  formula <- ~ x + f
+  priors <- function(exclusion) list(intercept = normal, f = exclusion, R2 = .R2_test_budget())
+  excluded <- prior_none(prior_weights = 2)
+  multiplied <- function(prior, multiplier){
+    attr(prior, "multiply_by") <- multiplier
+    prior
+  }
+  compile <- function(exclusion) JAGS_formula(formula, "mu", data, priors(exclusion))
+  stored <- compile(excluded)
+  expect_null(attr(stored$prior_list$mu_f, "multiply_by"))
+  expect_identical(.prior_model_weight(stored$prior_list$mu_f), 2)
+  # a multiplier named after no node of the model does not reach the syntax
+  named <- compile(multiplied(excluded, "missing_state"))
+  expect_identical(named, stored)
+  expect_false(grepl("missing_state", named$formula_syntax, fixed = TRUE))
+
+  # draws stored with the exclusion replay from inputs with a numeric multiplier
+  draws <- cbind(.generate_prior_sample_matrix(stored$prior_list, 4L, seed = 1), sigma = 1)
+  saved <- JAGS_formula_draws(draws, formula, "mu", data, priors(excluded))
+  stored_context <- .bt_JAGS_bridge_formula_context(saved, NULL, NULL, NULL, NULL, NULL)
+  for(exclusion in list(excluded, multiplied(excluded, 2))){
+    expect_identical(.bt_JAGS_bridge_formula_context(saved, list(mu = formula), list(mu = data),
+                                                     list(mu = priors(exclusion)), NULL, NULL),
+                     stored_context)
+  }
+
+  # outside a budget, a zero prior keeps its attributes on factor and
+  # continuous terms alike
+  outside <- JAGS_formula(~ x + f, "mu", data, list(intercept = normal, x = multiplied(excluded, 2),
+                                                   f = multiplied(excluded, 2)))
+  expect_identical(attr(outside$prior_list$mu_x, "multiply_by"), 2)
+  expect_identical(attr(outside$prior_list$mu_f, "multiply_by"), 2)
+})
+
 test_that("the coefficient law does not depend on the units of the predictors", {
 
   data <- .R2_test_data()

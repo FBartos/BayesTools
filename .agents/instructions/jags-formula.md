@@ -572,14 +572,15 @@ never fall back. Scalar SD and marginal batch/cache routes forward that state.
 Prediction data cannot shadow retained multiplier constants.
 
 Fixed-factor contrasts belong to `prior_factor()`, independently of the
-terms a formula has. A formula's fixed-effect terms follow its coding mode,
+terms a formula has. A formula's fixed-effect terms and random-coefficient
+blocks (below) follow its coding mode,
 `attr(formula, "coding")`: `"declared"` (default, also when absent) or `"R"`;
 other values are refused. The mode is read once by `JAGS_formula()` and
 stored in the design (`coding`) with the code of every variable in every term
 (`factor_codes`, shaped like the terms `factors` attribute: 1 = the factor's
 contrast, 2 = level indicators). Every fixed design (fitting, the term cell
 grid, prediction, marginal means, selected-term replay, bridge sampling,
-unscaling, R-squared dimensions) is built by `.bt_fixed_model_matrix()` from
+unscaling, R-squared dimensions) is built by `.bt_coded_model_matrix()` from
 those codes, and every consumer reads a term's coding from the codes or the
 term's `factor_contrasts` (`contr.independent` for indicator coding), never
 from the formula's structure. `.bt_model_matrix()` compiles every logical
@@ -605,8 +606,9 @@ Designs saved by 0.5.0 or earlier have no mode or codes: their terms'
 `factors` attribute (R's rule for lower-order terms, the intercept added) is
 the code. Recompiling a formula for an existing fit (bridge sampling,
 `JAGS_formula_draws()` on draws carrying the parameter's design) passes the
-stored design's rebuild state (`.bt_formula_rebuild_state()`: the fitted mode
-and the recorded logical contrasts, also for `random_effects_formula()`
+stored design's rebuild state (`.bt_formula_rebuild_state()`: the fitted mode,
+the recorded logical contrasts, and the stored or legacy-derived codes of each
+random-coefficient block, also for `random_effects_formula()`
 objects, which keep their input's attribute) to the internal compiler
 `.bt_JAGS_formula_compile(rebuild = )`; for a 0.5.0 design the mode is the
 internal `legacy` mode, which only that state sets (the public attribute
@@ -645,6 +647,49 @@ for a main effect, when its prior is exactly the structural zero) signals one
 for zero point priors; internal recompilation for an existing fit muffles it
 (`.bt_without_formula_notice()`).
 
+A plain point prior at exactly zero or `prior_none()` on a fixed-effect
+factor term (`.bt_formula_is_plain_zero_prior()`) fixes every coefficient of
+the term at zero in any coding, so it declares no contrast and takes no part
+in the coding: the agreement and the declared codes (also the per-term
+independent cells, where it is no declaration of its factor) are resolved
+without it, and a factor whose terms all have such priors is treatment coded,
+also when its data carry other contrasts. Every other term then compiles as
+if the zero term declared nothing. `.bt_formula_zero_factor_priors()` binds
+the zero prior to the codes its term has (a factor's resolved contrast, or
+independent where the term codes it by level indicators): the term's columns
+are the products of those codes, and the prior becomes the zero spike of
+`prior_factor()` (`.bt_formula_zero_factor_prior()`, keeping its model weight
+and, like a zero prior on a continuous term, its other attributes) in the
+contrast of an explicit spike that resolves to the same contrasts and codes,
+found by resolving the coding with each candidate (the contrast describing
+the term's codes first: their common one, else orthonormal, else
+mean-difference, else treatment; then treatment, mean-difference,
+orthonormal, independent). The compiled formula is then identical to one
+with that spike. Where no spike resolves the same way (the term's factors
+have different contrasts, e.g. `g:h` of `~ g:k + h:l + g:h` with
+orthonormal `g:k` and mean-difference `h:l`), the term keeps its codes and
+takes the describing contrast for its summaries. No spike has an ordered
+contrast: a term coded by ordered contrasts only, with no equivalent spike,
+is refused (`BayesTools_ordered_unavailable`), naming
+`prior_ordered(prior("spike", list(0)))` with the contrast, or the
+independent zero spike where the 0.5.0 rule for ordered priors refuses that
+one (`~ g + g:x` in declared coding). A plain zero on an excluded factor term
+of an R-squared budget becomes the spike in the budget's contrast, which the
+budget declares for its terms, and as in 0.5.0 keeps only the model weight of
+its prior (`.bt_R2_exclusion_prior()`, the same builder without the other
+attributes); an explicit `prior_factor()` zero spike there keeps its metadata,
+as in 0.5.0. A plain zero never changes the basis of a random block: when
+every fixed term of a factor that a random block uses is a plain zero, its
+treatment fallback stays in the fixed design, and the blocks and the stored
+source data (from which the formula is evaluated again) keep the contrasts
+the factor was supplied with (`.bt_factor_zero_terms_only()`); a factor
+supplied without contrasts is treatment coded there either way. An explicit
+`prior_factor()` zero spike declares its contrast to the blocks, as in 0.5.0,
+so for a factor supplied with other contrasts the two spellings differ. A
+plain point at another value
+stays refused with the released message and a sentence naming the accepted
+points; mixtures and spike-and-slab priors of plain components stay refused.
+
 Logical predictors keep their 0.5.0 outcomes in both modes: a formula whose R
 codes with the intercept added (and, in R mode, of the written formula) code
 an unstandardized logical by indicators is refused, as
@@ -679,6 +724,57 @@ contrast metadata; a factor term whose coefficient columns that design does
 not give (a factor coded differently by its terms) is evaluated from its
 stored per-term `factor_design`, and refuses with `BayesTools_refit_required`
 without it.
+
+Random-coefficient blocks (`id()`, `diag()`, `us()` / `un()`, bars) take the
+mode of their formula; there is no per-block mode. A block codes each factor
+by one contrast in all its terms (the block override, else the fixed-factor
+contrast, else treatment), with no per-term exception: one random coefficient
+per level comes from an independent block contrast. Declared: every variable
+is coded by its contrast (a factor with an independent block contrast keeps
+the codes of the formula with its intercept: the same columns with R's
+names), so an omitted block intercept or lower-order term is a structural
+zero, no random effect in that direction. R: `stats::model.matrix()`'s codes
+of the written block formula, including the first coded variable of a block
+without an intercept; only factors follow the mode (an unstandardized logical
+keeps its 0.5.0 codes, R's of the block formula with the intercept, in both
+modes, also as the first coded variable: `diag(0 + flag + g | id)` gives
+`flagTRUE, gb, gc`); such a factor records `contr.independent` in the term
+and no scalar SD prior is refused (with an intercept this is 0.5.0).
+Exception kept from 0.5.0: an ordered factor that 0.5.0 also coded by level
+indicators (a term without its margin; R's codes of the block formula with
+its intercept are 2) keeps its contrast's metadata (numbered coordinates);
+one that only R's no-intercept rule codes by indicators takes the level
+columns' metadata, and an ordered SD prior on it stops, whatever its
+dimension (the increments would otherwise bind to level SDs), with
+`BayesTools_formula_transform_unavailable` and `BayesTools_ordered_unavailable`
+(`indicator_coded_factor_prior`, naming declared coding). Each block stores its codes
+(`random_term$factor_codes`); every block design (fitting, memory preflight,
+the term cell grid, prediction and new levels, marginal covariance, unscaling,
+bridge sampling) is built by `.bt_random_effect_design_matrix()` from them,
+with the intercept added back and dropped for a block without one, and the
+level coding of a block term (cell labels, exchangeable units, SD priors) is
+read from them. A block saved without codes (0.5.0 and earlier) is read
+with R's codes of its formula with the intercept added back
+(`.bt_random_term_factor_codes()`), and a formula recompiled for an existing
+fit takes its blocks' fitted codes from the rebuild state.
+Treatment-coded block terms without their lower-order term join the formula's
+one `BayesTools_formula_reference_zero` message (field `blocks`) unless their
+resolved SDs are zero point masses, decided after SD binding (an allocation or
+SD source whose prior is a zero point mass counts). Refusals that declared
+coding of omitted terms newly causes name their remedies, each only when it
+compiles (the block is resolved again under the alternative coding or block
+contrast): Dirichlet allocation weights of another dimension than the
+resolved SD components (`BayesTools_random_allocation_dimension_mismatch`,
+the block and both counts, also for a single SD component, which takes no
+allocation; supplying the declared number of weights, and R coding with the
+number of components it resolves, as a change of mode alone only when the
+supplied weights match it), and several correlated exchangeable units of one
+term (`several_correlated_units`: `diag()`, the block contrasts that leave at
+most one unit of several columns, and R coding when it gives the 0.5.0 design
+and that design has at most one such unit; units of several terms keep the
+released wording). The index of a structured block (`cs`,
+`hcs`, `ar1`, `har`, `car`) is owned by its structure: one indicator per level
+(or the CAR coordinates) in both modes, and no codes.
 
 An interaction of two or more factors in which a factor is coded by a
 mean-difference or orthonormal contrast takes only a prior that does not
@@ -1199,10 +1295,11 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   `JAGS_ordered_parameter_spec()$sampled_parameters` keep the backend names, and
   the earlier labels of the total and its indicator (`f_ordered_total`,
   `f:g_ordered_total[1]`) remain catalog aliases. In a random interaction, a
-  factor that R codes by level indicators (the stored coding of the term: its
-  margin is absent from the block, as in `f:g` without `f` or `g`, or `f:x`
-  without `x`) counts as independent whatever its declared contrast, so the
-  columns of an interaction-only term are level cells (`f[a]:x`), while a
+  factor that the block codes by level indicators (code 2 of the block's
+  stored codes: R coding of a term whose margin is absent from the block, as
+  in `f:g` without `f` or `g`, or `f:x` without `x`) counts as independent
+  whatever its declared contrast, so the columns of such a term are level
+  cells (`f[a]:x`); declared coding keeps the block contrast there. A
   factor coded by an orthonormal or mean-difference contrast keeps the tag gate
   (labels follow the coding, not the declared contrast tag). Every other
   coordinate is contrast coefficient `<parameter>{j}`, labelled so in tables,
@@ -1461,6 +1558,32 @@ quantities; fitted table rows that differ from original-scale catalog quantities
 must not carry those quantity IDs. Original-scale availability errors and
 induced-term footnotes apply only when transformation is requested.
 
+The compiler applies no `multiply_by` to random-effect priors. A multiplier
+on a prior of `prior_random()` that the formula uses is refused instead of
+being ignored, with the released message and class
+`BayesTools_random_effects_multiply_by` (`BayesTools_random_effects_error`,
+`simpleError`): on the priors each block compiles (its SD priors after term
+overrides and allocation binding, from `.bt_random_effect_sd_spec()`, and
+the correlation after `.bt_random_block_resolve_correlation()`;
+`.bt_check_random_block_multiply_by()`) and on the allocations (totals,
+weights, and gates; `.bt_check_random_allocation_multiply_by()`), also on a
+component of a mixture, spike-and-slab, or ordered prior (of a bound ordered
+prior, only the allocations bound to its term's ordered factors) and on the
+inclusion prior of a spike-and-slab prior. Unused priors (a shared SD every
+block or every term of a block replaces, the SD of a block whose SDs come
+from a variance allocation, a correlation of a block without one, an ordered
+allocation entry for a factor the term does not order, a specification of a
+formula without random effects) are not checked. A formula recompiled for an existing
+fit (the rebuild state) skips both checks: BayesTools 0.5.0 stored and
+ignored such multipliers (random intercepts, shared SDs, correlations,
+allocations), so the rebuild reproduces the stored design, and the bridge
+comparison of formula prior metadata ignores `multiply_by` on random-effect
+priors and their nested priors, so inputs without the attribute replay too.
+The multiplier 0.5.0 refused (on the SD prior of a slope or factor term,
+`.bt_random_effect_sd_term_spec()`) cannot be in a saved fit and stays
+refused there. `JAGS_formula_draws()` of draws without a design is a new
+compilation.
+
 Keep the parser's two random-effect families separate:
 
 - `id()`, `diag()`, and `us()` / `un()` are random-coefficient formulas. Plain
@@ -1471,10 +1594,13 @@ Keep the parser's two random-effect families separate:
   `1`, `0`, and `-1` control its intercept. `id()` shares one SD across
   independent columns, `diag()` has one SD per independent column, and `us()`
   has one SD per column plus an unstructured correlation matrix. Reuse existing
-  fixed-factor contrasts by default when available. For example,
+  fixed-factor contrasts by default when available. Their terms follow the
+  formula's coding mode (see "Fixed-factor contrasts belong to
+  `prior_factor()`" above): under the default declared coding,
   `us(0 + group | study)` with independent block contrasts has one correlated
-  coefficient per group level and no random intercept; `0 + group` alone does
-  not require level indicators.
+  coefficient per group level and no random intercept, while `0 + group` or
+  `group:x` without `x` with another contrast keeps that contrast (a
+  structural zero); R coding codes them by level indicators.
 - `cs()` / `hcs()`, `ar1()` / `ar()` / `har()`, and `car()` own an index basis.
   They reject block contrast overrides. `cs()`, `hcs()`, `ar1()`, and `har()`
   reject intercept controls; `car()` has no intercept, so it rejects an explicit

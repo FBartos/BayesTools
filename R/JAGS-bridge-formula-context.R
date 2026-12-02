@@ -604,6 +604,29 @@
     ]
     prior
   }
+  # a random-effect prior applies no multiplier: a fit of BayesTools 0.5.0
+  # stored the 'multiply_by' attributes it ignored (on the prior or a prior
+  # nested in it), which a rebuild accepts as ignored
+  # (.bt_check_random_block_multiply_by()), so they are not compared
+  without_multiplier <- function(prior){
+    attr(prior, "multiply_by") <- NULL
+    inclusion <- attr(prior, "inclusion_prior", exact = TRUE)
+    if(is.list(inclusion)){
+      attr(prior, "inclusion_prior") <- without_multiplier(inclusion)
+    }
+    if(is.list(prior)){
+      for(i in seq_along(prior)){
+        if(is.list(prior[[i]])){
+          prior[[i]] <- without_multiplier(prior[[i]])
+        }
+      }
+    }
+    prior
+  }
+  if(.bt_is_random_effect_prior(x) || .bt_is_random_effect_prior(y)){
+    x <- without_multiplier(x)
+    y <- without_multiplier(y)
+  }
 
   identical(prior_core(x), prior_core(y))
 }

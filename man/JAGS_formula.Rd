@@ -21,7 +21,8 @@ by \code{\link[=random_effects_formula]{random_effects_formula()}}. If the formu
 \code{0 +} or \code{-1}, it is converted to include an intercept with a
 spike(0) prior. The formula can have a \code{"coding"} attribute,
 \code{"declared"} (the default) or \code{"R"}, that sets the coding of its
-fixed-effect terms (see the Details of \code{\link[=JAGS_formula]{JAGS_formula()}}).
+fixed-effect terms and random-coefficient blocks (see the Details of
+\code{\link[=JAGS_formula]{JAGS_formula()}}).
 The formula can also have a \code{"log(intercept)"} attribute set to \code{TRUE}
 to generate syntax of the form \code{log(intercept) + sum(beta_i * x_i)}, which
 is useful for parameters that must be positive (e.g., standard deviation).
@@ -68,13 +69,30 @@ default.}
 }
 These default priors allow for more concise specification when many predictors
 share the same prior distribution. For continuous formula terms,
-\code{prior_none()} is canonicalized to a point prior at zero.
-The prior of a formula term can carry a \code{"multiply_by"} attribute (a
-number or the name of another parameter) that multiplies the term's
-contribution to the linear predictor; the intercept prior cannot be scaled
-and a \code{"multiply_by"} attribute on it is an error. For a mixture or
-spike-and-slab prior, set the attribute on that prior itself; a component
-carrying one is an error.}
+\code{prior_none()} is canonicalized to a point prior at zero. On a factor
+term, a point prior at zero or \code{prior_none()} fixes every coefficient
+at zero, declares no contrast, and takes no part in the coding of the
+formula: the contrasts of the factors (treatment for a factor that no other
+term declares) and the codes of the other terms are resolved without it,
+and the term's columns are the products of the codes the term has (its
+factors' contrasts, or level indicators where the term codes a factor by
+levels). It compiles as the zero spike
+\code{prior_factor("spike", list(0), contrast = )} that gives the formula
+the same codes, keeping its \code{prior_weights}. Where no such spike
+exists (the term's factors are coded by different contrasts), the term
+keeps its codes and its spike is summarized in the orthonormal, else
+mean-difference, else treatment contrast among them. No spike has an
+ordered contrast, so a term coded by ordered contrasts only, which no such
+spike gives, is refused with class \code{BayesTools_ordered_unavailable},
+whose message names a prior that compiles. A plain point prior at another
+value is refused on a factor term.
+The prior of a fixed-effect formula term can carry a \code{"multiply_by"}
+attribute (a number or the name of another parameter) that multiplies the
+term's contribution to the linear predictor; the intercept prior cannot be
+scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
+or spike-and-slab prior, set the attribute on that prior itself; a component
+carrying one is an error. Random-effect priors cannot be scaled (see
+\code{\link[=prior_random]{prior_random()}}).}
 
 \item{formula_scale}{\code{TRUE}, \code{FALSE}, or a named list specifying whether to
 standardize continuous predictors. If \code{NULL} (default) or \code{FALSE}, no
@@ -155,9 +173,10 @@ unscaled. Single-column homogeneous blocks, such as
 \code{id(0 + x | g)}, are not affected.
 
 Factor contrasts are owned by \code{\link[=prior_factor]{prior_factor()}} and stored formula metadata,
-not inferred from which terms the formula has. The fixed-effect terms of a
-formula follow one of two codings, set by the formula attribute
-\code{"coding"}:
+not inferred from which terms the formula has. The fixed-effect terms and
+random-coefficient blocks of a formula follow one of two codings, set by the
+formula attribute \code{"coding"} (the fixed-effect terms are described
+first; random-coefficient blocks below):
 \describe{
 \item{\code{"declared"} (the default, also without the attribute)}{The
 design columns of a term depend only on the term and on the coding of
@@ -213,6 +232,42 @@ coefficient at zero; \code{JAGS_formula()} and \code{JAGS_fit()} then
 signal one message per formula listing those terms (see Conditions), unless
 the term's prior is a point mass at zero.
 
+A random-coefficient block (\code{id()}, \code{diag()}, \code{us()} /
+\code{un()}, plain and double bars) takes the coding of the formula it is
+written in. It codes each factor by one contrast in all its terms: the
+block contrast (\code{random_block(contrasts = )}), otherwise the factor's
+fixed-effect contrast, otherwise treatment. With declared coding, the
+columns of a block term are the row-wise products of its components'
+columns, whichever other terms the block has, and an omitted block intercept
+or lower-order term is a structural zero: no random effect in that
+direction. For example, \code{us(1 + g + g:x | id)} has the same \code{g}
+and \code{g:x} columns as \code{us(1 + g * x | id)} (one fewer than the
+levels of \code{g} for a treatment, mean-difference, or orthonormal
+contrast), and \code{us(0 + g | id)} has the columns of the contrast of
+\code{g} without a random intercept. There is no per-term exception in a
+block: a block gets one random coefficient per level of a factor with an
+independent block contrast
+(\code{random_block(contrasts = c(g = "independent"))}), or with R coding.
+With R coding, the block design is the one \code{stats::model.matrix()}
+builds for the written block formula with the block contrasts, including
+its level-indicator coding of a factor whose lower-order term is missing
+from the block and of the first coded variable of a block without an
+intercept, except that a logical predictor keeps its coding of BayesTools
+0.5.0 (\code{diag(0 + flag + g | id)} has the columns \code{flagTRUE},
+\code{gb}, and \code{gc}); the random-effect SD priors then apply to those
+level columns. For a block with
+an intercept, this is the coding of BayesTools 0.5.0. The declared-coding
+message also lists the treatment-coded block terms without their
+lower-order term (the block intercept, for a main effect), unless their SDs
+are point masses at zero (also through the SD of a variance allocation).
+Only factors follow the coding: a logical
+predictor of a block keeps the coding and refusals of BayesTools 0.5.0 in
+both codings (see the \code{data} argument). The index of a structured block
+(\code{cs()}, \code{hcs()}, \code{ar1()} / \code{ar()}, \code{har()},
+\code{car()}) is an argument of its structure, not a formula term: it is
+coded by one indicator per level (or by the CAR coordinates) in both
+codings.
+
 A formula recompiled for an existing fit (by \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}, or by
 \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}} for draws that carry its design) takes the fitted
 coding. The designs of fits saved by BayesTools 0.5.0 or earlier, which
@@ -246,9 +301,28 @@ no-intercept formulas with several factors, and its overparameterized
 designs.
 \item Under treatment contrasts, an omitted term in declared coding fixes
 a coefficient of the reference level, which depends on the choice of
-the reference level.
-\item The coding mode does not yet govern random-effect blocks, which
-keep their own coding (see \code{\link[=random_effects_formula]{random_effects_formula()}}).
+the reference level; in a random-coefficient block, the reference level
+then has no random effect in that direction.
+\item In R coding, a random-coefficient block without an intercept codes
+its first coded variable by level indicators, so \code{us(0 + g | id)}
+has one random coefficient per level whatever the block contrast
+(BayesTools 0.5.0 kept the contrast, as declared coding does); a
+logical predictor keeps its coding of BayesTools 0.5.0 instead
+(\code{diag(0 + flag + g | id)} has the columns \code{flagTRUE},
+\code{gb}, and \code{gc}, where \code{stats::model.matrix()} gives
+\code{flagFALSE}, \code{flagTRUE}, \code{gb}, and \code{gc}). An
+ordered block contrast is then replaced by the level columns, and an
+ordered SD prior for them is refused, whatever its number of
+coefficients (use declared coding to keep the ordered basis).
+With a block intercept, R coding keeps the treatment of ordered
+contrasts of BayesTools 0.5.0.
+\item In declared coding, a \code{us()} block in which a mean-difference
+or orthonormal factor of three or more levels is coded by its contrast
+in several terms, such as \code{us(1 + g + g:x | id)}, has several
+exchangeable units and is refused (see \code{\link[=prior_random]{prior_random()}}). BayesTools
+0.5.0 accepted it by coding \code{g:x} by level slopes; use
+\code{diag()}, a treatment or independent block contrast, or R coding,
+which codes such a block with an intercept as BayesTools 0.5.0 did.
 }
 
 When using default priors (\code{"__default_continuous"} or \code{"__default_factor"}),
@@ -257,6 +331,9 @@ The defaults are only applied to terms that are not already in the prior list.
 
 Formula random effects require \code{prior_random}. Random-effect SD priors in
 \code{prior_list} using \code{"term|group"} names are no longer supported.
+A \code{"multiply_by"} attribute on a random-effect prior that the formula
+uses is refused with class \code{BayesTools_random_effects_multiply_by}
+(see \code{\link[=prior_random]{prior_random()}}).
 Continuous fixed-effect terms must expand to one design-matrix column.
 Matrix-valued continuous predictors are not currently supported.
 Fixed formulas support literal data-column names and standard formula
@@ -287,7 +364,8 @@ Random-effect structures have two left-side grammars. \code{id()}, \code{diag()}
 random intercept and slopes or interactions generate coefficient columns.
 Plain bars default to \code{us()} and double bars to \code{diag()}. A factor's concrete
 random basis is inherited from resolved contrast metadata by default and can
-be set for one block with \code{random_block(contrasts = ...)}.
+be set for one block with \code{random_block(contrasts = ...)}; the formula's
+coding governs its block terms (see above).
 
 \code{cs()} / \code{hcs()}, \code{ar1()} / \code{ar()} / \code{har()}, and \code{car()} instead use a
 structure-owned index specification. They reject intercept controls and
@@ -354,11 +432,13 @@ Other invalid inputs, including a \code{"coding"} attribute other than
 conflicting contrasts, stop with ordinary errors.
 
 With declared coding, a formula whose treatment-coded terms fix a
-reference-level coefficient at zero (see Details) signals one message of
-class \code{BayesTools_formula_reference_zero} (parents
-\code{BayesTools_formula_message}, \code{message}, and \code{condition})
-per formula; its fields \code{parameter}, \code{terms}, and
-\code{predictors} name the formula parameter, the terms, and the factors.
+reference-level coefficient at zero, or whose random-coefficient blocks
+have treatment-coded terms without their lower-order term (see Details),
+signals one message of class \code{BayesTools_formula_reference_zero}
+(parents \code{BayesTools_formula_message}, \code{message}, and
+\code{condition}) per formula; its fields \code{parameter}, \code{terms},
+\code{blocks}, and \code{predictors} name the formula parameter, the
+fixed-effect terms, the random-effect blocks, and the factors.
 Suppress it with \code{suppressMessages(classes =
 "BayesTools_formula_reference_zero")}.
 }

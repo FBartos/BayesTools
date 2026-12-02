@@ -3444,3 +3444,216 @@ test_that("variance allocation graph rejects ambiguous or conflicting specificat
     fixed = TRUE
   )
 })
+
+test_that("a 'multiply_by' attribute on any random-effect prior is refused, not ignored", {
+
+  set.seed(1)
+  df <- data.frame(
+    x = stats::rnorm(96), g = factor(rep(letters[1:8], each = 12)),
+    f = factor(rep(c("p", "q", "r"), length.out = 96)),
+    t = factor(rep(1:4, length.out = 96)), time = rep(1:4, length.out = 96),
+    h = factor(rep(c("u", "v", "w"), each = 32))
+  )
+  sd_prior <- prior("normal", list(0, 1), list(0, Inf))
+  scaled <- function(p, multiplier = "sigma"){
+    attr(p, "multiply_by") <- multiplier
+    p
+  }
+  slab <- function(p, inclusion = prior("beta", list(1, 1))) prior_spike_and_slab(p, prior_inclusion = inclusion)
+  zero_or <- function(p) prior_mixture(list(prior("spike", list(0)), p), is_null = c(TRUE, FALSE))
+  component <- function(p, i){
+    p[[i]] <- scaled(p[[i]])
+    p
+  }
+  ordered_sd <- function(total = sd_prior, allocation = NULL){
+    prior_ordered(total, allocation = allocation)
+  }
+  weights <- prior("dirichlet", list(alpha = c(1, 1)))
+  allocation <- function(sd = sd_prior, weights = NULL, inclusion = NULL){
+    prior_random(allocation = random_variance_allocation(
+      "total", terms = c("g", "h"), sd = sd, weights = weights, inclusion = inclusion))
+  }
+  component_allocation <- function(sd){
+    prior_random(allocation = random_variance_allocation("total", terms = "g", sd = sd, target = "sd_component"))
+  }
+  terms_block <- function(...) prior_random(g = random_block(sd = sd_prior, terms = list(...)))
+  rho_prior <- prior("beta", list(2, 2))
+  structured <- function(structure, index = "t"){
+    stats::as.formula(paste0("~ 1 + ", structure, "(", index, " | g)"))
+  }
+  shared <- function(formula, sd = sd_prior, multiplier = "sigma"){
+    list(formula, prior_random(sd = sd), prior_random(sd = scaled(sd, multiplier)))
+  }
+  # each route: the formula, the specification without the multiplier, and
+  # the same specification with it
+  routes <- list(
+    "shared sd, (1 | g)"        = shared(~ 1 + (1 | g)),
+    "numeric multiplier"        = shared(~ 1 + (1 | g), multiplier = 2),
+    "shared sd, (0 + x | g)"    = shared(~ 1 + (0 + x | g)),
+    "shared sd, (1 + x | g)"    = shared(~ 1 + (1 + x | g)),
+    "shared sd, (1 + x || g)"   = shared(~ 1 + (1 + x || g)),
+    "factor term, (0 + f | g)"  = shared(~ 1 + (0 + f | g)),
+    "factor term, (1 + f || g)" = shared(~ 1 + (1 + f || g)),
+    "random_block(sd)"          = list(~ 1 + (1 | g), prior_random(g = random_block(sd = sd_prior)),
+                                       prior_random(g = random_block(sd = scaled(sd_prior)))),
+    "random_covariance(sd)"     = list(~ 1 + (1 | g), prior_random(covariance = random_covariance(sd = sd_prior)),
+                                       prior_random(covariance = random_covariance(sd = scaled(sd_prior)))),
+    "terms, intercept"          = list(~ 1 + (1 + x | g), terms_block(intercept = sd_prior),
+                                       terms_block(intercept = scaled(sd_prior))),
+    "terms, random_block(sd)"   = list(~ 1 + (1 + x | g), terms_block(intercept = random_block(sd = sd_prior)),
+                                       terms_block(intercept = random_block(sd = scaled(sd_prior)))),
+    "terms, slope"              = list(~ 1 + (1 + x | g), terms_block(x = sd_prior), terms_block(x = scaled(sd_prior))),
+    "id()"                      = shared(~ 1 + id(1 + x | g)),
+    "diag(), intercept"         = shared(~ 1 + diag(1 | g)),
+    "diag(hom = TRUE)"          = shared(~ 1 + diag(1 + x | g, hom = TRUE)),
+    "us(), intercept"           = shared(~ 1 + us(1 | g)),
+    "cs()"                      = shared(structured("cs")),
+    "hcs()"                     = shared(structured("hcs")),
+    "hcs(), terms"              = list(structured("hcs"), terms_block(t = sd_prior), terms_block(t = scaled(sd_prior))),
+    "ar1()"                     = shared(structured("ar1")),
+    "har()"                     = shared(structured("har")),
+    "car()"                     = shared(structured("car", "time")),
+    "spike-and-slab"            = shared(~ 1 + (1 | g), sd = slab(sd_prior)),
+    "spike-and-slab, slab"      = list(~ 1 + (1 | g), prior_random(sd = slab(sd_prior)),
+                                       prior_random(sd = component(slab(sd_prior), 1L))),
+    "spike-and-slab, spike"     = list(~ 1 + (1 + x | g), prior_random(sd = slab(sd_prior)),
+                                       prior_random(sd = component(slab(sd_prior), 2L))),
+    "spike-and-slab, inclusion" = list(~ 1 + (1 | g), prior_random(sd = slab(sd_prior)),
+                                       prior_random(sd = slab(sd_prior, scaled(prior("beta", list(1, 1)))))),
+    "mixture"                   = shared(~ 1 + (1 | g), sd = zero_or(sd_prior)),
+    "mixture, component"        = list(~ 1 + (1 + x | g), prior_random(sd = zero_or(sd_prior)),
+                                       prior_random(sd = component(zero_or(sd_prior), 2L))),
+    "ordered"                   = list(~ 1 + (0 + f || g), terms_block(f = ordered_sd()), terms_block(f = scaled(ordered_sd()))),
+    "ordered, total"            = list(~ 1 + (1 + f || g), terms_block(f = ordered_sd()),
+                                       terms_block(f = ordered_sd(scaled(sd_prior)))),
+    "ordered, allocation"       = list(~ 1 + (1 + f || g), terms_block(f = ordered_sd(allocation = weights)),
+                                       terms_block(f = ordered_sd(allocation = scaled(weights)))),
+    "allocation total"          = list(~ 1 + (1 | g) + (1 | h), allocation(), allocation(sd = scaled(sd_prior))),
+    "allocation total, slab"    = list(~ 1 + (1 | g) + (1 | h), allocation(sd = slab(sd_prior)),
+                                       allocation(sd = component(slab(sd_prior), 1L))),
+    "allocation total, inclusion" = list(~ 1 + (1 | g) + (1 | h), allocation(sd = slab(sd_prior)),
+                                       allocation(sd = slab(sd_prior, scaled(prior("beta", list(1, 1)))))),
+    "allocation weights"        = list(~ 1 + (1 | g) + (1 | h), allocation(weights = weights),
+                                       allocation(weights = scaled(weights))),
+    "allocation inclusion"      = list(~ 1 + (1 | g) + (1 | h), allocation(inclusion = list(g = prior("spike", list(0.5)))),
+                                       allocation(inclusion = list(g = scaled(prior("spike", list(0.5)))))),
+    "sd_component allocation"   = list(~ 1 + (1 + x | g), component_allocation(sd_prior),
+                                       component_allocation(scaled(sd_prior))),
+    "LKJ correlation"           = list(~ 1 + us(1 + x | g), prior_random(sd = sd_prior, cor = prior_lkj(2)),
+                                       prior_random(sd = sd_prior, cor = scaled(prior_lkj(2)))),
+    "cs() correlation"          = list(structured("cs"), prior_random(sd = sd_prior, cor = rho_prior),
+                                       prior_random(sd = sd_prior, cor = scaled(rho_prior))),
+    "car() correlation"         = list(structured("car", "time"), prior_random(sd = sd_prior, cor = rho_prior),
+                                       prior_random(sd = sd_prior, cor = scaled(rho_prior)))
+  )
+  compile <- function(formula, specification){
+    tryCatch(
+      suppressMessages(JAGS_formula(formula, "mu", df, list(intercept = prior("normal", list(0, 1))),
+                                    prior_random = specification)),
+      error = function(e) e
+    )
+  }
+
+  problems <- expectation_problems(for(route in names(routes)){
+    plain <- compile(routes[[route]][[1L]], routes[[route]][[2L]])
+    expect_false(inherits(plain, "error"),
+                 info = paste0(route, ": ", if(inherits(plain, "error")) conditionMessage(plain)))
+    refusal <- compile(routes[[route]][[1L]], routes[[route]][[3L]])
+    expect_identical(
+      class(refusal),
+      c("BayesTools_random_effects_multiply_by", "BayesTools_random_effects_error",
+        "simpleError", "error", "condition"),
+      info = route
+    )
+    expect_identical(conditionMessage(refusal), "'multiply_by' attribute is inadmissible for random effects",
+                     info = route)
+  })
+  expect_identical(problems, character())
+})
+
+test_that("a 'multiply_by' attribute on a random-effect prior that the formula does not use is not checked", {
+
+  df <- data.frame(
+    x = seq(-1.5, 1.5, length.out = 48), g = factor(rep(letters[1:6], each = 8)),
+    h = factor(rep(c("u", "v", "w"), length.out = 48)),
+    f = factor(rep(c("p", "q", "r"), each = 2, length.out = 48))
+  )
+  sd_prior <- prior("normal", list(0, 1), list(0, Inf))
+  scaled <- function(p){
+    attr(p, "multiply_by") <- "sigma"
+    p
+  }
+  compile <- function(formula, specification){
+    suppressMessages(JAGS_formula(formula, "mu", df, list(intercept = prior("normal", list(0, 1)),
+                                                         x = prior("normal", list(0, 1))),
+                                  prior_random = specification))
+  }
+  compiled_model <- function(x) x[c("formula_syntax", "data", "prior_list")]
+
+  # unused priors: a shared SD that the only block replaces, a shared
+  # correlation of a block without one, and a specification of a formula
+  # without random effects; each compiles as without the multiplier
+  unused <- list(
+    "replaced shared sd" = list(~ x + (1 | g),
+      prior_random(sd = sd_prior, g = random_block(sd = sd_prior)),
+      prior_random(sd = scaled(sd_prior), g = random_block(sd = sd_prior))),
+    "shared correlation of (1 | g)" = list(~ x + (1 | g),
+      prior_random(sd = sd_prior, cor = prior_lkj(2)),
+      prior_random(sd = sd_prior, cor = scaled(prior_lkj(2)))),
+    "fixed-only formula" = list(~ x, prior_random(sd = sd_prior), prior_random(sd = scaled(sd_prior))),
+    # a block SD that every term of the block overrides, in either slot
+    "sd overridden by every term" = list(~ x + (1 + x || g),
+      prior_random(sd = sd_prior, g = random_block(terms = list(intercept = sd_prior, x = sd_prior))),
+      prior_random(sd = scaled(sd_prior), g = random_block(terms = list(intercept = sd_prior, x = sd_prior)))),
+    "covariance sd overridden by every term" = list(~ x + (1 + x || g),
+      prior_random(covariance = random_covariance(sd = sd_prior),
+                   g = random_block(terms = list(intercept = sd_prior, x = sd_prior))),
+      prior_random(covariance = random_covariance(sd = scaled(sd_prior)),
+                   g = random_block(terms = list(intercept = sd_prior, x = sd_prior)))),
+    # blocks whose SDs all come from a variance allocation
+    "allocated blocks" = list(~ x + (1 | g) + (1 | h),
+      prior_random(sd = sd_prior, allocation = random_variance_allocation("total", terms = c("g", "h"), sd = sd_prior)),
+      prior_random(sd = scaled(sd_prior),
+                   allocation = random_variance_allocation("total", terms = c("g", "h"), sd = sd_prior)))
+  )
+  for(case in names(unused)){
+    expect_identical(compiled_model(compile(unused[[case]][[1L]], unused[[case]][[3L]])),
+                     compiled_model(compile(unused[[case]][[1L]], unused[[case]][[2L]])), info = case)
+  }
+
+  # an ordered allocation map entry for a factor the ordered term does not use:
+  # the compiled model is the same (the prior keeps the unused entry as supplied)
+  weights <- prior("dirichlet", list(alpha = c(2, 3)))
+  ordered_map <- function(f, other){
+    prior_random(g = random_block(terms = list(f = prior_ordered(sd_prior, allocation = list(f = f, other = other)))))
+  }
+  ordered_model <- function(x){
+    ordered_sd <- Filter(is.prior.ordered, x$prior_list)
+    expect_length(ordered_sd, 1L)
+    list(x$formula_syntax, x$data, BayesTools:::.JAGS_add_priors.fun(x$prior_list),
+         attr(ordered_sd[[1L]], "ordered_metadata"))
+  }
+  expect_identical(ordered_model(compile(~ x + (0 + f || g), ordered_map(weights, scaled(weights)))),
+                   ordered_model(compile(~ x + (0 + f || g), ordered_map(weights, weights))))
+
+  # used priors stay refused: a second block that uses the multiplied shared
+  # SD, a partially overridden shared SD with a live intercept, and the
+  # ordered allocation entry that the term uses
+  refused <- list(
+    "second block" = list(~ x + us(1 + x | g) + (1 | h),
+      prior_random(sd = sd_prior, g = random_block(sd = sd_prior)),
+      prior_random(sd = scaled(sd_prior), g = random_block(sd = sd_prior))),
+    "live intercept" = list(~ x + (1 + x || g),
+      prior_random(sd = sd_prior, g = random_block(terms = list(x = sd_prior))),
+      prior_random(sd = scaled(sd_prior), g = random_block(terms = list(x = sd_prior)))),
+    "used ordered allocation" = list(~ x + (0 + f || g), ordered_map(weights, weights),
+      ordered_map(scaled(weights), weights))
+  )
+  for(case in names(refused)){
+    expect_no_error(compile(refused[[case]][[1L]], refused[[case]][[2L]]))
+    refusal <- expect_error(compile(refused[[case]][[1L]], refused[[case]][[3L]]),
+                            class = "BayesTools_random_effects_multiply_by", info = case)
+    expect_identical(conditionMessage(refusal), "'multiply_by' attribute is inadmissible for random effects",
+                     info = case)
+  }
+})

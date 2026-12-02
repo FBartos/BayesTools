@@ -38,7 +38,10 @@ Mixture coercion turns only scalar point and none
 components into factor spikes of the mixture's contrast: an explicit point
 factor prior keeps its declared contrast, components with different contrasts
 refuse, and a point factor without declared dimensions inherits K from its
-sibling factor components. The marginal methods (`mcdf()`, `mccdf()`,
+sibling factor components. Alone on a formula factor term, a plain point at
+zero or `prior_none()` takes no part in the coding and becomes the zero factor
+spike on the codes its term resolves to (see the contrast agreement in
+`jags-formula.md`); a plain point at another value is refused there. The marginal methods (`mcdf()`, `mccdf()`,
 `mlpdf()`/`mpdf()`, `mquant()`) and `var()`/`sd()` of a bound orthonormal or
 meandif `mnormal`/`mt` factor prior take the scale of each level from the
 declared factor design (the prior scale times the norm of the level's design
