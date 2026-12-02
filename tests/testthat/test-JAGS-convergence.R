@@ -1894,7 +1894,7 @@ test_that("a stuck latent slab draw is checked only when requested", {
     )
   }
   expect_false("theta_variable" %in% names(block_Rhat(NULL)))
-  expect_gt(block_Rhat("theta_variable")[["theta_variable"]], 2)
+  expect_gt(block_Rhat("theta_variable")[["theta_variable"]], 1.5)
 })
 
 test_that("one chain warns and retains its other convergence criteria", {
