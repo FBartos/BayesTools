@@ -234,7 +234,12 @@
 #' correlations on the refined numerical grid). Its stored grid
 #' (`density$x`, `density$y` and `density$mass`) is a display representation
 #' normalized to the continuous mass, not a table of heights: read heights with
-#' [prior_density_ordinate()]. Allocated SDs are the scale
+#' [prior_density_ordinate()]. The exception is an allocated SD, total or
+#' variance with a term of three or more independent allocation shares: its
+#' stored grid is a plotting grid whose heights are lattice cell masses over
+#' their cell widths (per unit of the continuous mass), not renormalized over
+#' the grid, and [prior_density_ordinate()] has no value for it (`unknown`).
+#' Allocated SDs are the scale
 #' prior T times an independent multiplier of the fitted model, whose
 #' Dirichlet weights w span all components of the allocation: a component
 #' SD is T sqrt(k w_i) (k the number of components of a mean-variance
@@ -2422,13 +2427,21 @@ parameter_prior_density.BayesTools_fit <- function(
     return(NULL)
   }
   omitted <- 1e-10
-  widths <- vapply(terms, function(term){
+  # a term without a continuous part (a point scale prior without shares, a
+  # redistributing allocation whose peers are all closed) is purely atomic: it
+  # has no lattice (nor a width), and its atoms come from the declared weights
+  continuous_term <- function(term){
+    any(vapply(leaves, function(leaf){
+      is.null(leaf$point) || (length(term$shares) > 0L && leaf$point > 0)
+    }, logical(1)))
+  }
+  widths <- vapply(Filter(continuous_term, terms), function(term){
     .bt_parameter_prior_density_share_product_width(leaves, term$shares, omitted)
   }, numeric(1))
   if(!all(is.finite(widths))){
     return(NULL)
   }
-  h <- max(1 / 512, max(widths) / 2^20)
+  h <- max(1 / 512, max(widths, -Inf) / 2^20)
   lattices <- lapply(terms, function(term){
     .bt_parameter_prior_density_share_product_lattice(leaves, term$shares, h, omitted)
   })

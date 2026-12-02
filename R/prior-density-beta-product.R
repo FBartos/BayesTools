@@ -306,10 +306,16 @@
 # mean and variance (sums of digamma and trigamma differences) to a gamma law.
 .prior_beta_product_quantile <- function(law, probabilities){
 
+  gamma <- .prior_beta_product_gamma_approximation(law)
+  -stats::qgamma(probabilities, shape = gamma$shape, rate = gamma$rate, lower.tail = FALSE)
+}
+
+# The gamma law matched to W = -U by its mean and variance.
+.prior_beta_product_gamma_approximation <- function(law){
+
   mean <- sum(digamma(law$alpha + law$beta) - digamma(law$alpha))
   variance <- sum(trigamma(law$alpha) - trigamma(law$alpha + law$beta))
-  -stats::qgamma(probabilities, shape = mean^2 / variance, rate = mean / variance,
-                 lower.tail = FALSE)
+  list(shape = mean^2 / variance, rate = mean / variance)
 }
 
 # Break-point setup of the multiplier U on (-Inf, 0) (as
@@ -503,6 +509,33 @@
   }, numeric(1))
 }
 
+# The message of a region integral that is zero at every node.
+.prior_beta_product_zero_region <- function(){
+
+  "zero probability for a structurally positive region"
+}
+
+# log of an upper bound of P(U > u), U = log P (vectorized over u): the
+# Chernoff bound P(P > e^u) <= E[P^s] e^(-s u) for every s > 0 (E[P^s] =
+# prod B(a_i + s, b_i) / B(a_i, b_i)), at the s that stats::optimize() finds
+# over log(s) (any s gives a valid bound), and at most 1.
+.prior_beta_product_log_upper_tail_bound <- function(law, u){
+
+  vapply(u, function(value){
+    if(is.na(value) || value < 0 && !is.finite(value)){
+      return(0)
+    }
+    if(value >= 0){
+      return(-Inf)
+    }
+    bound <- stats::optimize(function(log_s){
+      s <- exp(log_s)
+      sum(lbeta(law$alpha + s, law$beta) - lbeta(law$alpha, law$beta)) - s * value
+    }, c(-20, 700))$objective
+    min(0, bound)
+  }, numeric(1))
+}
+
 .prior_beta_product_provenance <- function(law){
 
   list(kind = "beta_product", alpha = law$alpha, beta = law$beta, coordinate = "log")
@@ -524,18 +557,40 @@
 # a_min = b, and C e^(-a) / b otherwise. At e^a, h(u) ~ D (-u)^(b_1 + b_2 - 1)
 # gives the limit of h at u = 0 divided by b e^a. Region probabilities
 # integrate h over the mapped intervals (.prior_beta_product_probability()).
-.prior_beta_product_power <- function(law, a, b){
+# 'top' is the upper end of the support computed from the physical quantities
+# (t sqrt(k), t^2 k for the variance; exp(a) by default), the one endpoint
+# that the hull, the ordinate, the display density and the regions compare
+# values with before taking logarithms
+# (.prior_beta_product_power_log_ratio()): exp(a) and the logarithm of a value
+# next to it round independently (exp(log(2) / 2) is one unit in the last
+# place below sqrt(2)).
+.prior_beta_product_power <- function(law, a, b, top = exp(a)){
 
   if(!.prior_beta_product_is(law) || !is.numeric(a) || length(a) != 1L || !is.finite(a) ||
-     !is.numeric(b) || length(b) != 1L || !is.finite(b) || b <= 0){
-    stop("A Beta-product power needs a Beta-product law, a finite 'a' and a positive 'b'.", call. = FALSE)
+     !is.numeric(b) || length(b) != 1L || !is.finite(b) || b <= 0 ||
+     !is.numeric(top) || length(top) != 1L || is.na(top) || top < 0){
+    stop("A Beta-product power needs a Beta-product law, a finite 'a', a positive 'b' and a nonnegative 'top'.",
+         call. = FALSE)
   }
-  list(law = law, a = a, b = b)
+  list(law = law, a = a, b = b, top = top)
 }
 
 .prior_beta_product_power_hull <- function(spec){
 
-  c(0, exp(spec$a))
+  c(0, spec$top)
+}
+
+# log(y / e^a) at positive values y up to the upper end 'top': within a factor
+# two of a normal 'top' it is log1p((y - top) / top) (y - top is exact there,
+# so it is negative below 'top' and zero at it), below that log(y) - a.
+.prior_beta_product_power_log_ratio <- function(spec, y){
+
+  out <- log(y) - spec$a
+  if(is.finite(spec$top) && spec$top >= .Machine$double.xmin){
+    near <- y >= spec$top / 2
+    out[near] <- log1p((y[near] - spec$top) / spec$top)
+  }
+  out
 }
 
 .prior_beta_product_power_provenance <- function(spec){
@@ -586,20 +641,20 @@
     zero <- .prior_beta_product_power_zero(spec)
     return(result(zero$behavior, zero$log_density))
   }
-  if(!.prior_density_full_precision(value)){
-    return(.prior_density_ordinate_imprecise(value, "The requested value", "scale_mixture", provenance))
-  }
-  log_ratio <- log(value) - spec$a
-  if(log_ratio > 0){
+  if(value > spec$top){
     return(result("zero", -Inf, outside))
   }
-  if(log_ratio == 0){
-    # the upper bound e^a: the limit of h at u = 0
+  if(value == spec$top){
+    # the upper bound: the limit of h at u = 0
     provenance$structural_regularity <- "beta_product_power_upper_bound"
     log_h <- .prior_beta_product_log_h(spec$law, 0)
     behavior <- if(log_h == Inf) "infinite" else if(log_h == -Inf) "zero" else "regular"
     return(result(behavior, log_h - log(spec$b) - log(value)))
   }
+  if(!.prior_density_full_precision(value)){
+    return(.prior_density_ordinate_imprecise(value, "The requested value", "scale_mixture", provenance))
+  }
+  log_ratio <- .prior_beta_product_power_log_ratio(spec, value)
   log_h <- tryCatch(
     .prior_beta_product_log_h(spec$law, log_ratio / spec$b),
     BayesTools_numerical_condition = function(condition) condition
@@ -614,17 +669,15 @@
 
 # The continuous density of Y at the values 'x' (vectorized; NA where the
 # kernel or the full-precision rule has no value, the ordinate's limits at
-# 0 and e^a).
+# 0 and 'top').
 .prior_beta_product_power_density <- function(spec, x){
 
   out <- rep(0, length(x))
   out[is.na(x)] <- NA_real_
-  positive <- !is.na(x) & x > 0
-  log_ratio <- rep(NA_real_, length(x))
-  log_ratio[positive] <- log(x[positive]) - spec$a
-  inside <- which(positive & log_ratio < 0 & .prior_density_full_precision(x))
+  interior <- !is.na(x) & x > 0 & x < spec$top
+  inside <- which(interior & .prior_density_full_precision(x))
   if(length(inside) > 0L){
-    u <- log_ratio[inside] / spec$b
+    u <- .prior_beta_product_power_log_ratio(spec, x[inside]) / spec$b
     log_h <- tryCatch(.prior_beta_product_log_h(spec$law, u),
                       BayesTools_numerical_condition = function(condition) NULL)
     if(is.null(log_h)){
@@ -635,8 +688,8 @@
     }
     out[inside] <- exp(log_h - log(spec$b) - log(x[inside]))
   }
-  out[which(positive & log_ratio < 0 & !.prior_density_full_precision(x))] <- NA_real_
-  bounds <- which(!is.na(x) & (x == 0 | (positive & log_ratio == 0)))
+  out[which(interior & !.prior_density_full_precision(x))] <- NA_real_
+  bounds <- which(!is.na(x) & (x == 0 | x == spec$top))
   out[bounds] <- vapply(x[bounds], function(value){
     .prior_density_ordinate_height_value(.prior_beta_product_power_ordinate(spec, value))
   }, numeric(1))
@@ -658,8 +711,9 @@
   }
   to_u <- function(y){
     u <- rep(-Inf, length(y))
-    positive <- y > 0
-    u[positive] <- pmin(0, (log(y[positive]) - spec$a) / spec$b)
+    u[y >= spec$top] <- 0
+    interior <- y > 0 & y < spec$top
+    u[interior] <- pmin(0, .prior_beta_product_power_log_ratio(spec, y[interior]) / spec$b)
     u
   }
   lower <- to_u(region$intervals[, 1L])
@@ -672,19 +726,67 @@
 # P(U in the union of the disjoint intervals (lower, upper) of (-Inf, 0]) by the
 # conditional-normal quadrature of h over w = (-u)^c, c = min(b_1 + b_2, 1):
 # u = -w^(1 / c) removes the singularity (-u)^(b_1 + b_2 - 1) of h at u = 0
-# (h(-w^(1 / c)) w^(1 / c - 1) / c is finite and positive at w = 0). An
-# interval reaching u = -Inf ends at u_cut = upper - 60 / a_min, beyond which
-# h decays as e^(a_min u) (the kernel resolves no distance of the order of
-# 1e15 in double precision); the omitted P(U < u_cut)
-# (.prior_beta_product_log_lower_tail_bound()) is added to the error
-# estimate, as is the kernel's accepted error. The pieces are split at the
-# interval ends and at the quantiles of U.
+# (h(-w^(1 / c)) w^(1 / c - 1) / c is finite and positive at w = 0). A
+# region with an interval reaching u = -Inf beyond the median of U is one
+# minus the probability of its complement in (-Inf, 0], whose intervals are
+# finite (a complement whose density underflows at every node, next to u = 0
+# for concentrated shares, is zero within the Chernoff bound of P(U > its
+# lower end), .prior_beta_product_log_upper_tail_bound(), which is its error).
+# Otherwise that interval ends at a cut u_cut: upper - 60 / a_min,
+# beyond which h decays as e^(a_min u) (the kernel resolves no distance of the
+# order of 1e15 in double precision), or lower where that point lies in the
+# bulk of concentrated shares (for Dirichlet(200, 200) shares it is 0.3 below
+# the interval's end, with a tail bound of 4e-4 at the median): the quantile
+# of U at 1e-12 of the interval's probability under the gamma approximation
+# of .prior_beta_product_quantile() (a placement only). The omitted
+# P(U < u_cut) (.prior_beta_product_log_lower_tail_bound(), evaluated at the
+# cut) is added to the error estimate, as is the kernel's accepted error. The
+# pieces are split at the interval ends and at the quantiles of U.
 .prior_beta_product_probability <- function(law, lower, upper, n_grid){
 
+  tail <- lower == -Inf
+  if(any(tail) && max(upper[tail]) >= .prior_beta_product_quantile(law, .5)){
+    order <- order(lower)
+    complement <- list(lower = upper[order], upper = c(lower[order][-1L], 0))
+    finite <- complement$lower < complement$upper
+    if(!any(finite)){
+      return(list(value = 1, integration = NULL))
+    }
+    integral <- .prior_beta_product_probability(law, complement$lower[finite], complement$upper[finite], n_grid)
+    tolerance <- .prior_linear_density_refinement_tolerance()$relative
+    if(is.na(integral$value) && identical(integral$integration$message, .prior_beta_product_zero_region())){
+      # the complement's density underflows at every node (next to u = 0 for
+      # concentrated shares, h ~ (-u)^(b_1 + b_2 - 1)): its probability is at
+      # most the Chernoff bound of P(U > its lower end)
+      bound <- exp(.prior_beta_product_log_upper_tail_bound(law, min(complement$lower[finite])))
+      if(bound <= tolerance * (1 - bound)){
+        integral$value <- 0
+        integral$integration$absolute_error <- bound
+        integral$integration$converged <- TRUE
+        integral$integration$message <- "OK"
+        integral$integration$omitted_error <- bound
+      }
+    }
+    if(!is.na(integral$value)){
+      integral$value <- 1 - integral$value
+      integral$integration$complement <- TRUE
+      if(integral$integration$absolute_error > tolerance * integral$value){
+        integral$value <- NA_real_
+        integral$integration$converged <- FALSE
+      }
+    }
+    return(integral)
+  }
   power <- min(sum(law$beta), 1)
   to_w <- function(u) (-u)^power
-  tail <- lower == -Inf
-  lower[tail] <- upper[tail] - 60 / min(law$alpha)
+  if(any(tail)){
+    gamma <- .prior_beta_product_gamma_approximation(law)
+    log_probability <- stats::pgamma(-upper[tail], shape = gamma$shape, rate = gamma$rate,
+                                     lower.tail = FALSE, log.p = TRUE)
+    deep <- -stats::qgamma(log_probability + log(1e-12), shape = gamma$shape, rate = gamma$rate,
+                           lower.tail = FALSE, log.p = TRUE)
+    lower[tail] <- pmin(upper[tail] - 60 / min(law$alpha), ifelse(is.finite(deep), deep, Inf))
+  }
   omitted <- sum(exp(.prior_beta_product_log_lower_tail_bound(law, lower[tail])))
   w_lower <- to_w(upper)
   w_upper <- to_w(lower)
@@ -708,7 +810,7 @@
   points <- sort(unique(c(w_lower, w_upper, quantiles[inside(quantiles)])))
   .prior_conditional_normal_quadrature(
     function(w) exp(log_integrand(w)), points, n_grid,
-    zero_message = "zero probability for a structurally positive region",
+    zero_message = .prior_beta_product_zero_region(),
     kind = "scale_mixture",
     log_integrand = log_integrand,
     kernel_error = .prior_beta_product_kernel_error(),

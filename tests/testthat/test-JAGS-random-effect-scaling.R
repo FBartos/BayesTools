@@ -5425,6 +5425,67 @@ test_that("plotted densities of three-level nested SDs and variances match Monte
   }
 })
 
+test_that("purely atomic terms of a deeper redistributing allocation stay in its atoms", {
+
+  # Three levels with a point scale T = 1, Dirichlet(0.5, 0.5) margins and a
+  # redistributing peer gate of probability 1/2 at each level: the SD of g is
+  # the square root of the product of the shares of the open gates, with an
+  # atom of 1/8 at 1 when all three peers are closed. That term has no shares,
+  # and its empty range failed the width check of the plotting lattice, so
+  # parameter_prior_density() returned NULL for the SD and the variance
+  # (a1122b7a: the atom and a continuous mass of 7/8). Reference for the
+  # continuous part: (3 f_1 + 3 f_2 + f_3) / 8, f_n the density of the square
+  # root of a product of n arcsine shares, from the densities h_n of the sums
+  # of n logarithms of the shares by nested quadrature (substitutions remove
+  # the arcsine ends). The plotted heights meet it within 1e-3 relative below
+  # 0.9 (measured 2e-5 for the SD and 1.3e-4 for the variance; next to the
+  # singular end at 1 the plot interpolates between its display values).
+  data <- alloc_scale_data()
+  data$e <- data$d
+  data$f <- data$d
+  weights <- function() prior("dirichlet", list(c(.5, .5)))
+  gate <- prior("beta", list(1, 1))
+  fit <- alloc_scale_fit(
+    ~ 1 + x + random(0 + x | g, name = "g", covariance = "diag") + random(1 | f, name = "peer", covariance = "diag") +
+      random(1 | d, name = "d", covariance = "diag") + random(1 | e, name = "e", covariance = "diag"),
+    prior_random(
+      random_variance_allocation("root", terms = c("branch", "e"), sd = prior("point", list(1)), weights = weights(),
+        scale = "total_variance", inclusion = list(e = gate), gate_action = "redistribute"),
+      random_variance_allocation("middle", terms = c("lower_branch", "d"), parent = allocation_ref("root", "branch"),
+        weights = weights(), scale = "total_variance", inclusion = list(d = gate), gate_action = "redistribute"),
+      random_variance_allocation("bottom", terms = c("g", "peer"), target = "block",
+        parent = allocation_ref("middle", "lower_branch"), weights = weights(), scale = "total_variance",
+        inclusion = list(peer = gate), gate_action = "redistribute")
+    ), data = data, n = 400L
+  )$fit
+  h1 <- function(v) ifelse(v < 0, exp(v / 2 - log(-expm1(pmin(v, -1e-300))) / 2) / pi, 0)
+  h2 <- function(u) vapply(u, function(value){
+    -value * stats::integrate(function(theta){
+      h1(value * cos(theta)^2) * h1(value * sin(theta)^2) * 2 * sin(theta) * cos(theta)
+    }, 0, pi / 2, rel.tol = 1e-10, subdivisions = 1000L)$value
+  }, numeric(1))
+  h3 <- function(u) vapply(u, function(value){
+    -value * stats::integrate(function(r) h2(value * (1 - r^2)) * h1(value * r^2) * 2 * r,
+                              0, 1, rel.tol = 1e-9, subdivisions = 1000L)$value
+  }, numeric(1))
+  sd_reference <- function(y) (3 * h1(2 * log(y)) + 3 * h2(2 * log(y)) + h3(2 * log(y))) / 8 * 2 / y
+  for(square in c(FALSE, TRUE)){
+    quantity <- if(square) "(mu) g: var(x)" else "(mu) g: sd(x)"
+    density <- parameter_prior_density(fit, alloc_scale_selection(fit, quantity, FALSE))
+    expect_s3_class(density, "prior_linear_density")
+    expect_identical(density$points$x, 1, info = quantity)
+    expect_equal(density$points$p, 1 / 8, tolerance = 1e-14, info = quantity)
+    expect_equal(density$density$mass, 7 / 8, tolerance = 1e-14, info = quantity)
+    plotted <- .prior_linear_density_to_plot_data(density, n_points = 100)$density
+    index <- which(plotted$x > 0 & plotted$x < .9)
+    index <- index[unique(round(seq(1, length(index), length.out = 15)))]
+    x <- plotted$x[index]
+    y <- if(square) sqrt(x) else x
+    reference <- sd_reference(y) / if(square) 2 * y else 1
+    expect_lt(max(abs(plotted$y[index] / reference - 1)), 1e-3, label = quantity)
+  }
+})
+
 test_that("point hypotheses on nested allocation SDs use their exact prior ordinate", {
 
   # Savage-Dickey: BF10 = prior / posterior density at the point. The prior

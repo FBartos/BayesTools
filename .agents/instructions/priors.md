@@ -662,16 +662,30 @@ gamma T, the quadrature of t^(-r) f_T(t) for a T bounded away from 0,
 `unknown` otherwise). The infinite piece of u reaches factor arguments
 t = |d| / m(u) beyond the range of the primitive log densities (a t density
 with 3 degrees of freedom is -Inf from about 1e81): nodes beyond the cap T of
-the factor (the largest power of ten up to which its log density is finite on
-its decreasing tail, from the closed-form start of the decrease of t f(t);
-the support bound of a bounded factor) carry nothing, and the omitted part,
-at most T f_T(T) P(U < u_T) / |d| with u_T = 2 log(|d| / T) - log(k) and the
-Chernoff bound P(U < u) <= E[P^(-s)] e^(s u), is added to the error estimate
-(a batched display value it could move takes its ordinate). A family without
-a known monotone tail evaluates every node, and a node whose log density lost
-its range refuses the value. Both routes then return wherever the density is
-in the normal double range (half-Cauchy far tails through 1e153.5, half-t(3)
-through 1e77). Batched plotted values of this leaf share one
+the factor carry nothing. T is the largest power of ten, from the first one
+at or above both the closed-form start of the decrease of t f(t) and the start
+of the factor's support on that side (a lower truncation), up to which its log
+density is finite; a bounded side is capped at its bound with nothing
+omitted. Every family a scale product admits has such a start or a bounded
+support: normal, t, laplace, gamma, lognormal, inverse gamma, exponential,
+and moment (max(mu, 0) + sqrt((2 n + 1) tau) for order n) and inverse moment
+(mu + (2 n tau^n / nu)^(1 / (2 n)) for mu >= 0, max(2 |mu| / nu,
+(2 n tau^n (2 + nu) / nu)^(1 / (2 n))) otherwise), with mu the location on
+that side. The omitted part, at most T f_T(T) P(U < u_T) / |d| with u_T =
+2 log(|d| / T) - log(k) and the Chernoff bound P(U < u) <= E[P^(-s)] e^(s u),
+is added to the error estimate of ordinates and of batched plotted values
+alike (the t log density at T is evaluated as a softplus in logarithms; a cap
+whose supremum still has no finite logarithm refuses its values). A value
+whose omitted part and quadrature error together exceed the criterion is
+refused, and a plotted value refused for its omitted part is not drawn. Only
+when the log density is not finite at the first power of ten of the scan is
+every node evaluated, and a node whose argument or log density lost its range
+refuses the value. The two-share route agrees with the one-share route of the
+reduced law through the far tail: for a half-Cauchy both return through
+1e153.5 and refuse from 1e154; for a half-t(3) both return through 1e76.5, the
+two-share route also at 1e77, and both refuse from 1e77.5. A density in the
+normal double range can still be refused next to the cap, where the bound of
+the omitted part exceeds the criterion. Batched plotted values of this leaf share one
 partition of u (the quantiles of U and a grid of at most a quarter of the
 interquartile range of log T, at most 512 points), so the density of U is
 evaluated once per node for all values; with b_1 + b_2 < 1 they are batched
@@ -1027,9 +1041,18 @@ scale prior, the square-root share scale product above, or the scale
 product over the law of the logarithm of two shares (a positive point leaf
 t: the `beta_product_power` leaf Y = exp(a + b U) with a = log t + log(k) / 2,
 b = 1 / 2, doubled for the variance, whose density h((log y - a) / b) / (b y)
-is the kernel of U at the mapped value, with the limits at 0 and e^a from
-the endpoint coefficients of the law and region probabilities from h
-integrated over w = (-u)^min(b_1 + b_2, 1)), and a variance applies the square
+is the kernel of U at the mapped value, with the limits at 0 and at its upper
+end from the endpoint coefficients of the law and region probabilities from h
+integrated over w = (-u)^min(b_1 + b_2, 1); the upper end is computed from the
+physical quantities, t sqrt(k) or t^2 k, and the hull, ordinates, plotted values
+and regions compare values with it before taking logarithms, with log(y / top)
+as log1p((y - top) / top) next to it; a region reaching 0 beyond the median of
+U is one minus its finite complement (zero within the Chernoff bound
+E[P^s] e^(-s u) of P(U > u) where its density underflows at every node),
+otherwise its lower tail is cut at
+u_hi - 60 / a_min or, for concentrated shares, lower, at the gamma-approximated
+quantile at 1e-12 of its probability, with the Chernoff bound there in the
+error), and a variance applies the square
 (`exp_lin`) to every continuous leaf and to the atoms, so ordinates, region
 probabilities and plotted densities are exact and share one route. SD
 components and totals of nested allocations with a term of three or more
@@ -1044,7 +1067,8 @@ mass over the cell's physical width, interpolated in z onto equally spaced
 display values from 1e-3 spacings above 0 (plus 64 log-spaced values below the
 second where the lower quantile lies far below it); the heights are not
 renormalized, and the continuous mass and the atoms come from the declared
-weights. Its ordinates are `unknown` with the reason recorded
+weights (a purely atomic term, a point T without shares, enters the atoms and
+not the lattice). Its ordinates are `unknown` with the reason recorded
 (`provenance_unavailable`), refused for heights and point hypotheses; their
 atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
 the product of per-level multiplier laws (the levels have their own weights

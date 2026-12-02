@@ -338,7 +338,12 @@ probabilities are evaluated on that prior's structural route (bounded-logit
 correlations on the refined numerical grid). Its stored grid
 (\code{density$x}, \code{density$y} and \code{density$mass}) is a display representation
 normalized to the continuous mass, not a table of heights: read heights with
-\code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. Allocated SDs are the scale
+\code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. The exception is an allocated SD, total or
+variance with a term of three or more independent allocation shares: its
+stored grid is a plotting grid whose heights are lattice cell masses over
+their cell widths (per unit of the continuous mass), not renormalized over
+the grid, and \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} has no value for it (\code{unknown}).
+Allocated SDs are the scale
 prior T times an independent multiplier of the fitted model, whose
 Dirichlet weights w span all components of the allocation: a component
 SD is T sqrt(k w_i) (k the number of components of a mean-variance

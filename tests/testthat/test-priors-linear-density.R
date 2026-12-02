@@ -3693,6 +3693,80 @@ test_that("a positive point scale times two shares evaluates the product kernel 
                list(behavior = "regular", log_density = stats::dbeta(1, .5, 1, log = TRUE), exact = TRUE), tolerance = 1e-14)
 })
 
+test_that("the point-scale leaf compares values with its physical upper end and resolves concentrated lower tails", {
+
+  # Q = sqrt(S_1 S_2) ~ Beta(0.5, 2 b) for S_1 ~ Beta(0.25, b), S_2 ~
+  # Beta(0.75, b): with a point scale 1 the SD is sqrt(k) Q, singular at its
+  # upper end sqrt(k) for b = 0.05 and regular for b = 0.5 (f(sqrt(k)) =
+  # 0.5 / sqrt(k)), the variance k Q^2 (f(k) = 0.25 / k). The hull advertised
+  # exp(log(k) / 2), one unit in the last place below sqrt(2), where the
+  # ordinate returned a finite 2.66e13 as regular, and for k = 0.001 a variance
+  # above the hull rounded to the endpoint's logarithm and was infinite. The
+  # hull, the ordinate and the plotted density now use the physical end.
+  leaf <- function(b, k, square){
+    .prior_allocation_leaf_route(list(point = 1), .prior_allocation_share_product(c(.25, .75), c(b, b), k, 1),
+                                 1024L, if(square) list(a = 0, b = 2))
+  }
+  for(k in c(1, 2, 1e-3, 1e100)) for(b in c(.05, .5)) for(square in c(FALSE, TRUE)){
+    info <- paste(k, b, square)
+    route <- leaf(b, k, square)
+    top <- if(square) k else sqrt(k)
+    expect_identical(.prior_beta_product_power_hull(route$spec), c(0, top), info = info)
+    values <- top * (1 + c(-1, 0, 1) * .Machine$double.eps)
+    results <- lapply(values, function(value) .prior_density_route_ordinate(route, value))
+    behaviors <- vapply(results, `[[`, character(1), "behavior")
+    plotted <- .prior_density_route_density(route, values)
+    if(b < .5){
+      expect_identical(behaviors, c("regular", "infinite", "zero"), info = info)
+      expect_true(is.finite(plotted[1L]) && plotted[2L] == Inf && plotted[3L] == 0, label = info)
+    }else{
+      expect_identical(behaviors, c("regular", "regular", "zero"), info = info)
+      end <- log(.5 / top) - if(square) log(2) else 0
+      expect_lt(max(abs(vapply(results[1:2], `[[`, numeric(1), "log_density") - end)), 1e-6, label = info)
+      expect_lt(max(abs(log(plotted[1:2]) - end)), 1e-6, label = info)
+      expect_identical(plotted[3L], 0, info = info)
+    }
+  }
+
+  # P(SD < q) for Dirichlet(a, a) shares of a point scale 1 (k = 1): the cut of
+  # the lower tail at u_hi - 60 / a_min lay in the bulk of U for large a, so it
+  # was refused from the median on for a = 100 and from the 1% quantile on for
+  # a = 200. Reference P(S_1 S_2 < x) = F(x) + int_x^1 F(x / s) f(s) ds
+  # (stats::integrate() at 1e-12), bound 1e-8 absolute.
+  region <- function(route, lower, upper){
+    result <- .prior_density_route_region(route, list(intervals = matrix(c(lower, upper), 1L),
+                                                     indicator = function(x) x > lower & x < upper))
+    expect_true(result$converged)
+    result$probability
+  }
+  reference <- function(x, a){
+    stats::pbeta(x, a, a) + stats::integrate(function(s) stats::pbeta(x / s, a, a) * stats::dbeta(s, a, a),
+                                             x, 1, rel.tol = 1e-12, subdivisions = 2000L)$value
+  }
+  for(a in c(50, 100, 200)){
+    route <- .prior_allocation_leaf_route(list(point = 1), .prior_allocation_share_product(c(a, a), c(a, a), 1, 1),
+                                          4096L, NULL)
+    set.seed(1)
+    q <- stats::quantile(sqrt(stats::rbeta(2e5, a, a) * stats::rbeta(2e5, a, a)), c(.01, .5, .9, .99, .999), names = FALSE)
+    for(value in q){
+      info <- paste(a, value)
+      expected <- reference(value^2, a)
+      expect_lt(abs(region(route, 0, value) - expected), 1e-8, label = info)
+      expect_lt(abs(region(route, value, Inf) - (1 - expected)), 1e-8, label = info)
+    }
+  }
+  # by the duplication identity (Q ~ Beta(2 a, 2 b)): next to the upper end, where
+  # the complement's density underflows at every node, and at the 1e-6
+  # quantile and the median of concentrated shares
+  for(a in c(50, 1000)){
+    route <- .prior_allocation_leaf_route(list(point = 1), .prior_allocation_share_product(c(a, a + .5), c(a, a), 1, 1),
+                                          4096L, NULL)
+    for(value in c(1 - 1e-8, stats::qbeta(c(1e-6, .5), 2 * a, 2 * a))){
+      expect_lt(abs(region(route, 0, value) - stats::pbeta(value, 2 * a, 2 * a)), 1e-8, label = paste(a, value))
+    }
+  }
+})
+
 test_that("display densities of two-share laws singular at a product of one are batched", {
 
   # b_1 + b_2 < 1 makes the density of u = log(S_1 S_2) behave as

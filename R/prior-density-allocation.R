@@ -244,10 +244,18 @@
   law <- .prior_beta_product_law(multiplier$alpha, multiplier$beta)
   if(!is.null(leaf$point)){
     map <- list(a = log(abs(leaf$point)) + log(multiplier$scale) / 2, b = 1 / 2)
+    # the upper end of the support from the physical quantities, t sqrt(k)
+    # (on the output scale e^a_o t^b_o k^(b_o / 2), t^2 k for the variance)
+    top <- abs(leaf$point) * sqrt(multiplier$scale)
     if(!is.null(output)){
       map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
+      top <- exp(output$a) * abs(leaf$point)^output$b * multiplier$scale^(output$b / 2)
     }
-    return(list(type = "beta_product_power", spec = .prior_beta_product_power(law, map$a, map$b),
+    if(!is.finite(top) || top == 0){
+      # an intermediate factor left the double range
+      top <- exp(map$a)
+    }
+    return(list(type = "beta_product_power", spec = .prior_beta_product_power(law, map$a, map$b, top),
                 n_grid = n_grid))
   }
   spec <- .prior_scale_product_spec(
