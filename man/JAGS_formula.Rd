@@ -475,7 +475,15 @@ signals one message of class \code{BayesTools_formula_reference_zero}
 (parents \code{BayesTools_formula_message}, \code{message}, and
 \code{condition}) per formula; its fields \code{parameter}, \code{terms},
 \code{blocks}, and \code{predictors} name the formula parameter, the
-fixed-effect terms, the random-effect blocks, and the factors.
+fixed-effect terms, the random-effect blocks, and the factors. Its field
+\code{cases} is a data frame with one row per case, in the order of the
+message, with the character columns \code{term}, \code{factor} (the
+treatment-coded factor), \code{reference} (its level fixed at zero),
+\code{block} (the random-effect block, \code{NA} for a fixed-effect term),
+and \code{omitted} (the omitted lower-order term, such as \code{"x"} or
+\code{"h:x"}, and \code{"1"} for the intercept), and the logical column
+\code{omitted_factor} (whether the omitted term holds a factor, so that
+the reference level has several coefficients fixed at zero).
 Suppress it with \code{suppressMessages(classes =
 "BayesTools_formula_reference_zero")}.
 }

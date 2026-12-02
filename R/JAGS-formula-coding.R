@@ -626,7 +626,13 @@
 
 # The notice of declared coding: one message per formula listing the cases of
 # its fixed-effect terms and of its random-coefficient blocks
-# (.bt_formula_reference_zero_cases()); NULL without a case.
+# (.bt_formula_reference_zero_cases()); NULL without a case. The field 'cases'
+# holds one row per case, in the order of the message: the term, the
+# treatment-coded factor, its reference level, the block (NA for a
+# fixed-effect term), the omitted lower-order term ("1" for the intercept of a
+# main effect, which no predictor can be named), and whether that term holds a
+# factor (the reference level then has several coefficients), so a caller can
+# restate the notice from the records alone.
 .bt_formula_reference_zero_notice <- function(parameter, cases){
 
   if(length(cases) == 0L){
@@ -687,6 +693,19 @@
       " to obtain one random coefficient per level"
     ))
   }
+  case_records <- data.frame(
+    term      = vapply(cases, `[[`, character(1), "term"),
+    factor    = vapply(cases, `[[`, character(1), "factor"),
+    reference = vapply(cases, `[[`, character(1), "reference"),
+    block     = vapply(cases, function(case){
+      if(is.null(case$block)) NA_character_ else case$block
+    }, character(1)),
+    omitted   = vapply(cases, function(case){
+      if(length(case$remaining) == 0L) "1" else paste0(case$remaining, collapse = ":")
+    }, character(1)),
+    omitted_factor = vapply(cases, function(case) isTRUE(case$remaining_factor), logical(1)),
+    stringsAsFactors = FALSE
+  )
   message <- paste0(
     "Formula for '", parameter, "': ", paste0(sentences, collapse = "; "),
     ". Use ", paste0(remedies, collapse = ", "), ", or R's coding via ",
@@ -702,7 +721,8 @@
       parameter = parameter,
       terms = terms,
       predictors = unique(vapply(cases, `[[`, character(1), "factor")),
-      blocks = blocks
+      blocks = blocks,
+      cases = case_records
     )
   )
 }
