@@ -9,13 +9,19 @@
 # * mapped Beta shares sqrt(k S), S ~ Beta(a, b): an SD component,
 #   sqrt(k w_i) with w_i ~ Beta(a_i, a_- - a_i) (k = K for a mean-variance
 #   allocation, 1 otherwise), and a total with the partial active set A,
-#   sqrt(sum_{j in A} w_j) ~ sqrt(Beta(a_A, a_-A)).
+#   sqrt(sum_{j in A} w_j) ~ sqrt(Beta(a_A, a_-A));
+# * mapped products of two independent shares sqrt(k S_1 S_2) of the two
+#   levels of a nested allocation (after the exact reductions of
+#   .prior_beta_product_reduce(); k the product of the levels' scales).
 # The density of T M is the mixture of T's leaves (the components of a
 # mixture or spike-and-slab scale prior) times these components: atoms for
 # point products (a zero factor or multiplier), the scaled scale prior for a
 # point multiplier, and the scale-product quadrature
 # f(y) = int Beta(s; a, b) f_T(y / sqrt(k s)) / sqrt(k s) ds for a share
-# (R/priors-linear-density-combinations.R, the 'sqrt' multiplier map). A
+# (R/priors-linear-density-combinations.R, the 'sqrt' multiplier map), and
+# f(y) = int h(u) f_T(y / sqrt(k e^u)) / sqrt(k e^u) du over the density h of
+# u = log(S_1 S_2) for a product of two shares (the 'sqrt_exp' map,
+# R/prior-density-beta-product.R). A
 # variance is the square of the SD, applied to every continuous leaf by the
 # 'exp_lin' transformation node and to the atoms directly. The measure is
 # recorded as the 'allocation_product' kind of 'adaptive_evaluation', so
@@ -35,8 +41,19 @@
   list(type = "share", alpha = alpha, beta = beta, scale = scale, weight = weight)
 }
 
+# The mapped product of two independent shares sqrt(scale * S_1 * S_2),
+# S_i ~ Beta(alpha[i], beta[i]) (a nested allocation; 'scale' is the product
+# of the shares' scales), with probability 'weight'.
+.prior_allocation_share_product <- function(alpha, beta, scale, weight){
+
+  list(type = "share_product", alpha = alpha, beta = beta, scale = scale, weight = weight)
+}
+
 .prior_allocation_validate_multipliers <- function(multipliers){
 
+  positive <- function(value, n){
+    is.numeric(value) && length(value) == n && all(is.finite(value)) && all(value > 0)
+  }
   valid <- is.list(multipliers) && length(multipliers) > 0L &&
     all(vapply(multipliers, function(m){
       is.list(m) && is.numeric(m$weight) && length(m$weight) == 1L &&
@@ -46,10 +63,12 @@
            (identical(m$type, "share") &&
               all(vapply(m[c("alpha", "beta", "scale")], function(value){
                 is.numeric(value) && length(value) == 1L && is.finite(value) && value > 0
-              }, logical(1)))))
+              }, logical(1)))) ||
+           (identical(m$type, "share_product") && positive(m$alpha, 2L) &&
+              positive(m$beta, 2L) && positive(m$scale, 1L)))
     }, logical(1)))
   if(!valid){
-    stop("Allocation multipliers must be point or Beta-share components with nonnegative weights.",
+    stop("Allocation multipliers must be point or Beta-share components (one share or a product of two) with nonnegative weights.",
          call. = FALSE)
   }
   total <- sum(vapply(multipliers, `[[`, numeric(1), "weight"))
@@ -172,6 +191,9 @@
   if(!is.null(location)){
     return(atom(location))
   }
+  if(identical(multiplier$type, "share_product")){
+    return(.prior_allocation_product_leaf_route(leaf, multiplier, n_grid, output, transformed))
+  }
   if(!is.null(leaf$point)){
     # c sqrt(k S) = exp(log(c) + log(k) / 2 + log(S) / 2), composed with the
     # output; the logarithms are added because c^2 k leaves the double range
@@ -202,6 +224,47 @@
     multiplier = prior("beta", list(alpha = multiplier$alpha, beta = multiplier$beta)),
     sources    = list(additive = character(), multiplied = "scale", multiplier = "share"),
     map        = list(type = "sqrt", scale = multiplier$scale)
+  )
+  transformed(
+    list(type = "scale_product", spec = spec, n_grid = n_grid),
+    .prior_scale_product_hull(spec)
+  )
+}
+
+# The route of one leaf times the product of two shares sqrt(k S_1 S_2): a
+# positive point t is exp(a + b log(P)) of P = S_1 S_2 with a = log(t) +
+# log(k) / 2 and b = 1 / 2 (the logarithms are added as for one share),
+# composed with the output, the 'beta_product_power' leaf, whose density is
+# the kernel of log(P) at the mapped value (.prior_beta_product_power()); a
+# continuous leaf is the scale product over the law of log(P)
+# (.prior_beta_product_law(), the 'sqrt_exp' map with scale k), with the
+# output as a transformation node. 'transformed' is the caller's node builder.
+.prior_allocation_product_leaf_route <- function(leaf, multiplier, n_grid, output, transformed){
+
+  law <- .prior_beta_product_law(multiplier$alpha, multiplier$beta)
+  if(!is.null(leaf$point)){
+    map <- list(a = log(abs(leaf$point)) + log(multiplier$scale) / 2, b = 1 / 2)
+    # the upper end of the support from the physical quantities, t sqrt(k)
+    # (on the output scale e^a_o t^b_o k^(b_o / 2), t^2 k for the variance)
+    top <- abs(leaf$point) * sqrt(multiplier$scale)
+    if(!is.null(output)){
+      map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
+      top <- exp(output$a) * abs(leaf$point)^output$b * multiplier$scale^(output$b / 2)
+    }
+    if(!is.finite(top) || top == 0){
+      # an intermediate factor left the double range
+      top <- exp(map$a)
+    }
+    return(list(type = "beta_product_power", spec = .prior_beta_product_power(law, map$a, map$b, top),
+                n_grid = n_grid))
+  }
+  spec <- .prior_scale_product_spec(
+    offset     = 0,
+    scale      = 1,
+    factor     = leaf$prior,
+    multiplier = law,
+    sources    = list(additive = character(), multiplied = "scale", multiplier = "shares"),
+    map        = list(type = "sqrt_exp", scale = multiplier$scale)
   )
   transformed(
     list(type = "scale_product", spec = spec, n_grid = n_grid),
@@ -298,7 +361,7 @@
     for(leaf in leaves){
       if(is.null(leaf$point)){
         range_t <- suppressWarnings(as.numeric(quant(leaf$prior, c(tail_prob / 2, 1 - tail_prob / 2))))
-      }else if(identical(multiplier$type, "share") && leaf$point > 0){
+      }else if(multiplier$type %in% c("share", "share_product") && leaf$point > 0){
         range_t <- rep(leaf$point, 2L)
       }else{
         next
@@ -367,6 +430,19 @@
       y[1L] <- .prior_density_route_density(route, x[1L])
     }
     finite <- is.finite(y)
+    product_kernel <- any(vapply(multipliers, function(multiplier){
+      identical(multiplier$type, "share_product")
+    }, logical(1)))
+    if(product_kernel && sum(finite) < size / 2){
+      # a curve of a few knots (e.g. per-value ordinates whose quadratures
+      # exceed a small evaluation budget) is not a display of the density
+      # (laws of two shares; one-share displays keep their earlier result)
+      stop(paste0(
+        "The allocation product prior density is unavailable: it was resolved at only ", sum(finite),
+        " of its ", size, " display values with the evaluation budget n_grid = ", n_grid,
+        ". Increase 'n_grid'."
+      ), call. = FALSE)
+    }
     densities[[1L]] <- list(x = x[finite], y = y[finite], mass = continuous_mass)
   }
   out <- .prior_linear_density_coalesce(

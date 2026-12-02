@@ -2039,6 +2039,13 @@ prior_density_has_provenance <- function(x){
     }
     return(top + log(sum(exp(terms - top))))
   }
+  if(identical(kind, "scale_mixture") && isTRUE(provenance$offset == 0) &&
+     is.list(provenance$offset_power)){
+    power <- provenance$offset_power
+    if(power$exponent > p) return(-Inf)
+    if(power$exponent < p || power$log_power > 0) return(NA_real_)
+    return(power$log_coefficient)
+  }
   if(identical(kind, "scalar_affine")){
     offset <- provenance$offset
     scale <- provenance$scale
@@ -2137,6 +2144,18 @@ prior_density_has_provenance <- function(x){
      is.numeric(provenance$scale) && length(provenance$scale) == 1L &&
      is.finite(provenance$scale) && provenance$scale > 0){
     return(.prior_density_ordinate_exp_lin_boundary(provenance$source, b))
+  }
+  if(identical(provenance$kind, "scale_mixture") && b > 0 &&
+     isTRUE(provenance$offset == 0) && !is.null(support) &&
+     isTRUE(support[[1L]] == 0) && is.list(provenance$offset_power)){
+    # a scale product with a recorded power C x^(r - 1) log(1 / x)^(j - 1) at
+    # its offset 0 (the product of two Beta shares,
+    # .prior_beta_product_scale_zero()): x^b has the power r / b - 1
+    power <- provenance$offset_power
+    exponent <- power$exponent / b - 1
+    if(exponent > 0) return("zero")
+    if(exponent < 0 || power$log_power > 0) return("infinite")
+    return(if(is.finite(power$log_coefficient)) "regular" else "unknown")
   }
   if(identical(provenance$kind, "scale_mixture") && b > 0 &&
      isTRUE(provenance$offset == 0) && !is.null(support) &&

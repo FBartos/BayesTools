@@ -633,7 +633,69 @@ a Beta(a, b) share is the continuous part of allocated random-effect SDs
 images s = (d / q)^2 / k of the term's quantiles q, and the mapped share's
 density at zero behaves like v^(2a - 1) (zero for a > 1/2, 2 / (sqrt(k)
 B(1/2, b)) at a = 1/2, infinite below), with E[1 / sqrt(k S)] =
-B(a - 1/2, b) / (sqrt(k) B(a, b)). The route provenance of a scale product
+B(a - 1/2, b) / (sqrt(k) B(a, b)). The product of two independent shares
+of a nested allocation, sqrt(k S_1 S_2) (S_i ~ Beta(a_i, b_i), after the exact
+reduction of Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)), is the same leaf
+over the law of U = log(S_1 S_2) on (-Inf, 0) with the map
+m(u) = sqrt(k e^u) (`R/prior-density-beta-product.R`): the density of U is
+the positive convolution of the two log-Beta densities, evaluated by
+double-exponential rules on pieces split at its features (both factors'
+bulk, the transitions at distance 1 from the ends, the exponential decay
+exp(-(a_2 - a_1) y), end layers and the mode) and accepted when the steps h
+and 2 h agree within 1e-6 in log (an error estimate, not a bound; the
+high-precision reference comparisons found errors of at most 3.8e-9 where it
+accepted), otherwise integrated by `stats::integrate()`
+at 1e-10, and otherwise a numerical condition; never the closed form
+G p^(a_1 - 1) (1 - p)^(b_1 + b_2 - 1) 2F1(a_1 + b_1 - a_2, b_2; b_1 + b_2; 1 - p),
+which cancels near integer a_2 - a_1 (tests only). Its ordinates and region
+probabilities add that 1e-6 to the relative error estimate before the 1e-4
+acceptance. With a_min = min(a_i) of multiplicity m, f_P(p) ~
+C p^(a_min - 1) log(1 / p)^(m - 1) at 0 (C = B(|a_2 - a_1|, b_k) / (B_1 B_2),
+b_k of the share with the larger a; 1 / (B_1 B_2) for m = 2) and
+(1 - p)^(b_1 + b_2 - 1) B(b_1, b_2) / (B_1 B_2) at 1; the mapped multiplier is
+zero at 0 for a_min > 1/2, 2 C / sqrt(k) for a_min = 1/2 with m = 1 and
+infinite otherwise, with E[(k P)^(-1/2)] = prod B(a_i - 1/2, b_i) /
+B(a_i, b_i) / sqrt(k). The power of the density of T m at 0 is recorded:
+x^(r - 1) log(1 / x)^(j - 1) with r = min(d, 2 a_min) for a scale prior with
+f_T(t) ~ t^(d - 1) and j the multiplicity of r (the poles of the Mellin
+transforms add), so the square (the variance) at 0 is zero, finite or
+infinite by r / 2 - 1 and j, with the finite value from c_T E[M^(-d)] or
+c_M E[T^(-r)] (closed forms for an untruncated gamma, lognormal and inverse
+gamma T, the quadrature of t^(-r) f_T(t) for a T bounded away from 0,
+`unknown` otherwise). The infinite piece of u reaches factor arguments
+t = |d| / m(u) beyond the range of the primitive log densities (a t density
+with 3 degrees of freedom is -Inf from about 1e81): nodes beyond the cap T of
+the factor carry nothing. T is the largest power of ten, from the first one
+at or above both the closed-form start of the decrease of t f(t) and the start
+of the factor's support on that side (a lower truncation), up to which its log
+density is finite; a bounded side is capped at its bound with nothing
+omitted. Every family a scale product admits has such a start or a bounded
+support: normal, t, laplace, gamma, lognormal, inverse gamma, exponential,
+and moment (max(mu, 0) + sqrt((2 n + 1) tau) for order n) and inverse moment
+(mu + (2 n tau^n / nu)^(1 / (2 n)) for mu >= 0, max(2 |mu| / nu,
+(2 n tau^n (2 + nu) / nu)^(1 / (2 n))) otherwise), with mu the location on
+that side. The omitted part, at most T f_T(T) P(U < u_T) / |d| with u_T =
+2 log(|d| / T) - log(k) and the Chernoff bound P(U < u) <= E[P^(-s)] e^(s u),
+is added to the error estimate of ordinates and of batched plotted values
+alike (the t log density at T is evaluated as a softplus in logarithms; a cap
+whose supremum still has no finite logarithm refuses its values). A value
+whose omitted part and quadrature error together exceed the criterion is
+refused, and a plotted value refused for its omitted part is not drawn. Only
+when the log density is not finite at the first power of ten of the scan is
+every node evaluated, and a node whose argument or log density lost its range
+refuses the value. The two-share route agrees with the one-share route of the
+reduced law through the far tail: for a half-Cauchy both return through
+1e153.5 and refuse from 1e154; for a half-t(3) both return through 1e76.5, the
+two-share route also at 1e77, and both refuse from 1e77.5. A density in the
+normal double range can still be refused next to the cap, where the bound of
+the omitted part exceeds the criterion. Batched plotted values of this leaf share one
+partition of u (the quantiles of U and a grid of at most a quarter of the
+interquartile range of log T, at most 512 points), so the density of U is
+evaluated once per node for all values; with b_1 + b_2 < 1 they are batched
+in the coordinate v = u below -1 and -(-u)^(b_1 + b_2) on [-1, 0], which
+removes the singularity of h at u = 0 (the map is sqrt(k) there). Exact
+reductions match a + b within four machine epsilons. Products of three or more shares
+keep a plotting density (below). The route provenance of a scale product
 retains natural/log inverse moments, availability/reason and an operand
 floating-resolution diagnostic. This diagnostic is not a rigorous
 special-function bound; unresolved mapped-Beta shifts/log-normalizer differences
@@ -730,8 +792,8 @@ terms other than lognormal ones in a sum (except one log-source term with
 a Gaussian part, above), the products listed above, custom output
 transformations and `bounded_logit`, the unclassified meeting points, and SD
 components and totals (and their variances) of nested variance allocations
-with a term of the scale prior times two or more independent allocation
-shares.
+with a term of the scale prior times three or more independent allocation
+shares after exact reductions.
 
 Formula marginal levels retain the numerical grid of an untransformed sum of
 independent scalar simple continuous priors and numeric points. At least one
@@ -953,7 +1015,10 @@ independent multiplier M of the fitted model (shares w ~ Dirichlet(a) over
 all K components of the allocation, not renormalized over active ones for
 the default `gate_action = "remove"`; see below for `"redistribute"`), and
 its density is the `allocation_product` measure
-(`R/prior-density-allocation.R`): M is a finite mixture of points (0 when a
+(`R/prior-density-allocation.R`; its stored grid of at most 256 values is a
+display representation normalized to the continuous mass, refused when fewer
+than half of its values resolve within the budget `n_grid`; heights come from
+the route): M is a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
 with every component active or a gate-only chain) and mapped shares
 sqrt(k W) (a component SD: W = w_i ~ Beta(a_i, a_- - a_i), k = K for
@@ -961,9 +1026,13 @@ mean-variance and 1 for total-variance allocations; a total with the partial
 active set A: W ~ Beta(a_A, a_- - a_A)), with the gate-configuration
 probabilities. On the original predictor scale, an SD that is a pure
 rescaling c of its fitted SD is c T M, with c folded into M (the point 1
-becomes c, a share sqrt(k W) becomes sqrt(c^2 k W)); the plotting grid of a
-nested chain (below) is built on the fitted scale and mapped once by c
-(x -> c x, density / c, atoms c x; c^2 for a variance). The total of a
+becomes c, a share sqrt(k W) becomes sqrt(c^2 k W), a product of two shares
+sqrt(k_1 k_2 W_1 W_2) becomes sqrt(c^2 k_1 k_2 W_1 W_2)); the plotting grid
+of a chain of three or more shares (below) is built from the fitted-scale
+lattice with c as the offset log(c) of its logarithm (atoms c x; c^2 for a
+variance). The
+shares of every term are first reduced exactly (Beta(a, b) x Beta(a + b, c)
+is Beta(a, b + c), `.prior_beta_product_reduce()`). The total of a
 nested allocation is T times the multiplier
 chain of its parents (the gates as points, each parent Dirichlet share as a
 Beta share, as for the component SDs) times the own active-set factor of the
@@ -971,12 +1040,38 @@ total of a non-nested allocation (`conditional` conditions on a positive
 total: the parent gates on and the own empty set dropped), so RoBMA's
 `study / esid` total, T times a gate, is exact. T's mixture and
 spike-and-slab components are expanded; each leaf is an atom, the scaled
-scale prior, or the square-root share scale product above, and a variance
-applies the square (`exp_lin`) to every continuous leaf and to the atoms, so
-ordinates, region probabilities and plotted densities are exact and share one
-route. SD components and totals of nested allocations with a term of two or
-more independent shares keep a product of density grids without provenance:
-a plotting density whose ordinates are `unknown` with the reason recorded
+scale prior, the square-root share scale product above, or the scale
+product over the law of the logarithm of two shares (a positive point leaf
+t: the `beta_product_power` leaf Y = exp(a + b U) with a = log t + log(k) / 2,
+b = 1 / 2, doubled for the variance, whose density h((log y - a) / b) / (b y)
+is the kernel of U at the mapped value, with the limits at 0 and at its upper
+end from the endpoint coefficients of the law and region probabilities from h
+integrated over w = (-u)^min(b_1 + b_2, 1); the upper end is computed from the
+physical quantities, t sqrt(k) or t^2 k, and the hull, ordinates, plotted values
+and regions compare values with it before taking logarithms, with log(y / top)
+as log1p((y - top) / top) next to it; a region reaching 0 beyond the median of
+U is one minus its finite complement (zero within the Chernoff bound
+E[P^s] e^(-s u) of P(U > u) where its density underflows at every node),
+otherwise its lower tail is cut at
+u_hi - 60 / a_min or, for concentrated shares, lower, at the gamma-approximated
+quantile at 1e-12 of its probability, with the Chernoff bound there in the
+error), and a variance applies the square
+(`exp_lin`) to every continuous leaf and to the atoms, so ordinates, region
+probabilities and plotted densities are exact and share one route. SD
+components and totals of nested allocations with a term of three or more
+independent shares after the reductions keep a plotting density without
+provenance (`.bt_parameter_prior_density_share_product_grid()`): the masses
+of log T and of each log(k_i S_i) / 2 in the cells of one logarithmic lattice
+of width 1/512 (differences of their distribution functions, the ranges
+floored at `.Machine$double.xmin` and the tails beyond them in the end cells)
+are convolved by the padded FFT, and X = exp(a + b Z) (b = 1 for the SD, 2 for
+the variance, built from the lattice directly) has at a cell centre the cell
+mass over the cell's physical width, interpolated in z onto equally spaced
+display values from 1e-3 spacings above 0 (plus 64 log-spaced values below the
+second where the lower quantile lies far below it); the heights are not
+renormalized, and the continuous mass and the atoms come from the declared
+weights (a purely atomic term, a point T without shares, enters the atoms and
+not the lattice). Its ordinates are `unknown` with the reason recorded
 (`provenance_unavailable`), refused for heights and point hypotheses; their
 atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
 the product of per-level multiplier laws (the levels have their own weights
@@ -996,9 +1091,10 @@ shares (equal terms merged in one pass, the expansion bounded before it is
 formed); both limits refuse with the classed
 `BayesTools_formula_measure_unavailable` (cause
 `structural_target_law_unavailable`); terms with at
-most one share use the structural route, a genuine multi-share term the
-plotting grid; on the original predictor scale a pure rescaling c is folded
-into these terms as above (range checks of c^2 and k c^2 included).
+most two shares after the reductions use the structural route, a term of
+three or more shares the plotting density; on the original predictor scale a
+pure rescaling c is folded into these terms as above (range checks of c^2 and
+k c^2 included).
 `conditional` sets each level's own gate on; the gates of the
 other components keep their law. Gate probabilities come from
 `.bt_random_variance_allocation_gate_probabilities()`, the independent

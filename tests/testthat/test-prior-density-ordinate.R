@@ -2435,6 +2435,700 @@ gamma,3.0,1.0,1.0,0.06,0.709247,0.49027885728844261084
   expect_identical(BayesTools:::.prior_density_route_ordinate(squared, 0)$behavior, "infinite")
 })
 
+test_that("the log density of a product of two Beta shares matches independent references", {
+
+  # U = log(S_1 S_2), S_i ~ Beta(a_i, b_i) independent, has the density
+  # h(u) = f_P(e^u) e^u. The kernel accepts a step-halving difference of 1e-6
+  # of its double-exponential rules on the log scale (or integrates the value
+  # by stats::integrate() at 1e-10), which bounds its error: every reference
+  # below is met within 1e-6 in log h.
+  log_h <- function(alpha, beta, u) .prior_beta_product_log_h(.prior_beta_product_law(alpha, beta), u)
+  u <- -c(1e-12, 1e-6, 1e-3, .05, .3, 1, 2, 5, 12, 30, 200, 700)
+  log_beta_density <- function(u, a, b) a * u + (b - 1) * log(-expm1(u)) - lbeta(a, b)
+  shapes <- c(.05, .25, .5, 1)
+  problems <- expectation_problems({
+    for(a in shapes) for(b in shapes) for(c in shapes){
+      info <- paste(a, b, c)
+      # Beta(a, b) x Beta(a + b, c) is Beta(a, b + c), in either order
+      reference <- log_beta_density(u, a, b + c)
+      expect_lt(max(abs(log_h(c(a, a + b), c(b, c), u) - reference)), 1e-6, label = info)
+      expect_lt(max(abs(log_h(c(a + b, a), c(c, b), u) - reference)), 1e-6, label = info)
+      # Beta(a, b) x Beta(a + 1/2, b): the square root of the product is
+      # Beta(2 a, 2 b) (Legendre duplication), so h(u) = g(u / 2) / 2 with g the
+      # density of log(Beta(2 a, 2 b))
+      expect_lt(max(abs(log_h(c(a, a + .5), c(b, b), u) - (log_beta_density(u / 2, 2 * a, 2 * b) - log(2)))),
+                1e-6, label = info)
+    }
+  })
+  expect_identical(problems, character())
+  # Beta(2, 2) x Beta(4, 100) = Beta(2, 102) far below the double range of
+  # exp(), where a step check relaxed there accepted an error of 9.6e-4
+  expect_lt(abs(log_h(c(2, 4), c(2, 100), -700) - log_beta_density(-700, 2, 102)), 1e-6)
+
+  # b_1 = b_2 = 1: f_P(p) = a_1 a_2 p^(a_1 - 1) (1 - p^d) / d, d = a_2 - a_1, and
+  # a^2 p^(a - 1) log(1 / p) for d = 0 (two uniforms: -log(p)), at an integer
+  # d, a d within 1e-10 of an integer and of 0 (cancellations of the 2F1 form)
+  for(alpha in list(c(1, 1), c(.5, .5), c(.5, 1.5), c(.5, 1.5 + 1e-10), c(.25, .25 + 1e-10), c(.05, 3))){
+    d <- alpha[2L] - alpha[1L]
+    reference <- log(prod(alpha)) + alpha[1L] * u +
+      if(d == 0) log(-u) else log(-expm1(d * u)) - log(d)
+    expect_lt(max(abs(log_h(alpha, c(1, 1), u) - reference)), 1e-6, label = paste(alpha, collapse = " "))
+  }
+
+  # 360-digit mpmath references of the closed form
+  # f_P(p) = G p^(a_1 - 1) (1 - p)^(b_1 + b_2 - 1) 2F1(a_1 + b_1 - a_2, b_2; b_1 + b_2; 1 - p)
+  # (G = Gamma(a_1 + b_1) Gamma(a_2 + b_2) / (Gamma(a_1) Gamma(a_2) Gamma(b_1 + b_2)))
+  # at the double inputs: small, very unequal and large shapes, a_2 - a_1 within
+  # 1e-10 of 1 and of 0
+  references <- utils::read.csv(text = "
+a1,b1,a2,b2,u,logh
+0.05,0.25,0.25,0.05,-1e-6,6.509753967976562610758566
+0.05,0.25,0.25,0.05,-0.05,-1.048749055635902040749729
+0.05,0.25,0.25,0.05,-1,-2.882350518528325755273288
+0.05,0.25,0.25,0.05,-5,-3.378846164453986680344046
+0.05,0.25,0.25,0.05,-30,-4.617395956276215398258171
+0.05,0.25,0.25,0.05,-200,-13.11728696307902762941843
+0.05,0.25,0.25,0.05,-700,-38.11728696307902762923163
+1,0.5,2,0.25,-1e-6,3.25468512365028712570602
+1,0.5,2,0.25,-0.05,0.4977310717418908176791008
+1,0.5,2,0.25,-1,-1.214785405427115691713882
+1,0.5,2,0.25,-5,-5.462394311676135032177034
+1,0.5,2,0.25,-30,-30.47000362924533742735622
+0.3,2,1.3,0.7,-1e-6,-24.75462312328566900392844
+0.3,2,1.3,0.7,-0.05,-6.405469266942356612569838
+0.3,2,1.3,0.7,-1,-2.131324120586663593845367
+0.3,2,1.3,0.7,-5,-2.269453647678688165061825
+0.3,2,1.3,0.7,-30,-9.73762603294559131537606
+0.3,2,1.3,0.7,-700,-210.7376260329435186051148
+0.3,2,1.3000000001,0.7,-1e-6,-24.75462312322647150746029
+0.3,2,1.3000000001,0.7,-1,-2.131324120551341741239427
+0.3,2,1.3000000001,0.7,-30,-9.737626032964970146952233
+0.3,2,1.3000000001,0.7,-700,-210.7376260329628974366939
+0.5,3,0.5000000001,2,-1e-6,-58.09917077496773553246368
+0.5,3,0.5000000001,2,-1,-4.091671483027979521336857
+0.5,3,0.5000000001,2,-30,-12.038034590125403396493
+0.5,3,0.5000000001,2,-700,-343.8047181146021824569949
+0.05,1000,0.05,0.05,-1e-6,-13806.07136820953817219281
+0.05,1000,0.05,0.05,-0.05,-3021.443558232309572629281
+0.05,1000,0.05,0.05,-1,-461.9244540407777157534132
+0.05,1000,0.05,0.05,-5,-10.43971584912418755765643
+0.05,1000,0.05,0.05,-30,-4.060560148303430198196678
+0.05,1000,0.05,0.05,-700,-34.73987063505909418090239
+2,2,4,100,-1e-6,-1386.106917052873569329739
+2,2,4,100,-1,-39.06648788258136414135539
+2,2,4,100,-5,-1.42313389288443748858742
+2,2,4,100,-200,-390.7402981984860931481694
+7,4,1.2,6,-1e-6,-121.5740445908025128069915
+7,4,1.2,6,-1,-2.502261633983157387359383
+7,4,1.2,6,-30,-33.12376419673997516214051
+50,50,20,80,-1e-6,-1749.103435532593242466027
+50,50,20,80,-0.05,-356.61102152934967855543
+50,50,20,80,-1,-30.34421074698441891705025
+50,50,20,80,-5,-34.40287070588881107659512
+50,50,20,80,-200,-3932.962373729265218555559
+")
+  for(i in seq_len(nrow(references))){
+    row <- references[i, ]
+    expect_lt(abs(log_h(c(row$a1, row$a2), c(row$b1, row$b2), row$u) - row$logh), 1e-6,
+              label = paste(unlist(row[1:5]), collapse = " "))
+  }
+
+  # the density integrates to one
+  for(shapes in list(c(.5, .5, .5, .5), c(1.5, 2.5, 1, 2), c(.05, .25, .25, .05))){
+    law <- .prior_beta_product_law(shapes[c(1, 3)], shapes[c(2, 4)])
+    mass <- sum(vapply(list(c(-Inf, -30), c(-30, -1), c(-1, 0)), function(piece){
+      stats::integrate(function(u) exp(.prior_beta_product_log_h(law, u)), piece[1L], piece[2L],
+                       rel.tol = 1e-10, abs.tol = 0, subdivisions = 1000L)$value
+    }, numeric(1)))
+    expect_lt(abs(mass - 1), 1e-6, label = paste(shapes, collapse = " "))
+  }
+
+  # the endpoints: at P = 1, h(u) ~ (-u)^(b_1 + b_2 - 1) B(b_1, b_2) / (B_1 B_2);
+  # at P = 0 (w = -u -> Inf), h(u) ~ e^(a_1 u) B(d, b_2) / (B_1 B_2) for
+  # d = a_2 - a_1 > 0 (relative remainder O(e^(-d w))), and for d = 0
+  # e^(a u) (w + 2 digamma(1) - digamma(b_1) - digamma(b_2)) / (B_1 B_2)
+  # (remainder O(w e^(-w))); the classification of .prior_beta_product_zero()
+  for(shapes in list(c(.5, .5, .5, .5), c(1.5, 2.5, 1, 2), c(.25, 1, .5, .25), c(.3, 2, 1.3, .7), c(1, 3, 1, .4))){
+    law <- .prior_beta_product_law(shapes[c(1, 3)], shapes[c(2, 4)])
+    a <- law$alpha
+    b <- law$beta
+    normalizer <- lbeta(a[1L], b[1L]) + lbeta(a[2L], b[2L])
+    info <- paste(shapes, collapse = " ")
+    expect_lt(abs(.prior_beta_product_log_h(law, -1e-12) - (sum(b) - 1) * log(1e-12) -
+                    lbeta(b[1L], b[2L]) + normalizer), 1e-6, label = info)
+    zero <- .prior_beta_product_zero(law)
+    expect_identical(zero$exponent, min(a), info = info)
+    w <- 700
+    if(a[1L] == a[2L]){
+      expect_identical(zero$multiplicity, 2L, info = info)
+      reference <- -a[1L] * w + log(w + 2 * digamma(1) - digamma(b[1L]) - digamma(b[2L])) - normalizer
+    }else{
+      expect_identical(zero$multiplicity, 1L, info = info)
+      reference <- -a[1L] * w + zero$log_coefficient
+      expect_lt(abs(zero$log_coefficient - (lbeta(a[2L] - a[1L], b[2L]) - normalizer)), 1e-14, label = info)
+    }
+    expect_lt(abs(.prior_beta_product_log_h(law, -w) - reference), 1e-6, label = info)
+  }
+
+  # outside the support and at its bounds
+  law <- .prior_beta_product_law(c(1, 1), c(1, 1))
+  expect_identical(.prior_beta_product_log_h(law, c(-Inf, .5)), c(-Inf, -Inf))
+  expect_identical(.prior_beta_product_log_h(law, 0), -Inf)
+  expect_identical(.prior_beta_product_log_h(.prior_beta_product_law(c(1, 1), c(.25, .5)), 0), Inf)
+  expect_equal(.prior_beta_product_log_h(.prior_beta_product_law(c(1, 1), c(.5, .5)), 0),
+               lbeta(.5, .5) - 2 * lbeta(1, .5), tolerance = 1e-14)
+})
+
+test_that("scale products over two Beta shares match one-share, numerical and Monte Carlo references", {
+
+  # SD = T sqrt(k S_1 S_2), the allocated SD of a nested allocation, through the
+  # scale product over the law of log(S_1 S_2). References without the kernel:
+  # * Beta(a, b) x Beta(a + 1/2, b): sqrt(S_1 S_2) = Q ~ Beta(2 a, 2 b), so SD is
+  #   sqrt(k) T Q, the identity-map scale product of one Beta multiplier;
+  # * Beta(a, b) x Beta(a + b, c): S_1 S_2 ~ Beta(a, b + c), the square-root
+  #   share of one allocation.
+  # Every ordinate and probability is accepted at a relative error estimate of
+  # 1e-4 (the product's including the kernel's 1e-6), so two of them agree
+  # within 2.2e-4 relative (on the log scale for ordinates).
+  k <- 2
+  product <- function(factor, alpha, beta, scale = k){
+    .prior_density_route_allocation_product(list(
+      source_prior = factor, n_grid = 1024L,
+      multipliers  = list(.prior_allocation_share_product(alpha, beta, scale, 1))
+    ))
+  }
+  one_share <- function(factor, alpha, beta){
+    .prior_density_route_allocation_product(list(
+      source_prior = factor, n_grid = 1024L, multipliers = list(.prior_allocation_share(alpha, beta, k, 1))
+    ))
+  }
+  linear_share <- function(factor, alpha, beta){
+    list(type = "scale_product", n_grid = 1024L, spec = .prior_scale_product_spec(
+      offset = 0, scale = sqrt(k), factor = factor, multiplier = prior("beta", list(alpha, beta)),
+      sources = list(additive = character(), multiplied = "scale", multiplier = "root")))
+  }
+  log_ordinate <- function(route, y) vapply(y, function(value) .prior_density_route_ordinate(route, value)$log_density, numeric(1))
+  region <- function(lower, upper){
+    list(intervals = matrix(c(lower, upper), 1L), indicator = function(x) x > lower & x < upper)
+  }
+  probability <- function(route, lower, upper){
+    result <- .prior_density_route_region(route, region(lower, upper))
+    expect_true(result$converged)
+    result$probability
+  }
+  factors <- list(
+    halfnormal = prior("normal", list(0, 1), list(0, Inf)),
+    halfcauchy = prior("cauchy", list(0, 1), list(0, Inf)),
+    gamma_half = prior("gamma", list(.5, 1)),
+    gamma      = prior("gamma", list(2, 2))
+  )
+  problems <- expectation_problems({
+    for(name in names(factors)){
+      factor <- factors[[name]]
+      tail <- sqrt(k) * quant(factor, 1 - 1e-6)
+      y <- c(1e-9, 1e-6, .05, .5, tail)
+      for(shapes in list(c(.25, .5), c(1, 1))){
+        a <- shapes[1L]
+        b <- shapes[2L]
+        info <- paste(name, a, b)
+        route <- product(factor, c(a, a + .5), c(b, b))
+        reference <- linear_share(factor, 2 * a, 2 * b)
+        expect_lt(max(abs(log_ordinate(route, y) - log_ordinate(reference, y))), 2.2e-4, label = info)
+        p <- probability(route, .2, .5)
+        expect_lt(abs(p - probability(reference, .2, .5)), 2.2e-4 * p, label = info)
+      }
+      # the reduction, with shapes at 0.05
+      info <- paste(name, "reduction")
+      route <- product(factor, c(.05, .3), c(.25, .5))
+      # (the one-share route is unavailable at y = 1e-9 and 1e-6 for this
+      # strongly singular share; the product route is exact there)
+      expect_lt(max(abs(log_ordinate(route, y[3:5]) - log_ordinate(one_share(factor, .05, .75), y[3:5]))), 2.2e-4,
+                label = info)
+      expect_true(all(is.finite(log_ordinate(route, y[1:2]))), label = info)
+      # complementary regions
+      below <- probability(route, 0, 1)
+      expect_lt(abs(below + probability(route, 1, Inf) - 1), 2.2e-4, label = info)
+    }
+  })
+  expect_identical(problems, character())
+
+  # Dirichlet(1.5, 2.5) x Dirichlet(1, 2) margins and a Gamma(2, 2) scale: a
+  # direct two-dimensional integral over (S_1, S_2) (relative tolerances 1e-12
+  # and 1e-11), and the probability of (0.2, 0.5) against 10^6 draws (5
+  # binomial standard errors)
+  factor <- prior("gamma", list(2, 2))
+  route <- product(factor, c(1.5, 1), c(2.5, 2))
+  direct <- function(y){
+    stats::integrate(function(s1) vapply(s1, function(s){
+      stats::dbeta(s, 1.5, 2.5) * stats::integrate(function(s2){
+        stats::dbeta(s2, 1, 2) * stats::dgamma(y / sqrt(k * s * s2), 2, 2) / sqrt(k * s * s2)
+      }, 0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+    }, numeric(1)), 0, 1, rel.tol = 1e-11, abs.tol = 0)$value
+  }
+  for(y in c(.3, 1.5)){
+    expect_lt(abs(log_ordinate(route, y) - log(direct(y))), 1e-4, label = y)
+  }
+  set.seed(20261202)
+  n <- 1e6
+  draws <- stats::rgamma(n, 2, 2) * sqrt(k * stats::rbeta(n, 1.5, 2.5) * stats::rbeta(n, 1, 2))
+  sampled <- mean(draws > .2 & draws < .5)
+  expect_lt(abs(probability(route, .2, .5) - sampled), 5 * sqrt(sampled * (1 - sampled) / n))
+
+  # the density at 0: f_T(0) E[1 / M] when the multiplier M = sqrt(k P)
+  # vanishes there (a_min > 1/2), f_M(0) E[1 / T] = 2 C / sqrt(k) E[1 / T] when
+  # a_min = 1/2 once and f_T vanishes (C of .prior_beta_product_zero()),
+  # infinite for two positive limits or a tie at 1/2, zero when both vanish
+  halfnormal <- factors$halfnormal
+  at_zero <- function(route) .prior_density_route_ordinate(route, 0)
+  ordinate <- at_zero(product(halfnormal, c(1.5, 1), c(2.5, 2)))
+  expect_identical(ordinate$behavior, "regular")
+  expect_lt(abs(ordinate$log_density - (log(2 * stats::dnorm(0)) - log(k) / 2 +
+                                          lbeta(1, 2.5) - lbeta(1.5, 2.5) + lbeta(.5, 2) - lbeta(1, 2))), 1e-12)
+  expect_lt(abs(ordinate$log_density - log_ordinate(product(halfnormal, c(1.5, 1), c(2.5, 2)), 1e-9)), 1e-4)
+  expect_identical(at_zero(product(halfnormal, c(.5, .75), c(1, 2)))$behavior, "infinite")
+  ordinate <- at_zero(product(factor, c(.5, .75), c(1, 2)))
+  expect_identical(ordinate$behavior, "regular")
+  expect_lt(abs(ordinate$log_density - (log(2) + lbeta(.25, 2) - lbeta(.5, 1) - lbeta(.75, 2) - log(k) / 2 + log(2))),
+            1e-12)
+  expect_identical(at_zero(product(factor, c(.5, .5), c(.5, .5)))$behavior, "infinite")
+  expect_identical(at_zero(product(factor, c(1, 1), c(1, 1)))$behavior, "zero")
+
+  # the variance SD^2 (an 'exp_lin' node with b = 2): f(sqrt(v)) / (2 sqrt(v)) for
+  # v > 0; at 0 the power v^(r / 2 - 1) log(1 / v)^(j - 1) with r = min(d, 2 a_min)
+  # (d = 2 for Gamma(2, 2), 1 for the half-normal) and j its multiplicity: the
+  # limit c_T E[M^(-2)] / 2 = 4 E[1 / (k P)] / 2 for Gamma(2, 2) and Dirichlet(5, 5)
+  # margins, and c_M E[T^(-2)] / 2 for Gamma(3, 1) and a_min = 1 once
+  variance <- function(route){
+    .prior_density_route_transform(route, "exp_lin", list(a = 0, b = 2), function() c(0, Inf))
+  }
+  route <- product(factor, c(1.5, 1), c(2.5, 2))
+  expect_lt(abs(log_ordinate(variance(route), .3^2) - (log_ordinate(route, .3) - log(2 * .3))), 1e-12)
+  expect_identical(at_zero(variance(product(factor, c(1, 1), c(1, 1))))$behavior, "infinite")
+  expect_identical(at_zero(variance(product(halfnormal, c(5, 5), c(5, 5))))$behavior, "infinite")
+  regular <- variance(product(factor, c(5, 5), c(5, 5)))
+  ordinate <- at_zero(regular)
+  expect_identical(ordinate$behavior, "regular")
+  expect_lt(abs(ordinate$log_density - log(4 * (9 / 4)^2 / k / 2)), 1e-12)
+  expect_lt(abs(ordinate$log_density - log_ordinate(regular, 1e-12)), 1e-4)
+  regular <- variance(product(prior("gamma", list(3, 1)), c(1, 1.5), c(2, 2.5)))
+  ordinate <- at_zero(regular)
+  expect_identical(ordinate$behavior, "regular")
+  expect_lt(abs(ordinate$log_density - log(2 * 12 / k * (1 / 2) / 2)), 1e-12)
+  expect_lt(abs(ordinate$log_density - log_ordinate(regular, 1e-12)), 1e-4)
+})
+
+test_that("far tails of scale products over two Beta shares match the reduced one-share law", {
+
+  # Beta(1, 1) x Beta(2, 1) is Beta(1, 2), so T sqrt(k S_1 S_2) has the law of
+  # T sqrt(k S), S ~ Beta(1, 2), through the one-share route. With a heavy-tailed
+  # T the far tail takes mass of the product deep in u = log(S_1 S_2), where the
+  # factor argument leaves the range of its log density: the two-share route
+  # omits that part with a bound in its error estimate. Independent of both
+  # routes, f(y) ~ c E[M^nu] y^-(nu + 1) for f_T(t) ~ c t^-(nu + 1), M =
+  # sqrt(k S) (relative corrections of order y^-2). Ordinates are accepted at a
+  # relative error estimate of 1e-4. Both routes refuse where the density
+  # itself is below the normal double range (half-t(3) from about 1e77.5: log
+  # density -712), by the full-precision rule for quadrature values.
+  k <- 2
+  route <- function(factor, multiplier){
+    .prior_density_route_allocation_product(list(source_prior = factor, n_grid = 1024L, multipliers = list(multiplier)))
+  }
+  moment <- function(s) k^(s / 2) * beta(1 + s / 2, 2) / beta(1, 2)
+  factors <- list(
+    halfcauchy = list(prior = prior("cauchy", list(0, 1), list(0, Inf)),
+                      asymptote = function(y) log(2 / pi) + log(moment(1)) - 2 * log(y)),
+    halft3     = list(prior = prior("t", list(0, 1, 3), list(0, Inf)),
+                      asymptote = function(y) log(2) - lgamma(1.5) - log(sqrt(3 * pi)) + 2 * log(3) +
+                        log(moment(3)) - 4 * log(y))
+  )
+  variance <- function(route){
+    .prior_density_route_transform(route, "exp_lin", list(a = 0, b = 2), function() c(0, Inf))
+  }
+  ordinate <- function(route, value) .prior_density_route_ordinate(route, value)
+  for(name in names(factors)){
+    two <- route(factors[[name]]$prior, .prior_allocation_share_product(c(1, 2), c(1, 1), k, 1))
+    one <- route(factors[[name]]$prior, .prior_allocation_share(1, 2, k, 1))
+    for(y in c(1e40, 1e99, 1e100, 1e150)){
+      info <- paste(name, y)
+      reference <- ordinate(one, y)
+      result <- ordinate(two, y)
+      if(identical(name, "halft3") && y > 1e40){
+        # below the double range: both refuse
+        expect_false(reference$exact, label = info)
+        expect_false(result$exact, label = info)
+        expect_true(is.na(result$log_density), label = info)
+        next
+      }
+      expect_true(reference$exact, label = info)
+      expect_true(result$exact, label = info)
+      expect_lt(abs(result$log_density - reference$log_density), 1e-4, label = info)
+      expect_lt(abs(result$log_density - factors[[name]]$asymptote(y)), 1e-4, label = info)
+    }
+    # the variance at 1e200 (the SD at 1e100)
+    reference <- ordinate(variance(one), 1e200)
+    result <- ordinate(variance(two), 1e200)
+    if(identical(name, "halft3")){
+      expect_false(reference$exact, label = name)
+      expect_false(result$exact, label = name)
+    }else{
+      expect_true(result$exact, label = name)
+      expect_lt(abs(result$log_density - reference$log_density), 1e-4, label = name)
+      expect_lt(abs(result$log_density - (factors[[name]]$asymptote(1e100) - log(2e100))), 1e-4, label = name)
+    }
+  }
+
+  # the bound of the omitted part: the Chernoff bound of P(U < u) holds against
+  # the exact P(P < e^u) of Beta(1, 2) and is within a factor of 500^2 of it
+  # far in the tail (about e |u|); an omitted bound beyond the accepted error
+  # refuses the value
+  law <- .prior_beta_product_law(c(1, 2), c(1, 1))
+  u <- -c(.5, 5, 50, 500)
+  exact <- stats::pbeta(exp(u), 1, 2, log.p = TRUE)
+  bound <- .prior_beta_product_log_lower_tail_bound(law, u)
+  expect_true(all(bound >= exact))
+  expect_lt(max((bound - exact)[3:4]), 2 * log(500))
+  expect_identical(.prior_beta_product_log_lower_tail_bound(law, c(0, -Inf)), c(0, -Inf))
+  accepted <- .prior_conditional_normal_quadrature(function(x) stats::dnorm(x), c(-Inf, 0, Inf), 1024L,
+                                                    zero_message = "zero", omitted_error = 1e-6)
+  expect_lt(abs(accepted$value - 1), 1e-4)
+  expect_identical(accepted$integration$omitted_error, 1e-6)
+  refused <- .prior_conditional_normal_quadrature(function(x) stats::dnorm(x), c(-Inf, 0, Inf), 1024L,
+                                                   zero_message = "zero", omitted_error = 1e-3)
+  expect_true(is.na(refused$value))
+  expect_false(refused$integration$converged)
+
+  # the factor caps: the largest power of ten with a finite log density on the
+  # decreasing tail (t f(t) decreases beyond the scale for the half-Cauchy),
+  # with the supremum from the closed form (2 / (pi t) up to relative 1e-322:
+  # the primitive density, subnormal there, is rounded to -741.955), and the
+  # support bound of a bounded factor
+  halfcauchy <- factors$halfcauchy$prior
+  cap <- .prior_scale_product_law_factor_cap(halfcauchy, .prior_simple_lpdf_evaluator(halfcauchy, "natural_integral"), 1)
+  expect_identical(cap$log_argument, 161 * log(10))
+  expect_lt(abs(cap$log_sup - (log(2 / pi) - 161 * log(10))), 1e-10)
+  expect_lt(abs(.prior_scale_product_factor_log_density(factors$halft3$prior, 1e100) -
+                  (log(2) - lgamma(1.5) - log(sqrt(3 * pi)) + 2 * log(3) - 400 * log(10))), 1e-10)
+  uniform <- prior("uniform", list(1, 2))
+  expect_identical(.prior_scale_product_law_factor_cap(uniform, NULL, 1), list(log_argument = log(2), log_sup = -Inf))
+  expect_identical(.prior_scale_product_law_factor_cap(halfcauchy, NULL, -1), list(log_argument = -Inf, log_sup = -Inf))
+  expect_identical(.prior_scale_product_factor_tail_start(prior("normal", list(0, 2), list(0, Inf)), 1), 2)
+  expect_identical(.prior_scale_product_factor_tail_start(prior("gamma", list(2, 4)), -1), NA_real_)
+})
+
+test_that("every admitted scale prior bounds the far tail of a two-share product", {
+
+  # Beta(1, 1) x Beta(2, 1) is Beta(1, 2), so the two-share route must meet the
+  # one-share route of the reduced law. A lower truncation put the first power
+  # of ten of the cap's scan outside the support, and the moment and
+  # inverse-moment families had no tail start: without a cap every node was
+  # evaluated, the deep nodes of the infinite piece of u refused every value,
+  # and the display density stopped after 100-200 s. Every family that
+  # .prior_density_simple_continuous() admits (regularized terms are not
+  # admitted) has a cap now, from the first power of ten at or above both the
+  # tail start and the truncation, or its bounded support. The display
+  # densities resolve all their values; the time bound is generous (the
+  # slowest, the bounded and the truncated factors, take up to about 11 s at
+  # this budget: the jump of the factor at its bound leaves most values to
+  # their ordinates, as on a1122b7a).
+  # Each family is also truncated above (the bounded ones below their native
+  # end), and every ordinate, also at SD 1e-10, meets a direct integral: with
+  # S = S_1 S_2 ~ Beta(1, 2), f(y) = int_{t > y / sqrt(k)} f_T(t) 4 y / (k t^2)
+  # (1 - y^2 / (k t^2)) dt, in log t on pieces refined toward the lower end
+  # (the one-share route of the reduced law is not a reliable reference in
+  # the lower tail: at 1e-10 the review of #136 found it refusing many
+  # factors and 67 too low in log for an inverse-moment factor). Bound 1e-6
+  # in log (measured at most 4.0e-7, the inverse moment at 1e-10); values
+  # above the upper truncation are structural zeros. The display part keeps
+  # the native and lower-truncated factors.
+  k <- 2
+  families <- list(
+    normal    = function(lower, upper = Inf) prior("normal", list(0, 1), list(lower, upper)),
+    t3        = function(lower, upper = Inf) prior("t", list(0, 1, 3), list(lower, upper)),
+    cauchy    = function(lower, upper = Inf) prior("cauchy", list(0, 1), list(lower, upper)),
+    laplace   = function(lower, upper = Inf) prior("laplace", list(0, 1), list(lower, upper)),
+    gamma     = function(lower, upper = Inf) prior("gamma", list(2, 2), list(lower, upper)),
+    lognormal = function(lower, upper = Inf) prior("lognormal", list(0, 1), list(lower, upper)),
+    invgamma  = function(lower, upper = Inf) prior("invgamma", list(1, 1), list(lower, upper)),
+    exp       = function(lower, upper = Inf) prior("exp", list(1), list(lower, upper)),
+    beta      = function(lower, upper = 1) prior("beta", list(2, 2), list(lower, upper)),
+    uniform   = function(lower, upper = 2) prior("uniform", list(0, 2), list(lower, upper)),
+    moment    = function(lower, upper = Inf) prior("moment", list(mode = 1), list(lower, upper)),
+    invmoment = function(lower, upper = Inf) prior("invmoment", list(mode = 1, df = 1), list(lower, upper))
+  )
+  truncations <- c(normal = 2, t3 = 2, cauchy = 2, laplace = 2, gamma = 1.5, lognormal = 2, invgamma = 2,
+                   exp = 2, beta = .2, uniform = .5, moment = 2, invmoment = 2)
+  upper_truncations <- c(normal = 3, t3 = 3, cauchy = 3, laplace = 3, gamma = 3, lognormal = 3, invgamma = 3,
+                         exp = 3, beta = .8, uniform = 1.5, moment = 3, invmoment = 3)
+  route <- function(factor, multiplier){
+    .prior_density_route_allocation_product(list(source_prior = factor, n_grid = 1024L, multipliers = list(multiplier)))
+  }
+  direct <- function(factor, y){
+    from <- log(max(y / sqrt(k), factor$truncation$lower))
+    to <- min(log(factor$truncation$upper), from + 40)
+    if(from >= to){
+      return(-Inf)
+    }
+    log_integrand <- function(z){
+      log(4 * y / k) - z + log1p(-pmin(1, exp(2 * (log(y / sqrt(k)) - z)))) + lpdf(factor, exp(z))
+    }
+    breaks <- unique(c(pmin(from + c(0, 10^(-6:0), 2:40), to), to))
+    pieces <- seq_len(length(breaks) - 1L)
+    # each piece is scaled by its largest value; pieces below e^-80 of the
+    # largest are negligible
+    shifts <- vapply(pieces, function(i) max(log_integrand(seq(breaks[i], breaks[i + 1L], length.out = 65L))),
+                     numeric(1))
+    pieces <- pieces[shifts > max(shifts) - 80]
+    logs <- vapply(pieces, function(i){
+      shifts[i] + log(stats::integrate(function(z) exp(log_integrand(z) - shifts[i]), breaks[i], breaks[i + 1L],
+                                       rel.tol = 1e-11, abs.tol = 0)$value)
+    }, numeric(1))
+    max(logs) + log(sum(exp(logs - max(logs))))
+  }
+  for(name in names(families)){
+    factors <- list(families[[name]](0), families[[name]](truncations[[name]]),
+                    families[[name]](0, upper_truncations[[name]]))
+    for(case in seq_along(factors)){
+      factor <- factors[[case]]
+      info <- paste(name, factor$truncation$lower, factor$truncation$upper)
+      expect_true(.prior_density_simple_continuous(factor), label = info)
+      cap <- .prior_scale_product_law_factor_cap(factor, .prior_simple_lpdf_evaluator(factor, "natural_integral"), 1)
+      expect_true(is.finite(cap$log_argument), label = info)
+      expect_false(is.na(cap$log_sup) || cap$log_sup == Inf, label = info)
+      two <- route(factor, .prior_allocation_share_product(c(1, 2), c(1, 1), k, 1))
+      one <- if(case < 3L) route(factor, .prior_allocation_share(1, 2, k, 1))
+      for(y in c(1e-10, .3, 1, 3, 10, 30)){
+        result <- .prior_density_route_ordinate(two, y)
+        integral <- direct(factor, y)
+        expect_true(result$exact, label = paste(info, y))
+        expect_identical(result$behavior, if(is.finite(integral)) "regular" else "zero", info = paste(info, y))
+        if(is.finite(integral)){
+          expect_lt(abs(result$log_density - integral), 1e-6, label = paste(info, y))
+        }else{
+          expect_identical(result$log_density, -Inf, info = paste(info, y))
+        }
+        if(is.null(one) || y < .3){
+          next
+        }
+        reference <- .prior_density_route_ordinate(one, y)
+        expect_identical(result$behavior, reference$behavior, info = paste(info, y))
+        if(is.finite(reference$log_density)){
+          expect_lt(abs(result$log_density - reference$log_density), 1e-6, label = paste(info, y))
+        }else{
+          expect_identical(result$log_density, reference$log_density, info = paste(info, y))
+        }
+      }
+      if(case == 3L){
+        next
+      }
+      elapsed <- system.time(
+        density <- .prior_allocation_product_density(
+          factor, list(.prior_allocation_share_product(c(1, 2), c(1, 1), k, 1)), n_grid = 64L)
+      )[["elapsed"]]
+      expect_lt(elapsed, 60, label = info)
+      expect_length(density$density$x, 64L)
+      expect_true(all(is.finite(density$density$y)), label = info)
+    }
+  }
+
+  # the tail starts of the moment and inverse-moment families (d the distance
+  # from the location mu on the side): log(t f(t)) decreases beyond them on
+  # both sides, also for a location of either sign, and at location 0 they are
+  # the maximizers of t f(t), sqrt((2 n + 1) tau) and (2 n tau^n / nu)^(1 / (2 n))
+  nonlocal <- list(
+    prior("moment", list(location = 0, tau = 2, order = 2)),
+    prior("moment", list(location = 1.5, tau = .3, order = 1)),
+    prior("moment", list(location = -2, tau = 4, order = 3)),
+    prior("invmoment", list(location = 0, tau = 2, order = 2, df = 3)),
+    prior("invmoment", list(location = 1.5, tau = .3, order = 1, df = .5)),
+    prior("invmoment", list(location = -2, tau = 4, order = 3, df = 8))
+  )
+  for(p in nonlocal){
+    for(side in c(1, -1)){
+      start <- .prior_scale_product_factor_tail_start(p, side)
+      t <- start * exp(seq(0, log(1e4), length.out = 2000))
+      expect_lte(max(diff(log(t) + .prior_simple_base_d(p, side * t, log = TRUE))), 0)
+    }
+  }
+  argmax <- function(p) stats::optimize(function(t) log(t) + .prior_simple_base_d(p, t, log = TRUE),
+                                        c(.01, 20), maximum = TRUE, tol = 1e-10)$maximum
+  expect_equal(.prior_scale_product_factor_tail_start(nonlocal[[1L]], 1), sqrt(10), tolerance = 1e-14)
+  expect_lt(abs(argmax(nonlocal[[1L]]) - sqrt(10)), 1e-6)
+  expect_equal(.prior_scale_product_factor_tail_start(nonlocal[[4L]], 1), (16 / 3)^(1 / 4), tolerance = 1e-14)
+  expect_lt(abs(argmax(nonlocal[[4L]]) - (16 / 3)^(1 / 4)), 1e-6)
+})
+
+test_that("the Student-t cap bounds its omitted part in logarithms or refuses the value", {
+
+  # With df = 1e-230 the closed form of the t log density overflowed in
+  # z^2 / nu at the cap 1e93: the supremum was -Inf, the cap still dropped the
+  # deep nodes and their part counted as zero, a 10.6% density error with
+  # exact = TRUE at SD 1e10 for Beta(0.01, 1) shares. log(1 + z^2 / nu) is now
+  # a softplus in logarithms, so the bound is finite and refuses such values.
+  # Reference: f(y) = c y^-(df + 1) E[M^df] with M = sqrt(S_1 S_2) and the exact
+  # Beta moments, relative approximation error below df / (2 y^2).
+  df <- 1e-230
+  scale <- prior("t", list(0, 1, df), list(0, Inf))
+  log_c <- log(2) + lgamma((df + 1) / 2) - lgamma(df / 2) - log(pi) / 2 + df * log(df) / 2
+  cap <- .prior_scale_product_law_factor_cap(scale, .prior_simple_lpdf_evaluator(scale, "natural_integral"), 1)
+  log_t <- cap$log_argument
+  closed <- log(2) + lgamma((df + 1) / 2) - lgamma(df / 2) - (log(df) + log(pi)) / 2 - (df + 1) / 2 * (2 * log_t - log(df))
+  expect_true(is.finite(cap$log_sup))
+  expect_lt(abs(cap$log_sup - (log_t + closed)), 1e-10)
+  accepted <- 0L
+  for(a in c(.005, .01, .02, .05)){
+    route <- .prior_allocation_leaf_route(list(prior = scale), .prior_allocation_share_product(c(a, a), c(1, 1), 1, 1),
+                                          4096L, NULL)
+    for(y in c(.1, 1, 1e10)){
+      info <- paste(a, y)
+      reference <- log_c - (df + 1) * log(y) - 2 * log1p(df / (2 * a))
+      result <- .prior_density_route_ordinate(route, y)
+      if(isTRUE(result$exact)){
+        accepted <- accepted + 1L
+        expect_lt(abs(result$log_density - reference), 1e-4, label = info)
+      }else{
+        expect_true(is.na(result$log_density), label = info)
+      }
+    }
+  }
+  # the Beta(0.05, 1) shares omit about 1e-7 of the density and are returned
+  expect_gte(accepted, 3L)
+})
+
+test_that("a value refused for its omitted far tail is not drawn", {
+
+  # The omitted part enters the error of batched display values together with
+  # their quadrature error, and an ordinate refused for it keeps no display
+  # estimate: with a cap forced to T = 10 on a half-Cauchy scale, the value at
+  # SD 2 (omitted bound 0.024 against a budget of 6e-6) was drawn from its
+  # truncated integral, 5% low. Reference: -log(S_1 S_2) ~ Gamma(2, 1) for two
+  # uniform shares, f(x) = int w e^(-w / 2) f_T(x e^(w / 2)) dw.
+  cap <- .prior_scale_product_law_factor_cap
+  testthat::local_mocked_bindings(
+    .prior_scale_product_law_factor_cap = function(prior, lpdf, side){
+      if(side < 0) return(cap(prior, lpdf, side))
+      list(log_argument = log(10), log_sup = log(10 * 2 * stats::dcauchy(10)))
+    },
+    .package = "BayesTools"
+  )
+  scale <- prior("cauchy", list(0, 1), list(0, Inf))
+  route <- .prior_allocation_leaf_route(list(prior = scale), .prior_allocation_share_product(c(1, 1), c(1, 1), 1, 1),
+                                        1024L, NULL)
+  reference <- function(x) stats::integrate(function(w) w * exp(-w / 2) * 2 * stats::dcauchy(x * exp(w / 2)),
+                                             0, Inf, rel.tol = 1e-12)$value
+  refused <- .prior_density_route_ordinate(route, 2)
+  expect_false(refused$exact)
+  expect_gt(refused$provenance$integration$omitted_error, refused$provenance$integration$error_bound)
+  expect_null(refused$provenance$integration$estimate)
+  x <- c(1e-4, 2)
+  drawn <- .prior_density_route_density(route, x)
+  expect_true(is.na(drawn[2L]))
+  expect_lt(abs(drawn[1L] / reference(x[1L]) - 1), 1e-4)
+
+  # the criterion: the omitted part and the quadrature error together; a
+  # total whose omitted part alone exceeds it keeps no estimate, one refused
+  # for its quadrature error alone keeps it
+  normal <- function(nodes, index) stats::dnorm(nodes)
+  batched <- .prior_density_quadrature_batch(normal, rep(list(c(-Inf, 0, Inf)), 3L), omitted = c(0, 5e-9, 1e-6))
+  expect_lt(max(abs(batched[1:2] - 1)), 1e-8)
+  expect_true(is.na(batched[3L]))
+  # each within the budget, together beyond it, in the batch (the path of the
+  # display values): integrals of 1 (budget 1e-8) with quadrature errors of
+  # 6e-9 accept omitted parts of 0 and 3e-9 and refuse 6e-9, which is accepted
+  # without quadrature error; no refinement, so only the criterion decides
+  paired <- testthat::with_mocked_bindings(
+    .prior_density_quadrature_batch(normal, rep(list(c(-1, 1)), 4L),
+                                    tolerance = list(relative = 1e-8, max_rounds = 0L, max_intervals = 32L),
+                                    omitted = c(0, 3e-9, 6e-9, 6e-9)),
+    .prior_density_quadrature_evaluate = function(integrand, lower, upper, kind, anchor, index, rules,
+                                                  physical_lower = lower, physical_upper = upper,
+                                                  log_scale = rep(0, length(lower))){
+      list(value = rep(1, length(index)), error = c(6e-9, 6e-9, 6e-9, 0)[index])
+    },
+    .package = "BayesTools"
+  )
+  expect_identical(paired, c(1, 1, NA, 1))
+  omitted <- .prior_conditional_normal_quadrature(stats::dnorm, c(-Inf, 0, Inf), 1024L,
+                                                   zero_message = "zero", omitted_error = 1e-3)
+  expect_true(is.na(omitted$value))
+  expect_null(omitted$integration$estimate)
+  # a piece of value 1e-3 (budget 1e-7) with a quadrature error of 1e-6 or 5e-8
+  piece_error <- 1e-6
+  testthat::local_mocked_bindings(
+    .prior_conditional_normal_piece = function(integrand, lower, upper, n_grid, relative, absolute, log_integrand = NULL){
+      list(value = 1e-3, abs.error = piece_error, message = "OK", evaluations = 21L)
+    },
+    .package = "BayesTools"
+  )
+  total <- function(omitted_error){
+    .prior_conditional_normal_quadrature(function(x) rep(1e-3, length(x)), c(0, 1), 64L,
+                                         zero_message = "zero", omitted_error = omitted_error)
+  }
+  # refused for the quadrature error alone (omitted 1e-9): drawn
+  expect_identical(total(1e-9)$integration$estimate, 1e-3)
+  # the omitted part alone exceeds the budget: not drawn
+  expect_null(total(2e-7)$integration$estimate)
+  # each within the budget, together beyond it: refused for the omitted part
+  piece_error <- 5e-8
+  expect_true(is.na(total(6e-8)$value))
+  expect_null(total(6e-8)$integration$estimate)
+  expect_equal(total(1e-8)$value, 1e-3)
+})
+
+test_that("exact reductions collapse products of Beta shares", {
+
+  share <- function(alpha, beta, scale = 1) list(alpha = alpha, beta = beta, scale = scale)
+  # Beta(a, b) x Beta(a + b, c) = Beta(a, b + c), in either order; scales multiply
+  reduced <- .prior_beta_product_reduce(list(share(1.5, 2.5, 2), share(4, 3, 3)))
+  expect_identical(reduced, list(share(1.5, 5.5, 6)))
+  expect_identical(.prior_beta_product_reduce(list(share(4, 3, 3), share(1.5, 2.5, 2))), list(share(1.5, 5.5, 6)))
+  # a chain collapses to one share
+  expect_identical(.prior_beta_product_reduce(list(share(1, 1), share(2, 1), share(3, 2))), list(share(1, 4)))
+  # no match: unchanged
+  shares <- list(share(1, 1), share(1, 3), share(.5, .25))
+  expect_identical(.prior_beta_product_reduce(shares), shares)
+  # a + b matches up to rounding: 0.1 + 0.2 is not 0.3 in floating point
+  expect_equal(.prior_beta_product_reduce(list(share(.1, .2), share(.3, 1))), list(share(.1, 1.2)))
+  expect_equal(.prior_beta_product_reduce(list(share(.3, 1), share(.1, .2))), list(share(.1, 1.2)))
+  shares <- list(share(.1, .2), share(.3 + 1e-14, 1))
+  expect_identical(.prior_beta_product_reduce(shares), shares)
+})
+
+test_that("the variance of a two-share SD at zero has closed inverse moments of more scale priors", {
+
+  # Beta(1, 0.65) x Beta(1.5, 0.65) has sqrt(S_1 S_2) = Q ~ Beta(2, 1.3)
+  # (Legendre duplication), so V = T^2 Q^2 has f_V(0) = E[T^-2] / (2 B(2, 1.3)):
+  # E[T^-2] = e^2 for a lognormal(0, 1), 2 / 0.15^2 for an inverse gamma(1,
+  # 0.15) (1 / T ~ Gamma(1, 0.15)), and 1 / 2 for a Uniform(1, 2) (quadrature
+  # of the bounded-below prior; the review's limits 2.40212620684 and
+  # -0.291020973717). Dirichlet(1.5, 2.5) x Dirichlet(1, 2) margins with k = 2
+  # against the review's high-precision oracle at 1e-24 (lognormal 3.7917594692,
+  # inverse gamma 6.27914661951). Each limit also meets the ordinate at 1e-24.
+  variance_at <- function(scale, alpha, beta, k, value = 0){
+    route <- .prior_density_route_allocation_product(list(
+      source_prior = scale, n_grid = 1024L, multipliers = list(.prior_allocation_share_product(alpha, beta, k, 1)),
+      output_transformation_arguments = list(a = 0, b = 2)))
+    .prior_density_route_ordinate(route, value)
+  }
+  scales <- list(
+    lognormal = list(prior = prior("lognormal", list(0, 1)), log_moment = 2, oracle = 3.7917594692),
+    invgamma  = list(prior = prior("invgamma", list(1, .15)), log_moment = log(2 / .15^2), oracle = 6.27914661951),
+    uniform   = list(prior = prior("uniform", list(1, 2)), log_moment = -log(2))
+  )
+  for(name in names(scales)){
+    scale <- scales[[name]]
+    ordinate <- variance_at(scale$prior, c(1, 1.5), c(.65, .65), 1)
+    expect_identical(ordinate$behavior, "regular", info = name)
+    expect_lt(abs(ordinate$log_density - (scale$log_moment - log(2) - lbeta(2, 1.3))), 1e-10, label = name)
+    expect_lt(abs(ordinate$log_density - variance_at(scale$prior, c(1, 1.5), c(.65, .65), 1, 1e-24)$log_density), 1e-4,
+              label = name)
+    if(!is.null(scale$oracle)){
+      expect_lt(abs(variance_at(scale$prior, c(1.5, 1), c(2.5, 2), 2)$log_density - scale$oracle), 1e-9, label = name)
+    }
+  }
+  expect_equal(-log(2) - log(2) - lbeta(2, 1.3), -0.291020973717, tolerance = 1e-11)
+  expect_equal(2 - log(2) - lbeta(2, 1.3), 2.40212620684, tolerance = 1e-11)
+})
+
 test_that("quadrature ordinates are exact only within a relative error bound", {
 
   # half-t3(0.5) times the square root of a Beta(2, 0.7) share at y = 1e3: a

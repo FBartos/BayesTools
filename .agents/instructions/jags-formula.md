@@ -1263,9 +1263,11 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   gate atoms, support and `block_sd`/`block_var` relationship edges are those
   of the fitted SD rescaled by that scale. Its prior law is the allocation
   product with the scale folded into the multiplier (the point 1 becomes `c`,
-  a share `sqrt(k S)` becomes `sqrt(c^2 k S)`, and a nested chain's plotting
-  grid is the fitted grid mapped once by `c`: `x -> c x`, density `/ c`,
-  atoms `c x`). Such an SD read from its monitored leaf because the
+  a share `sqrt(k S)` becomes `sqrt(c^2 k S)`, the product of two shares of a
+  nested chain `sqrt(k_1 k_2 S_1 S_2)` becomes `sqrt(c^2 k_1 k_2 S_1 S_2)`,
+  and the plotting grid of a chain of three or more shares is built from the
+  fitted-scale log lattice with `c` added as `log(c)`: `x -> c x`, density
+  `/ c`, atoms `c x`). Such an SD read from its monitored leaf because the
   allocation source is not monitored (`observed_sd_scale`) has the same law.
   Where `c^2` or the scale `k c^2` of an allocation share leaves the normal
   double range, `parameter_prior_density()` refuses
