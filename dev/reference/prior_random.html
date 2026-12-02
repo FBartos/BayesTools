@@ -23,7 +23,7 @@ materialized as columns in data before they are referenced by a formula."><meta 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9009</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9010</span>
       </span>
     </div>
 
@@ -401,6 +401,20 @@ from the formula parser or supplied by the user through named random terms.
 This keeps prior specification separate from formula syntax. For example,
 if the formula contains a block named <code>"study"</code>, then
 <code>prior_random(study = random_block(...))</code> overrides only that block.</p>
+<p>A <code>prior_random()</code> object addresses blocks by name through its named
+<code>random_block()</code> overrides and the <code>terms</code> of its
+<code>random_variance_allocation()</code> specifications. A single allocation without
+<code>terms</code> allocates across every block; it addresses blocks by name only
+through the names of its <code>inclusion</code> gates, which are then block names. Its
+shared settings (<code>sd</code>, <code>covariance</code>, <code>cor</code>, <code>monitor</code>, <code>new_levels</code>, and
+<code>parameterization</code>) address none. Several random-effect terms without
+<code>name</code> on one grouping factor, such as <code>(1 | g) + (0 + x | g)</code>, are named automatically (<code>g</code>,
+<code>g_1</code>, ..., see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>) only when the <code>prior_random()</code> object
+addresses no block by name. When it addresses any block by name, such
+terms must be named (<code>us(1 | g, name = "g_intercept")</code>); the formula is
+refused otherwise (class <code>BayesTools_random_effect_block_names</code>, also
+<code>BayesTools_random_effects_error</code> and <code>simpleError</code>), so that block-specific
+priors never attach to automatically chosen names.</p>
     </div>
     <div id="standard-deviation-priors">
     <h2>Standard-deviation priors</h2>

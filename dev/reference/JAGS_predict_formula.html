@@ -29,7 +29,7 @@ conditions.'><meta name="robots" content="noindex"><!-- mathjax --><script src="
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9009</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9010</span>
       </span>
     </div>
 
@@ -127,7 +127,13 @@ formula design of <code>parameter</code> (<code><a href="JAGS_formula_draws.html
 <code>parameter</code> is used. For <code>formula_target = "marginal"</code>, random-effect
 terms in <code>formula</code> must match fitted blocks and select the blocks whose
 marginal covariance or draws are included; without such terms, all fitted
-blocks are included.</p></dd>
+blocks are included. The random-effect terms of <code>formula</code> are named by the
+rule of <code><a href="JAGS_formula.html">JAGS_formula()</a></code> applied to <code>formula</code> alone, so a term written
+without <code>name</code> takes the name of its grouping factor unless <code>formula</code> has
+several such terms on it. To predict from one of several automatically named
+blocks, such as <code>g_1</code> of <code>(1 | g) + (0 + x | g)</code>, name the term in
+<code>formula</code> (<code>us(0 + x | g, name = "g_1")</code>), or omit <code>formula</code> and select the
+block with <code>blocks = "g_1"</code>.</p></dd>
 
 
 <dt id="arg-data">data<a class="anchor" aria-label="anchor" href="#arg-data"></a></dt>

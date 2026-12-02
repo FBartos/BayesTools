@@ -19,7 +19,7 @@ function."><meta name="robots" content="noindex"><!-- mathjax --><script src="ht
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9009</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9010</span>
       </span>
     </div>
 
@@ -444,8 +444,25 @@ coding governs its block terms (see above).</p>
 <p><code>cs()</code> / <code>hcs()</code>, <code>ar1()</code> / <code><a href="https://rdrr.io/r/stats/ar.html" class="external-link">ar()</a></code> / <code>har()</code>, and <code>car()</code> instead use a
 structure-owned index specification. They reject intercept controls and
 block contrast overrides. See <code><a href="random_effects_formula.html">random_effects_formula()</a></code> and
-<code><a href="prior_random.html">prior_random()</a></code> for their index and covariance contracts.
-Categorical predictor and grouping levels must not contain BayesTools'
+<code><a href="prior_random.html">prior_random()</a></code> for their index and covariance contracts.</p>
+<p>Each random-effect term is a block named by its <code>name =</code> argument
+(<code>us(1 | g, name = "site")</code>, <code>random(1 | g, name = "site")</code>), or
+else after its grouping factor; characters other than letters, digits, and
+<code>_</code> become <code>_</code> (<code>g1:g2</code> is named <code>g1_g2</code>, and
+<code>name = "g.1"</code> gives <code>g_1</code>). A nested term such as
+<code>(1 | g/h)</code> is a block per level, named after each level (<code>h_g</code>
+and <code>g</code>); its <code>name</code> goes to each level with the level appended
+(<code>name = "a"</code> gives <code>a_h_g</code> and <code>a_g</code>). The block name
+addresses the block in
+<code><a href="prior_random.html">prior_random()</a></code>, parameter names and labels, and <code>blocks</code> arguments.
+Several terms without <code>name</code> on one grouping factor, such as
+<code>(1 | g) + (0 + x | g)</code>, are named as <span class="pkg">lme4</span> names them, with
+<code>_</code> for its <code>.</code>: the first keeps the name <code>g</code> and the
+following ones are <code>g_1</code>, <code>g_2</code>, ... in formula order. This holds
+only when <code>prior_random</code> addresses no block by name (see
+<code><a href="prior_random.html">prior_random()</a></code>); otherwise such terms must be named. Block names must be
+unique: an automatic name that equals another block name is refused.</p>
+<p>Categorical predictor and grouping levels must not contain BayesTools'
 reserved internal tokens, such as <code>__xXx__</code>.
 The predictor name <code>intercept</code> is reserved for the formula intercept.</p>
     </div>
@@ -500,7 +517,17 @@ well. Other treatment and independent priors and every ordered prior are
 refused (the fields <code>terms</code> and <code>predictors</code> name the term and
 the coded factors; a refused ordered prior also has class
 <code>BayesTools_ordered_unavailable</code>).</p></li>
-</ul><p>Other invalid inputs, including a <code>"coding"</code> attribute other than
+</ul><p>Several random-effect terms without <code>name</code> on one grouping factor
+(see Details) are refused when <code>prior_random</code> addresses a block by name
+(field <code>reason</code> <code>"named_priors"</code>) or when one of their automatic
+names equals another block name (<code>"name_collision"</code>); the field
+<code>blocks</code> names the automatically named blocks concerned. The refusal
+keeps the class <code>simpleError</code> and the first sentence,
+"Random-effect block names must be unique.", of the error that
+BayesTools 0.5.0 gives for these formulas, and adds the classes
+<code>BayesTools_random_effect_block_names</code> and
+<code>BayesTools_random_effects_error</code>.
+Other invalid inputs, including a <code>"coding"</code> attribute other than
 <code>"declared"</code> or <code>"R"</code> and factor terms whose priors declare
 conflicting contrasts, stop with ordinary errors.</p>
 <p>With declared coding, a formula whose treatment-coded terms fix a

@@ -18,7 +18,7 @@ into a single formula and parsed BayesTools random-effect terms."><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9009</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9010</span>
       </span>
     </div>
 
@@ -110,6 +110,13 @@ entry retains its name. Unnamed
 random-effect terms inside a list entry are auto-named from the component
 label. Explicit <code>name =</code> arguments define the final random-effect block name
 and are the names targeted by <code><a href="prior_random.html">prior_random()</a></code> block overrides.
+Several unnamed terms on one grouping factor in a formula (or in a list
+entry) are named after the factor as <span class="pkg">lme4</span> names them, with <code>_</code> for
+its <code>.</code>: <code>g</code>, <code>g_1</code>, <code>g_2</code>, ... in formula order (prefixed by the
+component label in lists, <code>a_g</code>, <code>a_g_1</code>); see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>. Such
+terms must be named when <code>group_covariance</code> or the <code><a href="prior_random.html">prior_random()</a></code> of the
+model addresses a block by name, and an automatic name that equals another
+block name is refused (class <code>BayesTools_random_effect_block_names</code>).
 The fitted <code><a href="parameter_map.html">parameter_map()</a></code> links concrete <code><a href="parameter_map.html">parameter_coordinates()</a></code> to
 public quantities declared by <code><a href="parameter_catalog.html">parameter_catalog()</a></code>. Their canonical form is
 <code>(formula) owner: quantity(arguments)</code>, with <code>owner: </code> omitted for exactly one
