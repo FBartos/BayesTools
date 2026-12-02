@@ -8,6 +8,7 @@
 .bt_R2_term_functional <- function(prior, L){
 
   .bt_R2_require_bound(prior)
+  .bt_R2_random_term_law_unavailable(prior)
   L <- as.numeric(L)
   if(length(L) != prior$d){
     stop("Internal R2 functional dimension does not match the term.", call. = FALSE)
@@ -118,6 +119,10 @@
     gammas <- matrix(gammas, nrow = n, dimnames = list(NULL, .bt_R2_allocation_eta_coordinates(prior)))
     draws <- cbind(draws, gammas)
   }
+  # the fixed share of a term with random children (R/priors-R2-random.R)
+  if(!is.null(prior$fixed_share_name)){
+    draws <- cbind(draws, .bt_R2_fixed_share_rng(prior$fixed_share_prior, n, prior$fixed_share_name))
+  }
   directions <- matrix(.bt_R2_direction_rng(prior$law, n * prior$d), nrow = n)
   colnames(directions) <- .bt_R2_direction_coordinates(prior, parameter_name)
   draws <- cbind(draws, directions)
@@ -218,6 +223,9 @@
 .bt_R2_prior_method <- function(prior, method, value = NULL, ...){
 
   .bt_R2_require_bound(prior)
+  if(!method %in% c("rng", "mean")){
+    .bt_R2_random_term_law_unavailable(prior)
+  }
   if(method %in% c("cdf", "ccdf", "pdf", "lpdf", "quant")){
     .bt_R2_joint_refusal(prior, switch(method, quant = "quantile functions", paste0(method, "s")))
   }
@@ -298,6 +306,8 @@
     colnames(gammas) <- paste0(.JAGS_prior_dirichlet_eta_name(allocation_name), "[", seq_len(n_units), "]")
     draws <- cbind(draws, allocation, gammas)
   }
+  # the fixed shares and children weights of a random-effect split
+  draws <- cbind(draws, .bt_R2_random_registry_draws(prior_list, total_name, n))
   for(term_name in names(terms)){
     directions <- matrix(.bt_R2_direction_rng(terms[[term_name]]$law, n * terms[[term_name]]$d), nrow = n)
     colnames(directions) <- .bt_R2_direction_coordinates(terms[[term_name]], term_name)
@@ -315,9 +325,15 @@
   }
   if(.bt_R2_is_budget_prior(prior)){
     role <- attr(prior, "R2_budget", exact = TRUE)$role
-    total_name <- if(identical(role, "allocation")) sub("_allocation$", "", param_name) else param_name
+    total_name <- if(identical(role, "allocation")){
+      sub("_allocation$", "", param_name)
+    }else if(role %in% c("fixed_share", "children")){
+      paste0(attr(prior, "parameter", exact = TRUE), "_", attr(prior, "R2_budget", exact = TRUE)$name)
+    }else{
+      param_name
+    }
     draws <- .bt_R2_budget_registry_draws(registry, prior_list, total_name, n)
-    columns <- if(identical(role, "allocation")){
+    columns <- if(role %in% c("allocation", "children")){
       K <- prior$parameters[["K"]]
       c(paste0(param_name, "[", seq_len(K), "]"),
         paste0(.JAGS_prior_dirichlet_eta_name(param_name), "[", seq_len(K), "]"))

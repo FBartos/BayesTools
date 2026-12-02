@@ -305,6 +305,14 @@
 #'
 #' Formula random effects require \code{prior_random}. Random-effect SD priors in
 #' \code{prior_list} using \code{"term|group"} names are no longer supported.
+#' An R-squared budget declared with \code{prior_R2(random = R2_random())} owns
+#' the random-effect SDs of the formula: each SD is a deterministic node of the
+#' budget in residual-SD units (see [prior_R2()]), the blocks keep their
+#' covariance structure and correlation prior from \code{prior_random}, and an
+#' SD prior, an SD source, a variance allocation, or the \code{"centered"}
+#' parameterization of such a block is refused (\code{"auto"} is
+#' noncentered). A budget without \code{random} is unavailable in a formula
+#' with random effects.
 #' A \code{"multiply_by"} attribute \code{m} on a random-effect SD prior
 #' multiplies the effective SD of the columns whose SD it owns,
 #' \code{<block>_xRE_STDx[j] = m * sd}, which scales the latent effects,
@@ -738,10 +746,20 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   prior_list <- .bt_regularized_assign_terms(
     prior_list[!R2_entries], model_terms, model_terms_type, R2_declarations
   )
-  R2_budgets <- .bt_R2_formula_budgets(R2_declarations, model_terms, prior_list)
+  R2_budgets <- .bt_R2_formula_budgets(R2_declarations, model_terms, prior_list,
+                                       random_effects = length(parsed_random_effects) > 0L)
   if(!is.null(R2_budgets)){
     if(length(parsed_random_effects) > 0L){
-      .bt_R2_unavailable("R-squared budget priors are unavailable in formulas with random effects.")
+      # the budget that owns the random effects resolves its units and random
+      # children before it binds its terms (R/priors-R2-random.R)
+      R2_owner <- .bt_R2_random_owner(R2_budgets)
+      R2_budgets[[R2_owner]]$random_tree <- .bt_R2_random_tree(
+        budget         = R2_budgets[[R2_owner]],
+        random_effects = parsed_random_effects,
+        prior_random   = prior_random,
+        model_terms    = model_terms,
+        prior_list     = prior_list
+      )
     }
     if(log_intercept){
       .bt_R2_unavailable("R-squared budget priors are unavailable for formulas with a 'log(intercept)' attribute.")
@@ -1179,6 +1197,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   prior_list <- .bt_regularized_bind_terms(prior_list, parameter)
   # bind the R-squared budgets to the design: coefficient maps, Beta shapes,
   # and the total and allocation priors of each budget
+  R2_random_split <- NULL
   if(!is.null(R2_budgets)){
     prior_list <- .bt_R2_bind_formula(
       prior_list    = prior_list,
@@ -1192,6 +1211,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       coding        = coding,
       factor_codes  = factor_codes
     )
+    R2_random_split <- attr(prior_list, "R2_random_split", exact = TRUE)
+    attr(prior_list, "R2_random_split") <- NULL
     # the conditional gate probabilities of diluted budgets reach JAGS as
     # formula data, like the design columns
     JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
@@ -1209,6 +1230,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     prior_random = prior_random,
     parameter = parameter
   )
+  # the blocks whose SDs an R-squared budget owns
+  random_sd_binding_context <- .bt_R2_random_binding_context(random_sd_binding_context, R2_random_split)
   # the multipliers of the allocations (accepted on a total SD, refused on
   # weights and gates) are checked unless a design saved without them is
   # rebuilt (.bt_check_random_allocation_multiply_by(); the blocks are
