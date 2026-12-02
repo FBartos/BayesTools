@@ -17,6 +17,23 @@ skip_if_not_test_profile("unit")
     prior_list = result$prior_list, formula_design = list(mu = result$formula_design))
 }
 
+# A fit of prior draws of a compiled formula. Without 'record' its design is
+# that of a fit saved without the multiplier record (BayesTools 0.5.0, which
+# ignored 'multiply_by' on random-effect priors), built as the legacy designs
+# of test-JAGS-formula-random-multiplier.R.
+.declared_multiplier_fit <- function(result, record = TRUE){
+
+  design <- result$formula_design
+  if(!record){
+    for(i in seq_along(design$random_effects)){
+      design$random_effects[[i]]$sd_multiply_by <- NULL
+    }
+  }
+  draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
+  .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+    formula_design = list(mu = design))
+}
+
 test_that("factor SD diagnostic selections share the term's component indicator", {
 
   mixture <- prior_mixture(list(prior("point", list(0)), prior("uniform", list(1, 2))),
@@ -132,33 +149,51 @@ test_that("one-column ordered and point-vector SDs keep their scalar laws", {
     }
   }
 
-  # The SD is the raw total node. A 'multiply_by' attribute of the total scales
-  # no random-effect term: it is refused when the formula is compiled, and a
-  # fit saved by BayesTools 0.5.0, which ignored it, keeps the law of the
-  # total without it.
+  # The SD is the total node and has the law of the total in every fit. A
+  # 'multiply_by' attribute of the ordered prior multiplies the block's
+  # effective SD and the design records it; parameter_declared_prior() then
+  # returns the total with it, for the SD and as the source of the variance.
+  # A fit without a recorded multiplier (a design saved by BayesTools 0.5.0
+  # without the record, which ignored an attribute of the total, or a design
+  # recording none) returns the total without it. An attribute of the total,
+  # a part of the ordered prior, is refused when the formula is compiled.
   data$f <- ordered(data$f, levels = c("low", "high"))
-  compile <- function(total){
+  compile <- function(sd){
     JAGS_formula(~ 1 + (0 + f || id), "mu", data,
       list(intercept = prior("normal", list(0, 1))),
-      prior_random = prior_random(id = random_block(sd = prior_ordered(total, allocation = 1))))
+      prior_random = prior_random(id = random_block(sd = sd)))
   }
-  for(by in list(NULL, 3, "k")){
-    marked <- total
-    attr(marked, "multiply_by") <- by
-    if(!is.null(by)) expect_error(compile(marked), class = "BayesTools_random_effects_multiply_by")
-    result <- compile(total)
-    owner <- names(result$prior_list)[vapply(result$prior_list, is.prior.ordered, logical(1))]
-    expect_length(owner, 1L)
-    attr(result$prior_list[[owner]]$total, "multiply_by") <- by
-    draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
-    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
-      formula_design = list(mu = result$formula_design))
+  check <- function(fit, multiply_by, info){
     catalog <- parameter_catalog(fit)
     sd <- parameter_catalog_resolve(catalog, "(mu) sd(f)")
     variance <- parameter_catalog_resolve(catalog, "(mu) var(f)")
-    expect_identical(parameter_declared_prior(fit, sd), total)
-    expect_lt(abs(exp(prior_density_ordinate(parameter_prior_density(fit, sd), 2)$log_density) - .5), 1e-12)
-    expect_lt(abs(exp(prior_density_ordinate(parameter_prior_density(fit, variance), 4)$log_density) - .125), 1e-12)
+    expected <- total
+    attr(expected, "multiply_by") <- multiply_by
+    expect_identical(parameter_declared_prior(fit, sd), expected, info = info)
+    expect_identical(parameter_declared_prior(fit, variance, source = TRUE), expected, info = info)
+    expect_lt(abs(exp(prior_density_ordinate(parameter_prior_density(fit, sd), 2)$log_density) - .5), 1e-12,
+      label = info)
+    expect_lt(abs(exp(prior_density_ordinate(parameter_prior_density(fit, variance), 4)$log_density) - .125), 1e-12,
+      label = info)
+  }
+  for(by in list(3, "k")){
+    marked_total <- total
+    attr(marked_total, "multiply_by") <- by
+    expect_error(compile(prior_ordered(marked_total, allocation = 1)), class = "BayesTools_random_effects_multiply_by")
+    # no recorded multiplier, the attribute on the total as 0.5.0 saved it
+    plain <- compile(prior_ordered(total, allocation = 1))
+    owner <- names(plain$prior_list)[vapply(plain$prior_list, is.prior.ordered, logical(1))]
+    expect_length(owner, 1L)
+    attr(plain$prior_list[[owner]]$total, "multiply_by") <- by
+    for(record in c(FALSE, TRUE)){
+      check(.declared_multiplier_fit(plain, record), NULL, paste(by, "unrecorded", record))
+    }
+    # the recorded multiplier of the ordered prior
+    marked <- prior_ordered(total, allocation = 1)
+    attr(marked, "multiply_by") <- by
+    result <- compile(marked)
+    expect_identical(result$formula_design$random_effects[[1L]]$sd_multiply_by, list(by))
+    check(.declared_multiplier_fit(result), by, paste(by, "recorded"))
   }
 })
 
@@ -658,7 +693,10 @@ test_that("an allocation scaled by a fixed coefficient with multiply_by has the 
 
   # 'multiply_by' scales the coefficient's term of the linear predictor; the
   # allocation reads the raw node mu_x, so its common SD is Gamma(2, 2) and a
-  # component SD is that times sqrt(2 w), w ~ Beta(2, 1).
+  # component SD is that times sqrt(2 w), w ~ Beta(2, 1). The block applies no
+  # multiplier of the external source and records none, so the fit has these
+  # laws and the declared prior of the common SD has no attribute, also with a
+  # design saved without the record (BayesTools 0.5.0).
   set.seed(1)
   data <- data.frame(x = stats::rnorm(12), g = factor(rep(1:4, each = 3L)))
   slope <- prior("gamma", list(2, 2))
@@ -671,52 +709,85 @@ test_that("an allocation scaled by a fixed coefficient with multiply_by has the 
   expect_match(result$formula_syntax, "3 * mu_x * mu_data_x[i]", fixed = TRUE)
   expect_match(result$formula_syntax, "mu_x * sqrt(", fixed = TRUE)
   expect_false(grepl("3 * mu_x * sqrt(", result$formula_syntax, fixed = TRUE))
+  expect_false(grepl("_xRE_STDx\\[[0-9]+\\] = [^\n]+ \\* ", result$formula_syntax))
+  expect_identical(result$formula_design$random_effects[[1L]]$sd_multiply_by, list(NULL, NULL))
+  expect_identical(attr(result$prior_list$mu_x, "multiply_by", exact = TRUE), 3)
 
-  draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
-  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
-    formula_design = list(mu = result$formula_design))
-  catalog <- parameter_catalog(fit)
-  ordinate <- function(name, value){
-    law <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, name))
-    prior_density_ordinate(law, value)$log_density
-  }
-  expect_lt(abs(ordinate("(mu) gc: sd_common", .5) - stats::dgamma(.5, 2, 2, log = TRUE)), 1e-12)
   reference <- stats::integrate(function(w){
     m <- sqrt(2 * w)
     stats::dbeta(w, 2, 1) * stats::dgamma(.5 / m, 2, 2) / m
   }, 0, 1, rel.tol = 1e-12)$value
-  expect_lt(abs(ordinate("(mu) sd(x)", .5) - log(reference)), 1e-8)
+  for(record in c(TRUE, FALSE)){
+    fit <- .declared_multiplier_fit(result, record)
+    catalog <- parameter_catalog(fit)
+    ordinate <- function(name, value){
+      law <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, name))
+      prior_density_ordinate(law, value)$log_density
+    }
+    expect_lt(abs(ordinate("(mu) gc: sd_common", .5) - stats::dgamma(.5, 2, 2, log = TRUE)), 1e-12, label = record)
+    expect_lt(abs(ordinate("(mu) sd(x)", .5) - log(reference)), 1e-8, label = record)
+    declared <- parameter_declared_prior(fit, parameter_catalog_resolve(catalog, "(mu) gc: sd_common"))
+    expect_identical(declared, .bt_prior_without_multiply_by(result$prior_list$mu_x), info = record)
+  }
 })
 
-test_that("a random-intercept SD has the law of its prior without a multiply_by attribute", {
+test_that("a random-intercept SD has the law of its prior with or without an applied multiply_by", {
 
-  # The model reads the raw SD node of a random intercept; the attribute of
-  # its prior scales nothing. It is refused when the formula is compiled, and
-  # a fit saved by BayesTools 0.5.0, which ignored it, keeps the law of the
-  # prior without it.
+  # The SD parameter of a random intercept has the law of its prior in every
+  # fit, and its variance v = sd^2 the density f(sqrt(v)) / (2 sqrt(v)). A
+  # 'multiply_by' attribute of the prior multiplies the block's effective SD
+  # and the design records it; parameter_declared_prior() then returns the
+  # prior with it. A fit without a recorded multiplier (a design saved by
+  # BayesTools 0.5.0 without the record, which ignored the attribute, or a
+  # design recording none) returns the prior without it.
   data <- data.frame(d = factor(rep(1:4, each = 3L)))
   scale <- prior("gamma", list(2, 2))
   compile <- function(sd){
     JAGS_formula(~ 1 + (1 | d), "mu", data,
       list(intercept = prior("normal", list(0, 1))), prior_random = prior_random(sd = sd))
   }
-  for(by in list(NULL, 3, "k")){
-    marked <- scale
-    attr(marked, "multiply_by") <- by
-    if(!is.null(by)) expect_error(compile(marked), class = "BayesTools_random_effects_multiply_by")
-    result <- compile(scale)
+  owner_of <- function(result){
     owner <- names(result$prior_list)[vapply(result$prior_list, function(prior){
       is.prior(prior) && identical(prior$distribution, "gamma")
     }, logical(1))]
     expect_length(owner, 1L)
-    attr(result$prior_list[[owner]], "multiply_by") <- by
-    draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
-    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
-      formula_design = list(mu = result$formula_design))
+    owner
+  }
+  check <- function(fit, owner, multiply_by, info){
     catalog <- parameter_catalog(fit)
-    law <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, "(mu) sd(intercept)"))
-    for(value in c(.3, .5, 1)){
-      expect_lt(abs(prior_density_ordinate(law, value)$log_density - stats::dgamma(value, 2, 2, log = TRUE)), 1e-12)
+    sd <- parameter_catalog_resolve(catalog, "(mu) sd(intercept)")
+    variance <- parameter_catalog_resolve(catalog, "(mu) var(intercept)")
+    for(selection in list(sd, variance)){
+      declared <- parameter_declared_prior(fit, selection, source = TRUE)
+      expect_identical(attr(declared, "multiply_by", exact = TRUE), multiply_by, info = info)
+      expect_identical(.bt_prior_without_multiply_by(declared),
+        .bt_prior_without_multiply_by(attr(fit, "prior_list")[[owner]]), info = info)
     }
+    law <- parameter_prior_density(fit, sd)
+    for(value in c(.3, .5, 1)){
+      expect_lt(abs(prior_density_ordinate(law, value)$log_density - stats::dgamma(value, 2, 2, log = TRUE)), 1e-12,
+        label = info)
+    }
+    law <- parameter_prior_density(fit, variance)
+    for(value in c(.09, .25, 1)){
+      reference <- stats::dgamma(sqrt(value), 2, 2, log = TRUE) - log(2 * sqrt(value))
+      expect_lt(abs(prior_density_ordinate(law, value)$log_density - reference), 1e-12, label = info)
+    }
+  }
+  for(by in list(3, "k")){
+    # no recorded multiplier, the attribute on the prior as 0.5.0 saved it
+    plain <- compile(scale)
+    owner <- owner_of(plain)
+    attr(plain$prior_list[[owner]], "multiply_by") <- by
+    for(record in c(FALSE, TRUE)){
+      check(.declared_multiplier_fit(plain, record), owner, NULL, paste(by, "unrecorded", record))
+    }
+    # the recorded multiplier of the prior
+    marked <- scale
+    attr(marked, "multiply_by") <- by
+    result <- compile(marked)
+    expect_identical(result$formula_design$random_effects[[1L]]$sd_multiply_by, list(by))
+    expect_match(result$formula_syntax, paste0("_xRE_STDx[1] = ", by, " * ", owner_of(result)), fixed = TRUE)
+    check(.declared_multiplier_fit(result), owner_of(result), by, paste(by, "recorded"))
   }
 })
