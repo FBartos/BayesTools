@@ -11,7 +11,8 @@
 # attribute is read only where initial values are drawn (.JAGS_init.simple()
 # and the inclusion prior of .JAGS_init.spike_and_slab()), and the declarations
 # are checked there (.JAGS_check_inits_input()), since the attribute is set
-# after construction. Without the attribute none of this runs.
+# after construction. Without the attribute none of this runs. Comparisons of
+# priors that must not see it remove it first (.bt_without_init_range()).
 
 .JAGS_check_init_ranges <- function(prior_list){
 
@@ -22,17 +23,56 @@
   invisible(TRUE)
 }
 
+# A prior, a prior list, or a list of model prior lists without the attribute,
+# wherever a prior is stored (components, inclusion priors).
+.bt_without_init_range <- function(x){
+
+  if(!is.list(x)){
+    return(x)
+  }
+  attr(x, "init_range") <- NULL
+  inclusion <- attr(x, "inclusion_prior", exact = TRUE)
+  if(is.list(inclusion)){
+    attr(x, "inclusion_prior") <- .bt_without_init_range(inclusion)
+  }
+  for(i in seq_along(x)){
+    if(is.list(x[[i]])){
+      x[[i]] <- .bt_without_init_range(x[[i]])
+    }
+  }
+
+  x
+}
+
+# Whether an object or anything stored in it (elements, an inclusion prior)
+# carries the attribute.
+.JAGS_init_range_found <- function(x){
+
+  if(!is.null(attr(x, "init_range", exact = TRUE))){
+    return(TRUE)
+  }
+  inclusion <- attr(x, "inclusion_prior", exact = TRUE)
+  if(!is.null(inclusion) && .JAGS_init_range_found(inclusion)){
+    return(TRUE)
+  }
+  is.list(x) && any(vapply(x, .JAGS_init_range_found, logical(1)))
+}
+
 # An entry of the prior list, or a component of a spike-and-slab or (not
 # publication-bias) mixture prior, which pass the attribute of each component
 # to that component's initial value. A prior nested in any other prior
-# (ordered, R-squared, regularized, publication-bias) refuses it.
+# (ordered, R-squared, regularized, publication-bias, a correlation's mixture)
+# refuses it.
 .JAGS_check_init_range_entry <- function(prior, parameter, component = NULL){
 
   if(!is.null(attr(prior, "init_range", exact = TRUE))){
     .JAGS_init_range_bounds(prior, parameter, component)
   }
 
-  if(is.prior.spike_and_slab(prior) && !inherits(prior, "prior.bias_mixture")){
+  if(isTRUE(attr(prior, "random_correlation", exact = TRUE))){
+    # the components of a correlation prior (a mixture) are correlations too
+    .JAGS_check_init_range_nested(prior, parameter, "a correlation prior")
+  }else if(is.prior.spike_and_slab(prior) && !inherits(prior, "prior.bias_mixture")){
     roles <- attr(prior, "components", exact = TRUE)
     for(i in seq_along(prior)){
       .JAGS_check_init_range_entry(prior[[i]], parameter,
@@ -118,17 +158,7 @@
 
 .JAGS_check_init_range_consumed <- function(prior, label, parameter){
 
-  found <- function(x){
-    if(!is.list(x)){
-      return(FALSE)
-    }
-    if(is.prior(x) && !is.null(attr(x, "init_range", exact = TRUE))){
-      return(TRUE)
-    }
-    inclusion <- attr(x, "inclusion_prior", exact = TRUE)
-    any(vapply(x, found, logical(1))) || (is.prior(inclusion) && found(inclusion))
-  }
-  if(found(prior)){
+  if(.JAGS_init_range_found(prior)){
     .JAGS_init_range_stop(
       parameter = parameter, component = NULL, reason = "scope", init_range = NULL,
       message = paste0(
@@ -142,9 +172,38 @@
   invisible(TRUE)
 }
 
-.JAGS_init_range_refuse_object <- function(x, label, parameter){
+# Declarations that a formula's compilation consumes or discards before
+# initial values are drawn: a regularized prior that supplies the priors of a
+# group of terms or of a factor term (.bt_regularized_assign_terms()), and a
+# default prior that fills no term (JAGS_formula()).
+.JAGS_check_init_range_regularized <- function(prior, name, parameter, factor_term){
 
-  kind <- if(inherits(x, "BayesTools_R2_budget")) "an R-squared prior" else
+  if(.JAGS_init_range_found(prior)){
+    .JAGS_init_range_refuse_object(
+      prior, paste0("the formula prior '", name, "' of '", parameter, "'"), paste0(parameter, "_", name),
+      kind = if(factor_term) "a regularized prior on a factor term" else
+        "a regularized prior that supplies the priors of a group of terms"
+    )
+  }
+
+  invisible(TRUE)
+}
+
+.JAGS_check_init_range_unused_default <- function(prior, name, used, parameter){
+
+  if(!used && !is.null(prior) && .JAGS_init_range_found(prior)){
+    .JAGS_init_range_refuse_object(
+      prior, paste0("the formula prior '", name, "' of '", parameter, "'"), parameter,
+      kind = "a default prior that no term of the formula uses"
+    )
+  }
+
+  invisible(TRUE)
+}
+
+.JAGS_init_range_refuse_object <- function(x, label, parameter, kind = NULL){
+
+  if(is.null(kind)) kind <- if(inherits(x, "BayesTools_R2_budget")) "an R-squared prior" else
     if(is.prior.regularized(x)) "a regularized prior" else
     if(inherits(x, "prior_lkj")) "a correlation prior" else
     if(inherits(x, "random_covariance")) "a random-effect covariance" else
@@ -170,6 +229,9 @@
      is.prior.PET(prior) || is.prior.PEESE(prior)){
     return("a publication-bias prior")
   }
+  if(isTRUE(attr(prior, "random_correlation", exact = TRUE))){
+    return("a correlation prior")
+  }
   if(is.prior.spike_and_slab(prior) || is.prior.mixture(prior)){
     return("a spike-and-slab or mixture prior")
   }
@@ -190,9 +252,6 @@
   }
   if(is.prior.vector(prior)){
     return(if(!is.null(attr(prior, "random_allocation", exact = TRUE))) "allocation weights" else "a vector prior")
-  }
-  if(isTRUE(attr(prior, "random_correlation", exact = TRUE))){
-    return("a correlation prior")
   }
   if(.is_prior_expression(prior)){
     return("an expression prior")
@@ -261,8 +320,8 @@
                           init_range = init_range, message = paste0(...))
   }
 
-  if(!is.numeric(init_range) || length(init_range) != 2L || anyNA(init_range) ||
-     init_range[[1L]] > init_range[[2L]]){
+  if(!is.numeric(init_range) || !is.null(dim(init_range)) || length(init_range) != 2L ||
+     anyNA(init_range) || init_range[[1L]] > init_range[[2L]]){
     refuse("malformed", "The prior attribute 'init_range' of ", label, " must be a numeric vector ",
            "c(lower, upper) of two non-missing values with lower <= upper.")
   }
@@ -271,7 +330,7 @@
     refuse("scope", "The prior attribute 'init_range' is unavailable for ", label, ", ", kind,
            ": it applies only to continuous scalar priors and to the components of spike-and-slab ",
            "and mixture priors. ",
-           if(is.prior.mixture(prior) && !inherits(prior, "prior.bias_mixture"))
+           if(identical(kind, "a spike-and-slab or mixture prior"))
              "Set it on the components instead." else "Remove the attribute.")
   }
 
@@ -281,11 +340,7 @@
   upper      <- as.numeric(init_range[[2L]])
 
   if(lower == upper){
-    log_density <- if(is.finite(lower) && lower >= support[1L] && lower <= support[2L]){
-      tryCatch(.prior_numerical_without_warnings(lpdf(prior, lower)),
-               BayesTools_numerical_condition = function(condition) NaN)
-    }else NaN
-    if(!is.finite(log_density)){
+    if(!(lower >= support[1L] && lower <= support[2L] && .JAGS_init_range_usable(prior, lower))){
       refuse("support", "The prior attribute 'init_range' ", range_text, " of ", label,
              " fixes the start at a value outside the prior's support ", .JAGS_init_range_text(support),
              " or where its log density is not finite. Use a value inside the support.")
@@ -322,8 +377,61 @@
       )
     )
   }
+  # Before any random number is drawn, the restricted quantiles at the
+  # probabilities .JAGS_init_range_checked_p must be usable starts (finite,
+  # inside the range, with a finite log density of the prior). A range whose
+  # quantiles overflow, underflow onto a pole of the density, or fail to
+  # invert is refused whatever the seed; the checked quantiles also bracket
+  # the draws whose inversion returns NaN (.JAGS_init_range_draw()).
+  for(p in .JAGS_init_range_checked_p){
+    value <- .JAGS_init_range_quantile(restricted, p)
+    if(!(is.finite(value) && value >= lower && value <= upper && .JAGS_init_range_usable(prior, value))){
+      refuse("probability", "The prior attribute 'init_range' ", range_text, " of ", label,
+             " has a quantile that is not a usable start in double precision (at the probability ",
+             p, " of the range: ", format(value, digits = 15), ", not a finite value where the ",
+             "prior's log density is finite). Use a range whose quantiles are finite values of the ",
+             "prior, or a less extreme prior; equal bounds fix the start.")
+    }
+  }
 
   list(lower = lower, upper = upper, prior = restricted)
+}
+
+# The probabilities of the range whose quantiles must be usable starts.
+.JAGS_init_range_checked_p <- c(0.005, 0.5, 0.995)
+
+# Whether a value is a usable start of the prior: finite, with a finite log
+# density (not at a pole or a zero of the density).
+.JAGS_init_range_usable <- function(prior, value){
+
+  if(!is.finite(value)){
+    return(FALSE)
+  }
+  log_density <- tryCatch(.prior_numerical_without_warnings(lpdf(prior, value)),
+                          BayesTools_numerical_condition = function(condition) NaN)
+  is.finite(log_density)
+}
+
+# The quantile of the restricted prior at the probability u of the range. A
+# finite quantile that rounds onto or outside a bound is set to the nearer
+# bound, so that a start is always inside the declared range. NaN is a failed
+# inversion: the bounded inversion of the nonlocal families also returns it for
+# a quantile that rounds onto a bound. A numerical refusal is NA.
+.JAGS_init_range_quantile <- function(restricted, u){
+
+  value <- tryCatch(
+    if(restricted$distribution %in% c("moment", "invmoment")){
+      .prior_numerical_without_warnings(.prior_nonlocal_truncated_quantile(restricted, u))
+    }else{
+      .prior_simple_truncated_quantile_raw(restricted, u)
+    },
+    BayesTools_numerical_condition = function(condition) NA_real_
+  )
+  if(is.finite(value)){
+    value <- min(max(value, restricted$truncation$lower), restricted$truncation$upper)
+  }
+
+  value
 }
 
 # The initial value of a prior with the attribute, for the JAGS node
@@ -335,32 +443,34 @@
     return(bounds$lower)
   }
 
+  # One uniform u, mapped through the quantile function of the restricted
+  # prior: the start follows the restricted prior to the resolution of that
+  # quantile function, which inverts the prior's own probabilities. In a range
+  # narrower than that resolution (a few ulps of the bounds, or a far tail)
+  # the draws take few distinct values, and chains can start at the same
+  # value; they are still inside the range. A NaN from the inversion is set to
+  # the lower bound below the first checked probability and to the upper bound
+  # above the last (the checked quantiles, inside the range, bracket it); any
+  # other failure, and a start without a finite log density, is refused.
   u <- stats::runif(1)
-  nonlocal <- bounds$prior$distribution %in% c("moment", "invmoment")
-  value <- if(nonlocal){
-    .prior_numerical_without_warnings(.prior_nonlocal_truncated_quantile(bounds$prior, u))
-  }else{
-    .prior_simple_truncated_quantile_raw(bounds$prior, u)
+  value <- .JAGS_init_range_quantile(bounds$prior, u)
+  checked <- .JAGS_init_range_checked_p
+  if(is.nan(value) && u < checked[[1L]]){
+    value <- bounds$lower
+  }else if(is.nan(value) && u > checked[[length(checked)]]){
+    value <- bounds$upper
   }
-  # The start is always inside the declared range: a quantile that rounds onto
-  # or outside a bound is set to the nearer bound. The bounded inversion of the
-  # nonlocal families returns NaN for such a quantile (its root lies in the
-  # range, so only rounding takes the value out); it is set to the bound on the
-  # side of u.
-  if(nonlocal && is.nan(value)){
-    value <- if(u < 0.5) bounds$lower else bounds$upper
-  }
-  value <- min(max(value, bounds$lower), bounds$upper)
 
-  if(!is.finite(value) || (prior$distribution == "invgamma" && value <= 0)){
+  if(!.JAGS_init_range_usable(prior, value)){
     .JAGS_init_range_stop(
       parameter = parameter_name, component = NULL, reason = "probability",
       init_range = attr(prior, "init_range", exact = TRUE),
       message = paste0(
         "The initial value of '", parameter_name, "' drawn from its prior attribute 'init_range' ",
         .JAGS_init_range_text(attr(prior, "init_range", exact = TRUE)),
-        " is not a finite value of the prior's support. Use a range whose quantiles double ",
-        "precision can represent, such as one with finite bounds; equal bounds fix the start."
+        " is not a finite value of the prior where its log density is finite. Use a range whose ",
+        "quantiles double precision can represent, such as one with finite bounds; equal bounds ",
+        "fix the start."
       )
     )
   }

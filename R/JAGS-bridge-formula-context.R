@@ -587,6 +587,10 @@
 
 .bt_JAGS_bridge_formula_prior_metadata_equal <- function(x, y){
 
+  # the 'init_range' attributes (of the prior, its components and inclusion
+  # prior) only set initial values
+  x <- .bt_without_init_range(x)
+  y <- .bt_without_init_range(y)
   semantic_attributes <- c(
     "class", "names", "multiply_by", "levels", "level_names",
     "interaction", "interaction_terms", "term_components", "factor_terms",

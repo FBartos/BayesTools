@@ -290,29 +290,46 @@ precision cannot resolve (an a priori relative rounding error above 1e-4).
 
 Initial values are draws of the priors; their defaults do not change.
 `attr(prior, "init_range") <- c(lower, upper)` declares the region the initial
-value of a continuous scalar prior is drawn from, on the scale of its own node
-(`multiply_by` does not enter): an entry of a prior list, a continuous formula
-coefficient, a random-effect SD (all initialized through `.JAGS_init.simple()`),
-and the slab, inclusion prior or component of a spike-and-slab or mixture prior.
+value of a continuous prior is drawn from, on the scale of its own node
+(`multiply_by` does not enter). Eligibility is by the compiled node: the prior
+must be initialized as one scalar node through `.JAGS_init.simple()` (an entry
+of a prior list, a continuous formula coefficient, also with a fixed-scale ridge
+or lasso prior, a random-effect SD that is one node) or be the slab, inclusion
+prior or component of a spike-and-slab or mixture prior. Priors that look
+eligible but are not one scalar node refuse it: the factor-indexed SDs of `hcs`
+and `har` blocks, a regularized prior that supplies a group or a factor term,
+and the components of a correlation mixture.
 `.JAGS_init_range_draw()` (`R/JAGS-prior-inits-range.R`) intersects the range
 with the truncation and maps one uniform through the quantile function between
 the prior probabilities of the two bounds, in log space from the better tail as
-truncated priors do; equal bounds fix the start and draw no random number, and a
-quantile that rounds outside the range is set to the nearer bound. Declarations
-are checked when initial values are drawn (`.JAGS_check_inits_input()`), and
-where an input would lose the attribute first, before that: the `total` of
-`prior_R2()`, and in `JAGS_formula()` a regularized group prior and the objects
-of the formula priors that are not priors (R-squared budgets, random-effect
-blocks, covariances, allocations, LKJ priors). Every refusal is
-`BayesTools_init_range_invalid` (parent `BayesTools_prior_input`; fields
-`parameter`, `component`, `reason` = `malformed`, `support`, `probability` or
-`scope`, and `init_range`). Nothing else reads the attribute: emitted syntax and
-data, densities, `rng()`, printing, bridge sampling and `JAGS_extend()` are
-those of the prior without it, and without it the initial values and the random
-numbers they consume are the default draw's. The formula rebuild check of bridge
-sampling compares the components of nested priors with all their attributes, so
-a component's `init_range` must match between a fit and the formula inputs
-supplied to bridge it.
+truncated priors do; equal bounds fix the start and draw no random number. The
+start is inside the range and follows the restricted prior to the resolution of
+the prior's quantile function, without a second inversion in the parameter's
+units: a finite quantile that rounds outside the range is set to the nearer
+bound, and in a range narrower than that resolution chains can share a start.
+Before any random number is drawn, the restricted quantiles at the probabilities
+0.005, 0.5 and 0.995 of the range must be finite, inside it, and have a finite
+log density of the prior, or the range is refused (`probability`) whatever the
+seed. At the draw, a NaN from the inversion is set to the lower bound below 0.005
+and to the upper bound above 0.995; any other non-finite result, and a start
+without a finite log density, is refused. Declarations are checked when initial
+values are drawn (`.JAGS_check_inits_input()`), and where an input would lose
+the attribute first, before that: the `total` of `prior_R2()`; in
+`JAGS_formula()` a regularized group or factor-term prior, an unused
+`__default_factor` or `__default_continuous`, and the objects of the formula
+priors that are not priors (R-squared budgets, random-effect blocks,
+covariances, allocations, LKJ priors); and a known `group_covariance` in
+`random_effects_formula()`. Every refusal is `BayesTools_init_range_invalid`
+(parent `BayesTools_prior_input`; fields `parameter`, `component`, `reason` =
+`malformed`, `support`, `probability` or `scope`, and `init_range`). Nothing
+else reads the attribute: emitted syntax and data, densities, `rng()`, printing,
+bridge sampling and `JAGS_extend()` are those of the prior without it, and
+without it the initial values and the random numbers they consume are the
+default draw's. Comparisons of priors that must not see it remove it
+recursively with `.bt_without_init_range()`: the `prior_list` check of
+`JAGS_check_convergence()`, the formula prior metadata of bridge sampling, and
+the merging of equal prior pairs in the conditional PET-PEESE plot. Any other
+difference in the declaration remains a difference.
 
 ## Structural Prior-Density Ordinates
 

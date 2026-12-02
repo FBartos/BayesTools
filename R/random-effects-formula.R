@@ -218,6 +218,12 @@ random_effects_formula <- function(random, envir = parent.frame(),
   if(is.null(group_covariance)){
     return(terms)
   }
+  # a known covariance is data of the formula term, not a prior: an
+  # 'init_range' on it (or on its matrix, which the conversion drops) is refused
+  if(.JAGS_init_range_found(group_covariance)){
+    .JAGS_init_range_refuse_object(group_covariance, "the 'group_covariance' of random_effects_formula()",
+                                   parameter = NULL, kind = "a known group covariance")
+  }
   entries <- .bt_random_effects_group_covariance_entries(group_covariance)
   entry_names <- names(entries)
   if(is.null(entry_names)){

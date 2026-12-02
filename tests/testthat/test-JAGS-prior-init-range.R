@@ -115,7 +115,9 @@ test_that("init_range draws follow the prior restricted to the range", {
     gamma    = with_init_range(prior("gamma", list(0.5, 2)), c(-Inf, 0.3)),
     moment   = with_init_range(prior("moment", list(location = 0, tau = 1, order = 2)), c(-0.2, 0.4)),
     tbeta    = with_init_range(prior("beta", list(0.5, 0.5), list(0.1, 0.9)), c(0.05, 0.3)),
-    tail     = with_init_range(prior("normal", list(0, 1)), c(6, 7))
+    tail     = with_init_range(prior("normal", list(0, 1)), c(6, 7)),
+    invmom   = with_init_range(prior("invmoment", list(location = 0, tau = 1, order = 2, df = 3)), c(0.5, 2)),
+    tinvmom  = with_init_range(prior("invmoment", list(mode = 0.5, df = 3), list(-Inf, 0)), c(-Inf, -0.3))
   )
   draws <- do.call(rbind, lapply(1:250, function(seed){
     inits <- JAGS_get_inits(priors, chains = 4, seed = seed)
@@ -157,7 +159,8 @@ test_that("init_range refusals are classed with their reason", {
   gamma  <- prior("gamma", list(2, 1))
 
   # malformed declarations
-  for(range in list("0", c(0, 1, 2), c(NA, 1), c(2, 1), numeric(0), list(0, 1))){
+  for(range in list("0", c(0, 1, 2), c(NA, 1), c(2, 1), numeric(0), list(0, 1),
+                    matrix(c(0, 1), ncol = 1), array(c(0, 1), dim = 2))){
     expect_init_range_refusal(init_values(with_init_range(normal, range)), "malformed", "theta")
   }
   condition <- expect_init_range_refusal(init_values(with_init_range(normal, c(2, 1))), "malformed")
@@ -565,4 +568,246 @@ test_that("the attribute changes nothing but the initial values", {
   expect_identical(JAGS_add_priors(syntax, formula_ranged$prior_list), JAGS_add_priors(syntax, formula_plain$prior_list))
   expect_identical(strip(formula_ranged$prior_list), formula_plain$prior_list)
   expect_identical(strip(formula_ranged$formula_design), formula_plain$formula_design)
+})
+
+test_that("init_range refuses ranges whose quantiles are not usable starts, whatever the seed", {
+
+  # Gamma(0.001, 1) on [0, Inf]: the quantile at 0.005 underflows to the pole
+  # of the density at 0; the inverse-moment prior with df = 0.0001 on
+  # [-Inf, -1]: most of the restricted law lies beyond the largest double;
+  # Lognormal(0, 1000) on [1, Inf]: the quantiles overflow; Beta(0.5, 0.5) on
+  # [1 - 1e-12, 1]: the quantile at 0.995 rounds onto the pole at 1.
+  unusable <- list(
+    gamma     = with_init_range(prior("gamma", list(0.001, 1)), c(0, Inf)),
+    invmoment = with_init_range(prior("invmoment", list(location = 0, tau = 1, order = 2, df = 0.0001)), c(-Inf, -1)),
+    lognormal = with_init_range(prior("lognormal", list(0, 1000)), c(1, Inf)),
+    beta_pole = with_init_range(prior("beta", list(0.5, 0.5)), c(1 - 1e-12, 1))
+  )
+  problems <- expectation_problems({
+    for(name in names(unusable)){
+      # refused by the check of the inputs, before any random number is drawn
+      checked <- withr::with_seed(1, {
+        before    <- .Random.seed
+        condition <- tryCatch(BayesTools:::.JAGS_check_inits_input(list(theta = unusable[[name]]), 1L, 1L),
+                              error = identity)
+        list(condition = condition, unchanged = identical(.Random.seed, before))
+      })
+      expect_s3_class(checked$condition, "BayesTools_init_range_invalid")
+      expect_identical(checked$condition$reason, "probability", info = name)
+      expect_true(checked$unchanged, info = name)
+      for(seed in 1:20){
+        condition <- tryCatch(init_values(unusable[[name]], chains = 2L, seed = seed), error = identity)
+        expect_s3_class(condition, "BayesTools_init_range_invalid")
+        expect_identical(condition$reason, "probability", info = paste(name, seed))
+      }
+    }
+  })
+  expect_identical(problems, character())
+
+  condition <- expect_init_range_refusal(init_values(unusable$gamma), "probability", "theta")
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior attribute 'init_range' c(0, Inf) of the prior of 'theta' has a quantile that is not a ",
+    "usable start in double precision (at the probability 0.005 of the range: 0, not a finite value ",
+    "where the prior's log density is finite). Use a range whose quantiles are finite values of the ",
+    "prior, or a less extreme prior; equal bounds fix the start."
+  ))
+
+  # a range narrower than the resolution of the quantile function is not
+  # refused: its starts are inside the range, possibly the same in all chains
+  narrow <- init_values(with_init_range(prior("normal", list(0, 1)), c(1e10, 1e10 + 1)))
+  expect_true(all(narrow >= 1e10 & narrow <= 1e10 + 1))
+})
+
+test_that("a failed inversion is set to a bound only beyond the checked quantiles", {
+
+  # The inversion fails (NaN) everywhere but at the checked probabilities,
+  # whose quantiles bracket the draws below 0.005 and above 0.995.
+  local_mocked_bindings(
+    .JAGS_init_range_quantile = function(restricted, u){
+      if(u == 0.005) 0.4 else if(u == 0.5) 0.5 else if(u == 0.995) 0.6 else NaN
+    },
+    .package = "BayesTools"
+  )
+  theta <- with_init_range(prior("normal", list(0, 1)), c(0.3, 0.7))
+  first_u <- vapply(1:3000, function(seed) withr::with_seed(seed, stats::runif(1)), numeric(1))
+  draw <- function(seed) withr::with_seed(seed, BayesTools:::.JAGS_init_range_draw(theta, "theta"))
+
+  expect_identical(draw(which(first_u < 0.005)[1L]), 0.3)
+  expect_identical(draw(which(first_u > 0.995)[1L]), 0.7)
+  expect_init_range_refusal(draw(which(first_u > 0.01 & first_u < 0.99)[1L]), "probability", "theta")
+})
+
+test_that("an attributed prior draws one uniform, or none with equal bounds", {
+
+  ranged <- list(
+    a = with_init_range(prior("normal", list(0, 1)), c(0, 1)),
+    b = with_init_range(prior("gamma", list(2, 1)), c(1, Inf)),
+    c = with_init_range(prior("invmoment", list(location = 0, tau = 1, order = 2, df = 3)), c(0.5, 2)),
+    d = with_init_range(prior("normal", list(0, 1)), c(0.5, 0.5)),
+    e = with_init_range(prior("beta", list(2, 2), list(0.1, 0.9)), c(-Inf, 0.5))
+  )
+  state_after <- function(code) withr::with_seed(7, {
+    code
+    .Random.seed
+  })
+
+  # one uniform for each of a, b, c and e, none for d or for the input check
+  expect_identical(state_after(BayesTools:::.JAGS_get_inits.fun(ranged)), state_after(stats::runif(4)))
+  expect_identical(state_after(BayesTools:::.JAGS_get_inits.fun(ranged["d"])), state_after(NULL))
+  expect_identical(state_after(BayesTools:::.JAGS_check_inits_input(ranged, 2L, 1L)), state_after(NULL))
+
+  # the uniform is mapped through the quantile function between the prior
+  # probabilities of the bounds
+  u <- withr::with_seed(7, stats::runif(1))
+  start <- withr::with_seed(7, BayesTools:::.JAGS_get_inits.fun(ranged["a"]))$a
+  expect_lt(abs(start - stats::qnorm(0.5 + u * (stats::pnorm(1) - 0.5))), 1e-14)
+})
+
+test_that("restarts draw from the same ranges", {
+
+  withr::local_preserve_seed()
+  ranged <- list(
+    sigma = with_init_range(prior("invgamma", list(0.01, 0.025)), c(2, 3)),
+    b     = with_init_range(prior("normal", list(0, 1)), c(0.4, 0.4))
+  )
+  # the initial values of the second attempt of a fit with seed 1
+  restart_seed <- BayesTools:::.JAGS_restart_seeds(1, 2)[[2L]]
+  inits <- BayesTools:::.JAGS_fit_inits(ranged, chains = 3, seed = restart_seed, spread_starts = FALSE)
+  sigma <- vapply(inits, `[[`, numeric(1), "sigma")
+  expect_true(all(sigma >= 2 & sigma <= 3))
+  expect_identical(vapply(inits, `[[`, numeric(1), "b"), rep(0.4, 3L))
+})
+
+test_that("init_range is refused where a formula consumes or discards the declaration", {
+
+  data  <- init_range_formula_data()
+  base  <- list(intercept = prior("normal", list(0, 5)))
+  ridge <- prior_regularized("ridge", scale = 1)
+  inside <- function(priors, name, range){
+    values <- vapply(JAGS_get_inits(priors, chains = 3, seed = 1), `[[`, numeric(1), name)
+    all(values >= range[1L] & values <= range[2L])
+  }
+
+  # a fixed-scale ridge prior on a factor term, or supplying a group of terms,
+  # is replaced by the priors of the terms
+  expect_init_range_refusal(
+    init_formula_priors(~ x + s, data, c(base, list(x = prior("normal", list(0, 1)), s = with_init_range(ridge, c(0.4, 0.5))))),
+    "scope", "mu_s"
+  )
+  expect_init_range_refusal(
+    init_formula_priors(~ x + z, data, c(base, list(shrink = with_init_range(ridge, c(0.4, 0.5))))),
+    "scope", "mu_shrink"
+  )
+  # assigned to a continuous coefficient it is a scalar prior of that node
+  expect_true(inside(init_formula_priors(~ x + z, data, c(base, list(x = with_init_range(ridge, c(0.4, 0.5)), z = ridge))),
+                     "mu_x", c(0.4, 0.5)))
+
+  # a default prior that fills no term is discarded; one that does passes the
+  # attribute to the terms it fills
+  factor_default <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  expect_init_range_refusal(
+    init_formula_priors(~ x, data, c(base, list(x = prior("normal", list(0, 1)),
+                                                "__default_factor" = with_init_range(factor_default, c(0, 1))))),
+    "scope", "mu"
+  )
+  expect_init_range_refusal(
+    init_formula_priors(~ x + s, data, c(base, list(x = prior("normal", list(0, 1)), "__default_factor" = factor_default,
+      "__default_continuous" = prior_mixture(list(with_init_range(prior("normal", list(0, 1)), c(0, 1)), prior("cauchy", list(0, 1))))))),
+    "scope", "mu"
+  )
+  defaulted <- init_formula_priors(~ x + z, data, c(base, list("__default_continuous" = with_init_range(prior("normal", list(0, 1)), c(0.4, 0.5)))))
+  expect_true(inside(defaulted, "mu_x", c(0.4, 0.5)) && inside(defaulted, "mu_z", c(0.4, 0.5)))
+
+  # a known group covariance enters through the formula term, as an object or a matrix
+  ids <- levels(data$id)
+  kernel <- matrix(0.2, length(ids), length(ids), dimnames = list(ids, ids))
+  diag(kernel) <- 1
+  for(covariance in list(random_group_covariance(kernel, scale = "none"), kernel)){
+    condition <- expect_init_range_refusal(
+      random_effects_formula(~ 1 | id, group_covariance = with_init_range(covariance, c(0, 1))), "scope")
+    expect_null(condition$parameter)
+  }
+
+  # the components of a correlation mixture are correlations, in every
+  # structured covariance
+  cor_mixture <- prior_mixture(list(
+    with_init_range(prior("uniform", list(0.1, 0.8)), c(0.4, 0.5)),
+    prior("uniform", list(0.1, 0.8))
+  ), is_null = c(FALSE, FALSE))
+  problems <- expectation_problems({
+    for(structure in c("cs", "hcs", "ar1", "har", "car")){
+      formula <- stats::as.formula(paste0("~ 1 + ", structure, "(", if(structure == "car") "t" else "s", " | id)"))
+      priors <- init_formula_priors(formula, data, base, prior_random(id = random_block(
+        sd = prior("gamma", list(2, 2)), covariance = random_covariance(cor = cor_mixture, cor_scale = "cor")
+      )))
+      condition <- tryCatch(JAGS_get_inits(priors, 1, 1), error = identity)
+      expect_s3_class(condition, "BayesTools_init_range_invalid")
+      expect_identical(condition$reason, "scope", info = structure)
+      expect_identical(condition$parameter, "mu__xREx__id_rho", info = structure)
+    }
+  })
+  expect_identical(problems, character())
+})
+
+test_that("comparisons of priors do not see the attribute", {
+
+  plain <- list(
+    sigma = prior("invgamma", list(0.01, 0.025)),
+    mix   = prior_mixture(list(prior("normal", list(0, 1)), prior("cauchy", list(0, 1)))),
+    b     = prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = prior("beta", list(1, 1)))
+  )
+  ranged <- list(
+    sigma = with_init_range(plain$sigma, c(2, 3)),
+    mix   = prior_mixture(list(with_init_range(prior("normal", list(0, 1)), c(0, 1)), prior("cauchy", list(0, 1)))),
+    b     = prior_spike_and_slab(with_init_range(prior("normal", list(0, 1)), c(0, 1)),
+                                 prior_inclusion = with_init_range(prior("beta", list(1, 1)), c(0.4, 0.6)))
+  )
+  without_range <- BayesTools:::.bt_without_init_range
+  expect_identical(without_range(ranged$sigma), plain$sigma)
+  expect_identical(without_range(ranged), plain)
+  expect_identical(without_range(list(ranged, ranged)), list(plain, plain))
+
+  # the prior list supplied to JAGS_check_convergence()
+  matches <- BayesTools:::.bt_convergence_prior_list_matches
+  expect_true(matches(plain, ranged))
+  expect_true(matches(ranged, plain))
+  expect_false(matches(c(plain[-1L], list(sigma = prior("invgamma", list(0.01, 0.05)))), ranged))
+
+  # the formula prior metadata that bridge sampling compares with the fit's,
+  # including nested components and inclusion priors
+  data <- init_range_formula_data()
+  design <- function(x_component, z_slab, z_inclusion){
+    suppressMessages(JAGS_formula(~ x + z, "mu", data, list(
+      intercept = prior("normal", list(0, 5)),
+      x = prior_mixture(list(x_component, prior("cauchy", list(0, 1)))),
+      z = prior_spike_and_slab(z_slab, prior_inclusion = z_inclusion)
+    )))$formula_design
+  }
+  normal <- prior("normal", list(0, 1))
+  beta   <- prior("beta", list(1, 1))
+  mismatches <- BayesTools:::.bt_JAGS_bridge_formula_design_mismatches
+  fitted <- design(normal, normal, beta)
+  expect_identical(mismatches(fitted, design(with_init_range(normal, c(0, 1)), with_init_range(normal, c(0, 1)),
+                                             with_init_range(beta, c(0.4, 0.6)))), character())
+  expect_match(mismatches(fitted, design(prior("normal", list(0, 2)), normal, beta)), "formula prior metadata differ")
+  expect_match(mismatches(fitted, design(normal, normal, prior("beta", list(1, 2)))), "formula prior metadata differ")
+
+  # the effect priors of the conditional PET-PEESE plot merge into pairs
+  point <- prior("point", list(0))
+  bias  <- prior_mixture(list(prior_none(), prior_PET("normal", list(0, 1))), is_null = c(TRUE, FALSE))
+  pair_weights <- function(mu){
+    prior_list <- list(mu = mu, bias = bias)
+    samples <- list(bias = 1)
+    attr(samples, "prior_list") <- prior_list
+    event <- BayesTools:::.condition_event(prior_list, "mu", "AND")
+    samples <- BayesTools:::.bt_meta_set(samples, "condition", list(condition_event = event))
+    pairs <- BayesTools:::.petpeese_samples_prior_pairs(samples, "mu")
+    vapply(pairs$prior_list, BayesTools:::.prior_model_weight, numeric(1))
+  }
+  same <- pair_weights(prior_mixture(list(point, normal, normal), is_null = c(TRUE, FALSE, FALSE)))
+  expect_identical(pair_weights(prior_mixture(list(point, normal, with_init_range(normal, c(-1, 1))),
+                                              is_null = c(TRUE, FALSE, FALSE))), same)
+  expect_identical(length(same), 2L)
+  expect_identical(length(pair_weights(prior_mixture(list(point, normal, prior("normal", list(0, 2))),
+                                                     is_null = c(TRUE, FALSE, FALSE)))), 4L)
 })

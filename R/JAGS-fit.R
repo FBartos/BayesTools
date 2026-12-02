@@ -465,11 +465,14 @@
 #' @param ... additional hidden arguments
 #'
 #' @details Each chain starts from initial values drawn from the priors (see
-#' [JAGS_get_inits()]). A continuous scalar prior, such as a formula
-#' coefficient or a random-effect SD, can declare the region of its initial
-#' values with \code{attr(prior, "init_range") <- c(lower, upper)}: each chain
-#' then starts at a draw from the prior restricted to the range, or at the
-#' value of equal bounds, and the model and its posterior are unchanged.
+#' [JAGS_get_inits()]). A continuous prior initialized as one scalar node, such
+#' as a continuous formula coefficient or the SD of a random-effect block, can
+#' declare the region of its initial values with
+#' \code{attr(prior, "init_range") <- c(lower, upper)}: each chain then starts
+#' at a draw from the prior restricted to the range (to the resolution of its
+#' quantile function, so that chains can share a start in a very narrow
+#' range), or at the value of equal bounds, and the model and its posterior
+#' are unchanged.
 #' Restarts after a failed initialization draw from the same ranges, and
 #' \code{JAGS_extend()} continues from the stored states.
 #'

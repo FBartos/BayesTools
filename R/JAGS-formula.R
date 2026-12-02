@@ -737,7 +737,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   R2_entries <- .bt_R2_budget_entries(prior_list)
   R2_declarations <- prior_list[R2_entries]
   prior_list <- .bt_regularized_assign_terms(
-    prior_list[!R2_entries], model_terms, model_terms_type, R2_declarations
+    prior_list[!R2_entries], model_terms, model_terms_type, R2_declarations, parameter = parameter
   )
   R2_budgets <- .bt_R2_formula_budgets(R2_declarations, model_terms, prior_list)
   if(!is.null(R2_budgets)){
@@ -796,6 +796,11 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
         }
       }
     }
+    # a default that fills no term is discarded, and its 'init_range'
+    .JAGS_check_init_range_unused_default(default_factor_prior, "__default_factor",
+      any(model_terms_type[missing_terms] == "factor"), parameter)
+    .JAGS_check_init_range_unused_default(default_continuous_prior, "__default_continuous",
+      any(model_terms_type[missing_terms] == "continuous"), parameter)
   }
 
   for(term in intersect(model_terms, names(prior_list))){
