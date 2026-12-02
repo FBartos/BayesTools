@@ -347,8 +347,8 @@ prior (a row-shaped source, a node without a prior-list entry, a prior
 admitting negative values) the allocation-chain laws that need T (component
 and block SDs and variances, totals and shares of an allocation with
 inclusion gates, and the \code{sd_common} of a nested allocation) are
-unavailable; the total of an allocation without gates is the node itself and
-keeps the law of its prior-list entry. The multiplier's
+unavailable; the total or common SD of a root allocation without gates is
+the node itself and keeps the law of its prior-list entry. The multiplier's
 Dirichlet weights w span all components of the allocation: a component
 SD is T sqrt(k w_i) (k the number of components of a mean-variance
 allocation, 1 otherwise) while the gates of its allocation chain are on and

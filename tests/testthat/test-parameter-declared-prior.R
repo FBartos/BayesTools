@@ -131,6 +131,29 @@ test_that("one-column ordered and point-vector SDs keep their scalar laws", {
       expect_equal(law$points, data.frame(x = .25, p = 1))
     }
   }
+
+  # The SD is the raw total node: a 'multiply_by' attribute of the total scales
+  # no random-effect term (the generated syntax is the same) and leaves its law.
+  data$f <- ordered(data$f, levels = c("low", "high"))
+  syntax <- NULL
+  for(by in list(NULL, 3, "k")){
+    marked <- total
+    attr(marked, "multiply_by") <- by
+    result <- JAGS_formula(~ 1 + (0 + f || id), "mu", data,
+      list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(id = random_block(sd = prior_ordered(marked, allocation = 1))))
+    if(is.null(by)) syntax <- result$formula_syntax
+    expect_identical(result$formula_syntax, syntax)
+    draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+      formula_design = list(mu = result$formula_design))
+    catalog <- parameter_catalog(fit)
+    sd <- parameter_catalog_resolve(catalog, "(mu) sd(f)")
+    variance <- parameter_catalog_resolve(catalog, "(mu) var(f)")
+    expect_identical(parameter_declared_prior(fit, sd), total)
+    expect_lt(abs(exp(prior_density_ordinate(parameter_prior_density(fit, sd), 2)$log_density) - .5), 1e-12)
+    expect_lt(abs(exp(prior_density_ordinate(parameter_prior_density(fit, variance), 4)$log_density) - .125), 1e-12)
+  }
 })
 
 test_that("scalar SD marginals match the constructor and the fitted coordinate law", {
@@ -623,4 +646,38 @@ test_that("positive-weight restrictions retain the ordered owner and factor desi
       expect_equal(law$points, data.frame(x = 0:1, p = c(.7, .3)))
     }
   }
+})
+
+test_that("an allocation scaled by a fixed coefficient with multiply_by has the laws of the raw coefficient", {
+
+  # 'multiply_by' scales the coefficient's term of the linear predictor; the
+  # allocation reads the raw node mu_x, so its common SD is Gamma(2, 2) and a
+  # component SD is that times sqrt(2 w), w ~ Beta(2, 1).
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(12), g = factor(rep(1:4, each = 3L)))
+  slope <- prior("gamma", list(2, 2))
+  attr(slope, "multiply_by") <- 3
+  result <- JAGS_formula(~ 1 + x + diag(1 + x | g), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), x = slope),
+    prior_random = prior_random(random_variance_allocation(
+      name = "gc", terms = "g", target = "sd_component", scale = "mean_variance",
+      sd_source = random_sd_source("mu_x"), weights = prior("dirichlet", list(alpha = c(1, 2))))))
+  expect_match(result$formula_syntax, "3 * mu_x * mu_data_x[i]", fixed = TRUE)
+  expect_match(result$formula_syntax, "mu_x * sqrt(", fixed = TRUE)
+  expect_false(grepl("3 * mu_x * sqrt(", result$formula_syntax, fixed = TRUE))
+
+  draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+    formula_design = list(mu = result$formula_design))
+  catalog <- parameter_catalog(fit)
+  ordinate <- function(name, value){
+    law <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, name))
+    prior_density_ordinate(law, value)$log_density
+  }
+  expect_lt(abs(ordinate("(mu) gc: sd_common", .5) - stats::dgamma(.5, 2, 2, log = TRUE)), 1e-12)
+  reference <- stats::integrate(function(w){
+    m <- sqrt(2 * w)
+    stats::dbeta(w, 2, 1) * stats::dgamma(.5 / m, 2, 2) / m
+  }, 0, 1, rel.tol = 1e-12)$value
+  expect_lt(abs(ordinate("(mu) sd(x)", .5) - log(reference)), 1e-8)
 })

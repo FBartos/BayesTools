@@ -111,7 +111,8 @@ parameter_declared_prior <- function(object, selection, source = FALSE){
     spec <- .bt_ordered_spec(key$source_prior, owner)
     increment <- .bt_ordered_tensor(spec, spec$slice_index[[index]], 1)
     if(!length(increment$records) && identical(as.numeric(increment$coefficients), 1)){
-      return(owner$total)
+      # the total is a prior of its own and can carry the attribute itself
+      return(.bt_prior_without_multiply_by(owner$total))
     }
   }
   .bt_random_factor_sd_scalar_prior(owner)

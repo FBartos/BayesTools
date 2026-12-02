@@ -1348,8 +1348,10 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   totals and shares of a gated allocation, a nested `sd_common`) reads it
   there, so such a chain has the laws of its owned twin, its mixture indicator
   read as `<node>_indicator` when monitored; a row-shaped source, a node
-  without an entry, or a prior `sd` would refuse gives no T. The total of an
-  ungated allocation is the node itself and keeps the node's prior-list law.
+  without an entry, or a prior `sd` would refuse gives no T. The total or
+  common SD of an ungated root allocation is the node itself and keeps the
+  node's prior-list law, also read without `multiply_by`
+  (`.bt_random_scalar_source_prior()`).
   The within-block shares of a mean-variance SD component, in which T
   cancels, read the declared prior unchecked
   (`.bt_allocation_declared_scale_prior()`): they need only its mixture's
