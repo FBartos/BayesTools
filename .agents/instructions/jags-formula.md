@@ -188,10 +188,16 @@ deterministic definition has no stochastic ancestor. Indicators and inclusion
 probabilities come from their priors, not their names. The latent slab draw
 `<parameter>_variable` of a spike-and-slab prior (plain and formula
 parameters, random-effect SDs and correlations, ordered and allocation
-totals) is auxiliary, as it does not enter the model while the gate is
-closed; with a point inclusion at 1 it is the parameter and keeps the role of
-its slab prior, and a constant slab stays structural. The backend anchor is
-auxiliary. `JAGS_check_convergence()` reports one message per failed
+totals) whose gate can be closed is auxiliary when the compiled model reads
+it only in the generated gate definition of its parameter, so that it does
+not enter the model while the gate is closed. Any other reader (the user's
+model, a deterministic node, an expression prior, a `multiply_by` reference,
+a sampler marker), a model in which the gate is not found, and a point
+inclusion at 1 (the draw is the parameter) leave it the role of its slab
+prior; a constant slab stays structural. A `random_sd_variable` coordinate
+that no prior declares is sampled. The slab draw of an R-squared budget is a
+private auxiliary node that cannot be named in `monitor`. Saved fits keep
+their stored roles. The backend anchor is auxiliary. `JAGS_check_convergence()` reports one message per failed
 criterion with the most extreme value, as 0.3.0 did, followed by the sentence
 that names the failing parameters (the first five and the number of the
 others); the `diagnostics` attribute holds the per-parameter values.

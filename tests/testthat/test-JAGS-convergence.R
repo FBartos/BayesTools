@@ -80,7 +80,8 @@ test_that("convergence roles come from declarations, not name suffixes", {
   set.seed(1)
   n <- 200
   # A spike-and-slab prior declares its indicator, its inclusion probability
-  # and, as the gate can be closed, its latent slab draw as auxiliary.
+  # and, as the gate can be closed and the compiled model reads the latent
+  # slab draw only in its gate, that draw as auxiliary.
   priors <- list(mu = prior_spike_and_slab(
     prior("normal", list(0, 1)),
     prior_inclusion = prior("beta", list(1, 1))
@@ -93,7 +94,8 @@ test_that("convergence roles come from declarations, not name suffixes", {
       mu_variable = stats::rnorm(n)
     )
   }
-  fit <- .mock_convergence_fit(chain(0), chain(1), priors)
+  fit <- .mock_convergence_fit(chain(0), chain(1), priors,
+                               model_syntax = JAGS_add_priors("model{}", priors))
   expect_identical(
     .convergence_roles(fit),
     c(mu_indicator = "indicator", mu_inclusion = "auxiliary",
@@ -298,7 +300,7 @@ test_that("only prior-supported one-state indicators are structural", {
 
   # At inclusion 0 the effective coordinate is the spike, a constant zero:
   # structural like the indicator and the inclusion probability, while the
-  # slab draw never enters the model and is auxiliary.
+  # slab draw, read only by its gate, never enters the model and is auxiliary.
   zero_inclusion <- list(theta = prior_spike_and_slab(
     prior("normal", list(0, 1)),
     prior_inclusion = prior("point", list(0))
@@ -307,7 +309,8 @@ test_that("only prior-supported one-state indicators are structural", {
     cbind(theta = 0, theta_indicator = 0, theta_inclusion = 0,
           theta_variable = stats::rnorm(200))
   }
-  zero <- .mock_convergence_fit(zero_draws(), zero_draws(), zero_inclusion)
+  zero <- .mock_convergence_fit(zero_draws(), zero_draws(), zero_inclusion,
+                                model_syntax = JAGS_add_priors("model{}", zero_inclusion))
   expect_identical(
     .convergence_roles(zero),
     c(theta = "structural", theta_indicator = "structural",
@@ -1616,7 +1619,9 @@ test_that("random-effect SD spike-and-slab roles follow the declared inclusion",
     attr(fit, "prior_list") <- formula$prior_list
     attr(fit, "formula_design") <- list(mu = formula$formula_design)
     attr(fit, "add_parameters") <- formula$add_parameters
-    attr(fit, "model_syntax") <- paste0("model{\n", formula$formula_syntax, "\n}")
+    attr(fit, "model_syntax") <- JAGS_add_priors(
+      paste0("model{\n", formula$formula_syntax, "\n}"), formula$prior_list
+    )
     fit <- BayesTools:::.bt_attach_parameter_map(fit, data_names = names(formula$data))
     fit <- BayesTools:::.bt_attach_draw_geometry(fit)
     BayesTools:::.bt_attach_fit_contract(fit)
@@ -1676,8 +1681,9 @@ test_that("the latent slab draw is auxiliary unless the inclusion is a point at 
     matrix(abs(stats::rnorm(50 * length(columns))), ncol = length(columns),
            dimnames = list(NULL, columns))
   }
-  # A fit of 'formula' monitoring 'columns' (the columns JAGS_fit() monitors);
-  # the convergence roles come from the declared model, not from the draws.
+  # A fit of 'formula' monitoring 'columns' (the columns JAGS_fit() monitors)
+  # with the model JAGS_fit() compiles; the convergence roles come from the
+  # declared and compiled model, not from the draws.
   formula_fit <- function(formula, columns, prior_list = list(intercept = N01),
                           prior_random = NULL){
     bound <- JAGS_formula(formula, "mu", data, prior_list, prior_random = prior_random)
@@ -1689,7 +1695,9 @@ test_that("the latent slab draw is auxiliary unless the inclusion is a point at 
     attr(fit, "prior_list") <- bound$prior_list
     attr(fit, "formula_design") <- list(mu = bound$formula_design)
     attr(fit, "add_parameters") <- bound$add_parameters
-    attr(fit, "model_syntax") <- paste0("model{\n", bound$formula_syntax, "\n}")
+    attr(fit, "model_syntax") <- JAGS_add_priors(
+      paste0("model{\n", bound$formula_syntax, "\n}"), bound$prior_list
+    )
     fit <- BayesTools:::.bt_attach_parameter_map(fit, data_names = names(bound$data))
     fit <- BayesTools:::.bt_attach_draw_geometry(fit)
     BayesTools:::.bt_attach_fit_contract(fit)
@@ -1710,9 +1718,9 @@ test_that("the latent slab draw is auxiliary unless the inclusion is a point at 
     plain = list(
       fit = function(inclusion){
         columns <- slab_columns("theta")
-        .mock_convergence_fit(draws(columns), draws(columns), list(
-          theta = prior_spike_and_slab(N01, prior_inclusion = inclusion)
-        ))
+        priors <- list(theta = prior_spike_and_slab(N01, prior_inclusion = inclusion))
+        .mock_convergence_fit(draws(columns), draws(columns), priors,
+                              model_syntax = JAGS_add_priors("model{}", priors))
       },
       products = "theta"
     ),
@@ -1861,10 +1869,14 @@ test_that("a stuck latent slab draw is checked only when requested", {
       theta_variable = variable
     )
   }
-  fit <- .mock_convergence_fit(chain(-5), chain(5), list(theta = prior_spike_and_slab(
+  # the compiled model reads the slab draw only in its gate
+  priors <- list(theta = prior_spike_and_slab(
     prior("normal", list(0, 5)),
     prior_inclusion = prior("beta", list(1, 1))
-  )))
+  ))
+  fit <- .mock_convergence_fit(chain(-5), chain(5), priors,
+                               model_syntax = JAGS_add_priors("model{}", priors))
+  expect_identical(unname(.convergence_roles(fit)["theta_variable"]), "auxiliary")
   check <- function(...){
     JAGS_check_convergence(
       fit, max_Rhat = 1.05, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, ...
@@ -1895,6 +1907,140 @@ test_that("a stuck latent slab draw is checked only when requested", {
   }
   expect_false("theta_variable" %in% names(block_Rhat(NULL)))
   expect_gt(block_Rhat("theta_variable")[["theta_variable"]], 1.5)
+})
+
+test_that("a latent slab draw read outside its gate keeps its slab role", {
+
+  set.seed(52)
+  n <- 400
+  # The stuck slab draw of the previous test (with a gate that is never open
+  # for a point inclusion at 0), now also read outside its gate: it reaches
+  # the likelihood whatever the gate, so it keeps the role of its slab prior
+  # and fails the default check.
+  chain <- function(shift, closed){
+    indicator <- if(closed) rep(0, n) else rep(c(0, 1), length.out = n)
+    variable <- ifelse(indicator == 1, stats::rnorm(n, 0.3, 0.1), stats::rnorm(n, shift, 0.1))
+    cbind(
+      theta_indicator = indicator,
+      theta_inclusion = if(closed) rep(0, n) else stats::rbeta(n, 2, 2),
+      theta = variable * indicator,
+      theta_variable = variable,
+      eta = variable^2 + stats::rnorm(n, 0, 0.1)
+    )
+  }
+  inclusions <- list(random = prior("beta", list(1, 1)), zero = prior("point", list(0)))
+  slab <- function(inclusion){
+    list(theta = prior_spike_and_slab(
+      prior("normal", list(0, 5)),
+      prior_inclusion = inclusions[[inclusion]]
+    ))
+  }
+  multiplied <- prior("point", list(1))
+  attr(multiplied, "multiply_by") <- "theta_variable"
+  formula <- JAGS_formula(
+    ~ x, "mu", data.frame(x = c(1, 2)),
+    list(intercept = prior("point", list(0)), x = multiplied)
+  )
+  likelihood <- "model{ y ~ dnorm(eta, 10000) }"
+  uses <- list(
+    direct = list(model = "model{ y ~ dnorm(pow(theta_variable, 2), 10000) }"),
+    deterministic = list(model = "model{ eta <- pow(theta_variable, 2)\n y ~ dnorm(eta, 10000) }"),
+    expression = list(model = likelihood, priors = list(
+      eta = prior("normal", list(expression(theta_variable^2), 0.1))
+    )),
+    expression_point = list(model = likelihood, priors = list(
+      eta = prior("point", list(expression(theta_variable^2)))
+    )),
+    multiply_by = list(
+      model = paste0("model{\n", formula$formula_syntax, "\n y ~ dnorm(pow(mu[1], 2), 10000) }"),
+      priors = formula$prior_list
+    )
+  )
+  check <- function(fit, ...){
+    JAGS_check_convergence(
+      fit, max_Rhat = 1.05, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, ...
+    )
+  }
+  for(inclusion in names(inclusions)){
+    mock <- function(model, priors){
+      closed <- inclusion == "zero"
+      .mock_convergence_fit(chain(-5, closed), chain(5, closed), priors,
+                            model_syntax = JAGS_add_priors(model, priors))
+    }
+    for(use in names(uses)){
+      info <- paste(inclusion, use)
+      fit <- mock(uses[[use]]$model, c(slab(inclusion), uses[[use]]$priors))
+      expect_identical(unname(.convergence_roles(fit)["theta_variable"]), "sampled", info = info)
+      for(check_indicators in c(FALSE, TRUE)){
+        default <- check(fit, check_indicators = check_indicators)
+        expect_false(default, info = info)
+        expect_match(attr(default, "errors"), "Failing parameters: 'theta_variable'.",
+                     fixed = TRUE, info = info)
+      }
+    }
+
+    # Read only by its gate, the same draw is auxiliary and passes.
+    gated <- mock(likelihood, c(slab(inclusion), list(eta = prior("normal", list(0, 1)))))
+    expect_identical(unname(.convergence_roles(gated)["theta_variable"]), "auxiliary",
+                     info = inclusion)
+    expect_true(check(gated, check_indicators = TRUE), info = inclusion)
+  }
+
+  # Without the compiled model the gate cannot be established.
+  unknown <- .mock_convergence_fit(chain(-5, FALSE), chain(5, FALSE), slab("random"))
+  expect_identical(unname(.convergence_roles(unknown)["theta_variable"]), "sampled")
+  expect_false(check(unknown))
+})
+
+test_that("an undeclared random-effect slab name keeps the sampled fallback", {
+
+  set.seed(53)
+  n <- 400
+  data <- data.frame(id = factor(rep(paste0("g", 1:4), each = 2)))
+  # A user's ordinary stochastic node named after an ordinary random-effect SD
+  # with a '_variable' suffix: no prior declares it a slab draw.
+  name <- "mu__xREx__id_intercept_variable"
+  formula <- JAGS_formula(
+    ~ 1 + (1 || id), "mu", data,
+    list(intercept = prior("normal", list(0, 1))),
+    prior_random = prior_random(id = random_block(
+      sd = prior("normal", list(0, 1), list(0, Inf))
+    ))
+  )
+  chain <- function(shift){
+    draws <- cbind(
+      stats::rnorm(n),
+      abs(stats::rnorm(n)),
+      matrix(stats::rnorm(4L * n), ncol = 4L),
+      stats::rnorm(n, shift, 0.1)
+    )
+    colnames(draws) <- c(
+      "mu_intercept", "mu__xREx__id_intercept",
+      paste0("mu__xREx__id_xRE_Zx[", 1:4, ",1]"), name
+    )
+    coda::mcmc(draws)
+  }
+  fit <- list(mcmc = coda::mcmc.list(chain(-3), chain(3)))
+  class(fit) <- "BayesTools_fit"
+  attr(fit, "prior_list") <- formula$prior_list
+  attr(fit, "formula_design") <- list(mu = formula$formula_design)
+  attr(fit, "add_parameters") <- c(formula$add_parameters, name)
+  attr(fit, "model_syntax") <- JAGS_add_priors(paste0(
+    "model{\n", formula$formula_syntax, "\n z_obs ~ dnorm(pow(", name, ", 2), 10000)\n ",
+    name, " ~ dnorm(0, 1)\n}"
+  ), formula$prior_list)
+  fit <- BayesTools:::.bt_attach_parameter_map(fit, data_names = c(names(formula$data), "z_obs"))
+  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
+  fit <- BayesTools:::.bt_attach_fit_contract(fit)
+
+  coordinates <- parameter_coordinates(fit)
+  expect_identical(coordinates$role[coordinates$coordinate_name == name], "random_sd_variable")
+  expect_identical(unname(.convergence_roles(fit)[name]), "sampled")
+  default <- JAGS_check_convergence(
+    fit, max_Rhat = 1.2, min_ESS = NULL, max_error = NULL, max_SD_error = NULL
+  )
+  expect_false(default)
+  expect_match(attr(default, "errors"), paste0("Failing parameters: '", name, "'."), fixed = TRUE)
 })
 
 test_that("one chain warns and retains its other convergence criteria", {
