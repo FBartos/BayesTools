@@ -185,7 +185,12 @@ deterministic formula monitors are derived and checked only on request. Unit
 correlation diagonals and Cholesky constants are structural. A user
 `add_parameters` node is structural only when it is fully observed data or its
 deterministic definition has no stochastic ancestor. Indicators and inclusion
-probabilities come from their priors, not their names. The backend anchor is
+probabilities come from their priors, not their names. The latent slab draw
+`<parameter>_variable` of a spike-and-slab prior (plain and formula
+parameters, random-effect SDs and correlations, ordered and allocation
+totals) is auxiliary, as it does not enter the model while the gate is
+closed; with a point inclusion at 1 it is the parameter and keeps the role of
+its slab prior, and a constant slab stays structural. The backend anchor is
 auxiliary. `JAGS_check_convergence()` reports one message per failed
 criterion with the most extreme value, as 0.3.0 did, followed by the sentence
 that names the failing parameters (the first five and the number of the

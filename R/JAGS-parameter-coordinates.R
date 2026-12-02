@@ -1202,8 +1202,10 @@
 #   latent effects and SDs), a point prior with an expression location, or a
 #   mirrored two-sided publication-weight bin; checked only on request.
 # - "auxiliary": implementation nodes and hyperparameters (inclusion
-#   probabilities, the backend anchor, private weight-function nodes, Dirichlet
-#   gamma draws, unreported p-hacking parameters); checked only on request.
+#   probabilities, the latent slab draw of a spike-and-slab prior whose gate
+#   can be closed, the backend anchor, private weight-function nodes,
+#   Dirichlet gamma draws, unreported p-hacking parameters); checked only on
+#   request.
 # Mirrored bins and private implementation nodes are hidden from the summary
 # tables and from the convergence targets, so they cannot be requested.
 .bt_parameter_coordinates_convergence_roles <- function(coordinates, columns,
@@ -1290,10 +1292,11 @@
     base_declarations$role[match(bases, base_declarations$name)]
   )
 
-  # Spike-and-slab auxiliaries of random-effect SDs that no prior declares.
+  # Spike-and-slab auxiliaries of random-effect SDs that no prior declares,
+  # with a gate that can be closed.
   assign_roles(coordinates$role == "random_inclusion_indicator", "indicator")
   assign_roles(coordinates$role == "random_inclusion_probability", "auxiliary")
-  assign_roles(coordinates$role == "random_sd_variable", "sampled")
+  assign_roles(coordinates$role == "random_sd_variable", "auxiliary")
 
   # Nodes monitored through 'add_parameters' (user supplied or generated for
   # formulas) are classified from the model syntax.
@@ -1466,9 +1469,20 @@
 
   if(is.prior.spike_and_slab(prior)){
     # A point inclusion fixes the indicator at 0 or 1. At 0 the effective
-    # coordinate is the spike, a constant zero; at 1 it is the slab. The slab
-    # coordinate keeps its own role.
+    # coordinate is the spike, a constant zero; at 1 it is the slab. The latent
+    # slab draw reaches the likelihood only through an open gate: it keeps the
+    # role of its slab prior when the inclusion is a point at 1 (the draw is
+    # the parameter) and is otherwise auxiliary, as a draw from its prior
+    # while the gate is closed need not converge. A constant slab stays
+    # structural.
     inclusion <- .bt_convergence_point_value(.get_spike_and_slab_inclusion(prior))
+    variable <- .bt_convergence_role_prior(
+      paste0(parameter, "_variable"),
+      .get_spike_and_slab_variable(prior)
+    )
+    if(is.null(inclusion) || inclusion != 1){
+      variable$role[variable$role != "structural"] <- "auxiliary"
+    }
     return(rbind(
       declare(
         parameter,
@@ -1482,10 +1496,7 @@
         paste0(parameter, "_inclusion"),
         if(is.null(inclusion)) "auxiliary" else "structural"
       ),
-      .bt_convergence_role_prior(
-        paste0(parameter, "_variable"),
-        .get_spike_and_slab_variable(prior)
-      )
+      variable
     ))
   }
 

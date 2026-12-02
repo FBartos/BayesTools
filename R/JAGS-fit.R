@@ -151,7 +151,9 @@
 #'   stochastic node, and the stochastic nodes that formulas monitor (such as
 #'   latent random effects and LKJ primitives). Deterministic nodes that
 #'   formulas monitor (such as random-effect correlation matrices and their
-#'   Cholesky factors) are derived and not checked by default. The role of
+#'   Cholesky factors) are derived and not checked by default, nor is the
+#'   latent slab draw \code{<parameter>_variable} of a spike-and-slab prior
+#'   whose inclusion is not a point at 1 (an auxiliary node). The role of
 #'   every fitted coordinate is stored in the \code{convergence_role} column
 #'   of [parameter_coordinates()].}
 #'   \item{burnin_max_Rhat}{the threshold of the readiness check between
