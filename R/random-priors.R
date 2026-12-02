@@ -56,8 +56,11 @@
 #' (also `BayesTools_random_effects_error` and `simpleError`). Priors the
 #' formula does not use are not checked. BayesTools 0.5.0 ignored such an
 #' attribute where it did not refuse it (for example, on a random intercept);
-#' its fits replay (bridge sampling and [JAGS_formula_draws()] of their draws)
-#' from their inputs with or without the attribute.
+#' its fits replay from their inputs with or without the attribute in bridge
+#' sampling and in [JAGS_formula_draws()] of draws that carry the fitted design
+#' (such as draws returned by [JAGS_formula_draws()]). Raw draws without a
+#' design, such as `fit$mcmc`, are compiled as a new formula and refuse the
+#' attribute.
 #'
 #' For ordinary estimation, use continuous positive SD priors. Use point or
 #' mixture priors at zero only when a random-effect component is intentionally
@@ -1164,12 +1167,14 @@ is.prior_random <- function(x){
 # A 'multiply_by' attribute scales the coefficients of a fixed-effect formula
 # term. The random-effect compiler applies no multiplier, so a multiplier on a
 # random-effect prior that the formula uses is refused rather than ignored:
-# the resolved priors of each block of the formula (its SDs, per-term SDs, and
-# correlation; .bt_check_random_block_multiply_by()) and its variance
+# the priors each block of the formula compiles (its SDs after term overrides
+# and allocation binding, and its correlation after the block's dimension is
+# resolved; .bt_check_random_block_multiply_by()) and its variance
 # allocations (totals, weights, and gates;
 # .bt_check_random_allocation_multiply_by()), also on a component of a
-# mixture, spike-and-slab (and its inclusion prior), or ordered prior. Priors
-# of 'prior_random' that the formula does not use are not checked.
+# mixture, spike-and-slab (and its inclusion prior), or ordered prior (the
+# allocations bound to its term). Priors of 'prior_random' that the formula
+# does not use are not checked.
 # A formula recompiled for an existing fit (the rebuild state of
 # .bt_formula_rebuild_state()) skips these checks: BayesTools 0.5.0 fitted
 # such multipliers and ignored them, so the rebuild ignores them as fitted.
@@ -1186,20 +1191,12 @@ is.prior_random <- function(x){
   ))
 }
 
-# 'block': a block of .bt_random_prior_for_block() after its correlation is
-# resolved (.bt_random_block_resolve_correlation()).
-.bt_check_random_block_multiply_by <- function(block){
+# 'sd_priors': the SD priors a block compiles (.bt_random_effect_sd_spec(),
+# after its term overrides and any allocation binding); 'cor': its correlation
+# prior after .bt_random_block_resolve_correlation(), or NULL.
+.bt_check_random_block_multiply_by <- function(sd_priors, cor){
 
-  block_priors <- function(block){
-    c(
-      list(block$sd),
-      if(!is.null(block$covariance)) list(block$covariance$sd, block$covariance$cor),
-      unlist(lapply(block$terms, function(term){
-        if(inherits(term, "random_block")) block_priors(term) else list(term)
-      }), recursive = FALSE)
-    )
-  }
-  if(any(vapply(block_priors(block), .bt_prior_has_multiply_by, logical(1)))){
+  if(any(vapply(c(unname(sd_priors), list(cor)), .bt_prior_has_multiply_by, logical(1)))){
     .bt_random_multiply_by_stop()
   }
 
@@ -1222,7 +1219,8 @@ is.prior_random <- function(x){
 
 # Whether a prior, or a component of it (of a mixture or spike-and-slab
 # prior, and the inclusion prior of a spike-and-slab prior; the total and
-# allocation priors of an ordered prior), carries a 'multiply_by' attribute.
+# allocation priors of an ordered prior, only those bound to its term's
+# ordered factors once it is bound), carries a 'multiply_by' attribute.
 .bt_prior_has_multiply_by <- function(x){
 
   if(is.null(x)){
@@ -1232,7 +1230,12 @@ is.prior_random <- function(x){
     return(TRUE)
   }
   components <- if(is.prior.ordered(x)){
-    c(list(x$total), .bt_prior_ordered_allocation_priors(x$allocation))
+    ordered_metadata <- attr(x, "ordered_metadata", exact = TRUE)
+    c(list(x$total), if(is.null(ordered_metadata)){
+      .bt_prior_ordered_allocation_priors(x$allocation)
+    }else{
+      lapply(unname(ordered_metadata$allocations), function(record) record$spec$prior)
+    })
   }else if(is.prior.spike_and_slab(x)){
     c(unclass(x), list(.get_spike_and_slab_inclusion(x)))
   }else if(is.prior.mixture(x)){

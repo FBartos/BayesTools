@@ -799,10 +799,11 @@
     n_columns = correlated_columns,
     block_name = random_term$block_name
   )
-  # a multiplier on a resolved prior of the block is refused, except when a
-  # fit is rebuilt (.bt_check_random_block_multiply_by())
+  # a multiplier on a prior the block compiles (its bound SD priors and its
+  # resolved correlation) is refused, except when a fit is rebuilt
+  # (.bt_check_random_block_multiply_by())
   if(is.null(rebuild)){
-    .bt_check_random_block_multiply_by(block_prior)
+    .bt_check_random_block_multiply_by(sd_spec$prior_list, block_prior$covariance$cor)
   }
   if(random_structure == "us" && n_par > 1L && correlated_columns == 1L){
     if(!is.null(block_prior$covariance$cor)){

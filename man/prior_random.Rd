@@ -298,8 +298,11 @@ formula with an error of class \code{BayesTools_random_effects_multiply_by}
 (also \code{BayesTools_random_effects_error} and \code{simpleError}). Priors the
 formula does not use are not checked. BayesTools 0.5.0 ignored such an
 attribute where it did not refuse it (for example, on a random intercept);
-its fits replay (bridge sampling and \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}} of their draws)
-from their inputs with or without the attribute.
+its fits replay from their inputs with or without the attribute in bridge
+sampling and in \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}} of draws that carry the fitted design
+(such as draws returned by \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}}). Raw draws without a
+design, such as \code{fit$mcmc}, are compiled as a new formula and refuse the
+attribute.
 
 For ordinary estimation, use continuous positive SD priors. Use point or
 mixture priors at zero only when a random-effect component is intentionally

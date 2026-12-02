@@ -1552,15 +1552,18 @@ The compiler applies no `multiply_by` to random-effect priors. A multiplier
 on a prior of `prior_random()` that the formula uses is refused instead of
 being ignored, with the released message and class
 `BayesTools_random_effects_multiply_by` (`BayesTools_random_effects_error`,
-`simpleError`): on the resolved priors of each block (SDs of every block,
-term, and structure, and the correlation that applies to it;
-`.bt_check_random_block_multiply_by()`, after
-`.bt_random_block_resolve_correlation()`) and on the allocations (totals,
+`simpleError`): on the priors each block compiles (its SD priors after term
+overrides and allocation binding, from `.bt_random_effect_sd_spec()`, and
+the correlation after `.bt_random_block_resolve_correlation()`;
+`.bt_check_random_block_multiply_by()`) and on the allocations (totals,
 weights, and gates; `.bt_check_random_allocation_multiply_by()`), also on a
-component of a mixture, spike-and-slab, or ordered prior and on the inclusion
-prior of a spike-and-slab prior. Unused priors (a shared SD every block
-replaces, a correlation of a block without one, a specification of a formula
-without random effects) are not checked. A formula recompiled for an existing
+component of a mixture, spike-and-slab, or ordered prior (of a bound ordered
+prior, only the allocations bound to its term's ordered factors) and on the
+inclusion prior of a spike-and-slab prior. Unused priors (a shared SD every
+block or every term of a block replaces, the SD of a block whose SDs come
+from a variance allocation, a correlation of a block without one, an ordered
+allocation entry for a factor the term does not order, a specification of a
+formula without random effects) are not checked. A formula recompiled for an existing
 fit (the rebuild state) skips both checks: BayesTools 0.5.0 stored and
 ignored such multipliers (random intercepts, shared SDs, correlations,
 allocations), so the rebuild reproduces the stored design, and the bridge

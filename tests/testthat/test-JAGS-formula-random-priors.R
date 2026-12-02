@@ -3575,7 +3575,8 @@ test_that("a 'multiply_by' attribute on a random-effect prior that the formula d
 
   df <- data.frame(
     x = seq(-1.5, 1.5, length.out = 48), g = factor(rep(letters[1:6], each = 8)),
-    h = factor(rep(c("u", "v", "w"), length.out = 48))
+    h = factor(rep(c("u", "v", "w"), length.out = 48)),
+    f = factor(rep(c("p", "q", "r"), each = 2, length.out = 48))
   )
   sd_prior <- prior("normal", list(0, 1), list(0, Inf))
   scaled <- function(p){
@@ -3599,18 +3600,60 @@ test_that("a 'multiply_by' attribute on a random-effect prior that the formula d
     "shared correlation of (1 | g)" = list(~ x + (1 | g),
       prior_random(sd = sd_prior, cor = prior_lkj(2)),
       prior_random(sd = sd_prior, cor = scaled(prior_lkj(2)))),
-    "fixed-only formula" = list(~ x, prior_random(sd = sd_prior), prior_random(sd = scaled(sd_prior)))
+    "fixed-only formula" = list(~ x, prior_random(sd = sd_prior), prior_random(sd = scaled(sd_prior))),
+    # a block SD that every term of the block overrides, in either slot
+    "sd overridden by every term" = list(~ x + (1 + x || g),
+      prior_random(sd = sd_prior, g = random_block(terms = list(intercept = sd_prior, x = sd_prior))),
+      prior_random(sd = scaled(sd_prior), g = random_block(terms = list(intercept = sd_prior, x = sd_prior)))),
+    "covariance sd overridden by every term" = list(~ x + (1 + x || g),
+      prior_random(covariance = random_covariance(sd = sd_prior),
+                   g = random_block(terms = list(intercept = sd_prior, x = sd_prior))),
+      prior_random(covariance = random_covariance(sd = scaled(sd_prior)),
+                   g = random_block(terms = list(intercept = sd_prior, x = sd_prior)))),
+    # blocks whose SDs all come from a variance allocation
+    "allocated blocks" = list(~ x + (1 | g) + (1 | h),
+      prior_random(sd = sd_prior, allocation = random_variance_allocation("total", terms = c("g", "h"), sd = sd_prior)),
+      prior_random(sd = scaled(sd_prior),
+                   allocation = random_variance_allocation("total", terms = c("g", "h"), sd = sd_prior)))
   )
   for(case in names(unused)){
     expect_identical(compiled_model(compile(unused[[case]][[1L]], unused[[case]][[3L]])),
                      compiled_model(compile(unused[[case]][[1L]], unused[[case]][[2L]])), info = case)
   }
 
-  # a second block that uses the multiplied shared SD is refused
-  refusal <- expect_error(
-    compile(~ x + us(1 + x | g) + (1 | h), prior_random(sd = scaled(sd_prior), g = random_block(sd = sd_prior))),
-    class = "BayesTools_random_effects_multiply_by"
+  # an ordered allocation map entry for a factor the ordered term does not use:
+  # the compiled model is the same (the prior keeps the unused entry as supplied)
+  weights <- prior("dirichlet", list(alpha = c(2, 3)))
+  ordered_map <- function(f, other){
+    prior_random(g = random_block(terms = list(f = prior_ordered(sd_prior, allocation = list(f = f, other = other)))))
+  }
+  ordered_model <- function(x){
+    ordered_sd <- Filter(is.prior.ordered, x$prior_list)
+    expect_length(ordered_sd, 1L)
+    list(x$formula_syntax, x$data, BayesTools:::.JAGS_add_priors.fun(x$prior_list),
+         attr(ordered_sd[[1L]], "ordered_metadata"))
+  }
+  expect_identical(ordered_model(compile(~ x + (0 + f || g), ordered_map(weights, scaled(weights)))),
+                   ordered_model(compile(~ x + (0 + f || g), ordered_map(weights, weights))))
+
+  # used priors stay refused: a second block that uses the multiplied shared
+  # SD, a partially overridden shared SD with a live intercept, and the
+  # ordered allocation entry that the term uses
+  refused <- list(
+    "second block" = list(~ x + us(1 + x | g) + (1 | h),
+      prior_random(sd = sd_prior, g = random_block(sd = sd_prior)),
+      prior_random(sd = scaled(sd_prior), g = random_block(sd = sd_prior))),
+    "live intercept" = list(~ x + (1 + x || g),
+      prior_random(sd = sd_prior, g = random_block(terms = list(x = sd_prior))),
+      prior_random(sd = scaled(sd_prior), g = random_block(terms = list(x = sd_prior)))),
+    "used ordered allocation" = list(~ x + (0 + f || g), ordered_map(weights, weights),
+      ordered_map(scaled(weights), weights))
   )
-  expect_identical(conditionMessage(refusal), "'multiply_by' attribute is inadmissible for random effects")
-  expect_no_error(compile(~ x + us(1 + x | g) + (1 | h), prior_random(sd = sd_prior, g = random_block(sd = sd_prior))))
+  for(case in names(refused)){
+    expect_no_error(compile(refused[[case]][[1L]], refused[[case]][[2L]]))
+    refusal <- expect_error(compile(refused[[case]][[1L]], refused[[case]][[3L]]),
+                            class = "BayesTools_random_effects_multiply_by", info = case)
+    expect_identical(conditionMessage(refusal), "'multiply_by' attribute is inadmissible for random effects",
+                     info = case)
+  }
 })
