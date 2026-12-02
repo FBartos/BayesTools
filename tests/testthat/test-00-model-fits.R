@@ -3465,6 +3465,110 @@ test_that("JAGS_extend works correctly", {
 })
 
 # ============================================================================ #
+# SECTION: INITIAL VALUES FROM A DECLARED RANGE
+# ============================================================================ #
+# Not cached: the block fits, extends and bridges one model whose priors carry
+# 'init_range' attributes.
+test_that("init_range starts a near-improper residual SD at the scale of the outcome", {
+
+  skip_if_not_installed("bridgesampling")
+
+  set.seed(1)
+  data_formula <- data.frame(x1 = rnorm(50), x2 = rnorm(50))
+  y <- 1 + 0.5 * data_formula$x1 - 0.3 * data_formula$x2 + rnorm(50)
+  s <- sd(y)
+  data <- list(y = y, N = 50)
+  model_syntax <- "model{\nfor(i in 1:N){\n  y[i] ~ dnorm(mu[i], 1/pow(sigma, 2))\n}\n}"
+
+  # glmmBMA's proper stand-in for 1 / sigma, whose prior draws start the
+  # residual SD astronomically far from the data, and a coefficient with a range
+  sigma <- prior("invgamma", list(shape = 0.01, scale = 0.01 * s))
+  attr(sigma, "init_range") <- c(0.9, 1.1) * s
+  x1 <- prior("normal", list(0, 1))
+  attr(x1, "init_range") <- c(-0.5, 0.5)
+  prior_list         <- list(sigma = sigma)
+  formula_list       <- list(mu = ~ x1 + x2)
+  formula_data_list  <- list(mu = data_formula)
+  formula_prior_list <- list(mu = list(
+    intercept = prior("normal", list(0, 5)),
+    x1        = x1,
+    x2        = prior("normal", list(0, 1))
+  ))
+
+  fit <- JAGS_fit(
+    model_syntax = model_syntax, data = data, prior_list = prior_list,
+    formula_list = formula_list, formula_data_list = formula_data_list,
+    formula_prior_list = formula_prior_list,
+    chains = 3, adapt = 200, burnin = 500, sample = 2000, seed = 1)
+  without_range <- function(prior){
+    attr(prior, "init_range") <- NULL
+    prior
+  }
+  expect_s3_class(fit, "BayesTools_fit")
+  expect_true(JAGS_check_convergence(fit, prior_list = attr(fit, "prior_list")))
+  expect_identical(attr(attr(fit, "prior_list")$sigma, "init_range"), c(0.9, 1.1) * s)
+  # the convergence check accepts the fit's prior list without the attributes
+  expect_true(JAGS_check_convergence(fit, prior_list = lapply(attr(fit, "prior_list"), without_range)))
+
+  # a saved and reloaded fit extends, as the same fit without the attributes
+  path <- tempfile(fileext = ".RDS")
+  on.exit(unlink(path), add = TRUE)
+  saveRDS(fit, path)
+  extend <- function(fit) JAGS_extend(fit, autofit_control = list(
+    max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
+    max_time = list(time = 30, unit = "secs"), sample_extend = 100, restarts = 1, max_extend = 1
+  ), silent = TRUE)
+  extended <- extend(readRDS(path))
+  expect_s3_class(extended, "BayesTools_fit")
+  expect_identical(nrow(suppressWarnings(coda::as.mcmc(extended))),
+                   nrow(suppressWarnings(coda::as.mcmc(fit))) + 3L * 100L)
+  plain_fit <- readRDS(path)
+  attr(plain_fit, "prior_list") <- lapply(attr(plain_fit, "prior_list"), without_range)
+  expect_identical(suppressWarnings(coda::as.mcmc(extend(plain_fit))), suppressWarnings(coda::as.mcmc(extended)))
+
+  # bridge sampling, which recompiles the formula, is the same with the
+  # attributes as without them
+  log_posterior <- function(parameters, data){
+    sum(stats::dnorm(data$y, parameters[["mu"]], parameters[["sigma"]], log = TRUE))
+  }
+  marglik <- JAGS_bridgesampling(
+    fit, log_posterior = log_posterior, data = data, prior_list = prior_list,
+    formula_list = formula_list, formula_data_list = formula_data_list,
+    formula_prior_list = formula_prior_list, seed = 1)
+  marglik_plain <- JAGS_bridgesampling(
+    fit, log_posterior = log_posterior, data = data, prior_list = lapply(prior_list, without_range),
+    formula_list = formula_list, formula_data_list = formula_data_list,
+    formula_prior_list = list(mu = lapply(formula_prior_list$mu, without_range)), seed = 1)
+  expect_true(is.finite(marglik$logml))
+  expect_identical(marglik$logml, marglik_plain$logml)
+
+  # formula inputs that differ from the fit's only in a nested 'init_range'
+  # (a slab and an inclusion prior) give the result of the fit's own inputs:
+  # the refusal of spike-and-slab priors, which bridge sampling does not
+  # support, not a formula mismatch
+  slab_priors <- function(range){
+    inclusion <- prior("beta", list(1, 1))
+    if(range) attr(inclusion, "init_range") <- c(0.4, 0.6)
+    list(mu = list(
+      intercept = prior("normal", list(0, 5)),
+      x1        = prior_spike_and_slab(if(range) x1 else without_range(x1), prior_inclusion = inclusion),
+      x2        = prior("normal", list(0, 1))
+    ))
+  }
+  fit_slab <- JAGS_fit(
+    model_syntax = model_syntax, data = data, prior_list = prior_list,
+    formula_list = formula_list, formula_data_list = formula_data_list,
+    formula_prior_list = slab_priors(TRUE),
+    chains = 2, adapt = 100, burnin = 100, sample = 200, seed = 2)
+  bridge_message <- function(formula_prior_list) tryCatch(JAGS_bridgesampling(
+    fit_slab, log_posterior = log_posterior, data = data, prior_list = prior_list,
+    formula_list = formula_list, formula_data_list = formula_data_list,
+    formula_prior_list = formula_prior_list, seed = 1), error = conditionMessage)
+  expect_identical(bridge_message(slab_priors(FALSE)), bridge_message(slab_priors(TRUE)))
+  expect_match(bridge_message(slab_priors(FALSE)), "spike and slab priors is not implemented", fixed = TRUE)
+})
+
+# ============================================================================ #
 # MARK THE FIT CACHE
 # ============================================================================ #
 # Keep this the last test block of the file. The marker certifies a passing run

@@ -191,15 +191,18 @@
     }
   }
 
-  # merge repeated (mu, bias) pairs
+  # merge repeated (mu, bias) pairs; the 'init_range' attributes only set
+  # initial values
+  mu_keys   <- lapply(mu_priors, .bt_without_init_range)
+  bias_keys <- lapply(bias_priors, .bt_without_init_range)
   keep <- rep(TRUE, length(weights))
   for(i in seq_along(weights)){
     if(!keep[i]){
       next
     }
     for(j in seq_along(weights)[-seq_len(i)]){
-      if(keep[j] && identical(mu_priors[[i]], mu_priors[[j]]) &&
-         identical(bias_priors[[i]], bias_priors[[j]])){
+      if(keep[j] && identical(mu_keys[[i]], mu_keys[[j]]) &&
+         identical(bias_keys[[i]], bias_keys[[j]])){
         weights[i] <- weights[i] + weights[j]
         keep[j]    <- FALSE
       }

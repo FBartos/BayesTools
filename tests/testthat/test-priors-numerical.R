@@ -97,7 +97,8 @@ test_that("truncated quantile refusals name the representability cause", {
   refusal <- paste0(
     "The gamma prior sampling is numerically unavailable. This consumer ",
     "requires finite representable values. ", cause,
-    "; supply initial values or use a less extreme prior."
+    "; for initial values, declare their range with the prior attribute 'init_range', ",
+    "or use a less extreme prior."
   )
   set.seed(1)
   expect_error(rng(moderate, 1e4), refusal, class = "BayesTools_prior_rng_unavailable", fixed = TRUE)
@@ -110,6 +111,12 @@ test_that("truncated quantile refusals name the representability cause", {
     class = "BayesTools_prior_rng_unavailable", fixed = TRUE)
   expect_error(.prior_numerical_finite(Inf, "normal", truncated = TRUE), cause,
                class = "BayesTools_prior_rng_unavailable", fixed = TRUE)
+  # a non-finite initial value of an untruncated prior names the attribute too
+  expect_error(.prior_numerical_finite(Inf, "invgamma", operation = "initialization"),
+    paste0("The invgamma prior initialization is numerically unavailable. This consumer requires ",
+           "finite representable values; for initial values, declare their range with the prior ",
+           "attribute 'init_range', or use a less extreme prior."),
+    class = "BayesTools_numerical_unavailable", fixed = TRUE)
 })
 
 test_that("nonlocal scale coordinates and high-order quantiles remain finite", {

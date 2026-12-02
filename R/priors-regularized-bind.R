@@ -2,7 +2,7 @@
 # before formula defaults and contrasts are resolved. The ordinary formula
 # compiler determines their fitted basis and dimension.
 .bt_regularized_assign_terms <- function(prior_list, model_terms, model_terms_type,
-                                         R2_budgets = list()){
+                                         R2_budgets = list(), parameter = NULL){
 
   labels <- names(prior_list)
   declarations <- vapply(prior_list, is.prior.regularized, logical(1))
@@ -13,6 +13,8 @@
       p <- prior_list[[term]]
       declaration <- attr(p, "regularized_spec", exact = TRUE)
       if(is.null(declaration) || is.prior.factor(p)) next
+      # the term prior replaces the declaration, and its 'init_range'
+      .JAGS_check_init_range_regularized(p, term, parameter, factor_term = TRUE)
       prior_list[[term]] <- .bt_regularized_term_prior(declaration, term, term, TRUE,
         attr(p, "regularized_contrast", exact = TRUE), multiplier = 1, prior_weights = .prior_model_weight(p))
     }
@@ -26,6 +28,10 @@
   }
   groups <- prior_list[declarations]
   prior_list <- prior_list[!declarations]
+  # the term priors of a group replace its declaration, and its 'init_range'
+  for(group in names(groups)){
+    .JAGS_check_init_range_regularized(groups[[group]], group, parameter, factor_term = FALSE)
+  }
   terms <- setdiff(model_terms, "intercept")
   keys <- function(x) vapply(strsplit(x, ":", fixed = TRUE), function(parts){
     paste(sort(parts), collapse = ":")
