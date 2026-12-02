@@ -271,6 +271,21 @@ from the formula parser or supplied by the user through named random terms.
 This keeps prior specification separate from formula syntax. For example,
 if the formula contains a block named \code{"study"}, then
 \code{prior_random(study = random_block(...))} overrides only that block.
+
+A \code{prior_random()} object addresses blocks by name through its named
+\code{random_block()} overrides and the \code{terms} of its
+\code{random_variance_allocation()} specifications. A single allocation without
+\code{terms} allocates across every block; it addresses blocks by name only
+through the names of its \code{inclusion} gates, which are then block names. Its
+shared settings (\code{sd}, \code{covariance}, \code{cor}, \code{monitor}, \code{new_levels}, and
+\code{parameterization}) address none. Several random-effect terms without
+\code{name} on one grouping factor, such as \code{(1 | g) + (0 + x | g)}, are named automatically (\code{g},
+\code{g_1}, ..., see \code{\link[=JAGS_formula]{JAGS_formula()}}) only when the \code{prior_random()} object
+addresses no block by name. When it addresses any block by name, such
+terms must be named (\code{us(1 | g, name = "g_intercept")}); the formula is
+refused otherwise (class \code{BayesTools_random_effect_block_names}, also
+\code{BayesTools_random_effects_error} and \code{simpleError}), so that block-specific
+priors never attach to automatically chosen names.
 }
 \section{Standard-deviation priors}{
 

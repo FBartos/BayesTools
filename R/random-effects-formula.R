@@ -16,6 +16,13 @@
 #' random-effect terms inside a list entry are auto-named from the component
 #' label. Explicit `name =` arguments define the final random-effect block name
 #' and are the names targeted by `prior_random()` block overrides.
+#' Several unnamed terms on one grouping factor in a formula (or in a list
+#' entry) are named after the factor as \pkg{lme4} names them, with `_` for
+#' its `.`: `g`, `g_1`, `g_2`, ... in formula order (prefixed by the
+#' component label in lists, `a_g`, `a_g_1`); see [JAGS_formula()]. Such
+#' terms must be named when `group_covariance` or the `prior_random()` of the
+#' model addresses a block by name, and an automatic name that equals another
+#' block name is refused (class `BayesTools_random_effect_block_names`).
 #' The fitted [parameter_map()] links concrete [parameter_coordinates()] to
 #' public quantities declared by [parameter_catalog()]. Their canonical form is
 #' `(formula) owner: quantity(arguments)`, with `owner: ` omitted for exactly one
@@ -237,6 +244,12 @@ random_effects_formula <- function(random, envir = parent.frame(),
   if(anyDuplicated(entry_names)){
     stop("'group_covariance' names must be unique.", call. = FALSE)
   }
+  # a known group covariance is attached by name, as a block-specific prior
+  .bt_validate_random_effect_automatic_names(
+    terms,
+    addressed = entry_names,
+    source = "'group_covariance'"
+  )
 
   matched <- rep(FALSE, length(terms))
   for(i in seq_along(entries)){

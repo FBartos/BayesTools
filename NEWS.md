@@ -9,6 +9,7 @@
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)
+- Several unnamed random-effect terms on one grouping factor are named `g`, `g_1`, ... when no prior addresses a block by name
 
 ### Fixes
 - A point prior at zero or `prior_none()` is accepted on factor terms and leaves the coding of the other terms unchanged
@@ -16,6 +17,9 @@
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
 - A `multiply_by` attribute on a random-effect correlation, allocation weight or inclusion prior, or prior component is refused instead of ignored; saved fits replay as fitted
+- Prior densities and probabilities of `prior_ordered()` levels whose allocation concentrations give Beta shares with shapes that sum to 2 only up to rounding (e.g., `c(0.4, 1.6)`)
+- Prior densities, inclusion states, and atoms of random-effect SDs, variances, totals, and variance shares allocated from an external scalar SD source with a nonnegative prior
+- Prior densities of random-effect SDs, variances, and allocation totals do not apply a `multiply_by` attribute that the model ignored (saved fits, external SD sources)
 
 # version 0.5.0
 ### Breaking changes

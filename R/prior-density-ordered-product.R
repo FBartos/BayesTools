@@ -54,9 +54,14 @@
   alpha <- b - 1
   beta  <- a - 1
   k <- seq_len(n) - 1
-  s <- 2 * k + alpha + beta
-  diagonal <- ifelse(s == 0, (beta - alpha) / (alpha + beta + 2),
-                     (beta^2 - alpha^2) / (s * (s + 2)))
+  # the diagonal (beta^2 - alpha^2) / (s (s + 2)), s = 2 k + alpha + beta, in
+  # the shapes: beta^2 - alpha^2 = (a - b) (a + b - 2) and s = 2 (k - 1) + a + b,
+  # so the first entry is (a - b) / (a + b) without the 0/0 at a + b = 2 (the
+  # quotient of two rounded differences lost every digit for shapes such as
+  # 0.4 and 1.6, whose sum is 2 only up to rounding)
+  s <- 2 * (k - 1) + a + b
+  diagonal <- (a - b) * ((a - 1) + (b - 1)) / (s * (s + 2))
+  diagonal[1L] <- (a - b) / (a + b)
   jacobi <- diag(diagonal, n)
   if(n > 1L){
     j <- seq_len(n - 1L)

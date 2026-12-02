@@ -31,6 +31,21 @@
 #' if the formula contains a block named `"study"`, then
 #' `prior_random(study = random_block(...))` overrides only that block.
 #'
+#' A `prior_random()` object addresses blocks by name through its named
+#' `random_block()` overrides and the `terms` of its
+#' `random_variance_allocation()` specifications. A single allocation without
+#' `terms` allocates across every block; it addresses blocks by name only
+#' through the names of its `inclusion` gates, which are then block names. Its
+#' shared settings (`sd`, `covariance`, `cor`, `monitor`, `new_levels`, and
+#' `parameterization`) address none. Several random-effect terms without
+#' `name` on one grouping factor, such as `(1 | g) + (0 + x | g)`, are named automatically (`g`,
+#' `g_1`, ..., see [JAGS_formula()]) only when the `prior_random()` object
+#' addresses no block by name. When it addresses any block by name, such
+#' terms must be named (`us(1 | g, name = "g_intercept")`); the formula is
+#' refused otherwise (class `BayesTools_random_effect_block_names`, also
+#' `BayesTools_random_effects_error` and `simpleError`), so that block-specific
+#' priors never attach to automatically chosen names.
+#'
 #' @section Standard-deviation priors:
 #' `sd` must be a BayesTools prior object with nonnegative support, such as a
 #' truncated normal, gamma, point prior at zero, or mixture prior. When a
@@ -1199,6 +1214,29 @@ is.prior_random <- function(x){
   invisible(TRUE)
 }
 
+# Whether 'x' would be accepted unchanged as the owned SD prior of a variance
+# allocation (random_variance_allocation(sd = x)): a prior of one coordinate,
+# of a scalar family, whose parameters are numbers (prior() already refuses
+# expression truncation bounds), and that passes the construction and compiler
+# checks of its nonnegative support (.bt_check_random_sd_prior_support(),
+# .bt_random_effect_force_nonnegative_prior()). A predicate: nothing is
+# truncated or repaired.
+.bt_random_sd_prior_accepted <- function(x){
+
+  if(!is.prior(x) || is.prior.none(x) || is.prior.ordered(x) ||
+     !identical(.prior_linear_prior_dimension(x), 1L) ||
+     .bt_random_prior_has_non_scalar_family(x) ||
+     .bt_prior_has_expression(x)){
+    return(FALSE)
+  }
+
+  isTRUE(tryCatch({
+    .bt_check_random_sd_prior_support(x)
+    .bt_random_effect_force_nonnegative_prior(x, "scale")
+    TRUE
+  }, error = function(condition) FALSE))
+}
+
 # A 'multiply_by' attribute m on a random-effect SD prior states the prior in
 # units of m: the SD parameter keeps its declared prior and scale, and the
 # block's effective SD (the per-column vector '<stem>_xRE_STDx' that scales
@@ -1856,6 +1894,29 @@ is.prior_random <- function(x){
 
   .bt_check_prior_random(prior_random)
   names(prior_random$blocks)
+}
+
+# The names by which a prior_random() object addresses blocks: the names of
+# its random_block() overrides and the 'terms' of its variance allocations
+# (block names, or the components of a nested allocation). A single root
+# allocation without 'terms' takes every block, and the names of its
+# 'inclusion' gates are then block names; its other fields name no block
+# ('weights' are positional, and 'component_names' and a 'parent' require
+# 'terms'). The shared settings (sd, covariance, cor, monitor, new_levels,
+# parameterization) address none.
+.bt_random_prior_addressed_names <- function(prior_random){
+
+  if(is.null(prior_random)){
+    return(character())
+  }
+  allocation_names <- lapply(
+    .bt_random_allocation_list(prior_random$allocation),
+    function(allocation){
+      if(is.null(allocation$terms)) names(allocation$inclusion) else unname(allocation$terms)
+    }
+  )
+
+  unique(as.character(c(names(prior_random$blocks), unlist(allocation_names))))
 }
 
 .bt_random_prior_for_block <- function(prior_random, block_name){

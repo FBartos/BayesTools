@@ -300,8 +300,9 @@ it is not derivable). A quantity with point masses in its prior density
 (an SD, variance, total, or variance share of an allocation with inclusion
 gates, or whose scale prior has a point component) lists exactly the
 locations of those atoms as the \code{points} of a \code{"mixed"} support; where the
-atoms cannot be derived (an external SD source without a BayesTools prior, a
-composite SD outside its allocation component), its hull is declared inexact
+atoms cannot be derived (an external SD source without an accepted scale
+prior, see \code{parameter_prior_density()} below; a composite SD outside its
+allocation component), its hull is declared inexact
 (\code{exact = FALSE}). The
 \code{mcmc.list} returned by \code{parameter_draws()}
 carries these as draw metadata (\code{\link[=posterior_metadata]{posterior_metadata()}}): \code{support}, keyed by
@@ -336,7 +337,19 @@ density). The density records
 the source prior and transform it was built from, so its heights and region
 probabilities are evaluated on that prior's structural route (bounded-logit
 correlations on the refined numerical grid). Allocated SDs are the scale
-prior T times an independent multiplier of the fitted model, whose
+prior T times an independent multiplier of the fitted model. T is the
+\code{sd} prior of the allocation or, for an external scalar
+\code{\link[=random_sd_source]{random_sd_source()}}, the prior-list entry of its node when \code{sd} would
+accept that prior unchanged (one coordinate, nonnegative support, numeric
+parameters and bounds), read without its \code{multiply_by} attribute (the
+allocation scales the node itself); both give the same laws. Without such a
+prior (a row-shaped source, a node without a prior-list entry, a prior
+admitting negative values) the allocation-chain laws that need T (component
+and block SDs and variances, totals and shares of an allocation with
+inclusion gates, and the \code{sd_common} of a nested allocation) are
+unavailable; the total or common SD of a root allocation without gates is
+the node itself and keeps the law of its prior-list entry, also read
+without \code{multiply_by}. The multiplier's
 Dirichlet weights w span all components of the allocation: a component
 SD is T sqrt(k w_i) (k the number of components of a mean-variance
 allocation, 1 otherwise) while the gates of its allocation chain are on and
