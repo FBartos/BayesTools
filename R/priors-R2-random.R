@@ -24,7 +24,15 @@
 # (.bt_R2_variance_source()): its JAGS expression and its R evaluator, so that
 # another source can replace W.
 
+# The public label of the random-intercept unit (the allocation names of
+# R2_dirichlet(), the catalog labels), and its internal key in the tree, which
+# no term can have: a term label is a deparsed R expression.
 .bt_R2_random_intercept_unit <- "random_intercept"
+.bt_R2_random_intercept_key <- "(random intercept)"
+
+# Random slopes cannot use the labels of the random intercepts of a budget
+# with a split: the unit 'random_intercept' and the block's own 'intercept'.
+.bt_R2_random_reserved_labels <- c("intercept", .bt_R2_random_intercept_unit)
 
 #' @title Random-effect split of an R-squared budget
 #'
@@ -259,6 +267,14 @@ print.R2_random <- function(x, ...){
   }, logical(1))
   owned_fixed <- fixed_keys[in_budget & !excluded]
   block_names <- vapply(random_effects, `[[`, character(1), "block_name")
+  # the marginal R-squared of the split is the catalog quantity
+  # '<parameter>_<budget>_marginal', which the coefficient of a term of that
+  # name would duplicate
+  marginal_entry <- paste0(budget$name, "_marginal")
+  if(marginal_entry %in% c(model_terms, names(prior_list))){
+    .bt_R2_stop(paste0("The formula term '", marginal_entry, "' clashes with the marginal R-squared of the ",
+      "R-squared budget '", budget$name, "', which owns the random effects; rename the term or the budget entry."))
+  }
 
   units <- list()
   add_child <- function(key, label, kind, block, block_key){
@@ -321,11 +337,16 @@ print.R2_random <- function(x, ...){
     }
     block_units <- character()
     if(has_intercept){
-      add_child(.bt_R2_random_intercept_unit, .bt_R2_random_intercept_unit, "intercept", block, "intercept")
-      block_units[["intercept"]] <- .bt_R2_random_intercept_unit
+      add_child(.bt_R2_random_intercept_key, .bt_R2_random_intercept_unit, "intercept", block, "intercept")
+      block_units[["intercept"]] <- .bt_R2_random_intercept_key
     }
     for(label in labels){
       key <- .bt_R2_term_key(label)
+      if(key %in% .bt_R2_random_reserved_labels){
+        .bt_R2_stop(paste0("The random slope '", label, "' in block '", block, "' uses a label that the R-squared ",
+          "budget '", budget$name, "' reserves for random intercepts (",
+          paste0("'", .bt_R2_random_reserved_labels, "'", collapse = ", "), "); rename the predictor."))
+      }
       position <- match(key, fixed_keys)
       if(!is.na(position) && !in_budget[[position]]){
         .bt_R2_unavailable(paste0(
@@ -395,7 +416,9 @@ print.R2_random <- function(x, ...){
 # have no fixed part (the random intercept and slopes without a fixed part),
 # from its allocation: 1 without concentrations, the single concentration, or
 # the concentration named by the unit (named concentrations must then name
-# every unit of the budget, and nothing else).
+# every unit of the budget, and nothing else; checked for every budget with a
+# split, also without random units, since R2_dirichlet() names are not
+# checked against the terms when the budget is resolved).
 .bt_R2_random_unit_alpha <- function(budget, random_labels){
 
   alpha <- budget$allocation$alpha
@@ -1055,13 +1078,15 @@ print.R2_random <- function(x, ...){
   )
 }
 
-# Whether the marginal R-squared of a split is a quantity: the budget has a
-# fixed-effect term and allocates to a random unit or splits a term
-# (otherwise it equals the total, or zero without fixed-effect terms).
+# Every split has a marginal R-squared; without fixed-effect terms it is a
+# structural zero.
 .bt_R2_random_has_marginal <- function(record){
 
-  length(record$terms) > 0L && (length(record$random_units) > 0L ||
-    any(vapply(record$random$records, function(unit) !is.null(unit$fixed_share_name), logical(1))))
+  !is.null(record$random)
+}
+.bt_R2_random_marginal_is_zero <- function(record){
+
+  length(record$terms) == 0L
 }
 
 # The stochastic fixed shares of a split (a point is a constant of the prior
@@ -1132,6 +1157,7 @@ print.R2_random <- function(x, ...){
   total_id <- .bt_parameter_catalog_quantity_id(record$total_name, record$parameter, "parameter")
   if(.bt_R2_random_has_marginal(record)){
     dependencies <- .bt_R2_random_marginal_dependencies(record, prior_list)
+    zero <- .bt_R2_random_marginal_is_zero(record)
     rows[[length(rows) + 1L]] <- .bt_parameter_catalog_quantity(
       canonical_name    = .bt_R2_marginal_name(record),
       namespace         = record$parameter,
@@ -1144,8 +1170,9 @@ print.R2_random <- function(x, ...){
       label_parts       = .bt_R2_marginal_label_parts(record),
       fitted_scale      = "unitless",
       display_scale     = "unitless",
-      status            = status_of(dependencies),
-      source_type       = "composite",
+      status            = if(zero) "structural" else status_of(dependencies),
+      fixed_value       = if(zero) 0 else NA_real_,
+      source_type       = if(zero) "structural_zero" else "composite",
       extraction_key    = list(
         type         = "R2_marginal",
         dependencies = dependencies,

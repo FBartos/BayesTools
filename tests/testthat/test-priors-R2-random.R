@@ -155,6 +155,66 @@ test_that("formulas with random effects refuse unsupported owners and blocks", {
                "must be named by the units", class = "BayesTools_R2_invalid")
 })
 
+test_that("random slopes cannot take the labels of the random intercepts", {
+
+  data <- .R2_random_data()
+  data$random_intercept <- data$x
+  data$intercept <- data$z
+  data$R2_marginal <- data$z
+  # a slope named like the random-intercept unit, in the block of an
+  # intercept, in another block, and without any random intercept; a slope
+  # named like the random intercept of its block
+  formulas <- list(~ x + (1 + random_intercept | g), ~ x + (1 | g) + (0 + random_intercept | k),
+                   ~ x + (0 + random_intercept | g), ~ x + (1 + intercept | g), ~ x + (1 | g) + (0 + intercept | k))
+  for(formula in formulas){
+    expect_error(.R2_random_compile(formula, data = data), "reserves for random intercepts",
+                 class = "BayesTools_R2_invalid")
+  }
+  # a term named like the marginal R-squared of the budget
+  expect_error(.R2_random_compile(~ x + R2_marginal + (1 | g), data = data), "clashes with the marginal R-squared",
+               class = "BayesTools_R2_invalid")
+  # the random-intercept unit has an internal key, and its public label
+  result <- .R2_random_compile(~ x + (1 + x | g) + (1 | k))
+  split <- attr(result$prior_list$mu_R2, "R2_budget")$random
+  expect_identical(names(split$records), c("(random intercept)", "x"))
+  expect_identical(split$records[["(random intercept)"]]$label, "random_intercept")
+  expect_identical(split$units, c("x", "random_intercept"))
+})
+
+test_that("named concentrations of a split must name its units in every formula", {
+
+  data <- .R2_random_data()
+  bogus <- prior_R2(allocation = R2_dirichlet(c(x = 2, bogus = 3)), random = R2_random())
+  # no random units: the slope of x is a child of x
+  expect_error(.R2_random_compile(~ x + (0 + x | g), budget = bogus), "must be named by the units",
+               class = "BayesTools_R2_invalid")
+  # a formula without random effects
+  expect_error(JAGS_formula(~ x, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = bogus)),
+               "must be named by the units", class = "BayesTools_R2_invalid")
+  # names that match the units are matched by name
+  result <- .R2_random_compile(~ x + z + (0 + x | g), budget = prior_R2(allocation = R2_dirichlet(c(z = 1, x = 2)),
+                                                                        random = R2_random()))
+  expect_identical(result$prior_list$mu_R2_allocation$parameters$alpha, c(2, 1))
+  result <- JAGS_formula(~ x + z, "mu", data, list(intercept = prior("normal", list(0, 1)),
+    R2 = prior_R2(allocation = R2_dirichlet(c(z = 1, x = 2)), random = R2_random())))
+  expect_identical(result$prior_list$mu_R2_allocation$parameters$alpha, c(2, 1))
+})
+
+test_that("a constant predictor of an owned block that cannot be standardized carries the budget's condition", {
+
+  data <- .R2_random_data()
+  data$w <- 0
+  expect_error(.R2_random_compile(~ x + (0 + w | g), data = data, formula_scale = list(w = TRUE)),
+               "Cannot standardize predictor 'w'", class = "BayesTools_R2_invalid")
+  # without a budget the standardization error is unchanged
+  condition <- tryCatch(JAGS_formula(~ x + (0 + w | g), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    prior_random = prior_random(sd = prior("normal", list(0, 1), list(0, Inf))), formula_scale = list(w = TRUE)),
+    error = identity)
+  expect_identical(class(condition), c("simpleError", "error", "condition"))
+  expect_match(conditionMessage(condition), "Cannot standardize predictor 'w'", fixed = TRUE)
+})
+
 test_that("the budget allocates over its terms, the random intercept and slopes without a fixed part", {
 
   result <- .R2_random_compile(~ x + f + (1 + x | g) + (1 + z | k), formula_scale = list(x = TRUE),
@@ -383,4 +443,79 @@ test_that("fitted budgets report the split, derive the owned SDs and recompute t
   expect_equal(evaluator$values(stale[7, ]), unname(expected[7, ]), tolerance = 1e-12)
   sd_draws <- .bt_random_effect_sd_draws(random_term, 2L, stale, attr(fit, "prior_list"), effective = TRUE)
   expect_equal(unname(sd_draws), unname(expected * posterior[, "sigma"]), tolerance = 1e-12)
+})
+
+test_that("the fitted effective SDs of an unbalanced factor block follow from the budget coordinates", {
+
+  skip_if_not_installed("rjags")
+  data <- .R2_random_data()
+  set.seed(4)
+  data$y <- 0.3 * data$x + c(0, 0.5, -0.2)[data$f] + stats::rnorm(6, 0, 0.5)[data$g] + stats::rnorm(nrow(data))
+  # the design columns of the block in each coding, from the raw data
+  x_scaled <- (data$x - mean(data$x)) / stats::sd(data$x)
+  cells <- outer(as.integer(data$f), seq_len(3), "==") * 1
+  helmert <- stats::contr.helmert(3)
+  helmert <- sweep(helmert, 2, sqrt(colSums(helmert^2)), "/")
+  factor_columns <- list(treatment = cells[, -1], orthonormal = helmert[as.integer(data$f), ])
+
+  for(coding in names(factor_columns)){
+    arguments <- list(
+      formula_list = list(mu = ~ x + f + (1 + x + f | g)), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), R2 = prior_R2(
+        random = R2_random(fixed_share = prior("beta", list(2, 2))), model = R2_model(contrast = coding)))),
+      formula_random_prior_list = list(mu = prior_random(g = random_block(contrasts = c(f = coding)))),
+      formula_scale_list = list(mu = list(x = TRUE))
+    )
+    design <- cbind(1, x_scaled, factor_columns[[coding]])
+    compiled <- JAGS_formula(arguments$formula_list$mu, "mu", data, arguments$formula_prior_list$mu,
+                             prior_random = arguments$formula_random_prior_list$mu, formula_scale = list(x = TRUE))
+    expect_lt(max(abs(compiled$data$mu__xREx__g_xRE_DATAx - design)), 1e-14)
+
+    fit <- do.call(JAGS_fit, c(list(
+      model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+      data = list(y = data$y, N = nrow(data)), prior_list = list(sigma = prior("invgamma", list(1, 1))),
+      add_parameters = "mu__xREx__g_xRE_STDx", chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 5,
+      silent = TRUE), arguments))
+    posterior <- as.matrix(.fit_to_posterior(fit))
+    # the SD of each column: sigma sqrt(W phi_t (1 - lambda_t) / m_t), with m_t
+    # summed over the columns of the term (the units are x, f, random_intercept)
+    W <- posterior[, "mu_R2"] / (1 - posterior[, "mu_R2"])
+    eta <- posterior[, paste0("prior_par_eta_mu_R2_allocation[", 1:3, "]")]
+    phi <- eta / rowSums(eta)
+    variance <- cbind(phi[, 3], phi[, 1] * (1 - posterior[, "mu_R2_fixed_share_x"]),
+                      phi[, 2] * (1 - posterior[, "mu_R2_fixed_share_f"]))
+    m <- c(1, mean(x_scaled^2), sum(colMeans(factor_columns[[coding]]^2)))
+    child <- c(1, 2, 3, 3)
+    expected <- posterior[, "sigma"] * sqrt(W * sweep(variance[, child], 2, m[child], "/"))
+    effective <- posterior[, paste0("mu__xREx__g_xRE_STDx[", 1:4, "]")]
+    expect_equal(unname(effective), unname(expected), tolerance = 1e-12, info = coding)
+  }
+})
+
+test_that("the marginal R-squared of a split without fixed-effect terms is a structural zero", {
+
+  skip_if_not_installed("rjags")
+  data <- .R2_random_data()
+  set.seed(6)
+  data$y <- stats::rnorm(6, 0, 0.5)[data$g] + stats::rnorm(nrow(data))
+  fit <- JAGS_fit(
+    model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+    data = list(y = data$y, N = nrow(data)), prior_list = list(sigma = prior("invgamma", list(1, 1))),
+    formula_list = list(mu = ~ 1 + (1 | g)), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), R2 = prior_R2(random = R2_random()))),
+    formula_random_prior_list = list(mu = prior_random()),
+    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 6, silent = TRUE)
+
+  catalog <- parameter_catalog(fit)
+  row <- catalog$quantities[catalog$quantities$display_label == "(mu) R2{marginal}", , drop = FALSE]
+  expect_identical(nrow(row), 1L)
+  expect_identical(row$status, "structural")
+  expect_identical(row$fixed_value, 0)
+  selection <- parameter_catalog_resolve(catalog, alias = "(mu) R2{marginal}")
+  expect_identical(as.numeric(as.matrix(parameter_draws(fit, selection))), rep(0, 100))
+  table <- runjags_estimates_table(fit)
+  expect_true("(mu) R2{marginal}" %in% rownames(table))
+  expect_identical(unname(table["(mu) R2{marginal}", "Mean"]), 0)
+  density <- parameter_prior_density(fit, selection)
+  expect_false(is.null(density))
 })

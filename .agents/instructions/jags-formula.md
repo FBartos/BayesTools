@@ -1145,8 +1145,9 @@ units to the shares (`<name>[share: random_intercept]`), the fixed shares as
 coordinate quantities `<name>[fixed share: <term>]`, the children weights as
 `R2_share` quantities of their simplex (`<name>[weight: <unit>, <block>]`,
 key field `simplex`), and the derived `R2_marginal` quantity
-`<name>{marginal}` (`r sum_t phi_t lambda_t`, shown only when the budget has
-a fixed-effect term). The children Dirichlet nodes are backend coordinates.
+`<name>{marginal}` (`r sum_t phi_t lambda_t`; a structural zero, with status
+`structural`, fixed value 0 and a point prior law, when the budget has no
+fixed-effect term). The children Dirichlet nodes are backend coordinates.
 The SD rows of an owned block are block SDs derived from the budget
 coordinates (`source_type` composite, not `allocation_derived`).
 `.bt_JAGS_bridge_compile_random_sd_evaluator()` (all four bridge call sites)

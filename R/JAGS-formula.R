@@ -748,6 +748,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   )
   R2_budgets <- .bt_R2_formula_budgets(R2_declarations, model_terms, prior_list,
                                        random_effects = length(parsed_random_effects) > 0L)
+  R2_owner <- NULL
   if(!is.null(R2_budgets)){
     if(length(parsed_random_effects) > 0L){
       # the budget that owns the random effects resolves its units and random
@@ -986,7 +987,13 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
         sd   = stats::sd(data[[continuous]], na.rm = TRUE)
       )
       if(is.na(scale_info[[continuous]]$sd) || !is.finite(scale_info[[continuous]]$sd) || scale_info[[continuous]]$sd <= 0){
-        stop(paste0("Cannot standardize predictor '", continuous, "' because its standard deviation must be positive and finite."), call. = FALSE)
+        scale_error <- paste0("Cannot standardize predictor '", continuous, "' because its standard deviation must be positive and finite.")
+        # a predictor of the random effects that an R-squared budget owns
+        # (R/priors-R2-random.R) is refused with the budget's condition
+        if(!is.null(R2_owner) && continuous %in% random_variables){
+          .bt_R2_stop(scale_error)
+        }
+        stop(scale_error, call. = FALSE)
       }
       data[[continuous]] <- (data[[continuous]] - scale_info[[continuous]]$mean) / scale_info[[continuous]]$sd
       random_effect_scaled_data[[continuous]] <- (

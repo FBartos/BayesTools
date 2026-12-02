@@ -1012,6 +1012,11 @@ parameter_prior_density.BayesTools_fit <- function(
     return(.bt_parameter_prior_density_R2_share(object, quantity, key, n_grid, tail_prob))
   }
   if(identical(key$type, "R2_marginal")){
+    # a structural zero (a split without fixed-effect terms) is a point at zero
+    if(identical(quantity$status, "structural")){
+      return(.bt_parameter_prior_density_scalar(prior("point", list(location = quantity$fixed_value)),
+                                                n_grid = n_grid, tail_prob = tail_prob))
+    }
     .bt_R2_marginal_density_unavailable()
   }
   R2_law <- .bt_R2_quantity_law(object, key, conditional)

@@ -316,15 +316,21 @@
 #' place of \eqn{W \phi_t}. A child with variance \eqn{v} gets the SD
 #' \eqn{\tau = \sqrt{v / m}}, where \eqn{m} is the sum over the child's
 #' design columns of their second moments (mean squares over the fitted rows):
-#' \eqn{m = 1} for a random intercept, \eqn{(n - 1) / n} for a standardized
-#' slope, \eqn{(K - 1) / K} for an orthonormal and 1 for a mean-difference
-#' factor with \eqn{K} levels. The columns of a factor term whose coding gives
+#' \eqn{m = 1} for a random intercept and \eqn{(n - 1) / n} for a standardized
+#' slope. A factor with \eqn{K} levels has, in the coding of its block,
+#' \eqn{m = (K - 1) / K} with orthonormal and \eqn{m = 1} with mean-difference
+#' contrasts, for any design; with treatment contrasts \eqn{m} is the
+#' proportion of rows away from the reference level; with independent
+#' contrasts in a block without an intercept, whose columns are the \eqn{K}
+#' level cells, \eqn{m = 1}. The columns of a factor term whose coding gives
 #' them separate SDs (treatment or independent contrasts) all get the same SD,
 #' \eqn{\tau^2 \sum_j m_j = v}, so that with treatment contrasts the random
-#' intercept is the variation between groups at the reference level. A block
-#' without an intercept whose factor is coded by level cells,
-#' \code{(0 + f | g)}, has \eqn{m = 1}, and the child of \code{f} then
-#' holds the variation between groups that a random intercept would hold.
+#' intercept is the variation between groups at the reference level. A
+#' factor without a fixed-effect term is treatment coded in its block, also
+#' in the literal \code{(0 + f | g)}; its level cells need
+#' \code{prior_random(g = random_block(contrasts = c(f = "independent")))},
+#' and the child of \code{f} then holds the variation between groups that a
+#' random intercept would hold (see the examples).
 #' The SD nodes are in residual-SD units, \eqn{\sqrt{W \phi_t (1 - \lambda_t)
 #' \omega_{tc} / m}}, and the block multiplies them by \code{sigma}. The columns
 #' are those the model fits: with unstandardized predictors \eqn{m} contains
@@ -334,13 +340,19 @@
 #' random coefficients are not allocated, so the realized R-squared equals
 #' the total for orthogonal, centred designs and on average otherwise. The
 #' marginal R-squared \eqn{r \sum_t \phi_t \lambda_t} is the catalog quantity
-#' \code{<name>\{marginal\}}; the fixed shares and the weights are
+#' \code{<name>\{marginal\}} (a structural zero when the budget has no
+#' fixed-effect term); the fixed shares and the weights are
 #' \code{<name>[fixed share: <term>]} and
 #' \code{<name>[weight: <unit>, <block>]}, and the random units have shares
-#' like the terms.
+#' like the terms. Named concentrations of the allocation must name every
+#' unit of the formula once, also when it has no random units. The labels
+#' \code{intercept} and \code{random_intercept} are reserved for the random
+#' intercepts, so a random slope cannot use them, and a formula term cannot
+#' be named \code{<name>_marginal}.
 #'
 #' The prior distributions of the budget-owned SDs, of the coefficients of a
-#' term with random children, and of the marginal R-squared are unavailable
+#' term with random children, and of the marginal R-squared (other than its
+#' structural zero) are unavailable
 #' (\code{BayesTools_R2_density_unavailable}); their draws, summaries and
 #' bridge sampling (also with \code{bridge_context = "marginal"}) are
 #' available. A split is available only with the exact law, the common
@@ -350,10 +362,13 @@
 #' between-group covariance, a homogeneous-SD block whose SD spans several
 #' units, a random slope of a term with its own prior, SD priors, SD sources
 #' and variance allocations of owned blocks, the \code{"centered"}
-#' parameterization, and the \code{"mean_centered"} parameterization with a
-#' fixed share fixed at one are refused with
+#' parameterization, and the \code{"mean_centered"} parameterization of a
+#' block with a fixed share fixed at one (whose SD is exactly zero; use the
+#' noncentered parameterization) are refused with
 #' \code{BayesTools_R2_random_unavailable}; a child whose columns have no
-#' second moment with \code{BayesTools_R2_invalid}.
+#' second moment (also a constant predictor that \code{formula_scale} cannot
+#' standardize), a reserved label, and named concentrations that do not match
+#' the units with \code{BayesTools_R2_invalid}.
 #'
 #' @section Conditions:
 #' Invalid budgets and bindings stop with \code{BayesTools_R2_invalid};
@@ -484,6 +499,22 @@
 #'   formula_scale_list = list(mu = list(x = TRUE))
 #' )
 #' runjags_estimates_table(fit)   # R2{marginal}, R2[fixed share: x], sd(x), ...
+#'
+#' # the level cells of f in each group, without a random intercept: the
+#' # literal (0 + f | g) is treatment coded (m is the proportion of rows away
+#' # from the reference level), so the block declares independent contrasts,
+#' # which code the three cells (m = 1)
+#' fit <- JAGS_fit(
+#'   model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+#'   data = list(y = data$y, N = nrow(data)),
+#'   prior_list = list(sigma = prior("invgamma", list(1, 1))),
+#'   formula_list = list(mu = ~ x + (0 + f | g)), formula_data_list = list(mu = data),
+#'   formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 10)),
+#'                                       R2 = prior_R2(random = R2_random()))),
+#'   formula_random_prior_list = list(mu = prior_random(
+#'     g = random_block(contrasts = c(f = "independent"))))
+#' )
+#' runjags_estimates_table(fit)   # R2[share: f], sd(f[a]), ...
 #' }
 #'
 #' @seealso [R2_model()], [R2_dirichlet()], [R2_random()], [JAGS_formula()], [prior_factor()]
@@ -1454,8 +1485,10 @@ is.R2_budget <- function(x){
       unit_term <- c(unit_term, rep(term, units))
     }
     # the random intercept and the random slopes without a fixed part follow
-    # the fixed-effect terms
-    if(length(random_labels) > 0L){
+    # the fixed-effect terms; the named concentrations of a budget with a
+    # split are checked against all its units here, also when it has no
+    # random units in this formula
+    if(!is.null(budget$random)){
       unit_alpha <- c(unit_alpha, .bt_R2_random_unit_alpha(budget, random_labels))
       unit_term <- c(unit_term, random_labels)
     }

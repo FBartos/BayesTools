@@ -88,6 +88,8 @@ single models) owns the random-effect SDs of its formula. Before
 `.bt_R2_bind_formula()` freezes the units, `.bt_R2_random_tree()` resolves
 from the parsed blocks the units (budget terms, then `random_intercept`, then
 slopes without a fixed part) and each unit's children, (block, term) pairs;
+the random-intercept unit is keyed `(random intercept)`, which no term key
+can be, and keeps the public label `random_intercept`;
 the block's SD-spec step computes each child's second moment `m` (the sum
 over its columns of `mean(z^2)` on the fitted rows of the block's
 `model_matrix`) and asserts that the block's terms match the tree. A term
@@ -101,13 +103,24 @@ budget's `sigma` through `sd_multiply_by`. `W` is read through one
 variance-source record (`.bt_R2_variance_source()`, its JAGS expression and
 evaluator), which the coefficient node shares, so another source can replace
 it. Prior laws of owned SDs, of the coefficients of a term with children, and
-of the marginal R² are unavailable (`BayesTools_R2_density_unavailable`);
+of the marginal R² (other than its structural zero, a point law) are
+unavailable (`BayesTools_R2_density_unavailable`);
 `rng()` draws the fixed share with the budget. The split refuses gates,
 dilution, kernel laws, the linked and conditioning conventions and
 `fixed_total` at construction, and structured blocks, known group
 covariances, a homogeneous SD over several units, SD priors, sources or
-allocations of owned blocks, a slope of a term outside the budget and the
-centered parameterization at binding (`BayesTools_R2_random_unavailable`).
+allocations of owned blocks, a slope of a term outside the budget, the
+centered parameterization, and the mean-centered parameterization of a block
+with a fixed share fixed at one (an SD of exactly zero, which its conditional
+syntax divides by) at binding (`BayesTools_R2_random_unavailable`). Before
+anything is emitted it refuses with `BayesTools_R2_invalid` a random slope
+labelled `intercept` or `random_intercept` (the labels of the random
+intercepts), a formula term `<budget>_marginal` (the marginal R² quantity),
+named allocation concentrations that do not name every unit once (checked
+for every budget with a split, also without random units or random effects),
+a child without second moment, and a constant predictor of an owned block
+that `formula_scale` cannot standardize (with the standardization's
+message).
 
 `prior()` creates the core `prior` S3 family. Distribution aliases and routing
 live in `R/priors.R`; constructors and parameter normalization live in
