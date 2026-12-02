@@ -1060,8 +1060,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   allocation <- .bt_parameter_catalog_find_allocation(fit, key, random_term)
   if(identical(quantity$quantity, "var_prop") && identical(allocation$scale, "mean_variance") &&
      identical(allocation$target, "sd_component")){
+    # the event labels of the declared scale prior, not the law of T (which
+    # cancels in the share): .bt_allocation_declared_scale_prior()
     prior_list <- attr(fit, "prior_list", exact = TRUE)
-    root <- .bt_component_share_root_prior(allocation, prior_list)
+    root <- .bt_allocation_declared_scale_prior(allocation$source, prior_list)
     parent_gates <- gate_names(allocation$parent_factors, "inclusion_name")
     components <- if(is.prior.mixture(root)) attr(root, "components", exact = TRUE)
     source_indicator <- if(length(components) && all(components %in% c("null", "alternative")) &&
@@ -1974,10 +1976,12 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 
 # How the point components of a scale prior enter the draws: the location of
 # each component that is a point prior (NA for continuous components) and the
-# name of the monitored mixture indicator; NULL for sources without a prior.
+# name of the monitored mixture indicator (<source>_indicator, the indicator
+# JAGS monitors for a mixture prior of that name); NULL for sources without a
+# scale prior (.bt_allocation_scale_prior()).
 .bt_parameter_source_point_plan <- function(fit, source, supplied){
 
-  prior <- source$prior
+  prior <- .bt_allocation_scale_prior(source, attr(fit, "prior_list", exact = TRUE))
   if(!is.prior(prior)){
     return(NULL)
   }
