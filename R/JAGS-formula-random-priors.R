@@ -349,11 +349,12 @@
   )
 }
 
-# The contrast class of a random-effect factor term. A factor that R codes by
-# level indicators in the block design ('indicator_factors': its margin is
-# absent from the block, see .bt_random_effect_term_indicator_factors()) has
-# no contrast in the term whatever its declared contrast: its columns are level
-# cells, as those of an independent factor.
+# The contrast class of a random-effect factor term. A factor that the stored
+# codes of the block code by level indicators in this term ('indicator_factors',
+# .bt_random_effect_term_indicator_factors(): R coding of a term without its
+# margin in the block, or of the first factor of a block without an intercept)
+# has no contrast in the term whatever its declared contrast: its columns are
+# level cells, as those of an independent factor.
 .bt_random_effect_factor_term_contrast <- function(model_term, predictors_type, data,
                                                    indicator_factors = character()){
 

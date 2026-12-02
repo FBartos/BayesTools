@@ -256,15 +256,22 @@
   list(estimates = estimates, limits = limits, exceeded = exceeded)
 }
 
-# 'logical_contrasts' are the contrasts the block's stored design recorded for
-# its logical predictors, when a stored design is rebuilt (see
-# .bt_model_matrix()).
+# Compiles one random-effect block. A random-coefficient block takes the
+# coding mode of the formula it is written in ('coding'); 'fitted_codes' are
+# the stored codes of the block and 'logical_contrasts' the contrasts its
+# stored design recorded for its logical predictors (see .bt_model_matrix()),
+# when BayesTools rebuilds a stored design ('rebuild', the rebuild state of
+# .bt_formula_rebuild_state(), whose explicit coding attribute must give the
+# fitted codes of a block saved by BayesTools 0.5.0).
 .JAGS_random_effect_formula <- function(formula, parameter, data,
                                         prior_random = NULL,
                                         sd_binding_context = NULL,
                                         group_data = data,
                                         compile_mode = c("sampled", "marginalized"),
-                                        logical_contrasts = NULL){
+                                        coding = "declared",
+                                        fitted_codes = NULL,
+                                        logical_contrasts = NULL,
+                                        rebuild = NULL){
 
   if(is.null(prior_random)){
     stop("Formula random effects require 'prior_random'.", call. = FALSE)
@@ -309,8 +316,16 @@
   if(length(predictors) == 0L){
     predictors_type <- stats::setNames(character(), character())
   }
-  # A logical predictor that 'formula_scale' standardizes is numeric in 'data'.
+  # logical predictors keep the coding and refusals of BayesTools 0.5.0 in
+  # both coding modes (R's codes of the block formula with its intercept);
+  # a logical predictor that 'formula_scale' standardizes is numeric in 'data'
   .bt_validate_logical_factor_interactions(formula_terms, data, predictors_type)
+  # the index of a structured block is owned by its structure, which codes it
+  # by one indicator per level (or by the CAR coordinates) in both coding
+  # modes; the terms of a random-coefficient block are coded by their codes
+  structure_owned_basis <- random_structure %in% c(
+    "cs", "hcs", "ar1", "car", "har"
+  )
   model_terms      <- c(if(has_intercept) "intercept", attr(formula_terms, "term.labels"))
   model_terms_type <- sapply(model_terms, function(model_term){
     model_term <- strsplit(model_term, ":")[[1]]
@@ -413,14 +428,40 @@
     # the index of these structures is coded by one indicator per level
     allow_single_level = random_structure %in% c("cs", "hcs", "ar1", "har")
   )
-
-  preserve_no_intercept_contrasts <- !random_structure %in% c(
-    "cs", "hcs", "ar1", "car", "har"
-  )
+  # the codes of the block's terms in its coding mode (stored with the block)
+  block_codes <- if(!isTRUE(structure_owned_basis)){
+    .bt_random_block_codes(
+      block_terms     = formula_terms,
+      data            = data,
+      predictors_type = predictors_type,
+      coding          = coding,
+      fitted          = fitted_codes
+    )
+  }
+  # a block saved by BayesTools 0.5.0, recompiled from a formula with an
+  # explicit coding attribute: that coding must give the stored codes of its
+  # factors
+  if(identical(coding, "legacy") && !is.null(rebuild$supplied) && !isTRUE(structure_owned_basis) &&
+     is.matrix(block_codes) && length(block_codes) > 0L){
+    factors <- intersect(rownames(block_codes), names(predictors_type)[predictors_type == "factor"])
+    supplied_codes <- .bt_random_block_codes(formula_terms, data, predictors_type,
+                                             coding = rebuild$supplied)
+    if(!identical(supplied_codes[factors, , drop = FALSE], block_codes[factors, , drop = FALSE])){
+      .bt_formula_coding_mismatch_stop(
+        paste0(
+          rebuild$context, ": the formula has attr(formula, \"coding\") = \"", rebuild$supplied,
+          "\", which codes random-effect block '", random_term$block_name, "' differently ",
+          "from the fitted formula for '", rebuild$parameter, "' (saved by BayesTools 0.5.0 ",
+          "or earlier)."
+        ),
+        parameter = rebuild$parameter
+      )
+    }
+  }
   design_preflight <- .bt_random_effect_design_preflight(
     formula = formula,
     data = data,
-    preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
+    codes = block_codes,
     structure = random_structure,
     block_name = random_term$block_name
   )
@@ -444,13 +485,12 @@
     )
   }
 
-  # get the design matrix. For no-intercept random formulas, add an intercept
-  # while constructing the matrix and drop it afterwards. This preserves
-  # BayesTools factor-prior contrasts instead of forcing raw level indicators.
+  # get the design matrix from the codes of the block's terms (built with the
+  # block intercept added back and its column dropped for a block without one)
   random_design <- .bt_random_effect_design_matrix(
     formula,
     data,
-    preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
+    codes = block_codes,
     structure = random_structure,
     block_name = random_term$block_name,
     logical_contrasts = logical_contrasts
@@ -475,9 +515,6 @@
   })
   names(random_xlevels) <- random_factor_predictors
   random_xlevels <- random_xlevels[!vapply(random_xlevels, is.null, logical(1))]
-  structure_owned_basis <- random_structure %in% c(
-    "cs", "hcs", "ar1", "car", "har"
-  )
   random_contrast_matrices <- if(isTRUE(structure_owned_basis)){
     lapply(random_xlevels, function(level_names){
       if(identical(random_structure, "car")){
@@ -544,39 +581,115 @@
 
   # The level cells coded by a factor term's design columns, which SD factor
   # priors of the term carry as their factor design and the SD component
-  # labels are read from. A term's design is built once per block.
-  factor_term_designs <- list()
-  factor_term_design <- function(model_term){
+  # labels are read from, for the codes of the block's terms and the factor
+  # contrasts of 'term_data'. A term's design is built once per block.
+  structural_codes <- .bt_random_block_structural_codes(formula)
+  new_factor_term_design <- function(codes, term_data, n_block_columns){
 
-    if(is.null(factor_term_designs[[model_term]])){
-      factor_term_designs[[model_term]] <<- .bt_random_effect_factor_term_design(
-        model_term = model_term,
-        model_terms = model_terms,
-        formula = formula,
-        data = data,
-        predictors = predictors,
-        predictors_type = predictors_type,
-        has_intercept = has_intercept,
-        preserve_no_intercept_contrasts = preserve_no_intercept_contrasts,
-        structure = random_structure,
-        block_name = random_term$block_name,
-        n_block_columns = n_par
+    term_designs <- list()
+    factor_term_design <- function(model_term){
+
+      if(is.null(term_designs[[model_term]])){
+        term_designs[[model_term]] <<- .bt_random_effect_factor_term_design(
+          model_term = model_term,
+          model_terms = model_terms,
+          formula = formula,
+          data = term_data,
+          predictors = predictors,
+          predictors_type = predictors_type,
+          has_intercept = has_intercept,
+          codes = codes,
+          structure = random_structure,
+          block_name = random_term$block_name,
+          n_block_columns = n_block_columns
+        )
+      }
+
+      term_designs[[model_term]]
+    }
+    # the factors of a term that the block design codes by level indicators
+    # (ordered factors that BayesTools 0.5.0 coded by level indicators keep
+    # the metadata of their contrast, see
+    # .bt_random_effect_term_indicator_factors())
+    attr(factor_term_design, "indicator_factors") <- function(model_term){
+      .bt_random_effect_term_indicator_factors(
+        codes, model_term, predictors_type, term_data,
+        structural = structural_codes
       )
     }
+    attr(factor_term_design, "block_name") <- random_term$block_name
 
-    factor_term_designs[[model_term]]
+    factor_term_design
   }
-  # the factors of a term that the block design codes by level indicators
-  attr(factor_term_design, "indicator_factors") <- function(model_term){
-    .bt_random_effect_term_indicator_factors(
-      formula, model_term, predictors_type, data
+  factor_term_design <- new_factor_term_design(block_codes, data, n_par)
+
+  # The resolved SD components of this block with other codes of its terms
+  # ('alternative_codes', in R coding) or other block contrasts of some
+  # factors ('contrasts', c(h = "contr.treatment")): the refusals below name
+  # an alternative as a remedy only when it gives the block a valid number of
+  # SD components or of correlated units. NULL when the alternative block does
+  # not build.
+  alternative_sd_leaves <- function(alternative_codes = NULL, contrasts = NULL){
+
+    tryCatch({
+      alternative_data <- data
+      for(factor_name in names(contrasts)){
+        stats::contrasts(alternative_data[[factor_name]]) <- contrasts[[factor_name]]
+      }
+      if(is.null(alternative_codes)){
+        alternative_codes <- .bt_random_block_codes(formula_terms, alternative_data, predictors_type,
+                                                    coding = coding, fitted = fitted_codes)
+      }
+      alternative_matrix <- .bt_random_effect_design_matrix(
+        formula,
+        alternative_data,
+        codes = alternative_codes,
+        structure = random_structure,
+        block_name = random_term$block_name,
+        logical_contrasts = logical_contrasts
+      )$model_matrix
+      colnames(alternative_matrix) <- gsub(":", "__xXx__", colnames(alternative_matrix))
+      .bt_random_effect_resolved_sd_leaves(
+        parameter = parameter,
+        model_matrix = alternative_matrix,
+        model_terms = model_terms,
+        model_terms_type = model_terms_type,
+        predictors_type = predictors_type,
+        data = alternative_data,
+        random_structure = random_structure,
+        has_intercept = has_intercept,
+        homogeneous_sd = homogeneous_sd,
+        factor_term_design = new_factor_term_design(alternative_codes, alternative_data,
+                                                    ncol(alternative_matrix))
+      )
+    }, error = function(condition) NULL)
+  }
+
+  # the terms to which R coding gives level cells of a factor that the block's
+  # declared codes code by its contrast (a term without its lower-order term,
+  # or the first factor of a block without an intercept), and whether R coding
+  # gives the block design of BayesTools 0.5.0 (R's codes of the block formula
+  # with its intercept): the remedies of refusals that declared coding of
+  # omitted terms causes
+  R_level_terms <- character()
+  R_coding_as_050 <- FALSE
+  R_codes <- NULL
+  if(identical(coding, "declared") && !isTRUE(structure_owned_basis) &&
+     is.matrix(block_codes) && length(block_codes) > 0L){
+    factors <- intersect(rownames(block_codes), names(predictors_type)[predictors_type == "factor"])
+    R_codes <- .bt_random_block_codes(formula_terms, data, predictors_type, coding = "R")
+    differ <- R_codes[factors, , drop = FALSE] == 2L & block_codes[factors, , drop = FALSE] != 2L
+    R_level_terms <- colnames(block_codes)[colSums(differ) > 0L]
+    R_coding_as_050 <- identical(
+      R_codes[factors, , drop = FALSE],
+      .bt_random_block_structural_codes(formula)[factors, , drop = FALSE]
     )
   }
-
+  R_codes_differ <- length(R_level_terms) > 0L
   # Resolve the canonical SD leaves and bindings before choosing a sampled
   # parameterization. Centered eligibility depends on their zero/external
   # support, not only on the user-facing block prior.
-  sd_spec <- .bt_random_effect_sd_spec(
+  sd_spec <- tryCatch(.bt_random_effect_sd_spec(
     parameter = parameter,
     parameter_suffix = parameter_suffix,
     prior_list = prior_list,
@@ -592,9 +705,51 @@
     has_intercept = has_intercept,
     homogeneous_sd = homogeneous_sd,
     factor_term_design = factor_term_design
-  )
+  ), BayesTools_random_allocation_dimension_mismatch = function(condition){
+    # the SD components of the block: name the block and, where declared
+    # coding of an omitted term changed their number, the remedies with the
+    # number of SD components R coding resolves
+    .bt_random_allocation_dimension_stop(
+      supplied = condition$supplied,
+      resolved = condition$resolved,
+      block = random_term$block_name,
+      remedy = if(R_codes_differ) .bt_random_allocation_coding_remedy(
+        supplied   = condition$supplied,
+        resolved   = condition$resolved,
+        R_resolved = length(alternative_sd_leaves(alternative_codes = R_codes)$leaf_names)
+      )
+    )
+  })
   sd_parameter_names <- sd_spec$sd_parameter_names
   sd_leaves <- sd_spec$sd_leaves
+
+  # the cases of the declared-coding notice (JAGS_formula() signals one message
+  # per formula): a treatment-coded term without its lower-order term in the
+  # block, unless the term's resolved SDs are all point masses at zero (its
+  # SD prior, or the SD sources an allocation or SD binding scales it by)
+  # (the cases name the terms as written, 'g:h'; the model terms and the
+  # prior list name them 'g__xXx__h' by now)
+  notice_cases <- if(identical(coding, "declared") && !isTRUE(structure_owned_basis)){
+    written_labels <- gsub("__xXx__", ":", model_terms, fixed = TRUE)
+    .bt_formula_reference_zero_cases(
+      model_terms       = written_labels,
+      model_terms_type  = stats::setNames(unname(model_terms_type[model_terms]), written_labels),
+      written_terms     = formula_terms,
+      has_intercept     = has_intercept,
+      is_zero           = function(written_label){
+        model_term <- model_terms[match(written_label, written_labels)]
+        .bt_random_effect_term_sd_is_zero(
+          columns        = which(sd_spec$terms_indexes == match(model_term, model_terms)),
+          prior          = if(isTRUE(homogeneous_sd)) prior_list[["sd"]] else prior_list[[model_term]],
+          sd_binding     = if(bound_sd) sd_spec$sd_binding
+        )
+      },
+      codes             = block_codes,
+      data              = data,
+      factor_predictors = names(predictors_type)[predictors_type == "factor"],
+      block             = random_term$block_name
+    )
+  }
   random_scale_terms <- c(random_scale_terms, sd_spec$random_scale_terms)
   add_parameters <- c(add_parameters, sd_spec$add_parameters)
   random_syntax <- c(random_syntax, sd_spec$syntax)
@@ -609,7 +764,31 @@
   lkj_unit_columns <- .bt_random_effect_lkj_unit_columns(
     sd_leaves = sd_leaves,
     structure = random_structure,
-    block_name = random_term$block_name
+    block_name = random_term$block_name,
+    R_coding_terms = if(R_coding_as_050){
+      which(gsub("__xXx__", ":", model_terms, fixed = TRUE) %in% R_level_terms)
+    }else{
+      integer()
+    },
+    alternative_units = function(alternative, term){
+      leaves <- if(identical(alternative, "R")){
+        alternative_sd_leaves(alternative_codes = R_codes)
+      }else{
+        # the factors of the term, and which of them are meandif or orthonormal
+        term_factors <- intersect(.bt_random_effect_term_components(model_terms[term]),
+                                  names(predictors_type)[predictors_type == "factor"])
+        exchangeable <- vapply(term_factors, function(factor_name){
+          attr(data[[factor_name]], "contrasts")[1L] %in% c("contr.meandif", "contr.orthonormal")
+        }, logical(1))
+        alternative_sd_leaves(contrasts = if(identical(alternative, "treatment")){
+          stats::setNames(rep("contr.treatment", sum(exchangeable)), term_factors[exchangeable])
+        }else{
+          stats::setNames(rep("contr.meandif", sum(!exchangeable)), term_factors[!exchangeable])
+        })
+      }
+      if(is.null(leaves)) NA_integer_ else
+        sum(vapply(leaves$units, function(unit) length(unit$columns) >= 2L, logical(1)))
+    }
   )
   correlated_columns <- if(length(lkj_unit_columns) == n_par) 1L else n_par
   # A top-level correlation prior applies only when this block has a
@@ -1203,6 +1382,11 @@
   }
 
   random_term$model_matrix    <- model_matrix
+  # the codes of the block's terms (1 = by the block contrast, 2 = by level
+  # indicators); a structured block owns its index and has none
+  if(!isTRUE(structure_owned_basis)){
+    random_term["factor_codes"] <- list(block_codes)
+  }
   random_term$raw_column_names <- raw_column_names
   random_term$column_names     <- column_names
   random_term$contrasts        <- attr(model_matrix, "contrasts")
@@ -1270,6 +1454,7 @@
     required_packages = unique(required_packages),
     random_effect  = random_term,
     mean_centering = mean_centering,
-    formula        = formula
+    formula        = formula,
+    notice_cases   = notice_cases
   ))
 }

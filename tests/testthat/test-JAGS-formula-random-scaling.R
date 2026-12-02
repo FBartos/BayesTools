@@ -1106,7 +1106,9 @@ test_that("transform_scale_samples keeps indexed random-effect correlations in o
     f = factor(c("a", "b", "a", "b", "a", "b")),
     id = factor(c("g1", "g1", "g2", "g2", "g3", "g3"))
   )
-  formula_result <- JAGS_formula(
+  # the block as BayesTools 0.5.0 coded it (f by its contrast, x:f by level
+  # indicators), which neither coding reproduces for a block without an intercept
+  formula_result <- JAGS_formula_as_050(
     formula = ~ 1 + us(0 + f + x:f | id),
     parameter = "mu",
     data = df,

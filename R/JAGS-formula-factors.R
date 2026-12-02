@@ -389,7 +389,7 @@
   }
 
   grid_model_frame <- stats::model.frame(formula, data = grid_data)
-  grid_model_matrix <- .bt_fixed_model_matrix(grid_model_frame, factor_codes, data = grid_data)
+  grid_model_matrix <- .bt_coded_model_matrix(grid_model_frame, factor_codes, data = grid_data)
   grid_terms_indexes <- attr(grid_model_matrix, "assign")
   if(has_intercept){
     grid_terms_indexes <- grid_terms_indexes + 1

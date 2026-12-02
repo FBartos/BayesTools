@@ -114,8 +114,12 @@ mapping factor predictors in that block to contrast families. Accepted
 values are \code{"treatment"} (also spelled \code{"dummy"}), \code{"independent"},
 \code{"orthonormal"}, \code{"meandif"}, \code{"cumulative"}, and \code{"cumulative_levels"}
 (with or without the \code{contr.} prefix). Random-block contrasts are resolved independently of
-the fixed-effect design. Correlation structures with a structure-defined
-level basis do not accept this argument.}
+the fixed-effect design. The block codes the factor by this contrast in
+all its terms; with the formula's default declared coding, an
+\code{"independent"} contrast is how a block gets one random coefficient per
+level, also in a term whose lower-order term or block intercept is
+omitted (see \code{\link[=JAGS_formula]{JAGS_formula()}}). Correlation structures with a
+structure-defined level basis do not accept this argument.}
 
 \item{sd_source}{for \code{random_block()}, optional external random-effect SD
 source created with \code{random_sd_source()}. A block-local \code{sd_source}
@@ -315,8 +319,10 @@ using \code{cor ^ abs(t_i - t_j)} with \verb{0 <= cor < 1}.
 }
 
 ID/DIAG/US formulas use random-intercept controls on their left side. Factor
-coding is resolved separately and can be set explicitly with
-\code{random_block(contrasts = ...)}. The structured index families reject that
+coding is resolved separately, one contrast per factor in all terms of the
+block, and can be set explicitly with \code{random_block(contrasts = ...)}; the
+formula's coding mode decides how terms without their lower-order terms are
+coded (see \code{\link[=JAGS_formula]{JAGS_formula()}}). The structured index families reject that
 contrast override and reject explicit \code{1}, \code{0}, or \code{-1} terms. HCS is not an
 alias for US: HCS has one common pairwise correlation, whereas US estimates
 an unrestricted correlation matrix among coefficient columns.
@@ -333,13 +339,27 @@ columns: the LKJ prior is restricted to an identity unit block (density
 \code{det(R)^(eta - 1)}), and the summaries report the correlation with each
 level of the factor, \code{cor(x, f[a])}, and the multiple correlation with the
 whole term, \code{cor_total(x, f)}, instead of correlations of contrast columns.
-A US/UN block with more than one such term of three or more levels is
+A US/UN block with more than one such unit of two or more columns is
 refused (class \code{BayesTools_random_effects_exchangeable_units_unavailable},
 reason \code{"several_correlated_units"}), as is a factor or vector SD prior on a
 unit (reason \code{"unit_sd_prior"}); a US/UN block that is one such term is its
 diagonal block, and a two-level factor has one column and is an ordinary
-column of the LKJ prior. Use treatment or independent contrasts for one SD
-per level.
+column of the LKJ prior. When the units come from several terms, place them
+in separate blocks, use structure DIAG, or use treatment or independent
+contrasts. When they come from one term (\code{us(1 + f:h | id)} with a
+mean-difference \code{f} of three or more levels and a treatment \code{h}), use
+structure DIAG or another block contrast: treatment or independent for \code{f},
+or a mean-difference or orthonormal contrast for every factor of the term
+(the error names only the contrasts and codings that leave the block at
+most one such unit: in \code{us(1 + h + f:h | id)} with \code{h} of three or more
+levels, a mean-difference \code{h} also makes \code{h} a unit).
+With declared coding, the units of a term without its lower-order term are
+those of its contrast columns: \code{us(1 + f + f:x | id)} or \code{us(1 + f:h | id)}
+with a mean-difference \code{f} of three or more levels, which BayesTools 0.5.0
+accepted by coding \code{f:x} or \code{f:h} by level cells, is refused; R coding
+(\code{attr(formula, "coding") <- "R"}) codes such a block with an intercept as
+BayesTools 0.5.0 did. Use treatment or independent contrasts for one SD per
+level.
 
 The formula parser owns the actual structure used by a block. Supplying a
 conflicting \code{structure} in \code{random_covariance()} is rejected when the formula

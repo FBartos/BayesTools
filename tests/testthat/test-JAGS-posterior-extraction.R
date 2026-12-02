@@ -661,8 +661,9 @@ test_that("random factor interaction SDs are named by their level cells", {
     coordinates$display_label[match(sd_names, coordinates$coordinate_name)]
   }
 
+  # R coding codes the interaction-only term by its level cells (BayesTools 0.5.0)
   expect_identical(
-    sd_labels(~ 1 + diag(0 + f:g | id)),
+    sd_labels(R_coded(~ 1 + diag(0 + f:g | id))),
     c(
       "(mu) id: sd(f[a]:g[u])",
       "(mu) id: sd(f[b]:g[u])",
@@ -681,6 +682,11 @@ test_that("random factor interaction SDs are named by their level cells", {
       "(mu) id: sd(f[b]:g[v])",
       "(mu) id: sd(f[c]:g[v])"
     )
+  )
+  # declared coding keeps the treatment contrasts in the interaction-only term
+  expect_identical(
+    sd_labels(~ 1 + diag(0 + f:g | id)),
+    c("(mu) id: sd(f[b]:g[v])", "(mu) id: sd(f[c]:g[v])")
   )
 })
 
@@ -823,17 +829,17 @@ test_that("random-effect SD factor priors carry the design of their term", {
   expect_identical(coordinate_names(treatment),
                    list(c("mu__xREx__id_g[b]", "mu__xREx__id_g[c]")))
 
-  # factor-by-continuous slopes code every level (the completion from the
-  # coordinate count failed with "invalid 'times' value" for this term)
-  by_level <- sd_priors(~ 1 + (1 + g:x || id))
+  # factor-by-continuous slopes code every level in R coding (the completion
+  # from the coordinate count failed with "invalid 'times' value" for this term)
+  by_level <- sd_priors(R_coded(~ 1 + (1 + g:x || id)))
   expect_equal(attr(by_level$mu__xREx__id_g__xXx__x, "factor_design"), diag(3))
   expect_identical(coordinate_names(by_level), list(c(
     "mu__xREx__id_g[a]__xXx__x", "mu__xREx__id_g[b]__xXx__x", "mu__xREx__id_g[c]__xXx__x"
   )))
 
-  # an interaction without its main effects codes every cell, one with them
-  # the cells beyond both reference levels
-  cells <- sd_priors(~ 1 + (0 + g:h || id))
+  # in R coding an interaction without its main effects codes every cell, one
+  # with them the cells beyond both reference levels
+  cells <- sd_priors(R_coded(~ 1 + (0 + g:h || id)))
   expect_equal(attr(cells$mu__xREx__id_g__xXx__h, "factor_design"), diag(6))
   hierarchical <- sd_priors(~ 1 + diag(0 + g * h | id))
   expect_equal(
@@ -843,7 +849,16 @@ test_that("random-effect SD factor priors carry the design of their term", {
   )
   expect_identical(coordinate_names(hierarchical)[[3L]],
                    c("mu__xREx__id_g[b]__xXx__h[v]", "mu__xREx__id_g[c]__xXx__h[v]"))
-  for(prior in c(treatment, by_level, cells, hierarchical)){
+  # declared coding keeps the contrasts of the omitted-term terms
+  declared_slopes <- sd_priors(~ 1 + (1 + g:x || id))
+  expect_equal(attr(declared_slopes$mu__xREx__id_g__xXx__x, "factor_design"),
+               unname(stats::contr.treatment(3)), ignore_attr = TRUE)
+  expect_identical(coordinate_names(declared_slopes),
+                   list(c("mu__xREx__id_g[b]__xXx__x", "mu__xREx__id_g[c]__xXx__x")))
+  declared_cells <- sd_priors(~ 1 + (0 + g:h || id))
+  expect_equal(attr(declared_cells$mu__xREx__id_g__xXx__h, "factor_design"),
+               attr(hierarchical$mu__xREx__id_g__xXx__h, "factor_design"))
+  for(prior in c(treatment, by_level, cells, hierarchical, declared_slopes, declared_cells)){
     expect_true(.bt_factor_metadata_complete(prior))
   }
 })
