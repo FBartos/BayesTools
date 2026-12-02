@@ -5593,8 +5593,25 @@ alloc_external_twins <- function(spec, n = 100L, seed = 7L){
   columns <- c(alloc_scale_columns(external), if(is.prior.spike_and_slab(spec$tau)) "tau_inclusion")
   draws <- transform_prior_samples(.prior_monitor_test_fit(external, columns),
     n_samples = n, seed = seed, formula_scale = list())
-  owned <- compile(list(sd = spec$tau))
+  # A 'multiply_by' attribute on an owned scale prior is refused when the
+  # formula is compiled; a fit saved by BayesTools 0.5.0, which ignored it,
+  # still carries it. The twin is compiled without it and then given the
+  # declared prior where such a fit keeps it.
+  owned <- compile(list(sd = .bt_prior_without_multiply_by(spec$tau)))
   node <- owned$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]$source$name
+  if(.bt_prior_has_multiply_by(spec$tau)){
+    by <- attr(spec$tau, "multiply_by", exact = TRUE)
+    attr(owned$prior_list[[node]], "multiply_by") <- by
+    for(i in seq_along(owned$formula_design$random_effects)){
+      allocations <- owned$formula_design$random_effects[[i]]$sd_binding$allocations
+      for(j in seq_along(allocations)){
+        if(identical(allocations[[j]]$source$kind, "prior")){
+          attr(owned$formula_design$random_effects[[i]]$sd_binding$allocations[[j]]$source$prior,
+               "multiply_by") <- by
+        }
+      }
+    }
+  }
   owned_draws <- draws
   colnames(owned_draws) <- sub("^tau(_indicator|_inclusion)?$", paste0(node, "\\1"), colnames(owned_draws))
   fit <- function(result, draws){
@@ -5918,8 +5935,9 @@ test_that("the laws of an allocation chain are those of its scale prior without 
 
   # The chain reads the raw node. A 'multiply_by' attribute scales only the
   # linear-predictor term of a formula coefficient; the model applies it
-  # neither to a prior-list node nor to an owned SD prior. A numeric or named
-  # attribute on the scale prior, external or owned, leaves the laws of the
+  # neither to a prior-list node nor to an owned SD prior (where it is now
+  # refused at compilation and remains only in fits saved by 0.5.0). A numeric
+  # or named attribute on the scale prior, external or owned, leaves the laws of the
   # component SD, of the common SD (the node itself), and of the nested child
   # those of the same prior without it.
   variants <- alloc_external_variants()

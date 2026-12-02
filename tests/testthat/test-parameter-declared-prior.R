@@ -132,18 +132,24 @@ test_that("one-column ordered and point-vector SDs keep their scalar laws", {
     }
   }
 
-  # The SD is the raw total node: a 'multiply_by' attribute of the total scales
-  # no random-effect term (the generated syntax is the same) and leaves its law.
+  # The SD is the raw total node. A 'multiply_by' attribute of the total scales
+  # no random-effect term: it is refused when the formula is compiled, and a
+  # fit saved by BayesTools 0.5.0, which ignored it, keeps the law of the
+  # total without it.
   data$f <- ordered(data$f, levels = c("low", "high"))
-  syntax <- NULL
+  compile <- function(total){
+    JAGS_formula(~ 1 + (0 + f || id), "mu", data,
+      list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(id = random_block(sd = prior_ordered(total, allocation = 1))))
+  }
   for(by in list(NULL, 3, "k")){
     marked <- total
     attr(marked, "multiply_by") <- by
-    result <- JAGS_formula(~ 1 + (0 + f || id), "mu", data,
-      list(intercept = prior("normal", list(0, 1))),
-      prior_random = prior_random(id = random_block(sd = prior_ordered(marked, allocation = 1))))
-    if(is.null(by)) syntax <- result$formula_syntax
-    expect_identical(result$formula_syntax, syntax)
+    if(!is.null(by)) expect_error(compile(marked), class = "BayesTools_random_effects_multiply_by")
+    result <- compile(total)
+    owner <- names(result$prior_list)[vapply(result$prior_list, is.prior.ordered, logical(1))]
+    expect_length(owner, 1L)
+    attr(result$prior_list[[owner]]$total, "multiply_by") <- by
     draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
     fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
       formula_design = list(mu = result$formula_design))
@@ -685,17 +691,25 @@ test_that("an allocation scaled by a fixed coefficient with multiply_by has the 
 test_that("a random-intercept SD has the law of its prior without a multiply_by attribute", {
 
   # The model reads the raw SD node of a random intercept; the attribute of
-  # its prior scales nothing (the generated syntax does not change).
+  # its prior scales nothing. It is refused when the formula is compiled, and
+  # a fit saved by BayesTools 0.5.0, which ignored it, keeps the law of the
+  # prior without it.
   data <- data.frame(d = factor(rep(1:4, each = 3L)))
   scale <- prior("gamma", list(2, 2))
-  syntax <- NULL
+  compile <- function(sd){
+    JAGS_formula(~ 1 + (1 | d), "mu", data,
+      list(intercept = prior("normal", list(0, 1))), prior_random = prior_random(sd = sd))
+  }
   for(by in list(NULL, 3, "k")){
     marked <- scale
     attr(marked, "multiply_by") <- by
-    result <- JAGS_formula(~ 1 + (1 | d), "mu", data,
-      list(intercept = prior("normal", list(0, 1))), prior_random = prior_random(sd = marked))
-    if(is.null(by)) syntax <- result$formula_syntax
-    expect_identical(result$formula_syntax, syntax)
+    if(!is.null(by)) expect_error(compile(marked), class = "BayesTools_random_effects_multiply_by")
+    result <- compile(scale)
+    owner <- names(result$prior_list)[vapply(result$prior_list, function(prior){
+      is.prior(prior) && identical(prior$distribution, "gamma")
+    }, logical(1))]
+    expect_length(owner, 1L)
+    attr(result$prior_list[[owner]], "multiply_by") <- by
     draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
     fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
       formula_design = list(mu = result$formula_design))
