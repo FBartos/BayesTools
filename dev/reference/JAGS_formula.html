@@ -19,7 +19,7 @@ function."><meta name="robots" content="noindex"><!-- mathjax --><script src="ht
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9012</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9013</span>
       </span>
     </div>
 
@@ -173,7 +173,9 @@ attribute (a number or the name of another parameter) that multiplies the
 term's contribution to the linear predictor; the intercept prior cannot be
 scaled and a <code>"multiply_by"</code> attribute on it is an error. For a mixture
 or spike-and-slab prior, set the attribute on that prior itself; a component
-carrying one is an error. Random-effect priors cannot be scaled (see
+carrying one is an error. The same attribute <code>m</code> on a random-effect SD
+prior states the SD in units of the multiplier: the random effects have the
+SD <code>m * sd</code>, and the SD parameter keeps its declared prior (see
 <code><a href="prior_random.html">prior_random()</a></code>).</p></dd>
 
 
@@ -407,9 +409,15 @@ explicitly specified priors for individual terms take precedence over the defaul
 The defaults are only applied to terms that are not already in the prior list.</p>
 <p>Formula random effects require <code>prior_random</code>. Random-effect SD priors in
 <code>prior_list</code> using <code>"term|group"</code> names are no longer supported.
-A <code>"multiply_by"</code> attribute on a random-effect prior that the formula
-uses is refused with class <code>BayesTools_random_effects_multiply_by</code>
-(see <code><a href="prior_random.html">prior_random()</a></code>).
+A <code>"multiply_by"</code> attribute <code>m</code> on a random-effect SD prior
+multiplies the effective SD of the columns whose SD it owns,
+<code>&lt;block&gt;_xRE_STDx[j] = m * sd</code>, which scales the latent effects,
+coefficients, and covariances in every compile mode and parameterization;
+the SD parameter keeps its declared prior and scale. The fitted design
+records the multiplier of each column's SD (<code>sd_multiply_by</code>). On a
+correlation, allocation weight or inclusion prior, or a component of a
+prior, the attribute is refused with class
+<code>BayesTools_random_effects_multiply_by</code> (see <code><a href="prior_random.html">prior_random()</a></code>).
 Continuous fixed-effect terms must expand to one design-matrix column.
 Matrix-valued continuous predictors are not currently supported.
 Fixed formulas support literal data-column names and standard formula

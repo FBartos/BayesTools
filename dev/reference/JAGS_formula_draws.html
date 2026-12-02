@@ -27,7 +27,7 @@ standardization of data."><meta name="robots" content="noindex"><!-- mathjax -->
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9012</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9013</span>
       </span>
     </div>
 
@@ -198,7 +198,9 @@ attribute (a number or the name of another parameter) that multiplies the
 term's contribution to the linear predictor; the intercept prior cannot be
 scaled and a <code>"multiply_by"</code> attribute on it is an error. For a mixture
 or spike-and-slab prior, set the attribute on that prior itself; a component
-carrying one is an error. Random-effect priors cannot be scaled (see
+carrying one is an error. The same attribute <code>m</code> on a random-effect SD
+prior states the SD in units of the multiplier: the random effects have the
+SD <code>m * sd</code>, and the SD parameter keeps its declared prior (see
 <code><a href="prior_random.html">prior_random()</a></code>).</p></dd>
 
 

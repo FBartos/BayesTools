@@ -19,7 +19,7 @@ were standardized during model fitting via the formula_scale parameter."><meta n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9012</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9013</span>
       </span>
     </div>
 
@@ -149,7 +149,16 @@ omitted contribution is unrepresentable by the block's lower-order columns.
 Otherwise original-scale output is unavailable, with reason
 <code>"original_scale_not_representable"</code>; use fitted-scale output or include
 the needed lower-order terms in the block. A block that the fitted design does not hold (hand-built
-random-effect SD metadata) is transformed by the same pairing of names.</p>
+random-effect SD metadata) is transformed by the same pairing of names.
+The SDs of a block whose SD priors carry <code>multiply_by</code> multipliers
+(see <code><a href="prior_random.html">prior_random()</a></code>) are transformed on their declared scale, with which
+the multiplier commutes when every original-scale column combines columns
+of one multiplier (an omitted multiplier is 1); an original-scale SD that
+combines columns with different multipliers has no declared scale and is
+unavailable, with reason <code>"random_sd_multiplier"</code>. The original-scale
+correlations are those of the effective covariance (the SDs times their
+multipliers), which needs the draws of a named multiplier where a column
+combines columns of different multipliers.</p>
     </div>
     <div id="conditions">
     <h2>Conditions</h2>
@@ -167,6 +176,7 @@ fitted model; the fields <code>parameter</code> and <code>predictors</code> name
 <code>"missing_fitted_design"</code>,
 <code>"original_scale_not_representable"</code>,
 <code>"original_scale_not_identified"</code>,
+<code>"random_sd_multiplier"</code>,
 <code>"homogeneous_scaled_block"</code> (hand-built metadata of a homogeneous-SD
 block with a scaled slope, which <code><a href="JAGS_formula.html">JAGS_formula()</a></code> refuses), or
 <code>"nonfinite_transform"</code>)

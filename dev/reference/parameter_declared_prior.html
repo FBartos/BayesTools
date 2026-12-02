@@ -21,7 +21,7 @@ and any spike-and-slab inclusion prior."><meta name="robots" content="noindex"><
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9012</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9013</span>
       </span>
     </div>
 
@@ -103,9 +103,12 @@ in <code>[0, 1]</code>. A composite quantity has no single source prior.</p></dd
     <div id="value">
     <h2>Value</h2>
     <p>A scalar <code>prior</code> object, including a scalar mixture or spike-and-slab
-prior. Returns <code>NULL</code> for a quantity without a supported declaration of this
-kind. <code><a href="parameter_catalog.html">parameter_prior_density()</a></code> gives the law on the selected quantity's
-own scale when available, including for derived quantities.</p>
+prior. The prior of an SD whose <code>multiply_by</code> multiplier the fitted model
+applied keeps that attribute (the SD is stated in units of the multiplier);
+otherwise the prior has none. Returns <code>NULL</code> for a quantity without a
+supported declaration of this kind. <code><a href="parameter_catalog.html">parameter_prior_density()</a></code> gives the
+law on the selected quantity's own scale when available, including for
+derived quantities.</p>
     </div>
 
   </div>
