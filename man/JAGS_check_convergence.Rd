@@ -147,10 +147,16 @@ BayesTools generates for formulas (such as random-effect correlation
 matrices, their Cholesky factors, and derived latent effects or SDs) and
 point priors whose location is an expression; checked only when named in
 \code{monitor}.}
-\item{\code{"auxiliary"}}{inclusion probabilities and the backend anchor
-of models without monitored parameters, checked only when named in
-\code{monitor}, and private implementation nodes that the summary tables
-hide (such as Dirichlet gamma draws), which are never checked.}
+\item{\code{"auxiliary"}}{inclusion probabilities, the latent slab draw
+\code{<parameter>_variable} of a spike-and-slab prior whose gate can be
+closed when the model uses the draw only through the gate, and the
+backend anchor of models without monitored parameters, checked only when
+named in \code{monitor}, and private implementation nodes that the
+summary tables hide (such as Dirichlet gamma draws and the slab draw of
+an R-squared budget), which are never checked and cannot be named in
+\code{monitor}. A slab draw whose inclusion is fixed at 1, or that the
+model also uses outside the gate, keeps the role of its slab prior; a
+constant slab is structural.}
 }
 Mirrored two-sided publication-weight bins are hidden in the same way.
 The default selection (\code{monitor = NULL}) consists of the sampled and

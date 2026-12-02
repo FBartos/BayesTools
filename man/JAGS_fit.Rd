@@ -215,7 +215,13 @@ parameters of the priors, \code{add_parameters} that depend on a
 stochastic node, and the stochastic nodes that formulas monitor (such as
 latent random effects and LKJ primitives). Deterministic nodes that
 formulas monitor (such as random-effect correlation matrices and their
-Cholesky factors) are derived and not checked by default. The role of
+Cholesky factors) are derived and not checked by default, nor is the
+latent slab draw \code{<parameter>_variable} of a spike-and-slab prior
+whose gate can be closed and that the model uses only through the gate
+(an auxiliary node). With an inclusion fixed at 1 or another use in the
+model, the slab draw keeps the role of its slab prior, and a constant
+slab is structural; the slab draw of an R-squared budget is private and
+cannot be named in \code{monitor}. The role of
 every fitted coordinate is stored in the \code{convergence_role} column
 of \code{\link[=parameter_coordinates]{parameter_coordinates()}}.}
 \item{burnin_max_Rhat}{the threshold of the readiness check between
