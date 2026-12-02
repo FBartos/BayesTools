@@ -1140,6 +1140,23 @@ requested result. Use `parameter_plot_samples()` for a selected scalar's
 posterior plot input. The residual SD multiplies predictor contributions,
 and an allocation share remains unitless.
 
+A budget with a random-effect split (`R/priors-R2-random.R`) adds its random
+units to the shares (`<name>[share: random_intercept]`), the fixed shares as
+coordinate quantities `<name>[fixed share: <term>]`, the children weights as
+`R2_share` quantities of their simplex (`<name>[weight: <unit>, <block>]`,
+key field `simplex`), and the derived `R2_marginal` quantity
+`<name>{marginal}` (`r sum_t phi_t lambda_t`, shown only when the budget has
+a fixed-effect term). The children Dirichlet nodes are backend coordinates.
+The SD rows of an owned block are block SDs derived from the budget
+coordinates (`source_type` composite, not `allocation_derived`).
+`.bt_JAGS_bridge_compile_random_sd_evaluator()` (all four bridge call sites)
+and `.bt_random_effect_sd_draws()` recompute owned SDs from the budget
+coordinates through the `R2_random_sd` nodes and never read the monitored SD
+columns; the block binding carries the split record in `sd_binding$R2`. An
+owned block is noncentered (also for `"auto"`) or mean-centered; a
+mean-centered block with a fixed share fixed at one (an SD of exactly zero) is
+refused.
+
 A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
 fitted model matrix (after `formula_scale`; directions present in every
 configuration are projected out, the intercept only when it is uncertain and

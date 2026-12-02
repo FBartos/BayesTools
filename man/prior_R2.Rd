@@ -10,7 +10,8 @@ prior_R2(
   allocation = R2_dirichlet(),
   inclusion = NULL,
   dilution = 0,
-  model = R2_model()
+  model = R2_model(),
+  random = NULL
 )
 }
 \arguments{
@@ -55,6 +56,12 @@ the coefficient law, the cross-model convention and concentration, the
 residual scale \code{sigma} and the factor contrast (defaults: exact law,
 common convention, inherited concentrations, \code{"sigma"}, orthonormal
 contrasts).}
+
+\item{random}{\code{NULL} (default) or a random-effect split from
+\code{\link[=R2_random]{R2_random()}}, with which the budget also allocates the variance of the
+random effects of its formula and owns their standard deviations; see the
+section on random effects. A budget without one is unavailable in a formula
+with random effects.}
 }
 \value{
 \code{prior_R2} returns an object of class
@@ -154,7 +161,8 @@ with inclusion gates needs; models of a model space fitted separately
 under the \code{"linked"} or \code{"conditioning"} convention or with
 \code{concentration = "fixed_total"} need explicit \code{terms} naming
 the full model, because without them each fit is its own full model.
-Random-effect terms are never part of a budget without \code{terms}.
+Random-effect terms are never terms of a budget; a budget with
+\code{random} allocates them as described below.
 
 The R2 term priors that \code{JAGS_formula()} binds support the prior
 methods (\code{rng()}, \code{mpdf()}, \code{mcdf()}, \code{mquant()},
@@ -294,6 +302,68 @@ the effect of the numerical rank decisions and of the determinant errors;
 the ordinary rounding of the normalization (about \eqn{10^{-15}}) is not
 part of it.
 }
+\section{Random effects}{
+
+A budget with \code{random = R2_random()} owns the random effects of its
+formula (at most one budget of a formula; formulas with random effects need
+one). Its total is the conditional R-squared: the variance
+\eqn{B = \sigma^2 W} is the explained variance of the fixed and random
+terms together. The allocation \eqn{\phi} is over the terms of the budget,
+one random-intercept unit (named \code{random_intercept} in
+\code{\link[=R2_dirichlet]{R2_dirichlet()}}) when the formula has random intercepts, and one unit for
+each random slope whose term has no fixed part (a slope without a
+fixed-effect term, or a budget term excluded by a point prior at zero). A
+random child of a unit is its random slope (or intercept) in one block. A
+fixed-effect term with random children splits its share by its fixed share
+\eqn{\lambda_t} (Beta(1, 1) by default), and the random part of a unit is
+divided among its children by Dirichlet weights \eqn{\omega_t}:
+\deqn{\textrm{fixed part of } t: B \phi_t \lambda_t, \quad
+\textrm{child } c \textrm{ of } t: B \phi_t (1 - \lambda_t) \omega_{tc},}
+with \eqn{\lambda_t = 0} for a unit without a fixed part. The coefficients
+of the fixed part follow the exact law with \eqn{W \phi_t \lambda_t} in
+place of \eqn{W \phi_t}. A child with variance \eqn{v} gets the SD
+\eqn{\tau = \sqrt{v / m}}, where \eqn{m} is the sum over the child's
+design columns of their second moments (mean squares over the fitted rows):
+\eqn{m = 1} for a random intercept, \eqn{(n - 1) / n} for a standardized
+slope, \eqn{(K - 1) / K} for an orthonormal and 1 for a mean-difference
+factor with \eqn{K} levels. The columns of a factor term whose coding gives
+them separate SDs (treatment or independent contrasts) all get the same SD,
+\eqn{\tau^2 \sum_j m_j = v}, so that with treatment contrasts the random
+intercept is the variation between groups at the reference level. A block
+without an intercept whose factor is coded by level cells,
+\code{(0 + f | g)}, has \eqn{m = 1}, and the child of \code{f} then
+holds the variation between groups that a random intercept would hold.
+The SD nodes are in residual-SD units, \eqn{\sqrt{W \phi_t (1 - \lambda_t)
+\omega_{tc} / m}}, and the block multiplies them by \code{sigma}. The columns
+are those the model fits: with unstandardized predictors \eqn{m} contains
+their squared means, and the allocation no longer describes the centred
+variation of the slope. The blocks keep the correlation prior of their
+covariance structure; design correlations and the correlations of the
+random coefficients are not allocated, so the realized R-squared equals
+the total for orthogonal, centred designs and on average otherwise. The
+marginal R-squared \eqn{r \sum_t \phi_t \lambda_t} is the catalog quantity
+\code{<name>\{marginal\}}; the fixed shares and the weights are
+\code{<name>[fixed share: <term>]} and
+\code{<name>[weight: <unit>, <block>]}, and the random units have shares
+like the terms.
+
+The prior distributions of the budget-owned SDs, of the coefficients of a
+term with random children, and of the marginal R-squared are unavailable
+(\code{BayesTools_R2_density_unavailable}); their draws, summaries and
+bridge sampling (also with \code{bridge_context = "marginal"}) are
+available. A split is available only with the exact law, the common
+convention, inherited concentrations and without gates, a spike-and-slab
+total or dilution; structured covariance blocks (\code{cs()},
+\code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}), a known
+between-group covariance, a homogeneous-SD block whose SD spans several
+units, a random slope of a term with its own prior, SD priors, SD sources
+and variance allocations of owned blocks, the \code{"centered"}
+parameterization, and the \code{"mean_centered"} parameterization with a
+fixed share fixed at one are refused with
+\code{BayesTools_R2_random_unavailable}; a child whose columns have no
+second moment with \code{BayesTools_R2_invalid}.
+}
+
 \section{Conditions}{
 
 Invalid budgets and bindings stop with \code{BayesTools_R2_invalid};
@@ -322,7 +392,10 @@ conditional gate probability that the sampler cannot represent with
 undetermined (an alias at a small exponent, an unresolved direction, a
 loading on nearly collinear terms present in every model, or an exponent
 that amplifies working-precision error) with
-\code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
+\code{BayesTools_R2_dilution_ambiguous_rank}; the refusals of a
+random-effect split (see the section on random effects) with
+\code{BayesTools_R2_random_unavailable}, which also inherits
+\code{BayesTools_R2_unavailable}. All inherit
 \code{BayesTools_R2_condition}. A constant name that a coefficient of
 another formula or the model's \code{prior_list} uses stops
 \code{JAGS_fit()} with its error for clashing node names. Linear
@@ -404,9 +477,24 @@ fit <- JAGS_fit(
 )
 runjags_inference_table(fit)   # inclusion of the budget and of each term
 runjags_estimates_table(fit, conditional = TRUE)
+
+# a budget that also owns the random effects: the fixed and random parts of
+# x share its allocation, and the random intercept is a unit of its own
+data$g <- factor(rep(1:6, 10))
+fit <- JAGS_fit(
+  model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+  data = list(y = data$y, N = nrow(data)),
+  prior_list = list(sigma = prior("invgamma", list(1, 1))),
+  formula_list = list(mu = ~ x + f + (1 + x | g)), formula_data_list = list(mu = data),
+  formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 10)),
+                                      R2 = prior_R2(random = R2_random()))),
+  formula_random_prior_list = list(mu = prior_random()),
+  formula_scale_list = list(mu = list(x = TRUE))
+)
+runjags_estimates_table(fit)   # R2{marginal}, R2[fixed share: x], sd(x), ...
 }
 
 }
 \seealso{
-\code{\link[=R2_model]{R2_model()}}, \code{\link[=R2_dirichlet]{R2_dirichlet()}}, \code{\link[=JAGS_formula]{JAGS_formula()}}, \code{\link[=prior_factor]{prior_factor()}}
+\code{\link[=R2_model]{R2_model()}}, \code{\link[=R2_dirichlet]{R2_dirichlet()}}, \code{\link[=R2_random]{R2_random()}}, \code{\link[=JAGS_formula]{JAGS_formula()}}, \code{\link[=prior_factor]{prior_factor()}}
 }

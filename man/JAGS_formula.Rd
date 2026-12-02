@@ -333,6 +333,14 @@ The defaults are only applied to terms that are not already in the prior list.
 
 Formula random effects require \code{prior_random}. Random-effect SD priors in
 \code{prior_list} using \code{"term|group"} names are no longer supported.
+An R-squared budget declared with \code{prior_R2(random = R2_random())} owns
+the random-effect SDs of the formula: each SD is a deterministic node of the
+budget in residual-SD units (see \code{\link[=prior_R2]{prior_R2()}}), the blocks keep their
+covariance structure and correlation prior from \code{prior_random}, and an
+SD prior, an SD source, a variance allocation, or the \code{"centered"}
+parameterization of such a block is refused (\code{"auto"} is
+noncentered). A budget without \code{random} is unavailable in a formula
+with random effects.
 A \code{"multiply_by"} attribute \code{m} on a random-effect SD prior
 multiplies the effective SD of the columns whose SD it owns,
 \code{<block>_xRE_STDx[j] = m * sd}, which scales the latent effects,
