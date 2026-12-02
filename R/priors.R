@@ -298,6 +298,15 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 #' contrast selected here; it requests one coefficient per level only when
 #' `contrast = "independent"`.
 #'
+#' A formula factor term also accepts a plain point prior at zero
+#' (\code{prior("spike", list(0))}) or \code{prior_none()}, which fixes every
+#' coefficient of the term at zero in any coding. It declares no contrast: the
+#' term is coded by the contrast its factors take from their other terms
+#' (treatment when none declares one), and it compiles as the zero spike
+#' \code{prior_factor("spike", list(0), contrast = )} of that contrast (see
+#' [JAGS_formula()]). A plain point prior at another value is refused, because
+#' its meaning depends on the coding.
+#'
 #' A formula interaction of two or more factors in which a factor is coded by a
 #' mean-difference or orthonormal contrast accepts only priors that do not depend
 #' on the basis of that contrast: mean-difference and orthonormal priors, and

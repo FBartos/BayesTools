@@ -647,6 +647,28 @@ for a main effect, when its prior is exactly the structural zero) signals one
 for zero point priors; internal recompilation for an existing fit muffles it
 (`.bt_without_formula_notice()`).
 
+A plain point prior at exactly zero or `prior_none()` on a fixed-effect
+factor term (`.bt_formula_is_plain_zero_prior()`) fixes every coefficient of
+the term at zero in any coding, so it declares no contrast and takes no part
+in the agreement; a factor whose terms all have such priors is treatment
+coded, also when its data carry other contrasts. After the agreement,
+`.bt_formula_zero_factor_priors()` replaces it by the zero spike of
+`prior_factor()` (`.bt_formula_zero_factor_prior()`, keeping its model weight
+and metadata attributes) in the contrast that spike would declare without
+changing the agreement: the resolved contrast of the term's factors without a
+declaration of their own (a direct prior; with declared coding, also a term
+in which the factor is the only factor), or of all its factors when each has
+one, choosing orthonormal, then mean-difference, then treatment where they
+differ. The compiled formula is then identical to one with that spike. No
+spike has an ordered contrast: such a term is refused
+(`BayesTools_ordered_unavailable`, naming `prior_ordered(prior("spike",
+list(0)))` with the contrast). An excluded term of an R-squared budget keeps
+the budget's contrast, which the budget declares for its terms
+(`.bt_R2_exclusion_prior()`, the same builder). A plain point at another
+value stays refused with the released message and a sentence naming the
+accepted points; mixtures and spike-and-slab priors of plain components stay
+refused.
+
 Logical predictors keep their 0.5.0 outcomes in both modes: a formula whose R
 codes with the intercept added (and, in R mode, of the written formula) code
 an unstandardized logical by indicators is refused, as

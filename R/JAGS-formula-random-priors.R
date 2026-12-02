@@ -44,7 +44,10 @@
 
     if(factor_name %in% names(prior_list)){
       prior_contrast <- .factor_object_contrast_name(prior_list[[factor_name]])
-      if(is.null(prior_contrast) && isTRUE(validate_direct_factor_prior)){
+      # a fixed-effect point prior at zero declares no contrast
+      # (.bt_formula_zero_factor_priors())
+      if(is.null(prior_contrast) && isTRUE(validate_direct_factor_prior) &&
+         !.bt_formula_is_plain_zero_prior(prior_list[[factor_name]])){
         stop(paste0("Unsupported prior distribution defined for '", factor_name, "' factor variable. See '?prior_factor' for details."), call. = FALSE)
       }
       direct_contrast <- c(direct_contrast, prior_contrast)
@@ -145,9 +148,15 @@
         reason = "single_level_factor", predictor = factor_name
       )
     }
+    # fixed-effect terms whose priors are all points at zero declare nothing:
+    # the factor takes treatment contrasts, not contrasts its data carry
+    all_terms <- .bt_factor_contrast_terms(factor_name, FALSE, model_terms, model_terms_type,
+                                           factor_predictors)
+    zero_terms_only <- isTRUE(validate_direct_factor_prior) && length(all_terms) > 0L &&
+      all(vapply(all_terms, function(term) .bt_formula_is_plain_zero_prior(prior_list[[term]]), logical(1)))
     if(!is.null(contrast_name)){
       stats::contrasts(data[[factor_name]]) <- contrast_name
-    }else if(is.null(attr(data[[factor_name]], "contrasts"))){
+    }else if(is.null(attr(data[[factor_name]], "contrasts")) || zero_terms_only){
       stats::contrasts(data[[factor_name]]) <- "contr.treatment"
     }
   }

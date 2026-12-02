@@ -1538,3 +1538,157 @@ test_that("regularized, ordered, and R-squared priors on declared omitted terms"
   expect_identical(declared$prior_list$mu_g$d, 2L)
   expect_identical(unname(unlist(declared$prior_list$mu_B$parameters)), c(4, 5))
 })
+
+# JAGS_formula() with the notices it signalled (field 'notices').
+.tc_compile_notices <- function(formula, prior_list, data = .tc_data()){
+
+  notices <- list()
+  compiled <- withCallingHandlers(
+    JAGS_formula(formula, "mu", data, prior_list),
+    BayesTools_formula_reference_zero = function(condition){
+      notices[[length(notices) + 1L]] <<- condition
+      invokeRestart("muffleMessage")
+    }
+  )
+  list(compiled = compiled, notices = notices)
+}
+
+test_that("a point prior at zero on a factor term is the prior_factor() zero spike in the term's coding", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  zeros <- list(spike = prior("spike", list(0)), point = prior("point", list(0)), none = prior_none())
+  # each case: the formula, its zero term, the priors of the other terms for
+  # the contrast of the factor's other terms, and the contrast of the
+  # equivalent spike: that of the factors without a declaration of their own
+  # (treatment when nothing declares one; 'h' in `~ g + g:h`), else the
+  # centered contrast of a term whose factors differ
+  cases <- list(
+    main_alone   = list(~ g + x, "g", function(contrast) list(x = normal), function(contrast) "treatment"),
+    main         = list(~ g + x + g:x, "g", function(contrast) list(x = normal, "g:x" = .tc_prior(contrast)),
+                        function(contrast) contrast),
+    slope        = list(~ g + x + g:x, "g:x", function(contrast) list(x = normal, g = .tc_prior(contrast)),
+                        function(contrast) contrast),
+    slope_only   = list(~ g + g:x, "g:x", function(contrast) list(g = .tc_prior(contrast)),
+                        function(contrast) contrast),
+    slope_alone  = list(~ g:x, "g:x", function(contrast) list(), function(contrast) "treatment"),
+    interaction  = list(~ g + h + g:h, "g:h", function(contrast) list(g = .tc_prior(contrast), h = .tc_prior(contrast)),
+                        function(contrast) contrast),
+    partial      = list(~ g + g:h, "g:h", function(contrast) list(g = .tc_prior(contrast)),
+                        function(contrast) "treatment"),
+    mixed        = list(~ g + h + g:h, "g:h", function(contrast) list(g = .tc_prior("treatment"), h = .tc_prior(contrast)),
+                        function(contrast) if(contrast == "independent") "treatment" else contrast)
+  )
+
+  problems <- expectation_problems(for(coding in c("declared", "R")){
+    for(case_name in names(cases)){
+      case <- cases[[case_name]]
+      formula <- if(coding == "R") R_coded(case[[1L]]) else case[[1L]]
+      for(contrast in .tc_contrasts){
+        expected <- case[[4L]](contrast)
+        priors <- c(list(intercept = normal), case[[3L]](contrast))
+        reference <- .tc_compile_notices(formula, c(priors, stats::setNames(
+          list(prior_factor("spike", list(0), contrast = expected)), case[[2L]])), data)
+        for(spelling in names(zeros)){
+          info <- paste(coding, case_name, contrast, spelling)
+          plain <- .tc_compile_notices(formula, c(priors, stats::setNames(list(zeros[[spelling]]), case[[2L]])), data)
+          # design columns, prior metadata, and syntax: the whole compiled formula
+          expect_identical(plain$compiled, reference$compiled, info = info)
+          expect_identical(plain$notices, reference$notices, info = info)
+          notice_terms <- unlist(lapply(plain$notices, `[[`, "terms"))
+          expect_false(case[[2L]] %in% notice_terms, info = info)
+          zero_prior <- plain$compiled$prior_list[[paste0("mu_", gsub(":", "__xXx__", case[[2L]], fixed = TRUE))]]
+          expect_true(inherits(zero_prior, paste0("prior.", expected)) && is.prior.point(zero_prior), info = info)
+        }
+      }
+    }
+  })
+  expect_identical(problems, character())
+
+  # the other terms keep their contrast: the zero main effect of a factor
+  # whose slope is mean-difference coded leaves the slope's columns
+  slope <- .tc_compile(~ g + x + g:x, list(intercept = normal, x = normal, g = prior_none(),
+                                          "g:x" = .tc_prior("meandif")), data)
+  expect_equal(.tc_values(.tc_term(slope$formula_design, "g:x")),
+               .tc_term_columns(data, c("g", "x"), c(g = "meandif")), tolerance = 0)
+  expect_identical(attr(slope$prior_list$mu_g, "factor_contrasts"), c(g = "contr.meandif"))
+
+  # data that carry another contrast: nothing declares one, so treatment
+  carried <- data
+  stats::contrasts(carried$g) <- "contr.sum"
+  zero_only <- .tc_compile(~ g + x, list(intercept = normal, x = normal, g = prior_none()), carried)
+  expect_identical(zero_only, .tc_compile(~ g + x, list(intercept = normal, x = normal,
+    g = prior_factor("spike", list(0), contrast = "treatment")), carried))
+})
+
+test_that("a zero factor point keeps its model weight; other scalar priors on factor terms stay refused", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  base <- list(intercept = normal, x = normal)
+
+  # the model weight of prior_none() (as on continuous terms)
+  weighted <- .tc_compile(~ g + x, c(base, list(g = prior_none(prior_weights = 2))), data)
+  expect_identical(weighted, .tc_compile(~ g + x, c(base, list(
+    g = prior_factor("spike", list(0), contrast = "treatment", prior_weights = 2))), data))
+  expect_identical(BayesTools:::.prior_model_weight(weighted$prior_list$mu_g), 2)
+  # next to a factor prior in a model-averaged (mixture) prior, as before
+  slab <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  expect_identical(
+    .tc_compile(~ g + x, c(base, list(g = prior_mixture(list(prior_none(prior_weights = 2), slab)))), data),
+    .tc_compile(~ g + x, c(base, list(g = prior_mixture(list(
+      prior_factor("spike", list(0), contrast = "treatment", prior_weights = 2), slab)))), data)
+  )
+
+  released <- "Unsupported prior distribution defined for 'g:x' factor variable. See '?prior_factor' for details."
+  expect_error(
+    .tc_compile(~ g + x + g:x, c(base, list(g = .tc_prior("meandif"), "g:x" = prior("spike", list(1)))), data),
+    paste0(released, " A point prior on a factor term is accepted at zero (or as prior_none()), ",
+      "which fixes every coefficient of the term at zero in any coding, or as a ",
+      "prior_factor() point prior, whose value is defined in its contrast."),
+    fixed = TRUE
+  )
+  # other scalar priors, also mixtures of scalar priors, keep the released refusal
+  scalar_priors <- list(
+    normal = normal,
+    spike_and_slab = prior_spike_and_slab(normal),
+    zero_mixture = prior_mixture(list(prior("spike", list(0)), prior_none()), is_null = c(TRUE, FALSE))
+  )
+  for(name in names(scalar_priors)){
+    refusal <- expect_error(.tc_compile(~ g + x + g:x, c(base, list(g = .tc_prior("meandif"),
+      "g:x" = scalar_priors[[name]])), data))
+    expect_identical(conditionMessage(refusal), released, info = name)
+  }
+
+  # no prior_factor() point has an ordered coding
+  ordered <- prior_ordered(prior("normal", list(0, 1), list(0, Inf)))
+  refusal <- expect_error(.tc_compile(~ g + x + g:x, c(base, list(g = ordered, "g:x" = prior_none())), data),
+    class = "BayesTools_ordered_unavailable")
+  expect_identical(conditionMessage(refusal), paste0(
+    "A point prior at zero on the factor term 'g:x' is unavailable: its factor 'g' has the ordered ",
+    "contrast of its other terms, which no prior_factor() point prior expresses. Use ",
+    "prior_ordered(prior(\"spike\", list(0)), contrast = \"cumulative\") for the term instead."
+  ))
+  remedy <- .tc_compile(~ g + x + g:x, c(base, list(g = ordered,
+    "g:x" = prior_ordered(prior("spike", list(0)), contrast = "cumulative"))), data)
+  expect_true(is.prior.ordered(remedy$prior_list$mu_g__xXx__x))
+})
+
+test_that("summaries and labels of a zero factor point match its prior_factor() spike", {
+
+  data <- .tc_data()
+  normal <- prior("normal", list(0, 1))
+  priors <- list(intercept = normal, x = normal, "g:x" = .tc_prior("meandif"))
+  plain <- .tc_prior_fit(.tc_compile(~ g + x + g:x, c(priors, list(g = prior_none())), data), 200L)$fit
+  spike <- .tc_prior_fit(.tc_compile(~ g + x + g:x, c(priors,
+    list(g = prior_factor("spike", list(0), contrast = "meandif"))), data), 200L)$fit
+  for(transform_factors in c(FALSE, TRUE)){
+    for(remove_spike_0 in c(FALSE, TRUE)){
+      expect_identical(
+        runjags_estimates_table(plain, transform_factors = transform_factors, remove_spike_0 = remove_spike_0),
+        runjags_estimates_table(spike, transform_factors = transform_factors, remove_spike_0 = remove_spike_0)
+      )
+    }
+  }
+  expect_identical(parameter_catalog(plain), parameter_catalog(spike))
+})

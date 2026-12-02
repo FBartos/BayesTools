@@ -69,7 +69,19 @@ default.}
 }
 These default priors allow for more concise specification when many predictors
 share the same prior distribution. For continuous formula terms,
-\code{prior_none()} is canonicalized to a point prior at zero.
+\code{prior_none()} is canonicalized to a point prior at zero. On a factor
+term, a point prior at zero or \code{prior_none()} fixes every coefficient
+at zero and declares no contrast: the term takes the contrast its factors
+have from their other terms (treatment when none declares one) and compiles
+as \code{prior_factor("spike", list(0), contrast = )} in the contrast of
+the factors without a declaration of their own (or, when all have one, in
+their contrast; the orthonormal, else mean-difference, else treatment
+contrast when they differ), keeping its \code{prior_weights}. No such spike
+has an ordered contrast, so a term whose factor takes an ordered contrast
+from its other terms is refused with class
+\code{BayesTools_ordered_unavailable}; give it
+\code{prior_ordered(prior("spike", list(0)))}. A plain point prior at
+another value is refused on a factor term.
 The prior of a formula term can carry a \code{"multiply_by"} attribute (a
 number or the name of another parameter) that multiplies the term's
 contribution to the linear predictor; the intercept prior cannot be scaled

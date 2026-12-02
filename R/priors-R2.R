@@ -93,8 +93,8 @@
 #' variance, not their partial R-squared). Every term of a budget must not
 #' have its own prior in the list, except a point prior at zero
 #' (\code{prior("spike", list(0))} or \code{prior_none()}), which excludes it
-#' from the model and from the budget. Terms that no budget names keep their
-#' own priors.
+#' from the model and from the budget; an excluded factor term keeps the
+#' budget's contrast. Terms that no budget names keep their own priors.
 #'
 #' \code{total} and \code{allocation} describe the full candidate model. In a
 #' model \eqn{M} with retained allocation units \eqn{u} (the terms for
@@ -1112,14 +1112,16 @@ is.R2_budget <- function(x){
     length(location) >= 1L && all(location == 0)
 }
 
-# An excluded factor term keeps a zero spike coded by the budget's contrast
-# (a scalar spike or prior_none() is not a factor prior).
+# An excluded factor term of a budget is coded by the budget's contrast: a
+# plain point prior at zero or prior_none() on it becomes the zero spike of
+# prior_factor() in that contrast, as on any factor term in the contrast it
+# has (.bt_formula_zero_factor_prior()).
 .bt_R2_exclusion_prior <- function(prior, budget, term, type){
 
-  if(!identical(type, "factor") || is.prior.factor(prior)){
+  if(!identical(type, "factor") || !.bt_formula_is_plain_zero_prior(prior)){
     return(prior)
   }
-  prior_factor("spike", list(0), contrast = budget$contrast, prior_weights = .prior_model_weight(prior))
+  .bt_formula_zero_factor_prior(prior, budget$contrast)
 }
 
 # Assigns the formula terms to the budgets. Retained budget terms get an
