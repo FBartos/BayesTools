@@ -2488,18 +2488,25 @@
 # multiplier's support, evaluated by the conditional-normal quadrature (split
 # at the multiplier's bounds and quantiles, at its zero, and at the images
 # s = m^-1((x - c) / (w q)) of L's quantiles and finite bounds q); the offset
-# is classified from the declared behaviors of L and m(s) at zero.
+# is classified from the declared behaviors of L and m(s) at zero. The SDs of
+# nested allocations with two shares (after exact reductions) take the law of
+# U = log(S_1 S_2) as the multiplier (.prior_beta_product_law(),
+# R/prior-density-beta-product.R) with m(u) = sqrt(k exp(u)), the 'sqrt_exp'
+# map with scale k: the integral runs over u on (-Inf, 0), where the density
+# of the product, singular at P = 0 for small shapes, decays exponentially.
 .prior_scale_product_spec <- function(offset, scale, factor, multiplier, sources,
                                       map = NULL){
 
-  if(!is.null(map)){
+  product <- .prior_beta_product_is(multiplier)
+  if(!is.null(map) || product){
     beta_share <- identical(multiplier$distribution, "beta") &&
       isTRUE(multiplier$truncation$lower == 0) &&
       isTRUE(multiplier$truncation$upper == 1)
-    if(!identical(map$type, "sqrt") || !is.numeric(map$scale) ||
-       length(map$scale) != 1L || !is.finite(map$scale) || map$scale <= 0 ||
-       !beta_share){
-      stop("Scale-product multiplier maps are square roots of scaled Beta shares.",
+    valid_scale <- is.numeric(map$scale) && length(map$scale) == 1L &&
+      is.finite(map$scale) && map$scale > 0
+    if(!valid_scale || !((identical(map$type, "sqrt") && beta_share) ||
+                         (identical(map$type, "sqrt_exp") && product))){
+      stop("Scale-product multiplier maps are square roots of scaled Beta shares or of products of two.",
            call. = FALSE)
     }
   }
@@ -2508,7 +2515,8 @@
     scale      = scale,
     factor     = factor,
     multiplier = multiplier,
-    bounds     = unlist(multiplier$truncation[c("lower", "upper")], use.names = FALSE),
+    bounds     = if(product) c(-Inf, 0) else
+      unlist(multiplier$truncation[c("lower", "upper")], use.names = FALSE),
     sources    = sources,
     map        = map
   )
@@ -2521,6 +2529,9 @@
   if(is.null(spec$map)){
     return(s)
   }
+  if(identical(spec$map$type, "sqrt_exp")){
+    return(exp((log(spec$map$scale) + s) / 2))
+  }
   sqrt(spec$map$scale * s)
 }
 
@@ -2528,6 +2539,11 @@
 
   if(is.null(spec$map)){
     return(v)
+  }
+  if(identical(spec$map$type, "sqrt_exp")){
+    out <- 2 * log(v) - log(spec$map$scale)
+    out[!is.finite(v) | v <= 0] <- NA_real_
+    return(out)
   }
   out <- v^2 / spec$map$scale
   out[!is.finite(v) | v < 0] <- NA_real_
@@ -2550,7 +2566,11 @@
     targets    = targets[is.finite(targets) & targets != 0],
     spec       = list(additive_mean = 0, additive_sd = 1, product_mean = 0, product_sd = 0,
                       multiplier = spec$multiplier, bounds = spec$bounds),
-    multiplier = .prior_conditional_normal_breakpoint_setup(spec$multiplier, spec$bounds)
+    multiplier = if(.prior_beta_product_is(spec$multiplier)){
+      .prior_beta_product_breakpoint_setup(spec$multiplier)
+    }else{
+      .prior_conditional_normal_breakpoint_setup(spec$multiplier, spec$bounds)
+    }
   )
 }
 
@@ -2600,6 +2620,9 @@
 # (as .prior_conditional_normal_integrand_parts()).
 .prior_scale_product_integrand_parts <- function(spec){
 
+  if(.prior_beta_product_is(spec$multiplier)){
+    return(.prior_scale_product_law_integrand_parts(spec))
+  }
   factor_lpdf <- .prior_simple_lpdf_evaluator(spec$factor, purpose = "natural_integral")
   multiplier_lpdf <- .prior_simple_lpdf_evaluator(spec$multiplier, purpose = "natural_integral")
   evaluate <- function(shared, distance){
@@ -2644,6 +2667,53 @@
   )
 }
 
+# The integrand parts of a scale product over the law of U = log(S_1 S_2)
+# (the 'sqrt_exp' map m(u) = sqrt(k exp(u))): the shared part holds the log
+# density of U (.prior_beta_product_log_h()) and log m(u), so that the factor's
+# argument d / m(u) and the Jacobian come from logarithms (m(u) underflows for
+# u below about -1490). Nodes whose argument t = |d| / m(u) exceeds 1e100 add
+# nothing: their part of the integral is that of f_L(t) f_M(|d| / t) / t over
+# t > 1e100, with f_M(v) ~ 2 C k^(-a_min) v^(2 a_min - 1) near 0
+# (.prior_beta_product_zero()), at most of the order
+# |d|^(2 a_min - 1) 1e100^(-2 a_min) P(L > 1e100), far below the density at
+# |d| (at least of the order |d|^(min(2 a_min, p) - 1) for a factor with
+# f_L(t) ~ t^(p - 1) at 0), while the log densities of the primitive families
+# lose their range there (a t density with 3 degrees of freedom is -Inf at
+# 1e150). An argument that is not a normal double stops the quadrature, as
+# for a Beta share.
+.prior_scale_product_law_integrand_parts <- function(spec){
+
+  factor_lpdf <- .prior_simple_lpdf_evaluator(spec$factor, purpose = "natural_integral")
+  log_scale <- log(abs(spec$scale))
+  evaluate <- function(shared, distance){
+    distance <- rep_len(distance, length(shared$log_mapped))
+    out <- rep(-Inf, length(distance))
+    active <- shared$log_density > -Inf & distance != 0
+    log_argument <- log(abs(distance)) - shared$log_mapped
+    beyond <- active & log_argument > 100 * log(10)
+    argument <- sign(distance) * exp(log_argument)
+    inside <- active & !beyond
+    if(any(inside & !.prior_density_full_precision(argument))){
+      .prior_numerical_signal("scale-product kernel", "declared", "full precision",
+        which(inside & !.prior_density_full_precision(argument)),
+        "The required primitive factor argument lost representable precision", error = TRUE)
+    }
+    out[inside] <- .prior_quadrature_log_density(spec$factor, argument[inside], factor_lpdf) +
+      shared$log_density[inside] - log_scale - shared$log_mapped[inside]
+    out
+  }
+  list(
+    shared = function(multiplier){
+      list(log_mapped = (log(spec$map$scale) + multiplier) / 2,
+           log_density = .prior_beta_product_log_h(spec$multiplier, multiplier))
+    },
+    value = function(shared, distance){
+      exp(evaluate(shared, distance))
+    },
+    log_value = evaluate
+  )
+}
+
 # Batched plan of the scale-product density at the values 'x' (as
 # .prior_conditional_normal_density_plan()): values outside the support hull
 # have a zero density ('zero'), and its bounds and the offset are classified
@@ -2667,13 +2737,25 @@
   # cancelled by the factor's tail (a heavy-tailed factor leaves s^(a - 1/2))
   batch <- !any(setup$multiplier$singular & (spec$bounds != 0 | !is.null(spec$map))) &&
     !any(.prior_density_singular_bounds(spec$factor) & factor_bounds != 0)
-  if(!batch && (!isTRUE(singular) ||
-                .prior_density_strong_singularity(spec$multiplier, spec$bounds) ||
+  strong_multiplier <- function(){
+    if(.prior_beta_product_is(spec$multiplier)){
+      .prior_beta_product_strong_singularity(spec$multiplier)
+    }else{
+      .prior_density_strong_singularity(spec$multiplier, spec$bounds)
+    }
+  }
+  if(!batch && (!isTRUE(singular) || strong_multiplier() ||
                 .prior_density_strong_singularity(spec$factor, factor_bounds))){
     return(list(batch = FALSE, zero = zero, special = special))
   }
   distance <- (x[!zero & !special] - spec$offset) / spec$scale
   parts <- .prior_scale_product_integrand_parts(spec)
+  breakpoints <- if(batch && .prior_beta_product_is(spec$multiplier)){
+    .prior_scale_product_law_common_breakpoints(spec, distance, setup)
+  }
+  if(is.null(breakpoints)){
+    breakpoints <- .prior_scale_product_breakpoints_values(spec, distance, setup)
+  }
   list(
     batch       = batch,
     zero        = zero,
@@ -2683,8 +2765,46 @@
       value  = function(shared, index) parts$value(shared, distance[index]),
       log_value = function(shared, index) parts$log_value(shared, distance[index])
     ),
-    breakpoints = .prior_scale_product_breakpoints_values(spec, distance, setup)
+    breakpoints = breakpoints
   )
+}
+
+# Common break points of a batched scale-product density over the law of
+# U = log(S_1 S_2): the inner density of every node is a numerical integral
+# itself (.prior_beta_product_log_h()), so all values share one partition of
+# u, whose identical pieces the batched quadrature evaluates once
+# (.prior_density_quadrature_evaluate()): the quantiles of U and a regular
+# grid over the images u = 2 log(d / q) - log(k) of the factor's extreme
+# quantiles q for the extreme distances d, with at most a quarter of the
+# interquartile range of log(L) (in units of u) and at most 1 between points,
+# so that every feature of the factor spans several pieces. NULL (the values'
+# own break points) when the grid would need more than 512 points.
+.prior_scale_product_law_common_breakpoints <- function(spec, distances, setup){
+
+  if(length(distances) == 0L || any(!is.finite(distances) | distances <= 0)){
+    return(NULL)
+  }
+  quantiles <- tryCatch(
+    suppressWarnings(as.numeric(quant(spec$factor, c(1e-6, .25, .75, 1 - 1e-6)))),
+    error = function(e) rep(NA_real_, 4L)
+  )
+  quantiles <- ifelse(quantiles > 0, quantiles, NA_real_)
+  if(anyNA(quantiles)){
+    return(NULL)
+  }
+  log_scale <- log(spec$map$scale)
+  images <- 2 * (log(range(distances)) - log(quantiles[c(4L, 1L)])) - log_scale
+  spacing <- min(1, (log(quantiles[3L]) - log(quantiles[2L])) / 2)
+  lower <- images[1L]
+  upper <- min(images[2L], 0)
+  if(!all(is.finite(c(lower, upper, spacing))) || spacing <= 0 ||
+     (upper - lower) / spacing > 512){
+    return(NULL)
+  }
+  grid <- if(lower < upper) seq(lower, upper, by = spacing) else numeric()
+  points <- sort(unique(c(setup$multiplier$quantiles, grid)))
+  points <- points[is.finite(points) & points < 0]
+  rep(list(c(-Inf, points, 0)), length(distances))
 }
 
 # Closed interval containing the support of the product term w * L * m(s).
@@ -2710,7 +2830,11 @@
     offset              = spec$offset,
     scale               = spec$scale,
     factor              = .prior_density_ordinate_prior_provenance(spec$factor),
-    multiplier          = .prior_density_ordinate_prior_provenance(spec$multiplier),
+    multiplier          = if(.prior_beta_product_is(spec$multiplier)){
+      .prior_beta_product_provenance(spec$multiplier)
+    }else{
+      .prior_density_ordinate_prior_provenance(spec$multiplier)
+    },
     independent_sources = spec$sources
   )
   if(!is.null(spec$map)){
@@ -2726,6 +2850,13 @@
   provenance <- .prior_scale_product_provenance(spec)
   provenance$support <- .prior_scale_product_hull(spec)
   provenance$offset_behavior <- .prior_scale_product_offset_behavior(spec)$behavior
+  if(.prior_beta_product_is(spec$multiplier) && spec$offset == 0){
+    # the power of the density at the offset, which classifies the powers of
+    # the product there (the square of an SD, R/prior-density-ordinate.R)
+    provenance$offset_power <- .prior_beta_product_scale_zero(
+      spec$factor, spec$multiplier, spec$map$scale, spec$scale
+    )
+  }
   provenance
 }
 
@@ -2733,9 +2864,26 @@
 # bound): the share's own classification for the identity map, and for
 # m(s) = sqrt(k s) of a Beta(a, b) share, whose density near zero is
 # 2 v^(2a - 1) / (k^a B(a, b)), zero for a > 1/2, 2 / (sqrt(k) B(1/2, b)) for
-# a = 1/2 and infinite for a < 1/2.
+# a = 1/2 and infinite for a < 1/2. For m(u) = sqrt(k exp(u)) of the law of
+# U = log(S_1 S_2) the density near zero is 2 C k^(-a_min) v^(2 a_min - 1)
+# log(k / v^2)^(m - 1) (.prior_beta_product_zero()): zero for a_min > 1/2,
+# 2 C / sqrt(k) for a_min = 1/2 with m = 1, infinite otherwise.
 .prior_scale_product_multiplier_zero <- function(spec){
 
+  if(.prior_beta_product_is(spec$multiplier)){
+    zero <- .prior_beta_product_zero(spec$multiplier)
+    behavior <- if(zero$exponent > 1 / 2) "zero" else
+      if(zero$exponent < 1 / 2 || zero$multiplicity > 1L) "infinite" else "regular"
+    return(list(
+      behavior    = behavior,
+      log_density = switch(
+        behavior,
+        "zero"     = -Inf,
+        "infinite" = Inf,
+        "regular"  = log(2) + zero$log_coefficient - log(spec$map$scale) / 2
+      )
+    ))
+  }
   if(is.null(spec$map)){
     return(.prior_density_ordinate_primitive(spec$multiplier, 0))
   }
@@ -2758,6 +2906,22 @@
 # (a > 1/2) and the multiplier's own inverse moment for the identity map.
 .prior_scale_product_inverse_moment <- function(spec, n_grid){
 
+  if(.prior_beta_product_is(spec$multiplier)){
+    # E[(k P)^(-1/2)] = prod_i B(a_i - 1/2, b_i) / B(a_i, b_i) / sqrt(k)
+    law <- spec$multiplier
+    if(any(law$alpha - .5 == law$alpha)){
+      return(.prior_inverse_moment_result(NA_real_, reason = "The mapped-Beta shape shift is not representable at supported precision."))
+    }
+    log_betas <- c(lbeta(law$alpha - .5, law$beta), lbeta(law$alpha, law$beta))
+    log_scale_half <- log(spec$map$scale) / 2
+    if(!all(is.finite(c(log_betas, log_scale_half)))){
+      return(.prior_inverse_moment_result(NA_real_, reason = "The mapped-Beta log normalizers are outside supported arithmetic range."))
+    }
+    log_value <- .prior_beta_product_log_inverse_moment(law, .5) - log_scale_half
+    estimate <- 8 * .Machine$double.eps * sum(abs(log_betas)) +
+      8 * .Machine$double.eps * (abs(log_scale_half) + abs(log_value))
+    return(.prior_inverse_moment_result(log_value, error_estimate = estimate))
+  }
   if(is.null(spec$map)){
     return(.prior_density_inverse_moment(spec$multiplier, n_grid))
   }
@@ -2834,7 +2998,8 @@
     .prior_scale_product_breakpoints(spec, distance), n_grid,
     zero_message = "zero ordinate for a structurally positive density",
     kind = "scale_mixture",
-    log_integrand = function(multiplier) parts$log_value(parts$shared(multiplier), distance)
+    log_integrand = function(multiplier) parts$log_value(parts$shared(multiplier), distance),
+    kernel_error = .prior_scale_product_kernel_error(spec)
   ), BayesTools_numerical_condition = function(condition) condition)
   if(inherits(integral, "BayesTools_numerical_condition")){
     provenance$numerical_condition <- integral
@@ -2878,7 +3043,11 @@
   one_sided <- function(bounds) any(bounds == 0)
   two_sided <- function(bounds) bounds[1L] < 0 && bounds[2L] > 0
   factor_bounds <- bounds_of(spec$factor, FALSE)
-  multiplier_bounds <- bounds_of(spec$multiplier, TRUE)
+  multiplier_bounds <- if(.prior_beta_product_is(spec$multiplier)){
+    .prior_scale_product_map(spec, spec$bounds)
+  }else{
+    bounds_of(spec$multiplier, TRUE)
+  }
   if((one_sided(factor_bounds) && two_sided(multiplier_bounds) &&
       behaviors[["factor"]] == "regular" && behaviors[["multiplier"]] == "zero") ||
      (one_sided(multiplier_bounds) && two_sided(factor_bounds) &&
@@ -2980,7 +3149,11 @@
   lower <- intervals[, 1L]
   upper <- intervals[, 2L]
   offset_inside <- as.numeric(any(spec$offset > lower & spec$offset < upper))
-  multiplier_lpdf <- .prior_simple_lpdf_evaluator(spec$multiplier, purpose = "natural_integral")
+  multiplier_lpdf <- if(.prior_beta_product_is(spec$multiplier)){
+    function(u) .prior_beta_product_log_h(spec$multiplier, u)
+  }else{
+    .prior_simple_lpdf_evaluator(spec$multiplier, purpose = "natural_integral")
+  }
   integrand <- function(multiplier){
     mapped <- .prior_scale_product_map(spec, multiplier)
     probability <- numeric(length(multiplier))
@@ -3011,8 +3184,17 @@
     .prior_scale_product_breakpoints(spec, (endpoints - spec$offset) / spec$scale),
     n_grid,
     zero_message = "zero probability for a structurally positive region",
-    kind = "scale_mixture"
+    kind = "scale_mixture",
+    kernel_error = .prior_scale_product_kernel_error(spec)
   )
+}
+
+# Relative error of the multiplier's density that the quadrature of a scale
+# product adds to its error estimate: 0 for a primitive multiplier and the
+# accepted error of the Beta-product kernel for the law of log(S_1 S_2).
+.prior_scale_product_kernel_error <- function(spec){
+
+  if(.prior_beta_product_is(spec$multiplier)) .prior_beta_product_kernel_error() else 0
 }
 
 # Two-term convolutions X = c + w_A A + w_B B of simple continuous scalar
@@ -3520,12 +3702,16 @@
 # 'estimate'). An optional 'exact_piece(lower, upper)' returns a piece
 # evaluated without quadrature (value, abs.error, message, evaluations) or
 # NULL for a QUADPACK piece; in the refinement an exact piece evaluated as 0
-# whose error bound is too large for the total is integrated instead.
+# whose error bound is too large for the total is integrated instead. A
+# positive 'kernel_error' is the relative error of an integrand evaluated by an
+# inner numerical integral (the Beta-product kernel), added to the error of the
+# total as kernel_error * value before the acceptance criterion.
 .prior_conditional_normal_quadrature <- function(integrand, points, n_grid,
                                                  zero_message,
                                                  exact_piece = NULL,
                                                  kind = "conditional_normal_mixture",
-                                                 log_integrand = NULL){
+                                                 log_integrand = NULL,
+                                                 kernel_error = 0){
 
   tolerance <- .prior_linear_density_refinement_tolerance()
   n_pieces <- length(points) - 1L
@@ -3557,6 +3743,9 @@
     )
     if(identical(integral$message, "OK") && isTRUE(integral$value == 0)){
       integral$message <- zero_message
+    }
+    if(kernel_error > 0){
+      integral$abs.error <- integral$abs.error + kernel_error * abs(integral$value)
     }
     integral
   }
@@ -3632,6 +3821,9 @@
   }
   if(!is.null(exact_piece)){
     integration$exact_pieces <- exact
+  }
+  if(kernel_error > 0){
+    integration$kernel_error <- kernel_error
   }
   list(value = integral$value, integration = integration)
 }
@@ -3758,7 +3950,8 @@
   inner <- inner[inside]
   is_peak <- is_peak[inside]
   widths <- widths[inside]
-  if(length(inner) > 0L && !is.prior.regularized_term(spec$multiplier)){
+  if(length(inner) > 0L && !is.prior.regularized_term(spec$multiplier) &&
+     !.prior_beta_product_is(spec$multiplier)){
     density <- suppressWarnings(exp(lpdf(spec$multiplier, inner)))
     inner <- inner[is.finite(density)]
     is_peak <- is_peak[is.finite(density)]
@@ -3906,7 +4099,8 @@
   index <- index[inside]
   is_peak <- is_peak[inside]
   widths <- widths[inside]
-  if(length(point) > 0L && !is.prior.regularized_term(spec$multiplier)){
+  if(length(point) > 0L && !is.prior.regularized_term(spec$multiplier) &&
+     !.prior_beta_product_is(spec$multiplier)){
     density <- suppressWarnings(exp(lpdf(spec$multiplier, point)))
     finite <- is.finite(density)
     point <- point[finite]

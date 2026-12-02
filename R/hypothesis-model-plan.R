@@ -934,7 +934,8 @@ JAGS_formula_coefficient_route <- function(fit, parameter, target,
 
 # Whether BayesTools evaluates the region probabilities of a prior density
 # (prior_density_has_provenance()); a density without that
-# provenance, e.g. the plotting grid of a nested variance allocation, has none.
+# provenance, e.g. the plotting density of a nested variance allocation with
+# three or more shares, has none.
 .hypothesis_model_plan_density_has_provenance <- function(prior_density) {
 
   !is.null(prior_density) && prior_density_has_provenance(prior_density)

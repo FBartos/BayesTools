@@ -630,7 +630,39 @@ a Beta(a, b) share is the continuous part of allocated random-effect SDs
 images s = (d / q)^2 / k of the term's quantiles q, and the mapped share's
 density at zero behaves like v^(2a - 1) (zero for a > 1/2, 2 / (sqrt(k)
 B(1/2, b)) at a = 1/2, infinite below), with E[1 / sqrt(k S)] =
-B(a - 1/2, b) / (sqrt(k) B(a, b)). The route provenance of a scale product
+B(a - 1/2, b) / (sqrt(k) B(a, b)). The product of two independent shares
+of a nested allocation, sqrt(k S_1 S_2) (S_i ~ Beta(a_i, b_i), after the exact
+reduction of Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)), is the same leaf
+over the law of U = log(S_1 S_2) on (-Inf, 0) with the map
+m(u) = sqrt(k e^u) (`R/prior-density-beta-product.R`): the density of U is
+the positive convolution of the two log-Beta densities, evaluated by
+double-exponential rules on pieces split at its features (both factors'
+bulk, the transitions at distance 1 from the ends, the exponential decay
+exp(-(a_2 - a_1) y), end layers and the mode) and accepted when the steps h
+and 2 h agree within 1e-6 in log (the step 2 h is the less accurate, so that
+difference bounds the error), otherwise integrated by `stats::integrate()`
+at 1e-10, and otherwise a numerical condition; never the closed form
+G p^(a_1 - 1) (1 - p)^(b_1 + b_2 - 1) 2F1(a_1 + b_1 - a_2, b_2; b_1 + b_2; 1 - p),
+which cancels near integer a_2 - a_1 (tests only). Its ordinates and region
+probabilities add that 1e-6 to the relative error estimate before the 1e-4
+acceptance. With a_min = min(a_i) of multiplicity m, f_P(p) ~
+C p^(a_min - 1) log(1 / p)^(m - 1) at 0 (C = B(|a_2 - a_1|, b_k) / (B_1 B_2),
+b_k of the share with the larger a; 1 / (B_1 B_2) for m = 2) and
+(1 - p)^(b_1 + b_2 - 1) B(b_1, b_2) / (B_1 B_2) at 1; the mapped multiplier is
+zero at 0 for a_min > 1/2, 2 C / sqrt(k) for a_min = 1/2 with m = 1 and
+infinite otherwise, with E[(k P)^(-1/2)] = prod B(a_i - 1/2, b_i) /
+B(a_i, b_i) / sqrt(k). The power of the density of T m at 0 is recorded:
+x^(r - 1) log(1 / x)^(j - 1) with r = min(d, 2 a_min) for a scale prior with
+f_T(t) ~ t^(d - 1) and j the multiplicity of r (the poles of the Mellin
+transforms add), so the square (the variance) at 0 is zero, finite or
+infinite by r / 2 - 1 and j, with the finite value from c_T E[M^(-d)] or
+c_M E[T^(-r)] (closed form for an untruncated gamma T, `unknown` otherwise).
+Nodes whose factor argument exceeds 1e100 carry nothing (their part is
+bounded by P(T > 1e100)). Batched plotted values of this leaf share one
+partition of u (the quantiles of U and a grid of at most a quarter of the
+interquartile range of log T, at most 512 points), so the density of U is
+evaluated once per node for all values. Products of three or more shares
+keep a plotting density (below). The route provenance of a scale product
 retains natural/log inverse moments, availability/reason and an operand
 floating-resolution diagnostic. This diagnostic is not a rigorous
 special-function bound; unresolved mapped-Beta shifts/log-normalizer differences
@@ -727,8 +759,8 @@ terms other than lognormal ones in a sum (except one log-source term with
 a Gaussian part, above), the products listed above, custom output
 transformations and `bounded_logit`, the unclassified meeting points, and SD
 components and totals (and their variances) of nested variance allocations
-with a term of the scale prior times two or more independent allocation
-shares.
+with a term of the scale prior times three or more independent allocation
+shares after exact reductions.
 
 Formula marginal levels retain the numerical grid of an untransformed sum of
 independent scalar simple continuous priors and numeric points. At least one
@@ -958,9 +990,12 @@ mean-variance and 1 for total-variance allocations; a total with the partial
 active set A: W ~ Beta(a_A, a_- - a_A)), with the gate-configuration
 probabilities. On the original predictor scale, an SD that is a pure
 rescaling c of its fitted SD is c T M, with c folded into M (the point 1
-becomes c, a share sqrt(k W) becomes sqrt(c^2 k W)); the plotting grid of a
-nested chain (below) is built on the fitted scale and mapped once by c
-(x -> c x, density / c, atoms c x; c^2 for a variance). The total of a
+becomes c, a share sqrt(k W) becomes sqrt(c^2 k W), a product of two shares
+sqrt(k_1 k_2 W_1 W_2) becomes sqrt(c^2 k_1 k_2 W_1 W_2)); the plotting grid
+of a chain of three or more shares (below) is built on the fitted scale and
+mapped once by c (x -> c x, density / c, atoms c x; c^2 for a variance). The
+shares of every term are first reduced exactly (Beta(a, b) x Beta(a + b, c)
+is Beta(a, b + c), `.prior_beta_product_reduce()`). The total of a
 nested allocation is T times the multiplier
 chain of its parents (the gates as points, each parent Dirichlet share as a
 Beta share, as for the component SDs) times the own active-set factor of the
@@ -968,12 +1003,15 @@ total of a non-nested allocation (`conditional` conditions on a positive
 total: the parent gates on and the own empty set dropped), so RoBMA's
 `study / esid` total, T times a gate, is exact. T's mixture and
 spike-and-slab components are expanded; each leaf is an atom, the scaled
-scale prior, or the square-root share scale product above, and a variance
-applies the square (`exp_lin`) to every continuous leaf and to the atoms, so
-ordinates, region probabilities and plotted densities are exact and share one
-route. SD components and totals of nested allocations with a term of two or
-more independent shares keep a product of density grids without provenance:
-a plotting density whose ordinates are `unknown` with the reason recorded
+scale prior, the square-root share scale product above, or the scale
+product over the law of the logarithm of two shares (a point leaf t: the
+identity-map scale product of the two Beta priors mapped by
+exp(log t + log(k) / 2) P^(1/2)), and a variance applies the square
+(`exp_lin`) to every continuous leaf and to the atoms, so ordinates, region
+probabilities and plotted densities are exact and share one route. SD
+components and totals of nested allocations with a term of three or more
+independent shares after the reductions keep a plotting density without
+provenance: its ordinates are `unknown` with the reason recorded
 (`provenance_unavailable`), refused for heights and point hypotheses; their
 atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
 the product of per-level multiplier laws (the levels have their own weights
@@ -993,9 +1031,10 @@ shares (equal terms merged in one pass, the expansion bounded before it is
 formed); both limits refuse with the classed
 `BayesTools_formula_measure_unavailable` (cause
 `structural_target_law_unavailable`); terms with at
-most one share use the structural route, a genuine multi-share term the
-plotting grid; on the original predictor scale a pure rescaling c is folded
-into these terms as above (range checks of c^2 and k c^2 included).
+most two shares after the reductions use the structural route, a term of
+three or more shares the plotting density; on the original predictor scale a
+pure rescaling c is folded into these terms as above (range checks of c^2 and
+k c^2 included).
 `conditional` sets each level's own gate on; the gates of the
 other components keep their law. Gate probabilities come from
 `.bt_random_variance_allocation_gate_probabilities()`, the independent

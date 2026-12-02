@@ -3532,6 +3532,94 @@ test_that("a mixture expansion beyond the leaf cap is named by its route reason 
   expect_null(other$provenance$cause)
 })
 
+test_that("allocation products of two shares are exact for point, mixture and spike-and-slab scale priors", {
+
+  # Y = T sqrt(k S_1 S_2) with S_1 ~ Beta(1.5, 2.5) and S_2 ~ Beta(4, 2), whose
+  # product is Beta(1.5, 4.5) exactly (Beta(a, b) x Beta(a + b, c)), and k = 2.
+  # The product routes do not reduce the pair, so the one-share law is an
+  # independent reference: for a point T = t, log f(y) = log Beta(u^2 / k; a, b)
+  # + log(2 u) - log(t k), u = y / t, also where t^2 k leaves the double range
+  # (the logarithms are added). Ordinates are accepted at a relative error
+  # estimate of 1e-4, so they meet the references within 1e-4 on the log scale.
+  k <- 2
+  product <- function(source, weight = 1, square = FALSE){
+    multipliers <- list(.prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k, weight))
+    if(weight < 1) multipliers <- c(list(.prior_allocation_point(0, 1 - weight)), multipliers)
+    .prior_allocation_product_density(source, multipliers, n_grid = 1024, square = square)
+  }
+  log_ordinates <- function(density, y) vapply(y, function(value) prior_density_ordinate(density, value)$log_density, numeric(1))
+  for(location in c(2e-162, 1e200, .7)){
+    density <- product(prior("point", list(location)))
+    u <- sqrt(k) * c(.3, .6, .9)
+    expect_lt(max(abs(log_ordinates(density, u * location) -
+                        (stats::dbeta(u^2 / k, 1.5, 4.5, log = TRUE) + log(2 * u) - log(location) - log(k)))),
+              1e-4, label = location)
+    expect_identical(density$points, data.frame(x = numeric(), p = numeric()))
+  }
+  # a point T and the square: Z = t^2 k P is a scaled Beta(1.5, 4.5)
+  density <- product(prior("point", list(.7)), square = TRUE)
+  z <- .7^2 * k * c(.3, .6, .9)
+  expect_lt(max(abs(log_ordinates(density, z) - (stats::dbeta(c(.3, .6, .9), 1.5, 4.5, log = TRUE) - log(.7^2 * k)))),
+            1e-4)
+  # far below the double range of exp(): the variance of T = 1 times
+  # sqrt(S_1 S_2), S_1 ~ Beta(2, 2), S_2 ~ Beta(4, 100), is Beta(2, 102) at e^-700
+  density <- .prior_allocation_product_density(prior("point", list(1)),
+    list(.prior_allocation_share_product(c(2, 4), c(2, 100), 1, 1)), n_grid = 1024, square = TRUE)
+  expect_lt(abs(prior_density_ordinate(density, exp(-700))$log_density - stats::dbeta(exp(-700), 2, 102, log = TRUE)),
+            1e-4)
+
+  # continuous, mixture and spike-and-slab scale priors with a gate (an atom
+  # at 0 of probability 0.3): the gate and each component weight their leaves
+  # (one share: the reference)
+  one_share <- function(source, y){
+    log_ordinates(.prior_allocation_product_density(source, list(.prior_allocation_share(1.5, 4.5, k, 1)), n_grid = 1024), y)
+  }
+  gamma <- prior("gamma", list(2, 2))
+  halfnormal <- prior("normal", list(0, 1), list(0, Inf))
+  y <- c(1e-6, .2, 1, 4)
+  density <- product(gamma, weight = .7)
+  expect_lt(max(abs(log_ordinates(density, y) - (log(.7) + one_share(gamma, y)))), 1e-4)
+  expect_identical(density$points$x, 0)
+  expect_lt(abs(density$points$p - .3), 1e-15)
+  mixture <- prior_mixture(list(prior("gamma", list(2, 2), prior_weights = 1),
+                                prior("normal", list(0, 1), list(0, Inf), prior_weights = 3)),
+                           components = c("a", "b"))
+  density <- product(mixture)
+  expected <- log(.25 * exp(one_share(gamma, y)) + .75 * exp(one_share(halfnormal, y)))
+  expect_lt(max(abs(log_ordinates(density, y) - expected)), 1e-4)
+  slab <- prior_spike_and_slab(gamma, prior("point", list(.4)))
+  density <- product(slab, weight = .7)
+  expect_lt(max(abs(log_ordinates(density, y) - (log(.4 * .7) + one_share(gamma, y)))), 1e-4)
+  expect_identical(density$points$x, 0)
+  expect_lt(abs(density$points$p - (1 - .4 * .7)), 1e-15)
+  expect_identical(.prior_allocation_product_atoms(slab, list(
+    .prior_allocation_point(0, .3), .prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k, .7))), 0)
+
+  # the original-scale factor c folded into the scale k c^2: the fitted law at
+  # y / c divided by c, on the same quadrature nodes
+  fitted <- .prior_density_route_allocation_product(list(
+    source_prior = gamma, n_grid = 1024L, multipliers = list(.prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k, 1))))
+  for(scale in c(1e-100, 1e-3, 1e3)){
+    original <- .prior_density_route_allocation_product(list(
+      source_prior = gamma, n_grid = 1024L,
+      multipliers = list(.prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k * scale^2, 1))))
+    difference <- vapply(y, function(value){
+      .prior_density_route_ordinate(original, scale * value)$log_density -
+        (.prior_density_route_ordinate(fitted, value)$log_density - log(scale))
+    }, numeric(1))
+    expect_lt(max(abs(difference)), 1e-10, label = scale)
+  }
+
+  # the support hull of the product: [0, t sqrt(k)] for a point, [0, Inf) for
+  # a half-normal
+  hull <- function(source){
+    .prior_allocation_product_hull(list(source_prior = source, multipliers = .prior_allocation_validate_multipliers(
+      list(.prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k, 1)))))
+  }
+  expect_equal(hull(prior("point", list(.7))), c(0, .7 * sqrt(k)), tolerance = 1e-14)
+  expect_identical(hull(halfnormal), c(0, Inf))
+})
+
 test_that("allocation multipliers are validated", {
 
   leaf <- prior("point", list(1))
@@ -3547,6 +3635,11 @@ test_that("allocation multipliers are validated", {
   expect_error(.prior_allocation_product_density(leaf, list(.prior_allocation_point(1, NA_real_))),
                "Allocation multipliers must be point or Beta-share components", fixed = TRUE)
   expect_error(.prior_allocation_product_density(leaf, list()),
+               "Allocation multipliers must be point or Beta-share components", fixed = TRUE)
+  # a product of two shares needs two positive shapes of each kind
+  expect_error(.prior_allocation_product_density(leaf, list(.prior_allocation_share_product(c(1, -1), c(1, 1), 2, 1))),
+               "Allocation multipliers must be point or Beta-share components", fixed = TRUE)
+  expect_error(.prior_allocation_product_density(leaf, list(.prior_allocation_share_product(1, c(1, 1), 2, 1))),
                "Allocation multipliers must be point or Beta-share components", fixed = TRUE)
   # weights are renormalized by their total within the tolerance
   density <- .prior_allocation_product_density(

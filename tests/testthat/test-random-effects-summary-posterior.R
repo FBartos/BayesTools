@@ -1773,7 +1773,7 @@ test_that("allocation prior densities cover partial sets, ungated components and
   .expect_allocation_bins(density, sd_x, edges)
 })
 
-test_that("SD components of nested allocations keep a plotting density refused for point tests", {
+test_that("SD components of nested allocations of two uniform shares have an exact prior", {
 
 
   data <- data.frame(
@@ -1815,14 +1815,19 @@ test_that("SD components of nested allocations keep a plotting density refused f
   nested <- catalog$quantities$canonical_name[grepl("sd(x)", catalog$quantities$canonical_name, fixed = TRUE)]
   expect_length(nested, 1L)
   density <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, nested))
-  expect_null(attr(density, "adaptive_evaluation"))
+  expect_identical(attr(density, "adaptive_evaluation")$kind, "allocation_product")
+  expect_null(attr(density, "provenance_unavailable"))
+  # two uniform shares (Dirichlet(1, 1) margins, total-variance scales): their
+  # product has the density -log(p), so f(y) = int_0^Inf w e^(-w / 2)
+  # f_T(y e^(w / 2)) dw; the ordinate is accepted at a relative error of 1e-4
+  reference <- stats::integrate(function(w) w * exp(-w / 2) * stats::dgamma(.4 * exp(w / 2), 2, 2), 0, Inf,
+                                rel.tol = 1e-12, abs.tol = 0)$value
   ordinate <- prior_density_ordinate(density, .4)
-  expect_identical(ordinate$behavior, "unknown")
-  expect_false(ordinate$exact)
-  expect_match(ordinate$reason, "nested variance allocation", fixed = TRUE)
+  expect_identical(ordinate$behavior, "regular")
+  expect_true(ordinate$exact)
+  expect_lt(abs(ordinate$log_density - log(reference)), 1e-4)
   status <- prior_ordinate_status(density, .4)
-  expect_identical(status$condition, "BayesTools_inexact_ordinate")
-  expect_match(status$reason, "SD component of a nested variance allocation", fixed = TRUE)
+  expect_identical(status$condition, NA_character_)
   # the drug block, one Dirichlet share of the root, stays exact
   drug <- parameter_prior_density(
     fit, parameter_catalog_resolve(catalog, "(mu) drug: sd(intercept)")
@@ -2106,13 +2111,15 @@ test_that("totals of nested allocations include the parent shares and their own 
                           sampled^2, edges^2)
 })
 
-test_that("a nested total with two or more independent shares keeps a plotting density refused for point tests", {
+test_that("a nested total with two independent shares has an exact prior with its atom", {
 
 
   # a split with its own gates under one of two gated components of a
-  # Dirichlet(2, 3) root: T g sqrt(w_1) sqrt(W_A) has two shares when the own
-  # set is partial, which has no one-dimensional route; the numerical product
-  # grid is a plotting density with the reason recorded
+  # Dirichlet(2, 3) root: T g sqrt(w_1) sqrt(W_A) multiplies two shares when the
+  # own set is partial (W_A ~ Beta(2, 3) for {study}, Beta(3, 2) for {paper}),
+  # the parent share w_1 ~ Beta(2, 3) alone for the full set: a mixture of
+  # exact one- and two-share laws (ordinates within 1e-4 relative of direct
+  # integrals, the acceptance of their quadratures)
   fit <- .nested_allocation_prior_fit(
     prior_random(
       total_re = random_variance_allocation(
@@ -2135,13 +2142,32 @@ test_that("a nested total with two or more independent shares keeps a plotting d
   total <- parameter_prior_density(
     fit, parameter_catalog_resolve(catalog, "(mu) split: sd_total")
   )
-  expect_null(attr(total, "adaptive_evaluation"))
-  ordinate <- prior_density_ordinate(total, .4)
-  expect_identical(ordinate$behavior, "unknown")
-  expect_false(ordinate$exact)
-  expect_match(ordinate$reason, "the total of a nested variance allocation", fixed = TRUE)
+  expect_identical(attr(total, "adaptive_evaluation")$kind, "allocation_product")
+  expect_null(attr(total, "provenance_unavailable"))
+  # the direct references: T sqrt(W_1) and T sqrt(W_1 W_A), W_i = sin(t_i)^2
+  weight <- function(t, a, b) 2 * exp((2 * a - 1) * log(sin(t)) + (2 * b - 1) * log(cos(t)) - lbeta(a, b))
+  one_share <- function(y){
+    stats::integrate(function(t){
+      m <- sin(t)
+      weight(t, 2, 3) * stats::dgamma(y / m, 2, 2) / m
+    }, 0, pi / 2, rel.tol = 1e-12, abs.tol = 0)$value
+  }
+  two_shares <- function(y, a, b){
+    stats::integrate(function(t1) vapply(t1, function(t){
+      weight(t, 2, 3) * stats::integrate(function(t2){
+        m <- sin(t) * sin(t2)
+        weight(t2, a, b) * stats::dgamma(y / m, 2, 2) / m
+      }, 0, pi / 2, rel.tol = 1e-11, abs.tol = 0, subdivisions = 1000L)$value
+    }, numeric(1)), 0, pi / 2, rel.tol = 1e-10, abs.tol = 0, subdivisions = 1000L)$value
+  }
+  for(y in c(.02, .4, 1.5)){
+    ordinate <- prior_density_ordinate(total, y)
+    expect_true(ordinate$exact, label = y)
+    reference <- .6 * (.18 * one_share(y) + .12 * two_shares(y, 2, 3) + .42 * two_shares(y, 3, 2))
+    expect_lt(abs(ordinate$log_density - log(reference)), 1e-4, label = y)
+  }
   status <- prior_ordinate_status(total, .4)
-  expect_identical(status$condition, "BayesTools_inexact_ordinate")
+  expect_identical(status$condition, NA_character_)
 
   # the atom: the parent gate off (0.4) or the own set empty (0.28)
   zero <- .4 + .6 * .28
@@ -2149,14 +2175,12 @@ test_that("a nested total with two or more independent shares keeps a plotting d
   variance <- parameter_prior_density(
     fit, parameter_catalog_resolve(catalog, "(mu) split: var_total")
   )
-  expect_match(attr(variance, "provenance_unavailable"),
-               "the total of a nested variance allocation", fixed = TRUE)
+  expect_null(attr(variance, "provenance_unavailable"))
   expect_equal(variance$points$p[variance$points$x == 0], zero, tolerance = 1e-12)
-  expect_false(prior_density_ordinate(variance, .16)$exact)
-  # bin probabilities of the grid (region probabilities are refused for it)
-  # against the generative process: the atom and the bins above 0.05 within 4
-  # binomial standard errors; the grid resolves the steep density next to
-  # zero only to a few percent of the first bin's probability (0.0129)
+  expect_lt(abs(prior_density_ordinate(variance, .16)$log_density -
+                  (prior_density_ordinate(total, .4)$log_density - log(2 * .4))), 1e-12)
+  # region probabilities against the generative process: the atom and every
+  # bin within 4 binomial standard errors
   set.seed(20261003)
   n <- 1e5
   eta_root <- matrix(stats::rgamma(2L * n, shape = rep(c(2, 3), each = n)), ncol = 2L)
@@ -2165,22 +2189,18 @@ test_that("a nested total with two or more independent shares keeps a plotting d
   sampled <- stats::rgamma(n, 2, 2) * stats::rbinom(n, 1, .6) *
     sqrt(eta_root[, 1L] / rowSums(eta_root)) * sqrt(rowSums(own * eta) / rowSums(eta))
   edges <- c(0, .05, .15, .3, .5, .8, 1.2, 2, Inf)
-  grid <- total$density
   bin_probability <- function(lower, upper){
-    density <- stats::approxfun(grid$x, grid$y, yleft = 0, yright = 0)
-    grid$mass * stats::integrate(density, lower, min(upper, max(grid$x)),
-                                 subdivisions = 2000L)$value
+    BayesTools:::.prior_linear_density_region_probability(total, list(
+      intervals = matrix(c(lower, upper), 1L), indicator = function(x) x > lower & x <= upper))
   }
   zero_se <- sqrt(zero * (1 - zero) / n)
   expect_lte(abs(mean(sampled == 0) - zero), 4 * zero_se)
-  for(k in 2:(length(edges) - 1L)){
-    probability <- bin_probability(edges[k], edges[k + 1L])
+  for(k in seq_len(length(edges) - 1L)){
+    probability <- as.numeric(bin_probability(edges[k], edges[k + 1L]))
     se <- sqrt(probability * (1 - probability) / n)
     expect_lte(abs(mean(sampled > edges[k] & sampled <= edges[k + 1L]) - probability),
                4 * se)
   }
-  first <- mean(sampled > 0 & sampled <= edges[2L])
-  expect_equal(bin_probability(edges[1L], edges[2L]), first, tolerance = .1)
 })
 
 test_that("gate-only allocations and inclusion indicators have exact priors and declared atoms", {

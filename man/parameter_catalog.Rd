@@ -356,9 +356,12 @@ of its levels' multipliers. Their densities
 continuous parts as mixtures over the gate configurations of the scale prior
 and of the one-dimensional integrals over the Beta share margins (e.g., the
 total of an ungated allocation that splits the component of a gate-only
-allocation is the scale prior times the gate). SD
-components and totals of nested allocations with two or more allocation
-shares are products of density grids without such provenance, returned for
+allocation is the scale prior times the gate). The SD components and totals
+of nested allocations multiply the scale prior by the shares of their
+levels; products of two shares (after the exact reduction of
+Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)) are exact as well, through
+the density of the logarithm of the product of the two shares. Products of
+three or more shares are densities without such provenance, returned for
 plotting only (heights, region probabilities and point hypotheses are
 unavailable, and their ordinates name the reason); their atoms stay exact.
 The SD of a gate-only
