@@ -1125,3 +1125,28 @@ test_that("the inner integral at the unresolved nodes of the last outer coordina
       numeric(), numeric(), c(0, 1), c(1, .5), 1, 1, 5, 0L, 1L, 1L, 1L),
     Inf)
 })
+
+test_that("the Gauss-Jacobi rule of the Beta shares is exact for shapes whose sum is 2 up to rounding", {
+
+  # an n-node rule integrates the moments E[B^m], m < 2 n, exactly:
+  # E[B^m] = prod_{i < m} (a + i) / (a + b + i). Shapes such as 0.4 and 1.6
+  # have a + b - 2 equal to one rounding unit instead of 0, where the first
+  # recurrence coefficient was the quotient of two rounded differences (a mean
+  # of 0.25 for Beta(0.4, 1.6)).
+  shapes <- list(c(1, 1), c(0.5, 1.5), c(0.1, 1.9), c(0.4, 1.6), c(0.6, 1.4), c(1.1, 0.9), c(1.9, 0.1),
+                 c(0.1, 1.9 + 1e-12), c(0.1, 1.9 - 1e-9), c(2, 3), c(0.3, 0.2), c(1e-3, 2e-3), c(40, 7))
+  for(shape in shapes){
+    a <- shape[[1L]]
+    b <- shape[[2L]]
+    for(n in c(1L, 2L, 5L, 12L)){
+      rm(list = ls(BayesTools:::.prior_ordered_rule_cache), envir = BayesTools:::.prior_ordered_rule_cache)
+      rule <- BayesTools:::.prior_ordered_beta_rule(n, a, b)
+      expect_lt(abs(sum(rule$w) - 1), 1e-13)
+      expect_true(all(rule$u > 0 & rule$u < 1))
+      for(m in seq_len(2L * n - 1L)){
+        exact <- prod((a + seq_len(m) - 1) / (a + b + seq_len(m) - 1))
+        expect_lt(abs(sum(rule$w * rule$u^m) - exact), 1e-11)
+      }
+    }
+  }
+})

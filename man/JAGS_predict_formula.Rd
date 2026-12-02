@@ -29,7 +29,13 @@ formula design of \code{parameter} (\code{\link[=JAGS_formula_draws]{JAGS_formul
 \code{parameter} is used. For \code{formula_target = "marginal"}, random-effect
 terms in \code{formula} must match fitted blocks and select the blocks whose
 marginal covariance or draws are included; without such terms, all fitted
-blocks are included.}
+blocks are included. The random-effect terms of \code{formula} are named by the
+rule of \code{\link[=JAGS_formula]{JAGS_formula()}} applied to \code{formula} alone, so a term written
+without \code{name} takes the name of its grouping factor unless \code{formula} has
+several such terms on it. To predict from one of several automatically named
+blocks, such as \code{g_1} of \code{(1 | g) + (0 + x | g)}, name the term in
+\code{formula} (\code{us(0 + x | g, name = "g_1")}), or omit \code{formula} and select the
+block with \code{blocks = "g_1"}.}
 
 \item{data}{optional prediction data. If \code{NULL}, fitted source data are used.}
 

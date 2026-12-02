@@ -1391,6 +1391,26 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   design by these coordinates and stop for columns that do not identify them
   or that the design does not contain, and for random-effect SDs that the
   random-effect structure of the passed scale does not cover.
+- The scale prior T of an allocation chain (`.bt_allocation_scale_prior()`)
+  is the `sd` prior of an owned source or, for an external scalar
+  `random_sd_source()`, the fit's prior-list entry of that node when `sd`
+  would accept it unchanged (one coordinate, a scalar family, numeric
+  parameters and bounds, nonnegative support; nothing is truncated or
+  repaired), in either case without its `multiply_by` attribute (the chain reads the
+  raw node, and the model applies the attribute to neither). Every
+  allocation-chain law that needs T (component and block SDs and variances,
+  totals and shares of a gated allocation, a nested `sd_common`) reads it
+  there, so such a chain has the laws of its owned twin, its mixture indicator
+  read as `<node>_indicator` when monitored; a row-shaped source, a node
+  without an entry, or a prior `sd` would refuse gives no T. The total or
+  common SD of an ungated root allocation is the node itself and keeps the
+  node's prior-list law, also read without `multiply_by`
+  (`.bt_random_scalar_source_prior()`).
+  The within-block shares of a mean-variance SD component, in which T
+  cancels, read the declared prior unchecked
+  (`.bt_allocation_declared_scale_prior()`): they need only its mixture's
+  event labels and the positivity certification of its inclusion event, which
+  a declared mixture keeps even when it is no accepted T.
 - Catalog quantities declare their exact `support` (from the prior
   provenance of their source coordinates; `NULL` when not derivable, and a
   composite SD's `[0, Inf)` hull is exact only when every scale prior is
@@ -1398,7 +1418,7 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   allocations with inclusion gates or a scale prior with a point component list
   the atoms of their own prior density as `points` of a `"mixed"` support,
   derived from the same measure as the density; where such a chain has no
-  derivable atoms (an external SD source without a BayesTools prior, a
+  derivable atoms (an external SD source without an accepted scale prior, a
   composite SD outside its allocation component), the hull is declared inexact
   instead of an exact atomless interval; the original-scale correlation of a
   scaled block whose chain has gates or point-mass SD components has atoms at
@@ -1559,6 +1579,38 @@ Random-effect compilation and reconstruction are shared infrastructure. Keep
 block names, grouping levels, design columns, correlation structure, scale,
 monitor names, and reconstruction metadata consistent across
 `R/JAGS-formula-random*.R` and `R/random-effects-*.R`.
+
+A block name is public (`prior_random()` overrides, parameter names and
+labels, `blocks =`, `random_effects_compile()`): the `name =` of its term, else
+its grouping label, both through `.bt_random_effect_sanitize_name()` (only
+letters, digits and `_`; `g1:g2` is `g1_g2`, `name = "g.1"` is `g_1`). The
+parser (`.bt_random_effect_automatic_names()`) names several terms without
+`name` on one grouping label as lme4 does, with `_` for lme4's `.`, which no
+block name admits: the first keeps the label's name and the following ones
+are `<name>_1`, `<name>_2`, ... in formula order (after `/` expansion, per
+level; a `random_effects_formula()` component prefixes them as other unnamed
+terms). Those terms alone record `automatic_name` and `name_hint` (the written
+call with `name = "..."`; for a level of a nested term, the `g/h` term as
+written, whose `name` each level takes with the level appended, so the hint
+keeps the nesting order of the groups), so formulas that compiled before keep
+their stored terms; the model equals the one of the blocks named by hand with
+those names. `.bt_validate_random_effect_block_names()` keeps automatic names
+only while nothing addresses a block by name, by
+`.bt_random_prior_addressed_names()`: the `random_block()` overrides and the
+allocation `terms` of `prior_random()`, the `inclusion` names of a root
+allocation without `terms` (which are then block names; its `weights` are
+positional, and `component_names` and `parent` require `terms`), or the names
+of `group_covariance` in `random_effects_formula()`; the shared settings
+address none. Otherwise, and
+when an automatic name collides with another block name, it refuses with the
+released sentence "Random-effect block names must be unique." followed by the
+terms and the names to give, class `BayesTools_random_effect_block_names`
+(`BayesTools_random_effects_error`, `simpleError`), `reason`
+`"named_priors"` or `"name_collision"`, and `blocks`. Duplicated names
+without an automatic name keep the released plain refusal. A prediction
+formula is named by the same rule over its own terms: a later automatically
+named block is predicted from a term named in the formula or, without a
+formula, by `blocks =`.
 
 In estimates tables, `transform_scaled` selects fitted versus original predictor
 units for both fixed coefficients and random-effect SDs, variances, and

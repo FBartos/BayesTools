@@ -22,7 +22,13 @@
 #' `parameter` is used. For `formula_target = "marginal"`, random-effect
 #' terms in `formula` must match fitted blocks and select the blocks whose
 #' marginal covariance or draws are included; without such terms, all fitted
-#' blocks are included.
+#' blocks are included. The random-effect terms of `formula` are named by the
+#' rule of [JAGS_formula()] applied to `formula` alone, so a term written
+#' without `name` takes the name of its grouping factor unless `formula` has
+#' several such terms on it. To predict from one of several automatically named
+#' blocks, such as `g_1` of `(1 | g) + (0 + x | g)`, name the term in
+#' `formula` (`us(0 + x | g, name = "g_1")`), or omit `formula` and select the
+#' block with `blocks = "g_1"`.
 #' @param data optional prediction data. If `NULL`, fitted source data are used.
 #' @param fitted_rows optional integer vector mapping supplied prediction rows
 #' to fitted observation indices. It is required for selected
