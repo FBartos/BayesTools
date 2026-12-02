@@ -582,6 +582,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   .JAGS_formula_check_prior_list(prior_list)
   .bt_check_prior_random(prior_random, allow_NULL = TRUE)
   .bt_check_random_effects_compile(random_effects_compile, allow_NULL = TRUE)
+  .JAGS_check_init_range_inputs(prior_list, prior_random, parameter)
   # formula_scale can be TRUE/FALSE (apply to all continuous predictors) or a named list
   if(!is.null(formula_scale) && !is.logical(formula_scale) && !is.list(formula_scale)){
     stop("'formula_scale' must be NULL, TRUE, FALSE, or a named list.", call. = FALSE)

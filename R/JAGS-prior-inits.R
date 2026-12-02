@@ -27,6 +27,38 @@
 #' only \code{.RNG.name} and \code{.RNG.seed}, so that fits of models whose
 #' priors are specified only in the model syntax remain reproducible.
 #'
+#' @details A prior can declare the region its initial values are drawn from
+#' with the attribute \code{init_range}: \code{attr(prior, "init_range") <-
+#' c(lower, upper)}, two non-missing numbers with \code{lower <= upper}, either
+#' of them infinite (no restriction on that side), on the scale of the
+#' parameter of the prior (a \code{multiply_by} attribute does not enter). The
+#' initial value of each chain is then a draw from the prior restricted to the
+#' range (a uniform between the prior probabilities of the two bounds, mapped
+#' through the prior's quantile function), so that chains start at different
+#' values; equal bounds fix the start at that value. The prior, the model and
+#' its posterior are unchanged. The attribute applies to continuous scalar
+#' priors, truncated ones included: an entry of \code{prior_list}, a
+#' continuous formula coefficient, a random-effect SD, and the components of
+#' a spike-and-slab prior (the slab and the inclusion prior) or a mixture prior.
+#' A malformed declaration, a range that does not meet the prior's support or
+#' whose prior probability is zero or cannot be represented in double
+#' precision, and the attribute on any other prior (point, discrete, vector,
+#' factor, ordered, R-squared, regularized, publication-bias, correlation and
+#' expression priors, allocation weights, a spike-and-slab or mixture prior
+#' itself, and the random-effect specifications of a formula) stop with an
+#' error of class \code{BayesTools_init_range_invalid}, which inherits
+#' \code{BayesTools_prior_input}, with the fields \code{parameter},
+#' \code{component}, \code{reason} (\code{"malformed"}, \code{"support"},
+#' \code{"probability"} or \code{"scope"}) and \code{init_range}. Without
+#' the attribute, the initial values and the random numbers drawn for them
+#' are unchanged.
+#'
+#' @examples
+#' # start the residual SD between 0.9 and 1.1 outcome SDs (here 2.1)
+#' sigma <- prior("invgamma", list(shape = 0.01, scale = 0.01 * 2.1))
+#' attr(sigma, "init_range") <- c(0.9, 1.1) * 2.1
+#' JAGS_get_inits(list(sigma = sigma), chains = 2, seed = 1)
+#'
 #' @export
 JAGS_get_inits            <- function(prior_list, chains, seed){
 
@@ -55,6 +87,7 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
       stop("'prior_list' must be a list of priors.")
     .check_prior_list_unique_names(prior_list)
     .bt_validate_ordered_shared_allocations(prior_list)
+    .JAGS_check_init_ranges(prior_list)
   }
 
   invisible(TRUE)
@@ -275,8 +308,11 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
   }else{
     init <- list()
 
-    init[[parameter_name]] <- .prior_numerical_finite(rng(prior, 1), prior$distribution,
-                                                   operation = "initialization")
+    init[[parameter_name]] <- if(is.null(attr(prior, "init_range", exact = TRUE))){
+      .prior_numerical_finite(rng(prior, 1), prior$distribution, operation = "initialization")
+    }else{
+      .JAGS_init_range_draw(prior, parameter_name)
+    }
     if(prior$distribution %in% c("moment", "invmoment")){
       value <- init[[parameter_name]]
       log_density <- tryCatch(.prior_simple_lpdf_evaluator(prior)(value),
@@ -596,7 +632,11 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
 
   inclusion <- .get_spike_and_slab_inclusion(prior)
   if(!is.prior.point(inclusion) && !.is_prior_expression(inclusion)){
-    init[[paste0(parameter_name, "_inclusion")]] <- rng(inclusion, 1)
+    init[[paste0(parameter_name, "_inclusion")]] <- if(is.null(attr(inclusion, "init_range", exact = TRUE))){
+      rng(inclusion, 1)
+    }else{
+      .JAGS_init_range_draw(inclusion, paste0(parameter_name, "_inclusion"))
+    }
   }
 
 

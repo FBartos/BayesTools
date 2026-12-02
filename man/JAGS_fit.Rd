@@ -617,6 +617,16 @@ counts are draws at the fit's thinning, as are \code{fit$sample} and
 Compiles JAGS model syntax, data, formulas and priors into
 a model and samples it using \pkg{rjags}.
 }
+\details{
+Each chain starts from initial values drawn from the priors (see
+\code{\link[=JAGS_get_inits]{JAGS_get_inits()}}). A continuous scalar prior, such as a formula
+coefficient or a random-effect SD, can declare the region of its initial
+values with \code{attr(prior, "init_range") <- c(lower, upper)}: each chain
+then starts at a draw from the prior restricted to the range, or at the
+value of equal bounds, and the model and its posterior are unchanged.
+Restarts after a failed initialization draw from the same ranges, and
+\code{JAGS_extend()} continues from the stored states.
+}
 \examples{
 \dontrun{
 # simulate data
@@ -629,6 +639,8 @@ data$x
 
 # define priors
 priors_list <- list(mu = prior("normal", list(0, 1)))
+# start every chain with 'mu' between -1 and 1 (the prior is unchanged)
+attr(priors_list$mu, "init_range") <- c(-1, 1)
 
 # define likelihood for the data
 model_syntax <-

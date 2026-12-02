@@ -288,6 +288,32 @@ emitted as the uniform on the intersection of its range and truncation, without
 `T()`. `phack_backend_constants()` refuses cut points whose null moments double
 precision cannot resolve (an a priori relative rounding error above 1e-4).
 
+Initial values are draws of the priors; their defaults do not change.
+`attr(prior, "init_range") <- c(lower, upper)` declares the region the initial
+value of a continuous scalar prior is drawn from, on the scale of its own node
+(`multiply_by` does not enter): an entry of a prior list, a continuous formula
+coefficient, a random-effect SD (all initialized through `.JAGS_init.simple()`),
+and the slab, inclusion prior or component of a spike-and-slab or mixture prior.
+`.JAGS_init_range_draw()` (`R/JAGS-prior-inits-range.R`) intersects the range
+with the truncation and maps one uniform through the quantile function between
+the prior probabilities of the two bounds, in log space from the better tail as
+truncated priors do; equal bounds fix the start and draw no random number, and a
+quantile that rounds outside the range is set to the nearer bound. Declarations
+are checked when initial values are drawn (`.JAGS_check_inits_input()`), and
+where an input would lose the attribute first, before that: the `total` of
+`prior_R2()`, and in `JAGS_formula()` a regularized group prior and the objects
+of the formula priors that are not priors (R-squared budgets, random-effect
+blocks, covariances, allocations, LKJ priors). Every refusal is
+`BayesTools_init_range_invalid` (parent `BayesTools_prior_input`; fields
+`parameter`, `component`, `reason` = `malformed`, `support`, `probability` or
+`scope`, and `init_range`). Nothing else reads the attribute: emitted syntax and
+data, densities, `rng()`, printing, bridge sampling and `JAGS_extend()` are
+those of the prior without it, and without it the initial values and the random
+numbers they consume are the default draw's. The formula rebuild check of bridge
+sampling compares the components of nested priors with all their attributes, so
+a component's `init_range` must match between a fit and the formula inputs
+supplied to bridge it.
+
 ## Structural Prior-Density Ordinates
 
 A posterior-only atom probability owner certifies that posterior measure's

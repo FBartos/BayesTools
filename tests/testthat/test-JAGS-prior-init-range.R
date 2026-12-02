@@ -1,0 +1,568 @@
+skip_if_not_test_profile("unit")
+
+# attr(prior, "init_range") <- c(lower, upper): the initial values of a
+# continuous scalar prior drawn from the prior restricted to the range.
+
+with_init_range <- function(prior, range){
+  attr(prior, "init_range") <- range
+  prior
+}
+
+# the initial values of one prior over the chains of one seed
+init_values <- function(prior, chains = 4L, seed = 1){
+  inits <- JAGS_get_inits(list(theta = prior), chains = chains, seed = seed)
+  vapply(inits, function(chain) chain[["theta"]], numeric(1))
+}
+
+expect_init_range_refusal <- function(expr, reason, parameter = NULL){
+  condition <- expect_error(expr, class = "BayesTools_init_range_invalid")
+  expect_s3_class(condition, c("BayesTools_init_range_invalid", "BayesTools_prior_input", "error", "condition"),
+                  exact = TRUE)
+  expect_identical(condition$reason, reason)
+  if(!is.null(parameter)){
+    expect_identical(condition$parameter, parameter)
+  }
+  invisible(condition)
+}
+
+# a formula prior list (JAGS_formula()) as JAGS_fit() initializes it
+init_formula_priors <- function(formula, data, priors, prior_random = NULL, extra = list()){
+  out <- suppressMessages(JAGS_formula(formula, "mu", data, priors, prior_random = prior_random))
+  BayesTools:::.complete_factor_metadata_prior_list(c(out$prior_list, extra))
+}
+
+init_range_formula_data <- function(){
+  withr::local_seed(20261202)
+  data.frame(
+    x  = stats::rnorm(40),
+    z  = stats::rnorm(40),
+    id = factor(rep(seq_len(8), length.out = 40)),
+    s  = factor(rep(seq_len(5), each = 8)),
+    t  = rep(seq_len(5), length.out = 40),
+    o  = ordered(rep(c("lo", "mid", "hi"), length.out = 40), levels = c("lo", "mid", "hi"))
+  )
+}
+
+test_that("init_range is honored for every continuous scalar family, with and without truncation", {
+
+  families <- list(
+    normal          = prior("normal", list(0, 1)),
+    normal_trunc    = prior("normal", list(0, 1), list(0, Inf)),
+    t               = prior("t", list(0, 1, 3)),
+    t_trunc         = prior("t", list(0, 1, 3), list(-1, 5)),
+    cauchy          = prior("cauchy", list(0, 0.7)),
+    cauchy_trunc    = prior("cauchy", list(0, 0.7), list(0, Inf)),
+    gamma           = prior("gamma", list(2, 1)),
+    gamma_trunc     = prior("gamma", list(0.5, 2), list(0.5, 3)),
+    invgamma        = prior("invgamma", list(1, 1)),
+    invgamma_trunc  = prior("invgamma", list(0.01, 0.02), list(0, 10)),
+    beta            = prior("beta", list(2, 3)),
+    beta_trunc      = prior("beta", list(0.5, 0.5), list(0.1, 0.9)),
+    exp             = prior("exp", list(1.5)),
+    exp_trunc       = prior("exp", list(1.5), list(0.2, Inf)),
+    uniform         = prior("uniform", list(-1, 2)),
+    uniform_trunc   = prior("uniform", list(-1, 2), list(0, 1)),
+    lognormal       = prior("lognormal", list(0, 0.5)),
+    lognormal_trunc = prior("lognormal", list(0, 1), list(1, 2)),
+    laplace         = prior("laplace", list(0, 1)),
+    laplace_trunc   = prior("laplace", list(0, 1), list(0, Inf)),
+    moment          = prior("moment", list(mode = 0.5)),
+    moment_trunc    = prior("moment", list(mode = 0.5), list(0, Inf)),
+    invmoment       = prior("invmoment", list(mode = 0.5, df = 3)),
+    invmoment_trunc = prior("invmoment", list(mode = 0.5, df = 3), list(-Inf, 0))
+  )
+
+  problems <- expectation_problems({
+    for(name in names(families)){
+      family <- families[[name]]
+      support <- c(family$truncation$lower, family$truncation$upper)
+      q <- quant(family, c(0.2, 0.3, 0.6, 0.65, 0.7))
+      ranges <- list(
+        finite      = q[c(2L, 4L)],
+        upper_open  = c(q[[5L]], Inf),
+        lower_open  = c(-Inf, q[[1L]]),
+        equal       = rep(q[[4L]], 2L)
+      )
+      for(range_name in names(ranges)){
+        range  <- ranges[[range_name]]
+        values <- init_values(with_init_range(family, range))
+        label  <- paste(name, range_name)
+        expect_true(all(is.finite(values)), info = label)
+        expect_true(all(values >= max(range[1L], support[1L]) & values <= min(range[2L], support[2L])),
+                    info = label)
+        if(range[1L] == range[2L]){
+          expect_identical(values, rep(range[1L], 4L), info = label)
+        }else{
+          expect_identical(length(unique(values)), 4L, info = label)
+        }
+      }
+    }
+  })
+  expect_identical(problems, character())
+})
+
+test_that("init_range draws follow the prior restricted to the range", {
+
+  # The probability integral transform of a draw from the restricted prior,
+  # (F(x) - F(lower)) / (F(upper) - F(lower)), is uniform. 1000 draws (250
+  # seeds of 4 chains) of each prior are compared with the uniform by the
+  # Kolmogorov-Smirnov statistic at the critical value of level 0.001,
+  # 1.95 / sqrt(1000) = 0.0617.
+  s <- 2.5
+  priors <- list(
+    sigma    = with_init_range(prior("invgamma", list(shape = 0.01, scale = 0.01 * s)), c(0.9, 1.1) * s),
+    tnormal  = with_init_range(prior("normal", list(0, 1), list(0, Inf)), c(0.5, Inf)),
+    gamma    = with_init_range(prior("gamma", list(0.5, 2)), c(-Inf, 0.3)),
+    moment   = with_init_range(prior("moment", list(location = 0, tau = 1, order = 2)), c(-0.2, 0.4)),
+    tbeta    = with_init_range(prior("beta", list(0.5, 0.5), list(0.1, 0.9)), c(0.05, 0.3)),
+    tail     = with_init_range(prior("normal", list(0, 1)), c(6, 7))
+  )
+  draws <- do.call(rbind, lapply(1:250, function(seed){
+    inits <- JAGS_get_inits(priors, chains = 4, seed = seed)
+    t(vapply(inits, function(chain) unlist(chain[names(priors)]), numeric(length(priors))))
+  }))
+
+  statistics <- vapply(names(priors), function(name){
+    p     <- priors[[name]]
+    attr(p, "init_range") <- NULL
+    range <- attr(priors[[name]], "init_range")
+    lower <- max(range[1L], p$truncation$lower)
+    upper <- min(range[2L], p$truncation$upper)
+    if(name == "tail"){
+      # upper tail: the survival function keeps the precision
+      u <- (ccdf(p, lower) - ccdf(p, draws[, name])) / (ccdf(p, lower) - ccdf(p, upper))
+    }else{
+      u <- (cdf(p, draws[, name]) - cdf(p, lower)) / (cdf(p, upper) - cdf(p, lower))
+    }
+    unname(stats::ks.test(u, "punif")$statistic)
+  }, numeric(1))
+  expect_true(all(statistics < 1.95 / sqrt(1000)), info = paste(names(statistics), signif(statistics, 3), collapse = ", "))
+})
+
+test_that("init_range gives the near-improper residual SD finite starts at the scale of the outcome", {
+
+  s <- 2.5
+  sigma <- with_init_range(prior("invgamma", list(shape = 0.01, scale = 0.01 * s)), c(0.9, 1.1) * s)
+  starts <- unlist(lapply(1:50, function(seed) init_values(sigma, chains = 2L, seed = seed)))
+  expect_true(all(is.finite(starts) & starts >= 0.9 * s & starts <= 1.1 * s))
+
+  # without the attribute the same prior starts beyond a million outcome SDs
+  attr(sigma, "init_range") <- NULL
+  expect_gt(max(init_values(sigma, chains = 2L, seed = 1)), 1e6 * s)
+})
+
+test_that("init_range refusals are classed with their reason", {
+
+  normal <- prior("normal", list(0, 1))
+  gamma  <- prior("gamma", list(2, 1))
+
+  # malformed declarations
+  for(range in list("0", c(0, 1, 2), c(NA, 1), c(2, 1), numeric(0), list(0, 1))){
+    expect_init_range_refusal(init_values(with_init_range(normal, range)), "malformed", "theta")
+  }
+  condition <- expect_init_range_refusal(init_values(with_init_range(normal, c(2, 1))), "malformed")
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior attribute 'init_range' of the prior of 'theta' must be a numeric vector ",
+    "c(lower, upper) of two non-missing values with lower <= upper."
+  ))
+
+  # a range or fixed start outside the support
+  condition <- expect_init_range_refusal(init_values(with_init_range(gamma, c(-3, -1))), "support", "theta")
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior attribute 'init_range' c(-3, -1) of the prior of 'theta' does not meet the prior's ",
+    "support c(0, Inf). Use a range that overlaps the support; equal bounds fix the start."
+  ))
+  expect_init_range_refusal(init_values(with_init_range(prior("beta", list(1, 1)), c(2, 3))), "support")
+  expect_init_range_refusal(init_values(with_init_range(prior("normal", list(0, 1), list(0, Inf)), c(-2, -1))), "support")
+  expect_init_range_refusal(init_values(with_init_range(gamma, c(-1, -1))), "support")
+  # a fixed start where the density vanishes (Gamma(2, 1) at 0, a moment prior
+  # at its location, an inverse gamma at 0)
+  expect_init_range_refusal(init_values(with_init_range(gamma, c(0, 0))), "support")
+  expect_init_range_refusal(init_values(with_init_range(prior("moment", list(location = 0, tau = 1, order = 2)), c(0, 0))), "support")
+  expect_init_range_refusal(init_values(with_init_range(prior("invgamma", list(1, 1)), c(0, 0))), "support")
+
+  # zero or unrepresentable prior probability
+  condition <- expect_init_range_refusal(init_values(with_init_range(gamma, c(-1, 0))), "probability")
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior attribute 'init_range' c(-1, 0) of the prior of 'theta' has a prior probability that ",
+    "is zero or cannot be represented in double precision. Use a range with a larger prior ",
+    "probability; equal bounds fix the start."
+  ))
+  # two bounds with the same prior probability in double precision; the
+  # message tells them apart
+  condition <- expect_init_range_refusal(init_values(with_init_range(normal, c(1, 1 + 4e-16))), "probability")
+  expect_match(conditionMessage(condition), "c(1, 1.0000000000000004)", fixed = TRUE)
+  expect_init_range_refusal(init_values(with_init_range(normal, c(1e200, 2e200))), "probability")
+
+  # priors that are not in scope
+  phacking <- prior_phacking()
+  phacking$alpha <- with_init_range(phacking$alpha, c(1, 2))
+  bias <- prior_mixture(list(
+    prior_none(prior_weights = 1),
+    with_init_range(prior_PET("normal", list(0, 1), prior_weights = 1), c(0, 1))
+  ), is_null = c(TRUE, FALSE))
+  out_of_scope <- list(
+    point          = list(theta = with_init_range(prior("point", list(0)), c(0, 0))),
+    discrete       = list(theta = with_init_range(prior("bernoulli", list(0.5)), c(0, 1))),
+    vector         = list(theta = with_init_range(prior("mnormal", list(mean = 0, sd = 1, K = 2)), c(0, 1))),
+    simplex        = list(theta = with_init_range(prior("dirichlet", list(alpha = c(1, 1))), c(0, 1))),
+    factor         = list(theta = with_init_range(prior_factor_levels(prior_factor("mnormal", list(0, 1), contrast = "orthonormal"), 3), c(0, 1))),
+    weightfunction = list(omega = with_init_range(prior_weightfunction("one-sided", 0.05, wf_cumulative(c(1, 1))), c(0, 1))),
+    PET            = list(PET = with_init_range(prior_PET("normal", list(0, 1)), c(0, 1))),
+    PEESE          = list(PEESE = with_init_range(prior_PEESE("normal", list(0, 1)), c(0, 1))),
+    phacking       = list(omega = with_init_range(prior_phacking(), c(0, 1))),
+    phacking_alpha = list(omega = phacking),
+    bias_component = list(bias = bias),
+    expression     = list(theta = with_init_range(prior("normal", list(mean = expression(m), sd = 1)), c(0, 1))),
+    none           = list(theta = with_init_range(prior_none(), c(0, 1))),
+    mixture        = list(theta = with_init_range(prior_mixture(list(normal, prior("cauchy", list(0, 1)))), c(0, 1))),
+    spike_and_slab = list(theta = with_init_range(prior_spike_and_slab(normal), c(0, 1)))
+  )
+  problems <- expectation_problems({
+    for(name in names(out_of_scope)){
+      condition <- tryCatch(JAGS_get_inits(out_of_scope[[name]], chains = 1, seed = 1), error = identity)
+      expect_s3_class(condition, "BayesTools_init_range_invalid")
+      expect_identical(condition$reason, "scope", info = name)
+      expect_identical(condition$parameter, names(out_of_scope[[name]]), info = name)
+    }
+  })
+  expect_identical(problems, character())
+  condition <- expect_init_range_refusal(JAGS_get_inits(out_of_scope$mixture, 1, 1), "scope")
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior attribute 'init_range' is unavailable for the prior of 'theta', a spike-and-slab or ",
+    "mixture prior: it applies only to continuous scalar priors and to the components of ",
+    "spike-and-slab and mixture priors. Set it on the components instead."
+  ))
+  condition <- expect_init_range_refusal(JAGS_get_inits(out_of_scope$point, 1, 1), "scope")
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior attribute 'init_range' is unavailable for the prior of 'theta', a point prior: ",
+    "it applies only to continuous scalar priors and to the components of spike-and-slab and ",
+    "mixture priors. Remove the attribute."
+  ))
+  # the spike of a spike-and-slab prior is a point
+  expect_init_range_refusal(
+    JAGS_get_inits(list(theta = prior_spike_and_slab(normal, prior_inclusion = with_init_range(prior("spike", list(0.5)), c(0.5, 0.5)))), 1, 1),
+    "scope"
+  )
+
+  # formula priors that are not in scope
+  data <- init_range_formula_data()
+  fixed <- list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)))
+  expect_init_range_refusal(
+    JAGS_get_inits(init_formula_priors(~ x + o, data, c(fixed, list(o = with_init_range(prior_ordered(normal), c(0, 1))))), 1, 1),
+    "scope", "mu_o"
+  )
+  expect_init_range_refusal(
+    JAGS_get_inits(init_formula_priors(~ x + o, data, c(fixed, list(o = prior_ordered(with_init_range(normal, c(0, 1)))))), 1, 1),
+    "scope", "mu_o"
+  )
+  expect_init_range_refusal(
+    JAGS_get_inits(init_formula_priors(~ x + z, data, list(
+      intercept = prior("normal", list(0, 1)),
+      group = prior_regularized("horseshoe", scale = with_init_range(prior("normal", list(0, 1), list(0, Inf)), c(1, 2)))
+    )), 1, 1),
+    "scope"
+  )
+  expect_init_range_refusal(
+    init_formula_priors(~ x + z, data, list(
+      intercept = prior("normal", list(0, 1)),
+      group = with_init_range(prior_regularized("horseshoe", scale = prior("normal", list(0, 1), list(0, Inf))), c(1, 2))
+    )),
+    "scope", "mu_group"
+  )
+  # R-squared budgets: the bound budget, its inclusion priors, the budget
+  # object, and its total, which prior_R2() turns into Beta shapes
+  R2_priors <- init_formula_priors(~ x + z, data, list(intercept = prior("normal", list(0, 1)),
+                                                       group = prior_R2(model = R2_model(sigma = 1))))
+  attr(R2_priors$mu_group, "init_range") <- c(0.2, 0.3)
+  expect_init_range_refusal(JAGS_get_inits(R2_priors, 1, 1), "scope", "mu_group")
+  expect_init_range_refusal(
+    JAGS_get_inits(init_formula_priors(~ x + z, data, list(
+      intercept = prior("normal", list(0, 1)),
+      group = prior_R2(inclusion = list(z = with_init_range(prior("beta", list(1, 1)), c(0.2, 0.3))), model = R2_model(sigma = 1))
+    )), 1, 1),
+    "scope"
+  )
+  expect_init_range_refusal(
+    init_formula_priors(~ x + z, data, list(intercept = prior("normal", list(0, 1)),
+                                            group = with_init_range(prior_R2(model = R2_model(sigma = 1)), c(0.2, 0.3)))),
+    "scope", "mu_group"
+  )
+  expect_init_range_refusal(
+    prior_R2(total = with_init_range(prior("beta", list(1, 1)), c(0.2, 0.3)), model = R2_model(sigma = 1)),
+    "scope", "total"
+  )
+  # allocation weights, correlations, and random-effect objects that are not priors
+  expect_init_range_refusal(
+    JAGS_get_inits(init_formula_priors(~ x + (1 || id) + (1 || s), data, fixed, prior_random(random_variance_allocation(
+      name = "tot", terms = c(id = "id", s = "s"), sd = prior("normal", list(0, 1), list(0, Inf)),
+      weights = with_init_range(prior("dirichlet", list(alpha = c(2, 3))), c(0, 1))
+    ))), 1, 1),
+    "scope", "mu__xRE_ALLOCx_tot__weight"
+  )
+  expect_init_range_refusal(
+    JAGS_get_inits(init_formula_priors(~ x + cs(t | id), data, fixed, prior_random(id = random_block(
+      sd = prior("gamma", list(2, 2)),
+      covariance = random_covariance(cor = with_init_range(prior("uniform", list(-0.2, 1)), c(0, 0.5)))
+    ))), 1, 1),
+    "scope", "mu__xREx__id_rho_z"
+  )
+  expect_init_range_refusal(
+    init_formula_priors(~ x + (1 + x | id), data, fixed, prior_random(id = random_block(
+      sd = prior("gamma", list(2, 2)), covariance = random_covariance(cor = with_init_range(prior_lkj(2), c(0, 1)))
+    ))),
+    "scope", "mu"
+  )
+  expect_init_range_refusal(
+    init_formula_priors(~ x + (1 || id), data, fixed,
+                        prior_random(id = with_init_range(random_block(sd = prior("gamma", list(2, 2))), c(0, 1)))),
+    "scope", "mu"
+  )
+})
+
+test_that("init_range reaches components, formula coefficients and random-effect SDs", {
+
+  inside <- function(values, range) all(values >= range[1L] & values <= range[2L])
+
+  # components of spike-and-slab and mixture priors
+  slab      <- with_init_range(prior("normal", list(0, 1)), c(5, 6))
+  inclusion <- with_init_range(prior("beta", list(1, 1)), c(0.9, 0.95))
+  inits <- JAGS_get_inits(list(
+    b   = prior_spike_and_slab(slab, prior_inclusion = inclusion),
+    mix = prior_mixture(list(slab, prior("cauchy", list(0, 1))))
+  ), chains = 3, seed = 1)
+  expect_true(inside(vapply(inits, `[[`, numeric(1), "b_variable"), c(5, 6)))
+  expect_true(inside(vapply(inits, `[[`, numeric(1), "b_inclusion"), c(0.9, 0.95)))
+  expect_true(inside(vapply(inits, `[[`, numeric(1), "mix_component_1"), c(5, 6)))
+  expect_false(inside(vapply(inits, `[[`, numeric(1), "mix_component_2"), c(5, 6)))
+
+  # formula coefficients, a spiked coefficient, and random-effect SDs, which are
+  # initialized through the scalar route
+  data <- init_range_formula_data()
+  priors <- init_formula_priors(~ x + z + (1 + x || id), data, list(
+    intercept = with_init_range(prior("normal", list(0, 5)), c(10, 10)),
+    x         = with_init_range(prior("normal", list(0, 1)), c(2, 3)),
+    z         = prior_spike_and_slab(slab, prior_inclusion = inclusion)
+  ), prior_random = prior_random(id = random_block(
+    sd    = with_init_range(prior("normal", list(0, 1), list(0, Inf)), c(0.4, 0.5)),
+    terms = list(x = with_init_range(prior("gamma", list(2, 2)), c(3, 3)))
+  )))
+  inits <- JAGS_get_inits(priors, chains = 3, seed = 1)
+  value <- function(name) vapply(inits, `[[`, numeric(1), name)
+  expect_identical(value("mu_intercept"), c(10, 10, 10))
+  expect_true(inside(value("mu_x"), c(2, 3)))
+  expect_true(inside(value("mu_z_variable"), c(5, 6)))
+  expect_true(inside(value("mu_z_inclusion"), c(0.9, 0.95)))
+  expect_true(inside(value("mu__xREx__id_intercept"), c(0.4, 0.5)))
+  expect_identical(value("mu__xREx__id_x"), c(3, 3, 3))
+
+  # the SDs of a correlated block, a gated SD, and an allocation SD; the range
+  # of an SD with 'multiply_by' is on the scale of its own node
+  fixed <- list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)))
+  correlated <- init_formula_priors(~ x + (1 + x | id), data, fixed,
+    prior_random = prior_random(id = random_block(sd = with_init_range(prior("gamma", list(2, 2)), c(0.4, 0.5)))))
+  gated <- init_formula_priors(~ x + (1 || id), data, fixed,
+    prior_random = prior_random(id = random_block(sd = prior_spike_and_slab(
+      with_init_range(prior("normal", list(0, 1), list(0, Inf)), c(0.4, 0.5)),
+      prior_inclusion = with_init_range(prior("beta", list(1, 1)), c(0.6, 0.6))
+    ))))
+  allocated <- init_formula_priors(~ x + (1 || id) + (1 || s), data, fixed,
+    prior_random = prior_random(random_variance_allocation(
+      name = "tot", terms = c(id = "id", s = "s"),
+      sd = with_init_range(prior("normal", list(0, 1), list(0, Inf)), c(0.7, 0.8)),
+      weights = prior("dirichlet", list(alpha = c(2, 3)))
+    )))
+  multiplied <- init_formula_priors(~ x + (1 || id), data, fixed,
+    prior_random = prior_random(id = random_block(
+      sd = structure(with_init_range(prior("normal", list(0, 1), list(0, Inf)), c(0.4, 0.5)), multiply_by = 3)
+    )))
+  value <- function(priors, name) vapply(JAGS_get_inits(priors, chains = 3, seed = 2), `[[`, numeric(1), name)
+  expect_true(inside(c(value(correlated, "mu__xREx__id_intercept"), value(correlated, "mu__xREx__id_x")), c(0.4, 0.5)))
+  expect_true(inside(value(gated, "mu__xREx__id_intercept_variable"), c(0.4, 0.5)))
+  expect_identical(value(gated, "mu__xREx__id_intercept_inclusion"), c(0.6, 0.6, 0.6))
+  expect_true(inside(value(allocated, "mu__xRE_ALLOCx_tot__allocation_sd"), c(0.7, 0.8)))
+  expect_true(inside(value(multiplied, "mu__xREx__id_intercept"), c(0.4, 0.5)))
+})
+
+test_that("without the attribute the initial values are those of BayesTools 0.5.0.9015", {
+
+  # Reference values dumped from the build before init_range (0.5.0.9015,
+  # .work/tmp/init-range/inits-before.rds): the random numbers are bit
+  # identical on one platform; elsewhere libm may differ in the last bits.
+  same_values <- function(object, expected){
+    if(identical(.Platform$OS.type, "windows")){
+      expect_identical(object, expected)
+    }else{
+      expect_equal(object, expected, tolerance = 1e-12)
+    }
+  }
+  values_of <- function(inits) lapply(inits, function(chain) chain[setdiff(names(chain), c(".RNG.seed", ".RNG.name"))])
+
+  simple <- list(
+    p_normal    = prior("normal", list(0, 1)),
+    p_t         = prior("t", list(0, 1, 3)),
+    p_cauchy    = prior("cauchy", list(0, 0.7)),
+    p_gamma     = prior("gamma", list(2, 1)),
+    p_invgamma  = prior("invgamma", list(0.01, 0.01)),
+    p_beta      = prior("beta", list(2, 3)),
+    p_exp       = prior("exp", list(1.5)),
+    p_uniform   = prior("uniform", list(-1, 2)),
+    p_lognormal = prior("lognormal", list(0, 0.5)),
+    p_laplace   = prior("laplace", list(0, 1)),
+    p_moment    = prior("moment", list(mode = 0.5)),
+    p_invmoment = prior("invmoment", list(mode = 0.5, df = 3)),
+    p_bernoulli = prior("bernoulli", list(0.3)),
+    p_point     = prior("point", list(1))
+  )
+  inits <- JAGS_get_inits(simple, chains = 2, seed = 1)
+  expect_identical(vapply(inits, `[[`, integer(1), ".RNG.seed"), c(1140350788L, 312928385L))
+  same_values(values_of(inits), list(
+    list(p_normal = -0x1.40be8dcb2f8f7p-1, p_t = 0x1.8b9a47e436153p-2, p_cauchy = 0x1.671faea4a31bfp+1,
+         p_gamma = 0x1.281721622dfcdp-1, p_invgamma = 0x1.e24aa2ab50f9ep+31, p_beta = 0x1.981ec7770873dp-2,
+         p_exp = 0x1.67a812a02ba78p-3, p_uniform = -0x1.744c552cp-2, p_lognormal = 0x1.371860d26235cp+0,
+         p_laplace = -0x1.40c8f93c832a7p-1, p_moment = -0x1.e6604d8e14f08p-2, p_invmoment = 0x1.7eee6a8735639p-1,
+         p_bernoulli = 0L),
+    list(p_normal = -0x1.70189ba6c5fa7p-5, p_t = -0x1.b96f1d803079p-7, p_cauchy = 0x1.e5ca321b0cdd2p-2,
+         p_gamma = 0x1.6b171b702d413p+1, p_invgamma = 0x1.65507361ee456p+29, p_beta = 0x1.bc49b079f50fap-2,
+         p_exp = 0x1.8b11555555555p-2, p_uniform = -0x1.dc29cc46p-1, p_lognormal = 0x1.f196607156708p-1,
+         p_laplace = 0x1.f292541ac3fbcp-2, p_moment = 0x1.0f76799026d3p-1, p_invmoment = -0x1.6583d32e3a3e9p-1,
+         p_bernoulli = 0L)
+  ))
+
+  # truncated priors with five chains (the L'Ecuyer generator)
+  truncated <- list(
+    t_normal    = prior("normal", list(0, 1), list(0, Inf)),
+    t_normal2   = prior("normal", list(0, 1), list(2, 3)),
+    t_gamma     = prior("gamma", list(0.5, 2), list(0.5, 3)),
+    t_t         = prior("t", list(0, 1, 2), list(-1, 5)),
+    t_invgamma  = prior("invgamma", list(0.01, 0.02), list(0, 10)),
+    t_beta      = prior("beta", list(0.5, 0.5), list(0.1, 0.9)),
+    t_moment    = prior("moment", list(mode = 0.5), list(0, Inf)),
+    t_lognormal = prior("lognormal", list(0, 1), list(1, 2))
+  )
+  inits <- JAGS_get_inits(truncated, chains = 5, seed = -7)
+  expect_identical(vapply(inits, `[[`, character(1), ".RNG.name"), rep("lecuyer::RngStream", 5L))
+  same_values(values_of(inits)[c(1L, 5L)], list(
+    list(t_normal = 0x1.af745b44e589dp-2, t_normal2 = 0x1.244d9d47c13eap+1, t_gamma = 0x1.39dfa76889ee9p-1,
+         t_t = -0x1.9da96fa134ba5p-2, t_invgamma = 0x1.161ee0609e96dp-1, t_beta = 0x1.11e420df36c0ep-1,
+         t_moment = 0x1.dbef752ce3509p-2, t_lognormal = 0x1.1a58e859d72bfp+0),
+    list(t_normal = 0x1.b6e8a150a146dp-5, t_normal2 = 0x1.1c583db2a70afp+1, t_gamma = 0x1.0af7c074afc7p+0,
+         t_t = 0x1.f9355a4d3210ep-4, t_invgamma = 0x1.420f1600fbc74p-2, t_beta = 0x1.2355238a28bb4p-1,
+         t_moment = 0x1.c17e5b962c788p-2, t_lognormal = 0x1.0a29196f093e9p+0)
+  ))
+
+  # spike-and-slab and mixture priors
+  inits <- JAGS_get_inits(list(
+    ss1 = prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = prior("beta", list(1, 1))),
+    ss2 = prior_spike_and_slab(prior("normal", list(0, 1), list(0, Inf)), prior_inclusion = prior("spike", list(0.5)))
+  ), chains = 2, seed = 2)
+  same_values(values_of(inits), list(
+    list(ss1_variable = -0x1.cb38622a1f367p-1, ss1_inclusion = 0x1.b4e9f0f800001p-2, ss2_variable = 0x1.e8e7cabff6416p+0),
+    list(ss1_variable = 0x1.95aa68c1a35f5p+0, ss1_inclusion = 0x1.5518c99p-3, ss2_variable = 0x1.82c234a611e42p-1)
+  ))
+  inits <- JAGS_get_inits(list(
+    mix1 = prior_mixture(list(
+      prior("normal", list(0, 1), prior_weights = 1),
+      prior("cauchy", list(0, 1), prior_weights = 2),
+      prior("spike", list(0), prior_weights = 1)
+    )),
+    sigma = prior("invgamma", list(1, 0.15))
+  ), chains = 2, seed = 12345)
+  same_values(values_of(inits), list(
+    list(mix1_component_1 = 0x1.2bca6ee702826p-1, mix1_component_2 = 0x1.db436949ccd6ap-1, mix1_indicator = 2L,
+         sigma = 0x1.af99e95680e73p-3),
+    list(mix1_component_1 = 0x1.3636e16fc842dp-1, mix1_component_2 = -0x1.79d258f5a41acp+0, mix1_indicator = 2L,
+         sigma = 0x1.eed507d12eec3p-3)
+  ))
+
+  # a formula with random effects
+  priors <- init_formula_priors(~ x + (1 + x || id), init_range_formula_data(), list(
+    intercept = prior("normal", list(0, 5)),
+    x         = prior("normal", list(0, 1))
+  ), prior_random = prior_random(id = random_block(sd = prior("normal", list(0, 1), list(0, Inf)))),
+  extra = list(sigma = prior("invgamma", list(0.01, 0.01))))
+  inits <- JAGS_get_inits(priors, chains = 2, seed = 42)
+  same_values(values_of(inits), list(
+    list(mu_intercept = 0x1.b6b4ea7e565dp+2, mu_x = -0x1.21201e6483b03p-1, mu__xREx__id_intercept = 0x1.d65f5a4103f59p-1,
+         mu__xREx__id_x = 0x1.68e2007c17ab4p-1, sigma = 0x1.37b4a0fb435c3p+38),
+    list(mu_intercept = -0x1.6178c943245c5p+2, mu_x = 0x1.13faed81ccc48p-1, mu__xREx__id_intercept = 0x1.140d40e43d9b4p+0,
+         mu__xREx__id_x = 0x1.d7cf699a3de87p+0, sigma = 0x1.0e2d234942522p+191)
+  ))
+})
+
+test_that("the attribute changes nothing but the initial values", {
+
+  # every 'init_range' attribute removed, wherever a prior is stored
+  strip <- function(x){
+    if(is.list(x)){
+      attr(x, "init_range") <- NULL
+      for(i in seq_along(x)){
+        if(is.list(x[[i]])) x[[i]] <- strip(x[[i]])
+      }
+      inclusion <- attr(x, "inclusion_prior", exact = TRUE)
+      if(is.list(inclusion)) attr(x, "inclusion_prior") <- strip(inclusion)
+    }
+    x
+  }
+
+  plain <- list(
+    sigma = prior("invgamma", list(0.01, 0.025)),
+    tau   = prior("normal", list(0, 1), list(0, Inf)),
+    mix   = prior_mixture(list(prior("normal", list(0, 1)), prior("cauchy", list(0, 1)))),
+    b     = prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = prior("beta", list(1, 1)))
+  )
+  ranged <- list(
+    sigma = with_init_range(plain$sigma, c(2, 3)),
+    tau   = with_init_range(plain$tau, c(1, 1)),
+    mix   = prior_mixture(list(with_init_range(prior("normal", list(0, 1)), c(0, 1)), prior("cauchy", list(0, 1)))),
+    b     = prior_spike_and_slab(with_init_range(prior("normal", list(0, 1)), c(0, 1)),
+                                 prior_inclusion = with_init_range(prior("beta", list(1, 1)), c(0.4, 0.6)))
+  )
+  expect_identical(strip(ranged), plain)
+
+  # JAGS syntax, monitored nodes, and printing
+  syntax <- "model{\n}"
+  expect_identical(JAGS_add_priors(syntax, ranged), JAGS_add_priors(syntax, plain))
+  expect_identical(JAGS_to_monitor(ranged), JAGS_to_monitor(plain))
+  for(name in names(plain)){
+    expect_identical(capture.output(print(ranged[[name]])), capture.output(print(plain[[name]])))
+  }
+
+  # densities, distribution functions, moments and random numbers
+  x <- c(0.5, 1, 2.5, 10)
+  for(name in c("sigma", "tau")){
+    p <- plain[[name]]
+    r <- ranged[[name]]
+    expect_identical(lpdf(r, x), lpdf(p, x))
+    expect_identical(pdf(r, x), pdf(p, x))
+    expect_identical(cdf(r, x), cdf(p, x))
+    expect_identical(ccdf(r, x), ccdf(p, x))
+    expect_identical(quant(r, c(0.1, 0.5, 0.9)), quant(p, c(0.1, 0.5, 0.9)))
+    expect_identical(range(r), range(p))
+    expect_identical(withr::with_seed(1, rng(r, 20)), withr::with_seed(1, rng(p, 20)))
+  }
+  expect_identical(mean(ranged$tau), mean(plain$tau))
+  expect_identical(sd(ranged$tau), sd(plain$tau))
+  expect_identical(withr::with_seed(1, rng(ranged$mix, 20)), withr::with_seed(1, rng(plain$mix, 20)))
+  expect_identical(withr::with_seed(1, rng(ranged$b, 20)), withr::with_seed(1, rng(plain$b, 20)))
+
+  # a formula compiles to the same syntax, data and design
+  data <- init_range_formula_data()
+  compile <- function(range){
+    set_range <- function(p, r) if(is.null(range)) p else with_init_range(p, r)
+    suppressMessages(JAGS_formula(~ x + z + (1 + x || id), "mu", data, list(
+      intercept = set_range(prior("normal", list(0, 5)), c(0, 1)),
+      x         = set_range(prior("normal", list(0, 1)), c(0, 1)),
+      z         = prior_spike_and_slab(set_range(prior("normal", list(0, 1)), c(0, 1)))
+    ), prior_random = prior_random(id = random_block(
+      sd = set_range(prior("normal", list(0, 1), list(0, Inf)), c(0.4, 0.5))
+    ))))
+  }
+  formula_plain  <- compile(NULL)
+  formula_ranged <- compile(TRUE)
+  expect_identical(formula_ranged$formula_syntax, formula_plain$formula_syntax)
+  expect_identical(formula_ranged$data, formula_plain$data)
+  expect_identical(JAGS_add_priors(syntax, formula_ranged$prior_list), JAGS_add_priors(syntax, formula_plain$prior_list))
+  expect_identical(strip(formula_ranged$prior_list), formula_plain$prior_list)
+  expect_identical(strip(formula_ranged$formula_design), formula_plain$formula_design)
+})
