@@ -706,11 +706,12 @@ random_allocation_standard_quantity <- function(allocation, random_term = NULL){
     stop("Supply the compiled random term with its bound allocation and factor design.", call. = FALSE)
   }
   if(any(random_term$assign == 0L) || length(random_term$model_terms) != 1L) return("var_prop")
-  # The compiler includes an intercept when building factor contrasts, then
-  # removes its column. A sole categorical interaction can also use full
-  # indicators regardless of the factor's usual contrasts (terms code 2).
-  terms <- stats::terms(formula_add_intercept(random_term$term_formula))
-  coding <- attr(terms, "factors")
+  # The stored codes of the block's sole term: a factor coded 2 has level
+  # indicators regardless of its contrast (R coding of a term whose margin is
+  # absent from the block, or of the first factor of a block without an
+  # intercept).
+  coding <- .bt_random_term_factor_codes(random_term)
+  if(!is.matrix(coding) || ncol(coding) != 1L) return("var_prop")
   coding <- coding[coding[, 1L] != 0L, , drop = FALSE]
   features <- rownames(coding)
   if(length(features) == 0L || !all(features %in% names(random_term$xlevels))) return("var_prop")

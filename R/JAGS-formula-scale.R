@@ -1118,13 +1118,14 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   # data-column names, so base functions suffice for model-frame evaluation.
   formula <- spec$formula
   environment(formula) <- baseenv()
-  if(attr(stats::terms(formula), "intercept") == 0L){
-    # A random-effect block without an intercept keeps the contrast coding of
-    # its factors: it is built as the block's own design matrix is.
+  if(isTRUE(spec$random_block)){
+    # a random-coefficient block is built as its own design matrix is, from
+    # its stored codes (.bt_random_effect_unscale_design_spec())
     model_matrix <- .bt_random_effect_design_matrix(
       formula,
       data,
-      preserve_no_intercept_contrasts = TRUE,
+      codes = spec$factor_codes,
+      block_name = spec$block_name,
       logical_contrasts = spec$logical_contrasts
     )$model_matrix
   }else{
@@ -1134,11 +1135,10 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
       na.action = stats::na.fail
     )
     # the fitted codes of a fixed-effect design (specifications saved by
-    # BayesTools 0.5.0 and earlier, and those of random blocks, have none:
-    # their designs follow R's codes of the formula), and the contrasts the
-    # design recorded for its logical predictors (the treatment coding when
-    # the specification carries none)
-    model_matrix <- .bt_fixed_model_matrix(model_frame, spec$factor_codes, data = data,
+    # BayesTools 0.5.0 and earlier have none: their designs follow R's codes
+    # of the formula), and the contrasts the design recorded for its logical
+    # predictors (the treatment coding when the specification carries none)
+    model_matrix <- .bt_coded_model_matrix(model_frame, spec$factor_codes, data = data,
                                            logical_contrasts = spec$logical_contrasts)
   }
   if(!identical(colnames(model_matrix), spec$raw_column_names) ||

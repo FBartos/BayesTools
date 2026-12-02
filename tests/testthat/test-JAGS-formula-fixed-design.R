@@ -53,7 +53,9 @@ test_that("BayesTools contrasts resolve without search-path lookup", {
 
     random_design <- .bt_random_effect_design_matrix(
       ~ 0 + group,
-      data = factor_data
+      data = factor_data,
+      codes = .bt_random_block_codes(stats::terms(~ 0 + group), factor_data,
+                                     c(group = "factor"), "declared")
     )
     expect_identical(
       attr(random_design$model_matrix, "contrasts", exact = TRUE)[["group"]],
@@ -70,7 +72,9 @@ test_that("BayesTools contrasts resolve without search-path lookup", {
   attr(interaction_data$group_b, "contrasts") <- "contr.meandif"
   interaction_design <- .bt_random_effect_design_matrix(
     ~ 0 + group_a:group_b,
-    data = interaction_data
+    data = interaction_data,
+    codes = .bt_random_block_codes(stats::terms(~ 0 + group_a:group_b), interaction_data,
+                                   c(group_a = "factor", group_b = "factor"), "declared")
   )
 
   expect_identical(

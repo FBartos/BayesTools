@@ -460,7 +460,7 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
       evaluation_formula <- if(attr(stats::terms(formula), "intercept") == 0L) formula_add_intercept(formula) else formula
       model_frame  <- stats::model.frame(evaluation_formula, data = data, na.action = NULL)
       # the fitted coding of each term, recorded in its factor metadata
-      model_matrix <- .bt_fixed_model_matrix(
+      model_matrix <- .bt_coded_model_matrix(
         model_frame,
         .marginal_posterior_factor_codes(model_frame, priors_info, formula_parameter),
         data = model_frame
@@ -1569,7 +1569,7 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
 }
 
 # The codes of the fitted design of the formula terms (see
-# .bt_fixed_model_matrix()) from their stored factor metadata: a factor is
+# .bt_coded_model_matrix()) from their stored factor metadata: a factor is
 # coded by level indicators in a term whose fitted coding of it is independent
 # while the factor's contrast in 'model_frame' is not (R's coding of an
 # omitted lower-order term, or a term whose prior declares independent
