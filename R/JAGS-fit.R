@@ -472,7 +472,10 @@
 #' at a draw from the prior restricted to the range (to the resolution of its
 #' quantile function, so that chains can share a start in a very narrow
 #' range), or at the value of equal bounds, and the model and its posterior
-#' are unchanged.
+#' are unchanged. The quantiles of the range are checked before drawing; this
+#' covers the bulk of the range, and a start drawn in its extreme tails that is
+#' not a usable value of the prior is refused when it is drawn, which another
+#' seed or a narrower range avoids.
 #' Restarts after a failed initialization draw from the same ranges, and
 #' \code{JAGS_extend()} continues from the stored states.
 #'

@@ -70,7 +70,10 @@ with \code{lower <= upper}), a range that does not meet the prior's support,
 a range whose prior probability is zero or cannot be represented in double
 precision or whose quantiles at the probabilities 0.005, 0.5 and 0.995 of
 the range are not finite values with a finite log density of the prior
-(checked before any random number is drawn, so whatever the seed), and the
+(checked before any random number is drawn, so whatever the seed; the
+location of a moment or inverse-moment prior, where its density is zero,
+passes as a point inside the range, such as the quantile at 0.5 of a
+symmetric range), and the
 attribute on any other prior (point, discrete, vector, factor, ordered,
 R-squared, regularized, publication-bias, correlation and expression priors
 and the components of a correlation mixture, allocation weights, a
@@ -80,7 +83,12 @@ of a formula) stop with an error of class
 \code{BayesTools_init_range_invalid}, which inherits
 \code{BayesTools_prior_input}, with the fields \code{parameter},
 \code{component}, \code{reason} (\code{"malformed"}, \code{"support"},
-\code{"probability"} or \code{"scope"}) and \code{init_range}. Without
+\code{"probability"} or \code{"scope"}) and \code{init_range}. The check
+before drawing covers the bulk of the range: a start drawn in its extreme
+tails that is not a usable value of the prior (one that rounds onto a pole
+of the density, or overflows), or exactly at the location of a moment or
+inverse-moment prior, is refused with the reason \code{"probability"} when
+it is drawn, and another seed or a narrower range avoids it. Without
 the attribute, the initial values and the random numbers drawn for them
 are unchanged.
 }

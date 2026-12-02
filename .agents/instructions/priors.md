@@ -310,9 +310,15 @@ bound, and in a range narrower than that resolution chains can share a start.
 Before any random number is drawn, the restricted quantiles at the probabilities
 0.005, 0.5 and 0.995 of the range must be finite, inside it, and have a finite
 log density of the prior, or the range is refused (`probability`) whatever the
-seed. At the draw, a NaN from the inversion is set to the lower bound below 0.005
+seed; a checked quantile at the location of a moment or inverse-moment prior
+(the median of a symmetric range) needs only to be finite and inside the range.
+At the draw, a NaN from the inversion is set to the lower bound below 0.005
 and to the upper bound above 0.995; any other non-finite result, and a start
-without a finite log density, is refused. Declarations are checked when initial
+without a finite log density (also one at that location), is refused
+(`probability`). The check before drawing covers the bulk of the range, not its
+extreme tails: a start there that rounds onto a pole or overflows is refused
+when it is drawn, and another seed or a narrower range avoids it. Declarations
+are checked when initial
 values are drawn (`.JAGS_check_inits_input()`), and where an input would lose
 the attribute first, before that: the `total` of `prior_R2()`; in
 `JAGS_formula()` a regularized group or factor-term prior, an unused

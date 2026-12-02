@@ -618,6 +618,93 @@ test_that("init_range refuses ranges whose quantiles are not usable starts, what
   expect_true(all(narrow >= 1e10 & narrow <= 1e10 + 1))
 })
 
+test_that("ranges containing the location of a moment or inverse-moment prior are accepted", {
+
+  # The quantile at 0.5 of a symmetric range is the location, where these
+  # priors have density zero: an interior point of the range for the check
+  # before drawing, with starts on both sides of it.
+  nonlocal <- list(
+    moment    = prior("moment", list(location = 0, tau = 1, order = 2)),
+    invmoment = prior("invmoment", list(location = 0, tau = 1, order = 2, df = 3)),
+    shifted   = prior("invmoment", list(location = 1, tau = 0.5, order = 1, df = 2))
+  )
+  problems <- expectation_problems({
+    for(name in names(nonlocal)){
+      location <- nonlocal[[name]]$parameters$location
+      for(range in list(location + c(-2, 2), c(-Inf, Inf))){
+        theta <- with_init_range(nonlocal[[name]], range)
+        restricted <- nonlocal[[name]]
+        restricted$truncation <- list(lower = range[1L], upper = range[2L])
+        info <- paste(name, paste(range, collapse = ", "))
+        expect_identical(BayesTools:::.JAGS_init_range_quantile(restricted, 0.5), location, info = info)
+        expect_true(BayesTools:::.JAGS_check_inits_input(list(theta = theta), 2L, 1L), info = info)
+        starts <- unlist(lapply(1:10, function(seed) init_values(theta, seed = seed)))
+        expect_true(all(is.finite(starts) & starts >= range[1L] & starts <= range[2L]), info = info)
+        expect_true(all(is.finite(lpdf(nonlocal[[name]], starts))), info = info)
+        expect_true(any(starts < location) && any(starts > location), info = info)
+      }
+    }
+  })
+  expect_identical(problems, character())
+
+  # The quantile function returns the location only at the median of a
+  # symmetric range; a checked quantile at 0.005 or 0.995 that equals it
+  # (here supplied by a substitute quantile function, for asymmetric ranges)
+  # is accepted in the same way, and a start drawn at it is refused.
+  original <- BayesTools:::.JAGS_init_range_quantile
+  checked_at <- NULL
+  draw_at_location <- FALSE
+  local_mocked_bindings(
+    .JAGS_init_range_quantile = function(restricted, u){
+      if(isTRUE(u == checked_at) || (draw_at_location && !u %in% c(0.005, 0.5, 0.995))){
+        restricted$parameters$location
+      }else{
+        original(restricted, u)
+      }
+    },
+    .package = "BayesTools"
+  )
+  for(family in c("moment", "invmoment")){
+    for(case in list(list(p = 0.005, range = c(-0.6, 3)), list(p = 0.995, range = c(-3, 0.6)))){
+      theta <- with_init_range(nonlocal[[family]], case$range)
+      checked_at <- case$p
+      info <- paste(family, case$p)
+      expect_true(BayesTools:::.JAGS_check_inits_input(list(theta = theta), 2L, 1L), info = info)
+      starts <- init_values(theta)
+      expect_true(all(is.finite(starts) & starts >= case$range[1L] & starts <= case$range[2L]), info = info)
+      draw_at_location <- TRUE
+      expect_init_range_refusal(init_values(theta), "probability", "theta")
+      draw_at_location <- FALSE
+    }
+  }
+})
+
+test_that("a start in the extreme tails of an accepted range is refused when it is drawn", {
+
+  # These ranges pass the check before drawing (seed 1 gives a start), but
+  # the first uniform of the seed lies in an extreme tail whose quantile
+  # rounds onto the pole of the density (Beta at 1, Gamma at 0) or overflows
+  # (lognormal): the start is refused, and another seed avoids it.
+  tails <- list(
+    list(theta = with_init_range(prior("beta", list(1, 0.2)), c(0, 1)), seed = 2631),
+    list(theta = with_init_range(prior("gamma", list(shape = 0.01, rate = 1)), c(0, 1)), seed = 531),
+    list(theta = with_init_range(prior("lognormal", list(meanlog = 0, sdlog = 250)), c(1, Inf)), seed = 153)
+  )
+  for(case in tails){
+    expect_true(BayesTools:::.JAGS_check_inits_input(list(theta = case$theta), 1L, case$seed))
+    start <- init_values(case$theta, chains = 1L, seed = 1)
+    expect_true(is.finite(start) && is.finite(lpdf(case$theta, start)))
+    condition <- expect_init_range_refusal(init_values(case$theta, chains = 1L, seed = case$seed), "probability", "theta")
+    expect_identical(condition$init_range, attr(case$theta, "init_range"))
+  }
+  expect_identical(conditionMessage(condition), paste0(
+    "The initial value of 'theta' drawn from its prior attribute 'init_range' c(1, Inf) is not a ",
+    "finite value of the prior where its log density is finite (the check before drawing covers the ",
+    "bulk of the range, not its extreme tails). Use another seed or a narrower range; equal bounds ",
+    "fix the start."
+  ))
+})
+
 test_that("a failed inversion is set to a bound only beyond the checked quantiles", {
 
   # The inversion fails (NaN) everywhere but at the checked probabilities,
@@ -722,11 +809,26 @@ test_that("init_range is refused where a formula consumes or discards the declar
   ids <- levels(data$id)
   kernel <- matrix(0.2, length(ids), length(ids), dimnames = list(ids, ids))
   diag(kernel) <- 1
-  for(covariance in list(random_group_covariance(kernel, scale = "none"), kernel)){
+  known <- random_group_covariance(kernel, scale = "none")
+  for(covariance in list(with_init_range(known, c(0, 1)), with_init_range(kernel, c(0, 1)),
+                         list(id = with_init_range(known, c(0, 1))))){
     condition <- expect_init_range_refusal(
-      random_effects_formula(~ 1 | id, group_covariance = with_init_range(covariance, c(0, 1))), "scope")
+      random_effects_formula(~ 1 | id, group_covariance = covariance), "scope")
     expect_null(condition$parameter)
+    expect_identical(condition$init_range, c(0, 1))
   }
+  # ... and on the resolved term that JAGS_formula() compiles, on the object
+  # or its matrix
+  resolved <- random_effects_formula(~ 1 | id, group_covariance = known)
+  sd_block <- prior_random(id = random_block(sd = prior("gamma", list(2, 2))))
+  on_object <- on_matrix <- resolved
+  on_object$terms[[1L]]$group_covariance <- with_init_range(known, c(0.4, 0.5))
+  on_matrix$terms[[1L]]$group_covariance$covariance <- with_init_range(known$covariance, c(0.4, 0.5))
+  for(attributed in list(on_object, on_matrix)){
+    condition <- expect_init_range_refusal(init_formula_priors(attributed, data, base, sd_block), "scope", "mu")
+    expect_identical(condition$init_range, c(0.4, 0.5))
+  }
+  expect_true(is.list(init_formula_priors(resolved, data, base, sd_block)))
 
   # the components of a correlation mixture are correlations, in every
   # structured covariance
