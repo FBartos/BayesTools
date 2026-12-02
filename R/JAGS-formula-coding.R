@@ -1,14 +1,14 @@
-# Coding of the fixed-effect terms of a formula.
+# Coding of the fixed-effect terms and random-coefficient blocks of a formula.
 #
 # A formula has a coding mode, read from attr(formula, "coding"):
-# "declared" (the default) or "R". The design of the fixed-effect terms is
-# built by stats::model.matrix() from a terms object whose "factors" attribute
-# holds the coding of each variable in each term (1 = by the factor's
-# contrast, 2 = by level indicators); the formula design stores these codes
-# ('factor_codes') and the mode ('coding'), and every route that builds a
-# fixed-effect design (fitting, the term cell grid, prediction, marginal means,
-# selected-term replay, bridge sampling, unscaling) goes through
-# .bt_fixed_model_matrix() with the stored codes.
+# "declared" (the default) or "R". The design of the fixed-effect terms and of
+# each random-coefficient block is built by stats::model.matrix() from a terms
+# object whose "factors" attribute holds the coding of each variable in each
+# term (1 = by the factor's contrast, 2 = by level indicators); the formula
+# design stores these codes ('factor_codes', and those of each block) and the
+# mode ('coding'), and every route that builds a design (fitting, the term cell
+# grid, prediction, marginal means, selected-term replay, bridge sampling,
+# unscaling) goes through .bt_coded_model_matrix() with the stored codes.
 #
 # - declared: a term's columns depend only on the term and the coding of its
 #   factors: a factor is coded by its shared contrast, or by level indicators
@@ -21,6 +21,16 @@
 #   .bt_formula_rebuild_state()): the coding of designs saved by BayesTools
 #   0.5.0 or earlier, R's codes of the formula after the intercept is added
 #   back. The design it gives stores no mode or codes, as the saved one.
+#
+# A random-coefficient block (id(), diag(), us()) takes the coding mode of the
+# formula it is written in and codes each factor by its block contrast in all
+# its terms (no per-term exception; one coefficient per level comes from an
+# independent block contrast). Its stored codes ('factor_codes' of the random
+# term) are applied by .bt_random_effect_design_matrix(), the one builder of
+# block designs (fitting, memory preflight, the term cell grid, prediction and
+# marginal covariance, unscaling, bridge sampling). The index of a structured
+# block (cs(), hcs(), ar1(), har(), car()) is owned by its structure and has
+# no codes.
 
 .bt_formula_coding_modes <- c("declared", "R")
 
@@ -142,21 +152,23 @@
     term %in% colnames(codes) && isTRUE(codes[variable, term] == 2L)
 }
 
-# The one builder of fixed-effect design matrices: stats::model.matrix() of
-# the model frame's terms with the stored codes (and, for a stored design, the
-# contrasts it recorded for its logical predictors; see .bt_model_matrix()).
-.bt_fixed_model_matrix <- function(model_frame, codes, data = model_frame,
-                                   logical_contrasts = NULL){
+# The one builder of coded design matrices, of the fixed-effect terms and (via
+# .bt_random_effect_design_matrix()) of random-coefficient blocks:
+# stats::model.matrix() of the model frame's terms with the stored codes (and,
+# for a stored design, the contrasts it recorded for its logical predictors;
+# see .bt_model_matrix()). 'label' names the terms in the refusal.
+.bt_coded_model_matrix <- function(model_frame, codes, data = model_frame,
+                                   logical_contrasts = NULL,
+                                   label = "the fixed-effect terms"){
 
   formula_terms <- attr(model_frame, "terms")
   if(!is.null(codes)){
     factors <- attr(formula_terms, "factors")
     if(length(factors) == 0L && length(codes) == 0L){
       codes <- factors
-    }else if(!is.matrix(codes) || !identical(dimnames(codes), dimnames(factors)) ||
-             !identical(codes > 0L, factors > 0L)){
+    }else if(!.bt_formula_codes_match_terms(codes, factors)){
       .bt_stop_refit_required(
-        "The stored coding of the fixed-effect terms does not match the formula. ",
+        "The stored coding of ", label, " does not match the formula. ",
         "Refit the model with this version of BayesTools."
       )
     }
@@ -166,6 +178,100 @@
 
   .bt_model_matrix(model_frame, formula = formula_terms, data = data,
                    logical_contrasts = logical_contrasts)
+}
+
+# Whether codes have the shape of the terms "factors" attribute 'factors': the
+# same variables and terms, nonzero exactly where 'factors' is.
+.bt_formula_codes_match_terms <- function(codes, factors){
+
+  if(length(factors) == 0L || !is.matrix(factors)){
+    return(length(codes) == 0L)
+  }
+  is.matrix(codes) && identical(dimnames(codes), dimnames(factors)) &&
+    identical(codes > 0L, factors > 0L)
+}
+
+# The codes of the terms of a random-coefficient block ('block_terms', the
+# terms of its written formula; 'data' carries the resolved block contrasts).
+# Only factors follow the coding mode:
+# - R coding: the codes stats::model.matrix() uses for the written block
+#   formula.
+# - Declared coding: every factor by its contrast; a factor whose block
+#   contrast is independent keeps the codes of the formula with its intercept,
+#   which give the same columns with R's names (those BayesTools 0.5.0 stored).
+# - Legacy coding (the rebuild of a design saved by BayesTools 0.5.0): R's
+#   codes of the block formula with its intercept added back.
+# An unstandardized logical predictor keeps those codes of BayesTools 0.5.0 in
+# every mode (`(flag:x | id)` has the columns `flagFALSE:x` and `flagTRUE:x`).
+# 'fitted' are the stored codes of the block when BayesTools recompiles a
+# formula for an existing fit (the rebuild state, .bt_formula_rebuild_state()):
+# they are used when they match the block terms (designs saved by BayesTools
+# 0.5.0 are reproduced this way).
+.bt_random_block_codes <- function(block_terms, data, predictors_type, coding,
+                                   fitted = NULL){
+
+  structural <- attr(block_terms, "factors")
+  if(is.matrix(structural)){
+    storage.mode(structural) <- "integer"
+  }
+  if(!is.null(fitted) && .bt_formula_codes_match_terms(fitted, structural)){
+    return(if(length(structural) == 0L) structural else fitted)
+  }
+  if(!is.matrix(structural) || length(structural) == 0L){
+    return(structural)
+  }
+  if(identical(coding, "legacy")){
+    return(structural)
+  }
+  coded_variables <- .bt_formula_coded_variables(rownames(structural), predictors_type, data)
+  logicals <- coded_variables[vapply(coded_variables, function(variable){
+    is.logical(data[[variable]])
+  }, logical(1))]
+  if(identical(coding, "R")){
+    codes <- .bt_formula_R_codes(block_terms, coded_variables)
+    codes[logicals, ] <- structural[logicals, , drop = FALSE]
+    return(codes)
+  }
+  independent <- coded_variables[vapply(coded_variables, function(variable){
+    contrast <- attr(data[[variable]], "contrasts", exact = TRUE)
+    is.character(contrast) && identical(contrast[[1L]], "contr.independent")
+  }, logical(1))]
+
+  .bt_formula_declared_codes(structural, keep = c(independent, logicals))
+}
+
+# The stored codes of a compiled random-coefficient block. A block compiled by
+# BayesTools 0.5.0 (or before random blocks took the coding mode) has none: its
+# design was built with R's codes of the block formula with its intercept added
+# back, so it is read that way.
+.bt_random_term_factor_codes <- function(random_term){
+
+  codes <- random_term$factor_codes
+  if(is.null(codes) && inherits(random_term$term_formula, "formula")){
+    codes <- attr(stats::terms(formula_add_intercept(random_term$term_formula)), "factors")
+    if(is.matrix(codes)){
+      storage.mode(codes) <- "integer"
+    }
+  }
+
+  codes
+}
+
+# The stored codes of the random-coefficient blocks of a formula design, by
+# block name (structured blocks own their index and have none).
+.bt_formula_design_random_codes <- function(design){
+
+  codes <- list()
+  for(random_term in .bt_formula_design_random_effects(design)){
+    structure <- tryCatch(.bt_random_effect_structure(random_term), error = function(error) NULL)
+    if(is.null(structure) || structure %in% c("cs", "hcs", "ar1", "car", "har") ||
+       !is.character(random_term$block_name) || length(random_term$block_name) != 1L){
+      next
+    }
+    codes[random_term$block_name] <- list(.bt_random_term_factor_codes(random_term))
+  }
+
+  codes
 }
 
 # The stored codes of a formula design (or of the unscaling specification of
@@ -238,6 +344,9 @@
 # - logical_contrasts, random_logical_contrasts: the contrasts the stored
 #   fixed design and each stored random block (named by block) recorded for
 #   their logical predictors, with which they are rebuilt.
+# - random_factor_codes: the codes of each stored random-coefficient block
+#   (named by block; .bt_formula_design_random_codes()), with which its design
+#   is rebuilt, also for a block saved without codes.
 .bt_formula_rebuild_state <- function(formula, design, context){
 
   fitted_coding <- .bt_formula_design_coding(design)
@@ -266,7 +375,8 @@
     context                  = context,
     parameter                = design$parameter,
     logical_contrasts        = design$contrasts,
-    random_logical_contrasts = random_logical_contrasts
+    random_logical_contrasts = random_logical_contrasts,
+    random_factor_codes      = .bt_formula_design_random_codes(design)
   )
 }
 
@@ -388,15 +498,18 @@
   }
 }
 
-# The notice of declared coding: a term that codes a factor by treatment
-# contrasts while the formula has no term for it without that factor (the
-# intercept, for the main effect) fixes the reference level's coefficient of
-# that term at zero. 'has_intercept' is FALSE when the formula suppresses the
-# intercept and the intercept prior is the structural zero.
-.bt_formula_reference_zero_notice <- function(parameter, model_terms,
-                                              model_terms_type, written_terms,
-                                              has_intercept, prior_list, codes,
-                                              data, factor_predictors){
+# The cases of the notice of declared coding: a term that codes a factor by
+# treatment contrasts while the formula (or the random-coefficient block
+# 'block') has no term for it without that factor (the intercept, for the main
+# effect) fixes the reference level's coefficient of that term at zero (has no
+# random effect in that direction). 'has_intercept' is FALSE when the formula
+# suppresses the intercept and the intercept prior is the structural zero, or
+# when the block has no intercept. 'is_zero' tells whether the prior of a term
+# (its SD prior, in a block) is a point mass at zero, which has no such case.
+.bt_formula_reference_zero_cases <- function(model_terms, model_terms_type,
+                                             written_terms, has_intercept,
+                                             is_zero, codes, data,
+                                             factor_predictors, block = NULL){
 
   written_labels <- attr(written_terms, "term.labels")
   written_sets <- lapply(written_labels, function(label){
@@ -412,8 +525,7 @@
 
   cases <- list()
   for(model_term in model_terms[model_terms_type[model_terms] == "factor"]){
-    prior <- prior_list[[model_term]]
-    if(is.null(prior) || .bt_formula_prior_is_zero(prior)){
+    if(isTRUE(is_zero(model_term))){
       next
     }
     components <- strsplit(model_term, ":", fixed = TRUE)[[1L]]
@@ -433,38 +545,81 @@
         factor = factor_name,
         remaining = remaining,
         reference = levels(data[[factor_name]])[[1L]],
-        remaining_factor = any(remaining %in% factor_predictors)
+        remaining_factor = any(remaining %in% factor_predictors),
+        block = block
       )
     }
   }
+
+  cases
+}
+
+# The notice of declared coding: one message per formula listing the cases of
+# its fixed-effect terms and of its random-coefficient blocks
+# (.bt_formula_reference_zero_cases()); NULL without a case.
+.bt_formula_reference_zero_notice <- function(parameter, cases){
+
   if(length(cases) == 0L){
     return(NULL)
   }
 
   sentences <- vapply(cases, function(case){
-    if(length(case$remaining) == 0L){
+    random <- !is.null(case$block)
+    holder <- if(random) "the block" else "the formula"
+    zero <- if(random) "has no random effect" else "is fixed at zero"
+    sentence <- if(length(case$remaining) == 0L){
       paste0(
-        "'", case$term, "' is coded by treatment contrasts and the formula ",
-        "has no intercept, so the reference level '", case$reference,
-        "' is fixed at zero"
+        "'", case$term, "' is coded by treatment contrasts and ", holder,
+        " has no intercept, so the reference level '", case$reference,
+        "' ", zero
       )
     }else{
       remaining <- paste0(case$remaining, collapse = ":")
       paste0(
         "'", case$term, "' codes '", case$factor, "' by treatment contrasts ",
-        "and the formula has no term '", remaining, "', so the '", remaining,
+        "and ", holder, " has no term '", remaining, "', so the '", remaining,
         "' coefficient", if(case$remaining_factor) "s", " of the reference level '",
-        case$reference, "' ", if(case$remaining_factor) "are" else "is",
-        " fixed at zero"
+        case$reference, "' ",
+        if(random){
+          if(case$remaining_factor) "have no random effect" else zero
+        }else{
+          paste0(if(case$remaining_factor) "are" else "is", " fixed at zero")
+        }
       )
     }
+    if(random) paste0("in random-effect block '", case$block, "', ", sentence) else sentence
   }, character(1))
-  terms <- unique(vapply(cases, `[[`, character(1), "term"))
+
+  fixed_cases <- cases[vapply(cases, function(case) is.null(case$block), logical(1))]
+  random_cases <- cases[vapply(cases, function(case) !is.null(case$block), logical(1))]
+  terms <- unique(vapply(fixed_cases, `[[`, character(1), "term"))
+  blocks <- unique(vapply(random_cases, `[[`, character(1), "block"))
+  remedies <- character()
+  if(length(terms) > 0L){
+    remedies <- c(remedies, paste0(
+      "prior_factor(contrast = \"independent\") for ",
+      paste0("'", terms, "'", collapse = " and "),
+      " to obtain one coefficient per level"
+    ))
+  }
+  if(length(blocks) > 0L){
+    remedies <- c(remedies, paste0(
+      paste0(vapply(blocks, function(block){
+        block_factors <- unique(vapply(random_cases[vapply(random_cases, function(case){
+          identical(case$block, block)
+        }, logical(1))], `[[`, character(1), "factor"))
+        paste0(
+          "random_block(contrasts = c(",
+          paste0(block_factors, " = \"independent\"", collapse = ", "),
+          ")) for block '", block, "'"
+        )
+      }, character(1)), collapse = " and "),
+      " to obtain one random coefficient per level"
+    ))
+  }
   message <- paste0(
     "Formula for '", parameter, "': ", paste0(sentences, collapse = "; "),
-    ". Use prior_factor(contrast = \"independent\") for ",
-    paste0("'", terms, "'", collapse = " and "),
-    " to obtain one coefficient per level, or R's coding via ",
+    ". Use ", paste0(remedies, collapse = ", "), ", or R's coding via ",
     "attr(formula, \"coding\") <- \"R\"."
   )
 
@@ -476,7 +631,8 @@
       call = NULL,
       parameter = parameter,
       terms = terms,
-      predictors = unique(vapply(cases, `[[`, character(1), "factor"))
+      predictors = unique(vapply(cases, `[[`, character(1), "factor")),
+      blocks = blocks
     )
   )
 }

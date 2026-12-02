@@ -58,9 +58,19 @@ an explicit \code{1} and accepts the redundant \code{0} and \code{- 1}.
 
 Random-coefficient factor coding comes from the block's resolved contrast
 metadata. It reuses an already established fixed-factor contrast by default;
-\code{random_block(contrasts = ...)} is the explicit per-block override. Removing
-the random intercept does not by itself request one coefficient per factor
-level.
+\code{random_block(contrasts = ...)} is the explicit per-block override. A block
+codes a factor by that one contrast in all its terms and takes the coding
+mode of the formula it is written in (\code{attr(formula, "coding")}, also on the
+returned object; see \code{\link[=JAGS_formula]{JAGS_formula()}}). With the default declared coding,
+the columns of a term do not depend on the block's other terms: removing
+the random intercept or a lower-order term (\code{us(0 + g | id)},
+\code{us(1 + g + g:x | id)}) leaves a structural zero, no random effect in that
+direction, and does not request one coefficient per factor level. An
+independent block contrast (\code{random_block(contrasts = c(g = "independent"))})
+gives one random coefficient per level, as R coding does for a factor whose
+lower-order term or block intercept is missing. The index of a structured
+block is owned by its structure and is coded by one indicator per level in
+both codings.
 
 The discrete index structures \code{cs()}, \code{hcs()}, \code{ar1()}, and \code{har()} accept
 factor, character, numeric/integer, or logical columns. Existing factor

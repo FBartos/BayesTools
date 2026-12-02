@@ -10,7 +10,8 @@
 #' \code{0 +} or \code{-1}, it is converted to include an intercept with a
 #' spike(0) prior. The formula can have a \code{"coding"} attribute,
 #' \code{"declared"} (the default) or \code{"R"}, that sets the coding of its
-#' fixed-effect terms (see the Details of [JAGS_formula()]).
+#' fixed-effect terms and random-coefficient blocks (see the Details of
+#' [JAGS_formula()]).
 #' The formula can also have a \code{"log(intercept)"} attribute set to \code{TRUE}
 #' to generate syntax of the form \code{log(intercept) + sum(beta_i * x_i)}, which
 #' is useful for parameters that must be positive (e.g., standard deviation).
@@ -127,9 +128,10 @@
 #' \code{id(0 + x | g)}, are not affected.
 #'
 #' Factor contrasts are owned by [prior_factor()] and stored formula metadata,
-#' not inferred from which terms the formula has. The fixed-effect terms of a
-#' formula follow one of two codings, set by the formula attribute
-#' \code{"coding"}:
+#' not inferred from which terms the formula has. The fixed-effect terms and
+#' random-coefficient blocks of a formula follow one of two codings, set by the
+#' formula attribute \code{"coding"} (the fixed-effect terms are described
+#' first; random-coefficient blocks below):
 #' \describe{
 #'   \item{\code{"declared"} (the default, also without the attribute)}{The
 #'     design columns of a term depend only on the term and on the coding of
@@ -185,6 +187,42 @@
 #' signal one message per formula listing those terms (see Conditions), unless
 #' the term's prior is a point mass at zero.
 #'
+#' A random-coefficient block (\code{id()}, \code{diag()}, \code{us()} /
+#' \code{un()}, plain and double bars) takes the coding of the formula it is
+#' written in. It codes each factor by one contrast in all its terms: the
+#' block contrast (\code{random_block(contrasts = )}), otherwise the factor's
+#' fixed-effect contrast, otherwise treatment. With declared coding, the
+#' columns of a block term are the row-wise products of its components'
+#' columns, whichever other terms the block has, and an omitted block intercept
+#' or lower-order term is a structural zero: no random effect in that
+#' direction. For example, \code{us(1 + g + g:x | id)} has the same \code{g}
+#' and \code{g:x} columns as \code{us(1 + g * x | id)} (one fewer than the
+#' levels of \code{g} for a treatment, mean-difference, or orthonormal
+#' contrast), and \code{us(0 + g | id)} has the columns of the contrast of
+#' \code{g} without a random intercept. There is no per-term exception in a
+#' block: a block gets one random coefficient per level of a factor with an
+#' independent block contrast
+#' (\code{random_block(contrasts = c(g = "independent"))}), or with R coding.
+#' With R coding, the block design is the one \code{stats::model.matrix()}
+#' builds for the written block formula with the block contrasts, including
+#' its level-indicator coding of a factor whose lower-order term is missing
+#' from the block and of the first coded variable of a block without an
+#' intercept, except that a logical predictor keeps its coding of BayesTools
+#' 0.5.0 (\code{diag(0 + flag + g | id)} has the columns \code{flagTRUE},
+#' \code{gb}, and \code{gc}); the random-effect SD priors then apply to those
+#' level columns. For a block with
+#' an intercept, this is the coding of BayesTools 0.5.0. The declared-coding
+#' message also lists the treatment-coded block terms without their
+#' lower-order term (the block intercept, for a main effect), unless their SDs
+#' are point masses at zero (also through the SD of a variance allocation).
+#' Only factors follow the coding: a logical
+#' predictor of a block keeps the coding and refusals of BayesTools 0.5.0 in
+#' both codings (see the \code{data} argument). The index of a structured block
+#' (\code{cs()}, \code{hcs()}, \code{ar1()} / \code{ar()}, \code{har()},
+#' \code{car()}) is an argument of its structure, not a formula term: it is
+#' coded by one indicator per level (or by the CAR coordinates) in both
+#' codings.
+#'
 #' A formula recompiled for an existing fit (by [JAGS_bridgesampling()], or by
 #' [JAGS_formula_draws()] for draws that carry its design) takes the fitted
 #' coding. The designs of fits saved by BayesTools 0.5.0 or earlier, which
@@ -218,9 +256,28 @@
 #'     designs.
 #'   \item Under treatment contrasts, an omitted term in declared coding fixes
 #'     a coefficient of the reference level, which depends on the choice of
-#'     the reference level.
-#'   \item The coding mode does not yet govern random-effect blocks, which
-#'     keep their own coding (see [random_effects_formula()]).
+#'     the reference level; in a random-coefficient block, the reference level
+#'     then has no random effect in that direction.
+#'   \item In R coding, a random-coefficient block without an intercept codes
+#'     its first coded variable by level indicators, so \code{us(0 + g | id)}
+#'     has one random coefficient per level whatever the block contrast
+#'     (BayesTools 0.5.0 kept the contrast, as declared coding does); a
+#'     logical predictor keeps its coding of BayesTools 0.5.0 instead
+#'     (\code{diag(0 + flag + g | id)} has the columns \code{flagTRUE},
+#'     \code{gb}, and \code{gc}, where \code{stats::model.matrix()} gives
+#'     \code{flagFALSE}, \code{flagTRUE}, \code{gb}, and \code{gc}). An
+#'     ordered block contrast is then replaced by the level columns, and an
+#'     ordered SD prior for them is refused, whatever its number of
+#'     coefficients (use declared coding to keep the ordered basis).
+#'     With a block intercept, R coding keeps the treatment of ordered
+#'     contrasts of BayesTools 0.5.0.
+#'   \item In declared coding, a \code{us()} block in which a mean-difference
+#'     or orthonormal factor of three or more levels is coded by its contrast
+#'     in several terms, such as \code{us(1 + g + g:x | id)}, has several
+#'     exchangeable units and is refused (see [prior_random()]). BayesTools
+#'     0.5.0 accepted it by coding \code{g:x} by level slopes; use
+#'     \code{diag()}, a treatment or independent block contrast, or R coding,
+#'     which codes such a block with an intercept as BayesTools 0.5.0 did.
 #' }
 #'
 #' When using default priors (\code{"__default_continuous"} or \code{"__default_factor"}),
@@ -259,7 +316,8 @@
 #' random intercept and slopes or interactions generate coefficient columns.
 #' Plain bars default to `us()` and double bars to `diag()`. A factor's concrete
 #' random basis is inherited from resolved contrast metadata by default and can
-#' be set for one block with `random_block(contrasts = ...)`.
+#' be set for one block with `random_block(contrasts = ...)`; the formula's
+#' coding governs its block terms (see above).
 #'
 #' `cs()` / `hcs()`, `ar1()` / `ar()` / `har()`, and `car()` instead use a
 #' structure-owned index specification. They reject intercept controls and
@@ -325,11 +383,13 @@
 #' conflicting contrasts, stop with ordinary errors.
 #'
 #' With declared coding, a formula whose treatment-coded terms fix a
-#' reference-level coefficient at zero (see Details) signals one message of
-#' class \code{BayesTools_formula_reference_zero} (parents
-#' \code{BayesTools_formula_message}, \code{message}, and \code{condition})
-#' per formula; its fields \code{parameter}, \code{terms}, and
-#' \code{predictors} name the formula parameter, the terms, and the factors.
+#' reference-level coefficient at zero, or whose random-coefficient blocks
+#' have treatment-coded terms without their lower-order term (see Details),
+#' signals one message of class \code{BayesTools_formula_reference_zero}
+#' (parents \code{BayesTools_formula_message}, \code{message}, and
+#' \code{condition}) per formula; its fields \code{parameter}, \code{terms},
+#' \code{blocks}, and \code{predictors} name the formula parameter, the
+#' fixed-effect terms, the random-effect blocks, and the factors.
 #' Suppress it with \code{suppressMessages(classes =
 #' "BayesTools_formula_reference_zero")}.
 #'
@@ -437,8 +497,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
                                      rebuild = NULL){
 
   formula_input <- formula
-  # the coding mode of the fixed-effect terms: attr(formula, "coding"), or the
-  # fitted coding of the stored design that is rebuilt
+  # the coding mode of the fixed-effect terms and random-coefficient blocks:
+  # attr(formula, "coding"), or the fitted coding of the stored design that is
+  # rebuilt (whose blocks are rebuilt with their stored codes)
   coding <- if(is.null(rebuild)) .bt_formula_coding_mode(formula_input) else rebuild$coding
   formula <- .bt_formula_random_formula(formula)
   if(!inherits(formula, "formula"))
@@ -760,26 +821,28 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       )
     }
   }
+  # the cases of the declared-coding notice, signalled once per formula
+  # together with those of its random-coefficient blocks (below)
+  notice_cases <- list()
   if(identical(coding, "declared")){
     # the intercept is absent when the formula suppresses it and its prior is
     # the structural zero (exactly 0, or 1 for a log(intercept) formula)
     intercept_prior <- if(is.null(explicit_intercept_prior)) prior_list[["intercept"]] else explicit_intercept_prior
     intercept_location <- if(is.prior.point(intercept_prior)) intercept_prior$parameters[["location"]]
-    notice <- .bt_formula_reference_zero_notice(
-      parameter         = parameter,
+    notice_cases <- .bt_formula_reference_zero_cases(
       model_terms       = model_terms,
       model_terms_type  = model_terms_type,
       written_terms     = written_terms,
       has_intercept     = !no_intercept_specified ||
         !isTRUE(intercept_location == if(log_intercept) 1 else 0),
-      prior_list        = prior_list,
+      is_zero           = function(model_term){
+        prior <- prior_list[[model_term]]
+        is.null(prior) || .bt_formula_prior_is_zero(prior)
+      },
       codes             = factor_codes,
       data              = data,
       factor_predictors = names(predictors_type)[predictors_type == "factor"]
     )
-    if(!is.null(notice)){
-      message(notice)
-    }
   }
   scale_info <- list()
 
@@ -824,7 +887,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
   # a stored design is rebuilt with the contrasts it recorded for its logical
   # predictors
-  model_matrix <- .bt_fixed_model_matrix(model_frame, factor_codes, data = data,
+  model_matrix <- .bt_coded_model_matrix(model_frame, factor_codes, data = data,
                                          logical_contrasts = rebuild$logical_contrasts)
   .bt_validate_model_matrix_finite(model_matrix, "Formula")
   raw_column_names <- colnames(model_matrix)
@@ -1072,9 +1135,13 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       sd_binding_context = random_sd_binding_context,
       group_data = random_effect_unscaled_data,
       compile_mode = compile_mode,
+      coding = coding,
+      fitted_codes = rebuild$random_factor_codes[[parsed_random_effects[[random_i]]$block_name]],
       logical_contrasts = rebuild$random_logical_contrasts[[
-        parsed_random_effects[[random_i]]$block_name]]
+        parsed_random_effects[[random_i]]$block_name]],
+      rebuild = rebuild
     )
+    notice_cases <- c(notice_cases, temp_random[["notice_cases"]])
     compiled_random_effects[[random_i]] <- temp_random[["random_effect"]]
     if(!is.null(temp_random[["mean_centering"]])){
       mean_centering[[as.character(random_i)]] <- temp_random[["mean_centering"]]
@@ -1157,6 +1224,12 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   if(.JAGS_prior_list_uses_BayesTools_module(prior_list)){
     jags_modules <- c(jags_modules, "BayesTools")
     required_packages <- c(required_packages, "BayesTools")
+  }
+
+  # one declared-coding notice for the fixed-effect terms and random blocks
+  notice <- .bt_formula_reference_zero_notice(parameter, notice_cases)
+  if(!is.null(notice)){
+    message(notice)
   }
 
   # preserve log(intercept) and coding attributes on output formula

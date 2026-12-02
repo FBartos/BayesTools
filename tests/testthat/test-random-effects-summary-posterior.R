@@ -2406,9 +2406,11 @@ test_that("the indicator columns of a logical-by-continuous term are labelled by
     0.2, 0.1, 1.0, 0.6,
     -0.3, 0.5, 0.6, 1.0
   ), 4L, 4L)
+  # R coding: the logical of flag:x (without x) is coded by its two levels,
+  # whose slope columns share the SD of the term
   flag_carrier <- function(formula_scale = NULL){
     result <- JAGS_formula(
-      ~ 1 + x + flag + (1 + flag + flag:x | id), "mu", df,
+      R_coded(~ 1 + x + flag + (1 + flag + flag:x | id)), "mu", df,
       prior_list = list(
         intercept = prior("normal", list(0, 1)),
         x = prior("normal", list(0, 1)),

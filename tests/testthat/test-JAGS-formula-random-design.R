@@ -2379,8 +2379,9 @@ test_that("diag random-effect syntax handles slope-only and factor-slope designs
     g = factor(rep(c("u", "v"), each = 6), levels = c("u", "v")),
     id = factor(rep(c("s1", "s2", "s3", "s4"), each = 3))
   )
+  # R coding codes the f:g-only term by level indicators (BayesTools 0.5.0)
   interaction_result <- JAGS_formula(
-    formula = ~ 1 + f * g + diag(0 + f:g | id),
+    formula = R_coded(~ 1 + f * g + diag(0 + f:g | id)),
     parameter = "mu",
     data = interaction_df,
     prior_list = list(
@@ -2417,7 +2418,7 @@ test_that("diag random-effect syntax handles slope-only and factor-slope designs
   stats::contrasts(mixed_contrast_df$f) <- "contr.treatment"
   stats::contrasts(mixed_contrast_df$g) <- "contr.orthonormal"
   mixed_contrast_result <- JAGS_formula(
-    formula = ~ 1 + diag(0 + f:g | id),
+    formula = R_coded(~ 1 + diag(0 + f:g | id)),
     parameter = "mu",
     data = mixed_contrast_df,
     prior_list = list(
@@ -4158,7 +4159,6 @@ test_that("structured random-effect indexes with a single level compile", {
   replay <- BayesTools:::.bt_random_effect_design_matrix(
     ~ time - 1,
     data.frame(time = factor(rep("0", 3L))),
-    preserve_no_intercept_contrasts = FALSE,
     structure = "hcs"
   )$model_matrix
   expect_identical(dim(replay), c(3L, 1L))
@@ -4172,7 +4172,7 @@ test_that("structured random-effect indexes with a single level compile", {
   stats::contrasts(index_data$time) <- "contr.treatment"
   for(structure in c("cs", "hcs", "ar1", "har")){
     indicator <- BayesTools:::.bt_random_effect_design_matrix(
-      ~ time - 1, index_data, preserve_no_intercept_contrasts = FALSE, structure = structure
+      ~ time - 1, index_data, structure = structure
     )$model_matrix
     reference <- BayesTools:::.bt_model_matrix(
       stats::model.frame(~ time - 1, index_data), formula = ~ time - 1, data = index_data
@@ -4363,12 +4363,13 @@ test_that("random factor interactions match factors to terms by their exact name
     result$formula_design$random_effects[[1L]]$sd_leaves$leaf_terms
   }
 
-  suffix_first <- compile(~ 1 + diag(1 + x_g:g | id))
+  # R coding: the interaction-only terms are level cells (BayesTools 0.5.0)
+  suffix_first <- compile(R_coded(~ 1 + diag(1 + x_g:g | id)))
   expect_identical(
     unname(leaf_terms(suffix_first)),
     c("intercept", paste0("x_g[", c("a", "b"), "]__xXx__g[", rep(c("p", "q", "r"), each = 2L), "]"))
   )
-  suffix_last <- compile(~ 1 + diag(1 + g:x_g | id))
+  suffix_last <- compile(R_coded(~ 1 + diag(1 + g:x_g | id)))
   expect_identical(
     unname(leaf_terms(suffix_last)),
     c("intercept", paste0("g[", c("p", "q", "r"), "]__xXx__x_g[", rep(c("a", "b"), each = 3L), "]"))
@@ -4382,8 +4383,17 @@ test_that("random factor interactions match factors to terms by their exact name
     c("intercept", "age_g[v]", "g[q]", "g[r]", "age_g[v]__xXx__g[q]", "age_g[v]__xXx__g[r]")
   )
   expect_identical(
-    unname(leaf_terms(compile(~ 1 + diag(1 + h:g | id))))[2:4],
+    unname(leaf_terms(compile(R_coded(~ 1 + diag(1 + h:g | id)))))[2:4],
     c("h[x]__xXx__g[p]", "h[y]__xXx__g[p]", "h[z]__xXx__g[p]")
+  )
+  # declared coding keeps the treatment contrasts of both factors
+  expect_identical(
+    unname(leaf_terms(compile(~ 1 + diag(1 + x_g:g | id)))),
+    c("intercept", "x_g[b]__xXx__g[q]", "x_g[b]__xXx__g[r]")
+  )
+  expect_identical(
+    unname(leaf_terms(compile(~ 1 + diag(1 + h:g | id)))),
+    c("intercept", "h[y]__xXx__g[q]", "h[z]__xXx__g[q]", "h[y]__xXx__g[r]", "h[z]__xXx__g[r]")
   )
 
   # the coordinate labels of the same priors are formatted by the same rule
@@ -4486,19 +4496,29 @@ test_that("SD components of mixed-contrast random interactions are level cells o
       "(mu) sd(f[z])", "(mu) sd(g[q])", "(mu) sd(f[x]:g[q])", "(mu) sd(f[y]:g[q])",
       "(mu) sd(f[z]:g[q])")
   )
-  # the f:g-only term is coded by level indicators
-  only_interaction <- compile(~ 1 + diag(1 + f:g | study, hom = FALSE),
+  # R coding codes the f:g-only term by level indicators (BayesTools 0.5.0)
+  only_interaction <- compile(R_coded(~ 1 + diag(1 + f:g | study, hom = FALSE)),
                               "contr.treatment", "contr.treatment")
   expect_identical(
     leaf_terms(only_interaction),
     c("intercept", paste0("f[", c("x", "y", "z"), "]__xXx__g[", rep(c("p", "q"), each = 3L), "]"))
+  )
+  # declared coding keeps the contrasts: the (y, q) and (z, q) cells, or one
+  # unit per partner column of an orthonormal factor
+  expect_identical(
+    leaf_terms(compile(~ 1 + diag(1 + f:g | study, hom = FALSE), "contr.treatment", "contr.treatment")),
+    c("intercept", "f[y]__xXx__g[q]", "f[z]__xXx__g[q]")
+  )
+  expect_identical(
+    leaf_terms(compile(~ 1 + diag(1 + f:g | study, hom = FALSE), "contr.treatment", "contr.orthonormal")),
+    c("intercept", "f[y]__xXx__g", "f[z]__xXx__g")
   )
 
   # R codes the f:g-only term by level indicators whatever the declared
   # contrasts, so its columns are cells also for a mixed-contrast term; the
   # tag gate stays for terms whose margins are present
   cells <- c("intercept", paste0("f[", c("x", "y", "z"), "]__xXx__g[", rep(c("p", "q"), each = 3L), "]"))
-  interaction_only <- ~ 1 + diag(1 + f:g | study, hom = FALSE)
+  interaction_only <- R_coded(~ 1 + diag(1 + f:g | study, hom = FALSE))
   for(contrasts in list(c("contr.treatment", "contr.orthonormal"),
                         c("contr.orthonormal", "contr.treatment"),
                         c("contr.meandif", "contr.treatment"))){
@@ -4515,16 +4535,16 @@ test_that("SD components of mixed-contrast random interactions are level cells o
   # level of the indicator-coded factor: orthonormal g with its margin f in
   # the block, orthonormal f with g
   expect_identical(
-    leaf_terms(compile(~ 1 + diag(1 + f + f:g | study, hom = FALSE), "contr.treatment", "contr.orthonormal")),
+    leaf_terms(compile(R_coded(~ 1 + diag(1 + f + f:g | study, hom = FALSE)), "contr.treatment", "contr.orthonormal")),
     c("intercept", "f[y]", "f[z]", paste0("f[", c("x", "y", "z"), "]__xXx__g"))
   )
   expect_identical(
-    leaf_terms(compile(~ 1 + diag(1 + g + f:g | study, hom = FALSE), "contr.orthonormal", "contr.treatment")),
+    leaf_terms(compile(R_coded(~ 1 + diag(1 + g + f:g | study, hom = FALSE)), "contr.orthonormal", "contr.treatment")),
     c("intercept", "g[q]", paste0("g[", c("p", "q"), "]__xXx__f"))
   )
   # while f, coded by indicators next to a treatment-coded g, gives cells
   expect_identical(
-    leaf_terms(compile(~ 1 + diag(1 + f + f:g | study, hom = FALSE), "contr.orthonormal", "contr.treatment")),
+    leaf_terms(compile(R_coded(~ 1 + diag(1 + f + f:g | study, hom = FALSE)), "contr.orthonormal", "contr.treatment")),
     c("intercept", "f", paste0("f[", c("x", "y", "z"), "]__xXx__g[q]"))
   )
   # an orthonormal main-effect design is one unit

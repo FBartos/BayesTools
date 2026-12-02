@@ -220,9 +220,10 @@ test_that("factor-level design memory guard stops before the dense cell design",
     h  = factor(sample(sprintf("h%02d", 1:20), 100L, replace = TRUE), levels = sprintf("h%02d", 1:20)),
     id = factor(rep(1:5, length.out = 100L))
   )
+  # R coding codes the interaction-only term by its 400 level cells
   compile <- function(){
     JAGS_formula(
-      ~ 1 + (0 + g:h || id), "mu", data,
+      R_coded(~ 1 + (0 + g:h || id)), "mu", data,
       list(intercept = prior("normal", list(0, 1))),
       prior_random = prior_random(id = random_block(
         sd = prior("normal", list(0, 1), list(0, Inf))
