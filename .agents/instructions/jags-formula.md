@@ -650,24 +650,35 @@ for zero point priors; internal recompilation for an existing fit muffles it
 A plain point prior at exactly zero or `prior_none()` on a fixed-effect
 factor term (`.bt_formula_is_plain_zero_prior()`) fixes every coefficient of
 the term at zero in any coding, so it declares no contrast and takes no part
-in the agreement; a factor whose terms all have such priors is treatment
-coded, also when its data carry other contrasts. After the agreement,
-`.bt_formula_zero_factor_priors()` replaces it by the zero spike of
+in the coding: the agreement and the declared codes (also the per-term
+independent cells, where it is no declaration of its factor) are resolved
+without it, and a factor whose terms all have such priors is treatment coded,
+also when its data carry other contrasts. Every other term then compiles as
+if the zero term declared nothing. `.bt_formula_zero_factor_priors()` binds
+the zero prior to the codes its term has (a factor's resolved contrast, or
+independent where the term codes it by level indicators): the term's columns
+are the products of those codes, and the prior becomes the zero spike of
 `prior_factor()` (`.bt_formula_zero_factor_prior()`, keeping its model weight
-and metadata attributes) in the contrast that spike would declare without
-changing the agreement: the resolved contrast of the term's factors without a
-declaration of their own (a direct prior; with declared coding, also a term
-in which the factor is the only factor), or of all its factors when each has
-one, choosing orthonormal, then mean-difference, then treatment where they
-differ. The compiled formula is then identical to one with that spike. No
-spike has an ordered contrast: such a term is refused
-(`BayesTools_ordered_unavailable`, naming `prior_ordered(prior("spike",
-list(0)))` with the contrast). An excluded term of an R-squared budget keeps
-the budget's contrast, which the budget declares for its terms
-(`.bt_R2_exclusion_prior()`, the same builder). A plain point at another
-value stays refused with the released message and a sentence naming the
-accepted points; mixtures and spike-and-slab priors of plain components stay
-refused.
+and, like a zero prior on a continuous term, its other attributes) in the
+contrast of an explicit spike that resolves to the same contrasts and codes,
+found by resolving the coding with each candidate (the contrast describing
+the term's codes first: their common one, else orthonormal, else
+mean-difference, else treatment; then treatment, mean-difference,
+orthonormal, independent). The compiled formula is then identical to one
+with that spike. Where no spike resolves the same way (the term's factors
+have different contrasts, e.g. `g:h` of `~ g:k + h:l + g:h` with
+orthonormal `g:k` and mean-difference `h:l`), the term keeps its codes and
+takes the describing contrast for its summaries. No spike has an ordered
+contrast: a term coded by ordered contrasts only, with no equivalent spike,
+is refused (`BayesTools_ordered_unavailable`), naming
+`prior_ordered(prior("spike", list(0)))` with the contrast, or the
+independent zero spike where the 0.5.0 rule for ordered priors refuses that
+one (`~ g + g:x` in declared coding). An excluded term of an R-squared budget
+keeps the budget's contrast, which the budget declares for its terms, and as
+in 0.5.0 only the model weight of its prior (`.bt_R2_exclusion_prior()`, the
+same builder without the other attributes). A plain point at another value
+stays refused with the released message and a sentence naming the accepted
+points; mixtures and spike-and-slab priors of plain components stay refused.
 
 Logical predictors keep their 0.5.0 outcomes in both modes: a formula whose R
 codes with the intercept added (and, in R mode, of the written formula) code
@@ -1538,12 +1549,27 @@ must not carry those quantity IDs. Original-scale availability errors and
 induced-term footnotes apply only when transformation is requested.
 
 The compiler applies no `multiply_by` to random-effect priors. A multiplier
-on any prior of `prior_random()` (an SD of any block, term, or structure, a
-correlation, an allocation total, weight, or gate, or a component of a
-mixture, spike-and-slab, or ordered prior) is refused when the formula is
-compiled (`.bt_check_random_prior_multiply_by()`), with the released message
-and class `BayesTools_random_effects_multiply_by`
-(`BayesTools_random_effects_error`, `simpleError`), instead of being ignored.
+on a prior of `prior_random()` that the formula uses is refused instead of
+being ignored, with the released message and class
+`BayesTools_random_effects_multiply_by` (`BayesTools_random_effects_error`,
+`simpleError`): on the resolved priors of each block (SDs of every block,
+term, and structure, and the correlation that applies to it;
+`.bt_check_random_block_multiply_by()`, after
+`.bt_random_block_resolve_correlation()`) and on the allocations (totals,
+weights, and gates; `.bt_check_random_allocation_multiply_by()`), also on a
+component of a mixture, spike-and-slab, or ordered prior and on the inclusion
+prior of a spike-and-slab prior. Unused priors (a shared SD every block
+replaces, a correlation of a block without one, a specification of a formula
+without random effects) are not checked. A formula recompiled for an existing
+fit (the rebuild state) skips both checks: BayesTools 0.5.0 stored and
+ignored such multipliers (random intercepts, shared SDs, correlations,
+allocations), so the rebuild reproduces the stored design, and the bridge
+comparison of formula prior metadata ignores `multiply_by` on random-effect
+priors and their nested priors, so inputs without the attribute replay too.
+The multiplier 0.5.0 refused (on the SD prior of a slope or factor term,
+`.bt_random_effect_sd_term_spec()`) cannot be in a saved fit and stays
+refused there. `JAGS_formula_draws()` of draws without a design is a new
+compilation.
 
 Keep the parser's two random-effect families separate:
 

@@ -99,7 +99,9 @@ variance, not their partial R-squared). Every term of a budget must not
 have its own prior in the list, except a point prior at zero
 (\code{prior("spike", list(0))} or \code{prior_none()}), which excludes it
 from the model and from the budget; an excluded factor term keeps the
-budget's contrast. Terms that no budget names keep their own priors.
+budget's contrast and the model weight of its prior, but no other attribute
+of it (such as \code{"multiply_by"}). Terms that no budget names keep their
+own priors.
 
 \code{total} and \code{allocation} describe the full candidate model. In a
 model \eqn{M} with retained allocation units \eqn{u} (the terms for

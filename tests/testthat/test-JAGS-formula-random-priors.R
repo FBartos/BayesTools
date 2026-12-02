@@ -3459,7 +3459,7 @@ test_that("a 'multiply_by' attribute on any random-effect prior is refused, not 
     attr(p, "multiply_by") <- multiplier
     p
   }
-  slab <- function(p) prior_spike_and_slab(p, prior_inclusion = prior("beta", list(1, 1)))
+  slab <- function(p, inclusion = prior("beta", list(1, 1))) prior_spike_and_slab(p, prior_inclusion = inclusion)
   zero_or <- function(p) prior_mixture(list(prior("spike", list(0)), p), is_null = c(TRUE, FALSE))
   component <- function(p, i){
     p[[i]] <- scaled(p[[i]])
@@ -3518,6 +3518,8 @@ test_that("a 'multiply_by' attribute on any random-effect prior is refused, not 
                                        prior_random(sd = component(slab(sd_prior), 1L))),
     "spike-and-slab, spike"     = list(~ 1 + (1 + x | g), prior_random(sd = slab(sd_prior)),
                                        prior_random(sd = component(slab(sd_prior), 2L))),
+    "spike-and-slab, inclusion" = list(~ 1 + (1 | g), prior_random(sd = slab(sd_prior)),
+                                       prior_random(sd = slab(sd_prior, scaled(prior("beta", list(1, 1)))))),
     "mixture"                   = shared(~ 1 + (1 | g), sd = zero_or(sd_prior)),
     "mixture, component"        = list(~ 1 + (1 + x | g), prior_random(sd = zero_or(sd_prior)),
                                        prior_random(sd = component(zero_or(sd_prior), 2L))),
@@ -3529,6 +3531,8 @@ test_that("a 'multiply_by' attribute on any random-effect prior is refused, not 
     "allocation total"          = list(~ 1 + (1 | g) + (1 | h), allocation(), allocation(sd = scaled(sd_prior))),
     "allocation total, slab"    = list(~ 1 + (1 | g) + (1 | h), allocation(sd = slab(sd_prior)),
                                        allocation(sd = component(slab(sd_prior), 1L))),
+    "allocation total, inclusion" = list(~ 1 + (1 | g) + (1 | h), allocation(sd = slab(sd_prior)),
+                                       allocation(sd = slab(sd_prior, scaled(prior("beta", list(1, 1)))))),
     "allocation weights"        = list(~ 1 + (1 | g) + (1 | h), allocation(weights = weights),
                                        allocation(weights = scaled(weights))),
     "allocation inclusion"      = list(~ 1 + (1 | g) + (1 | h), allocation(inclusion = list(g = prior("spike", list(0.5)))),
@@ -3565,4 +3569,48 @@ test_that("a 'multiply_by' attribute on any random-effect prior is refused, not 
                      info = route)
   })
   expect_identical(problems, character())
+})
+
+test_that("a 'multiply_by' attribute on a random-effect prior that the formula does not use is not checked", {
+
+  df <- data.frame(
+    x = seq(-1.5, 1.5, length.out = 48), g = factor(rep(letters[1:6], each = 8)),
+    h = factor(rep(c("u", "v", "w"), length.out = 48))
+  )
+  sd_prior <- prior("normal", list(0, 1), list(0, Inf))
+  scaled <- function(p){
+    attr(p, "multiply_by") <- "sigma"
+    p
+  }
+  compile <- function(formula, specification){
+    suppressMessages(JAGS_formula(formula, "mu", df, list(intercept = prior("normal", list(0, 1)),
+                                                         x = prior("normal", list(0, 1))),
+                                  prior_random = specification))
+  }
+  compiled_model <- function(x) x[c("formula_syntax", "data", "prior_list")]
+
+  # unused priors: a shared SD that the only block replaces, a shared
+  # correlation of a block without one, and a specification of a formula
+  # without random effects; each compiles as without the multiplier
+  unused <- list(
+    "replaced shared sd" = list(~ x + (1 | g),
+      prior_random(sd = sd_prior, g = random_block(sd = sd_prior)),
+      prior_random(sd = scaled(sd_prior), g = random_block(sd = sd_prior))),
+    "shared correlation of (1 | g)" = list(~ x + (1 | g),
+      prior_random(sd = sd_prior, cor = prior_lkj(2)),
+      prior_random(sd = sd_prior, cor = scaled(prior_lkj(2)))),
+    "fixed-only formula" = list(~ x, prior_random(sd = sd_prior), prior_random(sd = scaled(sd_prior)))
+  )
+  for(case in names(unused)){
+    expect_identical(compiled_model(compile(unused[[case]][[1L]], unused[[case]][[3L]])),
+                     compiled_model(compile(unused[[case]][[1L]], unused[[case]][[2L]])), info = case)
+  }
+
+  # a second block that uses the multiplied shared SD is refused
+  refusal <- expect_error(
+    compile(~ x + us(1 + x | g) + (1 | h), prior_random(sd = scaled(sd_prior), g = random_block(sd = sd_prior))),
+    class = "BayesTools_random_effects_multiply_by"
+  )
+  expect_identical(conditionMessage(refusal), "'multiply_by' attribute is inadmissible for random effects")
+  expect_no_error(compile(~ x + us(1 + x | g) + (1 | h), prior_random(sd = sd_prior, g = random_block(sd = sd_prior))))
 })

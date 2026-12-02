@@ -1082,86 +1082,114 @@
 # The zero spike of prior_factor() in the 'contrast' of a factor term, which
 # replaces a plain point prior at zero or prior_none() ('prior') on the term:
 # for a budget's terms in the budget's contrast (.bt_R2_exclusion_prior()),
-# otherwise in the coding the term has (.bt_formula_zero_factor_priors()). It
-# keeps the model weight and the metadata attributes, as
-# .JAGS_formula_canonicalize_none_prior() does.
-.bt_formula_zero_factor_prior <- function(prior, contrast){
+# otherwise in the codes the term has (.bt_formula_zero_factor_priors()). It
+# keeps the model weight; with 'keep_metadata', also the other attributes
+# (such as 'multiply_by'), which a point prior at zero on a continuous term
+# keeps too (.JAGS_formula_canonicalize_none_prior()).
+.bt_formula_zero_factor_prior <- function(prior, contrast, keep_metadata = TRUE){
 
   output <- prior_factor(
     "spike", list(0), contrast = contrast,
     prior_weights = .prior_model_weight(prior)
   )
-  prior_attributes <- attributes(prior)
-  for(metadata_name in setdiff(names(prior_attributes), c("names", "class"))){
-    attr(output, metadata_name) <- prior_attributes[[metadata_name]]
+  if(isTRUE(keep_metadata)){
+    prior_attributes <- attributes(prior)
+    for(metadata_name in setdiff(names(prior_attributes), c("names", "class"))){
+      attr(output, metadata_name) <- prior_attributes[[metadata_name]]
+    }
   }
 
   output
 }
-# A plain point prior at zero on a factor term declares no contrast: it takes
-# no part in the contrast agreement of the factor's terms
-# (.bt_apply_factor_prior_contrasts()). Once the contrasts are resolved in
-# 'data', it becomes the zero spike of prior_factor() in the contrast that
-# prior would declare without changing that resolution: the resolved contrast
-# of the term's factors that have no declaration of their own (a direct prior
-# or, with declared coding, a term in which the factor is the only factor),
-# or of all its factors when each has one. Where these contrasts differ, the
-# spike takes the orthonormal, else the mean-difference, else the treatment
-# contrast among them. No prior_factor() spike has an ordered contrast, so a
-# term that an ordered contrast would have to declare is refused.
+# A plain point prior at zero on a factor term declares no contrast and takes
+# no part in the coding of the formula: the contrasts of the factors ('data')
+# and the codes of every term ('factor_codes') are resolved without it. It
+# then fixes the term's columns, the products of the codes the term has (a
+# factor's resolved contrast, or independent where the term codes it by level
+# indicators), at zero, as the zero spike of prior_factor()
+# (.bt_formula_zero_factor_prior()) in the contrast of an explicit spike that
+# compiles the formula the same way, if one does: 'resolve' resolves the
+# contrasts and codes with such a spike in place of the zero prior. The
+# contrast that describes the term's codes is tried first (their common
+# contrast, else the orthonormal, else the mean-difference, else the
+# treatment contrast among them), then the treatment, mean-difference,
+# orthonormal, and independent contrasts. Where no spike compiles the same way (the
+# factors of the term are coded differently), the zero prior keeps the codes
+# of the term and takes that contrast for its summaries. No prior_factor()
+# spike has an ordered contrast, so a term coded by ordered contrasts only is
+# refused unless such a spike compiles it the same way.
 .bt_formula_zero_factor_priors <- function(prior_list, model_terms, model_terms_type,
-                                           predictors_type, data, coding){
+                                           predictors_type, data, factor_codes, resolve,
+                                           ordered_codes){
 
   factor_predictors <- names(predictors_type)[predictors_type == "factor"]
+  contrast_names <- c(orthonormal = "contr.orthonormal", meandif = "contr.meandif",
+                      treatment = "contr.treatment", independent = "contr.independent")
+  bound <- prior_list
   for(model_term in model_terms[model_terms_type[model_terms] == "factor"]){
     prior <- prior_list[[model_term]]
     if(is.null(prior) || !.bt_formula_is_plain_zero_prior(prior)){
       next
     }
     factors <- intersect(strsplit(model_term, ":", fixed = TRUE)[[1L]], factor_predictors)
-    contrasts <- vapply(factors, function(factor_name){
+    codes <- vapply(factors, function(factor_name){
+      if(factor_codes[factor_name, model_term] == 2L){
+        return("contr.independent")
+      }
       contrast <- attr(data[[factor_name]], "contrasts", exact = TRUE)
       if(is.null(contrast)) "contr.treatment" else if(is.character(contrast)) contrast[[1L]] else NA_character_
     }, character(1))
-    # the declarations of .bt_apply_factor_prior_contrasts()
-    declared <- vapply(factors, function(factor_name){
-      (factor_name %in% names(prior_list) &&
-         !is.null(.factor_object_contrast_name(prior_list[[factor_name]]))) ||
-        (identical(coding, "declared") &&
-           .bt_factor_single_factor_declared(factor_name, model_terms, model_terms_type,
-                                             factor_predictors, prior_list))
-    }, logical(1))
-    deciding <- if(all(declared)) contrasts else contrasts[!declared]
-    ordered <- .prior_ordered_is_contrast_name(deciding)
-    if(any(ordered) && (!all(declared) || all(ordered))){
-      ordered_factor <- names(deciding)[ordered][[1L]]
-      .bt_ordered_stop(paste0(
-        "A point prior at zero on the factor term '", model_term, "' is unavailable: its ",
-        "factor '", ordered_factor, "' has the ordered contrast of its other terms, ",
-        "which no prior_factor() point prior expresses. Use prior_ordered(prior(\"spike\", ",
-        "list(0)), contrast = \"", sub("contr.ordered_", "", deciding[[ordered_factor]], fixed = TRUE),
-        "\") for the term instead."
-      ), "BayesTools_ordered_unavailable")
-    }
-    contrasts <- deciding[!ordered]
-    supported <- c("contr.treatment", "contr.independent", "contr.meandif", "contr.orthonormal")
-    if(anyNA(contrasts) || !all(contrasts %in% supported)){
+    ordered <- .prior_ordered_is_contrast_name(codes)
+    if(anyNA(codes) || !all(codes[!ordered] %in% contrast_names)){
       stop("Internal error: unsupported resolved contrast of the factor term '", model_term, "'.",
            call. = FALSE)
     }
-    contrast <- if(all(contrasts == "contr.independent")){
+    described <- unique(codes[!ordered])
+    describing <- if(length(described) == 0L){
+      NULL
+    }else if(all(described == "contr.independent")){
       "independent"
-    }else if(any(contrasts == "contr.orthonormal")){
-      "orthonormal"
-    }else if(any(contrasts == "contr.meandif")){
-      "meandif"
     }else{
-      "treatment"
+      names(contrast_names)[contrast_names %in% described][[1L]]
     }
-    prior_list[[model_term]] <- .bt_formula_zero_factor_prior(prior, contrast)
+    same_coding <- function(contrast){
+      explicit <- prior_list
+      explicit[[model_term]] <- prior_factor("spike", list(0), contrast = contrast)
+      resolved <- tryCatch(resolve(explicit), error = function(e) NULL)
+      !is.null(resolved) && identical(resolved$codes, factor_codes) &&
+        identical(resolved$data[factor_predictors], data[factor_predictors])
+    }
+    contrast <- describing
+    for(candidate in unique(c(describing, "treatment", "meandif", "orthonormal", "independent"))){
+      if(same_coding(candidate)){
+        contrast <- candidate
+        break
+      }
+    }
+    if(is.null(contrast)){
+      # the remedy that compiles: an ordered zero spike, unless the ordered
+      # priors of BayesTools 0.5.0 refuse it on the term
+      # (.bt_validate_indicator_coded_factor_priors(), by 'ordered_codes'),
+      # else the independent zero spike, which codes the term by level
+      # indicators
+      ordered_factor <- factors[ordered][[1L]]
+      remedy <- if(any(ordered_codes[factors[ordered], model_term] == 2L)){
+        paste0("prior_factor(\"spike\", list(0), contrast = \"independent\"), which has one ",
+               "coefficient per level, each fixed at zero,")
+      }else{
+        paste0("prior_ordered(prior(\"spike\", list(0)), contrast = \"",
+               sub("contr.ordered_", "", codes[[ordered_factor]], fixed = TRUE), "\")")
+      }
+      .bt_ordered_stop(paste0(
+        "A point prior at zero on the factor term '", model_term, "' is unavailable: its ",
+        "factor '", ordered_factor, "' has the ordered contrast of its other terms, ",
+        "which no prior_factor() point prior expresses. Use ", remedy, " for the term instead."
+      ), "BayesTools_ordered_unavailable")
+    }
+    bound[[model_term]] <- .bt_formula_zero_factor_prior(prior, contrast)
   }
 
-  prior_list
+  bound
 }
 .bt_validate_formula_term_priors <- function(prior_list, model_terms,
                                              model_terms_type){

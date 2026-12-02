@@ -94,7 +94,9 @@
 #' have its own prior in the list, except a point prior at zero
 #' (\code{prior("spike", list(0))} or \code{prior_none()}), which excludes it
 #' from the model and from the budget; an excluded factor term keeps the
-#' budget's contrast. Terms that no budget names keep their own priors.
+#' budget's contrast and the model weight of its prior, but no other attribute
+#' of it (such as \code{"multiply_by"}). Terms that no budget names keep their
+#' own priors.
 #'
 #' \code{total} and \code{allocation} describe the full candidate model. In a
 #' model \eqn{M} with retained allocation units \eqn{u} (the terms for
@@ -1114,14 +1116,15 @@ is.R2_budget <- function(x){
 
 # An excluded factor term of a budget is coded by the budget's contrast: a
 # plain point prior at zero or prior_none() on it becomes the zero spike of
-# prior_factor() in that contrast, as on any factor term in the contrast it
-# has (.bt_formula_zero_factor_prior()).
-.bt_R2_exclusion_prior <- function(prior, budget, term, type){
+# prior_factor() in that contrast (.bt_formula_zero_factor_prior()), which
+# keeps its model weight and, as BayesTools 0.5.0 did, none of its other
+# attributes (such as 'multiply_by').
+.bt_R2_exclusion_prior <- function(prior, budget, type){
 
   if(!identical(type, "factor") || !.bt_formula_is_plain_zero_prior(prior)){
     return(prior)
   }
-  .bt_formula_zero_factor_prior(prior, budget$contrast)
+  .bt_formula_zero_factor_prior(prior, budget$contrast, keep_metadata = FALSE)
 }
 
 # Assigns the formula terms to the budgets. Retained budget terms get an
@@ -1138,7 +1141,7 @@ is.R2_budget <- function(x){
       declared <- budget$terms[match(term_keys[[i]], budget_keys)]
       if(term %in% names(prior_list)){
         if(.bt_R2_is_exclusion_prior(prior_list[[term]])){
-          prior_list[[term]] <- .bt_R2_exclusion_prior(prior_list[[term]], budget, term, model_terms_type[[term]])
+          prior_list[[term]] <- .bt_R2_exclusion_prior(prior_list[[term]], budget, model_terms_type[[term]])
           next
         }
         .bt_R2_stop(paste0("The formula term '", term, "' belongs to the R-squared budget '", budget$name,

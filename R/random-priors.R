@@ -49,10 +49,15 @@
 #' nonnegative scalar SD priors. Deterministic nonnegative point vectors and
 #' supported independent factor priors retain their usual behavior.
 #' The random-effect priors cannot be scaled: a `"multiply_by"` attribute on
-#' any prior of `prior_random()` (an SD, correlation, or allocation prior, or
-#' a component of a mixture, spike-and-slab, or ordered prior) stops the
+#' a prior of `prior_random()` that the formula uses (an SD or correlation
+#' prior of one of its blocks, an allocation prior, or a component or
+#' inclusion prior of a mixture, spike-and-slab, or ordered prior) stops the
 #' formula with an error of class `BayesTools_random_effects_multiply_by`
-#' (also `BayesTools_random_effects_error` and `simpleError`).
+#' (also `BayesTools_random_effects_error` and `simpleError`). Priors the
+#' formula does not use are not checked. BayesTools 0.5.0 ignored such an
+#' attribute where it did not refuse it (for example, on a random intercept);
+#' its fits replay (bridge sampling and [JAGS_formula_draws()] of their draws)
+#' from their inputs with or without the attribute.
 #'
 #' For ordinary estimation, use continuous positive SD priors. Use point or
 #' mixture priors at zero only when a random-effect component is intentionally
@@ -1157,60 +1162,67 @@ is.prior_random <- function(x){
 }
 
 # A 'multiply_by' attribute scales the coefficients of a fixed-effect formula
-# term. The random-effect compiler applies no multiplier, so a multiplier on
-# any prior of 'prior_random' (SDs of every block, term, and structure,
-# correlations, allocation totals, weights, and gates; also on a component of
-# a mixture, spike-and-slab, or ordered prior) is refused rather than ignored.
-.bt_check_random_prior_multiply_by <- function(prior_random){
+# term. The random-effect compiler applies no multiplier, so a multiplier on a
+# random-effect prior that the formula uses is refused rather than ignored:
+# the resolved priors of each block of the formula (its SDs, per-term SDs, and
+# correlation; .bt_check_random_block_multiply_by()) and its variance
+# allocations (totals, weights, and gates;
+# .bt_check_random_allocation_multiply_by()), also on a component of a
+# mixture, spike-and-slab (and its inclusion prior), or ordered prior. Priors
+# of 'prior_random' that the formula does not use are not checked.
+# A formula recompiled for an existing fit (the rebuild state of
+# .bt_formula_rebuild_state()) skips these checks: BayesTools 0.5.0 fitted
+# such multipliers and ignored them, so the rebuild ignores them as fitted.
+# The multipliers 0.5.0 refused (on the SD prior of a slope or factor term,
+# .bt_random_effect_sd_term_spec()) cannot be in a saved fit and stay refused.
+.bt_random_multiply_by_stop <- function(){
 
-  if(is.null(prior_random)){
-    return(invisible(TRUE))
-  }
-  priors <- .bt_random_prior_objects(prior_random)
-  if(any(vapply(priors, .bt_prior_has_multiply_by, logical(1)))){
-    # a simpleError in BayesTools 0.5.0, which refused it only for slopes
-    stop(errorCondition(
-      "'multiply_by' attribute is inadmissible for random effects",
-      class = c("BayesTools_random_effects_multiply_by",
-                "BayesTools_random_effects_error", "simpleError"),
-      call = NULL
-    ))
-  }
-
-  invisible(TRUE)
+  # a simpleError in BayesTools 0.5.0, which refused it only for slopes
+  stop(errorCondition(
+    "'multiply_by' attribute is inadmissible for random effects",
+    class = c("BayesTools_random_effects_multiply_by",
+              "BayesTools_random_effects_error", "simpleError"),
+    call = NULL
+  ))
 }
 
-# Every prior object declared in a prior_random() specification.
-.bt_random_prior_objects <- function(prior_random){
+# 'block': a block of .bt_random_prior_for_block() after its correlation is
+# resolved (.bt_random_block_resolve_correlation()).
+.bt_check_random_block_multiply_by <- function(block){
 
-  covariance_priors <- function(covariance){
-    if(is.null(covariance)) list() else list(covariance$sd, covariance$cor)
-  }
   block_priors <- function(block){
     c(
       list(block$sd),
-      covariance_priors(block$covariance),
+      if(!is.null(block$covariance)) list(block$covariance$sd, block$covariance$cor),
       unlist(lapply(block$terms, function(term){
         if(inherits(term, "random_block")) block_priors(term) else list(term)
       }), recursive = FALSE)
     )
   }
-  allocation_priors <- function(allocation){
-    c(list(allocation$sd, allocation$weights), unname(as.list(allocation$inclusion)))
+  if(any(vapply(block_priors(block), .bt_prior_has_multiply_by, logical(1)))){
+    .bt_random_multiply_by_stop()
   }
 
-  c(
-    list(prior_random$sd),
-    covariance_priors(prior_random$covariance),
-    unlist(lapply(prior_random$blocks, block_priors), recursive = FALSE),
-    unlist(lapply(.bt_random_allocation_list(prior_random$allocation), allocation_priors),
-           recursive = FALSE)
-  )
+  invisible(TRUE)
+}
+
+# The variance allocations of 'prior_random', which a formula with random
+# effects uses (.bt_random_sd_binding_context()).
+.bt_check_random_allocation_multiply_by <- function(prior_random){
+
+  allocation_priors <- unlist(lapply(.bt_random_allocation_list(prior_random$allocation), function(allocation){
+    c(list(allocation$sd, allocation$weights), unname(as.list(allocation$inclusion)))
+  }), recursive = FALSE)
+  if(any(vapply(allocation_priors, .bt_prior_has_multiply_by, logical(1)))){
+    .bt_random_multiply_by_stop()
+  }
+
+  invisible(TRUE)
 }
 
 # Whether a prior, or a component of it (of a mixture or spike-and-slab
-# prior; the total and allocation priors of an ordered prior), carries a
-# 'multiply_by' attribute.
+# prior, and the inclusion prior of a spike-and-slab prior; the total and
+# allocation priors of an ordered prior), carries a 'multiply_by' attribute.
 .bt_prior_has_multiply_by <- function(x){
 
   if(is.null(x)){
@@ -1221,6 +1233,8 @@ is.prior_random <- function(x){
   }
   components <- if(is.prior.ordered(x)){
     c(list(x$total), .bt_prior_ordered_allocation_priors(x$allocation))
+  }else if(is.prior.spike_and_slab(x)){
+    c(unclass(x), list(.get_spike_and_slab_inclusion(x)))
   }else if(is.prior.mixture(x)){
     unclass(x)
   }

@@ -57,23 +57,28 @@
 #' share the same prior distribution. For continuous formula terms,
 #' \code{prior_none()} is canonicalized to a point prior at zero. On a factor
 #' term, a point prior at zero or \code{prior_none()} fixes every coefficient
-#' at zero and declares no contrast: the term takes the contrast its factors
-#' have from their other terms (treatment when none declares one) and compiles
-#' as \code{prior_factor("spike", list(0), contrast = )} in the contrast of
-#' the factors without a declaration of their own (or, when all have one, in
-#' their contrast; the orthonormal, else mean-difference, else treatment
-#' contrast when they differ), keeping its \code{prior_weights}. No such spike
-#' has an ordered contrast, so a term whose factor takes an ordered contrast
-#' from its other terms is refused with class
-#' \code{BayesTools_ordered_unavailable}; give it
-#' \code{prior_ordered(prior("spike", list(0)))}. A plain point prior at
-#' another value is refused on a factor term.
-#' The prior of a formula term can carry a \code{"multiply_by"} attribute (a
-#' number or the name of another parameter) that multiplies the term's
-#' contribution to the linear predictor; the intercept prior cannot be scaled
-#' and a \code{"multiply_by"} attribute on it is an error. For a mixture or
-#' spike-and-slab prior, set the attribute on that prior itself; a component
-#' carrying one is an error.
+#' at zero, declares no contrast, and takes no part in the coding of the
+#' formula: the contrasts of the factors (treatment for a factor that no other
+#' term declares) and the codes of the other terms are resolved without it,
+#' and the term's columns are the products of the codes the term has (its
+#' factors' contrasts, or level indicators where the term codes a factor by
+#' levels). It compiles as the zero spike
+#' \code{prior_factor("spike", list(0), contrast = )} that gives the formula
+#' the same codes, keeping its \code{prior_weights}. Where no such spike
+#' exists (the term's factors are coded by different contrasts), the term
+#' keeps its codes and its spike is summarized in the orthonormal, else
+#' mean-difference, else treatment contrast among them. No spike has an
+#' ordered contrast, so a term coded by ordered contrasts only, which no such
+#' spike gives, is refused with class \code{BayesTools_ordered_unavailable},
+#' whose message names a prior that compiles. A plain point prior at another
+#' value is refused on a factor term.
+#' The prior of a fixed-effect formula term can carry a \code{"multiply_by"}
+#' attribute (a number or the name of another parameter) that multiplies the
+#' term's contribution to the linear predictor; the intercept prior cannot be
+#' scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
+#' or spike-and-slab prior, set the attribute on that prior itself; a component
+#' carrying one is an error. Random-effect priors cannot be scaled (see
+#' [prior_random()]).
 #' @param formula_scale \code{TRUE}, \code{FALSE}, or a named list specifying whether to
 #' standardize continuous predictors. If \code{NULL} (default) or \code{FALSE}, no
 #' standardization is applied; \code{TRUE} standardizes every continuous predictor. If a
@@ -298,6 +303,9 @@
 #'
 #' Formula random effects require \code{prior_random}. Random-effect SD priors in
 #' \code{prior_list} using \code{"term|group"} names are no longer supported.
+#' A \code{"multiply_by"} attribute on a random-effect prior that the formula
+#' uses is refused with class \code{BayesTools_random_effects_multiply_by}
+#' (see [prior_random()]).
 #' Continuous fixed-effect terms must expand to one design-matrix column.
 #' Matrix-valued continuous predictors are not currently supported.
 #' Fixed formulas support literal data-column names and standard formula
@@ -528,7 +536,6 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   check_list(prior_list, "prior_list")
   .JAGS_formula_check_prior_list(prior_list)
   .bt_check_prior_random(prior_random, allow_NULL = TRUE)
-  .bt_check_random_prior_multiply_by(prior_random)
   .bt_check_random_effects_compile(random_effects_compile, allow_NULL = TRUE)
   # formula_scale can be TRUE/FALSE (apply to all continuous predictors) or a named list
   if(!is.null(formula_scale) && !is.logical(formula_scale) && !is.list(formula_scale)){
@@ -788,40 +795,51 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     n_rows = nrow(formula_source_data),
     context = paste0("Formula expression for parameter '", parameter, "'")
   )
-  data <- .bt_apply_factor_prior_contrasts(
-    data = data,
-    predictors_type = predictors_type,
-    model_terms = model_terms,
-    model_terms_type = model_terms_type,
-    prior_list = prior_list,
-    term_factors = R_codes,
-    coding = coding
-  )
-  # a point prior at zero on a factor term declared no contrast above; it
-  # becomes the zero spike of prior_factor() in the coding the term now has
+  # the contrasts of the factors ('data') and the codes of the fitted design
+  # that 'priors' declare: R's codes (legacy: of the formula with the
+  # intercept added), or the declared codes (every variable by its contrast,
+  # except the factors of a term whose prior declares independent coding)
+  declared_codes <- function(resolved_data, priors){
+    .bt_formula_declared_factor_codes(
+      structural_codes = structural_codes,
+      data             = resolved_data,
+      predictors_type  = predictors_type,
+      model_terms      = model_terms,
+      model_terms_type = model_terms_type,
+      prior_list       = priors
+    )
+  }
+  resolve_coding <- function(priors){
+    resolved_data <- .bt_apply_factor_prior_contrasts(
+      data = formula_source_data,
+      predictors_type = predictors_type,
+      model_terms = model_terms,
+      model_terms_type = model_terms_type,
+      prior_list = priors,
+      term_factors = R_codes,
+      coding = coding
+    )
+    list(
+      data  = resolved_data,
+      codes = if(identical(coding, "declared")) declared_codes(resolved_data, priors) else R_codes
+    )
+  }
+  # a point prior at zero on a factor term declares nothing here; it is then
+  # bound to the codes its term has
+  coding_priors <- prior_list
+  resolved_coding <- resolve_coding(coding_priors)
+  data <- resolved_coding$data
+  factor_codes <- resolved_coding$codes
   prior_list <- .bt_formula_zero_factor_priors(
     prior_list       = prior_list,
     model_terms      = model_terms,
     model_terms_type = model_terms_type,
     predictors_type  = predictors_type,
     data             = data,
-    coding           = coding
+    factor_codes     = factor_codes,
+    resolve          = resolve_coding,
+    ordered_codes    = if(identical(coding, "declared")) structural_codes else R_codes
   )
-  # the codes of the fitted design: R's codes (legacy: of the formula with
-  # the intercept added), or the declared codes (every variable by its
-  # contrast, except the factors of a term whose prior declares independent
-  # coding)
-  declared_codes <- function(){
-    .bt_formula_declared_factor_codes(
-      structural_codes = structural_codes,
-      data             = data,
-      predictors_type  = predictors_type,
-      model_terms      = model_terms,
-      model_terms_type = model_terms_type,
-      prior_list       = prior_list
-    )
-  }
-  factor_codes <- if(identical(coding, "declared")) declared_codes() else R_codes
   # a formula recompiled for a design saved by BayesTools 0.5.0 or earlier
   # with an explicit coding attribute: that coding must give the stored codes
   supplied_coding <- if(identical(coding, "legacy")) rebuild$supplied
@@ -829,7 +847,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     supplied_codes <- if(identical(supplied_coding, "R")){
       .bt_formula_R_codes(written_terms, coded_variables)
     }else{
-      declared_codes()
+      declared_codes(data, coding_priors)
     }
     if(!identical(supplied_codes[coded_variables, , drop = FALSE],
                   structural_codes[coded_variables, , drop = FALSE])){
@@ -1129,6 +1147,12 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     prior_random = prior_random,
     parameter = parameter
   )
+  # a multiplier on an allocation prior is refused, except when a fit is
+  # rebuilt (.bt_check_random_block_multiply_by(); the blocks are checked
+  # when they are compiled)
+  if(is.null(rebuild) && length(parsed_random_effects) > 0L){
+    .bt_check_random_allocation_multiply_by(prior_random)
+  }
   if(length(random_sd_binding_context$prior_list) > 0L){
     prior_list <- c(prior_list, random_sd_binding_context$prior_list)
   }

@@ -270,7 +270,10 @@
         factor_predictors = factor_predictors
       )
     }
-    has_declaration <- factor_name %in% names(prior_list) ||
+    # a fixed-effect point prior at zero declares nothing
+    # (.bt_formula_zero_factor_priors())
+    has_declaration <- (factor_name %in% names(prior_list) &&
+                          !.bt_formula_is_plain_zero_prior(prior_list[[factor_name]])) ||
       .bt_factor_single_factor_declared(factor_name, model_terms, model_terms_type,
                                         factor_predictors, prior_list)
     declaring <- contrast_terms(has_declaration)
