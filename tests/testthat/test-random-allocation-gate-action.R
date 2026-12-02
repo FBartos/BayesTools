@@ -551,21 +551,46 @@ test_that("redistributed SDs, totals and shares have the enumerated prior measur
   expect_lt(.ga_max_abs(points_of(mixed_sd)$p, c(.5 + .5 * .7, .5 * .09)), 1e-14)
 })
 
-test_that("a two-share nested path keeps exact atoms and a plotting-only density", {
+test_that("a two-share nested path has exact atoms and an exact density", {
 
+  # the root's nested component (gate 0.6, peer drug 0.5) passes 0 (0.4), the
+  # whole SD (0.3) or sqrt(V_1), V_1 ~ Beta(2, 3) (0.3); the child's study
+  # component (gate 0.3, peer paper 0.6) 0 (0.7), the whole SD (0.12) or
+  # sqrt(V_2), V_2 ~ Beta(2, 3) (0.18): T (0.036), one share (0.09) and the
+  # product of two shares (0.054), exact (ordinates within 1e-4 relative of
+  # direct integrals, the acceptance of their quadratures)
   fit <- .ga_fit(.ga_nested("redistribute", "redistribute"),
                  .ga_nested_draws(c(1, 1), c(1, 1)))
   selection <- .ga_selection(fit, "(mu) study: sd(intercept)")
   density <- parameter_prior_density(fit, selection)
-  expect_null(attr(density, "adaptive_evaluation"))
-  expect_false(prior_density_has_provenance(density))
-  expect_false(prior_density_ordinate(density, .5)$exact)
-  expect_identical(prior_ordinate_status(density, .5)$condition, "BayesTools_inexact_ordinate")
-  expect_match(attr(density, "provenance_unavailable"),
-               "SD component of a nested variance allocation", fixed = TRUE)
+  expect_identical(attr(density, "adaptive_evaluation")$kind, "allocation_product")
+  expect_true(prior_density_has_provenance(density))
+  expect_null(attr(density, "provenance_unavailable"))
+  weight <- function(t) 2 * exp(3 * log(sin(t)) + 5 * log(cos(t)) - lbeta(2, 3))
+  one_share <- function(y){
+    stats::integrate(function(t) weight(t) * stats::dgamma(y / sin(t), 2, 2) / sin(t), 0, pi / 2,
+                     rel.tol = 1e-12, abs.tol = 0)$value
+  }
+  two_shares <- function(y){
+    stats::integrate(function(t1) vapply(t1, function(t){
+      weight(t) * stats::integrate(function(t2){
+        m <- sin(t) * sin(t2)
+        weight(t2) * stats::dgamma(y / m, 2, 2) / m
+      }, 0, pi / 2, rel.tol = 1e-11, abs.tol = 0, subdivisions = 1000L)$value
+    }, numeric(1)), 0, pi / 2, rel.tol = 1e-10, abs.tol = 0, subdivisions = 1000L)$value
+  }
+  for(y in c(.1, .5, 2)){
+    ordinate <- prior_density_ordinate(density, y)
+    expect_true(ordinate$exact, label = y)
+    reference <- .036 * stats::dgamma(y, 2, 2) + .09 * one_share(y) + .054 * two_shares(y)
+    expect_lt(abs(ordinate$log_density - log(reference)), 1e-4, label = y)
+  }
+  expect_identical(prior_ordinate_status(density, .5)$condition, NA_character_)
   # the atom at zero: the root's nested gate or the child's study gate off
   zero <- 1 - .6 * .3
   expect_lt(abs(density$points$p[density$points$x == 0] - zero), 1e-14)
+  # the continuous part holds the rest
+  expect_lt(abs(.ga_region(density, 0, Inf) - (1 - zero)), 1e-4 * (1 - zero))
   expect_identical(selection$quantities$support[[1L]]$points, 0)
   # a point source: both levels sole survivors pass it whole
   point_fit <- .ga_fit(.ga_formula(prior_random(

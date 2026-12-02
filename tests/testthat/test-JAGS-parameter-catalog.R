@@ -2849,7 +2849,7 @@ test_that("allocation quantities with inclusion gates or point scales declare th
   expect_identical(support_of(gate_only, "(mu) sd(intercept)")$points, 0)
   expect_points_are_density_atoms(gate_only, "gate only")
 
-  # a nested allocation (two Dirichlet shares) has a plotting density with the
+  # a nested allocation (two Dirichlet shares) has an exact density with the
   # atom at zero of its gate
   nested <- allocation_fit(
     list(

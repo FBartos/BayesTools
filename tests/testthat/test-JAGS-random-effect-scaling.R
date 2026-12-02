@@ -5147,70 +5147,368 @@ test_that("gate states of a rescaled SD refuse only an atom that leaves the doub
   refused(fit, "(mu) var(x)", 1e-200, "(c * 3)^2")
 })
 
-test_that("the nested allocation SD keeps its plotting grid, mapped exactly by the scale, with its atom at zero", {
+# The density of T sqrt(k_1 W_1) sqrt(k_2 W_2), T ~ Gamma(2, 2) and
+# W_i ~ Beta(a_i, b_i), by a direct two-dimensional integral over
+# W_i = sin(t_i)^2 (bounded integrands for a_i, b_i >= 1/2; relative
+# tolerances 1e-11 and 1e-10).
+alloc_scale_nested_reference <- function(y, a, b, k){
+
+  weight <- function(t, a, b) 2 * exp((2 * a - 1) * log(sin(t)) + (2 * b - 1) * log(cos(t)) - lbeta(a, b))
+  vapply(y, function(value){
+    stats::integrate(function(t1) vapply(t1, function(t){
+      first <- sqrt(k[1L]) * sin(t)
+      weight(t, a[1L], b[1L]) * stats::integrate(function(t2){
+        m <- first * sqrt(k[2L]) * sin(t2)
+        weight(t2, a[2L], b[2L]) * stats::dgamma(value / m, 2, 2) / m
+      }, 0, pi / 2, rel.tol = 1e-11, abs.tol = 0, subdivisions = 1000L)$value
+    }, numeric(1)), 0, pi / 2, rel.tol = 1e-10, abs.tol = 0, subdivisions = 1000L)$value
+  }, numeric(1))
+}
+
+test_that("the nested allocation SD has the exact law of its two shares, rescaled by the scale, with its atom at zero", {
 
   spec <- alloc_scale_variants()$nested_gated
   setup <- spec$setup()
   n_grid <- .prior_linear_density_default_grid()
   tail_prob <- .prior_linear_density_tail_prob()
-  # the fitted-scale grid from the shares directly: T ~ Gamma(2, 2) times
-  # sqrt(W1) (parent 'tot', total-variance, component g: W1 ~ Beta(1.5, 2.5))
-  # times sqrt(2 W2) (child 'gc', mean-variance over 2 columns, slope x:
-  # W2 ~ Beta(2, 1)), with the atom at zero of the parent gate g ~ Beta(3, 2)
-  shares <- list(
-    .prior_allocation_share(alpha = 1.5, beta = 2.5, scale = 1, weight = 1),
-    .prior_allocation_share(alpha = 2, beta = 1, scale = 2, weight = 1))
-  fitted_grid <- function(variance, conditional){
-    dist <- .bt_parameter_prior_density_share_product_dist(alloc_scale_sd_prior(), shares, n_grid, tail_prob)
-    zero <- if(conditional) 0 else 1 - 3 / (3 + 2)
-    if(zero > 0){
-      dist <- .prior_linear_density_normalize(.prior_linear_density_mix(
-        list(.prior_linear_density_point(0), dist), c(zero, 1 - zero),
-        dx = .prior_linear_density_dx(dist), n_grid = n_grid), warn = TRUE)
-    }
-    if(variance){
-      dist <- .prior_linear_density_transform(dist, "exp_lin", list(a = 0, b = 2))
-    }
-    dist
-  }
-  route_only <- function(density){
-    expect_match(attr(density, "provenance_unavailable"), "of an SD component of a nested variance allocation",
-      fixed = TRUE)
-    attr(density, "provenance_unavailable") <- NULL
-    attr(density, "parameter_prior_density") <- NULL
-    density
-  }
+  # the fitted scale: T ~ Gamma(2, 2) times sqrt(W1) (parent 'tot',
+  # total-variance, component g: W1 ~ Beta(1.5, 2.5)) times sqrt(2 W2) (child
+  # 'gc', mean-variance over 2 columns, slope x: W2 ~ Beta(2, 1)), with the atom
+  # at zero of the parent gate g ~ Beta(3, 2). Ordinates are accepted at a
+  # relative error estimate of 1e-4, so they meet the reference within 1e-4 on
+  # the log scale.
+  sd_values <- c(.01, .1, .3, .8, 2)
+  reference <- log(alloc_scale_nested_reference(sd_values, c(1.5, 2), c(2.5, 1), c(1, 2)))
 
   for(name in c("(mu) g: sd(x)", "(mu) g: var(x)")){
     variance <- grepl("var", name, fixed = TRUE)
     factor <- spec$rescaled[[1L]]^if(variance) 2 else 1
+    values <- if(variance) sd_values^2 else sd_values
     for(conditional in c(FALSE, TRUE)){
       info <- paste(name, if(conditional) "conditional")
       original <- alloc_scale_density(setup$fit, name, conditional = conditional)
       fitted <- alloc_scale_density(setup$fit, name, original = FALSE, conditional = conditional)
-      # the fitted scale is the grid of the shares, unchanged by the scale
-      expect_identical(route_only(fitted), fitted_grid(variance, conditional), info = info)
-      # the original scale is that grid in the units of c: x -> c x, density / c
-      expect_identical(length(original$density$x), length(fitted$density$x), info = info)
-      expect_lt(max(abs(original$density$x - factor * fitted$density$x)),
-        1e-12 * factor * max(fitted$density$x), label = info)
-      expect_lt(max(abs(original$density$y - fitted$density$y / factor)),
-        1e-12 * max(fitted$density$y) / factor, label = info)
-      expect_identical(original$density$mass, fitted$density$mass, info = info)
+      expect_null(attr(original, "provenance_unavailable"), info = info)
+      expect_null(attr(fitted, "provenance_unavailable"), info = info)
+      expect_true(prior_density_has_provenance(original), info = info)
+      # the fitted law: the gate's probability times the product density
+      # (f(sqrt(v)) / (2 sqrt(v)) for the variance)
+      expected <- log(if(conditional) 1 else 3 / 5) + reference - if(variance) log(2 * sd_values) else 0
+      fitted_ordinates <- alloc_scale_log_ordinates(fitted, values)
+      expect_lt(max(abs(fitted_ordinates - expected)), 1e-4, label = info)
+      # the original scale is the fitted law in the units of c: the same
+      # quadrature nodes, so the ordinates agree to rounding
+      expect_lt(max(abs(alloc_scale_log_ordinates(original, factor * values) - (fitted_ordinates - log(factor)))),
+        1e-10, label = info)
       expect_identical(alloc_scale_points(original)$x, factor * alloc_scale_points(fitted)$x, info = info)
       expect_identical(alloc_scale_points(original)$p, alloc_scale_points(fitted)$p, info = info)
       expect_identical(alloc_scale_points(original)$x, if(conditional) numeric() else 0, info = info)
-      # still a plotting density: ordinates are unknown with the reason recorded
-      route_only(original)
-      ordinate <- prior_density_ordinate(original, factor * 0.3)
-      expect_identical(ordinate$behavior, "unknown", info = info)
-      expect_false(ordinate$exact, info = info)
+      ordinate <- prior_density_ordinate(original, factor * values[3L])
+      expect_identical(ordinate$behavior, "regular", info = info)
+      expect_true(ordinate$exact, info = info)
     }
     # the atoms of the support route are those of the grid
     selection <- alloc_scale_selection(setup$fit, name)
     atoms <- .bt_parameter_prior_density_random_component_sd(.bt_parameter_selection_fit(setup$fit, selection),
       alloc_scale_key(setup$fit, name), n_grid, tail_prob, square = variance, atoms_only = TRUE)
     expect_identical(atoms, alloc_scale_points(alloc_scale_density(setup$fit, name))$x, info = name)
+  }
+})
+
+# A nested allocation as in the nested-allocation figures: a total-variance
+# root 'tot' over g and d with Dirichlet(alpha_tot) weights and T ~ Gamma(2, 2),
+# split over the columns of us(1 + x | g) by a mean-variance child with
+# Dirichlet(alpha_gc) weights.
+alloc_scale_nested_example <- function(alpha_tot, alpha_gc){
+
+  alloc_scale_fit(~ 1 + x + us(1 + x | g) + random(1 | d, name = "d", covariance = "diag"), prior_random(
+    random_variance_allocation(name = "tot", terms = c(g = "g", d = "d"), scale = "total_variance",
+      sd = alloc_scale_sd_prior(), weights = prior("dirichlet", list(alpha = alpha_tot))),
+    random_variance_allocation(name = "gc", parent = allocation_ref("tot", "g"), terms = "g",
+      target = "sd_component", scale = "mean_variance", weights = prior("dirichlet", list(alpha = alpha_gc)))))
+}
+
+test_that("nested allocation SDs of two levels have exact plotted densities and ordinates", {
+
+  # The plotting densities of these SDs were products of density grids, with
+  # spikes up to 4.6 times the density for Dirichlet(0.5, 0.5) margins. The
+  # curve is now evaluated on the structural route: at the plotted values it
+  # meets the direct integral within 1e-6 (the batched quadrature accepts a
+  # relative error of 1e-8 and the kernel 1e-6; densities below 7 here), and
+  # an ordinate within 1e-4 relative. The stored display grid is the route
+  # density rescaled by its captured (Riemann) mass, within 1e-3 relative: a
+  # grid whose density is infinite at 0 starts 1e-3 of a step above it and is
+  # interpolated linearly.
+  cases <- list(list(c(1.5, 2.5), c(1, 2)), list(c(.5, .5), c(.5, .5)), list(c(1, 1), c(1, 1)), list(c(5, 5), c(5, 5)))
+  for(case in cases){
+    setup <- alloc_scale_nested_example(case[[1L]], case[[2L]])
+    for(index in 1:2){
+      name <- paste0("(mu) g: sd(", c("intercept", "x")[index], ")")
+      info <- paste(c(case[[1L]], case[[2L]], name), collapse = " ")
+      density <- parameter_prior_density(setup$fit, alloc_scale_selection(setup$fit, name, FALSE))
+      expect_null(attr(density, "provenance_unavailable"), info = info)
+      shapes <- list(a = c(case[[1L]][1L], case[[2L]][index]), b = c(case[[1L]][2L], sum(case[[2L]]) - case[[2L]][index]))
+      plotted <- .prior_linear_density_to_plot_data(density, n_points = 200)$density
+      check <- unique(round(seq(2, length(plotted$x), length.out = 10)))
+      expected <- alloc_scale_nested_reference(plotted$x[check], shapes$a, shapes$b, c(1, 2))
+      expect_lt(max(abs(plotted$y[check] - expected)), 1e-6, label = info)
+      grid <- density$density
+      captured <- attr(density, "grid_normalization")$captured_numerical_mass
+      check <- unique(round(seq(2, length(grid$x), length.out = 6)))
+      expected <- alloc_scale_nested_reference(grid$x[check], shapes$a, shapes$b, c(1, 2))
+      expect_lt(max(abs(grid$y[check] * captured / grid$mass - expected) / expected), 1e-3, label = info)
+      ordinate <- prior_density_ordinate(density, .3)
+      expect_true(ordinate$exact, info = info)
+      expect_lt(abs(ordinate$log_density - log(alloc_scale_nested_reference(.3, shapes$a, shapes$b, c(1, 2)))), 1e-4,
+        label = info)
+    }
+  }
+})
+
+test_that("plotting densities of three or more shares convolve log-scale cell masses", {
+
+  # T ~ Gamma(2, 2) times sqrt(S_1 S_2 S_3) (scales 1) behind a gate of
+  # probability 0.7: the density of W = -log(S_1 S_2 S_3) is closed form for
+  # three uniform shares (w^2 e^(-w) / 2) and for S_i ~ Beta(a_i, 1), a = (0.5,
+  # 1, 2) (the sum of exponentials with rates a_i: sum_i a_i e^(-a_i w)
+  # prod_{j != i} a_j / (a_j - a_i)), and f(y) = int h(w) f_T(y e^(w / 2))
+  # e^(w / 2) dw. The plotting density stays without provenance; its stored
+  # heights (cell masses over their physical widths, not renormalized) meet
+  # these references within 1e-3 relative (a lattice of width 1/512 on the
+  # log scale; the product of density grids was off by up to 2.6 times the
+  # density, and a Riemann renormalization by up to 98% for the variance).
+  n_grid <- .prior_linear_density_default_grid()
+  tail_prob <- .prior_linear_density_tail_prob()
+  share <- function(alpha) .prior_allocation_share(alpha = alpha, beta = 1, scale = 1, weight = 1)
+  cases <- list(
+    uniform     = list(shares = list(share(1), share(1), share(1)), h = function(w) w^2 * exp(-w) / 2),
+    exponential = list(shares = list(share(.5), share(1), share(2)), h = function(w){
+      a <- c(.5, 1, 2)
+      rowSums(vapply(1:3, function(i) a[i] * exp(-a[i] * w) * prod(a[-i] / (a[-i] - a[i])), numeric(length(w))))
+    })
+  )
+  for(name in names(cases)){
+    case <- cases[[name]]
+    reference <- function(y) vapply(y, function(value){
+      stats::integrate(function(w){
+        exp(log(case$h(w)) + stats::dgamma(value * exp(w / 2), 2, 2, log = TRUE) + w / 2)
+      }, 0, Inf, rel.tol = 1e-12, abs.tol = 0)$value
+    }, numeric(1))
+    for(square in c(FALSE, TRUE)){
+      info <- paste(name, if(square) "variance")
+      density <- .bt_parameter_prior_density_share_product_grid(
+        source_prior = alloc_scale_sd_prior(), terms = list(list(weight = .7, shares = case$shares)),
+        zero = .3, n_grid = n_grid, tail_prob = tail_prob, square = square, what = "an SD component"
+      )
+      expect_match(attr(density, "provenance_unavailable"), "three or more independent allocation shares",
+        fixed = TRUE, info = info)
+      expect_identical(density$points$x, 0, info = info)
+      expect_lt(abs(density$points$p - .3), 1e-12, label = info)
+      grid <- density$density
+      check <- unique(round(seq(2, length(grid$x) - 1L, length.out = 12)))
+      x <- grid$x[check]
+      expected <- .7 * if(square) reference(sqrt(x)) / (2 * sqrt(x)) else reference(x)
+      expect_lt(max(abs(grid$y[check] * grid$mass / expected - 1)), 1e-3, label = info)
+      expect_identical(grid$mass, .7, info = info)
+    }
+  }
+})
+
+test_that("plotted densities of three-level nested SDs and variances match Monte Carlo", {
+
+  # SD = T sqrt(S_1 S_2 S_3) behind the gate of the root's branch (inclusion
+  # Beta(7, 3): an atom of 0.3 at 0), with S_1, S_2 the Dirichlet margins of
+  # the root's and the middle level's branch and S_3 that of the bottom
+  # level's slope (scales 1 for total-variance allocations), no two of them an
+  # exact reduction. Reference: Rao-Blackwellized Monte Carlo over 5e5 draws,
+  # at each value the estimate with the smaller standard error of
+  # f(y) = E[f_T(y / M) / M], M = sqrt(S_1 S_2 S_3), and
+  # f(y) = E[f_3(y^2 / Q) 2 y / Q], Q = T^2 S_1 S_2 (f_3 the density of S_3);
+  # for a point T = 1 with Beta(0.25, 1) margins the closed form
+  # -log(Y) ~ Gamma(3, 1 / 2). f(sqrt(v)) / (2 sqrt(v)) for the variance, times
+  # 0.7 without and 1 with conditioning on the gate. At 25 plotted values (of
+  # those with a relative standard error below 0.02, at least 5) the public
+  # plotted heights meet it within 4 standard errors plus 3e-3 relative (the
+  # lattice of width 1/512 and the interpolations add about 1e-3; the errors
+  # measured with 1e6 draws were within 1.6 standard errors), and the stored
+  # curve holds the mass of its range within 0.01 (Monte Carlo, standard error
+  # below 1e-3); the continuous mass and the atom are the declared ones. The cases
+  # cover singular ends (Beta(0.5, 0.5) margins, a Beta(0.05, 0.95) margin,
+  # Beta(0.25, 1) margins with a point scale), a heavy tail (a half-Cauchy
+  # scale), and the inputs whose 1e-10 quantile underflows (a Beta(0.01, 1)
+  # margin, a Gamma(0.01, 1) scale), which returned no grid before.
+  data <- alloc_scale_data()
+  data$e <- data$d
+  fit_three <- function(root, middle, bottom, sd){
+    weights <- function(alpha) prior("dirichlet", list(alpha))
+    alloc_scale_fit(
+      ~ 1 + x + diag(1 + x | g) + random(1 | d, name = "d", covariance = "diag") +
+        random(1 | e, name = "e", covariance = "diag"),
+      prior_random(
+        random_variance_allocation("root", terms = c("branch", "e"), sd = sd, weights = weights(root),
+          scale = "total_variance", inclusion = list(branch = prior("beta", list(7, 3)))),
+        random_variance_allocation("middle", terms = c("lower_branch", "d"),
+          parent = allocation_ref("root", "branch"), weights = weights(middle), scale = "total_variance"),
+        random_variance_allocation("bottom", terms = "g", target = "sd_component",
+          parent = allocation_ref("middle", "lower_branch"), weights = weights(bottom), scale = "total_variance")
+      ), data = data, n = 400L
+    )$fit
+  }
+  gamma <- list(prior = prior("gamma", list(2, 2)), d = function(t) stats::dgamma(t, 2, 2))
+  cases <- list(
+    uniform    = list(shares = list(c(1, 1), c(1, 1), c(1, 1)), scale = gamma),
+    arcsine    = list(shares = list(c(.5, .5), c(.5, .5), c(.5, .5)), scale = gamma),
+    small      = list(shares = list(c(.05, .95), c(.5, 1.5), c(3, 2)),
+                      scale = list(prior = prior("normal", list(0, 1), list(0, Inf)), d = function(t) 2 * stats::dnorm(t))),
+    point      = list(shares = list(c(.25, 1), c(.25, 1), c(.25, 1)), scale = list(prior = prior("point", list(1)))),
+    halfcauchy = list(shares = list(c(.2, .8), c(1.5, 1), c(3, 2)),
+                      scale = list(prior = prior("cauchy", list(0, 1), list(0, Inf)), d = function(t) 2 * stats::dcauchy(t))),
+    tiny_share = list(shares = list(c(.01, 1), c(.5, 1), c(1, 1)), scale = gamma),
+    tiny_scale = list(shares = list(c(.5, 1), c(1, 1), c(3, 1)),
+                      scale = list(prior = prior("gamma", list(.01, 1)), d = function(t) stats::dgamma(t, .01, 1)))
+  )
+  set.seed(20261202)
+  n <- 5e5
+  for(name in names(cases)){
+    case <- cases[[name]]
+    shares <- case$shares
+    fit <- fit_three(shares[[1L]], shares[[2L]], rev(shares[[3L]]), case$scale$prior)
+    S <- lapply(shares, function(share) stats::rbeta(n, share[1L], share[2L]))
+    T <- if(is.null(case$scale$d)) rep(1, n) else rng(case$scale$prior, n)
+    M <- sqrt(S[[1L]] * S[[2L]] * S[[3L]])
+    Q <- T^2 * S[[1L]] * S[[2L]]
+    sd_reference <- function(y){
+      if(is.null(case$scale$d)){
+        return(cbind(stats::dgamma(-log(y), 3, .5) / y, 0))
+      }
+      t(vapply(y, function(value){
+        estimates <- list(case$scale$d(value / M) / M,
+                          stats::dbeta(value^2 / Q, shares[[3L]][1L], shares[[3L]][2L]) * 2 * value / Q)
+        estimates <- t(vapply(estimates, function(values) c(mean(values), stats::sd(values) / sqrt(n)), numeric(2)))
+        estimates[which.min(estimates[, 2L] / estimates[, 1L]), ]
+      }, numeric(2)))
+    }
+    for(square in c(FALSE, TRUE)){
+      quantity <- if(square) "(mu) g: var(x)" else "(mu) g: sd(x)"
+      selection <- alloc_scale_selection(fit, quantity, FALSE)
+      for(conditional in c(FALSE, TRUE)){
+        info <- paste(name, quantity, if(conditional) "conditional")
+        density <- if(conditional){
+          posterior_metadata(parameter_mixed_posterior(fit, selection, conditional = TRUE, transform_scaled = FALSE),
+                             "prior_density")
+        }else{
+          parameter_prior_density(fit, selection)
+        }
+        weight <- if(conditional) 1 else .7
+        expect_match(attr(density, "provenance_unavailable"), "three or more", fixed = TRUE, info = info)
+        expect_equal(density$density$mass, weight, tolerance = 1e-14, info = info)
+        expect_equal(sum(density$points$p), 1 - weight, tolerance = 1e-14, info = info)
+        plotted <- .prior_linear_density_to_plot_data(density, n_points = 100)$density
+        positive <- which(plotted$x > 0)
+        index <- positive[unique(round(seq(1, length(positive), length.out = 25)))]
+        x <- plotted$x[index]
+        y <- if(square) sqrt(x) else x
+        reference <- sd_reference(y) / if(square) 2 * y else 1
+        relative_error <- reference[, 2L] / reference[, 1L]
+        resolved <- relative_error < .02
+        expect_gte(sum(resolved), 5, label = info)
+        error <- abs(plotted$y[index] / (weight * reference[, 1L]) - 1)
+        expect_lte(max((error - 4 * relative_error)[resolved]), 3e-3, label = info)
+        # the mass of the stored curve's range: x f(x) by the trapezoid on log(x)
+        grid <- density$density
+        heights <- grid$x * grid$y * grid$mass
+        captured <- sum(diff(log(grid$x)) * (utils::head(heights, -1L) + utils::tail(heights, -1L)) / 2)
+        draws <- if(square) (T * M)^2 else T * M
+        expect_lt(abs(captured - weight * mean(draws > min(grid$x) & draws < max(grid$x))), 1e-2, label = info)
+      }
+    }
+  }
+})
+
+test_that("purely atomic terms of a deeper redistributing allocation stay in its atoms", {
+
+  # Three levels with a point scale T = 1, Dirichlet(0.5, 0.5) margins and a
+  # redistributing peer gate of probability 1/2 at each level: the SD of g is
+  # the square root of the product of the shares of the open gates, with an
+  # atom of 1/8 at 1 when all three peers are closed. That term has no shares,
+  # and its empty range failed the width check of the plotting lattice, so
+  # parameter_prior_density() returned NULL for the SD and the variance
+  # (a1122b7a: the atom and a continuous mass of 7/8). Reference for the
+  # continuous part: (3 f_1 + 3 f_2 + f_3) / 8, f_n the density of the square
+  # root of a product of n arcsine shares, from the densities h_n of the sums
+  # of n logarithms of the shares by nested quadrature (substitutions remove
+  # the arcsine ends). The plotted heights meet it within 1e-3 relative below
+  # 0.9 (measured 2e-5 for the SD and 1.3e-4 for the variance; next to the
+  # singular end at 1 the plot interpolates between its display values).
+  data <- alloc_scale_data()
+  data$e <- data$d
+  data$f <- data$d
+  weights <- function() prior("dirichlet", list(c(.5, .5)))
+  gate <- prior("beta", list(1, 1))
+  fit <- alloc_scale_fit(
+    ~ 1 + x + random(0 + x | g, name = "g", covariance = "diag") + random(1 | f, name = "peer", covariance = "diag") +
+      random(1 | d, name = "d", covariance = "diag") + random(1 | e, name = "e", covariance = "diag"),
+    prior_random(
+      random_variance_allocation("root", terms = c("branch", "e"), sd = prior("point", list(1)), weights = weights(),
+        scale = "total_variance", inclusion = list(e = gate), gate_action = "redistribute"),
+      random_variance_allocation("middle", terms = c("lower_branch", "d"), parent = allocation_ref("root", "branch"),
+        weights = weights(), scale = "total_variance", inclusion = list(d = gate), gate_action = "redistribute"),
+      random_variance_allocation("bottom", terms = c("g", "peer"), target = "block",
+        parent = allocation_ref("middle", "lower_branch"), weights = weights(), scale = "total_variance",
+        inclusion = list(peer = gate), gate_action = "redistribute")
+    ), data = data, n = 400L
+  )$fit
+  h1 <- function(v) ifelse(v < 0, exp(v / 2 - log(-expm1(pmin(v, -1e-300))) / 2) / pi, 0)
+  h2 <- function(u) vapply(u, function(value){
+    -value * stats::integrate(function(theta){
+      h1(value * cos(theta)^2) * h1(value * sin(theta)^2) * 2 * sin(theta) * cos(theta)
+    }, 0, pi / 2, rel.tol = 1e-10, subdivisions = 1000L)$value
+  }, numeric(1))
+  h3 <- function(u) vapply(u, function(value){
+    -value * stats::integrate(function(r) h2(value * (1 - r^2)) * h1(value * r^2) * 2 * r,
+                              0, 1, rel.tol = 1e-9, subdivisions = 1000L)$value
+  }, numeric(1))
+  sd_reference <- function(y) (3 * h1(2 * log(y)) + 3 * h2(2 * log(y)) + h3(2 * log(y))) / 8 * 2 / y
+  for(square in c(FALSE, TRUE)){
+    quantity <- if(square) "(mu) g: var(x)" else "(mu) g: sd(x)"
+    density <- parameter_prior_density(fit, alloc_scale_selection(fit, quantity, FALSE))
+    expect_s3_class(density, "prior_linear_density")
+    expect_identical(density$points$x, 1, info = quantity)
+    expect_equal(density$points$p, 1 / 8, tolerance = 1e-14, info = quantity)
+    expect_equal(density$density$mass, 7 / 8, tolerance = 1e-14, info = quantity)
+    plotted <- .prior_linear_density_to_plot_data(density, n_points = 100)$density
+    index <- which(plotted$x > 0 & plotted$x < .9)
+    index <- index[unique(round(seq(1, length(index), length.out = 15)))]
+    x <- plotted$x[index]
+    y <- if(square) sqrt(x) else x
+    reference <- sd_reference(y) / if(square) 2 * y else 1
+    expect_lt(max(abs(plotted$y[index] / reference - 1)), 1e-3, label = quantity)
+  }
+})
+
+test_that("point hypotheses on nested allocation SDs use their exact prior ordinate", {
+
+  # Savage-Dickey: BF10 = prior / posterior density at the point. The prior
+  # ordinate is the direct integral (within 1e-4 relative, its acceptance), and
+  # the original-scale hypothesis is the fitted-scale one at the rescaled value.
+  setup <- alloc_scale_nested_example(c(1.5, 2.5), c(1, 2))
+  hypothesis <- hypothesis_BF(setup$fit, "(mu) g: sd(x) = 0.3", transform_scaled = FALSE, seed = 1)
+  diagnostics <- attr(hypothesis, "numerical_diagnostics")[[1L]]
+  expect_true(is.finite(as.data.frame(hypothesis)$BF10))
+  expect_lt(abs(diagnostics$log_prior - log(alloc_scale_nested_reference(.3, c(1.5, 2), c(2.5, 1), c(1, 2)))), 1e-4)
+  expect_lt(abs(log(as.data.frame(hypothesis)$BF10) - (diagnostics$log_prior - diagnostics$log_posterior)), 1e-12)
+
+  spec <- alloc_scale_variants()$nested_gated
+  gated <- spec$setup()
+  c_x <- spec$rescaled[[1L]]
+  for(statement in c(" = 0.3", " > 0.2")){
+    value <- as.numeric(sub("^ [=>] ", "", statement))
+    original <- as.data.frame(hypothesis_BF(gated$fit, paste0("(mu) g: sd(x)", statement),
+      transform_scaled = TRUE, seed = 1))$BF10
+    fitted <- as.data.frame(hypothesis_BF(gated$fit, paste0("(mu) g: sd(x)",
+      sub("[0-9.]+$", format(value / c_x, digits = 17L), statement)), transform_scaled = FALSE, seed = 1))$BF10
+    expect_true(is.finite(original), label = statement)
+    expect_lt(abs(log(original) - log(fitted)), 1e-8, label = statement)
   }
 })
 
@@ -5520,32 +5818,37 @@ test_that("the SDs of an SD-component child of a redistributing parent have the 
   expect_identical(alloc_scale_points(density)$x, 0)
   expect_lt(abs(alloc_scale_points(density)$p - 2 / 5), 1e-15)
 
-  # both parent components can open: the chain multiplies two shares, so the
-  # law is a plotting grid, the fitted grid in the units of c
+  # both parent components can open (d with probability 2/5): given the open
+  # g, the parent passes T whole when it is the sole open component (3/5) and
+  # T sqrt(V), V ~ Beta(1.5, 2.5), otherwise (2/5), so the fitted sd(x) is a
+  # mixture of one share and a product of two shares, both exact (ordinates
+  # within 1e-4 relative of direct integrals), and the original scale is the
+  # fitted law in the units of c
   setup <- alloc_scale_redistributed_nested()
   c_x <- 1 / stats::sd(setup$data$x)
+  sd_values <- c(.05, .3, 1.2)
+  one_share <- vapply(sd_values, function(y){
+    stats::integrate(function(w) 2 * w * stats::dgamma(y / sqrt(2 * w), 2, 2) / sqrt(2 * w), 0, 1,
+                     rel.tol = 1e-12, abs.tol = 0)$value
+  }, numeric(1))
+  two_shares <- alloc_scale_nested_reference(sd_values, c(1.5, 2), c(2.5, 1), c(1, 2))
   for(name in c("(mu) g: sd(x)", "(mu) g: var(x)")){
     variance <- grepl("var", name, fixed = TRUE)
     factor <- c_x^if(variance) 2 else 1
+    values <- if(variance) sd_values^2 else sd_values
     for(conditional in c(FALSE, TRUE)){
       info <- paste(name, if(conditional) "conditional")
       original <- alloc_scale_density(setup$fit, name, conditional = conditional)
       fitted <- alloc_scale_density(setup$fit, name, original = FALSE, conditional = conditional)
-      expect_match(attr(original, "provenance_unavailable"), "of an SD component of a nested variance allocation",
-        fixed = TRUE)
-      expect_identical(length(original$density$x), length(fitted$density$x), info = info)
-      expect_lt(max(abs(original$density$x - factor * fitted$density$x)),
-        1e-12 * factor * max(fitted$density$x), label = info)
-      # the map renormalizes the grid to unit trapezoid area, which the fitted
-      # grid of a mixture of share products has only to about 1e-9
-      area <- sum(diff(fitted$density$x) * (utils::head(fitted$density$y, -1) + utils::tail(fitted$density$y, -1)) / 2)
-      expect_lt(abs(area - 1), 1e-8, label = info)
-      expect_lt(max(abs(original$density$y - fitted$density$y / (factor * area))),
-        1e-12 * max(fitted$density$y) / factor, label = info)
-      expect_identical(original$density$mass, fitted$density$mass, info = info)
+      expect_null(attr(original, "provenance_unavailable"), info = info)
+      weights <- if(conditional) c(3, 2) / 5 else c(9, 6) / 25
+      expected <- log(weights[1L] * one_share + weights[2L] * two_shares) - if(variance) log(2 * sd_values) else 0
+      fitted_ordinates <- alloc_scale_log_ordinates(fitted, values)
+      expect_lt(max(abs(fitted_ordinates - expected)), 1e-4, label = info)
+      expect_lt(max(abs(alloc_scale_log_ordinates(original, factor * values) - (fitted_ordinates - log(factor)))),
+        1e-10, label = info)
       expect_identical(alloc_scale_points(original)$x, factor * alloc_scale_points(fitted)$x, info = info)
       expect_identical(alloc_scale_points(original)$p, alloc_scale_points(fitted)$p, info = info)
-      expect_identical(prior_density_ordinate(original, factor * 0.3)$behavior, "unknown", info = info)
     }
   }
 })

@@ -3532,6 +3532,292 @@ test_that("a mixture expansion beyond the leaf cap is named by its route reason 
   expect_null(other$provenance$cause)
 })
 
+test_that("allocation products of two shares are exact for point, mixture and spike-and-slab scale priors", {
+
+  # Y = T sqrt(k S_1 S_2) with S_1 ~ Beta(1.5, 2.5) and S_2 ~ Beta(4, 2), whose
+  # product is Beta(1.5, 4.5) exactly (Beta(a, b) x Beta(a + b, c)), and k = 2.
+  # The product routes do not reduce the pair, so the one-share law is an
+  # independent reference: for a point T = t, log f(y) = log Beta(u^2 / k; a, b)
+  # + log(2 u) - log(t k), u = y / t, also where t^2 k leaves the double range
+  # (the logarithms are added). Ordinates are accepted at a relative error
+  # estimate of 1e-4, so they meet the references within 1e-4 on the log scale.
+  k <- 2
+  product <- function(source, weight = 1, square = FALSE){
+    multipliers <- list(.prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k, weight))
+    if(weight < 1) multipliers <- c(list(.prior_allocation_point(0, 1 - weight)), multipliers)
+    .prior_allocation_product_density(source, multipliers, n_grid = 1024, square = square)
+  }
+  log_ordinates <- function(density, y) vapply(y, function(value) prior_density_ordinate(density, value)$log_density, numeric(1))
+  for(location in c(2e-162, 1e200, .7)){
+    density <- product(prior("point", list(location)))
+    u <- sqrt(k) * c(.3, .6, .9)
+    expect_lt(max(abs(log_ordinates(density, u * location) -
+                        (stats::dbeta(u^2 / k, 1.5, 4.5, log = TRUE) + log(2 * u) - log(location) - log(k)))),
+              1e-4, label = location)
+    expect_identical(density$points, data.frame(x = numeric(), p = numeric()))
+  }
+  # a point T and the square: Z = t^2 k P is a scaled Beta(1.5, 4.5)
+  density <- product(prior("point", list(.7)), square = TRUE)
+  z <- .7^2 * k * c(.3, .6, .9)
+  expect_lt(max(abs(log_ordinates(density, z) - (stats::dbeta(c(.3, .6, .9), 1.5, 4.5, log = TRUE) - log(.7^2 * k)))),
+            1e-4)
+  # far below the double range of exp(): the variance of T = 1 times
+  # sqrt(S_1 S_2), S_1 ~ Beta(2, 2), S_2 ~ Beta(4, 100), is Beta(2, 102) at e^-700
+  density <- .prior_allocation_product_density(prior("point", list(1)),
+    list(.prior_allocation_share_product(c(2, 4), c(2, 100), 1, 1)), n_grid = 1024, square = TRUE)
+  expect_lt(abs(prior_density_ordinate(density, exp(-700))$log_density - stats::dbeta(exp(-700), 2, 102, log = TRUE)),
+            1e-4)
+
+  # continuous, mixture and spike-and-slab scale priors with a gate (an atom
+  # at 0 of probability 0.3): the gate and each component weight their leaves
+  # (one share: the reference)
+  one_share <- function(source, y){
+    log_ordinates(.prior_allocation_product_density(source, list(.prior_allocation_share(1.5, 4.5, k, 1)), n_grid = 1024), y)
+  }
+  gamma <- prior("gamma", list(2, 2))
+  halfnormal <- prior("normal", list(0, 1), list(0, Inf))
+  y <- c(1e-6, .2, 1, 4)
+  density <- product(gamma, weight = .7)
+  expect_lt(max(abs(log_ordinates(density, y) - (log(.7) + one_share(gamma, y)))), 1e-4)
+  expect_identical(density$points$x, 0)
+  expect_lt(abs(density$points$p - .3), 1e-15)
+  mixture <- prior_mixture(list(prior("gamma", list(2, 2), prior_weights = 1),
+                                prior("normal", list(0, 1), list(0, Inf), prior_weights = 3)),
+                           components = c("a", "b"))
+  density <- product(mixture)
+  expected <- log(.25 * exp(one_share(gamma, y)) + .75 * exp(one_share(halfnormal, y)))
+  expect_lt(max(abs(log_ordinates(density, y) - expected)), 1e-4)
+  slab <- prior_spike_and_slab(gamma, prior("point", list(.4)))
+  density <- product(slab, weight = .7)
+  expect_lt(max(abs(log_ordinates(density, y) - (log(.4 * .7) + one_share(gamma, y)))), 1e-4)
+  expect_identical(density$points$x, 0)
+  expect_lt(abs(density$points$p - (1 - .4 * .7)), 1e-15)
+  expect_identical(.prior_allocation_product_atoms(slab, list(
+    .prior_allocation_point(0, .3), .prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k, .7))), 0)
+
+  # the original-scale factor c folded into the scale k c^2: the fitted law at
+  # y / c divided by c, on the same quadrature nodes
+  fitted <- .prior_density_route_allocation_product(list(
+    source_prior = gamma, n_grid = 1024L, multipliers = list(.prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k, 1))))
+  for(scale in c(1e-100, 1e-3, 1e3)){
+    original <- .prior_density_route_allocation_product(list(
+      source_prior = gamma, n_grid = 1024L,
+      multipliers = list(.prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k * scale^2, 1))))
+    difference <- vapply(y, function(value){
+      .prior_density_route_ordinate(original, scale * value)$log_density -
+        (.prior_density_route_ordinate(fitted, value)$log_density - log(scale))
+    }, numeric(1))
+    expect_lt(max(abs(difference)), 1e-10, label = scale)
+  }
+
+  # the support hull of the product: [0, t sqrt(k)] for a point, [0, Inf) for
+  # a half-normal
+  hull <- function(source){
+    .prior_allocation_product_hull(list(source_prior = source, multipliers = .prior_allocation_validate_multipliers(
+      list(.prior_allocation_share_product(c(1.5, 4), c(2.5, 2), k, 1)))))
+  }
+  expect_equal(hull(prior("point", list(.7))), c(0, .7 * sqrt(k)), tolerance = 1e-14)
+  expect_identical(hull(halfnormal), c(0, Inf))
+})
+
+test_that("a positive point scale times two shares evaluates the product kernel at the mapped value", {
+
+  # Legendre duplication: S_1 ~ Beta(a, b), S_2 ~ Beta(a + 1/2, b) give
+  # sqrt(S_1 S_2) = Q ~ Beta(2 a, 2 b), so a point scale t gives the SD
+  # Y = t sqrt(k) Q and the variance V = t^2 k Q^2 in closed form. The leaf
+  # evaluates h(2 log(y / (t sqrt(k)))) 2 / y, whose kernel is accepted at a
+  # log error of 1e-6; probabilities integrate h (bounds 1e-8 absolute).
+  route <- function(a, b, t, k, square = FALSE){
+    .prior_density_route_allocation_product(list(
+      source_prior = prior("point", list(t)), n_grid = 1024L,
+      multipliers = list(.prior_allocation_share_product(c(a, a + .5), c(b, b), k, 1)),
+      output_transformation_arguments = if(square) list(a = 0, b = 2)
+    ))
+  }
+  log_sd <- function(y, a, b, t, k){
+    scale <- t * sqrt(k)
+    stats::dbeta(y / scale, 2 * a, 2 * b, log = TRUE) - log(scale)
+  }
+  log_variance <- function(v, a, b, t, k){
+    q <- sqrt(v / (t^2 * k))
+    stats::dbeta(q, 2 * a, 2 * b, log = TRUE) - log(2 * t^2 * k * q)
+  }
+  ordinate <- function(route, value) .prior_density_route_ordinate(route, value)
+  probability <- function(route, lower, upper){
+    result <- .prior_density_route_region(route, list(intervals = matrix(c(lower, upper), 1L),
+                                                     indicator = function(x) x > lower & x < upper))
+    expect_true(result$converged)
+    result$probability
+  }
+  cases <- list(c(.05, .05, 1, 1), c(.05, .05, .7, 2), c(.5, .65, 1, 1), c(1, .65, 2, 1e-3), c(.25, 1, 1, 1))
+  for(case in cases){
+    a <- case[1L]; b <- case[2L]; t <- case[3L]; k <- case[4L]
+    info <- paste(case, collapse = ", ")
+    top <- t * sqrt(k)
+    sd <- route(a, b, t, k)
+    variance <- route(a, b, t, k, square = TRUE)
+    y <- top * c(1e-12, 1e-8, .3, .7, 1 - 1e-8)
+    results <- lapply(y, ordinate, route = sd)
+    expect_true(all(vapply(results, `[[`, logical(1), "exact")), label = info)
+    expect_lt(max(abs(vapply(results, `[[`, numeric(1), "log_density") - log_sd(y, a, b, t, k))), 1e-6, label = info)
+    v <- y^2
+    expect_lt(max(abs(vapply(v, function(value) ordinate(variance, value)$log_density, numeric(1)) -
+                        log_variance(v, a, b, t, k))), 1e-6, label = info)
+    # regions next to both ends and in the interior (the complement of the
+    # upper tail reaches 0)
+    for(bounds in list(c(0, top * 1e-8), c(top * .3, top * .7), c(top * (1 - 1e-8), Inf))){
+      reference <- diff(stats::pbeta(pmin(bounds / top, 1), 2 * a, 2 * b))
+      expect_lt(abs(probability(sd, bounds[1L], bounds[2L]) - reference), 1e-8, label = paste(info, bounds[1L]))
+      expect_lt(abs(probability(variance, bounds[1L]^2, bounds[2L]^2) - reference), 1e-8, label = paste(info, bounds[1L]))
+    }
+    # the plotted density
+    expect_lt(max(abs(log(.prior_density_route_density(sd, y)) - log_sd(y, a, b, t, k))), 1e-6, label = info)
+  }
+
+  # the values at 0 and at the upper bound t sqrt(k): Q ~ Beta(1, 1.3) has the
+  # SD density 1.3 / (t sqrt(k)) at 0; Q ~ Beta(2, 1.3) the variance density
+  # 1 / (2 B(2, 1.3) t^2 k) at 0 and a zero SD density; Beta(0.1, 0.1) is
+  # infinite at both ends, as is the variance of Beta(1, 1.3) at 0
+  at <- function(route, value) ordinate(route, value)[c("behavior", "log_density", "exact")]
+  expect_equal(at(route(.5, .65, .7, 2), 0), list(behavior = "regular", log_density = log(1.3 / (.7 * sqrt(2))), exact = TRUE),
+               tolerance = 1e-14)
+  expect_identical(at(route(.5, .65, .7, 2, square = TRUE), 0)$behavior, "infinite")
+  expect_identical(at(route(1, .65, .7, 2), 0)$behavior, "zero")
+  expect_equal(at(route(1, .65, .7, 2, square = TRUE), 0),
+               list(behavior = "regular", log_density = -lbeta(2, 1.3) - log(2 * .7^2 * 2), exact = TRUE), tolerance = 1e-14)
+  expect_identical(at(route(.05, .05, 1, 1), 0)$behavior, "infinite")
+  expect_identical(at(route(.05, .05, 1, 1), 1)$behavior, "infinite")
+  expect_identical(at(route(.05, .05, 1, 1), 1 + 1e-15)$behavior, "zero")
+  expect_identical(at(route(.5, .65, 1, 1), 1)$behavior, "zero")
+  expect_equal(at(route(.25, .5, 1, 1), 1),
+               list(behavior = "regular", log_density = stats::dbeta(1, .5, 1, log = TRUE), exact = TRUE), tolerance = 1e-14)
+})
+
+test_that("the point-scale leaf compares values with its physical upper end and resolves concentrated lower tails", {
+
+  # Q = sqrt(S_1 S_2) ~ Beta(0.5, 2 b) for S_1 ~ Beta(0.25, b), S_2 ~
+  # Beta(0.75, b): with a point scale 1 the SD is sqrt(k) Q, singular at its
+  # upper end sqrt(k) for b = 0.05 and regular for b = 0.5 (f(sqrt(k)) =
+  # 0.5 / sqrt(k)), the variance k Q^2 (f(k) = 0.25 / k). The hull advertised
+  # exp(log(k) / 2), one unit in the last place below sqrt(2), where the
+  # ordinate returned a finite 2.66e13 as regular, and for k = 0.001 a variance
+  # above the hull rounded to the endpoint's logarithm and was infinite. The
+  # hull, the ordinate and the plotted density now use the physical end.
+  leaf <- function(b, k, square){
+    .prior_allocation_leaf_route(list(point = 1), .prior_allocation_share_product(c(.25, .75), c(b, b), k, 1),
+                                 1024L, if(square) list(a = 0, b = 2))
+  }
+  for(k in c(1, 2, 1e-3, 1e100)) for(b in c(.05, .5)) for(square in c(FALSE, TRUE)){
+    info <- paste(k, b, square)
+    route <- leaf(b, k, square)
+    top <- if(square) k else sqrt(k)
+    expect_identical(.prior_beta_product_power_hull(route$spec), c(0, top), info = info)
+    values <- top * (1 + c(-1, 0, 1) * .Machine$double.eps)
+    results <- lapply(values, function(value) .prior_density_route_ordinate(route, value))
+    behaviors <- vapply(results, `[[`, character(1), "behavior")
+    plotted <- .prior_density_route_density(route, values)
+    if(b < .5){
+      expect_identical(behaviors, c("regular", "infinite", "zero"), info = info)
+      expect_true(is.finite(plotted[1L]) && plotted[2L] == Inf && plotted[3L] == 0, label = info)
+    }else{
+      expect_identical(behaviors, c("regular", "regular", "zero"), info = info)
+      end <- log(.5 / top) - if(square) log(2) else 0
+      expect_lt(max(abs(vapply(results[1:2], `[[`, numeric(1), "log_density") - end)), 1e-6, label = info)
+      expect_lt(max(abs(log(plotted[1:2]) - end)), 1e-6, label = info)
+      expect_identical(plotted[3L], 0, info = info)
+    }
+  }
+
+  # P(SD < q) for Dirichlet(a, a) shares of a point scale 1 (k = 1): the cut of
+  # the lower tail at u_hi - 60 / a_min lay in the bulk of U for large a, so it
+  # was refused from the median on for a = 100 and from the 1% quantile on for
+  # a = 200. Reference P(S_1 S_2 < x) = F(x) + int_x^1 F(x / s) f(s) ds
+  # (stats::integrate() at 1e-12), bound 1e-8 absolute.
+  region <- function(route, lower, upper){
+    result <- .prior_density_route_region(route, list(intervals = matrix(c(lower, upper), 1L),
+                                                     indicator = function(x) x > lower & x < upper))
+    expect_true(result$converged)
+    result$probability
+  }
+  reference <- function(x, a){
+    stats::pbeta(x, a, a) + stats::integrate(function(s) stats::pbeta(x / s, a, a) * stats::dbeta(s, a, a),
+                                             x, 1, rel.tol = 1e-12, subdivisions = 2000L)$value
+  }
+  for(a in c(50, 100, 200)){
+    route <- .prior_allocation_leaf_route(list(point = 1), .prior_allocation_share_product(c(a, a), c(a, a), 1, 1),
+                                          4096L, NULL)
+    set.seed(1)
+    q <- stats::quantile(sqrt(stats::rbeta(2e5, a, a) * stats::rbeta(2e5, a, a)), c(.01, .5, .9, .99, .999), names = FALSE)
+    for(value in q){
+      info <- paste(a, value)
+      expected <- reference(value^2, a)
+      expect_lt(abs(region(route, 0, value) - expected), 1e-8, label = info)
+      expect_lt(abs(region(route, value, Inf) - (1 - expected)), 1e-8, label = info)
+    }
+  }
+  # by the duplication identity (Q ~ Beta(2 a, 2 b)): next to the upper end, where
+  # the complement's density underflows at every node, and at the 1e-6
+  # quantile and the median of concentrated shares
+  for(a in c(50, 1000)){
+    route <- .prior_allocation_leaf_route(list(point = 1), .prior_allocation_share_product(c(a, a + .5), c(a, a), 1, 1),
+                                          4096L, NULL)
+    for(value in c(1 - 1e-8, stats::qbeta(c(1e-6, .5), 2 * a, 2 * a))){
+      expect_lt(abs(region(route, 0, value) - stats::pbeta(value, 2 * a, 2 * a)), 1e-8, label = paste(a, value))
+    }
+  }
+})
+
+test_that("display densities of two-share laws singular at a product of one are batched", {
+
+  # b_1 + b_2 < 1 makes the density of u = log(S_1 S_2) behave as
+  # (-u)^(b_1 + b_2 - 1) at u = 0, where the map is sqrt(k) > 0; the coordinate
+  # v = -(-u)^(b_1 + b_2) on [-1, 0] removes it, so the display values are
+  # batched (accepted at a relative error of 1e-8) instead of one ordinate
+  # each (about 60 s for the Dirichlet(0.3, 0.3) x Dirichlet(0.3, 0.3) grid, 73 s
+  # for the second law, and one usable knot with n_grid = 32). They meet the
+  # per-value ordinates within 1e-6 relative (measured 2e-12); the time bound
+  # is generous (about a second each).
+  halfnormal <- prior("normal", list(0, 1), list(0, Inf))
+  cases <- list(
+    list(source = prior("gamma", list(2, 2)), multiplier = .prior_allocation_share_product(c(.3, .3), c(.3, .3), 2, 1)),
+    list(source = halfnormal, multiplier = .prior_allocation_share_product(c(.6, 1.1), c(.25, .25), 1, 1)),
+    list(source = halfnormal, multiplier = .prior_allocation_share_product(c(.6, 1.1), c(.05, .05), 1, 1))
+  )
+  for(case in cases){
+    for(square in c(FALSE, TRUE)){
+      info <- paste(c(case$multiplier$alpha, case$multiplier$beta, square), collapse = " ")
+      elapsed <- system.time(
+        density <- .prior_allocation_product_density(case$source, list(case$multiplier), square = square)
+      )[["elapsed"]]
+      expect_lt(elapsed, 20, label = info)
+      route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
+      x <- density$density$x[unique(round(seq(2, length(density$density$x), length.out = 12)))]
+      ordinates <- vapply(x, function(value) exp(.prior_density_route_ordinate(route, value)$log_density), numeric(1))
+      expect_lt(max(abs(.prior_density_route_density(route, x) / ordinates - 1)), 1e-6, label = info)
+      small <- .prior_allocation_product_density(case$source, list(case$multiplier), n_grid = 32L, square = square)
+      expect_gte(length(small$density$x), 30, label = info)
+    }
+  }
+  # a budget that leaves too few usable display values of a two-share law is
+  # reported (a scale prior singular at its upper bound 1 takes per-value
+  # ordinates, whose rules need more than 16 evaluations); one-share laws keep
+  # their earlier results at small budgets: for Gamma(2, 2) times the square
+  # root of an arcsine share at 16 to 64, origin/development (ed857748) gives a
+  # curve of one knot at 0 of height 1 and continuous mass 1, without atoms
+  expect_error(
+    .prior_allocation_product_density(prior("beta", list(.5, .5)),
+                                      list(.prior_allocation_share_product(c(1, 2), c(1, 1), 1, 1)), n_grid = 16L),
+    "resolved at only 0 of its 16 display values with the evaluation budget n_grid = 16", fixed = TRUE
+  )
+  for(n_grid in c(16L, 32L, 64L)){
+    small <- .prior_allocation_product_density(prior("gamma", list(2, 2)), list(.prior_allocation_share(.5, .5, 1, 1)),
+                                               n_grid = n_grid)
+    expect_s3_class(small, "prior_linear_density")
+    expect_identical(small$density, list(x = 0, y = 1, mass = 1), info = n_grid)
+    expect_identical(nrow(small$points), 0L, info = n_grid)
+  }
+})
+
 test_that("allocation multipliers are validated", {
 
   leaf <- prior("point", list(1))
@@ -3547,6 +3833,11 @@ test_that("allocation multipliers are validated", {
   expect_error(.prior_allocation_product_density(leaf, list(.prior_allocation_point(1, NA_real_))),
                "Allocation multipliers must be point or Beta-share components", fixed = TRUE)
   expect_error(.prior_allocation_product_density(leaf, list()),
+               "Allocation multipliers must be point or Beta-share components", fixed = TRUE)
+  # a product of two shares needs two positive shapes of each kind
+  expect_error(.prior_allocation_product_density(leaf, list(.prior_allocation_share_product(c(1, -1), c(1, 1), 2, 1))),
+               "Allocation multipliers must be point or Beta-share components", fixed = TRUE)
+  expect_error(.prior_allocation_product_density(leaf, list(.prior_allocation_share_product(1, c(1, 1), 2, 1))),
                "Allocation multipliers must be point or Beta-share components", fixed = TRUE)
   # weights are renormalized by their total within the tolerance
   density <- .prior_allocation_product_density(
