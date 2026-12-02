@@ -1202,8 +1202,10 @@
 #   latent effects and SDs), a point prior with an expression location, or a
 #   mirrored two-sided publication-weight bin; checked only on request.
 # - "auxiliary": implementation nodes and hyperparameters (inclusion
-#   probabilities, the backend anchor, private weight-function nodes, Dirichlet
-#   gamma draws, unreported p-hacking parameters); checked only on request.
+#   probabilities, the latent slab draw of a spike-and-slab prior whose gate
+#   can be closed and that the compiled model reads only through the gate,
+#   the backend anchor, private weight-function nodes, Dirichlet gamma draws,
+#   unreported p-hacking parameters); checked only on request.
 # Mirrored bins and private implementation nodes are hidden from the summary
 # tables and from the convergence targets, so they cannot be requested.
 .bt_parameter_coordinates_convergence_roles <- function(coordinates, columns,
@@ -1238,7 +1240,10 @@
   assign_roles(coordinate_names %in% hidden & bases == "omega", "derived")
   assign_roles(coordinate_names %in% hidden, "auxiliary")
 
-  declarations <- .bt_convergence_role_declarations(prior_list)
+  declarations <- .bt_convergence_role_gated_slabs(
+    .bt_convergence_role_declarations(prior_list),
+    model_syntax
+  )
   exact <- declarations[declarations$exact, , drop = FALSE]
   assign_roles(
     coordinate_names %in% exact$name,
@@ -1375,14 +1380,49 @@
   declarations
 }
 
+# 'gate' names the parameter whose generated gate definition is the only
+# admissible reader of a latent slab draw (NA for every other node).
 .bt_convergence_role_declaration <- function(name, role, exact = FALSE){
 
   data.frame(
     name = as.character(name),
     exact = rep(exact, length(name)),
     role = rep(as.character(role), length.out = length(name)),
+    gate = rep(NA_character_, length(name)),
     stringsAsFactors = FALSE
   )
+}
+
+# The latent slab draw '<parameter>_variable' of a spike-and-slab prior whose
+# gate can be closed is auxiliary when the compiled model reads it only in the
+# generated gate definition of its parameter, which reads nothing but the draw
+# and '<parameter>_indicator': while the gate is closed the draw then does not
+# reach the likelihood. Any other reader (the user's model, a deterministic
+# node, an expression prior, a 'multiply_by' reference, a sampler marker), or
+# a model in which the gate is not found, leaves the role of its slab prior.
+.bt_convergence_role_gated_slabs <- function(declarations, model_syntax){
+
+  gated <- which(!is.na(declarations$gate))
+  if(length(gated) == 0L){
+    return(declarations)
+  }
+  graph <- .bt_jags_syntax_graph(model_syntax)
+  definitions <- c(graph$deterministic, graph$stochastic_parents)
+  for(i in gated){
+    variable <- declarations$name[[i]]
+    parameter <- declarations$gate[[i]]
+    readers <- unique(names(definitions)[vapply(
+      definitions, function(parents) variable %in% parents, logical(1)
+    )])
+    if(identical(readers, parameter) && setequal(
+      graph$deterministic[[parameter]],
+      c(variable, paste0(parameter, "_indicator"))
+    )){
+      declarations$role[[i]] <- "auxiliary"
+    }
+  }
+
+  declarations
 }
 
 .bt_convergence_role_prior <- function(parameter, prior){
@@ -1466,9 +1506,19 @@
 
   if(is.prior.spike_and_slab(prior)){
     # A point inclusion fixes the indicator at 0 or 1. At 0 the effective
-    # coordinate is the spike, a constant zero; at 1 it is the slab. The slab
-    # coordinate keeps its own role.
+    # coordinate is the spike, a constant zero; at 1 it is the slab. The latent
+    # slab draw keeps the role of its slab prior; when the gate can be closed
+    # and the draw is not constant, it names its gated parameter, and
+    # .bt_convergence_role_gated_slabs() makes it auxiliary if the compiled
+    # model reads it only through that gate.
     inclusion <- .bt_convergence_point_value(.get_spike_and_slab_inclusion(prior))
+    variable <- .bt_convergence_role_prior(
+      paste0(parameter, "_variable"),
+      .get_spike_and_slab_variable(prior)
+    )
+    if(is.null(inclusion) || inclusion != 1){
+      variable$gate[variable$role != "structural"] <- parameter
+    }
     return(rbind(
       declare(
         parameter,
@@ -1482,10 +1532,7 @@
         paste0(parameter, "_inclusion"),
         if(is.null(inclusion)) "auxiliary" else "structural"
       ),
-      .bt_convergence_role_prior(
-        paste0(parameter, "_variable"),
-        .get_spike_and_slab_variable(prior)
-      )
+      variable
     ))
   }
 
@@ -1789,7 +1836,8 @@
 }
 
 # Dependency graph of a JAGS model: the nodes defined stochastically ('~')
-# outside a data block, the nodes defined in a data block, and for each node
+# outside a data block and the names their definitions read (including
+# truncation bounds), the nodes defined in a data block, and for each node
 # defined deterministically ('<-' or '=') the names its definitions read.
 # Statements are delimited by the grammar, not by lines, so definitions that
 # span several lines are read whole. Loop indices and function, distribution,
@@ -1799,6 +1847,7 @@
 
   graph <- list(
     stochastic = character(),
+    stochastic_parents = list(),
     deterministic = list(),
     data = character(),
     calls = character()
@@ -1880,13 +1929,14 @@
       graph$data <- union(graph$data, node)
       next
     }
-    if(tokens[[k]] == "~"){
-      graph$stochastic <- union(graph$stochastic, node)
-      next
-    }
     end <- starts[starts > k][[1L]] - 1L
     rhs <- if(end > k) seq.int(k + 1L, end) else integer()
     parents <- unique(tokens[rhs][node_token[rhs]])
+    if(tokens[[k]] == "~"){
+      graph$stochastic <- union(graph$stochastic, node)
+      graph$stochastic_parents[[node]] <- unique(c(graph$stochastic_parents[[node]], parents))
+      next
+    }
     graph$deterministic[[node]] <- unique(c(graph$deterministic[[node]], parents))
   }
 

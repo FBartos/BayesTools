@@ -2927,7 +2927,7 @@ test_that("sampled scalar SD reconstruction forwards natural point state and cac
   term <- case$design$random_effects[[1L]]
   sd <- .bt_JAGS_bridge_compile_random_sd_evaluator(term, case$formula_priors)
   expect_equal(sd$values(cached, list(tau2 = .4)), .4)
-  expect_equal(.bt_JAGS_marglik_random_effect_sd_values(cached, term, case$formula_priors, list(tau2 = .4)), .4)
+  expect_equal(.bt_JAGS_marglik_random_effect_sd_values(cached, term, case$formula_priors, list(tau2 = .4), effective = TRUE), .4)
   for(value in list(NA_real_, c(.4, .5), "0.4")){
     expect_error(sd$values(c(case$row, tau2 = 99), list(tau2 = value)), class = "BayesTools_formula_transform_unavailable")
   }

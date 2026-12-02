@@ -19,9 +19,12 @@ in \code{[0, 1]}. A composite quantity has no single source prior.}
 }
 \value{
 A scalar \code{prior} object, including a scalar mixture or spike-and-slab
-prior. Returns \code{NULL} for a quantity without a supported declaration of this
-kind. \code{\link[=parameter_prior_density]{parameter_prior_density()}} gives the law on the selected quantity's
-own scale when available, including for derived quantities.
+prior. The prior of an SD whose \code{multiply_by} multiplier the fitted model
+applied keeps that attribute (the SD is stated in units of the multiplier);
+otherwise the prior has none. Returns \code{NULL} for a quantity without a
+supported declaration of this kind. \code{\link[=parameter_prior_density]{parameter_prior_density()}} gives the
+law on the selected quantity's own scale when available, including for
+derived quantities.
 }
 \description{
 Returns the scalar prior that the fitted model assigns to a

@@ -5882,8 +5882,13 @@ test_that("the SDs of an SD-component child of a redistributing parent declare t
 # the fit's prior list, and their owned twins: the same allocation with
 # sd = that prior. Both fits read the same prior draws; the twin reads the
 # draws of tau (and of its mixture indicator, and of the inclusion probability
-# of a spike-and-slab) as those of its own scale node.
-alloc_external_twins <- function(spec, n = 100L, seed = 7L){
+# of a spike-and-slab) as those of its own scale node. A 'multiply_by'
+# attribute of 'spec$tau' stays on the external node, whose multiplier no
+# block applies or records. With 'record' the twin is compiled with it, so
+# its design records the multiplier its blocks apply; without, both designs
+# are those of fits saved without the record (BayesTools 0.5.0, which ignored
+# the attribute), and the twin carries the attribute where such a fit keeps it.
+alloc_external_twins <- function(spec, n = 100L, seed = 7L, record = TRUE){
 
   data <- alloc_scale_data()
   fixed <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
@@ -5896,13 +5901,9 @@ alloc_external_twins <- function(spec, n = 100L, seed = 7L){
   columns <- c(alloc_scale_columns(external), if(is.prior.spike_and_slab(spec$tau)) "tau_inclusion")
   draws <- transform_prior_samples(.prior_monitor_test_fit(external, columns),
     n_samples = n, seed = seed, formula_scale = list())
-  # A 'multiply_by' attribute on an owned scale prior is refused when the
-  # formula is compiled; a fit saved by BayesTools 0.5.0, which ignored it,
-  # still carries it. The twin is compiled without it and then given the
-  # declared prior where such a fit keeps it.
-  owned <- compile(list(sd = .bt_prior_without_multiply_by(spec$tau)))
+  owned <- compile(list(sd = if(record) spec$tau else .bt_prior_without_multiply_by(spec$tau)))
   node <- owned$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]$source$name
-  if(.bt_prior_has_multiply_by(spec$tau)){
+  if(!record){
     by <- attr(spec$tau, "multiply_by", exact = TRUE)
     attr(owned$prior_list[[node]], "multiply_by") <- by
     for(i in seq_along(owned$formula_design$random_effects)){
@@ -5913,6 +5914,13 @@ alloc_external_twins <- function(spec, n = 100L, seed = 7L){
                "multiply_by") <- by
         }
       }
+    }
+    # designs saved without the record, as in test-JAGS-formula-random-multiplier.R
+    for(i in seq_along(owned$formula_design$random_effects)){
+      owned$formula_design$random_effects[[i]]$sd_multiply_by <- NULL
+    }
+    for(i in seq_along(external$formula_design$random_effects)){
+      external$formula_design$random_effects[[i]]$sd_multiply_by <- NULL
     }
   }
   owned_draws <- draws
@@ -6159,7 +6167,8 @@ test_that("the scale prior of an allocation is its owned prior or an accepted pr
     expect_identical(resolve(external, tau), tau)
   }
   # the law of the node, without the 'multiply_by' attribute of an owned or
-  # external prior
+  # external prior (an applied multiplier of an owned prior scales the
+  # blocks' effective SDs, not the node)
   for(by in list(3, "k")){
     marked <- gamma
     attr(marked, "multiply_by") <- by
@@ -6236,37 +6245,77 @@ test_that("allocations whose external source has no accepted scale prior keep no
 
 test_that("the laws of an allocation chain are those of its scale prior without a multiply_by attribute", {
 
-  # The chain reads the raw node. A 'multiply_by' attribute scales only the
-  # linear-predictor term of a formula coefficient; the model applies it
-  # neither to a prior-list node nor to an owned SD prior (where it is now
-  # refused at compilation and remains only in fits saved by 0.5.0). A numeric
-  # or named attribute on the scale prior, external or owned, leaves the laws of the
-  # component SD, of the common SD (the node itself), and of the nested child
-  # those of the same prior without it.
+  # The chain reads the raw node T. A 'multiply_by' attribute scales only the
+  # linear-predictor term of a formula coefficient, so no block applies or
+  # records the multiplier of an external node; an owned SD prior's
+  # multiplier is applied to the blocks' effective SDs and recorded, which
+  # leaves T and the SDs derived from it declared; a design saved without the
+  # record (BayesTools 0.5.0) applied none. A numeric or named attribute on
+  # the scale prior, external or owned, recorded or not, leaves the laws of
+  # the component SD and variance, of the common SD (the node itself), and of
+  # the nested child those of the same prior without it, on both scales: the
+  # columns of an allocated block share one multiplier, so an original-scale
+  # SD stays the predictor-scale factor times the declared SD (the effective
+  # SDs are covered in test-JAGS-formula-random-multiplier.R). The declared
+  # prior of the common SD and of its variance carries the attribute only
+  # where the design records it, the owned twin compiled with it.
   variants <- alloc_external_variants()
   targets <- list(component_mean = c("(mu) sd(x)", "(mu) var(x)", "(mu) gc: sd_common"),
     nested = c("(mu) g: sd(x)", "(mu) gc: sd_common"))
+  recorded_multipliers <- function(fit){
+    lapply(attr(fit, "formula_design")$mu$random_effects, function(term){
+      if("sd_multiply_by" %in% names(term)) unique(term$sd_multiply_by) else "none"
+    })
+  }
   for(variant in names(targets)){
     plain <- alloc_external_twins(variants[[variant]])
     conditionals <- if(variant == "nested") c(FALSE, TRUE) else FALSE
+    n_blocks <- length(attr(plain$owned, "formula_design")$mu$random_effects)
     for(by in list(3, "k")){
       spec <- variants[[variant]]
       attr(spec$tau, "multiply_by") <- by
-      marked <- alloc_external_twins(spec)
-      for(route in c("external", "owned")){
-        for(original in c(FALSE, TRUE)){
-          expect_identical(alloc_external_quantities(marked[[route]], original)$support,
-            alloc_external_quantities(plain[[route]], original)$support)
-          for(name in targets[[variant]]){
-            for(conditional in conditionals){
-              info <- paste(variant, by, route, name, if(original) "original" else "fitted",
-                if(conditional) "conditional")
-              law <- alloc_external_law(plain[[route]], name, original, conditional, c(0.3, 1))
-              if(!original && !conditional){
-                expect_false(is.null(law) || !is.null(law$refusal), info = info)
+      for(record in c(FALSE, TRUE)){
+        marked <- alloc_external_twins(spec, record = record)
+        expect_identical(recorded_multipliers(marked$external),
+          rep(list(if(record) list(NULL) else "none"), n_blocks), info = paste(variant, by, record))
+        expect_identical(recorded_multipliers(marked$owned),
+          rep(list(if(record) list(by) else "none"), n_blocks), info = paste(variant, by, record))
+        if(record && variant == "nested"){
+          # the effective SDs of every column of the nested chain carry the
+          # multiplier of its root, while the laws below stay the unmarked ones
+          compiled <- JAGS_formula(spec$formula, "mu", plain$data, formula_scale = list(x = TRUE),
+            prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+            prior_random = spec$allocations(list(sd = spec$tau)))
+          effective <- grep("_xRE_STDx\\[[0-9]+\\] = ", strsplit(compiled$formula_syntax, "\n")[[1L]], value = TRUE)
+          expect_length(effective, 3L)
+          expect_true(all(grepl(paste0("] = ", by, " * "), effective, fixed = TRUE)), info = paste(by))
+        }
+        for(route in c("external", "owned")){
+          for(original in c(FALSE, TRUE)){
+            expect_identical(alloc_external_quantities(marked[[route]], original)$support,
+              alloc_external_quantities(plain[[route]], original)$support)
+            for(name in targets[[variant]]){
+              for(conditional in conditionals){
+                info <- paste(variant, by, record, route, name, if(original) "original" else "fitted",
+                  if(conditional) "conditional")
+                law <- alloc_external_law(plain[[route]], name, original, conditional, c(0.3, 1))
+                if(!conditional && (!original || variant == "nested")){
+                  expect_false(is.null(law) || !is.null(law$refusal), info = info)
+                }
+                expect_identical(alloc_external_law(marked[[route]], name, original, conditional, c(0.3, 1)), law,
+                  info = info)
               }
-              expect_identical(alloc_external_law(marked[[route]], name, original, conditional, c(0.3, 1)), law,
-                info = info)
+            }
+          }
+          if(variant == "component_mean"){
+            for(name in c("(mu) gc: sd_common", "(mu) gc: var_common")){
+              info <- paste(variant, by, record, route, name)
+              declared <- parameter_declared_prior(marked[[route]],
+                alloc_scale_selection(marked[[route]], name, FALSE), source = TRUE)
+              expect_identical(attr(declared, "multiply_by", exact = TRUE),
+                if(record && route == "owned") by, info = info)
+              expect_identical(.bt_prior_without_multiply_by(declared), parameter_declared_prior(plain[[route]],
+                alloc_scale_selection(plain[[route]], name, FALSE), source = TRUE), info = info)
             }
           }
         }

@@ -7,7 +7,7 @@
     summary_type <- ""
   }
 
-  raw_sd <- isTRUE(attr(prior, "random_sd"))
+  raw_sd <- isTRUE(attr(prior, "random_sd", exact = TRUE))
   raw_allocation_sd <- isTRUE(attr(prior, "random_allocation_sd"))
   raw_correlation <- isTRUE(attr(prior, "random_correlation"))
   allocation <- !is.null(attr(prior, "random_allocation", exact = TRUE))
@@ -23,6 +23,36 @@
     raw = raw,
     any = !identical(summary_type, "") || raw
   )
+}
+
+# A prior list whose random-effect priors (and their components) carry no
+# 'multiply_by' attribute: an SD prior's multiplier scales the block's random
+# effects, not the SD parameter, whose law is the declared prior. Other priors
+# are unchanged.
+.bt_random_effect_prior_list_declared <- function(prior_list){
+
+  if(!is.list(prior_list) || is.prior(prior_list)){
+    return(prior_list)
+  }
+  for(i in seq_along(prior_list)){
+    if(is.prior(prior_list[[i]]) && .bt_is_random_effect_prior(prior_list[[i]])){
+      prior_list[[i]] <- .bt_random_effect_prior_declared(prior_list[[i]])
+    }
+  }
+
+  prior_list
+}
+
+# The declared law of a random-effect prior (an SD prior, or the total SD
+# prior a variance allocation records in its source): without its
+# 'multiply_by' attribute, also on its components.
+.bt_random_effect_prior_declared <- function(prior){
+
+  if(!is.prior(prior)){
+    return(prior)
+  }
+
+  .marginal_posterior_strip_multiply_by(prior)
 }
 
 .bt_is_random_effect_prior <- function(prior, include_summary = TRUE){

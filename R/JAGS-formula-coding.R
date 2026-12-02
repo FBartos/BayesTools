@@ -347,6 +347,10 @@
 # - random_factor_codes: the codes of each stored random-coefficient block
 #   (named by block; .bt_formula_design_random_codes()), with which its design
 #   is rebuilt, also for a block saved without codes.
+# - random_sd_multipliers: whether the stored random-effect blocks apply the
+#   'multiply_by' multipliers of their SD priors
+#   (.bt_formula_design_random_sd_multipliers()); a design saved without them
+#   (BayesTools 0.5.0, which ignored them) is rebuilt without them.
 .bt_formula_rebuild_state <- function(formula, design, context){
 
   fitted_coding <- .bt_formula_design_coding(design)
@@ -376,8 +380,32 @@
     parameter                = design$parameter,
     logical_contrasts        = design$contrasts,
     random_logical_contrasts = random_logical_contrasts,
-    random_factor_codes      = .bt_formula_design_random_codes(design)
+    random_factor_codes      = .bt_formula_design_random_codes(design),
+    random_sd_multipliers    = .bt_formula_design_random_sd_multipliers(design)
   )
+}
+
+# Whether the random-effect blocks of a stored formula design apply the
+# 'multiply_by' multipliers of their SD priors: every block compiled by this
+# version records its per-column multipliers ('sd_multiply_by', also when it
+# has none); a block saved without the record (BayesTools 0.5.0, and the fits
+# #131 rebuilt) ignored them. A design without random-effect blocks has no
+# such fit to reproduce.
+.bt_formula_design_random_sd_multipliers <- function(design){
+
+  random_effects <- .bt_formula_design_random_effects(design)
+  all(vapply(random_effects, function(random_term){
+    "sd_multiply_by" %in% names(random_term)
+  }, logical(1)))
+}
+
+# Whether a formula compiled with the rebuild state 'rebuild' (NULL for a new
+# compilation) applies, and therefore checks, the multipliers of its
+# random-effect SD priors (a state without the record rebuilds a design saved
+# without them).
+.bt_formula_rebuild_applies_random_multipliers <- function(rebuild){
+
+  is.null(rebuild) || isTRUE(rebuild$random_sd_multipliers)
 }
 
 # Routes that replace a stored design with one rebuilt from supplied inputs
@@ -389,7 +417,8 @@
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
 # and every random-effect block (matched by name) keeps its columns, in order,
-# and their coding. Otherwise they refuse with BayesTools_refit_required.
+# their coding, and the multipliers of their SDs. Otherwise they refuse with
+# BayesTools_refit_required.
 # Only the designs are compared: the standardization of the predictors and the
 # levels of the grouping factors come from the supplied inputs, which must be
 # those the draws were fitted with.
@@ -445,8 +474,49 @@
       "design of '", stored$parameter, "'."
     )
   }
+  for(i in seq_along(stored_random)){
+    if(!identical(stored_random[[i]]$sd_multiply_by, rebuilt_random[[i]]$sd_multiply_by)){
+      .bt_stop_refit_required(
+        context, ": the formula inputs give random-effect block '",
+        stored_random[[i]]$block_name, "' of '", stored$parameter,
+        "' other 'multiply_by' multipliers of its SDs than the design the draws carry (",
+        .bt_random_sd_multiplier_change(stored_random[[i]], rebuilt_random[[i]]),
+        "), so its random effects would be rescaled. Supply the prior_random() ",
+        "the draws were fitted with, or draws that carry no design of '",
+        stored$parameter, "'."
+      )
+    }
+  }
 
   invisible(TRUE)
+}
+
+# The SD multipliers of a random-effect block that differ between its fitted
+# design 'fitted' and the design 'rebuilt' from supplied inputs, per SD
+# parameter: "<sd>: fitted <m>, supplied <m>" ("none" for no multiplier, also
+# for a design that records none).
+.bt_random_sd_multiplier_change <- function(fitted, rebuilt){
+
+  label <- function(multiply_by){
+    if(is.null(multiply_by)) "none" else if(is.numeric(multiply_by)) .JAGS_prior_number(multiply_by) else paste0("'", multiply_by, "'")
+  }
+  column_multiplier <- function(record, column){
+    if(is.list(record) && column <= length(record)) record[[column]]
+  }
+  sd_names <- fitted$sd_parameter_names
+  changes <- character()
+  for(column in seq_along(sd_names)){
+    before <- column_multiplier(fitted$sd_multiply_by, column)
+    after <- column_multiplier(rebuilt$sd_multiply_by, column)
+    if(!identical(before, after)){
+      changes <- c(changes, paste0(sd_names[[column]], ": fitted ", label(before), ", supplied ", label(after)))
+    }
+  }
+  if(length(changes) == 0L){
+    return("their record differs")
+  }
+
+  paste(unique(changes), collapse = "; ")
 }
 
 .bt_formula_coding_mismatch_stop <- function(message, parameter){

@@ -77,7 +77,9 @@
 #' term's contribution to the linear predictor; the intercept prior cannot be
 #' scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
 #' or spike-and-slab prior, set the attribute on that prior itself; a component
-#' carrying one is an error. Random-effect priors cannot be scaled (see
+#' carrying one is an error. The same attribute \code{m} on a random-effect SD
+#' prior states the SD in units of the multiplier: the random effects have the
+#' SD \code{m * sd}, and the SD parameter keeps its declared prior (see
 #' [prior_random()]).
 #' @param formula_scale \code{TRUE}, \code{FALSE}, or a named list specifying whether to
 #' standardize continuous predictors. If \code{NULL} (default) or \code{FALSE}, no
@@ -303,9 +305,15 @@
 #'
 #' Formula random effects require \code{prior_random}. Random-effect SD priors in
 #' \code{prior_list} using \code{"term|group"} names are no longer supported.
-#' A \code{"multiply_by"} attribute on a random-effect prior that the formula
-#' uses is refused with class \code{BayesTools_random_effects_multiply_by}
-#' (see [prior_random()]).
+#' A \code{"multiply_by"} attribute \code{m} on a random-effect SD prior
+#' multiplies the effective SD of the columns whose SD it owns,
+#' \code{<block>_xRE_STDx[j] = m * sd}, which scales the latent effects,
+#' coefficients, and covariances in every compile mode and parameterization;
+#' the SD parameter keeps its declared prior and scale. The fitted design
+#' records the multiplier of each column's SD (\code{sd_multiply_by}). On a
+#' correlation, allocation weight or inclusion prior, or a component of a
+#' prior, the attribute is refused with class
+#' \code{BayesTools_random_effects_multiply_by} (see [prior_random()]).
 #' Continuous fixed-effect terms must expand to one design-matrix column.
 #' Matrix-valued continuous predictors are not currently supported.
 #' Fixed formulas support literal data-column names and standard formula
@@ -1201,10 +1209,11 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     prior_random = prior_random,
     parameter = parameter
   )
-  # a multiplier on an allocation prior is refused, except when a fit is
-  # rebuilt (.bt_check_random_block_multiply_by(); the blocks are checked
-  # when they are compiled)
-  if(is.null(rebuild) && length(parsed_random_effects) > 0L){
+  # the multipliers of the allocations (accepted on a total SD, refused on
+  # weights and gates) are checked unless a design saved without them is
+  # rebuilt (.bt_check_random_allocation_multiply_by(); the blocks are
+  # checked when they are compiled)
+  if(.bt_formula_rebuild_applies_random_multipliers(rebuild) && length(parsed_random_effects) > 0L){
     .bt_check_random_allocation_multiply_by(prior_random)
   }
   if(length(random_sd_binding_context$prior_list) > 0L){

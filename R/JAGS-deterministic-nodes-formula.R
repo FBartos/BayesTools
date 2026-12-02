@@ -259,6 +259,7 @@
   c(
     latent,
     sd_names[!is.na(sd_names)],
+    .bt_random_effect_sd_multiplier_parameters(random_term),
     correlation_names,
     .bt_dnode_linear_predictor_row_source_dependencies(random_term, n_rows)
   )

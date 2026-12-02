@@ -1192,13 +1192,15 @@ test_that("variance allocation priors generate shared total SD and Dirichlet all
     random_term = allocation_inclusion_result$formula_design$random_effects[[1]],
     n_columns = 1,
     posterior = allocation_inclusion_posterior,
-    prior_list = allocation_inclusion_result$prior_list
+    prior_list = allocation_inclusion_result$prior_list,
+    effective = TRUE
   )
   inclusion_drug_sd <- BayesTools:::.bt_random_effect_sd_draws(
     random_term = allocation_inclusion_result$formula_design$random_effects[[2]],
     n_columns = 1,
     posterior = allocation_inclusion_posterior,
-    prior_list = allocation_inclusion_result$prior_list
+    prior_list = allocation_inclusion_result$prior_list,
+    effective = TRUE
   )
   expect_equal(inclusion_study_sd[, 1], c(2 * sqrt(1 / 4), 0))
   expect_equal(inclusion_drug_sd[, 1], c(2 * sqrt(3 / 4), 2 * sqrt(3 / 4)))
@@ -1212,7 +1214,8 @@ test_that("variance allocation priors generate shared total SD and Dirichlet all
           "mu__xRE_ALLOCx_total_re__include_study_indicator",
         drop = FALSE
       ],
-      prior_list = allocation_inclusion_result$prior_list
+      prior_list = allocation_inclusion_result$prior_list,
+      effective = TRUE
     ),
     "missing Bernoulli indicator",
     fixed = TRUE
@@ -1355,13 +1358,15 @@ test_that("variance allocation priors generate shared total SD and Dirichlet all
     random_term = result$formula_design$random_effects[[1]],
     n_columns = 1,
     posterior = posterior,
-    prior_list = result$prior_list
+    prior_list = result$prior_list,
+    effective = TRUE
   )
   drug_sd <- BayesTools:::.bt_random_effect_sd_draws(
     random_term = result$formula_design$random_effects[[2]],
     n_columns = 1,
     posterior = posterior,
-    prior_list = result$prior_list
+    prior_list = result$prior_list,
+    effective = TRUE
   )
   expect_equal(study_sd[, 1], c(2 * sqrt(1 / 4), 4 * sqrt(2 / 4)))
   expect_equal(drug_sd[, 1], c(2 * sqrt(3 / 4), 4 * sqrt(2 / 4)))
@@ -1369,13 +1374,15 @@ test_that("variance allocation priors generate shared total SD and Dirichlet all
     random_term = reversed_result$formula_design$random_effects[[1]],
     n_columns = 1,
     posterior = posterior,
-    prior_list = reversed_result$prior_list
+    prior_list = reversed_result$prior_list,
+    effective = TRUE
   )
   reversed_drug_sd <- BayesTools:::.bt_random_effect_sd_draws(
     random_term = reversed_result$formula_design$random_effects[[2]],
     n_columns = 1,
     posterior = posterior,
-    prior_list = reversed_result$prior_list
+    prior_list = reversed_result$prior_list,
+    effective = TRUE
   )
   expect_equal(reversed_study_sd[, 1], c(2 * sqrt(3 / 4), 4 * sqrt(2 / 4)))
   expect_equal(reversed_drug_sd[, 1], c(2 * sqrt(1 / 4), 4 * sqrt(2 / 4)))
@@ -1385,7 +1392,8 @@ test_that("variance allocation priors generate shared total SD and Dirichlet all
     BayesTools:::.bt_JAGS_marglik_random_effect_sd_values(
       samples = bridge_row,
       random_term = result$formula_design$random_effects[[1]],
-      prior_list = result$prior_list
+      prior_list = result$prior_list,
+      effective = TRUE
     ),
     2 * sqrt(1 / 4)
   )
@@ -1495,7 +1503,8 @@ test_that("variance allocation priors generate shared total SD and Dirichlet all
     BayesTools:::.bt_JAGS_marglik_random_effect_sd_values(
       samples = bridge_samples[!grepl("prior_par_eta_", names(bridge_samples), fixed = TRUE)],
       random_term = result$formula_design$random_effects[[1]],
-      prior_list = result$prior_list
+      prior_list = result$prior_list,
+      effective = TRUE
     ),
     "missing Dirichlet allocation coordinates",
     fixed = TRUE
@@ -1504,7 +1513,8 @@ test_that("variance allocation priors generate shared total SD and Dirichlet all
     BayesTools:::.bt_JAGS_marglik_random_effect_sd_values(
       samples = bridge_samples[names(bridge_samples) != "mu__xRE_ALLOCx_allocation__allocation_sd"],
       random_term = result$formula_design$random_effects[[1]],
-      prior_list = result$prior_list
+      prior_list = result$prior_list,
+      effective = TRUE
     ),
     "does not contain all monitored formula prior parameters",
     fixed = TRUE
@@ -1758,7 +1768,8 @@ test_that("external variance allocation sources generate scalar and row-indexed 
     random_term = scalar_result$formula_design$random_effects[[1]],
     n_columns = 1,
     posterior = scalar_posterior,
-    prior_list = scalar_result$prior_list
+    prior_list = scalar_result$prior_list,
+    effective = TRUE
   )
   expect_equal(scalar_study_sd[, 1], c(2 * sqrt(1 / 4), 4 * sqrt(2 / 4)))
   scalar_monitored_leaf_posterior <- matrix(
@@ -1782,7 +1793,8 @@ test_that("external variance allocation sources generate scalar and row-indexed 
     random_term = scalar_result$formula_design$random_effects[[1]],
     n_columns = 1,
     posterior = scalar_monitored_leaf_posterior,
-    prior_list = scalar_result$prior_list
+    prior_list = scalar_result$prior_list,
+    effective = TRUE
   )
   expect_equal(scalar_study_leaf_sd[, 1], c(0.5, 0.75))
   scalar_bridge_samples <- c(
@@ -1852,7 +1864,8 @@ test_that("external variance allocation sources generate scalar and row-indexed 
       random_term = scalar_sd_leaf_result$formula_design$random_effects[[1]],
       n_columns = 2,
       posterior = scalar_sd_leaf_posterior,
-      prior_list = scalar_sd_leaf_result$prior_list
+      prior_list = scalar_sd_leaf_result$prior_list,
+      effective = TRUE
     )[1, ],
     c(2 * sqrt(1 / 4), 2 * sqrt(3 / 4)),
     tolerance = 1e-12
@@ -1967,7 +1980,8 @@ test_that("external variance allocation sources generate scalar and row-indexed 
     BayesTools:::.bt_JAGS_marglik_random_effect_sd_values(
       samples = scalar_posterior[1, -1],
       random_term = row_result$formula_design$random_effects[[1]],
-      prior_list = row_result$prior_list
+      prior_list = row_result$prior_list,
+      effective = TRUE
     ),
     "scalar random-effect SD values are not defined for row-indexed sources",
     fixed = TRUE
@@ -2945,7 +2959,8 @@ test_that("variance allocation graph supports child block and SD-leaf allocation
       random_term = nested_gate_result$formula_design$random_effects[[1]],
       n_columns = 1,
       posterior = nested_gate_posterior,
-      prior_list = nested_gate_result$prior_list
+      prior_list = nested_gate_result$prior_list,
+      effective = TRUE
     )[, 1],
     c(4 * sqrt(1 / 4) * sqrt(3 / 5), 0),
     tolerance = 1e-12
@@ -2955,7 +2970,8 @@ test_that("variance allocation graph supports child block and SD-leaf allocation
       random_term = nested_gate_result$formula_design$random_effects[[3]],
       n_columns = 1,
       posterior = nested_gate_posterior,
-      prior_list = nested_gate_result$prior_list
+      prior_list = nested_gate_result$prior_list,
+      effective = TRUE
     )[, 1],
     c(4 * sqrt(3 / 4), 4 * sqrt(3 / 4)),
     tolerance = 1e-12
@@ -3028,7 +3044,8 @@ test_that("variance allocation graph supports child block and SD-leaf allocation
       random_term = nested_result$formula_design$random_effects[[1]],
       n_columns = 1,
       posterior = nested_posterior,
-      prior_list = nested_result$prior_list
+      prior_list = nested_result$prior_list,
+      effective = TRUE
     )[, 1],
     4 * sqrt(1 / 4) * sqrt(3 / 5),
     tolerance = 1e-12
@@ -3038,7 +3055,8 @@ test_that("variance allocation graph supports child block and SD-leaf allocation
       random_term = nested_result$formula_design$random_effects[[3]],
       n_columns = 1,
       posterior = nested_posterior,
-      prior_list = nested_result$prior_list
+      prior_list = nested_result$prior_list,
+      effective = TRUE
     )[, 1],
     4 * sqrt(3 / 4),
     tolerance = 1e-12
@@ -3113,7 +3131,8 @@ test_that("variance allocation graph supports child block and SD-leaf allocation
     BayesTools:::.bt_JAGS_marglik_random_effect_sd_values(
       samples = sd_leaf_samples,
       random_term = sd_leaf_result$formula_design$random_effects[[1]],
-      prior_list = sd_leaf_result$prior_list
+      prior_list = sd_leaf_result$prior_list,
+      effective = TRUE
     ),
     c(
       2 * sqrt(1 / 4) * sqrt(2 * 1 / 4),
@@ -3445,7 +3464,7 @@ test_that("variance allocation graph rejects ambiguous or conflicting specificat
   )
 })
 
-test_that("a 'multiply_by' attribute on any random-effect prior is refused, not ignored", {
+test_that("a 'multiply_by' attribute applies to an SD prior and is refused on any other random-effect prior", {
 
   set.seed(1)
   df <- data.frame(
@@ -3554,18 +3573,39 @@ test_that("a 'multiply_by' attribute on any random-effect prior is refused, not 
     )
   }
 
+  # the multiplier of an SD prior as a whole multiplies the effective SDs
+  # (test-JAGS-formula-random-multiplier.R); on a correlation, an allocation's
+  # weights or gates, an inclusion prior, or a component it stays refused
+  accepted <- c(
+    "shared sd, (1 | g)", "numeric multiplier", "shared sd, (0 + x | g)", "shared sd, (1 + x | g)",
+    "shared sd, (1 + x || g)", "factor term, (0 + f | g)", "factor term, (1 + f || g)",
+    "random_block(sd)", "random_covariance(sd)", "terms, intercept", "terms, random_block(sd)",
+    "terms, slope", "id()", "diag(), intercept", "diag(hom = TRUE)", "us(), intercept", "cs()",
+    "hcs()", "hcs(), terms", "ar1()", "har()", "car()", "spike-and-slab", "mixture", "ordered",
+    "allocation total", "sd_component allocation"
+  )
+  expect_true(all(accepted %in% names(routes)))
   problems <- expectation_problems(for(route in names(routes)){
     plain <- compile(routes[[route]][[1L]], routes[[route]][[2L]])
     expect_false(inherits(plain, "error"),
                  info = paste0(route, ": ", if(inherits(plain, "error")) conditionMessage(plain)))
-    refusal <- compile(routes[[route]][[1L]], routes[[route]][[3L]])
+    multiplied <- compile(routes[[route]][[1L]], routes[[route]][[3L]])
+    if(route %in% accepted){
+      expect_false(inherits(multiplied, "error"),
+                   info = paste0(route, ": ", if(inherits(multiplied, "error")) conditionMessage(multiplied)))
+      expect_match(multiplied$formula_syntax,
+                   if(identical(route, "numeric multiplier")) "_xRE_STDx\\[[0-9]+\\] = 2 \\* " else
+                     "_xRE_STDx\\[[0-9]+\\] = sigma \\* ",
+                   info = route)
+      next
+    }
     expect_identical(
-      class(refusal),
+      class(multiplied),
       c("BayesTools_random_effects_multiply_by", "BayesTools_random_effects_error",
         "simpleError", "error", "condition"),
       info = route
     )
-    expect_identical(conditionMessage(refusal), "'multiply_by' attribute is inadmissible for random effects",
+    expect_identical(conditionMessage(multiplied), "'multiply_by' attribute is inadmissible for random effects",
                      info = route)
   })
   expect_identical(problems, character())
@@ -3636,16 +3676,26 @@ test_that("a 'multiply_by' attribute on a random-effect prior that the formula d
   expect_identical(ordered_model(compile(~ x + (0 + f || g), ordered_map(weights, scaled(weights)))),
                    ordered_model(compile(~ x + (0 + f || g), ordered_map(weights, weights))))
 
-  # used priors stay refused: a second block that uses the multiplied shared
-  # SD, a partially overridden shared SD with a live intercept, and the
-  # ordered allocation entry that the term uses
-  refused <- list(
+  # used SD priors apply their multiplier where they are used: a second block
+  # that uses the multiplied shared SD, and a partially overridden shared SD
+  # with a live intercept
+  used <- list(
     "second block" = list(~ x + us(1 + x | g) + (1 | h),
-      prior_random(sd = sd_prior, g = random_block(sd = sd_prior)),
-      prior_random(sd = scaled(sd_prior), g = random_block(sd = sd_prior))),
+      prior_random(sd = scaled(sd_prior), g = random_block(sd = sd_prior)),
+      list(g = list(NULL, NULL), h = list("sigma"))),
     "live intercept" = list(~ x + (1 + x || g),
-      prior_random(sd = sd_prior, g = random_block(terms = list(x = sd_prior))),
-      prior_random(sd = scaled(sd_prior), g = random_block(terms = list(x = sd_prior)))),
+      prior_random(sd = scaled(sd_prior), g = random_block(terms = list(x = sd_prior))),
+      list(g = list("sigma", NULL)))
+  )
+  for(case in names(used)){
+    compiled <- compile(used[[case]][[1L]], used[[case]][[2L]])
+    multipliers <- lapply(compiled$formula_design$random_effects, `[[`, "sd_multiply_by")
+    names(multipliers) <- vapply(compiled$formula_design$random_effects, `[[`, character(1), "block_name")
+    expect_identical(multipliers, used[[case]][[3L]], info = case)
+  }
+
+  # the ordered allocation entry that the term uses stays refused
+  refused <- list(
     "used ordered allocation" = list(~ x + (0 + f || g), ordered_map(weights, weights),
       ordered_map(scaled(weights), weights))
   )

@@ -89,6 +89,9 @@
   )
   fixed <- output
   random <- NULL
+  # (an unmonitored expression-point SD multiplier is replayed from its parents)
+  posterior <- .bt_random_effect_materialize_sd_multipliers(
+    posterior, fitted_design, prior_list, selected_random_effects)
   random_data <- .bt_apply_formula_scale_to_data(
     fitted_design = fitted_design,
     data = data,
@@ -485,7 +488,8 @@
     random_term = random_term,
     n_columns = n_columns,
     posterior = posterior,
-    prior_list = prior_list
+    prior_list = prior_list,
+    effective = TRUE
   )
   if(is.null(sd_draws)){
     .bt_random_effect_marginal_covariance_missing_sd_stop(
@@ -607,7 +611,8 @@
     random_term = random_term,
     n_columns = n_columns,
     posterior = posterior,
-    prior_list = prior_list
+    prior_list = prior_list,
+    effective = TRUE
   )
   if(is.null(sd_draws)){
     .bt_random_effect_marginal_covariance_missing_sd_stop(

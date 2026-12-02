@@ -1396,7 +1396,8 @@ test_that("structured new-level subset sampling covers HCS, AR1, HAR, and CAR", 
       random_term = random_term,
       n_columns = length(factor_levels),
       posterior = posterior,
-      prior_list = result$prior_list
+      prior_list = result$prior_list,
+      effective = TRUE
     )
     L <- subset_cholesky(
       structure = structure,

@@ -1671,6 +1671,8 @@ random_effects_marginal_variance_factors <- function(
   if(length(random_terms) == 0L){
     stop("No random-effect blocks were selected.", call. = FALSE)
   }
+  # (an unmonitored expression-point SD multiplier is replayed from its parents)
+  posterior <- .bt_random_effect_materialize_sd_multipliers(posterior, design, prior_list, random_terms)
 
   samples <- NULL
   block_metadata <- vector("list", length(random_terms))
@@ -2400,7 +2402,8 @@ random_effects_marginal_variance_factors <- function(
     random_term = random_term,
     n_columns = n_columns,
     posterior = posterior,
-    prior_list = prior_list
+    prior_list = prior_list,
+    effective = TRUE
   )
   if(is.null(sd_draws)){
     .bt_random_effect_marginal_covariance_missing_sd_stop(

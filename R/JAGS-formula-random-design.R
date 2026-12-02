@@ -278,6 +278,9 @@
   }
   compile_mode <- match.arg(compile_mode)
   sampled_random_effect <- identical(compile_mode, "sampled")
+  # the 'multiply_by' multipliers of the SD priors, unless a design saved
+  # without them is rebuilt
+  apply_multipliers <- .bt_formula_rebuild_applies_random_multipliers(rebuild)
 
   random_term <- .bt_as_random_effect_term(formula)
   .bt_validate_random_effect_term_supported(random_term)
@@ -704,7 +707,8 @@
     random_structure = random_structure,
     has_intercept = has_intercept,
     homogeneous_sd = homogeneous_sd,
-    factor_term_design = factor_term_design
+    factor_term_design = factor_term_design,
+    apply_multipliers = apply_multipliers
   ), BayesTools_random_allocation_dimension_mismatch = function(condition){
     # the SD components of the block: name the block and, where declared
     # coding of an omitted term changed their number, the remedies with the
@@ -799,10 +803,11 @@
     n_columns = correlated_columns,
     block_name = random_term$block_name
   )
-  # a multiplier on a prior the block compiles (its bound SD priors and its
-  # resolved correlation) is refused, except when a fit is rebuilt
+  # the multipliers of the priors the block compiles (accepted on its bound SD
+  # priors, refused on parts of them and on its resolved correlation) are
+  # checked unless a design saved without them is rebuilt
   # (.bt_check_random_block_multiply_by())
-  if(is.null(rebuild)){
+  if(apply_multipliers){
     .bt_check_random_block_multiply_by(sd_spec$prior_list, block_prior$covariance$cor)
   }
   if(random_structure == "us" && n_par > 1L && correlated_columns == 1L){
@@ -1422,6 +1427,19 @@
   random_term$prior_terms      <- original_prior_names
   random_term$parameter_stem   <- parameter
   random_term$sd_parameter_names <- sd_parameter_names
+  # the 'multiply_by' multiplier of each column's SD (NULL entries without
+  # one): its effective SD '<stem>_xRE_STDx[j]' is the multiplier times the SD
+  # parameter. The record marks a design that applies them; a design rebuilt
+  # without them (saved by BayesTools 0.5.0) has none
+  # (.bt_formula_design_random_sd_multipliers()).
+  if(apply_multipliers){
+    random_term["sd_multiply_by"] <- list(sd_spec$sd_multiply_by)
+  }
+  # the SD leaves of a block with multipliers carry them into the formula
+  # scale, whose original-scale SDs need them (.random_sd_multiplier_rows_certified())
+  if(.bt_random_effect_has_sd_multipliers(random_term)){
+    sd_leaves$sd_multiply_by <- sd_spec$sd_multiply_by
+  }
   random_term$sd_leaves          <- sd_leaves
   random_jags_data_names <- names(JAGS_data)
   if(is.null(random_jags_data_names)){

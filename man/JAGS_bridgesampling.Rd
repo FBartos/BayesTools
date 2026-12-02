@@ -376,7 +376,10 @@ correlations, Cholesky factors, covariance matrices where row-invariant, and
 row-indexed SD source values where applicable. Each random block is keyed by
 formula parameter and block name, and contains \code{block_name}, \code{compile_mode},
 \code{dimensions}, \code{levels}, \code{scale}, \code{allocation}, \code{correlation}, \code{covariance},
-\code{latent}, and \code{nodes} fields.
+\code{latent}, and \code{nodes} fields. The \code{scale$column_sd} and \code{covariance} of a
+block are those of its random effects: an SD prior with a \code{multiply_by}
+multiplier (see \code{\link[=prior_random]{prior_random()}}) contributes the multiplier times its SD
+parameter, whose own value the \code{nodes} hold.
 
 When \code{bridge_context = "nodes"}, the callback receives an object inheriting
 from \code{BayesTools_bridge_context} with only the \code{nodes} field. Its values and

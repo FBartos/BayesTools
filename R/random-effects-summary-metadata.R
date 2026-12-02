@@ -154,13 +154,16 @@
     return(values)
   }
 
+  # (the SDs derived from one allocation share its multiplier, so the
+  # multipliers leave none of them without a value; a selection refuses one
+  # that lacks it as a whole-block transformation does)
   transformed <- .apply_random_sd_unscale(
     posterior = values,
     random_sd_cols = sd_names,
     formula_scale = formula_scale[[parameter]],
     prefix = parameter,
     formula_design = formula_design,
-    shared_leaf = shared_leaf
+    shared_leaf = if(identical(shared_leaf, "select")) "stop" else shared_leaf
   )
   transformed[, sd_names, drop = FALSE]
 }
@@ -441,7 +444,8 @@
     random_term = random_term,
     n_columns = random_term$n_columns,
     posterior = model_samples,
-    prior_list = prior_list
+    prior_list = prior_list,
+    effective = FALSE
   )
   if(is.null(sd_draws)){
     if(!.bt_random_sd_binding_has_external_source(random_term$sd_binding)){

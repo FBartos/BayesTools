@@ -1149,11 +1149,15 @@ test_that("a fit saved by BayesTools 0.5.0 with an ignored random-effect multipl
                      design$random_effects[[1L]]$model_matrix)
   }
 
-  # a new compilation refuses the multiplier, also for draws without a design
-  expect_identical(class(tryCatch(JAGS_formula(formula, "mu", data, priors, prior_random = scaled),
-                                  error = identity)), refused_class)
-  expect_identical(class(tryCatch(JAGS_formula_draws(raw, formula, "mu", data, priors, prior_random = scaled),
-                                  error = identity)), refused_class)
+  # the saved design records no applied multiplier, and its rebuilds apply none
+  expect_false("sd_multiply_by" %in% names(design$random_effects[[1L]]))
+  expect_false(.bt_formula_rebuild_state(formula, design, "test")$random_sd_multipliers)
+  # a new compilation applies the multiplier, also for draws without a design
+  # (test-JAGS-formula-random-multiplier.R)
+  expect_match(JAGS_formula(formula, "mu", data, priors, prior_random = scaled)$formula_syntax,
+               "mu__xREx__id_xRE_STDx[1] = sigma * mu__xREx__id_intercept", fixed = TRUE)
+  expect_identical(attr(JAGS_formula_draws(raw, formula, "mu", data, priors, prior_random = scaled),
+                        "formula_design")$mu$random_effects[[1L]]$sd_multiply_by, list("sigma"))
   # the multiplier of a slope SD, which 0.5.0 refused, stays refused in a rebuild
   legacy <- list(coding = "legacy", supplied = NULL, context = "test", parameter = "mu")
   expect_identical(class(tryCatch(.bt_JAGS_formula_compile(~ x + (1 + x | id), "mu", data, priors,

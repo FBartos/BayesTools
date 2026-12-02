@@ -73,7 +73,8 @@ skip_if_not_test_profile("unit")
     random_term = random_term,
     n_columns = random_term$n_columns,
     posterior = posterior,
-    prior_list = fixture$result$prior_list
+    prior_list = fixture$result$prior_list,
+    effective = TRUE
   )
   out <- matrix(0, nrow(random_term$model_matrix), nrow(posterior))
   for(draw in seq_len(nrow(posterior))){
@@ -405,7 +406,8 @@ test_that("point-prior random scales support zero-dimensional bridge rows", {
     random_term = random_term,
     n_columns = random_term$n_columns,
     posterior = posterior,
-    prior_list = point_result$prior_list
+    prior_list = point_result$prior_list,
+    effective = TRUE
   )
   expect_equal(sd_draws, matrix(0.2, nrow = 1L, ncol = 1L))
 
@@ -426,7 +428,8 @@ test_that("point-prior random scales support zero-dimensional bridge rows", {
     random_term = random_term,
     n_columns = random_term$n_columns,
     posterior = posterior,
-    prior_list = sampled_prior_list
+    prior_list = sampled_prior_list,
+    effective = TRUE
   ))
   expect_error(
     .bt_random_effect_marginal_covariance_validate_posterior(posterior),
@@ -443,7 +446,8 @@ test_that("independent new-level sampling avoids identity and eigen matrices", {
     random_term = random_term,
     n_columns = random_term$n_columns,
     posterior = fixture$posterior,
-    prior_list = fixture$result$prior_list
+    prior_list = fixture$result$prior_list,
+    effective = TRUE
   )
   group_map <- c(3L, 3L, 4L, 4L)
 
@@ -481,7 +485,8 @@ test_that("independent marginal covariance and bridge context stay compact", {
     random_term = random_term,
     n_columns = random_term$n_columns,
     posterior = fixture$posterior,
-    prior_list = fixture$result$prior_list
+    prior_list = fixture$result$prior_list,
+    effective = TRUE
   )
   covariance <- random_effects_marginal_vcov(
     fixture$result$formula_design,

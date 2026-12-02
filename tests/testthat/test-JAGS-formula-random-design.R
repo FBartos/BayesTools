@@ -502,7 +502,8 @@ test_that("one-component random-effect gates do not create artificial weights", 
     random_term = result$formula_design$random_effects[[1]],
     n_columns = 1,
     posterior = samples,
-    prior_list = result$prior_list
+    prior_list = result$prior_list,
+    effective = TRUE
   )
   expect_equal(sd_draws[, 1], c(0, 2))
 
@@ -2996,7 +2997,8 @@ test_that("structured random-effect terms use level-indexed factor columns and s
           )
         )
       ),
-      prior_list = hcs_composite_allocation$prior_list
+      prior_list = hcs_composite_allocation$prior_list,
+      effective = TRUE
     ),
     "missing 'allocation\\$parent_factors'"
   )
@@ -3018,7 +3020,8 @@ test_that("structured random-effect terms use level-indexed factor columns and s
           )
         )
       ),
-      prior_list = hcs_composite_allocation$prior_list
+      prior_list = hcs_composite_allocation$prior_list,
+      effective = TRUE
     ),
     "missing canonical 'allocation\\$n_targets'"
   )
@@ -3041,7 +3044,8 @@ test_that("structured random-effect terms use level-indexed factor columns and s
           )
         )
       ),
-      prior_list = hcs_composite_allocation$prior_list
+      prior_list = hcs_composite_allocation$prior_list,
+      effective = TRUE
     ),
     "leaf_index_by_column"
   )
@@ -3066,7 +3070,8 @@ test_that("structured random-effect terms use level-indexed factor columns and s
           )
         )
       ),
-      prior_list = hcs_composite_allocation$prior_list
+      prior_list = hcs_composite_allocation$prior_list,
+      effective = TRUE
     ),
     "missing canonical 'allocation\\$n_targets'"
   )
@@ -3088,7 +3093,8 @@ test_that("structured random-effect terms use level-indexed factor columns and s
           )
         )
       ),
-      prior_list = hcs_composite_allocation$prior_list
+      prior_list = hcs_composite_allocation$prior_list,
+      effective = TRUE
     ),
     "must cover every target",
     fixed = TRUE
@@ -3111,7 +3117,8 @@ test_that("structured random-effect terms use level-indexed factor columns and s
           )
         )
       ),
-      prior_list = hcs_composite_allocation$prior_list
+      prior_list = hcs_composite_allocation$prior_list,
+      effective = TRUE
     ),
     "missing canonical 'allocation\\$leaf_names'"
   )
@@ -3132,7 +3139,8 @@ test_that("structured random-effect terms use level-indexed factor columns and s
           )
         )
       ),
-      prior_list = hcs_composite_allocation$prior_list
+      prior_list = hcs_composite_allocation$prior_list,
+      effective = TRUE
     ),
     "missing canonical 'allocation\\$leaf_terms'"
   )
