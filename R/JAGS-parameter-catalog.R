@@ -5314,7 +5314,18 @@ parameter_transform_jacobian <- function(values, transform){
               random_term$sd_binding$allocations,
               .bt_parameter_catalog_allocation_names
             ), use.names = FALSE)
-          )
+          ),
+          # the original-scale correlations of a column that combines columns
+          # of different multipliers read the effective covariance
+          # (.apply_random_sd_column_unscale())
+          if(scaled_correlation && length(unique(lapply(random_term$sd_multiply_by, function(m){
+            if(is.null(m)) 1 else m
+          }))) > 1L){
+            .bt_parameter_catalog_coordinates(
+              coordinates,
+              .bt_random_effect_sd_multiplier_parameters(random_term)
+            )
+          }
         ))
         out$suppress <- unique(c(out$suppress, correlation_suppress))
         for(i in seq_along(correlation_rows)){
@@ -6769,6 +6780,10 @@ parameter_transform_jacobian <- function(values, transform){
   prior_list <- attr(fit, "prior_list", exact = TRUE)
   formula_scale <- if(transform_scaled) attr(fit, "formula_scale", exact = TRUE) else NULL
   evaluator <- key$evaluator
+  # one selected original-scale SD or correlation is refused only when the
+  # SD multipliers leave that quantity without a value, not another of its
+  # block (.random_sd_multiplier_check_selection())
+  unscale_mode <- if(identical(shared_leaf, "stop")) "select" else shared_leaf
   random_term <- if(nzchar(key$random_block)){
     .bt_parameter_catalog_find_random_term(fit, key)
   }else{
@@ -6855,8 +6870,15 @@ parameter_transform_jacobian <- function(values, transform){
       parameter = key$formula_parameter,
       formula_scale = formula_scale,
       formula_design = attr(fit, "formula_design", exact = TRUE)[[key$formula_parameter]],
-      shared_leaf = shared_leaf
+      shared_leaf = unscale_mode
     )
+    if(identical(unscale_mode, "select")){
+      .random_sd_multiplier_check_selection(
+        leaves = summary$multiplier_leaves, columns = NULL,
+        prefix = key$formula_parameter, random_term = random_term,
+        sd_name = summary$names[[key$index]]
+      )
+    }
     values <- summary$values[, key$index]
     return(if(identical(evaluator, "sd_variance")) values^2 else values)
   }
@@ -6885,8 +6907,16 @@ parameter_transform_jacobian <- function(values, transform){
       parameter = key$formula_parameter,
       formula_scale = formula_scale,
       formula_design = attr(fit, "formula_design", exact = TRUE)[[key$formula_parameter]],
-      shared_leaf = shared_leaf
+      shared_leaf = unscale_mode
     )
+    if(identical(unscale_mode, "select")){
+      .random_sd_multiplier_check_selection(
+        leaves = attr(complete, "random_sd_multiplier_leaves", exact = TRUE),
+        columns = attr(complete, "random_sd_multiplier_columns", exact = TRUE),
+        prefix = key$formula_parameter, random_term = random_term,
+        correlation_row = .bt_random_effect_correlation_rows(random_term)[[key$index]]
+      )
+    }
     summary <- .bt_random_effect_summary_correlation_samples(
       random_term,
       complete

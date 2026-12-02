@@ -67,20 +67,26 @@
 #' so the variances derived from its variance `sd^2` are multiplied by
 #' `m^2`, while the reported `sd_total`, `var_total`, component SDs, and
 #' variance proportions keep their declared scale. The SDs of one block can
-#' have different multipliers; correlations are unaffected. A `"multiply_by"`
+#' have different multipliers; positive multipliers leave the fitted-scale
+#' correlations unaffected, and the original-scale correlations of a block
+#' with standardized predictors are those of its effective covariance (the
+#' SDs times their multipliers). A `"multiply_by"`
 #' attribute on a correlation prior, the weights or inclusion priors of an
 #' allocation, the inclusion prior of a spike-and-slab prior, or a component
 #' of a mixture, spike-and-slab, or ordered prior stops the formula with an
 #' error of class `BayesTools_random_effects_multiply_by` (also
 #' `BayesTools_random_effects_error` and `simpleError`), as does a multiplier
-#' that is not a positive number or a parameter name. Priors the formula does
-#' not use are not checked. A parameter multiplier should be positive; a name
-#' that is not a node of the model fails when the model is compiled, as for
-#' fixed terms. Quantities that are not defined on the declared scale with
-#' multipliers refuse with a classed condition: original-scale SDs of a block
-#' whose rescaled coefficients combine columns with different multipliers
-#' (reason `"random_sd_multiplier"`), and the plans of
-#' [random_effects_marginal_update_plan()].
+#' that is not a positive number or the name of one scalar node (such as
+#' `"sigma"` or `"tau[2]"`; an expression such as `"sigma + 1"` is refused).
+#' Priors the formula does not use are not checked. A parameter multiplier
+#' should be positive; a name that is not a node of the model fails when the
+#' model is compiled, as for fixed terms. Quantities that are not defined on
+#' the declared scale with multipliers refuse with a classed condition:
+#' original-scale SDs of a block whose rescaled coefficients combine columns
+#' with different multipliers, and the original-scale correlations of such
+#' columns when the draws lack a named multiplier (reason
+#' `"random_sd_multiplier"`; a selected quantity is refused only when it is
+#' one of them), and the plans of [random_effects_marginal_update_plan()].
 #'
 #' BayesTools 0.5.0 ignored the attribute where it did not refuse it (for
 #' example, on a random intercept). Its fits record no applied multipliers
@@ -1229,7 +1235,11 @@ is.prior_random <- function(x){
 # The multiplier of a random-effect SD prior ('prior', the SD prior a block
 # compiles, or the total SD prior of a variance allocation): NULL, a positive
 # number, or the name of a model parameter, as a fixed term's 'multiply_by'.
-# 'label' names the prior in the refusal of an invalid value.
+# A name is emitted into the JAGS syntax as it is, so it must reference one
+# scalar node: a JAGS name, or an indexed element such as "tau[2]" (which
+# the evaluators read by its coordinate name, as for a fixed term); an
+# expression such as "sigma + 1" is refused. 'label' names the prior in the
+# refusal of an invalid value.
 .bt_random_sd_prior_multiply_by <- function(prior, label = "random-effect SD"){
 
   multiply_by <- attr(prior, "multiply_by", exact = TRUE)
@@ -1239,7 +1249,8 @@ is.prior_random <- function(x){
   valid <- if(is.numeric(multiply_by)){
     length(multiply_by) == 1L && is.null(dim(multiply_by)) && is.finite(multiply_by) && multiply_by > 0
   }else{
-    is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) && nzchar(multiply_by)
+    is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+      grepl("^[A-Za-z][A-Za-z0-9._]*(\\[[1-9][0-9]*(,[1-9][0-9]*)*\\])?$", multiply_by)
   }
   if(!valid){
     stop(errorCondition(

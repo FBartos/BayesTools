@@ -42,11 +42,24 @@
 #   "na" (the tables of random-effect summaries) sets that leaf's draws to NA and
 #   lists it in the "unavailable_sd_leaves" attribute of the result, so that the
 #   quantities that are identified keep their values.
+#   The quantities that 'multiply_by' multipliers leave without an
+#   original-scale value (reason random_sd_multiplier: an SD whose column
+#   combines columns of different multipliers, and the correlations of such a
+#   column when a named multiplier has no draws) are refused by "stop" and set
+#   to NA by "na"; "select" (the extraction of one selected quantity) refuses
+#   the shared leaf as "stop" but sets them to NA and records them in the
+#   attributes "random_sd_multiplier_leaves" and
+#   "random_sd_multiplier_columns" (by block, the columns whose correlations
+#   are unavailable), so that only a selection of one of them is refused
+#   (.random_sd_multiplier_check_selection()).
+# @param multiplier_state the fitted-scale draws named multipliers are read
+#   from (the posterior before any fixed coefficient is unscaled).
 .apply_random_sd_unscale <- function(posterior, random_sd_cols, formula_scale,
                                      prefix,
                                      correlation_required_groups = NULL,
                                      formula_design = NULL,
-                                     shared_leaf = c("stop", "na")){
+                                     shared_leaf = c("stop", "na", "select"),
+                                     multiplier_state = posterior){
 
   shared_leaf <- match.arg(shared_leaf)
 
@@ -67,7 +80,8 @@
       prefix = prefix,
       correlation_required_groups = correlation_required_groups,
       formula_design = formula_design,
-      shared_leaf = shared_leaf
+      shared_leaf = shared_leaf,
+      multiplier_state = multiplier_state
     ))
   }
 
@@ -81,12 +95,15 @@
                                             formula_scale, prefix,
                                             correlation_required_groups = NULL,
                                             formula_design = NULL,
-                                            shared_leaf = "stop"){
+                                            shared_leaf = "stop",
+                                            multiplier_state = posterior){
 
   if(length(column_groups) == 0L){
     return(posterior)
   }
   unavailable_leaves <- character()
+  multiplier_leaves <- character()
+  multiplier_columns <- list()
 
   required_groups <- .random_sd_correlation_required_groups(
     formula_scale = formula_scale,
@@ -105,9 +122,23 @@
       source_data = formula_design$source_data
     )
     lkj_layout <- .random_sd_lkj_layout(random_term, length(group$column_terms))
-    # the declared SDs transform as the effective ones only where each
-    # original-scale column combines columns of one multiplier
+    # The multipliers scale the columns of the fitted covariance (the
+    # effective covariance has the SDs m_j * sd_j). An original-scale column
+    # that combines columns of one multiplier m has the declared SD (its
+    # effective SD over m), and its correlations with such columns are those
+    # of the declared covariance; the correlations of a column that combines
+    # columns of different multipliers are read from the effective covariance,
+    # with the draws of the multipliers.
     multiplier_rows <- .random_sd_multiplier_rows_certified(M, group$sd_multiply_by)
+    multiplier_draws <- NULL
+    missing_multipliers <- character()
+    if(!all(multiplier_rows)){
+      multiplier_draws <- .random_sd_multiplier_draws(group$sd_multiply_by, multiplier_state, formula_scale)
+      missing_multipliers <- attr(multiplier_draws, "missing", exact = TRUE)
+      if(length(missing_multipliers) > 0L){
+        multiplier_draws <- NULL
+      }
+    }
 
     source_sd <- posterior[, group$leaf_names_by_column, drop = FALSE]
     source_cor <- .random_sd_correlation_draws(
@@ -139,14 +170,32 @@
           diag(source_sd[draw_i, ], nrow = ncol(source_sd))
         transformed_cov <- M %*% source_cov %*% t(M)
         transformed_sd_by_column[draw_i, ] <- sqrt(diag(transformed_cov))
+        correlation_cov <- transformed_cov
+        if(!is.null(multiplier_draws)){
+          effective_sd <- diag(source_sd[draw_i, ] * multiplier_draws[draw_i, ], nrow = ncol(source_sd))
+          correlation_cov <- M %*% effective_sd %*% source_cor[draw_i, , ] %*% effective_sd %*% t(M)
+        }
         transformed_cor[draw_i, , ] <- .random_sd_transformed_correlation(
-          covariance = transformed_cov,
-          sd = transformed_sd_by_column[draw_i, ],
+          covariance = correlation_cov,
+          sd = sqrt(diag(correlation_cov)),
           group_key = group_key
         )
       }
       .random_sd_check_range(source_sd, M, transformed_sd_by_column, group_key,
                              check_zero = FALSE)
+      if(length(missing_multipliers) > 0L){
+        # the correlations of the columns that combine columns of different
+        # multipliers need the draws of a named multiplier the draws lack
+        unavailable_columns <- which(!multiplier_rows)
+        if(identical(shared_leaf, "stop")){
+          .random_sd_multiplier_correlation_stop(prefix, group_key, missing_multipliers,
+                                                 group$leaf_names_by_column[unavailable_columns])
+        }
+        transformed_cor[, unavailable_columns, ] <- NA_real_
+        transformed_cor[, , unavailable_columns] <- NA_real_
+        multiplier_columns[[group_key]] <- unavailable_columns
+        attr(multiplier_columns[[group_key]], "missing") <- missing_multipliers
+      }
       posterior <- .random_sd_assign_transformed_correlation(
         posterior = posterior,
         prefix = prefix,
@@ -160,22 +209,13 @@
     for(sd_col in group$leaf_names){
       column_index <- which(group$leaf_names_by_column == sd_col)
       if(!all(multiplier_rows[column_index])){
-        if(identical(shared_leaf, "na")){
-          posterior[, sd_col] <- NA_real_
-          unavailable_leaves <- c(unavailable_leaves, sd_col)
-          next
+        if(identical(shared_leaf, "stop")){
+          .random_sd_multiplier_sd_stop(prefix, sd_col)
         }
-        .bt_formula_transform_stop(
-          paste0(
-            "Random-effect SD column '", sd_col,
-            "' cannot be unscaled because its original-scale coefficient combines ",
-            "columns whose SD priors have different 'multiply_by' multipliers, so it ",
-            "has no SD on the declared scale of its prior."
-          ),
-          parameter = prefix,
-          reason = "random_sd_multiplier",
-          coordinates = sd_col
-        )
+        posterior[, sd_col] <- NA_real_
+        unavailable_leaves <- c(unavailable_leaves, sd_col)
+        multiplier_leaves <- c(multiplier_leaves, sd_col)
+        next
       }
       if(length(column_index) == 1L){
         posterior[, sd_col] <- transformed_sd_by_column[, column_index]
@@ -209,6 +249,12 @@
   if(length(unavailable_leaves) > 0L){
     attr(posterior, "unavailable_sd_leaves") <- unavailable_leaves
   }
+  if(length(multiplier_leaves) > 0L){
+    attr(posterior, "random_sd_multiplier_leaves") <- multiplier_leaves
+  }
+  if(length(multiplier_columns) > 0L){
+    attr(posterior, "random_sd_multiplier_columns") <- multiplier_columns
+  }
 
   posterior
 }
@@ -216,24 +262,123 @@
 # Whether each original-scale column (row of the map 'M' from the fitted-scale
 # to the original-scale coefficients of a block) has an SD on the declared
 # scale of the column's prior: the effective SDs are the declared ones times
-# the multipliers 'sd_multiply_by' (one per column, NULL entries for 1), so
-# the declared original-scale SD of row t is the effective one over the
-# multiplier of column t only when every column the row combines has that
-# multiplier (equal numbers, or the same parameter). Rows of a block without
-# multipliers are certified.
+# the multipliers 'sd_multiply_by' (one per column; an omitted multiplier,
+# a NULL entry, is 1), so the declared original-scale SD of row t is the
+# effective one over the multiplier of column t only when every column the
+# row combines has that multiplier (equal numbers, or the same parameter).
+# Rows of a block without the record are certified.
 .random_sd_multiplier_rows_certified <- function(M, sd_multiply_by){
 
   n_columns <- ncol(M)
-  if(!is.list(sd_multiply_by) || all(vapply(sd_multiply_by, is.null, logical(1)))){
+  if(!is.list(sd_multiply_by)){
     return(rep(TRUE, n_columns))
   }
   if(length(sd_multiply_by) != n_columns){
     return(rep(FALSE, n_columns))
   }
+  multipliers <- lapply(sd_multiply_by, function(multiply_by) if(is.null(multiply_by)) 1 else multiply_by)
   vapply(seq_len(n_columns), function(target){
     combined <- which(M[target, ] != 0)
-    all(vapply(sd_multiply_by[combined], identical, logical(1), y = sd_multiply_by[[target]]))
+    all(vapply(multipliers[combined], identical, logical(1), y = multipliers[[target]]))
   }, logical(1))
+}
+
+# The multipliers of a block's columns per draw (draws by columns; 1 for a
+# column without one): a number, or a named parameter read from the
+# fitted-scale draws 'state' or the retained scalar constants of the formula
+# scale (.bt_formula_state_constants()). The names found in neither are the
+# "missing" attribute.
+.random_sd_multiplier_draws <- function(sd_multiply_by, state, formula_scale){
+
+  constants <- .bt_formula_state_constants(formula_scale)
+  out <- matrix(1, nrow = nrow(state), ncol = length(sd_multiply_by))
+  missing <- character()
+  for(column in seq_along(sd_multiply_by)){
+    multiply_by <- sd_multiply_by[[column]]
+    if(is.null(multiply_by)){
+      next
+    }
+    if(is.numeric(multiply_by)){
+      out[, column] <- multiply_by
+    }else if(multiply_by %in% colnames(state)){
+      out[, column] <- state[, multiply_by]
+    }else if(multiply_by %in% names(constants)){
+      out[, column] <- constants[[multiply_by]]
+    }else{
+      missing <- union(missing, multiply_by)
+    }
+  }
+  attr(out, "missing") <- missing
+
+  out
+}
+
+.random_sd_multiplier_sd_stop <- function(prefix, sd_col){
+
+  .bt_formula_transform_stop(
+    paste0(
+      "Random-effect SD column '", sd_col,
+      "' cannot be unscaled because its original-scale coefficient combines ",
+      "columns whose SD priors have different 'multiply_by' multipliers, so it ",
+      "has no SD on the declared scale of its prior."
+    ),
+    parameter = prefix,
+    reason = "random_sd_multiplier",
+    coordinates = sd_col
+  )
+}
+
+.random_sd_multiplier_correlation_stop <- function(prefix, group_key, missing, sd_cols){
+
+  .bt_formula_transform_stop(
+    paste0(
+      "Original-scale random-effect correlations of block '", group_key,
+      "' are unavailable: they combine columns whose SD priors have different ",
+      "'multiply_by' multipliers, and the draws lack the multiplier",
+      if(length(missing) > 1L) "s" else "", " ",
+      paste0("'", missing, "'", collapse = ", "), "."
+    ),
+    parameter = prefix,
+    reason = "random_sd_multiplier",
+    coordinates = unique(sd_cols)
+  )
+}
+
+# The extraction of one selected SD or correlation of a block unscaled with
+# shared_leaf = "select" (.apply_random_sd_unscale()) refuses the quantity
+# when the multipliers leave it without an original-scale value: the SD
+# 'sd_name', or the correlation row 'correlation_row'
+# (.bt_random_effect_correlation_rows()) whose columns have no correlations
+# or, for the level cells of a unit, whose unit has no declared SD. 'leaves'
+# and 'columns' are the "random_sd_multiplier_leaves" and
+# "random_sd_multiplier_columns" attributes of the unscaled draws.
+.random_sd_multiplier_check_selection <- function(leaves, columns, prefix, random_term,
+                                                  sd_name = NULL,
+                                                  correlation_row = NULL){
+
+  if(!is.null(sd_name) && sd_name %in% leaves){
+    .random_sd_multiplier_sd_stop(prefix, sd_name)
+  }
+  if(is.null(correlation_row)){
+    return(invisible(TRUE))
+  }
+  columns <- columns[[random_term$block_name]]
+  involved <- intersect(correlation_row$columns, columns)
+  if(length(involved) > 0L){
+    .random_sd_multiplier_correlation_stop(prefix, random_term$block_name,
+                                           attr(columns, "missing", exact = TRUE),
+                                           random_term$sd_parameter_names[involved])
+  }
+  if(identical(correlation_row$type, "level")){
+    unit_leaves <- random_term$sd_parameter_names[
+      .bt_random_effect_correlation_row_unit_columns(correlation_row)]
+    flagged <- intersect(unit_leaves, leaves)
+    if(length(flagged) > 0L){
+      .random_sd_multiplier_sd_stop(prefix, flagged[[1L]])
+    }
+  }
+
+  invisible(TRUE)
 }
 
 # The fitted random-effect block of 'formula_design' that owns the SD group:

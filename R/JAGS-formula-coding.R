@@ -451,7 +451,6 @@
   same_block <- function(x, y){
     identical(x$block_name, y$block_name) &&
       identical(x$raw_column_names, y$raw_column_names) &&
-      identical(x$sd_multiply_by, y$sd_multiply_by) &&
       identical(by_name(x$contrasts), by_name(y$contrasts)) &&
       identical(by_name(x$contrast_matrices), by_name(y$contrast_matrices))
   }
@@ -475,8 +474,49 @@
       "design of '", stored$parameter, "'."
     )
   }
+  for(i in seq_along(stored_random)){
+    if(!identical(stored_random[[i]]$sd_multiply_by, rebuilt_random[[i]]$sd_multiply_by)){
+      .bt_stop_refit_required(
+        context, ": the formula inputs give random-effect block '",
+        stored_random[[i]]$block_name, "' of '", stored$parameter,
+        "' other 'multiply_by' multipliers of its SDs than the design the draws carry (",
+        .bt_random_sd_multiplier_change(stored_random[[i]], rebuilt_random[[i]]),
+        "), so its random effects would be rescaled. Supply the prior_random() ",
+        "the draws were fitted with, or draws that carry no design of '",
+        stored$parameter, "'."
+      )
+    }
+  }
 
   invisible(TRUE)
+}
+
+# The SD multipliers of a random-effect block that differ between its fitted
+# design 'fitted' and the design 'rebuilt' from supplied inputs, per SD
+# parameter: "<sd>: fitted <m>, supplied <m>" ("none" for no multiplier, also
+# for a design that records none).
+.bt_random_sd_multiplier_change <- function(fitted, rebuilt){
+
+  label <- function(multiply_by){
+    if(is.null(multiply_by)) "none" else if(is.numeric(multiply_by)) .JAGS_prior_number(multiply_by) else paste0("'", multiply_by, "'")
+  }
+  column_multiplier <- function(record, column){
+    if(is.list(record) && column <= length(record)) record[[column]]
+  }
+  sd_names <- fitted$sd_parameter_names
+  changes <- character()
+  for(column in seq_along(sd_names)){
+    before <- column_multiplier(fitted$sd_multiply_by, column)
+    after <- column_multiplier(rebuilt$sd_multiply_by, column)
+    if(!identical(before, after)){
+      changes <- c(changes, paste0(sd_names[[column]], ": fitted ", label(before), ", supplied ", label(after)))
+    }
+  }
+  if(length(changes) == 0L){
+    return("their record differs")
+  }
+
+  paste(unique(changes), collapse = "; ")
 }
 
 .bt_formula_coding_mismatch_stop <- function(message, parameter){

@@ -284,9 +284,19 @@ test_that("a multiplier must be a positive number or the name of a parameter", {
     "The 'multiply_by' attribute of the random-effect SD prior must be one ",
     "positive number or the name of a model parameter."
   )
-  for(multiplier in list(0, -1, NA_real_, Inf, c(1, 2), "", NA_character_, c("a", "b"), TRUE)){
+  # a name must reference one scalar node: expressions are refused before
+  # any syntax is emitted
+  for(multiplier in list(0, -1, NA_real_, Inf, c(1, 2), "", NA_character_, c("a", "b"), TRUE,
+                         "sigma + 1", "2 * sigma", "exp(a)", "1sigma", " sigma", "tau[0]", "tau[1:2]",
+                         "tau[i]")){
     refusal <- .rm_refusal(.rm_compile(~ 1 + (1 | g), prior_random(sd = .rm_scaled(.rm_sd(), multiplier))))
     expect_identical(conditionMessage(refusal), message, info = deparse(multiplier))
+  }
+  # a name or an indexed element is written as it is
+  for(multiplier in c("sigma", "sigma_e.1", "tau[2]", "tau[1,3]")){
+    compiled <- .rm_compile(~ 1 + (1 | g), prior_random(sd = .rm_scaled(.rm_sd(), multiplier)))
+    expect_identical(.rm_sd_lines(compiled),
+                     paste0("mu__xREx__g_xRE_STDx[1] = ", multiplier, " * mu__xREx__g_intercept"))
   }
   refusal <- .rm_refusal(.rm_compile(~ 1 + (1 | g) + (1 | h), prior_random(allocation = random_variance_allocation(
     "total", terms = c("g", "h"), sd = .rm_scaled(.rm_sd(), -2)))))
@@ -294,6 +304,21 @@ test_that("a multiplier must be a positive number or the name of a parameter", {
   # an integer multiplier is stored as a double
   compiled <- .rm_compile(~ 1 + (1 | g), prior_random(sd = .rm_scaled(.rm_sd(), 2L)))
   expect_identical(compiled$formula_design$random_effects[[1L]]$sd_multiply_by, list(2))
+})
+
+test_that("a numeric multiplier is written as a JAGS constant whatever options(OutDec)", {
+
+  withr::local_options(OutDec = ",")
+  for(multiplier in c(2.5, 0.1 + 0.2, 1e-20, 123456789.125)){
+    compiled <- .rm_compile(~ 1 + (1 | g), prior_random(sd = .rm_scaled(.rm_sd(), multiplier)))
+    line <- .rm_sd_lines(compiled)
+    text <- sub("^mu__xREx__g_xRE_STDx\\[1\\] = (.*) \\* mu__xREx__g_intercept$", "\\1", line)
+    expect_false(grepl(",", line, fixed = TRUE), info = line)
+    # JAGS reads the constant back as the declared double
+    expect_identical(.JAGS_read_number(text), multiplier, info = line)
+  }
+  expect_identical(.rm_sd_lines(.rm_compile(~ 1 + (1 | g), prior_random(sd = .rm_scaled(.rm_sd(), 2.5)))),
+                   "mu__xREx__g_xRE_STDx[1] = 2.5 * mu__xREx__g_intercept")
 })
 
 test_that("a numeric multiplier gives the effective SD the law of the rescaled prior", {
@@ -376,10 +401,16 @@ test_that("a design records whether its multipliers are applied, and is rebuilt 
   # inputs with the multiplier rebuild it, inputs without it would drop it
   redrawn <- JAGS_formula_draws(draws_of(scaled), formula, "mu", data, priors, prior_random = scaled)
   expect_identical(attr(redrawn, "formula_design")$mu$random_effects[[1L]]$sd_multiply_by, list("sigma"))
-  expect_error(JAGS_formula_draws(draws_of(scaled), formula, "mu", data, priors, prior_random = plain),
-               class = "BayesTools_refit_required")
-  expect_error(JAGS_formula_draws(draws_of(plain), formula, "mu", data, priors, prior_random = scaled),
-               class = "BayesTools_refit_required")
+  # the refusals name the block and the changed multiplier
+  dropped <- expect_error(JAGS_formula_draws(draws_of(scaled), formula, "mu", data, priors, prior_random = plain),
+                          class = "BayesTools_refit_required")
+  expect_match(conditionMessage(dropped), paste0(
+    "random-effect block 'g' of 'mu' other 'multiply_by' multipliers of its SDs than the design ",
+    "the draws carry (mu__xREx__g_intercept: fitted 'sigma', supplied none)"), fixed = TRUE)
+  added <- expect_error(JAGS_formula_draws(draws_of(plain), formula, "mu", data, priors,
+                                           prior_random = prior_random(sd = .rm_scaled(.rm_sd(), 2))),
+                        class = "BayesTools_refit_required")
+  expect_match(conditionMessage(added), "(mu__xREx__g_intercept: fitted none, supplied 2)", fixed = TRUE)
   # draws whose design was saved without applied multipliers rebuild without them
   legacy_redrawn <- JAGS_formula_draws(draws_of(scaled, legacy = TRUE), formula, "mu", data, priors,
                                        prior_random = scaled)
@@ -391,9 +422,13 @@ test_that("a design records whether its multipliers are applied, and is rebuilt 
   expect_identical(.bt_JAGS_bridge_formula_context(saved, list(mu = formula), list(mu = data),
                                                    list(mu = priors), NULL, list(mu = scaled)),
                    stored_context)
-  expect_error(.bt_JAGS_bridge_formula_context(saved, list(mu = formula), list(mu = data),
-                                               list(mu = priors), NULL, list(mu = plain)),
-               "do not fully match the fitted formula design", fixed = TRUE)
+  mismatch <- expect_error(.bt_JAGS_bridge_formula_context(saved, list(mu = formula), list(mu = data),
+                                                           list(mu = priors), NULL, list(mu = plain)),
+                           "do not fully match the fitted formula design", fixed = TRUE)
+  expect_match(conditionMessage(mismatch), paste0(
+    "block 'g': the 'multiply_by' multipliers of its random-effect SDs differ ",
+    "(mu__xREx__g_intercept: fitted 'sigma', supplied none)"), fixed = TRUE)
+  expect_no_match(conditionMessage(mismatch), "parameter_source", fixed = TRUE)
 })
 
 # A fit whose blocks carry multipliers, and the fit of the model whose SD
@@ -485,6 +520,30 @@ test_that("conditional and marginal predictions use the effective SDs", {
   expect_equal(states(fit)$factor_states, states(reference)$factor_states, tolerance = 1e-12)
 })
 
+test_that("an unmonitored expression-point multiplier is replayed from its parents", {
+
+  data <- .rm_data()[1:48, ]
+  data$g <- droplevels(data$g)
+  priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  compiled <- .rm_compile(~ x + (1 | g), prior_random(sd = .rm_scaled(.rm_sd(), "scale_node")),
+                          data = data, priors = priors)
+  extra <- list(scale_node = prior("point", list(expression(1 + sigma))), sigma = prior("gamma", list(3, 2)))
+  # the draws hold the parent 'sigma' only
+  draws <- .rm_draws(.rm_fit(compiled))
+  draws <- cbind(draws, sigma = seq(1, 2, length.out = nrow(draws)))
+  fit <- .rm_fit(compiled, extra = extra, draws = draws)
+  expect_false("scale_node" %in% colnames(.rm_draws(fit)))
+  expect_identical(names(attr(fit, "formula_design")$mu$point_expression_owner$points), "scale_node")
+
+  effective <- (1 + draws[, "sigma"]) * draws[, "mu__xREx__g_intercept"]
+  latent <- draws[, sprintf("mu__xREx__g_xRE_Zx[%d,1]", as.integer(data$g))]
+  manual <- draws[, "mu_intercept"] + outer(draws[, "mu_x"], data$x) + latent * effective
+  expect_equal(unname(JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional")),
+               unname(t(manual)), tolerance = 1e-12)
+  vcov <- random_effects_marginal_vcov(fit, parameter = "mu", diagonal_only = TRUE)$samples
+  expect_equal(unname(vcov), matrix(effective^2, nrow(draws), nrow(data)), tolerance = 1e-12)
+})
+
 test_that("bridge-sampling evaluators and contexts use the effective SDs and keep the SD parameters as nodes", {
 
   data <- .rm_data()[1:48, ]
@@ -525,6 +584,29 @@ test_that("bridge-sampling evaluators and contexts use the effective SDs and kee
   )
   expect_equal(unname(context$scale$column_sd), effective)
   expect_equal(unname(context$nodes[c("mu__xREx__g_intercept", "mu__xREx__g_x")]), declared)
+
+  # the covariance of a correlated block is that of the model whose SD
+  # parameters are the effective SDs
+  correlated <- .rm_equivalent_fits(~ x + (1 + x | g),
+    prior_random(g = random_block(sd = sd_prior, terms = list(
+      intercept = .rm_scaled(sd_prior, 2), x = .rm_scaled(sd_prior, "sigma")))),
+    prior_random(g = random_block(sd = sd_prior)), data, priors,
+    extra = list(sigma = prior("gamma", list(4, 2))),
+    sd_of = list(
+      mu__xREx__g_intercept = function(d) 2 * d[, "mu__xREx__g_intercept"],
+      mu__xREx__g_x         = function(d) d[, "sigma"] * d[, "mu__xREx__g_x"]
+    ))
+  block_context <- function(object){
+    .bt_JAGS_bridge_context_random_block(
+      samples = .rm_draws(object)[3L, ], random_term = attr(object, "formula_design")$mu$random_effects[[1L]],
+      prior_list = attr(object, "prior_list"), formula_prior_parameters = list(), data = NULL,
+      parameters = list()
+    )
+  }
+  correlated_context <- block_context(correlated$fit)
+  expect_gt(abs(correlated_context$covariance[1L, 2L]), 0)
+  expect_equal(correlated_context$covariance, block_context(correlated$reference)$covariance,
+               tolerance = 1e-12)
 
   # the random-effect contribution of a bridge state
   design <- attr(fits$fit, "formula_design")$mu
@@ -606,14 +688,148 @@ test_that("summaries, the catalog, and prior densities report the declared SDs",
       expect_equal(parameter_draws(fit, selection), parameter_draws(declared, declared_selection), info = info)
       expect_identical(parameter_prior_density(fit, selection),
                        parameter_prior_density(declared, declared_selection), info = info)
-      expect_identical(.bt_random_effect_prior_declared(parameter_declared_prior(fit, selection)),
+      # the declared prior has the law of the plain prior and keeps the
+      # multiplier of the compiled SD prior
+      declared_prior <- parameter_declared_prior(fit, selection)
+      expect_identical(.bt_random_effect_prior_declared(declared_prior),
                        parameter_declared_prior(declared, declared_selection), info = info)
+      if(!is.null(declared_prior)){
+        source_prior <- multiplied$prior_list[[selection$quantities$extraction_key[[1L]]$source_prior]]
+        expect_false(is.null(attr(declared_prior, "multiply_by", exact = TRUE)), info = info)
+        expect_identical(attr(declared_prior, "multiply_by", exact = TRUE),
+                         attr(source_prior, "multiply_by", exact = TRUE), info = info)
+      }
       # the covariance update of a selected quantity is not declared
       plan <- random_effects_marginal_update_plan(fit, selection)
       expect_identical(plan$family, "unsupported", info = info)
       expect_identical(plan$reason, "random_sd_multiplier", info = info)
     }
   }
+})
+
+test_that("the scalar projections of a declared SD prior keep its multiplier", {
+
+  total <- prior("uniform", list(1, 3))
+  cases <- list(
+    ordered      = list(prior_ordered(total, allocation = 1), "f", ordered = TRUE),
+    point_vector = list(prior("mpoint", list(.5, 1)), "f[high]", ordered = FALSE),
+    direct       = list(total, "intercept", ordered = FALSE)
+  )
+  for(case in names(cases)){
+    data <- data.frame(f = factor(rep(c("low", "high"), 4), levels = c("low", "high"), ordered = cases[[case]]$ordered),
+                       id = factor(rep(1:4, each = 2L)))
+    formula <- if(identical(case, "direct")) ~ 1 + (1 | id) else ~ 1 + (0 + f || id)
+    fit_of <- function(sd){
+      compiled <- .rm_compile(formula, prior_random(id = random_block(sd = sd)), data = data)
+      draws <- .generate_prior_sample_matrix(compiled$prior_list, 12, seed = 4)
+      .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                  formula_design = list(mu = compiled$formula_design))
+    }
+    fit <- fit_of(.rm_scaled(cases[[case]][[1L]], 2))
+    plain <- fit_of(cases[[case]][[1L]])
+    expect_identical(attr(fit, "formula_design")$mu$random_effects[[1L]]$sd_multiply_by[[1L]], 2, info = case)
+    label <- paste0("(mu) sd(", cases[[case]][[2L]], ")")
+    for(source in c(FALSE, TRUE)){
+      got <- parameter_declared_prior(fit, parameter_catalog_resolve(parameter_catalog(fit), label), source = source)
+      expected <- parameter_declared_prior(plain, parameter_catalog_resolve(parameter_catalog(plain), label),
+                                           source = source)
+      info <- paste(case, source)
+      expect_false(is.null(expected), info = info)
+      expect_identical(attr(got, "multiply_by", exact = TRUE), 2, info = info)
+      expect_null(attr(expected, "multiply_by", exact = TRUE), info = info)
+      expect_identical(.bt_random_effect_prior_declared(got), expected, info = info)
+    }
+  }
+})
+
+test_that("original-scale correlations are those of the effective covariance", {
+
+  set.seed(5)
+  data <- data.frame(x = stats::rnorm(36, mean = 10, sd = 2), g = factor(rep(paste0("g", 1:6), each = 6)))
+  priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  sd_prior <- .rm_sd()
+  compile <- function(slope_prior){
+    suppressMessages(JAGS_formula(~ x + (1 + x | g), "mu", data, priors, formula_scale = list(x = TRUE),
+      prior_random = prior_random(g = random_block(sd = sd_prior, terms = list(x = slope_prior)))))
+  }
+  plain <- compile(sd_prior)
+  term <- plain$formula_design$random_effects[[1L]]
+  sd_names <- term$sd_parameter_names
+  label <- "(mu) cor(intercept,x)"
+  # the original-scale correlation of a draw, transformed by hand from the
+  # effective covariance with the fitted-scale correlation 2u - 1
+  M <- diag(2)
+  M[1L, 2L] <- -mean(data$x) / stats::sd(data$x)
+  M[2L, 2L] <- 1 / stats::sd(data$x)
+  by_hand <- function(draws){
+    vapply(seq_len(nrow(draws)), function(i){
+      rho <- 2 * draws[i, .bt_random_effect_lkj_primitive_names(term, 2L)] - 1
+      D <- diag(draws[i, sd_names])
+      stats::cov2cor(M %*% D %*% matrix(c(1, rho, rho, 1), 2) %*% D %*% t(M))[1L, 2L]
+    }, numeric(1))
+  }
+  table_mean <- function(object, name){
+    JAGS_estimates_table(object, transform_scaled = TRUE, random_effects_summary = "standard",
+                         remove_diagnostics = TRUE)[name, "Mean"]
+  }
+  catalog_draws <- function(object, name){
+    as.numeric(as.matrix(parameter_draws(object, parameter_catalog_resolve(parameter_catalog(object), name))))
+  }
+  extra <- list(sigma = prior("gamma", list(4, 2)))
+
+  for(multiplier in list(3, "sigma")){
+    info <- format(multiplier)
+    fit <- .rm_fit(compile(.rm_scaled(sd_prior, multiplier)), extra = extra)
+    draws <- .rm_draws(fit)
+    effective_draws <- draws
+    effective_draws[, sd_names[2L]] <- draws[, sd_names[2L]] *
+      if(is.numeric(multiplier)) multiplier else draws[, multiplier]
+    reference <- .rm_fit(plain, extra = extra, draws = effective_draws)
+    expected <- by_hand(effective_draws)
+    # the declared covariance gives another correlation
+    expect_gt(max(abs(by_hand(draws) - expected)), 1e-3, label = info)
+
+    # every route reports the effective correlation
+    expect_equal(catalog_draws(fit, label), expected, tolerance = 1e-10, info = info)
+    expect_equal(catalog_draws(fit, label), catalog_draws(reference, label), tolerance = 1e-12, info = info)
+    expect_equal(table_mean(fit, label), mean(expected), tolerance = 1e-10, info = info)
+    hypothesis <- function(object) as.numeric(hypothesis_BF(object, paste(label, "< -0.9"),
+                                                            transform_scaled = TRUE, seed = 1)$BF)
+    if(is.numeric(multiplier)){
+      # the effective model: the rescaled slope SD prior with the effective draws
+      rescaled <- .rm_fit(compile(prior("normal", list(0, multiplier), list(0, Inf))), extra = extra,
+                          draws = effective_draws)
+      expect_equal(hypothesis(fit), hypothesis(rescaled), tolerance = 1e-12, info = info)
+      expect_equal(catalog_draws(rescaled, label), expected, tolerance = 1e-10, info = info)
+    }else{
+      expect_true(is.finite(hypothesis(fit)), info = info)
+    }
+
+    # the slope SD (its own column) is available, the intercept SD is not
+    expect_equal(catalog_draws(fit, "(mu) sd(x)"), draws[, sd_names[2L]] / stats::sd(data$x),
+                 tolerance = 1e-12, info = info)
+    expect_equal(table_mean(fit, "(mu) sd(x)"), mean(draws[, sd_names[2L]] / stats::sd(data$x)),
+                 tolerance = 1e-10, info = info)
+    refusal <- expect_error(catalog_draws(fit, "(mu) sd(intercept)"),
+                            class = "BayesTools_formula_transform_unavailable")
+    expect_identical(refusal$reason, "random_sd_multiplier", info = info)
+    expect_true(is.na(table_mean(fit, "(mu) sd(intercept)")), info = info)
+  }
+
+  # without the draws of a named multiplier the correlation is unavailable,
+  # by the same classed refusal on every route
+  fit <- .rm_fit(compile(.rm_scaled(sd_prior, "sigma")))
+  expect_false("sigma" %in% colnames(.rm_draws(fit)))
+  refusal <- expect_error(catalog_draws(fit, label), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "random_sd_multiplier")
+  expect_match(conditionMessage(refusal), "the draws lack the multiplier 'sigma'", fixed = TRUE)
+  refusal <- expect_error(hypothesis_BF(fit, paste(label, "< -0.9"), transform_scaled = TRUE, seed = 1),
+                          class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "random_sd_multiplier")
+  expect_true(is.na(table_mean(fit, label)))
+  # the slope SD needs no multiplier draws
+  expect_equal(catalog_draws(fit, "(mu) sd(x)"), .rm_draws(fit)[, sd_names[2L]] / stats::sd(data$x),
+               tolerance = 1e-12)
 })
 
 test_that("unscaling commutes with the multiplier and refuses mixing columns of different multipliers", {
@@ -643,6 +859,16 @@ test_that("unscaling commutes with the multiplier and refuses mixing columns of 
   expect_equal(as.matrix(transform_scale_samples(fit)),
                as.matrix(transform_scale_samples(.rm_fit(plain, extra = extra, draws = .rm_draws(fit)))))
 
+  # an explicit unit multiplier unscales as an omitted one, and the design
+  # keeps it as declared
+  unit <- compile(~ x + diag(1 + x | g), prior_random(g = random_block(
+    sd = sd_prior, terms = list(x = .rm_scaled(sd_prior, 1)))))
+  expect_identical(unit$formula_design$random_effects[[1L]]$sd_multiply_by, list(NULL, 1))
+  expect_identical(.rm_sd_lines(unit)[[2L]], "mu__xREx__g_xRE_STDx[2] = 1 * mu__xREx__g_x")
+  fit <- .rm_fit(unit, extra = extra)
+  expect_equal(as.matrix(transform_scale_samples(fit)),
+               as.matrix(transform_scale_samples(.rm_fit(plain, extra = extra, draws = .rm_draws(fit)))))
+
   # different multipliers: no declared original-scale intercept SD
   mixed <- compile(~ x + diag(1 + x | g), prior_random(g = random_block(
     terms = list(intercept = .rm_scaled(sd_prior, 2), x = .rm_scaled(sd_prior, "sigma")))))
@@ -654,4 +880,12 @@ test_that("unscaling commutes with the multiplier and refuses mixing columns of 
   table <- runjags_estimates_table(fit, transform_scaled = TRUE)
   expect_true(is.na(table["(mu) sd(intercept)", "SD"]))
   expect_equal(table["(mu) sd(x)", "Mean"], mean(.rm_draws(fit)[, "mu__xREx__g_x"] / s), tolerance = 1e-8)
+  # a selection of the slope SD is not refused because of the intercept SD
+  catalog <- parameter_catalog(fit)
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, parameter_catalog_resolve(catalog, "(mu) sd(x)")))),
+               unname(.rm_draws(fit)[, "mu__xREx__g_x"]) / s, tolerance = 1e-12)
+  refusal <- expect_error(parameter_draws(fit, parameter_catalog_resolve(catalog, "(mu) sd(intercept)")),
+                          class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "random_sd_multiplier")
+  expect_identical(refusal$coordinates, "mu__xREx__g_intercept")
 })

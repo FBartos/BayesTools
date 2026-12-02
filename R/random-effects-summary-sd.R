@@ -293,7 +293,9 @@
   list(
     names = sd_names,
     components = components,
-    values = values
+    values = values,
+    # the SDs the multipliers leave without an original-scale value (NA)
+    multiplier_leaves = attr(model_samples, "random_sd_multiplier_leaves", exact = TRUE)
   )
 }
 

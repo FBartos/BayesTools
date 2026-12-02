@@ -98,17 +98,27 @@ parameter_declared_prior <- function(object, selection, source = FALSE){
     if(is.prior.simple(owner) || inherits(owner, "prior.simple_mixture")) return(owner)
     return(NULL)
   }
+  # a scalar projection of the owner keeps its 'multiply_by' multiplier (of
+  # a random-effect SD prior, the units its SDs are stated in)
+  with_multiplier <- function(projection){
+    multiply_by <- attr(owner, "multiply_by", exact = TRUE)
+    if(!is.null(multiply_by)){
+      attr(projection, "multiply_by") <- multiply_by
+    }
+    projection
+  }
   if(is.prior.vector(owner) && is.prior.point(owner)){
     locations <- .posterior_atoms_point_location(owner, length(columns))
     if(is.null(locations)) return(NULL)
-    return(prior("point", list(location = locations[[index]]), prior_weights = .prior_model_weight(owner)))
+    return(with_multiplier(prior("point", list(location = locations[[index]]),
+                                 prior_weights = .prior_model_weight(owner))))
   }
   if(is.prior.ordered(owner) && !is.prior.mixture(owner) && length(columns) == 1L){
     # A two-level cumulative SD with a single increment owns its total.
     spec <- .bt_ordered_spec(key$source_prior, owner)
     increment <- .bt_ordered_tensor(spec, spec$slice_index[[index]], 1)
     if(!length(increment$records) && identical(as.numeric(increment$coefficients), 1)){
-      return(owner$total)
+      return(with_multiplier(owner$total))
     }
   }
   .bt_random_factor_sd_scalar_prior(owner)

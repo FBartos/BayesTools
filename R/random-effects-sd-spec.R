@@ -1635,13 +1635,15 @@
   )
 }
 
-# The JAGS expression of a random-effect SD multiplier: a number written to
-# full precision, or the parameter name as a fixed term's multiplier is
-# written (.bt_dnode_linear_predictor_term_syntax()).
+# The JAGS expression of a random-effect SD multiplier: a number written as
+# a JAGS constant that reads back to the same double, with the '.' decimal
+# mark whatever options(OutDec) (.JAGS_prior_number()), or the parameter name
+# as a fixed term's multiplier is written
+# (.bt_dnode_linear_predictor_term_syntax()).
 .bt_random_effect_sd_multiply_by_expression <- function(multiply_by){
 
   if(is.numeric(multiply_by)){
-    return(format(multiply_by, digits = 17, scientific = FALSE, trim = TRUE))
+    return(.JAGS_prior_number(multiply_by))
   }
 
   multiply_by

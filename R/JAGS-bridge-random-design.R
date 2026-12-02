@@ -269,6 +269,16 @@
       block = block
     )
   }
+  if(!identical(fitted$sd_multiply_by, rebuilt$sd_multiply_by)){
+    .bt_JAGS_bridge_random_design_mismatch(
+      parameter,
+      paste0(
+        "the 'multiply_by' multipliers of its random-effect SDs differ (",
+        .bt_random_sd_multiplier_change(fitted, rebuilt), ")"
+      ),
+      block = block
+    )
+  }
   if(!identical(
     .bt_JAGS_bridge_scale_metadata(fitted),
     .bt_JAGS_bridge_scale_metadata(rebuilt)

@@ -309,20 +309,26 @@ variance allocation: every SD derived from the total is multiplied by \code{m},
 so the variances derived from its variance \code{sd^2} are multiplied by
 \code{m^2}, while the reported \code{sd_total}, \code{var_total}, component SDs, and
 variance proportions keep their declared scale. The SDs of one block can
-have different multipliers; correlations are unaffected. A \code{"multiply_by"}
+have different multipliers; positive multipliers leave the fitted-scale
+correlations unaffected, and the original-scale correlations of a block
+with standardized predictors are those of its effective covariance (the
+SDs times their multipliers). A \code{"multiply_by"}
 attribute on a correlation prior, the weights or inclusion priors of an
 allocation, the inclusion prior of a spike-and-slab prior, or a component
 of a mixture, spike-and-slab, or ordered prior stops the formula with an
 error of class \code{BayesTools_random_effects_multiply_by} (also
 \code{BayesTools_random_effects_error} and \code{simpleError}), as does a multiplier
-that is not a positive number or a parameter name. Priors the formula does
-not use are not checked. A parameter multiplier should be positive; a name
-that is not a node of the model fails when the model is compiled, as for
-fixed terms. Quantities that are not defined on the declared scale with
-multipliers refuse with a classed condition: original-scale SDs of a block
-whose rescaled coefficients combine columns with different multipliers
-(reason \code{"random_sd_multiplier"}), and the plans of
-\code{\link[=random_effects_marginal_update_plan]{random_effects_marginal_update_plan()}}.
+that is not a positive number or the name of one scalar node (such as
+\code{"sigma"} or \code{"tau[2]"}; an expression such as \code{"sigma + 1"} is refused).
+Priors the formula does not use are not checked. A parameter multiplier
+should be positive; a name that is not a node of the model fails when the
+model is compiled, as for fixed terms. Quantities that are not defined on
+the declared scale with multipliers refuse with a classed condition:
+original-scale SDs of a block whose rescaled coefficients combine columns
+with different multipliers, and the original-scale correlations of such
+columns when the draws lack a named multiplier (reason
+\code{"random_sd_multiplier"}; a selected quantity is refused only when it is
+one of them), and the plans of \code{\link[=random_effects_marginal_update_plan]{random_effects_marginal_update_plan()}}.
 
 BayesTools 0.5.0 ignored the attribute where it did not refuse it (for
 example, on a random intercept). Its fits record no applied multipliers

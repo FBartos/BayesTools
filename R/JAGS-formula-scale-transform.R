@@ -68,9 +68,12 @@
 #' The SDs of a block whose SD priors carry \code{multiply_by} multipliers
 #' (see [prior_random()]) are transformed on their declared scale, with which
 #' the multiplier commutes when every original-scale column combines columns
-#' of one multiplier; an original-scale SD that combines columns with
-#' different multipliers has no declared scale and is unavailable, with
-#' reason \code{"random_sd_multiplier"}.
+#' of one multiplier (an omitted multiplier is 1); an original-scale SD that
+#' combines columns with different multipliers has no declared scale and is
+#' unavailable, with reason \code{"random_sd_multiplier"}. The original-scale
+#' correlations are those of the effective covariance (the SDs times their
+#' multipliers), which needs the draws of a named multiplier where a column
+#' combines columns of different multipliers.
 #'
 #' @return A numeric matrix of posterior samples transformed back to the
 #' original predictor scale, with chains merged in their existing order.

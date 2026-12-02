@@ -1559,8 +1559,10 @@ must not carry those quantity IDs. Original-scale availability errors and
 induced-term footnotes apply only when transformation is requested.
 
 A `multiply_by` multiplier `m` on a random-effect SD prior (a positive
-number or a model parameter, validated by `.bt_random_sd_prior_multiply_by()`)
-states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
+number, written by `.JAGS_prior_number()`, or one scalar JAGS node reference,
+a name or an indexed element such as `tau[2]`, validated by
+`.bt_random_sd_prior_multiply_by()`; an expression is refused before any
+syntax is emitted, while fixed terms still emit theirs verbatim) states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
 declared prior, coordinates, monitors, labels, and summaries, and the
 compiler writes the block's effective SD vector
 `<stem>_xRE_STDx[j] = m * <sd>` (`.bt_random_effect_sd_assignment_syntax()`),
@@ -1596,9 +1598,10 @@ without applying, checking, or recording multipliers, so inputs with or
 without the attribute replay it; the multiplier 0.5.0 refused (on the SD
 prior of a slope or factor term, `.bt_random_effect_sd_term_spec()`) stays
 refused there. A design with the record is rebuilt with its multipliers, and
-the bridge comparison (`.bt_JAGS_bridge_scale_metadata()`) and
+the bridge comparison (`.bt_JAGS_bridge_validate_random_term()`) and
 `.bt_formula_rebuilt_design_check()` compare `sd_multiply_by`, so inputs that
-drop or add a multiplier do not replay it. The bridge comparison of formula
+drop or add a multiplier do not replay it; both refusals name the block and
+each changed multiplier (`.bt_random_sd_multiplier_change()`). The bridge comparison of formula
 prior metadata ignores `multiply_by` on random-effect priors; the record
 decides. `JAGS_formula_draws()` of draws without a design is a new
 compilation.
@@ -1606,7 +1609,11 @@ compilation.
 R consumers take the effective SDs from `.bt_random_effect_sd_draws(effective =
 TRUE)` or `.bt_random_effect_apply_sd_multipliers()` (a parameter multiplier
 is read from the bridge's natural state, the draws, or a point prior, and a
-missing one refuses with `BayesTools_missing_monitored_columns`): conditional,
+missing one refuses with `BayesTools_missing_monitored_columns`; conditional
+prediction and `.bt_random_effect_marginal_covariance_samples()` first replay
+an unmonitored expression-point multiplier from its parents through the
+stored point resolver, `.bt_random_effect_materialize_sd_multipliers()`, as
+fixed terms do): conditional,
 marginal, and new-level predictions, `random_effects_marginal_vcov()`, the
 factor states, bridge contributions, the marginal bridge evaluator, and the
 bridge context's `scale$column_sd` and `covariance` (its `nodes` keep the SD
@@ -1614,12 +1621,24 @@ parameters). Summaries, the catalog, draws, and `parameter_prior_density()`
 report the declared SD (`effective = FALSE`, and
 `.bt_random_effect_prior_list_declared()` strips the multipliers from the
 random-effect priors and allocation sources before a density is built);
-`parameter_declared_prior()` returns the prior with its attribute. The
-predictor dependencies list a parameter multiplier as `"multiplier"`.
+`parameter_declared_prior()` returns the prior with its attribute, also on
+its scalar projections (a vector point coordinate, the total of a
+one-increment ordered SD). The predictor dependencies list a parameter
+multiplier as `"multiplier"`.
 Original-scale SDs transform the declared SDs: the multiplier commutes with
 the column rescaling when every original-scale column combines columns of one
-multiplier (`.random_sd_multiplier_rows_certified()`); otherwise the SD is
-unavailable (reason `"random_sd_multiplier"`, `NA` in the tables).
+multiplier, an omitted one counting as `1`
+(`.random_sd_multiplier_rows_certified()`); otherwise the SD is unavailable
+(reason `"random_sd_multiplier"`, `NA` in the tables). Original-scale
+correlations are those of the effective covariance: where a column combines
+columns of different multipliers they are computed with the multiplier draws
+(named ones from the fitted-scale draws or the scale's state constants; the
+catalog correlation keys then depend on them), and without those draws that
+column's correlations are unavailable for the same reason. `shared_leaf =
+"select"` (one selected catalog quantity) records these quantities instead
+of refusing the block, so a selection is refused only when it is one of them
+(`.random_sd_multiplier_check_selection()`); `"stop"` (whole-posterior
+transforms) refuses and `"na"` (tables) writes `NA`.
 `random_effects_marginal_update_plan()` is unsupported (reason
 `"random_sd_multiplier"`) for a formula with any multiplied block, since its
 plans place candidate values on the column scales.

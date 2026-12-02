@@ -89,6 +89,9 @@
   )
   fixed <- output
   random <- NULL
+  # (an unmonitored expression-point SD multiplier is replayed from its parents)
+  posterior <- .bt_random_effect_materialize_sd_multipliers(
+    posterior, fitted_design, prior_list, selected_random_effects)
   random_data <- .bt_apply_formula_scale_to_data(
     fitted_design = fitted_design,
     data = data,

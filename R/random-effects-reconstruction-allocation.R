@@ -222,6 +222,29 @@
   ))
 }
 
+# 'posterior' with the draws of the named SD multipliers of 'random_terms'
+# that it lacks but that the fitted design 'design' retains as expression
+# points (JAGS_formula_point_finalize()): they are replayed from their
+# parents by the stored point resolver, as the multiplier of a fixed term is
+# (.bt_formula_point_values()). Other missing multipliers stay missing.
+.bt_random_effect_materialize_sd_multipliers <- function(posterior, design, prior_list,
+                                                         random_terms = .bt_formula_design_random_effects(design)){
+
+  owner <- design$point_expression_owner
+  multipliers <- unique(unlist(lapply(random_terms, .bt_random_effect_sd_multiplier_parameters), use.names = FALSE))
+  multipliers <- setdiff(intersect(multipliers, names(owner$points)), colnames(posterior))
+  for(name in multipliers){
+    prior <- if(is.list(prior_list) && is.prior(prior_list[[name]])) prior_list[[name]] else owner$prior_list[[name]]
+    if(!is.prior.point(prior) || !is.expression(prior$parameters[["location"]])){
+      next
+    }
+    values <- .bt_formula_point_values(name, prior, design, posterior, n_draws = nrow(posterior))
+    posterior <- cbind(posterior, matrix(values[, 1L], ncol = 1L, dimnames = list(NULL, name)))
+  }
+
+  posterior
+}
+
 .bt_random_effect_allocation_target_metadata <- function(
     allocation,
     context = "Random-effect allocation metadata"){
