@@ -237,9 +237,14 @@
 #' `sd` prior of the allocation or, for an external scalar
 #' [random_sd_source()], the prior-list entry of its node when `sd` would
 #' accept that prior unchanged (one coordinate, nonnegative support, numeric
-#' parameters); both give the same laws. Without such a prior (a row-shaped
-#' source, a node without a prior-list entry, a prior admitting negative
-#' values) the laws that need T are unavailable. The multiplier's
+#' parameters and bounds), read without its `multiply_by` attribute (the
+#' allocation scales the node itself); both give the same laws. Without such a
+#' prior (a row-shaped source, a node without a prior-list entry, a prior
+#' admitting negative values) the allocation-chain laws that need T (component
+#' and block SDs and variances, totals and shares of an allocation with
+#' inclusion gates, and the `sd_common` of a nested allocation) are
+#' unavailable; the total of an allocation without gates is the node itself and
+#' keeps the law of its prior-list entry. The multiplier's
 #' Dirichlet weights w span all components of the allocation: a component
 #' SD is T sqrt(k w_i) (k the number of components of a mean-variance
 #' allocation, 1 otherwise) while the gates of its allocation chain are on and
@@ -1436,24 +1441,49 @@ parameter_prior_density.BayesTools_fit <- function(
   )
 }
 
-# The scale prior T of an allocation chain whose root is 'source': the prior
-# an owned source declares, or the entry of 'prior_list' (the fit's priors)
-# named by an external scalar source when it would be accepted unchanged as an
-# owned SD prior (.bt_random_sd_prior_accepted()). The SDs, variances and
-# totals of either chain are T times the same multipliers, so they then have
-# the same laws. NULL for anything else (a row-shaped source, a node without a
-# prior-list entry, a vector prior or one admitting negative values): the laws
-# that need T are unavailable.
+# The scale prior T of an allocation chain whose root is 'source', the law of
+# the node that scales the chain: the prior an owned source declares, or the
+# entry of 'prior_list' (the fit's priors) named by an external scalar source
+# when it would be accepted unchanged as an owned SD prior
+# (.bt_random_sd_prior_accepted()). Either is read without a 'multiply_by'
+# attribute: the chain reads the raw node, and the model applies the attribute
+# neither to a prior-list node nor to an owned SD prior (on a formula
+# coefficient it scales only the coefficient's linear-predictor term). The
+# SDs, variances and totals of either chain are T times the same multipliers,
+# so they then have the same laws. NULL for anything else (a row-shaped
+# source, a node without a prior-list entry, a vector prior or one admitting
+# negative values): the laws that need T are unavailable. Every route that
+# needs the law of T reads it here; the within-block shares, which need only
+# the event labels of the declared prior, read
+# .bt_allocation_declared_scale_prior().
 .bt_allocation_scale_prior <- function(source, prior_list){
 
   if(!is.list(source)) return(NULL)
-  if(identical(source$kind, "prior")) return(source$prior)
-  if(!identical(source$kind, "external") || !identical(source$shape, "scalar") ||
-     !is.list(prior_list)){
+  if(identical(source$kind, "prior")){
+    prior <- source$prior
+  }else if(identical(source$kind, "external") && identical(source$shape, "scalar") &&
+           is.list(prior_list) && .bt_random_sd_prior_accepted(prior_list[[source$name]])){
+    prior <- prior_list[[source$name]]
+  }else{
     return(NULL)
   }
-  prior <- prior_list[[source$name]]
-  if(.bt_random_sd_prior_accepted(prior)) prior
+  if(is.prior(prior)) .bt_prior_without_multiply_by(prior) else prior
+}
+
+# The scale prior an allocation chain declares, unchecked: the prior of an
+# owned source, else the prior-list entry of an external scalar source node.
+# The within-block shares of a mean-variance SD component
+# (.bt_component_share_prior_density() and their gate plan) are ratios in
+# which T cancels, so they need only its event labels: the null/alternative
+# components of a declared mixture with its monitored indicator, which define
+# their inclusion event, and the certification of that event's positive prior
+# probability. A declared mixture that is no accepted scale prior (a component
+# admitting negative values, an expression-valued parameter) keeps those labels
+# and is refused where positivity cannot be certified.
+.bt_allocation_declared_scale_prior <- function(source, prior_list){
+
+  if(identical(source$kind, "prior")) return(source$prior)
+  if(identical(source$shape, "scalar")) prior_list[[source$name]]
 }
 
 .bt_component_share_prior_density <- function(allocation, priors, label, index, conditional, n_grid, tail_prob){
@@ -1462,7 +1492,7 @@ parameter_prior_density.BayesTools_fit <- function(
     .bt_formula_density_stop(paste0("Prior density for '", label, "' is unavailable: ", detail, "."),
       target = label, reason = "positive_block_variance_prior_unavailable", detail = detail)
   }
-  root <- .bt_allocation_scale_prior(allocation$source, priors)
+  root <- .bt_allocation_declared_scale_prior(allocation$source, priors)
   parent_gates <- unlist(lapply(allocation$parent_factors, `[[`, "inclusion_name"), use.names = FALSE)
   for(gate in parent_gates){
     owner <- Filter(function(p) identical(attr(p, "random_allocation_indicator", exact = TRUE), gate), priors)

@@ -1060,8 +1060,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   allocation <- .bt_parameter_catalog_find_allocation(fit, key, random_term)
   if(identical(quantity$quantity, "var_prop") && identical(allocation$scale, "mean_variance") &&
      identical(allocation$target, "sd_component")){
+    # the event labels of the declared scale prior, not the law of T (which
+    # cancels in the share): .bt_allocation_declared_scale_prior()
     prior_list <- attr(fit, "prior_list", exact = TRUE)
-    root <- .bt_allocation_scale_prior(allocation$source, prior_list)
+    root <- .bt_allocation_declared_scale_prior(allocation$source, prior_list)
     parent_gates <- gate_names(allocation$parent_factors, "inclusion_name")
     components <- if(is.prior.mixture(root)) attr(root, "components", exact = TRUE)
     source_indicator <- if(length(components) && all(components %in% c("null", "alternative")) &&

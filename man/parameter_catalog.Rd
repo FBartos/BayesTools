@@ -341,9 +341,14 @@ prior T times an independent multiplier of the fitted model. T is the
 \code{sd} prior of the allocation or, for an external scalar
 \code{\link[=random_sd_source]{random_sd_source()}}, the prior-list entry of its node when \code{sd} would
 accept that prior unchanged (one coordinate, nonnegative support, numeric
-parameters); both give the same laws. Without such a prior (a row-shaped
-source, a node without a prior-list entry, a prior admitting negative
-values) the laws that need T are unavailable. The multiplier's
+parameters and bounds), read without its \code{multiply_by} attribute (the
+allocation scales the node itself); both give the same laws. Without such a
+prior (a row-shaped source, a node without a prior-list entry, a prior
+admitting negative values) the allocation-chain laws that need T (component
+and block SDs and variances, totals and shares of an allocation with
+inclusion gates, and the \code{sd_common} of a nested allocation) are
+unavailable; the total of an allocation without gates is the node itself and
+keeps the law of its prior-list entry. The multiplier's
 Dirichlet weights w span all components of the allocation: a component
 SD is T sqrt(k w_i) (k the number of components of a mean-variance
 allocation, 1 otherwise) while the gates of its allocation chain are on and

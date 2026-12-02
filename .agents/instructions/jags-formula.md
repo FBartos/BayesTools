@@ -1288,10 +1288,19 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   `random_sd_source()`, the fit's prior-list entry of that node when `sd`
   would accept it unchanged (one coordinate, a scalar family, numeric
   parameters and bounds, nonnegative support; nothing is truncated or
-  repaired). Every density, atom, support and gate state that needs T reads it
+  repaired), either without its `multiply_by` attribute (the chain reads the
+  raw node, and the model applies the attribute to neither). Every
+  allocation-chain law that needs T (component and block SDs and variances,
+  totals and shares of a gated allocation, a nested `sd_common`) reads it
   there, so such a chain has the laws of its owned twin, its mixture indicator
   read as `<node>_indicator` when monitored; a row-shaped source, a node
-  without an entry, or a prior `sd` would refuse gives no T.
+  without an entry, or a prior `sd` would refuse gives no T. The total of an
+  ungated allocation is the node itself and keeps the node's prior-list law.
+  The within-block shares of a mean-variance SD component, in which T
+  cancels, read the declared prior unchecked
+  (`.bt_allocation_declared_scale_prior()`): they need only its mixture's
+  event labels and the positivity certification of its inclusion event, which
+  a declared mixture keeps even when it is no accepted T.
 - Catalog quantities declare their exact `support` (from the prior
   provenance of their source coordinates; `NULL` when not derivable, and a
   composite SD's `[0, Inf)` hull is exact only when every scale prior is

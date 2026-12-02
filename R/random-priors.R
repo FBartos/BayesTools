@@ -1133,22 +1133,17 @@ is.prior_random <- function(x){
 
 # Whether 'x' would be accepted unchanged as the owned SD prior of a variance
 # allocation (random_variance_allocation(sd = x)): a prior of one coordinate,
-# of a scalar family, whose parameters and truncation bounds are numbers, and
-# that passes the construction and compiler checks of its nonnegative support
-# (.bt_check_random_sd_prior_support(), .bt_random_effect_force_nonnegative_prior()).
-# A predicate: nothing is truncated or repaired.
+# of a scalar family, whose parameters are numbers (prior() already refuses
+# expression truncation bounds), and that passes the construction and compiler
+# checks of its nonnegative support (.bt_check_random_sd_prior_support(),
+# .bt_random_effect_force_nonnegative_prior()). A predicate: nothing is
+# truncated or repaired.
 .bt_random_sd_prior_accepted <- function(x){
 
-  expression_bound <- function(prior){
-    if(is.prior.mixture(prior) || is.prior.spike_and_slab(prior)){
-      return(any(vapply(prior, expression_bound, logical(1))))
-    }
-    is.list(prior$truncation) && any(vapply(prior$truncation, is.expression, logical(1)))
-  }
   if(!is.prior(x) || is.prior.none(x) || is.prior.ordered(x) ||
      !identical(.prior_linear_prior_dimension(x), 1L) ||
      .bt_random_prior_has_non_scalar_family(x) ||
-     .bt_prior_has_expression(x) || expression_bound(x)){
+     .bt_prior_has_expression(x)){
     return(FALSE)
   }
 
