@@ -196,8 +196,9 @@
 #' (an SD, variance, total, or variance share of an allocation with inclusion
 #' gates, or whose scale prior has a point component) lists exactly the
 #' locations of those atoms as the `points` of a `"mixed"` support; where the
-#' atoms cannot be derived (an external SD source without a BayesTools prior, a
-#' composite SD outside its allocation component), its hull is declared inexact
+#' atoms cannot be derived (an external SD source without an accepted scale
+#' prior, see `parameter_prior_density()` below; a composite SD outside its
+#' allocation component), its hull is declared inexact
 #' (`exact = FALSE`). The
 #' `mcmc.list` returned by `parameter_draws()`
 #' carries these as draw metadata ([posterior_metadata()]): `support`, keyed by
@@ -232,7 +233,13 @@
 #' the source prior and transform it was built from, so its heights and region
 #' probabilities are evaluated on that prior's structural route (bounded-logit
 #' correlations on the refined numerical grid). Allocated SDs are the scale
-#' prior T times an independent multiplier of the fitted model, whose
+#' prior T times an independent multiplier of the fitted model. T is the
+#' `sd` prior of the allocation or, for an external scalar
+#' [random_sd_source()], the prior-list entry of its node when `sd` would
+#' accept that prior unchanged (one coordinate, nonnegative support, numeric
+#' parameters); both give the same laws. Without such a prior (a row-shaped
+#' source, a node without a prior-list entry, a prior admitting negative
+#' values) the laws that need T are unavailable. The multiplier's
 #' Dirichlet weights w span all components of the allocation: a component
 #' SD is T sqrt(k w_i) (k the number of components of a mean-variance
 #' allocation, 1 otherwise) while the gates of its allocation chain are on and
@@ -1429,11 +1436,24 @@ parameter_prior_density.BayesTools_fit <- function(
   )
 }
 
-.bt_component_share_root_prior <- function(allocation, prior_list){
+# The scale prior T of an allocation chain whose root is 'source': the prior
+# an owned source declares, or the entry of 'prior_list' (the fit's priors)
+# named by an external scalar source when it would be accepted unchanged as an
+# owned SD prior (.bt_random_sd_prior_accepted()). The SDs, variances and
+# totals of either chain are T times the same multipliers, so they then have
+# the same laws. NULL for anything else (a row-shaped source, a node without a
+# prior-list entry, a vector prior or one admitting negative values): the laws
+# that need T are unavailable.
+.bt_allocation_scale_prior <- function(source, prior_list){
 
-  source <- allocation$source
+  if(!is.list(source)) return(NULL)
   if(identical(source$kind, "prior")) return(source$prior)
-  if(identical(source$shape, "scalar")) prior_list[[source$name]]
+  if(!identical(source$kind, "external") || !identical(source$shape, "scalar") ||
+     !is.list(prior_list)){
+    return(NULL)
+  }
+  prior <- prior_list[[source$name]]
+  if(.bt_random_sd_prior_accepted(prior)) prior
 }
 
 .bt_component_share_prior_density <- function(allocation, priors, label, index, conditional, n_grid, tail_prob){
@@ -1442,7 +1462,7 @@ parameter_prior_density.BayesTools_fit <- function(
     .bt_formula_density_stop(paste0("Prior density for '", label, "' is unavailable: ", detail, "."),
       target = label, reason = "positive_block_variance_prior_unavailable", detail = detail)
   }
-  root <- .bt_component_share_root_prior(allocation, priors)
+  root <- .bt_allocation_scale_prior(allocation$source, priors)
   parent_gates <- unlist(lapply(allocation$parent_factors, `[[`, "inclusion_name"), use.names = FALSE)
   for(gate in parent_gates){
     owner <- Filter(function(p) identical(attr(p, "random_allocation_indicator", exact = TRUE), gate), priors)
@@ -1633,7 +1653,7 @@ parameter_prior_density.BayesTools_fit <- function(
     conditional = FALSE, atoms_only = FALSE){
 
   positive_scale <- .bt_parameter_prior_density_positive_probability(
-    allocation$source$prior
+    .bt_allocation_scale_prior(allocation$source, prior_list)
   )
   if(!is.finite(positive_scale) || positive_scale <= 0){
     return(NULL)
@@ -1885,8 +1905,9 @@ parameter_prior_density.BayesTools_fit <- function(
   }
   allocation <- binding$allocations[[1L]]
   target <- .bt_random_effect_allocation_target_metadata(allocation)
-  source <- allocation$source
-  source_prior <- source$prior
+  source_prior <- .bt_allocation_scale_prior(
+    allocation$source, attr(object, "prior_list", exact = TRUE)
+  )
   if(is.null(source_prior) || !is.prior(source_prior) ||
      .prior_linear_prior_dimension(source_prior) != 1L){
     return(NULL)
@@ -2508,13 +2529,12 @@ parameter_prior_density.BayesTools_fit <- function(
     NULL
   }
   allocation <- .bt_parameter_catalog_find_allocation(object, key, random_term)
-  source <- allocation$source
-  if(!is.list(source) || !identical(source$shape, "scalar") ||
-     !is.prior(source$prior) ||
-     .prior_linear_prior_dimension(source$prior) != 1L){
+  prior_list <- attr(object, "prior_list", exact = TRUE)
+  source_prior <- .bt_allocation_scale_prior(allocation$source, prior_list)
+  if(!is.prior(source_prior) ||
+     .prior_linear_prior_dimension(source_prior) != 1L){
     return(NULL)
   }
-  prior_list <- attr(object, "prior_list", exact = TRUE)
   square <- identical(key$evaluator, "allocation_var")
 
   own_redistributes <- .bt_random_variance_allocation_redistributes(allocation)
@@ -2544,7 +2564,7 @@ parameter_prior_density.BayesTools_fit <- function(
       return(NULL)
     }
     return(.bt_parameter_prior_density_multiplier_measure(
-      source_prior = source$prior,
+      source_prior = source_prior,
       law          = law,
       n_grid       = n_grid,
       tail_prob    = tail_prob,
@@ -2594,7 +2614,7 @@ parameter_prior_density.BayesTools_fit <- function(
     )
   })
   .bt_parameter_prior_density_multiplier_measure(
-    source_prior = source$prior,
+    source_prior = source_prior,
     law          = list(zero = zero, terms = terms),
     n_grid       = n_grid,
     tail_prob    = tail_prob,

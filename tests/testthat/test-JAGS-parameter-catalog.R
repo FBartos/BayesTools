@@ -2929,14 +2929,15 @@ test_that("quantities with structural atoms that the catalog cannot derive decla
 
   # An inclusion gate or a point component in a scale prior puts point masses
   # on the SDs, variances, totals and variance shares. Where the catalog cannot
-  # derive them (an external SD source has no BayesTools prior, and a composite
+  # derive them (an external SD source has no prior-list entry, and a composite
   # original-scale SD lies outside its allocation component) the hull is
   # declared inexact, not an exact atomless interval; derived atoms and chains
   # without gates or point components keep their supports.
   gate <- function(probability) prior("spike", list(location = probability))
   weights <- prior("dirichlet", list(alpha = c(2, 3)))
   data <- data.frame(study = factor(c("a", "a", "b", "b")), esid = factor(1:4))
-  chain_fit <- function(external, inclusion){
+  # 'tau', the prior-list entry of an external source (none when NULL)
+  chain_fit <- function(external, inclusion, tau = prior("normal", list(0, 1), list(0, Inf))){
     arguments <- list(
       name = "split", terms = c(study = "study", esid = "esid"),
       weights = weights, inclusion = inclusion
@@ -2956,11 +2957,11 @@ test_that("quantities with structural atoms that the catalog cannot derive decla
     )
     design <- result$formula_design
     prior_list <- result$prior_list
-    if(external){
-      prior_list$tau <- prior("normal", list(0, 1), list(0, Inf))
+    if(external && !is.null(tau)){
+      prior_list$tau <- tau
     }
     columns <- unique(c(
-      "mu_intercept", JAGS_to_monitor(prior_list),
+      "mu_intercept", if(external) "tau", JAGS_to_monitor(prior_list),
       unlist(lapply(design$random_allocations,
                     .bt_random_effect_summary_allocation_gate_names))
     ))
@@ -2982,8 +2983,8 @@ test_that("quantities with structural atoms that the catalog cannot derive decla
   scales <- c("(mu) split: sd_total", "(mu) split: var_total",
               "(mu) study: sd(intercept)", "(mu) esid: var(intercept)")
 
-  # gated chain rooted in an external scalar source: inexact hulls
-  external <- chain_fit(TRUE, gated)
+  # gated chain rooted in an external scalar source without a prior: inexact hulls
+  external <- chain_fit(TRUE, gated, tau = NULL)
   for(label in c(shares, scales)){
     support <- support_of(external, label)
     expect_false(support$exact, info = label)
@@ -3008,6 +3009,11 @@ test_that("quantities with structural atoms that the catalog cannot derive decla
     expect_true(support$exact, info = label)
   }
   expect_identical(support_of(internal, "(mu) split: sd_total")$points, 0)
+  # an external source whose node has the same prior has the twin's supports
+  external_prior <- chain_fit(TRUE, gated, tau = prior("gamma", list(2, 2)))
+  for(label in c(shares, scales)){
+    expect_identical(support_of(external_prior, label), support_of(internal, label), info = label)
+  }
   ungated <- chain_fit(TRUE, NULL)
   for(label in c(shares, scales)){
     support <- support_of(ungated, label)

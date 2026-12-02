@@ -1180,6 +1180,15 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   design by these coordinates and stop for columns that do not identify them
   or that the design does not contain, and for random-effect SDs that the
   random-effect structure of the passed scale does not cover.
+- The scale prior T of an allocation chain (`.bt_allocation_scale_prior()`)
+  is the `sd` prior of an owned source or, for an external scalar
+  `random_sd_source()`, the fit's prior-list entry of that node when `sd`
+  would accept it unchanged (one coordinate, a scalar family, numeric
+  parameters and bounds, nonnegative support; nothing is truncated or
+  repaired). Every density, atom, support and gate state that needs T reads it
+  there, so such a chain has the laws of its owned twin, its mixture indicator
+  read as `<node>_indicator` when monitored; a row-shaped source, a node
+  without an entry, or a prior `sd` would refuse gives no T.
 - Catalog quantities declare their exact `support` (from the prior
   provenance of their source coordinates; `NULL` when not derivable, and a
   composite SD's `[0, Inf)` hull is exact only when every scale prior is
@@ -1187,7 +1196,7 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   allocations with inclusion gates or a scale prior with a point component list
   the atoms of their own prior density as `points` of a `"mixed"` support,
   derived from the same measure as the density; where such a chain has no
-  derivable atoms (an external SD source without a BayesTools prior, a
+  derivable atoms (an external SD source without an accepted scale prior, a
   composite SD outside its allocation component), the hull is declared inexact
   instead of an exact atomless interval; the original-scale correlation of a
   scaled block whose chain has gates or point-mass SD components has atoms at
