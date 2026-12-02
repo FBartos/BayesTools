@@ -681,3 +681,28 @@ test_that("an allocation scaled by a fixed coefficient with multiply_by has the 
   }, 0, 1, rel.tol = 1e-12)$value
   expect_lt(abs(ordinate("(mu) sd(x)", .5) - log(reference)), 1e-8)
 })
+
+test_that("a random-intercept SD has the law of its prior without a multiply_by attribute", {
+
+  # The model reads the raw SD node of a random intercept; the attribute of
+  # its prior scales nothing (the generated syntax does not change).
+  data <- data.frame(d = factor(rep(1:4, each = 3L)))
+  scale <- prior("gamma", list(2, 2))
+  syntax <- NULL
+  for(by in list(NULL, 3, "k")){
+    marked <- scale
+    attr(marked, "multiply_by") <- by
+    result <- JAGS_formula(~ 1 + (1 | d), "mu", data,
+      list(intercept = prior("normal", list(0, 1))), prior_random = prior_random(sd = marked))
+    if(is.null(by)) syntax <- result$formula_syntax
+    expect_identical(result$formula_syntax, syntax)
+    draws <- .generate_prior_sample_matrix(result$prior_list, 12, seed = 4)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+      formula_design = list(mu = result$formula_design))
+    catalog <- parameter_catalog(fit)
+    law <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, "(mu) sd(intercept)"))
+    for(value in c(.3, .5, 1)){
+      expect_lt(abs(prior_density_ordinate(law, value)$log_density - stats::dgamma(value, 2, 2, log = TRUE)), 1e-12)
+    }
+  }
+})

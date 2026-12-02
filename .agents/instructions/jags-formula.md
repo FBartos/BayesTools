@@ -1342,7 +1342,7 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   `random_sd_source()`, the fit's prior-list entry of that node when `sd`
   would accept it unchanged (one coordinate, a scalar family, numeric
   parameters and bounds, nonnegative support; nothing is truncated or
-  repaired), either without its `multiply_by` attribute (the chain reads the
+  repaired), in either case without its `multiply_by` attribute (the chain reads the
   raw node, and the model applies the attribute to neither). Every
   allocation-chain law that needs T (component and block SDs and variances,
   totals and shares of a gated allocation, a nested `sd_common`) reads it
