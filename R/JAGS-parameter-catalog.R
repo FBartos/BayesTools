@@ -2253,28 +2253,99 @@ parameter_prior_density.BayesTools_fit <- function(
   )
 }
 
-# The density grid of the scale prior times a product of independent
-# square-root shares (each a .prior_allocation_share()): the numerical product
-# of the scale prior's density with the density of each sqrt(scale * S),
-# S ~ Beta(alpha, beta).
+# The plotting density of the scale prior T times a product of independent
+# square-root shares sqrt(k_i S_i), S_i ~ Beta(a_i, b_i) (each a
+# .prior_allocation_share()). Its logarithm is the sum of the independent
+# terms log(T) and log(k_i S_i) / 2, so each term's masses in the cells of
+# width h of one logarithmic lattice (differences of its distribution
+# function: the singular ends of the shares and the point components of T are
+# held exactly) are convolved, and the density of the sum Z is mapped back by
+# the Jacobian, f(x) = f_Z(log x) / x, onto 'n_grid' values (at most 1024, as
+# the product grids of combinations) between the tail_prob / 2 quantiles of
+# the product; the atom of T at 0 stays an atom.
+# (A product of density grids resolved the shares' boundary behavior poorly:
+# spikes of up to 4.6 times the density next to zero for Dirichlet(0.5, 0.5)
+# margins.) Each term omits at most 1e-10 in either tail; the lattice has
+# h = 1/512, coarser only beyond 2^20 cells. NULL when a component of T has no
+# structural density.
 .bt_parameter_prior_density_share_product_dist <- function(source_prior, shares,
                                                            n_grid, tail_prob){
 
-  dist <- .bt_parameter_prior_density_scalar(
-    source_prior,
-    n_grid = n_grid,
-    tail_prob = tail_prob
-  )
-  for(share in shares){
-    factor_dist <- .bt_parameter_prior_density_transformed(
-      prior("beta", list(alpha = share$alpha, beta = share$beta)),
-      list(type = "sqrt_scale", scale = share$scale),
-      n_grid = n_grid,
-      tail_prob = tail_prob
-    )
-    dist <- .prior_linear_density_product(dist, factor_dist, n_grid = n_grid)
+  if(length(shares) == 0L){
+    return(.bt_parameter_prior_density_scalar(source_prior, n_grid = n_grid, tail_prob = tail_prob))
   }
-  dist
+  leaves <- .prior_allocation_source_leaves(source_prior)
+  if(is.null(leaves)){
+    return(NULL)
+  }
+  omitted <- 1e-10
+  continuous <- Filter(function(leaf) is.null(leaf$point), leaves)
+  positive <- Filter(function(leaf) !is.null(leaf$point) && leaf$point > 0, leaves)
+  if(length(continuous) + length(positive) == 0L){
+    # T is the point 0, and so is the product
+    return(.bt_parameter_prior_density_scalar(source_prior, n_grid = n_grid, tail_prob = tail_prob))
+  }
+  zero <- sum(vapply(Filter(function(leaf) !is.null(leaf$point) && leaf$point == 0, leaves),
+                     `[[`, numeric(1), "weight"))
+  # the range of each term on the log scale
+  source_range <- range(c(
+    unlist(lapply(continuous, function(leaf){
+      log(suppressWarnings(as.numeric(quant(leaf$prior, c(omitted, 1 - omitted)))))
+    })),
+    log(vapply(positive, `[[`, numeric(1), "point"))
+  ))
+  share_ranges <- lapply(shares, function(share){
+    (log(share$scale) + log(c(stats::qbeta(omitted, share$alpha, share$beta), 1))) / 2
+  })
+  ranges <- c(list(source_range), share_ranges)
+  if(!all(is.finite(unlist(ranges)))){
+    return(NULL)
+  }
+  width <- sum(vapply(ranges, diff, numeric(1)))
+  h <- max(1 / 512, width / 2^20)
+  # the cell masses of a term with the distribution function 'mass(lower, upper)'
+  # of its logarithm on cells of width h starting at its lower end
+  cells <- function(range, mass){
+    edges <- range[1L] + h * (seq_len(ceiling(diff(range) / h) + 2L) - 1L) - h / 2
+    list(start = range[1L], mass = pmax(mass(utils::head(edges, -1L), utils::tail(edges, -1L)), 0))
+  }
+  source <- cells(source_range, function(lower, upper){
+    out <- numeric(length(lower))
+    for(leaf in continuous){
+      out <- out + leaf$weight * as.numeric(.prior_scalar_interval_probability(leaf$prior, exp(lower), exp(upper)))
+    }
+    for(leaf in positive){
+      location <- log(leaf$point)
+      out <- out + leaf$weight * (lower <= location & location < upper)
+    }
+    out
+  })
+  terms <- c(list(source), Map(function(share, range){
+    beta <- prior("beta", list(alpha = share$alpha, beta = share$beta))
+    cells(range, function(lower, upper){
+      as.numeric(.prior_scalar_interval_probability(beta, exp(2 * lower - log(share$scale)),
+                                                    exp(2 * upper - log(share$scale))))
+    })
+  }, shares, share_ranges))
+  mass <- terms[[1L]]$mass
+  start <- terms[[1L]]$start
+  for(term in terms[-1L]){
+    mass <- pmax(stats::convolve(mass, rev(term$mass), type = "open"), 0)
+    start <- start + term$start
+  }
+  z <- start + h * (seq_along(mass) - 1L)
+  continuous_mass <- sum(mass)
+  # the display values between the tail_prob / 2 quantiles of the product
+  cumulative <- cumsum(mass) / continuous_mass
+  limits <- exp(z[c(which(cumulative >= tail_prob / 2)[1L], which(cumulative >= 1 - tail_prob / 2)[1L])])
+  x <- seq(limits[1L], limits[2L], length.out = max(16L, min(n_grid, .prior_linear_density_product_grid())))
+  y <- stats::approx(z, mass / h, xout = log(x), rule = 2)$y / x
+  .prior_linear_density_coalesce(
+    densities = list(list(x = x, y = y / continuous_mass, mass = continuous_mass)),
+    points    = if(zero > 0) data.frame(x = 0, p = zero),
+    dx        = x[2L] - x[1L],
+    n_grid    = n_grid
+  )
 }
 
 # The locations of the atoms of the product grid below: the atom at zero with

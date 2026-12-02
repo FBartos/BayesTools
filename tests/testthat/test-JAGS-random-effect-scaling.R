@@ -5194,6 +5194,59 @@ test_that("nested allocation SDs of two levels have exact plotted densities and 
   }
 })
 
+test_that("plotting densities of three or more shares convolve log-scale cell masses", {
+
+  # T ~ Gamma(2, 2) times sqrt(S_1 S_2 S_3) (scales 1) behind a gate of
+  # probability 0.7: the density of W = -log(S_1 S_2 S_3) is closed form for
+  # three uniform shares (w^2 e^(-w) / 2) and for S_i ~ Beta(a_i, 1), a = (0.5,
+  # 1, 2) (the sum of exponentials with rates a_i: sum_i a_i e^(-a_i w)
+  # prod_{j != i} a_j / (a_j - a_i)), and f(y) = int h(w) f_T(y e^(w / 2))
+  # e^(w / 2) dw. The plotting density stays without provenance; its values
+  # meet these references within 1e-3 relative up to the grid's normalization
+  # to its captured (Riemann) mass, itself within 2% (a lattice of width 1/512
+  # on the log scale; the product of density grids was off by up to 2.6 times
+  # the density).
+  n_grid <- .prior_linear_density_default_grid()
+  tail_prob <- .prior_linear_density_tail_prob()
+  share <- function(alpha) .prior_allocation_share(alpha = alpha, beta = 1, scale = 1, weight = 1)
+  cases <- list(
+    uniform     = list(shares = list(share(1), share(1), share(1)), h = function(w) w^2 * exp(-w) / 2),
+    exponential = list(shares = list(share(.5), share(1), share(2)), h = function(w){
+      a <- c(.5, 1, 2)
+      rowSums(vapply(1:3, function(i) a[i] * exp(-a[i] * w) * prod(a[-i] / (a[-i] - a[i])), numeric(length(w))))
+    })
+  )
+  for(name in names(cases)){
+    case <- cases[[name]]
+    reference <- function(y) vapply(y, function(value){
+      stats::integrate(function(w){
+        exp(log(case$h(w)) + stats::dgamma(value * exp(w / 2), 2, 2, log = TRUE) + w / 2)
+      }, 0, Inf, rel.tol = 1e-12, abs.tol = 0)$value
+    }, numeric(1))
+    for(square in c(FALSE, TRUE)){
+      info <- paste(name, if(square) "variance")
+      density <- .bt_parameter_prior_density_share_product_grid(
+        source_prior = alloc_scale_sd_prior(), terms = list(list(weight = .7, shares = case$shares)),
+        zero = .3, n_grid = n_grid, tail_prob = tail_prob, square = square, what = "an SD component"
+      )
+      expect_match(attr(density, "provenance_unavailable"), "three or more independent allocation shares",
+        fixed = TRUE, info = info)
+      expect_identical(density$points$x, 0, info = info)
+      expect_lt(abs(density$points$p - .3), 1e-12, label = info)
+      grid <- density$density
+      check <- unique(round(seq(2, length(grid$x) - 1L, length.out = 12)))
+      x <- grid$x[check]
+      expected <- .7 * if(square) reference(sqrt(x)) / (2 * sqrt(x)) else reference(x)
+      ratio <- grid$y[check] * grid$mass / expected
+      expect_lt(max(abs(ratio / stats::median(ratio) - 1)), 1e-3, label = info)
+      if(!square){
+        # (the variance grid, infinite at 0 here, captures its mass less well)
+        expect_lt(abs(stats::median(ratio) - 1), .02, label = info)
+      }
+    }
+  }
+})
+
 test_that("point hypotheses on nested allocation SDs use their exact prior ordinate", {
 
   # Savage-Dickey: BF10 = prior / posterior density at the point. The prior

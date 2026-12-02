@@ -1011,7 +1011,10 @@ exp(log t + log(k) / 2) P^(1/2)), and a variance applies the square
 probabilities and plotted densities are exact and share one route. SD
 components and totals of nested allocations with a term of three or more
 independent shares after the reductions keep a plotting density without
-provenance: its ordinates are `unknown` with the reason recorded
+provenance (the masses of log T and of each log(k_i S_i) / 2 in the cells of
+one logarithmic lattice of width 1/512, differences of their distribution
+functions, convolved and mapped back by the Jacobian, the atoms kept apart):
+its ordinates are `unknown` with the reason recorded
 (`provenance_unavailable`), refused for heights and point hypotheses; their
 atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
 the product of per-level multiplier laws (the levels have their own weights
