@@ -1160,3 +1160,67 @@ test_that("a fit saved by BayesTools 0.5.0 with an ignored random-effect multipl
                                                            prior_random = scaled, rebuild = legacy),
                                   error = identity)), refused_class)
 })
+
+test_that("the cases of the declared-coding notice reproduce its sentences", {
+
+  # the sentence of one record of the field 'cases'; the data tell whether the
+  # omitted term holds a factor (several reference-level coefficients)
+  sentence <- function(case, data){
+    random <- !is.na(case$block)
+    holder <- if(random) "the block" else "the formula"
+    text <- if(identical(case$omitted, "intercept")){
+      paste0("'", case$term, "' is coded by treatment contrasts and ", holder,
+        " has no intercept, so the reference level '", case$reference, "' ",
+        if(random) "has no random effect" else "is fixed at zero")
+    }else{
+      several <- any(vapply(data[strsplit(case$omitted, ":", fixed = TRUE)[[1L]]], is.factor, logical(1)))
+      paste0("'", case$term, "' codes '", case$factor, "' by treatment contrasts and ", holder,
+        " has no term '", case$omitted, "', so the '", case$omitted, "' coefficient", if(several) "s",
+        " of the reference level '", case$reference, "' ",
+        if(random){
+          if(several) "have no random effect" else "has no random effect"
+        }else{
+          paste0(if(several) "are" else "is", " fixed at zero")
+        })
+    }
+    if(random) paste0("in random-effect block '", case$block, "', ", text) else text
+  }
+  expect_cases <- function(notice, data, expected){
+    expect_identical(notice$cases, expected)
+    sentences <- vapply(seq_len(nrow(notice$cases)), function(i) sentence(notice$cases[i, ], data), character(1))
+    expect_true(startsWith(conditionMessage(notice),
+      paste0("Formula for 'mu': ", paste0(sentences, collapse = "; "), ". Use ")))
+  }
+  records <- function(term, factor, reference, block, omitted){
+    data.frame(term = term, factor = factor, reference = reference, block = block, omitted = omitted,
+      stringsAsFactors = FALSE)
+  }
+  data <- transform(.rc_data(), id2 = id)
+  normal <- prior("normal", list(0, 1))
+  treatment <- prior_factor("normal", list(0, 1), contrast = "treatment")
+
+  # fixed effects: omitted continuous and factor terms, and an omitted intercept
+  notice <- .rc_messages(JAGS_formula(~ g:h + g:x, "mu", data,
+    list(intercept = normal, "g:h" = treatment, "g:x" = treatment)))
+  expect_length(notice, 1L)
+  expect_cases(notice[[1L]], data, records(
+    term = c("g:h", "g:h", "g:x"), factor = c("g", "h", "g"), reference = c("a", "u", "a"),
+    block = NA_character_, omitted = c("h", "g", "x")))
+  notice <- .rc_messages(JAGS_formula(~ 0 + g, "mu", data, list(g = treatment)))
+  expect_length(notice, 1L)
+  expect_cases(notice[[1L]], data, records("g", "g", "a", NA_character_, "intercept"))
+
+  # a fixed-effect case with two random-coefficient blocks
+  notice <- .rc_messages(JAGS_formula(~ 1 + g + g:x + diag(1 + g + g:x | id) + us(0 + h | id2),
+    "mu", data, list(intercept = normal, g = treatment, "g:x" = treatment),
+    prior_random = prior_random(id = random_block(sd = .rc_sd_prior()),
+      id2 = random_block(sd = .rc_sd_prior()))))
+  expect_length(notice, 1L)
+  expect_cases(notice[[1L]], data, records(
+    term = c("g:x", "g:x", "h"), factor = c("g", "g", "h"), reference = c("a", "a", "u"),
+    block = c(NA, "id", "id2"), omitted = c("x", "x", "intercept")))
+  # the pooled fields are those of the records
+  expect_identical(notice[[1L]]$terms, unique(notice[[1L]]$cases$term[is.na(notice[[1L]]$cases$block)]))
+  expect_identical(notice[[1L]]$blocks, unique(notice[[1L]]$cases$block[!is.na(notice[[1L]]$cases$block)]))
+  expect_identical(notice[[1L]]$predictors, unique(notice[[1L]]$cases$factor))
+})

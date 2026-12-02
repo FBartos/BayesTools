@@ -438,7 +438,12 @@
 #' (parents \code{BayesTools_formula_message}, \code{message}, and
 #' \code{condition}) per formula; its fields \code{parameter}, \code{terms},
 #' \code{blocks}, and \code{predictors} name the formula parameter, the
-#' fixed-effect terms, the random-effect blocks, and the factors.
+#' fixed-effect terms, the random-effect blocks, and the factors. Its field
+#' \code{cases} is a data frame with one row per sentence of the message, in
+#' their order: the \code{term}, the treatment-coded \code{factor}, its
+#' \code{reference} level (the level fixed at zero), the random-effect
+#' \code{block} (\code{NA} for a fixed-effect term), and the \code{omitted}
+#' lower-order term (\code{"intercept"} for a main effect).
 #' Suppress it with \code{suppressMessages(classes =
 #' "BayesTools_formula_reference_zero")}.
 #'

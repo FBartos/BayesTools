@@ -645,7 +645,9 @@ treatment-coded term whose term without the factor is absent (the intercept,
 for a main effect, when its prior is exactly the structural zero) signals one
 `BayesTools_formula_reference_zero` message per `JAGS_formula()` call, except
 for zero point priors; internal recompilation for an existing fit muffles it
-(`.bt_without_formula_notice()`).
+(`.bt_without_formula_notice()`). Its field `cases` has one row per sentence
+(`term`, `factor`, `reference`, `block`, `omitted`), so callers restate the
+notice from the records, never from its text.
 
 A plain point prior at exactly zero or `prior_none()` on a fixed-effect
 factor term (`.bt_formula_is_plain_zero_prior()`) fixes every coefficient of
