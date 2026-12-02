@@ -1366,6 +1366,114 @@ test_that("autofit checks user and sampled generated monitors but not derived on
   }
 })
 
+test_that("autofit does not extend a fit for a stuck latent slab draw unless requested", {
+
+  n <- 200
+  # The gate is open in the same share of draws in both chains; while it is
+  # closed, the slab draw of each chain stays in a different region of its
+  # prior (R-hat >> 1.2 for the slab draw only).
+  sampled <- local({
+    set.seed(76)
+    chain <- function(shift){
+      indicator <- rep(c(0, 1), length.out = n)
+      variable <- ifelse(indicator == 1, stats::rnorm(n, 0.3, 0.1), stats::rnorm(n, shift, 0.1))
+      coda::mcmc(cbind(
+        theta_indicator = indicator,
+        theta_inclusion = stats::rbeta(n, 2, 2),
+        theta = variable * indicator,
+        theta_variable = variable
+      ))
+    }
+    add_test_chain_states(structure(
+      list(mcmc = coda::mcmc.list(chain(-5), chain(5))),
+      class = "BayesTools_fit"
+    ))
+  })
+  control <- function(monitor = NULL){
+    c(list(
+      max_Rhat = 1.2, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
+      max_time = list(time = 60, unit = "secs"), sample_extend = 1,
+      restarts = 1, max_extend = 1, check_indicators = TRUE
+    ), if(!is.null(monitor)) list(monitor = monitor))
+  }
+  max_extend_warning <-
+    "The automatic model fitting was terminated due to the 'max_extend' constraint."
+  extension_calls <- 0L
+  local_backend <- function(env = parent.frame()){
+    testthat::local_mocked_bindings(
+      .bt_rjags_fit = function(model, data, ...){
+        sampled$model <- model
+        sampled["data"] <- list(data)
+        sampled
+      },
+      .bt_rjags_extend = function(...){
+        extension_calls <<- extension_calls + 1L
+        sampled
+      },
+      .JAGS_require_packages = function(...) invisible(NULL),
+      .JAGS_load_modules = function(...) invisible(NULL),
+      .package = "BayesTools",
+      .env = env
+    )
+  }
+  fit_autofit <- function(monitor = NULL){
+    local_backend()
+    extension_calls <<- 0L
+    JAGS_fit(
+      model_syntax = "model{}",
+      prior_list = list(theta = prior_spike_and_slab(
+        prior("normal", list(0, 5)),
+        prior_inclusion = prior("beta", list(1, 1))
+      )),
+      chains = 2, adapt = 50, burnin = 50, sample = n,
+      autofit = TRUE, autofit_control = control(monitor), silent = TRUE, seed = 1
+    )
+  }
+  extend_fit <- function(fit, monitor = NULL){
+    local_backend()
+    extension_calls <<- 0L
+    JAGS_extend(fit, autofit_control = control(monitor))
+  }
+  extend_autofit <- function(fit, monitor = NULL){
+    attr(extend_fit(fit, monitor), "warnings")
+  }
+  slab_role <- function(fit){
+    coordinates <- parameter_coordinates(fit)
+    coordinates$convergence_role[coordinates$coordinate_name == "theta_variable"]
+  }
+
+  fit <- fit_autofit()
+  expect_identical(slab_role(fit), "auxiliary")
+  expect_identical(extension_calls, 0L)
+  expect_null(attr(fit, "warnings"))
+  # JAGS_extend() draws its requested extension and then stops
+  expect_null(extend_autofit(fit))
+
+  # Named in 'monitor', the slab draw is checked and extends the fit.
+  requested <- fit_autofit("theta_variable")
+  expect_identical(extension_calls, 1L)
+  expect_identical(attr(requested, "warnings"), max_extend_warning)
+  expect_identical(extend_autofit(fit, "theta_variable"), max_extend_warning)
+
+  # A saved fit whose stored map gives the slab draw the role of its slab
+  # prior, as BayesTools 0.5.0 stored it: the extension keeps the stored role
+  # and checks the slab draw by default.
+  saved <- fit
+  map <- attr(saved, "parameter_map", exact = TRUE)
+  map$coordinates$convergence_role[map$coordinates$coordinate_name == "theta_variable"] <- "sampled"
+  attr(saved, "parameter_map") <- map
+  path <- tempfile(fileext = ".rds")
+  saveRDS(saved, path)
+  saved <- readRDS(path)
+  unlink(path)
+  expect_identical(slab_role(saved), "sampled")
+  extended <- extend_fit(saved)
+  expect_identical(extension_calls, 1L)
+  expect_identical(attr(extended, "warnings"), max_extend_warning)
+  expect_identical(slab_role(extended), "sampled")
+  expect_identical(parameter_coordinates(extended), parameter_coordinates(saved))
+})
+
 
 test_that("loaded numerical constants and immutable attributes enter build parity", {
 
