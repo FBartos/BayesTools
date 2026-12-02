@@ -33,11 +33,12 @@
 #'
 #' A `prior_random()` object addresses blocks by name through its named
 #' `random_block()` overrides and the `terms` of its
-#' `random_variance_allocation()` specifications. Its shared settings (`sd`,
-#' `covariance`, `cor`, `monitor`, `new_levels`, and `parameterization`) and a
-#' single allocation without `terms`, which allocates across every block,
-#' address none. Several random-effect terms without `name` on one grouping
-#' factor, such as `(1 | g) + (0 + x | g)`, are named automatically (`g`,
+#' `random_variance_allocation()` specifications. A single allocation without
+#' `terms` allocates across every block; it addresses blocks by name only
+#' through the names of its `inclusion` gates, which are then block names. Its
+#' shared settings (`sd`, `covariance`, `cor`, `monitor`, `new_levels`, and
+#' `parameterization`) address none. Several random-effect terms without
+#' `name` on one grouping factor, such as `(1 | g) + (0 + x | g)`, are named automatically (`g`,
 #' `g_1`, ..., see [JAGS_formula()]) only when the `prior_random()` object
 #' addresses no block by name. When it addresses any block by name, such
 #' terms must be named (`us(1 | g, name = "g_intercept")`); the formula is
@@ -1757,21 +1758,25 @@ is.prior_random <- function(x){
 
 # The names by which a prior_random() object addresses blocks: the names of
 # its random_block() overrides and the 'terms' of its variance allocations
-# (block names, or the components of a nested allocation). Its shared
-# settings (sd, covariance, cor, monitor, new_levels, parameterization) and a
-# single root allocation without 'terms', which takes every block, address
-# none.
+# (block names, or the components of a nested allocation). A single root
+# allocation without 'terms' takes every block, and the names of its
+# 'inclusion' gates are then block names; its other fields name no block
+# ('weights' are positional, and 'component_names' and a 'parent' require
+# 'terms'). The shared settings (sd, covariance, cor, monitor, new_levels,
+# parameterization) address none.
 .bt_random_prior_addressed_names <- function(prior_random){
 
   if(is.null(prior_random)){
     return(character())
   }
-  allocation_terms <- lapply(
+  allocation_names <- lapply(
     .bt_random_allocation_list(prior_random$allocation),
-    function(allocation) unname(allocation$terms)
+    function(allocation){
+      if(is.null(allocation$terms)) names(allocation$inclusion) else unname(allocation$terms)
+    }
   )
 
-  unique(as.character(c(names(prior_random$blocks), unlist(allocation_terms))))
+  unique(as.character(c(names(prior_random$blocks), unlist(allocation_names))))
 }
 
 .bt_random_prior_for_block <- function(prior_random, block_name){

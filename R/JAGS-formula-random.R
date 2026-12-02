@@ -70,11 +70,21 @@
   )
 
   bars <- .bt_find_random_effect_calls_ordered(parsed_formula, expand_method)
+  # the levels of a nested term carry the term as written, for the naming
+  # hints of .bt_random_effect_automatic_names(); the term records do not
+  written <- lapply(bars, function(bar){
+    call <- attr(bar, "BayesTools_written_call", exact = TRUE)
+    if(is.null(call)) bar else call
+  })
+  bars <- lapply(bars, function(bar){
+    attr(bar, "BayesTools_written_call") <- NULL
+    bar
+  })
 
   terms <- lapply(seq_along(bars), function(i){
     .bt_random_effect_term_from_call(bars[[i]], index = i, env = environment(formula))
   })
-  terms <- .bt_random_effect_automatic_names(terms, bars)
+  terms <- .bt_random_effect_automatic_names(terms, written)
 
   out <- list(
     terms = terms,
@@ -93,10 +103,12 @@
 # 'g.1', 'g.2', ...: block names admit no '.', see
 # .bt_random_effect_sanitize_name(), which turns 'name = "g.1"' into 'g_1').
 # These terms record 'automatic_name' and, for refusals that ask for names,
-# 'name_hint': the written call with 'name = "..."' ('calls' are the calls the
-# terms were parsed from). A single unnamed term on a factor and explicitly
-# named terms keep their names and get neither field. Collisions of the
-# resulting names are refused by .bt_validate_random_effect_block_names().
+# 'name_hint': the written call with 'name = "..."' ('calls' are the terms as
+# written: for a level of a nested term such as '(1 | g/h)', the nested term,
+# whose name the levels take with the level appended). A single unnamed term
+# on a factor and explicitly named terms keep their names and get neither
+# field. Collisions of the resulting names are refused by
+# .bt_validate_random_effect_block_names().
 .bt_random_effect_automatic_names <- function(terms, calls){
 
   unnamed <- !vapply(terms, function(term) isTRUE(term$has_explicit_name), logical(1))
@@ -188,7 +200,7 @@
       expanded <- lapply(expanded, function(bar){
         # a double bar expands to diag(<bar>), the grouping is that of the bar
         bar_group <- if(.bt_random_effect_is_bar_call(bar)) bar[[3L]] else bar[[2L]][[3L]]
-        .bt_random_effect_annotate_nested_group(bar, bar_group)
+        .bt_random_effect_annotate_nested_group(bar, bar_group, written = x)
       })
     }
     return(expanded)
@@ -248,11 +260,13 @@
     if(!is.null(base_name)){
       new_args[["name"]] <- paste0(base_name, "_", .bt_deparse_expr(level_group))
     }
-    .bt_random_effect_annotate_nested_group(as.call(new_args), level_group)
+    .bt_random_effect_annotate_nested_group(as.call(new_args), level_group, written = x)
   })
 }
 
-.bt_random_effect_annotate_nested_group <- function(x, group_expr){
+# 'written' is the nested term as written; .bt_parse_random_effects() takes
+# it off before the term record is built.
+.bt_random_effect_annotate_nested_group <- function(x, group_expr, written){
 
   components <- rev(.bt_random_group_colon_terms(group_expr))
   attr(x, "BayesTools_group_nesting_components") <- vapply(
@@ -260,6 +274,7 @@
     .bt_deparse_expr,
     character(1)
   )
+  attr(x, "BayesTools_written_call") <- written
   x
 }
 
@@ -865,9 +880,24 @@
   term_label <- function(term){
     paste0("'", .bt_deparse_expr(term$bar_call), "'")
   }
+  # the hint of a level of a nested term is the nested term as written, which
+  # its levels share, and its name goes to each level with the level appended
   hints <- function(members){
-    paste0("'", vapply(terms[members], `[[`, character(1), "name_hint"), "'",
-           collapse = " and ")
+    nested <- !vapply(terms[members], function(term){
+      is.null(term$group_nesting_components)
+    }, logical(1))
+    text <- vapply(terms[members], `[[`, character(1), "name_hint")
+    text <- paste0("'", text[!(nested & duplicated(text))], "'", collapse = " and ")
+    if(any(nested)){
+      levels <- unique(vapply(terms[members[nested]], `[[`, character(1), "group_label"))
+      text <- paste0(
+        text, " (a nested term gives its name to each of its levels with the level appended, ",
+        paste0("'<name>_", vapply(levels, .bt_random_effect_sanitize_name, character(1)),
+               "' to the level '", levels, "'", collapse = " and "),
+        ")"
+      )
+    }
+    text
   }
 
   if(length(addressed) > 0L){

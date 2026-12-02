@@ -348,7 +348,11 @@
 #' (\code{us(1 | g, name = "site")}, \code{random(1 | g, name = "site")}), or
 #' else after its grouping factor; characters other than letters, digits, and
 #' \code{_} become \code{_} (\code{g1:g2} is named \code{g1_g2}, and
-#' \code{name = "g.1"} gives \code{g_1}). The block name addresses the block in
+#' \code{name = "g.1"} gives \code{g_1}). A nested term such as
+#' \code{(1 | g/h)} is a block per level, named after each level (\code{h_g}
+#' and \code{g}); its \code{name} goes to each level with the level appended
+#' (\code{name = "a"} gives \code{a_h_g} and \code{a_g}). The block name
+#' addresses the block in
 #' [prior_random()], parameter names and labels, and \code{blocks} arguments.
 #' Several terms without \code{name} on one grouping factor, such as
 #' \code{(1 | g) + (0 + x | g)}, are named as \pkg{lme4} names them, with
@@ -414,13 +418,15 @@
 #'     \code{BayesTools_ordered_unavailable}).
 #' }
 #' Several random-effect terms without \code{name} on one grouping factor
-#' (see Details) are refused with class
-#' \code{BayesTools_random_effect_block_names} (parents
-#' \code{BayesTools_random_effects_error} and \code{simpleError}, as the plain
-#' error of BayesTools 0.5.0) when \code{prior_random} addresses a block by name
+#' (see Details) are refused when \code{prior_random} addresses a block by name
 #' (field \code{reason} \code{"named_priors"}) or when one of their automatic
 #' names equals another block name (\code{"name_collision"}); the field
-#' \code{blocks} names the automatically named blocks concerned.
+#' \code{blocks} names the automatically named blocks concerned. The refusal
+#' keeps the class \code{simpleError} and the first sentence,
+#' "Random-effect block names must be unique.", of the error that
+#' BayesTools 0.5.0 gives for these formulas, and adds the classes
+#' \code{BayesTools_random_effect_block_names} and
+#' \code{BayesTools_random_effects_error}.
 #' Other invalid inputs, including a \code{"coding"} attribute other than
 #' \code{"declared"} or \code{"R"} and factor terms whose priors declare
 #' conflicting contrasts, stop with ordinary errors.

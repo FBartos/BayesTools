@@ -1559,20 +1559,27 @@ block name admits: the first keeps the label's name and the following ones
 are `<name>_1`, `<name>_2`, ... in formula order (after `/` expansion, per
 level; a `random_effects_formula()` component prefixes them as other unnamed
 terms). Those terms alone record `automatic_name` and `name_hint` (the written
-call with `name = "..."`), so formulas that compiled before keep their stored
-terms; the model equals the one of the blocks named by hand with those names.
-`.bt_validate_random_effect_block_names()` keeps automatic names only while
-nothing addresses a block by name, by `.bt_random_prior_addressed_names()`:
-the `random_block()` overrides and the allocation `terms` of `prior_random()`
-(its shared settings and a root allocation without `terms` address none), or
-the names of `group_covariance` in `random_effects_formula()`. Otherwise, and
+call with `name = "..."`; for a level of a nested term, the `g/h` term as
+written, whose `name` each level takes with the level appended, so the hint
+keeps the nesting order of the groups), so formulas that compiled before keep
+their stored terms; the model equals the one of the blocks named by hand with
+those names. `.bt_validate_random_effect_block_names()` keeps automatic names
+only while nothing addresses a block by name, by
+`.bt_random_prior_addressed_names()`: the `random_block()` overrides and the
+allocation `terms` of `prior_random()`, the `inclusion` names of a root
+allocation without `terms` (which are then block names; its `weights` are
+positional, and `component_names` and `parent` require `terms`), or the names
+of `group_covariance` in `random_effects_formula()`; the shared settings
+address none. Otherwise, and
 when an automatic name collides with another block name, it refuses with the
 released sentence "Random-effect block names must be unique." followed by the
 terms and the names to give, class `BayesTools_random_effect_block_names`
 (`BayesTools_random_effects_error`, `simpleError`), `reason`
 `"named_priors"` or `"name_collision"`, and `blocks`. Duplicated names
 without an automatic name keep the released plain refusal. A prediction
-formula is named by the same rule over its own terms.
+formula is named by the same rule over its own terms: a later automatically
+named block is predicted from a term named in the formula or, without a
+formula, by `blocks =`.
 
 In estimates tables, `transform_scaled` selects fitted versus original predictor
 units for both fixed coefficients and random-effect SDs, variances, and

@@ -274,11 +274,12 @@ if the formula contains a block named \code{"study"}, then
 
 A \code{prior_random()} object addresses blocks by name through its named
 \code{random_block()} overrides and the \code{terms} of its
-\code{random_variance_allocation()} specifications. Its shared settings (\code{sd},
-\code{covariance}, \code{cor}, \code{monitor}, \code{new_levels}, and \code{parameterization}) and a
-single allocation without \code{terms}, which allocates across every block,
-address none. Several random-effect terms without \code{name} on one grouping
-factor, such as \code{(1 | g) + (0 + x | g)}, are named automatically (\code{g},
+\code{random_variance_allocation()} specifications. A single allocation without
+\code{terms} allocates across every block; it addresses blocks by name only
+through the names of its \code{inclusion} gates, which are then block names. Its
+shared settings (\code{sd}, \code{covariance}, \code{cor}, \code{monitor}, \code{new_levels}, and
+\code{parameterization}) address none. Several random-effect terms without
+\code{name} on one grouping factor, such as \code{(1 | g) + (0 + x | g)}, are named automatically (\code{g},
 \code{g_1}, ..., see \code{\link[=JAGS_formula]{JAGS_formula()}}) only when the \code{prior_random()} object
 addresses no block by name. When it addresses any block by name, such
 terms must be named (\code{us(1 | g, name = "g_intercept")}); the formula is

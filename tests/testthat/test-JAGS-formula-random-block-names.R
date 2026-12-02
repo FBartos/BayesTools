@@ -55,6 +55,42 @@ expect_same_compiled_model <- function(automatic, hand, info){
   expect_identical(automatic$prior_list, hand$prior_list, info = info)
 }
 
+# Compiled output with its block names renamed ('map': the new name of each
+# old one) in every string, name, and attribute; calls and formulas are kept.
+# The names are distinctive, so a plain substitution renames only them.
+block_names_rename <- function(x, map){
+  if(is.language(x) || is.function(x) || is.environment(x)){
+    return(x)
+  }
+  attrs <- attributes(x)
+  if(is.character(x)){
+    for(old in names(map)){
+      x <- gsub(old, map[[old]], x, fixed = TRUE)
+    }
+  }else if(is.list(x)){
+    x <- lapply(x, block_names_rename, map = map)
+  }
+  if(!is.null(attrs)){
+    attributes(x) <- lapply(attrs, block_names_rename, map = map)
+  }
+  x
+}
+
+# Draws from the prior of a compiled formula: the fixed effects and SDs from
+# their priors, the standardized random effects from the standard normal.
+block_names_prior_draws <- function(compiled, n = 50L){
+  coordinates <- c(
+    JAGS_to_monitor(compiled$prior_list),
+    BayesTools:::.bt_JAGS_formula_random_bridge_parameters(
+      list(mu = compiled$formula_design)
+    )$parameters
+  )
+  withr::with_seed(1, vapply(coordinates, function(coordinate){
+    prior <- compiled$prior_list[[coordinate]]
+    if(is.null(prior)) stats::rnorm(n) else rng(prior, n)
+  }, numeric(n)))
+}
+
 test_that("unnamed terms on one grouping factor compile as the blocks named by hand", {
 
   sd_prior <- block_names_sd_prior()
@@ -164,50 +200,207 @@ test_that("unnamed terms on one grouping factor compile as the blocks named by h
   )
 })
 
-test_that("nested groupings name their levels per grouping factor", {
+test_that("nested groupings name their levels per grouping factor as the nested terms named by hand", {
 
   automatic <- block_names_compile(~ 1 + x + (1 | g/h) + (0 + x | g/h))
   expect_identical(block_names_of(automatic), c("h_g", "g", "h_g_1", "g_1"))
 
-  # The nesting expands to the interaction 'h:g' of the outer factor 'g'; the
-  # hand-named blocks write it 'g:h', which orders the groups alike but
-  # records the written grouping label on the SD priors.
+  # Named nested terms keep the nesting ('g' outer, 'h' inner) and give their
+  # name to each level with the level appended; no written name gives the
+  # levels the automatic names, so the hand-named blocks are renamed to them.
   hand <- block_names_compile(
-    ~ 1 + x + us(1 | g:h, name = "h_g") + us(1 | g, name = "g") +
-      us(0 + x | g:h, name = "h_g_1") + us(0 + x | g, name = "g_1")
+    ~ 1 + x + us(1 | g/h, name = "nestA") + us(0 + x | g/h, name = "nestB")
   )
-  expect_identical(automatic$formula_syntax, hand$formula_syntax)
-  expect_identical(automatic$data, hand$data)
-  without_label <- function(prior_list){
-    lapply(prior_list, function(prior){
-      attr(prior, "random_grouping_factor") <- NULL
-      prior
-    })
+  expect_identical(block_names_of(hand), c("nestA_h_g", "nestA_g", "nestB_h_g", "nestB_g"))
+  map <- c(nestA_h_g = "h_g", nestA_g = "g", nestB_h_g = "h_g_1", nestB_g = "g_1")
+  expect_identical(automatic$formula_syntax, block_names_rename(hand$formula_syntax, map))
+  expect_identical(automatic$data, block_names_rename(hand$data, map))
+  expect_identical(automatic$prior_list, block_names_rename(hand$prior_list, map))
+  expect_identical(
+    attr(automatic$prior_list$mu__xREx__h_g_1_x, "random_grouping_factor"),
+    "h:g"
+  )
+  for(i in seq_along(automatic$formula_design$random_effects)){
+    term <- automatic$formula_design$random_effects[[i]]
+    hand_term <- hand$formula_design$random_effects[[i]]
+    for(field in c("group_label", "group_nesting_components", "group_levels", "group_map")){
+      expect_identical(term[[field]], hand_term[[field]], info = paste(i, field))
+    }
   }
-  expect_identical(without_label(automatic$prior_list), without_label(hand$prior_list))
+  expect_identical(
+    automatic$formula_design$random_effects[[1L]]$group_levels[1:2],
+    c("a:u", "a:v")
+  )
 })
 
-test_that("formulas that compiled before keep their block names", {
+test_that("formulas that compiled before compile as their unnamed blocks named after the grouping factor", {
 
+  # Before automatic names, a block without 'name' was named after its
+  # grouping factor (each level of a nested term after its level). Each
+  # formula compiles exactly as the formula with those names written by hand:
+  # random() keeps the written term in the record, so the records differ only
+  # in 'has_explicit_name', in the calls of a written special or double bar,
+  # or of a nested level, and in the child label of a random_effects_formula()
+  # component, given here as the unnamed terms record them.
+  nested_bar <- function(bar, components){
+    attr(bar, "BayesTools_group_nesting_components") <- components
+    bar
+  }
+  unnamed <- list(has_explicit_name = FALSE)
   cases <- list(
-    list(formula = ~ 1 + x + (1 + x | g) + (1 | h), names = c("g", "h")),
-    list(formula = ~ 1 + x + (1 | g) + us(0 + x | g, name = "slope"), names = c("g", "slope")),
-    list(formula = ~ 1 + x + us(1 | g, name = "a") + diag(0 + x | g, name = "b"), names = c("a", "b")),
-    list(formula = ~ 1 + x + (1 | g/h), names = c("h_g", "g")),
-    list(formula = ~ 1 + x + random(1 | g/h, name = "nest"), names = c("nest_h_g", "nest_g")),
-    list(formula = ~ 1 + x + (1 | g:h) + us(1 | g, name = "g.1"), names = c("g_h", "g_1"))
+    list(
+      formula = ~ 1 + x + (1 + x | g),
+      hand    = ~ 1 + x + random(1 + x | g, name = "g"),
+      fields  = list(unnamed)
+    ),
+    list(
+      formula = ~ 1 + x + (1 + x || g),
+      hand    = ~ 1 + x + diag(1 + x | g, name = "g"),
+      fields  = list(c(unnamed, list(original_call = quote(diag(1 + x | g)))))
+    ),
+    list(
+      formula = ~ 1 + x + (1 | g) + (0 + x || h),
+      hand    = ~ 1 + x + random(1 | g, name = "g") + diag(0 + x | h, name = "h"),
+      fields  = list(unnamed, c(unnamed, list(original_call = quote(diag(0 + x | h)))))
+    ),
+    list(
+      formula = ~ 1 + x + (1 | g) + us(0 + x | g, name = "slope"),
+      hand    = ~ 1 + x + random(1 | g, name = "g") + us(0 + x | g, name = "slope"),
+      fields  = list(unnamed, NULL)
+    ),
+    list(
+      formula = ~ 1 + x + (1 | g:h) + us(1 | g, name = "g.1"),
+      hand    = ~ 1 + x + random(1 | g:h, name = "g_h") + us(1 | g, name = "g.1"),
+      fields  = list(unnamed, NULL)
+    ),
+    list(
+      formula = ~ 1 + x + cs(t | g) + ar1(t | h),
+      hand    = ~ 1 + x + cs(t | g, name = "g") + ar1(t | h, name = "h"),
+      fields  = list(
+        c(unnamed, list(original_call = quote(cs(t | g)))),
+        c(unnamed, list(original_call = quote(ar1(t | h))))
+      )
+    ),
+    list(
+      formula = ~ 1 + x + (1 | g/h),
+      hand    = ~ 1 + x + random(1 | g/h, name = "nest"),
+      map     = c(nest_h_g = "h_g", nest_g = "g"),
+      fields  = list(
+        c(unnamed, list(
+          original_call = nested_bar(quote(1 | h:g), c("g", "h")),
+          bar_call      = nested_bar(quote(1 | h:g), c("g", "h"))
+        )),
+        c(unnamed, list(
+          original_call = nested_bar(quote(1 | g), "g"),
+          bar_call      = nested_bar(quote(1 | g), "g")
+        ))
+      )
+    ),
+    list(
+      formula = ~ 1 + x + us(1 | g, name = "a") + diag(0 + x | g, name = "b"),
+      hand    = ~ 1 + x + us(1 | g, name = "a") + diag(0 + x | g, name = "b"),
+      fields  = list(NULL, NULL)
+    ),
+    list(
+      formula = random_effects_formula(list(a = ~ (1 | g), b = ~ (0 + z | g))),
+      hand    = random_effects_formula(list(
+        a = ~ random(1 | g, name = "a"), b = ~ random(0 + z | g, name = "b")
+      )),
+      fields  = list(unnamed, unnamed)
+    ),
+    list(
+      formula = random_effects_formula(list(a = ~ (1 | g) + (0 + z | h))),
+      hand    = random_effects_formula(list(
+        a = ~ random(1 | g, name = "a_g") + random(0 + z | h, name = "a_h")
+      )),
+      fields  = list(
+        c(unnamed, list(component_child_label = "g")),
+        c(unnamed, list(component_child_label = "h"))
+      )
+    )
   )
   for(case in cases){
-    result <- block_names_compile(case$formula)
-    expect_identical(block_names_of(result), case$names, info = deparse(case$formula))
-    added <- vapply(result$formula_design$random_effects, function(term){
-      any(c("automatic_name", "name_hint") %in% names(term))
-    }, logical(1))
-    expect_false(any(added), info = deparse(case$formula))
-  }
+    formula <- if(inherits(case$formula, "BayesTools_random_effects")) case$formula$formula else case$formula
+    info <- paste(deparse(formula), collapse = "")
+    prior_list <- if(inherits(case$formula, "BayesTools_random_effects")){
+      block_names_prior_list()["intercept"]
+    }else{
+      block_names_prior_list()
+    }
+    result <- block_names_compile(case$formula, prior_list = prior_list)
+    hand <- block_names_compile(case$hand, prior_list = prior_list)
+    map <- if(is.null(case$map)) character() else case$map
 
-  components <- random_effects_formula(list(a = ~ (1 | g), b = ~ (0 + x | g)))
-  expect_identical(vapply(components$terms, `[[`, character(1), "block_name"), c("a", "b"))
+    expect_identical(result$formula_syntax, block_names_rename(hand$formula_syntax, map), info = info)
+    expect_identical(result$data, block_names_rename(hand$data, map), info = info)
+    expect_identical(result$prior_list, block_names_rename(hand$prior_list, map), info = info)
+    expected_terms <- block_names_rename(hand$formula_design$random_effects, map)
+    expect_length(case$fields, length(expected_terms))
+    for(i in seq_along(expected_terms)){
+      for(field in names(case$fields[[i]])){
+        expected_terms[[i]][field] <- list(case$fields[[i]][[field]])
+      }
+    }
+    expect_identical(result$formula_design$random_effects, expected_terms, info = info)
+  }
+})
+
+test_that("designs saved before automatic names replay", {
+
+  # Formulas that compiled before automatic names: their fitted designs, as
+  # saved, carry no 'automatic_name' or 'name_hint' and replay through the
+  # bridge formula context and JAGS_formula_draws().
+  data <- block_names_data()
+  random_prior <- prior_random(sd = block_names_sd_prior())
+  formulas <- list(
+    ~ 1 + x + (1 | g) + us(0 + x | g, name = "g_1"),
+    ~ 1 + x + (1 | g/h),
+    random_effects_formula(list(a = ~ (1 | g), b = ~ (0 + z | g)))
+  )
+  for(formula in formulas){
+    prior_list <- if(inherits(formula, "BayesTools_random_effects")){
+      block_names_prior_list()["intercept"]
+    }else{
+      block_names_prior_list()
+    }
+    info <- paste(deparse(if(inherits(formula, "BayesTools_random_effects")) formula$formula else formula),
+                  collapse = "")
+    compiled <- block_names_compile(formula, random_prior = random_prior, prior_list = prior_list)
+    draws <- block_names_prior_draws(compiled)
+    fit <- .parameter_catalog_test_fit(
+      chains         = coda::mcmc.list(coda::mcmc(draws)),
+      prior_list     = compiled$prior_list,
+      formula_design = list(mu = compiled$formula_design),
+      formula_scale  = list(mu = compiled$formula_scale)
+    )
+    saved <- tempfile(fileext = ".rds")
+    saveRDS(fit, saved)
+    fit <- readRDS(saved)
+    stored <- attr(fit, "formula_design")$mu$random_effects
+    expect_false(
+      any(vapply(stored, function(term) any(c("automatic_name", "name_hint") %in% names(term)), logical(1))),
+      info = info
+    )
+    expect_no_error(BayesTools:::.bt_JAGS_bridge_formula_context(
+      fit = fit,
+      formula_list = list(mu = formula),
+      formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = prior_list),
+      formula_scale_list = NULL,
+      formula_random_prior_list = list(mu = random_prior)
+    ))
+
+    carried <- JAGS_formula_draws(draws, formula, "mu", data, prior_list, prior_random = random_prior)
+    saveRDS(carried, saved)
+    carried <- readRDS(saved)
+    replayed <- JAGS_formula_draws(carried, formula, "mu", data, prior_list, prior_random = random_prior)
+    expect_identical(
+      attr(replayed, "formula_design")$mu$random_effects,
+      attr(carried, "formula_design")$mu$random_effects,
+      info = info
+    )
+    unlink(saved)
+  }
 })
 
 test_that("random_effects_formula() names unnamed terms within each component", {
@@ -290,6 +483,36 @@ test_that("a prior that addresses a block by name keeps the refusal", {
     class = "BayesTools_random_effect_block_names"
   )
 
+  # an allocation without 'terms' takes every block: the names of its
+  # 'inclusion' gates are block names; naming the blocks by hand attaches the
+  # same gate to the block of that name
+  for(gate in c("g", "g_1")){
+    gated <- prior_random(random_variance_allocation(
+      name = "total", sd = sd_prior,
+      inclusion = stats::setNames(list(prior("spike", list(0.25))), gate)
+    ))
+    condition <- expect_error(
+      block_names_compile(~ 1 + x + (1 | g) + (0 + x | g), random_prior = gated),
+      paste0("and it addresses '", gate, "'. The terms '1 | g' and '0 + x | g'"),
+      fixed = TRUE,
+      class = "BayesTools_random_effect_block_names",
+      info = gate
+    )
+    expect_identical(condition$reason, "named_priors", info = gate)
+    expect_identical(condition$blocks, c("g", "g_1"), info = gate)
+
+    named <- block_names_compile(~ 1 + x + us(1 | g, name = "g") + us(0 + x | g, name = "g_1"),
+                                 random_prior = gated)
+    lines <- strsplit(named$formula_syntax, "\n", fixed = TRUE)[[1L]]
+    sd_lines <- grep("^mu__xREx__g(_1)?_(intercept|x) = ", lines, value = TRUE)
+    expect_length(sd_lines, 2L)
+    expect_identical(
+      grepl(paste0("mu__xRE_ALLOCx_total__include_", gate, "_indicator"), sd_lines, fixed = TRUE),
+      c("g", "g_1") == gate,
+      info = gate
+    )
+  }
+
   # also for the terms of a random_effects_formula() object
   random <- random_effects_formula(list(a = ~ (1 | g) + (0 + x | g), b = ~ (1 | h)))
   expect_error(
@@ -328,6 +551,68 @@ test_that("a prior that addresses a block by name keeps the refusal", {
     random_prior = prior_random(sd = sd_prior, g_x = random_block(sd = prior("gamma", list(2, 2))))
   )
   expect_identical(block_names_of(named), c("g_int", "g_x"))
+})
+
+test_that("the naming hint of a nested term names the term as written and keeps its grouping", {
+
+  sd_prior <- block_names_sd_prior()
+  condition <- expect_error(
+    block_names_compile(
+      ~ 1 + x + (1 | g/h) + (0 + x | g/h),
+      random_prior = prior_random(sd = sd_prior, g = random_block(sd = sd_prior))
+    ),
+    class = "BayesTools_random_effect_block_names"
+  )
+  expect_identical(condition$blocks, c("h_g", "g", "h_g_1", "g_1"))
+  hint <- "'us(1 | g/h, name = \"...\")' and 'us(0 + x | g/h, name = \"...\")'"
+  expect_identical(
+    conditionMessage(condition),
+    paste0(
+      "Random-effect block names must be unique. Terms without a 'name' that ",
+      "share a grouping factor are named automatically only when 'prior_random' ",
+      "addresses no block by name, and it addresses 'g'. ",
+      "The terms '1 | h:g' and '0 + x | h:g' share the grouping factor 'h:g' ",
+      "(automatic names 'h_g' and 'h_g_1'); name them, for example ", hint,
+      " (a nested term gives its name to each of its levels with the level appended, ",
+      "'<name>_h_g' to the level 'h:g'). ",
+      "The terms '1 | g' and '0 + x | g' share the grouping factor 'g' ",
+      "(automatic names 'g' and 'g_1'); name them, for example ", hint,
+      " (a nested term gives its name to each of its levels with the level appended, ",
+      "'<name>_g' to the level 'g')."
+    )
+  )
+
+  # following the hints literally (a name for each term as written) keeps the
+  # grouping of every level: its label, nesting, group order, and group index
+  formulas <- list(
+    ~ 1 + x + (1 | g/h) + (0 + x | g/h),
+    ~ 1 + x + (1 + x || g/h) + (0 + z | g/h),
+    ~ 1 + x + random(1 | g/h, covariance = "diag") + (0 + x | g/h) + (1 | h)
+  )
+  for(formula in formulas){
+    info <- deparse(formula)
+    automatic <- block_names_compile(formula)$formula_design$random_effects
+    hints <- unique(unlist(lapply(automatic, `[[`, "name_hint")))
+    expect_length(hints, 2L)
+    named_terms <- vapply(seq_along(hints), function(k){
+      sub("\"...\"", paste0("\"term", k, "\""), hints[[k]], fixed = TRUE)
+    }, character(1))
+    rest <- if(length(automatic) > 4L) " + (1 | h)" else ""
+    hinted <- block_names_compile(stats::as.formula(paste0(
+      "~ 1 + x + ", paste(named_terms, collapse = " + "), rest
+    )))$formula_design$random_effects
+    expect_identical(
+      vapply(hinted, `[[`, character(1), "block_name"),
+      c("term1_h_g", "term1_g", "term2_h_g", "term2_g", if(nzchar(rest)) "h"),
+      info = info
+    )
+    for(i in seq_along(automatic)){
+      for(field in c("group_label", "group_nesting_components", "group_levels",
+                     "group_map", "structure")){
+        expect_identical(hinted[[i]][[field]], automatic[[i]][[field]], info = paste(info, i, field))
+      }
+    }
+  }
 })
 
 test_that("automatic names that collide with another block name are refused", {
@@ -370,6 +655,23 @@ test_that("automatic names that collide with another block name are refused", {
     class = "BayesTools_random_effect_block_names"
   )
 
+  # a nested level is named through the nested term as written
+  condition <- expect_error(
+    block_names_compile(~ 1 + x + (1 | g/h) + (0 + x | g/h) + us(1 | h, name = "h_g_1")),
+    class = "BayesTools_random_effect_block_names"
+  )
+  expect_identical(condition$blocks, "h_g_1")
+  expect_identical(
+    conditionMessage(condition),
+    paste0(
+      "Random-effect block names must be unique. Block name 'h_g_1' is the automatic ",
+      "name of the term '0 + x | h:g' and the name of the term '1 | h'. Name the terms ",
+      "so that every block name is unique, for example 'us(0 + x | g/h, name = \"...\")' ",
+      "(a nested term gives its name to each of its levels with the level appended, ",
+      "'<name>_h_g' to the level 'h:g')."
+    )
+  )
+
   # duplicated explicit names keep the released refusal
   condition <- expect_error(
     block_names_compile(~ 1 + x + us(1 | g, name = "a") + us(1 | h, name = "a")),
@@ -391,18 +693,7 @@ test_that("automatically named blocks keep their names in labels, prediction, br
   automatic <- compile(automatic_formula)
   hand <- compile(hand_formula)
 
-  # draws from the prior: the fixed effects and SDs from their priors, the
-  # standardized random effects from the standard normal
-  coordinates <- c(
-    JAGS_to_monitor(automatic$prior_list),
-    BayesTools:::.bt_JAGS_formula_random_bridge_parameters(
-      list(mu = automatic$formula_design)
-    )$parameters
-  )
-  draws <- withr::with_seed(1, vapply(coordinates, function(coordinate){
-    prior <- automatic$prior_list[[coordinate]]
-    if(is.null(prior)) stats::rnorm(50) else rng(prior, 50)
-  }, numeric(50)))
+  draws <- block_names_prior_draws(automatic)
   fit_of <- function(result){
     .parameter_catalog_test_fit(
       chains         = coda::mcmc.list(coda::mcmc(draws)),
