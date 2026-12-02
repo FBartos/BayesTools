@@ -229,8 +229,10 @@
     attr(this_prior, "interaction_terms") <- strsplit(model_term, "__xXx__")[[1]]
   }
 
+  # refused by BayesTools 0.5.0, so also when a fit is rebuilt
+  # (.bt_check_random_block_multiply_by())
   if(!is.null(attr(this_prior, "multiply_by"))){
-    stop("'multiply_by' attribute is inadmissible for random effects", call. = FALSE)
+    .bt_random_multiply_by_stop()
   }
 
   if(identical(model_terms_type[[term_index]], "continuous")){

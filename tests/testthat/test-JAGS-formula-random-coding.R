@@ -1114,3 +1114,49 @@ test_that("bridge sampling rebuilds random blocks saved by BayesTools 0.5.0 from
     list(mu = declared))
   expect_true(length(mismatches) > 0L)
 })
+
+test_that("a fit saved by BayesTools 0.5.0 with an ignored random-effect multiplier replays", {
+
+  data <- .rc_data()
+  normal <- prior("normal", list(0, 1))
+  formula <- ~ x + (1 | id)
+  priors <- list(intercept = normal, x = normal)
+  scaled_sd <- .rc_sd_prior()
+  attr(scaled_sd, "multiply_by") <- "sigma"
+  scaled <- prior_random(sd = scaled_sd)
+  plain <- prior_random(sd = .rc_sd_prior())
+  refused_class <- c("BayesTools_random_effects_multiply_by", "BayesTools_random_effects_error",
+                     "simpleError", "error", "condition")
+
+  # BayesTools 0.5.0 fitted the random intercept with the multiplier, ignored
+  # it, and stored it with the SD prior; the draws carry that design
+  saved <- .rc_legacy_state(.rc_legacy_draws(formula, priors, data, NULL, scaled))
+  design <- attr(saved, "formula_design")$mu
+  expect_identical(attr(design$prior_list$mu__xREx__id_intercept, "multiply_by"), "sigma")
+
+  # the bridge formula context and JAGS_formula_draws() rebuild it from the
+  # original inputs and from the inputs without the multiplier
+  stored_context <- .bt_JAGS_bridge_formula_context(saved, NULL, NULL, NULL, NULL, NULL)
+  raw <- saved
+  attr(raw, "formula_design") <- NULL
+  attr(raw, "prior_list") <- NULL
+  for(input in list(scaled = scaled, plain = plain)){
+    expect_identical(.bt_JAGS_bridge_formula_context(saved, list(mu = formula), list(mu = data),
+                                                     list(mu = priors), NULL, list(mu = input)),
+                     stored_context)
+    redrawn <- JAGS_formula_draws(saved, formula, "mu", data, priors, prior_random = input)
+    expect_identical(attr(redrawn, "formula_design")$mu$random_effects[[1L]]$model_matrix,
+                     design$random_effects[[1L]]$model_matrix)
+  }
+
+  # a new compilation refuses the multiplier, also for draws without a design
+  expect_identical(class(tryCatch(JAGS_formula(formula, "mu", data, priors, prior_random = scaled),
+                                  error = identity)), refused_class)
+  expect_identical(class(tryCatch(JAGS_formula_draws(raw, formula, "mu", data, priors, prior_random = scaled),
+                                  error = identity)), refused_class)
+  # the multiplier of a slope SD, which 0.5.0 refused, stays refused in a rebuild
+  legacy <- list(coding = "legacy", supplied = NULL, context = "test", parameter = "mu")
+  expect_identical(class(tryCatch(.bt_JAGS_formula_compile(~ x + (1 + x | id), "mu", data, priors,
+                                                           prior_random = scaled, rebuild = legacy),
+                                  error = identity)), refused_class)
+})

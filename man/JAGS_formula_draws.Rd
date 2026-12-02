@@ -76,13 +76,30 @@ default.}
 }
 These default priors allow for more concise specification when many predictors
 share the same prior distribution. For continuous formula terms,
-\code{prior_none()} is canonicalized to a point prior at zero.
-The prior of a formula term can carry a \code{"multiply_by"} attribute (a
-number or the name of another parameter) that multiplies the term's
-contribution to the linear predictor; the intercept prior cannot be scaled
-and a \code{"multiply_by"} attribute on it is an error. For a mixture or
-spike-and-slab prior, set the attribute on that prior itself; a component
-carrying one is an error.}
+\code{prior_none()} is canonicalized to a point prior at zero. On a factor
+term, a point prior at zero or \code{prior_none()} fixes every coefficient
+at zero, declares no contrast, and takes no part in the coding of the
+formula: the contrasts of the factors (treatment for a factor that no other
+term declares) and the codes of the other terms are resolved without it,
+and the term's columns are the products of the codes the term has (its
+factors' contrasts, or level indicators where the term codes a factor by
+levels). It compiles as the zero spike
+\code{prior_factor("spike", list(0), contrast = )} that gives the formula
+the same codes, keeping its \code{prior_weights}. Where no such spike
+exists (the term's factors are coded by different contrasts), the term
+keeps its codes and its spike is summarized in the orthonormal, else
+mean-difference, else treatment contrast among them. No spike has an
+ordered contrast, so a term coded by ordered contrasts only, which no such
+spike gives, is refused with class \code{BayesTools_ordered_unavailable},
+whose message names a prior that compiles. A plain point prior at another
+value is refused on a factor term.
+The prior of a fixed-effect formula term can carry a \code{"multiply_by"}
+attribute (a number or the name of another parameter) that multiplies the
+term's contribution to the linear predictor; the intercept prior cannot be
+scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
+or spike-and-slab prior, set the attribute on that prior itself; a component
+carrying one is an error. Random-effect priors cannot be scaled (see
+\code{\link[=prior_random]{prior_random()}}).}
 
 \item{formula_scale}{\code{TRUE}, \code{FALSE}, or a named list specifying whether to
 standardize continuous predictors. If \code{NULL} (default) or \code{FALSE}, no
