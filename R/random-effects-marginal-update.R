@@ -107,7 +107,11 @@
 #' quantity-scale plans require the public SD to be on the fitted coefficient
 #' scale; after formula scaling that changes it, the plan is unsupported.
 #' Unsupported plans carry a structural reason. The accessor
-#' never estimates affineness from evaluated covariance matrices.
+#' never estimates affineness from evaluated covariance matrices. The plans
+#' place candidate values on the SDs that scale the random effects, so a
+#' formula whose random-effect SD priors carry `multiply_by` multipliers (see
+#' [prior_random()]) has unsupported plans with the reason
+#' `"random_sd_multiplier"`.
 #'
 #' The invariant covariance of a block with several coefficient columns is a
 #' dense rows x rows matrix of the fitted data. Its estimated peak memory is
@@ -147,6 +151,19 @@ random_effects_marginal_update_plan <- function(fit, selection){
     fit = fit,
     parameter = parameter
   )
+  # the plans place candidate SD values on the column scales of the blocks;
+  # a block whose SDs carry a 'multiply_by' multiplier is scaled by the
+  # multiplier times the SD, which no plan declares
+  if(.bt_random_effect_marginal_update_has_sd_multiplier(design)){
+    return(.bt_random_effect_marginal_update_unavailable(
+      quantity = quantity,
+      reason = "random_sd_multiplier",
+      message = paste0(
+        "The random-effect SDs of the formula carry 'multiply_by' multipliers, ",
+        "so its covariance has no declared update in the selected quantity."
+      )
+    ))
+  }
   plan <- .bt_random_effect_marginal_update_compile(
     fit = fit,
     selection = selection,
@@ -1309,6 +1326,18 @@ random_effects_marginal_update_grid <- function(
   ))
 }
 
+
+# Whether a block of the formula design applies a 'multiply_by' multiplier to
+# its SDs. A plan of one block can reach the others through a shared scale,
+# so any multiplied block of the formula makes the plans unsupported.
+.bt_random_effect_marginal_update_has_sd_multiplier <- function(design){
+
+  any(vapply(
+    .bt_formula_design_random_effects(design),
+    .bt_random_effect_has_sd_multipliers,
+    logical(1)
+  ))
+}
 
 .bt_random_effect_marginal_update_unavailable <- function(quantity, reason,
                                                            message){

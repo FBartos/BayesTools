@@ -116,7 +116,11 @@ root and leaves a selected SD unchanged. These
 quantity-scale plans require the public SD to be on the fitted coefficient
 scale; after formula scaling that changes it, the plan is unsupported.
 Unsupported plans carry a structural reason. The accessor
-never estimates affineness from evaluated covariance matrices.
+never estimates affineness from evaluated covariance matrices. The plans
+place candidate values on the SDs that scale the random effects, so a
+formula whose random-effect SD priors carry \code{multiply_by} multipliers (see
+\code{\link[=prior_random]{prior_random()}}) has unsupported plans with the reason
+\code{"random_sd_multiplier"}.
 
 The invariant covariance of a block with several coefficient columns is a
 dense rows x rows matrix of the fitted data. Its estimated peak memory is

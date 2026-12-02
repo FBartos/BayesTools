@@ -6,7 +6,8 @@
 #' `JAGS_formula_coordinate_dependencies()` reports every fitted formula
 #' predictor that structurally depends on the supplied posterior coordinates.
 #' It uses the persisted formula designs and parameter map, including direct
-#' coefficients, formula expressions, coefficient multipliers, the parents of
+#' coefficients, formula expressions, the parameters that multiply coefficients
+#' or random-effect SDs (`"multiplier"`), the parents of
 #' expression-point coefficients and multipliers (`"point_expression"`), the
 #' coordinates a random block samples itself (`"random_effect"`: SDs, latent
 #' deviations, group coefficients, correlations, and SD allocations and
@@ -492,7 +493,10 @@ JAGS_formula_predictor_basis <- function(fit, directions,
       `[[`,
       "parameter_dependencies"
     ), use.names = FALSE)),
-    multiplier = .bt_formula_predictor_multiplier_dependencies(design),
+    multiplier = unique(c(
+      .bt_formula_predictor_multiplier_dependencies(design),
+      .bt_formula_design_random_sd_multiplier_parameters(design)
+    )),
     random_sd_source = .bt_formula_predictor_random_dependencies(design),
     point_expression = .bt_formula_predictor_point_dependencies(design)
   )

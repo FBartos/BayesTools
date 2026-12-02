@@ -56,13 +56,22 @@
   )
 }
 
+# The SD of each design column of a block per draw: 'effective' TRUE gives
+# the SD of its latent effects (the SD parameter times the 'multiply_by'
+# multiplier of its prior, '<stem>_xRE_STDx'), for every consumer whose
+# result depends on the scale of the random effects; FALSE the declared SD
+# parameter, which summaries report. 'parameters' (bridge sampling) holds
+# the natural scalar state a named multiplier may be read from.
 .bt_random_effect_sd_draws <- function(random_term, n_columns, posterior,
-                                       prior_list){
+                                       prior_list, effective,
+                                       parameters = NULL){
 
+  check_bool(effective, "effective")
   posterior <- .bt_random_effect_marginal_covariance_validate_posterior(
     posterior,
     allow_zero_columns = TRUE
   )
+  out <- NULL
   if(!is.null(random_term$sd_binding) &&
      isTRUE(random_term$sd_binding$true_allocation)){
     .bt_check_random_sd_binding(random_term$sd_binding)
@@ -78,36 +87,139 @@
     }else{
       .bt_random_effect_allocation_factors_metadata(allocation)
     }
-    allocated <- .bt_random_effect_allocated_sd_draws(
+    out <- .bt_random_effect_allocated_sd_draws(
       random_term = random_term,
       n_columns = n_columns,
       posterior = posterior,
       prior_list = prior_list
     )
-    if(!is.null(allocated)){
-      return(allocated)
-    }
   }
 
-  sd_names <- random_term$sd_parameter_names
-  if(is.null(sd_names) || length(sd_names) != n_columns || any(is.na(sd_names))){
-    return(NULL)
-  }
-
-  out <- matrix(NA_real_, nrow = nrow(posterior), ncol = n_columns)
-  for(column in seq_len(n_columns)){
-    values <- .bt_random_effect_parameter_draws(
-      parameter_name = sd_names[column],
-      posterior = posterior,
-      prior_list = prior_list
-    )
-    if(is.null(values)){
+  if(is.null(out)){
+    sd_names <- random_term$sd_parameter_names
+    if(is.null(sd_names) || length(sd_names) != n_columns || any(is.na(sd_names))){
       return(NULL)
     }
-    out[, column] <- values
+
+    out <- matrix(NA_real_, nrow = nrow(posterior), ncol = n_columns)
+    for(column in seq_len(n_columns)){
+      values <- .bt_random_effect_parameter_draws(
+        parameter_name = sd_names[column],
+        posterior = posterior,
+        prior_list = prior_list
+      )
+      if(is.null(values)){
+        return(NULL)
+      }
+      out[, column] <- values
+    }
+  }
+
+  if(effective){
+    out <- .bt_random_effect_apply_sd_multipliers(
+      sd_draws = out,
+      random_term = random_term,
+      posterior = posterior,
+      prior_list = prior_list,
+      parameters = parameters
+    )
   }
 
   out
+}
+
+# Whether a block applies a 'multiply_by' multiplier to the SD of any column
+# (a design saved without the record applies none).
+.bt_random_effect_has_sd_multipliers <- function(random_term){
+
+  multipliers <- random_term$sd_multiply_by
+  is.list(multipliers) && any(!vapply(multipliers, is.null, logical(1)))
+}
+
+# The model parameters that multiply the SDs of a block's columns (named
+# 'multiply_by' multipliers), and of the blocks of a formula design.
+.bt_random_effect_sd_multiplier_parameters <- function(random_term){
+
+  multipliers <- random_term$sd_multiply_by
+  if(!is.list(multipliers)){
+    return(character())
+  }
+  unique(unlist(Filter(is.character, multipliers), use.names = FALSE))
+}
+
+.bt_formula_design_random_sd_multiplier_parameters <- function(design){
+
+  unique(unlist(lapply(
+    .bt_formula_design_random_effects(design),
+    .bt_random_effect_sd_multiplier_parameters
+  ), use.names = FALSE))
+}
+
+# The effective SDs of a block's columns from their SD parameters 'sd_draws'
+# (draws by columns; the first ncol(sd_draws) columns of the block): each
+# column times the multiplier of its SD prior, a number or the draws of a
+# model parameter (.bt_random_effect_sd_multiplier_values()).
+.bt_random_effect_apply_sd_multipliers <- function(sd_draws, random_term,
+                                                   posterior = NULL,
+                                                   prior_list = NULL,
+                                                   parameters = NULL){
+
+  if(is.null(sd_draws) || !.bt_random_effect_has_sd_multipliers(random_term)){
+    return(sd_draws)
+  }
+  multipliers <- random_term$sd_multiply_by
+  for(column in seq_len(ncol(sd_draws))){
+    if(is.null(multipliers[[column]])){
+      next
+    }
+    sd_draws[, column] <- sd_draws[, column] * .bt_random_effect_sd_multiplier_values(
+      multiply_by = multipliers[[column]],
+      random_term = random_term,
+      n_draws = nrow(sd_draws),
+      posterior = posterior,
+      prior_list = prior_list,
+      parameters = parameters
+    )
+  }
+
+  sd_draws
+}
+
+# The values of the multiplier 'multiply_by' of a block's SD over 'n_draws'
+# draws: a number, or a model parameter read from 'parameters' (the natural
+# scalar state of a bridge-sampling evaluation), the 'posterior' draws, or a
+# point prior of 'prior_list'.
+.bt_random_effect_sd_multiplier_values <- function(multiply_by, random_term,
+                                                   n_draws, posterior = NULL,
+                                                   prior_list = NULL,
+                                                   parameters = NULL){
+
+  if(is.numeric(multiply_by)){
+    return(rep(multiply_by, n_draws))
+  }
+  if(is.list(parameters) && multiply_by %in% names(parameters)){
+    value <- parameters[[multiply_by]]
+    if(!is.numeric(value) || length(value) != 1L || !is.null(dim(value)) || !is.finite(value)){
+      .bt_formula_transform_stop("A named random-effect SD multiplier must be one finite natural scalar.",
+        reason = "malformed_multiplier_state", state = multiply_by)
+    }
+    return(rep(value, n_draws))
+  }
+  if(!is.null(posterior) && multiply_by %in% colnames(posterior)){
+    return(as.numeric(posterior[, multiply_by]))
+  }
+  prior <- if(is.list(prior_list)) prior_list[[multiply_by]]
+  if(is.prior.point(prior)){
+    location <- .bt_formula_numeric_point(prior)
+    if(!is.null(location)){
+      return(rep(location, n_draws))
+    }
+  }
+
+  .bt_JAGS_marglik_missing_columns(paste0(
+    "The multiplier '", multiply_by, "' of the random-effect SDs of block '",
+    random_term$block_name, "' is unavailable in the supplied draws."
+  ))
 }
 
 .bt_random_effect_allocation_target_metadata <- function(

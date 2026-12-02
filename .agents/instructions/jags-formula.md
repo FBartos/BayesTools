@@ -1558,31 +1558,71 @@ quantities; fitted table rows that differ from original-scale catalog quantities
 must not carry those quantity IDs. Original-scale availability errors and
 induced-term footnotes apply only when transformation is requested.
 
-The compiler applies no `multiply_by` to random-effect priors. A multiplier
-on a prior of `prior_random()` that the formula uses is refused instead of
-being ignored, with the released message and class
+A `multiply_by` multiplier `m` on a random-effect SD prior (a positive
+number or a model parameter, validated by `.bt_random_sd_prior_multiply_by()`)
+states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
+declared prior, coordinates, monitors, labels, and summaries, and the
+compiler writes the block's effective SD vector
+`<stem>_xRE_STDx[j] = m * <sd>` (`.bt_random_effect_sd_assignment_syntax()`),
+which every compile mode and parameterization reads (sampled noncentered,
+centered and mean-centered latents, structured blocks, and the marginal
+covariance syntax). It applies to the SD priors each block compiles, after
+term overrides and allocation binding (`.bt_random_effect_sd_spec()`: shared,
+block, per-term, and unit SDs, every covariance structure, the container of
+a mixture or spike-and-slab prior, an ordered prior for all of its SDs), and
+to the total SD of a variance allocation (`source$prior` of the binding),
+which multiplies every SD derived from it; allocation SD nodes, `sd_total`,
+`var_total`, and the shares stay declared. A multiplier on a correlation
+prior, an allocation's weights or gates, a spike-and-slab inclusion prior,
+or a component of a mixture, spike-and-slab, or ordered prior (of a bound
+ordered prior, only the allocations bound to its term's ordered factors) is
+refused with the released message and class
 `BayesTools_random_effects_multiply_by` (`BayesTools_random_effects_error`,
-`simpleError`): on the priors each block compiles (its SD priors after term
-overrides and allocation binding, from `.bt_random_effect_sd_spec()`, and
-the correlation after `.bt_random_block_resolve_correlation()`;
-`.bt_check_random_block_multiply_by()`) and on the allocations (totals,
-weights, and gates; `.bt_check_random_allocation_multiply_by()`), also on a
-component of a mixture, spike-and-slab, or ordered prior (of a bound ordered
-prior, only the allocations bound to its term's ordered factors) and on the
-inclusion prior of a spike-and-slab prior. Unused priors (a shared SD every
-block or every term of a block replaces, the SD of a block whose SDs come
-from a variance allocation, a correlation of a block without one, an ordered
-allocation entry for a factor the term does not order, a specification of a
-formula without random effects) are not checked. A formula recompiled for an existing
-fit (the rebuild state) skips both checks: BayesTools 0.5.0 stored and
-ignored such multipliers (random intercepts, shared SDs, correlations,
-allocations), so the rebuild reproduces the stored design, and the bridge
-comparison of formula prior metadata ignores `multiply_by` on random-effect
-priors and their nested priors, so inputs without the attribute replay too.
-The multiplier 0.5.0 refused (on the SD prior of a slope or factor term,
-`.bt_random_effect_sd_term_spec()`) cannot be in a saved fit and stays
-refused there. `JAGS_formula_draws()` of draws without a design is a new
+`simpleError`; `.bt_check_random_block_multiply_by()`,
+`.bt_check_random_allocation_multiply_by()`), as is an invalid value. Unused
+priors (a shared SD every block or every term of a block replaces, the SD of
+a block whose SDs come from a variance allocation, a correlation of a block
+without one, an ordered allocation entry for a factor the term does not
+order, a specification of a formula without random effects) are not checked.
+
+Each compiled block records its per-column multipliers as
+`random_term$sd_multiply_by` (a list with `NULL` entries, also when it has
+none); the record marks a design that applies them
+(`.bt_formula_design_random_sd_multipliers()`). The rebuild state carries it
+as `random_sd_multipliers`: a design saved without the record (BayesTools
+0.5.0, which stored and ignored such multipliers on random intercepts, shared
+SDs, correlations, and allocations, and the fits #131 rebuilt) is rebuilt
+without applying, checking, or recording multipliers, so inputs with or
+without the attribute replay it; the multiplier 0.5.0 refused (on the SD
+prior of a slope or factor term, `.bt_random_effect_sd_term_spec()`) stays
+refused there. A design with the record is rebuilt with its multipliers, and
+the bridge comparison (`.bt_JAGS_bridge_scale_metadata()`) and
+`.bt_formula_rebuilt_design_check()` compare `sd_multiply_by`, so inputs that
+drop or add a multiplier do not replay it. The bridge comparison of formula
+prior metadata ignores `multiply_by` on random-effect priors; the record
+decides. `JAGS_formula_draws()` of draws without a design is a new
 compilation.
+
+R consumers take the effective SDs from `.bt_random_effect_sd_draws(effective =
+TRUE)` or `.bt_random_effect_apply_sd_multipliers()` (a parameter multiplier
+is read from the bridge's natural state, the draws, or a point prior, and a
+missing one refuses with `BayesTools_missing_monitored_columns`): conditional,
+marginal, and new-level predictions, `random_effects_marginal_vcov()`, the
+factor states, bridge contributions, the marginal bridge evaluator, and the
+bridge context's `scale$column_sd` and `covariance` (its `nodes` keep the SD
+parameters). Summaries, the catalog, draws, and `parameter_prior_density()`
+report the declared SD (`effective = FALSE`, and
+`.bt_random_effect_prior_list_declared()` strips the multipliers from the
+random-effect priors and allocation sources before a density is built);
+`parameter_declared_prior()` returns the prior with its attribute. The
+predictor dependencies list a parameter multiplier as `"multiplier"`.
+Original-scale SDs transform the declared SDs: the multiplier commutes with
+the column rescaling when every original-scale column combines columns of one
+multiplier (`.random_sd_multiplier_rows_certified()`); otherwise the SD is
+unavailable (reason `"random_sd_multiplier"`, `NA` in the tables).
+`random_effects_marginal_update_plan()` is unsupported (reason
+`"random_sd_multiplier"`) for a formula with any multiplied block, since its
+plans place candidate values on the column scales.
 
 Keep the parser's two random-effect families separate:
 

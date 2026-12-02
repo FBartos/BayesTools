@@ -20,7 +20,8 @@ fitted formula predictors depends on the supplied coordinates.
 \code{JAGS_formula_coordinate_dependencies()} reports every fitted formula
 predictor that structurally depends on the supplied posterior coordinates.
 It uses the persisted formula designs and parameter map, including direct
-coefficients, formula expressions, coefficient multipliers, the parents of
+coefficients, formula expressions, the parameters that multiply coefficients
+or random-effect SDs (\code{"multiplier"}), the parents of
 expression-point coefficients and multipliers (\code{"point_expression"}), the
 coordinates a random block samples itself (\code{"random_effect"}: SDs, latent
 deviations, group coefficients, correlations, and SD allocations and

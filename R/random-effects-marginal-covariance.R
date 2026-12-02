@@ -2400,7 +2400,8 @@ random_effects_marginal_variance_factors <- function(
     random_term = random_term,
     n_columns = n_columns,
     posterior = posterior,
-    prior_list = prior_list
+    prior_list = prior_list,
+    effective = TRUE
   )
   if(is.null(sd_draws)){
     .bt_random_effect_marginal_covariance_missing_sd_stop(

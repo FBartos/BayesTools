@@ -105,6 +105,9 @@
       source_data = formula_design$source_data
     )
     lkj_layout <- .random_sd_lkj_layout(random_term, length(group$column_terms))
+    # the declared SDs transform as the effective ones only where each
+    # original-scale column combines columns of one multiplier
+    multiplier_rows <- .random_sd_multiplier_rows_certified(M, group$sd_multiply_by)
 
     source_sd <- posterior[, group$leaf_names_by_column, drop = FALSE]
     source_cor <- .random_sd_correlation_draws(
@@ -156,6 +159,24 @@
 
     for(sd_col in group$leaf_names){
       column_index <- which(group$leaf_names_by_column == sd_col)
+      if(!all(multiplier_rows[column_index])){
+        if(identical(shared_leaf, "na")){
+          posterior[, sd_col] <- NA_real_
+          unavailable_leaves <- c(unavailable_leaves, sd_col)
+          next
+        }
+        .bt_formula_transform_stop(
+          paste0(
+            "Random-effect SD column '", sd_col,
+            "' cannot be unscaled because its original-scale coefficient combines ",
+            "columns whose SD priors have different 'multiply_by' multipliers, so it ",
+            "has no SD on the declared scale of its prior."
+          ),
+          parameter = prefix,
+          reason = "random_sd_multiplier",
+          coordinates = sd_col
+        )
+      }
       if(length(column_index) == 1L){
         posterior[, sd_col] <- transformed_sd_by_column[, column_index]
         next
@@ -190,6 +211,29 @@
   }
 
   posterior
+}
+
+# Whether each original-scale column (row of the map 'M' from the fitted-scale
+# to the original-scale coefficients of a block) has an SD on the declared
+# scale of the column's prior: the effective SDs are the declared ones times
+# the multipliers 'sd_multiply_by' (one per column, NULL entries for 1), so
+# the declared original-scale SD of row t is the effective one over the
+# multiplier of column t only when every column the row combines has that
+# multiplier (equal numbers, or the same parameter). Rows of a block without
+# multipliers are certified.
+.random_sd_multiplier_rows_certified <- function(M, sd_multiply_by){
+
+  n_columns <- ncol(M)
+  if(!is.list(sd_multiply_by) || all(vapply(sd_multiply_by, is.null, logical(1)))){
+    return(rep(TRUE, n_columns))
+  }
+  if(length(sd_multiply_by) != n_columns){
+    return(rep(FALSE, n_columns))
+  }
+  vapply(seq_len(n_columns), function(target){
+    combined <- which(M[target, ] != 0)
+    all(vapply(sd_multiply_by[combined], identical, logical(1), y = sd_multiply_by[[target]]))
+  }, logical(1))
 }
 
 # The fitted random-effect block of 'formula_design' that owns the SD group:
@@ -228,7 +272,7 @@
     return(NULL)
   }
 
-  fields <- c("block_name", "sd_parameter_names", "term_formula", "xlevels",
+  fields <- c("block_name", "sd_parameter_names", "sd_multiply_by", "term_formula", "xlevels",
               "contrasts", "contrast_matrices", "model_terms", "assign",
               "raw_column_names", "factor_codes")
   blocks <- lapply(blocks, function(block){
@@ -1097,7 +1141,10 @@
     group_key = group_key,
     leaf_names = leaf_names,
     leaf_names_by_column = leaf_names_by_column,
-    column_terms = column_terms
+    column_terms = column_terms,
+    # the 'multiply_by' multiplier of each column's SD, recorded by a block
+    # that has one (.random_sd_multiplier_rows_certified())
+    sd_multiply_by = leaves$sd_multiply_by
   )
 }
 

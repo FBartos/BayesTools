@@ -233,7 +233,10 @@
 #' row-indexed SD source values where applicable. Each random block is keyed by
 #' formula parameter and block name, and contains `block_name`, `compile_mode`,
 #' `dimensions`, `levels`, `scale`, `allocation`, `correlation`, `covariance`,
-#' `latent`, and `nodes` fields.
+#' `latent`, and `nodes` fields. The `scale$column_sd` and `covariance` of a
+#' block are those of its random effects: an SD prior with a `multiply_by`
+#' multiplier (see [prior_random()]) contributes the multiplier times its SD
+#' parameter, whose own value the `nodes` hold.
 #'
 #' When `bridge_context = "nodes"`, the callback receives an object inheriting
 #' from `BayesTools_bridge_context` with only the `nodes` field. Its values and

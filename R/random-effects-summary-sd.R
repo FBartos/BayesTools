@@ -28,7 +28,8 @@
     random_term = random_term,
     n_columns = random_term$n_columns,
     posterior = model_samples,
-    prior_list = prior_list
+    prior_list = prior_list,
+    effective = FALSE
   )
   if(is.null(sd_draws)){
     .bt_random_effect_summary_missing_sd_stop(random_term)
@@ -237,7 +238,8 @@
           random_term = random_term,
           n_columns = random_term$n_columns,
           posterior = model_samples,
-          prior_list = prior_list
+          prior_list = prior_list,
+          effective = FALSE
         )
       }
       if(is.null(fallback)){

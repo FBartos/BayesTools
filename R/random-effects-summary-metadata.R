@@ -441,7 +441,8 @@
     random_term = random_term,
     n_columns = random_term$n_columns,
     posterior = model_samples,
-    prior_list = prior_list
+    prior_list = prior_list,
+    effective = FALSE
   )
   if(is.null(sd_draws)){
     if(!.bt_random_sd_binding_has_external_source(random_term$sd_binding)){

@@ -19,7 +19,8 @@
                                       predictors_type, data,
                                       random_structure, has_intercept,
                                       homogeneous_sd,
-                                      factor_term_design = NULL){
+                                      factor_term_design = NULL,
+                                      apply_multipliers = TRUE){
 
   if(!is.null(sd_binding) && isTRUE(sd_binding$true_allocation)){
     return(.bt_random_effect_allocated_sd_spec(
@@ -34,13 +35,17 @@
       random_structure = random_structure,
       has_intercept = has_intercept,
       homogeneous_sd = homogeneous_sd,
-      factor_term_design = factor_term_design
+      factor_term_design = factor_term_design,
+      apply_multipliers = apply_multipliers
     ))
   }
 
   n_columns <- ncol(model_matrix)
   terms_indexes <- .bt_random_effect_term_indexes(model_matrix, has_intercept)
   sd_parameter_names <- rep(NA_character_, n_columns)
+  # the 'multiply_by' multiplier of each column's SD (an external SD source
+  # has no prior and none); NULL when a design saved without them is rebuilt
+  sd_multiply_by <- if(isTRUE(apply_multipliers)) vector("list", n_columns)
   syntax <- character()
   new_prior_list <- list()
   random_scale_terms <- character()
@@ -71,6 +76,7 @@
       return(list(
         terms_indexes = terms_indexes,
         sd_parameter_names = rep(NA_character_, n_columns),
+        sd_multiply_by = sd_multiply_by,
         sd_leaves = sd_leaves,
         random_scale_terms = character(),
         add_parameters = character(),
@@ -88,6 +94,7 @@
     return(list(
       terms_indexes = terms_indexes,
       sd_parameter_names = sd_parameter_names,
+      sd_multiply_by = sd_multiply_by,
       sd_leaves = sd_leaves,
       random_scale_terms = character(),
       add_parameters = .bt_random_sd_binding_source_name(sd_binding$source),
@@ -110,7 +117,10 @@
     )
     random_scale_terms[[prior_name]] <- "sd"
     sd_parameter_names <- rep(paste0(parameter, "_sd"), n_columns)
-    syntax <- .bt_random_effect_sd_assignment_syntax(parameter, sd_parameter_names)
+    sd_multiply_by <- .bt_random_effect_sd_column_multiply_by(
+      prior_list[["sd"]], n_columns, apply = apply_multipliers)
+    syntax <- .bt_random_effect_sd_assignment_syntax(parameter, sd_parameter_names,
+                                                     sd_multiply_by = sd_multiply_by)
   }else{
     if(isTRUE(has_intercept)){
       prior_name <- paste0(parameter_suffix, "_intercept")
@@ -125,12 +135,16 @@
       )
       random_scale_terms[[prior_name]] <- "intercept"
       sd_parameter_names[1L] <- paste0(parameter, "_intercept")
+      if(isTRUE(apply_multipliers)){
+        sd_multiply_by[1L] <- .bt_random_effect_sd_column_multiply_by(prior_list[["intercept"]], 1L)
+      }
       syntax <- c(
         syntax,
         .bt_random_effect_sd_assignment_syntax(
           parameter,
           sd_parameter_names[1L],
-          column_index = 1L
+          column_index = 1L,
+          sd_multiply_by = sd_multiply_by[1L]
         )
       )
     }
@@ -149,9 +163,13 @@
         predictors_type = predictors_type,
         data = data,
         random_structure = random_structure,
-        factor_term_design = factor_term_design
+        factor_term_design = factor_term_design,
+        apply_multipliers = apply_multipliers
       )
       sd_parameter_names[term_spec$columns] <- term_spec$sd_parameter_names
+      if(isTRUE(apply_multipliers)){
+        sd_multiply_by[term_spec$columns] <- term_spec$sd_multiply_by
+      }
       syntax <- c(syntax, term_spec$syntax)
       new_prior_list[[term_spec$prior_name]] <- term_spec$prior
       random_scale_terms[[term_spec$prior_name]] <- term_spec$scale_term
@@ -203,6 +221,7 @@
   list(
     terms_indexes = terms_indexes,
     sd_parameter_names = sd_parameter_names,
+    sd_multiply_by = sd_multiply_by,
     sd_leaves = sd_leaves,
     random_scale_terms = random_scale_terms,
     add_parameters = character(),
@@ -218,7 +237,8 @@
                                            model_terms, model_terms_type,
                                            terms_indexes, predictors_type,
                                            data, random_structure,
-                                           factor_term_design = NULL){
+                                           factor_term_design = NULL,
+                                           apply_multipliers = TRUE){
 
   model_term <- model_terms[term_index]
   columns <- which(terms_indexes == term_index)
@@ -229,11 +249,14 @@
     attr(this_prior, "interaction_terms") <- strsplit(model_term, "__xXx__")[[1]]
   }
 
-  # refused by BayesTools 0.5.0, so also when a fit is rebuilt
-  # (.bt_check_random_block_multiply_by())
-  if(!is.null(attr(this_prior, "multiply_by"))){
+  # refused by BayesTools 0.5.0, so also when a design saved without
+  # multipliers is rebuilt (.bt_check_random_block_multiply_by()); otherwise
+  # it multiplies every SD of the term
+  if(!isTRUE(apply_multipliers) && !is.null(attr(this_prior, "multiply_by"))){
     .bt_random_multiply_by_stop()
   }
+  sd_multiply_by <- .bt_random_effect_sd_column_multiply_by(
+    this_prior, length(columns), apply = apply_multipliers)
 
   if(identical(model_terms_type[[term_index]], "continuous")){
     .bt_random_effect_check_scalar_sd_prior(this_prior, model_term)
@@ -241,7 +264,8 @@
     syntax <- .bt_random_effect_sd_assignment_syntax(
       parameter,
       sd_parameter_names,
-      column_index = columns
+      column_index = columns,
+      sd_multiply_by = sd_multiply_by
     )
   }else if(identical(model_terms_type[[term_index]], "factor")){
     factor_spec <- .bt_random_effect_factor_sd_term_spec(
@@ -259,7 +283,8 @@
     syntax <- .bt_random_effect_sd_assignment_syntax(
       parameter,
       sd_parameter_names,
-      column_index = columns
+      column_index = columns,
+      sd_multiply_by = sd_multiply_by
     )
   }else{
     stop("Unrecognized model term.", call. = FALSE)
@@ -279,6 +304,7 @@
   list(
     columns = columns,
     sd_parameter_names = sd_parameter_names,
+    sd_multiply_by = sd_multiply_by,
     syntax = syntax,
     prior_name = prior_name,
     prior = this_prior,
@@ -1100,7 +1126,8 @@
                                                 random_structure,
                                                 has_intercept,
                                                 homogeneous_sd,
-                                                factor_term_design = NULL){
+                                                factor_term_design = NULL,
+                                                apply_multipliers = TRUE){
 
   terms_indexes <- .bt_random_effect_term_indexes(model_matrix, has_intercept)
   allocation_info <- sd_binding$allocations[[1L]]
@@ -1117,7 +1144,8 @@
       random_structure = random_structure,
       has_intercept = has_intercept,
       homogeneous_sd = homogeneous_sd,
-      factor_term_design = factor_term_design
+      factor_term_design = factor_term_design,
+      apply_multipliers = apply_multipliers
     ))
   }
 
@@ -1162,6 +1190,11 @@
   sd_suffix <- paste0(parameter_suffix, "_", sd_term)
   n_columns <- ncol(model_matrix)
   sd_parameter_names <- rep(sd_parameter, n_columns)
+  # the multiplier of the allocation's total SD multiplies every SD derived
+  # from it
+  sd_multiply_by <- if(isTRUE(apply_multipliers)){
+    rep(list(.bt_random_sd_binding_source_multiply_by(sd_binding)), n_columns)
+  }
 
   if(!identical(unname(sd_leaves$leaf_names_by_column), unname(sd_parameter_names))){
     stop("Random-effect SD leaf metadata are inconsistent with generated SD parameters.", call. = FALSE)
@@ -1174,6 +1207,7 @@
     return(list(
       terms_indexes = terms_indexes,
       sd_parameter_names = rep(NA_character_, n_columns),
+      sd_multiply_by = if(isTRUE(apply_multipliers)) vector("list", n_columns),
       sd_leaves = sd_leaves,
       random_scale_terms = character(),
       add_parameters = character(),
@@ -1193,7 +1227,8 @@
   ))
   syntax <- c(
     syntax,
-    .bt_random_effect_sd_assignment_syntax(parameter, sd_parameter_names)
+    .bt_random_effect_sd_assignment_syntax(parameter, sd_parameter_names,
+                                           sd_multiply_by = sd_multiply_by)
   )
 
   random_scale_terms <- stats::setNames(sd_term, sd_suffix)
@@ -1204,6 +1239,7 @@
   list(
     terms_indexes = terms_indexes,
     sd_parameter_names = sd_parameter_names,
+    sd_multiply_by = sd_multiply_by,
     sd_leaves = sd_leaves,
     random_scale_terms = random_scale_terms,
     add_parameters = sd_parameter,
@@ -1574,16 +1610,67 @@
   paste0(model_term, "[", parameter_levels, "]")
 }
 
+# The effective SD of each design column, '<stem>_xRE_STDx[j] = [m *] sd': the
+# SD parameter times the 'multiply_by' multiplier of its prior
+# ('sd_multiply_by', one entry per column: NULL, a number, or a parameter
+# name; .bt_random_effect_sd_multiply_by_expression()).
 .bt_random_effect_sd_assignment_syntax <- function(parameter, sd_parameter_names,
-                                                  column_index = seq_along(sd_parameter_names)){
+                                                  column_index = seq_along(sd_parameter_names),
+                                                  sd_multiply_by = NULL){
 
+  multipliers <- if(is.null(sd_multiply_by)){
+    rep("", length(sd_parameter_names))
+  }else{
+    vapply(sd_multiply_by, function(multiply_by){
+      if(is.null(multiply_by)) "" else paste0(.bt_random_effect_sd_multiply_by_expression(multiply_by), " * ")
+    }, character(1))
+  }
   paste0(
     parameter,
     "_xRE_STDx[",
     column_index,
     "] = ",
+    multipliers,
     sd_parameter_names
   )
+}
+
+# The JAGS expression of a random-effect SD multiplier: a number written to
+# full precision, or the parameter name as a fixed term's multiplier is
+# written (.bt_dnode_linear_predictor_term_syntax()).
+.bt_random_effect_sd_multiply_by_expression <- function(multiply_by){
+
+  if(is.numeric(multiply_by)){
+    return(format(multiply_by, digits = 17, scientific = FALSE, trim = TRUE))
+  }
+
+  multiply_by
+}
+
+# The 'multiply_by' multiplier of the SD of each of 'n_columns' design
+# columns that share the SD prior 'prior' (NULL entries without one), or NULL
+# when the compilation applies no multipliers ('apply' FALSE: a design saved
+# without them is rebuilt).
+.bt_random_effect_sd_column_multiply_by <- function(prior, n_columns, apply = TRUE,
+                                                    label = "random-effect SD"){
+
+  if(!isTRUE(apply)){
+    return(NULL)
+  }
+  rep(list(.bt_random_sd_prior_multiply_by(prior, label = label)), n_columns)
+}
+
+# The multiplier of the SDs a variance allocation binds to a block: that of
+# its root's total SD prior (a 'random_sd_source()' has no prior and no
+# multiplier).
+.bt_random_sd_binding_source_multiply_by <- function(sd_binding){
+
+  source <- sd_binding$source
+  if(!is.list(source) || !identical(source$kind, "prior") || is.null(source$prior)){
+    return(NULL)
+  }
+
+  .bt_random_sd_prior_multiply_by(source$prior, label = "variance allocation total SD")
 }
 
 .bt_random_effect_allocated_sd_leaves_spec <- function(parameter,
@@ -1597,7 +1684,8 @@
                                                        random_structure,
                                                        has_intercept,
                                                        homogeneous_sd,
-                                                       factor_term_design = NULL){
+                                                       factor_term_design = NULL,
+                                                       apply_multipliers = TRUE){
 
   allocation_info <- sd_binding$allocations[[1L]]
   leaves <- .bt_random_effect_resolved_sd_leaves(
@@ -1665,6 +1753,7 @@
     return(list(
       terms_indexes = leaves$terms_indexes,
       sd_parameter_names = rep(NA_character_, ncol(model_matrix)),
+      sd_multiply_by = if(isTRUE(apply_multipliers)) vector("list", ncol(model_matrix)),
       sd_leaves = leaves,
       random_scale_terms = character(),
       add_parameters = character(),
@@ -1672,6 +1761,11 @@
       prior_list = prior_list,
       sd_binding = sd_binding
     ))
+  }
+
+  # the multiplier of the allocation's total SD multiplies every SD component
+  sd_multiply_by <- if(isTRUE(apply_multipliers)){
+    rep(list(.bt_random_sd_binding_source_multiply_by(sd_binding)), ncol(model_matrix))
   }
 
   # Every SD component is a registered allocation SD node.
@@ -1689,7 +1783,8 @@
   }
   syntax <- c(
     syntax,
-    .bt_random_effect_sd_assignment_syntax(parameter, leaves$leaf_names_by_column)
+    .bt_random_effect_sd_assignment_syntax(parameter, leaves$leaf_names_by_column,
+                                           sd_multiply_by = sd_multiply_by)
   )
 
   random_scale_terms <- stats::setNames(
@@ -1700,6 +1795,7 @@
   list(
     terms_indexes = leaves$terms_indexes,
     sd_parameter_names = leaves$leaf_names_by_column,
+    sd_multiply_by = sd_multiply_by,
     sd_leaves = leaves,
     random_scale_terms = random_scale_terms,
     add_parameters = leaves$leaf_names,

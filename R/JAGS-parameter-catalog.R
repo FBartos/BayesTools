@@ -945,6 +945,11 @@ parameter_prior_density.BayesTools_fit <- function(
                                                  tail_prob,
                                                  conditional = FALSE){
 
+  # the random-effect quantities have the laws of their declared priors: the
+  # 'multiply_by' multiplier of an SD prior scales only the random effects
+  attr(object, "prior_list") <- .bt_random_effect_prior_list_declared(
+    attr(object, "prior_list", exact = TRUE)
+  )
   # a prior with expression() parameters has no R-side law (JAGS-only support):
   # NULL, the documented result of a quantity without a prior density
   tryCatch(
@@ -1432,7 +1437,7 @@ parameter_prior_density.BayesTools_fit <- function(
 .bt_component_share_root_prior <- function(allocation, prior_list){
 
   source <- allocation$source
-  if(identical(source$kind, "prior")) return(source$prior)
+  if(identical(source$kind, "prior")) return(.bt_random_effect_prior_declared(source$prior))
   if(identical(source$shape, "scalar")) prior_list[[source$name]]
 }
 
@@ -1633,7 +1638,7 @@ parameter_prior_density.BayesTools_fit <- function(
     conditional = FALSE, atoms_only = FALSE){
 
   positive_scale <- .bt_parameter_prior_density_positive_probability(
-    allocation$source$prior
+    .bt_random_effect_prior_declared(allocation$source$prior)
   )
   if(!is.finite(positive_scale) || positive_scale <= 0){
     return(NULL)
@@ -1886,7 +1891,7 @@ parameter_prior_density.BayesTools_fit <- function(
   allocation <- binding$allocations[[1L]]
   target <- .bt_random_effect_allocation_target_metadata(allocation)
   source <- allocation$source
-  source_prior <- source$prior
+  source_prior <- .bt_random_effect_prior_declared(source$prior)
   if(is.null(source_prior) || !is.prior(source_prior) ||
      .prior_linear_prior_dimension(source_prior) != 1L){
     return(NULL)
@@ -2509,6 +2514,9 @@ parameter_prior_density.BayesTools_fit <- function(
   }
   allocation <- .bt_parameter_catalog_find_allocation(object, key, random_term)
   source <- allocation$source
+  if(is.list(source)){
+    source$prior <- .bt_random_effect_prior_declared(source$prior)
+  }
   if(!is.list(source) || !identical(source$shape, "scalar") ||
      !is.prior(source$prior) ||
      .prior_linear_prior_dimension(source$prior) != 1L){

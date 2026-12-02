@@ -347,6 +347,10 @@
 # - random_factor_codes: the codes of each stored random-coefficient block
 #   (named by block; .bt_formula_design_random_codes()), with which its design
 #   is rebuilt, also for a block saved without codes.
+# - random_sd_multipliers: whether the stored random-effect blocks apply the
+#   'multiply_by' multipliers of their SD priors
+#   (.bt_formula_design_random_sd_multipliers()); a design saved without them
+#   (BayesTools 0.5.0, which ignored them) is rebuilt without them.
 .bt_formula_rebuild_state <- function(formula, design, context){
 
   fitted_coding <- .bt_formula_design_coding(design)
@@ -376,8 +380,32 @@
     parameter                = design$parameter,
     logical_contrasts        = design$contrasts,
     random_logical_contrasts = random_logical_contrasts,
-    random_factor_codes      = .bt_formula_design_random_codes(design)
+    random_factor_codes      = .bt_formula_design_random_codes(design),
+    random_sd_multipliers    = .bt_formula_design_random_sd_multipliers(design)
   )
+}
+
+# Whether the random-effect blocks of a stored formula design apply the
+# 'multiply_by' multipliers of their SD priors: every block compiled by this
+# version records its per-column multipliers ('sd_multiply_by', also when it
+# has none); a block saved without the record (BayesTools 0.5.0, and the fits
+# #131 rebuilt) ignored them. A design without random-effect blocks has no
+# such fit to reproduce.
+.bt_formula_design_random_sd_multipliers <- function(design){
+
+  random_effects <- .bt_formula_design_random_effects(design)
+  all(vapply(random_effects, function(random_term){
+    "sd_multiply_by" %in% names(random_term)
+  }, logical(1)))
+}
+
+# Whether a formula compiled with the rebuild state 'rebuild' (NULL for a new
+# compilation) applies, and therefore checks, the multipliers of its
+# random-effect SD priors (a state without the record rebuilds a design saved
+# without them).
+.bt_formula_rebuild_applies_random_multipliers <- function(rebuild){
+
+  is.null(rebuild) || isTRUE(rebuild$random_sd_multipliers)
 }
 
 # Routes that replace a stored design with one rebuilt from supplied inputs
@@ -389,7 +417,8 @@
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
 # and every random-effect block (matched by name) keeps its columns, in order,
-# and their coding. Otherwise they refuse with BayesTools_refit_required.
+# their coding, and the multipliers of their SDs. Otherwise they refuse with
+# BayesTools_refit_required.
 # Only the designs are compared: the standardization of the predictors and the
 # levels of the grouping factors come from the supplied inputs, which must be
 # those the draws were fitted with.
@@ -422,6 +451,7 @@
   same_block <- function(x, y){
     identical(x$block_name, y$block_name) &&
       identical(x$raw_column_names, y$raw_column_names) &&
+      identical(x$sd_multiply_by, y$sd_multiply_by) &&
       identical(by_name(x$contrasts), by_name(y$contrasts)) &&
       identical(by_name(x$contrast_matrices), by_name(y$contrast_matrices))
   }

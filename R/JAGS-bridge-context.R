@@ -1932,22 +1932,32 @@
     return(out)
   }
 
+  # the SD parameters (the nodes) and the effective SDs of the columns (times
+  # the multipliers of their priors), which scale the random effects
   sd_values <- if(is.null(sd_evaluator)) {
     .bt_JAGS_marglik_random_effect_sd_values(
       samples = samples,
       random_term = random_term,
-      prior_list = prior_list
+      prior_list = prior_list,
+      effective = FALSE
     )
   } else {
     sd_evaluator$values(samples, parameters = parameters)
   }
-  names(sd_values) <- column_names
+  column_sd <- .bt_random_effect_apply_sd_multipliers(
+    sd_draws = matrix(sd_values, nrow = 1L),
+    random_term = random_term,
+    posterior = posterior,
+    prior_list = prior_list,
+    parameters = parameters
+  )[1L, ]
+  names(column_sd) <- column_names
   out$scale$type <- "column"
-  out$scale$column_sd <- sd_values
+  out$scale$column_sd <- column_sd
   if(isTRUE(compact_correlation)){
     out$covariance <- NULL
   }else{
-    out$covariance <- correlation * tcrossprod(sd_values)
+    out$covariance <- correlation * tcrossprod(column_sd)
   }
   sd_nodes <- .bt_JAGS_bridge_context_random_sd_nodes(
     random_term = random_term,
@@ -1998,7 +2008,8 @@
       .bt_JAGS_marglik_random_effect_sd_values(
         samples = samples,
         random_term = random_term,
-        prior_list = prior_list
+        prior_list = prior_list,
+        effective = FALSE
       )
     } else {
       sd_evaluator$values(samples, parameters = parameters)

@@ -385,6 +385,9 @@
 
   list(
     sd_parameter_names = random_term$sd_parameter_names,
+    # the multipliers the block applies to its SDs (none recorded by a design
+    # saved without them, and by its rebuild)
+    sd_multiply_by = random_term$sd_multiply_by,
     sd_binding = .bt_JAGS_bridge_sd_binding_metadata(
       random_term$sd_binding,
       n_columns = random_term$n_columns

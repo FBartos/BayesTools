@@ -290,19 +290,48 @@ and always require \code{sd}.
 Non-point multivariate (vector) SD priors are unsupported; use
 nonnegative scalar SD priors. Deterministic nonnegative point vectors and
 supported independent factor priors retain their usual behavior.
-The random-effect priors cannot be scaled: a \code{"multiply_by"} attribute on
-a prior of \code{prior_random()} that the formula uses (an SD or correlation
-prior of one of its blocks, an allocation prior, or a component or
-inclusion prior of a mixture, spike-and-slab, or ordered prior) stops the
-formula with an error of class \code{BayesTools_random_effects_multiply_by}
-(also \code{BayesTools_random_effects_error} and \code{simpleError}). Priors the
-formula does not use are not checked. BayesTools 0.5.0 ignored such an
-attribute where it did not refuse it (for example, on a random intercept);
-its fits replay from their inputs with or without the attribute in bridge
-sampling and in \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}} of draws that carry the fitted design
-(such as draws returned by \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}}). Raw draws without a
-design, such as \code{fit$mcmc}, are compiled as a new formula and refuse the
-attribute.
+
+An SD prior can be stated in units of another quantity with a
+\code{"multiply_by"} attribute \code{m}, as the prior of a fixed-effect term (see
+\code{\link[=JAGS_formula]{JAGS_formula()}}): a positive number or the name of a parameter of the
+model, such as \code{"sigma"} for SDs in residual-SD units. The random effects
+then have the SD \code{m * sd}, where \code{sd} is the SD parameter with the declared
+prior: the SD parameter is sampled, monitored, summarized, and labelled on
+its declared scale, and the multiplier scales the block's contribution to
+the linear predictor (its latent effects, coefficients, covariances, and
+predictions). The attribute applies to the shared \code{sd} of \code{prior_random()}
+and \code{random_block()}, the per-term SDs of \code{random_block(terms = )} (random
+intercepts, slopes, factor terms, and the one SD of an exchangeable unit),
+the SDs of every covariance structure, a spike-and-slab or mixture SD prior
+(set on the prior itself; on a component it is an error, as for fixed
+terms), an ordered SD prior (every SD it produces), and the total \code{sd} of a
+variance allocation: every SD derived from the total is multiplied by \code{m},
+so the variances derived from its variance \code{sd^2} are multiplied by
+\code{m^2}, while the reported \code{sd_total}, \code{var_total}, component SDs, and
+variance proportions keep their declared scale. The SDs of one block can
+have different multipliers; correlations are unaffected. A \code{"multiply_by"}
+attribute on a correlation prior, the weights or inclusion priors of an
+allocation, the inclusion prior of a spike-and-slab prior, or a component
+of a mixture, spike-and-slab, or ordered prior stops the formula with an
+error of class \code{BayesTools_random_effects_multiply_by} (also
+\code{BayesTools_random_effects_error} and \code{simpleError}), as does a multiplier
+that is not a positive number or a parameter name. Priors the formula does
+not use are not checked. A parameter multiplier should be positive; a name
+that is not a node of the model fails when the model is compiled, as for
+fixed terms. Quantities that are not defined on the declared scale with
+multipliers refuse with a classed condition: original-scale SDs of a block
+whose rescaled coefficients combine columns with different multipliers
+(reason \code{"random_sd_multiplier"}), and the plans of
+\code{\link[=random_effects_marginal_update_plan]{random_effects_marginal_update_plan()}}.
+
+BayesTools 0.5.0 ignored the attribute where it did not refuse it (for
+example, on a random intercept). Its fits record no applied multipliers
+and keep replaying without them from their inputs, with or without the
+attribute, in bridge sampling and in \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}} of draws that
+carry the fitted design (such as draws returned by \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}});
+a fit that applies its multipliers replays only with them. Raw draws
+without a design, such as \code{fit$mcmc}, are compiled as a new formula and
+apply the attribute.
 
 For ordinary estimation, use continuous positive SD priors. Use point or
 mixture priors at zero only when a random-effect component is intentionally
