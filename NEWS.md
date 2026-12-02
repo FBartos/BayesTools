@@ -15,6 +15,7 @@
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
 - A `multiply_by` attribute on a random-effect prior that the formula uses is refused instead of ignored (random intercepts, shared SDs, correlations, allocations, mixture components); saved fits replay as fitted
+- Prior densities and probabilities of `prior_ordered()` levels whose allocation concentrations give Beta shares with shapes that sum to 2 only up to rounding (e.g., `c(0.4, 1.6)`)
 - Prior densities, inclusion states, and atoms of random-effect SDs, variances, totals, and variance shares allocated from an external scalar SD source with a nonnegative prior
 - Prior densities of random-effect SDs, variances, and allocation totals do not apply a `multiply_by` attribute that the model ignored (saved fits, external SD sources)
 
