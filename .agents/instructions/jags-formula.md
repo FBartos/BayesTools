@@ -1047,8 +1047,21 @@ detected); a block direction between the absorbed and kept cuts is
 unresolved and makes its multi-block configurations undetermined. Its gates
 under the slab read conditional probabilities from formula `$data` vectors
 `<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
-`JAGS_fit()` registers these names in its fit-wide node clash check. Under
-the spike the gates keep the undiluted expression. Stage 1 refuses another
+`JAGS_fit()` registers these names in its fit-wide node clash check and,
+before compiling, refuses (`BayesTools_R2_invalid`) a constant named like
+another formula's output or data, the model `data`, the root of a
+`prior_list` name (`<name>[1]` is an element of the node `<name>`), or an
+identifier of the user's model syntax. Under the spike the gates keep the
+undiluted expression. Chains start in the maximal supported configurations of the
+table (`starts`: no other supported row contains their open gates; most
+open gates first, then row code), chain c in row `((c - 1) mod M) + 1`, with
+the budget open; a design whose full configuration is supported has that
+row only and draws nothing extra for its starting values. A restart of
+`JAGS_fit()` after a failed attempt starts every chain in the first row
+(the likelihood can give another maximal row zero density) and draws its
+other starting values as the spread starts would.
+Without an observed descendant (prior only) JAGS forward-samples these
+monitored gates exactly. Stage 1 refuses another
 inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
 terms, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and

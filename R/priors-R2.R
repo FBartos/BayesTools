@@ -246,10 +246,12 @@
 #' law given the gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
 #' enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
 #' terms), and every prior law, prior draw and inclusion probability of the
-#' budget uses this table. Dilution is currently available only for a
-#' budget that is the only inclusion owner of its formula (no other gated or
-#' spiked budget, no term prior with a point mass at zero) and in fits
-#' without random effects.
+#' budget uses this table. The chains of a diluted budget with aliased gated
+#' terms start in different maximal nonsingular configurations, so that
+#' convergence diagnostics show whether the chains move between them.
+#' Dilution is currently available only for a budget that is the only
+#' inclusion owner of its formula (no other gated or spiked budget, no term
+#' prior with a point mass at zero) and in formulas without random effects.
 #'
 #' Dilution acts between terms, not within one. The columns of one term (the
 #' contrasts of a factor, the columns of an interaction) do not penalize one
@@ -296,6 +298,9 @@
 #' configuration includes (aliased with the ungated terms of a spiked budget),
 #' and a name of the generated conditional-probability constants
 #' (\code{<parameter>_<budget>_gate_slab<t>}) that the formula already uses
+#' (or, in \code{JAGS_fit()}, the output or data of another formula, the
+#' model \code{data}, the node of an indexed \code{prior_list} entry such as
+#' \code{<name>[1]}, or a node that the model syntax defines or reads)
 #' stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
 #' formula, more than 12 gated terms, a slab inclusion or exclusion
 #' probability of a gated term below the resolution of double-precision
@@ -308,10 +313,11 @@
 #' loading on nearly collinear terms present in every model, or an exponent
 #' that amplifies working-precision error) with
 #' \code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
-#' \code{BayesTools_R2_condition}. A constant name that another formula or
-#' the model's \code{prior_list} uses stops \code{JAGS_fit()} with its error
-#' for clashing node names. Linear combinations of several parameters of
-#' one budget stop with \code{BayesTools_formula_measure_unavailable}.
+#' \code{BayesTools_R2_condition}. A constant name that a coefficient of
+#' another formula or the model's \code{prior_list} uses stops
+#' \code{JAGS_fit()} with its error for clashing node names. Linear
+#' combinations of several parameters of one budget stop with
+#' \code{BayesTools_formula_measure_unavailable}.
 #'
 #' @return \code{prior_R2} returns an object of class
 #' \code{"BayesTools_R2_budget"}.
