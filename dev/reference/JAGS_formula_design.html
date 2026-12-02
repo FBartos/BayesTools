@@ -4,11 +4,12 @@ JAGS_fit(). The design contains the processed formula, fitted model frame,
 exact model matrix used for JAGS data construction, replayable expression
 syntax and dependencies, JAGS-safe coefficient names, contrast and factor-
 level metadata, rank diagnostics, prior metadata, and formula-scale
-information. Its coding element is the coding mode of the
-fixed-effect terms (&quot;declared&quot; or &quot;R&quot;; see JAGS_formula()) and
-factor_codes the code of each variable in each term (1 for the
-factor's contrast, 2 for level indicators); designs saved by BayesTools
-0.5.0 or earlier lack both."><meta name="robots" content="noindex"><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/MathJax.js" integrity="sha256-nvJJv9wWKEm88qvoQl9ekL2J+k/RWIsaSScxxlsrv8k=" crossorigin="anonymous"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/config/TeX-AMS-MML_HTMLorMML.js" integrity="sha256-84DKXVJXs0/F8OTMzX4UR909+jtl4G7SPypPavF+GfA=" crossorigin="anonymous"></script><!--[if lt IE 9]>
+information. Its coding element is the coding mode of the formula
+(&quot;declared&quot; or &quot;R&quot;; see JAGS_formula()) and
+factor_codes the code of each variable in each fixed-effect term (1
+for the factor's contrast, 2 for level indicators); each random-coefficient
+block in random_effects stores the codes of its terms as its own
+factor_codes. Designs saved by BayesTools 0.5.0 or earlier lack them."><meta name="robots" content="noindex"><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/MathJax.js" integrity="sha256-nvJJv9wWKEm88qvoQl9ekL2J+k/RWIsaSScxxlsrv8k=" crossorigin="anonymous"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/config/TeX-AMS-MML_HTMLorMML.js" integrity="sha256-84DKXVJXs0/F8OTMzX4UR909+jtl4G7SPypPavF+GfA=" crossorigin="anonymous"></script><!--[if lt IE 9]>
 <script src="https://oss.maxcdn.com/html5shiv/3.7.3/html5shiv.min.js"></script>
 <script src="https://oss.maxcdn.com/respond/1.4.2/respond.min.js"></script>
 <![endif]--></head><body data-spy="scroll" data-target="#toc">
@@ -79,11 +80,12 @@ factor's contrast, 2 for level indicators); designs saved by BayesTools
 exact model matrix used for JAGS data construction, replayable expression
 syntax and dependencies, JAGS-safe coefficient names, contrast and factor-
 level metadata, rank diagnostics, prior metadata, and formula-scale
-information. Its <code>coding</code> element is the coding mode of the
-fixed-effect terms (<code>"declared"</code> or <code>"R"</code>; see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>) and
-<code>factor_codes</code> the code of each variable in each term (1 for the
-factor's contrast, 2 for level indicators); designs saved by BayesTools
-0.5.0 or earlier lack both.</p>
+information. Its <code>coding</code> element is the coding mode of the formula
+(<code>"declared"</code> or <code>"R"</code>; see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>) and
+<code>factor_codes</code> the code of each variable in each fixed-effect term (1
+for the factor's contrast, 2 for level indicators); each random-coefficient
+block in <code>random_effects</code> stores the codes of its terms as its own
+<code>factor_codes</code>. Designs saved by BayesTools 0.5.0 or earlier lack them.</p>
     </div>
 
     <div id="ref-usage">

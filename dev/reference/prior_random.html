@@ -207,8 +207,12 @@ mapping factor predictors in that block to contrast families. Accepted
 values are <code>"treatment"</code> (also spelled <code>"dummy"</code>), <code>"independent"</code>,
 <code>"orthonormal"</code>, <code>"meandif"</code>, <code>"cumulative"</code>, and <code>"cumulative_levels"</code>
 (with or without the <code>contr.</code> prefix). Random-block contrasts are resolved independently of
-the fixed-effect design. Correlation structures with a structure-defined
-level basis do not accept this argument.</p></dd>
+the fixed-effect design. The block codes the factor by this contrast in
+all its terms; with the formula's default declared coding, an
+<code>"independent"</code> contrast is how a block gets one random coefficient per
+level, also in a term whose lower-order term or block intercept is
+omitted (see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>). Correlation structures with a
+structure-defined level basis do not accept this argument.</p></dd>
 
 
 <dt id="arg-sd-source">sd_source<a class="anchor" aria-label="anchor" href="#arg-sd-source"></a></dt>
@@ -443,8 +447,10 @@ has one SD per index level.</p></li>
 using <code>cor ^ abs(t_i - t_j)</code> with <code>0 &lt;= cor &lt; 1</code>.</p></li>
 <li><p><code>"UN"</code> / <code>"US"</code>: unstructured covariance with SD priors and <code>prior_lkj()</code>.</p></li>
 </ul><p>ID/DIAG/US formulas use random-intercept controls on their left side. Factor
-coding is resolved separately and can be set explicitly with
-<code>random_block(contrasts = ...)</code>. The structured index families reject that
+coding is resolved separately, one contrast per factor in all terms of the
+block, and can be set explicitly with <code>random_block(contrasts = ...)</code>; the
+formula's coding mode decides how terms without their lower-order terms are
+coded (see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>). The structured index families reject that
 contrast override and reject explicit <code>1</code>, <code>0</code>, or <code>-1</code> terms. HCS is not an
 alias for US: HCS has one common pairwise correlation, whereas US estimates
 an unrestricted correlation matrix among coefficient columns.</p>
@@ -460,13 +466,27 @@ columns: the LKJ prior is restricted to an identity unit block (density
 <code>det(R)^(eta - 1)</code>), and the summaries report the correlation with each
 level of the factor, <code>cor(x, f[a])</code>, and the multiple correlation with the
 whole term, <code>cor_total(x, f)</code>, instead of correlations of contrast columns.
-A US/UN block with more than one such term of three or more levels is
+A US/UN block with more than one such unit of two or more columns is
 refused (class <code>BayesTools_random_effects_exchangeable_units_unavailable</code>,
 reason <code>"several_correlated_units"</code>), as is a factor or vector SD prior on a
 unit (reason <code>"unit_sd_prior"</code>); a US/UN block that is one such term is its
 diagonal block, and a two-level factor has one column and is an ordinary
-column of the LKJ prior. Use treatment or independent contrasts for one SD
-per level.</p>
+column of the LKJ prior. When the units come from several terms, place them
+in separate blocks, use structure DIAG, or use treatment or independent
+contrasts. When they come from one term (<code>us(1 + f:h | id)</code> with a
+mean-difference <code>f</code> of three or more levels and a treatment <code>h</code>), use
+structure DIAG or another block contrast: treatment or independent for <code>f</code>,
+or a mean-difference or orthonormal contrast for every factor of the term
+(the error names only the contrasts and codings that leave the block at
+most one such unit: in <code>us(1 + h + f:h | id)</code> with <code>h</code> of three or more
+levels, a mean-difference <code>h</code> also makes <code>h</code> a unit).
+With declared coding, the units of a term without its lower-order term are
+those of its contrast columns: <code>us(1 + f + f:x | id)</code> or <code>us(1 + f:h | id)</code>
+with a mean-difference <code>f</code> of three or more levels, which BayesTools 0.5.0
+accepted by coding <code>f:x</code> or <code>f:h</code> by level cells, is refused; R coding
+(<code>attr(formula, "coding") &lt;- "R"</code>) codes such a block with an intercept as
+BayesTools 0.5.0 did. Use treatment or independent contrasts for one SD per
+level.</p>
 <p>The formula parser owns the actual structure used by a block. Supplying a
 conflicting <code>structure</code> in <code>random_covariance()</code> is rejected when the formula
 is resolved.</p>

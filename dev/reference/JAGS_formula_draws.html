@@ -134,7 +134,8 @@ by <code><a href="random_effects_formula.html">random_effects_formula()</a></cod
 <code>0 +</code> or <code>-1</code>, it is converted to include an intercept with a
 spike(0) prior. The formula can have a <code>"coding"</code> attribute,
 <code>"declared"</code> (the default) or <code>"R"</code>, that sets the coding of its
-fixed-effect terms (see the Details of <code><a href="JAGS_formula.html">JAGS_formula()</a></code>).
+fixed-effect terms and random-coefficient blocks (see the Details of
+<code><a href="JAGS_formula.html">JAGS_formula()</a></code>).
 The formula can also have a <code>"log(intercept)"</code> attribute set to <code>TRUE</code>
 to generate syntax of the form <code>log(intercept) + sum(beta_i * x_i)</code>, which
 is useful for parameters that must be positive (e.g., standard deviation).

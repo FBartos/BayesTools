@@ -128,9 +128,19 @@ reject explicit intercept controls; <code>car()</code> has no intercept, so it r
 an explicit <code>1</code> and accepts the redundant <code>0</code> and <code>- 1</code>.</p></li>
 </ul><p>Random-coefficient factor coding comes from the block's resolved contrast
 metadata. It reuses an already established fixed-factor contrast by default;
-<code>random_block(contrasts = ...)</code> is the explicit per-block override. Removing
-the random intercept does not by itself request one coefficient per factor
-level.</p>
+<code>random_block(contrasts = ...)</code> is the explicit per-block override. A block
+codes a factor by that one contrast in all its terms and takes the coding
+mode of the formula it is written in (<code>attr(formula, "coding")</code>, also on the
+returned object; see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>). With the default declared coding,
+the columns of a term do not depend on the block's other terms: removing
+the random intercept or a lower-order term (<code>us(0 + g | id)</code>,
+<code>us(1 + g + g:x | id)</code>) leaves a structural zero, no random effect in that
+direction, and does not request one coefficient per factor level. An
+independent block contrast (<code>random_block(contrasts = c(g = "independent"))</code>)
+gives one random coefficient per level, as R coding does for a factor whose
+lower-order term or block intercept is missing. The index of a structured
+block is owned by its structure and is coded by one indicator per level in
+both codings.</p>
 <p>The discrete index structures <code>cs()</code>, <code>hcs()</code>, <code>ar1()</code>, and <code>har()</code> accept
 factor, character, numeric/integer, or logical columns. Existing factor
 levels are preserved; otherwise sorted unique values define levels and
