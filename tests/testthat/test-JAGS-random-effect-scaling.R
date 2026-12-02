@@ -5272,11 +5272,11 @@ test_that("plotting densities of three or more shares convolve log-scale cell ma
   # three uniform shares (w^2 e^(-w) / 2) and for S_i ~ Beta(a_i, 1), a = (0.5,
   # 1, 2) (the sum of exponentials with rates a_i: sum_i a_i e^(-a_i w)
   # prod_{j != i} a_j / (a_j - a_i)), and f(y) = int h(w) f_T(y e^(w / 2))
-  # e^(w / 2) dw. The plotting density stays without provenance; its values
-  # meet these references within 1e-3 relative up to the grid's normalization
-  # to its captured (Riemann) mass, itself within 2% (a lattice of width 1/512
-  # on the log scale; the product of density grids was off by up to 2.6 times
-  # the density).
+  # e^(w / 2) dw. The plotting density stays without provenance; its stored
+  # heights (cell masses over their physical widths, not renormalized) meet
+  # these references within 1e-3 relative (a lattice of width 1/512 on the
+  # log scale; the product of density grids was off by up to 2.6 times the
+  # density, and a Riemann renormalization by up to 98% for the variance).
   n_grid <- .prior_linear_density_default_grid()
   tail_prob <- .prior_linear_density_tail_prob()
   share <- function(alpha) .prior_allocation_share(alpha = alpha, beta = 1, scale = 1, weight = 1)
@@ -5308,11 +5308,118 @@ test_that("plotting densities of three or more shares convolve log-scale cell ma
       check <- unique(round(seq(2, length(grid$x) - 1L, length.out = 12)))
       x <- grid$x[check]
       expected <- .7 * if(square) reference(sqrt(x)) / (2 * sqrt(x)) else reference(x)
-      ratio <- grid$y[check] * grid$mass / expected
-      expect_lt(max(abs(ratio / stats::median(ratio) - 1)), 1e-3, label = info)
-      if(!square){
-        # (the variance grid, infinite at 0 here, captures its mass less well)
-        expect_lt(abs(stats::median(ratio) - 1), .02, label = info)
+      expect_lt(max(abs(grid$y[check] * grid$mass / expected - 1)), 1e-3, label = info)
+      expect_identical(grid$mass, .7, info = info)
+    }
+  }
+})
+
+test_that("plotted densities of three-level nested SDs and variances match Monte Carlo", {
+
+  # SD = T sqrt(S_1 S_2 S_3) behind the gate of the root's branch (inclusion
+  # Beta(7, 3): an atom of 0.3 at 0), with S_1, S_2 the Dirichlet margins of
+  # the root's and the middle level's branch and S_3 that of the bottom
+  # level's slope (scales 1 for total-variance allocations), no two of them an
+  # exact reduction. Reference: Rao-Blackwellized Monte Carlo over 5e5 draws,
+  # at each value the estimate with the smaller standard error of
+  # f(y) = E[f_T(y / M) / M], M = sqrt(S_1 S_2 S_3), and
+  # f(y) = E[f_3(y^2 / Q) 2 y / Q], Q = T^2 S_1 S_2 (f_3 the density of S_3);
+  # for a point T = 1 with Beta(0.25, 1) margins the closed form
+  # -log(Y) ~ Gamma(3, 1 / 2). f(sqrt(v)) / (2 sqrt(v)) for the variance, times
+  # 0.7 without and 1 with conditioning on the gate. At 25 plotted values (of
+  # those with a relative standard error below 0.02, at least 5) the public
+  # plotted heights meet it within 4 standard errors plus 3e-3 relative (the
+  # lattice of width 1/512 and the interpolations add about 1e-3; the errors
+  # measured with 1e6 draws were within 1.6 standard errors), and the stored
+  # curve holds the mass of its range within 0.01 (Monte Carlo, standard error
+  # below 1e-3); the continuous mass and the atom are the declared ones. The cases
+  # cover singular ends (Beta(0.5, 0.5) margins, a Beta(0.05, 0.95) margin,
+  # Beta(0.25, 1) margins with a point scale), a heavy tail (a half-Cauchy
+  # scale), and the inputs whose 1e-10 quantile underflows (a Beta(0.01, 1)
+  # margin, a Gamma(0.01, 1) scale), which returned no grid before.
+  data <- alloc_scale_data()
+  data$e <- data$d
+  fit_three <- function(root, middle, bottom, sd){
+    weights <- function(alpha) prior("dirichlet", list(alpha))
+    alloc_scale_fit(
+      ~ 1 + x + diag(1 + x | g) + random(1 | d, name = "d", covariance = "diag") +
+        random(1 | e, name = "e", covariance = "diag"),
+      prior_random(
+        random_variance_allocation("root", terms = c("branch", "e"), sd = sd, weights = weights(root),
+          scale = "total_variance", inclusion = list(branch = prior("beta", list(7, 3)))),
+        random_variance_allocation("middle", terms = c("lower_branch", "d"),
+          parent = allocation_ref("root", "branch"), weights = weights(middle), scale = "total_variance"),
+        random_variance_allocation("bottom", terms = "g", target = "sd_component",
+          parent = allocation_ref("middle", "lower_branch"), weights = weights(bottom), scale = "total_variance")
+      ), data = data, n = 400L
+    )$fit
+  }
+  gamma <- list(prior = prior("gamma", list(2, 2)), d = function(t) stats::dgamma(t, 2, 2))
+  cases <- list(
+    uniform    = list(shares = list(c(1, 1), c(1, 1), c(1, 1)), scale = gamma),
+    arcsine    = list(shares = list(c(.5, .5), c(.5, .5), c(.5, .5)), scale = gamma),
+    small      = list(shares = list(c(.05, .95), c(.5, 1.5), c(3, 2)),
+                      scale = list(prior = prior("normal", list(0, 1), list(0, Inf)), d = function(t) 2 * stats::dnorm(t))),
+    point      = list(shares = list(c(.25, 1), c(.25, 1), c(.25, 1)), scale = list(prior = prior("point", list(1)))),
+    halfcauchy = list(shares = list(c(.2, .8), c(1.5, 1), c(3, 2)),
+                      scale = list(prior = prior("cauchy", list(0, 1), list(0, Inf)), d = function(t) 2 * stats::dcauchy(t))),
+    tiny_share = list(shares = list(c(.01, 1), c(.5, 1), c(1, 1)), scale = gamma),
+    tiny_scale = list(shares = list(c(.5, 1), c(1, 1), c(3, 1)),
+                      scale = list(prior = prior("gamma", list(.01, 1)), d = function(t) stats::dgamma(t, .01, 1)))
+  )
+  set.seed(20261202)
+  n <- 5e5
+  for(name in names(cases)){
+    case <- cases[[name]]
+    shares <- case$shares
+    fit <- fit_three(shares[[1L]], shares[[2L]], rev(shares[[3L]]), case$scale$prior)
+    S <- lapply(shares, function(share) stats::rbeta(n, share[1L], share[2L]))
+    T <- if(is.null(case$scale$d)) rep(1, n) else rng(case$scale$prior, n)
+    M <- sqrt(S[[1L]] * S[[2L]] * S[[3L]])
+    Q <- T^2 * S[[1L]] * S[[2L]]
+    sd_reference <- function(y){
+      if(is.null(case$scale$d)){
+        return(cbind(stats::dgamma(-log(y), 3, .5) / y, 0))
+      }
+      t(vapply(y, function(value){
+        estimates <- list(case$scale$d(value / M) / M,
+                          stats::dbeta(value^2 / Q, shares[[3L]][1L], shares[[3L]][2L]) * 2 * value / Q)
+        estimates <- t(vapply(estimates, function(values) c(mean(values), stats::sd(values) / sqrt(n)), numeric(2)))
+        estimates[which.min(estimates[, 2L] / estimates[, 1L]), ]
+      }, numeric(2)))
+    }
+    for(square in c(FALSE, TRUE)){
+      quantity <- if(square) "(mu) g: var(x)" else "(mu) g: sd(x)"
+      selection <- alloc_scale_selection(fit, quantity, FALSE)
+      for(conditional in c(FALSE, TRUE)){
+        info <- paste(name, quantity, if(conditional) "conditional")
+        density <- if(conditional){
+          posterior_metadata(parameter_mixed_posterior(fit, selection, conditional = TRUE, transform_scaled = FALSE),
+                             "prior_density")
+        }else{
+          parameter_prior_density(fit, selection)
+        }
+        weight <- if(conditional) 1 else .7
+        expect_match(attr(density, "provenance_unavailable"), "three or more", fixed = TRUE, info = info)
+        expect_equal(density$density$mass, weight, tolerance = 1e-14, info = info)
+        expect_equal(sum(density$points$p), 1 - weight, tolerance = 1e-14, info = info)
+        plotted <- .prior_linear_density_to_plot_data(density, n_points = 100)$density
+        positive <- which(plotted$x > 0)
+        index <- positive[unique(round(seq(1, length(positive), length.out = 25)))]
+        x <- plotted$x[index]
+        y <- if(square) sqrt(x) else x
+        reference <- sd_reference(y) / if(square) 2 * y else 1
+        relative_error <- reference[, 2L] / reference[, 1L]
+        resolved <- relative_error < .02
+        expect_gte(sum(resolved), 5, label = info)
+        error <- abs(plotted$y[index] / (weight * reference[, 1L]) - 1)
+        expect_lte(max((error - 4 * relative_error)[resolved]), 3e-3, label = info)
+        # the mass of the stored curve's range: x f(x) by the trapezoid on log(x)
+        grid <- density$density
+        heights <- grid$x * grid$y * grid$mass
+        captured <- sum(diff(log(grid$x)) * (utils::head(heights, -1L) + utils::tail(heights, -1L)) / 2)
+        draws <- if(square) (T * M)^2 else T * M
+        expect_lt(abs(captured - weight * mean(draws > min(grid$x) & draws < max(grid$x))), 1e-2, label = info)
       }
     }
   }

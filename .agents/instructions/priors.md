@@ -992,8 +992,9 @@ probabilities. On the original predictor scale, an SD that is a pure
 rescaling c of its fitted SD is c T M, with c folded into M (the point 1
 becomes c, a share sqrt(k W) becomes sqrt(c^2 k W), a product of two shares
 sqrt(k_1 k_2 W_1 W_2) becomes sqrt(c^2 k_1 k_2 W_1 W_2)); the plotting grid
-of a chain of three or more shares (below) is built on the fitted scale and
-mapped once by c (x -> c x, density / c, atoms c x; c^2 for a variance). The
+of a chain of three or more shares (below) is built from the fitted-scale
+lattice with c as the offset log(c) of its logarithm (atoms c x; c^2 for a
+variance). The
 shares of every term are first reduced exactly (Beta(a, b) x Beta(a + b, c)
 is Beta(a, b + c), `.prior_beta_product_reduce()`). The total of a
 nested allocation is T times the multiplier
@@ -1014,10 +1015,17 @@ integrated over w = (-u)^min(b_1 + b_2, 1)), and a variance applies the square
 probabilities and plotted densities are exact and share one route. SD
 components and totals of nested allocations with a term of three or more
 independent shares after the reductions keep a plotting density without
-provenance (the masses of log T and of each log(k_i S_i) / 2 in the cells of
-one logarithmic lattice of width 1/512, differences of their distribution
-functions, convolved and mapped back by the Jacobian, the atoms kept apart):
-its ordinates are `unknown` with the reason recorded
+provenance (`.bt_parameter_prior_density_share_product_grid()`): the masses
+of log T and of each log(k_i S_i) / 2 in the cells of one logarithmic lattice
+of width 1/512 (differences of their distribution functions, the ranges
+floored at `.Machine$double.xmin` and the tails beyond them in the end cells)
+are convolved by the padded FFT, and X = exp(a + b Z) (b = 1 for the SD, 2 for
+the variance, built from the lattice directly) has at a cell centre the cell
+mass over the cell's physical width, interpolated in z onto equally spaced
+display values from 1e-3 spacings above 0 (plus 64 log-spaced values below the
+second where the lower quantile lies far below it); the heights are not
+renormalized, and the continuous mass and the atoms come from the declared
+weights. Its ordinates are `unknown` with the reason recorded
 (`provenance_unavailable`), refused for heights and point hypotheses; their
 atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
 the product of per-level multiplier laws (the levels have their own weights
