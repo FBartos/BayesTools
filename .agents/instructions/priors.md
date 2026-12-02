@@ -1004,9 +1004,12 @@ total: the parent gates on and the own empty set dropped), so RoBMA's
 `study / esid` total, T times a gate, is exact. T's mixture and
 spike-and-slab components are expanded; each leaf is an atom, the scaled
 scale prior, the square-root share scale product above, or the scale
-product over the law of the logarithm of two shares (a point leaf t: the
-identity-map scale product of the two Beta priors mapped by
-exp(log t + log(k) / 2) P^(1/2)), and a variance applies the square
+product over the law of the logarithm of two shares (a positive point leaf
+t: the `beta_product_power` leaf Y = exp(a + b U) with a = log t + log(k) / 2,
+b = 1 / 2, doubled for the variance, whose density h((log y - a) / b) / (b y)
+is the kernel of U at the mapped value, with the limits at 0 and e^a from
+the endpoint coefficients of the law and region probabilities from h
+integrated over w = (-u)^min(b_1 + b_2, 1)), and a variance applies the square
 (`exp_lin`) to every continuous leaf and to the atoms, so ordinates, region
 probabilities and plotted densities are exact and share one route. SD
 components and totals of nested allocations with a term of three or more

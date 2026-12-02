@@ -424,7 +424,236 @@
   sum(lbeta(law$alpha - s, law$beta) - lbeta(law$alpha, law$beta))
 }
 
+# log of an upper bound of P(U < u), U = log P (vectorized over u): the
+# Chernoff bound P(P < e^u) <= E[P^(-s)] e^(s u) for every s in (0, a_min),
+# at the s that stats::optimize() finds (any s gives a valid bound), and at
+# most 1.
+.prior_beta_product_log_lower_tail_bound <- function(law, u){
+
+  a_min <- min(law$alpha)
+  vapply(u, function(value){
+    if(is.na(value) || value >= 0){
+      return(0)
+    }
+    if(value == -Inf){
+      return(-Inf)
+    }
+    bound <- stats::optimize(function(s){
+      .prior_beta_product_log_inverse_moment(law, s) + s * value
+    }, c(0, a_min))$objective
+    min(0, bound)
+  }, numeric(1))
+}
+
 .prior_beta_product_provenance <- function(law){
 
   list(kind = "beta_product", alpha = law$alpha, beta = law$beta, coordinate = "log")
+}
+
+# ---- a positive point scale times the product --------------------------------
+
+# Y = exp(a + b U), b > 0, of U = log P: a positive point scale t times
+# sqrt(k P) (a = log(t) + log(k) / 2, b = 1 / 2; the logarithms are added, as
+# for one share) and its square (a and b doubled), the 'beta_product_power'
+# leaf of an allocation product (R/prior-density-allocation.R). Its density on
+# (0, e^a) is
+#   f_Y(y) = h((log(y) - a) / b) / (b y),
+# the kernel itself at the mapped value (no quadrature over a second
+# variable; its accepted error is .prior_beta_product_kernel_error()). At 0,
+# h(u) ~ C e^(a_min u) (-u)^(m - 1) (.prior_beta_product_zero()) gives
+# f_Y(y) ~ C / b e^(-a a_min / b) y^(a_min / b - 1) ((a - log(y)) / b)^(m - 1):
+# zero for a_min > b, infinite for a_min < b or a tie of the shares at
+# a_min = b, and C e^(-a) / b otherwise. At e^a, h(u) ~ D (-u)^(b_1 + b_2 - 1)
+# gives the limit of h at u = 0 divided by b e^a. Region probabilities
+# integrate h over the mapped intervals (.prior_beta_product_probability()).
+.prior_beta_product_power <- function(law, a, b){
+
+  if(!.prior_beta_product_is(law) || !is.numeric(a) || length(a) != 1L || !is.finite(a) ||
+     !is.numeric(b) || length(b) != 1L || !is.finite(b) || b <= 0){
+    stop("A Beta-product power needs a Beta-product law, a finite 'a' and a positive 'b'.", call. = FALSE)
+  }
+  list(law = law, a = a, b = b)
+}
+
+.prior_beta_product_power_hull <- function(spec){
+
+  c(0, exp(spec$a))
+}
+
+.prior_beta_product_power_provenance <- function(spec){
+
+  list(
+    kind         = "beta_product_power",
+    multiplier   = .prior_beta_product_provenance(spec$law),
+    a            = spec$a,
+    b            = spec$b,
+    support      = .prior_beta_product_power_hull(spec),
+    kernel_error = .prior_beta_product_kernel_error()
+  )
+}
+
+# The behavior of f_Y at 0 and its log value there (see above).
+.prior_beta_product_power_zero <- function(spec){
+
+  zero <- .prior_beta_product_zero(spec$law)
+  exponent <- zero$exponent / spec$b
+  behavior <- if(exponent > 1) "zero" else
+    if(exponent < 1 || zero$multiplicity > 1L) "infinite" else "regular"
+  list(
+    behavior    = behavior,
+    log_density = switch(
+      behavior,
+      "zero"     = -Inf,
+      "infinite" = Inf,
+      "regular"  = zero$log_coefficient - log(spec$b) - spec$a
+    )
+  )
+}
+
+.prior_beta_product_power_ordinate <- function(spec, value){
+
+  provenance <- .prior_beta_product_power_provenance(spec)
+  result <- function(behavior, log_density, reason = NULL){
+    .prior_density_ordinate_result(
+      value = value, behavior = behavior, log_density = log_density, exact = TRUE,
+      method = "scale_mixture", reason = reason, provenance = provenance
+    )
+  }
+  outside <- "The requested value is outside the prior support."
+  if(value < 0){
+    return(result("zero", -Inf, outside))
+  }
+  if(value == 0){
+    provenance$structural_regularity <- "beta_product_power_zero"
+    zero <- .prior_beta_product_power_zero(spec)
+    return(result(zero$behavior, zero$log_density))
+  }
+  if(!.prior_density_full_precision(value)){
+    return(.prior_density_ordinate_imprecise(value, "The requested value", "scale_mixture", provenance))
+  }
+  log_ratio <- log(value) - spec$a
+  if(log_ratio > 0){
+    return(result("zero", -Inf, outside))
+  }
+  if(log_ratio == 0){
+    # the upper bound e^a: the limit of h at u = 0
+    provenance$structural_regularity <- "beta_product_power_upper_bound"
+    log_h <- .prior_beta_product_log_h(spec$law, 0)
+    behavior <- if(log_h == Inf) "infinite" else if(log_h == -Inf) "zero" else "regular"
+    return(result(behavior, log_h - log(spec$b) - log(value)))
+  }
+  log_h <- tryCatch(
+    .prior_beta_product_log_h(spec$law, log_ratio / spec$b),
+    BayesTools_numerical_condition = function(condition) condition
+  )
+  if(inherits(log_h, "BayesTools_numerical_condition")){
+    provenance$numerical_condition <- log_h
+    return(.prior_density_ordinate_imprecise(value, log_h$reason, "scale_mixture", provenance))
+  }
+  provenance$structural_regularity <- "beta_product_power_inside_support"
+  result("regular", log_h - log(spec$b) - log(value))
+}
+
+# The continuous density of Y at the values 'x' (vectorized; NA where the
+# kernel or the full-precision rule has no value, the ordinate's limits at
+# 0 and e^a).
+.prior_beta_product_power_density <- function(spec, x){
+
+  out <- rep(0, length(x))
+  out[is.na(x)] <- NA_real_
+  positive <- !is.na(x) & x > 0
+  log_ratio <- rep(NA_real_, length(x))
+  log_ratio[positive] <- log(x[positive]) - spec$a
+  inside <- which(positive & log_ratio < 0 & .prior_density_full_precision(x))
+  if(length(inside) > 0L){
+    u <- log_ratio[inside] / spec$b
+    log_h <- tryCatch(.prior_beta_product_log_h(spec$law, u),
+                      BayesTools_numerical_condition = function(condition) NULL)
+    if(is.null(log_h)){
+      log_h <- vapply(u, function(value){
+        tryCatch(.prior_beta_product_log_h(spec$law, value),
+                 BayesTools_numerical_condition = function(condition) NA_real_)
+      }, numeric(1))
+    }
+    out[inside] <- exp(log_h - log(spec$b) - log(x[inside]))
+  }
+  out[which(positive & log_ratio < 0 & !.prior_density_full_precision(x))] <- NA_real_
+  bounds <- which(!is.na(x) & (x == 0 | (positive & log_ratio == 0)))
+  out[bounds] <- vapply(x[bounds], function(value){
+    .prior_density_ordinate_height_value(.prior_beta_product_power_ordinate(spec, value))
+  }, numeric(1))
+  out
+}
+
+# Region probability of Y: the intervals mapped to U and integrated there.
+.prior_beta_product_power_region <- function(spec, region, n_grid){
+
+  if(nrow(region$intervals) == 0L){
+    return(.prior_region_result(0))
+  }
+  if(.prior_region_whole(region)){
+    return(.prior_region_result(1))
+  }
+  outside <- .prior_region_hull_probability(region, .prior_beta_product_power_hull(spec))
+  if(!is.null(outside)){
+    return(.prior_region_result(outside))
+  }
+  to_u <- function(y){
+    u <- rep(-Inf, length(y))
+    positive <- y > 0
+    u[positive] <- pmin(0, (log(y[positive]) - spec$a) / spec$b)
+    u
+  }
+  lower <- to_u(region$intervals[, 1L])
+  upper <- to_u(region$intervals[, 2L])
+  keep <- lower < upper
+  integral <- .prior_beta_product_probability(spec$law, lower[keep], upper[keep], n_grid)
+  .prior_region_result(integral$value, integral$integration)
+}
+
+# P(U in the union of the disjoint intervals (lower, upper) of (-Inf, 0]) by the
+# conditional-normal quadrature of h over w = (-u)^c, c = min(b_1 + b_2, 1):
+# u = -w^(1 / c) removes the singularity (-u)^(b_1 + b_2 - 1) of h at u = 0
+# (h(-w^(1 / c)) w^(1 / c - 1) / c is finite and positive at w = 0). An
+# interval reaching u = -Inf ends at u_cut = upper - 60 / a_min, beyond which
+# h decays as e^(a_min u) (the kernel resolves no distance of the order of
+# 1e15 in double precision); the omitted P(U < u_cut)
+# (.prior_beta_product_log_lower_tail_bound()) is added to the error
+# estimate, as is the kernel's accepted error. The pieces are split at the
+# interval ends and at the quantiles of U.
+.prior_beta_product_probability <- function(law, lower, upper, n_grid){
+
+  power <- min(sum(law$beta), 1)
+  to_w <- function(u) (-u)^power
+  tail <- lower == -Inf
+  lower[tail] <- upper[tail] - 60 / min(law$alpha)
+  omitted <- sum(exp(.prior_beta_product_log_lower_tail_bound(law, lower[tail])))
+  w_lower <- to_w(upper)
+  w_upper <- to_w(lower)
+  inside <- function(w){
+    out <- rep(FALSE, length(w))
+    for(i in seq_along(w_lower)){
+      out <- out | (w > w_lower[i] & w < w_upper[i])
+    }
+    out
+  }
+  log_integrand <- function(w){
+    out <- rep(-Inf, length(w))
+    selected <- which(inside(w))
+    if(length(selected) > 0L){
+      out[selected] <- .prior_beta_product_log_h(law, -w[selected]^(1 / power)) - log(power) +
+        (1 / power - 1) * log(w[selected])
+    }
+    out
+  }
+  quantiles <- to_w(.prior_beta_product_quantile(law, c(1e-6, 1e-3, .02, .25, .5, .75, .98, 1 - 1e-3)))
+  points <- sort(unique(c(w_lower, w_upper, quantiles[inside(quantiles)])))
+  .prior_conditional_normal_quadrature(
+    function(w) exp(log_integrand(w)), points, n_grid,
+    zero_message = "zero probability for a structurally positive region",
+    kind = "scale_mixture",
+    log_integrand = log_integrand,
+    kernel_error = .prior_beta_product_kernel_error(),
+    omitted_error = omitted
+  )
 }

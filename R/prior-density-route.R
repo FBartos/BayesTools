@@ -1371,6 +1371,9 @@
     "scale_product" = .prior_numerical_ordinate(
       .prior_scale_product_ordinate(route$spec, value, route$n_grid), value,
       "scale_mixture", .prior_density_route_provenance(route)),
+    "beta_product_power" = .prior_numerical_ordinate(
+      .prior_beta_product_power_ordinate(route$spec, value), value,
+      "scale_mixture", .prior_density_route_provenance(route)),
     "ordered_product" = .prior_numerical_ordinate(
       .prior_ordered_product_ordinate(route$spec, value, route$n_grid), value,
       "scale_mixture", .prior_density_route_provenance(route)),
@@ -1534,6 +1537,7 @@
     "conditional_normal" = list(kind = "conditional_normal_mixture"),
     "truncated_normal_convolution" = .prior_truncated_normal_convolution_provenance(route$spec),
     "scale_product" = .prior_scale_product_route_provenance(route$spec),
+    "beta_product_power" = .prior_beta_product_power_provenance(route$spec),
     "ordered_product" = .prior_ordered_product_route_provenance(route$spec),
     "log_scale_product" = list(
       kind   = "log_scale_product",
@@ -1591,6 +1595,7 @@
     "conditional_normal" = .prior_region_conditional_normal(route$spec, region, route$n_grid),
     "truncated_normal_convolution" = .prior_region_conditional_normal(route$spec, region, route$n_grid),
     "scale_product" = .prior_region_scale_product(route$spec, region, route$n_grid),
+    "beta_product_power" = .prior_beta_product_power_region(route$spec, region, route$n_grid),
     "ordered_product" = .prior_region_ordered_product(route$spec, region, route$n_grid),
     "log_scale_product" = .prior_region_scale_product(
       route$product$spec,
@@ -1649,6 +1654,7 @@
     },
     "truncated_normal_convolution" = .prior_truncated_normal_convolution_density(route$spec, x),
     "ordered_product" = .prior_ordered_product_density(route$spec, x),
+    "beta_product_power" = .prior_beta_product_power_density(route$spec, x),
     "log_scale_product" = {
       y <- exp(x)
       representable <- .prior_density_full_precision(y)
@@ -1713,9 +1719,16 @@
     if(!isTRUE(plan$batch)){
       tolerance$relative <- .prior_linear_density_refinement_tolerance()$relative
     }
-    out[!zero & !plan$special] <- .prior_density_quadrature_batch(
+    batched <- .prior_density_quadrature_batch(
       plan$integrand, plan$breakpoints, tolerance
     )
+    if(is.function(plan$omitted)){
+      # a value whose omitted part could exceed its tolerance takes its
+      # ordinate, which adds that part to its error
+      omitted <- plan$omitted()
+      batched[!is.na(batched) & omitted > log(tolerance$relative) + log(batched)] <- NA_real_
+    }
+    out[!zero & !plan$special] <- batched
   }
   ordinate <- which(!zero & (plan$special | is.na(out)))
   out[ordinate] <- vapply(x[ordinate], function(value){
@@ -1755,7 +1768,7 @@
 
   .prior_density_route_has_leaf(route, c("conditional_normal", "scale_product",
                                          "log_scale_product", "convolution",
-                                         "ordered_product"))
+                                         "ordered_product", "beta_product_power"))
 }
 
 # Values a plotted density of the route must include: 'points' (atoms,
@@ -1801,6 +1814,7 @@
     "conditional_normal" = list(points = finite(route$spec$additive_mean),
                                 lower = numeric(), upper = numeric()),
     "scale_product" = hull(route$spec$offset, .prior_scale_product_hull(route$spec)),
+    "beta_product_power" = hull(0, .prior_beta_product_power_hull(route$spec)),
     "ordered_product" = hull(
       c(route$spec$offset, .prior_ordered_product_constant_shift(route$spec)), route$spec$hull
     ),

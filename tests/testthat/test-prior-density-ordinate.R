@@ -2717,6 +2717,105 @@ test_that("scale products over two Beta shares match one-share, numerical and Mo
   expect_lt(abs(ordinate$log_density - log_ordinate(regular, 1e-12)), 1e-4)
 })
 
+test_that("far tails of scale products over two Beta shares match the reduced one-share law", {
+
+  # Beta(1, 1) x Beta(2, 1) is Beta(1, 2), so T sqrt(k S_1 S_2) has the law of
+  # T sqrt(k S), S ~ Beta(1, 2), through the one-share route. With a heavy-tailed
+  # T the far tail takes mass of the product deep in u = log(S_1 S_2), where the
+  # factor argument leaves the range of its log density: the two-share route
+  # omits that part with a bound in its error estimate. Independent of both
+  # routes, f(y) ~ c E[M^nu] y^-(nu + 1) for f_T(t) ~ c t^-(nu + 1), M =
+  # sqrt(k S) (relative corrections of order y^-2). Ordinates are accepted at a
+  # relative error estimate of 1e-4. Both routes refuse where the density
+  # itself is below the normal double range (half-t(3) from about 1e77.5: log
+  # density -712), by the full-precision rule for quadrature values.
+  k <- 2
+  route <- function(factor, multiplier){
+    .prior_density_route_allocation_product(list(source_prior = factor, n_grid = 1024L, multipliers = list(multiplier)))
+  }
+  moment <- function(s) k^(s / 2) * beta(1 + s / 2, 2) / beta(1, 2)
+  factors <- list(
+    halfcauchy = list(prior = prior("cauchy", list(0, 1), list(0, Inf)),
+                      asymptote = function(y) log(2 / pi) + log(moment(1)) - 2 * log(y)),
+    halft3     = list(prior = prior("t", list(0, 1, 3), list(0, Inf)),
+                      asymptote = function(y) log(2) - lgamma(1.5) - log(sqrt(3 * pi)) + 2 * log(3) +
+                        log(moment(3)) - 4 * log(y))
+  )
+  variance <- function(route){
+    .prior_density_route_transform(route, "exp_lin", list(a = 0, b = 2), function() c(0, Inf))
+  }
+  ordinate <- function(route, value) .prior_density_route_ordinate(route, value)
+  for(name in names(factors)){
+    two <- route(factors[[name]]$prior, .prior_allocation_share_product(c(1, 2), c(1, 1), k, 1))
+    one <- route(factors[[name]]$prior, .prior_allocation_share(1, 2, k, 1))
+    for(y in c(1e40, 1e99, 1e100, 1e150)){
+      info <- paste(name, y)
+      reference <- ordinate(one, y)
+      result <- ordinate(two, y)
+      if(identical(name, "halft3") && y > 1e40){
+        # below the double range: both refuse
+        expect_false(reference$exact, label = info)
+        expect_false(result$exact, label = info)
+        expect_true(is.na(result$log_density), label = info)
+        next
+      }
+      expect_true(reference$exact, label = info)
+      expect_true(result$exact, label = info)
+      expect_lt(abs(result$log_density - reference$log_density), 1e-4, label = info)
+      expect_lt(abs(result$log_density - factors[[name]]$asymptote(y)), 1e-4, label = info)
+    }
+    # the variance at 1e200 (the SD at 1e100)
+    reference <- ordinate(variance(one), 1e200)
+    result <- ordinate(variance(two), 1e200)
+    if(identical(name, "halft3")){
+      expect_false(reference$exact, label = name)
+      expect_false(result$exact, label = name)
+    }else{
+      expect_true(result$exact, label = name)
+      expect_lt(abs(result$log_density - reference$log_density), 1e-4, label = name)
+      expect_lt(abs(result$log_density - (factors[[name]]$asymptote(1e100) - log(2e100))), 1e-4, label = name)
+    }
+  }
+
+  # the bound of the omitted part: the Chernoff bound of P(U < u) holds against
+  # the exact P(P < e^u) of Beta(1, 2) and is within a factor of 500^2 of it
+  # far in the tail (about e |u|); an omitted bound beyond the accepted error
+  # refuses the value
+  law <- .prior_beta_product_law(c(1, 2), c(1, 1))
+  u <- -c(.5, 5, 50, 500)
+  exact <- stats::pbeta(exp(u), 1, 2, log.p = TRUE)
+  bound <- .prior_beta_product_log_lower_tail_bound(law, u)
+  expect_true(all(bound >= exact))
+  expect_lt(max((bound - exact)[3:4]), 2 * log(500))
+  expect_identical(.prior_beta_product_log_lower_tail_bound(law, c(0, -Inf)), c(0, -Inf))
+  accepted <- .prior_conditional_normal_quadrature(function(x) stats::dnorm(x), c(-Inf, 0, Inf), 1024L,
+                                                    zero_message = "zero", omitted_error = 1e-6)
+  expect_lt(abs(accepted$value - 1), 1e-4)
+  expect_identical(accepted$integration$omitted_error, 1e-6)
+  refused <- .prior_conditional_normal_quadrature(function(x) stats::dnorm(x), c(-Inf, 0, Inf), 1024L,
+                                                   zero_message = "zero", omitted_error = 1e-3)
+  expect_true(is.na(refused$value))
+  expect_false(refused$integration$converged)
+
+  # the factor caps: the largest power of ten with a finite log density on the
+  # decreasing tail (t f(t) decreases beyond the scale for the half-Cauchy),
+  # with the supremum from the closed form (2 / (pi t) up to relative 1e-322:
+  # the primitive density, subnormal there, is rounded to -741.955), the
+  # support bound of a bounded factor, none for a family without a known
+  # monotone tail
+  halfcauchy <- factors$halfcauchy$prior
+  cap <- .prior_scale_product_law_factor_cap(halfcauchy, .prior_simple_lpdf_evaluator(halfcauchy, "natural_integral"), 1)
+  expect_identical(cap$log_argument, 161 * log(10))
+  expect_lt(abs(cap$log_sup - (log(2 / pi) - 161 * log(10))), 1e-10)
+  expect_lt(abs(.prior_scale_product_factor_log_density(factors$halft3$prior, 1e100) -
+                  (log(2) - lgamma(1.5) - log(sqrt(3 * pi)) + 2 * log(3) - 400 * log(10))), 1e-10)
+  uniform <- prior("uniform", list(1, 2))
+  expect_identical(.prior_scale_product_law_factor_cap(uniform, NULL, 1), list(log_argument = log(2), log_sup = -Inf))
+  expect_identical(.prior_scale_product_law_factor_cap(halfcauchy, NULL, -1), list(log_argument = -Inf, log_sup = -Inf))
+  expect_identical(.prior_scale_product_factor_tail_start(prior("normal", list(0, 2), list(0, Inf)), 1), 2)
+  expect_identical(.prior_scale_product_factor_tail_start(prior("gamma", list(2, 4)), -1), NA_real_)
+})
+
 test_that("exact reductions collapse products of Beta shares", {
 
   share <- function(alpha, beta, scale = 1) list(alpha = alpha, beta = beta, scale = scale)

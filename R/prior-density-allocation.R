@@ -232,36 +232,29 @@
 }
 
 # The route of one leaf times the product of two shares sqrt(k S_1 S_2): a
-# positive point t is exp(log(t) + log(k) / 2 + log(P) / 2) of P = S_1 S_2, the
-# scale product of the two Beta priors (identity map; the logarithms are added
-# as for one share), composed with the output; a continuous leaf is the scale
-# product over the law of log(P) (.prior_beta_product_law(), the 'sqrt_exp'
-# map with scale k), with the output as a transformation node. 'transformed'
-# is the caller's node builder.
+# positive point t is exp(a + b log(P)) of P = S_1 S_2 with a = log(t) +
+# log(k) / 2 and b = 1 / 2 (the logarithms are added as for one share),
+# composed with the output, the 'beta_product_power' leaf, whose density is
+# the kernel of log(P) at the mapped value (.prior_beta_product_power()); a
+# continuous leaf is the scale product over the law of log(P)
+# (.prior_beta_product_law(), the 'sqrt_exp' map with scale k), with the
+# output as a transformation node. 'transformed' is the caller's node builder.
 .prior_allocation_product_leaf_route <- function(leaf, multiplier, n_grid, output, transformed){
 
+  law <- .prior_beta_product_law(multiplier$alpha, multiplier$beta)
   if(!is.null(leaf$point)){
-    product <- .prior_scale_product_spec(
-      offset     = 0,
-      scale      = 1,
-      factor     = prior("beta", list(alpha = multiplier$alpha[[1L]], beta = multiplier$beta[[1L]])),
-      multiplier = prior("beta", list(alpha = multiplier$alpha[[2L]], beta = multiplier$beta[[2L]])),
-      sources    = list(additive = character(), multiplied = "share_1", multiplier = "share_2")
-    )
     map <- list(a = log(abs(leaf$point)) + log(multiplier$scale) / 2, b = 1 / 2)
     if(!is.null(output)){
       map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
     }
-    return(.prior_density_route_transform(
-      list(type = "scale_product", spec = product, n_grid = n_grid),
-      "exp_lin", map, function() c(0, 1)
-    ))
+    return(list(type = "beta_product_power", spec = .prior_beta_product_power(law, map$a, map$b),
+                n_grid = n_grid))
   }
   spec <- .prior_scale_product_spec(
     offset     = 0,
     scale      = 1,
     factor     = leaf$prior,
-    multiplier = .prior_beta_product_law(multiplier$alpha, multiplier$beta),
+    multiplier = law,
     sources    = list(additive = character(), multiplied = "scale", multiplier = "shares"),
     map        = list(type = "sqrt_exp", scale = multiplier$scale)
   )

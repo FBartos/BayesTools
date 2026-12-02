@@ -3620,6 +3620,79 @@ test_that("allocation products of two shares are exact for point, mixture and sp
   expect_identical(hull(halfnormal), c(0, Inf))
 })
 
+test_that("a positive point scale times two shares evaluates the product kernel at the mapped value", {
+
+  # Legendre duplication: S_1 ~ Beta(a, b), S_2 ~ Beta(a + 1/2, b) give
+  # sqrt(S_1 S_2) = Q ~ Beta(2 a, 2 b), so a point scale t gives the SD
+  # Y = t sqrt(k) Q and the variance V = t^2 k Q^2 in closed form. The leaf
+  # evaluates h(2 log(y / (t sqrt(k)))) 2 / y, whose kernel is accepted at a
+  # log error of 1e-6; probabilities integrate h (bounds 1e-8 absolute).
+  route <- function(a, b, t, k, square = FALSE){
+    .prior_density_route_allocation_product(list(
+      source_prior = prior("point", list(t)), n_grid = 1024L,
+      multipliers = list(.prior_allocation_share_product(c(a, a + .5), c(b, b), k, 1)),
+      output_transformation_arguments = if(square) list(a = 0, b = 2)
+    ))
+  }
+  log_sd <- function(y, a, b, t, k){
+    scale <- t * sqrt(k)
+    stats::dbeta(y / scale, 2 * a, 2 * b, log = TRUE) - log(scale)
+  }
+  log_variance <- function(v, a, b, t, k){
+    q <- sqrt(v / (t^2 * k))
+    stats::dbeta(q, 2 * a, 2 * b, log = TRUE) - log(2 * t^2 * k * q)
+  }
+  ordinate <- function(route, value) .prior_density_route_ordinate(route, value)
+  probability <- function(route, lower, upper){
+    result <- .prior_density_route_region(route, list(intervals = matrix(c(lower, upper), 1L),
+                                                     indicator = function(x) x > lower & x < upper))
+    expect_true(result$converged)
+    result$probability
+  }
+  cases <- list(c(.05, .05, 1, 1), c(.05, .05, .7, 2), c(.5, .65, 1, 1), c(1, .65, 2, 1e-3), c(.25, 1, 1, 1))
+  for(case in cases){
+    a <- case[1L]; b <- case[2L]; t <- case[3L]; k <- case[4L]
+    info <- paste(case, collapse = ", ")
+    top <- t * sqrt(k)
+    sd <- route(a, b, t, k)
+    variance <- route(a, b, t, k, square = TRUE)
+    y <- top * c(1e-12, 1e-8, .3, .7, 1 - 1e-8)
+    results <- lapply(y, ordinate, route = sd)
+    expect_true(all(vapply(results, `[[`, logical(1), "exact")), label = info)
+    expect_lt(max(abs(vapply(results, `[[`, numeric(1), "log_density") - log_sd(y, a, b, t, k))), 1e-6, label = info)
+    v <- y^2
+    expect_lt(max(abs(vapply(v, function(value) ordinate(variance, value)$log_density, numeric(1)) -
+                        log_variance(v, a, b, t, k))), 1e-6, label = info)
+    # regions next to both ends and in the interior (the complement of the
+    # upper tail reaches 0)
+    for(bounds in list(c(0, top * 1e-8), c(top * .3, top * .7), c(top * (1 - 1e-8), Inf))){
+      reference <- diff(stats::pbeta(pmin(bounds / top, 1), 2 * a, 2 * b))
+      expect_lt(abs(probability(sd, bounds[1L], bounds[2L]) - reference), 1e-8, label = paste(info, bounds[1L]))
+      expect_lt(abs(probability(variance, bounds[1L]^2, bounds[2L]^2) - reference), 1e-8, label = paste(info, bounds[1L]))
+    }
+    # the plotted density
+    expect_lt(max(abs(log(.prior_density_route_density(sd, y)) - log_sd(y, a, b, t, k))), 1e-6, label = info)
+  }
+
+  # the values at 0 and at the upper bound t sqrt(k): Q ~ Beta(1, 1.3) has the
+  # SD density 1.3 / (t sqrt(k)) at 0; Q ~ Beta(2, 1.3) the variance density
+  # 1 / (2 B(2, 1.3) t^2 k) at 0 and a zero SD density; Beta(0.1, 0.1) is
+  # infinite at both ends, as is the variance of Beta(1, 1.3) at 0
+  at <- function(route, value) ordinate(route, value)[c("behavior", "log_density", "exact")]
+  expect_equal(at(route(.5, .65, .7, 2), 0), list(behavior = "regular", log_density = log(1.3 / (.7 * sqrt(2))), exact = TRUE),
+               tolerance = 1e-14)
+  expect_identical(at(route(.5, .65, .7, 2, square = TRUE), 0)$behavior, "infinite")
+  expect_identical(at(route(1, .65, .7, 2), 0)$behavior, "zero")
+  expect_equal(at(route(1, .65, .7, 2, square = TRUE), 0),
+               list(behavior = "regular", log_density = -lbeta(2, 1.3) - log(2 * .7^2 * 2), exact = TRUE), tolerance = 1e-14)
+  expect_identical(at(route(.05, .05, 1, 1), 0)$behavior, "infinite")
+  expect_identical(at(route(.05, .05, 1, 1), 1)$behavior, "infinite")
+  expect_identical(at(route(.05, .05, 1, 1), 1 + 1e-15)$behavior, "zero")
+  expect_identical(at(route(.5, .65, 1, 1), 1)$behavior, "zero")
+  expect_equal(at(route(.25, .5, 1, 1), 1),
+               list(behavior = "regular", log_density = stats::dbeta(1, .5, 1, log = TRUE), exact = TRUE), tolerance = 1e-14)
+})
+
 test_that("allocation multipliers are validated", {
 
   leaf <- prior("point", list(1))
