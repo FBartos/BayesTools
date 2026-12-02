@@ -21,7 +21,7 @@ BayesTools_draws_view_unavailable); assess fit$original_fit."><meta name="robots
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9011</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9012</span>
       </span>
     </div>
 
@@ -248,10 +248,16 @@ point priors whose location is an expression; checked only when named in
 <code>monitor</code>.</p></dd>
 
 <dt><code>"auxiliary"</code></dt>
-<dd><p>inclusion probabilities and the backend anchor
-of models without monitored parameters, checked only when named in
-<code>monitor</code>, and private implementation nodes that the summary tables
-hide (such as Dirichlet gamma draws), which are never checked.</p></dd>
+<dd><p>inclusion probabilities, the latent slab draw
+<code>&lt;parameter&gt;_variable</code> of a spike-and-slab prior whose gate can be
+closed when the model uses the draw only through the gate, and the
+backend anchor of models without monitored parameters, checked only when
+named in <code>monitor</code>, and private implementation nodes that the
+summary tables hide (such as Dirichlet gamma draws and the slab draw of
+an R-squared budget), which are never checked and cannot be named in
+<code>monitor</code>. A slab draw whose inclusion is fixed at 1, or that the
+model also uses outside the gate, keeps the role of its slab prior; a
+constant slab is structural.</p></dd>
 
 
 </dl><p>Mirrored two-sided publication-weight bins are hidden in the same way.

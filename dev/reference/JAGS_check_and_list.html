@@ -24,7 +24,7 @@ check_mins, skip_sample_extend and call."><meta name="robots" content="noindex">
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9011</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9012</span>
       </span>
     </div>
 
@@ -326,7 +326,13 @@ parameters of the priors, <code>add_parameters</code> that depend on a
 stochastic node, and the stochastic nodes that formulas monitor (such as
 latent random effects and LKJ primitives). Deterministic nodes that
 formulas monitor (such as random-effect correlation matrices and their
-Cholesky factors) are derived and not checked by default. The role of
+Cholesky factors) are derived and not checked by default, nor is the
+latent slab draw <code>&lt;parameter&gt;_variable</code> of a spike-and-slab prior
+whose gate can be closed and that the model uses only through the gate
+(an auxiliary node). With an inclusion fixed at 1 or another use in the
+model, the slab draw keeps the role of its slab prior, and a constant
+slab is structural; the slab draw of an R-squared budget is private and
+cannot be named in <code>monitor</code>. The role of
 every fitted coordinate is stored in the <code>convergence_role</code> column
 of <code><a href="parameter_map.html">parameter_coordinates()</a></code>.</p></dd>
 
