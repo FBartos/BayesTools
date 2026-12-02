@@ -7,7 +7,7 @@
     summary_type <- ""
   }
 
-  raw_sd <- isTRUE(attr(prior, "random_sd"))
+  raw_sd <- isTRUE(attr(prior, "random_sd", exact = TRUE))
   raw_allocation_sd <- isTRUE(attr(prior, "random_allocation_sd"))
   raw_correlation <- isTRUE(attr(prior, "random_correlation"))
   allocation <- !is.null(attr(prior, "random_allocation", exact = TRUE))
