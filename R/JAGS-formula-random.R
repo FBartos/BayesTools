@@ -74,6 +74,7 @@
   terms <- lapply(seq_along(bars), function(i){
     .bt_random_effect_term_from_call(bars[[i]], index = i, env = environment(formula))
   })
+  terms <- .bt_random_effect_automatic_names(terms, bars)
 
   out <- list(
     terms = terms,
@@ -84,6 +85,56 @@
   class(out) <- c("BayesTools_random_effects", "list")
 
   return(out)
+}
+
+# Several terms without 'name =' on one grouping factor are named as lme4
+# names them: the first keeps the name of its grouping factor and the
+# following ones, in formula order, take the suffixes '_1', '_2', ... (lme4's
+# 'g.1', 'g.2', ...: block names admit no '.', see
+# .bt_random_effect_sanitize_name(), which turns 'name = "g.1"' into 'g_1').
+# These terms record 'automatic_name' and, for refusals that ask for names,
+# 'name_hint': the written call with 'name = "..."' ('calls' are the calls the
+# terms were parsed from). A single unnamed term on a factor and explicitly
+# named terms keep their names and get neither field. Collisions of the
+# resulting names are refused by .bt_validate_random_effect_block_names().
+.bt_random_effect_automatic_names <- function(terms, calls){
+
+  unnamed <- !vapply(terms, function(term) isTRUE(term$has_explicit_name), logical(1))
+  groups <- vapply(terms, `[[`, character(1), "group_label")
+  for(group in unique(groups[unnamed])){
+    members <- which(unnamed & groups == group)
+    if(length(members) < 2L){
+      next
+    }
+    for(k in seq_along(members)){
+      i <- members[[k]]
+      if(k > 1L){
+        terms[[i]]$block_name <- paste0(terms[[i]]$block_name, "_", k - 1L)
+        attr(terms[[i]], "random_block") <- terms[[i]]$block_name
+      }
+      terms[[i]]$automatic_name <- TRUE
+      terms[[i]]$name_hint <- .bt_random_effect_name_hint(calls[[i]])
+    }
+  }
+
+  terms
+}
+
+# The written random-effect call with 'name = "..."' added: a plain bar
+# becomes 'us(expr | group, name = "...")', a double bar
+# 'diag(expr | group, name = "...")', and a covariance special or a random() /
+# re() wrapper keeps its form.
+.bt_random_effect_name_hint <- function(call){
+
+  if(.bt_random_effect_is_bar_call(call)){
+    special <- if(identical(call[[1L]], as.name("||"))) "diag" else "us"
+    call[[1L]] <- as.name("|")
+    call <- as.call(list(as.name(special), call))
+  }
+  attributes(call) <- NULL
+  call <- as.call(c(as.list(call), list(name = "...")))
+
+  .bt_deparse_expr(call)
 }
 
 # TRUE for a `expr | group` or `expr || group` bar call.
@@ -770,6 +821,11 @@
   if(length(terms) > 0L){
     block_names <- vapply(terms, function(term) term$block_name, character(1))
     .bt_validate_random_effect_reserved_name(block_names)
+    .bt_validate_random_effect_automatic_names(
+      terms,
+      addressed = .bt_random_prior_addressed_names(prior_random),
+      source = "'prior_random'"
+    )
     if(anyDuplicated(block_names)){
       stop("Random-effect block names must be unique.", call. = FALSE)
     }
@@ -788,6 +844,94 @@
   }
 
   invisible(TRUE)
+}
+
+# Automatic block names (.bt_random_effect_automatic_names()) stand only when
+# no prior addresses a block by name ('addressed': the names it addresses;
+# 'source' names the argument, quoted) and they collide with no other block
+# name. Both refusals start with the released sentence and are errors of
+# class 'BayesTools_random_effect_block_names' (parents
+# 'BayesTools_random_effects_error' and 'simpleError', as the released
+# refusal), whose field 'reason' is "named_priors" or "name_collision" and
+# 'blocks' the automatically named blocks concerned.
+.bt_validate_random_effect_automatic_names <- function(terms, addressed,
+                                                       source){
+
+  automatic <- vapply(terms, function(term) isTRUE(term$automatic_name), logical(1))
+  if(!any(automatic)){
+    return(invisible(TRUE))
+  }
+  block_names <- vapply(terms, `[[`, character(1), "block_name")
+  term_label <- function(term){
+    paste0("'", .bt_deparse_expr(term$bar_call), "'")
+  }
+  hints <- function(members){
+    paste0("'", vapply(terms[members], `[[`, character(1), "name_hint"), "'",
+           collapse = " and ")
+  }
+
+  if(length(addressed) > 0L){
+    groups <- vapply(terms, `[[`, character(1), "group_label")
+    details <- vapply(unique(groups[automatic]), function(group){
+      members <- which(automatic & groups == group)
+      paste0(
+        "The terms ", paste(vapply(terms[members], term_label, character(1)), collapse = " and "),
+        " share the grouping factor '", group, "' (automatic names ",
+        paste0("'", block_names[members], "'", collapse = " and "),
+        "); name them, for example ", hints(members), "."
+      )
+    }, character(1))
+    .bt_random_effect_block_names_stop(
+      paste0(
+        "Random-effect block names must be unique. Terms without a 'name' that ",
+        "share a grouping factor are named automatically only when ", source,
+        " addresses no block by name, and it addresses ",
+        paste0("'", addressed, "'", collapse = ", "), ". ",
+        paste(details, collapse = " ")
+      ),
+      reason = "named_priors",
+      blocks = block_names[automatic]
+    )
+  }
+
+  colliding <- block_names %in% block_names[duplicated(block_names)]
+  collisions <- unique(block_names[colliding & automatic])
+  if(length(collisions) == 0L){
+    return(invisible(TRUE))
+  }
+  details <- vapply(collisions, function(name){
+    members <- which(block_names == name)
+    described <- vapply(members, function(i){
+      paste0(
+        if(automatic[[i]]) "the automatic name of the term " else "the name of the term ",
+        term_label(terms[[i]])
+      )
+    }, character(1))
+    paste0("Block name '", name, "' is ", paste(described, collapse = " and "), ".")
+  }, character(1))
+  named <- which(colliding & automatic)
+  .bt_random_effect_block_names_stop(
+    paste0(
+      "Random-effect block names must be unique. ",
+      paste(details, collapse = " "),
+      " Name the terms so that every block name is unique, for example ",
+      hints(named), "."
+    ),
+    reason = "name_collision",
+    blocks = collisions
+  )
+}
+
+.bt_random_effect_block_names_stop <- function(message, reason, blocks){
+
+  stop(errorCondition(
+    message,
+    class = c("BayesTools_random_effect_block_names",
+              "BayesTools_random_effects_error", "simpleError"),
+    reason = reason,
+    blocks = blocks,
+    call = NULL
+  ))
 }
 
 .bt_as_random_effect_term <- function(x){

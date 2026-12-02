@@ -93,6 +93,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-formula-fixed-evaluation",
     "JAGS-formula-expressions",
     "JAGS-formula-random-design",
+    "JAGS-formula-random-block-names",
     "JAGS-formula-random-priors",
     "JAGS-formula-random-bridge",
     "JAGS-formula-random-evaluation",
