@@ -27,20 +27,38 @@
     terms <- names(prior_list)[vapply(prior_list, function(prior){
       is.prior.R2(prior) && isTRUE(prior$bound) && identical(prior$total_name, total_name)
     }, logical(1))]
-    if(length(terms) == 0L){
+    # the random-effect split of a budget (R/priors-R2-random.R), whose random
+    # units are allocation units without a term prior
+    budget_attribute <- attr(prior_list[[total_name]], "R2_budget", exact = TRUE)
+    split <- budget_attribute$random
+    if(length(terms) == 0L && is.null(split)){
       next
     }
-    first <- prior_list[[terms[[1L]]]]
-    allocation_name <- first$allocation_name
-    records[[total_name]] <- list(
+    if(length(terms) > 0L){
+      first <- prior_list[[terms[[1L]]]]
+      name <- first$budget$name
+      parameter <- first$parameter
+      allocation_name <- first$allocation_name
+      n_units <- first$n_units
+      law <- first$budget$law
+      sigma <- first$budget$sigma
+    }else{
+      name <- budget_attribute$name
+      parameter <- sub(paste0("_", name, "$"), "", total_name)
+      allocation_name <- split$allocation_name
+      n_units <- split$n_units
+      law <- budget_attribute$law
+      sigma <- split$sigma
+    }
+    record <- list(
       core              = if(is.prior.R2_budget(prior_list[[total_name]])) prior_list[[total_name]],
-      name              = first$budget$name,
-      parameter         = first$parameter,
+      name              = name,
+      parameter         = parameter,
       total_name        = total_name,
       allocation_name   = if(is.na(allocation_name)) NULL else allocation_name,
-      n_units           = first$n_units,
+      n_units           = n_units,
       gamma_coordinates = if(!is.na(allocation_name)){
-        paste0(.JAGS_prior_dirichlet_eta_name(allocation_name), "[", seq_len(first$n_units), "]")
+        paste0(.JAGS_prior_dirichlet_eta_name(allocation_name), "[", seq_len(n_units), "]")
       },
       terms             = lapply(stats::setNames(terms, terms), function(term){
         list(
@@ -49,11 +67,29 @@
           label     = gsub("__xXx__", ":", prior_list[[term]]$term, fixed = TRUE),
           units     = prior_list[[term]]$units
         )
-      })
+      }),
+      law               = law,
+      sigma             = sigma
     )
+    if(!is.null(split)){
+      record$random <- split
+      random_units <- Filter(function(unit) !identical(unit$kind, "term"), split$records)
+      record$random_units <- lapply(stats::setNames(random_units, vapply(random_units, `[[`, character(1), "label")),
+        function(unit){
+          list(parameter = unit$label, key = unit$key, label = unit$label, units = unit$unit, random = TRUE)
+        })
+    }
+    records[[total_name]] <- record
   }
 
   records
+}
+
+# The allocation units of a budget record that have share quantities: its
+# terms, then the random units of its random-effect split.
+.bt_R2_share_units <- function(record){
+
+  c(record$terms, record$random_units)
 }
 
 # Fully indexed nodes monitored by a bound budget, keyed by their fitted names.
@@ -91,6 +127,16 @@
       add(.bt_R2_coefficient_names(prior, term$parameter), "coefficient", term$label, record$parameter)
       add(.bt_R2_direction_coordinates(prior, term$parameter), "direction", term$label, record$parameter)
     }
+    for(unit in record$random$records){
+      if(!is.null(unit$fixed_share_name)){
+        add(unit$fixed_share_name, "fixed_share", unit$label, record$parameter)
+      }
+      if(!is.null(unit$children_name)){
+        add(paste0(unit$children_name, "[", seq_len(unit$n_children), "]"), "children", unit$label, record$parameter)
+        add(paste0(.JAGS_prior_dirichlet_eta_name(unit$children_name), "[", seq_len(unit$n_children), "]"),
+            "children_eta", unit$label, record$parameter)
+      }
+    }
   }
   if(!length(rows)){
     return(data.frame(coordinate = character(), role = character(), term = character(),
@@ -104,7 +150,7 @@
 .bt_R2_allocation_names <- function(prior_list){
 
   c(names(prior_list)[vapply(prior_list, function(prior){
-    identical(attr(prior, "R2_budget", exact = TRUE)$role, "allocation")
+    isTRUE(attr(prior, "R2_budget", exact = TRUE)$role %in% c("allocation", "children"))
   }, logical(1))],
     unlist(lapply(prior_list[vapply(prior_list, is.prior.R2_budget, logical(1))], function(core){
       c(if(core$n_units > 1L) core$allocation_name, if(core$gates$K > 0L) paste0(core$total_name, c("_gate", "_open")))
@@ -141,6 +187,16 @@
         selector          = nodes$rate
       )
     }
+    # the fixed shares of the terms with random children
+    for(unit in record$random$records){
+      if(!is.null(unit$fixed_share_name)){
+        parts[[unit$fixed_share_name]] <- .bt_label_parts(
+          components        = paste0(record$name, "[fixed share: ", unit$label, "]"),
+          formula_parameter = record$parameter,
+          selector          = unit$fixed_share_name
+        )
+      }
+    }
   }
 
   parts
@@ -176,7 +232,7 @@
 
 # Normalize the shared Gamma draws over the open allocation units. Tables and
 # deferred extraction use the same measure, including NA for a closed term.
-.bt_R2_share_values <- function(record, samples, terms = names(record$terms),
+.bt_R2_share_values <- function(record, samples, terms = names(.bt_R2_share_units(record)),
                                 open = .bt_R2_record_open(record, samples)){
 
   .bt_R2_require_columns(samples, record$gamma_coordinates)
@@ -190,19 +246,21 @@
     eta <- eta * open[, match(record$core$unit_term, term_keys), drop = FALSE]
   }
   total <- rowSums(eta)
-  retained <- rowSums(open) > 0
+  # the random units of a split are always open
+  retained <- rowSums(open) > 0 | length(record$random_units) > 0L
   if(any(!is.finite(total[retained]) | total[retained] <= 0)){
     .bt_R2_unavailable(paste0("The open allocation units of R-squared budget '",
       record$name, "' require a positive finite sum of Gamma weights."))
   }
+  units <- .bt_R2_share_units(record)
   shares <- matrix(NA_real_, nrow(samples), length(terms))
   for(i in seq_along(terms)){
-    term <- record$terms[[terms[[i]]]]
-    included <- open[, term$parameter] == 1
+    term <- units[[terms[[i]]]]
+    included <- if(term$parameter %in% colnames(open)) open[, term$parameter] == 1 else rep(TRUE, nrow(samples))
     numerator <- rowSums(eta[included, term$units, drop = FALSE])
     shares[included, i] <- numerator / total[included]
   }
-  colnames(shares) <- vapply(record$terms[terms], function(term){
+  colnames(shares) <- vapply(units[terms], function(term){
     .bt_R2_share_name(record, term)
   }, character(1))
   shares
@@ -214,7 +272,10 @@
   rows <- list()
   records <- .bt_R2_budget_records(prior_list)
   for(record in records){
-    if(length(record$terms) < 2L){
+    # the weights of the random children of a unit and the marginal
+    # R-squared of a random-effect split (R/priors-R2-random.R)
+    rows <- c(rows, .bt_R2_random_quantities(record, coordinates, prior_list))
+    if(length(.bt_R2_share_units(record)) < 2L){
       next
     }
     dependencies <- c(record$gamma_coordinates, .bt_R2_record_gating(record))
@@ -224,7 +285,7 @@
     }else{
       "derived"
     }
-    for(term in record$terms){
+    for(term in .bt_R2_share_units(record)){
       rows[[length(rows) + 1L]] <- .bt_parameter_catalog_quantity(
         canonical_name    = .bt_R2_share_name(record, term),
         namespace         = record$parameter,
@@ -314,6 +375,18 @@
     labels <- vapply(record$terms, `[[`, character(1), "label")
     coefficient_rows <- which(formula_rows & quantities$role == "fixed_coefficient" &
                               quantities$term %in% labels)
+    # the fixed shares of a random-effect split are budget quantities
+    for(unit in record$random$records){
+      row <- if(!is.null(unit$fixed_share_name)) match(unit$fixed_share_name, quantities$canonical_name) else NA_integer_
+      if(!is.na(row)){
+        quantities$quantity[row] <- "fixed_share"
+        quantities$term[row] <- unit$label
+        quantities$component[row] <- unit$label
+        quantities$owner_type[row] <- "r2_budget"
+        quantities$owner_name[row] <- record$name
+        quantities$parent_quantity_id[row] <- quantities$quantity_id[match(record$total_name, quantities$canonical_name)]
+      }
+    }
     nodes <- if(!is.null(record$core)) .bt_R2_core_nodes(record$core)
     public_nodes <- c(total = record$total_name, budget_inclusion = nodes$indicator,
                       inclusion_rate = nodes$rate)
@@ -336,7 +409,10 @@
 .bt_R2_share_record <- function(prior_list, key){
 
   record <- .bt_R2_budget_records(prior_list)[[key$total]]
-  term <- if(!is.null(record)) record$terms[[key$term]]
+  if(!is.null(key$simplex)){
+    return(.bt_R2_weight_record(prior_list, record, key))
+  }
+  term <- if(!is.null(record)) .bt_R2_share_units(record)[[key$term]]
   if(is.null(term) || !identical(c(record$gamma_coordinates, .bt_R2_record_gating(record)), key$dependencies) ||
      !identical(as.integer(term$units), as.integer(key$units))){
     .bt_stop_refit_required(
@@ -384,6 +460,9 @@
 .bt_parameter_draw_R2_share <- function(fit, key, model_samples){
 
   found <- .bt_R2_share_record(attr(fit, "prior_list", exact = TRUE), key)
+  if(isTRUE(found$weight)){
+    return(.bt_R2_weight_values(model_samples, key))
+  }
   as.numeric(.bt_R2_share_values(found$record, model_samples, terms = key$term))
 }
 
@@ -429,11 +508,12 @@
 }
 
 # Registered quantities whose hypotheses use the budget law: total, rate,
-# share, gated scalar coefficient, or factor functional with fitted sources.
+# share, the fixed share and weights of a random-effect split, gated scalar
+# coefficient, or factor functional with fitted sources.
 .bt_R2_quantity_rows <- function(quantities, prior_list){
 
   owned <- quantities$provider == "BayesTools" & quantities$owner_type == "r2_budget"
-  selected <- owned & quantities$quantity %in% c("total", "share", "inclusion_rate")
+  selected <- owned & quantities$quantity %in% c("total", "share", "inclusion_rate", "fixed_share", "weight")
   for(i in which(owned & quantities$quantity == "coefficient")){
     key <- quantities$extraction_key[[i]]
     if(identical(key$type, "factor_level")){
@@ -560,11 +640,13 @@
       paste0(record$allocation_name, "[", seq_len(record$n_units), "]")
     }
     if(!raw){
-      backend <- c(allocation_columns, nodes$gates, nodes$open, nodes$indicator, nodes$inclusion)
+      backend <- c(allocation_columns, .bt_R2_random_children_columns(record),
+                   nodes$gates, nodes$open, nodes$indicator, nodes$inclusion)
       model_samples <- model_samples[, !colnames(model_samples) %in% backend, drop = FALSE]
     }
     total_present <- record$total_name %in% colnames(model_samples)
-    show_shares <- !raw && total_present && length(record$terms) >= 2L
+    show_shares <- !raw && total_present && length(.bt_R2_share_units(record)) >= 2L
+    show_split <- !raw && total_present && !is.null(record$random)
     term_columns <- lapply(names(record$terms), function(term){
       intersect(.bt_R2_coefficient_names(prior_list[[term]], term), colnames(model_samples))
     })
@@ -581,6 +663,7 @@
       (conditional || !remove_inclusion)
     sources <- unique(c(
       if(show_shares) record$gamma_coordinates,
+      if(show_split) .bt_R2_random_split_sources(record, prior_list),
       if(need_total_event) nodes$indicator,
       unlist(open_columns[needed_terms], use.names = FALSE)
     ))
@@ -627,9 +710,25 @@
     if(show_shares){
       shares <- .bt_R2_share_values(record, raw_model_samples, open = open)
       model_samples <- insert(model_samples, shares, match(record$total_name, colnames(model_samples)) + 1L)
-      for(term in record$terms){
+      for(term in .bt_R2_share_units(record)){
         created[[.bt_R2_share_name(record, term)]] <- .bt_R2_share_label_parts(record, term)
       }
+    }
+    # the marginal R-squared after the total, and the weights of the random
+    # children after the shares (R/priors-R2-random.R)
+    if(show_split){
+      split_columns <- .bt_R2_random_estimate_columns(record, raw_model_samples, prior_list)
+      position <- match(record$total_name, colnames(model_samples))
+      if(show_shares){
+        position <- position + ncol(shares)
+      }
+      if(!is.null(split_columns$weights)){
+        model_samples <- insert(model_samples, split_columns$weights, position + 1L)
+      }
+      if(!is.null(split_columns$marginal)){
+        model_samples <- insert(model_samples, split_columns$marginal, match(record$total_name, colnames(model_samples)) + 1L)
+      }
+      created <- c(created, split_columns$created)
     }
 
     # The canonical event IDs and labels are shared with direct selections.
