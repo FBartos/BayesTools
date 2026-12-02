@@ -1179,6 +1179,29 @@ is.prior_random <- function(x){
   invisible(TRUE)
 }
 
+# Whether 'x' would be accepted unchanged as the owned SD prior of a variance
+# allocation (random_variance_allocation(sd = x)): a prior of one coordinate,
+# of a scalar family, whose parameters are numbers (prior() already refuses
+# expression truncation bounds), and that passes the construction and compiler
+# checks of its nonnegative support (.bt_check_random_sd_prior_support(),
+# .bt_random_effect_force_nonnegative_prior()). A predicate: nothing is
+# truncated or repaired.
+.bt_random_sd_prior_accepted <- function(x){
+
+  if(!is.prior(x) || is.prior.none(x) || is.prior.ordered(x) ||
+     !identical(.prior_linear_prior_dimension(x), 1L) ||
+     .bt_random_prior_has_non_scalar_family(x) ||
+     .bt_prior_has_expression(x)){
+    return(FALSE)
+  }
+
+  isTRUE(tryCatch({
+    .bt_check_random_sd_prior_support(x)
+    .bt_random_effect_force_nonnegative_prior(x, "scale")
+    TRUE
+  }, error = function(condition) FALSE))
+}
+
 # A 'multiply_by' attribute scales the coefficients of a fixed-effect formula
 # term. The random-effect compiler applies no multiplier, so a multiplier on a
 # random-effect prior that the formula uses is refused rather than ignored:

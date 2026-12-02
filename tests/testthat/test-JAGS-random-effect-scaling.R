@@ -5574,3 +5574,456 @@ test_that("the SDs of an SD-component child of a redistributing parent declare t
     }
   }
 })
+
+# Allocations scaled by an external scalar SD source 'tau' whose prior is in
+# the fit's prior list, and their owned twins: the same allocation with
+# sd = that prior. Both fits read the same prior draws; the twin reads the
+# draws of tau (and of its mixture indicator, and of the inclusion probability
+# of a spike-and-slab) as those of its own scale node.
+alloc_external_twins <- function(spec, n = 100L, seed = 7L){
+
+  data <- alloc_scale_data()
+  fixed <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  compile <- function(root){
+    JAGS_formula(spec$formula, "mu", data, prior_list = fixed, formula_scale = list(x = TRUE),
+      prior_random = spec$allocations(root))
+  }
+  external <- compile(list(sd_source = random_sd_source("tau")))
+  external$prior_list$tau <- spec$tau
+  columns <- c(alloc_scale_columns(external), if(is.prior.spike_and_slab(spec$tau)) "tau_inclusion")
+  draws <- transform_prior_samples(.prior_monitor_test_fit(external, columns),
+    n_samples = n, seed = seed, formula_scale = list())
+  # A 'multiply_by' attribute on an owned scale prior is refused when the
+  # formula is compiled; a fit saved by BayesTools 0.5.0, which ignored it,
+  # still carries it. The twin is compiled without it and then given the
+  # declared prior where such a fit keeps it.
+  owned <- compile(list(sd = .bt_prior_without_multiply_by(spec$tau)))
+  node <- owned$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]$source$name
+  if(.bt_prior_has_multiply_by(spec$tau)){
+    by <- attr(spec$tau, "multiply_by", exact = TRUE)
+    attr(owned$prior_list[[node]], "multiply_by") <- by
+    for(i in seq_along(owned$formula_design$random_effects)){
+      allocations <- owned$formula_design$random_effects[[i]]$sd_binding$allocations
+      for(j in seq_along(allocations)){
+        if(identical(allocations[[j]]$source$kind, "prior")){
+          attr(owned$formula_design$random_effects[[i]]$sd_binding$allocations[[j]]$source$prior,
+               "multiply_by") <- by
+        }
+      }
+    }
+  }
+  owned_draws <- draws
+  colnames(owned_draws) <- sub("^tau(_indicator|_inclusion)?$", paste0(node, "\\1"), colnames(owned_draws))
+  fit <- function(result, draws){
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+      list(mu = result$formula_design), list(mu = result$formula_scale))
+  }
+
+  list(external = fit(external, draws), owned = fit(owned, owned_draws), draws = draws, data = data)
+}
+
+# The variance allocation of 'arguments' whose scale 'root' gives:
+# list(sd_source = <the external source>) or list(sd = <the owned prior>)
+alloc_external_allocation <- function(root, arguments){
+
+  do.call(random_variance_allocation, c(arguments, root))
+}
+
+alloc_external_total <- function(root, inclusion = NULL){
+
+  alloc_external_allocation(root, list(name = "tot", terms = c(g = "g", d = "d"), scale = "total_variance",
+    weights = prior("dirichlet", list(alpha = c(1.5, 2.5))), inclusion = inclusion))
+}
+
+alloc_external_component <- function(root, kind){
+
+  alloc_external_allocation(root, list(name = "gc", terms = "g", target = "sd_component", scale = kind,
+    weights = prior("dirichlet", list(alpha = c(1, 2)))))
+}
+
+alloc_external_spike <- function(){
+
+  prior_mixture(list(prior("point", list(location = 0)), alloc_scale_sd_prior()), is_null = c(TRUE, FALSE))
+}
+
+alloc_external_variants <- function(){
+
+  block <- ~ 1 + x + random(0 + x | g, name = "g", covariance = "diag") + random(1 | d, name = "d", covariance = "diag")
+  gate <- list(g = prior("beta", list(3, 2)))
+  list(
+    block_target = list(formula = block, tau = alloc_scale_sd_prior(),
+      allocations = function(root) prior_random(alloc_external_total(root))),
+    block_gated = list(formula = block, tau = alloc_scale_sd_prior(),
+      allocations = function(root) prior_random(alloc_external_total(root, gate))),
+    block_gated_spike = list(formula = block, tau = alloc_external_spike(),
+      allocations = function(root) prior_random(alloc_external_total(root, gate))),
+    component_mean = list(formula = ~ 1 + x + us(1 + x | g), tau = alloc_scale_sd_prior(),
+      allocations = function(root) prior_random(alloc_external_component(root, "mean_variance"))),
+    component_total = list(formula = ~ 1 + x + us(1 + x | g), tau = alloc_scale_sd_prior(),
+      allocations = function(root) prior_random(alloc_external_component(root, "total_variance"))),
+    component_spike = list(formula = ~ 1 + x + diag(1 + x | g), tau = alloc_external_spike(),
+      allocations = function(root) prior_random(alloc_external_component(root, "mean_variance"))),
+    component_spike_slab = list(formula = ~ 1 + x + diag(1 + x | g),
+      tau = prior_spike_and_slab(alloc_scale_sd_prior(), prior_inclusion = prior("beta", list(2, 2))),
+      allocations = function(root) prior_random(alloc_external_component(root, "mean_variance"))),
+    gate_only = list(formula = ~ 1 + x + random(0 + x | g, name = "g", covariance = "diag"),
+      tau = alloc_scale_sd_prior(), allocations = function(root) prior_random(
+        alloc_external_allocation(root, list(name = "tot", terms = c(g = "g"), inclusion = gate)))),
+    nested = list(formula = ~ 1 + x + us(1 + x | g) + random(1 | d, name = "d", covariance = "diag"),
+      tau = alloc_scale_sd_prior(), allocations = function(root) prior_random(
+        alloc_external_total(root, gate), random_variance_allocation(
+          name = "gc", parent = allocation_ref("tot", "g"), terms = "g", target = "sd_component",
+          scale = "mean_variance", weights = prior("dirichlet", list(alpha = c(1, 2))))))
+  )
+}
+
+# The prior law of 'name' as plain values: the grid and atoms, the plotting-
+# grid reason, and the ordinates at 'values' (the route's evaluation record is
+# left out: it carries the scale prior itself, whose allocation metadata an
+# owned prior has and an external one has not). A refusal by its classes. The
+# routes are those of the default grid; a coarser grid keeps the twins cheap.
+alloc_external_law <- function(fit, name, original, conditional, values){
+
+  selection <- alloc_scale_selection(fit, name, original)
+  density <- tryCatch(.bt_parameter_prior_density_quantity(.bt_parameter_selection_fit(fit, selection), selection,
+    n_grid = 512L, tail_prob = .prior_linear_density_tail_prob(), conditional = conditional), error = identity)
+  if(inherits(density, "error")) return(list(refusal = class(density), reason = density$reason))
+  if(is.null(density)) return(NULL)
+  list(
+    density = unclass(density)[c("density", "points", "n_grid")],
+    unavailable = attr(density, "provenance_unavailable", exact = TRUE),
+    ordinates = lapply(values, function(value){
+      unclass(prior_density_ordinate(density, value))[c("log_density", "behavior", "exact")]
+    })
+  )
+}
+
+alloc_external_quantities <- function(fit, original){
+
+  quantities <- parameter_catalog(fit, transform_scaled = original)$quantities
+  quantities[!quantities$internal & quantities$quantity %in%
+    c("sd", "var", "sd_total", "var_total", "sd_common", "var_common", "var_prop"), , drop = FALSE]
+}
+
+test_that("allocations scaled by an external scalar SD source with a prior have the laws of their owned twins", {
+
+  variants <- alloc_external_variants()
+  for(variant in names(variants)){
+    twins <- alloc_external_twins(variants[[variant]])
+    # the laws given the inclusion event differ only for chains with gates or
+    # a point component in the scale prior
+    conditionals <- if(variant %in% c("block_target", "component_mean", "component_total")) FALSE else c(FALSE, TRUE)
+    for(original in c(FALSE, TRUE)){
+      external <- alloc_external_quantities(twins$external, original)
+      owned <- alloc_external_quantities(twins$owned, original)
+      expect_identical(external$canonical_name, owned$canonical_name, info = variant)
+      for(i in seq_len(nrow(external))){
+        name <- external$canonical_name[[i]]
+        info <- paste(variant, name, if(original) "original" else "fitted")
+        values <- if(identical(external$quantity[[i]], "var_prop")) c(0.25, 0.75) else c(0.3, 1)
+        expect_identical(external$support[[i]], owned$support[[i]], info = info)
+        for(conditional in conditionals){
+          law <- alloc_external_law(twins$external, name, original, conditional, values)
+          expect_identical(law, alloc_external_law(twins$owned, name, original, conditional, values),
+            info = paste(info, if(conditional) "conditional"))
+          # on the fitted scale every quantity of the chain has its law
+          if(!original && !conditional){
+            expect_false(is.null(law) || !is.null(law$refusal), info = info)
+          }
+        }
+        gates <- function(fit){
+          tryCatch(parameter_gate_states(fit, alloc_scale_selection(fit, name, original)),
+            error = function(condition) class(condition))
+        }
+        expect_identical(gates(twins$external), gates(twins$owned), info = info)
+      }
+    }
+  }
+})
+
+test_that("the laws of an external-source allocation agree with direct integration of their products", {
+
+  # sd(x) = c T sqrt(2 W) with T ~ Gamma(2, 2) the prior of the external
+  # source and W ~ Beta(2, 1) (Dirichlet(1, 2), mean-variance over K = 2);
+  # c = 1 on the fitted scale, 1 / sd(x) on the original scale
+  twins <- alloc_external_twins(alloc_external_variants()$component_mean)
+  for(original in c(FALSE, TRUE)){
+    c_x <- if(original) 1 / stats::sd(twins$data$x) else 1
+    sd_density <- function(y){
+      stats::integrate(function(w){
+        m <- c_x * sqrt(2 * w)
+        stats::dgamma(y / m, 2, 2) / m * stats::dbeta(w, 2, 1)
+      }, 0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+    }
+    values <- c_x * c(0.01, 0.05, 0.1, 0.2, 0.4, 0.8, 1.5)
+    reference <- log(vapply(values, sd_density, numeric(1)))
+    density <- parameter_prior_density(twins$external,
+      alloc_scale_selection(twins$external, "(mu) sd(x)", original))
+    expect_s3_class(density, "prior_linear_density")
+    expect_identical(nrow(alloc_scale_points(density)), 0L)
+    expect_lt(max(abs(alloc_scale_log_ordinates(density, values) - reference)), 1e-8)
+  }
+
+  # the gated block slope with T ~ 1/2 point(0) + 1/2 Gamma(2, 2): sd(x) =
+  # c T sqrt(W) G, W ~ Beta(1.5, 2.5) and G ~ Bernoulli(3 / 5). The atom at 0
+  # has 1 - 3/5 * 1/2 = 7/10 (given the open gate, 1/2), the continuous part
+  # 3/10 (given the open gate, 1/2) times the integral over W; the variance
+  # v = sd^2 has f(v) = f_sd(sqrt(v)) / (2 sqrt(v)) and the atom 0
+  twins <- alloc_external_twins(alloc_external_variants()$block_gated_spike)
+  c_x <- 1 / stats::sd(twins$data$x)
+  sd_density <- function(y){
+    stats::integrate(function(w){
+      stats::dgamma(y / (c_x * sqrt(w)), 2, 2) / (c_x * sqrt(w)) * stats::dbeta(w, 1.5, 2.5)
+    }, 0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+  }
+  values <- c_x * c(0.05, 0.2, 0.6, 1.2, 2.5)
+  reference <- vapply(values, sd_density, numeric(1))
+  for(conditional in c(FALSE, TRUE)){
+    continuous <- if(conditional) 1 / 2 else 3 / 10
+    for(variance in c(FALSE, TRUE)){
+      name <- if(variance) "(mu) g: var(x)" else "(mu) g: sd(x)"
+      info <- paste(name, if(conditional) "conditional")
+      density <- alloc_scale_density(twins$external, name, conditional = conditional)
+      expect_s3_class(density, "prior_linear_density")
+      expected <- continuous * if(variance) reference / (2 * values) else reference
+      route <- alloc_scale_log_ordinates(density, if(variance) values^2 else values)
+      expect_lt(max(abs(route - log(expected))), 1e-8, label = info)
+      points <- alloc_scale_points(density)
+      expect_identical(points$x, 0, info = info)
+      expect_lt(abs(points$p - (1 - continuous)), 1e-15, label = info)
+    }
+  }
+})
+
+test_that("hypotheses on an external-source allocated SD equal those of its owned twin", {
+
+  hypothesis <- function(fit, statement, transform_scaled, conditional = FALSE){
+    tryCatch(as.data.frame(hypothesis_BF(fit, statement, transform_scaled = transform_scaled, seed = 1,
+      conditional = conditional))$BF10, error = function(condition) class(condition))
+  }
+  twins <- alloc_external_twins(alloc_external_variants()$component_mean)
+  for(transform_scaled in c(FALSE, TRUE)){
+    for(statement in c("(mu) sd(x) = 0.1", "(mu) sd(x) = 0.3", "(mu) var(x) = 0.05")){
+      info <- paste(statement, transform_scaled)
+      external <- hypothesis(twins$external, statement, transform_scaled)
+      expect_true(is.numeric(external) && is.finite(external), info = info)
+      expect_identical(external, hypothesis(twins$owned, statement, transform_scaled), info = info)
+    }
+  }
+  # a gated SD, original scale: finite point Bayes factors at 0.3, also given
+  # the open gate; at zero the point mass of the closed gate and, given the
+  # open gate, the nonregular product boundary of the scale and the allocation
+  # weight; and the prior probability of a region, sd(x) = c T sqrt(W) G with
+  # T ~ Gamma(2, 2), W ~ Beta(1.5, 2.5) and G ~ Bernoulli(3 / 5)
+  twins <- alloc_external_twins(alloc_external_variants()$block_gated)
+  c_x <- 1 / stats::sd(twins$data$x)
+  open_region <- stats::integrate(function(w){
+    stats::pgamma(0.3 / (c_x * sqrt(w)), 2, 2, lower.tail = FALSE) * stats::dbeta(w, 1.5, 2.5)
+  }, 0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+  for(conditional in c(FALSE, TRUE)){
+    info <- if(conditional) "conditional" else "unconditional"
+    external <- hypothesis(twins$external, "(mu) g: sd(x) = 0.3", TRUE, conditional)
+    expect_true(is.numeric(external) && is.finite(external), info = info)
+    expect_identical(external, hypothesis(twins$owned, "(mu) g: sd(x) = 0.3", TRUE, conditional), info = info)
+    expected <- if(conditional) "BayesTools_hypothesis_target" else "BayesTools_point_mass_at_null"
+    for(fit in twins[c("external", "owned")]){
+      expect_error(hypothesis_BF(fit, "(mu) g: sd(x) = 0", transform_scaled = TRUE, seed = 1,
+        conditional = conditional), class = expected)
+    }
+    region <- lapply(twins[c("external", "owned")], function(fit){
+      as.data.frame(hypothesis_BF(fit, "(mu) g: sd(x) > 0.3", transform_scaled = TRUE, seed = 1,
+        conditional = conditional, include_probabilities = TRUE))
+    })
+    expect_identical(region$external, region$owned, info = info)
+    expect_true(is.finite(region$external$BF10), info = info)
+    reference <- if(conditional) open_region else 3 / 5 * open_region
+    expect_lt(abs(region$external$prior_prob_alt - reference), 1e-10, label = info)
+  }
+})
+
+test_that("the scale prior of an allocation is its owned prior or an accepted prior of its external scalar node", {
+
+  gamma <- alloc_scale_sd_prior()
+  external <- random_sd_source("tau")
+  resolve <- function(source, tau){
+    .bt_allocation_scale_prior(source, list(other = gamma, tau = tau))
+  }
+  expect_identical(.bt_allocation_scale_prior(list(kind = "prior", shape = "scalar", name = "s", prior = gamma),
+    list()), gamma)
+  accepted <- list(gamma, prior("normal", list(0, 1), list(0, Inf)), prior("point", list(location = 0.5)),
+    alloc_external_spike(), prior_spike_and_slab(gamma, prior_inclusion = prior("beta", list(2, 2))))
+  for(tau in accepted){
+    expect_identical(resolve(external, tau), tau)
+  }
+  # the law of the node, without the 'multiply_by' attribute of an owned or
+  # external prior
+  for(by in list(3, "k")){
+    marked <- gamma
+    attr(marked, "multiply_by") <- by
+    expect_identical(resolve(external, marked), gamma)
+    expect_identical(.bt_allocation_scale_prior(list(kind = "prior", shape = "scalar", name = "s", prior = marked),
+      list()), gamma)
+  }
+  # a row-shaped source, a node without a prior-list entry, and priors that an
+  # owned SD would not accept unchanged
+  expect_null(resolve(random_sd_source("tau", shape = "row"), gamma))
+  expect_null(.bt_allocation_scale_prior(random_sd_source("sigma"), list(tau = gamma)))
+  rejected <- list(
+    negative = prior("normal", list(0, 1)),
+    negative_point = prior("point", list(location = -1)),
+    negative_component = prior_mixture(list(gamma, prior("normal", list(0, 1))), is_null = c(FALSE, FALSE)),
+    negative_point_component = prior_mixture(list(prior("point", list(location = -1)), gamma),
+      is_null = c(TRUE, FALSE)),
+    negative_slab = prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = prior("beta", list(2, 2))),
+    vector = prior("mnormal", list(mean = 0, sd = 1, K = 2)),
+    expression = prior("gamma", list(shape = 1, rate = expression(r))),
+    discrete = prior("bernoulli", list(0.5)),
+    weights = prior("dirichlet", list(alpha = c(1, 2))),
+    not_a_prior = list(distribution = "gamma")
+  )
+  for(case in names(rejected)){
+    expect_null(resolve(external, rejected[[case]]), info = case)
+  }
+})
+
+test_that("allocations whose external source has no accepted scale prior keep no prior law", {
+
+  # The gated block allocation of a row-shaped source with a prior-list entry,
+  # of a scalar node without one, and of a scalar node whose prior admits
+  # negative values: no density, gate states only where they need no scale
+  # prior, and the hull declared inexact, without an error.
+  variant <- alloc_external_variants()$block_gated
+  twins <- alloc_external_twins(variant)
+  fit <- function(source, tau, draws){
+    result <- JAGS_formula(variant$formula, "mu", twins$data,
+      prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+      formula_scale = list(x = TRUE), prior_random = variant$allocations(list(sd_source = source)))
+    if(!is.null(tau)) result$prior_list$tau <- tau
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), result$prior_list,
+      list(mu = result$formula_design), list(mu = result$formula_scale))
+  }
+  row_draws <- twins$draws[, !grepl("^tau$|__xREx__", colnames(twins$draws)), drop = FALSE]
+  cases <- list(
+    row = fit(random_sd_source("tau", shape = "row"), alloc_scale_sd_prior(), row_draws),
+    no_prior = fit(random_sd_source("tau"), NULL, twins$draws),
+    negative = fit(random_sd_source("tau"), prior("normal", list(0, 1)), twins$draws)
+  )
+  for(case in names(cases)){
+    for(original in c(FALSE, TRUE)){
+      quantities <- alloc_external_quantities(cases[[case]], original)
+      quantities <- quantities[quantities$quantity %in% c("sd", "var", "sd_total", "var_total", "var_prop"), ]
+      expect_identical(nrow(quantities), if(case == "row") 2L else 8L, info = case)
+      for(i in seq_len(nrow(quantities))){
+        name <- quantities$canonical_name[[i]]
+        info <- paste(case, name, original)
+        selection <- alloc_scale_selection(cases[[case]], name, original)
+        expect_null(parameter_prior_density(cases[[case]], selection), info = info)
+        expect_false(quantities$support[[i]]$exact, info = info)
+        expect_identical(quantities$support[[i]]$type, "interval", info = info)
+        gates <- parameter_gate_states(cases[[case]], selection)
+        if(quantities$quantity[[i]] %in% c("sd", "var")){
+          expect_null(gates, info = info)
+        }else if(quantities$quantity[[i]] %in% c("sd_total", "var_total")){
+          expect_false(gates$known, info = info)
+        }
+      }
+    }
+  }
+})
+
+test_that("the laws of an allocation chain are those of its scale prior without a multiply_by attribute", {
+
+  # The chain reads the raw node. A 'multiply_by' attribute scales only the
+  # linear-predictor term of a formula coefficient; the model applies it
+  # neither to a prior-list node nor to an owned SD prior (where it is now
+  # refused at compilation and remains only in fits saved by 0.5.0). A numeric
+  # or named attribute on the scale prior, external or owned, leaves the laws of the
+  # component SD, of the common SD (the node itself), and of the nested child
+  # those of the same prior without it.
+  variants <- alloc_external_variants()
+  targets <- list(component_mean = c("(mu) sd(x)", "(mu) var(x)", "(mu) gc: sd_common"),
+    nested = c("(mu) g: sd(x)", "(mu) gc: sd_common"))
+  for(variant in names(targets)){
+    plain <- alloc_external_twins(variants[[variant]])
+    conditionals <- if(variant == "nested") c(FALSE, TRUE) else FALSE
+    for(by in list(3, "k")){
+      spec <- variants[[variant]]
+      attr(spec$tau, "multiply_by") <- by
+      marked <- alloc_external_twins(spec)
+      for(route in c("external", "owned")){
+        for(original in c(FALSE, TRUE)){
+          expect_identical(alloc_external_quantities(marked[[route]], original)$support,
+            alloc_external_quantities(plain[[route]], original)$support)
+          for(name in targets[[variant]]){
+            for(conditional in conditionals){
+              info <- paste(variant, by, route, name, if(original) "original" else "fitted",
+                if(conditional) "conditional")
+              law <- alloc_external_law(plain[[route]], name, original, conditional, c(0.3, 1))
+              if(!original && !conditional){
+                expect_false(is.null(law) || !is.null(law$refusal), info = info)
+              }
+              expect_identical(alloc_external_law(marked[[route]], name, original, conditional, c(0.3, 1)), law,
+                info = info)
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+test_that("within-block shares keep the inclusion event of a declared scale prior that is no accepted T", {
+
+  # A source declared strictly positive whose prior is a null/alternative
+  # mixture of a point at 1 and a slab that is no accepted scale prior: a
+  # normal slab admitting negative values, or a Gamma slab with an
+  # expression-valued rate. The share var_prop(x) of the nested child is a
+  # ratio in which T cancels. Its inclusion event is the open parent gate and
+  # the alternative component of the declared mixture (tau_indicator); its
+  # conditional density needs a positive prior probability of that event,
+  # which neither declared prior certifies; its unconditional law is the
+  # Dirichlet marginal Beta(2, 1).
+  spec <- alloc_external_variants()$nested
+  result <- JAGS_formula(spec$formula, "mu", alloc_scale_data(),
+    prior_list = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    formula_scale = list(x = TRUE),
+    prior_random = spec$allocations(list(sd_source = random_sd_source("tau", positive = TRUE))))
+  # positive draws of tau with the indicator of a two-component mixture
+  result$prior_list$tau <- prior_mixture(list(prior("point", list(location = 1)), alloc_scale_sd_prior()),
+    is_null = c(TRUE, FALSE))
+  draws <- transform_prior_samples(.prior_monitor_test_fit(result, alloc_scale_columns(result)),
+    n_samples = 100L, seed = 7L, formula_scale = list())
+  gate <- .bt_random_variance_allocation_inclusion_indicator_names(list(mu = result$formula_design))
+  expect_length(gate, 1L)
+  event <- draws[, gate] == 1 & draws[, "tau_indicator"] == 2
+  expect_true(any(event) && any(!event & draws[, gate] == 1))
+  declared <- list(
+    negative_slab = prior_mixture(list(prior("point", list(location = 1)), prior("normal", list(0, 1))),
+      is_null = c(TRUE, FALSE)),
+    expression_rate = prior_mixture(list(prior("point", list(location = 1)),
+      prior("gamma", list(2, expression(k)))), is_null = c(TRUE, FALSE))
+  )
+  name <- "(mu) gc: var_prop(x)"
+  values <- c(0.1, 0.25, 0.5, 0.75, 0.9)
+  for(case in names(declared)){
+    expect_false(.bt_random_sd_prior_accepted(declared[[case]]), info = case)
+    priors <- result$prior_list
+    priors$tau <- declared[[case]]
+    if(case == "expression_rate") priors$k <- prior("point", list(location = 2))
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), priors,
+      list(mu = result$formula_design), list(mu = result$formula_scale))
+    selection <- alloc_scale_selection(fit, name, FALSE)
+    plan <- .bt_parameter_gate_plan(fit, selection$quantities)
+    expect_identical(plan$kind, "within_block_share", info = case)
+    expect_identical(plan$event_gates, c(gate, "tau_indicator"), info = case)
+    expect_identical(parameter_gate_states(fit, selection)$event, event, info = case)
+    refusal <- expect_error(alloc_scale_density(fit, name, original = FALSE, conditional = TRUE),
+      class = "BayesTools_formula_prior_density_unavailable")
+    expect_identical(refusal$reason, "positive_block_variance_prior_unavailable", info = case)
+    expect_identical(refusal$detail, "positive prior probability of the scale's inclusion event cannot be certified",
+      info = case)
+    density <- parameter_prior_density(fit, selection)
+    expect_lt(max(abs(alloc_scale_log_ordinates(density, values) - stats::dbeta(values, 2, 1, log = TRUE))), 1e-8,
+      label = case)
+  }
+})
