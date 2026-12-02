@@ -150,10 +150,8 @@
     }
     # fixed-effect terms whose priors are all points at zero declare nothing:
     # the factor takes treatment contrasts, not contrasts its data carry
-    all_terms <- .bt_factor_contrast_terms(factor_name, FALSE, model_terms, model_terms_type,
-                                           factor_predictors)
-    zero_terms_only <- isTRUE(validate_direct_factor_prior) && length(all_terms) > 0L &&
-      all(vapply(all_terms, function(term) .bt_formula_is_plain_zero_prior(prior_list[[term]]), logical(1)))
+    zero_terms_only <- isTRUE(validate_direct_factor_prior) && .bt_factor_zero_terms_only(
+      factor_name, model_terms, model_terms_type, factor_predictors, prior_list)
     if(!is.null(contrast_name)){
       stats::contrasts(data[[factor_name]]) <- contrast_name
     }else if(is.null(attr(data[[factor_name]], "contrasts")) || zero_terms_only){
@@ -162,6 +160,20 @@
   }
 
   data
+}
+
+# Whether every fixed-effect term containing a factor has a plain point prior
+# at zero or prior_none() (.bt_formula_is_plain_zero_prior()). Such terms
+# declare no contrast, and the factor takes treatment contrasts in the fixed
+# design (.bt_apply_factor_prior_contrasts()); the random-effect blocks read
+# it with the contrasts it was supplied with (JAGS_formula()).
+.bt_factor_zero_terms_only <- function(factor_name, model_terms, model_terms_type,
+                                       factor_predictors, prior_list){
+
+  terms <- .bt_factor_contrast_terms(factor_name, FALSE, model_terms, model_terms_type,
+                                     factor_predictors)
+  length(terms) > 0L &&
+    all(vapply(terms, function(term) .bt_formula_is_plain_zero_prior(prior_list[[term]]), logical(1)))
 }
 
 # The terms whose priors declare the contrast of a factor: with a declaration

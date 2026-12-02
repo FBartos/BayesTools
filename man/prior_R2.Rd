@@ -98,10 +98,12 @@ with correlated blocks it is the share of the tested terms' own signal
 variance, not their partial R-squared). Every term of a budget must not
 have its own prior in the list, except a point prior at zero
 (\code{prior("spike", list(0))} or \code{prior_none()}), which excludes it
-from the model and from the budget; an excluded factor term keeps the
-budget's contrast and the model weight of its prior, but no other attribute
-of it (such as \code{"multiply_by"}). Terms that no budget names keep their
-own priors.
+from the model and from the budget. On a factor term, such a plain point
+prior becomes the zero spike of \code{prior_factor()} in the budget's
+contrast and keeps the model weight of the prior, but no other attribute of
+it (such as \code{"multiply_by"}); an explicit \code{prior_factor()} zero
+spike keeps its attributes, as in BayesTools 0.5.0. Terms that no budget
+names keep their own priors.
 
 \code{total} and \code{allocation} describe the full candidate model. In a
 model \eqn{M} with retained allocation units \eqn{u} (the terms for

@@ -889,8 +889,25 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 
   # Reuse concrete fixed-factor contrasts in random-coefficient blocks unless
   # the block supplies its own contrast override. Values remain unscaled here;
-  # only factor metadata changed above.
+  # only factor metadata changed above. The treatment fallback of a factor
+  # whose fixed-effect terms all have a plain zero prior belongs to the fixed
+  # design: the blocks read the factor with the contrasts it was supplied with,
+  # as without those terms (.bt_factor_zero_terms_only(); a factor supplied
+  # without contrasts takes treatment contrasts in the blocks too). The data
+  # are also the stored source data, from which the formula is evaluated again.
   random_effect_unscaled_data <- data
+  factor_predictors <- names(predictors_type)[predictors_type == "factor"]
+  random_variables <- unique(unlist(lapply(parsed_random_effects, function(random_term){
+    all.vars(random_term$term_formula)
+  }), use.names = FALSE))
+  for(factor_name in intersect(factor_predictors, random_variables)){
+    supplied_contrasts <- attr(formula_source_data[[factor_name]], "contrasts", exact = TRUE)
+    if(!is.null(supplied_contrasts) &&
+       .bt_factor_zero_terms_only(factor_name, model_terms, model_terms_type,
+                                  factor_predictors, coding_priors)){
+      attr(random_effect_unscaled_data[[factor_name]], "contrasts") <- supplied_contrasts
+    }
+  }
   random_effect_scaled_data <- random_effect_unscaled_data
 
   # standardize continuous predictors if requested. This includes predictors

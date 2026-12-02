@@ -673,10 +673,20 @@ contrast: a term coded by ordered contrasts only, with no equivalent spike,
 is refused (`BayesTools_ordered_unavailable`), naming
 `prior_ordered(prior("spike", list(0)))` with the contrast, or the
 independent zero spike where the 0.5.0 rule for ordered priors refuses that
-one (`~ g + g:x` in declared coding). An excluded term of an R-squared budget
-keeps the budget's contrast, which the budget declares for its terms, and as
-in 0.5.0 only the model weight of its prior (`.bt_R2_exclusion_prior()`, the
-same builder without the other attributes). A plain point at another value
+one (`~ g + g:x` in declared coding). A plain zero on an excluded factor term
+of an R-squared budget becomes the spike in the budget's contrast, which the
+budget declares for its terms, and as in 0.5.0 keeps only the model weight of
+its prior (`.bt_R2_exclusion_prior()`, the same builder without the other
+attributes); an explicit `prior_factor()` zero spike there keeps its metadata,
+as in 0.5.0. A plain zero never changes the basis of a random block: when
+every fixed term of a factor that a random block uses is a plain zero, its
+treatment fallback stays in the fixed design, and the blocks and the stored
+source data (from which the formula is evaluated again) keep the contrasts
+the factor was supplied with (`.bt_factor_zero_terms_only()`); a factor
+supplied without contrasts is treatment coded there either way. An explicit
+`prior_factor()` zero spike declares its contrast to the blocks, as in 0.5.0,
+so for a factor supplied with other contrasts the two spellings differ. A
+plain point at another value
 stays refused with the released message and a sentence naming the accepted
 points; mixtures and spike-and-slab priors of plain components stay refused.
 
