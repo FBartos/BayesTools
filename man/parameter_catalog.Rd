@@ -336,7 +336,18 @@ stops) or when an owning prior has parameters given as \code{expression()}s
 density). The density records
 the source prior and transform it was built from, so its heights and region
 probabilities are evaluated on that prior's structural route (bounded-logit
-correlations on the refined numerical grid). Allocated SDs are the scale
+correlations on the refined numerical grid). Its stored grid
+(\code{density$x}, \code{density$y} and \code{density$mass}) is a display representation
+normalized to the continuous mass, not a table of heights: read heights with
+\code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. The exception is an allocated SD, total or
+variance with a term of three or more independent allocation shares: its
+stored grid is a plotting grid whose heights are lattice cell masses over
+their cell widths (per unit of the continuous mass), not renormalized over
+the grid. Its exact continuous ordinate is unavailable:
+\code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
+grid's approximate height as \code{log_density}, while its atom probabilities
+are exact.
+Allocated SDs are the scale
 prior T times an independent multiplier of the fitted model. T is the
 \code{sd} prior of the allocation or, for an external scalar
 \code{\link[=random_sd_source]{random_sd_source()}}, the prior-list entry of its node when \code{sd} would
@@ -369,9 +380,12 @@ of its levels' multipliers. Their densities
 continuous parts as mixtures over the gate configurations of the scale prior
 and of the one-dimensional integrals over the Beta share margins (e.g., the
 total of an ungated allocation that splits the component of a gate-only
-allocation is the scale prior times the gate). SD
-components and totals of nested allocations with two or more allocation
-shares are products of density grids without such provenance, returned for
+allocation is the scale prior times the gate). The SD components and totals
+of nested allocations multiply the scale prior by the shares of their
+levels; products of two shares (after the exact reduction of
+Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)) are exact as well, through
+the density of the logarithm of the product of the two shares. Products of
+three or more shares are densities without such provenance, returned for
 plotting only (heights, region probabilities and point hypotheses are
 unavailable, and their ordinates name the reason); their atoms stay exact.
 The SD of a gate-only

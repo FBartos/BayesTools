@@ -19,6 +19,7 @@
 - Prior densities and probabilities of `prior_ordered()` levels whose allocation concentrations give Beta shares with shapes that sum to 2 only up to rounding (e.g., `c(0.4, 1.6)`)
 - Prior densities, inclusion states, and atoms of random-effect SDs, variances, totals, and variance shares allocated from an external scalar SD source with a nonnegative prior
 - Prior densities of random-effect SDs, variances, and allocation totals do not apply a `multiply_by` attribute that the model ignored (saved fits, external SD sources)
+- Prior densities of random-effect SDs, variances, totals, and common SDs of nested variance allocations: exact for two levels, including ordinates and point hypotheses; corrected plotting density beyond
 
 # version 0.5.0
 ### Breaking changes

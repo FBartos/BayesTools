@@ -3471,22 +3471,28 @@ test_that("the prior draws of a standardized block are extracted with the catalo
   expect_identical(selection$quantities$extraction_key[[1L]]$dependencies,
                    scaled$selection$quantities$extraction_key[[1L]]$dependencies)
 
-  # region hypotheses on a quantity whose prior has no density with provenance
-  # take their prior probabilities from prior draws
+  # the slope SD of the nested allocation (two uniform shares) has an exact
+  # prior density: a region hypothesis takes its prior probability from that
+  # density's region quadrature, and the posterior probability from the draws
   result <- hypothesis_BF(fit, "(mu) study: sd(x) > 0.5", seed = 1, n_samples = 1000L)
   expect_s3_class(result, "BayesTools_hypothesis_BF")
+  expect_identical(attr(result, "prior_numerical_diagnostics")[[1L]]$left$method, "quadrature")
+  density <- parameter_prior_density(fit, scaled$selection)
+  expect_true(prior_density_has_provenance(density))
+  prior_probability <- as.numeric(.prior_linear_density_region_probability(density, list(
+    intervals = matrix(c(.5, Inf), 1L), indicator = function(x) x > .5)))
+  posterior <- parameter_mixed_posterior(fit, selection, transform_scaled = FALSE)
+  posterior_probability <- mean(as.numeric(posterior) > .5)
+  expect_lt(abs(attr(result, "raw_log_BF") -
+                  (stats::qlogis(posterior_probability) - stats::qlogis(prior_probability))), 1e-12)
+  # the prior draws of the fitted-scale catalog: their share above 0.5 within
+  # 5 binomial standard errors of that probability
   raw <- transform_prior_samples(fit, n_samples = 1000L, seed = 1, formula_scale = list())
   prior_values <- as.numeric(as.matrix(parameter_draws(
     JAGS_with_draws(scaled$fit, coda::mcmc.list(coda::mcmc(raw))), scaled$selection
   )))
-  posterior <- parameter_mixed_posterior(fit, selection, transform_scaled = FALSE)
-  expect_identical(
-    attr(result, "raw_log_BF"),
-    attr(hypothesis_BF.default(
-      posterior = as.numeric(posterior), prior = prior_values,
-      hypothesis = "q > 0.5", parameter = "q", seed = 1
-    ), "raw_log_BF")
-  )
+  expect_lt(abs(mean(prior_values > .5) - prior_probability),
+            5 * sqrt(prior_probability * (1 - prior_probability) / 1000))
   # the provider callback is the same extraction
   provider <- hypothesis_provider(fit)
   selected <- provider$random$select("(mu) study: sd(x)", FALSE)
