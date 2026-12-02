@@ -130,6 +130,7 @@ bayestools_test_profile_contexts <- list(
     "priors-R2",
     "priors-R2-density",
     "priors-R2-methods",
+    "priors-R2-random",
     "prior-ordered-direct-display",
     "prior-ordered-interactions",
     "hypothesis-ordered-interactions",
