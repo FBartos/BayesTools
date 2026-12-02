@@ -35,7 +35,8 @@
   }
 
   # the override of one factor; 'contrast_overrides' is a named character
-  # vector that may name only some of the factors (NULL for the others)
+  # vector that may name only some of the factors (NULL for the others, which
+  # are resolved as without an override)
   contrast_override <- function(factor_name){
     if(factor_name %in% names(contrast_overrides)) contrast_overrides[[factor_name]]
   }

@@ -22,7 +22,7 @@
 - Prior densities, inclusion states, and atoms of random-effect SDs, variances, totals, and variance shares allocated from an external scalar SD source with a nonnegative prior
 - Prior densities of random-effect SDs, variances, and allocation totals do not apply a `multiply_by` attribute that the model ignored (saved fits, external SD sources)
 - Prior densities of random-effect SDs, variances, totals, and common SDs of nested variance allocations: exact for two levels, including ordinates and point hypotheses; corrected plotting density beyond
-- `random_block(contrasts = )` may name only some of the block's factors; the others keep the default treatment contrast
+- `random_block(contrasts = )` may name only some of the block's factors; the others are coded as without the argument
 
 # version 0.5.0
 ### Breaking changes
