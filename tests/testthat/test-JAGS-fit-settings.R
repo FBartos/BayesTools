@@ -1429,18 +1429,21 @@ test_that("autofit does not extend a fit for a stuck latent slab draw unless req
       autofit = TRUE, autofit_control = control(monitor), silent = TRUE, seed = 1
     )
   }
-  extend_autofit <- function(fit, monitor = NULL){
+  extend_fit <- function(fit, monitor = NULL){
     local_backend()
     extension_calls <<- 0L
-    attr(JAGS_extend(fit, autofit_control = control(monitor)), "warnings")
+    JAGS_extend(fit, autofit_control = control(monitor))
+  }
+  extend_autofit <- function(fit, monitor = NULL){
+    attr(extend_fit(fit, monitor), "warnings")
+  }
+  slab_role <- function(fit){
+    coordinates <- parameter_coordinates(fit)
+    coordinates$convergence_role[coordinates$coordinate_name == "theta_variable"]
   }
 
   fit <- fit_autofit()
-  expect_identical(
-    parameter_coordinates(fit)$convergence_role[
-      parameter_coordinates(fit)$coordinate_name == "theta_variable"],
-    "auxiliary"
-  )
+  expect_identical(slab_role(fit), "auxiliary")
   expect_identical(extension_calls, 0L)
   expect_null(attr(fit, "warnings"))
   # JAGS_extend() draws its requested extension and then stops
@@ -1451,6 +1454,24 @@ test_that("autofit does not extend a fit for a stuck latent slab draw unless req
   expect_identical(extension_calls, 1L)
   expect_identical(attr(requested, "warnings"), max_extend_warning)
   expect_identical(extend_autofit(fit, "theta_variable"), max_extend_warning)
+
+  # A saved fit whose stored map gives the slab draw the role of its slab
+  # prior, as BayesTools 0.5.0 stored it: the extension keeps the stored role
+  # and checks the slab draw by default.
+  saved <- fit
+  map <- attr(saved, "parameter_map", exact = TRUE)
+  map$coordinates$convergence_role[map$coordinates$coordinate_name == "theta_variable"] <- "sampled"
+  attr(saved, "parameter_map") <- map
+  path <- tempfile(fileext = ".rds")
+  saveRDS(saved, path)
+  saved <- readRDS(path)
+  unlink(path)
+  expect_identical(slab_role(saved), "sampled")
+  extended <- extend_fit(saved)
+  expect_identical(extension_calls, 1L)
+  expect_identical(attr(extended, "warnings"), max_extend_warning)
+  expect_identical(slab_role(extended), "sampled")
+  expect_identical(parameter_coordinates(extended), parameter_coordinates(saved))
 })
 
 
