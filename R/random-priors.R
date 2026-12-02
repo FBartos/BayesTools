@@ -48,6 +48,19 @@
 #' Non-point multivariate (vector) SD priors are unsupported; use
 #' nonnegative scalar SD priors. Deterministic nonnegative point vectors and
 #' supported independent factor priors retain their usual behavior.
+#' The random-effect priors cannot be scaled: a `"multiply_by"` attribute on
+#' a prior of `prior_random()` that the formula uses (an SD or correlation
+#' prior of one of its blocks, an allocation prior, or a component or
+#' inclusion prior of a mixture, spike-and-slab, or ordered prior) stops the
+#' formula with an error of class `BayesTools_random_effects_multiply_by`
+#' (also `BayesTools_random_effects_error` and `simpleError`). Priors the
+#' formula does not use are not checked. BayesTools 0.5.0 ignored such an
+#' attribute where it did not refuse it (for example, on a random intercept);
+#' its fits replay from their inputs with or without the attribute in bridge
+#' sampling and in [JAGS_formula_draws()] of draws that carry the fitted design
+#' (such as draws returned by [JAGS_formula_draws()]). Raw draws without a
+#' design, such as `fit$mcmc`, are compiled as a new formula and refuse the
+#' attribute.
 #'
 #' For ordinary estimation, use continuous positive SD priors. Use point or
 #' mixture priors at zero only when a random-effect component is intentionally
@@ -1172,6 +1185,94 @@ is.prior_random <- function(x){
     .bt_random_effect_force_nonnegative_prior(x, "scale")
     TRUE
   }, error = function(condition) FALSE))
+}
+
+# A 'multiply_by' attribute scales the coefficients of a fixed-effect formula
+# term. The random-effect compiler applies no multiplier, so a multiplier on a
+# random-effect prior that the formula uses is refused rather than ignored:
+# the priors each block of the formula compiles (its SDs after term overrides
+# and allocation binding, and its correlation after the block's dimension is
+# resolved; .bt_check_random_block_multiply_by()) and its variance
+# allocations (totals, weights, and gates;
+# .bt_check_random_allocation_multiply_by()), also on a component of a
+# mixture, spike-and-slab (and its inclusion prior), or ordered prior (the
+# allocations bound to its term). Priors of 'prior_random' that the formula
+# does not use are not checked.
+# A formula recompiled for an existing fit (the rebuild state of
+# .bt_formula_rebuild_state()) skips these checks: BayesTools 0.5.0 fitted
+# such multipliers and ignored them, so the rebuild ignores them as fitted.
+# The multipliers 0.5.0 refused (on the SD prior of a slope or factor term,
+# .bt_random_effect_sd_term_spec()) cannot be in a saved fit and stay refused.
+.bt_random_multiply_by_stop <- function(){
+
+  # a simpleError in BayesTools 0.5.0, which refused it only for slopes
+  stop(errorCondition(
+    "'multiply_by' attribute is inadmissible for random effects",
+    class = c("BayesTools_random_effects_multiply_by",
+              "BayesTools_random_effects_error", "simpleError"),
+    call = NULL
+  ))
+}
+
+# 'sd_priors': the SD priors a block compiles (.bt_random_effect_sd_spec(),
+# after its term overrides and any allocation binding); 'cor': its correlation
+# prior after .bt_random_block_resolve_correlation(), or NULL.
+.bt_check_random_block_multiply_by <- function(sd_priors, cor){
+
+  if(any(vapply(c(unname(sd_priors), list(cor)), .bt_prior_has_multiply_by, logical(1)))){
+    .bt_random_multiply_by_stop()
+  }
+
+  invisible(TRUE)
+}
+
+# The variance allocations of 'prior_random', which a formula with random
+# effects uses (.bt_random_sd_binding_context()).
+.bt_check_random_allocation_multiply_by <- function(prior_random){
+
+  allocation_priors <- unlist(lapply(.bt_random_allocation_list(prior_random$allocation), function(allocation){
+    c(list(allocation$sd, allocation$weights), unname(as.list(allocation$inclusion)))
+  }), recursive = FALSE)
+  if(any(vapply(allocation_priors, .bt_prior_has_multiply_by, logical(1)))){
+    .bt_random_multiply_by_stop()
+  }
+
+  invisible(TRUE)
+}
+
+# Whether a prior, or a component of it (of a mixture or spike-and-slab
+# prior, and the inclusion prior of a spike-and-slab prior; the total and
+# allocation priors of an ordered prior, only those bound to its term's
+# ordered factors once it is bound), carries a 'multiply_by' attribute.
+.bt_prior_has_multiply_by <- function(x){
+
+  if(is.null(x)){
+    return(FALSE)
+  }
+  if(!is.null(attr(x, "multiply_by", exact = TRUE))){
+    return(TRUE)
+  }
+  components <- if(is.prior.ordered(x)){
+    ordered_metadata <- attr(x, "ordered_metadata", exact = TRUE)
+    c(list(x$total), if(is.null(ordered_metadata)){
+      .bt_prior_ordered_allocation_priors(x$allocation)
+    }else{
+      lapply(unname(ordered_metadata$allocations), function(record) record$spec$prior)
+    })
+  }else if(is.prior.spike_and_slab(x)){
+    c(unclass(x), list(.get_spike_and_slab_inclusion(x)))
+  }else if(is.prior.mixture(x)){
+    unclass(x)
+  }
+  any(vapply(components, .bt_prior_has_multiply_by, logical(1)))
+}
+
+.bt_prior_ordered_allocation_priors <- function(spec){
+
+  if(identical(spec$type, "by_factor")){
+    return(unlist(lapply(spec$allocations, .bt_prior_ordered_allocation_priors), recursive = FALSE))
+  }
+  list(spec$prior)
 }
 
 .bt_check_random_covariance <- function(x){

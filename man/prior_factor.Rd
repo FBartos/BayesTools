@@ -127,6 +127,17 @@ particular, \code{~ 0 + factor} represents a point-zero intercept and the
 contrast selected here; it requests one coefficient per level only when
 \code{contrast = "independent"}.
 
+A formula factor term also accepts a plain point prior at zero
+(\code{prior("spike", list(0))}) or \code{prior_none()}, which fixes every
+coefficient of the term at zero in any coding. It declares no contrast and
+takes no part in the coding of the formula: the term keeps the codes its
+factors take from their other terms (treatment when none declares one),
+and it compiles as the zero spike
+\code{prior_factor("spike", list(0), contrast = )} that gives the formula
+the same codes, where one does (see \code{\link[=JAGS_formula]{JAGS_formula()}} for terms whose
+factors have different contrasts). A plain point prior at another value is
+refused, because its meaning depends on the coding.
+
 A formula interaction of two or more factors in which a factor is coded by a
 mean-difference or orthonormal contrast accepts only priors that do not depend
 on the basis of that contrast: mean-difference and orthonormal priors, and

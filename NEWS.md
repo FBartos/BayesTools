@@ -10,11 +10,13 @@
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 
 ### Fixes
+- A point prior at zero or `prior_none()` is accepted on factor terms and leaves the coding of the other terms unchanged
 - Logical predictors coded by a contrast use `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block keeps its two level columns); saved fits keep the coding they recorded
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
+- A `multiply_by` attribute on a random-effect prior that the formula uses is refused instead of ignored (random intercepts, shared SDs, correlations, allocations, mixture components); saved fits replay as fitted
 - Prior densities, inclusion states, and atoms of random-effect SDs, variances, totals, and variance shares allocated from an external scalar SD source with a nonnegative prior
-- Prior densities of random-effect SDs, variances, and allocation totals no longer apply a `multiply_by` attribute of their prior
+- Prior densities of random-effect SDs, variances, and allocation totals do not apply a `multiply_by` attribute that the model ignored (saved fits, external SD sources)
 
 # version 0.5.0
 ### Breaking changes
