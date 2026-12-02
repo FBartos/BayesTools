@@ -24,7 +24,7 @@ prior list under a name that is not a formula term, which names the budget
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9006</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9007</span>
       </span>
     </div>
 
@@ -184,8 +184,12 @@ with correlated blocks it is the share of the tested terms' own signal
 variance, not their partial R-squared). Every term of a budget must not
 have its own prior in the list, except a point prior at zero
 (<code>prior("spike", list(0))</code> or <code><a href="prior.html">prior_none()</a></code>), which excludes it
-from the model and from the budget. Terms that no budget names keep their
-own priors.</p>
+from the model and from the budget. On a factor term, such a plain point
+prior becomes the zero spike of <code><a href="prior_factor.html">prior_factor()</a></code> in the budget's
+contrast and keeps the model weight of the prior, but no other attribute of
+it (such as <code>"multiply_by"</code>); an explicit <code><a href="prior_factor.html">prior_factor()</a></code> zero
+spike keeps its attributes, as in BayesTools 0.5.0. Terms that no budget
+names keep their own priors.</p>
 <p><code>total</code> and <code>allocation</code> describe the full candidate model. In a
 model \(M\) with retained allocation units \(u\) (the terms for
 <code>law = "exact"</code>, the coded coefficients for the kernels, each with

@@ -23,7 +23,7 @@ materialized as columns in data before they are referenced by a formula."><meta 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9006</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9007</span>
       </span>
     </div>
 
@@ -421,7 +421,20 @@ shared SD (ID, <code>diag(..., hom = TRUE)</code>, CS, AR1, and CAR) take no ter
 and always require <code>sd</code>.
 Non-point multivariate (vector) SD priors are unsupported; use
 nonnegative scalar SD priors. Deterministic nonnegative point vectors and
-supported independent factor priors retain their usual behavior.</p>
+supported independent factor priors retain their usual behavior.
+The random-effect priors cannot be scaled: a <code>"multiply_by"</code> attribute on
+a prior of <code>prior_random()</code> that the formula uses (an SD or correlation
+prior of one of its blocks, an allocation prior, or a component or
+inclusion prior of a mixture, spike-and-slab, or ordered prior) stops the
+formula with an error of class <code>BayesTools_random_effects_multiply_by</code>
+(also <code>BayesTools_random_effects_error</code> and <code>simpleError</code>). Priors the
+formula does not use are not checked. BayesTools 0.5.0 ignored such an
+attribute where it did not refuse it (for example, on a random intercept);
+its fits replay from their inputs with or without the attribute in bridge
+sampling and in <code><a href="JAGS_formula_draws.html">JAGS_formula_draws()</a></code> of draws that carry the fitted design
+(such as draws returned by <code><a href="JAGS_formula_draws.html">JAGS_formula_draws()</a></code>). Raw draws without a
+design, such as <code>fit$mcmc</code>, are compiled as a new formula and refuse the
+attribute.</p>
 <p>For ordinary estimation, use continuous positive SD priors. Use point or
 mixture priors at zero only when a random-effect component is intentionally
 fixed or model-averaged.</p>
