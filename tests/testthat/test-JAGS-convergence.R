@@ -1885,6 +1885,16 @@ test_that("a stuck latent slab draw is checked only when requested", {
   requested <- check(monitor = "theta_variable")
   expect_false(requested)
   expect_match(attr(requested, "errors"), "Failing parameters: 'theta_variable'.", fixed = TRUE)
+
+  # The readiness check between burn-in and sampling uses the same selection.
+  block_Rhat <- function(monitor){
+    BayesTools:::.bt_burnin_block_Rhat(
+      fit$mcmc, parameter_coordinates(fit), attr(fit, "prior_list"),
+      monitor = monitor, check_indicators = TRUE
+    )
+  }
+  expect_false("theta_variable" %in% names(block_Rhat(NULL)))
+  expect_gt(block_Rhat("theta_variable")[["theta_variable"]], 2)
 })
 
 test_that("one chain warns and retains its other convergence criteria", {
