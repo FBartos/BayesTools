@@ -87,9 +87,12 @@
 
   node <- .bt_dnode_R2_coefficient(parameter_name, prior)
   budget_priors <- .bt_R2_budget_prior_list(prior)
+  # the budget coordinates that are constants (a fixed share or an external
+  # total with a point prior) are read from the budget priors
+  constants <- .bt_R2_constant_coordinates(budget_priors)
   function(samples){
     sample_names <- names(samples)
-    if(all(node$dependencies %in% sample_names)){
+    if(all(node$dependencies %in% c(sample_names, constants))){
       lookup <- .bt_deterministic_row_lookup(samples, budget_priors)
       return(as.vector(.bt_deterministic_node_evaluate(node, lookup)))
     }
@@ -106,7 +109,15 @@
 .bt_R2_values_available <- function(prior, parameter_name, sample_names){
 
   node <- .bt_dnode_R2_coefficient(parameter_name, prior)
-  all(node$dependencies %in% sample_names) || all(node$coordinates %in% sample_names)
+  constants <- .bt_R2_constant_coordinates(.bt_R2_budget_prior_list(prior))
+  all(node$dependencies %in% c(sample_names, constants)) || all(node$coordinates %in% sample_names)
+}
+
+# The names of the point priors of a list of budget priors, whose coordinates
+# are constants without a column.
+.bt_R2_constant_coordinates <- function(budget_priors){
+
+  names(budget_priors)[vapply(budget_priors, is.prior.point, logical(1))]
 }
 
 .JAGS_marglik_parameters.R2 <- function(samples, prior, parameter_name){
