@@ -208,6 +208,9 @@
       rebuild       = rebuild
     ))
     priors <- attr(fit, "prior_list", exact = TRUE)
+    # the external totals of R-squared budgets keep the priors of the fit
+    # (R/priors-R2-source.R)
+    formula_output[parameter] <- .bt_R2_source_bind(formula_output[parameter], priors)
     rebuilt_priors <- formula_output[[parameter]]$prior_list
     priors <- c(rebuilt_priors, priors[setdiff(names(priors), names(rebuilt_priors))])
     fitted_design <- attr(fit, "formula_design", exact = TRUE)[[parameter]]

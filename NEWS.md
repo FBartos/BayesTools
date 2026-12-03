@@ -8,6 +8,7 @@
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 - `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
+- `prior_R2(total = parameter_source("tau"))` allocates the square of an SD parameter of the model that has its own prior, such as the total heterogeneity of a meta-analysis, in place of an R-squared
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)
 - Several unnamed random-effect terms on one grouping factor are named `g`, `g_1`, ... when no prior addresses a block by name
@@ -26,6 +27,7 @@
 - Prior densities of random-effect SDs, variances, totals, and common SDs of nested variance allocations: exact for two levels, including ordinates and point hypotheses; corrected plotting density beyond
 - `random_block(contrasts = )` may name only some of the block's factors; the others are coded as without the argument
 - A numeric `multiply_by` of a fixed-effect term is written to the model with a decimal point whatever `options(OutDec)`
+- Original-scale coefficients of formulas without an intercept whose factor is coded by level indicators (`~ 0 + g + x`, `~ 0 + g * x`) put the centering shift into the level coefficients instead of an intercept (refit saved models)
 - `hypothesis_BF()` region tests of factor levels whose coefficients have `multiply_by` no longer need draws of the multiplier's prior (e.g., a residual SD whose prior cannot be sampled); a prior density whose numerical range is not finite refuses with a classed condition naming the prior
 
 # version 0.5.0

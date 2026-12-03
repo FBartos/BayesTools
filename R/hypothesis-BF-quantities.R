@@ -951,6 +951,10 @@
   }, character(1), USE.NAMES = FALSE)
   shared <- setdiff(unique(budgets[entries %in% owners]), NA_character_)
   owners <- union(owners, entries[budgets %in% shared | entries %in% shared])
+  # a budget with an external total (R/priors-R2-source.R) is drawn with the
+  # parameter whose square it allocates
+  sources <- unlist(lapply(prior_list[entries %in% owners], .bt_R2_prior_source_name), use.names = FALSE)
+  owners <- union(owners, entries[entries %in% sources])
 
   list(prior_list = prior_list[entries %in% owners], column_names = columns,
        omitted = entries[!entries %in% owners])

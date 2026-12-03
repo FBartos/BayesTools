@@ -3979,6 +3979,39 @@ test_that("the prior draws of a hypothesis are those of the priors its coefficie
                class = "BayesTools_prior_rng_unavailable")
 })
 
+test_that("the prior draws of a hypothesis in a budget with an external total include the total's parameter", {
+
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(30, 3, 2), f = factor(rep(c("a", "b", "c"), 10)))
+  compiled <- JAGS_formula(~ x + f, "mu", data,
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(total = parameter_source("tau"))),
+    formula_scale = list(x = TRUE))
+  # 'tau' is a model prior; 'sigma' is unrelated and cannot be drawn
+  priors <- c(compiled$prior_list, list(tau = prior("normal", list(0, 1), list(0, Inf)),
+                                        sigma = prior("invgamma", list(0.01, 0.0104))))
+  columns <- c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]")
+  context <- .prior_density_context(priors, columns)
+  selection <- .hypothesis_prior_draw_selection(context, priors, c("mu_f[1]", "mu_f[2]"))
+  expect_setequal(names(selection$prior_list), c("mu_x", "mu_f", "mu_R2_allocation", "tau"))
+  expect_setequal(selection$omitted, c("mu_intercept", "sigma"))
+
+  # the restricted draws have the law of the draws of the list without the
+  # prior that cannot be drawn (two independent samples: the means of the
+  # squared norm within five standard errors, and a two-sample KS test)
+  set.seed(2)
+  draws <- .hypothesis_prior_samples_from_context(context, 4e4, columns = c("mu_f[1]", "mu_f[2]"))
+  expect_true(all(is.finite(draws[, c("mu_f[1]", "mu_f[2]")])))
+  full <- priors[names(priors) != "sigma"]
+  set.seed(3)
+  reference <- .hypothesis_prior_samples_from_context(.prior_density_context(full, columns), 4e4,
+                                                      columns = c("mu_f[1]", "mu_f[2]"))
+  squares <- function(x) rowSums(x[, c("mu_f[1]", "mu_f[2]")]^2)
+  standard_error <- sqrt(stats::var(squares(draws)) / 4e4 + stats::var(squares(reference)) / 4e4)
+  expect_gt(mean(squares(draws)), 0)
+  expect_lt(abs(mean(squares(draws)) - mean(squares(reference))), 5 * standard_error)
+  expect_gt(suppressWarnings(stats::ks.test(draws[, "mu_f[1]"], reference[, "mu_f[1]"])$p.value), 1e-4)
+})
+
 test_that("restricted prior draws raise the formula-scale warnings of the whole prior list only", {
 
   warnings_of <- function(expr) {
