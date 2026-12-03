@@ -304,10 +304,12 @@
     source <- .bt_R2_term_variance_source(terms[[1L]])
   }else if(length(budget) == 1L || !is.null(anchor$source)){
     shapes <- if(length(budget) == 1L) list(a = budget[[1L]]$parameters[["alpha"]], b = budget[[1L]]$parameters[["beta"]]) else list()
-    allocation_prior <- prior_list[[paste0(total_name, "_allocation")]]
+    # the nodes of an external total keep the prefix of a total node
+    prefix <- if(is.null(anchor$source)) total_name else .bt_R2_source_node_prefix(anchor$parameter, anchor$name)
+    allocation_prior <- prior_list[[paste0(prefix, "_allocation")]]
     shapes$alpha <- if(is.null(allocation_prior)) 1 else allocation_prior$parameters[["alpha"]]
     n_units <- length(shapes$alpha)
-    allocation_name <- paste0(total_name, "_allocation")
+    allocation_name <- paste0(prefix, "_allocation")
     if(!is.null(anchor$source)){
       source <- anchor$source
     }
@@ -346,7 +348,12 @@
   }
   if(.bt_R2_is_budget_prior(prior)){
     role <- attr(prior, "R2_budget", exact = TRUE)$role
-    total_name <- if(identical(role, "allocation")){
+    # the entries of a budget with an external total record its key
+    # (R/priors-R2-source.R)
+    key <- attr(prior, "R2_budget", exact = TRUE)$total_name
+    total_name <- if(!is.null(key)){
+      key
+    }else if(identical(role, "allocation")){
       sub("_allocation$", "", param_name)
     }else if(role %in% c("fixed_share", "children")){
       paste0(attr(prior, "parameter", exact = TRUE), "_", attr(prior, "R2_budget", exact = TRUE)$name)

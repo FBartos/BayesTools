@@ -34,16 +34,58 @@ skip_if_not_test_profile("unit")
 .R2_source_fit <- function(formula, budget = .R2_source_budget(random = R2_random()), data = .R2_source_data(),
                            prior_list = list(tau = .R2_source_tau), random = prior_random(),
                            model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }",
-                           sample = 200, ...){
+                           model_data = list(y = data$y, N = nrow(data)), sample = 200, chains = 1,
+                           formula_scale = list(x = TRUE), ...){
 
   JAGS_fit(
     model_syntax = model_syntax,
-    data = list(y = data$y, N = nrow(data)), prior_list = prior_list,
+    data = model_data, prior_list = prior_list,
     formula_list = list(mu = formula), formula_data_list = list(mu = data),
     formula_prior_list = list(mu = .R2_source_priors(budget)),
     formula_random_prior_list = if(!is.null(random)) list(mu = random),
-    formula_scale_list = list(mu = list(x = TRUE)),
-    chains = 1, adapt = 100, burnin = 100, sample = sample, seed = 3, silent = TRUE, ...)
+    formula_scale_list = if(!is.null(formula_scale)) list(mu = formula_scale),
+    chains = chains, adapt = 100, burnin = 100, sample = sample, seed = 3, silent = TRUE, ...)
+}
+
+# The log density of y ~ N(mean, covariance), for the integrated likelihoods
+# of the bridge-sampling references.
+.R2_source_log_normal <- function(y, mean, covariance){
+
+  factor <- chol(covariance)
+  residual <- backsolve(factor, y - mean, transpose = TRUE)
+  -0.5 * (length(y) * log(2 * pi) + sum(residual^2)) - sum(log(diag(factor)))
+}
+
+# The conditional and marginal (random effects of 'block' integrated out)
+# bridge-sampling estimates of a fit of y[i] ~ N(mu[i], v[i]).
+.R2_source_bridge_pair <- function(fit, data, block, seed = 1){
+
+  conditional <- function(parameters, data){
+    sum(stats::dnorm(data$y, parameters[["mu"]], sqrt(data$v), log = TRUE))
+  }
+  marginal <- function(parameters, data, bridge_context){
+    .R2_source_log_normal(data$y, parameters[["mu"]], diag(data$v) + bridge_context$marginalized_random$mu$covariance)
+  }
+  c(
+    conditional = JAGS_bridgesampling(fit, log_posterior = conditional, data = list(y = data$y, v = data$v),
+                                      seed = seed)$logml,
+    marginal    = JAGS_bridgesampling(fit, log_posterior = marginal, data = list(y = data$y, v = data$v), seed = seed,
+                                      bridge_context = "marginal",
+                                      formula_random_effects_marginalize_list = list(mu = block))$logml
+  )
+}
+
+# A fit of y[i] ~ N(mu[i], v[i]) with known variances v, an intercept with a
+# N(0, 1.3^2) prior, and the budget 'budget' on 'formula'.
+.R2_source_known_variance_fit <- function(formula, data, budget, prior_list, chains = 2, sample = 2000, seed = 1){
+
+  JAGS_fit(
+    model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / v[i]) } }",
+    data = list(y = data$y, v = data$v, N = nrow(data)), prior_list = prior_list,
+    formula_list = list(mu = formula), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1.3)), R2 = budget)),
+    formula_random_prior_list = list(mu = prior_random()),
+    chains = chains, adapt = 500, burnin = 500, sample = sample, seed = seed, silent = TRUE)
 }
 
 test_that("an external total is a scalar parameter source with the default residual scale", {
@@ -119,12 +161,16 @@ test_that("the budget allocates the square of the source without a total or a re
   expect_match(syntax, "mu__xREx__g_xRE_STDx[2] = mu__xREx__g_x", fixed = TRUE)
   expect_match(syntax, "mu[i] = mu_intercept + mu_x * mu_data_x[i] + inprod(mu_f, mu_data_f[i,])", fixed = TRUE)
   # the budget record is carried by the allocation, which records the source
+  # and the key of the budget, its formula and name (no total node)
   budget <- attr(priors$mu_R2_allocation, "R2_budget")
   expect_true(budget$anchor)
-  expect_identical(budget$total_name, "mu_R2")
+  expect_identical(budget$total_name, "mu/R2")
+  expect_identical(budget$parameter, "mu")
   expect_identical(budget$source, list(kind = "parameter", name = "tau"))
   expect_identical(budget$units, c("x", "f", "random_intercept"))
-  record <- BayesTools:::.bt_R2_budget_records(priors)$mu_R2
+  expect_identical(priors$mu_x$total_name, "mu/R2")
+  expect_identical(attr(priors$mu_R2_children_random_intercept, "R2_budget")$total_name, "mu/R2")
+  record <- BayesTools:::.bt_R2_budget_records(priors)[["mu/R2"]]
   expect_true(BayesTools:::.bt_R2_record_external(record))
   expect_identical(names(record$random_units), "random_intercept")
   owned <- Filter(function(term) identical(term$block_name, "g"), result$formula_design$random_effects)[[1L]]
@@ -180,10 +226,15 @@ test_that("the source must be a nonnegative scalar parameter with a prior in the
   refuse("BayesTools_R2_source_invalid", "admits negative values", prior_list = list(tau = normal))
   refuse("BayesTools_R2_source_invalid", "admits negative values", prior_list = list(tau = prior("spike", list(-1))))
   refuse("BayesTools_R2_source_invalid", "not a scalar prior", prior_list = list(tau = prior("mnormal", list(mean = 0, sd = 1, K = 2))))
-  refuse("BayesTools_R2_source_unavailable", "a spike on the total", prior_list = list(
+  # a point mass, read from the support of the prior and its components
+  refuse("BayesTools_R2_source_unavailable", "has a point mass \\(at 0\\)", prior_list = list(
     tau = prior_spike_and_slab(.R2_source_tau, prior_inclusion = prior("spike", list(0.5)))))
-  refuse("BayesTools_R2_source_unavailable", "a spike on the total", prior_list = list(
+  refuse("BayesTools_R2_source_unavailable", "has a point mass \\(at 0\\)", prior_list = list(
     tau = prior_mixture(list(prior("spike", list(0)), .R2_source_tau), is_null = c(TRUE, FALSE))))
+  refuse("BayesTools_R2_source_unavailable", "has a point mass \\(at 0, 1\\)", prior_list = list(
+    tau = prior("bernoulli", list(0.5))))
+  refuse("BayesTools_R2_source_unavailable", "has a point mass \\(at 0, 1\\)", prior_list = list(
+    tau = prior_mixture(list(prior("bernoulli", list(0.5)), .R2_source_tau))))
   data <- .R2_source_data()
   expect_error(JAGS_fit(model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }",
     data = list(y = data$y, N = nrow(data), tau = 1), prior_list = list(),
@@ -200,6 +251,107 @@ test_that("the source must be a nonnegative scalar parameter with a prior in the
     formula_random_prior_list = list(mu = prior_random()),
     chains = 1, adapt = 100, burnin = 100, sample = 100, silent = TRUE), "the output of the formula 'tau'",
     class = "BayesTools_R2_source_invalid")
+})
+
+test_that("a source with a prior in the prior list is refused when data or the model syntax also define it", {
+
+  skip_if_not_installed("rjags")
+  data <- .R2_source_data()
+  refuse <- function(pattern, ...){
+    expect_error(.R2_source_fit(~ x + (1 | g), prior_list = list(tau = .R2_source_tau, s = .R2_source_tau), ...),
+                 pattern, class = "BayesTools_R2_source_invalid")
+  }
+  refuse("is data of the model", model_data = list(y = data$y, N = nrow(data), tau = 0.4))
+  refuse("is data of the model", model_data = list(y = data$y, N = nrow(data), tau = c(0.4, 0.8)))
+  refuse("is a deterministic node of the model syntax",
+         model_syntax = "model{ tau <- 1 + s\n for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }")
+  refuse("is a stochastic node of the model syntax",
+         model_syntax = "model{ tau ~ dgamma(1, 1)\n for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }")
+  refuse("is data of the model",
+         model_syntax = "data{ tau <- 0.5 }\nmodel{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }")
+})
+
+test_that("a point source is a constant, and a point at zero is refused for a mean-centered block", {
+
+  skip_if_not_installed("rjags")
+  mean_centered <- prior_random(g = random_block(parameterization = "mean_centered"))
+  condition <- tryCatch(.R2_source_fit(~ x + (1 | g), prior_list = list(tau = prior("spike", list(0))),
+                                       random = mean_centered), error = identity)
+  expect_s3_class(condition, "BayesTools_R2_random_unavailable")
+  expect_match(conditionMessage(condition), "block 'g'.*parameter 'tau', whose prior is a point at zero")
+  # a positive point with a mean-centered block, and a point at zero with a
+  # noncentered block (SDs of zero)
+  fit <- .R2_source_fit(~ x + (1 | g), prior_list = list(tau = prior("spike", list(0.7))), random = mean_centered)
+  posterior <- as.matrix(BayesTools:::.fit_to_posterior(fit))
+  eta <- posterior[, paste0("prior_par_eta_mu_R2_allocation[", 1:2, "]")]
+  expect_equal(unname(posterior[, "mu__xREx__g_intercept"]), unname(0.7 * sqrt(eta[, 2] / rowSums(eta))), tolerance = 1e-12)
+  fit <- .R2_source_fit(~ x + (1 | g), prior_list = list(tau = prior("spike", list(0))))
+  posterior <- as.matrix(BayesTools:::.fit_to_posterior(fit))
+  expect_identical(unname(posterior[, c("mu__xREx__g_intercept", "mu_x")]), matrix(0, nrow(posterior), 2))
+})
+
+test_that("an init_range on the prior of the source sets the initial value of the source", {
+
+  skip_if_not_installed("rjags")
+  tau <- prior("normal", list(0, 1), list(0.15, 0.95))
+  attr(tau, "init_range") <- c(0.452, 0.452)
+  # the initial values that reach JAGS
+  original <- BayesTools:::.bt_rjags_group
+  started <- list()
+  testthat::local_mocked_bindings(
+    .bt_rjags_group = function(inits, ...){
+      started[[length(started) + 1L]] <<- vapply(inits, `[[`, numeric(1), "tau")
+      original(inits, ...)
+    },
+    .package = "BayesTools"
+  )
+  # a budget with a split, and a fixed-only budget
+  for(case in list(list(formula = ~ x + (1 | g), budget = .R2_source_budget(random = R2_random()), random = prior_random()),
+                   list(formula = ~ x, budget = .R2_source_budget(), random = NULL))){
+    started <- list()
+    fit <- .R2_source_fit(case$formula, budget = case$budget, random = case$random, prior_list = list(tau = tau),
+                          chains = 2)
+    expect_identical(started, list(c(0.452, 0.452)), info = deparse(case$formula))
+    priors <- attr(fit, "prior_list")
+    # the attribute stays on the prior of the model, not in the budget records
+    expect_identical(attr(priors$tau, "init_range"), c(0.452, 0.452))
+    expect_null(attr(priors$mu_x$variance_source$prior, "init_range"))
+    posterior <- as.matrix(BayesTools:::.fit_to_posterior(fit))
+    expect_true(all(posterior[, "tau"] >= 0.15 & posterior[, "tau"] <= 0.95))
+  }
+})
+
+test_that("budgets of two formulas whose names concatenate alike keep their own records and sources", {
+
+  skip_if_not_installed("rjags")
+  # 'mu' with the budget 'a_B' and 'mu_a' with the budget 'B': both would be
+  # 'mu_a_B'
+  data <- .R2_source_data()
+  data$z <- stats::rnorm(nrow(data))
+  fit <- JAGS_fit(
+    model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i] + mu_a[i], 1) } }",
+    data = list(y = data$y, N = nrow(data)),
+    prior_list = list(tau = .R2_source_tau, eta = prior("gamma", list(2, 4))),
+    formula_list = list(mu = ~ x, mu_a = ~ z), formula_data_list = list(mu = data, mu_a = data),
+    formula_prior_list = list(
+      mu   = list(intercept = prior("normal", list(0, 5)), a_B = prior_R2(total = parameter_source("tau"))),
+      mu_a = list(intercept = prior("normal", list(0, 5)), B = prior_R2(total = parameter_source("eta")))),
+    chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 3, silent = TRUE)
+  priors <- attr(fit, "prior_list")
+  records <- BayesTools:::.bt_R2_budget_records(priors)
+  expect_identical(names(records), c("mu/a_B", "mu_a/B"))
+  expect_identical(lapply(records, function(record) c(record$parameter, record$name, record$source$name, names(record$terms))),
+                   list(`mu/a_B` = c("mu", "a_B", "tau", "mu_x"), `mu_a/B` = c("mu_a", "B", "eta", "mu_a_z")))
+  m_x <- mean((data$x - mean(data$x))^2)
+  m_z <- mean((data$z - mean(data$z))^2)
+  posterior <- as.matrix(BayesTools:::.fit_to_posterior(fit))
+  expect_equal(unname(posterior[, "mu_x"]^2 * m_x), unname(posterior[, "tau"]^2), tolerance = 1e-12)
+  expect_equal(unname(posterior[, "mu_a_z"]^2 * m_z), unname(posterior[, "eta"]^2), tolerance = 1e-12)
+  # joint prior draws keep each budget's source
+  draws <- BayesTools:::.generate_prior_sample_matrix(priors, 50L, seed = 4)
+  expect_equal(unname(draws[, "mu_x"]^2 * m_x), unname(draws[, "tau"]^2), tolerance = 1e-12)
+  expect_equal(unname(draws[, "mu_a_z"]^2 * m_z), unname(draws[, "eta"]^2), tolerance = 1e-12)
+  expect_true(all(c("(mu) x", "(mu_a) z", "tau", "eta") %in% parameter_catalog(fit)$quantities$display_label))
 })
 
 test_that("each fixed part and random child carries its share of tau^2 on every draw", {
@@ -373,4 +525,39 @@ test_that("sources with positive-support priors and continuous mixtures are acce
     expect_equal(unname(posterior[, "mu__xREx__g_intercept"]), unname(posterior[, "tau"] * sqrt(eta[, 2] / rowSums(eta))),
                  tolerance = 1e-12, info = name)
   }
+  # a continuous mixture source: rng() of a coefficient draws the source from
+  # its mixture; joint prior draws and bridge sampling remain unavailable
+  priors <- attr(fit, "prior_list")
+  set.seed(5)
+  draws <- rng(priors$mu_x, 2000)
+  expect_true(all(is.finite(draws)))
+  set.seed(5)
+  tau <- rng(sources$mixture, 2000)
+  # with one unit, |mu_x| = tau times the map of x
+  fit_x <- .R2_source_fit(~ x, budget = .R2_source_budget(), random = NULL, prior_list = list(tau = sources$mixture),
+                          sample = 100)
+  set.seed(5)
+  expect_equal(abs(as.numeric(rng(attr(fit_x, "prior_list")$mu_x, 2000))),
+               as.numeric(tau) * abs(attr(fit_x, "prior_list")$mu_x$map[1, 1]), tolerance = 1e-12)
+  expect_error(BayesTools:::.generate_prior_sample_matrix(priors, 10L, seed = 1), "with a mixture prior are unavailable",
+               class = "BayesTools_R2_source_unavailable")
+  data <- .R2_source_data()
+  expect_error(JAGS_bridgesampling(fit, log_posterior = function(parameters, data){
+    sum(stats::dnorm(data$y, parameters[["mu"]], 1, log = TRUE))
+  }, data = list(y = data$y), seed = 1), "mixture priors is not implemented")
+})
+
+test_that("the source of a budget without prior-list entries is its budget_total relationship", {
+
+  skip_if_not_installed("rjags")
+  # one random-intercept unit with one child: the SD is tau
+  fit <- .R2_source_fit(~ 1 + (1 | g), sample = 100, formula_scale = NULL)
+  posterior <- as.matrix(BayesTools:::.fit_to_posterior(fit))
+  expect_identical(unname(posterior[, "mu__xREx__g_intercept"]), unname(posterior[, "tau"]))
+  quantities <- parameter_catalog(fit)$quantities
+  relationships <- parameter_relationships(fit)
+  totals <- relationships[relationships$relation == "budget_total", , drop = FALSE]
+  expect_identical(nrow(totals), 1L)
+  expect_identical(totals$source_id, quantities$quantity_id[quantities$canonical_name == "tau"])
+  expect_identical(c(totals$consumer_type, totals$formula_parameter, totals$allocation), c("allocation", "mu", "R2"))
 })

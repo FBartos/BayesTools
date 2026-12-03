@@ -1,8 +1,9 @@
 # Fitted provenance for R-squared formula budgets. The normalized weights of
 # a kernel term may have several units, while an exact-law term owns one.
-.bt_R2_relationships <- function(add, quantities, prior_list){
+.bt_R2_relationships <- function(add, quantities, prior_list, formula_design = NULL){
 
-  for(record in .bt_R2_budget_records(prior_list)){
+  records <- .bt_R2_budget_records(prior_list)
+  for(record in records){
     owned <- quantities[quantities$provider == "BayesTools" & quantities$owner_type == "r2_budget" &
                         quantities$formula_parameter == record$parameter & quantities$owner_name == record$name, , drop = FALSE]
     allocation <- .bt_relationship_vertex("r2_budget", record$parameter, record$name)
@@ -13,18 +14,20 @@
     }
     id <- function(kind) owned$quantity_id[owned$quantity == kind]
     total <- id("total")
-    edge("quantity", total, "allocation", allocation, "budget_total")
-    scale <- record$sigma
+    # the total: its quantity with the residual scale, or an SD parameter of
+    # the model without a residual scale (R/priors-R2-source.R)
     if(.bt_R2_record_external(record)){
-      # the total is an SD parameter of the model, without a residual scale
-      # (R/priors-R2-source.R)
       source <- .bt_relationship_source(quantities, record$source$name)
       edge(source$type, source$id, "allocation", allocation, "budget_total")
-    }else if(is.numeric(scale)){
-      edge("constant", sprintf("%.17g", scale), "allocation", allocation, "residual_sd")
     }else{
-      source <- .bt_relationship_source(quantities, scale)
-      edge(source$type, source$id, "allocation", allocation, "residual_sd")
+      edge("quantity", total, "allocation", allocation, "budget_total")
+      scale <- record$sigma
+      if(is.numeric(scale)){
+        edge("constant", sprintf("%.17g", scale), "allocation", allocation, "residual_sd")
+      }else{
+        source <- .bt_relationship_source(quantities, scale)
+        edge(source$type, source$id, "allocation", allocation, "residual_sd")
+      }
     }
     # All Gamma draws and realized term gates participate in normalization.
     edge("coordinate", record$gamma_coordinates, "allocation", allocation, "simplex_source")
@@ -72,5 +75,33 @@
       }
     }
   }
+  .bt_R2_source_owned_relationships(add, quantities, records, formula_design)
+  invisible(NULL)
+}
+
+# The total of a budget with an external total that has no prior-list entry
+# (one random-intercept unit with one child, R/priors-R2-source.R), hence no
+# budget record: its SD source, from the budget record of its owned blocks.
+.bt_R2_source_owned_relationships <- function(add, quantities, records, formula_design){
+
+  done <- names(records)
+  for(design in .bt_random_effect_summary_designs(formula_design)){
+    for(random_term in design$random_effects){
+      split <- if(.bt_random_effect_is_R2_owned(random_term)) random_term$sd_binding$R2
+      if(!identical(split$source$kind, "parameter")){
+        next
+      }
+      key <- .bt_R2_source_budget_key(split$parameter, split$budget)
+      if(key %in% done){
+        next
+      }
+      done <- c(done, key)
+      source <- .bt_relationship_source(quantities, split$source$name)
+      # an external total has only the exact law (prior_R2())
+      add(source$type, source$id, "allocation", .bt_relationship_vertex("r2_budget", split$parameter, split$budget),
+          "budget_total", formula_parameter = split$parameter, allocation = split$budget, normalization = "exact")
+    }
+  }
+
   invisible(NULL)
 }

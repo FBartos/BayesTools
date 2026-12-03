@@ -98,6 +98,22 @@
   budget$source$name
 }
 
+# The key of a budget with an external total in the budget records and the
+# prior-draw registries, in place of the name of a total node, which it does
+# not have: the pair of its formula parameter and its name. Concatenating them
+# with '_' is ambiguous ('mu' with the budget 'a_B' and 'mu_a' with the budget
+# 'B'); a formula parameter is a node name, which cannot contain '/'.
+.bt_R2_source_budget_key <- function(parameter, name){
+  paste0(parameter, "/", name)
+}
+
+# The prefix of the nodes of a budget with an external total (its allocation
+# '<prefix>_allocation', the canonical names of its shares): the formula
+# parameter and the budget name, as for a budget with a total node.
+.bt_R2_source_node_prefix <- function(parameter, name){
+  paste0(parameter, "_", name)
+}
+
 
 # ---------------------------------------------------------------------------
 # Binding
@@ -188,10 +204,12 @@
 }
 
 # The source of the budget 'total_name' as a model prior: the checks of
-# JAGS_fit(). It must be a parameter with a prior in the model's prior list:
-# a scalar prior whose support excludes negative values, or a point at a
-# nonnegative number. A spike in a mixture prior (the budget null) is
-# unavailable for now.
+# JAGS_fit(). It must be a parameter that only its prior in the model's prior
+# list defines (not data, not a node of the model syntax): a scalar prior whose
+# support excludes negative values, or a point at a nonnegative number (a
+# constant). Any other point mass (a spike, a discrete prior, a mixture or
+# spike and slab with a point or discrete component), read from the support of
+# the prior, is unavailable for now.
 .bt_R2_source_check_prior <- function(name, prior_list, data = NULL, model_syntax = NULL, formulas = character()){
 
   context <- paste0("The total of an R-squared budget is the parameter '", name, "'")
@@ -199,25 +217,24 @@
     .bt_R2_source_stop(paste0(context, ", the output of the formula '", name,
       "', a deterministic node; the total must be an SD parameter of the model with its own prior."))
   }
-  if(!name %in% names(prior_list)){
-    reason <- if(name %in% names(data)){
-      "is data of the model"
-    }else if(is.character(model_syntax) &&
-             grepl(paste0("(^|[^A-Za-z0-9_.])", gsub(".", "\\.", name, fixed = TRUE), "\\s*(\\[[^]]*\\])?\\s*(<-|=)"),
-                   model_syntax)){
-      "is a deterministic node of the model syntax"
-    }else{
-      "has no prior in the model's 'prior_list'"
-    }
+  # the prior in 'prior_list' defines the source only when nothing else does:
+  # JAGS refuses data or a node of the model syntax with that name
+  graph <- if(is.character(model_syntax)) .bt_jags_syntax_graph(model_syntax)
+  reason <- if(name %in% c(names(data), graph$data)){
+    "is data of the model"
+  }else if(name %in% names(graph$deterministic)){
+    "is a deterministic node of the model syntax"
+  }else if(name %in% graph$stochastic){
+    "is a stochastic node of the model syntax"
+  }else if(!name %in% names(prior_list)){
+    "has no prior in the model's 'prior_list'"
+  }
+  if(!is.null(reason)){
     .bt_R2_source_stop(paste0(context, ", which ", reason, "; the total must be an SD parameter of the model with ",
-      "its own prior in 'prior_list' (or a point prior)."))
+      "its own prior in 'prior_list' (or a point prior), and nothing else may define it."))
   }
   prior <- prior_list[[name]]
   components <- if(is.prior.mixture(prior)) unclass(prior) else list(prior)
-  if(is.prior.mixture(prior) && any(vapply(components, is.prior.point, logical(1)))){
-    .bt_R2_source_unavailable(paste0(context, ", whose prior has a point mass (a spike on the total); a spike ",
-      "on the total of an R-squared budget is not yet available."))
-  }
   for(component in components){
     scalar <- is.prior.simple(component) && !is.prior.vector(component) && !is.prior.factor(component) &&
       !is.prior.PET(component) && !is.prior.PEESE(component) && !is.prior.R2(component)
@@ -229,14 +246,27 @@
       .bt_R2_source_stop(paste0(context, ", whose point prior is an expression (a deterministic node); the total must ",
         "be a parameter with its own prior or a point at a number."))
     }
-    support <- .posterior_support_from_prior(component)
-    if(is.null(support) || support$bounds[[1L]] < 0){
-      .bt_R2_source_stop(paste0(context, ", whose prior admits negative values; the total is an SD, so its prior ",
-        "must exclude them (for example, a prior truncated at zero)."))
-    }
+  }
+  # the support of the prior: the union of those of its components (with a
+  # point at zero for the spike of a spike and slab)
+  support <- .posterior_support_from_prior(prior)
+  if(is.null(support) || support$bounds[[1L]] < 0){
+    .bt_R2_source_stop(paste0(context, ", whose prior admits negative values; the total is an SD, so its prior ",
+      "must exclude them (for example, a prior truncated at zero)."))
+  }
+  if(length(support$points) > 0L && !.bt_R2_source_is_constant(prior)){
+    .bt_R2_source_unavailable(paste0(context, ", whose prior has a point mass (at ",
+      paste(format(support$points), collapse = ", "), "): a total with a point mass (a spike, a discrete prior, ",
+      "or a mixture with such a component) is not yet available; a point prior makes the total a constant."))
   }
 
   prior
+}
+
+# A source that is a constant: a plain point prior (not a component of a
+# mixture).
+.bt_R2_source_is_constant <- function(prior){
+  is.prior.point(prior) && !is.prior.mixture(prior)
 }
 
 # JAGS_fit() (and the rebuilt formulas of JAGS_bridgesampling()): checks the
@@ -254,6 +284,10 @@
     }
     priors <- lapply(stats::setNames(sources, sources), .bt_R2_source_check_prior, prior_list = prior_list,
                      data = data, model_syntax = model_syntax, formulas = names(formula_output))
+    # the records keep the prior of the source without its 'init_range': the
+    # attribute belongs to the prior of the model, which draws the initial
+    # value, and a copy nested in a budget prior would be refused
+    priors <- lapply(priors, .bt_without_init_range)
     output$prior_list <- .bt_R2_source_stamp_prior_list(output$prior_list, priors)
     if(!is.null(output$formula_design)){
       output$formula_design$prior_list <- .bt_R2_source_stamp_prior_list(output$formula_design$prior_list, priors)
@@ -261,6 +295,7 @@
         random_term <- output$formula_design$random_effects[[i]]
         source <- if(.bt_random_effect_is_R2_owned(random_term)) random_term$sd_binding$R2$source
         if(identical(source$kind, "parameter")){
+          .bt_R2_source_check_mean_centered(random_term, priors[[source$name]])
           output$formula_design$random_effects[[i]]$sd_binding$R2$source$prior <- priors[[source$name]]
         }
       }
@@ -269,6 +304,26 @@
   }
 
   formula_output
+}
+
+# A sampled mean-centered block divides by its SDs
+# (R/JAGS-formula-random-mean.R), which a source that is a point at zero makes
+# exactly zero: refused, as a fixed share of one is
+# (.bt_R2_random_block_parameterization()).
+.bt_R2_source_check_mean_centered <- function(random_term, prior){
+
+  if(!identical(random_term$parameterization_resolved, "mean_centered") ||
+     !identical(random_term$compile_mode, "sampled") || !.bt_R2_source_is_constant(prior) ||
+     !isTRUE(.bt_formula_numeric_point(prior) == 0)){
+    return(invisible(TRUE))
+  }
+  record <- random_term$sd_binding$R2
+  .bt_R2_unavailable(paste0(
+    "The mean-centered parameterization is unavailable for the random-effect block '", random_term$block_name,
+    "': the total of the R-squared budget '", record$budget, "' that owns its SDs is the parameter '",
+    record$source$name, "', whose prior is a point at zero, so the SDs of the block are exactly zero. ",
+    "Use the noncentered parameterization."),
+    class = "BayesTools_R2_random_unavailable")
 }
 
 .bt_R2_source_stamp_prior_list <- function(prior_list, priors){
@@ -313,7 +368,10 @@
 # Prior draws of an external source (a one-column matrix named by it), from
 # the model's prior list when it holds the source, else from the prior that
 # JAGS_fit() recorded; drawn once per registry, so that every budget term and
-# the source's own column share them.
+# the source's own column share them. The standalone draws of a coefficient
+# (without a registry) use the source's own random numbers, also for a
+# continuous mixture; joint draws (with a registry) of a mixture source remain
+# unavailable.
 .bt_R2_source_draws <- function(source, n, prior_list = list(), registry = NULL){
 
   key <- paste0("\rsource:", source$name)
@@ -325,9 +383,9 @@
     .bt_R2_source_unavailable(paste0("Prior draws of an R-squared budget whose total is the parameter '", source$name,
       "' need the prior of '", source$name, "', which JAGS_fit() records; include it in the prior list."))
   }
-  if(is.prior.mixture(prior)){
+  if(!is.null(registry) && is.prior.mixture(prior)){
     .bt_R2_source_unavailable(paste0("Joint prior draws of an R-squared budget whose total is the parameter '",
-      source$name, "' with a mixture prior are unavailable."))
+      source$name, "' with a mixture prior are unavailable; rng() of a coefficient of the budget is available."))
   }
   draws <- matrix(as.numeric(rng(prior, n)), ncol = 1L, dimnames = list(NULL, source$name))
   if(!is.null(registry)){

@@ -57,7 +57,10 @@
       sigma <- if(identical(source$kind, "R2_total")) first$budget$sigma
     }else{
       name <- budget_attribute$name
-      parameter <- sub(paste0("_", name, "$"), "", total_name)
+      # the anchor of an external total records its formula (its key is no
+      # node name; R/priors-R2-source.R)
+      parameter <- if(!is.null(budget_attribute$parameter)) budget_attribute$parameter else
+        sub(paste0("_", name, "$"), "", total_name)
       allocation_name <- split$allocation_name
       n_units <- split$n_units
       law <- budget_attribute$law
@@ -252,7 +255,11 @@
 
 # Canonical name and label parts of the share of 'term' in 'record'.
 .bt_R2_share_name <- function(record, term){
-  paste0(record$total_name, "_allocation[", term$label, "]")
+
+  # a budget with an external total is keyed by its formula and name, and its
+  # nodes keep the prefix of a total node (R/priors-R2-source.R)
+  prefix <- if(.bt_R2_record_external(record)) .bt_R2_source_node_prefix(record$parameter, record$name) else record$total_name
+  paste0(prefix, "_allocation[", term$label, "]")
 }
 .bt_R2_share_label_parts <- function(record, term){
   .bt_label_parts(

@@ -1605,7 +1605,11 @@ is.R2_budget <- function(x){
 
     shapes <- .bt_R2_model_shapes(budget, unit_alpha, unit_reference)
     n_units <- length(unit_alpha)
-    total_name <- paste0(parameter, "_", budget$name)
+    # the total node; a budget with an external total has none, and its
+    # records and prior draws are keyed by its formula and name instead
+    # (R/priors-R2-source.R)
+    total_name <- if(is.null(budget$source)) paste0(parameter, "_", budget$name) else
+      .bt_R2_source_budget_key(parameter, budget$name)
     allocation_name <- if(n_units > 1L) paste0(parameter, "_", budget$name, "_allocation") else NA_character_
     declared <- vapply(budget_terms, function(term) prior_list[[term]]$declared, character(1))
     gates <- .bt_R2_gate_structure(budget, budget_terms, declared)
@@ -1655,6 +1659,16 @@ is.R2_budget <- function(x){
       unit_records <- bound$records
       random_split <- .bt_R2_random_split_record(budget, parameter, unit_records, n_units, total_name, allocation_name)
     }
+    # the entries of a budget with an external total record its key
+    # (R/priors-R2-source.R)
+    if(!is.null(budget$source)){
+      for(entry in names(prior_list)){
+        attribute <- attr(prior_list[[entry]], "R2_budget", exact = TRUE)
+        if(identical(attribute$name, budget$name) && isTRUE(attribute$role %in% c("allocation", "fixed_share", "children"))){
+          attr(prior_list[[entry]], "R2_budget")$total_name <- total_name
+        }
+      }
+    }
     # the budget record: on the total entry, or for an external total on its
     # anchor (R/priors-R2-source.R), which then also records the source
     anchor <- if(is.null(budget$source)) budget$name else .bt_R2_source_anchor(budget, n_units, unit_records)
@@ -1662,7 +1676,7 @@ is.R2_budget <- function(x){
       budget_attribute <- attr(prior_list[[anchor]], "R2_budget", exact = TRUE)
       if(!is.null(budget$source)){
         budget_attribute$anchor <- TRUE
-        budget_attribute$total_name <- total_name
+        budget_attribute$parameter <- parameter
         budget_attribute$source <- .bt_R2_budget_variance_source(budget, total_name)
       }
       if(!is.null(budget$random_tree)){
