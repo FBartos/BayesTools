@@ -158,7 +158,8 @@
 # The reason a quantity cannot be tested within its inclusion event when no
 # posterior draw lies in the event. The event of one term is the posterior of
 # a model without the term's null component; an event of several terms (at
-# least one included) is no such model.
+# least one included) is no such model. The remedy is another model, not a
+# stale fit, so it is not a BayesTools_refit_required condition.
 .hypothesis_model_no_event_draws_reason <- function(label, terms) {
 
   paste0(
@@ -172,7 +173,7 @@
     if (length(terms) > 1L) {
       "Draw more posterior samples."
     } else {
-      paste0("Refit the model without the null component of '", terms, "'.")
+      paste0("Fit the model without the null component of '", terms, "'.")
     }
   )
 }

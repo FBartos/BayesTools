@@ -73,7 +73,7 @@ test_that("an inclusion event without posterior draws is refused with its remedy
   error <- expect_error(hypothesis_BF(fit, "f[A] = f[B]"), class = "BayesTools_hypothesis_target")
   expect_s3_class(error, "BayesTools_hypothesis_unavailable")
   expect_match(conditionMessage(error), "No posterior draw includes 'f'", fixed = TRUE)
-  expect_match(conditionMessage(error), "Refit the model without the null component of 'f'.",
+  expect_match(conditionMessage(error), "Fit the model without the null component of 'f'.",
                fixed = TRUE)
   expect_no_match(conditionMessage(error), "conditional = FALSE", fixed = TRUE)
 })
@@ -229,6 +229,6 @@ test_that("a combination of marginal means is conditioned on the terms that cont
   empty <- .hypothesis_conditional_marginal_model(excluded, "bt_hypothesis_conditional_empty")
   error <- expect_error(hypothesis_BF_model(empty$model, "f[A] = f[B]"),
                         class = "BayesTools_hypothesis_target")
-  expect_match(conditionMessage(error), "Refit the model without the null component of 'f'.",
+  expect_match(conditionMessage(error), "Fit the model without the null component of 'f'.",
                fixed = TRUE)
 })
