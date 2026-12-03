@@ -887,7 +887,7 @@
       formula_scale = context[["formula_scale"]],
       formula_design = context[["formula_design"]],
       retain_state = identical(context$linear_weight_space, "formula_contribution"),
-      warn_unused_scale = !selection[["restricted"]]
+      omitted_priors = selection[["omitted"]]
     )
     samples <- .bt_formula_sample_contributions(context, samples)
     return(.hypothesis_complete_prior_sample_matrix(
@@ -919,14 +919,15 @@
 # Regularized, ordered, factor and mixture priors draw their own
 # hyperparameters, and an expression-valued point among the owners keeps its
 # refusal. Formula contributions read their multipliers and keep the whole
-# list, as do 'columns' NULL and a column that no entry owns
-# ('restricted' FALSE).
+# list, as do 'columns' NULL and a column that no entry owns. 'omitted' names
+# the entries left out, which the formula-scale warnings of the draw count as
+# present: the draw warns as the whole list's draw would.
 .hypothesis_prior_draw_selection <- function(context, prior_list, columns,
                                              formula_scale = context[["formula_scale"]],
                                              formula_design = context[["formula_design"]]) {
 
   whole <- list(prior_list = prior_list, column_names = context[["column_names"]],
-                restricted = FALSE)
+                omitted = character())
   if(is.null(columns) || identical(context[["linear_weight_space"]], "formula_contribution") ||
      length(prior_list) == 0L || is.null(names(prior_list))){
     return(whole)
@@ -952,7 +953,7 @@
   owners <- union(owners, entries[budgets %in% shared | entries %in% shared])
 
   list(prior_list = prior_list[entries %in% owners], column_names = columns,
-       restricted = TRUE)
+       omitted = entries[!entries %in% owners])
 }
 
 
@@ -1008,7 +1009,7 @@
       formula_scale = context[["formula_scale"]],
       formula_design = context[["formula_design"]],
       retain_state = identical(context$linear_weight_space, "formula_contribution"),
-      warn_unused_scale = !selection[["restricted"]]
+      omitted_priors = selection[["omitted"]]
     )
     leaf_context <- context
     leaf_context$prior_list <- context$prior_lists[[i]]

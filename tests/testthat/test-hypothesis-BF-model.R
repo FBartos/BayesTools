@@ -3953,9 +3953,85 @@ test_that("the prior draws of a hypothesis are those of the priors its coefficie
                    list(context = context, columns = "unknown[1]"),
                    list(context = context, columns = NULL))){
     selection <- .hypothesis_prior_draw_selection(case$context, priors, case$columns)
-    expect_false(selection$restricted)
+    expect_identical(selection$omitted, character())
     expect_identical(selection$prior_list, priors)
   }
   expect_error(suppressWarnings(.hypothesis_prior_samples_from_context(contribution, 1e4, columns = "mu_f[1]")),
                class = "BayesTools_prior_rng_unavailable")
+})
+
+test_that("restricted prior draws raise the formula-scale warnings of the whole prior list only", {
+
+  warnings_of <- function(expr) {
+    messages <- character()
+    value <- withCallingHandlers(expr, warning = function(w) {
+      messages <<- c(messages, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+    list(value = value, warnings = messages)
+  }
+  unmatched <- "Ignoring formula_scale because none of its parameter prefixes match the posterior columns."
+  normal <- prior("normal", list(0, 1))
+  data <- expand.grid(f = factor(c("a", "b", "c")), x = c(-1, 2, 6, 8))
+  factor_prior <- prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
+  other <- JAGS_formula(~ x + f, "alt", data, list(intercept = normal, x = normal, f = factor_prior),
+                        formula_scale = list(x = TRUE))
+
+  # a public call whose draws keep every prior and column: the scale of
+  # another formula matches no column, so the draws warn as the whole list's
+  # draws do, and the result is that of the context without the scale
+  level <- function(values, weights, context) {
+    child <- structure(values, class = c("marginal_posterior.simple", "numeric"))
+    posterior_metadata(child, "linear_weights") <- weights
+    posterior_metadata(child, "prior_context")  <- context
+    posterior_metadata(child, "atoms")          <- posterior_atom_attribute()
+    child
+  }
+  factor_posterior <- function(context) {
+    set.seed(421)
+    posterior <- list(A = level(stats::rnorm(500), c(a = 1, b = 0), context),
+                      B = level(stats::rnorm(500), c(a = 0, b = 1), context))
+    class(posterior) <- c("marginal_posterior.factor", "marginal_posterior", "list")
+    attr(posterior, "parameter") <- "f"
+    posterior_metadata(posterior, "prior_context") <- context
+    posterior
+  }
+  priors  <- list(a = normal, b = normal)
+  scaled  <- .prior_density_context(priors, c("a", "b"), formula_scale = list(alt = other$formula_scale))
+  plain   <- .prior_density_context(priors, c("a", "b"))
+  public  <- function(context) hypothesis_BF(factor_posterior(context), hypothesis = "f[A] > 0 & f[B] > 0",
+                                             parameter = "f", seed = 1, include_probabilities = TRUE)
+  expect_identical(.hypothesis_prior_draw_selection(scaled, priors, c("a", "b"))$omitted, character())
+  result <- warnings_of(public(scaled))
+  expect_identical(result$warnings, unmatched)
+  reference <- warnings_of(public(plain))
+  expect_identical(reference$warnings, character())
+  expect_identical(result$value$prior_prob_alt, reference$value$prior_prob_alt)
+  expect_identical(attr(result$value, "raw_log_BF"), attr(reference$value, "raw_log_BF"))
+
+  # a prior left out of the draw counts as present: the whole list's warning
+  # is still raised ...
+  priors_3 <- list(a = normal, b = normal, c = normal)
+  scaled_3 <- .prior_density_context(priors_3, c("a", "b", "c"), formula_scale = list(alt = other$formula_scale))
+  expect_identical(.hypothesis_prior_draw_selection(scaled_3, priors_3, c("a", "b"))$omitted, "c")
+  expect_identical(warnings_of(.hypothesis_prior_samples_from_context(scaled_3, 100L, columns = c("a", "b")))$warnings,
+                   unmatched)
+
+  # ... and a warning that only leaving it out would cause is not: drawn alone,
+  # the factor's prior leaves the scaled 'x' without a column
+  compiled <- JAGS_formula(~ x + f, "mu", data, list(intercept = normal, x = normal, f = factor_prior),
+                           formula_scale = list(x = TRUE))
+  columns <- c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]")
+  context <- .prior_density_context(compiled$prior_list, columns, formula_scale = list(mu = compiled$formula_scale),
+                                    formula_design = list(mu = compiled$formula_design))
+  selection <- .hypothesis_prior_draw_selection(context, compiled$prior_list, c("mu_f[1]", "mu_f[2]"))
+  expect_identical(selection$omitted, c("mu_intercept", "mu_x"))
+  alone <- warnings_of(.generate_transformed_prior_samples(
+    selection$prior_list, selection$column_names, 100L,
+    formula_scale = context$formula_scale, formula_design = context$formula_design))
+  expect_match(alone$warnings, "Ignoring all formula_scale[['mu']] entries because none match posterior terms: 'mu_x'",
+               fixed = TRUE)
+  restricted <- warnings_of(.hypothesis_prior_samples_from_context(context, 100L, columns = c("mu_f[1]", "mu_f[2]")))
+  expect_identical(restricted$warnings, character())
+  expect_true(all(is.finite(restricted$value[, c("mu_f[1]", "mu_f[2]")])))
 })

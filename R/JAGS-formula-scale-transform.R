@@ -340,6 +340,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 # @param n_samples Number of samples to generate
 # @param seed Optional random seed
 # @param formula_scale Optional nested scaling information
+# @param omitted_priors the names of priors that the draw leaves out on purpose
+#   (see .apply_unscale_transform(), 'omitted_columns')
 # @return Matrix with transformed prior samples
 .bt_expression_point_prior_names <- function(prior_list){
 
@@ -350,7 +352,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
 .generate_transformed_prior_samples <- function(
     prior_list, column_names, n_samples, seed = NULL, formula_scale = NULL,
-    formula_design = NULL, retain_state = FALSE, warn_unused_scale = TRUE){
+    formula_design = NULL, retain_state = FALSE, omitted_priors = character()){
 
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     .check_formula_scale_info(formula_scale)
@@ -405,7 +407,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     prior_samples <- .apply_unscale_transform(prior_samples, formula_scale, targets = column_names,
-      formula_design = formula_design, warn_unused = warn_unused_scale)
+      formula_design = formula_design, omitted_columns = omitted_priors)
   }
 
   if(retain_state) return(prior_samples)
