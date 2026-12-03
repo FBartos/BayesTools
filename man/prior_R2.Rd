@@ -30,7 +30,10 @@ spike-and-slab prior with that Beta slab,
 \code{prior_spike_and_slab(prior("beta", ...), prior_inclusion = ...)},
 whose spike is zero signal in the budget (the budget null) and whose
 inclusion prior is a probability prior (\code{prior("spike", list(p))} or a
-Beta prior). Other mixtures are not supported.}
+Beta prior). Other mixtures are not supported. Or an SD parameter of the
+model, \code{parameter_source("tau")}, whose square is the variance that
+the budget allocates in place of an R-squared, with or without
+\code{random}; see the end of the section on random effects.}
 
 \item{allocation}{Dirichlet allocation of the budget of the full candidate
 model to its terms, from \code{\link[=R2_dirichlet]{R2_dirichlet()}} (default flat: concentration 1
@@ -308,7 +311,8 @@ A budget with \code{random = R2_random()} owns the random effects of its
 formula (at most one budget of a formula; formulas with random effects need
 one). Its total is the conditional R-squared: the variance
 \eqn{B = \sigma^2 W} is the explained variance of the fixed and random
-terms together. The allocation \eqn{\phi} is over the terms of the budget,
+terms together (with a Beta \code{total}; a total from a model parameter is
+described at the end of this section). The allocation \eqn{\phi} is over the terms of the budget,
 one random-intercept unit (named \code{random_intercept} in
 \code{\link[=R2_dirichlet]{R2_dirichlet()}}) when the formula has random intercepts, and one unit for
 each random slope whose term has no fixed part (a slope without a
@@ -396,6 +400,37 @@ second moment (also a constant predictor that \code{formula_scale} cannot
 standardize), a reserved label, a name of the split that another name of
 the model uses, and a named concentration that is neither a term nor a unit
 with \code{BayesTools_R2_invalid}.
+
+With \code{total = parameter_source("tau")}, with or without \code{random},
+the variance that the budget allocates is \eqn{B = \tau^2}, the square of
+a scalar SD parameter of the model that has its own prior (for example, the
+total heterogeneity of a meta-analysis, which the budget divides among the
+moderators and the random-effect components); no R-squared and no residual
+SD enter. The fixed part of term \eqn{t} has \eqn{B \phi_t \lambda_t} and
+its random child \eqn{c} has \eqn{B \phi_t (1 - \lambda_t) \omega_{tc}},
+as above: the coefficients are \eqn{\sqrt{B \phi_t \lambda_t}} times the
+map and direction of the exact law, and the SD of a child is
+\eqn{\sqrt{B \phi_t (1 - \lambda_t) \omega_{tc} / m}}, both in the units
+of \eqn{\tau} (\code{sigma} of \code{\link[=R2_model]{R2_model()}} is unused; a non-default value
+is refused). The source must have a prior in the \code{prior_list} of
+\code{\link[=JAGS_fit]{JAGS_fit()}} whose support excludes negative values, or a point prior at a
+nonnegative number, which \code{\link[=JAGS_fit]{JAGS_fit()}} checks. The budget then has no total
+and no marginal R-squared quantity; its shares, fixed shares and weights keep
+their quantities and prior distributions, and \code{tau} is reported as the
+model parameter it is. The prior distributions of its coefficients and SDs
+(also their \code{mean()}) are unavailable
+(\code{BayesTools_R2_density_unavailable}), as their law is a product with
+the prior of \code{tau}; prior draws (\code{rng()}, after \code{\link[=JAGS_fit]{JAGS_fit()}}
+recorded the prior of \code{tau}), posterior draws, summaries and bridge
+sampling are available. Inclusion gates, dilution, a spike on the total (a
+point mass in a mixture prior of \code{tau}), the kernel laws and the linked
+and conditioning conventions are not yet available with an external total
+(\code{BayesTools_R2_source_unavailable}); a row-shaped source, an attribute
+on the source that the budget would drop, a non-default \code{sigma}, and a
+source that is a term or node of its formula, has no prior in
+\code{prior_list} (data, a deterministic node, the output of a formula) or
+whose prior is not scalar or admits negative values are refused with
+\code{BayesTools_R2_source_invalid}.
 }
 
 \section{Conditions}{
@@ -429,7 +464,10 @@ that amplifies working-precision error) with
 \code{BayesTools_R2_dilution_ambiguous_rank}; the refusals of a
 random-effect split (see the section on random effects) with
 \code{BayesTools_R2_random_unavailable}, which also inherits
-\code{BayesTools_R2_unavailable}. All inherit
+\code{BayesTools_R2_unavailable}; those of an external total with
+\code{BayesTools_R2_source_invalid} (also \code{BayesTools_R2_invalid}) and
+\code{BayesTools_R2_source_unavailable} (also
+\code{BayesTools_R2_unavailable}). All inherit
 \code{BayesTools_R2_condition}. A constant name that a coefficient of
 another formula or the model's \code{prior_list} uses stops
 \code{JAGS_fit()} with its error for clashing node names. Linear
@@ -542,6 +580,22 @@ fit <- JAGS_fit(
     g = random_block(contrasts = c(f = "independent"))))
 )
 runjags_estimates_table(fit)   # R2[share: f], sd(f[a]), ...
+
+# a meta-analysis: the budget divides the total heterogeneity tau^2 among a
+# moderator and the study effects
+studies <- data.frame(x = rnorm(10), study = factor(1:10))
+studies$y <- 0.2 * studies$x + rnorm(10, 0, 0.3)
+fit <- JAGS_fit(
+  model_syntax = "model{ for(i in 1:K){ y[i] ~ dnorm(mu[i], 1 / v[i]) } }",
+  data = list(y = studies$y, v = rep(0.05, 10), K = 10),
+  prior_list = list(tau = prior("normal", list(0, 0.5), list(0, Inf))),
+  formula_list = list(mu = ~ x + (1 | study)), formula_data_list = list(mu = studies),
+  formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)),
+    R2 = prior_R2(total = parameter_source("tau"), random = R2_random()))),
+  formula_random_prior_list = list(mu = prior_random()),
+  formula_scale_list = list(mu = list(x = TRUE))
+)
+runjags_estimates_table(fit)   # R2[share: x], R2[share: random_intercept], tau, ...
 }
 
 }

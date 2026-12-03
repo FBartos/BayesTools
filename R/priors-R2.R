@@ -9,8 +9,9 @@
 # coefficients are deterministic functions of W = r / (1 - r), its
 # allocation, and its own direction coordinates prior_par_z_<coefficient>. The
 # residual scale enters through the 'multiply_by' attribute of the term, so
-# coefficients are in residual-SD units. See ?prior_R2 for the coefficient
-# laws and cross-model conventions.
+# coefficients are in residual-SD units. A budget whose total is an SD
+# parameter of the model allocates its square instead (R/priors-R2-source.R).
+# See ?prior_R2 for the coefficient laws and cross-model conventions.
 
 .bt_R2_laws             <- c("exact", "normal", "laplace")
 .bt_R2_conventions      <- c("common", "linked", "conditioning")
@@ -42,7 +43,10 @@
 #' \code{prior_spike_and_slab(prior("beta", ...), prior_inclusion = ...)},
 #' whose spike is zero signal in the budget (the budget null) and whose
 #' inclusion prior is a probability prior (\code{prior("spike", list(p))} or a
-#' Beta prior). Other mixtures are not supported.
+#' Beta prior). Other mixtures are not supported. Or an SD parameter of the
+#' model, \code{parameter_source("tau")}, whose square is the variance that
+#' the budget allocates in place of an R-squared, with or without
+#' \code{random}; see the end of the section on random effects.
 #' @param allocation Dirichlet allocation of the budget of the full candidate
 #' model to its terms, from [R2_dirichlet()] (default flat: concentration 1
 #' for every term). A budget of one term has the single concentration of its
@@ -300,8 +304,10 @@
 #' formula (at most one budget of a formula; formulas with random effects need
 #' one). Its total is the conditional R-squared: the variance
 #' \eqn{B = \sigma^2 W} is the explained variance of the fixed and random
-#' terms together. The allocation \eqn{\phi} is over the terms of the budget,
-#' one random-intercept unit (named \code{random_intercept} in
+#' terms together (with a Beta \code{total}; a total from a model parameter is
+#' described at the end of this section). The allocation \eqn{\phi} is over
+#' the terms of the budget, one random-intercept unit (named
+#' \code{random_intercept} in
 #' [R2_dirichlet()]) when the formula has random intercepts, and one unit for
 #' each random slope whose term has no fixed part (a slope without a
 #' fixed-effect term, or a budget term excluded by a point prior at zero). A
@@ -389,6 +395,37 @@
 #' the model uses, and a named concentration that is neither a term nor a unit
 #' with \code{BayesTools_R2_invalid}.
 #'
+#' With \code{total = parameter_source("tau")}, with or without \code{random},
+#' the variance that the budget allocates is \eqn{B = \tau^2}, the square of
+#' a scalar SD parameter of the model that has its own prior (for example, the
+#' total heterogeneity of a meta-analysis, which the budget divides among the
+#' moderators and the random-effect components); no R-squared and no residual
+#' SD enter. The fixed part of term \eqn{t} has \eqn{B \phi_t \lambda_t} and
+#' its random child \eqn{c} has \eqn{B \phi_t (1 - \lambda_t) \omega_{tc}},
+#' as above: the coefficients are \eqn{\sqrt{B \phi_t \lambda_t}} times the
+#' map and direction of the exact law, and the SD of a child is
+#' \eqn{\sqrt{B \phi_t (1 - \lambda_t) \omega_{tc} / m}}, both in the units
+#' of \eqn{\tau} (\code{sigma} of [R2_model()] is unused; a non-default value
+#' is refused). The source must have a prior in the \code{prior_list} of
+#' [JAGS_fit()] whose support excludes negative values, or a point prior at a
+#' nonnegative number, which [JAGS_fit()] checks. The budget then has no total
+#' and no marginal R-squared quantity; its shares, fixed shares and weights keep
+#' their quantities and prior distributions, and \code{tau} is reported as the
+#' model parameter it is. The prior distributions of its coefficients and SDs
+#' (also their \code{mean()}) are unavailable
+#' (\code{BayesTools_R2_density_unavailable}), as their law is a product with
+#' the prior of \code{tau}; prior draws (\code{rng()}, after [JAGS_fit()]
+#' recorded the prior of \code{tau}), posterior draws, summaries and bridge
+#' sampling are available. Inclusion gates, dilution, a spike on the total (a
+#' point mass in a mixture prior of \code{tau}), the kernel laws and the linked
+#' and conditioning conventions are not yet available with an external total
+#' (\code{BayesTools_R2_source_unavailable}); a row-shaped source, an attribute
+#' on the source that the budget would drop, a non-default \code{sigma}, and a
+#' source that is a term or node of its formula, has no prior in
+#' \code{prior_list} (data, a deterministic node, the output of a formula) or
+#' whose prior is not scalar or admits negative values are refused with
+#' \code{BayesTools_R2_source_invalid}.
+#'
 #' @section Conditions:
 #' Invalid budgets and bindings stop with \code{BayesTools_R2_invalid};
 #' unavailable results with \code{BayesTools_R2_unavailable} (with
@@ -419,7 +456,10 @@
 #' \code{BayesTools_R2_dilution_ambiguous_rank}; the refusals of a
 #' random-effect split (see the section on random effects) with
 #' \code{BayesTools_R2_random_unavailable}, which also inherits
-#' \code{BayesTools_R2_unavailable}. All inherit
+#' \code{BayesTools_R2_unavailable}; those of an external total with
+#' \code{BayesTools_R2_source_invalid} (also \code{BayesTools_R2_invalid}) and
+#' \code{BayesTools_R2_source_unavailable} (also
+#' \code{BayesTools_R2_unavailable}). All inherit
 #' \code{BayesTools_R2_condition}. A constant name that a coefficient of
 #' another formula or the model's \code{prior_list} uses stops
 #' \code{JAGS_fit()} with its error for clashing node names. Linear
@@ -534,6 +574,22 @@
 #'     g = random_block(contrasts = c(f = "independent"))))
 #' )
 #' runjags_estimates_table(fit)   # R2[share: f], sd(f[a]), ...
+#'
+#' # a meta-analysis: the budget divides the total heterogeneity tau^2 among a
+#' # moderator and the study effects
+#' studies <- data.frame(x = rnorm(10), study = factor(1:10))
+#' studies$y <- 0.2 * studies$x + rnorm(10, 0, 0.3)
+#' fit <- JAGS_fit(
+#'   model_syntax = "model{ for(i in 1:K){ y[i] ~ dnorm(mu[i], 1 / v[i]) } }",
+#'   data = list(y = studies$y, v = rep(0.05, 10), K = 10),
+#'   prior_list = list(tau = prior("normal", list(0, 0.5), list(0, Inf))),
+#'   formula_list = list(mu = ~ x + (1 | study)), formula_data_list = list(mu = studies),
+#'   formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)),
+#'     R2 = prior_R2(total = parameter_source("tau"), random = R2_random()))),
+#'   formula_random_prior_list = list(mu = prior_random()),
+#'   formula_scale_list = list(mu = list(x = TRUE))
+#' )
+#' runjags_estimates_table(fit)   # R2[share: x], R2[share: random_intercept], tau, ...
 #' }
 #'
 #' @seealso [R2_model()], [R2_dirichlet()], [R2_random()], [JAGS_formula()], [prior_factor()]
@@ -542,9 +598,12 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
                      inclusion = NULL, dilution = 0, model = R2_model(), random = NULL){
 
   dilution_supplied <- !missing(dilution)
-  # the total becomes the Beta shapes of the budget: its initial values cannot
-  # be declared
+  # the total becomes the Beta shapes of the budget, or the source of an
+  # external total: its initial values cannot be declared
   .JAGS_check_init_range_consumed(total, "the 'total' prior of prior_R2()", "total")
+  # an external total, the square of an SD parameter of the model
+  # (R/priors-R2-source.R)
+  source <- if(.bt_R2_is_source_total(total)) total
   shapes <- .bt_R2_validated({
     check_R2_model(model)
     if(!is.null(terms)){
@@ -555,8 +614,9 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
     if(dilution_supplied){
       dilution <- .bt_R2_check_dilution(dilution)
     }
-    .bt_R2_check_total(total)
+    if(is.null(source)) .bt_R2_check_total(total) else .bt_R2_check_source_total(total, model)
   })
+  .bt_R2_check_source_budget(source, model, inclusion, if(dilution_supplied) dilution else 0)
   .bt_R2_check_random_budget(random, model, inclusion, if(dilution_supplied) dilution else 0,
                              shapes[["inclusion"]])
 
@@ -587,6 +647,10 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
   # so that a budget without one is the same object as before
   if(!is.null(random)){
     output$random <- random
+  }
+  # an external total likewise (R/priors-R2-source.R)
+  if(!is.null(source)){
+    output$source <- source
   }
   class(output) <- c("BayesTools_R2_budget", "list")
   if(is.null(terms)){
@@ -654,7 +718,11 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
 #' concentrations of the allocation.
 #' @param sigma residual standard deviation that multiplies the coefficients,
 #' as the \code{"multiply_by"} attribute of a formula prior: the name of a
-#' parameter of the model (default \code{"sigma"}) or a positive number.
+#' parameter of the model (default \code{"sigma"}) or a positive number. A
+#' budget whose total is a model parameter
+#' (\code{total = parameter_source("tau")}) does not use it: its coefficients
+#' and random-effect SDs are in the units of that parameter, and a non-default
+#' \code{sigma} is refused.
 #' @param contrast contrast of the factor terms of the budget:
 #' \code{"orthonormal"} (default), \code{"meandif"}, or \code{"treatment"};
 #' used only when the budget contains a factor term.
@@ -1001,7 +1069,11 @@ print.BayesTools_R2_budget <- function(x, ...){
     normal  = "normal kernel (R2D2M2)",
     laplace = "Laplace kernel (R2D2)"
   )
-  total <- print(prior("beta", list(alpha = x$a, beta = x$b)), silent = TRUE)
+  total <- if(is.null(x$source)){
+    print(prior("beta", list(alpha = x$a, beta = x$b)), silent = TRUE)
+  }else{
+    paste0("the square of the model parameter '", x$source$name, "', an SD with its own prior (no R-squared)")
+  }
   law_text <- function(law){
     if(identical(law$type, "spike")) format(law$p) else paste0("Beta(", format(law$a), ", ", format(law$b), ")")
   }
@@ -1030,7 +1102,9 @@ print.BayesTools_R2_budget <- function(x, ...){
     allocation_rule <- paste0(allocation_rule, "; each coded coefficient has its term's concentration")
   }
   scaled <- if(is.null(x$random)) "coefficients" else "coefficients and random-effect SDs"
-  scale <- if(is.character(x$sigma)){
+  scale <- if(!is.null(x$source)){
+    paste0(scaled, " in units of '", x$source$name, "'")
+  }else if(is.character(x$sigma)){
     paste0(scaled, " in units of '", x$sigma, "'")
   }else{
     paste0(scaled, " in units of a fixed residual SD of ", format(x$sigma))
@@ -1042,7 +1116,7 @@ print.BayesTools_R2_budget <- function(x, ...){
   }else{
     paste0(paste(x$terms, collapse = ", "), if(isTRUE(x$implicit)) " (resolved from the formula)")
   }, "\n", sep = "")
-  cat("  total:      ", total, " ", total_rule, "\n", sep = "")
+  cat("  total:      ", total, if(is.null(x$source)) paste0(" ", total_rule), "\n", sep = "")
   if(!is.null(x$total_inclusion)){
     cat("  spike:      zero signal in the budget with probability ",
       if(identical(x$total_inclusion$type, "spike")) format(1 - x$total_inclusion$p) else
@@ -1337,7 +1411,13 @@ is.R2_budget <- function(x){
   }else{
     c("prior", "prior.simple", "prior.R2")
   }
-  attr(output, "multiply_by") <- budget$sigma
+  # the coefficients of a budget with an external total are in the units of
+  # its source (R/priors-R2-source.R)
+  if(is.null(budget$source)){
+    attr(output, "multiply_by") <- budget$sigma
+  }else{
+    output$variance_source <- .bt_R2_variance_source_parameter(budget$source$name)
+  }
   output
 }
 
@@ -1391,6 +1471,10 @@ is.R2_budget <- function(x){
     unit_alpha
   }
   A_M <- sum(alpha_M)
+  # an external total has no Beta shapes (R/priors-R2-source.R)
+  if(!is.null(budget$source)){
+    return(list(a = NA_real_, b = NA_real_, alpha = alpha_M, A = A_M))
+  }
   shapes <- switch(
     budget$convention,
     common = c(budget$a, budget$b),
@@ -1532,9 +1616,13 @@ is.R2_budget <- function(x){
     }
 
     if(is.null(gates)){
-      total_prior <- prior("beta", list(alpha = shapes$a, beta = shapes$b))
-      attr(total_prior, "R2_budget") <- list(name = budget$name, role = "total", law = budget$law)
-      prior_list[[budget$name]] <- total_prior
+      # a budget with an external total has no total entry
+      # (R/priors-R2-source.R)
+      if(is.null(budget$source)){
+        total_prior <- prior("beta", list(alpha = shapes$a, beta = shapes$b))
+        attr(total_prior, "R2_budget") <- list(name = budget$name, role = "total", law = budget$law)
+        prior_list[[budget$name]] <- total_prior
+      }
       if(n_units > 1L){
         allocation_prior <- .bt_R2_dirichlet_prior(shapes$alpha)
         attr(allocation_prior, "R2_budget") <- list(name = budget$name, role = "allocation", law = budget$law,
@@ -1566,16 +1654,28 @@ is.R2_budget <- function(x){
       prior_list <- bound$prior_list
       unit_records <- bound$records
       random_split <- .bt_R2_random_split_record(budget, parameter, unit_records, n_units, total_name, allocation_name)
-      budget_attribute <- attr(prior_list[[budget$name]], "R2_budget", exact = TRUE)
-      budget_attribute$random <- list(
-        units     = .bt_R2_unit_labels(unit_term, maps),
-        n_fixed   = length(unit_term) - length(random_labels),
-        records   = unit_records,
-        n_units   = n_units,
-        allocation_name = allocation_name,
-        sigma     = budget$sigma
-      )
-      attr(prior_list[[budget$name]], "R2_budget") <- budget_attribute
+    }
+    # the budget record: on the total entry, or for an external total on its
+    # anchor (R/priors-R2-source.R), which then also records the source
+    anchor <- if(is.null(budget$source)) budget$name else .bt_R2_source_anchor(budget, n_units, unit_records)
+    if(!is.null(anchor) && (!is.null(budget$random_tree) || !is.null(budget$source))){
+      budget_attribute <- attr(prior_list[[anchor]], "R2_budget", exact = TRUE)
+      if(!is.null(budget$source)){
+        budget_attribute$anchor <- TRUE
+        budget_attribute$total_name <- total_name
+        budget_attribute$source <- .bt_R2_budget_variance_source(budget, total_name)
+      }
+      if(!is.null(budget$random_tree)){
+        budget_attribute$random <- list(
+          units     = .bt_R2_unit_labels(unit_term, maps),
+          n_fixed   = length(unit_term) - length(random_labels),
+          records   = unit_records,
+          n_units   = n_units,
+          allocation_name = allocation_name,
+          sigma     = if(is.null(budget$source)) budget$sigma
+        )
+      }
+      attr(prior_list[[anchor]], "R2_budget") <- budget_attribute
     }
 
     for(term in budget_terms){
@@ -1620,7 +1720,13 @@ is.R2_budget <- function(x){
 
   .bt_R2_require_bound(prior)
   out <- list()
-  out[[prior$total_name]] <- prior("beta", list(alpha = prior$shapes$a, beta = prior$shapes$b))
+  # an external total: the constant of a point source (R/priors-R2-source.R)
+  source <- .bt_R2_term_variance_source(prior)
+  if(identical(source$kind, "parameter")){
+    out <- .bt_R2_variance_source_constants(source)
+  }else{
+    out[[prior$total_name]] <- prior("beta", list(alpha = prior$shapes$a, beta = prior$shapes$b))
+  }
   if(prior$n_units > 1L){
     out[[prior$allocation_name]] <- .bt_R2_dirichlet_prior(prior$shapes$alpha)
   }
@@ -1705,7 +1811,7 @@ is.R2_budget <- function(x){
     parameter_name,
     .bt_R2_coefficient_names(prior, parameter_name),
     dependencies = c(
-      prior$total_name,
+      .bt_R2_variance_source_dependencies(.bt_R2_term_variance_source(prior)),
       if(prior$n_units > 1L) .bt_R2_allocation_eta_coordinates(prior),
       if(prior$n_units > 1L) c(prior$gating$gate_names, prior$gating$indicator),
       prior$fixed_share_name,
@@ -1730,6 +1836,10 @@ is.R2_budget <- function(x){
   if(!is.null(prior$fixed_share_name)){
     node$spec$fixed_share <- prior$fixed_share_name
   }
+  # the external total of a budget (R/priors-R2-source.R)
+  if(!is.null(prior$variance_source)){
+    node$spec$variance_source <- prior$variance_source
+  }
   node
 }
 
@@ -1738,7 +1848,7 @@ is.R2_budget <- function(x){
   spec <- node$spec
   # the variance of the budget (R/priors-R2-random.R), its unit's share, and
   # the fixed share of a term with random children
-  variance <- .bt_R2_variance_source_emit(.bt_R2_variance_source(spec$total_name))
+  variance <- .bt_R2_variance_source_emit(.bt_R2_term_variance_source(spec))
   share <- function(unit){
     out <- if(spec$n_units > 1L){
       paste0(variance, " * ", spec$allocation_name, "[", unit, "]")
@@ -1773,8 +1883,9 @@ is.R2_budget <- function(x){
 .bt_dnode_R2_coefficient_evaluate <- function(node, lookup){
 
   spec <- node$spec
-  total <- .bt_deterministic_lookup_value(lookup, spec$total_name)
-  if(is.null(total)){
+  # the variance of the budget (R/priors-R2-random.R)
+  W <- .bt_R2_variance_source_values(.bt_R2_term_variance_source(spec), lookup)
+  if(is.null(W)){
     return(NULL)
   }
   fixed_share <- 1
@@ -1814,7 +1925,6 @@ is.R2_budget <- function(x){
     return(NULL)
   }
   z <- lookup$draws[, spec$directions, drop = FALSE]
-  W <- .bt_R2_variance_source_values(.bt_R2_variance_source(spec$total_name), lookup)
   if(!is.null(spec$fixed_share)){
     allocation <- allocation * fixed_share
   }

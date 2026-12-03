@@ -111,8 +111,14 @@
 
   .bt_R2_require_bound(prior)
   shapes <- prior$shapes
-  total <- stats::rbeta(n, shapes$a, shapes$b)
-  draws <- matrix(total, ncol = 1L, dimnames = list(NULL, prior$total_name))
+  # the total, or an external total from the prior that JAGS_fit() recorded
+  # (R/priors-R2-source.R)
+  source <- .bt_R2_term_variance_source(prior)
+  draws <- if(identical(source$kind, "parameter")){
+    .bt_R2_source_draws(source, n)
+  }else{
+    matrix(stats::rbeta(n, shapes$a, shapes$b), ncol = 1L, dimnames = list(NULL, prior$total_name))
+  }
   budget_priors <- .bt_R2_budget_prior_list(prior)
   if(prior$n_units > 1L){
     gammas <- vapply(shapes$alpha, function(alpha) stats::rgamma(n, shape = alpha), numeric(n))
@@ -223,6 +229,9 @@
 .bt_R2_prior_method <- function(prior, method, value = NULL, ...){
 
   .bt_R2_require_bound(prior)
+  if(!identical(method, "rng")){
+    .bt_R2_source_term_law_unavailable(prior)
+  }
   if(!method %in% c("rng", "mean")){
     .bt_R2_random_term_law_unavailable(prior)
   }
@@ -285,20 +294,32 @@
   }
   budget <- prior_list[vapply(prior_list, .bt_R2_is_budget_prior, logical(1)) &
     names(prior_list) == total_name]
+  # an external total (R/priors-R2-source.R): its anchor
+  anchor <- if(length(terms) == 0L && length(budget) == 0L) .bt_R2_budget_attribute(prior_list, total_name)
+  source <- .bt_R2_variance_source(total_name)
   if(length(terms) > 0L){
     shapes <- terms[[1L]]$shapes
     n_units <- terms[[1L]]$n_units
     allocation_name <- terms[[1L]]$allocation_name
-  }else if(length(budget) == 1L){
-    shapes <- list(a = budget[[1L]]$parameters[["alpha"]], b = budget[[1L]]$parameters[["beta"]])
+    source <- .bt_R2_term_variance_source(terms[[1L]])
+  }else if(length(budget) == 1L || !is.null(anchor$source)){
+    shapes <- if(length(budget) == 1L) list(a = budget[[1L]]$parameters[["alpha"]], b = budget[[1L]]$parameters[["beta"]]) else list()
     allocation_prior <- prior_list[[paste0(total_name, "_allocation")]]
     shapes$alpha <- if(is.null(allocation_prior)) 1 else allocation_prior$parameters[["alpha"]]
     n_units <- length(shapes$alpha)
     allocation_name <- paste0(total_name, "_allocation")
+    if(!is.null(anchor$source)){
+      source <- anchor$source
+    }
   }else{
     return(NULL)
   }
-  draws <- matrix(stats::rbeta(n, shapes$a, shapes$b), ncol = 1L, dimnames = list(NULL, total_name))
+  draws <- if(identical(source$kind, "parameter")){
+    # the draws of the source, shared with its own column
+    .bt_R2_source_draws(source, n, prior_list, registry)
+  }else{
+    matrix(stats::rbeta(n, shapes$a, shapes$b), ncol = 1L, dimnames = list(NULL, total_name))
+  }
   if(n_units > 1L){
     gammas <- matrix(vapply(shapes$alpha, function(alpha) stats::rgamma(n, shape = alpha), numeric(n)), nrow = n)
     allocation <- gammas / rowSums(gammas)

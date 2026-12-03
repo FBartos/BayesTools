@@ -42,7 +42,11 @@ concentrations of the allocation.}
 
 \item{sigma}{residual standard deviation that multiplies the coefficients,
 as the \code{"multiply_by"} attribute of a formula prior: the name of a
-parameter of the model (default \code{"sigma"}) or a positive number.}
+parameter of the model (default \code{"sigma"}) or a positive number. A
+budget whose total is a model parameter
+(\code{total = parameter_source("tau")}) does not use it: its coefficients
+and random-effect SDs are in the units of that parameter, and a non-default
+\code{sigma} is refused.}
 
 \item{contrast}{contrast of the factor terms of the budget:
 \code{"orthonormal"} (default), \code{"meandif"}, or \code{"treatment"};

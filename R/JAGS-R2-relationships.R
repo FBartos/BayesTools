@@ -15,7 +15,12 @@
     total <- id("total")
     edge("quantity", total, "allocation", allocation, "budget_total")
     scale <- record$sigma
-    if(is.numeric(scale)){
+    if(.bt_R2_record_external(record)){
+      # the total is an SD parameter of the model, without a residual scale
+      # (R/priors-R2-source.R)
+      source <- .bt_relationship_source(quantities, record$source$name)
+      edge(source$type, source$id, "allocation", allocation, "budget_total")
+    }else if(is.numeric(scale)){
       edge("constant", sprintf("%.17g", scale), "allocation", allocation, "residual_sd")
     }else{
       source <- .bt_relationship_source(quantities, scale)
