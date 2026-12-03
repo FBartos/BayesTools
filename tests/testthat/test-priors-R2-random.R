@@ -608,8 +608,8 @@ test_that("the marginal R-squared of a split without fixed-effect terms is a str
 # probability 1/2 each, and the Beta(2, 4) total by quadrature. Over 12 seeds
 # of fits of 2 chains of 2000 draws, the estimates erred by SDs of at most
 # 0.009 (conditional) and 0.010 (marginal); the tolerance is about five of
-# these SDs, and far below the errors of a misread fixed share (the reference
-# moves by up to 0.14 between the three shares).
+# these SDs. It separates a share of 1 from the other two (the reference
+# differs by about 0.13), not 0 from 0.37 (their references differ by 0.008).
 test_that("a point fixed share is a constant of bridge sampling", {
 
   skip_if_not_installed("rjags")
