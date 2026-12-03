@@ -28,7 +28,7 @@ methods to evaluate a point hypothesis are the density backends
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9020</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9021</span>
       </span>
     </div>
 
@@ -97,7 +97,7 @@ methods to evaluate a point hypothesis are the density backends
 <span>  namespace <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  component <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  transform_scaled <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  conditional <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  conditional <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  logBF <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  BF01 <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -152,12 +152,20 @@ tested on the original scale (<code>TRUE</code>) or on the fitted scale
 
 
 <dt id="arg-conditional">conditional<a class="anchor" aria-label="anchor" href="#arg-conditional"></a></dt>
-<dd><p>whether to test each quantity conditionally on its
-inclusion event: spike-and-slab and mixture coefficients through
-<code><a href="as_mixed_posteriors.html">as_mixed_posteriors()</a></code> (<code>conditional</code> parameter, rule <code>"AND"</code>),
-random-effect quantities through <code><a href="parameter_mixed_posterior.html">parameter_mixed_posterior()</a></code>. Without
-it a point null on a quantity with a prior point mass at that value stops
-with <code>BayesTools_point_mass_at_null</code>; region hypotheses are tested.</p></dd>
+<dd><p>whether to test each quantity within its inclusion event
+(<code>TRUE</code>, the default): spike-and-slab and mixture coefficients
+through <code><a href="as_mixed_posteriors.html">as_mixed_posteriors()</a></code> (<code>conditional</code> parameter, rule
+<code>"AND"</code>), random-effect quantities through
+<code><a href="parameter_mixed_posterior.html">parameter_mixed_posterior()</a></code>. The hypotheses of a statement then restrict
+the prior and posterior of the included quantity, and the table names the
+event and its posterior probability in a footnote. A quantity without a
+null component or inclusion gate is always included: its test is the same
+with either value. <code>FALSE</code> evaluates the statements on the
+model-averaged prior and posterior as fitted, where the null component
+belongs to the hypothesis that contains its value; a point null at a
+prior point mass then stops with <code>BayesTools_point_mass_at_null</code>.
+For a marginal-means provider, <code>TRUE</code> selects the conditional and
+<code>FALSE</code> the averaged marginal means.</p></dd>
 
 
 <dt id="arg-logbf-bf-seed-include-densities-include-probabilities-include-method">logBF, BF01, seed, include_densities, include_probabilities, include_method<a class="anchor" aria-label="anchor" href="#arg-logbf-bf-seed-include-densities-include-probabilities-include-method"></a></dt>
@@ -188,9 +196,9 @@ parameter that the statements refer to.</p></dd>
 
 
 <dt id="arg-conditional-omitted">conditional_omitted<a class="anchor" aria-label="anchor" href="#arg-conditional-omitted"></a></dt>
-<dd><p>whether the caller omitted <code>conditional</code>;
-the engine then warns when the full ensemble of a mixture prior is
-tested (<code>full_ensemble()</code> of the provider).</p></dd>
+<dd><p>no longer used; accepted for callers written for
+BayesTools 0.5.0, where it requested a warning about tests on the full
+ensemble of a mixture prior.</p></dd>
 
 </dl></div>
     <div id="value">

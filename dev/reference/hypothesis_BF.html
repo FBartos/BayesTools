@@ -36,7 +36,7 @@ marginal-posterior list is reused for matching level hypotheses."><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9020</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9021</span>
       </span>
     </div>
 
@@ -132,7 +132,7 @@ marginal-posterior list is reused for matching level hypotheses.</p>
 <span>  namespace <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  component <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  transform_scaled <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  conditional <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  conditional <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  logBF <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  BF01 <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -481,14 +481,19 @@ scalar parameters such as <code>"sigma"</code>, and the total and the allocation
 shares of an ordered term, <code>"f{total}"</code> and <code>"f[share: mid]"</code>,
 also by their earlier names <code>"f_ordered_total"</code> and
 <code>"f_ordered_allocation[mid]"</code>), and statements with <code>vs</code>
-work as for draws. The total of a spike-and-slab or mixture prior has a point
-mass at its null: its point tests need <code>conditional = TRUE</code>, and the
-total of a point prior is fixed by the model. On the original scale
-(<code>transform_scaled = TRUE</code>) a total is tested when the scaling leaves
-the coefficients of its term unchanged; the shares are unitless. A point null on a quantity with a prior point mass at
-that value (a spike-and-slab coefficient at its spike) stops with
-<code>BayesTools_point_mass_at_null</code>; <code>conditional = TRUE</code> tests the
-quantity within its inclusion event, and region hypotheses work without it.
+work as for draws. The total of a point prior is fixed by the model. On the
+original scale (<code>transform_scaled = TRUE</code>) a total is tested when the
+scaling leaves the coefficients of its term unchanged; the shares are
+unitless. By default (<code>conditional = TRUE</code>) a quantity whose prior has
+a null component (a spike-and-slab coefficient, the total of a
+spike-and-slab or mixture prior) is tested within its inclusion event: the
+hypotheses restrict the prior and posterior of the included quantity, and a
+line under the table names the event and its posterior probability. A
+quantity without a null component is always included, and
+<code>conditional</code> does not change its test. <code>conditional = FALSE</code>
+describes the model-averaged prior and posterior as fitted; there a point
+null at a prior point mass (a spike-and-slab coefficient at its spike)
+stops with <code>BayesTools_point_mass_at_null</code>.
 The fit method evaluates the Savage-Dickey density ratio
 (Dickey 1971; Wagenmakers et al. 2010)
  at the

@@ -22,7 +22,7 @@ use this accessor instead of setting attributes."><meta name="robots" content="n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9020</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9021</span>
       </span>
     </div>
 
@@ -139,7 +139,9 @@ draws.</p></dd>
 <code>condition_event</code>, <code>resolved_condition_event</code>,
 <code>averaged</code> (<code>TRUE</code> when the draws are not conditioned on any
 event, i.e., the unconditional model-averaged posterior; <code>FALSE</code>
-otherwise), and, for levels whose conditioning was resolved per level,
+otherwise), <code>probability</code> (for draws conditioned on an event of one
+fit, the share of its posterior draws in the event), and, for levels
+whose conditioning was resolved per level,
 <code>effective_conditional</code> and <code>effective_conditional_rule</code>.
 Read <code>averaged</code> instead of comparing <code>condition_key</code> with a
 literal key.</p></dd>

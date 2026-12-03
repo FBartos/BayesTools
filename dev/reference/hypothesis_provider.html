@@ -29,7 +29,7 @@ what is specific to its model."><meta name="robots" content="noindex"><!-- mathj
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9020</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9021</span>
       </span>
     </div>
 
@@ -247,11 +247,19 @@ without a prior density with provenance).</p></dd>
 <dd><p><code>NULL</code>, or the text that replaces
 the reason of a point hypothesis at a prior point mass.</p></dd>
 
+<dt><code>conditional_event(parameter)</code></dt>
+<dd><p>whether the inclusion of the
+coefficient is an event of the draws (its prior has a null component or
+an inclusion gate). The engine conditions such a coefficient on its
+inclusion with <code>conditional = TRUE</code>; any other coefficient is always
+included and is tested unconditionally. A provider without the function
+conditions every coefficient as requested.</p></dd>
+
 <dt><code>full_ensemble(parameter)</code></dt>
-<dd><p>whether omitting
-<code>conditional</code> tests the parameter within the full ensemble,
-including the models in which it is fixed by its null component (the
-engine then warns); <code>combination_hint(plan)</code>: <code>NULL</code>, or text
+<dd><p>whether the prior of the
+coefficient has a null and an alternative component, so that the full
+ensemble includes models in which it is fixed by its null component;
+<code>combination_hint(plan)</code>: <code>NULL</code>, or text
 appended to the refusal of a linear combination of the levels of such a
 term.</p></dd>
 
@@ -278,8 +286,14 @@ validates its own settings.</p></dd>
 </dl><p>A provider of <code>kind = "marginal_means"</code> describes the stored marginal
 means of a model instead: <code>inference</code> (the marginal inference with the
 elements <code>averaged</code> and <code>conditional</code>), <code>model_averaged</code>
-(logical; model-averaged point statements are tested on the conditional
-draws and cannot mix with region statements), <code>capability_object</code> (the
+(logical; with <code>conditional = TRUE</code> the statements of a model-averaged
+provider are tested on the conditional marginal means, otherwise and for a
+single model on the averaged ones), <code>inference_model</code> (optional: the
+<code>BayesTools_fit</code> that <code><a href="as_marginal_inference.html">as_marginal_inference()</a></code> built <code>inference</code>
+from; with it a conditional linear combination of levels, such as a
+difference of two levels, is conditioned on the terms that contribute to
+the combination, and without it on the event of its levels),
+<code>capability_object</code> (the
 fit that the backends compute ordinates from, or <code>NULL</code>),
 <code>select(hypothesis, parameter)</code> (the marginal-means parameter and its
 aliases that a statement names), <code>density_method_default()</code> and
