@@ -24,7 +24,7 @@ prior list under a name that is not a formula term, which names the budget
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9019</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9020</span>
       </span>
     </div>
 
@@ -116,7 +116,10 @@ spike-and-slab prior with that Beta slab,
 <code>prior_spike_and_slab(prior("beta", ...), prior_inclusion = ...)</code>,
 whose spike is zero signal in the budget (the budget null) and whose
 inclusion prior is a probability prior (<code>prior("spike", list(p))</code> or a
-Beta prior). Other mixtures are not supported.</p></dd>
+Beta prior). Other mixtures are not supported. Or an SD parameter of the
+model, <code>parameter_source("tau")</code>, whose square is the variance that
+the budget allocates in place of an R-squared, with or without
+<code>random</code>; see the end of the section on random effects.</p></dd>
 
 
 <dt id="arg-allocation">allocation<a class="anchor" aria-label="anchor" href="#arg-allocation"></a></dt>
@@ -386,8 +389,10 @@ part of it.</p>
 formula (at most one budget of a formula; formulas with random effects need
 one). Its total is the conditional R-squared: the variance
 \(B = \sigma^2 W\) is the explained variance of the fixed and random
-terms together. The allocation \(\phi\) is over the terms of the budget,
-one random-intercept unit (named <code>random_intercept</code> in
+terms together (with a Beta <code>total</code>; a total from a model parameter is
+described at the end of this section). The allocation \(\phi\) is over
+the terms of the budget, one random-intercept unit (named
+<code>random_intercept</code> in
 <code><a href="R2_dirichlet.html">R2_dirichlet()</a></code>) when the formula has random intercepts, and one unit for
 each random slope whose term has no fixed part (a slope without a
 fixed-effect term, or a budget term excluded by a point prior at zero). A
@@ -472,6 +477,46 @@ second moment (also a constant predictor that <code>formula_scale</code> cannot
 standardize), a reserved label, a name of the split that another name of
 the model uses, and a named concentration that is neither a term nor a unit
 with <code>BayesTools_R2_invalid</code>.</p>
+<p>With <code>total = parameter_source("tau")</code>, with or without <code>random</code>,
+the variance that the budget allocates is \(B = \tau^2\), the square of
+a scalar SD parameter of the model that has its own prior (for example, the
+total heterogeneity of a meta-analysis, which the budget divides among the
+moderators and the random-effect components); no R-squared and no residual
+SD enter. The fixed part of term \(t\) has \(B \phi_t \lambda_t\) and
+its random child \(c\) has \(B \phi_t (1 - \lambda_t) \omega_{tc}\),
+as above: the coefficients are \(\sqrt{B \phi_t \lambda_t}\) times the
+map and direction of the exact law, and the SD of a child is
+\(\sqrt{B \phi_t (1 - \lambda_t) \omega_{tc} / m}\), both in the units
+of \(\tau\) (<code>sigma</code> of <code><a href="R2_model.html">R2_model()</a></code> is unused; a non-default value
+is refused). The source must be defined only by its prior in the
+<code>prior_list</code> of <code><a href="JAGS_fit.html">JAGS_fit()</a></code> (not also by the data or the model
+syntax): a prior whose support excludes negative values and has no point
+mass, or a point prior at a nonnegative number, which makes \(\tau\) a
+constant; <code><a href="JAGS_fit.html">JAGS_fit()</a></code> checks it. An <code>init_range</code> attribute of that
+prior sets the initial value of <code>tau</code>. The budget then has no total
+and no marginal R-squared quantity; its shares, fixed shares and weights keep
+their quantities and prior distributions, and <code>tau</code> is reported as the
+model parameter it is. The prior distributions of its coefficients and SDs
+(also their <code><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean()</a></code>) are unavailable
+(<code>BayesTools_R2_density_unavailable</code>), as their law is a product with
+the prior of <code>tau</code>; prior draws (<code><a href="prior_functions_methods.html">rng()</a></code>, after <code><a href="JAGS_fit.html">JAGS_fit()</a></code>
+recorded the prior of <code>tau</code>), posterior draws, summaries and bridge
+sampling are available. With a continuous mixture prior of <code>tau</code>,
+<code><a href="prior_functions_methods.html">rng()</a></code> of a coefficient, posterior draws and summaries remain
+available, while joint prior draws of the model
+(<code>BayesTools_R2_source_unavailable</code>) and bridge sampling (as for any
+mixture prior) are not. Inclusion gates, dilution, a prior of <code>tau</code>
+with a point mass other than a point prior (a spike, a discrete prior, or a
+mixture or spike and slab with such a component), the kernel laws and the
+linked and conditioning conventions are not yet available with an external
+total (<code>BayesTools_R2_source_unavailable</code>), nor is a mean-centered
+block owned by a budget whose <code>tau</code> is a point at zero, which makes its
+SDs zero (<code>BayesTools_R2_random_unavailable</code>). A row-shaped source, an
+attribute on the source that the budget would drop, a non-default
+<code>sigma</code>, and a source that is a term or node of its formula, has no
+prior in <code>prior_list</code>, is also data or a node of the model syntax or
+the output of a formula, or whose prior is not scalar or admits negative
+values are refused with <code>BayesTools_R2_source_invalid</code>.</p>
     </div>
     <div id="conditions">
     <h2>Conditions</h2>
@@ -506,7 +551,10 @@ that amplifies working-precision error) with
 <code>BayesTools_R2_dilution_ambiguous_rank</code>; the refusals of a
 random-effect split (see the section on random effects) with
 <code>BayesTools_R2_random_unavailable</code>, which also inherits
-<code>BayesTools_R2_unavailable</code>. All inherit
+<code>BayesTools_R2_unavailable</code>; those of an external total with
+<code>BayesTools_R2_source_invalid</code> (also <code>BayesTools_R2_invalid</code>) and
+<code>BayesTools_R2_source_unavailable</code> (also
+<code>BayesTools_R2_unavailable</code>). All inherit
 <code>BayesTools_R2_condition</code>. A constant name that a coefficient of
 another formula or the model's <code>prior_list</code> uses stops
 <code><a href="JAGS_fit.html">JAGS_fit()</a></code> with its error for clashing node names. Linear
@@ -636,6 +684,22 @@ combinations of several parameters of one budget stop with
 <span class="r-in"><span>    g <span class="op">=</span> <span class="fu"><a href="prior_random.html">random_block</a></span><span class="op">(</span>contrasts <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>f <span class="op">=</span> <span class="st">"independent"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="BayesTools_model_tables.html">runjags_estimates_table</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span>   <span class="co"># R2[share: f], sd(f[a]), ...</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># a meta-analysis: the budget divides the total heterogeneity tau^2 among a</span></span></span>
+<span class="r-in"><span><span class="co"># moderator and the study effects</span></span></span>
+<span class="r-in"><span><span class="va">studies</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>x <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">10</span><span class="op">)</span>, study <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">10</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">studies</span><span class="op">$</span><span class="va">y</span> <span class="op">&lt;-</span> <span class="fl">0.2</span> <span class="op">*</span> <span class="va">studies</span><span class="op">$</span><span class="va">x</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">10</span>, <span class="fl">0</span>, <span class="fl">0.3</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="JAGS_fit.html">JAGS_fit</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>  model_syntax <span class="op">=</span> <span class="st">"model{ for(i in 1:K){ y[i] ~ dnorm(mu[i], 1 / v[i]) } }"</span>,</span></span>
+<span class="r-in"><span>  data <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">studies</span><span class="op">$</span><span class="va">y</span>, v <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0.05</span>, <span class="fl">10</span><span class="op">)</span>, K <span class="op">=</span> <span class="fl">10</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>tau <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"normal"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0.5</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0</span>, <span class="cn">Inf</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="op">~</span> <span class="va">x</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">study</span><span class="op">)</span><span class="op">)</span>, formula_data_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="va">studies</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>intercept <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"normal"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>    R2 <span class="op">=</span> <span class="fu">prior_R2</span><span class="op">(</span>total <span class="op">=</span> <span class="fu"><a href="parameter_source.html">parameter_source</a></span><span class="op">(</span><span class="st">"tau"</span><span class="op">)</span>, random <span class="op">=</span> <span class="fu"><a href="R2_random.html">R2_random</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_random_prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="prior_random.html">prior_random</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_scale_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>x <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="BayesTools_model_tables.html">runjags_estimates_table</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span>   <span class="co"># R2[share: x], R2[share: random_intercept], tau, ...</span></span></span>
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>

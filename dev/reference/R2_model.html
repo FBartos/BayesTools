@@ -21,7 +21,7 @@ prior distributions; one specification can serve several budgets."><meta name="r
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9019</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9020</span>
       </span>
     </div>
 
@@ -125,7 +125,11 @@ concentrations of the allocation.</p></dd>
 <dt id="arg-sigma">sigma<a class="anchor" aria-label="anchor" href="#arg-sigma"></a></dt>
 <dd><p>residual standard deviation that multiplies the coefficients,
 as the <code>"multiply_by"</code> attribute of a formula prior: the name of a
-parameter of the model (default <code>"sigma"</code>) or a positive number.</p></dd>
+parameter of the model (default <code>"sigma"</code>) or a positive number. A
+budget whose total is a model parameter
+(<code>total = parameter_source("tau")</code>) does not use it: its coefficients
+and random-effect SDs are in the units of that parameter, and a non-default
+<code>sigma</code> is refused.</p></dd>
 
 
 <dt id="arg-contrast">contrast<a class="anchor" aria-label="anchor" href="#arg-contrast"></a></dt>
