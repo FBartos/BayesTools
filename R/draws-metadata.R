@@ -35,7 +35,7 @@
 .bt_meta_condition_names <- c(
   "conditional", "conditional_rule", "condition_key", "condition_event",
   "resolved_condition_event", "effective_conditional",
-  "effective_conditional_rule", "averaged"
+  "effective_conditional_rule", "averaged", "probability"
 )
 
 # Validators of the draw-metadata fields: each returns NULL for a valid value
@@ -199,6 +199,12 @@
       if(!is.null(value[["averaged"]]) &&
          !(isTRUE(value[["averaged"]]) || isFALSE(value[["averaged"]]))){
         return("'averaged' must be TRUE or FALSE")
+      }
+      probability <- value[["probability"]]
+      if(!is.null(probability) &&
+         !(is.numeric(probability) && length(probability) == 1L &&
+           !is.na(probability) && probability >= 0 && probability <= 1)){
+        return("'probability' must be a number between 0 and 1")
       }
       NULL
     },
@@ -991,7 +997,9 @@ posterior_measure_check <- function(x, measure, column = NULL){
 #'   \code{condition_event}, \code{resolved_condition_event},
 #'   \code{averaged} (\code{TRUE} when the draws are not conditioned on any
 #'   event, i.e., the unconditional model-averaged posterior; \code{FALSE}
-#'   otherwise), and, for levels whose conditioning was resolved per level,
+#'   otherwise), \code{probability} (for draws conditioned on an event of one
+#'   fit, the share of its posterior draws in the event), and, for levels
+#'   whose conditioning was resolved per level,
 #'   \code{effective_conditional} and \code{effective_conditional_rule}.
 #'   Read \code{averaged} instead of comparing \code{condition_key} with a
 #'   literal key.}

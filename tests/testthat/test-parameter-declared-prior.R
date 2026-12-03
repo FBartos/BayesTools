@@ -323,7 +323,8 @@ test_that("single-increment ordered SDs and variances use their total's point st
       height <- (if(kind == "mixture") .25 else 1) / 2
       jacobian <- power * 2^(power - 1L)
       expect_equal(exp(prior_density_ordinate(conditional_law, value)$log_density), height / jacobian)
-      region <- hypothesis_BF(fit, paste(label, ">", value), seed = 1)
+      # (the prior and posterior mass of the region on the full ensemble)
+      region <- hypothesis_BF(fit, paste(label, ">", value), conditional = FALSE, seed = 1)
       prior_prob <- switch(kind, spike = .25/2, mixture = (3 + .5)/6)
       expect_equal(unname(attr(region, "raw_log_BF")),
         stats::qlogis(mean(draws[,owner] > 2)) - stats::qlogis(prior_prob), tolerance = 1e-8)

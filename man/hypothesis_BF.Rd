@@ -30,7 +30,7 @@ hypothesis_BF(posterior, ...)
   namespace = NULL,
   component = NULL,
   transform_scaled = FALSE,
-  conditional = FALSE,
+  conditional = TRUE,
   logBF = FALSE,
   BF01 = FALSE,
   seed = NULL,
@@ -396,14 +396,19 @@ scalar parameters such as \code{"sigma"}, and the total and the allocation
 shares of an ordered term, \code{"f{total}"} and \code{"f[share: mid]"},
 also by their earlier names \code{"f_ordered_total"} and
 \code{"f_ordered_allocation[mid]"}), and statements with \code{vs}
-work as for draws. The total of a spike-and-slab or mixture prior has a point
-mass at its null: its point tests need \code{conditional = TRUE}, and the
-total of a point prior is fixed by the model. On the original scale
-(\code{transform_scaled = TRUE}) a total is tested when the scaling leaves
-the coefficients of its term unchanged; the shares are unitless. A point null on a quantity with a prior point mass at
-that value (a spike-and-slab coefficient at its spike) stops with
-\code{BayesTools_point_mass_at_null}; \code{conditional = TRUE} tests the
-quantity within its inclusion event, and region hypotheses work without it.
+work as for draws. The total of a point prior is fixed by the model. On the
+original scale (\code{transform_scaled = TRUE}) a total is tested when the
+scaling leaves the coefficients of its term unchanged; the shares are
+unitless. By default (\code{conditional = TRUE}) a quantity whose prior has
+a null component (a spike-and-slab coefficient, the total of a
+spike-and-slab or mixture prior) is tested within its inclusion event: the
+hypotheses restrict the prior and posterior of the included quantity, and a
+line under the table names the event and its posterior probability. A
+quantity without a null component is always included, and
+\code{conditional} does not change its test. \code{conditional = FALSE}
+describes the model-averaged prior and posterior as fitted; there a point
+null at a prior point mass (a spike-and-slab coefficient at its spike)
+stops with \code{BayesTools_point_mass_at_null}.
 The fit method evaluates the Savage-Dickey density ratio
 \insertCite{dickey1971weighted,wagenmakers2010bayesian}{BayesTools} at the
 posterior and prior ordinates of the tested quantity;

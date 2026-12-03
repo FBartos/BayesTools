@@ -27,22 +27,12 @@
 # Evaluates the statements of one group of plans, which share one route and
 # one tested target, and restores the labels the statements were written in.
 .hypothesis_model_plan_execute <- function(plans, provider, backend,
-                                           conditional_omitted, logBF, BF01,
+                                           logBF, BF01,
                                            seed, density_control, columns) {
 
   plan       <- plans[[1L]]
   display    <- .hypothesis_model_plan_group_ast(plans, "statement")
   hypothesis <- .hypothesis_model_plan_group_ast(plans, "hypothesis")
-  if (conditional_omitted) {
-    source <- plan[["selected"]][["entry"]][["source"]]
-    .hypothesis_model_warn_full_ensemble(
-      provider, plan[["parameter"]],
-      label   = if(isTRUE(.hypothesis_model_formula_marginal(source))) plan[["label"]] else plan[["parameter"]],
-      subject = if(identical(source, "ordered") && identical(plan[["random"]][["spec"]][["quantity"]], "share")) {
-        "the total of its term"
-      }
-    )
-  }
   arguments <- list(
     plans           = plans,
     hypothesis      = hypothesis,
@@ -62,6 +52,9 @@
     random      = do.call(.hypothesis_model_plan_execute_random, arguments),
     stop("Internal error: unknown hypothesis route.", call. = FALSE)
   ))
+  out <- .hypothesis_model_add_event_footnote(
+    out, plan[["label"]], .hypothesis_model_plan_condition(plan)
+  )
 
   .hypothesis_model_restore_hypothesis_labels(
     out             = out,
@@ -125,30 +118,68 @@
 }
 
 
-# A coefficient test on the full ensemble of a prior with a null and an
-# alternative component includes the models in which the coefficient is fixed
-# by its null component (the provider decides which parameters those are).
-.hypothesis_model_warn_full_ensemble <- function(provider, parameter,
-                                                  label = parameter,
-                                                  subject = NULL) {
+# The conditioning of the draws a plan is evaluated on: the 'condition' draw
+# metadata of its mixed posteriors (fixed effects: of the object; random-effect
+# quantities: of the tested quantity), or NULL for a plan that is not
+# conditioned.
+.hypothesis_model_plan_condition <- function(plan) {
 
-  if (!is.function(provider[["full_ensemble"]]) ||
-      !isTRUE(provider[["full_ensemble"]](parameter))) {
-    return(invisible(FALSE))
+  if (!isTRUE(plan[["conditional"]])) {
+    return(NULL)
   }
-  if (is.null(subject)) {
-    subject <- label
+  samples <- plan[["draws"]][["samples"]]
+  for (draws in list(samples, samples[[plan[["parameter"]]]],
+                     plan[["draws"]][["posterior"]])) {
+    if (is.null(draws) || is.null(.bt_meta_container(draws))) {
+      next
+    }
+    condition <- .bt_meta_get(draws, "condition")
+    if (!is.null(condition) && !isTRUE(condition[["averaged"]])) {
+      return(condition)
+    }
   }
-  warning(
-    "Model-averaged parameter test: this hypothesis uses the full ",
-    "ensemble for ", label, ", including models where ",
-    subject, " is fixed by its null component. To test the ",
-    "hypothesis only within models where ", subject,
-    " is active, use 'conditional = TRUE'.",
-    call. = FALSE
+
+  NULL
+}
+
+
+# The line under a hypothesis table that names the event the statements of
+# 'label' are conditioned on and the share of the posterior draws in it.
+# 'terms' are the displayed names of the terms of an event of several terms
+# (at least one of which is included); an event of the quantity itself names
+# no terms.
+.hypothesis_model_event_footnote <- function(label, condition, terms = NULL) {
+
+  if (is.null(condition) || isTRUE(condition[["averaged"]])) {
+    return(NULL)
+  }
+  probability <- condition[["probability"]]
+
+  paste0(
+    label, ": conditional on ",
+    if (length(terms) > 1L) {
+      paste0("the inclusion of at least one of ", paste(terms, collapse = ", "))
+    } else if (length(terms) == 1L && !identical(terms, label)) {
+      paste0("the inclusion of ", terms)
+    } else {
+      "its inclusion"
+    },
+    if (!is.null(probability)) {
+      paste0(" (posterior probability ", format(round(probability, 3), nsmall = 3), ")")
+    },
+    "."
   )
+}
 
-  invisible(TRUE)
+
+.hypothesis_model_add_event_footnote <- function(out, label, condition, terms = NULL) {
+
+  footnote <- .hypothesis_model_event_footnote(label, condition, terms)
+  if (!is.null(footnote)) {
+    attr(out, "footnotes") <- unique(c(attr(out, "footnotes", exact = TRUE), footnote))
+  }
+
+  out
 }
 
 
@@ -870,6 +901,9 @@
         request   = request
       )
     }
+    out <- .hypothesis_model_marginal_event_footnotes(
+      out, plan, provider, stats::setNames(list(target[["posterior"]]), plan[["label"]])
+    )
     # One linear target: row i is statement i.
     return(.hypothesis_model_set_row_names(
       out       = out,
@@ -914,6 +948,52 @@
       posterior = inference[["conditional"]][[parameter]],
       backend   = backend,
       request   = request
+    )
+  }
+  # the marginal means the statements of the group refer to
+  posterior <- inference[["conditional"]][[parameter]]
+  draws <- if (is.list(posterior) && !is.null(names(posterior))) {
+    occurrences <- hypothesis_symbols(hypothesis, occurrences = TRUE)
+    referenced  <- occurrences[["level"]][occurrences[["parameter"]] == parameter]
+    levels <- if (length(referenced) == 0L || anyNA(referenced)) {
+      names(posterior)
+    } else {
+      intersect(names(posterior), referenced)
+    }
+    stats::setNames(posterior[levels], paste0(plan[["label"]], "[", levels, "]"))
+  } else {
+    stats::setNames(list(posterior), plan[["label"]])
+  }
+
+  .hypothesis_model_marginal_event_footnotes(out, plan, provider, draws)
+}
+
+
+# The event lines of a group of conditional marginal-means statements: one per
+# conditioning event of the draws the group was evaluated on ('draws', named
+# by the displayed quantity), naming the quantities that share the event.
+.hypothesis_model_marginal_event_footnotes <- function(out, plan, provider, draws) {
+
+  if (!isTRUE(plan[["conditional"]])) {
+    return(out)
+  }
+  conditions <- lapply(draws, function(sample) {
+    if (is.null(sample) || is.null(.bt_meta_container(sample))) NULL else .bt_meta_get(sample, "condition")
+  })
+  conditioned <- !vapply(conditions, function(condition) {
+    is.null(condition) || isTRUE(condition[["averaged"]]) ||
+      is.null(condition[["condition_key"]])
+  }, logical(1))
+  keys <- vapply(conditions[conditioned], `[[`, character(1), "condition_key")
+  for (key in unique(keys)) {
+    members   <- names(draws)[conditioned][keys == key]
+    condition <- conditions[[members[[1L]]]]
+    terms     <- .hypothesis_model_first_nonempty_condition(
+      condition, c("effective_conditional", "conditional")
+    )
+    out <- .hypothesis_model_add_event_footnote(
+      out, paste(members, collapse = ", "), condition,
+      .hypothesis_model_marginal_terms(provider, terms)
     )
   }
 
@@ -1061,12 +1141,20 @@
 #'   random-effect SDs, variances, and correlations of such predictors, are
 #'   tested on the original scale (\code{TRUE}) or on the fitted scale
 #'   (\code{FALSE}, the default), as in [JAGS_estimates_table()].
-#' @param conditional whether to test each quantity conditionally on its
-#'   inclusion event: spike-and-slab and mixture coefficients through
-#'   [as_mixed_posteriors()] (\code{conditional} parameter, rule \code{"AND"}),
-#'   random-effect quantities through [parameter_mixed_posterior()]. Without
-#'   it a point null on a quantity with a prior point mass at that value stops
-#'   with \code{BayesTools_point_mass_at_null}; region hypotheses are tested.
+#' @param conditional whether to test each quantity within its inclusion event
+#'   (\code{TRUE}, the default): spike-and-slab and mixture coefficients
+#'   through [as_mixed_posteriors()] (\code{conditional} parameter, rule
+#'   \code{"AND"}), random-effect quantities through
+#'   [parameter_mixed_posterior()]. The hypotheses of a statement then restrict
+#'   the prior and posterior of the included quantity, and the table names the
+#'   event and its posterior probability in a footnote. A quantity without a
+#'   null component or inclusion gate is always included: its test is the same
+#'   with either value. \code{FALSE} evaluates the statements on the
+#'   model-averaged prior and posterior as fitted, where the null component
+#'   belongs to the hypothesis that contains its value; a point null at a
+#'   prior point mass then stops with \code{BayesTools_point_mass_at_null}.
+#'   For a marginal-means provider, \code{TRUE} selects the conditional and
+#'   \code{FALSE} the averaged marginal means.
 #' @param logBF,BF01,seed,include_densities,include_probabilities,include_method see [hypothesis_BF()].
 #' @param density_method the name of a registered density backend
 #'   ([hypothesis_density_backends()]); matching ignores case and accepts an
@@ -1079,9 +1167,9 @@
 #'   random-effect quantities.
 #' @param parameter for a marginal-means provider, the marginal-means
 #'   parameter that the statements refer to.
-#' @param conditional_omitted whether the caller omitted \code{conditional};
-#'   the engine then warns when the full ensemble of a mixture prior is
-#'   tested (\code{full_ensemble()} of the provider).
+#' @param conditional_omitted no longer used; accepted for callers written for
+#'   BayesTools 0.5.0, where it requested a warning about tests on the full
+#'   ensemble of a mixture prior.
 #'
 #' @return A \code{BayesTools_hypothesis_BF} table, as returned by
 #'   [hypothesis_BF()], with the rows labelled as the statements were written.
@@ -1096,7 +1184,7 @@
 #' @export
 hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                 component = NULL, transform_scaled = FALSE,
-                                conditional = FALSE, logBF = FALSE,
+                                conditional = TRUE, logBF = FALSE,
                                 BF01 = FALSE, seed = NULL,
                                 density_method = NULL, density_control = NULL,
                                 n_samples = 10000, include_densities = FALSE,
@@ -1131,7 +1219,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
   if(identical(provider[["kind"]], "marginal_means")){
     return(.hypothesis_model_marginal_means(
       provider = provider, hypothesis = hypothesis, parameter = parameter,
-      logBF = logBF, BF01 = BF01, seed = seed,
+      conditional = conditional, logBF = logBF, BF01 = BF01, seed = seed,
       density_method = density_method, density_control = density_control,
       include_densities = include_densities, include_probabilities = include_probabilities,
       include_method = include_method
@@ -1185,7 +1273,6 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
         plans               = plans[rows],
         provider            = provider,
         backend             = backend,
-        conditional_omitted = conditional_omitted,
         logBF               = logBF,
         BF01                = BF01,
         seed                = seed,
@@ -1241,7 +1328,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
 # parsed without a catalog and each is planned on the marginal means of the
 # parameter it names (or of 'parameter').
 .hypothesis_model_marginal_means <- function(provider, hypothesis, parameter,
-                                             logBF, BF01, seed,
+                                             conditional, logBF, BF01, seed,
                                              density_method, density_control,
                                              include_densities, include_probabilities, include_method){
 
@@ -1263,10 +1350,11 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       statement$statements <- list(parsed)
       selected <- provider[["select"]](statement, parameter)
       .hypothesis_model_plan_marginal_means(
-        provider  = provider,
-        statement = statement,
-        parameter = selected[["parameter"]],
-        cache     = cache
+        provider    = provider,
+        statement   = statement,
+        parameter   = selected[["parameter"]],
+        conditional = conditional,
+        cache       = cache
       )
     })
     # The control of the backend: the settings of the call, or for an ordinate
@@ -1280,10 +1368,6 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     )
     for (plan in plans) {
       .hypothesis_model_plan_check(plan, provider, backend, control[["check"]])
-    }
-    refusal <- .hypothesis_model_plan_marginal_means_request_refusal(plans, provider)
-    if (!is.null(refusal)) {
-      .hypothesis_model_stop(refusal)
     }
     if (is.function(provider[["check_plans"]])) {
       provider[["check_plans"]](plans)

@@ -438,7 +438,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
 .hypothesis_model_plans <- function(provider, hypothesis, component = "auto",
                                     level_component = NULL,
                                     transform_scaled = FALSE,
-                                    conditional = FALSE, metadata = NULL,
+                                    conditional = TRUE, metadata = NULL,
                                     n_samples = 10000L,
                                     cache = .hypothesis_model_plan_cache(provider)) {
 
@@ -486,7 +486,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
 .hypothesis_model_plan <- function(provider, statement, component = "auto",
                                    level_component = NULL,
                                    transform_scaled = FALSE,
-                                   conditional = FALSE, metadata = NULL,
+                                   conditional = TRUE, metadata = NULL,
                                    n_samples = 10000L,
                                    cache = .hypothesis_model_plan_cache()) {
 
@@ -507,6 +507,16 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   )
   .hypothesis_model_check_supported_component(selected[["component"]], provider)
   parameter <- selected[["parameter"]]
+  entry     <- selected[["entry"]]
+  random    <- identical(selected[["component"]], provider[["components"]][["random"]]) ||
+    isTRUE(.hypothesis_model_formula_marginal(entry[["source"]]))
+  # A coefficient without an inclusion event is always present: conditioning
+  # on its inclusion is the unconditional posterior (random-effect quantities
+  # decide the same from their inclusion gates, .hypothesis_model_plan_random()).
+  if (conditional && !random && is.function(provider[["conditional_event"]]) &&
+      !isTRUE(provider[["conditional_event"]](parameter))) {
+    conditional <- FALSE
+  }
 
   plan <- .hypothesis_model_plan_new(
     statement    = statement,
@@ -527,9 +537,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
     conditional  = conditional,
     n_samples    = n_samples
   )
-  entry <- selected[["entry"]]
-  plan  <- if (identical(selected[["component"]], provider[["components"]][["random"]]) ||
-               isTRUE(.hypothesis_model_formula_marginal(entry[["source"]]))) {
+  plan  <- if (random) {
     .hypothesis_model_catalog_labels(
       selected, plan[["label"]], .hypothesis_model_plan_random(plan, provider, cache)
     )
@@ -737,13 +745,25 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   )
 
   .hypothesis_model_plan_cached(cache, cache_key, function() {
-    samples <- provider[["mixed_posteriors"]](
-      parameters       = sample_parameter,
-      conditional      = if (plan[["conditional"]]) parameter,
-      conditional_rule = "AND",
-      transform_scaled = plan[["transform_scaled"]],
-      n_prior_samples  = plan[["n_samples"]]
+    # (an inclusion event without posterior draws is refused by the plan
+    # with its own reason, not warned about)
+    samples <- withCallingHandlers(
+      provider[["mixed_posteriors"]](
+        parameters       = sample_parameter,
+        conditional      = if (plan[["conditional"]]) parameter,
+        conditional_rule = "AND",
+        transform_scaled = plan[["transform_scaled"]],
+        n_prior_samples  = plan[["n_samples"]]
+      ),
+      warning = function(warning) {
+        if (identical(conditionMessage(warning), "No samples left after conditioning.")) {
+          invokeRestart("muffleWarning")
+        }
+      }
     )
+    if (plan[["conditional"]] && length(samples) == 0L) {
+      return(list(empty = TRUE))
+    }
     density <- if (is.function(prior_density)) {
       prior_density(samples)
     } else {
@@ -1219,6 +1239,13 @@ posterior_fitted_linear_weights <- function(sample, weights,
     prior_density    = formula_density,
     key              = "scalar"
   )
+  if (isTRUE(draws[["empty"]])) {
+    plan[["refusal"]] <- .hypothesis_model_refusal(
+      .hypothesis_model_no_event_draws_reason(plan[["label"]], plan[["label"]]),
+      "target"
+    )
+    return(plan)
+  }
   prior_density <- posterior_metadata(draws[["posterior"]], "prior_density")
   spec <- if (is.null(route) || identical(route[["type"]], "identity")) {
     list(type = "primitive", prior_density = prior_density)
@@ -1522,6 +1549,13 @@ posterior_fitted_linear_weights <- function(sample, weights,
     extra_parameters = scale[["prior_parameters"]],
     key              = "linear"
   )
+  if (isTRUE(draws[["empty"]])) {
+    plan[["refusal"]] <- .hypothesis_model_refusal(
+      .hypothesis_model_no_event_draws_reason(plan[["label"]], plan[["label"]]),
+      "target"
+    )
+    return(plan)
+  }
   posterior <- draws[["posterior"]]
   if (!is.list(posterior)) {
     stop("Internal error: factor levels have no factor marginal posterior.",
