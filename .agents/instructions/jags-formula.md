@@ -1076,11 +1076,19 @@ no original-scale map, fixed or of a block: a fit whose map is unavailable
 including the hypothesis engine on it, and only original-scale requests refuse,
 where they are made. The map is built where the original scale is requested,
 never caught on the fitted path. The formula state of fitted-scale draws
-(`.bt_formula_state_new(original = FALSE)`) requires and declares only the
-selected coordinates (with their multiplier states and gates) and keeps the
-formula's other fitted coordinates that the draws hold, which a later
-original-scale table of those draws reads when it builds the map; it refuses
-there if the map is unavailable.
+(`.bt_formula_state_new(original = FALSE)`) is the original-scale state: it
+reads the coordinates, owners and gates the map links to the selected
+coordinates from the structure of the map
+(`.bt_formula_coefficient_structure()`: the persisted design's categorical
+coding and declarations, not the numerical coefficients of the means and SDs),
+so the component partition of a marginal, and its point Bayes factor, do not
+depend on the scale requested. Where the structure is unavailable (the map's
+classed refusal), the state requires only the selected coordinates (with their
+multiplier states and gates), so the fitted owners are the partition, and keeps
+the formula's other fitted coordinates; an ordered term among them is kept
+unreplayed with its primitives and replayed, and validated, only by a later
+original-scale request whose targets read it. A later original-scale table of
+those draws refuses if it needs the unavailable map.
 
 The prior density and prior mass of a random-effect SD of
 `as_mixed_posteriors(transform_scaled = TRUE)` are those of the original-scale

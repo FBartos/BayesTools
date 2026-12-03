@@ -23,8 +23,8 @@
 #' With \code{FALSE}, the draws need no original-scale conversion of the
 #' formulas: a fit whose conversion is unavailable (an error of class
 #' \code{BayesTools_formula_transform_unavailable}) keeps its fitted-scale
-#' draws, and an original-scale table of them (see [ensemble_estimates_table()])
-#' refuses instead.
+#' draws; a later original-scale table of them (see [ensemble_estimates_table()])
+#' refuses if it needs the unavailable conversion.
 #' The transformed prior densities are computed for the requested
 #' \code{parameters} only and are kept for the fitted object, so repeated calls
 #' with the same fit, priors, conditioning, and \code{n_prior_samples} reuse them.

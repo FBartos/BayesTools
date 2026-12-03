@@ -934,10 +934,11 @@ test_that("fitted-scale requests need no original-scale map of a random-effect b
   expect_identical(refusal$reason, "original_scale_not_identified")
 })
 
-test_that("the fitted-scale formula state keeps the coordinates of a later original-scale request", {
+test_that("the fitted-scale formula state is the original-scale state without the map", {
 
   setup <- .fitted_scale_twins(~ x + g, list(intercept = prior("normal", list(0, 1)),
-    x = prior("normal", list(0, 1)), g = prior_factor("normal", list(0, 1), contrast = "treatment")))
+    x = prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = prior("beta", list(1, 1))),
+    g = prior_factor("normal", list(0, 1), contrast = "treatment")))
   fit <- setup$fit
   B <- setup$draws
   m <- mean(setup$data$x)
@@ -947,20 +948,58 @@ test_that("the fitted-scale formula state keeps the coordinates of a later origi
   local({
     testthat::local_mocked_bindings(
       .bt_formula_coefficient_transform = function(...) stop("An original-scale map was built."),
+      .build_unscale_matrix = function(...) stop("An original-scale map was built."),
       .package = "BayesTools")
     expect_no_error(as_mixed_posteriors(fit, parameters))
-    expect_no_error(.fitted_scale_mix(fit, parameters))
+    expect_no_error(as_mixed_posteriors(fit, "mu_intercept"))
+    expect_no_error(.fitted_scale_mix(fit, c("mu_intercept", "mu_g")))
   })
-  # the intercept alone requires only its own coordinate, and keeps the slope
-  # that its original-scale value reads
+  # the intercept alone requires the gated slope its original-scale value
+  # reads, with its gate, as on the original scale
   fitted <- as_mixed_posteriors(fit, "mu_intercept")
   state <- .bt_formula_state_get(fitted)
-  expect_identical(state$models[[1L]]$required, "mu_intercept")
-  expect_identical(names(state$models[[1L]]$prior_list), "mu_intercept")
-  expect_true(all(c("mu_x", paste0("mu_g[", 1:3, "]")) %in% colnames(state$values)))
+  expect_identical(state, .bt_formula_state_get(as_mixed_posteriors(fit, "mu_intercept", transform_scaled = TRUE)))
+  expect_identical(state$models[[1L]]$required, c("mu_intercept", "mu_x", "mu_x_indicator"))
+  expect_identical(names(state$models[[1L]]$prior_list), c("mu_intercept", "mu_x"))
+  expect_identical(colnames(state$values), state$models[[1L]]$required)
   original <- ensemble_estimates_table(fitted, "mu_intercept", transform_scaled = TRUE,
     formula_scale = attr(fit, "formula_scale"))
   expect_identical(.fitted_scale_values(original), .fitted_scale_values(ensemble_estimates_table(
     as_mixed_posteriors(fit, "mu_intercept", transform_scaled = TRUE), "mu_intercept")))
   expect_equal(original[1L, "Mean"], mean(B[, "mu_intercept"] - B[, "mu_x"] * m / s), tolerance = 1e-12)
+})
+
+test_that("a formula without an original-scale map defers the replay of an unrequested ordered term", {
+
+  data <- .fitted_scale_data()
+  data$f <- ordered(rep(c("lo", "mid", "hi"), length.out = nrow(data)), levels = c("lo", "mid", "hi"))
+  priors <- list(intercept = prior("normal", list(0, 1)), f = prior_ordered(prior("normal", list(0, 1))),
+    "g:x" = prior_factor("normal", list(0, 1), contrast = "treatment"))
+  compiled <- suppressMessages(JAGS_formula(~ f + g:x, "mu", data, priors, formula_scale = list(x = TRUE)),
+    classes = "BayesTools_formula_reference_zero")
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 20L, seed = 148)
+  allocation <- .bt_ordered_spec("mu_f", compiled$prior_list$mu_f)$allocations[[1L]]$coordinates
+  draws[1L, allocation] <- c(2, -1)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+    list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+  expect_error(transform_scale_samples(fit), class = "BayesTools_formula_transform_unavailable")
+
+  # the intercept does not involve the term: the term's primitives are kept unreplayed
+  mixed <- as_mixed_posteriors(fit, "mu_intercept")
+  expect_identical(as.numeric(mixed$mu_intercept), unname(draws[, "mu_intercept"]))
+  state <- .bt_formula_state_get(mixed)
+  record <- state$models[[1L]]
+  expect_identical(record$required, "mu_intercept")
+  expect_identical(record$deferred_ordered, list(mu = "mu_f"))
+  expect_identical(as.vector(state$values[, allocation]), as.vector(draws[, allocation]))
+  # a later original-scale request replays and validates the term where its map reads it
+  scale <- record$formula_scale
+  scale$mu$mu_x$mean <- 0
+  expect_identical(.bt_formula_state_replay_deferred(state$values, record, scale, "mu_intercept"), state$values)
+  expect_error(.bt_formula_state_replay_deferred(state$values, record, scale, "mu_f[1]"),
+    class = "BayesTools_ordered_invalid_state")
+  # on the fitted scale, the map itself is unavailable
+  refusal <- expect_error(ensemble_estimates_table(mixed, "mu_intercept", transform_scaled = TRUE,
+    formula_scale = attr(fit, "formula_scale")), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "original_scale_not_representable")
 })
