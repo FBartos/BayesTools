@@ -1,22 +1,22 @@
                                 Mean    SD 0.025   0.5 0.975  Inclusion BF
 (mu) intercept                 0.619 0.039 0.545 0.620 0.696           Inf
-(mu) x_cont1[-1SD]             0.438 0.059 0.317 0.438 0.556  5.020672e+71
+(mu) x_cont1[-1SD]             0.438 0.059 0.317 0.438 0.556  6.081022e+71
 (mu) x_cont1[0SD]              0.619 0.039 0.545 0.620 0.696           Inf
 (mu) x_cont1[1SD]              0.801 0.054 0.695 0.800 0.909           Inf
 (mu) x_fac2t[A]                0.619 0.039 0.545 0.620 0.696           Inf
-(mu) x_fac2t[B]                0.638 0.051 0.534 0.645 0.743 7.910794e+223
-(mu) x_fac3md[A]               0.781 0.066 0.647 0.784 0.906 1.714814e+251
-(mu) x_fac3md[B]               0.522 0.065 0.390 0.524 0.642  2.651474e+80
-(mu) x_fac3md[C]               0.553 0.065 0.432 0.552 0.681 9.293338e+128
-(mu) x_cont1:x_fac3md[-1SD, A] 0.596 0.087 0.423 0.596 0.755  6.888774e+29
-(mu) x_cont1:x_fac3md[0SD, A]  0.781 0.066 0.647 0.784 0.906 1.714814e+251
-(mu) x_cont1:x_fac3md[1SD, A]  0.962 0.077 0.814 0.962 1.112           Inf
-(mu) x_cont1:x_fac3md[-1SD, B] 0.347 0.083 0.181 0.344 0.505  1.431200e+01
-(mu) x_cont1:x_fac3md[0SD, B]  0.522 0.065 0.390 0.524 0.642  2.651474e+80
-(mu) x_cont1:x_fac3md[1SD, B]  0.700 0.077 0.549 0.703 0.838 2.719820e+145
-(mu) x_cont1:x_fac3md[-1SD, C] 0.373 0.077 0.228 0.374 0.521  4.549652e+14
-(mu) x_cont1:x_fac3md[0SD, C]  0.553 0.065 0.432 0.552 0.681 9.293338e+128
-(mu) x_cont1:x_fac3md[1SD, C]  0.735 0.082 0.581 0.731 0.902 1.235371e+147
+(mu) x_fac2t[B]                0.622 0.038 0.546 0.622 0.701           Inf
+(mu) x_fac3md[A]               0.761 0.083 0.587 0.771 0.904 1.338513e+183
+(mu) x_fac3md[B]               0.535 0.071 0.400 0.535 0.669  2.789897e+71
+(mu) x_fac3md[C]               0.562 0.066 0.434 0.562 0.687 1.816262e+129
+(mu) x_cont1:x_fac3md[-1SD, A] 0.578 0.099 0.370 0.585 0.754  8.950111e+23
+(mu) x_cont1:x_fac3md[0SD, A]  0.761 0.083 0.587 0.771 0.904 1.338513e+183
+(mu) x_cont1:x_fac3md[1SD, A]  0.945 0.089 0.764 0.951 1.111 1.183132e+230
+(mu) x_cont1:x_fac3md[-1SD, B] 0.357 0.086 0.185 0.354 0.518  1.658700e+01
+(mu) x_cont1:x_fac3md[0SD, B]  0.535 0.071 0.400 0.535 0.669  2.789897e+71
+(mu) x_cont1:x_fac3md[1SD, B]  0.713 0.083 0.550 0.717 0.877 5.069023e+131
+(mu) x_cont1:x_fac3md[-1SD, C] 0.380 0.078 0.231 0.382 0.531  9.990418e+14
+(mu) x_cont1:x_fac3md[0SD, C]  0.562 0.066 0.434 0.562 0.687 1.816262e+129
+(mu) x_cont1:x_fac3md[1SD, C]  0.744 0.083 0.586 0.744 0.905 4.373625e+145
 [0;31mmu_intercept: Posterior samples do not span both sides of the null hypothesis. The Savage-Dickey density ratio is likely to be overestimated.[0m
 [0;31mmu_x_cont1[-1SD]: Posterior samples do not span both sides of the null hypothesis. The Savage-Dickey density ratio is likely to be overestimated.[0m
 [0;31mmu_x_cont1[0SD]: Posterior samples do not span both sides of the null hypothesis. The Savage-Dickey density ratio is likely to be overestimated.[0m
