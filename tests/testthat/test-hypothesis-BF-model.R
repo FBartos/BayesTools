@@ -4012,6 +4012,73 @@ test_that("the prior draws of a hypothesis in a budget with an external total in
   expect_gt(suppressWarnings(stats::ks.test(draws[, "mu_f[1]"], reference[, "mu_f[1]"])$p.value), 1e-4)
 })
 
+test_that("the prior draws of a hypothesis keep the fixed share at a point of its budget", {
+
+  # one factor with two random children and a fixed share at a point: the
+  # point is drawn as a point, but it is an entry of the budget, and with an
+  # external total it carries the budget record that the draws of the
+  # children weights read
+  data <- expand.grid(f = factor(c("a", "b", "c")), g = factor(c("a", "b", "c")), x = c(-1, 2, 6, 8))
+  data$k <- factor(rep(1:4, length.out = nrow(data)))
+  columns <- c("mu_f[1]", "mu_f[2]")
+  share <- prior("spike", list(0.37))
+  budgets <- list(external = prior_R2(total = parameter_source("tau"), random = R2_random(fixed_share = share)),
+                  total    = prior_R2(random = R2_random(fixed_share = share)))
+  for(budget in names(budgets)){
+    compiled <- JAGS_formula(~ f + (0 + f | g) + (0 + f | k), "mu", data,
+      list(intercept = prior("normal", list(0, 1)), R2 = budgets[[budget]]), prior_random = prior_random())
+    priors <- c(compiled$prior_list, list(tau = prior("normal", list(0, 1), list(0, Inf))))
+    expect_true(is.prior.point(priors$mu_R2_fixed_share_f))
+    context <- .prior_density_context(priors, c("mu_intercept", columns, "tau"))
+    selection <- .hypothesis_prior_draw_selection(context, priors, columns)
+    expect_true("mu_R2_fixed_share_f" %in% names(selection$prior_list), info = budget)
+    expect_identical(selection$omitted, if(budget == "external") "mu_intercept" else c("mu_intercept", "tau"))
+
+    # the restricted draws are the whole list's draws with the left-out
+    # entries drawn last (the same random-number stream)
+    set.seed(5)
+    draws <- .hypothesis_prior_samples_from_context(context, 500L, columns = columns)
+    expect_true(all(is.finite(draws[, columns])), info = budget)
+    reordered <- priors[c(names(selection$prior_list), selection$omitted)]
+    set.seed(5)
+    whole <- .hypothesis_prior_samples_from_context(.prior_density_context(reordered, context$column_names), 500L)
+    expect_identical(draws[, columns], whole[, columns], info = budget)
+  }
+
+  # the public call on the factor's marginal posterior (budget with the
+  # external total), whose nonlinear event takes the sampled route: the prior
+  # probability within five standard errors of 40000 draws of the whole list,
+  # and the Bayes factor the odds ratio of the event
+  compiled <- JAGS_formula(~ f + (0 + f | g) + (0 + f | k), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), R2 = budgets$external), prior_random = prior_random())
+  priors  <- c(compiled$prior_list, list(tau = prior("normal", list(0, 1), list(0, Inf))))
+  context <- .prior_density_context(priors, c("mu_intercept", columns, "tau"))
+  set.seed(42)
+  posterior_draws <- .hypothesis_prior_samples_from_context(context, 200L)
+  child <- function(column) {
+    level <- structure(posterior_draws[, column], class = c("marginal_posterior.simple", "numeric"))
+    posterior_metadata(level, "linear_weights") <- stats::setNames(as.numeric(context$column_names == column),
+                                                                   context$column_names)
+    posterior_metadata(level, "prior_context") <- context
+    posterior_metadata(level, "atoms") <- posterior_atom_attribute()
+    level
+  }
+  marginal <- structure(list(B = child("mu_f[1]"), C = child("mu_f[2]")),
+                        class = c("marginal_posterior.factor", "marginal_posterior", "list"), parameter = "f")
+  posterior_metadata(marginal, "prior_context") <- context
+  result <- hypothesis_BF(marginal, hypothesis = "exp(f[B]) > exp(0.3) & exp(f[C]) > exp(0.15)", parameter = "f",
+                          seed = 3, include_probabilities = TRUE)
+  expect_true(is.finite(attr(result, "raw_BF")))
+  set.seed(6)
+  reference <- .hypothesis_prior_samples_from_context(context, 4e4)
+  probability <- mean(reference[, "mu_f[1]"] > 0.3 & reference[, "mu_f[2]"] > 0.15)
+  standard_error <- sqrt(probability * (1 - probability) * (1 / 1e4 + 1 / 4e4))
+  expect_lt(abs(result$prior_prob_alt - probability), 5 * standard_error)
+  odds <- function(p) p / (1 - p)
+  posterior <- mean(posterior_draws[, "mu_f[1]"] > 0.3 & posterior_draws[, "mu_f[2]"] > 0.15)
+  expect_equal(attr(result, "raw_BF"), odds(posterior) / odds(result$prior_prob_alt), tolerance = 1e-10)
+})
+
 test_that("restricted prior draws raise the formula-scale warnings of the whole prior list only", {
 
   warnings_of <- function(expr) {

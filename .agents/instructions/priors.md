@@ -1463,7 +1463,10 @@ coefficient transform reads, with every entry of an R-squared budget one of
 them belongs to (`.hypothesis_prior_draw_selection()`); a coefficient's
 `multiply_by` scales only its linear-predictor contribution, so its multiplier
 is drawn only when that transform reads it (the original-scale intercept), and
-the finite-value check applies to the drawn columns only. The unused
+the finite-value check applies to the drawn columns only. A fixed share at a
+point is an entry of its budget (it can be the entry that carries the record
+of a budget with an external total), so it is drawn with the budget, as a
+point. The unused
 formula-scale warnings of such a draw count the entries it leaves out as
 present (`omitted`), so it warns as the whole list's draw would.
 Contribution-space weights, a column without an owning prior, and a legacy

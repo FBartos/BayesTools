@@ -343,7 +343,10 @@
 # The total of the R-squared budget whose joint draws the prior-list entry
 # 'param_name' reads: the total itself, the total of its allocation, fixed
 # share or children weights, and the total of a bound term (NA for an entry
-# outside any budget and for an unbound term).
+# outside any budget and for an unbound term). A fixed share at a point is
+# drawn as a point, but it belongs to its budget too: it may carry the budget
+# record (the anchor of a budget with an external total), and the draws of
+# the budget read that record.
 .bt_R2_budget_total_name <- function(prior, param_name){
 
   if(!is.prior(prior)){
@@ -352,7 +355,7 @@
   if(is.prior.R2_budget(prior)){
     return(param_name)
   }
-  if(.bt_R2_is_budget_prior(prior)){
+  if(.bt_R2_is_budget_prior(prior) || .bt_R2_is_split_prior(prior)){
     role <- attr(prior, "R2_budget", exact = TRUE)$role
     # the entries of a budget with an external total record its key
     # (R/priors-R2-source.R)
