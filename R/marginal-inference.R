@@ -176,7 +176,12 @@ marginal_inference <- function(model_list, marginal_parameters, parameters, is_n
 #' parameter is active only for levels whose linear combination has a nonzero
 #' weight for that parameter. Requested conditionals with zero weight are ignored
 #' for that level; if no requested conditionals are active, the level uses the
-#' fully averaged posterior and prior context. Level comparisons require the
+#' fully averaged posterior and prior context. Under the rule \code{"OR"} the
+#' event of a level is that at least one of the parameters contributing to it
+#' is included. A contributing parameter whose prior has no null component
+#' (and is no point) is included in every model, so the event of such a level
+#' holds in every draw and the level uses the fully averaged posterior as
+#' well. Level comparisons require the
 #' compared levels to use the same effective conditional subset and rule.
 #' As in \code{marginal_inference()}, a parameter or level whose conditional
 #' posterior has a declared point mass at the null hypothesis gets an
@@ -286,6 +291,17 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
   attr(out, "null_hypothesis")      <- null_hypothesis
   attr(out, "normal_approximation") <- normal_approximation
   attr(out, "density_method")        <- density_method
+  # what the conditional marginals were built from, apart from the model: a
+  # combination of levels is conditioned on its own event from these
+  # (.hypothesis_model_marginal_event_levels())
+  attr(out, "specification") <- list(
+    parameters       = parameters,
+    conditional_list = conditional_list,
+    conditional_rule = conditional_rule,
+    formula          = formula,
+    n_samples        = n_samples,
+    force_plots      = force_plots
+  )
   class(out) <- c(class(out), "marginal_inference")
   return(out)
 }
@@ -307,7 +323,8 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
 }
 
 .marginal_inference_level_conditionals <- function(marginal, prior_list,
-                                                   conditional){
+                                                   conditional,
+                                                   conditional_rule = "AND"){
 
   scalar_marginal <- !is.list(marginal)
   levels <- if(scalar_marginal) ".scalar" else names(marginal)
@@ -320,9 +337,10 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
     if(!is.null(dim(weights))){
       row_conditionals <- lapply(seq_len(nrow(weights)), function(row_i){
         .condition_event_active_labels(
-          prior_list  = prior_list,
-          weights     = weights[row_i, ],
-          conditional = conditional
+          prior_list       = prior_list,
+          weights          = weights[row_i, ],
+          conditional      = conditional,
+          conditional_rule = conditional_rule
         )
       })
       row_keys <- vapply(row_conditionals, .condition_labels_key, character(1))
@@ -335,14 +353,48 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
       return(row_conditionals[[1]])
     }
     .condition_event_active_labels(
-      prior_list   = prior_list,
-      weights      = weights,
-      conditional  = conditional
+      prior_list       = prior_list,
+      weights          = weights,
+      conditional      = conditional,
+      conditional_rule = conditional_rule
     )
   })
   names(conditionals) <- levels
 
   conditionals
+}
+
+# The marginal posterior of 'marginal_parameter' within the event of the
+# labels 'conditional' (every level from the same conditional draws), or an
+# empty list when no posterior draw lies in the event. Its attribute
+# "event_probability" is the share of the posterior draws in the event.
+.marginal_inference_event_posterior <- function(model, parameters, marginal_parameter,
+                                                formula, conditional, conditional_rule,
+                                                n_samples, force_plots){
+
+  conditional_posterior <- as_mixed_posteriors(
+    model            = model,
+    parameters       = parameters,
+    conditional      = if(length(conditional) == 0) NULL else conditional,
+    conditional_rule = conditional_rule,
+    force_plots      = force_plots
+  )
+  if(length(conditional_posterior) == 0){
+    return(list())
+  }
+  out <- marginal_posterior(
+    samples       = conditional_posterior,
+    parameter     = marginal_parameter,
+    formula       = formula,
+    prior_samples = TRUE,
+    n_samples     = n_samples
+  )
+  if(length(out) > 0){
+    attr(out, "event_probability") <-
+      .bt_meta_get(conditional_posterior, "condition")[["probability"]]
+  }
+
+  out
 }
 
 .marginal_inference_conditional_posterior <- function(model, parameters, marginal_parameter,
@@ -356,9 +408,10 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
   }
 
   level_conditionals <- .marginal_inference_level_conditionals(
-    marginal    = averaged_marginal,
-    prior_list  = prior_list,
-    conditional = conditional
+    marginal         = averaged_marginal,
+    prior_list       = prior_list,
+    conditional      = conditional,
+    conditional_rule = conditional_rule
   )
 
   conditional_marginal <- averaged_marginal
@@ -386,25 +439,16 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
 
     # an empty event is evaluated (and warned about) once per condition key
     if(is.null(marginal_cache[[key]]) && !key %in% empty_keys){
-      conditional_posterior <- as_mixed_posteriors(
-        model            = model,
-        parameters       = parameters,
-        conditional      = if(length(level_conditional) == 0) NULL else level_conditional,
-        conditional_rule = conditional_rule,
-        force_plots      = force_plots
+      conditional_marginal_key <- .marginal_inference_event_posterior(
+        model              = model,
+        parameters         = parameters,
+        marginal_parameter = marginal_parameter,
+        formula            = formula,
+        conditional        = level_conditional,
+        conditional_rule   = conditional_rule,
+        n_samples          = n_samples,
+        force_plots        = force_plots
       )
-
-      conditional_marginal_key <- if(length(conditional_posterior) == 0){
-        list()
-      }else{
-        marginal_posterior(
-          samples       = conditional_posterior,
-          parameter     = marginal_parameter,
-          formula       = formula,
-          prior_samples = TRUE,
-          n_samples     = n_samples
-        )
-      }
       if(length(conditional_marginal_key) == 0){
         empty_keys <- c(empty_keys, key)
       }else{
@@ -423,18 +467,22 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
       next
     }
 
+    probability <- attr(marginal_cache[[key]], "event_probability", exact = TRUE)
     if(scalar_marginal){
       conditional_marginal <- .condition_event_set_attributes(
         marginal_cache[[key]],
         level_event,
-        effective = TRUE
+        effective   = TRUE,
+        probability = probability
       )
+      attr(conditional_marginal, "event_probability") <- NULL
     }else{
       conditional_marginal[[level]] <- marginal_cache[[key]][[level]]
       conditional_marginal[[level]] <- .condition_event_set_attributes(
         conditional_marginal[[level]],
         level_event,
-        effective = TRUE
+        effective   = TRUE,
+        probability = probability
       )
     }
   }

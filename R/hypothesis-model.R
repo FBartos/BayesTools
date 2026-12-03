@@ -901,6 +901,9 @@
         request   = request
       )
     }
+    out <- .hypothesis_model_marginal_event_footnotes(
+      out, plan, provider, stats::setNames(list(target[["posterior"]]), plan[["label"]])
+    )
     # One linear target: row i is statement i.
     return(.hypothesis_model_set_row_names(
       out       = out,
@@ -945,6 +948,52 @@
       posterior = inference[["conditional"]][[parameter]],
       backend   = backend,
       request   = request
+    )
+  }
+  # the marginal means the statements of the group refer to
+  posterior <- inference[["conditional"]][[parameter]]
+  draws <- if (is.list(posterior) && !is.null(names(posterior))) {
+    occurrences <- hypothesis_symbols(hypothesis, occurrences = TRUE)
+    referenced  <- occurrences[["level"]][occurrences[["parameter"]] == parameter]
+    levels <- if (length(referenced) == 0L || anyNA(referenced)) {
+      names(posterior)
+    } else {
+      intersect(names(posterior), referenced)
+    }
+    stats::setNames(posterior[levels], paste0(plan[["label"]], "[", levels, "]"))
+  } else {
+    stats::setNames(list(posterior), plan[["label"]])
+  }
+
+  .hypothesis_model_marginal_event_footnotes(out, plan, provider, draws)
+}
+
+
+# The event lines of a group of conditional marginal-means statements: one per
+# conditioning event of the draws the group was evaluated on ('draws', named
+# by the displayed quantity), naming the quantities that share the event.
+.hypothesis_model_marginal_event_footnotes <- function(out, plan, provider, draws) {
+
+  if (!isTRUE(plan[["conditional"]])) {
+    return(out)
+  }
+  conditions <- lapply(draws, function(sample) {
+    if (is.null(sample) || is.null(.bt_meta_container(sample))) NULL else .bt_meta_get(sample, "condition")
+  })
+  conditioned <- !vapply(conditions, function(condition) {
+    is.null(condition) || isTRUE(condition[["averaged"]]) ||
+      is.null(condition[["condition_key"]])
+  }, logical(1))
+  keys <- vapply(conditions[conditioned], `[[`, character(1), "condition_key")
+  for (key in unique(keys)) {
+    members   <- names(draws)[conditioned][keys == key]
+    condition <- conditions[[members[[1L]]]]
+    terms     <- .hypothesis_model_first_nonempty_condition(
+      condition, c("effective_conditional", "conditional")
+    )
+    out <- .hypothesis_model_add_event_footnote(
+      out, paste(members, collapse = ", "), condition,
+      .hypothesis_model_marginal_terms(provider, terms)
     )
   }
 
@@ -1301,10 +1350,11 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       statement$statements <- list(parsed)
       selected <- provider[["select"]](statement, parameter)
       .hypothesis_model_plan_marginal_means(
-        provider  = provider,
-        statement = statement,
-        parameter = selected[["parameter"]],
-        cache     = cache
+        provider    = provider,
+        statement   = statement,
+        parameter   = selected[["parameter"]],
+        conditional = conditional,
+        cache       = cache
       )
     })
     # The control of the backend: the settings of the call, or for an ordinate
@@ -1318,10 +1368,6 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     )
     for (plan in plans) {
       .hypothesis_model_plan_check(plan, provider, backend, control[["check"]])
-    }
-    refusal <- .hypothesis_model_plan_marginal_means_request_refusal(plans, provider)
-    if (!is.null(refusal)) {
-      .hypothesis_model_stop(refusal)
     }
     if (is.function(provider[["check_plans"]])) {
       provider[["check_plans"]](plans)

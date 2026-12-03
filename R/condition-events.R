@@ -524,15 +524,49 @@
   )
 }
 
-.condition_event_active_labels <- function(prior_list, weights, conditional){
+# Whether a parameter with this prior is included in every model: a prior
+# that is not a point and has no components, gates, or selection branches
+# that could exclude it. Priors with such structure are not counted, also
+# when all their components are alternatives.
+.condition_prior_always_included <- function(prior){
+
+  if(!is.prior(prior) || is.prior.none(prior) || is.prior.point(prior)){
+    return(FALSE)
+  }
+  if(is.prior.ordered(prior)){
+    return(.condition_prior_always_included(prior[["total"]]))
+  }
+
+  !(is.prior.mixture(prior) || is.prior.spike_and_slab(prior) ||
+      is.prior.R2(prior) || is.prior.R2_budget(prior) ||
+      is.prior.weightfunction(prior) || is.prior.PET(prior) ||
+      is.prior.PEESE(prior))
+}
+
+
+# The requested conditioning labels that are active for a linear combination
+# with the coefficient 'weights': those whose parameter has a nonzero weight.
+# Under the rule "OR" the event is that at least one contributing term is
+# included, which holds in every draw when a contributing parameter has no
+# null component: the combination then has no conditioning labels (its
+# conditional posterior is the averaged one).
+.condition_event_active_labels <- function(prior_list, weights, conditional,
+                                           conditional_rule = "AND"){
 
   conditional <- .condition_normalize_labels(conditional)
   if(length(conditional) == 0L){
     return(character())
   }
 
-  active <- .prior_linear_active_parameters(prior_list, weights)
+  entries <- .prior_linear_active_entries(prior_list, weights)
+  active  <- names(entries)
   if(length(active) == 0L){
+    return(character())
+  }
+  if(identical(conditional_rule, "OR") &&
+     any(vapply(entries, function(entry){
+       .condition_prior_always_included(entry[["prior"]])
+     }, logical(1)))){
     return(character())
   }
 

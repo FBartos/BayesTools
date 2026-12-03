@@ -258,7 +258,7 @@ hypothesis_linear_target <- function(posterior, hypothesis, parameter){
   condition <- .bt_meta_get(posterior[[levels[[1L]]]], "condition")
   condition <- condition[intersect(names(condition), c(
     "conditional", "conditional_rule", "condition_key", "condition_event",
-    "resolved_condition_event", "averaged"
+    "resolved_condition_event", "averaged", "probability"
   ))]
   values <- .bt_meta_set(values, "condition", if(length(condition) > 0L) condition)
   values <- .bt_meta_set(values, "quantities", .hypothesis_linear_target_quantities(

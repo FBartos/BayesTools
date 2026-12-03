@@ -11,29 +11,38 @@
 # Marginal means
 # ---------------------------------------------------------------------------- #
 
-# The plan of one statement on a marginal-means provider. Model-averaged point
-# statements use the alternative-conditioned marginal means (their levels
-# need not share one conditioning event, so a point statement tests one
-# level); other statements use the averaged marginal means. A level's prior
-# density is the one BayesTools attached to the marginal mean; linear
-# combinations of levels are the scalar linear targets of
-# hypothesis_linear_target(). Ordinate backends compute their ordinates from
-# the stored source model (the capability object of the provider).
+# The plan of one statement on a marginal-means provider. The whole statement
+# is evaluated on one posterior: with 'conditional' on the conditional
+# marginal means of a model-averaged provider, otherwise on the averaged ones
+# (the only ones of a single model). A level is conditioned on the event the
+# stored conditional marginal means declare (at least one term contributing to
+# the level is included); a linear combination of levels on its own event,
+# from the terms that contribute to the combination
+# (.hypothesis_model_marginal_event_levels()). A level's prior density is the
+# one BayesTools attached to the marginal mean; linear combinations of levels
+# are the scalar linear targets of hypothesis_linear_target(). Ordinate
+# backends compute their ordinates from the stored source model (the
+# capability object of the provider).
 .hypothesis_model_plan_marginal_means <- function(provider, statement,
-                                            parameter = NULL, cache = NULL) {
+                                            parameter = NULL, conditional = TRUE,
+                                            cache = NULL) {
 
   .hypothesis_model_plan_cached(
     cache,
-    paste("marginal_means", rlang::hash(list(statement, parameter)), sep = "\r"),
+    paste("marginal_means", rlang::hash(list(statement, parameter, conditional)), sep = "\r"),
     function() {
-      .hypothesis_model_plan_marginal_means_build(provider, statement, parameter)
+      .hypothesis_model_plan_marginal_means_build(
+        provider, statement, parameter, conditional, cache
+      )
     }
   )
 }
 
 
 .hypothesis_model_plan_marginal_means_build <- function(provider, statement,
-                                                  parameter = NULL) {
+                                                  parameter = NULL,
+                                                  conditional = TRUE,
+                                                  cache = NULL) {
 
   if (!inherits(statement, "BayesTools_hypothesis_ast")) {
     statement <- hypothesis_parse(statement)
@@ -55,35 +64,8 @@
   plan[["kind"]]              <- "marginal_mean"
   plan[["route"]]             <- "levels"
   plan[["group"]]             <- .hypothesis_model_plan_levels_group(plan, parameter)
-  model_averaged <- isTRUE(provider[["model_averaged"]])
-  plan[["inference_type"]] <- if (model_averaged && plan[["point"]]) {
-    "conditional"
-  } else {
-    "averaged"
-  }
-  if (model_averaged && plan[["point"]] && plan[["region"]]) {
-    plan[["refusal"]] <- .hypothesis_model_refusal(
-      paste0(
-        "Model-averaged marginal-means hypotheses cannot mix point and ",
-        "region events because they require different posterior ",
-        "conditioning. Use a pure point-null or a pure region hypothesis."
-      ),
-      "statement"
-    )
-    return(.hypothesis_model_plan_finish(plan))
-  }
-  if (model_averaged && plan[["point"]] && length(unique(
-    .hypothesis_model_marginal_ast_levels(plan[["hypothesis"]], parameter)
-  )) > 1L) {
-    plan[["refusal"]] <- .hypothesis_model_refusal(
-      paste0(
-        "Point hypotheses spanning multiple marginal-means levels are not ",
-        "supported because the levels need not share one conditioning event."
-      ),
-      "statement"
-    )
-    return(.hypothesis_model_plan_finish(plan))
-  }
+  plan[["conditional"]]    <- isTRUE(conditional) && isTRUE(provider[["model_averaged"]])
+  plan[["inference_type"]] <- if (plan[["conditional"]]) "conditional" else "averaged"
   posterior <- provider[["inference"]][[plan[["inference_type"]]]][[parameter]]
   if (is.null(posterior)) {
     plan[["refusal"]] <- .hypothesis_model_refusal(
@@ -109,14 +91,193 @@
     )
   }
 
+  # A point expression of the levels is one linear combination of them. A
+  # conditional statement that compares several levels in one linear
+  # combination (e.g. "g[a] > g[b]") is evaluated on that combination as well,
+  # so that it is conditioned on the terms that contribute to it.
   refs <- plan[["refs"]]
-  plan <- if (nrow(refs) > 0L && any(!refs[["direct"]])) {
-    .hypothesis_model_plan_marginal_combination(plan, provider)
+  combination <- (nrow(refs) > 0L && any(!refs[["direct"]])) ||
+    (plan[["conditional"]] && length(unique(
+      .hypothesis_model_marginal_ast_levels(plan[["hypothesis"]], parameter)
+    )) > 1L && !is.null(.hypothesis_model_marginal_target_weights(
+      posterior, plan[["hypothesis"]], parameter
+    )))
+  plan <- if (combination) {
+    .hypothesis_model_plan_marginal_combination(plan, provider, cache)
   } else {
     .hypothesis_model_plan_marginal_levels(plan, provider)
   }
 
   .hypothesis_model_plan_finish(plan)
+}
+
+
+# The coefficient weights of the linear combination of levels that the
+# statement states ('weights') and the levels it combines ('levels'); NULL for
+# a statement that is no single linear combination of levels with fixed
+# weights.
+.hypothesis_model_marginal_target_weights <- function(posterior, hypothesis,
+                                                      parameter) {
+
+  tryCatch({
+    sides <- unlist(lapply(hypothesis[["statements"]], function(statement) {
+      list(statement[["left"]], statement[["right"]])
+    }), recursive = FALSE)
+    sides <- Filter(function(side) side[["type"]] != "unconstrained", sides)
+    forms <- lapply(sides, .hypothesis_linear_target_side, parameter = parameter)
+    coefficients <- forms[[1L]][["coefficients"]]
+    same <- vapply(forms, function(form) {
+      identical(form[["coefficients"]], coefficients)
+    }, logical(1))
+    if (!all(same) || length(coefficients) == 0L) {
+      return(NULL)
+    }
+    levels <- .hypothesis_match_level_names(
+      names(coefficients), names(posterior), parameter
+    )
+    names(coefficients) <- levels
+    level_weights <- lapply(levels, function(level) {
+      weights <- .hypothesis_prepare_level_weights(
+        .hypothesis_level_linear_weights(posterior[[level]])
+      )
+      if (nrow(weights) != 1L) {
+        stop("Row-varying level weights.", call. = FALSE)
+      }
+      weights[1L, ]
+    })
+    names(level_weights) <- levels
+
+    list(
+      weights = .hypothesis_linear_target_combine_weights(level_weights, coefficients),
+      levels  = levels
+    )
+  }, error = function(e) NULL)
+}
+
+
+# The reason a quantity cannot be tested within its inclusion event when no
+# posterior draw lies in the event. The event of one term is the posterior of
+# a model without the term's null component; an event of several terms (at
+# least one included) is no such model.
+.hypothesis_model_no_event_draws_reason <- function(label, terms) {
+
+  paste0(
+    "No posterior draw includes ",
+    if (length(terms) > 1L) {
+      paste0("any of ", paste0("'", terms, "'", collapse = ", "))
+    } else {
+      paste0("'", terms, "'")
+    },
+    ", so '", label, "' cannot be tested within its inclusion event. ",
+    if (length(terms) > 1L) {
+      "Draw more posterior samples."
+    } else {
+      paste0("Refit the model without the null component of '", terms, "'.")
+    }
+  )
+}
+
+
+# The displayed names of the terms of a conditioning event of marginal means:
+# the labels of the provider's term map for the terms it lists.
+.hypothesis_model_marginal_terms <- function(provider, labels) {
+
+  term_map <- tryCatch(provider[["metadata"]]()[["term_map"]], error = function(e) NULL)
+  if (is.null(term_map) || is.null(term_map[["parameter"]])) {
+    return(labels)
+  }
+  shown <- if (is.null(term_map[["label"]])) term_map[["term"]] else term_map[["label"]]
+  rows  <- match(labels, term_map[["parameter"]])
+  labels[!is.na(rows)] <- shown[rows[!is.na(rows)]]
+
+  labels
+}
+
+
+# The levels of the marginal means of the plan's parameter on which a
+# conditional linear combination of them is evaluated: conditioned on the
+# event that at least one term contributing to the combination is included.
+# The terms follow from the combined coefficient weights, so a term that
+# cancels (the intercept in a difference of two levels) is no part of the
+# event. The stored conditional levels are used when they were conditioned on
+# this event, the averaged ones when the event holds in every draw, and
+# otherwise the levels are built from the stored model within the event (all
+# levels from the same draws). Without what that needs (the specification of
+# the marginal inference and the fitted model of the provider), the stored
+# conditional levels are used. Returns 'levels', or the 'refusal' of an event
+# without posterior draws.
+.hypothesis_model_marginal_event_levels <- function(plan, provider, cache) {
+
+  parameter     <- plan[["parameter"]]
+  stored        <- plan[["draws"]][["posterior"]]
+  target        <- .hypothesis_model_marginal_target_weights(
+    stored, plan[["hypothesis"]], parameter
+  )
+  specification <- attr(provider[["inference"]], "specification", exact = TRUE)
+  model         <- provider[["inference_model"]]
+  if (is.null(target) || is.null(specification) ||
+      !inherits(model, "BayesTools_fit")) {
+    return(list(levels = stored))
+  }
+
+  prior_list <- attr(model, "prior_list", exact = TRUE)
+  rule       <- specification[["conditional_rule"]]
+  labels     <- .condition_event_active_labels(
+    prior_list       = prior_list,
+    weights          = target[["weights"]],
+    conditional      = specification[["conditional_list"]][[parameter]],
+    conditional_rule = rule
+  )
+  if (length(labels) == 0L) {
+    return(list(levels = provider[["inference"]][["averaged"]][[parameter]]))
+  }
+  event <- .condition_event(prior_list, labels, rule)
+  key   <- event[["condition_key"]]
+  stored_keys <- vapply(target[["levels"]], function(level) {
+    .hypothesis_level_condition_key(stored[[level]])
+  }, character(1))
+  if (all(stored_keys == key)) {
+    return(list(levels = stored))
+  }
+
+  levels <- .hypothesis_model_plan_cached(
+    cache,
+    paste("marginal_event", parameter, key, sep = "\r"),
+    function() {
+      # (an event without draws is refused below, not warned about)
+      out <- suppressWarnings(.marginal_inference_event_posterior(
+        model              = model,
+        parameters         = specification[["parameters"]],
+        marginal_parameter = parameter,
+        formula            = specification[["formula"]],
+        conditional        = labels,
+        conditional_rule   = rule,
+        n_samples          = specification[["n_samples"]],
+        force_plots        = isTRUE(specification[["force_plots"]])
+      ))
+      if (length(out) == 0L) {
+        return(list())
+      }
+      probability <- attr(out, "event_probability", exact = TRUE)
+      attr(out, "event_probability") <- NULL
+      for (level in names(out)) {
+        out[[level]] <- .condition_event_set_attributes(
+          out[[level]], event, effective = TRUE, probability = probability
+        )
+      }
+      out
+    }
+  )
+  if (length(levels) == 0L) {
+    return(list(refusal = .hypothesis_model_refusal(
+      .hypothesis_model_no_event_draws_reason(
+        plan[["label"]], .hypothesis_model_marginal_terms(provider, labels)
+      ),
+      "target"
+    )))
+  }
+
+  list(levels = levels)
 }
 
 
@@ -126,51 +287,6 @@
   levels <- occurrences[["level"]][occurrences[["parameter"]] == parameter]
   mode <- if (anyNA(levels)) "whole" else "explicit"
   paste("levels", parameter, mode, sep = "\r")
-}
-
-
-# The refusal of a model-averaged marginal-means request as a whole, or NULL.
-# Its statements are evaluated on one posterior conditioning (point
-# statements on the alternative-conditioned marginal mean of one level,
-# region statements on the averaged marginal means), so a request cannot
-# combine point and region statements or point statements on several
-# marginal means, whether the levels belong to one marginal-means parameter or
-# to several. A certified linear-expression target without an explicit level
-# is counted as the pair (parameter, "").
-.hypothesis_model_plan_marginal_means_request_refusal <- function(plans, provider) {
-
-  if (!isTRUE(provider[["model_averaged"]])) {
-    return(NULL)
-  }
-  point <- vapply(plans, `[[`, logical(1), "point")
-  if (any(point) && !all(point)) {
-    return(.hypothesis_model_refusal(
-      paste0(
-        "A model-averaged marginal-means hypothesis request cannot mix ",
-        "point-null and region statements because they require different ",
-        "posterior conditioning."
-      ),
-      "statement"
-    ))
-  }
-  levels <- unique(unlist(lapply(plans, function(plan) {
-    vapply(plan[["targets"]], function(target) {
-      level <- target[["level"]]
-      if (is.null(level) || is.na(level)) level <- ""
-      paste(plan[["parameter"]], level, sep = "\r")
-    }, character(1L))
-  })))
-  if (all(point) && length(levels) > 1L) {
-    return(.hypothesis_model_refusal(
-      paste0(
-        "Point hypotheses spanning multiple marginal-means levels are not ",
-        "supported because the levels need not share one conditioning event."
-      ),
-      "statement"
-    ))
-  }
-
-  NULL
 }
 
 
@@ -357,9 +473,9 @@
 }
 
 
-.hypothesis_model_plan_marginal_combination <- function(plan, provider) {
+.hypothesis_model_plan_marginal_combination <- function(plan, provider, cache = NULL) {
 
-  tryCatch(.hypothesis_model_plan_marginal_combination_available(plan, provider),
+  tryCatch(.hypothesis_model_plan_marginal_combination_available(plan, provider, cache),
     BayesTools_formula_measure_unavailable = function(condition){
       plan$route <- "combination"
       plan$group <- paste("combination", plan$parameter, sep = "\r")
@@ -368,10 +484,19 @@
     })
 }
 
-.hypothesis_model_plan_marginal_combination_available <- function(plan, provider) {
+.hypothesis_model_plan_marginal_combination_available <- function(plan, provider,
+                                                                  cache = NULL) {
 
   plan[["route"]] <- "combination"
   plan[["group"]] <- paste("combination", plan[["parameter"]], sep = "\r")
+  if (plan[["conditional"]]) {
+    event <- .hypothesis_model_marginal_event_levels(plan, provider, cache)
+    if (!is.null(event[["refusal"]])) {
+      plan[["refusal"]] <- event[["refusal"]]
+      return(plan)
+    }
+    plan[["draws"]] <- list(posterior = event[["levels"]])
+  }
   target <- tryCatch(
     hypothesis_linear_target(
       posterior  = plan[["draws"]][["posterior"]],
