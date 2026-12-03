@@ -47,7 +47,7 @@
 
 # The marginal means of the factor of the fit, as a provider of a model class.
 .hypothesis_conditional_marginal_model <- function(fit, class, intercept_null = TRUE,
-                                                   inference_model = fit){
+                                                   inference_model = fit, modify = NULL){
 
   inference <- suppressWarnings(as_marginal_inference(
     model               = fit,
@@ -59,6 +59,9 @@
     silent              = TRUE,
     compute_BF          = FALSE
   ))
+  if(is.function(modify)){
+    inference <- modify(inference)
+  }
   registerS3method("hypothesis_provider", class, function(object, ...){
     provider <- list(
       kind = "marginal_means", object = object, build = "BayesTools",

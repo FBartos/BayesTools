@@ -217,6 +217,21 @@
   model         <- provider[["inference_model"]]
   if (is.null(target) || is.null(specification) ||
       !inherits(model, "BayesTools_fit")) {
+    # (the stored levels serve when they share one event)
+    keys <- if (is.null(target)) character() else vapply(target[["levels"]], function(level) {
+      tryCatch(.hypothesis_level_condition_key(stored[[level]]), error = function(e) "")
+    }, character(1))
+    if (length(unique(keys)) > 1L) {
+      return(list(refusal = .hypothesis_model_refusal(
+        paste0(
+          "The marginal means of '", plan[["label"]], "' are conditioned on ",
+          "different events, and the marginal-means object does not hold ",
+          "what is needed to condition their combination on its own event. ",
+          "Compute the marginal means again, or use 'conditional = FALSE'."
+        ),
+        "target"
+      )))
+    }
     return(list(levels = stored))
   }
 
@@ -334,6 +349,31 @@
   }
   level_fixed <- function(level) {
     .hypothesis_model_plan_draws_fixed(sample_of(level))
+  }
+  # One statement is evaluated on one posterior: conditional levels that are
+  # conditioned on different events cannot be combined in a statement that is
+  # no linear combination of them (which has an event of its own).
+  if (isTRUE(plan[["conditional"]]) && length(referenced) > 0L) {
+    keys <- vapply(referenced, function(level) {
+      tryCatch(.hypothesis_level_condition_key(sample_of(level)), error = function(e) "")
+    }, character(1))
+    # (statements of one request on levels with different events are
+    # evaluated in separate groups, each on the draws of its event)
+    plan[["group"]] <- paste(plan[["group"]], keys[[1L]], sep = "\r")
+    if (length(unique(keys)) > 1L) {
+      plan[["refusal"]] <- .hypothesis_model_refusal(
+        paste0(
+          "The marginal means ",
+          paste0("'", .hypothesis_model_plan_marginal_label(plan, referenced), "'", collapse = " and "),
+          " are conditioned on different events, so one statement cannot ",
+          "combine them. State a linear combination of the levels (for ",
+          "example a difference), test the levels in separate statements, or ",
+          "use 'conditional = FALSE'."
+        ),
+        "statement"
+      )
+      return(plan)
+    }
   }
   # As for the levels of a fitted factor (.hypothesis_model_plan_linear): a
   # statement tests a fixed level when it states a point on it directly,

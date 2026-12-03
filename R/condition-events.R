@@ -554,9 +554,10 @@
 
 
 # Whether a parameter with this prior is included in every model: a prior
-# that is not a point and has no components, gates, or selection branches
-# that could exclude it. Priors with such structure are not counted, also
-# when all their components are alternatives.
+# that is not a point and has no null component, gate, or selection branch
+# that could exclude it. A mixture whose declared components are all
+# alternatives is always included; other priors with such structure are not
+# counted.
 .condition_prior_always_included <- function(prior){
 
   if(!is.prior(prior) || is.prior.none(prior) || is.prior.point(prior)){
@@ -565,9 +566,15 @@
   if(is.prior.ordered(prior)){
     return(.condition_prior_always_included(prior[["total"]]))
   }
+  if(is.prior.spike_and_slab(prior)){
+    return(FALSE)
+  }
+  if(is.prior.mixture(prior)){
+    components <- attr(prior, "components", exact = TRUE)
+    return(length(components) > 0L && all(components == "alternative"))
+  }
 
-  !(is.prior.mixture(prior) || is.prior.spike_and_slab(prior) ||
-      is.prior.R2(prior) || is.prior.R2_budget(prior) ||
+  !(is.prior.R2(prior) || is.prior.R2_budget(prior) ||
       is.prior.weightfunction(prior) || is.prior.PET(prior) ||
       is.prior.PEESE(prior))
 }
