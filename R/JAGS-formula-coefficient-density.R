@@ -1761,8 +1761,12 @@ JAGS_formula_prior_density <- function(
   priors <- record$declaration_priors
   for(prefix in intersect(names(record$deferred_ordered), names(formula_scale))){
     scale <- formula_scale[[prefix]]
-    transform <- .bt_formula_coefficient_transform(names(attr(scale, "unscale_design", exact = TRUE)$multipliers),
-      scale, prefix)
+    # an empty entry keeps the formula on the fitted scale, and a request
+    # without a coefficient of the formula reads none of its terms: neither
+    # builds the formula's map
+    source_names <- names(attr(scale, "unscale_design", exact = TRUE)$multipliers)
+    if(length(scale) == 0L || !any(targets %in% source_names)) next
+    transform <- .bt_formula_coefficient_transform(source_names, scale, prefix)
     sources <- union(transform$dependencies$source[transform$dependencies$target %in% targets],
       transform$state_dependencies$source[transform$state_dependencies$target %in% targets])
     for(owner in record$deferred_ordered[[prefix]]){

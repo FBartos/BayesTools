@@ -998,6 +998,15 @@ test_that("a formula without an original-scale map defers the replay of an unreq
   expect_identical(.bt_formula_state_replay_deferred(state$values, record, scale, "mu_intercept"), state$values)
   expect_error(.bt_formula_state_replay_deferred(state$values, record, scale, "mu_f[1]"),
     class = "BayesTools_ordered_invalid_state")
+  # an empty scale entry keeps the formula on the fitted scale, and a request
+  # without a coefficient of the formula reads none of its terms: neither
+  # builds the formula's map (unavailable here), so a table of another formula
+  # is not stopped by it
+  unscaled <- attr(fit, "formula_scale")
+  unscaled$mu <- list()
+  expect_identical(.bt_formula_state_replay_deferred(state$values, record, unscaled, "mu_intercept"), state$values)
+  expect_identical(.bt_formula_state_replay_deferred(state$values, record, attr(fit, "formula_scale"), "nu_intercept"),
+    state$values)
   # on the fitted scale, the map itself is unavailable
   refusal <- expect_error(ensemble_estimates_table(mixed, "mu_intercept", transform_scaled = TRUE,
     formula_scale = attr(fit, "formula_scale")), class = "BayesTools_formula_transform_unavailable")

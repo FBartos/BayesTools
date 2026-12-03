@@ -1081,8 +1081,9 @@ reads the coordinates, owners and gates the map links to the selected
 coordinates from the structure of the map
 (`.bt_formula_coefficient_structure()`: the persisted design's categorical
 coding and declarations, not the numerical coefficients of the means and SDs),
-so the component partition of a marginal, and its point Bayes factor, do not
-depend on the scale requested. Where the structure is unavailable (the map's
+so the component partition of a marginal is the same on both scales (its point
+Bayes factor is evaluated on the requested scale and differs between them).
+Where the structure is unavailable (the map's
 classed refusal), the state requires only the selected coordinates (with their
 multiplier states and gates), so the fitted owners are the partition, and keeps
 the formula's other fitted coordinates; an ordered term among them is kept
