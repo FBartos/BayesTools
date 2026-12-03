@@ -1740,7 +1740,7 @@ bayestools_semantic_fit_catalog_overrides <- function() {
     catalog_row("fit_hypothesis_sigma_units", has_marglik = FALSE,
       model_family = "gaussian-regression", formula = "~ x + f", scale_policy = "automatic,multiply-by",
       prior_features = "simple,formula,factor,multiply-by",
-      expected_monitor = c("mu_intercept", "mu_x", "mu_f", "sigma"),
+      expected_monitor = c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]", "sigma"),
       expected_formula_parameters = "mu", expected_formula_scale = "mu_x",
       oracle_type = "formula-fixture-metadata", expected_chains = 2L, expected_iterations = 1000L,
       flags = list(simple_priors = TRUE, factor_priors = TRUE, formulas = TRUE, assertion_only = TRUE)),
