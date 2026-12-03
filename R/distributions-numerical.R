@@ -92,8 +92,11 @@
   if(length(failed)){
     reason <- "This consumer requires finite representable values"
     if(truncated){
-      reason <- paste0(reason, ". ", .prior_numerical_truncation_cause(),
-                       "; supply initial values or use a less extreme prior")
+      reason <- paste0(reason, ". ", .prior_numerical_truncation_cause())
+    }
+    if(truncated || identical(operation, "initialization")){
+      reason <- paste0(reason, "; for initial values, declare their range with the prior ",
+                       "attribute 'init_range', or use a less extreme prior")
     }
     .prior_numerical_signal(operation, family, "finite", failed,
       reason, error = TRUE, rng = identical(operation, "sampling"))
@@ -249,20 +252,33 @@
   out[known & p == 1] <- upper
   interior <- known & p > 0 & p < 1
   if(any(interior)){
-    log_mass <- .prior_simple_log_C(prior)
-    log_p <- .prior_normal_logaddexp(.prior_numerical_without_warnings(.prior_simple_base_p(prior, lower, log.p = TRUE)),
-                                    log(p[interior]) + log_mass)
-    log_q <- .prior_normal_logaddexp(.prior_numerical_without_warnings(.prior_simple_base_p(prior, upper, lower.tail = FALSE, log.p = TRUE)),
-                                    log1p(-p[interior]) + log_mass)
-    use_p <- !is.na(log_p) & (is.na(log_q) | log_p <= log_q)
-    values <- rep(NaN, sum(interior))
-    if(any(use_p)) values[use_p] <- .prior_numerical_without_warnings(.prior_simple_base_q(prior, log_p[use_p], log.p = TRUE))
-    if(any(!use_p)) values[!use_p] <- .prior_numerical_without_warnings(.prior_simple_base_q(prior, log_q[!use_p], lower.tail = FALSE, log.p = TRUE))
+    values <- .prior_simple_truncated_quantile_raw(prior, p[interior])
     values[!is.finite(values) | values <= lower | values >= upper] <- NaN
     out[interior] <- values
   }
   .prior_numerical_result(out, p, TRUE, "quantile", prior$distribution, "natural", interior,
     unavailable_cause = .prior_numerical_truncation_cause())
+}
+
+# The quantiles of a truncated (non-nonlocal) prior at probabilities strictly
+# inside (0, 1), from the tail with the smaller target probability, before
+# .prior_simple_truncated_quantile() refuses those that do not lie strictly
+# inside the truncation. Initial values from an 'init_range' attribute
+# (.JAGS_init_range_draw()) use them to set such a quantile to the nearer bound.
+.prior_simple_truncated_quantile_raw <- function(prior, p){
+
+  lower <- prior$truncation$lower
+  upper <- prior$truncation$upper
+  log_mass <- .prior_simple_log_C(prior)
+  log_p <- .prior_normal_logaddexp(.prior_numerical_without_warnings(.prior_simple_base_p(prior, lower, log.p = TRUE)),
+                                  log(p) + log_mass)
+  log_q <- .prior_normal_logaddexp(.prior_numerical_without_warnings(.prior_simple_base_p(prior, upper, lower.tail = FALSE, log.p = TRUE)),
+                                  log1p(-p) + log_mass)
+  use_p <- !is.na(log_p) & (is.na(log_q) | log_p <= log_q)
+  values <- rep(NaN, length(p))
+  if(any(use_p)) values[use_p] <- .prior_numerical_without_warnings(.prior_simple_base_q(prior, log_p[use_p], log.p = TRUE))
+  if(any(!use_p)) values[!use_p] <- .prior_numerical_without_warnings(.prior_simple_base_q(prior, log_q[!use_p], lower.tail = FALSE, log.p = TRUE))
+  values
 }
 
 .prior_numerical_ordinate <- function(expression, value, method, provenance){

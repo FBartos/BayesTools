@@ -542,6 +542,9 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
                      inclusion = NULL, dilution = 0, model = R2_model(), random = NULL){
 
   dilution_supplied <- !missing(dilution)
+  # the total becomes the Beta shapes of the budget: its initial values cannot
+  # be declared
+  .JAGS_check_init_range_consumed(total, "the 'total' prior of prior_R2()", "total")
   shapes <- .bt_R2_validated({
     check_R2_model(model)
     if(!is.null(terms)){

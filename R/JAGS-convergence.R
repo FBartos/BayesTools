@@ -219,12 +219,15 @@ JAGS_check_convergence <- function(
 }
 
 # A supplied 'prior_list' must be the fit's own: the stored list itself, or
-# the list JAGS_fit() stored after completing its factor metadata.
+# the list JAGS_fit() stored after completing its factor metadata. The
+# 'init_range' attributes, which only set initial values, are not compared.
 .bt_convergence_prior_list_matches <- function(prior_list, fitted_prior_list){
 
   if(length(prior_list) == 0L || length(fitted_prior_list) == 0L){
     return(length(prior_list) == 0L && length(fitted_prior_list) == 0L)
   }
+  prior_list        <- .bt_without_init_range(prior_list)
+  fitted_prior_list <- .bt_without_init_range(fitted_prior_list)
   identical(prior_list, fitted_prior_list) ||
     identical(.complete_factor_metadata_prior_list(prior_list), fitted_prior_list)
 }

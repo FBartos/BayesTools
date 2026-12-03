@@ -113,6 +113,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-runtime-cache",
     "JAGS-runtime-setup",
     "JAGS-selection-inits",
+    "JAGS-prior-init-range",
     "JAGS-structured-rho-support",
     "JAGS-random-effect-scaling",
     "marginal-inference-conditioning",

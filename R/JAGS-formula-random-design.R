@@ -284,6 +284,12 @@
 
   random_term <- .bt_as_random_effect_term(formula)
   .bt_validate_random_effect_term_supported(random_term)
+  # the known group covariance of the resolved term, as compiled below
+  .JAGS_check_init_range_group_covariance(
+    random_term$group_covariance,
+    paste0("random-effect block '", random_term$block_name, "' of '", parameter, "'"),
+    parameter
+  )
 
   # extract the grouping factor information
   grouping_factor <- random_term$group_label

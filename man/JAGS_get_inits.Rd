@@ -39,3 +39,63 @@ initialized, and each chain starts in a component drawn from the mixture's
 prior weights, including publication-bias mixtures with selection or
 p-hacking components.
 }
+\details{
+A prior can declare the region its initial values are drawn from
+with the attribute \code{init_range}: \code{attr(prior, "init_range") <-
+c(lower, upper)}, two non-missing numbers with \code{lower <= upper}, either
+of them infinite (no restriction on that side), on the scale of the
+parameter of the prior (a \code{multiply_by} attribute does not enter). The
+initial value of each chain is then a draw from the prior restricted to the
+range: a uniform between the prior probabilities of the two bounds, mapped
+through the prior's quantile function. The value is always inside the range
+and follows the restricted prior to the resolution of that quantile
+function; in a range narrower than this resolution (a few representable
+numbers wide, or far in a tail), chains can start at the same value. Equal
+bounds fix the start at that value. The prior, the model and its posterior
+are unchanged.
+
+The attribute applies where a continuous prior, truncated or not, is
+initialized as one scalar node: an entry of \code{prior_list}, a continuous
+formula coefficient (also with a fixed-scale ridge or lasso prior assigned
+to it), a random-effect SD that is one node (of an uncorrelated, correlated
+or \code{cs()}, \code{ar1()} or \code{car()} block, a gated SD, the SD of a
+variance allocation), and the components of a spike-and-slab prior (the slab
+and the inclusion prior) or a mixture prior. Some priors that look eligible
+are not one scalar node and refuse it: the factor-indexed SDs of
+\code{hcs()} and \code{har()} blocks, and a regularized prior that supplies
+the priors of a group of terms or of a factor term.
+
+A malformed declaration (not a numeric vector of two non-missing values
+with \code{lower <= upper}), a range that does not meet the prior's support,
+a range whose prior probability is zero or cannot be represented in double
+precision or whose quantiles at the probabilities 0.005, 0.5 and 0.995 of
+the range are not finite values with a finite log density of the prior
+(checked before any random number is drawn, so whatever the seed; the
+location of a moment or inverse-moment prior, where its density is zero,
+passes as a point inside the range, such as the quantile at 0.5 of a
+symmetric range), and the
+attribute on any other prior (point, discrete, vector, factor, ordered,
+R-squared, regularized, publication-bias, correlation and expression priors
+and the components of a correlation mixture, allocation weights, a
+spike-and-slab or mixture prior itself, an unused default prior of a
+formula, and the random-effect specifications and known group covariances
+of a formula) stop with an error of class
+\code{BayesTools_init_range_invalid}, which inherits
+\code{BayesTools_prior_input}, with the fields \code{parameter},
+\code{component}, \code{reason} (\code{"malformed"}, \code{"support"},
+\code{"probability"} or \code{"scope"}) and \code{init_range}. The check
+before drawing covers the bulk of the range: a start drawn in its extreme
+tails that is not a usable value of the prior (one that rounds onto a pole
+of the density, or overflows), or exactly at the location of a moment or
+inverse-moment prior, is refused with the reason \code{"probability"} when
+it is drawn, and another seed or a narrower range avoids it. Without
+the attribute, the initial values and the random numbers drawn for them
+are unchanged.
+}
+\examples{
+# start the residual SD between 0.9 and 1.1 outcome SDs (here 2.1)
+sigma <- prior("invgamma", list(shape = 0.01, scale = 0.01 * 2.1))
+attr(sigma, "init_range") <- c(0.9, 1.1) * 2.1
+JAGS_get_inits(list(sigma = sigma), chains = 2, seed = 1)
+
+}
