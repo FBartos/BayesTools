@@ -1190,6 +1190,23 @@ owned block is noncentered (also for `"auto"`) or mean-centered; a
 mean-centered block with a fixed share fixed at one (an SD of exactly zero) is
 refused.
 
+A budget with an external total, `total = parameter_source("tau")`
+(`R/priors-R2-source.R`), allocates `tau^2` and has no total or marginal
+quantity: its shares, fixed shares and weights keep their rows and laws with
+an empty `parent_quantity_id`, its coefficients are members of the budget, and
+`tau` stays the model parameter of its own prior. Its coefficients carry no
+`multiply_by` and its owned blocks no `sd_multiply_by`. In estimates tables
+the shares and weights take the place of the allocation and children
+coordinates, in the order of the draws. `JAGS_fit()`, and the formulas that
+`JAGS_bridgesampling()` rebuilds, check the source against the model's
+`prior_list` and record its prior in the bound terms, the anchor and
+`sd_binding$R2$source` (`.bt_R2_source_bind()`); the parameter relationships
+read `tau` as the budget's one `budget_total` source, without a `residual_sd`,
+also for a budget without prior-list entries (one random-intercept unit with
+one child), from `sd_binding$R2` of its owned block. Its records and
+prior-draw registries are keyed by `<parameter>/<budget>`; JAGS node names
+are unchanged.
+
 A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
 fitted model matrix (after `formula_scale`; directions present in every
 configuration are projected out, the intercept only when it is uncertain and

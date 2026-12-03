@@ -21,8 +21,9 @@
 # with children use W * phi_t * lambda_t.
 #
 # The variance to allocate is read through one variance-source record
-# (.bt_R2_variance_source()): its JAGS expression and its R evaluator, so that
-# another source can replace W.
+# (.bt_R2_variance_source()): its JAGS expression and its R evaluator. A budget
+# whose total is an SD parameter of the model allocates its square instead
+# (R/priors-R2-source.R).
 
 # The public label of the random-intercept unit (the allocation names of
 # R2_dirichlet(), the catalog labels), and its internal key in the tree, which
@@ -496,24 +497,55 @@ print.R2_random <- function(x, ...){
 # ---------------------------------------------------------------------------
 # Variance source
 
-# The variance that the budget allocates, in squared residual-SD units: the
-# record of its JAGS expression and its R evaluator. The default source is the
-# signal-to-noise ratio W = r / (1 - r) of the total R-squared r.
+# The variance that the budget allocates: the record of its JAGS expression and
+# its R evaluator. The default source is the signal-to-noise ratio
+# W = r / (1 - r) of the total R-squared r, in squared residual-SD units; the
+# source of a budget declared with total = parameter_source("tau") is the
+# square of that SD parameter of the model (R/priors-R2-source.R), whose prior
+# JAGS_fit() records in the source ('prior') once it has checked it.
 .bt_R2_variance_source <- function(total_name){
 
   list(kind = "R2_total", total_name = total_name)
 }
 
+.bt_R2_variance_source_parameter <- function(name, prior = NULL){
+
+  source <- list(kind = "parameter", name = name)
+  if(!is.null(prior)){
+    source$prior <- prior
+  }
+  source
+}
+
+# The variance source of a bound term prior, or of the spec of its node: the
+# external source it records, else the budget's total.
+.bt_R2_term_variance_source <- function(prior){
+
+  if(!is.null(prior$variance_source)) prior$variance_source else .bt_R2_variance_source(prior$total_name)
+}
+
 .bt_R2_variance_source_dependencies <- function(source){
 
-  switch(source$kind, R2_total = source$total_name,
+  switch(source$kind, R2_total = source$total_name, parameter = source$name,
          stop("Internal R-squared variance source '", source$kind, "' is unknown.", call. = FALSE))
 }
 
 .bt_R2_variance_source_emit <- function(source){
 
-  switch(source$kind, R2_total = paste0(source$total_name, " / (1 - ", source$total_name, ")"),
+  switch(source$kind,
+         R2_total = paste0(source$total_name, " / (1 - ", source$total_name, ")"),
+         parameter = paste0("pow(", source$name, ", 2)"),
          stop("Internal R-squared variance source '", source$kind, "' is unknown.", call. = FALSE))
+}
+
+# The constant priors that a source supplies to lookups: the recorded prior of
+# an external source that is a point (named by the source), else none.
+.bt_R2_variance_source_constants <- function(source){
+
+  if(identical(source$kind, "parameter") && !is.null(source$prior) && is.prior.point(source$prior)){
+    return(stats::setNames(list(source$prior), source$name))
+  }
+  list()
 }
 
 # The values of the source on the draws of a lookup (NULL when unavailable).
@@ -529,6 +561,20 @@ print.R2_random <- function(x, ...){
         .bt_R2_stop_state("R-squared budget totals must lie in [0, 1).")
       }
       total / (1 - total)
+    },
+    parameter = {
+      constants <- .bt_R2_variance_source_constants(source)
+      if(length(constants) > 0L && !source$name %in% colnames(lookup$draws)){
+        lookup$prior_list[names(constants)] <- constants
+      }
+      tau <- .bt_deterministic_lookup_value(lookup, source$name)
+      if(is.null(tau)){
+        return(NULL)
+      }
+      if(any(!is.finite(tau)) || any(tau < 0)){
+        .bt_R2_stop_state(paste0("The total SD '", source$name, "' of an R-squared budget must be finite and nonnegative."))
+      }
+      tau^2
     },
     stop("Internal R-squared variance source '", source$kind, "' is unknown.", call. = FALSE))
 }
@@ -632,8 +678,10 @@ print.R2_random <- function(x, ...){
   list(
     budget          = budget$name,
     parameter       = parameter,
-    sigma           = budget$sigma,
-    source          = .bt_R2_variance_source(total_name),
+    # an external total (R/priors-R2-source.R) has no residual scale: its SDs
+    # are in the units of the source
+    sigma           = if(is.null(budget$source)) budget$sigma,
+    source          = .bt_R2_budget_variance_source(budget, total_name),
     allocation_name = allocation_name,
     n_units         = n_units,
     eta             = if(n_units > 1L) paste0(.JAGS_prior_dirichlet_eta_name(allocation_name), "[", seq_len(n_units), "]") else character(),
@@ -682,7 +730,9 @@ print.R2_random <- function(x, ...){
     if(is.null(record$random)){
       next
     }
-    add(.bt_R2_marginal_name(record), record$name, record$parameter, "its marginal R-squared", catalog = TRUE)
+    if(.bt_R2_random_has_marginal(record)){
+      add(.bt_R2_marginal_name(record), record$name, record$parameter, "its marginal R-squared", catalog = TRUE)
+    }
     for(unit in record$random$records){
       if(!is.null(unit$fixed_share_name)){
         add(unit$fixed_share_name, record$name, record$parameter, paste0("the fixed share of '", unit$label, "'"),
@@ -796,7 +846,7 @@ print.R2_random <- function(x, ...){
       block  = block$block
     )
   })
-  sd_multiply_by <- rep(list(record$sigma), n_columns)
+  sd_multiply_by <- if(is.null(record$sigma)) vector("list", n_columns) else rep(list(record$sigma), n_columns)
   syntax <- c(
     vapply(nodes, .bt_deterministic_node_emit, character(1)),
     .bt_random_effect_sd_assignment_syntax(parameter, leaves$leaf_names_by_column, sd_multiply_by = sd_multiply_by)
@@ -968,12 +1018,11 @@ print.R2_random <- function(x, ...){
 # fixed shares). NULL when a coordinate is unavailable.
 .bt_R2_random_sd_draws <- function(random_term, posterior, prior_list){
 
-  record <- random_term$sd_binding$R2
   nodes <- .bt_dnode_R2_random_sd_from_random_term(random_term)
   if(length(nodes) == 0L){
     return(NULL)
   }
-  lookup <- .bt_deterministic_lookup(posterior, prior_list)
+  lookup <- .bt_deterministic_lookup(posterior, .bt_R2_random_lookup_priors(random_term, prior_list))
   values <- lapply(nodes, .bt_deterministic_node_evaluate, lookup = lookup)
   if(any(vapply(values, is.null, logical(1)))){
     return(NULL)
@@ -981,6 +1030,19 @@ print.R2_random <- function(x, ...){
   leaves <- do.call(cbind, values)
   index <- random_term$sd_binding$sd_component_index_by_column
   leaves[, index, drop = FALSE]
+}
+
+# The prior list of the lookups of an owned block: 'prior_list' with the
+# constant of an external source that is a point prior when the list lacks it
+# (a formula prior list does not hold the model's priors).
+.bt_R2_random_lookup_priors <- function(random_term, prior_list){
+
+  constants <- .bt_R2_variance_source_constants(random_term$sd_binding$R2$source)
+  missing <- setdiff(names(constants), names(prior_list))
+  if(length(missing) > 0L){
+    prior_list <- c(prior_list, constants[missing])
+  }
+  prior_list
 }
 
 # The parameterization of a block whose SDs a budget owns: noncentered or
@@ -1028,6 +1090,7 @@ print.R2_random <- function(x, ...){
 
   nodes <- .bt_dnode_R2_random_sd_from_random_term(random_term)
   index <- random_term$sd_binding$sd_component_index_by_column
+  prior_list <- .bt_R2_random_lookup_priors(random_term, prior_list)
   dependencies <- unique(unlist(lapply(nodes, `[[`, "dependencies"), use.names = FALSE))
   scalars <- dependencies[!grepl("[", dependencies, fixed = TRUE)]
   gammas <- setdiff(dependencies, scalars)
@@ -1075,9 +1138,11 @@ print.R2_random <- function(x, ...){
 # The prior laws of the coefficients of a fixed-effect term with random
 # children are unavailable in stage 1: their variance W phi_t lambda_t also
 # depends on the fixed share, which the deterministic quadrature of the budget
-# does not integrate. Draws (rng()) remain available.
+# does not integrate. Draws (rng()) remain available. Those of a budget whose
+# total is an external SD are unavailable too (R/priors-R2-source.R).
 .bt_R2_random_term_law_unavailable <- function(prior){
 
+  .bt_R2_source_term_law_unavailable(prior)
   if(is.null(prior$fixed_share_name)){
     return(invisible(TRUE))
   }
@@ -1100,7 +1165,7 @@ print.R2_random <- function(x, ...){
 # is 'total_name' (a matrix without columns for a budget without a split).
 .bt_R2_random_registry_draws <- function(prior_list, total_name, n){
 
-  split <- attr(prior_list[[total_name]], "R2_budget", exact = TRUE)$random
+  split <- .bt_R2_budget_attribute(prior_list, total_name)$random
   out <- matrix(numeric(), nrow = n, ncol = 0L)
   for(record in split$records){
     if(!is.null(record$fixed_share_name)){
@@ -1169,11 +1234,12 @@ print.R2_random <- function(x, ...){
   )
 }
 
-# Every split has a marginal R-squared; without fixed-effect terms it is a
-# structural zero.
+# Every split has a marginal R-squared, unless its total is an external SD
+# (R/priors-R2-source.R), which defines no R-squared; without fixed-effect
+# terms it is a structural zero.
 .bt_R2_random_has_marginal <- function(record){
 
-  !is.null(record$random)
+  !is.null(record$random) && !.bt_R2_record_external(record)
 }
 .bt_R2_random_marginal_is_zero <- function(record){
 
@@ -1245,7 +1311,7 @@ print.R2_random <- function(x, ...){
     sources <- match(dependencies, coordinates$coordinate_name)
     if(anyNA(sources) || any(coordinates$monitor_status[sources] == "unavailable")) "unavailable" else "derived"
   }
-  total_id <- .bt_parameter_catalog_quantity_id(record$total_name, record$parameter, "parameter")
+  total_id <- .bt_R2_record_total_id(record)
   if(.bt_R2_random_has_marginal(record)){
     dependencies <- .bt_R2_random_marginal_dependencies(record, prior_list)
     zero <- .bt_R2_random_marginal_is_zero(record)
@@ -1402,9 +1468,10 @@ print.R2_random <- function(x, ...){
 }
 
 # The budget coordinates that the SDs of an owned block read (point fixed
-# shares are constants of the prior list).
+# shares and a point source are constants of the prior list).
 .bt_R2_random_sd_sources <- function(random_term, prior_list){
 
+  prior_list <- .bt_R2_random_lookup_priors(random_term, prior_list)
   sources <- unique(unlist(lapply(.bt_dnode_R2_random_sd_from_random_term(random_term), `[[`, "dependencies"),
                            use.names = FALSE))
   sources[!vapply(sources, function(name){

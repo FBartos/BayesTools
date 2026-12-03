@@ -20,16 +20,28 @@
   if(length(prior_list) == 0L){
     return(records)
   }
-  totals <- names(prior_list)[vapply(prior_list, function(prior){
-    identical(attr(prior, "R2_budget", exact = TRUE)$role, "total")
+  attributes <- lapply(prior_list, attr, which = "R2_budget", exact = TRUE)
+  totals <- names(prior_list)[vapply(attributes, function(attribute){
+    identical(attribute$role, "total")
   }, logical(1))]
-  for(total_name in totals){
+  # the budgets with an external total (R/priors-R2-source.R): by their
+  # anchors, and by their bound terms (a budget of one unit without a split)
+  anchors <- Filter(function(attribute) isTRUE(attribute$anchor), attributes)
+  anchor_keys <- vapply(anchors, `[[`, character(1), "total_name")
+  term_keys <- unlist(lapply(prior_list, function(prior){
+    if(is.prior.R2(prior) && isTRUE(prior$bound) && !is.null(prior$variance_source)) prior$total_name
+  }), use.names = FALSE)
+  for(total_name in unique(c(totals, anchor_keys, term_keys))){
     terms <- names(prior_list)[vapply(prior_list, function(prior){
       is.prior.R2(prior) && isTRUE(prior$bound) && identical(prior$total_name, total_name)
     }, logical(1))]
     # the random-effect split of a budget (R/priors-R2-random.R), whose random
     # units are allocation units without a term prior
-    budget_attribute <- attr(prior_list[[total_name]], "R2_budget", exact = TRUE)
+    budget_attribute <- if(total_name %in% totals){
+      attr(prior_list[[total_name]], "R2_budget", exact = TRUE)
+    }else if(total_name %in% anchor_keys){
+      anchors[[match(total_name, anchor_keys)]]
+    }
     split <- budget_attribute$random
     if(length(terms) == 0L && is.null(split)){
       next
@@ -41,13 +53,18 @@
       allocation_name <- first$allocation_name
       n_units <- first$n_units
       law <- first$budget$law
-      sigma <- first$budget$sigma
+      source <- .bt_R2_term_variance_source(first)
+      sigma <- if(identical(source$kind, "R2_total")) first$budget$sigma
     }else{
       name <- budget_attribute$name
-      parameter <- sub(paste0("_", name, "$"), "", total_name)
+      # the anchor of an external total records its formula (its key is no
+      # node name; R/priors-R2-source.R)
+      parameter <- if(!is.null(budget_attribute$parameter)) budget_attribute$parameter else
+        sub(paste0("_", name, "$"), "", total_name)
       allocation_name <- split$allocation_name
       n_units <- split$n_units
       law <- budget_attribute$law
+      source <- if(is.null(budget_attribute$source)) .bt_R2_variance_source(total_name) else budget_attribute$source
       sigma <- split$sigma
     }
     record <- list(
@@ -69,7 +86,8 @@
         )
       }),
       law               = law,
-      sigma             = sigma
+      sigma             = sigma,
+      source            = source
     )
     if(!is.null(split)){
       record$random <- split
@@ -83,6 +101,21 @@
   }
 
   records
+}
+
+# Whether the total of a budget record is an external SD (R/priors-R2-source.R).
+.bt_R2_record_external <- function(record){
+  identical(record$source$kind, "parameter")
+}
+
+# The quantity ID of the total of a budget record, the parent of its
+# quantities ("" for a budget with an external total, which has none).
+.bt_R2_record_total_id <- function(record){
+
+  if(.bt_R2_record_external(record)){
+    return("")
+  }
+  .bt_parameter_catalog_quantity_id(record$total_name, record$parameter, "parameter")
 }
 
 # The allocation units of a budget record that have share quantities: its
@@ -107,7 +140,7 @@
   }
   for(record in .bt_R2_budget_records(prior_list)){
     nodes <- if(is.null(record$core)){
-      list(total = record$total_name,
+      list(total = if(!.bt_R2_record_external(record)) record$total_name,
            allocation = if(!is.null(record$allocation_name)){
              paste0(record$allocation_name, "[", seq_len(record$n_units), "]")
            },
@@ -162,13 +195,15 @@
 .bt_R2_total_label_parts_list <- function(prior_list){
 
   records <- .bt_R2_budget_records(prior_list)
-  parts <- stats::setNames(lapply(records, function(record){
+  # a budget with an external total has no total quantity
+  totals <- Filter(Negate(.bt_R2_record_external), records)
+  parts <- stats::setNames(lapply(totals, function(record){
     .bt_label_parts(
       components        = paste0(record$name, "{total}"),
       formula_parameter = record$parameter,
       selector          = record$total_name
     )
-  }), names(records))
+  }), names(totals))
   # the budget indicator of a gated or spiked budget is the inclusion of its
   # total; a shared Beta rate of its gates is its inclusion rate
   for(record in records){
@@ -220,7 +255,11 @@
 
 # Canonical name and label parts of the share of 'term' in 'record'.
 .bt_R2_share_name <- function(record, term){
-  paste0(record$total_name, "_allocation[", term$label, "]")
+
+  # a budget with an external total is keyed by its formula and name, and its
+  # nodes keep the prefix of a total node (R/priors-R2-source.R)
+  prefix <- if(.bt_R2_record_external(record)) .bt_R2_source_node_prefix(record$parameter, record$name) else record$total_name
+  paste0(prefix, "_allocation[", term$label, "]")
 }
 .bt_R2_share_label_parts <- function(record, term){
   .bt_label_parts(
@@ -297,7 +336,7 @@
         term              = term$label,
         component         = term$label,
         arguments         = term$label,
-        parent_quantity_id = .bt_parameter_catalog_quantity_id(record$total_name, record$parameter, "parameter"),
+        parent_quantity_id = .bt_R2_record_total_id(record),
         label_parts       = .bt_R2_share_label_parts(record, term),
         fitted_scale      = "unitless",
         display_scale     = "unitless",
@@ -384,8 +423,16 @@
         quantities$component[row] <- unit$label
         quantities$owner_type[row] <- "r2_budget"
         quantities$owner_name[row] <- record$name
-        quantities$parent_quantity_id[row] <- quantities$quantity_id[match(record$total_name, quantities$canonical_name)]
+        quantities$parent_quantity_id[row] <- .bt_R2_record_total_id(record)
       }
+    }
+    # a budget with an external total has no total quantity: its coefficients
+    # are its members without a parent (R/priors-R2-source.R)
+    if(.bt_R2_record_external(record)){
+      quantities$quantity[coefficient_rows] <- "coefficient"
+      quantities$owner_type[coefficient_rows] <- "r2_budget"
+      quantities$owner_name[coefficient_rows] <- record$name
+      next
     }
     nodes <- if(!is.null(record$core)) .bt_R2_core_nodes(record$core)
     public_nodes <- c(total = record$total_name, budget_inclusion = nodes$indicator,
@@ -642,12 +689,27 @@
     allocation_columns <- if(!is.null(record$allocation_name)){
       paste0(record$allocation_name, "[", seq_len(record$n_units), "]")
     }
+    # a budget with an external total has no total column: its shares and
+    # weights take the place of its first backend column
+    # (R/priors-R2-source.R)
+    external <- .bt_R2_record_external(record)
+    anchor_position <- NA_integer_
     if(!raw){
       backend <- c(allocation_columns, .bt_R2_random_children_columns(record),
                    nodes$gates, nodes$open, nodes$indicator, nodes$inclusion)
       model_samples <- model_samples[, !colnames(model_samples) %in% backend, drop = FALSE]
+      if(external){
+        # the backend columns may already be removed from the table: the rows
+        # go before the first remaining column that the draws order after them
+        raw_names <- colnames(raw_model_samples)
+        anchor <- match(backend, raw_names)
+        if(!all(is.na(anchor))){
+          later <- which(match(colnames(model_samples), raw_names) > min(anchor, na.rm = TRUE))
+          anchor_position <- if(length(later) > 0L) min(later) else ncol(model_samples) + 1L
+        }
+      }
     }
-    total_present <- record$total_name %in% colnames(model_samples)
+    total_present <- if(external) !is.na(anchor_position) else record$total_name %in% colnames(model_samples)
     show_shares <- !raw && total_present && length(.bt_R2_share_units(record)) >= 2L
     show_split <- !raw && total_present && !is.null(record$random)
     term_columns <- lapply(names(record$terms), function(term){
@@ -709,10 +771,14 @@
       }
     }
 
-    # the shares after the total
+    # the shares after the total (or in place of the backend columns of an
+    # external total)
+    total_position <- function(){
+      if(external) anchor_position - 1L else match(record$total_name, colnames(model_samples))
+    }
     if(show_shares){
       shares <- .bt_R2_share_values(record, raw_model_samples, open = open)
-      model_samples <- insert(model_samples, shares, match(record$total_name, colnames(model_samples)) + 1L)
+      model_samples <- insert(model_samples, shares, total_position() + 1L)
       for(term in .bt_R2_share_units(record)){
         created[[.bt_R2_share_name(record, term)]] <- .bt_R2_share_label_parts(record, term)
       }
@@ -721,7 +787,7 @@
     # children after the shares (R/priors-R2-random.R)
     if(show_split){
       split_columns <- .bt_R2_random_estimate_columns(record, raw_model_samples, prior_list)
-      position <- match(record$total_name, colnames(model_samples))
+      position <- total_position()
       if(show_shares){
         position <- position + ncol(shares)
       }
@@ -729,7 +795,7 @@
         model_samples <- insert(model_samples, split_columns$weights, position + 1L)
       }
       if(!is.null(split_columns$marginal)){
-        model_samples <- insert(model_samples, split_columns$marginal, match(record$total_name, colnames(model_samples)) + 1L)
+        model_samples <- insert(model_samples, split_columns$marginal, total_position() + 1L)
       }
       created <- c(created, split_columns$created)
     }
