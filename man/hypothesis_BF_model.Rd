@@ -10,7 +10,7 @@ hypothesis_BF_model(
   namespace = NULL,
   component = NULL,
   transform_scaled = FALSE,
-  conditional = FALSE,
+  conditional = TRUE,
   logBF = FALSE,
   BF01 = FALSE,
   seed = NULL,
@@ -52,12 +52,20 @@ tested on the original scale (\code{TRUE}) or on the fitted scale
 scale needs no original-scale conversion of the formulas, so a fit whose
 conversion is unavailable is tested on it.}
 
-\item{conditional}{whether to test each quantity conditionally on its
-inclusion event: spike-and-slab and mixture coefficients through
-\code{\link[=as_mixed_posteriors]{as_mixed_posteriors()}} (\code{conditional} parameter, rule \code{"AND"}),
-random-effect quantities through \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}}. Without
-it a point null on a quantity with a prior point mass at that value stops
-with \code{BayesTools_point_mass_at_null}; region hypotheses are tested.}
+\item{conditional}{whether to test each quantity within its inclusion event
+(\code{TRUE}, the default): spike-and-slab and mixture coefficients
+through \code{\link[=as_mixed_posteriors]{as_mixed_posteriors()}} (\code{conditional} parameter, rule
+\code{"AND"}), random-effect quantities through
+\code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}}. The hypotheses of a statement then restrict
+the prior and posterior of the included quantity, and the table names the
+event and its posterior probability in a footnote. A quantity without a
+null component or inclusion gate is always included: its test is the same
+with either value. \code{FALSE} evaluates the statements on the
+model-averaged prior and posterior as fitted, where the null component
+belongs to the hypothesis that contains its value; a point null at a
+prior point mass then stops with \code{BayesTools_point_mass_at_null}.
+For a marginal-means provider, \code{TRUE} selects the conditional and
+\code{FALSE} the averaged marginal means.}
 
 \item{logBF, BF01, seed, include_densities, include_probabilities, include_method}{see \code{\link[=hypothesis_BF]{hypothesis_BF()}}.}
 
@@ -76,9 +84,9 @@ random-effect quantities.}
 \item{parameter}{for a marginal-means provider, the marginal-means
 parameter that the statements refer to.}
 
-\item{conditional_omitted}{whether the caller omitted \code{conditional};
-the engine then warns when the full ensemble of a mixture prior is
-tested (\code{full_ensemble()} of the provider).}
+\item{conditional_omitted}{no longer used; accepted for callers written for
+BayesTools 0.5.0, where it requested a warning about tests on the full
+ensemble of a mixture prior.}
 }
 \value{
 A \code{BayesTools_hypothesis_BF} table, as returned by

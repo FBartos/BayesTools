@@ -81,9 +81,7 @@ factor term without a level stands for the token's level (`x = 0.1` with
    the failure is raised after the plan checks and the request validation. A
    model route raises the failure of `control()` at stage 1, before any plan is
    made or checked (`available()` is not called).
-4. `provider$check_plans(plans)` validates across statements. For marginal
-   means the engine first refuses mixed point/region requests and point
-   statements on several levels of a model-averaged provider.
+4. `provider$check_plans(plans)` validates across statements.
 5. Statements with the same plan `group` are evaluated together (scalar,
    levels, combination, random, random sd, random sd-region, marginal means).
    Point statements under an ordinate backend: stored ordinates at the requested
@@ -132,11 +130,15 @@ starts from `hypothesis_provider(<its fit>)` and replaces callbacks with
 | `point_mass_reason()`, `full_ensemble(parameter)`, `combination_hint(plan)`, `check_plans(plans)`, `check_density_control(density_method, density_control)` | optional hooks (default provider: no point-mass text, mixture rule, hint for factor terms with null components, none, none); `check_density_control()` stops to refuse a control before the backend's `control()` wherever that runs (not for `KDE`/`normal` with `NULL`), including the stored marginal-means default |
 
 Marginal-means providers add `inference`, `model_averaged` (logical),
+`inference_model` (optional: the `BayesTools_fit` that
+`as_marginal_inference()` built `inference` from),
 `select(hypothesis, parameter)` (parameter and aliases of a statement),
 `density_method_default()`, `density_control_default(density_method)`,
 `source_missing_reason` (used when `capability_object` is `NULL`), and
-`metadata()` returning `term_map`. Model-averaged point statements use
-`inference$conditional`, others `inference$averaged`.
+`metadata()` returning `term_map` (its `label`, or `term`, names the terms of
+a conditioning event). `conditional = TRUE` selects `inference$conditional`
+of a model-averaged provider for the whole statement, otherwise
+`inference$averaged`; see Scale and conditioning.
 
 The default provider builds entries from `parameter_catalog(fit)`: fixed
 coefficients (a factor term is one `formula_coefficient_group` entry whose
@@ -153,8 +155,8 @@ entry, the canonical name with its trailing bracket in braces
 a level of `f`: the references the resolution matched to the quantity become the
 symbol of the root (`.hypothesis_model_ordered_symbols()`) and errors name the
 displayed label. A spike-and-slab or mixture total refuses point tests at its
-null without `conditional = TRUE` (`BayesTools_point_mass_at_null`) and warns
-about the full ensemble on unconditional regions, as do its shares; its draws
+null with `conditional = FALSE` (`BayesTools_point_mass_at_null`), as do its
+shares; its draws
 carry the component their monitored indicator selects and the exact support of
 every component, and a conditional total the support under the priors
 restricted to the event, so that several bounded alternatives are reflected at
@@ -206,10 +208,56 @@ indicator selects a continuous (`alternative`) component, with the prior
 restricted to those components and renormalized, as
 `JAGS_estimates_table(conditional = TRUE)` conditions the same rows. Selection
 priors, unmonitored indicators, other mixture components, and combined
-coordinates stay refused. Without it, a point null at a
-prior point mass stops with `BayesTools_point_mass_at_null`, and a test of a
-parameter whose prior has null and alternative components warns once per group
-(`full_ensemble()`); pass `conditional = FALSE` explicitly to silence it.
+coordinates stay refused.
+
+`conditional = TRUE` is the default (maintainer decision, 2026-12-03, RoBMA
+issue 169): a fitted model is tested against hypotheses that restrict the
+unrestricted prior of the tested quantity, a region or a point, so the whole
+statement is evaluated on the prior and posterior of the included quantity.
+`conditional = FALSE` is the opt-in description of the model-averaged prior
+and posterior as fitted; there the null component belongs to the hypothesis
+that contains its value, and a point null at a prior point mass stops with
+`BayesTools_point_mass_at_null`. The earlier warning about tests on the full
+ensemble is gone, and `conditional_omitted` is accepted and unused.
+
+- A quantity without an inclusion event is always included, and `conditional`
+  does not change its test: a coefficient for which the provider's
+  `full_ensemble(parameter)` is not `TRUE` is planned unconditionally, and a
+  random-effect quantity whose `mixed_posterior(conditional = TRUE)` stops with
+  `BayesTools_no_inclusion_event` (no inclusion gate) takes its unconditional
+  posterior. Other reasons for which a quantity cannot be conditioned stay
+  refusals.
+- Conditional draws declare the share of the posterior draws of the fit in
+  their event (`posterior_metadata(x, "condition")$probability`, set by
+  `as_mixed_posteriors()`, `parameter_mixed_posterior()`, and the conditional
+  marginals of `as_marginal_inference()`). The table names the event and that
+  share in a footnote (`<label>: conditional on its inclusion (posterior
+  probability p).`; for an event of several terms `... on the inclusion of at
+  least one of <terms> ...`).
+- An event without posterior draws is a target refusal that names the remedy
+  (`.hypothesis_model_no_event_draws_reason()`): fitting the model without the
+  null component for the event of one term, more posterior samples for an event of
+  several terms. The message does not point to `conditional = FALSE`, which
+  answers a different question.
+- Marginal means: a level is conditioned on the event its stored conditional
+  marginal declares. `as_marginal_inference()` builds it per level under the
+  rule `"OR"` as "at least one contributing parameter is included"; a
+  contributing parameter without a null component (and no point prior,
+  `.condition_prior_always_included()`) is always included, so such a level
+  keeps the averaged posterior. A statement that is one linear combination of
+  levels is conditioned on its own event: the combined coefficient weights
+  decide which requested labels are active, so a term that cancels (the
+  intercept in a difference of two levels) is no part of it, and the result
+  equals the same statement on the fitted coefficients. The engine uses the
+  stored conditional levels when they carry that event, the averaged ones when
+  the event holds in every draw, and otherwise rebuilds the levels within the
+  event from `provider$inference_model` and the `"specification"` attribute of
+  the marginal inference (`.hypothesis_model_marginal_event_levels()`, cached
+  per event). Without them the stored conditional levels are used. A
+  conditional statement comparing several levels in one linear combination
+  (`g[a] > g[b]`) takes the combination route for this reason; statements on
+  several levels that are no single combination need levels with one event.
+  Single-model providers always use the averaged marginal means.
 
 ## Density backends
 

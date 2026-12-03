@@ -89,7 +89,12 @@ applied separately to each output marginal or level. A requested conditional
 parameter is active only for levels whose linear combination has a nonzero
 weight for that parameter. Requested conditionals with zero weight are ignored
 for that level; if no requested conditionals are active, the level uses the
-fully averaged posterior and prior context. Level comparisons require the
+fully averaged posterior and prior context. Under the rule \code{"OR"} the
+event of a level is that at least one of the parameters contributing to it
+is included. A contributing parameter whose prior has no null component
+(and is no point) is included in every model, so the event of such a level
+holds in every draw and the level uses the fully averaged posterior as
+well. Level comparisons require the
 compared levels to use the same effective conditional subset and rule.
 As in \code{marginal_inference()}, a parameter or level whose conditional
 posterior has a declared point mass at the null hypothesis gets an

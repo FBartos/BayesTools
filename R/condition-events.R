@@ -95,7 +95,10 @@
   stop("'conditional_rule' must be either 'AND' or 'OR'.", call. = FALSE)
 }
 
-.condition_event_set_attributes <- function(x, condition_event, effective = FALSE){
+# 'probability' is the share of the posterior draws of the fit that lie in the
+# event (NULL when the draws are not conditioned or the share is not known).
+.condition_event_set_attributes <- function(x, condition_event, effective = FALSE,
+                                            probability = NULL){
 
   condition <- list(
     conditional              = condition_event[["conditional"]],
@@ -103,7 +106,8 @@
     condition_key            = condition_event[["condition_key"]],
     condition_event          = condition_event,
     resolved_condition_event = condition_event,
-    averaged                 = .condition_is_averaged(condition_event[["conditional"]])
+    averaged                 = .condition_is_averaged(condition_event[["conditional"]]),
+    probability              = probability
   )
   if(effective){
     condition[["effective_conditional"]]      <- condition_event[["conditional"]]
@@ -520,15 +524,85 @@
   )
 }
 
-.condition_event_active_labels <- function(prior_list, weights, conditional){
+# Whether conditioning on the label of a parameter is an event of the draws
+# (.condition_event_label_posterior_mask() reads an indicator or gate for
+# it): a gated R-squared term or budget, a spike-and-slab prior, or a mixture
+# (also as the total of an ordered prior) with a null component. A parameter
+# without one is included in every model; conditioning on it would take every
+# draw (with the warning that it is no conditional parameter).
+.condition_label_has_event <- function(prior_list, label){
+
+  if(!label %in% names(prior_list)){
+    return(FALSE)
+  }
+  prior <- prior_list[[label]]
+  if(is.prior.R2(prior) && .bt_R2_term_is_gated(prior)){
+    return(TRUE)
+  }
+  if(is.prior.R2_budget(prior)){
+    return(!is.null(.bt_R2_core_nodes(prior)$indicator))
+  }
+  if(is.prior.ordered(prior)){
+    prior <- prior[["total"]]
+  }
+  if(is.prior.spike_and_slab(prior)){
+    return(TRUE)
+  }
+
+  is.prior.mixture(prior) && any(attr(prior, "components", exact = TRUE) == "null")
+}
+
+
+# Whether a parameter with this prior is included in every model: a prior
+# that is not a point and has no null component, gate, or selection branch
+# that could exclude it. A mixture whose declared components are all
+# alternatives is always included; other priors with such structure are not
+# counted.
+.condition_prior_always_included <- function(prior){
+
+  if(!is.prior(prior) || is.prior.none(prior) || is.prior.point(prior)){
+    return(FALSE)
+  }
+  if(is.prior.ordered(prior)){
+    return(.condition_prior_always_included(prior[["total"]]))
+  }
+  if(is.prior.spike_and_slab(prior)){
+    return(FALSE)
+  }
+  if(is.prior.mixture(prior)){
+    components <- attr(prior, "components", exact = TRUE)
+    return(length(components) > 0L && all(components == "alternative"))
+  }
+
+  !(is.prior.R2(prior) || is.prior.R2_budget(prior) ||
+      is.prior.weightfunction(prior) || is.prior.PET(prior) ||
+      is.prior.PEESE(prior))
+}
+
+
+# The requested conditioning labels that are active for a linear combination
+# with the coefficient 'weights': those whose parameter has a nonzero weight.
+# Under the rule "OR" the event is that at least one contributing term is
+# included, which holds in every draw when a contributing parameter has no
+# null component: the combination then has no conditioning labels (its
+# conditional posterior is the averaged one).
+.condition_event_active_labels <- function(prior_list, weights, conditional,
+                                           conditional_rule = "AND"){
 
   conditional <- .condition_normalize_labels(conditional)
   if(length(conditional) == 0L){
     return(character())
   }
 
-  active <- .prior_linear_active_parameters(prior_list, weights)
+  entries <- .prior_linear_active_entries(prior_list, weights)
+  active  <- names(entries)
   if(length(active) == 0L){
+    return(character())
+  }
+  if(identical(conditional_rule, "OR") &&
+     any(vapply(entries, function(entry){
+       .condition_prior_always_included(entry[["prior"]])
+     }, logical(1)))){
     return(character())
   }
 
