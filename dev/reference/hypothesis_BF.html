@@ -36,7 +36,7 @@ marginal-posterior list is reused for matching level hypotheses."><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9022</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9023</span>
       </span>
     </div>
 
@@ -457,7 +457,21 @@ levels whose comparisons are all of one linear combination of the levels
 mass of that combination. Unsupported regions (nonlinear expressions or
 comparisons of different combinations, e.g., <code>mu_fac[A] &gt; 0 &amp;
 mu_fac[B] &gt; 0</code>) retain their sampled route, or their existing no-draw grid
-route. Deterministic prior numerical
+route. Only the sampled route draws from the joint prior. For coefficient
+targets, it draws only the priors that the levels' coefficients depend on:
+a coefficient whose prior has <code>multiply_by</code> is tested in the units of
+its prior, so its hypotheses do not draw the multiplier (e.g., a residual SD
+whose prior cannot be sampled) unless the original-scale transform
+(<code>transform_scaled = TRUE</code>) combines the target with a coefficient
+that has the multiplier (e.g., the intercept with a standardized slope).
+Linear-predictor targets, a coefficient without a prior of its own, and
+legacy standardization information without a declared coefficient
+transform draw the whole prior list. With standardization information, so
+does a prior list in which a prior outside the target's dependencies is an
+R-squared budget, a regularized, ordered, vector or mixture prior: the
+draws warn about unused standardization entries as the whole list's draws
+do, and the columns of those priors are known only from their draws.
+Deterministic prior numerical
 diagnostics (method, absolute error and convergence when available) can be
 inspected with <code>attr(result, "prior_numerical_diagnostics")</code>; they are
 row-aligned through subsetting. <code>BF_error</code> remains Monte Carlo-only and
