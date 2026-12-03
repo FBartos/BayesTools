@@ -325,8 +325,11 @@ test_that("whole-factor statements label each row by its level", {
   # below 1e-6, K lies in [k_lo, k_hi] = [4755, 5245], with
   # k_lo = qbinom(5e-7, n, 1/2) and k_hi = n - k_lo (P(K < k_lo) < 5e-7 on each
   # side). The posterior odds of the two statements are the same, so the
-  # level's Bayes factor over its row's is the inverse ratio of the prior odds,
-  # (n - K) / K, within [(n - k_hi) / k_hi, (n - k_lo) / k_lo] = [0.9066, 1.1030].
+  # level's log Bayes factor exceeds its row's by the log inverse ratio of the
+  # prior odds, log((1 - p) / p) = log1p(-p) - log(p) with p = K / n (up to
+  # floating-point rounding, hence the tolerance 1e-12 instead of exact
+  # inequalities on two rounded Bayes factors); with K in the interval, it lies
+  # within [log((n - k_hi) / k_hi), log((n - k_lo) / k_lo)] = [-0.0981, 0.0981].
   fit   <- level_fit(c("a", "b", "c"), "exp")
   whole <- hypothesis_BF(fit, "exp(exp) > 1", seed = 1, include_probabilities = TRUE)
   table <- as.data.frame(whole)
@@ -338,11 +341,11 @@ test_that("whole-factor statements label each row by its level", {
   expect_identical(c(k_lo, k_hi), c(4755, 5245))
   for (i in seq_len(nrow(table))) {
     level <- hypothesis_BF(fit, table$Alternative[[i]], seed = 1, include_probabilities = TRUE)
-    expect_gte(level$prior_prob_alt, k_lo / n)
-    expect_lte(level$prior_prob_alt, k_hi / n)
-    ratio <- attr(level, "raw_BF") / attr(whole, "raw_BF")[[i]]
-    expect_gte(ratio, (n - k_hi) / k_hi)
-    expect_lte(ratio, (n - k_lo) / k_lo)
+    p     <- level$prior_prob_alt
+    expect_gte(p, k_lo / n)
+    expect_lte(p, k_hi / n)
+    log_ratio <- attr(level, "raw_log_BF") - attr(whole, "raw_log_BF")[[i]]
+    expect_lt(abs(log_ratio - (log1p(-p) - log(p))), 1e-12)
   }
   expect_round_trip(level_fit(c("a\\b", "a`b", "c")), "f > 0")
 
