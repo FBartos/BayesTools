@@ -309,22 +309,41 @@ test_that("whole-factor statements label each row by its level", {
     .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
                                 list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
   }
-  expect_round_trip <- function(fit, statement, tolerance = 1e-12, seed = 1) {
-    table <- as.data.frame(hypothesis_BF(fit, statement, seed = seed))
+  expect_round_trip <- function(fit, statement, tolerance = 1e-12) {
+    table <- as.data.frame(hypothesis_BF(fit, statement, seed = 1))
     expect_identical(anyDuplicated(table$Alternative), 0L, info = statement)
     for (i in seq_len(nrow(table))) {
-      expect_equal(as.data.frame(hypothesis_BF(fit, table$Alternative[[i]], seed = seed))$BF10,
+      expect_equal(as.data.frame(hypothesis_BF(fit, table$Alternative[[i]], seed = 1))$BF10,
                    table$BF10[[i]], tolerance = tolerance, info = table$Alternative[[i]])
     }
     table
   }
-  # a nonlinear event on one level estimates its prior probability from 10000
-  # prior draws (standard error 0.005 at 1/2, about 2% of the Bayes factor),
-  # the whole factor's rows are exact; with the draws of the factor's own prior
-  # seed 1 lies 2.3 standard errors out, seeds 2 to 6 within 3.4%
-  table <- expect_round_trip(level_fit(c("a", "b", "c"), "exp"), "exp(exp) > 1", tolerance = 0.05,
-                             seed = 2)
+  # a nonlinear event on one level estimates its prior probability from
+  # n = 10000 prior draws, while the whole factor's rows are exact. Each level
+  # has a prior symmetric about zero, so P(exp(level) > 1) = 1/2 and the count K
+  # of draws in the event is exactly Binomial(n, 1/2). Except with probability
+  # below 1e-6, K lies in [k_lo, k_hi] = [4755, 5245], with
+  # k_lo = qbinom(5e-7, n, 1/2) and k_hi = n - k_lo (P(K < k_lo) < 5e-7 on each
+  # side). The posterior odds of the two statements are the same, so the
+  # level's Bayes factor over its row's is the inverse ratio of the prior odds,
+  # (n - K) / K, within [(n - k_hi) / k_hi, (n - k_lo) / k_lo] = [0.9066, 1.1030].
+  fit   <- level_fit(c("a", "b", "c"), "exp")
+  whole <- hypothesis_BF(fit, "exp(exp) > 1", seed = 1, include_probabilities = TRUE)
+  table <- as.data.frame(whole)
   expect_identical(table$Alternative, paste0("exp(exp[", c("a", "b", "c"), "]) > 1"))
+  expect_equal(whole$prior_prob_alt, rep(0.5, 3), tolerance = 1e-12)
+  n    <- 10000
+  k_lo <- stats::qbinom(5e-7, n, 0.5)
+  k_hi <- n - k_lo
+  expect_identical(c(k_lo, k_hi), c(4755, 5245))
+  for (i in seq_len(nrow(table))) {
+    level <- hypothesis_BF(fit, table$Alternative[[i]], seed = 1, include_probabilities = TRUE)
+    expect_gte(level$prior_prob_alt, k_lo / n)
+    expect_lte(level$prior_prob_alt, k_hi / n)
+    ratio <- attr(level, "raw_BF") / attr(whole, "raw_BF")[[i]]
+    expect_gte(ratio, (n - k_hi) / k_hi)
+    expect_lte(ratio, (n - k_lo) / k_lo)
+  }
   expect_round_trip(level_fit(c("a\\b", "a`b", "c")), "f > 0")
 
   # a level whose escaped form is the name of another level ("a]" is "a%5D")
