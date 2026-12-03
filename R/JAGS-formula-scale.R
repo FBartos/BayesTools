@@ -350,6 +350,23 @@
   )
 }
 
+# Helper: The structure of the map of .build_unscale_matrix(), from the
+# persisted design alone (1 where an original-scale coefficient reads a fitted
+# one, see .bt_formula_unscale_design_transform()); refuses where the map does,
+# except for the numeric range of its coefficients.
+.bt_formula_unscale_structure <- function(term_names, formula_scale, prefix){
+
+  design_spec <- .bt_formula_scale_require_design(formula_scale, prefix)
+  if(!.bt_formula_unscale_design_columns(design_spec, term_names, prefix)){
+    .bt_formula_transform_stop(paste0("The columns of formula parameter '", prefix,
+      "' are not the fitted coefficient coordinates of its design."),
+      parameter = prefix, reason = "missing_multiplier_state")
+  }
+  .bt_formula_unscale_design_submatrix(
+    .bt_formula_unscale_design_transform(design_spec, formula_scale, prefix, values = FALSE),
+    term_names, prefix)
+}
+
 # Helper: The fitted design that the formula-scale metadata of formula
 # parameter 'prefix' carry (attribute "unscale_design"). Every original-scale
 # transform of its coefficients and random-effect SDs requires it: the
@@ -1051,8 +1068,10 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 #
 # Scaled predictors take the levels m and m + s (standardized values 0 and 1);
 # unscaled continuous predictors take the levels 0 and 1 (FALSE and TRUE for
-# logical predictors).
-.bt_formula_unscale_design_data <- function(spec, formula_scale, prefix){
+# logical predictors). Without 'values' (the structure of the map,
+# .bt_formula_unscale_structure()), a design too large to verify is a classed
+# unavailability.
+.bt_formula_unscale_design_data <- function(spec, formula_scale, prefix, values = TRUE){
 
   continuous <- spec$continuous
   scaled_names <- paste0(prefix, "_", continuous)
@@ -1085,11 +1104,12 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   n_rows <- n_cells * length(product_sets)
   n_columns <- length(spec$assign)
   if(n_rows * n_columns > 5e7){
-    stop(
+    message <- paste0(
       "Cannot verify the original-scale coefficient transformation for formula parameter '",
-      prefix, "' because its design has too many factor-level combinations.",
-      call. = FALSE
+      prefix, "' because its design has too many factor-level combinations."
     )
+    if(!values) .bt_formula_transform_stop(message, parameter = prefix, reason = "design_too_large")
+    stop(message, call. = FALSE)
   }
   if(length(spec$factor_levels) > 0L){
     cells <- expand.grid(
@@ -1431,10 +1451,10 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 
 # The persisted categorical functions and structurally present numeric affine
 # components shared by the exact map and the random missing-term certificate.
-.bt_formula_unscale_design_context <- function(spec, formula_scale, prefix){
+.bt_formula_unscale_design_context <- function(spec, formula_scale, prefix, values = TRUE){
 
   .bt_formula_unscale_design_spec_check(spec, prefix)
-  data <- .bt_formula_unscale_design_data(spec, formula_scale, prefix)$standardized
+  data <- .bt_formula_unscale_design_data(spec, formula_scale, prefix, values)$standardized
   # Rebuilding before grouping retains the raw-column/assignment guard,
   # including the existing boundary for matrix-valued predictors.
   .bt_formula_unscale_model_matrix(spec, data, prefix)
@@ -1504,12 +1524,17 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 # refuses. Level coefficients whose multipliers cannot hold the shift on every
 # draw (zero, or a state) also take the map with the intercept column, where
 # it exists (.bt_formula_coefficient_transform_uncached()).
-.bt_formula_unscale_design_transform <- function(spec, formula_scale, prefix){
+#
+# Without 'values', the matrix is the structure of the map: 1 where an
+# original-scale coefficient reads a fitted one, 0 elsewhere. It solves the
+# same categorical coding with the same refusals, without the numeric affine
+# coefficients (whose nonzero means and SDs only scale nonzero entries).
+.bt_formula_unscale_design_transform <- function(spec, formula_scale, prefix, values = TRUE){
 
   if(isTRUE(spec$no_intercept) && any(spec$assign != 0L)){
     .bt_formula_unscale_design_spec_check(spec, prefix)
     own <- tryCatch(
-      .bt_formula_unscale_design_transform(.bt_formula_unscale_own_spec(spec), formula_scale, prefix),
+      .bt_formula_unscale_design_transform(.bt_formula_unscale_own_spec(spec), formula_scale, prefix, values),
       BayesTools_formula_transform_unavailable = function(condition){
         if(!isTRUE(condition$reason %in% c("original_scale_not_representable",
                                            "original_scale_not_identified"))){
@@ -1527,7 +1552,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     }
   }
 
-  context <- .bt_formula_unscale_design_context(spec, formula_scale, prefix)
+  context <- .bt_formula_unscale_design_context(spec, formula_scale, prefix, values)
   C <- context$C
   data <- context$data
   coefficient_names <- context$coefficient_names
@@ -1587,15 +1612,16 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
       component <- components[[j]][[i]]
       columns <- groups[[component$target]]
       if(!length(columns)) .bt_formula_unscale_missing_terms(spec, prefix, j)
-      g <- .bt_formula_unscale_affine_coefficient(component$scaled, component$dropped,
-        formula_scale, prefix, coefficient_names[j], coefficient_names[columns])
+      g <- if(values) .bt_formula_unscale_affine_coefficient(component$scaled, component$dropped,
+        formula_scale, prefix, coefficient_names[j], coefficient_names[columns]) else 1
       if(early){
         A[partners[[j]][[i]], j] <- g
       }else{
         b <- .bt_formula_unscale_categorical_coefficients(C, columns, j,
           categorical_sets, data, categorical_names, spec, prefix, coefficient_names)
-        A[columns, j] <- .bt_formula_checked_product(g, b, parameter = prefix,
-          source = coefficient_names[j], target = coefficient_names[columns], transform = TRUE)
+        A[columns, j] <- if(values) .bt_formula_checked_product(g, b, parameter = prefix,
+          source = coefficient_names[j], target = coefficient_names[columns], transform = TRUE) else
+            as.numeric(b != 0)
       }
     }
   }

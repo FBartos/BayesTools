@@ -20,6 +20,11 @@
 #' transformed, and the result can be directly passed to [plot_posterior] which will
 #' automatically detect the transformation and use transformed deterministic prior densities.
 #' Requires a model fitted with \code{formula_scale_list}. Defaults to \code{FALSE}.
+#' With \code{FALSE}, the draws need no original-scale conversion of the
+#' formulas: a fit whose conversion is unavailable (an error of class
+#' \code{BayesTools_formula_transform_unavailable}) keeps its fitted-scale
+#' draws; a later original-scale table of them (see [ensemble_estimates_table()])
+#' refuses if it needs the unavailable conversion.
 #' The transformed prior densities are computed for the requested
 #' \code{parameters} only and are kept for the fitted object, so repeated calls
 #' with the same fit, priors, conditioning, and \code{n_prior_samples} reuse them.
@@ -111,7 +116,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   # apply scale transformation to posterior samples if requested
   original_model_samples <- model_samples
   formula_state <- .bt_formula_state_new(model, original_model_samples, parameters, source_rows,
-    condition_event = condition_event)
+    condition_event = condition_event, original = transform_scaled)
   if(scaled){
     model_samples <- .bt_transform_scale_posterior(model_samples, formula_scale,
       formula_design = attr(model, "formula_design", exact = TRUE),

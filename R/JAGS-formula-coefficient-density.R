@@ -687,6 +687,89 @@ JAGS_formula_prior_density <- function(
   out
 }
 
+# The dependency structure of the transform of
+# .bt_formula_coefficient_transform() without its numerical map: the same
+# 'basis_matrix' pattern (1 where an original-scale coefficient reads a fitted
+# one), 'dependencies' (target, source) of its static targets,
+# 'state_dependencies' of its state-dependent targets and 'source_transforms',
+# from the persisted design and declarations alone (the coefficients from the
+# means and SDs of the scaled predictors are not evaluated). NULL where the
+# formula has no original-scale map.
+.bt_formula_coefficient_structure <- function(source_names, formula_scale, parameter, log_intercept = FALSE){
+
+  .bt_content_memo(
+    "formula_coefficient_structure",
+    list(source_names, formula_scale, parameter, log_intercept, .bt_formula_design_schema_version()),
+    function() tryCatch(
+      .bt_formula_coefficient_structure_uncached(source_names, formula_scale, parameter, log_intercept),
+      BayesTools_formula_transform_unavailable = function(condition) NULL
+    )
+  )
+}
+
+.bt_formula_coefficient_structure_uncached <- function(source_names, formula_scale, parameter, log_intercept){
+
+  basis <- if(!is.null(formula_scale) && length(formula_scale) > 0L){
+    .bt_formula_unscale_structure(source_names, formula_scale, parameter)
+  }else diag(length(source_names))
+  dimnames(basis) <- list(source_names, source_names)
+  source_transforms <- stats::setNames(rep("identity", length(source_names)), source_names)
+  intercept <- paste0(parameter, "_intercept")
+  if((isTRUE(log_intercept) || (!is.null(formula_scale) && length(formula_scale) > 0L &&
+      isTRUE(attr(formula_scale, "log_intercept")))) && intercept %in% source_names){
+    source_transforms[[intercept]] <- "log"
+  }
+  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  if(!is.null(spec)) .bt_formula_unscale_design_spec_check(spec, parameter)
+  multipliers <- stats::setNames(lapply(source_names, function(source){
+    declaration <- spec$multipliers[[source]]
+    if(is.null(declaration)) list(type = "constant", value = 1) else declaration
+  }), source_names)
+  constants <- .bt_formula_state_constants(formula_scale)
+  if(isTRUE(spec$no_intercept) && !.bt_formula_basis_holds_shifts(basis, multipliers,
+       constants, source_transforms)){
+    intercept_map <- .bt_formula_unscale_intercept_map(source_names, formula_scale, parameter,
+      build = .bt_formula_unscale_structure)
+    if(!is.null(intercept_map)) basis <- intercept_map
+  }
+  # the entries and dependencies of .bt_formula_coefficient_analysis() and
+  # .bt_formula_coefficient_dependencies()
+  static <- state <- list()
+  for(target in rownames(basis)){
+    sources <- character()
+    records <- list()
+    dynamic <- FALSE
+    for(source in colnames(basis)[basis[target, ] != 0]){
+      kind <- .bt_formula_coefficient_term_kind(source, target, multipliers, constants, source_transforms)
+      if(kind$zero) next
+      sources <- c(sources, source)
+      dynamic <- dynamic || !kind$static
+      if(!source %in% names(constants)) records[[length(records) + 1L]] <-
+        data.frame(target = target, source = source, role = "coefficient", stringsAsFactors = FALSE)
+      if(!kind$cancel){
+        for(declaration in multipliers[c(source, target)]){
+          if(is.null(.bt_formula_multiplier_constant(declaration, constants))){
+            records[[length(records) + 1L]] <- data.frame(
+              target = target, source = declaration$name, role = "multiplier", stringsAsFactors = FALSE)
+          }
+        }
+      }
+    }
+    if(dynamic){
+      state <- c(state, records)
+    }else if(length(sources)){
+      static[[length(static) + 1L]] <- data.frame(target = target, source = sources, stringsAsFactors = FALSE)
+    }
+  }
+  empty <- data.frame(target = character(), source = character(), stringsAsFactors = FALSE)
+  state_dependencies <- if(length(state)) unique(do.call(rbind, state)) else
+    cbind(empty, role = character(), stringsAsFactors = FALSE)
+  rownames(state_dependencies) <- NULL
+  list(basis_matrix = basis, source_transforms = source_transforms,
+    dependencies = if(length(static)) do.call(rbind, static) else empty,
+    state_dependencies = state_dependencies)
+}
+
 # Whether every target of 'basis' holds its contributions on every draw: each
 # contribution that is neither zero nor canceled is divided by the target's
 # multiplier, which must then be a nonzero constant (not a constant zero, and
@@ -707,13 +790,15 @@ JAGS_formula_prior_density <- function(
 
 # The map of a formula without an intercept (spec$no_intercept) with its
 # intercept column (.bt_formula_unscale_design_transform()), as for a formula
-# with an intercept; NULL where the design admits no such map.
-.bt_formula_unscale_intercept_map <- function(source_names, formula_scale, prefix){
+# with an intercept; NULL where the design admits no such map. 'build' gives
+# the map or its structure (.bt_formula_unscale_structure()).
+.bt_formula_unscale_intercept_map <- function(source_names, formula_scale, prefix,
+                                              build = .build_unscale_matrix){
 
   spec <- attr(formula_scale, "unscale_design", exact = TRUE)
   spec$no_intercept <- NULL
   attr(formula_scale, "unscale_design") <- spec
-  tryCatch(.build_unscale_matrix(source_names, formula_scale, prefix),
+  tryCatch(build(source_names, formula_scale, prefix),
     BayesTools_formula_transform_unavailable = function(condition){
       if(!isTRUE(condition$reason %in% c("original_scale_not_representable",
                                          "original_scale_not_identified"))){
@@ -1519,8 +1604,17 @@ JAGS_formula_prior_density <- function(
   out
 }
 
+# 'original': whether the request is on the original predictor scale. A
+# fitted-scale request builds no original-scale map: it reads the same
+# dependencies from the structure of the map
+# (.bt_formula_coefficient_structure()), so the state, its owners and gates are
+# those of the original scale. Where a formula has no original-scale map, the
+# state requires only the selected coordinates and keeps the formula's other
+# fitted coordinates, and the primitives of its ordered terms unreplayed
+# (record$deferred_ordered), for a later original-scale request on its samples
+# (.bt_formula_state_replay_deferred()), which refuses unless its map exists.
 .bt_formula_state_new <- function(fit, values, owners, draw_index = seq_len(nrow(values)),
-                                   condition_event = NULL){
+                                   condition_event = NULL, original = TRUE){
 
   designs <- attr(fit, "formula_design", exact = TRUE)
   priors <- attr(fit, "prior_list", exact = TRUE)
@@ -1532,7 +1626,8 @@ JAGS_formula_prior_density <- function(
   scales <- lapply(selected, function(design){
     .bt_formula_scale_with_logical_contrasts(design$formula_scale, design)
   })
-  required <- retained_owners <- character()
+  required <- retained_owners <- kept <- character()
+  deferred <- list()
   for(prefix in names(selected)){
     scale <- scales[[prefix]]
     .bt_formula_scale_finalized_check(scale, prefix, require_owner = TRUE)
@@ -1542,20 +1637,34 @@ JAGS_formula_prior_density <- function(
       .prior_linear_prior_columns(owner, priors[[owner]])
     }), use.names = FALSE))
     selected_columns <- intersect(selected_columns, columns)
-    transform <- .bt_formula_coefficient_transform(columns, scale, prefix,
+    transform <- if(original){
+      .bt_formula_coefficient_transform(columns, scale, prefix,
+        log_intercept = selected[[prefix]]$log_intercept)
+    }else .bt_formula_coefficient_structure(columns, scale, prefix,
       log_intercept = selected[[prefix]]$log_intercept)
-    numeric_dependencies <- transform$dependencies$source[
-      transform$dependencies$target %in% selected_columns]
-    numeric_dependencies <- union(numeric_dependencies, transform$state_dependencies$source[
-      transform$state_dependencies$target %in% selected_columns])
-    required <- union(required, numeric_dependencies)
-    active <- columns[colSums(abs(transform$basis_matrix[intersect(selected_columns, columns), , drop = FALSE])) != 0]
-    active <- union(active, selected_columns)
+    if(!is.null(transform)){
+      numeric_dependencies <- transform$dependencies$source[
+        transform$dependencies$target %in% selected_columns]
+      numeric_dependencies <- union(numeric_dependencies, transform$state_dependencies$source[
+        transform$state_dependencies$target %in% selected_columns])
+      required <- union(required, numeric_dependencies)
+      active <- columns[colSums(abs(transform$basis_matrix[intersect(selected_columns, columns), , drop = FALSE])) != 0]
+      active <- union(active, selected_columns)
+      log_columns <- names(transform$source_transforms)[transform$source_transforms != "identity"]
+    }else{
+      active <- selected_columns
+      kept <- union(kept, c(columns, unlist(lapply(spec$multipliers, function(declaration){
+        if(identical(declaration$type, "state")) declaration$name
+      }), use.names = FALSE)))
+      # the coefficient transform's log source (.bt_formula_coefficient_transform_uncached())
+      log_columns <- paste0(prefix, "_intercept")[isTRUE(selected[[prefix]]$log_intercept) ||
+        isTRUE(attr(scale, "log_intercept"))]
+    }
     constants <- .bt_formula_state_constants(scale)
     values <- .bt_formula_materialize_state(values, constants)
     for(column in active){
       zero <- column %in% names(constants) && constants[[column]] == 0 &&
-        transform$source_transforms[[column]] == "identity"
+        !column %in% log_columns
       numerator <- .bt_formula_multiplier_constant(spec$multipliers[[column]], constants)
       if(zero || (!is.null(numerator) && numerator == 0)) next
       required <- union(required, column)
@@ -1566,8 +1675,17 @@ JAGS_formula_prior_density <- function(
       any(active %in% .prior_linear_prior_columns(owner, priors[[owner]])) || owner %in% required
     }, logical(1))])
     for(owner in names(priors)[vapply(names(priors), function(owner){
-      is.prior.ordered(priors[[owner]]) && any(required %in% .prior_linear_prior_columns(owner, priors[[owner]]))
+      is.prior.ordered(priors[[owner]]) && any(c(required, kept) %in% .prior_linear_prior_columns(owner, priors[[owner]]))
     }, logical(1))]){
+      # a term whose coordinates are only kept is replayed, and validated, by
+      # the later original-scale request that reads it, from its primitives
+      if(!any(required %in% .prior_linear_prior_columns(owner, priors[[owner]]))){
+        if(owner %in% names(selected[[prefix]]$prior_list)){
+          deferred[[prefix]] <- union(deferred[[prefix]], owner)
+          kept <- union(kept, .bt_ordered_replay_sources(owner, priors[[owner]]))
+        }
+        next
+      }
       ordered_spec <- .bt_ordered_spec(owner, priors[[owner]])
       replay <- .bt_deterministic_node_evaluate(.bt_dnode_ordered_coefficients(ordered_spec),
         .bt_deterministic_lookup(values, priors))
@@ -1608,9 +1726,10 @@ JAGS_formula_prior_density <- function(
     required = required, gate_plan = gate_plan, eligible_n = nrow(values), prior_probability = 1,
     prior_log_probability = 0,
     condition_event = condition_event)
+  if(length(deferred)) record$deferred_ordered <- deferred
   state <- list(schema_version = 2L, models = list(record),
     model = rep(1L, nrow(values)), draw_index = as.integer(draw_index),
-    values = values[, required, drop = FALSE], posterior_model_probabilities = 1,
+    values = values[, union(required, intersect(kept, colnames(values))), drop = FALSE], posterior_model_probabilities = 1,
     posterior_log_model_probabilities = 0)
   attr(state, "model_probability_declaration") <- list(
     prior = .model_probability_pair(1, 0, "prior", "ordinary")$declaration,
@@ -1618,6 +1737,48 @@ JAGS_formula_prior_density <- function(
   reason <- .bt_formula_state_validate(state)
   if(!is.null(reason)) stop(reason, call. = FALSE)
   state
+}
+
+# The fitted primitives that the replay of an ordered term reads
+# (.bt_dnode_ordered_coefficients()): its totals with their sources and its
+# allocations; none where its fitted metadata are invalid, which its replay
+# reports.
+.bt_ordered_replay_sources <- function(owner, prior){
+
+  if(!.bt_ordered_metadata_valid(prior, owner)) return(character())
+  spec <- .bt_ordered_spec(owner, prior)
+  unique(c(spec$total_names, spec$total_node$dependencies, unlist(lapply(spec$allocations, function(record){
+    c(record$gamma_coordinates, record$coordinates)
+  }), use.names = FALSE)))
+}
+
+# The ordered terms that a formula state record kept unreplayed
+# (record$deferred_ordered, see .bt_formula_state_new()), replayed and
+# validated in 'values' where the original-scale map of 'targets' reads them:
+# their conditions reach this request and no other.
+.bt_formula_state_replay_deferred <- function(values, record, formula_scale, targets){
+
+  priors <- record$declaration_priors
+  for(prefix in intersect(names(record$deferred_ordered), names(formula_scale))){
+    scale <- formula_scale[[prefix]]
+    # an empty entry keeps the formula on the fitted scale, and a request
+    # without a coefficient of the formula reads none of its terms: neither
+    # builds the formula's map
+    source_names <- names(attr(scale, "unscale_design", exact = TRUE)$multipliers)
+    if(length(scale) == 0L || !any(targets %in% source_names)) next
+    transform <- .bt_formula_coefficient_transform(source_names, scale, prefix)
+    sources <- union(transform$dependencies$source[transform$dependencies$target %in% targets],
+      transform$state_dependencies$source[transform$state_dependencies$target %in% targets])
+    for(owner in record$deferred_ordered[[prefix]]){
+      if(!any(sources %in% .prior_linear_prior_columns(owner, priors[[owner]]))) next
+      ordered_spec <- .bt_ordered_spec(owner, priors[[owner]])
+      replay <- .bt_deterministic_node_evaluate(.bt_dnode_ordered_coefficients(ordered_spec),
+        .bt_deterministic_lookup(values, priors))
+      if(is.null(replay)) .bt_ordered_stop(paste0("Ordered coefficient sources for '", owner, "' are unavailable."))
+      values[, ordered_spec$coefficient_names] <- replay
+    }
+  }
+  values
 }
 
 .bt_formula_state_attach <- function(samples, state){

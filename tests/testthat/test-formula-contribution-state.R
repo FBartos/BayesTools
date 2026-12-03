@@ -801,3 +801,214 @@ test_that("logged formula levels retain scalar Gaussian laws and conservative jo
     expect_error(.hypothesis_level_linear_weights(levels[[3L]]), "Joint prior information is unavailable", fixed = TRUE)
   }
 })
+
+# Fitted-scale requests on fits whose original-scale map is unavailable
+# (`~ g:x` with a scaled `x` has no original-scale coefficients; the block of
+# `diag(1 + g:h + g:x | id)` has no identified original-scale SDs): they build
+# no original-scale map, and give what the same model fitted to the
+# hand-standardized predictor without `formula_scale` gives. Original-scale
+# requests still refuse.
+.fitted_scale_data <- function(){
+
+  data.frame(x = seq(2, 9, length.out = 16L), g = factor(rep(c("a", "b", "c", "d"), 4L)),
+    h = factor(rep(c("u", "v"), each = 8L)), id = factor(rep(1:4, each = 4L)))
+}
+
+# A prior-draw fit of 'formula' with `x` standardized by 'formula_scale', and
+# its twin compiled on the hand-standardized predictor without it, sharing the
+# draws.
+.fitted_scale_twins <- function(formula, priors, prior_random = NULL, draws = NULL){
+
+  data <- .fitted_scale_data()
+  standardized <- data
+  standardized$x <- (data$x - mean(data$x)) / stats::sd(data$x)
+  compile <- function(data, formula_scale) suppressMessages(JAGS_formula(formula, "mu", data, priors,
+    formula_scale = formula_scale, prior_random = prior_random), classes = "BayesTools_formula_reference_zero")
+  scaled <- compile(data, list(x = TRUE))
+  unscaled <- compile(standardized, NULL)
+  if(is.null(draws)) draws <- .generate_prior_sample_matrix(scaled$prior_list, 40L, seed = 148)
+  fit_of <- function(compiled, formula_scale) .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)),
+    compiled$prior_list, list(mu = compiled$formula_design), formula_scale)
+  list(fit = fit_of(scaled, list(mu = scaled$formula_scale)), twin = fit_of(unscaled, NULL), draws = draws,
+    data = data)
+}
+
+.fitted_scale_values <- function(x){
+
+  attributes(x) <- attributes(x)[intersect(names(attributes(x)), c("names", "dim", "row.names"))]
+  x
+}
+
+.fitted_scale_mix <- function(fit, parameters){
+
+  models <- models_inference(list(
+    list(fit = fit, marglik = bridgesampling_object(0), prior_weights = 1),
+    list(fit = fit, marglik = bridgesampling_object(-1), prior_weights = 1)))
+  mix_posteriors(models, parameters, stats::setNames(rep(list(c(FALSE, FALSE)), length(parameters)), parameters),
+    seed = 148, n_samples = 60L)
+}
+
+test_that("fitted-scale requests need no original-scale map of the formula", {
+
+  setup <- .fitted_scale_twins(~ g:x, list(intercept = prior("normal", list(0, 1)),
+    "g:x" = prior_factor("normal", list(0, 1), contrast = "treatment")))
+  fit <- setup$fit
+  twin <- setup$twin
+  B <- setup$draws
+  parameters <- c("mu_intercept", "mu_g__xXx__x")
+  refusal <- expect_error(transform_scale_samples(fit), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "original_scale_not_representable")
+
+  # the draws are the fitted coefficients
+  mixed <- as_mixed_posteriors(fit, parameters)
+  expect_identical(as.numeric(mixed$mu_intercept), unname(B[, "mu_intercept"]))
+  expect_identical(unname(.fitted_scale_values(mixed$mu_g__xXx__x)),
+    unname(B[, grep("^mu_g__xXx__x", colnames(B)), drop = FALSE]))
+  twin_mixed <- as_mixed_posteriors(twin, parameters)
+  expect_identical(.fitted_scale_values(ensemble_estimates_table(mixed, parameters)),
+    .fitted_scale_values(ensemble_estimates_table(twin_mixed, parameters)))
+  levels <- marginal_posterior(mixed, "mu_g__xXx__x", ~ g:x, prior_samples = TRUE)
+  twin_levels <- marginal_posterior(twin_mixed, "mu_g__xXx__x", ~ g:x, prior_samples = TRUE)
+  expect_gt(length(levels), 0L)
+  for(level in names(levels)){
+    expect_identical(as.numeric(levels[[level]]), as.numeric(twin_levels[[level]]))
+    expect_identical(prior_density_ordinate(posterior_metadata(levels[[level]], "prior_density"), .5),
+      prior_density_ordinate(posterior_metadata(twin_levels[[level]], "prior_density"), .5))
+  }
+  # the hypothesis engine on the fit
+  for(hypothesis in c("intercept > 0", "intercept = 0")){
+    expect_identical(.fitted_scale_values(hypothesis_BF_model(fit, hypothesis, namespace = "mu", seed = 1)),
+      .fitted_scale_values(hypothesis_BF_model(twin, hypothesis, namespace = "mu", seed = 1)))
+    expect_identical(.fitted_scale_values(hypothesis_BF(fit, hypothesis, namespace = "mu", seed = 1)),
+      .fitted_scale_values(hypothesis_BF(twin, hypothesis, namespace = "mu", seed = 1)))
+  }
+  expect_identical(.fitted_scale_values(hypothesis_quantities(fit)),
+    .fitted_scale_values(hypothesis_quantities(twin)))
+  # model-averaged draws of several fits
+  mix <- .fitted_scale_mix(fit, parameters)
+  expect_identical(.fitted_scale_values(ensemble_estimates_table(mix, parameters)),
+    .fitted_scale_values(ensemble_estimates_table(.fitted_scale_mix(twin, parameters), parameters)))
+
+  # original-scale requests, also on the fitted-scale draws, refuse
+  for(request in list(
+    function() as_mixed_posteriors(fit, parameters, transform_scaled = TRUE),
+    function() hypothesis_BF_model(fit, "intercept > 0", namespace = "mu", transform_scaled = TRUE, seed = 1),
+    function() hypothesis_quantities(fit, transform_scaled = TRUE),
+    function() ensemble_estimates_table(mixed, parameters, transform_scaled = TRUE,
+      formula_scale = attr(fit, "formula_scale")),
+    function() ensemble_estimates_table(mix, parameters, transform_scaled = TRUE,
+      formula_scale = attr(fit, "formula_scale"))
+  )){
+    refusal <- expect_error(request(), class = "BayesTools_formula_transform_unavailable")
+    expect_identical(refusal$reason, "original_scale_not_representable")
+  }
+})
+
+test_that("fitted-scale requests need no original-scale map of a random-effect block", {
+
+  formula <- R_coded(~ x + diag(1 + g:h + g:x | id))
+  priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  block <- prior_random(id = random_block(sd = prior("normal", list(0, 1), list(0, Inf))))
+  sd_names <- unique(JAGS_formula(formula, "mu", .fitted_scale_data(), priors, formula_scale = list(x = TRUE),
+    prior_random = block)$formula_design$random_effects[[1L]]$sd_parameter_names)
+  set.seed(148)
+  draws <- cbind(mu_intercept = stats::rnorm(40L), mu_x = stats::rnorm(40L),
+    matrix(abs(stats::rnorm(40L * length(sd_names))), 40L, dimnames = list(NULL, sd_names)))
+  setup <- .fitted_scale_twins(formula, priors, prior_random = block, draws = draws)
+  fit <- setup$fit
+  twin <- setup$twin
+  refusal <- expect_error(transform_scale_samples(fit), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "original_scale_not_identified")
+
+  parameters <- names(attr(fit, "prior_list"))
+  mixed <- as_mixed_posteriors(fit, parameters)
+  # (the rows of the scaled fit name the grouping factor of the block)
+  expect_identical(unname(as.matrix(ensemble_estimates_table(mixed, parameters))),
+    unname(as.matrix(ensemble_estimates_table(as_mixed_posteriors(twin, parameters), parameters))))
+  expect_identical(.fitted_scale_values(hypothesis_BF_model(fit, "intercept > 0", namespace = "mu", seed = 1)),
+    .fitted_scale_values(hypothesis_BF_model(twin, "intercept > 0", namespace = "mu", seed = 1)))
+  expect_identical(.fitted_scale_values(hypothesis_quantities(fit)),
+    .fitted_scale_values(hypothesis_quantities(twin)))
+  refusal <- expect_error(hypothesis_quantities(fit, transform_scaled = TRUE),
+    class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "original_scale_not_identified")
+})
+
+test_that("the fitted-scale formula state is the original-scale state without the map", {
+
+  setup <- .fitted_scale_twins(~ x + g, list(intercept = prior("normal", list(0, 1)),
+    x = prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = prior("beta", list(1, 1))),
+    g = prior_factor("normal", list(0, 1), contrast = "treatment")))
+  fit <- setup$fit
+  B <- setup$draws
+  m <- mean(setup$data$x)
+  s <- stats::sd(setup$data$x)
+  parameters <- names(attr(fit, "prior_list"))
+  # a fitted-scale request builds no original-scale map
+  local({
+    testthat::local_mocked_bindings(
+      .bt_formula_coefficient_transform = function(...) stop("An original-scale map was built."),
+      .build_unscale_matrix = function(...) stop("An original-scale map was built."),
+      .package = "BayesTools")
+    expect_no_error(as_mixed_posteriors(fit, parameters))
+    expect_no_error(as_mixed_posteriors(fit, "mu_intercept"))
+    expect_no_error(.fitted_scale_mix(fit, c("mu_intercept", "mu_g")))
+  })
+  # the intercept alone requires the gated slope its original-scale value
+  # reads, with its gate, as on the original scale
+  fitted <- as_mixed_posteriors(fit, "mu_intercept")
+  state <- .bt_formula_state_get(fitted)
+  expect_identical(state, .bt_formula_state_get(as_mixed_posteriors(fit, "mu_intercept", transform_scaled = TRUE)))
+  expect_identical(state$models[[1L]]$required, c("mu_intercept", "mu_x", "mu_x_indicator"))
+  expect_identical(names(state$models[[1L]]$prior_list), c("mu_intercept", "mu_x"))
+  expect_identical(colnames(state$values), state$models[[1L]]$required)
+  original <- ensemble_estimates_table(fitted, "mu_intercept", transform_scaled = TRUE,
+    formula_scale = attr(fit, "formula_scale"))
+  expect_identical(.fitted_scale_values(original), .fitted_scale_values(ensemble_estimates_table(
+    as_mixed_posteriors(fit, "mu_intercept", transform_scaled = TRUE), "mu_intercept")))
+  expect_equal(original[1L, "Mean"], mean(B[, "mu_intercept"] - B[, "mu_x"] * m / s), tolerance = 1e-12)
+})
+
+test_that("a formula without an original-scale map defers the replay of an unrequested ordered term", {
+
+  data <- .fitted_scale_data()
+  data$f <- ordered(rep(c("lo", "mid", "hi"), length.out = nrow(data)), levels = c("lo", "mid", "hi"))
+  priors <- list(intercept = prior("normal", list(0, 1)), f = prior_ordered(prior("normal", list(0, 1))),
+    "g:x" = prior_factor("normal", list(0, 1), contrast = "treatment"))
+  compiled <- suppressMessages(JAGS_formula(~ f + g:x, "mu", data, priors, formula_scale = list(x = TRUE)),
+    classes = "BayesTools_formula_reference_zero")
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 20L, seed = 148)
+  allocation <- .bt_ordered_spec("mu_f", compiled$prior_list$mu_f)$allocations[[1L]]$coordinates
+  draws[1L, allocation] <- c(2, -1)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+    list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+  expect_error(transform_scale_samples(fit), class = "BayesTools_formula_transform_unavailable")
+
+  # the intercept does not involve the term: the term's primitives are kept unreplayed
+  mixed <- as_mixed_posteriors(fit, "mu_intercept")
+  expect_identical(as.numeric(mixed$mu_intercept), unname(draws[, "mu_intercept"]))
+  state <- .bt_formula_state_get(mixed)
+  record <- state$models[[1L]]
+  expect_identical(record$required, "mu_intercept")
+  expect_identical(record$deferred_ordered, list(mu = "mu_f"))
+  expect_identical(as.vector(state$values[, allocation]), as.vector(draws[, allocation]))
+  # a later original-scale request replays and validates the term where its map reads it
+  scale <- record$formula_scale
+  scale$mu$mu_x$mean <- 0
+  expect_identical(.bt_formula_state_replay_deferred(state$values, record, scale, "mu_intercept"), state$values)
+  expect_error(.bt_formula_state_replay_deferred(state$values, record, scale, "mu_f[1]"),
+    class = "BayesTools_ordered_invalid_state")
+  # an empty scale entry keeps the formula on the fitted scale, and a request
+  # without a coefficient of the formula reads none of its terms: neither
+  # builds the formula's map (unavailable here), so a table of another formula
+  # is not stopped by it
+  unscaled <- attr(fit, "formula_scale")
+  unscaled$mu <- list()
+  expect_identical(.bt_formula_state_replay_deferred(state$values, record, unscaled, "mu_intercept"), state$values)
+  expect_identical(.bt_formula_state_replay_deferred(state$values, record, attr(fit, "formula_scale"), "nu_intercept"),
+    state$values)
+  # on the fitted scale, the map itself is unavailable
+  refusal <- expect_error(ensemble_estimates_table(mixed, "mu_intercept", transform_scaled = TRUE,
+    formula_scale = attr(fit, "formula_scale")), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "original_scale_not_representable")
+})
