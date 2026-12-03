@@ -1584,14 +1584,22 @@ JAGS_formula_prior_density <- function(
     for(owner in names(priors)[vapply(names(priors), function(owner){
       is.prior.ordered(priors[[owner]]) && any(c(required, kept) %in% .prior_linear_prior_columns(owner, priors[[owner]]))
     }, logical(1))]){
+      owner_columns <- .prior_linear_prior_columns(owner, priors[[owner]])
+      # coordinates that are only kept are replayed where the fitted metadata
+      # allows, and otherwise not kept (a later original-scale request refuses)
+      needed <- any(required %in% owner_columns)
+      if(!needed && !.bt_ordered_metadata_valid(priors[[owner]], owner)){
+        kept <- setdiff(kept, owner_columns)
+        next
+      }
       ordered_spec <- .bt_ordered_spec(owner, priors[[owner]])
       replay <- .bt_deterministic_node_evaluate(.bt_dnode_ordered_coefficients(ordered_spec),
         .bt_deterministic_lookup(values, priors))
-      if(is.null(replay)){
-        # a kept coordinate stays unavailable to a later original-scale request
-        if(!any(required %in% .prior_linear_prior_columns(owner, priors[[owner]]))) next
-        .bt_ordered_stop(paste0("Ordered coefficient sources for '", owner, "' are unavailable."))
+      if(is.null(replay) && !needed){
+        kept <- setdiff(kept, owner_columns)
+        next
       }
+      if(is.null(replay)) .bt_ordered_stop(paste0("Ordered coefficient sources for '", owner, "' are unavailable."))
       values[, ordered_spec$coefficient_names] <- replay
     }
     values <- .bt_formula_materialize_state(values, constants, validate = required)
