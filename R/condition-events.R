@@ -95,7 +95,10 @@
   stop("'conditional_rule' must be either 'AND' or 'OR'.", call. = FALSE)
 }
 
-.condition_event_set_attributes <- function(x, condition_event, effective = FALSE){
+# 'probability' is the share of the posterior draws of the fit that lie in the
+# event (NULL when the draws are not conditioned or the share is not known).
+.condition_event_set_attributes <- function(x, condition_event, effective = FALSE,
+                                            probability = NULL){
 
   condition <- list(
     conditional              = condition_event[["conditional"]],
@@ -103,7 +106,8 @@
     condition_key            = condition_event[["condition_key"]],
     condition_event          = condition_event,
     resolved_condition_event = condition_event,
-    averaged                 = .condition_is_averaged(condition_event[["conditional"]])
+    averaged                 = .condition_is_averaged(condition_event[["conditional"]]),
+    probability              = probability
   )
   if(effective){
     condition[["effective_conditional"]]      <- condition_event[["conditional"]]

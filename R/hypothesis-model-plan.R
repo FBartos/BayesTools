@@ -507,6 +507,16 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   )
   .hypothesis_model_check_supported_component(selected[["component"]], provider)
   parameter <- selected[["parameter"]]
+  entry     <- selected[["entry"]]
+  random    <- identical(selected[["component"]], provider[["components"]][["random"]]) ||
+    isTRUE(.hypothesis_model_formula_marginal(entry[["source"]]))
+  # A coefficient without a null component is always present: conditioning
+  # on its inclusion is the unconditional posterior (random-effect quantities
+  # decide the same from their inclusion gates, .hypothesis_model_plan_random()).
+  if (conditional && !random && is.function(provider[["full_ensemble"]]) &&
+      !isTRUE(provider[["full_ensemble"]](parameter))) {
+    conditional <- FALSE
+  }
 
   plan <- .hypothesis_model_plan_new(
     statement    = statement,
@@ -527,9 +537,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
     conditional  = conditional,
     n_samples    = n_samples
   )
-  entry <- selected[["entry"]]
-  plan  <- if (identical(selected[["component"]], provider[["components"]][["random"]]) ||
-               isTRUE(.hypothesis_model_formula_marginal(entry[["source"]]))) {
+  plan  <- if (random) {
     .hypothesis_model_catalog_labels(
       selected, plan[["label"]], .hypothesis_model_plan_random(plan, provider, cache)
     )
