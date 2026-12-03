@@ -487,7 +487,7 @@ test_that("explicit-level regions over one linear combination use the exact prio
   }
 
   # independent N(0, 1) levels: P(A > 0) = 1/2 and A - B ~ N(0, 2) exactly,
-  # whatever the seed of the (unused) sampled joint-context prior draws
+  # whatever the seed (the exact route draws nothing from the joint context)
   for(seed in 1:2){
     expect_equal(prior_odds(independent, "mu_fac[A] > 0", seed), 1, tolerance = 1e-12)
     expect_equal(prior_odds(independent, "mu_fac[A] > mu_fac[B] + 0.5", seed), difference, tolerance = 1e-12)
@@ -512,6 +512,37 @@ test_that("explicit-level regions over one linear combination use the exact prio
                stats::pnorm(0.5, sd = sqrt(2), lower.tail = FALSE), tolerance = 1e-12)
   expect_identical(attr(region_mass("mu_fac[A] > 0 & mu_fac[B] > 0"), "route"), "sampled")
   expect_identical(attr(region_mass("abs(mu_fac[A]) > 1"), "route"), "sampled")
+})
+
+test_that("explicit-level regions draw from the joint prior only on the sampled route", {
+
+  independent <- .hypothesis_factor_marginal_for_test(independent = TRUE)
+  quantity_for <- function(hypothesis){
+    statement <- hypothesis_parse(hypothesis)$statements[[1L]]
+    list(statement = statement,
+         quantity  = .as_hypothesis_quantities(independent, NULL, list(statement), "mu_fac")[[1L]])
+  }
+
+  # the exact route: the deferred draws stay undrawn, also through the Monte
+  # Carlo error of the prior mass
+  exact <- quantity_for("mu_fac[A] > mu_fac[B] + 0.5")
+  source <- exact$quantity$prior_draws_source
+  expect_true(is.environment(source))
+  mass <- .hypothesis_region_mass(exact$quantity, exact$statement$left, prior = TRUE)
+  expect_identical(attr(mass, "route"), "deterministic")
+  expect_identical(.hypothesis_region_log_mass_mc_var(exact$quantity, exact$statement$left,
+                                                      prior = TRUE, mass = mass), 0)
+  expect_null(source$draws)
+
+  # the sampled route draws once; the quantity's other uses read the same draws
+  sampled <- quantity_for("mu_fac[A] > 0 & mu_fac[B] > 0")
+  set.seed(1)
+  mass <- .hypothesis_region_mass(sampled$quantity, sampled$statement$left, prior = TRUE)
+  expect_identical(attr(mass, "route"), "sampled")
+  drawn <- sampled$quantity$prior_draws_source$draws
+  expect_identical(dim(drawn), c(10000L, 2L))
+  expect_identical(.hypothesis_quantity_prior_draws(sampled$quantity), drawn)
+  expect_equal(as.numeric(mass), mean(drawn[["mu_fac[A]"]] > 0 & drawn[["mu_fac[B]"]] > 0))
 })
 
 test_that("explicit-level regions the exact route cannot represent keep the sampled prior mass", {

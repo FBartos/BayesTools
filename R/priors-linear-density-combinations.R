@@ -373,7 +373,8 @@
   c(sum(ranges[, 1]), sum(ranges[, 2]))
 }
 
-.prior_linear_scalar_distribution <- function(prior, weight, dx, tail_prob, source_transform = NULL, n_grid = NULL){
+.prior_linear_scalar_distribution <- function(prior, weight, dx, tail_prob, source_transform = NULL, n_grid = NULL,
+                                              parameter = NULL){
 
   source_transform <- .prior_linear_source_transform(source_transform)
 
@@ -413,12 +414,13 @@
 
   x_range <- .prior_linear_scalar_range(prior, weight, tail_prob, source_transform)
   if(any(!is.finite(x_range))){
-    stop(
-      "Continuous prior density is unavailable because its numerical range is ",
-      "not finite. Rescale the modeled quantity and its prior parameters ",
-      "before evaluating this density.",
-      call. = FALSE
-    )
+    # a representability limit of the declared prior: refused, never truncated
+    .prior_numerical_signal("density", prior[["distribution"]], "finite", which(!is.finite(x_range)),
+      paste0("The continuous prior density of ", print(prior, digits_estimates = 4, silent = TRUE),
+             if(!is.null(parameter)) paste0(" for '", parameter, "'"),
+             " is unavailable because its numerical range is not finite. Rescale the modeled ",
+             "quantity and its prior parameters before evaluating this density"),
+      error = TRUE)
   }
   if(x_range[1] == x_range[2]){
     stop(
@@ -580,7 +582,8 @@
       stop("Source transformations are only supported for scalar prior terms.", call. = FALSE)
     }
     scalar_prior <- .prior_linear_vector_scalar_prior(prior, weights)
-    return(.prior_linear_scalar_distribution(scalar_prior, 1, dx, tail_prob, n_grid = n_grid))
+    return(.prior_linear_scalar_distribution(scalar_prior, 1, dx, tail_prob, n_grid = n_grid,
+                                             parameter = group$parameter))
   }
 
   dist <- .prior_linear_density_point(0)
@@ -591,7 +594,8 @@
       dx                = dx,
       tail_prob         = tail_prob,
       source_transform  = source_transforms[i],
-      n_grid            = n_grid
+      n_grid            = n_grid,
+      parameter         = group$parameter
     )
     dist <- .prior_linear_density_convolve(dist, source_dist, dx)
   }

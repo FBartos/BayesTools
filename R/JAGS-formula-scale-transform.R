@@ -365,6 +365,9 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 # @param n_samples Number of samples to generate
 # @param seed Optional random seed
 # @param formula_scale Optional nested scaling information
+# @param omitted_columns the columns that the draw of the whole prior list
+#   generates for the priors this draw leaves out on purpose
+#   (.bt_prior_list_sample_names(); see .apply_unscale_transform())
 # @return Matrix with transformed prior samples
 .bt_expression_point_prior_names <- function(prior_list){
 
@@ -375,7 +378,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
 .generate_transformed_prior_samples <- function(
     prior_list, column_names, n_samples, seed = NULL, formula_scale = NULL,
-    formula_design = NULL, retain_state = FALSE){
+    formula_design = NULL, retain_state = FALSE, omitted_columns = character()){
 
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     .check_formula_scale_info(formula_scale)
@@ -384,16 +387,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   formula_scale <- .bt_formula_scale_list_with_logical_contrasts(formula_scale, formula_design)
 
   expression_points <- .bt_expression_point_prior_names(prior_list)
-  needed <- column_names
-  for(prefix in names(formula_scale)){
-    scale <- formula_scale[[prefix]]
-    spec <- attr(scale, "unscale_design", exact = TRUE)
-    if(is.null(spec)) next
-    transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
-    requested <- intersect(column_names, transform$target_names)
-    needed <- union(needed, transform$dependencies$source[transform$dependencies$target %in% requested])
-    needed <- union(needed, transform$state_dependencies$source[transform$state_dependencies$target %in% requested])
-  }
+  needed <- .bt_formula_transform_reads(column_names, formula_scale)
   unsupported <- expression_points[vapply(expression_points, function(owner){
     any(.prior_linear_prior_columns(owner, prior_list[[owner]]) %in% needed)
   }, logical(1))]
@@ -439,11 +433,131 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     prior_samples <- .apply_unscale_transform(prior_samples, formula_scale, targets = column_names,
-      formula_design = formula_design)
+      formula_design = formula_design, omitted_columns = omitted_columns)
   }
 
   if(retain_state) return(prior_samples)
   return(prior_samples[, intersect(column_names, colnames(prior_samples)), drop = FALSE])
+}
+
+# The columns that the joint prior draws of 'prior_list'
+# (.generate_transformed_prior_samples()) generate for its entries, named as
+# the generator names them but without drawing (.bt_prior_sample_names()); an
+# expression-valued point is left out of the draws and has none. NULL when
+# the draws of an entry decide its columns.
+.bt_prior_list_sample_names <- function(prior_list){
+
+  prior_list <- prior_list[!names(prior_list) %in% .bt_expression_point_prior_names(prior_list)]
+  columns <- lapply(names(prior_list), function(name) .bt_prior_sample_names(prior_list[[name]], name))
+  if(any(vapply(columns, is.null, logical(1)))){
+    return(NULL)
+  }
+  as.character(unlist(columns, use.names = FALSE))
+}
+
+# The columns of the prior draws of the entry 'param_name' with the prior
+# 'prior' (.generate_prior_sample_matrix()) that its kind fixes before any
+# draw, which the generator names its draws with: one column for a
+# prior_none(), point or simple prior, the value with the indicator, inclusion
+# probability and slab columns of a spike-and-slab prior, and the
+# coefficients of a factor prior with the auxiliary columns of a factor
+# spike-and-slab or mixture prior. NULL for a prior whose draws or shared
+# registries decide its columns: R-squared budget entries, regularized and
+# ordered priors, and the vector, mixture and other priors (e.g., weight
+# functions) whose columns follow the shape of their rng() draws. The order of
+# the checks is that of the generator.
+.bt_prior_sample_names <- function(prior, param_name){
+
+  if(.bt_has_regularized_term(prior) || is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)){
+    return(NULL)
+  }
+  if(is.prior.none(prior)){
+    return(param_name)
+  }
+  if(.bt_prior_sample_is_factor(prior)){
+    K <- .get_prior_factor_levels(prior)
+    auxiliary <- .bt_factor_prior_auxiliary_names(prior, param_name)
+    if(is.null(K) || is.na(K) || is.null(auxiliary)){
+      return(NULL)
+    }
+    return(c(.JAGS_prior_factor_names(param_name, prior), auxiliary))
+  }
+  if(is.prior.spike_and_slab(prior)){
+    return(paste0(param_name, c("", "_indicator", "_inclusion", "_variable")))
+  }
+  if(is.prior.point(prior) || is.prior.simple(prior)){
+    return(param_name)
+  }
+  NULL
+}
+
+# The priors that .generate_prior_sample_matrix() draws as factor priors
+# (.generate_factor_prior_sample_matrix()).
+.bt_prior_sample_is_factor <- function(prior){
+
+  is.prior.factor(prior) || inherits(prior, "prior.factor_mixture") ||
+    inherits(prior, "prior.factor_spike_and_slab")
+}
+
+# The columns of the fitted auxiliary nodes in the draws of the factor prior
+# of 'parameter' (.generate_factor_prior_sample_matrix(), 'auxiliary'): the
+# indicator, inclusion probability and slab coefficients of a spike-and-slab
+# prior, the indicator of a mixture prior, and none for the other factor
+# priors; NULL for an ordered prior, whose total and allocation columns
+# depend on the allocation draws it shares with other entries.
+.bt_factor_prior_auxiliary_names <- function(prior, parameter){
+
+  if(is.prior.spike_and_slab(prior)){
+    return(c(paste0(parameter, c("_indicator", "_inclusion")),
+             .JAGS_prior_factor_names(paste0(parameter, "_variable"), .get_spike_and_slab_variable(prior))))
+  }
+  if(is.prior.mixture(prior)){
+    return(paste0(parameter, "_indicator"))
+  }
+  if(is.prior.ordered(prior)){
+    return(NULL)
+  }
+  character()
+}
+
+# The columns that the draws of 'column_names' read through the formula
+# coefficient transforms of the (logical-contrast completed) 'formula_scale':
+# the requested columns, and the fitted coordinates and multiplier states
+# that the transforms combine for them.
+.bt_formula_transform_reads <- function(column_names, formula_scale){
+
+  needed <- column_names
+  for(prefix in names(formula_scale)){
+    scale <- formula_scale[[prefix]]
+    spec <- attr(scale, "unscale_design", exact = TRUE)
+    if(is.null(spec)) next
+    transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
+    requested <- intersect(column_names, transform$target_names)
+    needed <- union(needed, transform$dependencies$source[transform$dependencies$target %in% requested])
+    needed <- union(needed, transform$state_dependencies$source[transform$state_dependencies$target %in% requested])
+  }
+  needed
+}
+
+# The columns that the transformed prior draws of the coefficient columns
+# 'columns' read (.bt_formula_transform_reads()), or NULL when a formula scale
+# without a coefficient-transform design matches them (its dependencies are
+# not declared).
+.bt_formula_transform_needed_columns <- function(columns, formula_scale, formula_design = NULL){
+
+  if(is.null(formula_scale) || length(formula_scale) == 0L){
+    return(columns)
+  }
+  .check_formula_scale_info(formula_scale)
+  formula_scale <- .bt_formula_scale_list_with_logical_contrasts(formula_scale, formula_design)
+  for(prefix in names(formula_scale)){
+    if(is.null(attr(formula_scale[[prefix]], "unscale_design", exact = TRUE)) &&
+       any(.formula_scale_matches_prefix(columns, prefix))){
+      return(NULL)
+    }
+  }
+
+  .bt_formula_transform_reads(columns, formula_scale)
 }
 
 .bt_formula_sample_contributions <- function(context, samples){
@@ -654,12 +768,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     inclusion_probability <- rng(prior_inclusion, n_samples)
     inclusion <- stats::rbinom(n_samples, size = 1, prob = inclusion_probability)
     samples <- variable * inclusion
-    colnames(variable) <- .JAGS_prior_factor_names(paste0(parameter, "_variable"), prior_variable)
-    auxiliary_samples <- cbind(
-      matrix(inclusion, ncol = 1L, dimnames = list(NULL, paste0(parameter, "_indicator"))),
-      matrix(inclusion_probability, ncol = 1L, dimnames = list(NULL, paste0(parameter, "_inclusion"))),
-      variable
-    )
+    auxiliary_samples <- cbind(inclusion, inclusion_probability, variable)
+    colnames(auxiliary_samples) <- .bt_factor_prior_auxiliary_names(prior, parameter)
   }else if(is.prior.mixture(prior)){
     prior_weights <- attr(prior, "prior_weights")
     .check_mixture_prior_weights(prior_weights)
@@ -675,7 +785,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
       )
     }
     auxiliary_samples <- matrix(
-      components, ncol = 1L, dimnames = list(NULL, paste0(parameter, "_indicator"))
+      components, ncol = 1L, dimnames = list(NULL, .bt_factor_prior_auxiliary_names(prior, parameter))
     )
   }else if(is.prior.point(prior)){
     location <- prior$parameters[["location"]]
@@ -773,12 +883,12 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     }else if(is.prior.none(prior)){
       # No effect prior - use zeros
       samples_list[[param_name]] <- matrix(0, nrow = n_samples, ncol = 1)
-      colnames(samples_list[[param_name]]) <- param_name
+      colnames(samples_list[[param_name]]) <- .bt_prior_sample_names(prior, param_name)
 
     }else if(is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)){
       samples_list[[param_name]] <- .bt_R2_prior_sample_columns(prior, param_name, prior_list, n_samples, R2_registry)
 
-    }else if(is.prior.factor(prior) || inherits(prior, "prior.factor_mixture") || inherits(prior, "prior.factor_spike_and_slab")){
+    }else if(.bt_prior_sample_is_factor(prior)){
       samples_list[[param_name]] <- .generate_factor_prior_sample_matrix(
         prior, param_name, n_samples, auxiliary = TRUE,
         allocation_registry = if(param_name %in% names(ordered_priors)) allocation_registry else NULL
@@ -793,9 +903,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
         parts$inclusion_probability,
         as.numeric(parts$variable)
       )
-      colnames(samples_list[[param_name]]) <- paste0(
-        param_name, c("", "_indicator", "_inclusion", "_variable")
-      )
+      colnames(samples_list[[param_name]]) <- .bt_prior_sample_names(prior, param_name)
 
     }else if(is.prior.point(prior)){
       # Point prior - constant values
@@ -804,7 +912,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
         nrow = n_samples,
         ncol = 1
       )
-      colnames(samples_list[[param_name]]) <- param_name
+      colnames(samples_list[[param_name]]) <- .bt_prior_sample_names(prior, param_name)
 
     }else if(is.prior.simple(prior)){
       # Simple priors - single column
@@ -813,7 +921,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
         nrow = n_samples,
         ncol = 1
       )
-      colnames(samples_list[[param_name]]) <- param_name
+      colnames(samples_list[[param_name]]) <- .bt_prior_sample_names(prior, param_name)
 
     }else if(is.prior.vector(prior)){
       # Vector priors return matrix from rng

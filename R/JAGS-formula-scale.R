@@ -217,6 +217,26 @@
   invisible(NULL)
 }
 
+# The unused-entry warnings of one formula-scale prefix, given the columns of
+# the samples that match it: the point terms of the prefix count as present
+# (the transform materializes them) and random-effect columns are not terms.
+.warn_unused_formula_scale_prefix <- function(columns, formula_scale, prefix){
+
+  if(length(formula_scale) == 0){
+    return(invisible(NULL))
+  }
+  point_terms <- as.character(names(attr(formula_scale, "point_terms", exact = TRUE)))
+  columns <- union(columns, point_terms[.formula_scale_matches_prefix(point_terms, prefix)])
+  random <- .formula_scale_matches_prefix(columns, prefix, "__xREx__") |
+    .formula_scale_matches_prefix(columns, prefix, "__xRE_ALLOCx") |
+    .formula_scale_matches_prefix(columns, prefix, "__xRE_SUMMARY__")
+  if(any(!random)){
+    .warn_unused_formula_scale_terms(columns[!random], formula_scale, prefix)
+  }
+
+  invisible(NULL)
+}
+
 .formula_scale_random_scaled_vars <- function(formula_scale, scaled_vars){
 
   random_terms <- character()
@@ -1629,9 +1649,15 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 #   the random-effect SDs of a parameter are unscaled with the design of its
 #   blocks (see .apply_random_sd_unscale()).
 # @param shared_leaf see .apply_random_sd_unscale()
+# @param omitted_columns the columns that the draw of the whole prior list
+#   generates for the priors that a draw restricted on purpose leaves out of
+#   'posterior' (.bt_prior_list_sample_names()): the warnings about scale
+#   entries that match no column count them as columns, so that such a draw
+#   raises the warnings of the whole list's draw only
 # @return Transformed posterior matrix
 .apply_unscale_transform <- function(posterior, formula_scale, targets = NULL,
-                                     formula_design = NULL, shared_leaf = "stop") {
+                                     formula_design = NULL, shared_leaf = "stop",
+                                     omitted_columns = character()) {
 
   if (is.null(formula_scale) || length(formula_scale) == 0) {
     return(posterior)
@@ -1651,10 +1677,16 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     affected_cols <- colnames(posterior)[
       .formula_scale_matches_prefix(colnames(posterior), param_name)
     ]
-    if(length(affected_cols) == 0)
+    omitted_cols <- omitted_columns[
+      .formula_scale_matches_prefix(omitted_columns, param_name)
+    ]
+    if(length(affected_cols) == 0 && length(omitted_cols) == 0)
       next
 
     matched_prefix <- TRUE
+    .warn_unused_formula_scale_prefix(c(affected_cols, omitted_cols), param_scale, param_name)
+    if(length(affected_cols) == 0)
+      next
     posterior <- .apply_unscale_transform_single(posterior, param_scale, prefix = param_name,
       fitted_state = fitted_state, targets = targets,
       formula_design = formula_design[[param_name]], shared_leaf = shared_leaf)
@@ -1711,10 +1743,6 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 
   if (length(affected_cols) == 0) {
     return(posterior)
-  }
-
-  if(length(fixed_cols) > 0){
-    .warn_unused_formula_scale_terms(fixed_cols, formula_scale, prefix)
   }
 
   if(length(fixed_cols) > 0){

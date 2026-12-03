@@ -99,14 +99,14 @@
     deterministic <- .hypothesis_level_region_mass(quantity, side)
     if(!is.null(deterministic)) return(deterministic)
   }
-  if(prior && is.null(quantity$prior_draws)){
+  if(prior && !.hypothesis_quantity_has_prior_draws(quantity)){
     if(is.null(quantity$prior_density)){
       .hypothesis_stop_no_prior_density(quantity$posterior_marginal, "Prior information is required for region hypotheses.")
     }
     mass <- .hypothesis_prior_density_prob(quantity$prior_density, side, quantity$parameter,
       with_diagnostics = TRUE)
   }else{
-    draws <- if(prior) quantity$prior_draws else quantity$posterior_draws
+    draws <- if(prior) .hypothesis_quantity_prior_draws(quantity) else quantity$posterior_draws
     mass <- .hypothesis_draw_region_mass(side, draws)
     attr(mass, "route") <- "sampled"
   }
@@ -658,12 +658,12 @@
 
 .hypothesis_prior_draws <- function(quantity) {
 
-  if(is.null(quantity[["prior_draws"]])){
+  if(!.hypothesis_quantity_has_prior_draws(quantity)){
     stop("Prior draws are required for this hypothesis expression.",
          call. = FALSE)
   }
 
-  return(quantity[["prior_draws"]])
+  return(.hypothesis_quantity_prior_draws(quantity))
 }
 
 

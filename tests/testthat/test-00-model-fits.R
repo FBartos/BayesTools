@@ -3224,6 +3224,35 @@ test_that("Compiled coefficient multiplier states have isolated current-format f
     note = "Intercept-only point model for declared missing-coefficient mixture controls.")$registry_entry
 })
 
+test_that("Coefficients in residual-SD units under an overflowing residual-SD prior have a cached fit", {
+
+  skip_if_not_installed("rjags")
+  # y ~ x + f with the coefficients of x and f in residual-SD units and the
+  # untruncated InvGamma(0.01, 0.01 sd(y)) residual-SD prior, whose draws
+  # overflow; the declared start keeps the chains in the posterior
+  set.seed(31)
+  data <- data.frame(x = stats::rnorm(60, 3, 2), f = factor(rep(c("a", "b", "c"), 20)))
+  data$y <- 1 + 0.5 * data$x + (data$f == "c") + stats::rnorm(60)
+  sigma <- prior("invgamma", list(shape = 0.01, scale = 0.01 * stats::sd(data$y)))
+  attr(sigma, "init_range") <- c(0.9, 1.1) * stats::sd(data$y)
+  priors <- list(
+    intercept = prior("normal", list(0, 10)),
+    x         = prior("normal", list(0, 1)),
+    f         = prior_factor("normal", list(0, 1), contrast = "treatment")
+  )
+  attr(priors$x, "multiply_by") <- "sigma"
+  attr(priors$f, "multiply_by") <- "sigma"
+  fit <- JAGS_fit(
+    model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+    data = list(N = nrow(data), y = data$y), prior_list = list(sigma = sigma),
+    formula_list = list(mu = ~ x + f), formula_data_list = list(mu = data[, c("x", "f")]),
+    formula_prior_list = list(mu = priors), formula_scale_list = list(mu = TRUE),
+    chains = 2, adapt = 100, burnin = 250, sample = 1000, seed = 32, silent = TRUE)
+  model_registry[["fit_hypothesis_sigma_units"]] <<- save_fit(fit, "fit_hypothesis_sigma_units",
+    simple_priors = TRUE, factor_priors = TRUE, formulas = TRUE, assertion_only = TRUE,
+    note = "Coefficients in residual-SD units under an untruncated InvGamma(0.01, 0.01 sd(y)) residual-SD prior for fit-level hypothesis_BF().")$registry_entry
+})
+
 test_that("Formula draws scaled random fixture is cached", {
 
   skip_if_not_installed("rjags")

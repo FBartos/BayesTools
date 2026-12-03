@@ -32,6 +32,7 @@
 - `random_block(contrasts = )` may name only some of the block's factors; the others are coded as without the argument
 - A numeric `multiply_by` of a fixed-effect term is written to the model with a decimal point whatever `options(OutDec)`
 - Original-scale coefficients of formulas without an intercept whose factor is coded by level indicators (`~ 0 + g + x`, `~ 0 + g * x`) put the centering shift into the level coefficients instead of an intercept (refit saved models)
+- `hypothesis_BF()` region tests of factor levels whose coefficients have `multiply_by` no longer need draws of the multiplier's prior (e.g., a residual SD whose prior cannot be sampled); a prior density whose numerical range is not finite refuses with a classed condition naming the prior
 
 # version 0.5.0
 ### Breaking changes
