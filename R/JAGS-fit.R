@@ -811,7 +811,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL)
     }
 
-    .bt_check_formula_node_clashes(formula_output, prior_list)
+    .bt_check_formula_node_clashes(formula_output, prior_list, add_parameters)
     .bt_R2_dilution_check_fit_names(formula_output, data, model_syntax, prior_list)
     formula_prior_output <- do.call(c, unname(lapply(
       formula_output,
@@ -1416,9 +1416,15 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # formulas and the model's own 'prior_list'. Different formula parameters and
 # terms can generate the same node name (formula 'a' with term 'b_x' and
 # formula 'a_b' with term 'x' both define 'a_b_x'); the clash is reported by
-# the formula parameters and terms that generate it.
-.bt_check_formula_node_clashes <- function(formula_output, prior_list = NULL){
+# the formula parameters and terms that generate it. The names that the
+# random-effect split of an R-squared budget generates (its nodes, and its
+# marginal R-squared, a parameter of the fit; .bt_R2_random_generated_names())
+# also must not be the root of an indexed 'prior_list' entry, and the marginal
+# R-squared not that of an 'add_parameters' entry; their clashes stop with
+# BayesTools_R2_invalid.
+.bt_check_formula_node_clashes <- function(formula_output, prior_list = NULL, add_parameters = NULL){
 
+  generated_names <- lapply(formula_output, .bt_R2_random_generated_names)
   owners <- do.call(rbind, c(
     lapply(names(formula_output), function(parameter){
       nodes <- names(formula_output[[parameter]][["prior_list"]])
@@ -1431,23 +1437,58 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       # the generated constants of diluted R-squared budgets are data nodes
       # of the formula
       constants <- .bt_R2_dilution_constant_names(formula_output[[parameter]][["prior_list"]])
-      data.frame(
+      out <- data.frame(
         node  = c(nodes, constants),
         owner = c(paste0("formula parameter '", parameter, "' (term '", terms, "')"),
                   if(length(constants) > 0L) paste0("formula parameter '", parameter,
                     "' (the constants of the diluted R-squared budget '", names(constants), "')")),
+        R2    = rep(FALSE, length(nodes) + length(constants)),
         stringsAsFactors = FALSE
       )
+      generated <- generated_names[[parameter]]
+      if(is.null(generated)){
+        return(out)
+      }
+      listed <- match(out$node, generated$node[generated$listed])
+      out$owner[!is.na(listed)] <- generated$owner[generated$listed][listed[!is.na(listed)]]
+      out$R2[!is.na(listed)] <- TRUE
+      rbind(out, data.frame(node = generated$node[!generated$listed], owner = generated$owner[!generated$listed],
+                            R2 = TRUE, stringsAsFactors = FALSE))
     }),
     list(data.frame(
       node  = as.character(names(prior_list)),
       owner = rep("'prior_list'", length(prior_list)),
+      R2    = rep(FALSE, length(prior_list)),
       stringsAsFactors = FALSE
     ))
   ))
+  R2_nodes <- owners$node[owners$R2]
+  if(length(R2_nodes) > 0L){
+    entries <- as.character(names(prior_list))
+    roots <- trimws(.bt_jags_parameter_base(entries))
+    indexed <- roots != entries & roots %in% R2_nodes
+    catalog <- unlist(lapply(generated_names, function(generated) generated$node[generated$catalog]), use.names = FALSE)
+    monitored <- unique(trimws(.bt_jags_parameter_base(as.character(add_parameters))))
+    monitored <- monitored[monitored %in% catalog]
+    owners <- rbind(owners, data.frame(
+      node  = c(roots[indexed], monitored),
+      owner = c(sprintf("the 'prior_list' entry '%s'", entries[indexed]),
+                rep("'add_parameters'", length(monitored))),
+      R2    = rep(FALSE, sum(indexed) + length(monitored)),
+      stringsAsFactors = FALSE
+    ))
+  }
   clashes <- unique(owners$node[duplicated(owners$node)])
   if(length(clashes) == 0L){
     return(invisible(TRUE))
+  }
+  R2_clashes <- clashes[clashes %in% R2_nodes]
+  if(length(R2_clashes) > 0L){
+    message <- paste0(paste(vapply(R2_clashes, function(node){
+      paste0(paste(owners$owner[owners$node == node], collapse = " and "), " use the same name '", node, "'")
+    }, character(1)), collapse = "; "), ". Rename the R-squared budget entry, a formula parameter or predictor, ",
+    "or the other parameter so that the names differ.")
+    .bt_R2_stop(paste0(toupper(substr(message, 1L, 1L)), substring(message, 2L)))
   }
   messages <- vapply(clashes, function(node){
     node_owners <- owners$owner[owners$node == node]

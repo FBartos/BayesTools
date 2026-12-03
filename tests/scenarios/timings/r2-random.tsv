@@ -1,0 +1,8 @@
+type	name	elapsed	memory_gb	r_version	platform
+fit	fit_budget	33.870000000	0.676367	4.6.0	Windows/x86_64-w64-mingw32
+fit_model	fit_budget	14.560000000	NA	4.6.0	Windows/x86_64-w64-mingw32
+fit_marglik	fit_budget	19.310000000	NA	4.6.0	Windows/x86_64-w64-mingw32
+text	estimates	1.070000000	0.588184	4.6.0	Windows/x86_64-w64-mingw32
+text	lme4-comparison	0.000000000	0.382812	4.6.0	Windows/x86_64-w64-mingw32
+text	marginal-likelihood	0.000000000	0.372266	4.6.0	Windows/x86_64-w64-mingw32
+plot	lme4-comparison	0.000000000	0.387207	4.6.0	Windows/x86_64-w64-mingw32

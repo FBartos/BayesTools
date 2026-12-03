@@ -71,6 +71,13 @@ allocation factors from the root allocation, \code{sqrt(w[i])} (total
 variance) or \code{sqrt(K * w[i])} (mean variance) of the Dirichlet
 weights and the inclusion gates. The family also contains the parent
 allocation components that a child allocation splits further.}
+\item{\code{"R2_random_sd"}}{random-effect SDs that an R-squared budget
+with a random-effect split owns (\code{\link[=R2_random]{R2_random()}}):
+\code{sqrt(W * phi[t] * (1 - lambda[t]) * omega[t, c] / m)} in residual-SD
+units, from the budget total (\code{W = r / (1 - r)}), the gamma
+coordinates of the allocation and of the children weights, and the fixed
+share of the term, with \code{m} the second moment of the child's design
+columns.}
 \item{\code{"random_rho"}}{scalar correlations of structured random-effect
 blocks sampled on the Fisher-z (\code{rho = tanh(z)}) or logit scale
 (\code{rho = lower + (upper - lower) * plogis(z)}).}

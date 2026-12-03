@@ -2028,6 +2028,55 @@ bayestools_semantic_fit_catalog_overrides <- function() {
       flags = list(simple_priors = TRUE, formulas = TRUE, assertion_only = TRUE)
     ),
     catalog_row(
+      "fit_R2_random_treatment",
+      has_marglik = FALSE,
+      model_family = "gaussian-regression-random-effects",
+      formula = "~ x + f + (1 + x + f | g)",
+      scale_policy = "automatic,random-effects",
+      prior_features = "simple,formula,random-effects,R2-budget",
+      expected_monitor = c(
+        "mu_intercept", "mu_x", "prior_par_z_mu_x", "mu_f[1]", "mu_f[2]", "prior_par_z_mu_f[1]",
+        "prior_par_z_mu_f[2]", "mu_R2", .bayestools_indexed_monitors("mu_R2_allocation", 3L),
+        .bayestools_indexed_monitors("prior_par_eta_mu_R2_allocation", 3L), "mu_R2_fixed_share_x",
+        "mu_R2_fixed_share_f", "sigma", .bayestools_indexed_monitors("mu__xREx__g_xRE_STDx", 4L),
+        "mu__xREx__g_intercept", "mu__xREx__g_x", "mu__xREx__g_f[1]", "mu__xREx__g_f[2]",
+        .bayestools_lkj_monitors("mu__xREx__g", 4L),
+        .bayestools_random_z_monitors("mu__xREx__g_xRE_Zx", 6L, 4L)
+      ),
+      expected_formula_parameters = "mu",
+      expected_formula_scale = c(mu = "mu_x"),
+      oracle_type = "formula-fixture-metadata",
+      expected_chains = 1L,
+      expected_iterations = 100L,
+      flags = list(simple_priors = TRUE, formulas = TRUE, random_effects = TRUE, add_parameters = TRUE,
+        assertion_only = TRUE)
+    ),
+    catalog_row(
+      "fit_R2_random_orthonormal",
+      has_marglik = FALSE,
+      model_family = "gaussian-regression-random-effects",
+      formula = "~ x + f + (1 + x + f | g)",
+      scale_policy = "automatic,random-effects",
+      prior_features = "simple,formula,random-effects,R2-budget",
+      expected_monitor = c(
+        "mu_intercept", "mu_x", "prior_par_z_mu_x", "mu_f[1]", "mu_f[2]", "prior_par_z_mu_f[1]",
+        "prior_par_z_mu_f[2]", "mu_R2", .bayestools_indexed_monitors("mu_R2_allocation", 3L),
+        .bayestools_indexed_monitors("prior_par_eta_mu_R2_allocation", 3L), "mu_R2_fixed_share_x",
+        "mu_R2_fixed_share_f", "sigma", .bayestools_indexed_monitors("mu__xREx__g_xRE_STDx", 4L),
+        "mu__xREx__g_intercept", "mu__xREx__g_x", "mu__xREx__g_f",
+        # the exchangeable unit of 'f' samples no within-unit correlation
+        .bayestools_lkj_monitors("mu__xREx__g", 4L, unit_size = 2L),
+        .bayestools_random_z_monitors("mu__xREx__g_xRE_Zx", 6L, 4L)
+      ),
+      expected_formula_parameters = "mu",
+      expected_formula_scale = c(mu = "mu_x"),
+      oracle_type = "formula-fixture-metadata",
+      expected_chains = 1L,
+      expected_iterations = 100L,
+      flags = list(simple_priors = TRUE, formulas = TRUE, random_effects = TRUE, add_parameters = TRUE,
+        assertion_only = TRUE)
+    ),
+    catalog_row(
       "fit_convergence_observed_data",
       has_marglik = FALSE,
       model_family = "normal-regression-monitored-data",

@@ -837,6 +837,11 @@
     formula_structure <- random_structure
   }
 
+  # a block whose SDs an R-squared budget owns is sampled noncentered or
+  # mean-centered ("auto" resolves to noncentered)
+  if(!is.null(sd_binding$R2)){
+    block_prior <- .bt_R2_random_block_parameterization(block_prior, sd_binding, compile_mode)
+  }
   parameterization <- .bt_random_effect_resolve_parameterization(
     block_prior = block_prior,
     prior_list = sd_spec$prior_list,

@@ -1129,7 +1129,14 @@
     check_ambiguity_names(sample_names)
   }
 
-  evaluate <- if(isTRUE(binding$true_allocation)){
+  evaluate <- if(!is.null(binding$R2)){
+    # SDs that an R-squared budget owns: always recomputed from the budget
+    # coordinates of the state (R/priors-R2-random.R), never read from the
+    # monitored SD columns
+    R2_evaluator <- .bt_R2_random_compile_sd_evaluator(random_term, prior_list, posterior_names)
+    chain_coordinates <- R2_evaluator$coordinates
+    R2_evaluator$evaluate
+  }else if(isTRUE(binding$true_allocation)){
     allocation <- binding$allocations[[1L]]
     target <- .bt_random_effect_allocation_target_metadata(allocation)
     .bt_random_effect_allocation_scale_metadata(allocation)
@@ -1292,7 +1299,7 @@
     unname(sd_draws[1L, ])
   }
 
-  direct_names <- if(!isTRUE(binding$true_allocation)){
+  direct_names <- if(!isTRUE(binding$true_allocation) && is.null(binding$R2)){
     random_term$sd_parameter_names
   }else{
     NULL
