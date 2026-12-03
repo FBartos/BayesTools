@@ -86,6 +86,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   source_rows <- seq_len(nrow(model_samples))
 
   # apply conditioning
+  condition_probability <- NULL
   if(length(condition_event[["conditional"]]) > 0){
 
     # subset the posterior distribution
@@ -94,6 +95,8 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       prior_list   = priors,
       model_samples = model_samples
     )
+    # the share of the posterior draws in the event
+    condition_probability <- mean(conditioning_samples)
 
     if(sum(conditioning_samples) == 0){
       warning("No samples left after conditioning.", call. = FALSE, immediate. = TRUE)
@@ -271,7 +274,8 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
     # add conditioning information
     out[[temp_parameter]] <- .condition_event_set_attributes(
       out[[temp_parameter]],
-      condition_event
+      condition_event,
+      probability = condition_probability
     )
 
     out[[temp_parameter]] <- .posterior_density_attach(
@@ -296,7 +300,8 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   }
 
   attr(out, "prior_list")       <- priors
-  out <- .condition_event_set_attributes(out, condition_event)
+  out <- .condition_event_set_attributes(out, condition_event,
+                                         probability = condition_probability)
   if(length(posterior_density_sources) > 0L){
     out <- .bt_meta_set(out, "posterior_density", posterior_density_sources[[1]])
     if(length(posterior_density_sources) > 1L){

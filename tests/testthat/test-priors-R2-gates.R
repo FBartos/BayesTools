@@ -203,15 +203,18 @@ test_that("gated budgets fit with inclusion summaries, catalog quantities and re
   expect_equal(as.numeric(as.matrix(parameter_draws(fit, inclusion))), unname(open[, 1]))
 
   # the atom of the total is the budget null: its evidence is the inclusion
-  # Bayes factor (the region excluding zero gives it as well)
-  expect_error(hypothesis_BF_model(fit, "R2{total} = 0"), "inclusion Bayes factor of runjags_inference_table()",
+  # Bayes factor (the region excluding zero gives it as well); within the
+  # inclusion event zero is a bound of the total
+  expect_error(hypothesis_BF_model(fit, "R2{total} = 0", conditional = FALSE),
+    "inclusion Bayes factor of runjags_inference_table()",
     fixed = TRUE, class = "BayesTools_point_mass_at_null")
+  expect_error(hypothesis_BF_model(fit, "R2{total} = 0"), "is a bound of its support", fixed = TRUE)
   # a bound of a share that is no atom has no exact posterior ordinate
   expect_error(hypothesis_BF_model(fit, "R2[share: x] = 0"), "is a bound of its support", fixed = TRUE)
   # the atom of a share at one is not an inclusion event
   expect_error(hypothesis_BF_model(fit, "R2[share: x] = 1"), "the region hypothesis '(mu) R2[share: x] >= 1'",
     fixed = TRUE, class = "BayesTools_point_mass_at_null")
-  region <- hypothesis_BF_model(fit, "R2{total} > 0.1")
+  region <- hypothesis_BF_model(fit, "R2{total} > 0.1", conditional = FALSE)
   prior_prob <- 0.5 * stats::pbeta(0.1, 1.5, 2, lower.tail = FALSE)
   post_prob <- mean(post[, "mu_R2"] > 0.1)
   expect_equal(as.numeric(region$BF), (post_prob / (1 - post_prob)) / (prior_prob / (1 - prior_prob)), tolerance = 1e-8)
@@ -223,10 +226,15 @@ test_that("gated budgets fit with inclusion summaries, catalog quantities and re
   conditional_x <- parameter_mixed_posterior(fit, coefficient, conditional = TRUE)
   expect_equal(length(conditional_x), sum(open[, 1] == 1))
   expect_equal(length(as_mixed_posteriors(fit, parameters = "mu_x", conditional = "mu_x")$mu_x), sum(open[, 1] == 1))
-  region_x <- hypothesis_BF_model(fit, "x > 0.1")
+  region_x <- hypothesis_BF_model(fit, "x > 0.1", conditional = FALSE)
   prior_prob <- mccdf(attr(fit, "prior_list")$mu_x, 0.1)
   post_prob <- mean(post[, "mu_x"] > 0.1)
   expect_equal(as.numeric(region_x$BF), (post_prob / (1 - post_prob)) / (prior_prob / (1 - prior_prob)), tolerance = 1e-4)
+  # within the open gate (the default): the same region of the included term
+  included_x <- hypothesis_BF_model(fit, "x > 0.1")
+  prior_prob <- prior_prob / (0.5 * 0.5 / 0.75)
+  post_prob <- mean(post[open[, 1] == 1, "mu_x"] > 0.1)
+  expect_equal(as.numeric(included_x$BF), (post_prob / (1 - post_prob)) / (prior_prob / (1 - prior_prob)), tolerance = 1e-4)
   # factor levels: the atom of the closed term and the law of each level
   level <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, alias = "f[a]"))
   expect_equal(level$points$p, 1 - 0.5 * 0.5 / 0.75)
@@ -334,7 +342,7 @@ test_that("conditioning on gated quantities and their scales is explicit", {
   # law and draws rescaled, the atom of its gate at zero
   scale <- 1 / stats::sd(data$x)
   post <- as.matrix(.fit_to_posterior(fit))
-  original <- hypothesis_BF_model(fit, "x > 0.1", transform_scaled = TRUE)
+  original <- hypothesis_BF_model(fit, "x > 0.1", transform_scaled = TRUE, conditional = FALSE)
   prior_prob <- mccdf(attr(fit, "prior_list")$mu_x, 0.1 / scale)
   post_prob <- mean(post[, "mu_x"] * scale > 0.1)
   expect_equal(as.numeric(original$BF), (post_prob / (1 - post_prob)) / (prior_prob / (1 - prior_prob)), tolerance = 1e-4)
