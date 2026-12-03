@@ -641,6 +641,7 @@
       attr(results[[1L]][["BF_error"]], "name", exact = TRUE)
   }
   attr(out, "hypothesis_ast") <- hypothesis
+  attr(out, "row_statement")  <- concatenated_rows[restore_order]
   warnings <- .hypothesis_model_unique_named_warnings(
     unlist(warnings, use.names = TRUE)
   )
@@ -761,6 +762,7 @@
   }
 
   attr(out, "hypothesis_ast") <- hypothesis
+  attr(out, "row_statement")  <- statement_i
 
   if (!is.null(parameter_label)) {
     old_rownames  <- rownames(out)
@@ -1172,6 +1174,9 @@
 #' @param conditional_omitted no longer used; accepted for callers written for
 #'   BayesTools 0.5.0, where it requested a warning about tests on the full
 #'   ensemble of a mixture prior.
+#' @param include_pairwise whether to add the pairwise Bayes factors of the
+#'   statements with more than two hypotheses as a second table (see
+#'   [hypothesis_BF()], More than two hypotheses).
 #'
 #' @return A \code{BayesTools_hypothesis_BF} table, as returned by
 #'   [hypothesis_BF()], with the rows labelled as the statements were written.
@@ -1191,7 +1196,8 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                 density_method = NULL, density_control = NULL,
                                 n_samples = 10000, include_densities = FALSE,
                                 include_probabilities = FALSE, include_method = FALSE,
-                                parameter = NULL, conditional_omitted = FALSE){
+                                parameter = NULL, conditional_omitted = FALSE,
+                                include_pairwise = FALSE){
 
   provider <- hypothesis_provider(object)
   .hypothesis_model_validate_provider(provider)
@@ -1217,6 +1223,36 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
   check_real(seed, "seed", check_length = 1, allow_NULL = TRUE, allow_NA = FALSE)
   check_int(n_samples, "n_samples", lower = 2)
   check_bool(conditional_omitted, "conditional_omitted", allow_NA = FALSE)
+  check_bool(include_pairwise, "include_pairwise", allow_NA = FALSE)
+
+  # a statement with more than two hypotheses is evaluated as two-sided
+  # statements and assembled (hypothesis-multiway.R)
+  multiway <- .hypothesis_multiway_expand(hypothesis, include_pairwise)
+  if(!is.null(multiway)){
+    check_bool(include_densities, "include_densities", allow_NA = FALSE)
+    check_bool(include_probabilities, "include_probabilities", allow_NA = FALSE)
+    check_bool(include_method, "include_method", allow_NA = FALSE)
+    ast <- .hypothesis_model_catch_statement_resolution(
+      if(identical(provider[["kind"]], "marginal_means")){
+        hypothesis_parse(multiway[["statements"]])
+      }else{
+        .hypothesis_model_ast(multiway[["statements"]], provider[["metadata"]]()[["catalog"]])
+      }
+    )
+    .hypothesis_multiway_check(ast, multiway)
+    full <- hypothesis_BF_model(
+      object = object, hypothesis = multiway[["statements"]], namespace = namespace,
+      component = component, transform_scaled = transform_scaled,
+      conditional = conditional, seed = seed, density_method = density_method,
+      density_control = density_control, n_samples = n_samples,
+      include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE,
+      parameter = parameter
+    )
+    return(.hypothesis_multiway_assemble(
+      full, multiway, ast, include_densities, include_probabilities, include_method,
+      logBF, BF01
+    ))
+  }
 
   if(identical(provider[["kind"]], "marginal_means")){
     return(.hypothesis_model_marginal_means(

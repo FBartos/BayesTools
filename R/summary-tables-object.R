@@ -18,6 +18,10 @@
 #' @exportS3Method
 print.BayesTools_table <- function(x, ...){
 
+  # the pairwise comparisons of a hypothesis table with statements of more
+  # than two hypotheses are printed below it
+  pairwise <- attr(x, "pairwise", exact = TRUE)
+
   # print formatting
   # n_models is row-aligned (one denominator per table row), so the Models
   # column must see the full vector rather than n_models[[column]].
@@ -53,6 +57,11 @@ print.BayesTools_table <- function(x, ...){
   # print warnings in red
   for(i in seq_along(attr(x, "warnings"))){
     cat(paste0("\033[0;31m", attr(x, "warnings")[i], "\033[0m\n"))
+  }
+
+  if(inherits(pairwise, "BayesTools_table")){
+    cat("\n")
+    print(pairwise, ...)
   }
 
   return(invisible())

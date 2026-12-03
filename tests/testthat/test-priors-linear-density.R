@@ -3245,6 +3245,16 @@ test_that("valid constructions are silent and unrepresentable inputs are refused
   }
   expect_error(.prior_linear_combination_density(list(a = prior("normal", list(0, 1e308))), c(a = 10), n_grid = 256),
                "its numerical range is not finite.", fixed = TRUE)
+  # the refusal is a numerical condition naming the prior and its parameter
+  # (the upper quantile of the prior warns of its range limit first)
+  condition <- expect_error(suppressWarnings(
+    .prior_linear_combination_density(list(sigma = prior("invgamma", list(0.01, 0.0104))), c(sigma = 1), n_grid = 256)),
+    class = "BayesTools_numerical_unavailable")
+  expect_s3_class(condition, "BayesTools_numerical_condition")
+  expect_identical(condition$operation, "density")
+  expect_identical(condition$family, "invgamma")
+  expect_match(conditionMessage(condition),
+               "The continuous prior density of InvGamma(0.01, 0.0104) for 'sigma' is unavailable", fixed = TRUE)
 
   # atoms with a non-finite location or probability are no longer dropped
   expect_error(.prior_linear_density_aggregate_points(data.frame(x = c(1, Inf), p = c(.5, .5))),

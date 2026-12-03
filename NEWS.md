@@ -16,6 +16,7 @@
 - Several unnamed random-effect terms on one grouping factor are named `g`, `g_1`, ... when no prior addresses a block by name
 - `attr(prior, "init_range") <- c(lower, upper)` draws the initial values of a continuous prior initialized as one scalar node from that range
 - `hypothesis_BF_model()` takes `conditional` for marginal means: a statement may compare a point with a region, a call may mix point and region statements, and a combination of levels such as `g[a] = g[b]` is conditioned on the terms that contribute to it
+- `hypothesis_BF()` accepts statements with more than two hypotheses, such as `"mu < 0 vs mu = 0 vs mu > 0"`, testing each against the others; `include_pairwise = TRUE` adds the pairwise Bayes factors
 
 ### Fixes
 - The latent slab variable of a spike-and-slab prior whose gate can close is not part of the default convergence checks when the model uses it only through the gate (refit saved models)
@@ -31,6 +32,7 @@
 - `random_block(contrasts = )` may name only some of the block's factors; the others are coded as without the argument
 - A numeric `multiply_by` of a fixed-effect term is written to the model with a decimal point whatever `options(OutDec)`
 - Original-scale coefficients of formulas without an intercept whose factor is coded by level indicators (`~ 0 + g + x`, `~ 0 + g * x`) put the centering shift into the level coefficients instead of an intercept (refit saved models)
+- `hypothesis_BF()` region tests of factor levels whose coefficients have `multiply_by` no longer need draws of the multiplier's prior (e.g., a residual SD whose prior cannot be sampled); a prior density whose numerical range is not finite refuses with a classed condition naming the prior
 - Fitted-scale requests (`transform_scaled = FALSE`, `mix_posteriors()`) work for fits whose original-scale conversion is unavailable: `as_mixed_posteriors()`, `hypothesis_BF()`, `hypothesis_BF_model()`, `hypothesis_quantities()`, and `as_marginal_inference()` no longer stop
 
 # version 0.5.0

@@ -97,6 +97,9 @@
 #' \code{Alternative}, \code{Null}, \code{BF}, and \code{BF_error}
 #' (printed as \code{error\%(BF)}). \code{BF01} inverts the displayed Bayes
 #' factor and preserves the hypothesis labels, densities, and probabilities.
+#' @param include_pairwise whether to add the pairwise Bayes factors of the
+#' statements with more than two hypotheses (see More than two hypotheses), as
+#' a second table. It has no effect on a request without such a statement.
 #' @param namespace,component,transform_scaled,conditional,density_control,n_samples
 #' arguments of the method for a fitted model, passed to
 #' [hypothesis_BF_model()], which documents them: the component of the model
@@ -226,7 +229,21 @@
 #' mass of that combination. Unsupported regions (nonlinear expressions or
 #' comparisons of different combinations, e.g., \code{mu_fac[A] > 0 &
 #' mu_fac[B] > 0}) retain their sampled route, or their existing no-draw grid
-#' route. Deterministic prior numerical
+#' route. Only the sampled route draws from the joint prior. For coefficient
+#' targets, it draws only the priors that the levels' coefficients depend on:
+#' a coefficient whose prior has \code{multiply_by} is tested in the units of
+#' its prior, so its hypotheses do not draw the multiplier (e.g., a residual SD
+#' whose prior cannot be sampled) unless the original-scale transform
+#' (\code{transform_scaled = TRUE}) combines the target with a coefficient
+#' that has the multiplier (e.g., the intercept with a standardized slope).
+#' Linear-predictor targets, a coefficient without a prior of its own, and
+#' legacy standardization information without a declared coefficient
+#' transform draw the whole prior list. With standardization information, so
+#' does a prior list in which a prior outside the target's dependencies is an
+#' R-squared budget, a regularized, ordered, vector or mixture prior: the
+#' draws warn about unused standardization entries as the whole list's draws
+#' do, and the columns of those priors are known only from their draws.
+#' Deterministic prior numerical
 #' diagnostics (method, absolute error and convergence when available) can be
 #' inspected with \code{attr(result, "prior_numerical_diagnostics")}; they are
 #' row-aligned through subsetting. \code{BF_error} remains Monte Carlo-only and
@@ -234,6 +251,34 @@
 #' Accepted positive scalar prior-region probabilities retain their backend
 #' log probabilities for canonical BF ratios, including positive subnormal
 #' masses. Natural zero or non-finite prior masses remain unavailable.
+#'
+#' @section More than two hypotheses:
+#' A statement with several \code{vs}, such as
+#' \code{"mu < 0 vs mu = 0 vs mu > 0"} or
+#' \code{"mu < -0.1 vs -0.1 <= mu <= 0.1 vs mu > 0.1"}, compares three or more
+#' hypotheses. Each is a point (\code{=}) or a region of the same quantity,
+#' written in the same way and built from comparisons with numbers, and the
+#' hypotheses must exclude each other: regions that share an interval stop with
+#' an error of class \code{BayesTools_hypothesis_statement}, as do
+#' \code{unconstrained} and \code{!=} hypotheses, which contain the others. The
+#' table has one row per hypothesis. Its Bayes factor compares the hypothesis
+#' with the others (\code{Null} is \code{"others"}) under equal weights: every
+#' hypothesis has the Bayes factor against the unconstrained distribution that
+#' \code{"mu < 0 vs unconstrained"} reports, and the row divides it by the mean
+#' of those of the other hypotheses. With two hypotheses this is their ordinary
+#' Bayes factor. The value changes with the way the other hypotheses divide the
+#' rest of the parameter space. \code{include_densities} and
+#' \code{include_probabilities} add the prior and posterior density or
+#' probability of the hypothesis of the row; a row has no null side to
+#' describe. \code{include_pairwise = TRUE} adds a second table (attribute
+#' \code{"pairwise"}, printed below the first) with one row per pair of
+#' hypotheses, in the order written, and the columns of the two-sided
+#' statement of the pair. \code{as.data.frame()} returns both tables in one
+#' frame, the pairs with the component \code{"hypothesis/pairwise"}. Rows of a
+#' statement with more than two hypotheses are named by the statement and the
+#' hypothesis or pair, for example \code{"mu (2.1)"} and \code{"mu (2.1-3)"}.
+#' The statements are character strings; [hypothesis_parse()] parses
+#' statements of one or two hypotheses.
 #'
 #' @return A BayesTools table of class \code{BayesTools_hypothesis_BF}. The
 #' \code{BF_error} column reports approximate relative Monte Carlo error
@@ -352,7 +397,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
                                   BF01 = FALSE, seed = NULL,
                                   density_method = c("KDE", "normal", "precomputed"),
                                   include_densities = FALSE, include_probabilities = FALSE,
-                                  include_method = FALSE, ...) {
+                                  include_method = FALSE, include_pairwise = FALSE, ...) {
 
   if(...length() > 0L){
     unused <- names(list(...))
@@ -367,6 +412,28 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
       ")",
       call. = FALSE
     )
+  }
+  check_bool(include_pairwise, "include_pairwise", allow_NA = FALSE)
+  # a statement with more than two hypotheses is evaluated as two-sided
+  # statements and assembled (hypothesis-multiway.R)
+  multiway <- .hypothesis_multiway_expand(hypothesis, include_pairwise)
+  if(!is.null(multiway)){
+    check_bool(include_densities, "include_densities", allow_NA = FALSE)
+    check_bool(include_probabilities, "include_probabilities", allow_NA = FALSE)
+    check_bool(include_method, "include_method", allow_NA = FALSE)
+    check_bool(logBF, "logBF", allow_NA = FALSE)
+    check_bool(BF01, "BF01", allow_NA = FALSE)
+    ast <- hypothesis_parse(multiway[["statements"]])
+    .hypothesis_multiway_check(ast, multiway)
+    full <- hypothesis_BF.default(
+      posterior = posterior, prior = prior, hypothesis = multiway[["statements"]],
+      parameter = parameter, seed = seed, density_method = density_method,
+      include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE
+    )
+    return(.hypothesis_multiway_assemble(
+      full, multiway, ast, include_densities, include_probabilities, include_method,
+      logBF, BF01
+    ))
   }
   hypothesis_ast <- if(inherits(hypothesis, "BayesTools_hypothesis_ast")){
     .bt_validate_hypothesis_ast(hypothesis)
@@ -456,6 +523,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   attr(out, "numerical_diagnostics") <- numerical_diagnostics
   attr(out, "prior_numerical_diagnostics") <- prior_numerical_diagnostics
   attr(out, "hypothesis_ast") <- hypothesis
+  attr(out, "row_statement")  <- row_statements
   attr(out, "logBF")    <- logBF
   attr(out, "BF01")     <- BF01
   attr(out, "type")      <- .hypothesis_BF_table_types(colnames(out))
@@ -492,7 +560,7 @@ hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL
                                          density_control = NULL,
                                          n_samples = 10000,
                                          include_densities = FALSE, include_probabilities = FALSE,
-                                         include_method = FALSE, ...){
+                                         include_method = FALSE, include_pairwise = FALSE, ...){
 
   .hypothesis_model_warn_unused_dots(
     dots    = list(...),
@@ -515,7 +583,8 @@ hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL
     n_samples           = n_samples,
     include_densities   = include_densities,
     include_probabilities = include_probabilities,
-    include_method      = include_method
+    include_method      = include_method,
+    include_pairwise    = include_pairwise
   )
 }
 
@@ -587,6 +656,16 @@ as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL,
     extra$parameter[is.na(extra$parameter) | !nzchar(extra$parameter)] <- NA_character_
     extra$warning <- as.character(warnings[unmatched])
     out <- rbind(out, extra)
+  }
+  # the pairwise comparisons of statements with more than two hypotheses
+  pairwise <- attr(x, "pairwise", exact = TRUE)
+  if(!is.null(pairwise)){
+    extra <- as.data.frame(pairwise)
+    extra$component <- sub("^hypothesis", "hypothesis/pairwise", extra$component)
+    columns <- union(names(out), names(extra))
+    for(name in setdiff(columns, names(out))) out[[name]] <- rep(NA, nrow(out))
+    for(name in setdiff(columns, names(extra))) extra[[name]] <- rep(NA, nrow(extra))
+    out <- rbind(out, extra[, names(out), drop = FALSE])
   }
   rownames(out) <- row.names
   out

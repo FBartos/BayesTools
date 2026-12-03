@@ -318,10 +318,35 @@ test_that("whole-factor statements label each row by its level", {
     }
     table
   }
-  # a nonlinear event estimates its prior probability from prior draws,
-  # which differ between the whole factor and one level
-  table <- expect_round_trip(level_fit(c("a", "b", "c"), "exp"), "exp(exp) > 1", tolerance = 0.05)
+  # a nonlinear event on one level estimates its prior probability from
+  # n = 10000 prior draws, while the whole factor's rows are exact. Each level
+  # has a prior symmetric about zero, so P(exp(level) > 1) = 1/2 and the count K
+  # of draws in the event is exactly Binomial(n, 1/2). Except with probability
+  # below 1e-6, K lies in [k_lo, k_hi] = [4755, 5245], with
+  # k_lo = qbinom(5e-7, n, 1/2) and k_hi = n - k_lo (P(K < k_lo) < 5e-7 on each
+  # side). The posterior odds of the two statements are the same, so the
+  # level's log Bayes factor exceeds its row's by the log inverse ratio of the
+  # prior odds, log((1 - p) / p) = log1p(-p) - log(p) with p = K / n (up to
+  # floating-point rounding, hence the tolerance 1e-12 instead of exact
+  # inequalities on two rounded Bayes factors); with K in the interval, it lies
+  # within [log((n - k_hi) / k_hi), log((n - k_lo) / k_lo)] = [-0.0981, 0.0981].
+  fit   <- level_fit(c("a", "b", "c"), "exp")
+  whole <- hypothesis_BF(fit, "exp(exp) > 1", seed = 1, include_probabilities = TRUE)
+  table <- as.data.frame(whole)
   expect_identical(table$Alternative, paste0("exp(exp[", c("a", "b", "c"), "]) > 1"))
+  expect_equal(whole$prior_prob_alt, rep(0.5, 3), tolerance = 1e-12)
+  n    <- 10000
+  k_lo <- stats::qbinom(5e-7, n, 0.5)
+  k_hi <- n - k_lo
+  expect_identical(c(k_lo, k_hi), c(4755, 5245))
+  for (i in seq_len(nrow(table))) {
+    level <- hypothesis_BF(fit, table$Alternative[[i]], seed = 1, include_probabilities = TRUE)
+    p     <- level$prior_prob_alt
+    expect_gte(p, k_lo / n)
+    expect_lte(p, k_hi / n)
+    log_ratio <- attr(level, "raw_log_BF") - attr(whole, "raw_log_BF")[[i]]
+    expect_lt(abs(log_ratio - (log1p(-p) - log(p))), 1e-12)
+  }
   expect_round_trip(level_fit(c("a\\b", "a`b", "c")), "f > 0")
 
   # a level whose escaped form is the name of another level ("a]" is "a%5D")
@@ -3821,4 +3846,363 @@ test_that("the fitted-scale catalog keeps the names of the original scale", {
     }
   }
 
+})
+
+
+# ============================================================================ #
+# SECTION: Hypotheses about coefficients in units of their multiplier
+# ============================================================================ #
+#
+# A coefficient whose prior has multiply_by = "sigma" is tested in the units of
+# its prior: the multiplier scales only its contribution to the linear
+# predictor. Its hypotheses therefore never draw the multiplier's prior, here
+# an InvGamma(0.01, 0.0104) residual-SD prior whose draws overflow.
+# ============================================================================ #
+
+.hypothesis_model_sigma_units_fit <- function(sigma = prior("invgamma", list(0.01, 0.0104)),
+                                              seed = 3L, n = 400L){
+
+  set.seed(seed)
+  data <- data.frame(x = c(-2, -1, 0, 3, 5, 7), f = factor(rep(c("A", "B", "C"), 2)))
+  priors <- list(
+    intercept = prior("normal", list(0, 1)),
+    x         = prior("normal", list(0, 1)),
+    f         = prior_factor("normal", list(0, 1), contrast = "treatment")
+  )
+  attr(priors$x, "multiply_by") <- "sigma"
+  attr(priors$f, "multiply_by") <- "sigma"
+  compiled <- JAGS_formula(~ 1 + x + f, "mu", data, priors, formula_scale = TRUE)
+  columns  <- c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]")
+  draws <- cbind(
+    matrix(stats::rnorm(n * length(columns), 0.3, 0.5), n, length(columns),
+           dimnames = list(NULL, columns)),
+    sigma = abs(stats::rnorm(n, 1, 0.2))
+  )
+
+  .parameter_catalog_test_fit(
+    coda::mcmc.list(coda::mcmc(draws)), c(compiled$prior_list, list(sigma = sigma)),
+    list(mu = compiled$formula_design), list(mu = compiled$formula_scale)
+  )
+}
+
+test_that("hypotheses about coefficients in residual-SD units do not draw the residual-SD prior", {
+
+  odds <- function(p) p / (1 - p)
+  overflowing <- .hypothesis_model_sigma_units_fit()
+  truncated   <- .hypothesis_model_sigma_units_fit(
+    prior("invgamma", list(0.01, 0.0104), truncation = list(lower = 0, upper = 10)))
+  expect_true(suppressWarnings(any(!is.finite(rng(prior("invgamma", list(0.01, 0.0104)), 1e4)))))
+  draws <- as.matrix(.fit_to_posterior(overflowing))
+  level_b <- draws[, "mu_f[1]"]
+  level_c <- draws[, "mu_f[2]"]
+
+  # every hypothesis gives the Bayes factor of the representable prior, the
+  # sampled route included: the draws never involve 'sigma'
+  for(hypothesis in c("x = 0", "x > 0", "f[B] = 0", "f[B] = f[C]", "f[B] > 0", "f[B] > f[C]",
+                      "f[B] > 0 & f[C] > 0", "f[B] > 0 | f[C] > 0")){
+    result <- hypothesis_BF(overflowing, hypothesis, include_probabilities = TRUE, seed = 1)
+    expect_s3_class(result, "BayesTools_hypothesis_BF")
+    expect_identical(attr(result, "raw_log_BF"),
+                     attr(hypothesis_BF(truncated, hypothesis, include_probabilities = TRUE, seed = 1), "raw_log_BF"),
+                     info = hypothesis)
+  }
+
+  # treatment levels with independent N(0, 1) priors: P(B > 0) = P(B > C) = 1/2
+  # exactly, and the Bayes factor is the posterior odds of the level cells over
+  # the prior odds
+  for(case in list(list(hypothesis = "f[B] > 0", posterior = mean(level_b > 0)),
+                   list(hypothesis = "f[B] > f[C]", posterior = mean(level_b > level_c)))){
+    result <- hypothesis_BF(overflowing, case$hypothesis, include_probabilities = TRUE, seed = 1)
+    expect_equal(result$prior_prob_alt, 0.5, tolerance = 1e-12)
+    expect_equal(attr(result, "raw_BF"), odds(case$posterior) / odds(0.5), tolerance = 1e-10)
+  }
+
+  # two combinations of levels take the sampled route: P(B > 0, C > 0) = 1/4
+  # within the Monte Carlo error of 10000 draws (SE 0.0043)
+  result <- hypothesis_BF(overflowing, "f[B] > 0 & f[C] > 0", include_probabilities = TRUE, seed = 1)
+  expect_lt(abs(result$prior_prob_alt - 0.25), 0.02)
+  expect_equal(attr(result, "raw_BF"), odds(mean(level_b > 0 & level_c > 0)) / odds(result$prior_prob_alt),
+               tolerance = 1e-10)
+})
+
+test_that("hypotheses that need an overflowing residual-SD prior refuse with a classed condition naming it", {
+
+  fit <- .hypothesis_model_sigma_units_fit()
+  # 'sigma' itself, and the original-scale intercept, which combines
+  # sigma * slope with the intercept (the upper quantile of the prior warns of
+  # its range limit before the refusal)
+  for(call in list(quote(hypothesis_BF(fit, "sigma = 1")),
+                   quote(hypothesis_BF(fit, "intercept = 0.1", transform_scaled = TRUE)))){
+    condition <- expect_error(suppressWarnings(eval(call)), class = "BayesTools_numerical_unavailable")
+    expect_s3_class(condition, "BayesTools_numerical_condition")
+    expect_match(conditionMessage(condition), "InvGamma(0.01, 0.0104) for 'sigma'", fixed = TRUE)
+    expect_match(conditionMessage(condition), "numerical range is not finite", fixed = TRUE)
+  }
+})
+
+test_that("the prior draws of a hypothesis are those of the priors its coefficients depend on", {
+
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(30, 3, 2), f = factor(rep(c("a", "b", "c"), 10)))
+  sigma <- prior("invgamma", list(0.01, 0.0104))
+  compiled <- JAGS_formula(~ x + f, "mu", data,
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2()), formula_scale = list(x = TRUE))
+  priors <- c(compiled$prior_list, list(sigma = sigma))
+  expect_identical(attr(priors$mu_f, "multiply_by"), "sigma")
+  columns <- c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]")
+  context <- .prior_density_context(priors, columns)
+  selected <- function(context, columns) names(.hypothesis_prior_draw_selection(context, priors, columns)$prior_list)
+
+  # factor levels in a budget: the term and the budget it shares with 'x'
+  # (total, allocation, the other term), never the multiplier 'sigma'
+  expect_identical(selected(context, c("mu_f[1]", "mu_f[2]")),
+                   c("mu_x", "mu_f", "mu_R2", "mu_R2_allocation"))
+  draws <- .hypothesis_prior_samples_from_context(context, 200L, columns = c("mu_f[1]", "mu_f[2]"))
+  expect_true(all(is.finite(draws[, c("mu_f[1]", "mu_f[2]")])))
+  expect_true(all(is.na(draws[, c("mu_intercept", "mu_x")])))
+
+  # the original-scale intercept reads sigma * slope: the multiplier is drawn
+  scaled <- .prior_density_context(priors, columns, formula_scale = list(mu = compiled$formula_scale))
+  expect_true("sigma" %in% selected(scaled, "mu_intercept"))
+  expect_error(suppressWarnings(.hypothesis_prior_samples_from_context(scaled, 1e4, columns = "mu_intercept")),
+               class = "BayesTools_prior_rng_unavailable")
+
+  # contribution-space targets read their multipliers and keep the whole
+  # context, as do columns without an owning prior and requests without columns
+  contribution <- context
+  contribution$linear_weight_space <- "formula_contribution"
+  for(case in list(list(context = contribution, columns = "mu_f[1]"),
+                   list(context = context, columns = "unknown[1]"),
+                   list(context = context, columns = NULL))){
+    selection <- .hypothesis_prior_draw_selection(case$context, priors, case$columns)
+    expect_identical(selection$omitted, character())
+    expect_identical(selection$prior_list, priors)
+  }
+  expect_error(suppressWarnings(.hypothesis_prior_samples_from_context(contribution, 1e4, columns = "mu_f[1]")),
+               class = "BayesTools_prior_rng_unavailable")
+})
+
+test_that("the prior draws of a hypothesis in a budget with an external total include the total's parameter", {
+
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(30, 3, 2), f = factor(rep(c("a", "b", "c"), 10)))
+  compiled <- JAGS_formula(~ x + f, "mu", data,
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(total = parameter_source("tau"))),
+    formula_scale = list(x = TRUE))
+  # 'tau' is a model prior; 'sigma' is unrelated and cannot be drawn
+  priors <- c(compiled$prior_list, list(tau = prior("normal", list(0, 1), list(0, Inf)),
+                                        sigma = prior("invgamma", list(0.01, 0.0104))))
+  columns <- c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]")
+  context <- .prior_density_context(priors, columns)
+  selection <- .hypothesis_prior_draw_selection(context, priors, c("mu_f[1]", "mu_f[2]"))
+  expect_setequal(names(selection$prior_list), c("mu_x", "mu_f", "mu_R2_allocation", "tau"))
+  expect_setequal(selection$omitted, c("mu_intercept", "sigma"))
+
+  # the restricted draws have the law of the draws of the whole list without
+  # the prior that cannot be drawn, every column included (two independent
+  # samples: the means of the squared norm within five standard errors, and a
+  # two-sample KS test)
+  set.seed(2)
+  draws <- .hypothesis_prior_samples_from_context(context, 4e4, columns = c("mu_f[1]", "mu_f[2]"))
+  expect_true(all(is.finite(draws[, c("mu_f[1]", "mu_f[2]")])))
+  full <- priors[names(priors) != "sigma"]
+  set.seed(3)
+  reference <- .hypothesis_prior_samples_from_context(.prior_density_context(full, columns), 4e4)
+  expect_true(all(is.finite(reference[, "mu_intercept"])))
+  reference <- reference[, c("mu_f[1]", "mu_f[2]")]
+  squares <- function(x) rowSums(x[, c("mu_f[1]", "mu_f[2]")]^2)
+  standard_error <- sqrt(stats::var(squares(draws)) / 4e4 + stats::var(squares(reference)) / 4e4)
+  expect_gt(mean(squares(draws)), 0)
+  expect_lt(abs(mean(squares(draws)) - mean(squares(reference))), 5 * standard_error)
+  expect_gt(suppressWarnings(stats::ks.test(draws[, "mu_f[1]"], reference[, "mu_f[1]"])$p.value), 1e-4)
+})
+
+test_that("the prior draws of a hypothesis keep the fixed share at a point of its budget", {
+
+  # one factor with two random children and a fixed share at a point: the
+  # point is drawn as a point, but it is an entry of the budget, and with an
+  # external total it carries the budget record that the draws of the
+  # children weights read
+  data <- expand.grid(f = factor(c("a", "b", "c")), g = factor(c("a", "b", "c")), x = c(-1, 2, 6, 8))
+  data$k <- factor(rep(1:4, length.out = nrow(data)))
+  columns <- c("mu_f[1]", "mu_f[2]")
+  share <- prior("spike", list(0.37))
+  budgets <- list(external = prior_R2(total = parameter_source("tau"), random = R2_random(fixed_share = share)),
+                  total    = prior_R2(random = R2_random(fixed_share = share)))
+  for(budget in names(budgets)){
+    compiled <- JAGS_formula(~ f + (0 + f | g) + (0 + f | k), "mu", data,
+      list(intercept = prior("normal", list(0, 1)), R2 = budgets[[budget]]), prior_random = prior_random())
+    priors <- c(compiled$prior_list, list(tau = prior("normal", list(0, 1), list(0, Inf))))
+    expect_true(is.prior.point(priors$mu_R2_fixed_share_f))
+    context <- .prior_density_context(priors, c("mu_intercept", columns, "tau"))
+    selection <- .hypothesis_prior_draw_selection(context, priors, columns)
+    expect_true("mu_R2_fixed_share_f" %in% names(selection$prior_list), info = budget)
+    expect_identical(selection$omitted, if(budget == "external") "mu_intercept" else c("mu_intercept", "tau"))
+
+    # the restricted draws are the whole list's draws with the left-out
+    # entries drawn last (the same random-number stream)
+    set.seed(5)
+    draws <- .hypothesis_prior_samples_from_context(context, 500L, columns = columns)
+    expect_true(all(is.finite(draws[, columns])), info = budget)
+    reordered <- priors[c(names(selection$prior_list), selection$omitted)]
+    set.seed(5)
+    whole <- .hypothesis_prior_samples_from_context(.prior_density_context(reordered, context$column_names), 500L)
+    expect_identical(draws[, columns], whole[, columns], info = budget)
+  }
+
+  # the public call on the factor's marginal posterior (budget with the
+  # external total), whose nonlinear event takes the sampled route: the prior
+  # probability within five standard errors of 40000 draws of the whole list,
+  # and the Bayes factor the odds ratio of the event
+  compiled <- JAGS_formula(~ f + (0 + f | g) + (0 + f | k), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), R2 = budgets$external), prior_random = prior_random())
+  priors  <- c(compiled$prior_list, list(tau = prior("normal", list(0, 1), list(0, Inf))))
+  context <- .prior_density_context(priors, c("mu_intercept", columns, "tau"))
+  set.seed(42)
+  posterior_draws <- .hypothesis_prior_samples_from_context(context, 200L)
+  child <- function(column) {
+    level <- structure(posterior_draws[, column], class = c("marginal_posterior.simple", "numeric"))
+    posterior_metadata(level, "linear_weights") <- stats::setNames(as.numeric(context$column_names == column),
+                                                                   context$column_names)
+    posterior_metadata(level, "prior_context") <- context
+    posterior_metadata(level, "atoms") <- posterior_atom_attribute()
+    level
+  }
+  marginal <- structure(list(B = child("mu_f[1]"), C = child("mu_f[2]")),
+                        class = c("marginal_posterior.factor", "marginal_posterior", "list"), parameter = "f")
+  posterior_metadata(marginal, "prior_context") <- context
+  result <- hypothesis_BF(marginal, hypothesis = "exp(f[B]) > exp(0.3) & exp(f[C]) > exp(0.15)", parameter = "f",
+                          seed = 3, include_probabilities = TRUE)
+  expect_true(is.finite(attr(result, "raw_BF")))
+  set.seed(6)
+  reference <- .hypothesis_prior_samples_from_context(context, 4e4)
+  probability <- mean(reference[, "mu_f[1]"] > 0.3 & reference[, "mu_f[2]"] > 0.15)
+  standard_error <- sqrt(probability * (1 - probability) * (1 / 1e4 + 1 / 4e4))
+  expect_lt(abs(result$prior_prob_alt - probability), 5 * standard_error)
+  odds <- function(p) p / (1 - p)
+  posterior <- mean(posterior_draws[, "mu_f[1]"] > 0.3 & posterior_draws[, "mu_f[2]"] > 0.15)
+  expect_equal(attr(result, "raw_BF"), odds(posterior) / odds(result$prior_prob_alt), tolerance = 1e-10)
+})
+
+test_that("restricted prior draws raise the formula-scale warnings of the whole prior list only", {
+
+  warnings_of <- function(expr) {
+    messages <- character()
+    value <- withCallingHandlers(expr, warning = function(w) {
+      messages <<- c(messages, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+    list(value = value, warnings = messages)
+  }
+  unmatched <- "Ignoring formula_scale because none of its parameter prefixes match the posterior columns."
+  normal <- prior("normal", list(0, 1))
+  data <- expand.grid(f = factor(c("a", "b", "c")), x = c(-1, 2, 6, 8))
+  factor_prior <- prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
+  other <- JAGS_formula(~ x + f, "alt", data, list(intercept = normal, x = normal, f = factor_prior),
+                        formula_scale = list(x = TRUE))
+
+  # a public call whose draws keep every prior and column: the scale of
+  # another formula matches no column, so the draws warn as the whole list's
+  # draws do, and the result is that of the context without the scale
+  level <- function(values, weights, context) {
+    child <- structure(values, class = c("marginal_posterior.simple", "numeric"))
+    posterior_metadata(child, "linear_weights") <- weights
+    posterior_metadata(child, "prior_context")  <- context
+    posterior_metadata(child, "atoms")          <- posterior_atom_attribute()
+    child
+  }
+  factor_posterior <- function(context) {
+    set.seed(421)
+    posterior <- list(A = level(stats::rnorm(500), c(a = 1, b = 0), context),
+                      B = level(stats::rnorm(500), c(a = 0, b = 1), context))
+    class(posterior) <- c("marginal_posterior.factor", "marginal_posterior", "list")
+    attr(posterior, "parameter") <- "f"
+    posterior_metadata(posterior, "prior_context") <- context
+    posterior
+  }
+  priors  <- list(a = normal, b = normal)
+  scaled  <- .prior_density_context(priors, c("a", "b"), formula_scale = list(alt = other$formula_scale))
+  plain   <- .prior_density_context(priors, c("a", "b"))
+  public  <- function(context) hypothesis_BF(factor_posterior(context), hypothesis = "f[A] > 0 & f[B] > 0",
+                                             parameter = "f", seed = 1, include_probabilities = TRUE)
+  expect_identical(.hypothesis_prior_draw_selection(scaled, priors, c("a", "b"))$omitted, character())
+  result <- warnings_of(public(scaled))
+  expect_identical(result$warnings, unmatched)
+  reference <- warnings_of(public(plain))
+  expect_identical(reference$warnings, character())
+  expect_identical(result$value$prior_prob_alt, reference$value$prior_prob_alt)
+  expect_identical(attr(result$value, "raw_log_BF"), attr(reference$value, "raw_log_BF"))
+
+  # a prior left out of the draw counts as present: the whole list's warning
+  # is still raised ...
+  priors_3 <- list(a = normal, b = normal, c = normal)
+  scaled_3 <- .prior_density_context(priors_3, c("a", "b", "c"), formula_scale = list(alt = other$formula_scale))
+  expect_identical(.hypothesis_prior_draw_selection(scaled_3, priors_3, c("a", "b"))$omitted, "c")
+  expect_identical(warnings_of(.hypothesis_prior_samples_from_context(scaled_3, 100L, columns = c("a", "b")))$warnings,
+                   unmatched)
+
+  # ... and a warning that only leaving it out would cause is not: drawn alone,
+  # the factor's prior leaves the scaled 'x' without a column
+  compiled <- JAGS_formula(~ x + f, "mu", data, list(intercept = normal, x = normal, f = factor_prior),
+                           formula_scale = list(x = TRUE))
+  columns <- c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]")
+  context <- .prior_density_context(compiled$prior_list, columns, formula_scale = list(mu = compiled$formula_scale),
+                                    formula_design = list(mu = compiled$formula_design))
+  selection <- .hypothesis_prior_draw_selection(context, compiled$prior_list, c("mu_f[1]", "mu_f[2]"))
+  expect_identical(selection$omitted, c("mu_intercept", "mu_x"))
+  alone <- warnings_of(.generate_transformed_prior_samples(
+    selection$prior_list, selection$column_names, 100L,
+    formula_scale = context$formula_scale, formula_design = context$formula_design))
+  expect_match(alone$warnings, "Ignoring all formula_scale[['mu']] entries because none match posterior terms: 'mu_x'",
+               fixed = TRUE)
+  restricted <- warnings_of(.hypothesis_prior_samples_from_context(context, 100L, columns = c("mu_f[1]", "mu_f[2]")))
+  expect_identical(restricted$warnings, character())
+  expect_true(all(is.finite(restricted$value[, c("mu_f[1]", "mu_f[2]")])))
+
+  # a prior left out of the draw counts with the columns that the whole
+  # list's draw generates for it, named without drawing it: an expression-valued
+  # point has none (the whole list's draw leaves it out), and a spike-and-slab
+  # prior 'mu' has 'mu_indicator', 'mu_inclusion' and 'mu_variable', which match
+  # the prefix 'mu' that its name does not (public calls whose draws leave each
+  # out raise the warning of the whole list's draw, with the result of the
+  # context without the scale)
+  expression_point <- prior("spike", list(expression(z)))
+  spike <- prior_spike_and_slab(normal, prior_inclusion = prior("spike", list(0.7)))
+  cases <- list(
+    list(left_out = list(mu_x = expression_point), warning = unmatched),
+    list(left_out = list(mu = spike), warning = paste0(
+      "Ignoring all formula_scale[['mu']] entries because none match posterior terms: 'mu_x'. ",
+      "Samples for this parameter prefix are returned unchanged."))
+  )
+  for(case in cases){
+    priors_left <- c(priors, case$left_out)
+    scaled_left <- .prior_density_context(priors_left, c("a", "b"), formula_scale = list(mu = compiled$formula_scale))
+    expect_identical(.hypothesis_prior_draw_selection(scaled_left, priors_left, c("a", "b"))$omitted,
+                     names(case$left_out))
+    expect_identical(warnings_of(.hypothesis_prior_samples_from_context(scaled_left, 100L))$warnings, case$warning)
+    result <- warnings_of(public(scaled_left))
+    expect_identical(result$warnings, case$warning)
+    expect_identical(result$value$prior_prob_alt, reference$value$prior_prob_alt)
+    expect_identical(attr(result$value, "raw_log_BF"), attr(reference$value, "raw_log_BF"))
+  }
+
+  # the generator names the draws of a point, none, simple, spike-and-slab and
+  # (bound) factor prior with the names it gives them before any draw; the
+  # draws of a vector or mixture prior decide its columns, so where a formula
+  # scale applies, leaving such a prior out keeps the whole list
+  factor_entry <- function(factor_prior) JAGS_formula(~ f, "mu", data, list(intercept = normal, f = factor_prior))$prior_list$mu_f
+  named <- list(n = normal, p = prior("point", list(1)), none = prior_none(), s = spike,
+    f = factor_entry(factor_prior),
+    fs = factor_entry(prior_spike_and_slab(factor_prior, prior_inclusion = prior("spike", list(0.7)))),
+    fm = factor_entry(prior_mixture(list(factor_prior, prior_factor("spike", list(location = 0), contrast = "treatment")))))
+  expect_identical(.bt_prior_list_sample_names(named), colnames(.generate_prior_sample_matrix(named, 10L, seed = 1)))
+  vector <- prior("mnormal", list(mean = 0, sd = 1, K = 2))
+  expect_null(.bt_prior_list_sample_names(list(n = normal, v = vector)))
+  expect_null(.bt_prior_sample_names(prior_mixture(list(normal, prior("spike", list(0)))), "m"))
+  priors_vector <- c(priors, list(mu_v = vector))
+  for(case in list(list(scale = list(mu = compiled$formula_scale), omitted = character()),
+                   list(scale = NULL, omitted = "mu_v"))){
+    vector_context <- .prior_density_context(priors_vector, c("a", "b"), formula_scale = case$scale)
+    expect_identical(.hypothesis_prior_draw_selection(vector_context, priors_vector, c("a", "b"))$omitted, case$omitted)
+  }
 })
