@@ -43,7 +43,9 @@ precomputed posterior ordinates created with
 \code{condition_event}, \code{resolved_condition_event},
 \code{averaged} (\code{TRUE} when the draws are not conditioned on any
 event, i.e., the unconditional model-averaged posterior; \code{FALSE}
-otherwise), and, for levels whose conditioning was resolved per level,
+otherwise), \code{probability} (for draws conditioned on an event of one
+fit, the share of its posterior draws in the event), and, for levels
+whose conditioning was resolved per level,
 \code{effective_conditional} and \code{effective_conditional_rule}.
 Read \code{averaged} instead of comparing \code{condition_key} with a
 literal key.}
