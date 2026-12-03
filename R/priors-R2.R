@@ -406,9 +406,12 @@
 #' map and direction of the exact law, and the SD of a child is
 #' \eqn{\sqrt{B \phi_t (1 - \lambda_t) \omega_{tc} / m}}, both in the units
 #' of \eqn{\tau} (\code{sigma} of [R2_model()] is unused; a non-default value
-#' is refused). The source must have a prior in the \code{prior_list} of
-#' [JAGS_fit()] whose support excludes negative values, or a point prior at a
-#' nonnegative number, which [JAGS_fit()] checks. The budget then has no total
+#' is refused). The source must be defined only by its prior in the
+#' \code{prior_list} of [JAGS_fit()] (not also by the data or the model
+#' syntax): a prior whose support excludes negative values and has no point
+#' mass, or a point prior at a nonnegative number, which makes \eqn{\tau} a
+#' constant; [JAGS_fit()] checks it. An \code{init_range} attribute of that
+#' prior sets the initial value of \code{tau}. The budget then has no total
 #' and no marginal R-squared quantity; its shares, fixed shares and weights keep
 #' their quantities and prior distributions, and \code{tau} is reported as the
 #' model parameter it is. The prior distributions of its coefficients and SDs
@@ -416,15 +419,22 @@
 #' (\code{BayesTools_R2_density_unavailable}), as their law is a product with
 #' the prior of \code{tau}; prior draws (\code{rng()}, after [JAGS_fit()]
 #' recorded the prior of \code{tau}), posterior draws, summaries and bridge
-#' sampling are available. Inclusion gates, dilution, a spike on the total (a
-#' point mass in a mixture prior of \code{tau}), the kernel laws and the linked
-#' and conditioning conventions are not yet available with an external total
-#' (\code{BayesTools_R2_source_unavailable}); a row-shaped source, an attribute
-#' on the source that the budget would drop, a non-default \code{sigma}, and a
-#' source that is a term or node of its formula, has no prior in
-#' \code{prior_list} (data, a deterministic node, the output of a formula) or
-#' whose prior is not scalar or admits negative values are refused with
-#' \code{BayesTools_R2_source_invalid}.
+#' sampling are available. With a continuous mixture prior of \code{tau},
+#' \code{rng()} of a coefficient, posterior draws and summaries remain
+#' available, while joint prior draws of the model
+#' (\code{BayesTools_R2_source_unavailable}) and bridge sampling (as for any
+#' mixture prior) are not. Inclusion gates, dilution, a prior of \code{tau}
+#' with a point mass other than a point prior (a spike, a discrete prior, or a
+#' mixture or spike and slab with such a component), the kernel laws and the
+#' linked and conditioning conventions are not yet available with an external
+#' total (\code{BayesTools_R2_source_unavailable}), nor is a mean-centered
+#' block owned by a budget whose \code{tau} is a point at zero, which makes its
+#' SDs zero (\code{BayesTools_R2_random_unavailable}). A row-shaped source, an
+#' attribute on the source that the budget would drop, a non-default
+#' \code{sigma}, and a source that is a term or node of its formula, has no
+#' prior in \code{prior_list}, is also data or a node of the model syntax or
+#' the output of a formula, or whose prior is not scalar or admits negative
+#' values are refused with \code{BayesTools_R2_source_invalid}.
 #'
 #' @section Conditions:
 #' Invalid budgets and bindings stop with \code{BayesTools_R2_invalid};

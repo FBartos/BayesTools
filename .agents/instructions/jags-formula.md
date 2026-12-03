@@ -1169,7 +1169,11 @@ coordinates, in the order of the draws. `JAGS_fit()`, and the formulas that
 `JAGS_bridgesampling()` rebuilds, check the source against the model's
 `prior_list` and record its prior in the bound terms, the anchor and
 `sd_binding$R2$source` (`.bt_R2_source_bind()`); the parameter relationships
-read `tau` as the budget's `budget_total` source, without a `residual_sd`.
+read `tau` as the budget's one `budget_total` source, without a `residual_sd`,
+also for a budget without prior-list entries (one random-intercept unit with
+one child), from `sd_binding$R2` of its owned block. Its records and
+prior-draw registries are keyed by `<parameter>/<budget>`; JAGS node names
+are unchanged.
 
 A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
 fitted model matrix (after `formula_scale`; directions present in every

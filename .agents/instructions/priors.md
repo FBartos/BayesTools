@@ -141,11 +141,16 @@ record has kind `"parameter"`: the coefficient and `R2_random_sd` nodes emit
 `pow(tau, 2)` and read the source node directly. Bound terms carry the record
 as `variance_source` and no `multiply_by` (both only for an external total, so
 budgets with a Beta total compile to exactly the earlier model), and owned
-blocks no `sd_multiply_by`. There is no total entry: the budget record of a
-budget with several units or a split is the `R2_budget` attribute of its
-anchor (the allocation, else its first fixed-share or children entry; fields
-`anchor`, `total_name`, the budget id `<parameter>_<budget>`, and `source`),
-and a budget of one unit without a split is found through its terms. The
+blocks no `sd_multiply_by`. There is no total entry, and the budget is keyed
+by `<parameter>/<budget>` (`.bt_R2_source_budget_key()`; the `total_name` of
+its bound terms and entries, its budget record and its prior-draw registry
+entry), since `<parameter>_<budget>` is ambiguous across formulas; its nodes
+keep the prefix `<parameter>_<budget>`. The budget record of a budget with
+several units or a split is the `R2_budget` attribute of its anchor (the
+allocation, else its first fixed-share or children entry; fields `anchor`,
+`total_name`, `parameter` and `source`), a budget of one unit without a split
+is found through its terms, and one random-intercept unit with one child has
+neither (its relationships come from `sd_binding$R2` of its block). The
 marginal R² is not defined. Construction refuses a row source, an attribute
 on the source that the budget would drop (`init_range` with its own
 condition), and a non-default `R2_model(sigma = )`
@@ -154,17 +159,23 @@ linked and conditioning conventions (`BayesTools_R2_source_unavailable`).
 `JAGS_formula()` refuses a source named like a term or node of its formula.
 `JAGS_fit()` and the formulas `JAGS_bridgesampling()` rebuilds
 (`.bt_R2_source_bind()`) refuse a source without a prior in the model's
-`prior_list` (data, a deterministic node, another formula's output) or whose
-prior is not scalar or admits negative values (`BayesTools_R2_source_invalid`),
-and a mixture prior with a point mass, the spike on the total
-(`BayesTools_R2_source_unavailable`); they record the source's prior in every
-record, so the evaluators read a point source as a constant and `rng()` of a
-term draws the source. The prior-sample generator draws a source once for its
-budget and its own column. Prior laws of the coefficients (also `mean()`) and
-owned SDs are unavailable (`BayesTools_R2_density_unavailable`); shares, fixed
-shares and weights keep theirs. The coefficient evaluator reads the point
-priors among a term's budget priors (a point fixed share or source) as
-constants.
+`prior_list`, or also defined by the data, the model syntax (`~`, `<-`, `=`)
+or another formula's output, or whose prior is not scalar or admits negative
+values (`BayesTools_R2_source_invalid`). A prior with a point mass, read from
+the support of the prior and its components (a spike, a Bernoulli prior, a
+mixture or spike and slab with a point or discrete component), is unavailable
+(`BayesTools_R2_source_unavailable`) except a plain point prior, a constant;
+a point at zero with a sampled mean-centered owned block is refused
+(`BayesTools_R2_random_unavailable`). They record the source's prior, without
+its `init_range` (which stays on the model's prior and sets the initial value),
+in every record, so the evaluators read a point source as a constant and
+`rng()` of a term draws the source, also from a continuous mixture. The
+prior-sample generator draws a source once for its budget and its own column;
+it refuses a mixture source, and bridge sampling refuses any mixture prior.
+Prior laws of the coefficients (also `mean()`) and owned SDs are unavailable
+(`BayesTools_R2_density_unavailable`); shares, fixed shares and weights keep
+theirs. The coefficient evaluator reads the point priors among a term's budget
+priors (a point fixed share or source) as constants.
 
 `prior()` creates the core `prior` S3 family. Distribution aliases and routing
 live in `R/priors.R`; constructors and parameter normalization live in
