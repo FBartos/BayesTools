@@ -924,15 +924,24 @@ is), so the level indicators of `~ 0 + g + x` take `-b m / s`, those of
 its fitted zero. Where that solve refuses as not representable (`~ 0 + x`,
 declared treatment `~ 0 + g + x`) or not identified (independent `g` and `h`
 in `~ 0 + g + h + x`), the map with the intercept column applies unchanged,
-with its induced intercept or refusal. A level coefficient takes the shift
-in its multiplier's units only where that multiplier is a nonzero constant
-or cancels with the source's: the rule is one static choice in
-`.bt_formula_coefficient_transform_uncached()`, read by draws, tables, mixed
-posteriors and prior laws alike. A zero multiplier (numeric, or a parameter
-fixed at zero) or a state multiplier, which can be zero on some draws,
+with its induced intercept or refusal. Every coefficient receiving a shift,
+not only a level coefficient (in `~ 0 + g + x * z` with `x` and `z` scaled,
+`x` receives the shift of `x:z`), takes it in its multiplier's units only
+where that multiplier is a resolved nonzero number (numeric, or a parameter
+fixed at a nonzero value) or cancels with the source's: the rule is one
+static choice in `.bt_formula_coefficient_transform_uncached()`, decided
+from the declarations without evaluating a ratio and read by draws, tables,
+mixed posteriors and prior laws alike. A zero multiplier (numeric, or a
+parameter fixed at zero) or an unresolved parameter other than the
+source's, which can be zero on some draws, on any receiving coefficient
 selects the map with the intercept column for every draw where the design
-admits it (`~ 0 + g + x`), and otherwise keeps the own map with its per-draw
-`zero_multiplier_denominator` refusal (`~ 0 + g * x`). Designs saved without
+admits it (`~ 0 + g + x`; `~ 0 + g + x * z` with a free multiplier on `x`
+alone, even under a strictly positive prior), and otherwise keeps the own
+map with its per-draw `zero_multiplier_denominator` refusal (`~ 0 + g * x`).
+Ratios are evaluated in the map finally chosen, so a ratio that overflows
+only in the own map (a `1e-307` level multiplier) does not prevent the
+fallback, and one that is not finite in the chosen map keeps its
+`nonfinite_transform` refusal. Designs saved without
 the record keep their earlier map. A random block without a random
 intercept, such as `(0 + x | g)`, likewise implies an original-scale
 random intercept `-u m / s`, perfectly correlated with the slope `u / s`; its

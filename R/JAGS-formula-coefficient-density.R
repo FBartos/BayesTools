@@ -639,12 +639,14 @@ JAGS_formula_prior_density <- function(
   }), source_names)
   state_constants <- .bt_formula_state_constants(formula_scale)
   # The own columns of a formula without an intercept hold its centering
-  # shifts (.bt_formula_unscale_design_transform()) only where a level
-  # coefficient's multiplier is a nonzero constant or cancels: a zero
-  # multiplier, or a state that can be zero on some draws, cannot hold them.
-  # The map with the intercept column (the induced intercept) then applies to
-  # every draw, where the design admits it; otherwise the own columns keep
-  # the shifts, and a zero multiplier refuses ("zero_multiplier_denominator").
+  # shifts (.bt_formula_unscale_design_transform()) only where the multiplier
+  # of every coefficient receiving a shift is a nonzero constant or cancels
+  # with the source's: a zero multiplier, or a state that can be zero on some
+  # draws, cannot hold them. The map with the intercept column (the induced
+  # intercept) then applies to every draw, where the design admits it;
+  # otherwise the own columns keep the shifts, and a zero multiplier refuses
+  # ("zero_multiplier_denominator"). The choice reads the declarations only;
+  # the ratios of the chosen map are evaluated afterwards.
   if(isTRUE(spec$no_intercept) && !.bt_formula_basis_holds_shifts(basis_matrix, multipliers,
        state_constants, source_transforms)){
     intercept_map <- .bt_formula_unscale_intercept_map(source_names, formula_scale, parameter)
@@ -688,16 +690,16 @@ JAGS_formula_prior_density <- function(
 # Whether every target of 'basis' holds its contributions on every draw: each
 # contribution that is neither zero nor canceled is divided by the target's
 # multiplier, which must then be a nonzero constant (not a constant zero, and
-# not a state, which can be zero on some draws).
+# not a state, which can be zero on some draws). Decided from the declarations
+# alone: the ratios are evaluated, and refuse, only in the map finally chosen.
 .bt_formula_basis_holds_shifts <- function(basis, multipliers, constants, source_transforms){
 
   for(target in rownames(basis)){
     for(source in colnames(basis)[basis[target, ] != 0]){
-      term <- .bt_formula_coefficient_term(source, target, basis[target, source], multipliers,
-        constants, source_transforms)
-      if(term$zero || term$cancel) next
-      denominator <- .bt_formula_multiplier_constant(multipliers[[target]], constants)
-      if(is.null(denominator) || denominator == 0) return(FALSE)
+      kind <- .bt_formula_coefficient_term_kind(source, target, multipliers, constants,
+        source_transforms)
+      if(kind$zero || kind$cancel) next
+      if(is.null(kind$denominator) || kind$denominator == 0) return(FALSE)
     }
   }
   TRUE
@@ -790,8 +792,12 @@ JAGS_formula_prior_density <- function(
   out
 }
 
-.bt_formula_coefficient_term <- function(source, target, basis, multipliers,
-                                         constants, source_transforms){
+# The declared kind of the contribution of 'source' to 'target', without its
+# ratio: zero (a zero source, or a zero numerator that does not cancel),
+# canceled (a multiplier shared by both), or static (both multipliers resolved
+# and a nonzero denominator), with the resolved multipliers (NULL otherwise).
+.bt_formula_coefficient_term_kind <- function(source, target, multipliers,
+                                              constants, source_transforms){
 
   numerator <- multipliers[[source]]
   denominator <- multipliers[[target]]
@@ -803,8 +809,19 @@ JAGS_formula_prior_density <- function(
   zero <- zero_source || (!cancel && !is.null(constant_numerator) && constant_numerator == 0)
   static <- zero || cancel || (!is.null(constant_numerator) &&
                                 !is.null(constant_denominator) && constant_denominator != 0)
+  list(zero = zero, cancel = cancel, static = static,
+    numerator = constant_numerator, denominator = constant_denominator)
+}
+
+.bt_formula_coefficient_term <- function(source, target, basis, multipliers,
+                                         constants, source_transforms){
+
+  kind <- .bt_formula_coefficient_term_kind(source, target, multipliers, constants, source_transforms)
+  zero <- kind$zero
+  cancel <- kind$cancel
+  static <- kind$static
   weight <- if(zero) 0 else if(cancel) basis else if(static)
-    .bt_formula_coefficient_ratio(basis, constant_numerator, constant_denominator, source, target) else NA_real_
+    .bt_formula_coefficient_ratio(basis, kind$numerator, kind$denominator, source, target) else NA_real_
   list(zero = zero, cancel = cancel, static = static, weight = weight, basis = unname(basis),
     value_aware = static && !zero && !cancel && abs(weight) < .Machine$double.xmin)
 }

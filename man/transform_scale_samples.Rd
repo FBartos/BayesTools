@@ -75,14 +75,21 @@ coded by level indicators, take the shift of their slope. Otherwise (e.g.,
 \code{~ 0 + x}, or \code{~ 0 + g + h + x} with \code{g} and \code{h} both
 coded by level indicators) the transformation of the formula with its
 intercept applies as before: the induced intercept is reported, or the
-function stops where it stopped before. With \code{multiply_by}
-multipliers, a level coefficient takes the shift in its own units (the
-ratio of the slope's to the level's multiplier) when its multiplier is a
-nonzero number or the slope's. A zero multiplier, or a multiplier
-parameter, which can be zero on some draws, leaves the level coefficients no
-such value on every draw: all draws then report the induced intercept, or,
-where the formula with its intercept has no transformation (e.g.,
-\code{~ 0 + g * x}), a zero multiplier stops with reason
+function stops where it stopped before. The rule covers every coefficient
+that takes a shift, not only level coefficients: in
+\code{~ 0 + g + x * z} with \code{x} and \code{z} standardized, \code{x}
+takes the shift of \code{x:z}. With \code{multiply_by} multipliers, such a
+coefficient takes the shift in its own units (the ratio of the source's to
+its own multiplier) when its multiplier is a nonzero number, also a
+parameter fixed at a nonzero value, or the source's. A multiplier that is
+zero, or a parameter other than the source's, which can be zero on some
+draws, on any receiving coefficient selects the transformation of the
+formula with its intercept for every draw, even when that parameter's
+prior is strictly positive: in \code{~ 0 + g + x * z}, a multiplier
+parameter on \code{x} alone reports the shifts of the levels as the
+induced intercept. Where the formula with its intercept has no
+transformation (e.g., \code{~ 0 + g * x}), the own columns keep the shifts,
+and a multiplier that is zero (on some draws) stops with reason
 \code{"zero_multiplier_denominator"}.
 
 The original-scale random-effect SDs and correlations of a block with a

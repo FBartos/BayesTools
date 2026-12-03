@@ -1788,6 +1788,15 @@ test_that("multipliers of a formula without an intercept rescale the shifts of i
     prior
   }
   levels <- paste0("mu_g[", 1:3, "]")
+  # a prior-draw fit whose prior list adds the priors of the multipliers
+  multiplier_fit <- function(formula, priors, multiplier_priors = list(), n = 6L, fit_data = data){
+    compiled <- .tc_compile(formula, priors, fit_data, formula_scale = list(x = TRUE))
+    prior_list <- c(compiled$prior_list, multiplier_priors)
+    B <- .generate_prior_sample_matrix(prior_list, n, seed = 5)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(B)), prior_list,
+      list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+    list(fit = fit, B = B, compiled = compiled, prior_list = prior_list)
+  }
   # level contributions 2 g'_k and slope contribution 0.5 x': the raw level
   # coefficient absorbs the shift of the slope in its own units
   setup <- .tc_scaled_prior_fit(R_coded(~ 0 + g + x),
@@ -1800,26 +1809,24 @@ test_that("multipliers of a formula without an intercept rescale the shifts of i
   predictor <- t(2 * original[, levels] %*% t(stats::model.matrix(~ 0 + g, data)) +
     0.5 * outer(original[, "mu_x"], data$x))
   expect_lt(max(abs(predictor - unclass(JAGS_evaluate_formula(setup$fit, parameter = "mu")))), 1e-12)
-  # a level multiplier shared with the slope cancels: the levels hold the shift
-  setup <- .tc_scaled_prior_fit(R_coded(~ 0 + g + x),
-    list(g = multiplied(.tc_prior("treatment"), 2), x = multiplied(normal, 2)), data)
+  # a multiplier parameter shared by the levels and the slope cancels, also
+  # where it is zero on some draws: the levels hold the shift on every draw
+  setup <- multiplier_fit(R_coded(~ 0 + g + x), list(g = multiplied(.tc_prior("treatment"), "k"),
+    x = multiplied(normal, "k")), list(k = prior("bernoulli", list(0.5))), n = 20L)
+  B <- setup$B
+  expect_setequal(B[, "k"], 0:1)
   original <- transform_scale_samples(setup$fit)
   expect_true(all(original[, "mu_intercept"] == 0))
-  expect_equal(original[, levels], setup$B[, levels] - setup$B[, "mu_x"] * m / s, tolerance = 1e-12,
+  expect_equal(original[, levels], B[, levels] - B[, "mu_x"] * m / s, tolerance = 1e-12,
     ignore_attr = TRUE)
+  predictor <- t(B[, "k"] * (original[, levels] %*% t(stats::model.matrix(~ 0 + g, data)) +
+    outer(original[, "mu_x"], data$x)))
+  expect_lt(max(abs(predictor - unclass(JAGS_evaluate_formula(setup$fit, parameter = "mu")))), 1e-12)
 
   # A level coefficient whose multiplier is zero, or a parameter that can be
   # zero on some draws, cannot hold the shift: every draw reports the induced
   # intercept, as for a formula with an intercept, and the fitted predictor is
   # reproduced with it (the levels enter with their multiplier)
-  multiplier_fit <- function(formula, priors, multiplier_priors = list(), n = 6L){
-    compiled <- .tc_compile(formula, priors, data, formula_scale = list(x = TRUE))
-    prior_list <- c(compiled$prior_list, multiplier_priors)
-    B <- .generate_prior_sample_matrix(prior_list, n, seed = 5)
-    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(B)), prior_list,
-      list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
-    list(fit = fit, B = B, compiled = compiled, prior_list = prior_list)
-  }
   cases <- list(
     zero         = list(by = 0),
     fixed_zero   = list(by = "k", k = prior("point", list(0))),
@@ -1851,6 +1858,9 @@ test_that("multipliers of a formula without an intercept rescale the shifts of i
     density <- JAGS_formula_prior_density(setup$fit, "mu", target = "mu_intercept")
     expect_equal(prior_density_ordinate(density, 0.1)$log_density,
       stats::dnorm(0.1, sd = abs(m) / s, log = TRUE), tolerance = 1e-12, info = name)
+    test <- as.data.frame(hypothesis_BF(setup$fit, "intercept = 0.1", transform_scaled = TRUE, seed = 1,
+      include_densities = TRUE, density_method = "normal"))
+    expect_equal(test$prior_density, stats::dnorm(0.1, sd = abs(m) / s), tolerance = 1e-12, info = name)
     density <- JAGS_formula_prior_density(setup$fit, "mu", target = "mu_g[2]")
     expect_equal(prior_density_ordinate(density, 0.1)$log_density, stats::dnorm(0.1, log = TRUE),
       tolerance = 1e-12, info = name)
@@ -1871,6 +1881,48 @@ test_that("multipliers of a formula without an intercept rescale the shifts of i
   expect_identical(context$transforms$mu$descriptor$basis_matrix[rownames(fitted_basis), colnames(fitted_basis)],
     fitted_basis)
   expect_identical(transform_scale_samples(setup$fit)[, "mu_intercept"], rep(0, nrow(setup$B)))
+
+  # The map is chosen from the declarations before any ratio is evaluated. In
+  # `~ 0 + g + h + x + h:x`, `h` cannot hold the shift of `h:x` (its
+  # multiplier is a parameter), so the induced intercept applies to every
+  # draw, as without the record, although the shift of `x` would overflow in
+  # the levels of `g` with the tiny multiplier (m / s > 200) in the own map.
+  # The fitted predictor is reproduced, for either order of the terms
+  shifted <- data
+  shifted$x <- shifted$x + 200
+  r <- mean(shifted$x) / stats::sd(shifted$x)
+  expect_gt(r * 1e307, .Machine$double.xmax)
+  own <- c(levels, "mu_h[1]", "mu_h[2]", "mu_x", "mu_h__xXx__x[1]", "mu_h__xXx__x[2]")
+  raw_design <- stats::model.matrix(~ 0 + g + h + x + h:x, shifted)
+  tiny <- list(g = multiplied(.tc_prior("independent"), 1e-307), x = normal, "h:x" = .tc_prior("treatment"))
+  for(formula in list(~ 0 + g + h + x + h:x, ~ 0 + h + g + x + h:x)){
+    info <- deparse(formula)
+    setup <- multiplier_fit(formula, c(tiny, list(h = multiplied(.tc_prior("treatment"), "k"))),
+      list(k = prior("normal", list(1, 0.1), list(0, Inf))), n = 20L, fit_data = shifted)
+    B <- setup$B
+    scale <- setup$compiled$formula_scale
+    spec <- attr(scale, "unscale_design", exact = TRUE)
+    coefficients <- .bt_formula_unscale_coefficient_names(spec, "mu")
+    expect_true(spec$no_intercept, info = info)
+    expect_setequal(coefficients, c("mu_intercept", own))
+    original <- transform_scale_samples(setup$fit)
+    spec$no_intercept <- NULL
+    attr(scale, "unscale_design") <- spec
+    earlier <- .bt_apply_formula_coefficient_transform(B, .bt_formula_coefficient_transform(coefficients, scale, "mu"))
+    expect_identical(original[, coefficients], earlier[, coefficients], info = info)
+    expect_gt(max(abs(original[, "mu_intercept"])), 1)
+    by <- matrix(1, nrow(B), length(own), dimnames = list(NULL, own))
+    by[, levels] <- 1e-307
+    by[, c("mu_h[1]", "mu_h[2]")] <- B[, "k"]
+    predictor <- t(original[, "mu_intercept"] + (by * original[, own]) %*% t(raw_design))
+    expect_lt(max(abs(predictor - unclass(JAGS_evaluate_formula(setup$fit, parameter = "mu")))), 1e-10,
+      label = info)
+  }
+  # with `h` unmultiplied, the own map is chosen and its overflowing ratio
+  # keeps the typed refusal
+  setup <- multiplier_fit(~ 0 + g + h + x + h:x, c(tiny, list(h = .tc_prior("treatment"))), fit_data = shifted)
+  refusal <- expect_error(transform_scale_samples(setup$fit), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "nonfinite_transform")
 
   # where the formula with an intercept has no map (`~ 0 + g * x` is not
   # identified with it), the levels keep the shifts and a zero level

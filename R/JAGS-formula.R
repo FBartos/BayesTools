@@ -117,16 +117,24 @@
 #' intercept stays zero: in \code{~ 0 + g + x} with \code{g} coded by level
 #' indicators (R coding, or an independent prior), the fitted
 #' \eqn{a_k + b (x - m) / s} has the original-scale level coefficients
-#' \eqn{a_k - b m / s} and slope \eqn{b / s}. Where the own columns cannot
-#' hold the shift (\code{~ 0 + x}, \code{g} coded by treatment contrasts, or
-#' level coefficients whose \code{multiply_by} multiplier differs from the
-#' slope's and is zero or a parameter, which can be zero on some draws) or
-#' cannot hold it uniquely (\code{~ 0 + g + h + x} with both \code{g} and
-#' \code{h} coded by level indicators), the transformation of the formula with
-#' its intercept applies as before: it reports the induced intercept, or stops
-#' where it stopped before. This applies to formulas without an intercept
-#' whose intercept prior is the structural zero (a point at the number 0, or
-#' \code{prior_none()}), fitted with this version. Likewise, a random-effect block
+#' \eqn{a_k - b m / s} and slope \eqn{b / s}. Every coefficient that takes a
+#' shift must hold it, not only a level coefficient: with \code{multiply_by},
+#' it takes the shift in its own units where its multiplier is a nonzero
+#' number (also a parameter fixed at a nonzero value) or that of the
+#' coefficient whose shift it takes. Where the own columns cannot hold the
+#' shift (\code{~ 0 + x}, \code{g} coded by treatment contrasts, or a
+#' receiving coefficient whose multiplier is zero or another parameter, which
+#' can be zero on some draws, whatever its prior) or cannot hold it uniquely
+#' (\code{~ 0 + g + h + x} with both \code{g} and \code{h} coded by level
+#' indicators), the transformation of the formula with its intercept applies
+#' to every draw as before: it reports the induced intercept, or stops where
+#' it stopped before. For example, in \code{~ 0 + g + x * z} with \code{x} and
+#' \code{z} scaled, \code{x} takes the shift of \code{x:z}, so a multiplier
+#' parameter on \code{x} alone, even with a strictly positive prior, reports
+#' the shifts of the levels as the induced intercept. This applies to
+#' formulas without an intercept whose intercept prior is the structural zero
+#' (a point at the number 0, or \code{prior_none()}), fitted with this
+#' version. Likewise, a random-effect block
 #' without a random intercept, such as \code{(0 + x | g)}, fits group
 #' contributions \eqn{u (x - m) / s}. It implies an original-scale random
 #' intercept \eqn{-u m / s} (SD \eqn{\tau |m| / s} for a scaled-slope SD
