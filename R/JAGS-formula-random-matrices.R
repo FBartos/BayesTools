@@ -66,14 +66,7 @@
   .bt_validate_model_matrix_finite(model_matrix, label)
 
   if(!has_intercept && !structure_owned_index){
-    intercept_column <- which(colnames(model_matrix) == "(Intercept)")
-    if(length(intercept_column) == 1L){
-      assign    <- attr(model_matrix, "assign")
-      contrasts <- attr(model_matrix, "contrasts", exact = TRUE)
-      model_matrix <- model_matrix[, -intercept_column, drop = FALSE]
-      attr(model_matrix, "assign") <- assign[-intercept_column]
-      attr(model_matrix, "contrasts") <- contrasts
-    }
+    model_matrix <- .bt_model_matrix_without_intercept(model_matrix)
   }
 
   list(

@@ -846,6 +846,11 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   if(!is.null(design$factor_codes)){
     spec$factor_codes <- design$factor_codes
   }
+  # a formula without an intercept, whose intercept column is the structural
+  # zero (see .bt_formula_unscale_design_transform())
+  if(isTRUE(design$no_intercept)){
+    spec$no_intercept <- TRUE
+  }
 
   spec
 }
@@ -893,6 +898,9 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     (length(spec$factor_codes) == 0L ||
        (is.integer(spec$factor_codes) && is.matrix(spec$factor_codes) &&
           all(spec$factor_codes %in% 0:2))) &&
+    (is.null(spec$no_intercept) ||
+       (isTRUE(spec$no_intercept) && any(spec$assign == 0L))) &&
+    (is.null(spec$own_columns) || isTRUE(spec$own_columns)) &&
     (is.null(spec$logical_contrasts) ||
        (is.list(spec$logical_contrasts) && length(spec$logical_contrasts) > 0L &&
           all(names(spec$logical_contrasts) %in% spec$continuous) &&
@@ -1140,6 +1148,11 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     # predictors (the treatment coding when the specification carries none)
     model_matrix <- .bt_coded_model_matrix(model_frame, spec$factor_codes, data = data,
                                            logical_contrasts = spec$logical_contrasts)
+    # the own columns of a formula without an intercept
+    # (.bt_formula_unscale_own_spec())
+    if(isTRUE(spec$own_columns)){
+      model_matrix <- .bt_model_matrix_without_intercept(model_matrix)
+    }
   }
   if(!identical(colnames(model_matrix), spec$raw_column_names) ||
      !identical(as.integer(attr(model_matrix, "assign")), spec$assign)){
@@ -1439,10 +1452,60 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     groups = groups, components = components)
 }
 
+# The specification of the own columns of a formula without an intercept
+# (spec$no_intercept): its fitted design without the structural zero intercept
+# column, which is rebuilt with the intercept and then without its column, as
+# the design of a random-coefficient block without an intercept is
+# (.bt_model_matrix_without_intercept()).
+.bt_formula_unscale_own_spec <- function(spec){
+
+  intercept <- spec$assign == 0L
+  spec$assign           <- spec$assign[!intercept]
+  spec$raw_column_names <- spec$raw_column_names[!intercept]
+  spec$model_terms      <- spec$model_terms[-1L]
+  spec$no_intercept     <- NULL
+  spec$own_columns      <- TRUE
+
+  spec
+}
+
 # X_s = X_o A and b_o = A b_s. Expand numeric monomials structurally and solve
 # their categorical functions with the actual persisted coding. No magnitude
 # threshold removes a coefficient or accepts a missing induced component.
+#
+# A formula without an intercept (spec$no_intercept) has a structural zero
+# intercept column. Its centering shifts are solved in the formula's own
+# columns, as for a random-coefficient block without an intercept, when they
+# hold them uniquely: the level indicators of `~ 0 + g + x` take the shift of
+# `x`, and the original-scale intercept keeps its fitted zero. Where the own
+# columns cannot hold a shift (`~ 0 + x`, a treatment-coded `g` in
+# `~ 0 + g + x`) or are linearly dependent, the map with the intercept column
+# applies, as for a formula with one: it reports the induced intercept or
+# refuses. Level coefficients whose multipliers cannot hold the shift on every
+# draw (zero, or a state) also take the map with the intercept column, where
+# it exists (.bt_formula_coefficient_transform_uncached()).
 .bt_formula_unscale_design_transform <- function(spec, formula_scale, prefix){
+
+  if(isTRUE(spec$no_intercept) && any(spec$assign != 0L)){
+    .bt_formula_unscale_design_spec_check(spec, prefix)
+    own <- tryCatch(
+      .bt_formula_unscale_design_transform(.bt_formula_unscale_own_spec(spec), formula_scale, prefix),
+      BayesTools_formula_transform_unavailable = function(condition){
+        if(!isTRUE(condition$reason %in% c("original_scale_not_representable",
+                                           "original_scale_not_identified"))){
+          stop(condition)
+        }
+        NULL
+      }
+    )
+    if(!is.null(own)){
+      coefficient_names <- .bt_formula_unscale_coefficient_names(spec, prefix)
+      A <- diag(length(coefficient_names))
+      dimnames(A) <- list(coefficient_names, coefficient_names)
+      A[own$coefficient_names, own$coefficient_names] <- own$matrix
+      return(list(matrix = A, method = own$method, coefficient_names = coefficient_names))
+    }
+  }
 
   context <- .bt_formula_unscale_design_context(spec, formula_scale, prefix)
   C <- context$C

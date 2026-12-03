@@ -128,7 +128,8 @@
                                         random_allocations = list(),
                                         random_effects_interface = NULL,
                                         coding = "declared",
-                                        factor_codes = NULL){
+                                        factor_codes = NULL,
+                                        no_intercept = FALSE){
 
   formula_terms <- stats::terms(formula)
   attr(formula_terms, ".Environment") <- emptyenv()
@@ -208,6 +209,12 @@
   # for one saved by BayesTools 0.5.0 or earlier has neither
   out$coding       <- coding
   out$factor_codes <- factor_codes
+  # TRUE for a formula without an intercept (written without one, with the
+  # structural zero intercept prior), whose intercept column is the structural
+  # zero; absent otherwise and in designs saved before it was recorded
+  if(isTRUE(no_intercept)){
+    out$no_intercept <- TRUE
+  }
   class(out) <- c("BayesTools_formula_design", "list")
 
   return(out)

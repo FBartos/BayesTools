@@ -180,6 +180,27 @@
                    logical_contrasts = logical_contrasts)
 }
 
+# A model matrix without its intercept column, keeping the "assign" and
+# "contrasts" attributes. A random-coefficient block without an intercept
+# (.bt_random_effect_design_matrix()) and the own columns of a fixed formula
+# without one (.bt_formula_unscale_own_spec()) are built with the intercept
+# and then without its column, so that stats::model.matrix() does not recode
+# the first factor of a formula without an intercept by level indicators.
+.bt_model_matrix_without_intercept <- function(model_matrix){
+
+  intercept_column <- which(colnames(model_matrix) == "(Intercept)")
+  if(length(intercept_column) != 1L){
+    return(model_matrix)
+  }
+  assign    <- attr(model_matrix, "assign")
+  contrasts <- attr(model_matrix, "contrasts", exact = TRUE)
+  model_matrix <- model_matrix[, -intercept_column, drop = FALSE]
+  attr(model_matrix, "assign") <- assign[-intercept_column]
+  attr(model_matrix, "contrasts") <- contrasts
+
+  model_matrix
+}
+
 # Whether codes have the shape of the terms "factors" attribute 'factors': the
 # same variables and terms, nonzero exactly where 'factors' is.
 .bt_formula_codes_match_terms <- function(codes, factors){
@@ -351,6 +372,9 @@
 #   'multiply_by' multipliers of their SD priors
 #   (.bt_formula_design_random_sd_multipliers()); a design saved without them
 #   (BayesTools 0.5.0, which ignored them) is rebuilt without them.
+# - no_intercept: whether the stored design records a formula without an
+#   intercept (see .JAGS_formula_design_object()); a design saved without the
+#   record is rebuilt without it.
 .bt_formula_rebuild_state <- function(formula, design, context){
 
   fitted_coding <- .bt_formula_design_coding(design)
@@ -381,7 +405,8 @@
     logical_contrasts        = design$contrasts,
     random_logical_contrasts = random_logical_contrasts,
     random_factor_codes      = .bt_formula_design_random_codes(design),
-    random_sd_multipliers    = .bt_formula_design_random_sd_multipliers(design)
+    random_sd_multipliers    = .bt_formula_design_random_sd_multipliers(design),
+    no_intercept             = isTRUE(design$no_intercept)
   )
 }
 

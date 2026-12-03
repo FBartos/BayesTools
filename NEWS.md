@@ -29,6 +29,7 @@
 - Prior densities of random-effect SDs, variances, totals, and common SDs of nested variance allocations: exact for two levels, including ordinates and point hypotheses; corrected plotting density beyond
 - `random_block(contrasts = )` may name only some of the block's factors; the others are coded as without the argument
 - A numeric `multiply_by` of a fixed-effect term is written to the model with a decimal point whatever `options(OutDec)`
+- Original-scale coefficients of formulas without an intercept whose factor is coded by level indicators (`~ 0 + g + x`, `~ 0 + g * x`) put the centering shift into the level coefficients instead of an intercept (refit saved models)
 
 # version 0.5.0
 ### Breaking changes
