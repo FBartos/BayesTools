@@ -40,6 +40,19 @@ with which the random part of a term is divided among its random children.
 A budget with \code{random = R2_random()} owns the random-effect standard
 deviations of its formula; see Details of \code{\link[=prior_R2]{prior_R2()}}.
 }
+\details{
+Named concentrations of the budget's \code{\link[=R2_dirichlet]{R2_dirichlet()}} allocation
+describe the full candidate model, as without a split: they name every term
+of the budget (also a term that a formula lacks, or excludes by a point
+prior at zero, whose concentration is then unused) and every random unit of
+the formula (\code{random_intercept}, and each random slope without a fixed
+part by its label). Any other name is refused, in every formula. In a
+formula with random effects, no fixed-effect term or random slope can be
+labelled \code{random_intercept} or \code{<name>_marginal} (with
+\code{<name>} the budget's entry name), no random slope \code{intercept},
+and no fixed-effect term like a fixed-share or children-weight node of the
+split (\code{<name>_fixed_share_<term>}, \code{<name>_children_<unit>}).
+}
 \examples{
 R2_random()
 R2_random(fixed_share = prior("beta", list(2, 1)), weights = c(subject = 2, item = 1))

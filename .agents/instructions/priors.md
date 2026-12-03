@@ -113,14 +113,26 @@ allocations of owned blocks, a slope of a term outside the budget, the
 centered parameterization, and the mean-centered parameterization of a block
 with a fixed share fixed at one (an SD of exactly zero, which its conditional
 syntax divides by) at binding (`BayesTools_R2_random_unavailable`). Before
-anything is emitted it refuses with `BayesTools_R2_invalid` a random slope
-labelled `intercept` or `random_intercept` (the labels of the random
-intercepts), a formula term `<budget>_marginal` (the marginal R² quantity),
-named allocation concentrations that do not name every unit once (checked
-for every budget with a split, also without random units or random effects),
-a child without second moment, and a constant predictor of an owned block
-that `formula_scale` cannot standardize (with the standardization's
-message).
+anything is emitted, and before the formula's generic checks of its term
+labels, it refuses with `BayesTools_R2_invalid` a fixed term or random slope
+labelled `random_intercept` or `<budget>_marginal` (the unit label and the
+marginal R² quantity), a random slope labelled `intercept`, a fixed term
+named like a fixed-share or children-weight node of the split, named
+allocation concentrations other than the budget's declared terms (the full
+candidate model: a term that the formula lacks or excludes is a valid,
+unused name, as without a split) and its resolved random units, each once
+(checked for every budget with a split, also without any unit or random
+effects), a child without second moment, and a constant predictor of an
+owned block that `formula_scale` cannot standardize (with the
+standardization's message). `JAGS_fit()` registers the names that the split
+adds (`.bt_R2_random_generated_names()`: fixed shares, children weights and
+their gamma roots, owned SD leaves, and the marginal R², a fit parameter but
+no JAGS node) with the model-wide `.bt_check_formula_node_clashes()`, which
+refuses their clashes with `prior_list` entries (also the root of an indexed
+entry), other formulas, and (the marginal) `add_parameters` with
+`BayesTools_R2_invalid` before JAGS runs. The structural-zero marginal R² is
+a hypothesis-index row, so hypotheses on it stop with
+`BayesTools_hypothesis_fixed`.
 
 `prior()` creates the core `prior` S3 family. Distribution aliases and routing
 live in `R/priors.R`; constructors and parameter normalization live in

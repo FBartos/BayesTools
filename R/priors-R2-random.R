@@ -30,9 +30,14 @@
 .bt_R2_random_intercept_unit <- "random_intercept"
 .bt_R2_random_intercept_key <- "(random intercept)"
 
-# Random slopes cannot use the labels of the random intercepts of a budget
-# with a split: the unit 'random_intercept' and the block's own 'intercept'.
-.bt_R2_random_reserved_labels <- c("intercept", .bt_R2_random_intercept_unit)
+# The labels that a budget with a split reserves: for every term, the unit
+# 'random_intercept' and its marginal R-squared '<budget>_marginal'; for a
+# random slope also the block's own 'intercept'.
+.bt_R2_random_reserved <- function(budget_name){
+
+  any <- c(.bt_R2_random_intercept_unit, paste0(budget_name, "_marginal"))
+  list(any = any, slope = c("intercept", any))
+}
 
 #' @title Random-effect split of an R-squared budget
 #'
@@ -58,6 +63,18 @@
 #' \code{0.01}.
 #' @param x a random-effect split specification.
 #' @param ... additional arguments, currently unused.
+#'
+#' @details Named concentrations of the budget's [R2_dirichlet()] allocation
+#' describe the full candidate model, as without a split: they name every term
+#' of the budget (also a term that a formula lacks, or excludes by a point
+#' prior at zero, whose concentration is then unused) and every random unit of
+#' the formula (\code{random_intercept}, and each random slope without a fixed
+#' part by its label). Any other name is refused, in every formula. In a
+#' formula with random effects, no fixed-effect term or random slope can be
+#' labelled \code{random_intercept} or \code{<name>_marginal} (with
+#' \code{<name>} the budget's entry name), no random slope \code{intercept},
+#' and no fixed-effect term like a fixed-share or children-weight node of the
+#' split (\code{<name>_fixed_share_<term>}, \code{<name>_children_<unit>}).
 #'
 #' @return \code{R2_random()} returns an object of class \code{"R2_random"}.
 #'
@@ -267,13 +284,16 @@ print.R2_random <- function(x, ...){
   }, logical(1))
   owned_fixed <- fixed_keys[in_budget & !excluded]
   block_names <- vapply(random_effects, `[[`, character(1), "block_name")
-  # the marginal R-squared of the split is the catalog quantity
-  # '<parameter>_<budget>_marginal', which the coefficient of a term of that
-  # name would duplicate
-  marginal_entry <- paste0(budget$name, "_marginal")
-  if(marginal_entry %in% c(model_terms, names(prior_list))){
-    .bt_R2_stop(paste0("The formula term '", marginal_entry, "' clashes with the marginal R-squared of the ",
-      "R-squared budget '", budget$name, "', which owns the random effects; rename the term or the budget entry."))
+  # labels that the split reserves in every role: the random-intercept unit,
+  # and the marginal R-squared, the parameter '<parameter>_<budget>_marginal'
+  # of the fit, which the coefficient of a term of that name would duplicate
+  # (random slopes also cannot use 'intercept'; checked below)
+  reserved <- .bt_R2_random_reserved(budget$name)
+  taken <- c(fixed_terms, setdiff(names(prior_list), c("intercept", fixed_terms)))
+  if(any(.bt_R2_term_key(taken) %in% .bt_R2_term_key(reserved$any))){
+    .bt_R2_stop(paste0("The formula term '", taken[.bt_R2_term_key(taken) %in% .bt_R2_term_key(reserved$any)][[1L]],
+      "' uses a label that the R-squared budget '", budget$name, "' reserves for its random-effect split (",
+      paste0("'", reserved$any, "'", collapse = ", "), "); rename the term or the budget entry."))
   }
 
   units <- list()
@@ -342,10 +362,10 @@ print.R2_random <- function(x, ...){
     }
     for(label in labels){
       key <- .bt_R2_term_key(label)
-      if(key %in% .bt_R2_random_reserved_labels){
+      if(key %in% .bt_R2_term_key(reserved$slope)){
         .bt_R2_stop(paste0("The random slope '", label, "' in block '", block, "' uses a label that the R-squared ",
-          "budget '", budget$name, "' reserves for random intercepts (",
-          paste0("'", .bt_R2_random_reserved_labels, "'", collapse = ", "), "); rename the predictor."))
+          "budget '", budget$name, "' reserves for its random-effect split (",
+          paste0("'", reserved$slope, "'", collapse = ", "), "); rename the predictor."))
       }
       position <- match(key, fixed_keys)
       if(!is.na(position) && !in_budget[[position]]){
@@ -367,6 +387,20 @@ print.R2_random <- function(x, ...){
       block_units[[key]] <- key
     }
     blocks[[block]] <- list(block = block, intercept = has_intercept, units = block_units)
+  }
+
+  # the fixed-share and children-weight nodes that the split generates
+  # (.bt_R2_random_bind_units()) must not be named like a formula term; this
+  # is checked here, before the formula's generic checks of its term labels
+  generated <- unlist(lapply(units, function(unit){
+    c(if(identical(unit$kind, "term")) .bt_R2_fixed_share_entry(budget$name, unit$label),
+      if(length(unit$children) > 1L) .bt_R2_children_entry(budget$name, unit$label))
+  }), use.names = FALSE)
+  clash <- generated[generated %in% gsub(":", "__xXx__", taken, fixed = TRUE)]
+  if(length(clash) > 0L){
+    .bt_R2_stop(paste0("The formula term '", gsub("__xXx__", ":", clash[[1L]], fixed = TRUE), "' is named like a node ",
+      "that the R-squared budget '", budget$name, "' generates for its random-effect split; rename the term or ",
+      "the budget entry."))
   }
 
   # the concentrations of the children of each unit
@@ -415,10 +449,13 @@ print.R2_random <- function(x, ...){
 # The concentrations of the units of a budget with a random-effect split that
 # have no fixed part (the random intercept and slopes without a fixed part),
 # from its allocation: 1 without concentrations, the single concentration, or
-# the concentration named by the unit (named concentrations must then name
-# every unit of the budget, and nothing else; checked for every budget with a
-# split, also without random units, since R2_dirichlet() names are not
-# checked against the terms when the budget is resolved).
+# the concentration named by the unit. Named concentrations, like those of a
+# budget without a split, describe the full candidate model: they must name
+# every term of the budget (also a term that this formula lacks or excludes,
+# whose concentration is then unused) and every resolved random unit, each
+# once, and nothing else. Checked for every budget with a split, also without
+# any unit in the formula, since R2_dirichlet() names are not checked against
+# the terms when the budget is resolved.
 .bt_R2_random_unit_alpha <- function(budget, random_labels){
 
   alpha <- budget$allocation$alpha
@@ -442,7 +479,8 @@ print.R2_random <- function(x, ...){
   missing <- c(budget$terms, random_labels)[!unit_keys %in% keys]
   if(length(unknown) > 0L || length(missing) > 0L){
     .bt_R2_stop(paste0("The concentrations of 'allocation' must be named by the units of the R-squared budget '",
-      budget$name, "', each once; units: ", paste0("'", c(budget$terms, random_labels), "'", collapse = ", "),
+      budget$name, "', each once: its terms (also those that this formula lacks or excludes) and its random units; ",
+      "units: ", paste0("'", c(budget$terms, random_labels), "'", collapse = ", "),
       "; names: ", paste0("'", labels, "'", collapse = ", "), "."))
   }
 
@@ -614,6 +652,54 @@ print.R2_random <- function(x, ...){
   record$block <- split$blocks[[block_name]]
   binding$R2 <- record
   binding
+}
+
+# The names that the random-effect split of a budget adds to the model, for
+# the model-wide name check of JAGS_fit() (.bt_check_formula_node_clashes()),
+# from a JAGS_formula() output: the fixed shares and children weights (entries
+# of its prior list, 'listed'), the Gamma coordinates of the children weights
+# and the SDs of the owned blocks (JAGS nodes outside the prior list), and the
+# marginal R-squared, which is a parameter of the fit but no JAGS node
+# ('catalog'). Returns NULL for a formula without a split.
+.bt_R2_random_generated_names <- function(output){
+
+  rows <- list()
+  add <- function(node, budget, parameter, what, listed = FALSE, catalog = FALSE){
+    rows[[length(rows) + 1L]] <<- data.frame(
+      node    = node,
+      owner   = paste0("the R-squared budget '", budget, "' of formula parameter '", parameter, "' (", what, ")"),
+      listed  = listed,
+      catalog = catalog,
+      stringsAsFactors = FALSE
+    )
+  }
+  for(record in .bt_R2_budget_records(output[["prior_list"]])){
+    if(is.null(record$random)){
+      next
+    }
+    add(.bt_R2_marginal_name(record), record$name, record$parameter, "its marginal R-squared", catalog = TRUE)
+    for(unit in record$random$records){
+      if(!is.null(unit$fixed_share_name)){
+        add(unit$fixed_share_name, record$name, record$parameter, paste0("the fixed share of '", unit$label, "'"),
+            listed = TRUE)
+      }
+      if(!is.null(unit$children_name)){
+        add(unit$children_name, record$name, record$parameter, paste0("the children weights of '", unit$label, "'"),
+            listed = TRUE)
+        add(.JAGS_prior_dirichlet_eta_name(unit$children_name), record$name, record$parameter,
+            paste0("the Gamma coordinates of the children weights of '", unit$label, "'"))
+      }
+    }
+  }
+  for(random_term in output[["formula_design"]][["random_effects"]]){
+    record <- if(.bt_random_effect_is_R2_owned(random_term)) random_term$sd_binding$R2
+    if(length(record$leaf_names) > 0L){
+      add(record$leaf_names, record$budget, record$parameter,
+          paste0("an SD of the random-effect block '", random_term$block_name, "'"))
+    }
+  }
+
+  do.call(rbind, rows)
 }
 
 # Adds the SD bindings of the blocks a budget owns to the binding context.

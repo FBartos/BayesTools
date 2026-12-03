@@ -3299,6 +3299,45 @@ test_that("Formula draws expression data fixture is cached", {
   )$registry_entry
 })
 
+test_that("R-squared budgets that own an unbalanced factor block are cached", {
+
+  skip_if_not_installed("rjags")
+  # six groups of unequal sizes, a three-level factor with unequal cell counts
+  # (the data of .R2_random_data() in test-priors-R2-random.R)
+  set.seed(17)
+  sizes <- c(3, 5, 6, 8, 9, 11)
+  data <- data.frame(g = factor(rep(seq_along(sizes), sizes)))
+  n <- nrow(data)
+  data$f <- factor(c("a", "b", "c")[c(rep(1, 9), rep(2, 13), rep(3, n - 22))][sample.int(n)])
+  data$x <- stats::rnorm(n)
+  set.seed(4)
+  data$y <- 0.3 * data$x + c(0, 0.5, -0.2)[data$f] + stats::rnorm(6, 0, 0.5)[data$g] + stats::rnorm(n)
+  # the budget owns the block, whose effective SDs are monitored
+  fit_coding <- function(coding){
+    fit <- JAGS_fit(
+      model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+      data = list(y = data$y, N = n), prior_list = list(sigma = prior("invgamma", list(1, 1))),
+      formula_list = list(mu = ~ x + f + (1 + x + f | g)), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), R2 = prior_R2(
+        random = R2_random(fixed_share = prior("beta", list(2, 2))), model = R2_model(contrast = coding)))),
+      formula_random_prior_list = list(mu = prior_random(g = random_block(contrasts = c(f = coding)))),
+      formula_scale_list = list(mu = list(x = TRUE)), add_parameters = "mu__xREx__g_xRE_STDx",
+      chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 5, silent = TRUE)
+    attr(fit, "R2_random_inputs") <- list(data = data, coding = coding)
+    fit
+  }
+  model_registry[["fit_R2_random_treatment"]] <<- save_fit(
+    fit_coding("treatment"), "fit_R2_random_treatment",
+    simple_priors = TRUE, formulas = TRUE, random_effects = TRUE, add_parameters = TRUE, assertion_only = TRUE,
+    note = "R-squared budget owning a treatment-coded factor block with monitored effective SDs."
+  )$registry_entry
+  model_registry[["fit_R2_random_orthonormal"]] <<- save_fit(
+    fit_coding("orthonormal"), "fit_R2_random_orthonormal",
+    simple_priors = TRUE, formulas = TRUE, random_effects = TRUE, add_parameters = TRUE, assertion_only = TRUE,
+    note = "R-squared budget owning an orthonormal factor block with monitored effective SDs."
+  )$registry_entry
+})
+
 # ============================================================================ #
 # SAVE MODEL REGISTRY
 # ============================================================================ #

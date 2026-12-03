@@ -509,11 +509,14 @@
 
 # Registered quantities whose hypotheses use the budget law: total, rate,
 # share, the fixed share and weights of a random-effect split, gated scalar
-# coefficient, or factor functional with fitted sources.
+# coefficient, or factor functional with fitted sources. The marginal
+# R-squared of a split is listed only as a structural zero, which the
+# hypothesis route refuses as a fixed quantity.
 .bt_R2_quantity_rows <- function(quantities, prior_list){
 
   owned <- quantities$provider == "BayesTools" & quantities$owner_type == "r2_budget"
-  selected <- owned & quantities$quantity %in% c("total", "share", "inclusion_rate", "fixed_share", "weight")
+  selected <- owned & (quantities$quantity %in% c("total", "share", "inclusion_rate", "fixed_share", "weight") |
+                         (quantities$quantity == "marginal" & quantities$status == "structural"))
   for(i in which(owned & quantities$quantity == "coefficient")){
     key <- quantities$extraction_key[[i]]
     if(identical(key$type, "factor_level")){

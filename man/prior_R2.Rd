@@ -349,14 +349,32 @@ random coefficients are not allocated, so the realized R-squared equals
 the total for orthogonal, centred designs and on average otherwise. The
 marginal R-squared \eqn{r \sum_t \phi_t \lambda_t} is the catalog quantity
 \code{<name>\{marginal\}} (a structural zero when the budget has no
-fixed-effect term); the fixed shares and the weights are
+fixed-effect term, which hypothesis tests refuse as a fixed quantity with
+\code{BayesTools_hypothesis_fixed}); the fixed shares and the weights are
 \code{<name>[fixed share: <term>]} and
 \code{<name>[weight: <unit>, <block>]}, and the random units have shares
-like the terms. Named concentrations of the allocation must name every
-unit of the formula once, also when it has no random units. The labels
-\code{intercept} and \code{random_intercept} are reserved for the random
-intercepts, so a random slope cannot use them, and a formula term cannot
-be named \code{<name>_marginal}.
+like the terms. Named concentrations of the allocation describe the full
+candidate model, as without a split: they name every term of the budget
+once (a term that the formula lacks, or excludes by a point prior at zero,
+is a valid name whose concentration is unused) and every random unit of the
+formula once (\code{random_intercept}, and each random slope without a fixed
+part by its label). A name that is neither is refused in every formula,
+also one without random units or with every term excluded.
+
+In a formula with random effects, a split reserves these labels: no
+fixed-effect term or random slope can be labelled \code{random_intercept}
+or \code{<name>_marginal}, no random slope \code{intercept}, and no
+fixed-effect term like a node that the split generates,
+\code{<name>_fixed_share_<term>} or \code{<name>_children_<unit>} (as
+\code{<name>} and \code{<name>_allocation} for every budget). In
+\code{JAGS_fit()}, the names that the split adds to the model (the fixed
+shares and children weights, the Gamma coordinates
+\code{prior_par_eta_<parameter>_<name>_children_<unit>}, the SDs of the owned
+blocks, and the marginal R-squared \code{<parameter>_<name>_marginal}, a
+parameter of the fit) cannot be the name, or the root of an indexed name,
+of an entry of the model's \code{prior_list}, a coefficient or node of
+another formula, or (the marginal R-squared) an \code{add_parameters}
+entry.
 
 The prior distributions of the budget-owned SDs, of the coefficients of a
 term with random children, and of the marginal R-squared (other than its
@@ -375,8 +393,9 @@ block with a fixed share fixed at one (whose SD is exactly zero; use the
 noncentered parameterization) are refused with
 \code{BayesTools_R2_random_unavailable}; a child whose columns have no
 second moment (also a constant predictor that \code{formula_scale} cannot
-standardize), a reserved label, and named concentrations that do not match
-the units with \code{BayesTools_R2_invalid}.
+standardize), a reserved label, a name of the split that another name of
+the model uses, and a named concentration that is neither a term nor a unit
+with \code{BayesTools_R2_invalid}.
 }
 
 \section{Conditions}{

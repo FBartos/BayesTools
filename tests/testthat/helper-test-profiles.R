@@ -186,6 +186,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-summary-tables",
     "model-averaging",
     "parameter-labels-fixture",
+    "priors-R2-random-fixture",
     "random-effects-summary-posterior-fixture",
     "selection-kernels",
     "weightfunction-redesign"
