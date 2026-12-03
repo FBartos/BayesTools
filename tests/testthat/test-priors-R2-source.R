@@ -475,38 +475,65 @@ test_that("joint prior draws share the draws of the source", {
   expect_true(all(draws[, "tau"] >= 0))
 })
 
+# The bridge-sampling estimates are compared with the log marginal likelihood
+# integrated independently: the intercept (N(0, 1.3^2)) and the random effects
+# analytically (a Gaussian), the two directions of the coefficient with
+# probability 1/2 each, and the share and tau by quadrature. Over 12 seeds of
+# fits of 2 chains of 2000 draws, the estimates erred by SDs of 0.021
+# (conditional) and 0.017 (marginal) with a continuous source and at most
+# 0.007 with a point source; the tolerances are about five of these SDs, and
+# far below the errors of a wrong prior normalization or variance (log 2 =
+# 0.69 for the half-normal prior of tau, for example).
+test_that("bridge sampling of a budget with an external total agrees with the integrated likelihood", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  # a meta-analysis: eight studies with known sampling variances, a moderator,
+  # and a random intercept per study; the budget divides tau^2 between them
+  data <- data.frame(x = c(-1.6, -0.9, -0.35, -0.15, 0.2, 0.5, 0.9, 1.4),
+                     y = c(-0.8, 0.2, -0.34, 0.57, -0.18, 0.83, 0.67, 1.22),
+                     v = c(0.11, 0.26, 0.14, 0.3, 0.18, 0.22, 0.09, 0.27), study = factor(1:8))
+  data$x <- as.numeric(scale(data$x))
+  likelihood <- function(tau, phi){
+    covariance <- diag(data$v + tau^2 * (1 - phi)) + 1.3^2
+    mean <- tau * sqrt(phi / mean(data$x^2)) * data$x
+    (exp(.R2_source_log_normal(data$y, mean, covariance)) + exp(.R2_source_log_normal(data$y, -mean, covariance))) / 2
+  }
+  quadrature <- function(f, lower, upper){
+    stats::integrate(Vectorize(f), lower, upper, subdivisions = 200L, rel.tol = 1e-9, abs.tol = 1e-12)$value
+  }
+  # tau ~ half-normal(0.7) (truncated at 12 SDs), the share phi of x ~ U(0, 1)
+  reference <- log(quadrature(function(tau){
+    2 * stats::dnorm(tau, 0, 0.7) * quadrature(function(phi) likelihood(tau, phi), 0, 1)
+  }, 0, 8.4))
+  fit <- .R2_source_known_variance_fit(~ x + (1 | study), data, .R2_source_budget(random = R2_random()),
+                                       list(tau = prior("normal", list(0, 0.7), list(0, Inf))))
+  estimates <- .R2_source_bridge_pair(fit, data, "study")
+  expect_lt(max(abs(estimates - reference)), 0.1)
+})
+
 test_that("a point source is a constant of the model and of bridge sampling", {
 
   skip_if_not_installed("rjags")
   skip_if_not_installed("bridgesampling")
-  fit <- .R2_source_fit(~ x + (1 | g), prior_list = list(tau = prior("spike", list(0.7))), sample = 300)
+  # a fixed and random slope with a fixed share of 0.37 and tau = 0.65
+  data <- data.frame(x = as.numeric(scale(c(-1, 0.2, -0.4, 0.8, -0.2, 1, 0.5))),
+                     y = c(-0.14, -0.25, -0.2, 1.2, -0.12, 0.57, 0.33), v = rep(1.4^2, 7),
+                     g = factor(c(1, 1, 2, 2, 2, 3, 3)))
+  m <- mean(data$x^2)
+  fit <- .R2_source_known_variance_fit(~ x + (0 + x | g), data,
+    .R2_source_budget(random = R2_random(fixed_share = prior("spike", list(0.37)))), list(tau = prior("spike", list(0.65))))
   posterior <- as.matrix(BayesTools:::.fit_to_posterior(fit))
-  eta <- posterior[, paste0("prior_par_eta_mu_R2_allocation[", 1:2, "]")]
-  expect_equal(unname(posterior[, "mu__xREx__g_intercept"]), unname(0.7 * sqrt(eta[, 2] / rowSums(eta))), tolerance = 1e-12)
-  data <- .R2_source_data()
-  log_posterior <- function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 1, log = TRUE))
-  logml <- JAGS_bridgesampling(fit, log_posterior = log_posterior, data = list(y = data$y, N = nrow(data)), seed = 1)$logml
-  expect_true(is.finite(logml))
-})
-
-test_that("conditional and marginal bridge sampling agree for a budget with an external total", {
-
-  skip_if_not_installed("rjags")
-  skip_if_not_installed("bridgesampling")
-  fit <- .R2_source_fit(~ x + (1 | g), sample = 2000)
-  data <- .R2_source_data()
-  y <- data$y
-  conditional <- JAGS_bridgesampling(fit, log_posterior = function(parameters, data){
-    sum(stats::dnorm(data$y, parameters[["mu"]], 1, log = TRUE))
-  }, data = list(y = y), seed = 1)$logml
-  marginal <- JAGS_bridgesampling(fit, log_posterior = function(parameters, data, bridge_context){
-    covariance <- bridge_context$marginalized_random$mu$covariance + diag(length(data$y))
-    factor <- chol(covariance)
-    residual <- backsolve(factor, data$y - parameters$mu, transpose = TRUE)
-    -0.5 * (length(data$y) * log(2 * pi) + sum(residual^2)) - sum(log(diag(factor)))
-  }, data = list(y = y), bridge_context = "marginal", formula_random_effects_marginalize_list = list(mu = "g"),
-  seed = 1)$logml
-  expect_lt(abs(conditional - marginal), 0.15)
+  expect_equal(unname(abs(posterior[, "mu_x"])), rep(0.65 * sqrt(0.37 / m), nrow(posterior)), tolerance = 1e-12)
+  expect_equal(unname(posterior[, "mu__xREx__g_x"]), rep(0.65 * sqrt(0.63 / m), nrow(posterior)), tolerance = 1e-12)
+  # the integrated likelihood: the intercept and the random slopes
+  # analytically, the two directions of the coefficient
+  covariance <- diag(data$v) + 1.3^2 + 0.65^2 * 0.63 * outer(data$x, data$x) * outer(data$g, data$g, "==") / m
+  mean <- 0.65 * sqrt(0.37 / m) * data$x
+  reference <- log((exp(.R2_source_log_normal(data$y, mean, covariance)) +
+                    exp(.R2_source_log_normal(data$y, -mean, covariance))) / 2)
+  estimates <- .R2_source_bridge_pair(fit, data, "g")
+  expect_lt(max(abs(estimates - reference)), 0.05)
 })
 
 test_that("sources with positive-support priors and continuous mixtures are accepted", {
