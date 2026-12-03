@@ -352,7 +352,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
                                   BF01 = FALSE, seed = NULL,
                                   density_method = c("KDE", "normal", "precomputed"),
                                   include_densities = FALSE, include_probabilities = FALSE,
-                                  include_method = FALSE, ...) {
+                                  include_method = FALSE, include_pairwise = FALSE, ...) {
 
   if(...length() > 0L){
     unused <- names(list(...))
@@ -367,6 +367,28 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
       ")",
       call. = FALSE
     )
+  }
+  check_bool(include_pairwise, "include_pairwise", allow_NA = FALSE)
+  # a statement with more than two hypotheses is evaluated as two-sided
+  # statements and assembled (hypothesis-multiway.R)
+  multiway <- .hypothesis_multiway_expand(hypothesis, include_pairwise)
+  if(!is.null(multiway)){
+    check_bool(include_densities, "include_densities", allow_NA = FALSE)
+    check_bool(include_probabilities, "include_probabilities", allow_NA = FALSE)
+    check_bool(include_method, "include_method", allow_NA = FALSE)
+    check_bool(logBF, "logBF", allow_NA = FALSE)
+    check_bool(BF01, "BF01", allow_NA = FALSE)
+    ast <- hypothesis_parse(multiway[["statements"]])
+    .hypothesis_multiway_check(ast, multiway)
+    full <- hypothesis_BF.default(
+      posterior = posterior, prior = prior, hypothesis = multiway[["statements"]],
+      parameter = parameter, seed = seed, density_method = density_method,
+      include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE
+    )
+    return(.hypothesis_multiway_assemble(
+      full, multiway, ast, include_densities, include_probabilities, include_method,
+      logBF, BF01
+    ))
   }
   hypothesis_ast <- if(inherits(hypothesis, "BayesTools_hypothesis_ast")){
     .bt_validate_hypothesis_ast(hypothesis)
@@ -456,6 +478,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   attr(out, "numerical_diagnostics") <- numerical_diagnostics
   attr(out, "prior_numerical_diagnostics") <- prior_numerical_diagnostics
   attr(out, "hypothesis_ast") <- hypothesis
+  attr(out, "row_statement")  <- row_statements
   attr(out, "logBF")    <- logBF
   attr(out, "BF01")     <- BF01
   attr(out, "type")      <- .hypothesis_BF_table_types(colnames(out))
@@ -492,7 +515,7 @@ hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL
                                          density_control = NULL,
                                          n_samples = 10000,
                                          include_densities = FALSE, include_probabilities = FALSE,
-                                         include_method = FALSE, ...){
+                                         include_method = FALSE, include_pairwise = FALSE, ...){
 
   .hypothesis_model_warn_unused_dots(
     dots    = list(...),
@@ -515,7 +538,8 @@ hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL
     n_samples           = n_samples,
     include_densities   = include_densities,
     include_probabilities = include_probabilities,
-    include_method      = include_method
+    include_method      = include_method,
+    include_pairwise    = include_pairwise
   )
 }
 
@@ -587,6 +611,16 @@ as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL,
     extra$parameter[is.na(extra$parameter) | !nzchar(extra$parameter)] <- NA_character_
     extra$warning <- as.character(warnings[unmatched])
     out <- rbind(out, extra)
+  }
+  # the pairwise comparisons of statements with more than two hypotheses
+  pairwise <- attr(x, "pairwise", exact = TRUE)
+  if(!is.null(pairwise)){
+    extra <- as.data.frame(pairwise)
+    extra$component <- sub("^hypothesis", "hypothesis/pairwise", extra$component)
+    columns <- union(names(out), names(extra))
+    for(name in setdiff(columns, names(out))) out[[name]] <- rep(NA, nrow(out))
+    for(name in setdiff(columns, names(extra))) extra[[name]] <- rep(NA, nrow(extra))
+    out <- rbind(out, extra[, names(out), drop = FALSE])
   }
   rownames(out) <- row.names
   out
