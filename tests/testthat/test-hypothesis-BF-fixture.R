@@ -142,8 +142,10 @@ test_that("spike-and-slab coefficients are tested within their inclusion event",
 
   fit <- .hypothesis_model_fixture_fit("fit_re_summary_point_components")
 
-  expect_error(hypothesis_BF(fit, "x = 0"), class = "BayesTools_point_mass_at_null")
-  expect_error(hypothesis_BF(fit, "(mu) sd(intercept) = 0"),
+  # on the model-averaged posterior a point null at the spike is refused
+  expect_error(hypothesis_BF(fit, "x = 0", conditional = FALSE),
+               class = "BayesTools_point_mass_at_null")
+  expect_error(hypothesis_BF(fit, "(mu) sd(intercept) = 0", conditional = FALSE),
                class = "BayesTools_point_mass_at_null")
   indicator <- tryCatch(hypothesis_BF(fit, "mu_x_indicator = 0"), error = identity)
   expect_s3_class(indicator, "BayesTools_hypothesis_target")
@@ -159,16 +161,18 @@ test_that("spike-and-slab coefficients are tested within their inclusion event",
                                   parameter = "mu_x", seed = 1)
   expect_identical(attr(conditional, "raw_log_BF"), attr(manual, "raw_log_BF"))
   expect_identical(attr(conditional, "type"), attr(manual, "type"))
+  # the inclusion event is the default, named under the table
+  default <- expect_no_warning(hypothesis_BF(fit, c("x = 0", "x = 0.1"), seed = 1))
+  expect_identical(attr(default, "raw_log_BF"), attr(conditional, "raw_log_BF"))
+  expect_match(attr(default, "footnotes"),
+               "^\\(mu\\) x: conditional on its inclusion \\(posterior probability [01]\\.[0-9]{3}\\)\\.$")
 
-  # without conditional, the test is within the full ensemble and warns once
-  expect_warning(
-    full <- hypothesis_BF(fit, "x = 0.1", seed = 1),
-    "Model-averaged parameter test: this hypothesis uses the full ensemble for mu_x"
-  )
-  expect_no_warning(hypothesis_BF(fit, "x = 0.1", conditional = FALSE, seed = 1))
+  # the full ensemble is an explicit request and does not warn
+  full <- expect_no_warning(hypothesis_BF(fit, "x = 0.1", conditional = FALSE, seed = 1))
+  expect_null(attr(full, "footnotes"))
   expect_false(isTRUE(all.equal(attr(full, "raw_log_BF")[[1L]],
                                 attr(conditional, "raw_log_BF")[[2L]])))
-  region <- suppressWarnings(hypothesis_BF(fit, "x > 0", seed = 1))
+  region <- hypothesis_BF(fit, "x > 0", conditional = FALSE, seed = 1)
   samples <- as_mixed_posteriors(fit, "mu_x", n_prior_samples = 10000)
   posterior <- marginal_posterior(samples, "mu_x", prior_samples = TRUE,
                                   use_formula = FALSE, n_samples = 10000)
@@ -213,7 +217,7 @@ test_that("spike-and-slab random-effect SDs are tested within their inclusion ev
 
   # a point null at the spike stops without conditional = TRUE; region tests keep
   # working on the full ensemble
-  expect_error(hypothesis_BF(fit, "(mu) sd(intercept) = 0"),
+  expect_error(hypothesis_BF(fit, "(mu) sd(intercept) = 0", conditional = FALSE),
                "or 'conditional = TRUE' to test the quantity within its inclusion event",
                fixed = TRUE, class = "BayesTools_point_mass_at_null")
   expect_error(hypothesis_BF(fit, "(mu) var(intercept) = 0", conditional = FALSE),
