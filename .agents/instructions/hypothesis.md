@@ -275,8 +275,8 @@ ensemble is gone, and `conditional_omitted` is accepted and unused.
   probability p).`; for an event of several terms `... on the inclusion of at
   least one of <terms> ...`).
 - An event without posterior draws is a target refusal that names the remedy
-  (`.hypothesis_model_no_event_draws_reason()`): refitting without the null
-  component for the event of one term, more posterior samples for an event of
+  (`.hypothesis_model_no_event_draws_reason()`): fitting the model without the
+  null component for the event of one term, more posterior samples for an event of
   several terms. The message does not point to `conditional = FALSE`, which
   answers a different question.
 - Marginal means: a level is conditioned on the event its stored conditional
