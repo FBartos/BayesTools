@@ -599,3 +599,27 @@ test_that("the marginal R-squared of a split without fixed-effect terms is a str
                  info = statement)
   }
 })
+
+test_that("a point fixed share is a constant of bridge sampling", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  # the coefficient of a term whose fixed share is a point reads it from the
+  # budget priors (a defect of the split that bridge sampling refused)
+  data <- .R2_random_data()
+  set.seed(3)
+  data$y <- 0.4 * data$x + stats::rnorm(6, 0, 0.6)[data$g] + stats::rnorm(nrow(data))
+  fit <- JAGS_fit(
+    model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+    data = list(y = data$y, N = nrow(data)), prior_list = list(sigma = prior("invgamma", list(1, 1))),
+    formula_list = list(mu = ~ x + (1 + x | g)), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)),
+      R2 = prior_R2(random = R2_random(fixed_share = prior("spike", list(0.4)))))),
+    formula_random_prior_list = list(mu = prior_random()), formula_scale_list = list(mu = list(x = TRUE)),
+    chains = 1, adapt = 100, burnin = 100, sample = 300, seed = 3, silent = TRUE)
+  log_posterior <- function(parameters, data){
+    sum(stats::dnorm(data$y, parameters[["mu"]], parameters[["sigma"]], log = TRUE))
+  }
+  logml <- JAGS_bridgesampling(fit, log_posterior = log_posterior, data = list(y = data$y), seed = 1)$logml
+  expect_true(is.finite(logml))
+})
