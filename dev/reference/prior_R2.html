@@ -24,7 +24,7 @@ prior list under a name that is not a formula term, which names the budget
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9017</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9018</span>
       </span>
     </div>
 
@@ -89,7 +89,8 @@ prior list under a name that is not a formula term, which names the budget
 <span>  allocation <span class="op">=</span> <span class="fu"><a href="R2_dirichlet.html">R2_dirichlet</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  inclusion <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  dilution <span class="op">=</span> <span class="fl">0</span>,</span>
-<span>  model <span class="op">=</span> <span class="fu"><a href="R2_model.html">R2_model</a></span><span class="op">(</span><span class="op">)</span></span>
+<span>  model <span class="op">=</span> <span class="fu"><a href="R2_model.html">R2_model</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  random <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -149,6 +150,14 @@ the coefficient law, the cross-model convention and concentration, the
 residual scale <code>sigma</code> and the factor contrast (defaults: exact law,
 common convention, inherited concentrations, <code>"sigma"</code>, orthonormal
 contrasts).</p></dd>
+
+
+<dt id="arg-random">random<a class="anchor" aria-label="anchor" href="#arg-random"></a></dt>
+<dd><p><code>NULL</code> (default) or a random-effect split from
+<code><a href="R2_random.html">R2_random()</a></code>, with which the budget also allocates the variance of the
+random effects of its formula and owns their standard deviations; see the
+section on random effects. A budget without one is unavailable in a formula
+with random effects.</p></dd>
 
 </dl></div>
     <div id="value">
@@ -233,7 +242,8 @@ with inclusion gates needs; models of a model space fitted separately
 under the <code>"linked"</code> or <code>"conditioning"</code> convention or with
 <code>concentration = "fixed_total"</code> need explicit <code>terms</code> naming
 the full model, because without them each fit is its own full model.
-Random-effect terms are never part of a budget without <code>terms</code>.</p>
+Random-effect terms are never terms of a budget; a budget with
+<code>random</code> allocates them as described below.</p>
 <p>The R2 term priors that <code><a href="JAGS_formula.html">JAGS_formula()</a></code> binds support the prior
 methods (<code><a href="prior_functions_methods.html">rng()</a></code>, <code><a href="prior_functions_methods.html">mpdf()</a></code>, <code><a href="prior_functions_methods.html">mcdf()</a></code>, <code><a href="prior_functions_methods.html">mquant()</a></code>,
 <code><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean()</a></code>, <code><a href="var.html">var()</a></code>, <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code>) of single coefficients, and of
@@ -368,6 +378,101 @@ the effect of the numerical rank decisions and of the determinant errors;
 the ordinary rounding of the normalization (about \(10^{-15}\)) is not
 part of it.</p>
     </div>
+    <div id="random-effects">
+    <h2>Random effects</h2>
+
+
+<p>A budget with <code>random = R2_random()</code> owns the random effects of its
+formula (at most one budget of a formula; formulas with random effects need
+one). Its total is the conditional R-squared: the variance
+\(B = \sigma^2 W\) is the explained variance of the fixed and random
+terms together. The allocation \(\phi\) is over the terms of the budget,
+one random-intercept unit (named <code>random_intercept</code> in
+<code><a href="R2_dirichlet.html">R2_dirichlet()</a></code>) when the formula has random intercepts, and one unit for
+each random slope whose term has no fixed part (a slope without a
+fixed-effect term, or a budget term excluded by a point prior at zero). A
+random child of a unit is its random slope (or intercept) in one block. A
+fixed-effect term with random children splits its share by its fixed share
+\(\lambda_t\) (Beta(1, 1) by default), and the random part of a unit is
+divided among its children by Dirichlet weights \(\omega_t\):
+$$\textrm{fixed part of } t: B \phi_t \lambda_t, \quad
+\textrm{child } c \textrm{ of } t: B \phi_t (1 - \lambda_t) \omega_{tc},$$
+with \(\lambda_t = 0\) for a unit without a fixed part. The coefficients
+of the fixed part follow the exact law with \(W \phi_t \lambda_t\) in
+place of \(W \phi_t\). A child with variance \(v\) gets the SD
+\(\tau = \sqrt{v / m}\), where \(m\) is the sum over the child's
+design columns of their second moments (mean squares over the fitted rows):
+\(m = 1\) for a random intercept and \((n - 1) / n\) for a standardized
+slope. A factor with \(K\) levels has, in the coding of its block,
+\(m = (K - 1) / K\) with orthonormal and \(m = 1\) with mean-difference
+contrasts, for any design; with treatment contrasts \(m\) is the
+proportion of rows away from the reference level; with independent
+contrasts in a block without an intercept, whose columns are the \(K\)
+level cells, \(m = 1\). The columns of a factor term whose coding gives
+them separate SDs (treatment or independent contrasts) all get the same SD,
+\(\tau^2 \sum_j m_j = v\), so that with treatment contrasts the random
+intercept is the variation between groups at the reference level. A
+factor without a fixed-effect term is treatment coded in its block, also
+in the literal <code>(0 + f | g)</code>; its level cells need
+<code>prior_random(g = random_block(contrasts = c(f = "independent")))</code>,
+and the child of <code>f</code> then holds the variation between groups that a
+random intercept would hold (see the examples).
+The SD nodes are in residual-SD units, \(\sqrt{W \phi_t (1 - \lambda_t)
+\omega_{tc} / m}\), and the block multiplies them by <code>sigma</code>. The columns
+are those the model fits: with unstandardized predictors \(m\) contains
+their squared means, and the allocation no longer describes the centred
+variation of the slope. The blocks keep the correlation prior of their
+covariance structure; design correlations and the correlations of the
+random coefficients are not allocated, so the realized R-squared equals
+the total for orthogonal, centred designs and on average otherwise. The
+marginal R-squared \(r \sum_t \phi_t \lambda_t\) is the catalog quantity
+<code>&lt;name&gt;{marginal}</code> (a structural zero when the budget has no
+fixed-effect term, which hypothesis tests refuse as a fixed quantity with
+<code>BayesTools_hypothesis_fixed</code>); the fixed shares and the weights are
+<code>&lt;name&gt;[fixed share: &lt;term&gt;]</code> and
+<code>&lt;name&gt;[weight: &lt;unit&gt;, &lt;block&gt;]</code>, and the random units have shares
+like the terms. Named concentrations of the allocation describe the full
+candidate model, as without a split: they name every term of the budget
+once (a term that the formula lacks, or excludes by a point prior at zero,
+is a valid name whose concentration is unused) and every random unit of the
+formula once (<code>random_intercept</code>, and each random slope without a fixed
+part by its label). A name that is neither is refused in every formula,
+also one without random units or with every term excluded.</p>
+<p>In a formula with random effects, a split reserves these labels: no
+fixed-effect term or random slope can be labelled <code>random_intercept</code>
+or <code>&lt;name&gt;_marginal</code>, no random slope <code>intercept</code>, and no
+fixed-effect term like a node that the split generates,
+<code>&lt;name&gt;_fixed_share_&lt;term&gt;</code> or <code>&lt;name&gt;_children_&lt;unit&gt;</code> (as
+<code>&lt;name&gt;</code> and <code>&lt;name&gt;_allocation</code> for every budget). In
+<code><a href="JAGS_fit.html">JAGS_fit()</a></code>, the names that the split adds to the model (the fixed
+shares and children weights, the Gamma coordinates
+<code>prior_par_eta_&lt;parameter&gt;_&lt;name&gt;_children_&lt;unit&gt;</code>, the SDs of the owned
+blocks, and the marginal R-squared <code>&lt;parameter&gt;_&lt;name&gt;_marginal</code>, a
+parameter of the fit) cannot be the name, or the root of an indexed name,
+of an entry of the model's <code>prior_list</code>, a coefficient or node of
+another formula, or (the marginal R-squared) an <code>add_parameters</code>
+entry.</p>
+<p>The prior distributions of the budget-owned SDs, of the coefficients of a
+term with random children, and of the marginal R-squared (other than its
+structural zero) are unavailable
+(<code>BayesTools_R2_density_unavailable</code>); their draws, summaries and
+bridge sampling (also with <code>bridge_context = "marginal"</code>) are
+available. A split is available only with the exact law, the common
+convention, inherited concentrations and without gates, a spike-and-slab
+total or dilution; structured covariance blocks (<code>cs()</code>,
+<code>hcs()</code>, <code>ar1()</code>, <code>har()</code>, <code>car()</code>), a known
+between-group covariance, a homogeneous-SD block whose SD spans several
+units, a random slope of a term with its own prior, SD priors, SD sources
+and variance allocations of owned blocks, the <code>"centered"</code>
+parameterization, and the <code>"mean_centered"</code> parameterization of a
+block with a fixed share fixed at one (whose SD is exactly zero; use the
+noncentered parameterization) are refused with
+<code>BayesTools_R2_random_unavailable</code>; a child whose columns have no
+second moment (also a constant predictor that <code>formula_scale</code> cannot
+standardize), a reserved label, a name of the split that another name of
+the model uses, and a named concentration that is neither a term nor a unit
+with <code>BayesTools_R2_invalid</code>.</p>
+    </div>
     <div id="conditions">
     <h2>Conditions</h2>
 
@@ -398,7 +503,10 @@ conditional gate probability that the sampler cannot represent with
 undetermined (an alias at a small exponent, an unresolved direction, a
 loading on nearly collinear terms present in every model, or an exponent
 that amplifies working-precision error) with
-<code>BayesTools_R2_dilution_ambiguous_rank</code>. All inherit
+<code>BayesTools_R2_dilution_ambiguous_rank</code>; the refusals of a
+random-effect split (see the section on random effects) with
+<code>BayesTools_R2_random_unavailable</code>, which also inherits
+<code>BayesTools_R2_unavailable</code>. All inherit
 <code>BayesTools_R2_condition</code>. A constant name that a coefficient of
 another formula or the model's <code>prior_list</code> uses stops
 <code><a href="JAGS_fit.html">JAGS_fit()</a></code> with its error for clashing node names. Linear
@@ -407,7 +515,7 @@ combinations of several parameters of one budget stop with
     </div>
     <div id="see-also">
     <h2>See also</h2>
-    <div class="dont-index"><p><code><a href="R2_model.html">R2_model()</a></code>, <code><a href="R2_dirichlet.html">R2_dirichlet()</a></code>, <code><a href="JAGS_formula.html">JAGS_formula()</a></code>, <code><a href="prior_factor.html">prior_factor()</a></code></p></div>
+    <div class="dont-index"><p><code><a href="R2_model.html">R2_model()</a></code>, <code><a href="R2_dirichlet.html">R2_dirichlet()</a></code>, <code><a href="R2_random.html">R2_random()</a></code>, <code><a href="JAGS_formula.html">JAGS_formula()</a></code>, <code><a href="prior_factor.html">prior_factor()</a></code></p></div>
     </div>
 
     <div id="ref-examples">
@@ -497,6 +605,37 @@ combinations of several parameters of one budget stop with
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="BayesTools_model_tables.html">runjags_inference_table</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span>   <span class="co"># inclusion of the budget and of each term</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="BayesTools_model_tables.html">runjags_estimates_table</a></span><span class="op">(</span><span class="va">fit</span>, conditional <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># a budget that also owns the random effects: the fixed and random parts of</span></span></span>
+<span class="r-in"><span><span class="co"># x share its allocation, and the random intercept is a unit of its own</span></span></span>
+<span class="r-in"><span><span class="va">data</span><span class="op">$</span><span class="va">g</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">6</span>, <span class="fl">10</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="JAGS_fit.html">JAGS_fit</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>  model_syntax <span class="op">=</span> <span class="st">"model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }"</span>,</span></span>
+<span class="r-in"><span>  data <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">data</span><span class="op">$</span><span class="va">y</span>, N <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">data</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>sigma <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"invgamma"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="op">~</span> <span class="va">x</span> <span class="op">+</span> <span class="va">f</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">+</span> <span class="va">x</span> <span class="op">|</span> <span class="va">g</span><span class="op">)</span><span class="op">)</span>, formula_data_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="va">data</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>intercept <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"normal"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">10</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>                                      R2 <span class="op">=</span> <span class="fu">prior_R2</span><span class="op">(</span>random <span class="op">=</span> <span class="fu"><a href="R2_random.html">R2_random</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_random_prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="prior_random.html">prior_random</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_scale_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>x <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="BayesTools_model_tables.html">runjags_estimates_table</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span>   <span class="co"># R2{marginal}, R2[fixed share: x], sd(x), ...</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># the level cells of f in each group, without a random intercept: the</span></span></span>
+<span class="r-in"><span><span class="co"># literal (0 + f | g) is treatment coded (m is the proportion of rows away</span></span></span>
+<span class="r-in"><span><span class="co"># from the reference level), so the block declares independent contrasts,</span></span></span>
+<span class="r-in"><span><span class="co"># which code the three cells (m = 1)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="JAGS_fit.html">JAGS_fit</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>  model_syntax <span class="op">=</span> <span class="st">"model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }"</span>,</span></span>
+<span class="r-in"><span>  data <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">data</span><span class="op">$</span><span class="va">y</span>, N <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">data</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>sigma <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"invgamma"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="op">~</span> <span class="va">x</span> <span class="op">+</span> <span class="op">(</span><span class="fl">0</span> <span class="op">+</span> <span class="va">f</span> <span class="op">|</span> <span class="va">g</span><span class="op">)</span><span class="op">)</span>, formula_data_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="va">data</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>intercept <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"normal"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">10</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>                                      R2 <span class="op">=</span> <span class="fu">prior_R2</span><span class="op">(</span>random <span class="op">=</span> <span class="fu"><a href="R2_random.html">R2_random</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  formula_random_prior_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="prior_random.html">prior_random</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>    g <span class="op">=</span> <span class="fu"><a href="prior_random.html">random_block</a></span><span class="op">(</span>contrasts <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>f <span class="op">=</span> <span class="st">"independent"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="BayesTools_model_tables.html">runjags_estimates_table</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span>   <span class="co"># R2[share: f], sd(f[a]), ...</span></span></span>
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>

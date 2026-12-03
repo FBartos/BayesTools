@@ -19,7 +19,7 @@ function."><meta name="robots" content="noindex"><!-- mathjax --><script src="ht
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9017</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9018</span>
       </span>
     </div>
 
@@ -409,6 +409,14 @@ explicitly specified priors for individual terms take precedence over the defaul
 The defaults are only applied to terms that are not already in the prior list.</p>
 <p>Formula random effects require <code>prior_random</code>. Random-effect SD priors in
 <code>prior_list</code> using <code>"term|group"</code> names are no longer supported.
+An R-squared budget declared with <code>prior_R2(random = R2_random())</code> owns
+the random-effect SDs of the formula: each SD is a deterministic node of the
+budget in residual-SD units (see <code><a href="prior_R2.html">prior_R2()</a></code>), the blocks keep their
+covariance structure and correlation prior from <code>prior_random</code>, and an
+SD prior, an SD source, a variance allocation, or the <code>"centered"</code>
+parameterization of such a block is refused (<code>"auto"</code> is
+noncentered). A budget without <code>random</code> is unavailable in a formula
+with random effects.
 A <code>"multiply_by"</code> attribute <code>m</code> on a random-effect SD prior
 multiplies the effective SD of the columns whose SD it owns,
 <code>&lt;block&gt;_xRE_STDx[j] = m * sd</code>, which scales the latent effects,

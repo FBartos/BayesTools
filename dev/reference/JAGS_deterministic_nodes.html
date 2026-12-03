@@ -25,7 +25,7 @@ on draws, for repeated evaluations (e.g. one draw at a time)."><meta name="robot
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9017</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9018</span>
       </span>
     </div>
 
@@ -148,6 +148,15 @@ allocation factors from the root allocation, <code>sqrt(w[i])</code> (total
 variance) or <code>sqrt(K * w[i])</code> (mean variance) of the Dirichlet
 weights and the inclusion gates. The family also contains the parent
 allocation components that a child allocation splits further.</p></dd>
+
+<dt><code>"R2_random_sd"</code></dt>
+<dd><p>random-effect SDs that an R-squared budget
+with a random-effect split owns (<code><a href="R2_random.html">R2_random()</a></code>):
+<code>sqrt(W * phi[t] * (1 - lambda[t]) * omega[t, c] / m)</code> in residual-SD
+units, from the budget total (<code>W = r / (1 - r)</code>), the gamma
+coordinates of the allocation and of the children weights, and the fixed
+share of the term, with <code>m</code> the second moment of the child's design
+columns.</p></dd>
 
 <dt><code>"random_rho"</code></dt>
 <dd><p>scalar correlations of structured random-effect
