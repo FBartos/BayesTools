@@ -90,6 +90,13 @@ test_that("a contributing parameter without a null component makes an OR event h
     prior_spike_and_slab(prior("normal", list(0, 1)))
   ))
   expect_false(BayesTools:::.condition_prior_always_included(NULL))
+  # a mixture is always included when all its components are alternatives
+  expect_true(BayesTools:::.condition_prior_always_included(prior_mixture(
+    list(prior("normal", list(0, 1)), prior("normal", list(0, 2))), is_null = c(FALSE, FALSE)
+  )))
+  expect_false(BayesTools:::.condition_prior_always_included(prior_mixture(
+    list(prior("spike", list(0)), prior("normal", list(0, 1))), is_null = c(TRUE, FALSE)
+  )))
 
   # the intercept is always included: every level is conditioned on nothing
   fit <- .hypothesis_conditional_test_fit(intercept_null = FALSE)
@@ -196,6 +203,26 @@ test_that("a combination of marginal means is conditioned on the terms that cont
   )
   expect_error(hypothesis_BF_model(stored$model, "f[A] = f[B]"),
                class = "BayesTools_linear_target_unavailable")
+
+  # levels conditioned on different events are not combined in one statement,
+  # and without the fitted model their combination has no event of its own
+  mixed <- .hypothesis_conditional_marginal_model(
+    fit, "bt_hypothesis_conditional_mixed", inference_model = NULL,
+    modify = function(inference){
+      event <- BayesTools:::.condition_event(attr(fit, "prior_list", exact = TRUE), "mu_f", "OR")
+      inference$conditional$mu_f$B <- BayesTools:::.condition_event_set_attributes(
+        inference$conditional$mu_f$B, event, effective = TRUE
+      )
+      inference
+    }
+  )
+  expect_error(hypothesis_BF_model(mixed$model, "f[A] = f[B]"),
+               "conditioned on different events", class = "BayesTools_hypothesis_target")
+  expect_error(hypothesis_BF_model(mixed$model, "f[A] > 0 & f[B] > 0"),
+               "conditioned on different events", class = "BayesTools_hypothesis_statement")
+  expect_identical(nrow(hypothesis_BF_model(mixed$model, c("f[A] > 0", "f[B] > 0"), seed = 1)), 2L)
+  expect_s3_class(hypothesis_BF_model(mixed$model, "f[A] > 0 & f[B] > 0", conditional = FALSE, seed = 1),
+                  "BayesTools_hypothesis_BF")
 
   # an event without posterior draws is refused with its remedy
   excluded <- .hypothesis_conditional_test_fit(p_factor = 0)
