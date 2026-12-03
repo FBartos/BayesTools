@@ -226,11 +226,16 @@
 #' mass of that combination. Unsupported regions (nonlinear expressions or
 #' comparisons of different combinations, e.g., \code{mu_fac[A] > 0 &
 #' mu_fac[B] > 0}) retain their sampled route, or their existing no-draw grid
-#' route. Only the sampled route draws from the joint prior, and only from the
-#' priors that the levels' coefficients depend on: a coefficient whose prior has
-#' \code{multiply_by} is tested in the units of its prior, so its hypotheses do
-#' not draw the multiplier (e.g., a residual SD whose prior cannot be sampled),
-#' while linear-predictor targets do. Deterministic prior numerical
+#' route. Only the sampled route draws from the joint prior. For coefficient
+#' targets, it draws only the priors that the levels' coefficients depend on:
+#' a coefficient whose prior has \code{multiply_by} is tested in the units of
+#' its prior, so its hypotheses do not draw the multiplier (e.g., a residual SD
+#' whose prior cannot be sampled) unless the original-scale transform
+#' (\code{transform_scaled = TRUE}) combines the target with a coefficient
+#' that has the multiplier (e.g., the intercept with a standardized slope).
+#' Linear-predictor targets, a coefficient without a prior of its own, and
+#' legacy standardization information without a declared coefficient
+#' transform draw the whole prior list. Deterministic prior numerical
 #' diagnostics (method, absolute error and convergence when available) can be
 #' inspected with \code{attr(result, "prior_numerical_diagnostics")}; they are
 #' row-aligned through subsetting. \code{BF_error} remains Monte Carlo-only and
