@@ -20,7 +20,7 @@ or prior_mixture priors - the model-averaging is done within the model."><meta n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9023</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9024</span>
       </span>
     </div>
 
@@ -123,6 +123,11 @@ original (unscaled) scale. When <code>TRUE</code>, posterior samples are
 transformed, and the result can be directly passed to <a href="plot_posterior.html">plot_posterior</a> which will
 automatically detect the transformation and use transformed deterministic prior densities.
 Requires a model fitted with <code>formula_scale_list</code>. Defaults to <code>FALSE</code>.
+With <code>FALSE</code>, the draws need no original-scale conversion of the
+formulas: a fit whose conversion is unavailable (an error of class
+<code>BayesTools_formula_transform_unavailable</code>) keeps its fitted-scale
+draws; a later original-scale table of them (see <code><a href="BayesTools_ensemble_tables.html">ensemble_estimates_table()</a></code>)
+refuses if it needs the unavailable conversion.
 The transformed prior densities are computed for the requested
 <code>parameters</code> only and are kept for the fitted object, so repeated calls
 with the same fit, priors, conditioning, and <code>n_prior_samples</code> reuse them.

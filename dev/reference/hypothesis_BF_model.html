@@ -28,7 +28,7 @@ methods to evaluate a point hypothesis are the density backends
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9023</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9024</span>
       </span>
     </div>
 
@@ -149,7 +149,9 @@ example when the factor is shared by several formulas).</p></dd>
 <dd><p>whether coefficients of scaled predictors, and
 random-effect SDs, variances, and correlations of such predictors, are
 tested on the original scale (<code>TRUE</code>) or on the fitted scale
-(<code>FALSE</code>, the default), as in <code><a href="BayesTools_model_tables.html">JAGS_estimates_table()</a></code>.</p></dd>
+(<code>FALSE</code>, the default), as in <code><a href="BayesTools_model_tables.html">JAGS_estimates_table()</a></code>. The fitted
+scale needs no original-scale conversion of the formulas, so a fit whose
+conversion is unavailable is tested on it.</p></dd>
 
 
 <dt id="arg-conditional">conditional<a class="anchor" aria-label="anchor" href="#arg-conditional"></a></dt>
