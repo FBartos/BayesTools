@@ -638,6 +638,18 @@ JAGS_formula_prior_density <- function(
     if(is.null(declaration)) list(type = "constant", value = 1) else declaration
   }), source_names)
   state_constants <- .bt_formula_state_constants(formula_scale)
+  # The own columns of a formula without an intercept hold its centering
+  # shifts (.bt_formula_unscale_design_transform()) only where a level
+  # coefficient's multiplier is a nonzero constant or cancels: a zero
+  # multiplier, or a state that can be zero on some draws, cannot hold them.
+  # The map with the intercept column (the induced intercept) then applies to
+  # every draw, where the design admits it; otherwise the own columns keep
+  # the shifts, and a zero multiplier refuses ("zero_multiplier_denominator").
+  if(isTRUE(spec$no_intercept) && !.bt_formula_basis_holds_shifts(basis_matrix, multipliers,
+       state_constants, source_transforms)){
+    intercept_map <- .bt_formula_unscale_intercept_map(source_names, formula_scale, parameter)
+    if(!is.null(intercept_map)) basis_matrix <- intercept_map
+  }
   declared <- match(sources$source, names(state_constants))
   fixed <- !is.na(declared)
   sources$monitor_status[fixed] <- "structural"
@@ -671,6 +683,42 @@ JAGS_formula_prior_density <- function(
   class(out) <- c("BayesTools_formula_coefficient_transform", "list")
   .bt_validate_formula_coefficient_transform(out)
   out
+}
+
+# Whether every target of 'basis' holds its contributions on every draw: each
+# contribution that is neither zero nor canceled is divided by the target's
+# multiplier, which must then be a nonzero constant (not a constant zero, and
+# not a state, which can be zero on some draws).
+.bt_formula_basis_holds_shifts <- function(basis, multipliers, constants, source_transforms){
+
+  for(target in rownames(basis)){
+    for(source in colnames(basis)[basis[target, ] != 0]){
+      term <- .bt_formula_coefficient_term(source, target, basis[target, source], multipliers,
+        constants, source_transforms)
+      if(term$zero || term$cancel) next
+      denominator <- .bt_formula_multiplier_constant(multipliers[[target]], constants)
+      if(is.null(denominator) || denominator == 0) return(FALSE)
+    }
+  }
+  TRUE
+}
+
+# The map of a formula without an intercept (spec$no_intercept) with its
+# intercept column (.bt_formula_unscale_design_transform()), as for a formula
+# with an intercept; NULL where the design admits no such map.
+.bt_formula_unscale_intercept_map <- function(source_names, formula_scale, prefix){
+
+  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec$no_intercept <- NULL
+  attr(formula_scale, "unscale_design") <- spec
+  tryCatch(.build_unscale_matrix(source_names, formula_scale, prefix),
+    BayesTools_formula_transform_unavailable = function(condition){
+      if(!isTRUE(condition$reason %in% c("original_scale_not_representable",
+                                         "original_scale_not_identified"))){
+        stop(condition)
+      }
+      NULL
+    })
 }
 
 .bt_formula_coefficient_dependencies <- function(matrix){

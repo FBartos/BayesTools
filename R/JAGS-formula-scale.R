@@ -1481,7 +1481,9 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 # columns cannot hold a shift (`~ 0 + x`, a treatment-coded `g` in
 # `~ 0 + g + x`) or are linearly dependent, the map with the intercept column
 # applies, as for a formula with one: it reports the induced intercept or
-# refuses.
+# refuses. Level coefficients whose multipliers cannot hold the shift on every
+# draw (zero, or a state) also take the map with the intercept column, where
+# it exists (.bt_formula_coefficient_transform_uncached()).
 .bt_formula_unscale_design_transform <- function(spec, formula_scale, prefix){
 
   if(isTRUE(spec$no_intercept) && any(spec$assign != 0L)){

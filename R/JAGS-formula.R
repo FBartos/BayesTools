@@ -117,12 +117,16 @@
 #' intercept stays zero: in \code{~ 0 + g + x} with \code{g} coded by level
 #' indicators (R coding, or an independent prior), the fitted
 #' \eqn{a_k + b (x - m) / s} has the original-scale level coefficients
-#' \eqn{a_k - b m / s} and slope \eqn{b / s}. The induced intercept is reported
-#' where the own columns cannot hold the shift (\code{~ 0 + x}, or \code{g}
-#' coded by treatment contrasts), or hold it in more than one way (\code{g}
-#' and \code{h} both coded by level indicators). This applies to formulas
-#' without an intercept whose intercept prior is the structural zero, fitted
-#' with this version. Likewise, a random-effect block
+#' \eqn{a_k - b m / s} and slope \eqn{b / s}. Where the own columns cannot
+#' hold the shift (\code{~ 0 + x}, \code{g} coded by treatment contrasts, or
+#' level coefficients whose \code{multiply_by} multiplier differs from the
+#' slope's and is zero or a parameter, which can be zero on some draws) or
+#' cannot hold it uniquely (\code{~ 0 + g + h + x} with both \code{g} and
+#' \code{h} coded by level indicators), the transformation of the formula with
+#' its intercept applies as before: it reports the induced intercept, or stops
+#' where it stopped before. This applies to formulas without an intercept
+#' whose intercept prior is the structural zero (a point at the number 0, or
+#' \code{prior_none()}), fitted with this version. Likewise, a random-effect block
 #' without a random intercept, such as \code{(0 + x | g)}, fits group
 #' contributions \eqn{u (x - m) / s}. It implies an original-scale random
 #' intercept \eqn{-u m / s} (SD \eqn{\tau |m| / s} for a scaled-slope SD
@@ -629,7 +633,6 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   # handle -1 (no intercept) formulas: always add intercept back with spike(0) prior
   written_terms <- stats::terms(formula)
   no_intercept_specified <- attr(written_terms, "intercept") == 0
-  explicit_intercept_prior <- prior_list[["intercept"]]
   if(no_intercept_specified){
     # remove -1 from formula and add intercept back
     formula <- formula_add_intercept(formula)
@@ -923,13 +926,16 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       )
     }
   }
-  # the intercept is absent when the formula suppresses it and its prior is
-  # the structural zero (exactly 0, or 1 for a log(intercept) formula); the
-  # design of a formula recompiled for an existing fit keeps the fitted record
-  # (absent in designs saved before it was recorded)
-  intercept_prior <- if(is.null(explicit_intercept_prior)) prior_list[["intercept"]] else explicit_intercept_prior
+  # the intercept is absent when the formula suppresses it and its prior, as
+  # compiled (prior_none() is a point at zero), is the structural zero: a
+  # point at the number 0 (1 for a log(intercept) formula); an
+  # expression-valued point is not. The design of a formula recompiled for an
+  # existing fit keeps the fitted record (absent in designs saved before it
+  # was recorded)
+  intercept_prior <- prior_list[["intercept"]]
   intercept_location <- if(is.prior.point(intercept_prior)) intercept_prior$parameters[["location"]]
   intercept_absent <- no_intercept_specified &&
+    is.numeric(intercept_location) && length(intercept_location) == 1L &&
     isTRUE(intercept_location == if(log_intercept) 1 else 0)
   design_no_intercept <- if(is.null(rebuild)) intercept_absent else isTRUE(rebuild$no_intercept)
   # the cases of the declared-coding notice, signalled once per formula

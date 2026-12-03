@@ -72,10 +72,17 @@ shifts are solved in the formula's own columns when they hold them
 uniquely, and the original-scale intercept stays zero: the level
 coefficients of \code{~ 0 + g + x} or \code{~ 0 + g * x}, with \code{g}
 coded by level indicators, take the shift of their slope. Otherwise (e.g.,
-\code{~ 0 + x}) the induced intercept is reported. With \code{multiply_by}
+\code{~ 0 + x}, or \code{~ 0 + g + h + x} with \code{g} and \code{h} both
+coded by level indicators) the transformation of the formula with its
+intercept applies as before: the induced intercept is reported, or the
+function stops where it stopped before. With \code{multiply_by}
 multipliers, a level coefficient takes the shift in its own units (the
-ratio of the slope's to the level's multiplier); a zero multiplier of the
-level coefficients leaves no such value and stops with reason
+ratio of the slope's to the level's multiplier) when its multiplier is a
+nonzero number or the slope's. A zero multiplier, or a multiplier
+parameter, which can be zero on some draws, leaves the level coefficients no
+such value on every draw: all draws then report the induced intercept, or,
+where the formula with its intercept has no transformation (e.g.,
+\code{~ 0 + g * x}), a zero multiplier stops with reason
 \code{"zero_multiplier_denominator"}.
 
 The original-scale random-effect SDs and correlations of a block with a
