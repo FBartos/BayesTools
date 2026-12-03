@@ -1519,8 +1519,13 @@ JAGS_formula_prior_density <- function(
   out
 }
 
+# 'original': whether the request is on the original predictor scale. A
+# fitted-scale request requires only the selected coordinates and builds no
+# original-scale map; it keeps the other coordinates of each formula, where the
+# fitted values hold them, for a later original-scale request on its samples
+# (the ensemble and marginal tables), which builds the map from them.
 .bt_formula_state_new <- function(fit, values, owners, draw_index = seq_len(nrow(values)),
-                                   condition_event = NULL){
+                                   condition_event = NULL, original = TRUE){
 
   designs <- attr(fit, "formula_design", exact = TRUE)
   priors <- attr(fit, "prior_list", exact = TRUE)
@@ -1532,7 +1537,7 @@ JAGS_formula_prior_density <- function(
   scales <- lapply(selected, function(design){
     .bt_formula_scale_with_logical_contrasts(design$formula_scale, design)
   })
-  required <- retained_owners <- character()
+  required <- retained_owners <- kept <- character()
   for(prefix in names(selected)){
     scale <- scales[[prefix]]
     .bt_formula_scale_finalized_check(scale, prefix, require_owner = TRUE)
@@ -1542,20 +1547,31 @@ JAGS_formula_prior_density <- function(
       .prior_linear_prior_columns(owner, priors[[owner]])
     }), use.names = FALSE))
     selected_columns <- intersect(selected_columns, columns)
-    transform <- .bt_formula_coefficient_transform(columns, scale, prefix,
-      log_intercept = selected[[prefix]]$log_intercept)
-    numeric_dependencies <- transform$dependencies$source[
-      transform$dependencies$target %in% selected_columns]
-    numeric_dependencies <- union(numeric_dependencies, transform$state_dependencies$source[
-      transform$state_dependencies$target %in% selected_columns])
-    required <- union(required, numeric_dependencies)
-    active <- columns[colSums(abs(transform$basis_matrix[intersect(selected_columns, columns), , drop = FALSE])) != 0]
-    active <- union(active, selected_columns)
+    if(original){
+      transform <- .bt_formula_coefficient_transform(columns, scale, prefix,
+        log_intercept = selected[[prefix]]$log_intercept)
+      numeric_dependencies <- transform$dependencies$source[
+        transform$dependencies$target %in% selected_columns]
+      numeric_dependencies <- union(numeric_dependencies, transform$state_dependencies$source[
+        transform$state_dependencies$target %in% selected_columns])
+      required <- union(required, numeric_dependencies)
+      active <- columns[colSums(abs(transform$basis_matrix[intersect(selected_columns, columns), , drop = FALSE])) != 0]
+      active <- union(active, selected_columns)
+      log_columns <- names(transform$source_transforms)[transform$source_transforms != "identity"]
+    }else{
+      active <- selected_columns
+      kept <- union(kept, c(columns, unlist(lapply(spec$multipliers, function(declaration){
+        if(identical(declaration$type, "state")) declaration$name
+      }), use.names = FALSE)))
+      # the coefficient transform's log source (.bt_formula_coefficient_transform_uncached())
+      log_columns <- paste0(prefix, "_intercept")[isTRUE(selected[[prefix]]$log_intercept) ||
+        isTRUE(attr(scale, "log_intercept"))]
+    }
     constants <- .bt_formula_state_constants(scale)
     values <- .bt_formula_materialize_state(values, constants)
     for(column in active){
       zero <- column %in% names(constants) && constants[[column]] == 0 &&
-        transform$source_transforms[[column]] == "identity"
+        !column %in% log_columns
       numerator <- .bt_formula_multiplier_constant(spec$multipliers[[column]], constants)
       if(zero || (!is.null(numerator) && numerator == 0)) next
       required <- union(required, column)
@@ -1566,12 +1582,16 @@ JAGS_formula_prior_density <- function(
       any(active %in% .prior_linear_prior_columns(owner, priors[[owner]])) || owner %in% required
     }, logical(1))])
     for(owner in names(priors)[vapply(names(priors), function(owner){
-      is.prior.ordered(priors[[owner]]) && any(required %in% .prior_linear_prior_columns(owner, priors[[owner]]))
+      is.prior.ordered(priors[[owner]]) && any(c(required, kept) %in% .prior_linear_prior_columns(owner, priors[[owner]]))
     }, logical(1))]){
       ordered_spec <- .bt_ordered_spec(owner, priors[[owner]])
       replay <- .bt_deterministic_node_evaluate(.bt_dnode_ordered_coefficients(ordered_spec),
         .bt_deterministic_lookup(values, priors))
-      if(is.null(replay)) .bt_ordered_stop(paste0("Ordered coefficient sources for '", owner, "' are unavailable."))
+      if(is.null(replay)){
+        # a kept coordinate stays unavailable to a later original-scale request
+        if(!any(required %in% .prior_linear_prior_columns(owner, priors[[owner]]))) next
+        .bt_ordered_stop(paste0("Ordered coefficient sources for '", owner, "' are unavailable."))
+      }
       values[, ordered_spec$coefficient_names] <- replay
     }
     values <- .bt_formula_materialize_state(values, constants, validate = required)
@@ -1610,7 +1630,7 @@ JAGS_formula_prior_density <- function(
     condition_event = condition_event)
   state <- list(schema_version = 2L, models = list(record),
     model = rep(1L, nrow(values)), draw_index = as.integer(draw_index),
-    values = values[, required, drop = FALSE], posterior_model_probabilities = 1,
+    values = values[, union(required, intersect(kept, colnames(values))), drop = FALSE], posterior_model_probabilities = 1,
     posterior_log_model_probabilities = 0)
   attr(state, "model_probability_declaration") <- list(
     prior = .model_probability_pair(1, 0, "prior", "ordinary")$declaration,

@@ -1060,7 +1060,9 @@
 #' @param transform_scaled whether coefficients of scaled predictors, and
 #'   random-effect SDs, variances, and correlations of such predictors, are
 #'   tested on the original scale (\code{TRUE}) or on the fitted scale
-#'   (\code{FALSE}, the default), as in [JAGS_estimates_table()].
+#'   (\code{FALSE}, the default), as in [JAGS_estimates_table()]. The fitted
+#'   scale needs no original-scale conversion of the formulas, so a fit whose
+#'   conversion is unavailable is tested on it.
 #' @param conditional whether to test each quantity conditionally on its
 #'   inclusion event: spike-and-slab and mixture coefficients through
 #'   [as_mixed_posteriors()] (\code{conditional} parameter, rule \code{"AND"}),
