@@ -28,7 +28,7 @@ skip_if_no_fits()
 # MODELS/FIXTURES (test-00-model-fits.R):
 #   fit_hypothesis_hcs, fit_hypothesis_car, fit_hypothesis_spike_ar1,
 #   fit_label_random_slope, fit_re_summary_point_components,
-#   fit_dual_param_regression, fit_formula_treatment
+#   fit_dual_param_regression, fit_formula_treatment, fit_hypothesis_sigma_units
 #
 # TAGS: @fixture, @hypothesis
 # ============================================================================ #
@@ -262,6 +262,48 @@ test_that("factor levels and several formula parameters resolve by their names",
   expect_error(hypothesis_BF(fit, "mu_intercept > 0.5", namespace = "log_sigma"),
                class = "BayesTools_hypothesis_component_mismatch")
   expect_error(hypothesis_BF(fit, "mu_intercept > 0.5", namespace = "nothing"), "should be one of")
+})
+
+
+test_that("hypotheses about coefficients in residual-SD units hold under a residual-SD prior that cannot be sampled", {
+
+  fit <- .hypothesis_model_fixture_fit("fit_hypothesis_sigma_units")
+  odds <- function(p) p / (1 - p)
+  # the untruncated InvGamma(0.01, 0.01 sd(y)) prior of sigma overflows
+  set.seed(1)
+  expect_true(suppressWarnings(any(!is.finite(rng(attr(fit, "prior_list")$sigma, 1e4)))))
+  posterior <- as.matrix(.fit_to_posterior(fit))
+  level_b <- posterior[, "mu_f[1]"]
+  level_c <- posterior[, "mu_f[2]"]
+
+  for(hypothesis in c("x = 0", "x > 0", "f[b] = 0", "f[b] = f[c]")){
+    expect_false(is.na(attr(hypothesis_BF(fit, hypothesis, seed = 1), "raw_log_BF")), info = hypothesis)
+  }
+  # regions of one level or one difference of levels: the exact prior mass of
+  # independent N(0, 1) treatment levels, P(b > 0) = P(b > c) = 1/2, and the
+  # posterior odds of the level cells
+  for(case in list(list(hypothesis = "f[b] > 0", posterior = mean(level_b > 0)),
+                   list(hypothesis = "f[b] > f[c]", posterior = mean(level_b > level_c)))){
+    result <- hypothesis_BF(fit, case$hypothesis, include_probabilities = TRUE, seed = 1)
+    expect_equal(result$prior_prob_alt, 0.5, tolerance = 1e-12)
+    expect_equal(attr(result, "raw_BF"), odds(case$posterior) / odds(0.5), tolerance = 1e-10)
+  }
+  # two combinations of levels: sampled from the factor's prior alone,
+  # P(b > 0, c > 0) = 1/4 within the Monte Carlo error of 10000 draws (SE 0.0043)
+  result <- hypothesis_BF(fit, "f[b] > 0 & f[c] > 0", include_probabilities = TRUE, seed = 1)
+  expect_lt(abs(result$prior_prob_alt - 0.25), 0.02)
+  expect_equal(attr(result, "raw_BF"), odds(mean(level_b > 0 & level_c > 0)) / odds(result$prior_prob_alt),
+               tolerance = 1e-10)
+
+  # the residual SD itself and the linear predictor (a contribution-space
+  # target, sigma times the level) need the prior of sigma and refuse
+  condition <- expect_error(suppressWarnings(hypothesis_BF(fit, "sigma = 1")),
+                            class = "BayesTools_numerical_unavailable")
+  expect_match(conditionMessage(condition), "for 'sigma' is unavailable", fixed = TRUE)
+  samples <- suppressWarnings(as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "mu_f")))
+  expect_error(suppressWarnings(marginal_posterior(samples, "mu_f", formula = ~ x + f, at = list(x = 0),
+                                                   prior_samples = TRUE)),
+               class = "BayesTools_numerical_unavailable")
 })
 
 

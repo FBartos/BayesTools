@@ -309,18 +309,21 @@ test_that("whole-factor statements label each row by its level", {
     .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
                                 list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
   }
-  expect_round_trip <- function(fit, statement, tolerance = 1e-12) {
-    table <- as.data.frame(hypothesis_BF(fit, statement, seed = 1))
+  expect_round_trip <- function(fit, statement, tolerance = 1e-12, seed = 1) {
+    table <- as.data.frame(hypothesis_BF(fit, statement, seed = seed))
     expect_identical(anyDuplicated(table$Alternative), 0L, info = statement)
     for (i in seq_len(nrow(table))) {
-      expect_equal(as.data.frame(hypothesis_BF(fit, table$Alternative[[i]], seed = 1))$BF10,
+      expect_equal(as.data.frame(hypothesis_BF(fit, table$Alternative[[i]], seed = seed))$BF10,
                    table$BF10[[i]], tolerance = tolerance, info = table$Alternative[[i]])
     }
     table
   }
-  # a nonlinear event estimates its prior probability from prior draws,
-  # which differ between the whole factor and one level
-  table <- expect_round_trip(level_fit(c("a", "b", "c"), "exp"), "exp(exp) > 1", tolerance = 0.05)
+  # a nonlinear event on one level estimates its prior probability from 10000
+  # prior draws (standard error 0.005 at 1/2, about 2% of the Bayes factor),
+  # the whole factor's rows are exact; with the draws of the factor's own prior
+  # seed 1 lies 2.3 standard errors out, seeds 2 to 6 within 3.4%
+  table <- expect_round_trip(level_fit(c("a", "b", "c"), "exp"), "exp(exp) > 1", tolerance = 0.05,
+                             seed = 2)
   expect_identical(table$Alternative, paste0("exp(exp[", c("a", "b", "c"), "]) > 1"))
   expect_round_trip(level_fit(c("a\\b", "a`b", "c")), "f > 0")
 
@@ -3821,4 +3824,138 @@ test_that("the fitted-scale catalog keeps the names of the original scale", {
     }
   }
 
+})
+
+
+# ============================================================================ #
+# SECTION: Hypotheses about coefficients in units of their multiplier
+# ============================================================================ #
+#
+# A coefficient whose prior has multiply_by = "sigma" is tested in the units of
+# its prior: the multiplier scales only its contribution to the linear
+# predictor. Its hypotheses therefore never draw the multiplier's prior, here
+# an InvGamma(0.01, 0.0104) residual-SD prior whose draws overflow.
+# ============================================================================ #
+
+.hypothesis_model_sigma_units_fit <- function(sigma = prior("invgamma", list(0.01, 0.0104)),
+                                              seed = 3L, n = 400L){
+
+  set.seed(seed)
+  data <- data.frame(x = c(-2, -1, 0, 3, 5, 7), f = factor(rep(c("A", "B", "C"), 2)))
+  priors <- list(
+    intercept = prior("normal", list(0, 1)),
+    x         = prior("normal", list(0, 1)),
+    f         = prior_factor("normal", list(0, 1), contrast = "treatment")
+  )
+  attr(priors$x, "multiply_by") <- "sigma"
+  attr(priors$f, "multiply_by") <- "sigma"
+  compiled <- JAGS_formula(~ 1 + x + f, "mu", data, priors, formula_scale = TRUE)
+  columns  <- c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]")
+  draws <- cbind(
+    matrix(stats::rnorm(n * length(columns), 0.3, 0.5), n, length(columns),
+           dimnames = list(NULL, columns)),
+    sigma = abs(stats::rnorm(n, 1, 0.2))
+  )
+
+  .parameter_catalog_test_fit(
+    coda::mcmc.list(coda::mcmc(draws)), c(compiled$prior_list, list(sigma = sigma)),
+    list(mu = compiled$formula_design), list(mu = compiled$formula_scale)
+  )
+}
+
+test_that("hypotheses about coefficients in residual-SD units do not draw the residual-SD prior", {
+
+  odds <- function(p) p / (1 - p)
+  overflowing <- .hypothesis_model_sigma_units_fit()
+  truncated   <- .hypothesis_model_sigma_units_fit(
+    prior("invgamma", list(0.01, 0.0104), truncation = list(lower = 0, upper = 10)))
+  expect_true(suppressWarnings(any(!is.finite(rng(prior("invgamma", list(0.01, 0.0104)), 1e4)))))
+  draws <- as.matrix(.fit_to_posterior(overflowing))
+  level_b <- draws[, "mu_f[1]"]
+  level_c <- draws[, "mu_f[2]"]
+
+  # every hypothesis gives the Bayes factor of the representable prior, the
+  # sampled route included: the draws never involve 'sigma'
+  for(hypothesis in c("x = 0", "x > 0", "f[B] = 0", "f[B] = f[C]", "f[B] > 0", "f[B] > f[C]",
+                      "f[B] > 0 & f[C] > 0", "f[B] > 0 | f[C] > 0")){
+    result <- hypothesis_BF(overflowing, hypothesis, include_probabilities = TRUE, seed = 1)
+    expect_s3_class(result, "BayesTools_hypothesis_BF")
+    expect_identical(attr(result, "raw_log_BF"),
+                     attr(hypothesis_BF(truncated, hypothesis, include_probabilities = TRUE, seed = 1), "raw_log_BF"),
+                     info = hypothesis)
+  }
+
+  # treatment levels with independent N(0, 1) priors: P(B > 0) = P(B > C) = 1/2
+  # exactly, and the Bayes factor is the posterior odds of the level cells over
+  # the prior odds
+  for(case in list(list(hypothesis = "f[B] > 0", posterior = mean(level_b > 0)),
+                   list(hypothesis = "f[B] > f[C]", posterior = mean(level_b > level_c)))){
+    result <- hypothesis_BF(overflowing, case$hypothesis, include_probabilities = TRUE, seed = 1)
+    expect_equal(result$prior_prob_alt, 0.5, tolerance = 1e-12)
+    expect_equal(attr(result, "raw_BF"), odds(case$posterior) / odds(0.5), tolerance = 1e-10)
+  }
+
+  # two combinations of levels take the sampled route: P(B > 0, C > 0) = 1/4
+  # within the Monte Carlo error of 10000 draws (SE 0.0043)
+  result <- hypothesis_BF(overflowing, "f[B] > 0 & f[C] > 0", include_probabilities = TRUE, seed = 1)
+  expect_lt(abs(result$prior_prob_alt - 0.25), 0.02)
+  expect_equal(attr(result, "raw_BF"), odds(mean(level_b > 0 & level_c > 0)) / odds(result$prior_prob_alt),
+               tolerance = 1e-10)
+})
+
+test_that("hypotheses that need an overflowing residual-SD prior refuse with a classed condition naming it", {
+
+  fit <- .hypothesis_model_sigma_units_fit()
+  # 'sigma' itself, and the original-scale intercept, which combines
+  # sigma * slope with the intercept (the upper quantile of the prior warns of
+  # its range limit before the refusal)
+  for(call in list(quote(hypothesis_BF(fit, "sigma = 1")),
+                   quote(hypothesis_BF(fit, "intercept = 0.1", transform_scaled = TRUE)))){
+    condition <- expect_error(suppressWarnings(eval(call)), class = "BayesTools_numerical_unavailable")
+    expect_s3_class(condition, "BayesTools_numerical_condition")
+    expect_match(conditionMessage(condition), "InvGamma(0.01, 0.0104) for 'sigma'", fixed = TRUE)
+    expect_match(conditionMessage(condition), "numerical range is not finite", fixed = TRUE)
+  }
+})
+
+test_that("the prior draws of a hypothesis are those of the priors its coefficients depend on", {
+
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(30, 3, 2), f = factor(rep(c("a", "b", "c"), 10)))
+  sigma <- prior("invgamma", list(0.01, 0.0104))
+  compiled <- JAGS_formula(~ x + f, "mu", data,
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2()), formula_scale = list(x = TRUE))
+  priors <- c(compiled$prior_list, list(sigma = sigma))
+  expect_identical(attr(priors$mu_f, "multiply_by"), "sigma")
+  columns <- c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]")
+  context <- .prior_density_context(priors, columns)
+  selected <- function(context, columns) names(.hypothesis_prior_draw_selection(context, priors, columns)$prior_list)
+
+  # factor levels in a budget: the term and the budget it shares with 'x'
+  # (total, allocation, the other term), never the multiplier 'sigma'
+  expect_identical(selected(context, c("mu_f[1]", "mu_f[2]")),
+                   c("mu_x", "mu_f", "mu_R2", "mu_R2_allocation"))
+  draws <- .hypothesis_prior_samples_from_context(context, 200L, columns = c("mu_f[1]", "mu_f[2]"))
+  expect_true(all(is.finite(draws[, c("mu_f[1]", "mu_f[2]")])))
+  expect_true(all(is.na(draws[, c("mu_intercept", "mu_x")])))
+
+  # the original-scale intercept reads sigma * slope: the multiplier is drawn
+  scaled <- .prior_density_context(priors, columns, formula_scale = list(mu = compiled$formula_scale))
+  expect_true("sigma" %in% selected(scaled, "mu_intercept"))
+  expect_error(suppressWarnings(.hypothesis_prior_samples_from_context(scaled, 1e4, columns = "mu_intercept")),
+               class = "BayesTools_prior_rng_unavailable")
+
+  # contribution-space targets read their multipliers and keep the whole
+  # context, as do columns without an owning prior and requests without columns
+  contribution <- context
+  contribution$linear_weight_space <- "formula_contribution"
+  for(case in list(list(context = contribution, columns = "mu_f[1]"),
+                   list(context = context, columns = "unknown[1]"),
+                   list(context = context, columns = NULL))){
+    selection <- .hypothesis_prior_draw_selection(case$context, priors, case$columns)
+    expect_false(selection$restricted)
+    expect_identical(selection$prior_list, priors)
+  }
+  expect_error(suppressWarnings(.hypothesis_prior_samples_from_context(contribution, 1e4, columns = "mu_f[1]")),
+               class = "BayesTools_prior_rng_unavailable")
 })

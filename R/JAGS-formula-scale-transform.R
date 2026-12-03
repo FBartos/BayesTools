@@ -350,7 +350,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
 .generate_transformed_prior_samples <- function(
     prior_list, column_names, n_samples, seed = NULL, formula_scale = NULL,
-    formula_design = NULL, retain_state = FALSE){
+    formula_design = NULL, retain_state = FALSE, warn_unused_scale = TRUE){
 
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     .check_formula_scale_info(formula_scale)
@@ -359,16 +359,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   formula_scale <- .bt_formula_scale_list_with_logical_contrasts(formula_scale, formula_design)
 
   expression_points <- .bt_expression_point_prior_names(prior_list)
-  needed <- column_names
-  for(prefix in names(formula_scale)){
-    scale <- formula_scale[[prefix]]
-    spec <- attr(scale, "unscale_design", exact = TRUE)
-    if(is.null(spec)) next
-    transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
-    requested <- intersect(column_names, transform$target_names)
-    needed <- union(needed, transform$dependencies$source[transform$dependencies$target %in% requested])
-    needed <- union(needed, transform$state_dependencies$source[transform$state_dependencies$target %in% requested])
-  }
+  needed <- .bt_formula_transform_reads(column_names, formula_scale)
   unsupported <- expression_points[vapply(expression_points, function(owner){
     any(.prior_linear_prior_columns(owner, prior_list[[owner]]) %in% needed)
   }, logical(1))]
@@ -414,11 +405,51 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     prior_samples <- .apply_unscale_transform(prior_samples, formula_scale, targets = column_names,
-      formula_design = formula_design)
+      formula_design = formula_design, warn_unused = warn_unused_scale)
   }
 
   if(retain_state) return(prior_samples)
   return(prior_samples[, intersect(column_names, colnames(prior_samples)), drop = FALSE])
+}
+
+# The columns that the draws of 'column_names' read through the formula
+# coefficient transforms of the (logical-contrast completed) 'formula_scale':
+# the requested columns, and the fitted coordinates and multiplier states
+# that the transforms combine for them.
+.bt_formula_transform_reads <- function(column_names, formula_scale){
+
+  needed <- column_names
+  for(prefix in names(formula_scale)){
+    scale <- formula_scale[[prefix]]
+    spec <- attr(scale, "unscale_design", exact = TRUE)
+    if(is.null(spec)) next
+    transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
+    requested <- intersect(column_names, transform$target_names)
+    needed <- union(needed, transform$dependencies$source[transform$dependencies$target %in% requested])
+    needed <- union(needed, transform$state_dependencies$source[transform$state_dependencies$target %in% requested])
+  }
+  needed
+}
+
+# The columns that the transformed prior draws of the coefficient columns
+# 'columns' read (.bt_formula_transform_reads()), or NULL when a formula scale
+# without a coefficient-transform design matches them (its dependencies are
+# not declared).
+.bt_formula_transform_needed_columns <- function(columns, formula_scale, formula_design = NULL){
+
+  if(is.null(formula_scale) || length(formula_scale) == 0L){
+    return(columns)
+  }
+  .check_formula_scale_info(formula_scale)
+  formula_scale <- .bt_formula_scale_list_with_logical_contrasts(formula_scale, formula_design)
+  for(prefix in names(formula_scale)){
+    if(is.null(attr(formula_scale[[prefix]], "unscale_design", exact = TRUE)) &&
+       any(.formula_scale_matches_prefix(columns, prefix))){
+      return(NULL)
+    }
+  }
+
+  .bt_formula_transform_reads(columns, formula_scale)
 }
 
 .bt_formula_sample_contributions <- function(context, samples){

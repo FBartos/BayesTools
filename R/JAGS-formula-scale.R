@@ -1566,9 +1566,12 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 #   the random-effect SDs of a parameter are unscaled with the design of its
 #   blocks (see .apply_random_sd_unscale()).
 # @param shared_leaf see .apply_random_sd_unscale()
+# @param warn_unused whether scale entries that match no column of 'posterior'
+#   warn (FALSE for draws restricted on purpose to some columns)
 # @return Transformed posterior matrix
 .apply_unscale_transform <- function(posterior, formula_scale, targets = NULL,
-                                     formula_design = NULL, shared_leaf = "stop") {
+                                     formula_design = NULL, shared_leaf = "stop",
+                                     warn_unused = TRUE) {
 
   if (is.null(formula_scale) || length(formula_scale) == 0) {
     return(posterior)
@@ -1594,10 +1597,11 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     matched_prefix <- TRUE
     posterior <- .apply_unscale_transform_single(posterior, param_scale, prefix = param_name,
       fitted_state = fitted_state, targets = targets,
-      formula_design = formula_design[[param_name]], shared_leaf = shared_leaf)
+      formula_design = formula_design[[param_name]], shared_leaf = shared_leaf,
+      warn_unused = warn_unused)
   }
 
-  if(!matched_prefix){
+  if(!matched_prefix && warn_unused){
     warning(
       "Ignoring formula_scale because none of its parameter prefixes match the posterior columns.",
       call. = FALSE,
@@ -1617,7 +1621,8 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 # @return Transformed posterior matrix
 .apply_unscale_transform_single <- function(posterior, formula_scale, prefix,
                                              fitted_state = posterior, targets = NULL,
-                                             formula_design = NULL, shared_leaf = "stop") {
+                                             formula_design = NULL, shared_leaf = "stop",
+                                             warn_unused = TRUE) {
 
   if (is.null(formula_scale) || length(formula_scale) == 0) {
     return(posterior)
@@ -1650,7 +1655,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     return(posterior)
   }
 
-  if(length(fixed_cols) > 0){
+  if(length(fixed_cols) > 0 && warn_unused){
     .warn_unused_formula_scale_terms(fixed_cols, formula_scale, prefix)
   }
 

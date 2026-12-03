@@ -90,7 +90,11 @@ factor term without a level stands for the token's level (`x = 0.1` with
    values are dropped unless `reuse()` accepts them, `attach()` computes the
    missing ones, the engine checks them with `posterior_ordinate_supports_bf()`,
    the group is evaluated as `"precomputed"` by `.hypothesis_BF_draws()`, and
-   warnings and diagnostics are lifted. Region statements use the draws.
+   warnings and diagnostics are lifted. Region statements use the draws. The
+   joint prior sample of factor levels is drawn only for a region without an
+   exact route, from the priors the levels' coefficients depend on (never a
+   coefficient's `multiply_by` multiplier unless the original-scale transform
+   reads it); see priors.md.
 6. Results are bound in statement order: labels as written, `label (i)` row
    names, `raw_log_BF`-based BF formatting, merged footnotes, row-keyed
    warnings, and the backend's `bind_diagnostics()` for `density_diagnostics`.
@@ -100,7 +104,8 @@ factor term without a level stands for the token's level (`x = 0.1` with
 Draws and prior densities are built during planning without the public `seed`
 (the fit-level methods never reseed); `seed` reaches `.hypothesis_BF_draws()`
 and the prior-draw route of random-effect region tests only. The plan cache
-does not contain `seed`.
+does not contain `seed`. The level prior sample is drawn at its first sampled
+region, after any random numbers that earlier statements of the call used.
 
 ## Caching
 

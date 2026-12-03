@@ -426,9 +426,12 @@
   posterior_df <- as.data.frame(posterior_draws, check.names = FALSE)
   names(posterior_df) <- paste0(parameter, "[", levels, "]")
 
-  prior_df <- NULL
+  # The joint prior is checked now and drawn only when a statement takes the
+  # sampled route (.hypothesis_quantity_prior_draws()): the exact and grid
+  # routes of the region masses do not draw from the prior.
+  prior_draws_source <- NULL
   if(.hypothesis_level_hypotheses_need_prior_draws(statements, level_refs)){
-    prior_df <- .hypothesis_prior_draws_from_marginal_levels(
+    prior_draws_source <- .hypothesis_level_prior_draws_source(
       posterior = posterior,
       parameter = parameter,
       levels    = level_names,
@@ -452,7 +455,8 @@
     label              = parameter,
     parameter          = parameter,
     posterior_draws    = posterior_df,
-    prior_draws        = prior_df,
+    prior_draws        = NULL,
+    prior_draws_source = prior_draws_source,
     posterior_marginal = NULL,
     posterior_marginals = posterior_marginals,
     posterior_marginal_parent = posterior,
@@ -678,7 +682,37 @@
 }
 
 
-.hypothesis_prior_draws_from_marginal_levels <- function(
+# The prior draws of a quantity: its stored draws, or the draws of its
+# deferred source, drawn at the first request and kept for the quantity's
+# other statements (copies of the quantity share the source). NULL without
+# either.
+.hypothesis_quantity_prior_draws <- function(quantity) {
+
+  if(!is.null(quantity[["prior_draws"]])){
+    return(quantity[["prior_draws"]])
+  }
+  source <- quantity[["prior_draws_source"]]
+  if(is.null(source)){
+    return(NULL)
+  }
+  if(is.null(source[["draws"]])){
+    source[["draws"]] <- source[["draw"]]()
+  }
+
+  source[["draws"]]
+}
+
+.hypothesis_quantity_has_prior_draws <- function(quantity) {
+
+  !is.null(quantity[["prior_draws"]]) || !is.null(quantity[["prior_draws_source"]])
+}
+
+
+# The deferred joint prior draws of level cells: the joint prior context and
+# the linear weights of the levels are resolved and validated now (the
+# refusals of a missing or incompatible context stay where they were), the
+# draws are made by the returned source when the sampled route requests them.
+.hypothesis_level_prior_draws_source <- function(
     posterior, parameter, levels, n,
     columns = paste0(parameter, "[", levels, "]")) {
 
@@ -705,19 +739,35 @@
   })
   names(level_weights) <- levels
   .hypothesis_validate_level_weights_context(level_weights, context)
+  offsets <- lapply(levels, function(level) .hypothesis_level_linear_offset(posterior[[level]]))
+  weighted <- unique(unlist(lapply(level_weights, .hypothesis_level_weighted_columns),
+                            use.names = FALSE))
 
-  prior_matrix <- .hypothesis_prior_samples_from_context(context, n)
-  row_i <- .hypothesis_level_weight_rows(level_weights, nrow(prior_matrix))
+  source <- new.env(parent = emptyenv())
+  source[["draws"]] <- NULL
+  source[["draw"]] <- function(){
 
-  prior_values <- lapply(levels, function(level){
-    .hypothesis_apply_level_weights(prior_matrix, level_weights[[level]], row_i) +
-      .hypothesis_level_linear_offset(posterior[[level]])
-  })
+    prior_matrix <- .hypothesis_prior_samples_from_context(context, n, columns = weighted)
+    row_i <- .hypothesis_level_weight_rows(level_weights, nrow(prior_matrix))
 
-  out <- as.data.frame(prior_values, check.names = FALSE)
-  names(out) <- columns
+    prior_values <- lapply(seq_along(levels), function(i){
+      .hypothesis_apply_level_weights(prior_matrix, level_weights[[i]], row_i) + offsets[[i]]
+    })
 
-  return(out)
+    out <- as.data.frame(prior_values, check.names = FALSE)
+    names(out) <- columns
+    out
+  }
+
+  source
+}
+
+# The columns with a nonzero weight in some row of level weights (the columns
+# .hypothesis_apply_level_weights() reads).
+.hypothesis_level_weighted_columns <- function(weights) {
+
+  weights <- .hypothesis_prepare_level_weights(weights)
+  colnames(weights)[colSums(abs(weights), na.rm = TRUE) > 0]
 }
 
 
@@ -822,16 +872,22 @@
 }
 
 
-.hypothesis_prior_samples_from_context <- function(context, n) {
+# Joint prior draws of the columns of a prior-density context. With 'columns'
+# (the columns a hypothesis weights), coefficient-space draws are restricted
+# to the priors those columns depend on (.hypothesis_prior_draw_selection());
+# the other columns of the context are NA.
+.hypothesis_prior_samples_from_context <- function(context, n, columns = NULL) {
 
   if(inherits(context, "prior_density_context")){
+    selection <- .hypothesis_prior_draw_selection(context, context[["prior_list"]], columns)
     samples <- .generate_transformed_prior_samples(
-      prior_list    = context[["prior_list"]],
-      column_names  = context[["column_names"]],
+      prior_list    = selection[["prior_list"]],
+      column_names  = selection[["column_names"]],
       n_samples     = n,
       formula_scale = context[["formula_scale"]],
       formula_design = context[["formula_design"]],
-      retain_state = identical(context$linear_weight_space, "formula_contribution")
+      retain_state = identical(context$linear_weight_space, "formula_contribution"),
+      warn_unused_scale = !selection[["restricted"]]
     )
     samples <- .bt_formula_sample_contributions(context, samples)
     return(.hypothesis_complete_prior_sample_matrix(
@@ -842,18 +898,65 @@
   }
 
   if(inherits(context, "prior_density_model_mixture_context")){
-    return(.hypothesis_prior_samples_from_model_mixture_context(context, n))
+    return(.hypothesis_prior_samples_from_model_mixture_context(context, n, columns))
   }
 
   if(inherits(context, "prior_density_conditional_context")){
-    return(.hypothesis_prior_samples_from_conditional_context(context, n))
+    return(.hypothesis_prior_samples_from_conditional_context(context, n, columns))
   }
 
   stop("Unknown prior density context.", call. = FALSE)
 }
 
 
-.hypothesis_prior_samples_from_model_mixture_context <- function(context, n) {
+# The prior-list entries and the columns that the joint prior draws of the
+# coefficient columns 'columns' read. A coefficient's 'multiply_by' scales
+# only its contribution to the linear predictor, so in coefficient space the
+# draws are those of the priors owning 'columns' and the columns that their
+# formula coefficient transform combines (a multiplier is drawn only where
+# that transform reads it), with every entry of an R-squared budget one of
+# them belongs to (its total, allocation, gates and terms are drawn together).
+# Regularized, ordered, factor and mixture priors draw their own
+# hyperparameters, and an expression-valued point among the owners keeps its
+# refusal. Formula contributions read their multipliers and keep the whole
+# list, as do 'columns' NULL and a column that no entry owns
+# ('restricted' FALSE).
+.hypothesis_prior_draw_selection <- function(context, prior_list, columns,
+                                             formula_scale = context[["formula_scale"]],
+                                             formula_design = context[["formula_design"]]) {
+
+  whole <- list(prior_list = prior_list, column_names = context[["column_names"]],
+                restricted = FALSE)
+  if(is.null(columns) || identical(context[["linear_weight_space"]], "formula_contribution") ||
+     length(prior_list) == 0L || is.null(names(prior_list))){
+    return(whole)
+  }
+
+  needed <- .bt_formula_transform_needed_columns(columns, formula_scale, formula_design)
+  if(is.null(needed)){
+    return(whole)
+  }
+  entries <- names(prior_list)
+  owners <- lapply(needed, function(column){
+    entries[column == entries | startsWith(column, paste0(entries, "["))]
+  })
+  if(any(lengths(owners) == 0L)){
+    return(whole)
+  }
+  owners <- unique(unlist(owners, use.names = FALSE))
+
+  budgets <- vapply(entries, function(entry){
+    .bt_R2_budget_total_name(prior_list[[entry]], entry)
+  }, character(1), USE.NAMES = FALSE)
+  shared <- setdiff(unique(budgets[entries %in% owners]), NA_character_)
+  owners <- union(owners, entries[budgets %in% shared | entries %in% shared])
+
+  list(prior_list = prior_list[entries %in% owners], column_names = columns,
+       restricted = TRUE)
+}
+
+
+.hypothesis_prior_samples_from_model_mixture_context <- function(context, n, columns = NULL) {
 
   .model_probability_context_measure_check(context)
   model_i <- sample(seq_along(context[["model_weights"]]), size = n,
@@ -863,9 +966,11 @@
   for(i in unique(model_i)){
     rows <- which(model_i == i)
     model_prior_list <- .prior_density_model_prior_list(context[["prior_list"]], i)
+    selection <- .hypothesis_prior_draw_selection(context, model_prior_list, columns,
+                                                  formula_scale = NULL, formula_design = NULL)
     samples <- .generate_transformed_prior_samples(
-      prior_list   = model_prior_list,
-      column_names = context[["column_names"]],
+      prior_list   = selection[["prior_list"]],
+      column_names = selection[["column_names"]],
       n_samples    = length(rows),
       retain_state = identical(context$linear_weight_space, "formula_contribution")
     )
@@ -883,7 +988,7 @@
 }
 
 
-.hypothesis_prior_samples_from_conditional_context <- function(context, n) {
+.hypothesis_prior_samples_from_conditional_context <- function(context, n, columns = NULL) {
 
   .model_probability_context_measure_check(context)
   out <- .hypothesis_empty_prior_sample_matrix(context[["column_names"]], n)
@@ -895,13 +1000,15 @@
                     replace = TRUE, prob = context[["model_weights"]])
   for(i in unique(model_i)){
     rows <- which(model_i == i)
+    selection <- .hypothesis_prior_draw_selection(context, context[["prior_lists"]][[i]], columns)
     samples <- .generate_transformed_prior_samples(
-      prior_list    = context[["prior_lists"]][[i]],
-      column_names  = context[["column_names"]],
+      prior_list    = selection[["prior_list"]],
+      column_names  = selection[["column_names"]],
       n_samples     = length(rows),
       formula_scale = context[["formula_scale"]],
       formula_design = context[["formula_design"]],
-      retain_state = identical(context$linear_weight_space, "formula_contribution")
+      retain_state = identical(context$linear_weight_space, "formula_contribution"),
+      warn_unused_scale = !selection[["restricted"]]
     )
     leaf_context <- context
     leaf_context$prior_list <- context$prior_lists[[i]]
