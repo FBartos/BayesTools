@@ -100,6 +100,15 @@
 #' multipliers), which needs the draws of a named multiplier where a column
 #' combines columns of different multipliers.
 #'
+#' A block whose SDs come from an external SD source ([random_sd_source()],
+#' bound to the block or allocated over its columns from a row-indexed source
+#' such as a scale formula) has no SD draws. Its original-scale correlations
+#' are those of \eqn{A D R D A'}, with \eqn{D} the diagonal matrix of its SDs,
+#' which depend on the SDs only through their ratios: the relative SDs of the
+#' allocation (the source set to 1) or the SD draws of a scalar source bound
+#' to the block. The allocation weights and variance shares of the block are
+#' declared in fitted coefficient units and are the same on either scale.
+#'
 #' @return A numeric matrix of posterior samples transformed back to the
 #' original predictor scale, with chains merged in their existing order.
 #' When no scaling information is supplied, the function returns the sample
@@ -120,9 +129,17 @@
 #' \code{"original_scale_not_identified"},
 #' \code{"random_sd_multiplier"},
 #' \code{"homogeneous_scaled_block"} (hand-built metadata of a homogeneous-SD
-#' block with a scaled slope, which \code{JAGS_formula()} refuses), or
-#' \code{"nonfinite_transform"})
+#' block with a scaled slope, which \code{JAGS_formula()} refuses),
+#' \code{"random_effect_design_unavailable"} or
+#' \code{"random_effect_sd_unavailable"} (a block with an external SD source
+#' whose samples lack its fitted design or the draws that relate the SDs of its
+#' columns), or \code{"nonfinite_transform"})
 #' reports a transformation that is structurally or numerically unavailable.
+#' When a random-effect block is the part that cannot be converted, the
+#' condition names it: the field \code{blocks} holds the block names and
+#' \code{terms} the terms of the block concerned (for a linearly dependent
+#' block design, reason \code{"original_scale_not_identified"}, its
+#' linearly dependent terms).
 #' A condition of class \code{BayesTools_refit_required} reports a fit whose
 #' stored formula declarations are missing or disagree.
 #'
@@ -159,7 +176,8 @@ transform_scale_samples <- function(fit, formula_scale = NULL){
     posterior      = as.matrix(.fit_to_posterior(fit)),
     formula_scale  = formula_scale,
     formula_design = attr(fit, "formula_design", exact = TRUE),
-    coordinates    = coordinates
+    coordinates    = coordinates,
+    prior_list     = attr(fit, "prior_list", exact = TRUE)
   )
 }
 
@@ -168,7 +186,7 @@ transform_scale_samples <- function(fit, formula_scale = NULL){
 .bt_transform_scale_posterior <- function(posterior, formula_scale,
                                           formula_design = NULL,
                                           coordinates = NULL, targets = NULL,
-                                          shared_leaf = "stop"){
+                                          shared_leaf = "stop", prior_list = NULL){
 
   .check_formula_scale_info(formula_scale)
   formula_scale <- .bt_formula_scale_list_with_unscale_designs(
@@ -177,7 +195,7 @@ transform_scale_samples <- function(fit, formula_scale = NULL){
   )
 
   posterior <- .apply_unscale_transform(as.matrix(posterior), formula_scale, targets = targets,
-    formula_design = formula_design, shared_leaf = shared_leaf)
+    formula_design = formula_design, shared_leaf = shared_leaf, prior_list = prior_list)
   .bt_remove_internal_random_coordinates(
     posterior = posterior,
     coordinates = coordinates
@@ -439,7 +457,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     prior_samples <- .apply_unscale_transform(prior_samples, formula_scale, targets = column_names,
-      formula_design = formula_design)
+      formula_design = formula_design, prior_list = prior_list)
   }
 
   if(retain_state) return(prior_samples)

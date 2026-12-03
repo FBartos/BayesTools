@@ -1262,6 +1262,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   # compile the random effects
   random_scale_terms <- character()
   random_sd_leaves <- list()
+  external_sd_blocks <- FALSE
   random_correlation_required <- character()
   add_parameters <- character()
   jags_modules <- character()
@@ -1326,7 +1327,11 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     }
     random_key <- paste0("__xREx__", attr(compiled_random_effects[[random_i]], "random_block"))
     jags_data_names[random_key] <- list(compiled_random_effects[[random_i]]$jags_data_names)
-    random_sd_leaves[[random_key]] <- temp_random[["random_effect"]]$sd_leaves
+    random_sd_leaves[[random_key]] <- .bt_random_effect_scale_sd_leaves(temp_random[["random_effect"]])
+    # a block with an external SD source has no SD scale terms, but its
+    # original-scale correlations need the structure
+    external_sd_blocks <- external_sd_blocks ||
+      .bt_random_effect_external_sd_block(temp_random[["random_effect"]])
     if(random_structure %in% c("us", "cs", "hcs", "ar1", "car", "har") &&
        is.numeric(compiled_random_effects[[random_i]]$n_columns) &&
        length(compiled_random_effects[[random_i]]$n_columns) == 1L &&
@@ -1447,7 +1452,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
         parameter = parameter,
         model_terms = model_terms
       ),
-      random_sd_leaves = if(length(random_scale_terms) > 0) random_sd_leaves,
+      random_sd_leaves = if(length(random_scale_terms) > 0 || external_sd_blocks) random_sd_leaves,
       random_correlation_required = random_correlation_required
     )
     output$formula_scale <- scale_info

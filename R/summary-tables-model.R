@@ -474,7 +474,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     # (an SD leaf shared by columns that are not certified to have one SD is NA, with its note)
     model_samples <- .bt_transform_scale_posterior(model_samples, formula_scale,
       formula_design = attr(fit, "formula_design", exact = TRUE), targets = requested,
-      shared_leaf = "na")
+      shared_leaf = "na", prior_list = attr(fit, "prior_list", exact = TRUE))
     if(length(excluded)){
       missing <- setdiff(excluded, colnames(model_samples))
       if(length(missing)) model_samples <- cbind(model_samples,

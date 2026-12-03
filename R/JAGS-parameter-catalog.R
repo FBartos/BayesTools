@@ -1380,8 +1380,7 @@ parameter_prior_density.BayesTools_fit <- function(
   )){
     return(diag(K))
   }
-  sd_names <- unique(random_term$sd_parameter_names)
-  sd_names <- sd_names[!is.na(sd_names)]
+  sd_names <- .bt_random_effect_unscale_leaf_names(random_term)
   parameter_scale <- formula_scale[[parameter]]
   groups <- .random_sd_column_unscale_groups(
     random_sd_cols = sd_names,
@@ -4660,8 +4659,9 @@ parameter_transform_jacobian <- function(values, transform){
      length(formula_scale[[parameter]]) == 0L){
     return(TRUE)
   }
-  sd_names <- unique(random_term$sd_parameter_names)
-  sd_names <- sd_names[!is.na(sd_names)]
+  # (the SD leaves of a block with an external SD source, which has no SD
+  # parameters: its correlations are scaled quantities all the same)
+  sd_names <- .bt_random_effect_unscale_leaf_names(random_term)
   parameter_scale <- formula_scale[[parameter]]
   column_groups <- .random_sd_column_unscale_groups(
     random_sd_cols = sd_names,

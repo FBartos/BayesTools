@@ -307,8 +307,8 @@
   for(parameter in names(formula_scale)){
     design <- designs[[parameter]]
     for(term in .bt_formula_design_random_effects(design)){
-      leaves <- unique(term$sd_parameter_names)
-      groups <- .random_sd_column_unscale_groups(leaves[!is.na(leaves)], formula_scale[[parameter]], parameter)
+      groups <- .random_sd_column_unscale_groups(.bt_random_effect_unscale_leaf_names(term),
+                                                 formula_scale[[parameter]], parameter)
       if(!length(groups)) next
       group <- groups[[1L]]
       # Representability is a property of the block's design. Its covariance

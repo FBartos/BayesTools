@@ -28,6 +28,8 @@
 - `random_block(contrasts = )` may name only some of the block's factors; the others are coded as without the argument
 - A numeric `multiply_by` of a fixed-effect term is written to the model with a decimal point whatever `options(OutDec)`
 - Original-scale coefficients of formulas without an intercept whose factor is coded by level indicators (`~ 0 + g + x`, `~ 0 + g * x`) put the centering shift into the level coefficients instead of an intercept (refit saved models)
+- Original-scale correlations of random-effect blocks whose SDs come from an external SD source, such as a scale formula on the block, are converted instead of reported on the fitted scale (refit saved models)
+- A random-effect block that cannot be converted to the original scale is named in the condition (fields `blocks` and `terms`) and its message
 
 # version 0.5.0
 ### Breaking changes

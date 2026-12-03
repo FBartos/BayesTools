@@ -115,6 +115,15 @@ unavailable, with reason \code{"random_sd_multiplier"}. The original-scale
 correlations are those of the effective covariance (the SDs times their
 multipliers), which needs the draws of a named multiplier where a column
 combines columns of different multipliers.
+
+A block whose SDs come from an external SD source (\code{\link[=random_sd_source]{random_sd_source()}},
+bound to the block or allocated over its columns from a row-indexed source
+such as a scale formula) has no SD draws. Its original-scale correlations
+are those of \eqn{A D R D A'}, with \eqn{D} the diagonal matrix of its SDs,
+which depend on the SDs only through their ratios: the relative SDs of the
+allocation (the source set to 1) or the SD draws of a scalar source bound
+to the block. The allocation weights and variance shares of the block are
+declared in fitted coefficient units and are the same on either scale.
 }
 \section{Conditions}{
 
@@ -132,9 +141,17 @@ fitted model; the fields \code{parameter} and \code{predictors} name them),
 \code{"original_scale_not_identified"},
 \code{"random_sd_multiplier"},
 \code{"homogeneous_scaled_block"} (hand-built metadata of a homogeneous-SD
-block with a scaled slope, which \code{JAGS_formula()} refuses), or
-\code{"nonfinite_transform"})
+block with a scaled slope, which \code{JAGS_formula()} refuses),
+\code{"random_effect_design_unavailable"} or
+\code{"random_effect_sd_unavailable"} (a block with an external SD source
+whose samples lack its fitted design or the draws that relate the SDs of its
+columns), or \code{"nonfinite_transform"})
 reports a transformation that is structurally or numerically unavailable.
+When a random-effect block is the part that cannot be converted, the
+condition names it: the field \code{blocks} holds the block names and
+\code{terms} the terms of the block concerned (for a linearly dependent
+block design, reason \code{"original_scale_not_identified"}, its
+linearly dependent terms).
 A condition of class \code{BayesTools_refit_required} reports a fit whose
 stored formula declarations are missing or disagree.
 }

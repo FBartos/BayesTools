@@ -1025,6 +1025,12 @@ original-scale law, and every request for original-scale values stops with
 those SDs, the prior law of an SD on the original scale). Original-scale
 estimates tables instead retain the affected random-effect rows as `NA` with
 notes; fixed-effect transformation errors are not caught by this reporting rule.
+A refusal of a random-effect block names it: the condition carries `blocks`
+(block names) and `terms` (the terms concerned; for a linearly dependent
+design its dependent terms, `intercept` and `g:h` in `diag(1 + g:h + g:x | id)`
+under R coding) next to `parameter` and `reason`, and its message names the
+block, not the fixed terms of the formula (`.random_sd_block_stop()`; also the
+uncertified fallback and the uncertified shared-leaf refusals).
 The estimates table
 with `transform_scaled = FALSE` reports its fitted-scale random-effect
 quantities, including in `standard` and `full` summaries. An SD shared by
@@ -1068,6 +1074,30 @@ lower-order partners, or two scaled columns that share one term name, as the
 indicator columns of a logical predictor's interaction with a scaled slope) with
 `BayesTools_formula_transform_unavailable`, reason
 `random_effect_design_unavailable`, not with the values of the pairing.
+
+A block whose SDs come from an external SD source without SD parameters of the
+block (`random_sd_source()` bound to the block, or a row-indexed source
+allocated over its columns, as a meta-analytic scale formula on the block
+compiles; `.bt_random_effect_external_sd_block()`) has no SD draws. Its SD
+leaves stay in the formula-scale structure, marked `external_sd`
+(`.bt_random_effect_scale_sd_leaves()`; `JAGS_formula()` attaches the
+structure for such a block too), and its original-scale correlations are
+those of `M diag(s) R diag(s) M'` with the relative SDs `s` of its columns
+(`.random_sd_external_relative_sd()`): the allocation factors with the source
+set to 1 (the row-indexed reconstruction's own factors), or the SD draws of a
+scalar source bound to the block. A common (row-specific) factor cancels; a
+column with a zero relative SD has no correlation. Every consumer follows the
+block's group (`transform_scale_samples()`, `transform_prior_samples()`,
+estimates tables, the catalog's composite correlation rows and their draws,
+mixed posteriors; the original-scale prior law of such a correlation exists only
+where the pair's map rows are pure rescalings). No SD of the block is reported
+on either scale; its allocation weights and `var_prop`/`var_mult`/`sd_mult`
+are declared in fitted coefficient units, the same on both scales, as for a
+scalar source. Samples without the block's fitted design or without the draws
+that relate its column SDs refuse with `random_effect_design_unavailable` or
+`random_effect_sd_unavailable`, naming the block. Fits saved before the
+structure was attached report fitted-scale correlations for such blocks and must
+be refitted.
 
 The prior density and prior mass of a random-effect SD of
 `as_mixed_posteriors(transform_scaled = TRUE)` are those of the original-scale
