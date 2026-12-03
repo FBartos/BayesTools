@@ -3995,16 +3995,18 @@ test_that("the prior draws of a hypothesis in a budget with an external total in
   expect_setequal(names(selection$prior_list), c("mu_x", "mu_f", "mu_R2_allocation", "tau"))
   expect_setequal(selection$omitted, c("mu_intercept", "sigma"))
 
-  # the restricted draws have the law of the draws of the list without the
-  # prior that cannot be drawn (two independent samples: the means of the
-  # squared norm within five standard errors, and a two-sample KS test)
+  # the restricted draws have the law of the draws of the whole list without
+  # the prior that cannot be drawn, every column included (two independent
+  # samples: the means of the squared norm within five standard errors, and a
+  # two-sample KS test)
   set.seed(2)
   draws <- .hypothesis_prior_samples_from_context(context, 4e4, columns = c("mu_f[1]", "mu_f[2]"))
   expect_true(all(is.finite(draws[, c("mu_f[1]", "mu_f[2]")])))
   full <- priors[names(priors) != "sigma"]
   set.seed(3)
-  reference <- .hypothesis_prior_samples_from_context(.prior_density_context(full, columns), 4e4,
-                                                      columns = c("mu_f[1]", "mu_f[2]"))
+  reference <- .hypothesis_prior_samples_from_context(.prior_density_context(full, columns), 4e4)
+  expect_true(all(is.finite(reference[, "mu_intercept"])))
+  reference <- reference[, c("mu_f[1]", "mu_f[2]")]
   squares <- function(x) rowSums(x[, c("mu_f[1]", "mu_f[2]")]^2)
   standard_error <- sqrt(stats::var(squares(draws)) / 4e4 + stats::var(squares(reference)) / 4e4)
   expect_gt(mean(squares(draws)), 0)
