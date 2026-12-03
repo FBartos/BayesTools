@@ -1649,10 +1649,11 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 #   the random-effect SDs of a parameter are unscaled with the design of its
 #   blocks (see .apply_random_sd_unscale()).
 # @param shared_leaf see .apply_random_sd_unscale()
-# @param omitted_columns the names of the priors that a draw restricted on
-#   purpose leaves out of 'posterior' (their columns carry these names): the
-#   warnings about scale entries that match no column count them as columns,
-#   so that such a draw raises the warnings of the full draw only
+# @param omitted_columns the columns that the draw of the whole prior list
+#   generates for the priors that a draw restricted on purpose leaves out of
+#   'posterior' (.bt_prior_list_sample_names()): the warnings about scale
+#   entries that match no column count them as columns, so that such a draw
+#   raises the warnings of the whole list's draw only
 # @return Transformed posterior matrix
 .apply_unscale_transform <- function(posterior, formula_scale, targets = NULL,
                                      formula_design = NULL, shared_leaf = "stop",

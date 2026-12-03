@@ -4153,4 +4153,51 @@ test_that("restricted prior draws raise the formula-scale warnings of the whole 
   restricted <- warnings_of(.hypothesis_prior_samples_from_context(context, 100L, columns = c("mu_f[1]", "mu_f[2]")))
   expect_identical(restricted$warnings, character())
   expect_true(all(is.finite(restricted$value[, c("mu_f[1]", "mu_f[2]")])))
+
+  # a prior left out of the draw counts with the columns that the whole
+  # list's draw generates for it, named without drawing it: an expression-valued
+  # point has none (the whole list's draw leaves it out), and a spike-and-slab
+  # prior 'mu' has 'mu_indicator', 'mu_inclusion' and 'mu_variable', which match
+  # the prefix 'mu' that its name does not (public calls whose draws leave each
+  # out raise the warning of the whole list's draw, with the result of the
+  # context without the scale)
+  expression_point <- prior("spike", list(expression(z)))
+  spike <- prior_spike_and_slab(normal, prior_inclusion = prior("spike", list(0.7)))
+  cases <- list(
+    list(left_out = list(mu_x = expression_point), warning = unmatched),
+    list(left_out = list(mu = spike), warning = paste0(
+      "Ignoring all formula_scale[['mu']] entries because none match posterior terms: 'mu_x'. ",
+      "Samples for this parameter prefix are returned unchanged."))
+  )
+  for(case in cases){
+    priors_left <- c(priors, case$left_out)
+    scaled_left <- .prior_density_context(priors_left, c("a", "b"), formula_scale = list(mu = compiled$formula_scale))
+    expect_identical(.hypothesis_prior_draw_selection(scaled_left, priors_left, c("a", "b"))$omitted,
+                     names(case$left_out))
+    expect_identical(warnings_of(.hypothesis_prior_samples_from_context(scaled_left, 100L))$warnings, case$warning)
+    result <- warnings_of(public(scaled_left))
+    expect_identical(result$warnings, case$warning)
+    expect_identical(result$value$prior_prob_alt, reference$value$prior_prob_alt)
+    expect_identical(attr(result$value, "raw_log_BF"), attr(reference$value, "raw_log_BF"))
+  }
+
+  # the generator names the draws of a point, none, simple, spike-and-slab and
+  # (bound) factor prior with the names it gives them before any draw; the
+  # draws of a vector or mixture prior decide its columns, so where a formula
+  # scale applies, leaving such a prior out keeps the whole list
+  factor_entry <- function(factor_prior) JAGS_formula(~ f, "mu", data, list(intercept = normal, f = factor_prior))$prior_list$mu_f
+  named <- list(n = normal, p = prior("point", list(1)), none = prior_none(), s = spike,
+    f = factor_entry(factor_prior),
+    fs = factor_entry(prior_spike_and_slab(factor_prior, prior_inclusion = prior("spike", list(0.7)))),
+    fm = factor_entry(prior_mixture(list(factor_prior, prior_factor("spike", list(location = 0), contrast = "treatment")))))
+  expect_identical(.bt_prior_list_sample_names(named), colnames(.generate_prior_sample_matrix(named, 10L, seed = 1)))
+  vector <- prior("mnormal", list(mean = 0, sd = 1, K = 2))
+  expect_null(.bt_prior_list_sample_names(list(n = normal, v = vector)))
+  expect_null(.bt_prior_sample_names(prior_mixture(list(normal, prior("spike", list(0)))), "m"))
+  priors_vector <- c(priors, list(mu_v = vector))
+  for(case in list(list(scale = list(mu = compiled$formula_scale), omitted = character()),
+                   list(scale = NULL, omitted = "mu_v"))){
+    vector_context <- .prior_density_context(priors_vector, c("a", "b"), formula_scale = case$scale)
+    expect_identical(.hypothesis_prior_draw_selection(vector_context, priors_vector, c("a", "b"))$omitted, case$omitted)
+  }
 })

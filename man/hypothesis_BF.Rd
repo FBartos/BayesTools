@@ -360,7 +360,12 @@ whose prior cannot be sampled) unless the original-scale transform
 that has the multiplier (e.g., the intercept with a standardized slope).
 Linear-predictor targets, a coefficient without a prior of its own, and
 legacy standardization information without a declared coefficient
-transform draw the whole prior list. Deterministic prior numerical
+transform draw the whole prior list. With standardization information, so
+does a prior list in which a prior outside the target's dependencies is an
+R-squared budget, a regularized, ordered, vector or mixture prior: the
+draws warn about unused standardization entries as the whole list's draws
+do, and the columns of those priors are known only from their draws.
+Deterministic prior numerical
 diagnostics (method, absolute error and convergence when available) can be
 inspected with \code{attr(result, "prior_numerical_diagnostics")}; they are
 row-aligned through subsetting. \code{BF_error} remains Monte Carlo-only and

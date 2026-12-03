@@ -1467,8 +1467,19 @@ the finite-value check applies to the drawn columns only. A fixed share at a
 point is an entry of its budget (it can be the entry that carries the record
 of a budget with an external total), so it is drawn with the budget, as a
 point. The unused
-formula-scale warnings of such a draw count the entries it leaves out as
-present (`omitted`), so it warns as the whole list's draw would.
+formula-scale warnings of such a draw count the columns that the whole list's
+draw generates for the entries it leaves out (`omitted_columns`), so it warns
+as the whole list's draw would. The generator names those columns without
+drawing them, with the names it gives its draws
+(`.bt_prior_list_sample_names()`): none for an expression-valued point, which
+the whole draw leaves out, one for a `prior_none()`, point or simple prior,
+the value with its indicator, inclusion and slab columns for a spike-and-slab
+prior, and the coefficients with the auxiliary columns of a factor
+spike-and-slab or mixture prior for a factor prior. The draws of an R-squared
+budget entry, a regularized, ordered, vector or mixture prior, or another
+prior whose `rng()` draws give its columns (e.g., a weight function) decide
+its columns (shared registries, the shape of the draws), so a context with a
+formula scale that would leave one out keeps the whole list.
 Contribution-space weights, a column without an owning prior, and a legacy
 formula scale without a coefficient-transform design keep the whole context.
 A continuous prior whose

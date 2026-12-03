@@ -887,7 +887,7 @@
       formula_scale = context[["formula_scale"]],
       formula_design = context[["formula_design"]],
       retain_state = identical(context$linear_weight_space, "formula_contribution"),
-      omitted_priors = selection[["omitted"]]
+      omitted_columns = selection[["omitted_columns"]]
     )
     samples <- .bt_formula_sample_contributions(context, samples)
     return(.hypothesis_complete_prior_sample_matrix(
@@ -920,14 +920,19 @@
 # hyperparameters, and an expression-valued point among the owners keeps its
 # refusal. Formula contributions read their multipliers and keep the whole
 # list, as do 'columns' NULL and a column that no entry owns. 'omitted' names
-# the entries left out, which the formula-scale warnings of the draw count as
-# present: the draw warns as the whole list's draw would.
+# the entries left out, and 'omitted_columns' are the columns that the whole
+# list's draw generates for them (.bt_prior_list_sample_names(), named
+# without drawing them), which the formula-scale warnings of the draw count
+# as present: the draw warns as the whole list's draw would. Where a formula
+# scale applies and the draws of a left-out entry decide its columns (an
+# R-squared budget entry, a regularized, ordered, vector or mixture prior, or
+# another prior whose rng() draws give its columns), the whole list is kept.
 .hypothesis_prior_draw_selection <- function(context, prior_list, columns,
                                              formula_scale = context[["formula_scale"]],
                                              formula_design = context[["formula_design"]]) {
 
   whole <- list(prior_list = prior_list, column_names = context[["column_names"]],
-                omitted = character())
+                omitted = character(), omitted_columns = character())
   if(is.null(columns) || identical(context[["linear_weight_space"]], "formula_contribution") ||
      length(prior_list) == 0L || is.null(names(prior_list))){
     return(whole)
@@ -956,8 +961,17 @@
   sources <- unlist(lapply(prior_list[entries %in% owners], .bt_R2_prior_source_name), use.names = FALSE)
   owners <- union(owners, entries[entries %in% sources])
 
+  omitted <- entries[!entries %in% owners]
+  omitted_columns <- character()
+  if(length(omitted) > 0L && length(formula_scale) > 0L){
+    omitted_columns <- .bt_prior_list_sample_names(prior_list[omitted])
+    if(is.null(omitted_columns)){
+      return(whole)
+    }
+  }
+
   list(prior_list = prior_list[entries %in% owners], column_names = columns,
-       omitted = entries[!entries %in% owners])
+       omitted = omitted, omitted_columns = omitted_columns)
 }
 
 
@@ -1013,7 +1027,7 @@
       formula_scale = context[["formula_scale"]],
       formula_design = context[["formula_design"]],
       retain_state = identical(context$linear_weight_space, "formula_contribution"),
-      omitted_priors = selection[["omitted"]]
+      omitted_columns = selection[["omitted_columns"]]
     )
     leaf_context <- context
     leaf_context$prior_list <- context$prior_lists[[i]]
