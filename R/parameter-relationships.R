@@ -373,7 +373,7 @@ register_parameter_relationships <- function(object, relationships, provider){
       .bt_random_relationships(add, quantities, design, formula_scale)
     }
   }
-  .bt_R2_relationships(add, quantities, prior_list)
+  .bt_R2_relationships(add, quantities, prior_list, formula_design)
   if(!length(rows)) return(.bt_empty_relationships())
   out <- unique(do.call(rbind, rows))
   rownames(out) <- NULL

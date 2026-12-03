@@ -599,3 +599,62 @@ test_that("the marginal R-squared of a split without fixed-effect terms is a str
                  info = statement)
   }
 })
+
+# The coefficient of a term whose fixed share is a point reads it from the
+# budget priors (a defect of the split that bridge sampling refused). Both
+# bridge-sampling estimates are compared with the log marginal likelihood
+# integrated independently: the intercept (N(0, 1.3^2)) and the random slopes
+# analytically (a Gaussian), the two directions of the coefficient with
+# probability 1/2 each, and the Beta(2, 4) total by quadrature. Over 12 seeds
+# of fits of 2 chains of 2000 draws, the estimates erred by SDs of at most
+# 0.009 (conditional) and 0.010 (marginal); the tolerance is about five of
+# these SDs. It separates a share of 1 from the other two (the reference
+# differs by about 0.13), not 0 from 0.37 (their references differ by 0.008).
+test_that("a point fixed share is a constant of bridge sampling", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  log_normal <- function(y, mean, covariance){
+    factor <- chol(covariance)
+    residual <- backsolve(factor, y - mean, transpose = TRUE)
+    -0.5 * (length(y) * log(2 * pi) + sum(residual^2)) - sum(log(diag(factor)))
+  }
+  # a fixed and random slope, known residual variances 1.4^2 = sigma^2
+  data <- data.frame(x = as.numeric(scale(c(-1, 0.2, -0.4, 0.8, -0.2, 1, 0.5))),
+                     y = c(-0.14, -0.25, -0.2, 1.2, -0.12, 0.57, 0.33), v = rep(1.4^2, 7),
+                     g = factor(c(1, 1, 2, 2, 2, 3, 3)))
+  m <- mean(data$x^2)
+  likelihood <- function(B, lambda){
+    covariance <- diag(data$v) + 1.3^2 + B * (1 - lambda) * outer(data$x, data$x) * outer(data$g, data$g, "==") / m
+    mean <- sqrt(B * lambda / m) * data$x
+    (exp(log_normal(data$y, mean, covariance)) + exp(log_normal(data$y, -mean, covariance))) / 2
+  }
+  conditional <- function(parameters, data){
+    sum(stats::dnorm(data$y, parameters[["mu"]], sqrt(data$v), log = TRUE))
+  }
+  marginal <- function(parameters, data, bridge_context){
+    log_normal(data$y, parameters[["mu"]], diag(data$v) + bridge_context$marginalized_random$mu$covariance)
+  }
+  for(lambda in c(0, 0.37, 1)){
+    # B = sigma^2 r / (1 - r) with r ~ Beta(2, 4)
+    reference <- log(stats::integrate(Vectorize(function(r) stats::dbeta(r, 2, 4) * likelihood(1.4^2 * r / (1 - r), lambda)),
+                                      0, 1, subdivisions = 200L, rel.tol = 1e-9, abs.tol = 1e-12)$value)
+    fit <- JAGS_fit(
+      model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / v[i]) } }",
+      data = list(y = data$y, v = data$v, N = nrow(data)), prior_list = list(),
+      formula_list = list(mu = ~ x + (0 + x | g)), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1.3)),
+        R2 = prior_R2(total = prior("beta", list(2, 4)), model = R2_model(sigma = 1.4),
+                      random = R2_random(fixed_share = prior("spike", list(lambda)))))),
+      formula_random_prior_list = list(mu = prior_random()),
+      chains = 2, adapt = 500, burnin = 500, sample = 2000, seed = 1, silent = TRUE)
+    estimates <- c(
+      conditional = JAGS_bridgesampling(fit, log_posterior = conditional, data = list(y = data$y, v = data$v),
+                                        seed = 1)$logml,
+      marginal    = JAGS_bridgesampling(fit, log_posterior = marginal, data = list(y = data$y, v = data$v), seed = 1,
+                                        bridge_context = "marginal",
+                                        formula_random_effects_marginalize_list = list(mu = "g"))$logml
+    )
+    expect_lt(max(abs(estimates - reference)), 0.05, label = paste("fixed share", lambda))
+  }
+})
