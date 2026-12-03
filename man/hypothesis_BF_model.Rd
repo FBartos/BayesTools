@@ -49,7 +49,9 @@ example when the factor is shared by several formulas).}
 \item{transform_scaled}{whether coefficients of scaled predictors, and
 random-effect SDs, variances, and correlations of such predictors, are
 tested on the original scale (\code{TRUE}) or on the fitted scale
-(\code{FALSE}, the default), as in \code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}}.}
+(\code{FALSE}, the default), as in \code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}}. The fitted
+scale needs no original-scale conversion of the formulas, so a fit whose
+conversion is unavailable is tested on it.}
 
 \item{conditional}{whether to test each quantity within its inclusion event
 (\code{TRUE}, the default): spike-and-slab and mixture coefficients

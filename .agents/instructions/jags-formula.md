@@ -1069,6 +1069,28 @@ indicator columns of a logical predictor's interaction with a scaled slope) with
 `BayesTools_formula_transform_unavailable`, reason
 `random_effect_design_unavailable`, not with the values of the pairing.
 
+A request on the fitted scale (`transform_scaled = FALSE`, and the draws of
+`as_mixed_posteriors()` with it and of `mix_posteriors()`) builds and requires
+no original-scale map, fixed or of a block: a fit whose map is unavailable
+(`~ g:x` with a scaled `x`, a block above) keeps every fitted-scale output,
+including the hypothesis engine on it, and only original-scale requests refuse,
+where they are made. The map is built where the original scale is requested,
+never caught on the fitted path. The formula state of fitted-scale draws
+(`.bt_formula_state_new(original = FALSE)`) is the original-scale state: it
+reads the coordinates, owners and gates the map links to the selected
+coordinates from the structure of the map
+(`.bt_formula_coefficient_structure()`: the persisted design's categorical
+coding and declarations, not the numerical coefficients of the means and SDs),
+so the component partition of a marginal is the same on both scales (its point
+Bayes factor is evaluated on the requested scale and differs between them).
+Where the structure is unavailable (the map's
+classed refusal), the state requires only the selected coordinates (with their
+multiplier states and gates), so the fitted owners are the partition, and keeps
+the formula's other fitted coordinates; an ordered term among them is kept
+unreplayed with its primitives and replayed, and validated, only by a later
+original-scale request whose targets read it. A later original-scale table of
+those draws refuses if it needs the unavailable map.
+
 The prior density and prior mass of a random-effect SD of
 `as_mixed_posteriors(transform_scaled = TRUE)` are those of the original-scale
 SD, never the fitted-scale law. The stored prior-density context carries the

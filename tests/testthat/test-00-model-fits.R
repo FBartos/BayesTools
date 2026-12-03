@@ -3253,6 +3253,61 @@ test_that("Coefficients in residual-SD units under an overflowing residual-SD pr
     note = "Coefficients in residual-SD units under an untruncated InvGamma(0.01, 0.01 sd(y)) residual-SD prior for fit-level hypothesis_BF().")$registry_entry
 })
 
+test_that("Fitted-scale request fits are cached", {
+
+  syntax <- "model{\nfor(i in 1:N){\n  y[i] ~ dnorm(mu[i], 1)\n}\n}"
+  # issue #148: `~ g:x` with a scaled `x` has no original-scale coefficients
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(40L, 5, 2), g = factor(rep(c("a", "b", "c", "d"), 10L)))
+  fit <- suppressMessages(JAGS_fit(syntax, data = list(y = stats::rnorm(40L), N = 40L),
+    formula_list = list(mu = ~ g:x), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)),
+      "g:x" = prior_factor("normal", list(0, 1), contrast = "treatment"))),
+    formula_scale_list = list(mu = list(x = TRUE)),
+    chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 1),
+    classes = "BayesTools_formula_reference_zero")
+  model_registry[["fit_fitted_scale_no_map"]] <<- save_fit(fit, "fit_fitted_scale_no_map",
+    simple_priors = TRUE, factor_priors = TRUE, formulas = TRUE, interactions = TRUE, assertion_only = TRUE,
+    note = "Scaled slope interaction without lower-order terms: fitted-scale requests without an original-scale map.")$registry_entry
+
+  # an ordered term beside a scaled slope, for requests that do not involve it
+  set.seed(193)
+  data <- data.frame(x = stats::rnorm(30L, 3), f = ordered(rep(c("lo", "mid", "hi"), 10L)))
+  normal <- prior("normal", list(0, 1))
+  fit <- JAGS_fit(syntax, data = list(y = stats::rnorm(30L), N = 30L),
+    formula_list = list(mu = ~ x + f), formula_data_list = list(mu = data),
+    formula_scale_list = list(mu = list(x = TRUE)),
+    formula_prior_list = list(mu = list(intercept = normal, x = normal, f = prior_ordered(normal))),
+    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 193)
+  model_registry[["fit_fitted_scale_ordered"]] <<- save_fit(fit, "fit_fitted_scale_ordered",
+    simple_priors = TRUE, factor_priors = TRUE, formulas = TRUE, assertion_only = TRUE,
+    note = "Ordered factor beside a scaled slope: its replay only where an original-scale target reads it.")$registry_entry
+
+  # a model mixture of an intercept with two truncated supports (and a null
+  # intercept) and a spike-and-slab scaled slope
+  set.seed(28)
+  x <- stats::rnorm(25L, 5, 2)
+  y <- stats::rnorm(25L, .25 + .24 * as.numeric(scale(x)))
+  slope <- prior_spike_and_slab(prior("normal", list(0, .6)), prior_inclusion = prior("beta", list(1, 1)))
+  fit_support <- function(intercept) JAGS_fit("model {\nfor(i in 1:N) { y[i] ~ dnorm(mu[i], 1) }\n}",
+    data = list(y = y, N = 25L), formula_list = list(mu = ~ x), formula_data_list = list(mu = data.frame(x = x)),
+    formula_scale_list = list(mu = list(x = TRUE)),
+    formula_prior_list = list(mu = list(intercept = intercept, x = slope)),
+    chains = 1, adapt = 150, burnin = 150, sample = 600, seed = 28)
+  model_registry[["fit_fitted_scale_support_low"]] <<- save_fit(
+    fit_support(prior("normal", list(0, 1), list(-2, 1))), "fit_fitted_scale_support_low",
+    simple_priors = TRUE, spike_and_slab_priors = TRUE, formulas = TRUE, assertion_only = TRUE,
+    note = "Intercept on [-2, 1] with a spike-and-slab scaled slope: component partition of mixed intercept marginals.")$registry_entry
+  model_registry[["fit_fitted_scale_support_high"]] <<- save_fit(
+    fit_support(prior("normal", list(0, 1), list(0, 2))), "fit_fitted_scale_support_high",
+    simple_priors = TRUE, spike_and_slab_priors = TRUE, formulas = TRUE, assertion_only = TRUE,
+    note = "Intercept on [0, 2] with a spike-and-slab scaled slope: component partition of mixed intercept marginals.")$registry_entry
+  model_registry[["fit_fitted_scale_support_null"]] <<- save_fit(
+    fit_support(prior("point", list(0))), "fit_fitted_scale_support_null",
+    simple_priors = TRUE, spike_and_slab_priors = TRUE, formulas = TRUE, assertion_only = TRUE,
+    note = "Null intercept with a spike-and-slab scaled slope: component partition of mixed intercept marginals.")$registry_entry
+})
+
 test_that("Formula draws scaled random fixture is cached", {
 
   skip_if_not_installed("rjags")

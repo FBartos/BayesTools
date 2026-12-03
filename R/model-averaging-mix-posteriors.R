@@ -339,7 +339,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       if(!is.null(condition)) original_rows <- condition$eligible[[model]]
       fitted_state <- .bt_formula_state_new(fits[[model]], original[original_rows, , drop = FALSE],
         formula_owners, original_rows, condition_event = if(!is.null(condition))
-          .condition_event(attr(fits[[model]], "prior_list", exact = TRUE), formula_owners[[1L]], "AND"))
+          .condition_event(attr(fits[[model]], "prior_list", exact = TRUE), formula_owners[[1L]], "AND"),
+        original = FALSE)
       if(is.null(fitted_state)){
         if(!state_required){
           records <- NULL

@@ -465,6 +465,8 @@
       }
       additional <- setdiff(colnames(coordinate_values), colnames(original))
       if(length(additional)) original <- cbind(original, coordinate_values[rows, additional, drop = FALSE])
+      original <- .bt_formula_state_replay_deferred(original, state$models[[model]], owned_scales,
+        targets = setdiff(colnames(coordinate_values), zero))
       output <- .apply_unscale_transform(original, owned_scales, targets = setdiff(colnames(coordinate_values), zero),
         formula_design = owned_design)
       transformed[rows, ] <- output[, colnames(coordinate_values), drop = FALSE]
