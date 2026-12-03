@@ -877,16 +877,17 @@ test_that("declared omitted-term coefficients are labelled like those of the com
   expect_true(all(omitted_rows %in% rownames(runjags_estimates_table(complete))))
 })
 
-# Removes the coding fields of this version from every copy of the formula
-# metadata of a fit or draws (the designs, and the unscaling specifications of
-# the designs' and the object's formula scales): the state BayesTools 0.5.0
-# saved.
+# Removes the coding fields and the no-intercept record of this version from
+# every copy of the formula metadata of a fit or draws (the designs, and the
+# unscaling specifications of the designs' and the object's formula scales):
+# the state BayesTools 0.5.0 saved.
 .tc_legacy_state <- function(x){
 
   strip_scale <- function(scale){
     spec <- attr(scale, "unscale_design", exact = TRUE)
     if(is.list(spec)){
       spec$factor_codes <- NULL
+      spec$no_intercept <- NULL
       attr(scale, "unscale_design") <- spec
     }
     scale
@@ -895,6 +896,7 @@ test_that("declared omitted-term coefficients are labelled like those of the com
   for(parameter in names(designs)){
     designs[[parameter]]$coding <- NULL
     designs[[parameter]]$factor_codes <- NULL
+    designs[[parameter]]$no_intercept <- NULL
     if(!is.null(designs[[parameter]]$formula_scale)){
       designs[[parameter]]$formula_scale <- strip_scale(designs[[parameter]]$formula_scale)
     }
@@ -1450,6 +1452,263 @@ test_that("unscaling rebuilds a stored design with the logical contrasts it reco
     expect_identical(colnames(original), block$raw_column_names, info = case)
     expect_lt(max(abs(block$model_matrix - original %*% A)), 1e-12, label = case)
   }
+})
+
+# A prior-draw fit of 'formula' with `x` standardized, with the fitted
+# coefficient names of its design columns (in column order, the intercept
+# first).
+.tc_scaled_prior_fit <- function(formula, priors, data = .tc_data(), n = 6L, edit = identity){
+
+  compiled <- edit(.tc_compile(formula, priors, data, formula_scale = list(x = TRUE)))
+  B <- .generate_prior_sample_matrix(compiled$prior_list, n, seed = 5)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(B)), compiled$prior_list,
+    list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
+  list(fit = fit, B = B, design = compiled$formula_design, prior_list = compiled$prior_list,
+    coefficients = .bt_formula_unscale_coefficient_names(
+      attr(compiled$formula_scale, "unscale_design", exact = TRUE), "mu"))
+}
+
+test_that("formulas without an intercept take the centering shifts in their own columns", {
+
+  data <- .tc_data()
+  m <- mean(data$x)
+  s <- stats::sd(data$x)
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  independent <- .tc_prior("independent")
+  # R coding and declared coding with independent priors both give the design
+  # stats::model.matrix() builds for the written formula: level indicators of
+  # `g` (and of `h` in `h:x`), which span the constant
+  cases <- list(
+    list(formula = ~ 0 + g + x, R = list(g = treatment, x = normal),
+         declared = list(g = independent, x = normal)),
+    list(formula = ~ 0 + x + g, R = list(g = treatment, x = normal),
+         declared = list(g = independent, x = normal)),
+    list(formula = ~ 0 + g * x, R = list(g = treatment, x = normal, "g:x" = treatment),
+         declared = list(g = independent, x = normal, "g:x" = treatment)),
+    list(formula = ~ 0 + g + h + h:x, R = list(g = treatment, h = treatment, "h:x" = treatment),
+         declared = list(g = independent, h = treatment, "h:x" = independent))
+  )
+  for(case in cases){
+    # the formula's own columns on the original scale, built from the raw data
+    own_design <- stats::model.matrix(case$formula, data)
+    for(coding in c("R", "declared")){
+      info <- paste(deparse(case$formula), coding)
+      formula <- case$formula
+      attr(formula, "coding") <- coding
+      setup <- .tc_scaled_prior_fit(formula, case[[coding]], data)
+      own <- setup$coefficients[setup$design$assign != 0L]
+      expect_true(setup$design$no_intercept, info = info)
+      expect_identical(dim(own_design), dim(setup$design$model_matrix[, -1L, drop = FALSE]), info = info)
+
+      # the original-scale coefficients reproduce the linear predictor with
+      # the formula's own columns and no intercept, draw by draw
+      original <- transform_scale_samples(setup$fit)
+      expect_true(all(original[, "mu_intercept"] == 0), info = info)
+      predictor <- t(original[, own, drop = FALSE] %*% t(own_design))
+      fitted <- t(setup$B[, setup$coefficients, drop = FALSE] %*% t(setup$design$model_matrix))
+      expect_lt(max(abs(predictor - fitted)), 1e-12, label = info)
+      expect_lt(max(abs(predictor - unclass(JAGS_evaluate_formula(setup$fit, parameter = "mu")))), 1e-12,
+        label = info)
+
+      # every consumer reads the same map: the coefficient transform keeps the
+      # structural zero intercept on its own coordinate, the mixed posteriors
+      # and the estimates table are the transformed draws
+      transform <- JAGS_formula_coefficient_transform(setup$fit, "mu")
+      basis <- transform$basis_matrix
+      expect_true(all(basis["mu_intercept", ] == (colnames(basis) == "mu_intercept")), info = info)
+      expect_true(all(basis[, "mu_intercept"] == (rownames(basis) == "mu_intercept")), info = info)
+      intercept_target <- transform$targets[transform$targets$target == "mu_intercept", ]
+      expect_identical(intercept_target$structural_status, "structural", info = info)
+      expect_identical(intercept_target$fixed_value, 0, info = info)
+      expect_equal(.bt_apply_formula_coefficient_transform(setup$B, transform, own)[, own],
+        original[, own], tolerance = 1e-14, ignore_attr = TRUE, info = info)
+      mixed <- as_mixed_posteriors(setup$fit, names(setup$prior_list), transform_scaled = TRUE)
+      expect_true(all(as.numeric(mixed$mu_intercept) == 0), info = info)
+      expect_equal(unname(as.matrix(mixed$mu_g)), unname(original[, paste0("mu_g[", 1:3, "]")]), ignore_attr = TRUE,
+        tolerance = 1e-14, info = info)
+      estimates <- runjags_estimates_table(setup$fit, transform_scaled = TRUE)
+      expect_identical(rownames(estimates), rownames(runjags_estimates_table(setup$fit)), info = info)
+      expect_equal(estimates[paste0("(mu) g[", c("a", "b", "c"), "]"), "Mean"],
+        unname(colMeans(original[, paste0("mu_g[", 1:3, "]")])), tolerance = 1e-12, info = info)
+    }
+  }
+
+  # `~ 0 + g + x`: a_k - b m / s and b / s (BayesTools issue #143); the prior
+  # law of a level coefficient, N(0, 1 + (m / s)^2), in the prior density
+  # and in a hypothesis test on the original scale
+  for(coding in c("R", "declared")){
+    priors <- list(g = if(coding == "R") treatment else independent, x = normal)
+    setup <- .tc_scaled_prior_fit(structure(~ 0 + g + x, coding = coding), priors, data)
+    B <- setup$B
+    original <- transform_scale_samples(setup$fit)
+    expected <- cbind(B[, paste0("mu_g[", 1:3, "]")] - B[, "mu_x"] * m / s, B[, "mu_x"] / s)
+    expect_equal(original[, c(paste0("mu_g[", 1:3, "]"), "mu_x")], expected, tolerance = 1e-12,
+      ignore_attr = TRUE, info = coding)
+    prior_sd <- sqrt(1 + (m / s)^2)
+    density <- JAGS_formula_prior_density(setup$fit, "mu", target = "mu_g[1]")
+    expect_equal(prior_density_ordinate(density, 0.1)$log_density,
+      stats::dnorm(0.1, sd = prior_sd, log = TRUE), tolerance = 1e-12, info = coding)
+    test <- as.data.frame(hypothesis_BF(setup$fit, "g[a] = 0.1", transform_scaled = TRUE, seed = 1,
+      include_densities = TRUE, density_method = "normal"))
+    expect_equal(test$prior_density, stats::dnorm(0.1, sd = prior_sd), tolerance = 1e-12, info = coding)
+  }
+
+  # `~ 0 + g * x`: each level coefficient takes the shift of its slope,
+  # a_k - (b + d_k) m / s with the treatment slope differences d_k (d_a = 0)
+  setup <- .tc_scaled_prior_fit(R_coded(~ 0 + g * x),
+    list(g = treatment, x = normal, "g:x" = treatment), data)
+  B <- setup$B
+  original <- transform_scale_samples(setup$fit)
+  slopes <- cbind(0, B[, c("mu_g__xXx__x[1]", "mu_g__xXx__x[2]")])
+  expect_equal(original[, paste0("mu_g[", 1:3, "]")],
+    B[, paste0("mu_g[", 1:3, "]")] - (B[, "mu_x"] + slopes) * m / s, tolerance = 1e-12, ignore_attr = TRUE)
+  expect_equal(original[, c("mu_x", "mu_g__xXx__x[1]", "mu_g__xXx__x[2]")],
+    B[, c("mu_x", "mu_g__xXx__x[1]", "mu_g__xXx__x[2]")] / s, tolerance = 1e-12, ignore_attr = TRUE)
+})
+
+test_that("formulas without an intercept keep the induced intercept where their own columns cannot hold it", {
+
+  data <- .tc_data()
+  m <- mean(data$x)
+  s <- stats::sd(data$x)
+  normal <- prior("normal", list(0, 1))
+  treatment <- .tc_prior("treatment")
+  independent <- .tc_prior("independent")
+  levels <- paste0("mu_g[", 1:3, "]")
+  # the shift of `x` is reported as the induced intercept -b m / s, and the
+  # other coefficients keep their fitted values
+  induced <- function(setup, kept, info){
+    original <- transform_scale_samples(setup$fit)
+    expect_equal(original[, "mu_intercept"], setup$B[, "mu_intercept"] - setup$B[, "mu_x"] * m / s,
+      tolerance = 1e-12, ignore_attr = TRUE, info = info)
+    expect_gt(max(abs(original[, "mu_intercept"])), 0)
+    expect_equal(original[, "mu_x"], setup$B[, "mu_x"] / s, tolerance = 1e-12, ignore_attr = TRUE,
+      info = info)
+    expect_identical(original[, kept], setup$B[, kept], info = info)
+  }
+  # no own column spans the constant: `~ 0 + x`, and treatment coding of `g`
+  # in declared `~ 0 + g + x`
+  for(coding in c("R", "declared")){
+    induced(.tc_scaled_prior_fit(structure(~ 0 + x, coding = coding), list(x = normal), data),
+      character(), paste("~ 0 + x", coding))
+  }
+  induced(.tc_scaled_prior_fit(~ 0 + g + x, list(g = treatment, x = normal), data), levels[1:2],
+    "declared treatment ~ 0 + g + x")
+  # the own columns span the constant twice (independent `g` and `h`): the
+  # shift has no unique place in them
+  setup <- .tc_scaled_prior_fit(~ 0 + g + h + x, list(g = independent, h = independent, x = normal), data)
+  expect_true(setup$design$no_intercept)
+  induced(setup, c(levels, paste0("mu_h[", 1:3, "]")), "independent ~ 0 + g + h + x")
+  # formulas with an intercept: a written intercept with a zero point prior,
+  # and a no-intercept formula given a free intercept prior
+  setup <- .tc_scaled_prior_fit(~ 1 + g + x,
+    list(intercept = prior("spike", list(0)), g = independent, x = normal), data)
+  expect_null(setup$design$no_intercept)
+  induced(setup, levels, "~ 1 + g + x with a zero intercept")
+  setup <- .tc_scaled_prior_fit(R_coded(~ 0 + g + x), list(intercept = normal, g = treatment, x = normal), data)
+  expect_null(setup$design$no_intercept)
+  induced(setup, levels, "~ 0 + g + x with a free intercept")
+  # a design saved without the record (before BayesTools recorded it) keeps
+  # the map it was fitted with; a rebuild for an existing fit (bridge
+  # sampling, JAGS_formula_draws()) keeps the stored record
+  formula <- R_coded(~ 0 + g + x)
+  priors <- list(g = treatment, x = normal)
+  without_record <- function(compiled){
+    scale <- compiled$formula_scale
+    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec$no_intercept <- NULL
+    attr(scale, "unscale_design") <- spec
+    compiled$formula_scale <- scale
+    compiled$formula_design$formula_scale <- scale
+    compiled$formula_design$no_intercept <- NULL
+    compiled
+  }
+  saved <- .tc_scaled_prior_fit(formula, priors, data, edit = without_record)
+  expect_null(saved$design$no_intercept)
+  induced(saved, levels, "saved without the record")
+  expect_false(.bt_formula_rebuild_state(formula, saved$design, "test")$no_intercept)
+  current <- .tc_scaled_prior_fit(formula, priors, data)
+  expect_true(.bt_formula_rebuild_state(formula, current$design, "test")$no_intercept)
+  declared <- list(g = independent, x = normal)
+  for(case in list(
+    list(formula = formula, priors = priors, legacy = FALSE, record = TRUE),
+    list(formula = ~ 0 + g + x, priors = declared, legacy = FALSE, record = TRUE),
+    # as BayesTools 0.5.0 saved independent `g` (its codes are those of the
+    # formula with the intercept added, and the same level columns)
+    list(formula = ~ 0 + g + x, priors = declared, legacy = TRUE, record = NULL)
+  )){
+    info <- paste(deparse(case$formula), if(case$legacy) "saved by 0.5.0")
+    draws <- .tc_draws_fit(case$formula, case$priors, data, list(x = TRUE))
+    if(case$legacy) draws <- .tc_legacy_state(draws)
+    expect_identical(attr(draws, "formula_design")$mu$no_intercept, case$record, info = info)
+    expect_identical(
+      .bt_JAGS_bridge_formula_context(draws, list(mu = case$formula), list(mu = data),
+        list(mu = case$priors), list(mu = list(x = TRUE)), NULL),
+      .bt_JAGS_bridge_formula_context(draws, NULL, NULL, NULL, NULL, NULL), info = info)
+    rebuilt <- JAGS_formula_draws(draws, case$formula, "mu", data, case$priors,
+      formula_scale = list(x = TRUE))
+    expect_identical(attr(rebuilt, "formula_design")$mu$no_intercept, case$record, info = info)
+    expect_identical(attr(attr(rebuilt, "formula_scale")$mu, "unscale_design")$no_intercept, case$record,
+      info = info)
+  }
+
+  # `~ 0 + g + g:x` codes `g` by level indicators in both terms: each slope's
+  # shift goes to its level coefficient, as before
+  for(coding in c("R", "declared")){
+    priors <- if(coding == "R") list(g = treatment, "g:x" = treatment) else
+      list(g = independent, "g:x" = independent)
+    setup <- .tc_scaled_prior_fit(structure(~ 0 + g + g:x, coding = coding), priors, data)
+    slopes <- paste0("mu_g__xXx__x[", 1:3, "]")
+    original <- transform_scale_samples(setup$fit)
+    expect_true(all(original[, "mu_intercept"] == 0), info = coding)
+    expect_equal(original[, c(levels, slopes)],
+      cbind(setup$B[, levels] - setup$B[, slopes] * m / s, setup$B[, slopes] / s),
+      tolerance = 1e-12, ignore_attr = TRUE, info = coding)
+  }
+
+  # no unique answer: missing lower-order terms and over-parameterized designs
+  for(case in list(
+    list(formula = ~ g:x, reason = "original_scale_not_representable"),
+    list(formula = ~ 0 + g:x, reason = "original_scale_not_representable"),
+    list(formula = R_coded(~ g:h + g:x), reason = "original_scale_not_identified")
+  )){
+    setup <- .tc_scaled_prior_fit(case$formula,
+      list("__default_continuous" = normal, "__default_factor" = treatment), data)
+    refusal <- expect_error(transform_scale_samples(setup$fit), class = "BayesTools_formula_transform_unavailable")
+    expect_identical(refusal$reason, case$reason, info = deparse(case$formula))
+  }
+})
+
+test_that("multipliers of a formula without an intercept rescale the shifts of its own columns", {
+
+  data <- .tc_data()
+  m <- mean(data$x)
+  s <- stats::sd(data$x)
+  normal <- prior("normal", list(0, 1))
+  multiplied <- function(prior, by){
+    attr(prior, "multiply_by") <- by
+    prior
+  }
+  levels <- paste0("mu_g[", 1:3, "]")
+  # level contributions 2 g'_k and slope contribution 0.5 x': the raw level
+  # coefficient absorbs the shift of the slope in its own units
+  setup <- .tc_scaled_prior_fit(R_coded(~ 0 + g + x),
+    list(g = multiplied(.tc_prior("treatment"), 2), x = multiplied(normal, 0.5)), data)
+  B <- setup$B
+  original <- transform_scale_samples(setup$fit)
+  expect_true(all(original[, "mu_intercept"] == 0))
+  expect_equal(original[, levels], B[, levels] - B[, "mu_x"] * m / s * 0.5 / 2, tolerance = 1e-12,
+    ignore_attr = TRUE)
+  predictor <- t(2 * original[, levels] %*% t(stats::model.matrix(~ 0 + g, data)) +
+    0.5 * outer(original[, "mu_x"], data$x))
+  expect_lt(max(abs(predictor - unclass(JAGS_evaluate_formula(setup$fit, parameter = "mu")))), 1e-12)
+  # a zero multiplier of the level coefficients leaves them no original-scale
+  # value that holds the shift
+  setup <- .tc_scaled_prior_fit(R_coded(~ 0 + g + x),
+    list(g = multiplied(.tc_prior("treatment"), 0), x = normal), data)
+  refusal <- expect_error(transform_scale_samples(setup$fit), class = "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "zero_multiplier_denominator")
 })
 
 test_that("marginal means without formula state rebuild mixed per-term coding from the stored cell designs", {

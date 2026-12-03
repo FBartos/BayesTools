@@ -51,6 +51,17 @@
 #' \code{~ x + x:f} with \code{x} standardized) have no original-scale
 #' representation, and the function stops.
 #'
+#' In a formula without an intercept (see [JAGS_formula()]), the centering
+#' shifts are solved in the formula's own columns when they hold them
+#' uniquely, and the original-scale intercept stays zero: the level
+#' coefficients of \code{~ 0 + g + x} or \code{~ 0 + g * x}, with \code{g}
+#' coded by level indicators, take the shift of their slope. Otherwise (e.g.,
+#' \code{~ 0 + x}) the induced intercept is reported. With \code{multiply_by}
+#' multipliers, a level coefficient takes the shift in its own units (the
+#' ratio of the slope's to the level's multiplier); a zero multiplier of the
+#' level coefficients leaves no such value and stops with reason
+#' \code{"zero_multiplier_denominator"}.
+#'
 #' The original-scale random-effect SDs and correlations of a block with a
 #' standardized slope are transformed the same way, from the fitted design of
 #' the block: when the standardized block columns equal the original-scale

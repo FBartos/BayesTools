@@ -112,7 +112,17 @@
 #' the origin; on the original scale its slope is \eqn{b / s} and its implied
 #' intercept is \eqn{-b m / s}. Original-scale summaries
 #' (\code{transform_scaled = TRUE}) report that implied intercept although the
-#' standardized intercept is fixed at zero. Likewise, a random-effect block
+#' standardized intercept is fixed at zero. When the formula's own columns
+#' span the constant, they take that shift instead and the original-scale
+#' intercept stays zero: in \code{~ 0 + g + x} with \code{g} coded by level
+#' indicators (R coding, or an independent prior), the fitted
+#' \eqn{a_k + b (x - m) / s} has the original-scale level coefficients
+#' \eqn{a_k - b m / s} and slope \eqn{b / s}. The induced intercept is reported
+#' where the own columns cannot hold the shift (\code{~ 0 + x}, or \code{g}
+#' coded by treatment contrasts), or hold it in more than one way (\code{g}
+#' and \code{h} both coded by level indicators). This applies to formulas
+#' without an intercept whose intercept prior is the structural zero, fitted
+#' with this version. Likewise, a random-effect block
 #' without a random intercept, such as \code{(0 + x | g)}, fits group
 #' contributions \eqn{u (x - m) / s}. It implies an original-scale random
 #' intercept \eqn{-u m / s} (SD \eqn{\tau |m| / s} for a scaled-slope SD
@@ -913,20 +923,24 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       )
     }
   }
+  # the intercept is absent when the formula suppresses it and its prior is
+  # the structural zero (exactly 0, or 1 for a log(intercept) formula); the
+  # design of a formula recompiled for an existing fit keeps the fitted record
+  # (absent in designs saved before it was recorded)
+  intercept_prior <- if(is.null(explicit_intercept_prior)) prior_list[["intercept"]] else explicit_intercept_prior
+  intercept_location <- if(is.prior.point(intercept_prior)) intercept_prior$parameters[["location"]]
+  intercept_absent <- no_intercept_specified &&
+    isTRUE(intercept_location == if(log_intercept) 1 else 0)
+  design_no_intercept <- if(is.null(rebuild)) intercept_absent else isTRUE(rebuild$no_intercept)
   # the cases of the declared-coding notice, signalled once per formula
   # together with those of its random-coefficient blocks (below)
   notice_cases <- list()
   if(identical(coding, "declared")){
-    # the intercept is absent when the formula suppresses it and its prior is
-    # the structural zero (exactly 0, or 1 for a log(intercept) formula)
-    intercept_prior <- if(is.null(explicit_intercept_prior)) prior_list[["intercept"]] else explicit_intercept_prior
-    intercept_location <- if(is.prior.point(intercept_prior)) intercept_prior$parameters[["location"]]
     notice_cases <- .bt_formula_reference_zero_cases(
       model_terms       = model_terms,
       model_terms_type  = model_terms_type,
       written_terms     = written_terms,
-      has_intercept     = !no_intercept_specified ||
-        !isTRUE(intercept_location == if(log_intercept) 1 else 0),
+      has_intercept     = !intercept_absent,
       is_zero           = function(model_term){
         prior <- prior_list[[model_term]]
         is.null(prior) || .bt_formula_prior_is_zero(prior)
@@ -1507,7 +1521,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     # a design rebuilt for one saved by BayesTools 0.5.0 or earlier stores
     # no mode or codes, as the saved design
     coding            = if(!identical(coding, "legacy")) coding,
-    factor_codes      = if(!identical(coding, "legacy")) factor_codes
+    factor_codes      = if(!identical(coding, "legacy")) factor_codes,
+    no_intercept      = design_no_intercept
   )
   # The formula syntax is the registered 'linear_predictor' node of the fitted
   # design, followed by the random-effect syntax. It ends with a complete line:

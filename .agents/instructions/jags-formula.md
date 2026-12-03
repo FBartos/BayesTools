@@ -910,7 +910,21 @@ selection and allocation; unknown certificates remain explicitly unavailable.
 intercept (maintainer decision): the model is specified on the standardized
 scale. `~ 0 + x` with scaled `x` fits `mu = b (x - m) / s`, whose
 original-scale intercept is `-b m / s`; original-scale tables report it even
-though the standardized intercept is `spike(0)`. A random block without a
+though the standardized intercept is `spike(0)`. A formula without an
+intercept (written without one, with the structural zero intercept prior;
+the design and its unscaling specification record `no_intercept`, and a
+rebuild for an existing fit keeps the stored record) has a
+structural intercept column that takes no part where its own columns hold
+the shifts uniquely: `.bt_formula_unscale_design_transform()` first solves on
+the design without that column (built as a random block without an intercept
+is), so the level indicators of `~ 0 + g + x` take `-b m / s`, those of
+`~ 0 + g * x` take `-(b + d_k) m / s`, and the original-scale intercept keeps
+its fitted zero. Where that solve refuses as not representable (`~ 0 + x`,
+declared treatment `~ 0 + g + x`) or not identified (independent `g` and `h`
+in `~ 0 + g + h + x`), the map with the intercept column applies unchanged.
+A level coefficient takes the shift in its multiplier's units; a zero level
+multiplier refuses with `zero_multiplier_denominator`. Designs saved without
+the record keep their earlier map. A random block without a
 random intercept, such as `(0 + x | g)`, likewise implies an original-scale
 random intercept `-u m / s`, perfectly correlated with the slope `u / s`; its
 summaries report only the block's own coefficients.

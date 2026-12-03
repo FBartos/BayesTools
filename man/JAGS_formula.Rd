@@ -140,7 +140,17 @@ standardized scale. For example, \code{~ 0 + x} with a scaled \code{x} fits
 the origin; on the original scale its slope is \eqn{b / s} and its implied
 intercept is \eqn{-b m / s}. Original-scale summaries
 (\code{transform_scaled = TRUE}) report that implied intercept although the
-standardized intercept is fixed at zero. Likewise, a random-effect block
+standardized intercept is fixed at zero. When the formula's own columns
+span the constant, they take that shift instead and the original-scale
+intercept stays zero: in \code{~ 0 + g + x} with \code{g} coded by level
+indicators (R coding, or an independent prior), the fitted
+\eqn{a_k + b (x - m) / s} has the original-scale level coefficients
+\eqn{a_k - b m / s} and slope \eqn{b / s}. The induced intercept is reported
+where the own columns cannot hold the shift (\code{~ 0 + x}, or \code{g}
+coded by treatment contrasts), or hold it in more than one way (\code{g}
+and \code{h} both coded by level indicators). This applies to formulas
+without an intercept whose intercept prior is the structural zero, fitted
+with this version. Likewise, a random-effect block
 without a random intercept, such as \code{(0 + x | g)}, fits group
 contributions \eqn{u (x - m) / s}. It implies an original-scale random
 intercept \eqn{-u m / s} (SD \eqn{\tau |m| / s} for a scaled-slope SD
