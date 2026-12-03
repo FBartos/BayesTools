@@ -2,6 +2,8 @@
 ### Breaking changes
 - A fixed-effect or random-effect interaction whose lower-order term is omitted keeps its factor's declared contrast instead of one coefficient per level (`~ g + g:x`, `us(1 + g + g:x | id)`)
 - An independent prior on an interaction codes all its factors by level also when they have main effects (`~ g * h`)
+- `hypothesis_BF()` on a fitted model tests each quantity within its inclusion event by default (`conditional = TRUE`) and names the event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about tests on the full ensemble is removed
+- The conditional marginal means of `as_marginal_inference()` with the rule `"OR"` equal the averaged ones for levels with a contributing parameter that has no null component
 
 ### Features
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
@@ -12,6 +14,7 @@
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)
 - Several unnamed random-effect terms on one grouping factor are named `g`, `g_1`, ... when no prior addresses a block by name
 - `attr(prior, "init_range") <- c(lower, upper)` draws the initial values of a continuous prior initialized as one scalar node from that range
+- `hypothesis_BF_model()` takes `conditional` for marginal means: a statement may compare a point with a region, a call may mix point and region statements, and a combination of levels such as `g[a] = g[b]` is conditioned on the terms that contribute to it
 
 ### Fixes
 - The latent slab variable of a spike-and-slab prior whose gate can close is not part of the default convergence checks when the model uses it only through the gate (refit saved models)

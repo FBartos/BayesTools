@@ -126,10 +126,12 @@
 #'   without a prior density with provenance).}
 #'   \item{\code{point_mass_reason()}}{\code{NULL}, or the text that replaces
 #'   the reason of a point hypothesis at a prior point mass.}
-#'   \item{\code{full_ensemble(parameter)}}{whether omitting
-#'   \code{conditional} tests the parameter within the full ensemble,
-#'   including the models in which it is fixed by its null component (the
-#'   engine then warns); \code{combination_hint(plan)}: \code{NULL}, or text
+#'   \item{\code{full_ensemble(parameter)}}{whether the prior of the
+#'   coefficient has a null and an alternative component, so that the full
+#'   ensemble includes models in which it is fixed by its null component. The
+#'   engine conditions such a coefficient on its inclusion with
+#'   \code{conditional = TRUE}; any other coefficient is always included and
+#'   is tested unconditionally. \code{combination_hint(plan)}: \code{NULL}, or text
 #'   appended to the refusal of a linear combination of the levels of such a
 #'   term.}
 #'   \item{\code{check_plans(plans)}}{\code{NULL}, or a function that
