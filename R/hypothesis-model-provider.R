@@ -126,12 +126,16 @@
 #'   without a prior density with provenance).}
 #'   \item{\code{point_mass_reason()}}{\code{NULL}, or the text that replaces
 #'   the reason of a point hypothesis at a prior point mass.}
+#'   \item{\code{conditional_event(parameter)}}{whether the inclusion of the
+#'   coefficient is an event of the draws (its prior has a null component or
+#'   an inclusion gate). The engine conditions such a coefficient on its
+#'   inclusion with \code{conditional = TRUE}; any other coefficient is always
+#'   included and is tested unconditionally. A provider without the function
+#'   conditions every coefficient as requested.}
 #'   \item{\code{full_ensemble(parameter)}}{whether the prior of the
 #'   coefficient has a null and an alternative component, so that the full
-#'   ensemble includes models in which it is fixed by its null component. The
-#'   engine conditions such a coefficient on its inclusion with
-#'   \code{conditional = TRUE}; any other coefficient is always included and
-#'   is tested unconditionally. \code{combination_hint(plan)}: \code{NULL}, or text
+#'   ensemble includes models in which it is fixed by its null component;
+#'   \code{combination_hint(plan)}: \code{NULL}, or text
 #'   appended to the refusal of a linear combination of the levels of such a
 #'   term.}
 #'   \item{\code{check_plans(plans)}}{\code{NULL}, or a function that
@@ -259,6 +263,9 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
     point_mass_reason = NULL,
     full_ensemble     = function(parameter){
       .hypothesis_model_default_full_ensemble(fit, parameter)
+    },
+    conditional_event = function(parameter){
+      .condition_label_has_event(attr(fit, "prior_list", exact = TRUE), parameter)
     },
     combination_hint  = function(plan){
       if(isTRUE(plan[["conditional"]]) ||

@@ -438,7 +438,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
 .hypothesis_model_plans <- function(provider, hypothesis, component = "auto",
                                     level_component = NULL,
                                     transform_scaled = FALSE,
-                                    conditional = FALSE, metadata = NULL,
+                                    conditional = TRUE, metadata = NULL,
                                     n_samples = 10000L,
                                     cache = .hypothesis_model_plan_cache(provider)) {
 
@@ -486,7 +486,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
 .hypothesis_model_plan <- function(provider, statement, component = "auto",
                                    level_component = NULL,
                                    transform_scaled = FALSE,
-                                   conditional = FALSE, metadata = NULL,
+                                   conditional = TRUE, metadata = NULL,
                                    n_samples = 10000L,
                                    cache = .hypothesis_model_plan_cache()) {
 
@@ -510,11 +510,11 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   entry     <- selected[["entry"]]
   random    <- identical(selected[["component"]], provider[["components"]][["random"]]) ||
     isTRUE(.hypothesis_model_formula_marginal(entry[["source"]]))
-  # A coefficient without a null component is always present: conditioning
+  # A coefficient without an inclusion event is always present: conditioning
   # on its inclusion is the unconditional posterior (random-effect quantities
   # decide the same from their inclusion gates, .hypothesis_model_plan_random()).
-  if (conditional && !random && is.function(provider[["full_ensemble"]]) &&
-      !isTRUE(provider[["full_ensemble"]](parameter))) {
+  if (conditional && !random && is.function(provider[["conditional_event"]]) &&
+      !isTRUE(provider[["conditional_event"]](parameter))) {
     conditional <- FALSE
   }
 

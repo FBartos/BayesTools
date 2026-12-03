@@ -524,6 +524,35 @@
   )
 }
 
+# Whether conditioning on the label of a parameter is an event of the draws
+# (.condition_event_label_posterior_mask() reads an indicator or gate for
+# it): a gated R-squared term or budget, a spike-and-slab prior, or a mixture
+# (also as the total of an ordered prior) with a null component. A parameter
+# without one is included in every model; conditioning on it would take every
+# draw (with the warning that it is no conditional parameter).
+.condition_label_has_event <- function(prior_list, label){
+
+  if(!label %in% names(prior_list)){
+    return(FALSE)
+  }
+  prior <- prior_list[[label]]
+  if(is.prior.R2(prior) && .bt_R2_term_is_gated(prior)){
+    return(TRUE)
+  }
+  if(is.prior.R2_budget(prior)){
+    return(!is.null(.bt_R2_core_nodes(prior)$indicator))
+  }
+  if(is.prior.ordered(prior)){
+    prior <- prior[["total"]]
+  }
+  if(is.prior.spike_and_slab(prior)){
+    return(TRUE)
+  }
+
+  is.prior.mixture(prior) && any(attr(prior, "components", exact = TRUE) == "null")
+}
+
+
 # Whether a parameter with this prior is included in every model: a prior
 # that is not a point and has no components, gates, or selection branches
 # that could exclude it. Priors with such structure are not counted, also
