@@ -58,9 +58,9 @@
 #   (.random_sd_external_relative_sd()).
 # @param prior_list the prior list of the fit, for the fixed allocation
 #   coordinates of a block with an external SD source.
-# @param targets the columns a refusing caller ('shared_leaf = "stop"') reads
-#   (NULL: all): a block with an external SD source whose correlation
-#   coordinates are not among them is neither converted nor refused
+# @param targets the columns the caller reads (NULL: all): a block with an
+#   external SD source whose correlation coordinates are not among them is
+#   neither converted nor refused
 #   (.random_sd_external_block_requested()).
 .apply_random_sd_unscale <- function(posterior, random_sd_cols, formula_scale,
                                      prefix,
@@ -81,7 +81,7 @@
   # were converted (.bt_random_effect_external_sd_refit_check())
   for(random_term in .bt_formula_design_random_effects(formula_design)){
     if(.random_sd_external_block_requested(random_term$block_name, prefix, random_sd_cols,
-                                           targets, shared_leaf)){
+                                           targets)){
       .bt_random_effect_external_sd_refit_check(random_term, formula_scale, prefix)
     }
   }
@@ -114,17 +114,16 @@
 
 # Whether the correlation coordinates of block 'block' are part of an
 # original-scale request: present among the random-effect columns, and, for a
-# refusing caller with 'targets' (the mixed posteriors of other parameters),
-# among the columns it reads. A table ('na') displays the coordinates of every
-# block whatever its targets.
+# caller with 'targets' (the mixed posteriors of other parameters, the
+# coordinates an estimates table keeps), among the columns it reads.
 .random_sd_external_block_requested <- function(block, prefix, random_sd_cols,
-                                                targets = NULL, shared_leaf = "stop"){
+                                                targets = NULL){
 
   stem <- paste0(prefix, "__xREx__", block, "_xRE_CORx_")
   if(!any(startsWith(random_sd_cols, stem))){
     return(FALSE)
   }
-  if(!is.null(targets) && identical(shared_leaf, "stop")){
+  if(!is.null(targets)){
     return(any(startsWith(targets, stem)))
   }
 
@@ -161,7 +160,7 @@
     # SDs of its columns (.random_sd_external_relative_sd())
     external <- isTRUE(group$external_sd)
     if(external && !.random_sd_external_block_requested(group_key, prefix, colnames(posterior),
-                                                        targets, shared_leaf)){
+                                                        targets)){
       next
     }
     random_term <- .random_sd_design_block(formula_design, group_key,
@@ -691,21 +690,23 @@
 # their ratios, so a common (row-specific) factor cancels; a column whose
 # relative SD is zero has no original-scale correlation.
 #
-# The row-specific factor cancels only where it is positive. A row source
-# declared strictly positive (random_sd_source(positive = TRUE)) is set to 1;
-# its draws, where the samples carry them, must honour the declaration, as
-# for the variance shares (.bt_check_positive_share_draws()). Otherwise the
-# draws of the source decide per draw: positive in every row, the relative
-# SDs; zero in every row, no correlation (relative SDs 0, as for a scalar
-# source at zero); zero in some rows only, or no draws of the source, no
-# single correlation for all rows, and the block is refused. A scalar source
-# is read from its draws (or its point prior) by .bt_random_effect_sd_draws(),
-# so a draw at zero has zero SDs, and samples without them are refused.
+# The common factor cancels only where it is positive. A source declared
+# strictly positive (.random_sd_external_source_positive()) is set to 1 and
+# needs no draws; its draws, where the samples carry them, must honour the
+# declaration, as for the variance shares (.bt_check_positive_share_draws()).
+# Otherwise the draws of the source decide per draw: a scalar source is read
+# from its draws (or its point prior), so a draw at zero has zero SDs (no
+# correlation), and samples without them are refused; a row source needs the
+# draws of every fitted row: positive in every row, the relative SDs; zero in
+# every row, no correlation (relative SDs 0); zero in some rows only, or
+# without the draws of some row, no single correlation for all rows, and the
+# block is refused.
 .random_sd_external_relative_sd <- function(random_term, posterior, prior_list = NULL,
                                             prefix, terms){
 
   n_columns <- random_term$n_columns
   binding <- random_term$sd_binding
+  source <- binding$source
   block <- random_term$block_name
   source_label <- .bt_random_effect_external_sd_source_label(random_term)
   refuse <- function(detail, reason = "random_effect_sd_unavailable"){
@@ -717,8 +718,16 @@
       prefix = prefix, reason = reason, block = block, terms = terms
     )
   }
+  positive <- .random_sd_external_source_positive(source, prior_list)
+  if(positive){
+    .bt_check_positive_share_draws(source, posterior)
+  }
 
   if(!.bt_random_sd_binding_has_row_external_source(binding)){
+    if(positive){
+      posterior <- cbind(posterior[, colnames(posterior) != source$name, drop = FALSE],
+                         matrix(1, nrow(posterior), 1L, dimnames = list(NULL, source$name)))
+    }
     sd <- .bt_random_effect_sd_draws(random_term, n_columns, posterior, prior_list, effective = FALSE)
     if(is.null(sd) || !identical(dim(sd), c(nrow(posterior), as.integer(n_columns)))){
       refuse(paste0(
@@ -744,21 +753,21 @@
     ))
   }
 
-  source <- binding$source
-  rows <- .bt_parameter_coordinates_base(colnames(posterior)) == source$name
-  if(isTRUE(source$positive)){
-    if(any(rows)){
-      .bt_check_positive_share_draws(source, posterior)
-    }
+  if(positive){
     return(sd)
   }
-  if(!any(rows)){
+  n_rows <- .bt_random_effect_fitted_n_rows(random_term)
+  rows <- if(!is.null(n_rows)) .bt_parameter_source_row_names(source$source, n_rows)
+  if(is.null(rows) || !all(rows %in% colnames(posterior))){
     refuse(paste0(
       "its row-indexed external SD source '", source_label, "' is not declared ",
       "strictly positive at every row ('random_sd_source(positive = TRUE)') and the ",
-      "samples lack its draws, so no single correlation for all rows can be ",
-      "established. Monitor the source or declare its positivity, or use the ",
-      "fitted scale ('transform_scaled = FALSE')."
+      "samples lack the draws of ",
+      if(is.null(rows)) "its fitted rows" else paste0(sum(!rows %in% colnames(posterior)), " of its ",
+                                                       length(rows), " fitted rows"),
+      ", so no single correlation for all rows can be established. Monitor every row ",
+      "of the source or declare its positivity, or use the fitted scale ",
+      "('transform_scaled = FALSE')."
     ))
   }
   values <- posterior[, rows, drop = FALSE]
@@ -782,6 +791,24 @@
   sd[zero_rows == ncol(values), ] <- 0
 
   sd
+}
+
+# Whether an external SD source is declared strictly positive: by
+# random_sd_source(positive = TRUE), or, for a scalar source, by a prior in the
+# model's prior list whose support excludes zero.
+.random_sd_external_source_positive <- function(source, prior_list = NULL){
+
+  isTRUE(source$positive) ||
+    (identical(source$shape, "scalar") && is.prior(prior_list[[source$name]]) &&
+       .posterior_support_excludes_value(.posterior_support_from_prior(prior_list[[source$name]]), 0))
+}
+
+# The number of fitted rows of a block: those of its design matrix, which the
+# design view of a block with an external SD source records
+# (.bt_formula_design_random_unscale_view()); NULL when neither is known.
+.bt_random_effect_fitted_n_rows <- function(random_term){
+
+  if(!is.null(random_term$model_matrix)) nrow(random_term$model_matrix) else random_term$n_rows
 }
 
 # The part of a fitted formula design that the original-scale random-effect SDs
@@ -813,9 +840,11 @@
       ]
     }
     # the SD binding that relates the SDs of the columns of a block with an
-    # external SD source (.random_sd_external_relative_sd())
+    # external SD source, and the fitted rows of a row-indexed source
+    # (.random_sd_external_relative_sd())
     if(.bt_random_effect_external_sd_block(block)){
       view[c("n_columns", "sd_leaves", "sd_binding")] <- block[c("n_columns", "sd_leaves", "sd_binding")]
+      view$n_rows <- .bt_random_effect_fitted_n_rows(block)
     }
     view
   })

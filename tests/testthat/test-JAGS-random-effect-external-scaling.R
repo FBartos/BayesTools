@@ -285,6 +285,44 @@ test_that("blocks bound directly to an external SD source convert their correlat
   expect_identical(as.numeric(as.matrix(parameter_draws(direct_scalar$fit, selection))), unname(R_original[, 2L, 1L]))
 })
 
+test_that("a scalar source declared strictly positive converts without its draws", {
+
+  formula <- ~ x + us(1 + x | id)
+  M <- function(data) rbind(c(1, -mean(data$x) / sd(data$x)), c(0, 1 / sd(data$x)))
+  column <- "mu__xREx__id_xRE_CORx_R[2,1]"
+  tau <- cbind(tau = c(0.3, 0.6, 1.2, 0.8, 2, 0.5))
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  scalar_case <- function(sd_source, tau_prior){
+    case <- .external_scaling_fit(formula, sd_source = sd_source, allocation = FALSE,
+      extra = tau, extra_priors = list(tau = tau_prior), seed = 6L)
+    case$without <- .external_scaling_refit(case, case$draws[, colnames(case$draws) != "tau", drop = FALSE])
+    case$expected <- vapply(seq_len(nrow(tau)), function(i){
+      .external_scaling_expected(case$R[i, , ], c(1, 1), M(case$data))[2L, 1L]
+    }, numeric(1))
+    case
+  }
+
+  # by the declaration, or by a prior whose support excludes zero
+  for(case in list(scalar_case(random_sd_source("tau", positive = TRUE), half),
+                   scalar_case(random_sd_source("tau"), prior("normal", list(0, 1), list(0.1, Inf))))){
+    expect_lt(max(abs(transform_scale_samples(case$without)[, column] - case$expected)), 1e-12)
+    selection <- parameter_catalog_resolve(parameter_catalog(case$without), "(mu) cor(intercept,x)", namespace = "mu")
+    expect_lt(max(abs(as.numeric(as.matrix(parameter_draws(case$without, selection))) - case$expected)), 1e-12)
+    # a supplied zero contradicts the declaration, as for a row source
+    contradicted <- case$draws
+    contradicted[2L, "tau"] <- 0
+    expect_s3_class(.external_scaling_refusal(transform_scale_samples(.external_scaling_refit(case, contradicted))),
+                    "BayesTools_random_effect_allocation_out_of_support")
+  }
+
+  # a source that can be zero keeps reading its draws
+  undeclared <- scalar_case(random_sd_source("tau"), half)
+  refusal <- .external_scaling_refusal(transform_scale_samples(undeclared$without))
+  expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "random_effect_sd_unavailable")
+  expect_identical(refusal$blocks, "id")
+})
+
 test_that("only the blocks with an external SD source are marked in the formula-scale structure", {
 
   data <- .external_scaling_data()
@@ -406,6 +444,43 @@ test_that("a fit saved before the external-source structure refuses the original
   expect_lt(max(abs(transform_scale_samples(case$fit)[, "mu__xREx__id_xRE_CORx_R[2,1]"] - hand)), 1e-12)
 })
 
+test_that("a table that excludes the block of a fit saved before the external-source structure keeps working", {
+
+  case <- .external_scaling_fit(~ x + us(1 + x | id), n_draws = 4L, seed = 13L)
+  other <- JAGS_formula(~ w, "log_tau", case$data,
+    list(intercept = prior("normal", list(0, 1)), w = prior("normal", list(0, 1))),
+    formula_scale = list(w = TRUE))
+  set.seed(13L)
+  draws <- cbind(case$draws, matrix(stats::rnorm(8L), nrow = 4L,
+                                    dimnames = list(NULL, c("log_tau_intercept", "log_tau_w"))))
+  two_formula_fit <- function(mu_scale){
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), c(case$prior_list, other$prior_list),
+      list(mu = case$compiled$formula_design, log_tau = other$formula_design),
+      list(mu = mu_scale, log_tau = other$formula_scale))
+  }
+  scale <- case$compiled$formula_scale
+  attr(scale, "random_effect_sd_leaves") <- NULL
+  old <- two_formula_fit(scale)
+  current <- two_formula_fit(case$compiled$formula_scale)
+  table <- function(fit, ...) JAGS_estimates_table(fit, transform_scaled = TRUE, ...)
+
+  # a fixed-only and an other-formula table exclude the block
+  for(mode in c("standard", "full", "raw")){
+    for(selection in list(list(keep_parameters = "mu_x"), list(keep_formulas = "log_tau"))){
+      expected <- as.data.frame(do.call(table, c(list(current, random_effects_summary = mode), selection)))
+      expect_identical(as.data.frame(do.call(table, c(list(old, random_effects_summary = mode), selection))), expected)
+    }
+  }
+  expect_identical(rownames(table(old, keep_parameters = "mu_x", random_effects_summary = "raw")),
+                   rownames(table(old, keep_parameters = "mu_x", random_effects_summary = "none")))
+  # a table that shows the block refuses it
+  for(mode in c("standard", "full", "raw")){
+    refusal <- .external_scaling_refusal(table(old, keep_formulas = "mu", random_effects_summary = mode))
+    expect_s3_class(refusal, "BayesTools_refit_required")
+    expect_identical(refusal$blocks, "id")
+  }
+})
+
 test_that("the original-scale correlations of a row source that is not declared positive follow its draws", {
 
   row_source <- random_sd_source("tau", shape = "row")
@@ -440,9 +515,20 @@ test_that("the original-scale correlations of a row source that is not declared 
   partial <- case$draws
   partial[3L, "tau[5]"] <- 0
   expect_row_refusal(.external_scaling_refit(case, partial), "random_effect_correlation_row_dependent")
-  # no draws of a source without a positivity declaration
+  # no draws of a source without a positivity declaration, or of some of its
+  # rows only (one row monitored): the rows without draws may be zero
   unmonitored <- case$draws[, !startsWith(colnames(case$draws), "tau["), drop = FALSE]
   expect_row_refusal(.external_scaling_refit(case, unmonitored), "random_effect_sd_unavailable")
+  one_row <- case$draws[, !colnames(case$draws) %in% paste0("tau[", 2:n_rows, "]"), drop = FALSE]
+  one_row[, "tau[1]"] <- 0.7
+  expect_row_refusal(.external_scaling_refit(case, one_row), "random_effect_sd_unavailable")
+  # draws replayed without the rows (as prior draws, which carry no rows of a
+  # deterministic source)
+  refusal <- .external_scaling_refusal(parameter_draws(
+    JAGS_with_draws(case$fit, coda::mcmc.list(coda::mcmc(unmonitored))), selection))
+  expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "random_effect_sd_unavailable")
+  expect_identical(refusal$blocks, "id")
   # the fitted scale keeps the fitted correlations
   expect_identical(unname(transform_scale_samples(.external_scaling_refit(case, partial),
     formula_scale = list())[, column]), case$R[, 2L, 1L])
@@ -450,9 +536,18 @@ test_that("the original-scale correlations of a row source that is not declared 
   # a source declared strictly positive is set to 1 without its draws, and
   # its draws, where present, must honour the declaration
   positive <- .external_scaling_fit(~ x + us(1 + x | id), n_draws = 4L, seed = 10L)
-  without <- .external_scaling_refit(positive,
-    positive$draws[, !startsWith(colnames(positive$draws), "tau["), drop = FALSE])
-  expect_lt(max(abs(transform_scale_samples(without)[, column] - .external_scaling_hand(positive))), 1e-12)
+  positive_hand <- .external_scaling_hand(positive)
+  no_rows <- positive$draws[, !startsWith(colnames(positive$draws), "tau["), drop = FALSE]
+  without <- .external_scaling_refit(positive, no_rows)
+  expect_lt(max(abs(transform_scale_samples(without)[, column] - positive_hand)), 1e-12)
+  # the recipe of a fit with the rows reads them where present, never requires
+  # them: draws replayed without the rows (prior draws) convert
+  positive_selection <- parameter_catalog_resolve(parameter_catalog(positive$fit), "(mu) cor(intercept,x)", namespace = "mu")
+  expect_true(all(paste0("tau[", seq_len(n_rows), "]") %in% positive_selection$quantities$extraction_key[[1L]]$dependencies))
+  replayed <- JAGS_with_draws(positive$fit, coda::mcmc.list(coda::mcmc(no_rows)))
+  expect_lt(max(abs(as.numeric(as.matrix(parameter_draws(replayed, positive_selection))) - positive_hand)), 1e-12)
+  expect_lt(max(abs(as.numeric(as.matrix(parameter_draws(positive$fit, positive_selection,
+    model_samples = no_rows))) - positive_hand)), 1e-12)
   contradicted <- positive$draws
   contradicted[1L, "tau[1]"] <- 0
   expect_s3_class(.external_scaling_refusal(transform_scale_samples(.external_scaling_refit(positive, contradicted))),

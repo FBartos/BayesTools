@@ -53,4 +53,12 @@ test_that("the original-scale correlation of a fitted row-source block is that o
                                   random_effects_summary = "full")
     expect_lt(max(abs(table[, "(mu) cor(intercept,x)"] - reference)), 1e-12)
   }
+
+  # a directional Bayes factor replays the prior, whose draws carry no rows of
+  # the declared-positive source monitored in the fit
+  hypothesis <- hypothesis_BF(fit, "(mu) cor(intercept,x) < -0.5", transform_scaled = TRUE,
+                              n_samples = 300L, seed = 1L, include_probabilities = TRUE)
+  expect_lt(abs(hypothesis$posterior_prob_alt - mean(expected < -0.5)), 1e-12)
+  expect_gt(hypothesis$BF, 0)
+  expect_lt(hypothesis$BF, Inf)
 })

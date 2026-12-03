@@ -124,11 +124,12 @@ which depend on the SDs only through their ratios: the relative SDs of the
 allocation (the source set to 1) or the SD draws of a scalar source bound
 to the block. The allocation weights and variance shares of the block are
 declared in fitted coefficient units and are the same on either scale.
-The row source cancels where it is positive: a row source declared strictly
-positive (\code{random_sd_source(positive = TRUE)}) is set to 1; otherwise
-its draws decide per draw, a draw with the source zero in every row having
-no correlation (as a scalar source at zero), and a draw with the source zero
-in some rows only, or samples without the source's draws, having no single
+The source cancels where it is positive: a source declared strictly
+positive (\code{random_sd_source(positive = TRUE)}, or a scalar source whose
+prior support excludes zero) is set to 1 and needs no draws; otherwise its
+draws decide per draw, a draw with the source zero (in every row) having no
+correlation, and, for a row source, a draw with the source zero in some rows
+only, or samples without the draws of every fitted row, having no single
 correlation for all rows. The correlations of a column that the block
 cannot represent on the original scale (the level intercepts that centering
 \code{x} induces in \code{us(1 + g:x | id)}) are unavailable.

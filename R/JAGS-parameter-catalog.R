@@ -882,14 +882,14 @@ parameter_draws.BayesTools_fit <- function(object, selection,
     allocation <- .bt_parameter_catalog_find_allocation(object, key, term)
     .bt_variance_share_dependencies(object, allocation$source, key$dependencies, model_samples)
   }else if(is.null(model_samples)){
-    .bt_parameter_draw_dependencies(object, key$dependencies)
+    .bt_parameter_draw_dependencies(object, .bt_parameter_draw_present_dependencies(object, key))
   }else{
     if(key$type %in% c("R2_share", "R2_open", "R2_marginal") && is.matrix(model_samples) && is.numeric(model_samples)){
       .bt_R2_require_columns(model_samples, key$dependencies)
     }
     .bt_parameter_draw_supplied_dependencies(
       model_samples,
-      key$dependencies
+      .bt_parameter_draw_present_dependencies(object, key, model_samples)
     )
   }
   out <- vector("list", length(dependencies))
@@ -5590,8 +5590,10 @@ parameter_transform_jacobian <- function(values, transform){
             )
           },
           # the monitored rows of the row-indexed source of a block with an
-          # external SD source decide where its original-scale correlations
-          # are defined (.random_sd_external_relative_sd())
+          # external SD source, which decide where its original-scale
+          # correlations are defined unless the source is declared positive
+          # (.random_sd_external_relative_sd()); the extraction reads them
+          # where present (.bt_parameter_draw_present_dependencies())
           if(scaled_correlation && .bt_random_effect_external_sd_block(random_term) &&
              .bt_random_sd_binding_has_row_external_source(random_term$sd_binding)){
             intersect(
@@ -6920,6 +6922,37 @@ parameter_transform_jacobian <- function(values, transform){
     parameters = dependencies,
     include_internal = TRUE
   )
+}
+
+# The dependencies an extraction reads. The rows of a row-indexed external SD
+# source that the recipe of a correlation of its block lists are optional:
+# read where the draws carry them, never required. The evaluator decides
+# (.random_sd_external_relative_sd()): a source declared strictly positive
+# needs none and validates those present; an undeclared one needs every
+# fitted row and otherwise refuses with the block named. (The draws of a
+# prior replay carry no rows of such a deterministic source.)
+.bt_parameter_draw_present_dependencies <- function(fit, key, model_samples = NULL){
+
+  dependencies <- key$dependencies
+  if(!identical(key$evaluator, "correlation") || !isTRUE(nzchar(key$random_block))){
+    return(dependencies)
+  }
+  random_term <- .bt_parameter_catalog_find_random_term(fit, key)
+  if(!.bt_random_effect_external_sd_block(random_term) ||
+     !.bt_random_sd_binding_has_row_external_source(random_term$sd_binding)){
+    return(dependencies)
+  }
+  rows <- .bt_parameter_coordinates_base(dependencies) == random_term$sd_binding$source$name
+  if(!any(rows)){
+    return(dependencies)
+  }
+  present <- if(is.null(model_samples)){
+    colnames(.extract_posterior_samples(fit, as_list = TRUE)[[1L]])
+  }else{
+    colnames(model_samples)
+  }
+
+  dependencies[!rows | dependencies %in% present]
 }
 
 .bt_variance_share_dependencies <- function(fit, source, dependencies, model_samples = NULL){

@@ -433,10 +433,14 @@
   list(unavailable = unavailable, excluded = excluded, unavailable_quantity_ids = quantity_ids)
 }
 
+# 'filters' are the table's selection arguments (those of .filter_parameters()):
+# a summary they exclude is not evaluated (NA), so that a table that excludes a
+# block never requests its quantities; the table removes it with the same filter.
 .bt_parameter_catalog_random_summary_samples <- function(
     fit, model_samples, prior_list, coordinates,
     mode = c("standard", "full", "raw", "none"),
-    simplify_names = FALSE, transform_scaled = TRUE, keep_parameters = NULL){
+    simplify_names = FALSE, transform_scaled = TRUE, keep_parameters = NULL,
+    filters = list()){
 
   mode <- match.arg(mode)
   check_bool(simplify_names, "simplify_names", allow_NA = FALSE)
@@ -477,13 +481,23 @@
   }
 
   summary_columns <- vector("list", nrow(quantities))
-  summary_priors <- vector("list", nrow(quantities))
+  summary_priors <- lapply(seq_len(nrow(quantities)), function(i){
+    .bt_parameter_catalog_random_summary_prior(
+      fit,
+      quantities[i, , drop = FALSE],
+      simplify_names = simplify_names
+    )
+  })
+  names(summary_priors) <- quantities$canonical_name
+  omitted <- do.call(.filter_parameters, c(
+    list(prior_list = c(cleaned$prior_list, summary_priors)), filters, list(remove_spike_0 = FALSE)
+  ))
   fitted_quantity_ids <- character()
   for(i in seq_len(nrow(quantities))){
     quantity <- quantities[i, , drop = FALSE]
     # Reuse the catalog's evaluator, but select the table's requested scale.
     # Fitted summaries do not need the original-scale covariance dependencies.
-    values <- if(quantity$canonical_name %in% names(transform_status$unavailable)){
+    values <- if(quantity$canonical_name %in% c(names(transform_status$unavailable), omitted)){
       rep(NA_real_, nrow(model_samples))
     }else{
       .bt_parameter_draw_random_summary(
@@ -506,14 +520,8 @@
          key$formula_parameter, attr(fit, "formula_scale", exact = TRUE))){
       fitted_quantity_ids <- c(fitted_quantity_ids, quantity$quantity_id)
     }
-    summary_priors[[i]] <- .bt_parameter_catalog_random_summary_prior(
-      fit,
-      quantity,
-      simplify_names = simplify_names
-    )
   }
   names(summary_columns) <- quantities$canonical_name
-  names(summary_priors) <- quantities$canonical_name
   summary_matrix <- do.call(cbind, summary_columns)
   colnames(summary_matrix) <- quantities$canonical_name
 

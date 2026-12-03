@@ -1103,17 +1103,25 @@ scalar source. Samples without the block's fitted design or without the draws
 that relate its column SDs refuse with `random_effect_design_unavailable` or
 `random_effect_sd_unavailable`, naming the block.
 
-The row factor cancels only where it is positive. A row source declared
-strictly positive (`random_sd_source(positive = TRUE)`) is set to 1, and its
+The source factor cancels only where it is positive. A source declared
+strictly positive (`random_sd_source(positive = TRUE)`, or a scalar source
+whose prior in the prior list has a support that excludes zero;
+`.random_sd_external_source_positive()`) is set to 1 and needs no draws; its
 draws, where the samples carry them, must honour the declaration (as for the
 variance shares; `BayesTools_random_effect_allocation_out_of_support`
-otherwise). Without the declaration its monitored draws decide per draw:
+otherwise). Without the declaration the draws decide per draw. A scalar source
+is read from its draws or point prior: zero gives missing correlations, no
+draws `random_effect_sd_unavailable`. A row source needs the draws of every
+fitted row (`.bt_parameter_source_row_names()` of the block's fitted rows):
 positive in every row, the correlations above; zero in every row, missing
-correlations (as for a scalar source at zero, whose draws give zero SDs); zero
-in some rows only, `random_effect_correlation_row_dependent`; no draws,
+correlations; zero in some rows only, `random_effect_correlation_row_dependent`;
+the draws of no row or of only some rows (a partial monitor),
 `random_effect_sd_unavailable`. The catalog's correlation recipe of such a
-block reads the monitored rows of its source. A scalar source is always read
-from its draws or point prior.
+block lists the monitored rows of its source, and the extraction reads those
+the draws carry without requiring them
+(`.bt_parameter_draw_present_dependencies()`), so that a replay of prior draws,
+which carry no rows of a deterministic source, converts a declared source and
+refuses an undeclared one with the block named.
 
 The columns of such a block that the block cannot represent on the original
 scale (the table's `.random_sd_block_unrepresented_columns()`: the level
@@ -1136,7 +1144,10 @@ request of the block's quantities (the transform, the catalog draws and
 tables, the prior laws) stop with `BayesTools_refit_required` naming the
 block (`parameter`, `blocks`, `terms`). The fitted scale, the other blocks and
 formulas, and the allocation shares keep working; the parameter-map version is
-unchanged.
+unchanged. An estimates table applies its selection (`keep_parameters`,
+`keep_formulas` and the other filters) before it evaluates a random-effect
+summary or converts the raw coordinates of a block, so a table that excludes
+the block does not request it.
 
 The prior density and prior mass of a random-effect SD of
 `as_mixed_posteriors(transform_scaled = TRUE)` are those of the original-scale
