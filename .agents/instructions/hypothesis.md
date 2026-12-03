@@ -34,6 +34,8 @@ metadata are in [jags-formula.md](jags-formula.md).
   provider of a `BayesTools_fit`, provider validation.
 - `R/hypothesis-model-backends.R`: backend constructor and registry.
 - `R/hypothesis-model-quantities.R`: `hypothesis_quantities()`.
+- `R/hypothesis-multiway.R`: statements with more than two hypotheses, for
+  draws and fitted models alike (see More than two hypotheses).
 
 Interval chains such as `-0.1 <= mu < 0.1` use the same Boolean region and
 complement as their two inequalities joined by `&`. The operators determine
@@ -48,6 +50,44 @@ constant on the left reads parameter-left (`0 > x` as `x < 0`), while chains,
 `a = b`, and `a - b = 0` keep their form (maintainer decision, 2026-11-20).
 Messages name the statement as written, not its rendered rewrite. For precomputed densities, the method
 label uses the estimator recorded with the ordinate or density used.
+
+## More than two hypotheses
+
+`"a vs b vs c"` (maintainer decisions, 2026-12-03, RoBMA issue 169) is
+evaluated by the entry point that received it (`hypothesis_BF.default()`,
+`hypothesis_BF_model()` for fits and marginal means) as ordinary two-sided
+statements and assembled in `R/hypothesis-multiway.R`; the parser and the AST
+stay two-sided, and a parsed hypothesis holds one or two hypotheses.
+
+- `.hypothesis_multiway_expand()` splits each statement at its top-level `vs`
+  (outside quotes, brackets, and parentheses). A statement with more than two
+  parts becomes `"<h> vs unconstrained"` per hypothesis and, with
+  `include_pairwise = TRUE`, `"<h_i> vs <h_j>"` per pair in the order written;
+  other statements of the request pass through unchanged. The engine runs once
+  on all of them with every display column, and the rows are mapped back by
+  the `row_statement` attribute of its table.
+- The value of a hypothesis is its Bayes factor against the unconstrained
+  distribution on the selected scale and conditioning. A main-table row is
+  `value / mean(values of the others)` (equal weights; `Null` is `"others"`),
+  computed on the log scale, with the first-order relative error of that ratio
+  from the errors of the values (`NA` when a needed error is unavailable). No
+  hypothesis prior or posterior probabilities are reported: the density and
+  probability columns describe the prior and posterior distribution, and a
+  main-table row shows only those of its own hypothesis (the `*_null` columns
+  are absent, or `NA` beside ordinary statements).
+- The pairwise table (attribute `"pairwise"`, printed below the main table,
+  component `"hypothesis/pairwise"` of `as.data.frame()`) holds the rows of the
+  two-sided pair statements unchanged.
+- The hypotheses must be points or regions of one quantity that exclude each
+  other (`.hypothesis_multiway_check()`, on the parsed left sides, before
+  anything is evaluated): every region is built from comparisons of the same
+  expression with numbers (a comparison of two expressions is their difference
+  against zero), so the overlap of two regions is decided exactly on one value
+  in every open piece between and beyond the stated numbers. A point inside or
+  at the bound of a region is no overlap. `unconstrained` and `!=` hypotheses
+  are refused. Refusals have the class `BayesTools_hypothesis_statement`.
+- Row names: `label (i.k)` for hypothesis `k` of statement `i` and
+  `label (i.a-b)` for a pair, where the label repeats in the table.
 
 ## Stages of `hypothesis_BF_model()`
 
@@ -81,16 +121,18 @@ factor term without a level stands for the token's level (`x = 0.1` with
    the failure is raised after the plan checks and the request validation. A
    model route raises the failure of `control()` at stage 1, before any plan is
    made or checked (`available()` is not called).
-4. `provider$check_plans(plans)` validates across statements. For marginal
-   means the engine first refuses mixed point/region requests and point
-   statements on several levels of a model-averaged provider.
+4. `provider$check_plans(plans)` validates across statements.
 5. Statements with the same plan `group` are evaluated together (scalar,
    levels, combination, random, random sd, random sd-region, marginal means).
    Point statements under an ordinate backend: stored ordinates at the requested
    values are dropped unless `reuse()` accepts them, `attach()` computes the
    missing ones, the engine checks them with `posterior_ordinate_supports_bf()`,
    the group is evaluated as `"precomputed"` by `.hypothesis_BF_draws()`, and
-   warnings and diagnostics are lifted. Region statements use the draws.
+   warnings and diagnostics are lifted. Region statements use the draws. The
+   joint prior sample of factor levels is drawn only for a region without an
+   exact route, from the priors the levels' coefficients depend on (never a
+   coefficient's `multiply_by` multiplier unless the original-scale transform
+   reads it); see priors.md.
 6. Results are bound in statement order: labels as written, `label (i)` row
    names, `raw_log_BF`-based BF formatting, merged footnotes, row-keyed
    warnings, and the backend's `bind_diagnostics()` for `density_diagnostics`.
@@ -100,7 +142,8 @@ factor term without a level stands for the token's level (`x = 0.1` with
 Draws and prior densities are built during planning without the public `seed`
 (the fit-level methods never reseed); `seed` reaches `.hypothesis_BF_draws()`
 and the prior-draw route of random-effect region tests only. The plan cache
-does not contain `seed`.
+does not contain `seed`. The level prior sample is drawn at its first sampled
+region, after any random numbers that earlier statements of the call used.
 
 ## Caching
 
@@ -132,11 +175,15 @@ starts from `hypothesis_provider(<its fit>)` and replaces callbacks with
 | `point_mass_reason()`, `full_ensemble(parameter)`, `combination_hint(plan)`, `check_plans(plans)`, `check_density_control(density_method, density_control)` | optional hooks (default provider: no point-mass text, mixture rule, hint for factor terms with null components, none, none); `check_density_control()` stops to refuse a control before the backend's `control()` wherever that runs (not for `KDE`/`normal` with `NULL`), including the stored marginal-means default |
 
 Marginal-means providers add `inference`, `model_averaged` (logical),
+`inference_model` (optional: the `BayesTools_fit` that
+`as_marginal_inference()` built `inference` from),
 `select(hypothesis, parameter)` (parameter and aliases of a statement),
 `density_method_default()`, `density_control_default(density_method)`,
 `source_missing_reason` (used when `capability_object` is `NULL`), and
-`metadata()` returning `term_map`. Model-averaged point statements use
-`inference$conditional`, others `inference$averaged`.
+`metadata()` returning `term_map` (its `label`, or `term`, names the terms of
+a conditioning event). `conditional = TRUE` selects `inference$conditional`
+of a model-averaged provider for the whole statement, otherwise
+`inference$averaged`; see Scale and conditioning.
 
 The default provider builds entries from `parameter_catalog(fit)`: fixed
 coefficients (a factor term is one `formula_coefficient_group` entry whose
@@ -153,8 +200,8 @@ entry, the canonical name with its trailing bracket in braces
 a level of `f`: the references the resolution matched to the quantity become the
 symbol of the root (`.hypothesis_model_ordered_symbols()`) and errors name the
 displayed label. A spike-and-slab or mixture total refuses point tests at its
-null without `conditional = TRUE` (`BayesTools_point_mass_at_null`) and warns
-about the full ensemble on unconditional regions, as do its shares; its draws
+null with `conditional = FALSE` (`BayesTools_point_mass_at_null`), as do its
+shares; its draws
 carry the component their monitored indicator selects and the exact support of
 every component, and a conditional total the support under the priors
 restricted to the event, so that several bounded alternatives are reflected at
@@ -206,10 +253,56 @@ indicator selects a continuous (`alternative`) component, with the prior
 restricted to those components and renormalized, as
 `JAGS_estimates_table(conditional = TRUE)` conditions the same rows. Selection
 priors, unmonitored indicators, other mixture components, and combined
-coordinates stay refused. Without it, a point null at a
-prior point mass stops with `BayesTools_point_mass_at_null`, and a test of a
-parameter whose prior has null and alternative components warns once per group
-(`full_ensemble()`); pass `conditional = FALSE` explicitly to silence it.
+coordinates stay refused.
+
+`conditional = TRUE` is the default (maintainer decision, 2026-12-03, RoBMA
+issue 169): a fitted model is tested against hypotheses that restrict the
+unrestricted prior of the tested quantity, a region or a point, so the whole
+statement is evaluated on the prior and posterior of the included quantity.
+`conditional = FALSE` is the opt-in description of the model-averaged prior
+and posterior as fitted; there the null component belongs to the hypothesis
+that contains its value, and a point null at a prior point mass stops with
+`BayesTools_point_mass_at_null`. The earlier warning about tests on the full
+ensemble is gone, and `conditional_omitted` is accepted and unused.
+
+- A quantity without an inclusion event is always included, and `conditional`
+  does not change its test: a coefficient for which the provider's
+  `full_ensemble(parameter)` is not `TRUE` is planned unconditionally, and a
+  random-effect quantity whose `mixed_posterior(conditional = TRUE)` stops with
+  `BayesTools_no_inclusion_event` (no inclusion gate) takes its unconditional
+  posterior. Other reasons for which a quantity cannot be conditioned stay
+  refusals.
+- Conditional draws declare the share of the posterior draws of the fit in
+  their event (`posterior_metadata(x, "condition")$probability`, set by
+  `as_mixed_posteriors()`, `parameter_mixed_posterior()`, and the conditional
+  marginals of `as_marginal_inference()`). The table names the event and that
+  share in a footnote (`<label>: conditional on its inclusion (posterior
+  probability p).`; for an event of several terms `... on the inclusion of at
+  least one of <terms> ...`).
+- An event without posterior draws is a target refusal that names the remedy
+  (`.hypothesis_model_no_event_draws_reason()`): fitting the model without the
+  null component for the event of one term, more posterior samples for an event of
+  several terms. The message does not point to `conditional = FALSE`, which
+  answers a different question.
+- Marginal means: a level is conditioned on the event its stored conditional
+  marginal declares. `as_marginal_inference()` builds it per level under the
+  rule `"OR"` as "at least one contributing parameter is included"; a
+  contributing parameter without a null component (and no point prior,
+  `.condition_prior_always_included()`) is always included, so such a level
+  keeps the averaged posterior. A statement that is one linear combination of
+  levels is conditioned on its own event: the combined coefficient weights
+  decide which requested labels are active, so a term that cancels (the
+  intercept in a difference of two levels) is no part of it, and the result
+  equals the same statement on the fitted coefficients. The engine uses the
+  stored conditional levels when they carry that event, the averaged ones when
+  the event holds in every draw, and otherwise rebuilds the levels within the
+  event from `provider$inference_model` and the `"specification"` attribute of
+  the marginal inference (`.hypothesis_model_marginal_event_levels()`, cached
+  per event). Without them the stored conditional levels are used. A
+  conditional statement comparing several levels in one linear combination
+  (`g[a] > g[b]`) takes the combination route for this reason; statements on
+  several levels that are no single combination need levels with one event.
+  Single-model providers always use the averaged marginal means.
 
 ## Density backends
 
@@ -276,3 +369,8 @@ empty quantities, refusal types, backend request conditioning), and
 `fit_label_random_slope`, `fit_re_summary_point_components`,
 `fit_dual_param_regression`, `fit_formula_treatment`). The one-call result must
 equal the three-step extraction exactly for the same seed.
+`test-hypothesis-BF-conditional.R` (unit, synthetic model-averaged fits of
+`helper-hypothesis-conditional.R`: the conditional default, events without
+draws, marginal-means events) and `test-hypothesis-BF-multiway.R` (unit:
+statements with more than two hypotheses against their two-sided statements
+and closed forms).

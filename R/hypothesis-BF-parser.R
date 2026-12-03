@@ -337,6 +337,34 @@ hypothesis_normalize_level_references <- function(text){
 
 .hypothesis_split_vs <- function(hypothesis, syntax = hypothesis) {
 
+  found <- .hypothesis_vs_positions(syntax)
+
+  if(length(found) == 0L){
+    parts <- hypothesis
+  }else if(length(found) == 1L){
+    parts <- c(
+      substr(hypothesis, 1L, found[[1L]] - 1L),
+      substr(hypothesis, found[[1L]] + 2L, nchar(hypothesis))
+    )
+  }else{
+    parts <- character()
+  }
+  parts <- trimws(parts)
+  parts <- parts[nzchar(parts)]
+
+  if(length(parts) == 0L || length(parts) > 2L ||
+     (length(found) == 1L && length(parts) != 2L)){
+    stop("Hypothesis must contain one statement or one explicit 'vs' comparison. ",
+         "Quote a parameter named 'vs' in backticks.", call. = FALSE)
+  }
+
+  return(parts)
+}
+
+# The positions of the 'v' of each whitespace-delimited 'vs' of a statement
+# that is outside quotes and parentheses.
+.hypothesis_vs_positions <- function(syntax) {
+
   chars <- strsplit(syntax, "", fixed = TRUE)[[1L]]
   quoted <- .hypothesis_quoted_characters(chars)
   depth <- 0L
@@ -366,26 +394,7 @@ hypothesis_normalize_level_references <- function(text){
     i <- i + 1L
   }
 
-  if(length(found) == 0L){
-    parts <- hypothesis
-  }else if(length(found) == 1L){
-    parts <- c(
-      substr(hypothesis, 1L, found[[1L]] - 1L),
-      substr(hypothesis, found[[1L]] + 2L, nchar(hypothesis))
-    )
-  }else{
-    parts <- character()
-  }
-  parts <- trimws(parts)
-  parts <- parts[nzchar(parts)]
-
-  if(length(parts) == 0L || length(parts) > 2L ||
-     (length(found) == 1L && length(parts) != 2L)){
-    stop("Hypothesis must contain one statement or one explicit 'vs' comparison. ",
-         "Quote a parameter named 'vs' in backticks.", call. = FALSE)
-  }
-
-  return(parts)
+  found
 }
 
 

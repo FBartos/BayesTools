@@ -126,10 +126,16 @@
 #'   without a prior density with provenance).}
 #'   \item{\code{point_mass_reason()}}{\code{NULL}, or the text that replaces
 #'   the reason of a point hypothesis at a prior point mass.}
-#'   \item{\code{full_ensemble(parameter)}}{whether omitting
-#'   \code{conditional} tests the parameter within the full ensemble,
-#'   including the models in which it is fixed by its null component (the
-#'   engine then warns); \code{combination_hint(plan)}: \code{NULL}, or text
+#'   \item{\code{conditional_event(parameter)}}{whether the inclusion of the
+#'   coefficient is an event of the draws (its prior has a null component or
+#'   an inclusion gate). The engine conditions such a coefficient on its
+#'   inclusion with \code{conditional = TRUE}; any other coefficient is always
+#'   included and is tested unconditionally. A provider without the function
+#'   conditions every coefficient as requested.}
+#'   \item{\code{full_ensemble(parameter)}}{whether the prior of the
+#'   coefficient has a null and an alternative component, so that the full
+#'   ensemble includes models in which it is fixed by its null component;
+#'   \code{combination_hint(plan)}: \code{NULL}, or text
 #'   appended to the refusal of a linear combination of the levels of such a
 #'   term.}
 #'   \item{\code{check_plans(plans)}}{\code{NULL}, or a function that
@@ -152,8 +158,14 @@
 #' A provider of \code{kind = "marginal_means"} describes the stored marginal
 #' means of a model instead: \code{inference} (the marginal inference with the
 #' elements \code{averaged} and \code{conditional}), \code{model_averaged}
-#' (logical; model-averaged point statements are tested on the conditional
-#' draws and cannot mix with region statements), \code{capability_object} (the
+#' (logical; with \code{conditional = TRUE} the statements of a model-averaged
+#' provider are tested on the conditional marginal means, otherwise and for a
+#' single model on the averaged ones), \code{inference_model} (optional: the
+#' \code{BayesTools_fit} that [as_marginal_inference()] built \code{inference}
+#' from; with it a conditional linear combination of levels, such as a
+#' difference of two levels, is conditioned on the terms that contribute to
+#' the combination, and without it on the event of its levels),
+#' \code{capability_object} (the
 #' fit that the backends compute ordinates from, or \code{NULL}),
 #' \code{select(hypothesis, parameter)} (the marginal-means parameter and its
 #' aliases that a statement names), \code{density_method_default()} and
@@ -252,6 +264,9 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
     full_ensemble     = function(parameter){
       .hypothesis_model_default_full_ensemble(fit, parameter)
     },
+    conditional_event = function(parameter){
+      .condition_label_has_event(attr(fit, "prior_list", exact = TRUE), parameter)
+    },
     combination_hint  = function(plan){
       if(isTRUE(plan[["conditional"]]) ||
          !.hypothesis_model_default_full_ensemble(fit, plan[["parameter"]])){
@@ -336,6 +351,10 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
     }
     if(!is.list(provider[["inference"]])){
       fail("'inference' must be the stored marginal inference.")
+    }
+    if(!is.null(provider[["inference_model"]]) &&
+       !inherits(provider[["inference_model"]], "BayesTools_fit")){
+      fail("'inference_model' must be a 'BayesTools_fit' or NULL.")
     }
     return(invisible(provider))
   }

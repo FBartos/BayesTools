@@ -395,11 +395,12 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   }
   if(isTRUE(conditional)){
     if(is.null(plan) || length(plan$event_gates) == 0L){
-      stop(
+      # (classed: a caller that conditions by default takes the unconditional
+      # posterior of such a quantity, which is the same distribution)
+      stop(errorCondition(paste0(
         "The inclusion event of '", name, "' is unavailable: the quantity has ",
-        "no inclusion gate. Use 'conditional = FALSE'.",
-        call. = FALSE
-      )
+        "no inclusion gate. Use 'conditional = FALSE'."
+      ), class = "BayesTools_no_inclusion_event", call = NULL))
     }
     if(is.null(states$event)){
       if(identical(plan$kind, "ordered_share")) .bt_ordered_stop(states$event_reason)
@@ -501,7 +502,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     out <- .bt_meta_set(out, "formula_parameter", quantity$formula_parameter)
   }
   out <- .bt_meta_set(out, "condition", .bt_parameter_mixed_posterior_condition(
-    plan, conditional
+    plan, conditional,
+    probability = if(isTRUE(conditional) && is.logical(states$event)) mean(states$event)
   ))
   # the draws are the catalog quantity: its id and label parts
   quantities <- .bt_catalog_quantity_table(
@@ -585,7 +587,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # the inclusion event of the quantity over its gate indicators (all gates of a
 # component chain or a proportion's own gate: "AND"; any component of a
 # total: "OR").
-.bt_parameter_mixed_posterior_condition <- function(plan, conditional){
+.bt_parameter_mixed_posterior_condition <- function(plan, conditional,
+                                                    probability = NULL){
 
   if(!isTRUE(conditional)){
     return(list(
@@ -596,12 +599,15 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     ))
   }
 
-  list(
+  condition <- list(
     conditional      = plan$event_gates,
     conditional_rule = plan$event_rule,
     condition_key    = .condition_event_key(plan$event_gates, plan$event_rule),
-    averaged         = FALSE
+    averaged         = FALSE,
+    # the share of the posterior draws of the fit in the inclusion event
+    probability      = probability
   )
+  condition[!vapply(condition, is.null, logical(1))]
 }
 
 # Declared posterior atoms of a catalog quantity, from its structure:

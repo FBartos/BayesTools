@@ -760,29 +760,27 @@
 
 .hypothesis_region_log_odds_mc_var <- function(quantity, left, right, prior, left_mass = NULL, right_mass = NULL) {
 
-  if(prior && is.null(quantity[["prior_draws"]])){
+  if(prior && !.hypothesis_quantity_has_prior_draws(quantity)){
     return(0)
   }
 
-  draws <- if(prior){
-    quantity[["prior_draws"]]
-  }else{
-    quantity[["posterior_draws"]]
-  }
   if(prior){
     # Prior masses computed from the prior object's distribution function are
-    # exact and contribute no Monte Carlo variance.
+    # exact and contribute no Monte Carlo variance (and need no prior draws).
     left_exact <- identical(attr(left_mass, "route"), "deterministic")
     right_exact <- identical(attr(right_mass, "route"), "deterministic")
     if(left_exact && right_exact){
       return(0)
     }
+    draws <- .hypothesis_quantity_prior_draws(quantity)
     if(left_exact || right_exact){
       estimated <- if(left_exact) right else left
       return(.hypothesis_log_prob_indicator_mc_var(
         .hypothesis_draw_region_indicator(estimated, draws)
       ))
     }
+  }else{
+    draws <- quantity[["posterior_draws"]]
   }
   left_values  <- .hypothesis_draw_region_indicator(left, draws)
   right_values <- .hypothesis_draw_region_indicator(right, draws)
@@ -793,7 +791,7 @@
 
 .hypothesis_region_log_mass_mc_var <- function(quantity, side, prior, mass = NULL) {
 
-  if(prior && is.null(quantity[["prior_draws"]])){
+  if(prior && !.hypothesis_quantity_has_prior_draws(quantity)){
     return(0)
   }
   if(prior && identical(attr(mass, "route"), "deterministic")){
@@ -801,7 +799,7 @@
   }
 
   draws <- if(prior){
-    quantity[["prior_draws"]]
+    .hypothesis_quantity_prior_draws(quantity)
   }else{
     quantity[["posterior_draws"]]
   }

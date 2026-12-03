@@ -480,28 +480,38 @@
       return(plan)
     }
   }
-  samples <- .hypothesis_model_plan_cached(
-    cache,
-    paste("random_samples", parameter, plan[["transform_scaled"]],
-          plan[["conditional"]], sep = "\r"),
-    function() {
-      tryCatch(
-        {
-          sample <- provider[["random"]][["mixed_posterior"]](
-            parameter        = parameter,
-            transform_scaled = plan[["transform_scaled"]],
-            conditional      = plan[["conditional"]],
-            selected         = selected
-          )
-          .hypothesis_model_measure_check(sample[[parameter]], "prior_density")
-          sample
-        },
-        BayesTools_formula_measure_unavailable = identity,
-        BayesTools_R2_density_unavailable = identity,
-        BayesTools_no_defined_posterior_draws = identity
-      )
-    }
-  )
+  extract <- function(conditional) {
+    .hypothesis_model_plan_cached(
+      cache,
+      paste("random_samples", parameter, plan[["transform_scaled"]],
+            conditional, sep = "\r"),
+      function() {
+        tryCatch(
+          {
+            sample <- provider[["random"]][["mixed_posterior"]](
+              parameter        = parameter,
+              transform_scaled = plan[["transform_scaled"]],
+              conditional      = conditional,
+              selected         = selected
+            )
+            .hypothesis_model_measure_check(sample[[parameter]], "prior_density")
+            sample
+          },
+          BayesTools_formula_measure_unavailable = identity,
+          BayesTools_R2_density_unavailable = identity,
+          BayesTools_no_defined_posterior_draws = identity,
+          BayesTools_no_inclusion_event = identity
+        )
+      }
+    )
+  }
+  samples <- extract(plan[["conditional"]])
+  if (inherits(samples, "BayesTools_no_inclusion_event")) {
+    # A quantity without an inclusion event is always present: its
+    # conditional and unconditional posteriors are the same distribution.
+    plan[["conditional"]] <- FALSE
+    samples <- extract(FALSE)
+  }
   if (inherits(samples, "condition")) {
     # Cache this target's unavailable prior law or empty posterior as we
     # cache a supported marginal. Point and region plans share that result.

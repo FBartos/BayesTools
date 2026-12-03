@@ -290,9 +290,10 @@ test_that("spike-and-slab and mixture totals refuse point tests of the null with
   }
   spike <- prior_spike_and_slab(N01, prior("point", list(.5)))
   fit <- .ordered_hypothesis_single(total = spike, n = n, modify = included)
-  expect_error(.ordered_hypothesis_bf(fit, "f{total} = 0"), class = "BayesTools_point_mass_at_null")
+  expect_error(.ordered_hypothesis_bf(fit, "f{total} = 0", conditional = FALSE),
+               class = "BayesTools_point_mass_at_null")
   # the message names the quantity by its label
-  condition <- tryCatch(.ordered_hypothesis_bf(fit, "f{total} = 0"), error = function(e) e)
+  condition <- tryCatch(.ordered_hypothesis_bf(fit, "f{total} = 0", conditional = FALSE), error = function(e) e)
   expect_match(conditionMessage(condition), "ordered quantity '(mu) f{total}'", fixed = TRUE)
   expect_false(grepl("mu_f_ordered_total", conditionMessage(condition), fixed = TRUE))
   # within the alternative the slab is tested against its own posterior N(.8, .5)
@@ -301,12 +302,14 @@ test_that("spike-and-slab and mixture totals refuse point tests of the null with
   # an unconditional region includes the models in which the total is zero: the
   # prior mass of 'total > 0' is .25 (inclusion .5 times the slab half), and the
   # posterior mass is the share of positive draws
-  region <- .ordered_hypothesis_bf(fit, "f{total} > 0")
-  expect_match(region$warnings, "full ensemble for (mu) f{total}", fixed = TRUE, all = FALSE)
+  region <- .ordered_hypothesis_bf(fit, "f{total} > 0", conditional = FALSE)
+  expect_length(region$warnings, 0L)
   posterior_mass <- mean(as.matrix(fit$mcmc)[, "mu_f_ordered_total"] > 0)
   expect_equal(region$BF, (posterior_mass / (1 - posterior_mass)) / (.25 / .75), tolerance = 1e-6)
-  conditional_region <- .ordered_hypothesis_bf(fit, "f{total} > 0", conditional = TRUE)
+  # the inclusion event is the default
+  conditional_region <- .ordered_hypothesis_bf(fit, "f{total} > 0")
   expect_length(conditional_region$warnings, 0L)
+  expect_identical(conditional_region$BF, .ordered_hypothesis_bf(fit, "f{total} > 0", conditional = TRUE)$BF)
   included_mass <- mean(as.matrix(fit$mcmc)[as.matrix(fit$mcmc)[, "mu_f_ordered_total_indicator"] == 1, "mu_f_ordered_total"] > 0)
   expect_equal(conditional_region$BF, (included_mass / (1 - included_mass)) / 1, tolerance = 1e-6)
 
@@ -319,7 +322,8 @@ test_that("spike-and-slab and mixture totals refuse point tests of the null with
                                               stats::rnorm(n, .8, .5))
     sources
   })
-  expect_error(.ordered_hypothesis_bf(fit, "f{total} = 0"), class = "BayesTools_point_mass_at_null")
+  expect_error(.ordered_hypothesis_bf(fit, "f{total} = 0", conditional = FALSE),
+               class = "BayesTools_point_mass_at_null")
   expect_equal(.ordered_hypothesis_bf(fit, "f{total} = 0.8", conditional = TRUE)$BF,
                stats::dnorm(.8, 0, 1) / stats::dnorm(.8, .8, .5), tolerance = 0.06)
 
@@ -391,8 +395,8 @@ test_that("shares under a spike-and-slab total follow the prior outside the incl
   expect_equal(within$BF, 7, tolerance = 0.09)
   expect_length(within$warnings, 0L)
   # on the full ensemble the posterior mass is the mixture of the prior and the Beta(3, 1)
-  full <- .ordered_hypothesis_bf(fit, "f[share: mid] > 0.5")
-  expect_match(full$warnings, "the total of its term is fixed by its null component", fixed = TRUE, all = FALSE)
+  full <- .ordered_hypothesis_bf(fit, "f[share: mid] > 0.5", conditional = FALSE)
+  expect_length(full$warnings, 0L)
   mass <- .5 * .5 + .5 * (1 - stats::pbeta(.5, 3, 1))
   expect_equal(full$BF, (mass / (1 - mass)) / 1, tolerance = 0.05)
 })
@@ -484,8 +488,12 @@ test_that("statements on ordered quantities are rewritten without leaking their 
   condition <- tryCatch(hypothesis_BF(fit, "f[share: hi] > 0"), error = function(e) e)
   expect_s3_class(condition, "BayesTools_prior_region_mass_unavailable")
   expect_false(leaks(conditionMessage(condition)))
-  # conditioning needs an inclusion event, as for any other quantity
-  expect_error(hypothesis_BF(fit, "f[share: mid] > 0.5", conditional = TRUE), "no inclusion gate")
+  # a quantity without an inclusion event is always included: conditioning
+  # does not change its test
+  expect_identical(
+    attr(hypothesis_BF(fit, "f[share: mid] > 0.5", conditional = TRUE, seed = 1), "raw_log_BF"),
+    attr(hypothesis_BF(fit, "f[share: mid] > 0.5", conditional = FALSE, seed = 1), "raw_log_BF")
+  )
   # the listed roots are rendered as statements
   quantities <- hypothesis_quantities(fit)
   expect_identical(quantities$parameter[quantities$alias == "(mu) f[share: mid]"], "mu_f_ordered_allocation{mid}")
@@ -580,7 +588,7 @@ test_that("unconditional shares do not need the inclusion indicator of their tot
   expect_identical(selection$quantities$status, "derived")
   expect_length(parameter_mixed_posterior(fit, selection, transform_scaled = FALSE), n)
   # the Beta(3, 1) posterior of the share against its Beta(1, 1) prior: BF 7
-  unconditional <- .ordered_hypothesis_bf(fit, "f[share: mid] > 0.5")
+  unconditional <- .ordered_hypothesis_bf(fit, "f[share: mid] > 0.5", conditional = FALSE)
   expect_equal(unconditional$BF, 7, tolerance = 0.06)
   # the inclusion event needs the indicator
   indicator_message <- paste0(
@@ -589,47 +597,48 @@ test_that("unconditional shares do not need the inclusion indicator of their tot
   )
   expect_error(parameter_mixed_posterior(fit, selection, conditional = TRUE, transform_scaled = FALSE),
                indicator_message, fixed = TRUE)
-  expect_error(.ordered_hypothesis_bf(fit, "f[share: mid] > 0.5", conditional = TRUE),
+  expect_error(.ordered_hypothesis_bf(fit, "f[share: mid] > 0.5"),
                indicator_message, fixed = TRUE)
 })
 
-test_that("planning errors of ordered quantities name their displayed labels", {
+test_that("ordered quantities without an inclusion event are tested alike with and without conditioning", {
 
-  # a normal total has no inclusion event to condition on
+  # a normal total has no inclusion event: the quantity is always included
   fit <- .ordered_hypothesis_single(n = 1000L)
-  event_message <- function(label){
-    paste0("The inclusion event of '", label, "' is unavailable: the quantity has no ",
-           "inclusion gate. Use 'conditional = FALSE'.")
+  same_test <- function(fit, statement){
+    identical(
+      attr(hypothesis_BF(fit, statement, conditional = TRUE, seed = 1), "raw_log_BF"),
+      attr(hypothesis_BF(fit, statement, conditional = FALSE, seed = 1), "raw_log_BF")
+    )
   }
+  # (the extraction itself still names the missing event)
+  expect_error(
+    parameter_mixed_posterior(fit, parameter_catalog_resolve(parameter_catalog(fit), "f{total}"),
+                              conditional = TRUE),
+    class = "BayesTools_no_inclusion_event"
+  )
   for(statement in c("f[share: mid] > 0.5", "(mu) f[share: mid] > 0.5", "f_ordered_allocation[mid] > 0.5",
                      "mu_f_ordered_allocation[mid] > 0.5")){
-    condition <- tryCatch(hypothesis_BF(fit, statement, conditional = TRUE), error = function(e) e)
-    expect_identical(conditionMessage(condition), event_message("(mu) f[share: mid]"), info = statement)
+    expect_true(same_test(fit, statement), info = statement)
   }
   for(statement in c("f{total} > 0", "f_ordered_total > 0", "mu_f_ordered_total > 0")){
-    condition <- tryCatch(hypothesis_BF(fit, statement, conditional = TRUE), error = function(e) e)
-    expect_identical(conditionMessage(condition), event_message("(mu) f{total}"), info = statement)
+    expect_true(same_test(fit, statement), info = statement)
   }
   # sliced quantities
   data <- .ordered_hypothesis_data()
   sliced <- .ordered_hypothesis_fit(~ f * g, list(intercept = N01, f = prior_ordered(N01),
     g = prior_factor("normal", list(0, 1), contrast = "treatment"), "f:g" = prior_ordered(N01)), data, n = 1000L)
   for(statement in c("f{total}:g{2} > 0", "mu_f__xXx__g_ordered_total[2] > 0")){
-    condition <- tryCatch(hypothesis_BF(sliced, statement, conditional = TRUE), error = function(e) e)
-    expect_identical(conditionMessage(condition), event_message("(mu) f{total}:g{2}"), info = statement)
+    expect_true(same_test(sliced, statement), info = statement)
   }
-  condition <- tryCatch(hypothesis_BF(sliced, "mu_f__xXx__g_ordered_allocation[2][hi] > 0.5", conditional = TRUE),
-                        error = function(e) e)
-  expect_identical(conditionMessage(condition), event_message("(mu) f[share: hi]:g{2}"))
+  expect_true(same_test(sliced, "mu_f__xXx__g_ordered_allocation[2][hi] > 0.5"))
   # levels with the characters of regular expressions and of their quoting (a
   # name is matched literally)
   for(level in c("a\\Eb", "a\\E(b", "a\\Qb", "a [b]", "a {b}", "a.b", "a|b", "a$1")){
     odd <- .ordered_hypothesis_single(levels = c("lo", level, "hi"), n = 1000L)
     for(statement in c(paste0("(mu) f[share: ", level, "] > 0.5"),
                        paste0("mu_f_ordered_allocation[", level, "] > 0.5"))){
-      condition <- tryCatch(hypothesis_BF(odd, statement, conditional = TRUE), error = function(e) e)
-      expect_identical(conditionMessage(condition), event_message(paste0("(mu) f[share: ", level, "]")),
-                       info = paste(level, statement))
+      expect_true(same_test(odd, statement), info = paste(level, statement))
     }
   }
 })
