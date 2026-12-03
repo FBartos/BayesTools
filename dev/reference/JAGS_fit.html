@@ -18,7 +18,7 @@ a model and samples it using rjags."><meta name="robots" content="noindex"><!-- 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9015</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9017</span>
       </span>
     </div>
 
@@ -774,6 +774,23 @@ counts are draws at the fit's thinning, as are <code>fit$sample</code> and
 <code>thin</code> iterations, which the iteration numbers of the draws and of
 <code>sampler_probabilities</code> count.</p>
     </div>
+    <div id="details">
+    <h2>Details</h2>
+    <p>Each chain starts from initial values drawn from the priors (see
+<code><a href="JAGS_get_inits.html">JAGS_get_inits()</a></code>). A continuous prior initialized as one scalar node, such
+as a continuous formula coefficient or the SD of a random-effect block, can
+declare the region of its initial values with
+<code>attr(prior, "init_range") &lt;- c(lower, upper)</code>: each chain then starts
+at a draw from the prior restricted to the range (to the resolution of its
+quantile function, so that chains can share a start in a very narrow
+range), or at the value of equal bounds, and the model and its posterior
+are unchanged. The quantiles of the range are checked before drawing; this
+covers the bulk of the range, and a start drawn in its extreme tails that is
+not a usable value of the prior is refused when it is drawn, which another
+seed or a narrower range avoids.
+Restarts after a failed initialization draw from the same ranges, and
+<code>JAGS_extend()</code> continues from the stored states.</p>
+    </div>
     <div id="see-also">
     <h2>See also</h2>
     <div class="dont-index"><p><code><a href="JAGS_check_convergence.html">JAGS_check_convergence()</a></code></p></div>
@@ -792,6 +809,8 @@ counts are draws at the fit's thinning, as are <code>fit$sample</code> and
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># define priors</span></span></span>
 <span class="r-in"><span><span class="va">priors_list</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"normal"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="co"># start every chain with 'mu' between -1 and 1 (the prior is unchanged)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">priors_list</span><span class="op">$</span><span class="va">mu</span>, <span class="st">"init_range"</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># define likelihood for the data</span></span></span>
 <span class="r-in"><span><span class="va">model_syntax</span> <span class="op">&lt;-</span></span></span>

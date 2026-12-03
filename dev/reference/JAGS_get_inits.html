@@ -21,7 +21,7 @@ p-hacking components."><meta name="robots" content="noindex"><!-- mathjax --><sc
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9015</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9017</span>
       </span>
     </div>
 
@@ -116,7 +116,90 @@ of a fit change when it is run with more than four chains. With an empty <code>p
 only <code>.RNG.name</code> and <code>.RNG.seed</code>, so that fits of models whose
 priors are specified only in the model syntax remain reproducible.</p>
     </div>
+    <div id="details">
+    <h2>Details</h2>
+    <p>A prior can declare the region its initial values are drawn from
+with the attribute <code>init_range</code>: <code>attr(prior, "init_range") &lt;-
+c(lower, upper)</code>, two non-missing numbers with <code>lower &lt;= upper</code>, either
+of them infinite (no restriction on that side), on the scale of the
+parameter of the prior (a <code>multiply_by</code> attribute does not enter). The
+initial value of each chain is then a draw from the prior restricted to the
+range: a uniform between the prior probabilities of the two bounds, mapped
+through the prior's quantile function. The value is always inside the range
+and follows the restricted prior to the resolution of that quantile
+function; in a range narrower than this resolution (a few representable
+numbers wide, or far in a tail), chains can start at the same value. Equal
+bounds fix the start at that value. The prior, the model and its posterior
+are unchanged.</p>
+<p>The attribute applies where a continuous prior, truncated or not, is
+initialized as one scalar node: an entry of <code>prior_list</code>, a continuous
+formula coefficient (also with a fixed-scale ridge or lasso prior assigned
+to it), a random-effect SD that is one node (of an uncorrelated, correlated
+or <code>cs()</code>, <code>ar1()</code> or <code>car()</code> block, a gated SD, the SD of a
+variance allocation), and the components of a spike-and-slab prior (the slab
+and the inclusion prior) or a mixture prior. Some priors that look eligible
+are not one scalar node and refuse it: the factor-indexed SDs of
+<code>hcs()</code> and <code>har()</code> blocks, and a regularized prior that supplies
+the priors of a group of terms or of a factor term.</p>
+<p>A malformed declaration (not a numeric vector of two non-missing values
+with <code>lower &lt;= upper</code>), a range that does not meet the prior's support,
+a range whose prior probability is zero or cannot be represented in double
+precision or whose quantiles at the probabilities 0.005, 0.5 and 0.995 of
+the range are not finite values with a finite log density of the prior
+(checked before any random number is drawn, so whatever the seed; the
+location of a moment or inverse-moment prior, where its density is zero,
+passes as a point inside the range, such as the quantile at 0.5 of a
+symmetric range), and the
+attribute on any other prior (point, discrete, vector, factor, ordered,
+R-squared, regularized, publication-bias, correlation and expression priors
+and the components of a correlation mixture, allocation weights, a
+spike-and-slab or mixture prior itself, an unused default prior of a
+formula, and the random-effect specifications and known group covariances
+of a formula) stop with an error of class
+<code>BayesTools_init_range_invalid</code>, which inherits
+<code>BayesTools_prior_input</code>, with the fields <code>parameter</code>,
+<code>component</code>, <code>reason</code> (<code>"malformed"</code>, <code>"support"</code>,
+<code>"probability"</code> or <code>"scope"</code>) and <code>init_range</code>. The check
+before drawing covers the bulk of the range: a start drawn in its extreme
+tails that is not a usable value of the prior (one that rounds onto a pole
+of the density, or overflows), or exactly at the location of a moment or
+inverse-moment prior, is refused with the reason <code>"probability"</code> when
+it is drawn, and another seed or a narrower range avoids it. Without
+the attribute, the initial values and the random numbers drawn for them
+are unchanged.</p>
+    </div>
 
+    <div id="ref-examples">
+    <h2>Examples</h2>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># start the residual SD between 0.9 and 1.1 outcome SDs (here 2.1)</span></span></span>
+<span class="r-in"><span><span class="va">sigma</span> <span class="op">&lt;-</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"invgamma"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>shape <span class="op">=</span> <span class="fl">0.01</span>, scale <span class="op">=</span> <span class="fl">0.01</span> <span class="op">*</span> <span class="fl">2.1</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">sigma</span>, <span class="st">"init_range"</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.9</span>, <span class="fl">1.1</span><span class="op">)</span> <span class="op">*</span> <span class="fl">2.1</span></span></span>
+<span class="r-in"><span><span class="fu">JAGS_get_inits</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>sigma <span class="op">=</span> <span class="va">sigma</span><span class="op">)</span>, chains <span class="op">=</span> <span class="fl">2</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[1]]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[1]]$sigma</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.993431</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[1]]$.RNG.seed</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1140350788</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[1]]$.RNG.name</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "base::Super-Duper"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[2]]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[2]]$sigma</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2.036539</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[2]]$.RNG.seed</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 312928385</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [[2]]$.RNG.name</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "base::Super-Duper"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-in"><span></span></span>
+</code></pre></div>
+    </div>
   </div>
   <div class="col-md-3 hidden-xs hidden-sm" id="pkgdown-sidebar">
     <nav id="toc" data-toggle="toc" class="sticky-top"><h2 data-toc-skip>Contents</h2>
