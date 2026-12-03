@@ -28,7 +28,7 @@ methods to evaluate a point hypothesis are the density backends
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9021</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9022</span>
       </span>
     </div>
 
@@ -108,7 +108,8 @@ methods to evaluate a point hypothesis are the density backends
 <span>  include_probabilities <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  include_method <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  parameter <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  conditional_omitted <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  conditional_omitted <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  include_pairwise <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -199,6 +200,12 @@ parameter that the statements refer to.</p></dd>
 <dd><p>no longer used; accepted for callers written for
 BayesTools 0.5.0, where it requested a warning about tests on the full
 ensemble of a mixture prior.</p></dd>
+
+
+<dt id="arg-include-pairwise">include_pairwise<a class="anchor" aria-label="anchor" href="#arg-include-pairwise"></a></dt>
+<dd><p>whether to add the pairwise Bayes factors of the
+statements with more than two hypotheses as a second table (see
+<code><a href="hypothesis_BF.html">hypothesis_BF()</a></code>, More than two hypotheses).</p></dd>
 
 </dl></div>
     <div id="value">

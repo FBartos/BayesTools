@@ -36,7 +36,7 @@ marginal-posterior list is reused for matching level hypotheses."><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9021</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9022</span>
       </span>
     </div>
 
@@ -122,6 +122,7 @@ marginal-posterior list is reused for matching level hypotheses.</p>
 <span>  include_densities <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  include_probabilities <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  include_method <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  include_pairwise <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -142,6 +143,7 @@ marginal-posterior list is reused for matching level hypotheses.</p>
 <span>  include_densities <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  include_probabilities <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  include_method <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  include_pairwise <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -258,6 +260,12 @@ All three display options default to <code>FALSE</code>. The default table conta
 <code>Alternative</code>, <code>Null</code>, <code>BF</code>, and <code>BF_error</code>
 (printed as <code>error%(BF)</code>). <code>BF01</code> inverts the displayed Bayes
 factor and preserves the hypothesis labels, densities, and probabilities.</p></dd>
+
+
+<dt id="arg-include-pairwise">include_pairwise<a class="anchor" aria-label="anchor" href="#arg-include-pairwise"></a></dt>
+<dd><p>whether to add the pairwise Bayes factors of the
+statements with more than two hypotheses (see More than two hypotheses), as
+a second table. It has no effect on a request without such a statement.</p></dd>
 
 
 <dt id="arg-namespace-component-transform-scaled-conditional-density-control-n-samples">namespace, component, transform_scaled, conditional, density_control, n_samples<a class="anchor" aria-label="anchor" href="#arg-namespace-component-transform-scaled-conditional-density-control-n-samples"></a></dt>
@@ -467,6 +475,37 @@ existing percent relative-error units. Declared nonmissing bounds are in
 <code>"hypothesis/warnings"</code>. Compact printing retains its existing layout.
 <code><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind()</a></code> binds the displayed columns of hypothesis tables (with their
 row names, at full precision) into a plain data frame.</p>
+    </div>
+    <div id="more-than-two-hypotheses">
+    <h2>More than two hypotheses</h2>
+
+
+<p>A statement with several <code>vs</code>, such as
+<code>"mu &lt; 0 vs mu = 0 vs mu &gt; 0"</code> or
+<code>"mu &lt; -0.1 vs -0.1 &lt;= mu &lt;= 0.1 vs mu &gt; 0.1"</code>, compares three or more
+hypotheses. Each is a point (<code>=</code>) or a region of the same quantity,
+written in the same way and built from comparisons with numbers, and the
+hypotheses must exclude each other: regions that share an interval stop with
+an error of class <code>BayesTools_hypothesis_statement</code>, as do
+<code>unconstrained</code> and <code>!=</code> hypotheses, which contain the others. The
+table has one row per hypothesis. Its Bayes factor compares the hypothesis
+with the others (<code>Null</code> is <code>"others"</code>) under equal weights: every
+hypothesis has the Bayes factor against the unconstrained distribution that
+<code>"mu &lt; 0 vs unconstrained"</code> reports, and the row divides it by the mean
+of those of the other hypotheses. With two hypotheses this is their ordinary
+Bayes factor. The value changes with the way the other hypotheses divide the
+rest of the parameter space. <code>include_densities</code> and
+<code>include_probabilities</code> add the prior and posterior density or
+probability of the hypothesis of the row; a row has no null side to
+describe. <code>include_pairwise = TRUE</code> adds a second table (attribute
+<code>"pairwise"</code>, printed below the first) with one row per pair of
+hypotheses, in the order written, and the columns of the two-sided
+statement of the pair. <code><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame()</a></code> returns both tables in one
+frame, the pairs with the component <code>"hypothesis/pairwise"</code>. Rows of a
+statement with more than two hypotheses are named by the statement and the
+hypothesis or pair, for example <code>"mu (2.1)"</code> and <code>"mu (2.1-3)"</code>.
+The statements are character strings; <code><a href="hypothesis_ast.html">hypothesis_parse()</a></code> parses
+statements of one or two hypotheses.</p>
     </div>
     <div id="fitted-models">
     <h2>Fitted models</h2>
