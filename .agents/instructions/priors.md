@@ -83,6 +83,57 @@ rows carry log probabilities: a row has mass when its log probability is
 finite, and conditionals over joint rows are normalized in log space.
 Structural gates are those whose positive-mass rows never vary.
 
+An R² budget with `random = R2_random()` (`R/priors-R2-random.R`, stage 1:
+single models) owns the random-effect SDs of its formula. Before
+`.bt_R2_bind_formula()` freezes the units, `.bt_R2_random_tree()` resolves
+from the parsed blocks the units (budget terms, then `random_intercept`, then
+slopes without a fixed part) and each unit's children, (block, term) pairs;
+the random-intercept unit is keyed `(random intercept)`, which no term key
+can be, and keeps the public label `random_intercept`;
+the block's SD-spec step computes each child's second moment `m` (the sum
+over its columns of `mean(z^2)` on the fitted rows of the block's
+`model_matrix`) and asserts that the block's terms match the tree. A term
+with children reads its fixed share (a Beta or a point, its own prior-list
+entry `<budget>_fixed_share_<term>`) in its coefficient node; a unit with
+two or more children has a Dirichlet `<budget>_children_<unit>`. Every
+budget-owned SD is an `R2_random_sd` node,
+`sqrt(W phi_t (1 - lambda_t) omega_tc / m)`, which reads gamma coordinates
+(never stored normalized weights), and the block multiplies it by the
+budget's `sigma` through `sd_multiply_by`. `W` is read through one
+variance-source record (`.bt_R2_variance_source()`, its JAGS expression and
+evaluator), which the coefficient node shares, so another source can replace
+it. Prior laws of owned SDs, of the coefficients of a term with children, and
+of the marginal R² (other than its structural zero, a point law) are
+unavailable (`BayesTools_R2_density_unavailable`);
+`rng()` draws the fixed share with the budget. The split refuses gates,
+dilution, kernel laws, the linked and conditioning conventions and
+`fixed_total` at construction, and structured blocks, known group
+covariances, a homogeneous SD over several units, SD priors, sources or
+allocations of owned blocks, a slope of a term outside the budget, the
+centered parameterization, and the mean-centered parameterization of a block
+with a fixed share fixed at one (an SD of exactly zero, which its conditional
+syntax divides by) at binding (`BayesTools_R2_random_unavailable`). Before
+anything is emitted, and before the formula's generic checks of its term
+labels, it refuses with `BayesTools_R2_invalid` a fixed term or random slope
+labelled `random_intercept` or `<budget>_marginal` (the unit label and the
+marginal R² quantity), a random slope labelled `intercept`, a fixed term
+named like a fixed-share or children-weight node of the split, named
+allocation concentrations other than the budget's declared terms (the full
+candidate model: a term that the formula lacks or excludes is a valid,
+unused name, as without a split) and its resolved random units, each once
+(checked for every budget with a split, also without any unit or random
+effects), a child without second moment, and a constant predictor of an
+owned block that `formula_scale` cannot standardize (with the
+standardization's message). `JAGS_fit()` registers the names that the split
+adds (`.bt_R2_random_generated_names()`: fixed shares, children weights and
+their gamma roots, owned SD leaves, and the marginal R², a fit parameter but
+no JAGS node) with the model-wide `.bt_check_formula_node_clashes()`, which
+refuses their clashes with `prior_list` entries (also the root of an indexed
+entry), other formulas, and (the marginal) `add_parameters` with
+`BayesTools_R2_invalid` before JAGS runs. The structural-zero marginal R² is
+a hypothesis-index row, so hypotheses on it stop with
+`BayesTools_hypothesis_fixed`.
+
 `prior()` creates the core `prior` S3 family. Distribution aliases and routing
 live in `R/priors.R`; constructors and parameter normalization live in
 `R/priors-constructors.R`; joint and marginal methods live in

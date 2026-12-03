@@ -35,6 +35,13 @@
 #'   variance) or \code{sqrt(K * w[i])} (mean variance) of the Dirichlet
 #'   weights and the inclusion gates. The family also contains the parent
 #'   allocation components that a child allocation splits further.}
+#'   \item{\code{"R2_random_sd"}}{random-effect SDs that an R-squared budget
+#'   with a random-effect split owns ([R2_random()]):
+#'   \code{sqrt(W * phi[t] * (1 - lambda[t]) * omega[t, c] / m)} in residual-SD
+#'   units, from the budget total (\code{W = r / (1 - r)}), the gamma
+#'   coordinates of the allocation and of the children weights, and the fixed
+#'   share of the term, with \code{m} the second moment of the child's design
+#'   columns.}
 #'   \item{\code{"random_rho"}}{scalar correlations of structured random-effect
 #'   blocks sampled on the Fisher-z (\code{rho = tanh(z)}) or logit scale
 #'   (\code{rho = lower + (upper - lower) * plogis(z)}).}
@@ -273,6 +280,7 @@ JAGS_deterministic_evaluator <- function(fit, nodes = NULL){
   "ordered_allocation",
   "ordered_coefficient",
   "R2_coefficient",
+  "R2_random_sd",
   "linear_predictor",
   "point_expression"
 )
@@ -323,6 +331,7 @@ JAGS_deterministic_evaluator <- function(fit, nodes = NULL){
     ordered_allocation = .bt_dnode_ordered_allocation_emit(node),
     ordered_coefficient = .bt_dnode_ordered_coefficient_emit(node),
     R2_coefficient = .bt_dnode_R2_coefficient_emit(node),
+    R2_random_sd = .bt_dnode_R2_random_sd_emit(node),
     linear_predictor = .bt_dnode_linear_predictor_emit(node),
     point_expression = node$spec$syntax,
     stop("Unsupported deterministic node family '", node$family, "'.", call. = FALSE)
@@ -346,6 +355,7 @@ JAGS_deterministic_evaluator <- function(fit, nodes = NULL){
     ordered_allocation = .bt_dnode_ordered_allocation_evaluate(node, lookup),
     ordered_coefficient = .bt_dnode_ordered_coefficient_evaluate(node, lookup),
     R2_coefficient = .bt_dnode_R2_coefficient_evaluate(node, lookup),
+    R2_random_sd = .bt_dnode_R2_random_sd_evaluate(node, lookup),
     linear_predictor = .bt_dnode_linear_predictor_evaluate(node, lookup),
     point_expression = .bt_dnode_point_expression_evaluate(node, lookup),
     stop("Unsupported deterministic node family '", node$family, "'.", call. = FALSE)
@@ -501,7 +511,10 @@ JAGS_deterministic_evaluator <- function(fit, nodes = NULL){
 .bt_deterministic_nodes_random_term <- function(random_term,
                                                 parameter = NA_character_){
 
-  nodes <- .bt_dnode_random_sd_from_random_term(random_term, parameter = parameter)
+  nodes <- c(
+    .bt_dnode_random_sd_from_random_term(random_term, parameter = parameter),
+    .bt_dnode_R2_random_sd_from_random_term(random_term, parameter = parameter)
+  )
   for(node in list(
     .bt_dnode_rho_from_random_term(random_term, parameter = parameter),
     .bt_dnode_lkj_from_random_term(random_term, parameter = parameter)

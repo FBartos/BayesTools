@@ -64,6 +64,11 @@
 #' residual scale \code{sigma} and the factor contrast (defaults: exact law,
 #' common convention, inherited concentrations, \code{"sigma"}, orthonormal
 #' contrasts).
+#' @param random \code{NULL} (default) or a random-effect split from
+#' [R2_random()], with which the budget also allocates the variance of the
+#' random effects of its formula and owns their standard deviations; see the
+#' section on random effects. A budget without one is unavailable in a formula
+#' with random effects.
 #'
 #' @details
 #' R-squared budgets are a beta feature for BayesTools formulas. The
@@ -149,7 +154,8 @@
 #' under the \code{"linked"} or \code{"conditioning"} convention or with
 #' \code{concentration = "fixed_total"} need explicit \code{terms} naming
 #' the full model, because without them each fit is its own full model.
-#' Random-effect terms are never part of a budget without \code{terms}.
+#' Random-effect terms are never terms of a budget; a budget with
+#' \code{random} allocates them as described below.
 #'
 #' The R2 term priors that \code{JAGS_formula()} binds support the prior
 #' methods (\code{rng()}, \code{mpdf()}, \code{mcdf()}, \code{mquant()},
@@ -289,6 +295,100 @@
 #' the ordinary rounding of the normalization (about \eqn{10^{-15}}) is not
 #' part of it.
 #'
+#' @section Random effects:
+#' A budget with \code{random = R2_random()} owns the random effects of its
+#' formula (at most one budget of a formula; formulas with random effects need
+#' one). Its total is the conditional R-squared: the variance
+#' \eqn{B = \sigma^2 W} is the explained variance of the fixed and random
+#' terms together. The allocation \eqn{\phi} is over the terms of the budget,
+#' one random-intercept unit (named \code{random_intercept} in
+#' [R2_dirichlet()]) when the formula has random intercepts, and one unit for
+#' each random slope whose term has no fixed part (a slope without a
+#' fixed-effect term, or a budget term excluded by a point prior at zero). A
+#' random child of a unit is its random slope (or intercept) in one block. A
+#' fixed-effect term with random children splits its share by its fixed share
+#' \eqn{\lambda_t} (Beta(1, 1) by default), and the random part of a unit is
+#' divided among its children by Dirichlet weights \eqn{\omega_t}:
+#' \deqn{\textrm{fixed part of } t: B \phi_t \lambda_t, \quad
+#' \textrm{child } c \textrm{ of } t: B \phi_t (1 - \lambda_t) \omega_{tc},}
+#' with \eqn{\lambda_t = 0} for a unit without a fixed part. The coefficients
+#' of the fixed part follow the exact law with \eqn{W \phi_t \lambda_t} in
+#' place of \eqn{W \phi_t}. A child with variance \eqn{v} gets the SD
+#' \eqn{\tau = \sqrt{v / m}}, where \eqn{m} is the sum over the child's
+#' design columns of their second moments (mean squares over the fitted rows):
+#' \eqn{m = 1} for a random intercept and \eqn{(n - 1) / n} for a standardized
+#' slope. A factor with \eqn{K} levels has, in the coding of its block,
+#' \eqn{m = (K - 1) / K} with orthonormal and \eqn{m = 1} with mean-difference
+#' contrasts, for any design; with treatment contrasts \eqn{m} is the
+#' proportion of rows away from the reference level; with independent
+#' contrasts in a block without an intercept, whose columns are the \eqn{K}
+#' level cells, \eqn{m = 1}. The columns of a factor term whose coding gives
+#' them separate SDs (treatment or independent contrasts) all get the same SD,
+#' \eqn{\tau^2 \sum_j m_j = v}, so that with treatment contrasts the random
+#' intercept is the variation between groups at the reference level. A
+#' factor without a fixed-effect term is treatment coded in its block, also
+#' in the literal \code{(0 + f | g)}; its level cells need
+#' \code{prior_random(g = random_block(contrasts = c(f = "independent")))},
+#' and the child of \code{f} then holds the variation between groups that a
+#' random intercept would hold (see the examples).
+#' The SD nodes are in residual-SD units, \eqn{\sqrt{W \phi_t (1 - \lambda_t)
+#' \omega_{tc} / m}}, and the block multiplies them by \code{sigma}. The columns
+#' are those the model fits: with unstandardized predictors \eqn{m} contains
+#' their squared means, and the allocation no longer describes the centred
+#' variation of the slope. The blocks keep the correlation prior of their
+#' covariance structure; design correlations and the correlations of the
+#' random coefficients are not allocated, so the realized R-squared equals
+#' the total for orthogonal, centred designs and on average otherwise. The
+#' marginal R-squared \eqn{r \sum_t \phi_t \lambda_t} is the catalog quantity
+#' \code{<name>\{marginal\}} (a structural zero when the budget has no
+#' fixed-effect term, which hypothesis tests refuse as a fixed quantity with
+#' \code{BayesTools_hypothesis_fixed}); the fixed shares and the weights are
+#' \code{<name>[fixed share: <term>]} and
+#' \code{<name>[weight: <unit>, <block>]}, and the random units have shares
+#' like the terms. Named concentrations of the allocation describe the full
+#' candidate model, as without a split: they name every term of the budget
+#' once (a term that the formula lacks, or excludes by a point prior at zero,
+#' is a valid name whose concentration is unused) and every random unit of the
+#' formula once (\code{random_intercept}, and each random slope without a fixed
+#' part by its label). A name that is neither is refused in every formula,
+#' also one without random units or with every term excluded.
+#'
+#' In a formula with random effects, a split reserves these labels: no
+#' fixed-effect term or random slope can be labelled \code{random_intercept}
+#' or \code{<name>_marginal}, no random slope \code{intercept}, and no
+#' fixed-effect term like a node that the split generates,
+#' \code{<name>_fixed_share_<term>} or \code{<name>_children_<unit>} (as
+#' \code{<name>} and \code{<name>_allocation} for every budget). In
+#' \code{JAGS_fit()}, the names that the split adds to the model (the fixed
+#' shares and children weights, the Gamma coordinates
+#' \code{prior_par_eta_<parameter>_<name>_children_<unit>}, the SDs of the owned
+#' blocks, and the marginal R-squared \code{<parameter>_<name>_marginal}, a
+#' parameter of the fit) cannot be the name, or the root of an indexed name,
+#' of an entry of the model's \code{prior_list}, a coefficient or node of
+#' another formula, or (the marginal R-squared) an \code{add_parameters}
+#' entry.
+#'
+#' The prior distributions of the budget-owned SDs, of the coefficients of a
+#' term with random children, and of the marginal R-squared (other than its
+#' structural zero) are unavailable
+#' (\code{BayesTools_R2_density_unavailable}); their draws, summaries and
+#' bridge sampling (also with \code{bridge_context = "marginal"}) are
+#' available. A split is available only with the exact law, the common
+#' convention, inherited concentrations and without gates, a spike-and-slab
+#' total or dilution; structured covariance blocks (\code{cs()},
+#' \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}), a known
+#' between-group covariance, a homogeneous-SD block whose SD spans several
+#' units, a random slope of a term with its own prior, SD priors, SD sources
+#' and variance allocations of owned blocks, the \code{"centered"}
+#' parameterization, and the \code{"mean_centered"} parameterization of a
+#' block with a fixed share fixed at one (whose SD is exactly zero; use the
+#' noncentered parameterization) are refused with
+#' \code{BayesTools_R2_random_unavailable}; a child whose columns have no
+#' second moment (also a constant predictor that \code{formula_scale} cannot
+#' standardize), a reserved label, a name of the split that another name of
+#' the model uses, and a named concentration that is neither a term nor a unit
+#' with \code{BayesTools_R2_invalid}.
+#'
 #' @section Conditions:
 #' Invalid budgets and bindings stop with \code{BayesTools_R2_invalid};
 #' unavailable results with \code{BayesTools_R2_unavailable} (with
@@ -316,7 +416,10 @@
 #' undetermined (an alias at a small exponent, an unresolved direction, a
 #' loading on nearly collinear terms present in every model, or an exponent
 #' that amplifies working-precision error) with
-#' \code{BayesTools_R2_dilution_ambiguous_rank}. All inherit
+#' \code{BayesTools_R2_dilution_ambiguous_rank}; the refusals of a
+#' random-effect split (see the section on random effects) with
+#' \code{BayesTools_R2_random_unavailable}, which also inherits
+#' \code{BayesTools_R2_unavailable}. All inherit
 #' \code{BayesTools_R2_condition}. A constant name that a coefficient of
 #' another formula or the model's \code{prior_list} uses stops
 #' \code{JAGS_fit()} with its error for clashing node names. Linear
@@ -400,12 +503,43 @@
 #' )
 #' runjags_inference_table(fit)   # inclusion of the budget and of each term
 #' runjags_estimates_table(fit, conditional = TRUE)
+#'
+#' # a budget that also owns the random effects: the fixed and random parts of
+#' # x share its allocation, and the random intercept is a unit of its own
+#' data$g <- factor(rep(1:6, 10))
+#' fit <- JAGS_fit(
+#'   model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+#'   data = list(y = data$y, N = nrow(data)),
+#'   prior_list = list(sigma = prior("invgamma", list(1, 1))),
+#'   formula_list = list(mu = ~ x + f + (1 + x | g)), formula_data_list = list(mu = data),
+#'   formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 10)),
+#'                                       R2 = prior_R2(random = R2_random()))),
+#'   formula_random_prior_list = list(mu = prior_random()),
+#'   formula_scale_list = list(mu = list(x = TRUE))
+#' )
+#' runjags_estimates_table(fit)   # R2{marginal}, R2[fixed share: x], sd(x), ...
+#'
+#' # the level cells of f in each group, without a random intercept: the
+#' # literal (0 + f | g) is treatment coded (m is the proportion of rows away
+#' # from the reference level), so the block declares independent contrasts,
+#' # which code the three cells (m = 1)
+#' fit <- JAGS_fit(
+#'   model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+#'   data = list(y = data$y, N = nrow(data)),
+#'   prior_list = list(sigma = prior("invgamma", list(1, 1))),
+#'   formula_list = list(mu = ~ x + (0 + f | g)), formula_data_list = list(mu = data),
+#'   formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 10)),
+#'                                       R2 = prior_R2(random = R2_random()))),
+#'   formula_random_prior_list = list(mu = prior_random(
+#'     g = random_block(contrasts = c(f = "independent"))))
+#' )
+#' runjags_estimates_table(fit)   # R2[share: f], sd(f[a]), ...
 #' }
 #'
-#' @seealso [R2_model()], [R2_dirichlet()], [JAGS_formula()], [prior_factor()]
+#' @seealso [R2_model()], [R2_dirichlet()], [R2_random()], [JAGS_formula()], [prior_factor()]
 #' @export
 prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation = R2_dirichlet(),
-                     inclusion = NULL, dilution = 0, model = R2_model()){
+                     inclusion = NULL, dilution = 0, model = R2_model(), random = NULL){
 
   dilution_supplied <- !missing(dilution)
   # the total becomes the Beta shapes of the budget: its initial values cannot
@@ -423,6 +557,8 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
     }
     .bt_R2_check_total(total)
   })
+  .bt_R2_check_random_budget(random, model, inclusion, if(dilution_supplied) dilution else 0,
+                             shapes[["inclusion"]])
 
   output <- list(
     terms         = terms,
@@ -447,6 +583,11 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
   if(dilution_supplied){
     output$dilution <- dilution
   }
+  # a random-effect split (R/priors-R2-random.R) is recorded only when given,
+  # so that a budget without one is the same object as before
+  if(!is.null(random)){
+    output$random <- random
+  }
   class(output) <- c("BayesTools_R2_budget", "list")
   if(is.null(terms)){
     return(output)
@@ -463,7 +604,8 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
 
   budget$terms <- terms
   .bt_R2_validated({
-    budget$alpha <- stats::setNames(.bt_R2_allocation_alpha(budget$allocation, terms, positional = !budget$implicit), terms)
+    budget$alpha <- stats::setNames(.bt_R2_allocation_alpha(budget$allocation, terms, positional = !budget$implicit,
+                                                            extra_names = !is.null(budget$random)), terms)
     budget$inclusion <- .bt_R2_check_inclusion(budget$inclusion_spec, terms)
   })
 
@@ -802,7 +944,7 @@ print.R2_dirichlet <- function(x, ...){
 # NULL, a single value for every term, per-term values matched by name (they
 # must cover the terms exactly), or values in the order of explicit terms
 # ('positional').
-.bt_R2_allocation_alpha <- function(allocation, terms, positional = TRUE){
+.bt_R2_allocation_alpha <- function(allocation, terms, positional = TRUE, extra_names = FALSE){
 
   alpha <- allocation$alpha
   if(is.null(alpha)){
@@ -815,7 +957,9 @@ print.R2_dirichlet <- function(x, ...){
   if(!is.null(labels)){
     keys <- .bt_R2_term_key(trimws(labels))
     position <- match(.bt_R2_term_key(terms), keys)
-    if(length(keys) != length(terms) || anyNA(position)){
+    # a budget with a random-effect split also names its random units, which
+    # are checked when the budget binds a formula (.bt_R2_random_unit_alpha())
+    if((!extra_names && length(keys) != length(terms)) || anyNA(position)){
       .bt_R2_stop(paste0("The concentrations of 'allocation' must be named by the terms of the budget, each once; ",
         "terms: ", paste0("'", terms, "'", collapse = ", "), "; names: ",
         paste0("'", labels, "'", collapse = ", "), "."))
@@ -885,10 +1029,11 @@ print.BayesTools_R2_budget <- function(x, ...){
   if(!identical(x$law, "exact")){
     allocation_rule <- paste0(allocation_rule, "; each coded coefficient has its term's concentration")
   }
+  scaled <- if(is.null(x$random)) "coefficients" else "coefficients and random-effect SDs"
   scale <- if(is.character(x$sigma)){
-    paste0("coefficients in units of '", x$sigma, "'")
+    paste0(scaled, " in units of '", x$sigma, "'")
   }else{
-    paste0("coefficients in units of a fixed residual SD of ", format(x$sigma))
+    paste0(scaled, " in units of a fixed residual SD of ", format(x$sigma))
   }
 
   cat("R-squared budget prior", if(!is.null(x$name)) paste0(" '", x$name, "'"), " (", law_label, ")\n", sep = "")
@@ -943,6 +1088,11 @@ print.BayesTools_R2_budget <- function(x, ...){
           if(identical(x$concentration, "fixed_total")) " (shared by its coded coefficients under the kernel laws)" else
             " (of each coded coefficient under the kernel laws)"
         }, "\n", sep = "")
+  }
+  if(!is.null(x$random)){
+    cat("  random:     the random intercept and random slopes are units of the allocation\n", sep = "")
+    cat("  fixed share: ", .bt_R2_fixed_share_text(x$random$fixed_share), "\n", sep = "")
+    cat("  weights:    ", .bt_R2_random_weights_text(x$random$weights), "\n", sep = "")
   }
   cat("  scale:      ", scale, "\n", sep = "")
   cat("  contrast:   ", x$contrast, " (factor terms only)\n", sep = "")
@@ -1036,7 +1186,7 @@ is.R2_budget <- function(x){
 # takes every fixed-effect term of the formula that has no prior of its own in
 # 'prior_list' (a point prior at zero keeps the term in the budget, excluded
 # from the model) and that no other budget names.
-.bt_R2_formula_budgets <- function(entries, model_terms, prior_list = list()){
+.bt_R2_formula_budgets <- function(entries, model_terms, prior_list = list(), random_effects = FALSE){
 
   if(length(entries) == 0L){
     return(NULL)
@@ -1061,7 +1211,9 @@ is.R2_budget <- function(x){
       term %in% names(prior_list) && !.bt_R2_is_exclusion_prior(prior_list[[term]])
     }, logical(1))
     terms <- candidates[!own & !.bt_R2_term_key(candidates) %in% claimed]
-    if(length(terms) == 0L){
+    # a budget that owns the random effects of the formula keeps its random
+    # units without fixed-effect terms
+    if(length(terms) == 0L && !(isTRUE(random_effects) && !is.null(entries[[implicit]]$random))){
       .bt_R2_stop(paste0("The R-squared budget '", implicit, "' has no terms: every term of the formula has its own ",
         "prior or belongs to another budget."))
     }
@@ -1292,10 +1444,17 @@ is.R2_budget <- function(x){
                                 coding = "R", factor_codes = NULL){
 
   r2_terms <- names(prior_list)[vapply(prior_list, is.prior.R2, logical(1))]
+  # the split of the budget that owns the random effects (R/priors-R2-random.R)
+  random_split <- NULL
   for(budget in budgets){
 
     budget_terms <- r2_terms[vapply(prior_list[r2_terms], function(prior) identical(prior$budget$name, budget$name), logical(1))]
-    if(length(budget_terms) == 0L){
+    random_labels <- .bt_R2_random_unit_labels(budget$random_tree)
+    if(length(budget_terms) == 0L && length(random_labels) == 0L){
+      # the named concentrations of a split are checked also without units
+      if(!is.null(budget$random)){
+        .bt_R2_random_unit_alpha(budget, random_labels)
+      }
       if(.bt_R2_budget_dilution(budget) > 0){
         .bt_R2_dilution_bind(budget, NULL)
       }
@@ -1351,6 +1510,14 @@ is.R2_budget <- function(x){
       unit_alpha <- c(unit_alpha, rep(prior_list[[term]]$alpha, units))
       unit_term <- c(unit_term, rep(term, units))
     }
+    # the random intercept and the random slopes without a fixed part follow
+    # the fixed-effect terms; the named concentrations of a budget with a
+    # split are checked against all its units here, also when it has no
+    # random units in this formula
+    if(!is.null(budget$random)){
+      unit_alpha <- c(unit_alpha, .bt_R2_random_unit_alpha(budget, random_labels))
+      unit_term <- c(unit_term, random_labels)
+    }
 
     shapes <- .bt_R2_model_shapes(budget, unit_alpha, unit_reference)
     n_units <- length(unit_alpha)
@@ -1391,6 +1558,26 @@ is.R2_budget <- function(x){
       )
     }
 
+    unit_records <- NULL
+    if(!is.null(budget$random_tree)){
+      # the fixed shares and children weights, and the split record that the
+      # blocks owned by the budget read
+      bound <- .bt_R2_random_bind_units(prior_list, budget, parameter, unit_term)
+      prior_list <- bound$prior_list
+      unit_records <- bound$records
+      random_split <- .bt_R2_random_split_record(budget, parameter, unit_records, n_units, total_name, allocation_name)
+      budget_attribute <- attr(prior_list[[budget$name]], "R2_budget", exact = TRUE)
+      budget_attribute$random <- list(
+        units     = .bt_R2_unit_labels(unit_term, maps),
+        n_fixed   = length(unit_term) - length(random_labels),
+        records   = unit_records,
+        n_units   = n_units,
+        allocation_name = allocation_name,
+        sigma     = budget$sigma
+      )
+      attr(prior_list[[budget$name]], "R2_budget") <- budget_attribute
+    }
+
     for(term in budget_terms){
       this_prior <- prior_list[[term]]
       this_prior$bound <- TRUE
@@ -1414,9 +1601,17 @@ is.R2_budget <- function(x){
       this_prior$gating <- gating
       # the core of a gated budget, for the marginal methods of the term
       this_prior$core <- if(!is.null(gating)) prior_list[[budget$name]]
+      # the fixed share of a term with random children (absent otherwise, so
+      # that a term without one is the same object as before)
+      record <- unit_records[[.bt_R2_term_key(gsub("__xXx__", ":", term, fixed = TRUE))]]
+      if(!is.null(record$fixed_share_name)){
+        this_prior$fixed_share_name <- record$fixed_share_name
+        this_prior$fixed_share_prior <- record$fixed_share_prior
+      }
       prior_list[[term]] <- this_prior
     }
   }
+  attr(prior_list, "R2_random_split") <- random_split
   prior_list
 }
 
@@ -1428,6 +1623,9 @@ is.R2_budget <- function(x){
   out[[prior$total_name]] <- prior("beta", list(alpha = prior$shapes$a, beta = prior$shapes$b))
   if(prior$n_units > 1L){
     out[[prior$allocation_name]] <- .bt_R2_dirichlet_prior(prior$shapes$alpha)
+  }
+  if(!is.null(prior$fixed_share_name)){
+    out[[prior$fixed_share_name]] <- prior$fixed_share_prior
   }
   out
 }
@@ -1447,7 +1645,8 @@ is.R2_budget <- function(x){
 
   labels <- gsub("__xXx__", ":", unit_term, fixed = TRUE)
   for(term in unique(unit_term)){
-    if(maps[[term]]$units > 1L){
+    # a random unit of a split has no map and is one unit
+    if(!is.null(maps[[term]]) && maps[[term]]$units > 1L){
       labels[unit_term == term] <- paste0(labels[unit_term == term], "[", seq_len(maps[[term]]$units), "]")
     }
   }
@@ -1501,7 +1700,7 @@ is.R2_budget <- function(x){
 .bt_dnode_R2_coefficient <- function(parameter_name, prior){
 
   .bt_R2_require_bound(prior, parameter_name)
-  .bt_deterministic_node(
+  node <- .bt_deterministic_node(
     "R2_coefficient",
     parameter_name,
     .bt_R2_coefficient_names(prior, parameter_name),
@@ -1509,6 +1708,7 @@ is.R2_budget <- function(x){
       prior$total_name,
       if(prior$n_units > 1L) .bt_R2_allocation_eta_coordinates(prior),
       if(prior$n_units > 1L) c(prior$gating$gate_names, prior$gating$indicator),
+      prior$fixed_share_name,
       .bt_R2_direction_coordinates(prior, parameter_name)
     ),
     parameter = parameter_name,
@@ -1526,17 +1726,26 @@ is.R2_budget <- function(x){
       coefficients    = .bt_R2_coefficient_names(prior, parameter_name)
     )
   )
+  # the fixed share of a term with random children (R/priors-R2-random.R)
+  if(!is.null(prior$fixed_share_name)){
+    node$spec$fixed_share <- prior$fixed_share_name
+  }
+  node
 }
 
 .bt_dnode_R2_coefficient_emit <- function(node){
 
   spec <- node$spec
+  # the variance of the budget (R/priors-R2-random.R), its unit's share, and
+  # the fixed share of a term with random children
+  variance <- .bt_R2_variance_source_emit(.bt_R2_variance_source(spec$total_name))
   share <- function(unit){
-    if(spec$n_units > 1L){
-      paste0(spec$total_name, " / (1 - ", spec$total_name, ") * ", spec$allocation_name, "[", unit, "]")
+    out <- if(spec$n_units > 1L){
+      paste0(variance, " * ", spec$allocation_name, "[", unit, "]")
     }else{
-      paste0(spec$total_name, " / (1 - ", spec$total_name, ")")
+      variance
     }
+    if(!is.null(spec$fixed_share)) paste0(out, " * ", spec$fixed_share) else out
   }
   z <- spec$directions
   if(identical(spec$law, "exact")){
@@ -1568,6 +1777,16 @@ is.R2_budget <- function(x){
   if(is.null(total)){
     return(NULL)
   }
+  fixed_share <- 1
+  if(!is.null(spec$fixed_share)){
+    fixed_share <- .bt_deterministic_lookup_value(lookup, spec$fixed_share)
+    if(is.null(fixed_share)){
+      return(NULL)
+    }
+    if(any(!is.finite(fixed_share)) || any(fixed_share < 0 | fixed_share > 1)){
+      .bt_R2_stop_state("R-squared budget fixed shares must lie in [0, 1].")
+    }
+  }
   if(spec$n_units > 1L){
     # the allocation is normalized from its gamma coordinates (the declared
     # dependencies), so that a replay with changed coordinates never reads
@@ -1595,10 +1814,10 @@ is.R2_budget <- function(x){
     return(NULL)
   }
   z <- lookup$draws[, spec$directions, drop = FALSE]
-  if(any(!is.finite(total)) || any(total < 0 | total >= 1)){
-    .bt_R2_stop_state("R-squared budget totals must lie in [0, 1).")
+  W <- .bt_R2_variance_source_values(.bt_R2_variance_source(spec$total_name), lookup)
+  if(!is.null(spec$fixed_share)){
+    allocation <- allocation * fixed_share
   }
-  W <- total / (1 - total)
   if(identical(spec$law, "exact")){
     norm <- sqrt(rowSums(z^2))
     direction <- z / norm

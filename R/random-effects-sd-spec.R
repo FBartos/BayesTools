@@ -22,6 +22,23 @@
                                       factor_term_design = NULL,
                                       apply_multipliers = TRUE){
 
+  # a block whose SDs an R-squared budget owns (R/priors-R2-random.R)
+  if(!is.null(sd_binding) && !is.null(sd_binding$R2)){
+    return(.bt_R2_random_sd_spec(
+      parameter = parameter,
+      parameter_suffix = parameter_suffix,
+      sd_binding = sd_binding,
+      model_matrix = model_matrix,
+      model_terms = model_terms,
+      model_terms_type = model_terms_type,
+      predictors_type = predictors_type,
+      data = data,
+      random_structure = random_structure,
+      has_intercept = has_intercept,
+      homogeneous_sd = homogeneous_sd,
+      factor_term_design = factor_term_design
+    ))
+  }
   if(!is.null(sd_binding) && isTRUE(sd_binding$true_allocation)){
     return(.bt_random_effect_allocated_sd_spec(
       parameter = parameter,

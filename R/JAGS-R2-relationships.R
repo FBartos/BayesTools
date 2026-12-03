@@ -6,16 +6,15 @@
     owned <- quantities[quantities$provider == "BayesTools" & quantities$owner_type == "r2_budget" &
                         quantities$formula_parameter == record$parameter & quantities$owner_name == record$name, , drop = FALSE]
     allocation <- .bt_relationship_vertex("r2_budget", record$parameter, record$name)
-    budget <- prior_list[[record$terms[[1L]]$parameter]]$budget
     edge <- function(source_type, source, consumer_type, consumer, relation, term = ""){
       add(source_type, source, consumer_type, consumer, relation,
           formula_parameter = record$parameter, allocation = record$name,
-          component = term, normalization = budget$law)
+          component = term, normalization = record$law)
     }
     id <- function(kind) owned$quantity_id[owned$quantity == kind]
     total <- id("total")
     edge("quantity", total, "allocation", allocation, "budget_total")
-    scale <- budget$sigma
+    scale <- record$sigma
     if(is.numeric(scale)){
       edge("constant", sprintf("%.17g", scale), "allocation", allocation, "residual_sd")
     }else{

@@ -72,7 +72,14 @@
     allow_zero_columns = TRUE
   )
   out <- NULL
-  if(!is.null(random_term$sd_binding) &&
+  if(.bt_random_effect_is_R2_owned(random_term)){
+    # SDs that an R-squared budget owns, from the budget coordinates of the
+    # draws (the monitored SD columns only when those are absent)
+    out <- .bt_R2_random_sd_draws(random_term, posterior, prior_list)
+    if(!is.null(out)){
+      out <- out[, seq_len(n_columns), drop = FALSE]
+    }
+  }else if(!is.null(random_term$sd_binding) &&
      isTRUE(random_term$sd_binding$true_allocation)){
     .bt_check_random_sd_binding(random_term$sd_binding)
     allocation <- random_term$sd_binding$allocations[[1L]]

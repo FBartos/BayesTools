@@ -884,7 +884,7 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }else if(is.null(model_samples)){
     .bt_parameter_draw_dependencies(object, key$dependencies)
   }else{
-    if(key$type %in% c("R2_share", "R2_open") && is.matrix(model_samples) && is.numeric(model_samples)){
+    if(key$type %in% c("R2_share", "R2_open", "R2_marginal") && is.matrix(model_samples) && is.numeric(model_samples)){
       .bt_R2_require_columns(model_samples, key$dependencies)
     }
     .bt_parameter_draw_supplied_dependencies(
@@ -912,6 +912,8 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       .bt_parameter_draw_ordered_allocation(object, key, model_samples)
     }else if(identical(key$type, "R2_share")){
       .bt_parameter_draw_R2_share(object, key, model_samples)
+    }else if(identical(key$type, "R2_marginal")){
+      .bt_parameter_draw_R2_marginal(object, key, model_samples)
     }else if(identical(key$type, "R2_open")){
       .bt_parameter_draw_R2_open(object, key, model_samples)
     }else{
@@ -1009,6 +1011,14 @@ parameter_prior_density.BayesTools_fit <- function(
   if(identical(key$type, "R2_share")){
     return(.bt_parameter_prior_density_R2_share(object, quantity, key, n_grid, tail_prob))
   }
+  if(identical(key$type, "R2_marginal")){
+    # a structural zero (a split without fixed-effect terms) is a point at zero
+    if(identical(quantity$status, "structural")){
+      return(.bt_parameter_prior_density_scalar(prior("point", list(location = quantity$fixed_value)),
+                                                n_grid = n_grid, tail_prob = tail_prob))
+    }
+    .bt_R2_marginal_density_unavailable()
+  }
   R2_law <- .bt_R2_quantity_law(object, key, conditional)
   if(!is.null(R2_law)){
     out <- .bt_parameter_prior_density_scalar(.bt_R2_grid_law(R2_law), n_grid = n_grid,
@@ -1065,6 +1075,8 @@ parameter_prior_density.BayesTools_fit <- function(
   if(!identical(key$type, "random_summary")){
     return(NULL)
   }
+  # the SDs that an R-squared budget owns have no prior law in stage 1
+  .bt_R2_random_sd_law_unavailable(object, key)
 
   out <- .bt_parameter_prior_density_random_summary(
     object      = if(is.null(conditioned)) object else conditioned,
@@ -5183,6 +5195,17 @@ parameter_transform_jacobian <- function(values, transform){
           allocation_source_missing <- !all(required %in% monitored)
           allocation_dependencies <- intersect(monitored, required)
         }
+        # SDs that an R-squared budget owns are derived from the budget
+        # coordinates (R/priors-R2-random.R), as allocated SDs are from theirs
+        if(.bt_random_effect_is_R2_owned(random_term)){
+          R2_sources <- .bt_R2_random_sd_sources(random_term, prior_list)
+          # displayed as block SDs (the budget rows show its shares)
+          allocation_sd <- TRUE
+          direct_source <- FALSE
+          allocation_source_missing <- !all(R2_sources %in% coordinates$coordinate_name[
+            coordinates$monitor_status != "unavailable"])
+          allocation_dependencies <- .bt_parameter_catalog_coordinates(coordinates, R2_sources)
+        }
         correlation_source_dependencies <-
           .bt_parameter_catalog_random_correlation_sources(
             coordinates,
@@ -5823,7 +5846,7 @@ parameter_transform_jacobian <- function(values, transform){
   if(!is.null(R2_support)){
     return(R2_support)
   }
-  if(identical(key$type, "R2_share")){
+  if(key$type %in% c("R2_share", "R2_marginal")){
     return(.posterior_support_new(c(0, 1), source = "catalog", type = "interval"))
   }
   if(identical(key$type, "ordered_allocation") || identical(key$type, "coordinate")){
@@ -6328,6 +6351,9 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(identical(key$type, "R2_share")){
     return(.bt_parameter_catalog_valid_R2_share_key(key))
+  }
+  if(identical(key$type, "R2_marginal")){
+    return(.bt_parameter_catalog_valid_R2_marginal_key(key))
   }
   if(identical(key$type, "R2_open")){
     return(.bt_parameter_catalog_valid_R2_open_key(key))
