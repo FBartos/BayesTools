@@ -132,7 +132,7 @@ test_that("hypothesis_BF stops on unknown arguments", {
     "unused argument (seeed = 1)", fixed = TRUE)
   expect_error(
     hypothesis_BF(posterior, theta_prior, "theta > 0", "theta", FALSE, FALSE, 1,
-                  "KDE", FALSE, FALSE, FALSE, "extra"),
+                  "KDE", FALSE, FALSE, FALSE, FALSE, "extra"),
     "unused argument", fixed = TRUE)
 })
 

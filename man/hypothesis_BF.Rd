@@ -21,6 +21,7 @@ hypothesis_BF(posterior, ...)
   include_densities = FALSE,
   include_probabilities = FALSE,
   include_method = FALSE,
+  include_pairwise = FALSE,
   ...
 )
 
@@ -40,6 +41,7 @@ hypothesis_BF(posterior, ...)
   include_densities = FALSE,
   include_probabilities = FALSE,
   include_method = FALSE,
+  include_pairwise = FALSE,
   ...
 )
 
@@ -128,6 +130,10 @@ All three display options default to \code{FALSE}. The default table contains
 \code{Alternative}, \code{Null}, \code{BF}, and \code{BF_error}
 (printed as \code{error\%(BF)}). \code{BF01} inverts the displayed Bayes
 factor and preserves the hypothesis labels, densities, and probabilities.}
+
+\item{include_pairwise}{whether to add the pairwise Bayes factors of the
+statements with more than two hypotheses (see More than two hypotheses), as
+a second table. It has no effect on a request without such a statement.}
 
 \item{namespace, component, transform_scaled, conditional, density_control, n_samples}{arguments of the method for a fitted model, passed to
 \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}}, which documents them: the component of the model
@@ -385,6 +391,36 @@ existing percent relative-error units. Declared nonmissing bounds are in
 \code{cbind()} binds the displayed columns of hypothesis tables (with their
 row names, at full precision) into a plain data frame.
 }
+\section{More than two hypotheses}{
+
+A statement with several \code{vs}, such as
+\code{"mu < 0 vs mu = 0 vs mu > 0"} or
+\code{"mu < -0.1 vs -0.1 <= mu <= 0.1 vs mu > 0.1"}, compares three or more
+hypotheses. Each is a point (\code{=}) or a region of the same quantity,
+written in the same way and built from comparisons with numbers, and the
+hypotheses must exclude each other: regions that share an interval stop with
+an error of class \code{BayesTools_hypothesis_statement}, as do
+\code{unconstrained} and \code{!=} hypotheses, which contain the others. The
+table has one row per hypothesis. Its Bayes factor compares the hypothesis
+with the others (\code{Null} is \code{"others"}) under equal weights: every
+hypothesis has the Bayes factor against the unconstrained distribution that
+\code{"mu < 0 vs unconstrained"} reports, and the row divides it by the mean
+of those of the other hypotheses. With two hypotheses this is their ordinary
+Bayes factor. The value changes with the way the other hypotheses divide the
+rest of the parameter space. \code{include_densities} and
+\code{include_probabilities} add the prior and posterior density or
+probability of the hypothesis of the row; a row has no null side to
+describe. \code{include_pairwise = TRUE} adds a second table (attribute
+\code{"pairwise"}, printed below the first) with one row per pair of
+hypotheses, in the order written, and the columns of the two-sided
+statement of the pair. \code{as.data.frame()} returns both tables in one
+frame, the pairs with the component \code{"hypothesis/pairwise"}. Rows of a
+statement with more than two hypotheses are named by the statement and the
+hypothesis or pair, for example \code{"mu (2.1)"} and \code{"mu (2.1-3)"}.
+The statements are character strings; \code{\link[=hypothesis_parse]{hypothesis_parse()}} parses
+statements of one or two hypotheses.
+}
+
 \section{Fitted models}{
 
 \code{hypothesis_BF(fit, "(mu) cor = 0.9", BF01 = TRUE, seed = 1)} tests the

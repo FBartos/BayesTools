@@ -34,6 +34,8 @@ metadata are in [jags-formula.md](jags-formula.md).
   provider of a `BayesTools_fit`, provider validation.
 - `R/hypothesis-model-backends.R`: backend constructor and registry.
 - `R/hypothesis-model-quantities.R`: `hypothesis_quantities()`.
+- `R/hypothesis-multiway.R`: statements with more than two hypotheses, for
+  draws and fitted models alike (see More than two hypotheses).
 
 Interval chains such as `-0.1 <= mu < 0.1` use the same Boolean region and
 complement as their two inequalities joined by `&`. The operators determine
@@ -48,6 +50,44 @@ constant on the left reads parameter-left (`0 > x` as `x < 0`), while chains,
 `a = b`, and `a - b = 0` keep their form (maintainer decision, 2026-11-20).
 Messages name the statement as written, not its rendered rewrite. For precomputed densities, the method
 label uses the estimator recorded with the ordinate or density used.
+
+## More than two hypotheses
+
+`"a vs b vs c"` (maintainer decisions, 2026-12-03, RoBMA issue 169) is
+evaluated by the entry point that received it (`hypothesis_BF.default()`,
+`hypothesis_BF_model()` for fits and marginal means) as ordinary two-sided
+statements and assembled in `R/hypothesis-multiway.R`; the parser and the AST
+stay two-sided, and a parsed hypothesis holds one or two hypotheses.
+
+- `.hypothesis_multiway_expand()` splits each statement at its top-level `vs`
+  (outside quotes, brackets, and parentheses). A statement with more than two
+  parts becomes `"<h> vs unconstrained"` per hypothesis and, with
+  `include_pairwise = TRUE`, `"<h_i> vs <h_j>"` per pair in the order written;
+  other statements of the request pass through unchanged. The engine runs once
+  on all of them with every display column, and the rows are mapped back by
+  the `row_statement` attribute of its table.
+- The value of a hypothesis is its Bayes factor against the unconstrained
+  distribution on the selected scale and conditioning. A main-table row is
+  `value / mean(values of the others)` (equal weights; `Null` is `"others"`),
+  computed on the log scale, with the first-order relative error of that ratio
+  from the errors of the values (`NA` when a needed error is unavailable). No
+  hypothesis prior or posterior probabilities are reported: the density and
+  probability columns describe the prior and posterior distribution, and a
+  main-table row shows only those of its own hypothesis (the `*_null` columns
+  are absent, or `NA` beside ordinary statements).
+- The pairwise table (attribute `"pairwise"`, printed below the main table,
+  component `"hypothesis/pairwise"` of `as.data.frame()`) holds the rows of the
+  two-sided pair statements unchanged.
+- The hypotheses must be points or regions of one quantity that exclude each
+  other (`.hypothesis_multiway_check()`, on the parsed left sides, before
+  anything is evaluated): every region is built from comparisons of the same
+  expression with numbers (a comparison of two expressions is their difference
+  against zero), so the overlap of two regions is decided exactly on one value
+  in every open piece between and beyond the stated numbers. A point inside or
+  at the bound of a region is no overlap. `unconstrained` and `!=` hypotheses
+  are refused. Refusals have the class `BayesTools_hypothesis_statement`.
+- Row names: `label (i.k)` for hypothesis `k` of statement `i` and
+  `label (i.a-b)` for a pair, where the label repeats in the table.
 
 ## Stages of `hypothesis_BF_model()`
 
@@ -329,3 +369,8 @@ empty quantities, refusal types, backend request conditioning), and
 `fit_label_random_slope`, `fit_re_summary_point_components`,
 `fit_dual_param_regression`, `fit_formula_treatment`). The one-call result must
 equal the three-step extraction exactly for the same seed.
+`test-hypothesis-BF-conditional.R` (unit, synthetic model-averaged fits of
+`helper-hypothesis-conditional.R`: the conditional default, events without
+draws, marginal-means events) and `test-hypothesis-BF-multiway.R` (unit:
+statements with more than two hypotheses against their two-sided statements
+and closed forms).

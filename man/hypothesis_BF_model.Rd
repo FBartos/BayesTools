@@ -21,7 +21,8 @@ hypothesis_BF_model(
   include_probabilities = FALSE,
   include_method = FALSE,
   parameter = NULL,
-  conditional_omitted = FALSE
+  conditional_omitted = FALSE,
+  include_pairwise = FALSE
 )
 }
 \arguments{
@@ -85,6 +86,10 @@ parameter that the statements refer to.}
 \item{conditional_omitted}{no longer used; accepted for callers written for
 BayesTools 0.5.0, where it requested a warning about tests on the full
 ensemble of a mixture prior.}
+
+\item{include_pairwise}{whether to add the pairwise Bayes factors of the
+statements with more than two hypotheses as a second table (see
+\code{\link[=hypothesis_BF]{hypothesis_BF()}}, More than two hypotheses).}
 }
 \value{
 A \code{BayesTools_hypothesis_BF} table, as returned by
