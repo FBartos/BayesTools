@@ -87,6 +87,11 @@
 #' @export
 R2_random <- function(fixed_share = prior("beta", list(1, 1)), weights = NULL){
 
+  # a fixed share is bound into the budget: its initial values cannot be
+  # declared, as for the budget's total
+  for(share in if(is.prior(fixed_share)) list(fixed_share) else if(is.list(fixed_share)) fixed_share){
+    .JAGS_check_init_range_consumed(share, "a 'fixed_share' prior of R2_random()", "fixed_share")
+  }
   .bt_R2_validated({
     fixed_share <- .bt_R2_check_fixed_share(fixed_share)
     weights <- .bt_R2_check_random_weights(weights)

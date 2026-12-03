@@ -81,6 +81,21 @@ test_that("R2_random() validates the fixed shares and weights", {
   expect_error(prior_R2(random = list()), class = "BayesTools_R2_invalid")
 })
 
+test_that("a fixed share cannot declare a range of initial values", {
+
+  # the fixed share is bound into the budget, like its total; an 'init_range'
+  # attribute would otherwise be dropped without notice
+  share <- prior("beta", list(1, 1))
+  attr(share, "init_range") <- c(0.4, 0.6)
+  for(fixed_share in list(share, list(x = share), list(x = prior("beta", list(2, 2)), z = share))){
+    condition <- tryCatch(R2_random(fixed_share = fixed_share), error = identity)
+    expect_s3_class(condition, "BayesTools_init_range_invalid")
+    expect_identical(condition$reason, "scope")
+    expect_identical(condition$init_range, c(0.4, 0.6))
+  }
+  expect_s3_class(R2_random(fixed_share = list(x = prior("beta", list(2, 2)))), "R2_random")
+})
+
 test_that("a split refuses gates, dilution, kernels and other conventions", {
 
   refused <- list(
