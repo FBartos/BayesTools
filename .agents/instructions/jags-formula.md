@@ -1536,10 +1536,12 @@ what it calls, needs a `fit` profile refresh of the cached fits.
   `mcmc.list` from the catalog's `definedness` (canonical name to reason:
   `"correlation"` for random-effect correlations (every LKJ correlation,
   fitted- or original-scale, and the original-scale correlations of a block
-  with scaled columns, are undefined where an SD is zero; a correlation whose
-  block has no readable SD draws, because its external SD source is
-  row-indexed or not monitored, keeps its fitted draws, since nothing
-  establishes where it is undefined),
+  with scaled columns, are undefined where an SD is zero; a fitted-scale
+  correlation whose block has no readable SD draws, because its external SD
+  source is row-indexed or not monitored, keeps its fitted draws, since nothing
+  establishes where it is undefined; on the original scale such a block's
+  correlations are converted with the relative SDs of its columns and are
+  undefined where a relative SD is zero),
   `"allocation_active"` for variance shares of gated total-variance
   allocations). Summaries such as `ensemble_estimates_table()` accept missing
   draws only for declared columns, summarize the defined draws, and footnote
