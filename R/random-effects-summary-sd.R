@@ -15,6 +15,9 @@
     return(model_samples)
   }
   parameter_scale <- formula_scale[[parameter]]
+  # a block with an external SD source of a fit saved before its
+  # correlations were converted
+  .bt_random_effect_external_sd_refit_check(random_term, parameter_scale, parameter)
   column_groups <- .random_sd_column_unscale_groups(
     random_sd_cols = sd_names,
     formula_scale = parameter_scale,

@@ -108,6 +108,14 @@
 #' allocation (the source set to 1) or the SD draws of a scalar source bound
 #' to the block. The allocation weights and variance shares of the block are
 #' declared in fitted coefficient units and are the same on either scale.
+#' The row source cancels where it is positive: a row source declared strictly
+#' positive (\code{random_sd_source(positive = TRUE)}) is set to 1; otherwise
+#' its draws decide per draw, a draw with the source zero in every row having
+#' no correlation (as a scalar source at zero), and a draw with the source zero
+#' in some rows only, or samples without the source's draws, having no single
+#' correlation for all rows. The correlations of a column that the block
+#' cannot represent on the original scale (the level intercepts that centering
+#' \code{x} induces in \code{us(1 + g:x | id)}) are unavailable.
 #'
 #' @return A numeric matrix of posterior samples transformed back to the
 #' original predictor scale, with chains merged in their existing order.
@@ -133,7 +141,9 @@
 #' \code{"random_effect_design_unavailable"} or
 #' \code{"random_effect_sd_unavailable"} (a block with an external SD source
 #' whose samples lack its fitted design or the draws that relate the SDs of its
-#' columns), or \code{"nonfinite_transform"})
+#' columns), \code{"random_effect_correlation_row_dependent"} (a row source
+#' that is zero in some rows of a draw only), \code{"random_effect_block_incomplete"},
+#' or \code{"nonfinite_transform"})
 #' reports a transformation that is structurally or numerically unavailable.
 #' When a random-effect block is the part that cannot be converted, the
 #' condition names it: the field \code{blocks} holds the block names and
@@ -141,7 +151,12 @@
 #' block design, reason \code{"original_scale_not_identified"}, its
 #' linearly dependent terms).
 #' A condition of class \code{BayesTools_refit_required} reports a fit whose
-#' stored formula declarations are missing or disagree.
+#' stored formula declarations are missing or disagree, or a fit saved before
+#' the correlations of a block with an external SD source were converted (the
+#' fields \code{parameter}, \code{blocks} and \code{terms} name the block; refit
+#' the model or use the fitted scale). Missing allocation coordinates of a
+#' row-indexed source raise \code{BayesTools_refit_monitoring} with the same
+#' \code{blocks} and \code{terms} fields.
 #'
 #' @seealso [JAGS_formula()] [JAGS_fit()]
 #'

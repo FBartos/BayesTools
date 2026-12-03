@@ -58,18 +58,32 @@
 #   (.random_sd_external_relative_sd()).
 # @param prior_list the prior list of the fit, for the fixed allocation
 #   coordinates of a block with an external SD source.
+# @param targets the columns a refusing caller ('shared_leaf = "stop"') reads
+#   (NULL: all): a block with an external SD source whose correlation
+#   coordinates are not among them is neither converted nor refused
+#   (.random_sd_external_block_requested()).
 .apply_random_sd_unscale <- function(posterior, random_sd_cols, formula_scale,
                                      prefix,
                                      correlation_required_groups = NULL,
                                      formula_design = NULL,
                                      shared_leaf = c("stop", "na", "select"),
                                      multiplier_state = posterior,
-                                     prior_list = NULL){
+                                     prior_list = NULL,
+                                     targets = NULL){
 
   shared_leaf <- match.arg(shared_leaf)
 
   if(length(random_sd_cols) == 0){
     return(posterior)
+  }
+
+  # a block with an external SD source of a fit saved before its correlations
+  # were converted (.bt_random_effect_external_sd_refit_check())
+  for(random_term in .bt_formula_design_random_effects(formula_design)){
+    if(.random_sd_external_block_requested(random_term$block_name, prefix, random_sd_cols,
+                                           targets, shared_leaf)){
+      .bt_random_effect_external_sd_refit_check(random_term, formula_scale, prefix)
+    }
   }
 
   column_groups <- .random_sd_column_unscale_groups(
@@ -87,7 +101,8 @@
       formula_design = formula_design,
       shared_leaf = shared_leaf,
       multiplier_state = multiplier_state,
-      prior_list = prior_list
+      prior_list = prior_list,
+      targets = targets
     ))
   }
 
@@ -97,13 +112,33 @@
   posterior
 }
 
+# Whether the correlation coordinates of block 'block' are part of an
+# original-scale request: present among the random-effect columns, and, for a
+# refusing caller with 'targets' (the mixed posteriors of other parameters),
+# among the columns it reads. A table ('na') displays the coordinates of every
+# block whatever its targets.
+.random_sd_external_block_requested <- function(block, prefix, random_sd_cols,
+                                                targets = NULL, shared_leaf = "stop"){
+
+  stem <- paste0(prefix, "__xREx__", block, "_xRE_CORx_")
+  if(!any(startsWith(random_sd_cols, stem))){
+    return(FALSE)
+  }
+  if(!is.null(targets) && identical(shared_leaf, "stop")){
+    return(any(startsWith(targets, stem)))
+  }
+
+  TRUE
+}
+
 .apply_random_sd_column_unscale <- function(posterior, column_groups,
                                             formula_scale, prefix,
                                             correlation_required_groups = NULL,
                                             formula_design = NULL,
                                             shared_leaf = "stop",
                                             multiplier_state = posterior,
-                                            prior_list = NULL){
+                                            prior_list = NULL,
+                                            targets = NULL){
 
   if(length(column_groups) == 0L){
     return(posterior)
@@ -111,6 +146,7 @@
   unavailable_leaves <- character()
   multiplier_leaves <- character()
   multiplier_columns <- list()
+  unrepresented_columns <- list()
 
   required_groups <- .random_sd_correlation_required_groups(
     formula_scale = formula_scale,
@@ -124,6 +160,10 @@
     # its correlations are reported, and they are converted with the relative
     # SDs of its columns (.random_sd_external_relative_sd())
     external <- isTRUE(group$external_sd)
+    if(external && !.random_sd_external_block_requested(group_key, prefix, colnames(posterior),
+                                                        targets, shared_leaf)){
+      next
+    }
     random_term <- .random_sd_design_block(formula_design, group_key,
                                            if(!external) group$leaf_names)
     if(external){
@@ -133,7 +173,8 @@
         prefix = prefix,
         group_key = group_key,
         n_terms = length(group$column_terms),
-        lkj_layout = lkj_layout
+        lkj_layout = lkj_layout,
+        terms = group$column_terms
       )
       if(is.null(external_cor)){
         next
@@ -161,6 +202,23 @@
     )
     if(!external){
       lkj_layout <- .random_sd_lkj_layout(random_term, length(group$column_terms))
+    }
+    # The columns of a block with an external SD source whose original-scale
+    # meaning the name-paired fallback map cannot carry (the table's check,
+    # .random_sd_block_unrepresented_columns(): the level-specific intercepts
+    # that centering induces in `us(1 + g:x | id)`): their correlations are
+    # refused ("stop"), or missing and recorded in the attribute
+    # "random_sd_unrepresented_columns" (by block) so that only a selection
+    # of one of them is refused (.random_sd_unrepresented_check_selection()).
+    # The correlations among the other columns stay.
+    unrepresented <- if(external){
+      .random_sd_block_unrepresented_columns(formula_scale, prefix, random_term,
+                                            formula_design$source_data)
+    }else{
+      integer()
+    }
+    if(length(unrepresented) > 0L && identical(shared_leaf, "stop")){
+      .random_sd_unrepresented_stop(prefix, group_key, group$column_terms[unrepresented])
     }
     # The multipliers scale the columns of the fitted covariance (the
     # effective covariance has the SDs m_j * sd_j). An original-scale column
@@ -192,7 +250,8 @@
         group_key = group_key,
         n_terms = length(group$column_terms),
         required = group_key %in% required_groups,
-        lkj_layout = lkj_layout
+        lkj_layout = lkj_layout,
+        terms = group$column_terms
       )
     }
     transformed_sd_by_column <- matrix(
@@ -207,7 +266,8 @@
         transformed_var <- rowSums(t(t(source_sd^2) * (M[target_i, ]^2)))
         transformed_sd_by_column[, target_i] <- sqrt(transformed_var)
       }
-      .random_sd_check_range(source_sd, M, transformed_sd_by_column, group_key)
+      .random_sd_check_range(source_sd, M, transformed_sd_by_column, group_key,
+                             prefix = prefix, terms = group$column_terms)
     }else{
       transformed_cor <- array(NA_real_, dim = dim(source_cor))
       for(draw_i in seq_len(nrow(source_sd))){
@@ -228,19 +288,25 @@
         )
       }
       .random_sd_check_range(source_sd, M, transformed_sd_by_column, group_key,
-                             check_zero = FALSE)
+                             check_zero = FALSE, prefix = prefix, terms = group$column_terms)
       if(length(missing_multipliers) > 0L){
         # the correlations of the columns that combine columns of different
         # multipliers need the draws of a named multiplier the draws lack
         unavailable_columns <- which(!multiplier_rows)
         if(identical(shared_leaf, "stop")){
           .random_sd_multiplier_correlation_stop(prefix, group_key, missing_multipliers,
-                                                 group$leaf_names_by_column[unavailable_columns])
+                                                 group$leaf_names_by_column[unavailable_columns],
+                                                 terms = group$column_terms[unavailable_columns])
         }
         transformed_cor[, unavailable_columns, ] <- NA_real_
         transformed_cor[, , unavailable_columns] <- NA_real_
         multiplier_columns[[group_key]] <- unavailable_columns
         attr(multiplier_columns[[group_key]], "missing") <- missing_multipliers
+      }
+      if(length(unrepresented) > 0L){
+        transformed_cor[, unrepresented, ] <- NA_real_
+        transformed_cor[, , unrepresented] <- NA_real_
+        unrepresented_columns[[group_key]] <- unrepresented
       }
       posterior <- .random_sd_assign_transformed_correlation(
         posterior = posterior,
@@ -257,7 +323,8 @@
       column_index <- which(group$leaf_names_by_column == sd_col)
       if(!all(multiplier_rows[column_index])){
         if(identical(shared_leaf, "stop")){
-          .random_sd_multiplier_sd_stop(prefix, sd_col)
+          .random_sd_multiplier_sd_stop(prefix, sd_col, block = group_key,
+                                        terms = group$column_terms[column_index])
         }
         posterior[, sd_col] <- NA_real_
         unavailable_leaves <- c(unavailable_leaves, sd_col)
@@ -303,6 +370,9 @@
   }
   if(length(multiplier_columns) > 0L){
     attr(posterior, "random_sd_multiplier_columns") <- multiplier_columns
+  }
+  if(length(unrepresented_columns) > 0L){
+    attr(posterior, "random_sd_unrepresented_columns") <- unrepresented_columns
   }
 
   posterior
@@ -362,24 +432,26 @@
   out
 }
 
-.random_sd_multiplier_sd_stop <- function(prefix, sd_col){
+.random_sd_multiplier_sd_stop <- function(prefix, sd_col, block, terms){
 
-  .bt_formula_transform_stop(
+  .random_sd_block_stop(
     paste0(
       "Random-effect SD column '", sd_col,
       "' cannot be unscaled because its original-scale coefficient combines ",
       "columns whose SD priors have different 'multiply_by' multipliers, so it ",
       "has no SD on the declared scale of its prior."
     ),
-    parameter = prefix,
+    prefix = prefix,
     reason = "random_sd_multiplier",
+    block = block,
+    terms = terms,
     coordinates = sd_col
   )
 }
 
-.random_sd_multiplier_correlation_stop <- function(prefix, group_key, missing, sd_cols){
+.random_sd_multiplier_correlation_stop <- function(prefix, group_key, missing, sd_cols, terms){
 
-  .bt_formula_transform_stop(
+  .random_sd_block_stop(
     paste0(
       "Original-scale random-effect correlations of block '", group_key,
       "' are unavailable: they combine columns whose SD priors have different ",
@@ -387,10 +459,19 @@
       if(length(missing) > 1L) "s" else "", " ",
       paste0("'", missing, "'", collapse = ", "), "."
     ),
-    parameter = prefix,
+    prefix = prefix,
     reason = "random_sd_multiplier",
+    block = group_key,
+    terms = terms,
     coordinates = unique(sd_cols)
   )
+}
+
+# The column terms of a fitted random-effect block (its SD-leaf structure), by
+# column; for the 'terms' of a refusal that names the block.
+.random_sd_block_column_terms <- function(random_term){
+
+  as.character(random_term$sd_leaves$leaf_terms_by_column)
 }
 
 # The extraction of one selected SD or correlation of a block unscaled with
@@ -405,26 +486,68 @@
                                                   sd_name = NULL,
                                                   correlation_row = NULL){
 
+  block <- random_term$block_name
+  column_terms <- .random_sd_block_column_terms(random_term)
   if(!is.null(sd_name) && sd_name %in% leaves){
-    .random_sd_multiplier_sd_stop(prefix, sd_name)
+    .random_sd_multiplier_sd_stop(prefix, sd_name, block,
+                                  column_terms[random_term$sd_parameter_names %in% sd_name])
   }
   if(is.null(correlation_row)){
     return(invisible(TRUE))
   }
-  columns <- columns[[random_term$block_name]]
+  columns <- columns[[block]]
   involved <- intersect(correlation_row$columns, columns)
   if(length(involved) > 0L){
-    .random_sd_multiplier_correlation_stop(prefix, random_term$block_name,
+    .random_sd_multiplier_correlation_stop(prefix, block,
                                            attr(columns, "missing", exact = TRUE),
-                                           random_term$sd_parameter_names[involved])
+                                           random_term$sd_parameter_names[involved],
+                                           terms = column_terms[involved])
   }
   if(identical(correlation_row$type, "level")){
     unit_leaves <- random_term$sd_parameter_names[
       .bt_random_effect_correlation_row_unit_columns(correlation_row)]
     flagged <- intersect(unit_leaves, leaves)
     if(length(flagged) > 0L){
-      .random_sd_multiplier_sd_stop(prefix, flagged[[1L]])
+      .random_sd_multiplier_sd_stop(prefix, flagged[[1L]], block,
+                                    column_terms[random_term$sd_parameter_names %in% flagged[[1L]]])
     }
+  }
+
+  invisible(TRUE)
+}
+
+# The refusal of the original-scale correlations of the columns of a block
+# with an external SD source that the block cannot represent on the original
+# scale (.random_sd_block_unrepresented_columns()): centering a scaled slope
+# induces level-specific lower-order effects that are not columns of the
+# block, so the correlations of the shifted columns are not the
+# original-scale ones.
+.random_sd_unrepresented_stop <- function(prefix, block, terms){
+
+  .random_sd_block_stop(
+    paste0(
+      "The original-scale correlations of the terms ", paste0("'", unique(terms), "'", collapse = ", "),
+      " of random-effect block '", block, "' of formula parameter '", prefix, "' are ",
+      "unavailable: centering its standardized predictors induces level-specific ",
+      "lower-order effects that are not columns of the block. Use the fitted scale ",
+      "('transform_scaled = FALSE'), or include the needed lower-order terms in the block."
+    ),
+    prefix = prefix, reason = "original_scale_not_representable",
+    block = block, terms = terms
+  )
+}
+
+# The extraction of one selected correlation (shared_leaf = "select") refuses
+# a correlation row whose columns include a column the block cannot represent
+# on the original scale; 'columns' is the "random_sd_unrepresented_columns"
+# attribute of the unscaled draws (.apply_random_sd_column_unscale()).
+.random_sd_unrepresented_check_selection <- function(columns, prefix, random_term,
+                                                     correlation_row){
+
+  involved <- intersect(correlation_row$columns, columns[[random_term$block_name]])
+  if(length(involved) > 0L){
+    .random_sd_unrepresented_stop(prefix, random_term$block_name,
+                                  .random_sd_block_column_terms(random_term)[involved])
   }
 
   invisible(TRUE)
@@ -494,6 +617,56 @@
   leaves
 }
 
+# A fit saved before the formula-scale structure marked the blocks with an
+# external SD source stores no 'external_sd' marker for such a block (its
+# scale structure has no SD leaves of the block, or unmarked ones), so its
+# stored scale converts nothing and its stored catalog maps the correlations
+# one to one: an original-scale request would return the fitted-scale
+# correlations. Such a block is recognised from the persisted design (an
+# external SD source, .bt_random_effect_external_sd_block(), and a column of a
+# scaled predictor of 'parameter_scale') and the stored structure (no marker).
+# Every original-scale consumer of the block's quantities calls this one
+# check: the transform (.apply_random_sd_unscale()), the catalog and table
+# summaries (.bt_random_effect_summary_complete_scaled_samples()) and the
+# prior laws (.bt_parameter_prior_density_random_unscale_matrix()). The
+# fitted scale has no 'parameter_scale' and is not affected.
+.bt_random_effect_external_sd_unmarked <- function(random_term, parameter_scale, prefix){
+
+  if(is.null(parameter_scale) || length(parameter_scale) == 0L ||
+     !.bt_random_effect_external_sd_block(random_term)){
+    return(FALSE)
+  }
+  scaled_vars <- .formula_scale_strip_prefix(names(parameter_scale), prefix)
+  column_terms <- as.character(random_term$sd_leaves$leaf_terms_by_column)
+  if(!any(vapply(column_terms, .random_sd_term_uses_scaled_var, logical(1),
+                 scaled_vars = scaled_vars))){
+    return(FALSE)
+  }
+  leaves <- attr(parameter_scale, "random_effect_sd_leaves", exact = TRUE)
+  !isTRUE(leaves[[paste0("__xREx__", random_term$block_name)]]$external_sd)
+}
+
+.bt_random_effect_external_sd_refit_check <- function(random_term, parameter_scale, prefix){
+
+  if(.bt_random_effect_external_sd_unmarked(random_term, parameter_scale, prefix)){
+    .bt_stop_refit_required(
+      "The original-scale quantities of random-effect block '", random_term$block_name,
+      "' of formula parameter '", prefix, "' are unavailable in this fit: its SDs come ",
+      "from an external SD source, and the fit was saved by a version of BayesTools ",
+      "that reported the fitted-scale correlations of such a block on the original ",
+      "scale. Refit the model with this version of BayesTools, or use the fitted ",
+      "scale ('transform_scaled = FALSE').",
+      fields = list(
+        parameter = prefix,
+        blocks    = as.character(random_term$block_name),
+        terms     = unique(as.character(random_term$sd_leaves$leaf_terms_by_column))
+      )
+    )
+  }
+
+  invisible(TRUE)
+}
+
 # The names that select the SD-leaf group of a block
 # (.random_sd_column_unscale_groups()): its SD parameters, or for a block with
 # an external SD source the leaves of its columns.
@@ -517,32 +690,96 @@
 # block, those of M diag(s) R diag(s) M', depend on the SDs only through
 # their ratios, so a common (row-specific) factor cancels; a column whose
 # relative SD is zero has no original-scale correlation.
+#
+# The row-specific factor cancels only where it is positive. A row source
+# declared strictly positive (random_sd_source(positive = TRUE)) is set to 1;
+# its draws, where the samples carry them, must honour the declaration, as
+# for the variance shares (.bt_check_positive_share_draws()). Otherwise the
+# draws of the source decide per draw: positive in every row, the relative
+# SDs; zero in every row, no correlation (relative SDs 0, as for a scalar
+# source at zero); zero in some rows only, or no draws of the source, no
+# single correlation for all rows, and the block is refused. A scalar source
+# is read from its draws (or its point prior) by .bt_random_effect_sd_draws(),
+# so a draw at zero has zero SDs, and samples without them are refused.
 .random_sd_external_relative_sd <- function(random_term, posterior, prior_list = NULL,
                                             prefix, terms){
 
   n_columns <- random_term$n_columns
   binding <- random_term$sd_binding
-  sd <- if(!.bt_random_sd_binding_has_row_external_source(binding)){
-    .bt_random_effect_sd_draws(random_term, n_columns, posterior, prior_list, effective = FALSE)
-  }else if(length(binding$factors_by_column) > 0L){
+  block <- random_term$block_name
+  source_label <- .bt_random_effect_external_sd_source_label(random_term)
+  refuse <- function(detail, reason = "random_effect_sd_unavailable"){
+    .random_sd_block_stop(
+      paste0(
+        "The original-scale correlations of random-effect block '", block,
+        "' of formula parameter '", prefix, "' are unavailable: ", detail
+      ),
+      prefix = prefix, reason = reason, block = block, terms = terms
+    )
+  }
+
+  if(!.bt_random_sd_binding_has_row_external_source(binding)){
+    sd <- .bt_random_effect_sd_draws(random_term, n_columns, posterior, prior_list, effective = FALSE)
+    if(is.null(sd) || !identical(dim(sd), c(nrow(posterior), as.integer(n_columns)))){
+      refuse(paste0(
+        "the samples lack the draws of its external SD source '", source_label,
+        "' that relate the SDs of its columns. Include them, or use the fitted scale ",
+        "('transform_scaled = FALSE')."
+      ))
+    }
+    return(sd)
+  }
+
+  sd <- if(length(binding$factors_by_column) > 0L){
     .bt_random_effect_row_indexed_column_allocation_draws(random_term, posterior, prior_list, n_columns)
   }else{
     matrix(.bt_random_effect_row_indexed_allocation_draws(random_term, posterior, prior_list),
            nrow = nrow(posterior), ncol = n_columns)
   }
   if(is.null(sd) || !identical(dim(sd), c(nrow(posterior), as.integer(n_columns)))){
-    .random_sd_block_stop(
-      paste0(
-        "The original-scale correlations of random-effect block '", random_term$block_name,
-        "' of formula parameter '", prefix, "' are unavailable: the samples lack the draws of ",
-        "its external SD source '", .bt_random_effect_external_sd_source_label(random_term),
-        "' that relate the SDs of its columns. Include them, or use the fitted scale ",
-        "('transform_scaled = FALSE')."
-      ),
-      prefix = prefix, reason = "random_effect_sd_unavailable",
-      block = random_term$block_name, terms = terms
+    refuse(paste0(
+      "the samples lack the allocation draws of its external SD source '", source_label,
+      "' that relate the SDs of its columns. Include them, or use the fitted scale ",
+      "('transform_scaled = FALSE')."
+    ))
+  }
+
+  source <- binding$source
+  rows <- .bt_parameter_coordinates_base(colnames(posterior)) == source$name
+  if(isTRUE(source$positive)){
+    if(any(rows)){
+      .bt_check_positive_share_draws(source, posterior)
+    }
+    return(sd)
+  }
+  if(!any(rows)){
+    refuse(paste0(
+      "its row-indexed external SD source '", source_label, "' is not declared ",
+      "strictly positive at every row ('random_sd_source(positive = TRUE)') and the ",
+      "samples lack its draws, so no single correlation for all rows can be ",
+      "established. Monitor the source or declare its positivity, or use the ",
+      "fitted scale ('transform_scaled = FALSE')."
+    ))
+  }
+  values <- posterior[, rows, drop = FALSE]
+  if(any(!is.finite(values) | values < 0)){
+    .bt_random_effect_allocation_out_of_support(
+      "Draws of SD source '", source$name, "' contradict its support."
     )
   }
+  zero_rows <- rowSums(values == 0)
+  row_dependent <- zero_rows > 0L & zero_rows < ncol(values)
+  if(any(row_dependent)){
+    refuse(paste0(
+      "its row-indexed external SD source '", source_label, "' is zero in some rows ",
+      "and positive in others in ", sum(row_dependent), " draw",
+      if(sum(row_dependent) > 1L) "s" else "", ", where the correlations are ",
+      "undefined in the rows with a zero source, so no single correlation for all ",
+      "rows exists. Use the fitted scale ('transform_scaled = FALSE')."
+    ), reason = "random_effect_correlation_row_dependent")
+  }
+  # a draw whose source is zero in every row has no correlation
+  sd[zero_rows == ncol(values), ] <- 0
 
   sd
 }
@@ -1141,7 +1378,8 @@
 # (`check_zero`). `quantity` names the checked transformed quantity in the
 # refusal ("variance" when `transformed_sd` holds the squared SDs).
 .random_sd_check_range <- function(source_sd, M, transformed_sd, group_key,
-                                   check_zero = TRUE, quantity = "SD"){
+                                   check_zero = TRUE, quantity = "SD",
+                                   prefix = NULL, terms = character()){
 
   finite_source <- rowSums(!is.finite(source_sd)) == 0L
   lost <- rowSums(!is.finite(transformed_sd)) > 0L
@@ -1153,7 +1391,7 @@
   }
   lost <- finite_source & lost
   if(any(lost)){
-    .bt_formula_transform_stop(
+    .random_sd_block_stop(
       paste0(
         "Original-scale random-effect ", quantity, "s of block '", group_key,
         "' are unavailable: the transformed ", quantity, " of ", sum(lost), " draw",
@@ -1162,8 +1400,8 @@
         "SDs are finite. Rescale the response or predictors so that the ",
         "random-effect SDs are well within 1e-150 to 1e150."
       ),
-      reason = "nonfinite_transform", block = group_key,
-      draws = which(lost)
+      prefix = prefix, reason = "nonfinite_transform", block = group_key,
+      terms = terms, draws = which(lost)
     )
   }
 
@@ -1392,19 +1630,6 @@
   # (.bt_random_effect_scale_sd_leaves()): the block is requested by its
   # leaves or by its correlation coordinates, and has no SD to complete.
   external <- isTRUE(leaves$external_sd)
-  if(external){
-    group_key <- .random_sd_group_key_from_leaf_key(
-      leaf_key = leaf_key,
-      leaf_names = leaf_names,
-      column_terms = column_terms,
-      prefix = prefix
-    )
-    requested <- any(leaf_names %in% random_sd_cols) ||
-      any(startsWith(random_sd_cols, paste0(prefix, "__xREx__", group_key, "_xRE_CORx_")))
-    if(!requested){
-      return(NULL)
-    }
-  }
   available_leaf_names <- if(external) leaf_names else leaf_names[leaf_names %in% random_sd_cols]
   if(length(available_leaf_names) == 0L){
     return(NULL)
@@ -1433,23 +1658,29 @@
     return(NULL)
   }
 
-  missing_leaf_names <- if(!external) setdiff(leaf_names, random_sd_cols)
   group_key <- .random_sd_group_key_from_leaf_key(
     leaf_key = leaf_key,
     leaf_names = leaf_names,
     column_terms = column_terms,
     prefix = prefix
   )
+  if(external && !any(leaf_names %in% random_sd_cols) &&
+     !any(startsWith(random_sd_cols, paste0(prefix, "__xREx__", group_key, "_xRE_CORx_")))){
+    return(NULL)
+  }
+  missing_leaf_names <- if(!external) setdiff(leaf_names, random_sd_cols)
   if(length(missing_leaf_names) > 0L){
-    .bt_formula_transform_stop(
+    .random_sd_block_stop(
       paste0(
         "Random-effect SD unscaling for block '", group_key,
         "' requires all SD columns from the block. Missing: ",
         paste0("'", missing_leaf_names, "'", collapse = ", "),
         "."
       ),
-      parameter   = prefix,
+      prefix      = prefix,
       reason      = "random_effect_block_incomplete",
+      block       = group_key,
+      terms       = column_terms[leaf_names_by_column %in% missing_leaf_names],
       coordinates = missing_leaf_names
     )
   }
@@ -1609,7 +1840,8 @@
 }
 
 .random_sd_correlation_draws <- function(posterior, prefix, group_key, n_terms,
-                                         required = FALSE, lkj_layout = NULL){
+                                         required = FALSE, lkj_layout = NULL,
+                                         terms = character()){
 
   if(n_terms < 2L){
     return(NULL)
@@ -1637,20 +1869,30 @@
   )
   L_present <- as.vector(L_names) %in% colnames(posterior)
 
+  # an incomplete matrix is refused as an incomplete block
+  # (.random_sd_column_unscale_group())
   if(any(R_present) && !all(R_present)){
-    stop(
-      "Random-effect correlation samples are incomplete for block '",
-      group_key,
-      "'. Expected a complete random-effect correlation matrix.",
-      call. = FALSE
+    .random_sd_block_stop(
+      paste0(
+        "Random-effect correlation samples are incomplete for block '",
+        group_key,
+        "'. Expected a complete random-effect correlation matrix."
+      ),
+      prefix = prefix, reason = "random_effect_block_incomplete",
+      block = group_key, terms = terms,
+      coordinates = as.vector(R_names)[!R_present]
     )
   }
   if(any(L_present) && !all(L_present)){
-    stop(
-      "Random-effect Cholesky samples are incomplete for block '",
-      group_key,
-      "'. Expected a complete random-effect Cholesky matrix.",
-      call. = FALSE
+    .random_sd_block_stop(
+      paste0(
+        "Random-effect Cholesky samples are incomplete for block '",
+        group_key,
+        "'. Expected a complete random-effect Cholesky matrix."
+      ),
+      prefix = prefix, reason = "random_effect_block_incomplete",
+      block = group_key, terms = terms,
+      coordinates = as.vector(L_names)[!L_present]
     )
   }
 
@@ -1686,11 +1928,14 @@
 
   if(!all(L_present)){
     if(isTRUE(required)){
-      stop(
-        "Random-effect SD unscaling requires random-effect correlation samples for block '",
-        group_key,
-        "'. Expected monitored correlation or Cholesky coordinates.",
-        call. = FALSE
+      .random_sd_block_stop(
+        paste0(
+          "Random-effect SD unscaling requires random-effect correlation samples for block '",
+          group_key,
+          "'. Expected monitored correlation or Cholesky coordinates."
+        ),
+        prefix = prefix, reason = "random_effect_block_incomplete",
+        block = group_key, terms = terms
       )
     }
     return(NULL)

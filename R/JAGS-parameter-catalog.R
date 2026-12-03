@@ -1330,6 +1330,17 @@ parameter_prior_density.BayesTools_fit <- function(
   if(any(lengths(sources) != 1L) || anyDuplicated(unlist(sources))){
     return(NULL)
   }
+  # a column that a block with an external SD source cannot represent on the
+  # original scale has no original-scale correlation, nor its prior law
+  # (.random_sd_unrepresented_check_selection())
+  formula_scale <- attr(object, "formula_scale", exact = TRUE)
+  if(.bt_random_effect_external_sd_block(random_term) &&
+     !.bt_parameter_catalog_random_sd_is_direct(random_term, key$formula_parameter, formula_scale) &&
+     any(pair %in% .random_sd_block_unrepresented_columns(
+       formula_scale[[key$formula_parameter]], key$formula_parameter, random_term,
+       attr(object, "formula_design", exact = TRUE)[[key$formula_parameter]]$source_data))){
+    return(NULL)
+  }
   # the columns of a unit keep its reported quantities when one factor
   # rescales all of them
   unit_columns <- row$elements[[2L]]$columns
@@ -1373,6 +1384,9 @@ parameter_prior_density.BayesTools_fit <- function(
 
   K <- random_term$n_columns
   formula_scale <- attr(object, "formula_scale", exact = TRUE)
+  # a block with an external SD source of a fit saved before its
+  # correlations were converted
+  .bt_random_effect_external_sd_refit_check(random_term, formula_scale[[parameter]], parameter)
   if(.bt_parameter_catalog_random_sd_is_direct(
     random_term   = random_term,
     parameter     = parameter,
@@ -5574,6 +5588,16 @@ parameter_transform_jacobian <- function(values, transform){
               coordinates,
               .bt_random_effect_sd_multiplier_parameters(random_term)
             )
+          },
+          # the monitored rows of the row-indexed source of a block with an
+          # external SD source decide where its original-scale correlations
+          # are defined (.random_sd_external_relative_sd())
+          if(scaled_correlation && .bt_random_effect_external_sd_block(random_term) &&
+             .bt_random_sd_binding_has_row_external_source(random_term$sd_binding)){
+            intersect(
+              .bt_parameter_catalog_coordinates(coordinates, random_term$sd_binding$source$name),
+              coordinates$coordinate_name[coordinates$monitor_status != "unavailable"]
+            )
           }
         ))
         out$suppress <- unique(c(out$suppress, correlation_suppress))
@@ -7081,7 +7105,10 @@ parameter_transform_jacobian <- function(values, transform){
           M              = matrix(1),
           transformed_sd = cbind(if(variance) values^2 else values),
           group_key      = random_term$block_name,
-          quantity       = if(variance) "variance" else "SD"
+          quantity       = if(variance) "variance" else "SD",
+          prefix         = key$formula_parameter,
+          terms          = .random_sd_block_column_terms(random_term)[
+            random_term$sd_parameter_names %in% leaf]
         )
       }
       return(if(variance) values^2 else values)
@@ -7110,7 +7137,10 @@ parameter_transform_jacobian <- function(values, transform){
           M              = matrix(1),
           transformed_sd = cbind(if(variance) values^2 else values),
           group_key      = random_term$block_name,
-          quantity       = if(variance) "variance" else "SD"
+          quantity       = if(variance) "variance" else "SD",
+          prefix         = key$formula_parameter,
+          terms          = .random_sd_block_column_terms(random_term)[
+            random_term$sd_parameter_names %in% summary$names[[key$index]]]
         )
       }
       return(if(variance) values^2 else values)
@@ -7165,6 +7195,13 @@ parameter_transform_jacobian <- function(values, transform){
       .random_sd_multiplier_check_selection(
         leaves = attr(complete, "random_sd_multiplier_leaves", exact = TRUE),
         columns = attr(complete, "random_sd_multiplier_columns", exact = TRUE),
+        prefix = key$formula_parameter, random_term = random_term,
+        correlation_row = .bt_random_effect_correlation_rows(random_term)[[key$index]]
+      )
+      # a correlation of a column that a block with an external SD source
+      # cannot represent on the original scale
+      .random_sd_unrepresented_check_selection(
+        columns = attr(complete, "random_sd_unrepresented_columns", exact = TRUE),
         prefix = key$formula_parameter, random_term = random_term,
         correlation_row = .bt_random_effect_correlation_rows(random_term)[[key$index]]
       )

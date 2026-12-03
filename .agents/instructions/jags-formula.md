@@ -1030,7 +1030,13 @@ A refusal of a random-effect block names it: the condition carries `blocks`
 design its dependent terms, `intercept` and `g:h` in `diag(1 + g:h + g:x | id)`
 under R coding) next to `parameter` and `reason`, and its message names the
 block, not the fixed terms of the formula (`.random_sd_block_stop()`; also the
-uncertified fallback and the uncertified shared-leaf refusals).
+uncertified fallback and the uncertified shared-leaf refusals, the
+`random_sd_multiplier` refusals, `random_effect_block_incomplete` for missing
+SD columns or a partial correlation or Cholesky matrix, and
+`nonfinite_transform`). Missing allocation coordinates of a row-indexed
+external SD source stay `BayesTools_refit_monitoring` (a monitoring
+condition, not a transformation refusal) and carry the same `blocks` and
+`terms` fields.
 The estimates table
 with `transform_scaled = FALSE` reports its fitted-scale random-effect
 quantities, including in `standard` and `full` summaries. An SD shared by
@@ -1095,9 +1101,42 @@ on either scale; its allocation weights and `var_prop`/`var_mult`/`sd_mult`
 are declared in fitted coefficient units, the same on both scales, as for a
 scalar source. Samples without the block's fitted design or without the draws
 that relate its column SDs refuse with `random_effect_design_unavailable` or
-`random_effect_sd_unavailable`, naming the block. Fits saved before the
-structure was attached report fitted-scale correlations for such blocks and must
-be refitted.
+`random_effect_sd_unavailable`, naming the block.
+
+The row factor cancels only where it is positive. A row source declared
+strictly positive (`random_sd_source(positive = TRUE)`) is set to 1, and its
+draws, where the samples carry them, must honour the declaration (as for the
+variance shares; `BayesTools_random_effect_allocation_out_of_support`
+otherwise). Without the declaration its monitored draws decide per draw:
+positive in every row, the correlations above; zero in every row, missing
+correlations (as for a scalar source at zero, whose draws give zero SDs); zero
+in some rows only, `random_effect_correlation_row_dependent`; no draws,
+`random_effect_sd_unavailable`. The catalog's correlation recipe of such a
+block reads the monitored rows of its source. A scalar source is always read
+from its draws or point prior.
+
+The columns of such a block that the block cannot represent on the original
+scale (the table's `.random_sd_block_unrepresented_columns()`: the level
+intercepts that centering `x` induces in `us(1 + g:x | id)`) have no
+original-scale correlations: `transform_scale_samples()` refuses the block
+with `original_scale_not_representable` naming those terms, a selected
+correlation of such a column is refused by `parameter_draws()` and the mixed
+posteriors, its prior law is `NULL`, and the estimates table reports it as
+`NA` with its note; the correlations among the represented columns keep their
+values and laws. (Blocks with SD parameters keep the surviving-coordinate
+convention above, which the scalar-source allocation shares.) A refusing
+request that reads only other columns (`as_mixed_posteriors()` of other
+parameters) leaves such a block unconverted and unrefused.
+
+A fit saved before the structure was attached stores no `external_sd` marker
+for such a block, and its stored catalog maps the correlation one to one. One
+check (`.bt_random_effect_external_sd_refit_check()`: an external SD binding,
+a column of a scaled predictor, no marker) makes every original-scale
+request of the block's quantities (the transform, the catalog draws and
+tables, the prior laws) stop with `BayesTools_refit_required` naming the
+block (`parameter`, `blocks`, `terms`). The fitted scale, the other blocks and
+formulas, and the allocation shares keep working; the parameter-map version is
+unchanged.
 
 The prior density and prior mass of a random-effect SD of
 `as_mixed_posteriors(transform_scaled = TRUE)` are those of the original-scale

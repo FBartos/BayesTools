@@ -2658,6 +2658,48 @@ test_that("Deterministic-node parity models fit correctly", {
     note = "Row-indexed external SD source reconstructed by a values function of declared inputs."
   )$registry_entry
 
+  # A correlated block with a standardized slope whose SDs are allocated from
+  # a row-indexed external SD source (as a meta-analytic scale formula on the
+  # block compiles): its original-scale correlations are those of the block
+  # covariance with the relative SDs of the allocation.
+  model_registry[["fit_dnode_row_source_us"]] <<- save_fit(
+    {
+      data <- dnode_data()
+      set.seed(5)
+      y <- stats::rnorm(nrow(data), 0.1 * data$x, 1)
+      suppressWarnings(JAGS_fit(
+        model_syntax = paste0(
+          "model{\n  for(i in 1:N_mu){\n",
+          "    tau[i] <- tau_scale * exp(0.3 * w[i])\n",
+          "    y[i] ~ dnorm(mu[i], 1)\n  }\n}"
+        ),
+        data = list(y = y, w = data$z),
+        prior_list = list(tau_scale = prior("normal", list(0, 0.5), list(0, Inf))),
+        formula_list = list(mu = ~ 1 + x + us(1 + x | g)),
+        formula_data_list = list(mu = data),
+        formula_prior_list = list(mu = list(
+          intercept = prior("normal", list(0, 1)),
+          x = prior("normal", list(0, 1))
+        )),
+        formula_scale_list = list(mu = list(x = TRUE)),
+        formula_random_prior_list = list(mu = prior_random(
+          random_variance_allocation(
+            name = "sc", terms = "g", target = "sd_component", scale = "mean_variance",
+            sd_source = random_sd_source("tau", shape = "row", positive = TRUE),
+            weights = prior("dirichlet", list(alpha = c(1, 2)))
+          )
+        )),
+        add_parameters = "tau",
+        chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 5, silent = TRUE
+      ))
+    },
+    "fit_dnode_row_source_us",
+    simple_priors = TRUE, formulas = TRUE, random_effects = TRUE,
+    add_parameters = TRUE,
+    assertion_only = TRUE,
+    note = "Correlated block with a standardized slope and SDs allocated from a row-indexed external SD source."
+  )$registry_entry
+
   # Fixed and parameter multipliers of formula coefficients.
   x_multiplied <- prior("normal", list(0, 1))
   attr(x_multiplied, "multiply_by") <- 0.5

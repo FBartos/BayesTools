@@ -1196,7 +1196,10 @@
       "' requires Dirichlet allocation coordinates for allocation '",
       allocation_label,
       "', which the posterior samples do not contain.",
-      class = "BayesTools_refit_monitoring"
+      class = "BayesTools_refit_monitoring",
+      # the block (and its terms) whose SDs the coordinates allocate
+      fields = list(blocks = as.character(random_term$block_name),
+                    terms = unique(.random_sd_block_column_terms(random_term)))
     )
   }
 
@@ -1283,7 +1286,9 @@
           binding$factors_by_column[[column]]
         ),
         ", which the posterior samples do not contain.",
-        class = "BayesTools_refit_monitoring"
+        class = "BayesTools_refit_monitoring",
+        fields = list(blocks = as.character(random_term$block_name),
+                      terms = .random_sd_block_column_terms(random_term)[column])
       )
     }
     out[, column] <- values

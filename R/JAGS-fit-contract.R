@@ -334,14 +334,15 @@ JAGS_fit_contract_schema <- function(){
 # BayesTools_refit_required, preceded by the child classes in 'class' (e.g.
 # BayesTools_refit_monitoring, for posterior samples that lack coordinates the
 # request needs because of the fit's monitoring or sampling settings). The
-# message is built from '...' as stop() builds it. Callers match the classes,
-# never the message; a source test checks that no other call raises a refit
-# message.
-.bt_stop_refit_required <- function(..., class = NULL){
+# message is built from '...' as stop() builds it; 'fields' are further named
+# fields of the condition (e.g. the 'blocks' of a random-effect refusal).
+# Callers match the classes, never the message; a source test checks that no
+# other call raises a refit message.
+.bt_stop_refit_required <- function(..., class = NULL, fields = list()){
 
   message <- paste(unlist(lapply(list(...), as.character)), collapse = "")
   stop(structure(
-    list(message = message, call = NULL),
+    c(list(message = message, call = NULL), fields),
     class = c(class, "BayesTools_refit_required", "error", "condition")
   ))
 }

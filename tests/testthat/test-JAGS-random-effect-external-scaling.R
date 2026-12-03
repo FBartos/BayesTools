@@ -27,20 +27,26 @@ skip_if_not_test_profile("unit")
 # A hand-built fit of 'formula' (formula parameter "mu", block 'id') whose SDs
 # come from 'sd_source', allocated over the block's columns ('allocation') or
 # bound to the block directly; 'fixed_terms' are its fixed slopes, 'extra'
-# adds columns (a scalar source).
+# adds columns (a scalar source). 'random' replaces the random-effect prior
+# (a block with SD parameters gets SD draws), and 'tau' (draws by rows) the
+# draws of a row source.
 .external_scaling_fit <- function(formula, sd_source = .external_scaling_row_source(),
                                   allocation = TRUE, fixed_terms = "x", n_draws = 6L,
-                                  extra = NULL, extra_priors = list(), seed = 1L){
+                                  extra = NULL, extra_priors = list(), seed = 1L,
+                                  random = NULL, tau = NULL){
 
   data <- .external_scaling_data()
   slopes <- intersect(c("x", "w"), all.vars(formula))
   fixed_priors <- c(list(intercept = prior("normal", list(0, 1))),
                     stats::setNames(rep(list(prior("normal", list(0, 1))), length(fixed_terms)), fixed_terms))
-  random <- if(allocation){
-    prior_random(allocation = random_variance_allocation("split", "id", target = "sd_component",
-      scale = "mean_variance", sd_source = sd_source))
-  }else{
-    prior_random(id = random_block(sd_source = sd_source))
+  own_sd <- !is.null(random)
+  if(!own_sd){
+    random <- if(allocation){
+      prior_random(allocation = random_variance_allocation("split", "id", target = "sd_component",
+        scale = "mean_variance", sd_source = sd_source))
+    }else{
+      prior_random(id = random_block(sd_source = sd_source))
+    }
   }
   compiled <- JAGS_formula(formula, "mu", data, fixed_priors,
     formula_scale = stats::setNames(rep(list(TRUE), length(slopes)), slopes), prior_random = random)
@@ -50,15 +56,22 @@ skip_if_not_test_profile("unit")
   set.seed(seed)
   draws <- matrix(stats::rnorm(n_draws * (1L + length(fixed_terms))), nrow = n_draws,
                   dimnames = list(NULL, paste0("mu_", c("intercept", fixed_terms))))
-  if(allocation){
+  if(own_sd){
+    sd_names <- unique(term$sd_parameter_names)
+    draws <- cbind(draws, matrix(stats::rgamma(n_draws * length(sd_names), 2), nrow = n_draws,
+                                 dimnames = list(NULL, sd_names)))
+  }else if(allocation){
     weights <- matrix(stats::rgamma(n_draws * K, 2), nrow = n_draws)
     weights <- weights / rowSums(weights)
     colnames(weights) <- paste0(term$sd_binding$allocations[[1L]]$weight_name, "[", seq_len(K), "]")
     draws <- cbind(draws, weights)
   }
-  if(identical(sd_source$shape, "row")){
+  if(!own_sd && identical(sd_source$shape, "row")){
     draws <- cbind(draws, matrix(stats::rgamma(n_draws * nrow(data), 3, 6), nrow = n_draws,
       dimnames = list(NULL, paste0("tau[", seq_len(nrow(data)), "]"))))
+    if(!is.null(tau)){
+      draws[, paste0("tau[", seq_len(nrow(data)), "]")] <- tau
+    }
   }
   layout <- .bt_lkj_layout(K)
   u <- matrix(stats::runif(n_draws * K * (K - 1L) / 2L, 0.05, 0.95), nrow = n_draws)
@@ -81,7 +94,31 @@ skip_if_not_test_profile("unit")
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), prior_list,
     list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
   list(fit = fit, draws = draws, data = data, term = term, R = R, L = L, K = K,
-       prior_list = prior_list, formula = formula)
+       prior_list = prior_list, formula = formula, compiled = compiled)
+}
+
+# The fit of 'case' rebuilt from 'draws' (and the formula scale 'scale').
+.external_scaling_refit <- function(case, draws = case$draws, scale = case$compiled$formula_scale){
+
+  .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), case$prior_list,
+    list(mu = case$compiled$formula_design), list(mu = scale))
+}
+
+# The original-scale correlation of the intercept and x of a two-column block
+# from its fitted correlation and relative SDs (the issue's formula).
+.external_scaling_hand <- function(case){
+
+  k <- mean(case$data$x) / sd(case$data$x)
+  weights <- .external_scaling_weights(case)
+  si <- sqrt(weights[, 1L])
+  sx <- sqrt(weights[, 2L])
+  r <- case$R[, 2L, 1L]
+  (r * si * sx - k * sx^2) / sqrt((si^2 - 2 * k * r * si * sx + k^2 * sx^2) * sx^2)
+}
+
+.external_scaling_refusal <- function(expr){
+
+  tryCatch(expr, error = identity)
 }
 
 # The original-scale correlation matrix of M diag(s) R diag(s) M'.
@@ -321,4 +358,186 @@ test_that("the refusal of a linearly dependent block names the block and its dep
     "Cannot transform the random-effect block 'id' of formula parameter 'mu' to the original predictor scale: its terms 'intercept', 'g:h' are linearly dependent",
     fixed = TRUE)
   expect_no_match(conditionMessage(refusal), "fitted formula terms", fixed = TRUE)
+})
+
+test_that("a fit saved before the external-source structure refuses the original-scale quantities of the block", {
+
+  # A fit saved by an earlier version stores no SD-leaf structure for a block
+  # whose SDs come from an external SD source, and its stored catalog maps the
+  # correlation one to one.
+  case <- .external_scaling_fit(~ x + us(1 + x | id), n_draws = 4L, seed = 9L)
+  scale <- case$compiled$formula_scale
+  attr(scale, "random_effect_sd_leaves") <- NULL
+  old <- .external_scaling_refit(case, scale = scale)
+  expect_null(attr(attr(old, "formula_scale")$mu, "random_effect_sd_leaves"))
+  original_catalog <- parameter_catalog(old)
+  selection <- parameter_catalog_resolve(original_catalog, "(mu) cor(intercept,x)", namespace = "mu")
+  expect_identical(selection$quantities$source_type, "one_to_one_transform")
+
+  expect_refit <- function(expr){
+    refusal <- .external_scaling_refusal(expr)
+    expect_s3_class(refusal, "BayesTools_refit_required")
+    expect_identical(refusal$parameter, "mu")
+    expect_identical(refusal$blocks, "id")
+    expect_identical(refusal$terms, c("intercept", "x"))
+    expect_match(conditionMessage(refusal), "random-effect block 'id'", fixed = TRUE)
+  }
+  expect_refit(transform_scale_samples(old))
+  expect_refit(parameter_draws(old, selection))
+  expect_refit(parameter_prior_density(old, selection))
+  expect_refit(JAGS_estimates_table(old, transform_scaled = TRUE))
+  expect_refit(JAGS_estimates_table(old, transform_scaled = TRUE, random_effects_summary = "raw"))
+
+  # the fitted scale, the fixed coefficients, and the allocation shares
+  # (declared in fitted units) keep working
+  fitted <- transform_scale_samples(old, formula_scale = list())
+  expect_identical(unname(fitted[, "mu__xREx__id_xRE_CORx_R[2,1]"]), case$R[, 2L, 1L])
+  fitted_selection <- parameter_catalog_resolve(parameter_catalog(old, transform_scaled = FALSE),
+                                                "(mu) cor(intercept,x)", namespace = "mu")
+  expect_identical(as.numeric(as.matrix(parameter_draws(old, fitted_selection))), case$R[, 2L, 1L])
+  expect_no_error(JAGS_estimates_table(old, transform_scaled = FALSE))
+  expect_no_error(JAGS_formula_coefficient_transform(old, "mu"))
+  share <- parameter_catalog_resolve(original_catalog, "(mu) split: var_prop(x)", namespace = "mu")
+  expect_identical(as.numeric(as.matrix(parameter_draws(old, share))),
+                   unname(.external_scaling_weights(case)[, 2L]))
+
+  # a fit that carries the structure is not affected
+  hand <- .external_scaling_hand(case)
+  expect_lt(max(abs(transform_scale_samples(case$fit)[, "mu__xREx__id_xRE_CORx_R[2,1]"] - hand)), 1e-12)
+})
+
+test_that("the original-scale correlations of a row source that is not declared positive follow its draws", {
+
+  row_source <- random_sd_source("tau", shape = "row")
+  n_rows <- nrow(.external_scaling_data())
+  tau <- matrix(rep(c(0.4, 0.9, 1.3), length.out = 4L * n_rows), nrow = 4L)
+  tau[2L, ] <- 0
+  case <- .external_scaling_fit(~ x + us(1 + x | id), sd_source = row_source, n_draws = 4L,
+                                tau = tau, seed = 10L)
+  hand <- .external_scaling_hand(case)
+  original <- transform_scale_samples(case$fit)
+  column <- "mu__xREx__id_xRE_CORx_R[2,1]"
+  # a draw whose source is zero in every row has no correlation
+  expect_true(is.na(original[2L, column]))
+  expect_true(all(is.na(original[2L, grep("_xRE_CORx_(L|lkj_u)", colnames(original))])))
+  expect_lt(max(abs(original[-2L, column] - hand[-2L])), 1e-12)
+  selection <- parameter_catalog_resolve(parameter_catalog(case$fit), "(mu) cor(intercept,x)", namespace = "mu")
+  expect_true(all(paste0("tau[", seq_len(n_rows), "]") %in% selection$quantities$extraction_key[[1L]]$dependencies))
+  values <- as.numeric(as.matrix(parameter_draws(case$fit, selection)))
+  expect_identical(values, unname(original[, column]))
+
+  expect_row_refusal <- function(fit, reason){
+    selection <- parameter_catalog_resolve(parameter_catalog(fit), "(mu) cor(intercept,x)", namespace = "mu")
+    for(refusal in list(.external_scaling_refusal(transform_scale_samples(fit)),
+                        .external_scaling_refusal(parameter_draws(fit, selection)))){
+      expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+      expect_identical(refusal$reason, reason)
+      expect_identical(refusal$blocks, "id")
+      expect_identical(refusal$terms, c("intercept", "x"))
+    }
+  }
+  # zero in some rows only: the correlation differs between rows
+  partial <- case$draws
+  partial[3L, "tau[5]"] <- 0
+  expect_row_refusal(.external_scaling_refit(case, partial), "random_effect_correlation_row_dependent")
+  # no draws of a source without a positivity declaration
+  unmonitored <- case$draws[, !startsWith(colnames(case$draws), "tau["), drop = FALSE]
+  expect_row_refusal(.external_scaling_refit(case, unmonitored), "random_effect_sd_unavailable")
+  # the fitted scale keeps the fitted correlations
+  expect_identical(unname(transform_scale_samples(.external_scaling_refit(case, partial),
+    formula_scale = list())[, column]), case$R[, 2L, 1L])
+
+  # a source declared strictly positive is set to 1 without its draws, and
+  # its draws, where present, must honour the declaration
+  positive <- .external_scaling_fit(~ x + us(1 + x | id), n_draws = 4L, seed = 10L)
+  without <- .external_scaling_refit(positive,
+    positive$draws[, !startsWith(colnames(positive$draws), "tau["), drop = FALSE])
+  expect_lt(max(abs(transform_scale_samples(without)[, column] - .external_scaling_hand(positive))), 1e-12)
+  contradicted <- positive$draws
+  contradicted[1L, "tau[1]"] <- 0
+  expect_s3_class(.external_scaling_refusal(transform_scale_samples(.external_scaling_refit(positive, contradicted))),
+                  "BayesTools_random_effect_allocation_out_of_support")
+})
+
+test_that("the original-scale correlations of the columns a row-source block cannot represent are unavailable", {
+
+  # centering x induces level-specific intercepts in us(1 + g:x | id), which
+  # are not columns of the block
+  formula <- ~ x + us(1 + g:x | id)
+  attr(formula, "coding") <- "R"
+  case <- .external_scaling_fit(formula, n_draws = 4L, seed = 11L)
+  expect_identical(case$term$raw_column_names, c("(Intercept)", "ga:x", "gb:x", "gc:x"))
+
+  refusal <- .external_scaling_refusal(transform_scale_samples(case$fit))
+  expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "original_scale_not_representable")
+  expect_identical(refusal$blocks, "id")
+  expect_identical(refusal$terms, "intercept")
+
+  catalog <- parameter_catalog(case$fit)
+  intercept <- parameter_catalog_resolve(catalog, "(mu) cor(intercept,g[a]:x)", namespace = "mu")
+  refusal <- .external_scaling_refusal(parameter_draws(case$fit, intercept))
+  expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "original_scale_not_representable")
+  expect_identical(refusal$blocks, "id")
+  expect_null(parameter_prior_density(case$fit, intercept))
+  # the slope-only correlations are rescalings of the fitted ones and keep
+  # their values and prior law
+  slopes <- parameter_catalog_resolve(catalog, "(mu) cor(g[a]:x,g[b]:x)", namespace = "mu")
+  expect_lt(max(abs(as.numeric(as.matrix(parameter_draws(case$fit, slopes))) - case$R[, 3L, 2L])), 1e-12)
+  expect_s3_class(parameter_prior_density(case$fit, slopes), "prior_linear_density")
+
+  table <- JAGS_estimates_table(case$fit, transform_scaled = TRUE, return_samples = TRUE,
+                                random_effects_summary = "full")
+  expect_true(all(is.na(table[, "(mu) cor(intercept,g[a]:x)"])))
+  expect_lt(max(abs(table[, "(mu) cor(g[a]:x,g[b]:x)"] - case$R[, 3L, 2L])), 1e-12)
+
+  # the fitted scale keeps every correlation
+  fitted <- parameter_catalog_resolve(parameter_catalog(case$fit, transform_scaled = FALSE),
+                                      "(mu) cor(intercept,g[a]:x)", namespace = "mu")
+  expect_identical(as.numeric(as.matrix(parameter_draws(case$fit, fitted))), case$R[, 2L, 1L])
+})
+
+test_that("the refusals of a random-effect block name the block and its terms", {
+
+  formula <- ~ x + us(1 + x | id)
+  sd_prior <- prior("normal", list(0, 1), list(0, Inf))
+  own <- .external_scaling_fit(formula, n_draws = 3L, seed = 12L,
+                               random = prior_random(id = random_block(sd = sd_prior)))
+  scale <- attr(own$fit, "formula_scale")
+  design <- attr(own$fit, "formula_design")
+  expect_block <- function(refusal, reason, terms, class = "BayesTools_formula_transform_unavailable"){
+    expect_s3_class(refusal, class)
+    if(!is.null(reason)) expect_identical(refusal$reason, reason)
+    expect_identical(refusal$blocks, "id")
+    expect_identical(refusal$terms, terms)
+  }
+
+  # an SD column that combines columns of different multipliers
+  twice <- sd_prior
+  attr(twice, "multiply_by") <- 2
+  multiplied <- .external_scaling_fit(formula, n_draws = 3L, seed = 12L,
+    random = prior_random(id = random_block(sd = sd_prior, terms = list(intercept = twice))))
+  expect_block(.external_scaling_refusal(transform_scale_samples(multiplied$fit)),
+               "random_sd_multiplier", "intercept")
+  # an incomplete block
+  draws <- own$draws[, colnames(own$draws) != "mu__xREx__id_intercept", drop = FALSE]
+  expect_block(.external_scaling_refusal(.bt_transform_scale_posterior(draws, scale, formula_design = design)),
+               "random_effect_block_incomplete", "intercept")
+  # a partial correlation matrix
+  draws <- own$draws[, colnames(own$draws) != "mu__xREx__id_xRE_CORx_R[1,1]", drop = FALSE]
+  expect_block(.external_scaling_refusal(.bt_transform_scale_posterior(draws, scale, formula_design = design)),
+               "random_effect_block_incomplete", c("intercept", "x"))
+  # a transformed SD beyond double precision
+  draws <- own$draws
+  draws[, "mu__xREx__id_intercept"] <- 1e160
+  refusal <- .external_scaling_refusal(.bt_transform_scale_posterior(draws, scale, formula_design = design))
+  expect_block(refusal, "nonfinite_transform", c("intercept", "x"))
+  expect_identical(refusal$parameter, "mu")
+  # the allocation coordinates of a row source
+  row <- .external_scaling_fit(formula, n_draws = 3L, seed = 12L)
+  draws <- row$draws[, !grepl("_xRE_ALLOCx_split__weight", colnames(row$draws)), drop = FALSE]
+  expect_block(.external_scaling_refusal(.bt_transform_scale_posterior(draws, attr(row$fit, "formula_scale"),
+                 formula_design = attr(row$fit, "formula_design"), prior_list = row$prior_list)),
+               NULL, "intercept", class = "BayesTools_refit_monitoring")
 })

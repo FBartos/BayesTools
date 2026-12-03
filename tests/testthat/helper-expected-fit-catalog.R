@@ -1699,6 +1699,28 @@ bayestools_semantic_fit_catalog_overrides <- function() {
       flags = list(simple_priors = TRUE, formulas = TRUE, random_effects = TRUE, add_parameters = TRUE, assertion_only = TRUE)
     ),
     catalog_row(
+      "fit_dnode_row_source_us",
+      has_marglik = FALSE,
+      model_family = "gaussian-regression-random-effects",
+      formula = '~ 1 + x + us(1 + x | g)',
+      scale_policy = "random-effects,variance-allocation,external-sd-source,automatic",
+      prior_features = "simple,formula,random-effects,variance-allocation,add-parameters",
+      expected_monitor = c(
+        "mu_intercept", "mu_x",
+        .bayestools_allocation_weight_monitors("mu__xRE_ALLOCx_sc__weight", 2L),
+        "tau_scale",
+        .bayestools_indexed_monitors("tau", 24L),
+        .bayestools_lkj_monitors("mu__xREx__g", 2L),
+        .bayestools_random_z_monitors("mu__xREx__g_xRE_Zx", 6L, 2L)
+      ),
+      expected_formula_parameters = "mu",
+      expected_formula_scale = c(mu = "mu_x"),
+      oracle_type = "formula-fixture-metadata",
+      expected_chains = 1L,
+      expected_iterations = 100L,
+      flags = list(simple_priors = TRUE, formulas = TRUE, random_effects = TRUE, add_parameters = TRUE, assertion_only = TRUE)
+    ),
+    catalog_row(
       "fit_dnode_row_source_values",
       has_marglik = FALSE,
       model_family = "gaussian-regression-random-effects",
