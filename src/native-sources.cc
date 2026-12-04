@@ -3,6 +3,7 @@
 
 #include "distributions/DBTLKJCPC.cc"
 #include "distributions/DBTInvGamma.cc"
+#include "distributions/DBTJeffreys.cc"
 #include "distributions/DBTMoment.cc"
 #include "distributions/DBTInvMoment.cc"
 #include "distributions/DBTSamplerMarker.cc"

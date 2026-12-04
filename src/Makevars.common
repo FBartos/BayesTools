@@ -3,11 +3,12 @@ $(SHLIB): native-sources.o
 native-sources.o: \
 	distributions/DBTLKJCPC.cc \
 	distributions/DBTInvGamma.cc \
+	distributions/DBTJeffreys.cc \
 	distributions/DBTMoment.cc \
 	distributions/DBTInvMoment.cc \
 	distributions/DBTSamplerMarker.cc \
 	functions/BTLKJCholesky.cc \
-	distributions/DBTLKJCPC.h distributions/DBTInvGamma.h \
+	distributions/DBTLKJCPC.h distributions/DBTInvGamma.h distributions/DBTJeffreys.h \
 	distributions/DBTMoment.h distributions/DBTInvMoment.h functions/BTLKJCholesky.h \
 	gamma/BTGammaCore.cc gamma/BTGammaCore.h gamma/BTGammaRange.h \
 	invgamma/BTInvGammaCore.cc invgamma/BTInvGammaCore.h \
@@ -21,7 +22,7 @@ native-sources.o: \
 	../inst/include/BayesTools/factor_slice_kernel.h \
 	../inst/include/BayesTools/sampler_declarations.h
 
-BayesTools.o: distributions/DBTLKJCPC.h distributions/DBTInvGamma.h \
+BayesTools.o: distributions/DBTLKJCPC.h distributions/DBTInvGamma.h distributions/DBTJeffreys.h \
 	distributions/DBTMoment.h distributions/DBTInvMoment.h functions/BTLKJCholesky.h \
 	distributions/DBTSamplerMarker.h samplers/BTGatedSlice.h samplers/BTFactorSlice.h \
 	samplers/BTFiniteReadout.h

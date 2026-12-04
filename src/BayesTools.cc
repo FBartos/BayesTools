@@ -5,6 +5,7 @@ static_assert(JAGS_MAJOR >= 5, "BayesTools requires JAGS 5.0.0 or later");
 
 #include "distributions/DBTLKJCPC.h"
 #include "distributions/DBTInvGamma.h"
+#include "distributions/DBTJeffreys.h"
 #include "distributions/DBTMoment.h"
 #include "distributions/DBTInvMoment.h"
 #include "functions/BTLKJCholesky.h"
@@ -34,6 +35,8 @@ namespace jags {
     {
       insert(new DBTLKJCPC);
       insert(new DBTInvGamma);
+      insert(new DBTJeffreysLocation);
+      insert(new DBTJeffreysScale);
       insert(new DBTMoment);
       insert(new DBTInvMoment);
       insert(new BTLKJCholesky);

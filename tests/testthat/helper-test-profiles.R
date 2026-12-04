@@ -235,6 +235,7 @@ bayestools_test_profile_contexts <- list(
     "certification-nested-weights",
     "certification-fit-assertions",
     "certification-hypothesis-bayes-factors",
+    "certification-jeffreys-priors",
     "certification-marginal-likelihood",
     "certification-model-averaging",
     "certification-predictions",

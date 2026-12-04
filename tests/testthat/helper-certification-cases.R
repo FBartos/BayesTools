@@ -36,6 +36,10 @@ bayestools_certification_cases <- function() {
       description = "Point and region Bayes factors of hypothesis_BF() against a conjugate posterior.",
       native      = TRUE
     ),
+    `jeffreys-priors` = list(
+      description = "The improper Jeffreys distributions of the JAGS module: log densities, closed-form normal-model posterior quantiles, and the errors of nodes JAGS would draw from them.",
+      native      = TRUE
+    ),
     `marginal-likelihood` = list(
       description = "Bridge-sampling log marginal likelihoods of Gaussian models against exact integrals.",
       native      = TRUE
