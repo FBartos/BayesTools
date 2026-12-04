@@ -347,9 +347,12 @@ test_that("the marginal R-squared of a split is no JAGS node, so the model may u
   expect_identical(captured$data$mu_R2_marginal, 2)
   fit("model{ mu_R2_marginal = 2\n for(i in 1:N){ y[i] ~ dnorm(mu[i], mu_R2_marginal) } }")
   expect_false(is.null(captured))
-  # the nodes of the split are still generated nodes
-  expect_error(fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }", list(mu_R2_fixed_share_x = 0.5)),
+  # the internal nodes of the split are still reserved names; its shares are
+  # entries of the formula's prior list, whose definitions JAGS decides
+  expect_error(fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }", list(mu__xREx__g_x = matrix(0.5, 4L, 1L))),
                class = "BayesTools_generated_node_name")
+  fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }", list(mu_R2_fixed_share_x = 0.5))
+  expect_identical(captured$data$mu_R2_fixed_share_x, 0.5)
 })
 
 test_that("a constant predictor of an owned block that cannot be standardized carries the budget's condition", {
