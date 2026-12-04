@@ -299,37 +299,6 @@
 #'   A density that cannot be calculated (NaN)
 #'   at a point the factor slice sampler evaluates stops the fit with a JAGS
 #'   error, as with the stock samplers.
-#' @param sampler_policy the sampler policy of the fit: \code{NULL} (the
-#'   default), \code{"default"}, or \code{"jags"}; any other value stops with
-#'   an error of class \code{BayesTools_sampler_policy_error} (also
-#'   \code{BayesTools_sampler_declaration_error}). With \code{NULL} the fit is
-#'   the fit without a policy. \code{"default"} applies the current rule set of
-#'   BayesTools, which chooses samplers and sampled parameterizations from the
-#'   prior types and the model structure. A rule fills only what the caller
-#'   left undeclared: an explicit \code{random_block(parameterization = )}, an
-#'   explicit top-level \code{prior_random(parameterization = )},
-#'   \code{sampler_blocks}, \code{sampler_gates} and \code{sampler_joint} take
-#'   precedence. The rule set of \code{"default"} may gain rules between
-#'   versions of BayesTools, so a seeded fit under it is reproducible within a
-#'   version; a fit records what applied. In this version the rule set is
-#'   empty, and a fit under \code{"default"} equals the fit without a policy
-#'   except for its record. \code{"jags"} is the way back to the stock samplers
-#'   of JAGS: no sampler of the BayesTools JAGS module and no policy
-#'   parameterization. The \code{sampler_gates}, \code{sampler_blocks},
-#'   \code{sampler_joint}, \code{sampler_probabilities} and
-#'   \code{sampler_nested_weights} that were set are not applied and are named
-#'   in the record, without a warning; parameterizations declared in
-#'   [prior_random()] and [random_block()] are part of the model and stay. A
-#'   fit under a policy stores its record in
-#'   \code{attr(fit, "sampler_policy")}: a list of the \code{name} of the
-#'   policy, the \code{rules} that applied, the \code{choices} the rules made
-#'   (a data frame with one row per choice, with its \code{rule}, the formula
-#'   \code{parameter}, the \code{target} block or parameter, the chosen
-#'   \code{value}, the value it \code{replaced}, and the \code{reason}; no rows
-#'   when no rule made a choice) and the sampler arguments that \code{"jags"}
-#'   \code{ignored}. \code{JAGS_extend()} keeps the fit's policy and record, and
-#'   [JAGS_bridgesampling()] rebuilds the formulas with the choices of the
-#'   record, not with the current rule set.
 #' @param sampler_joint optional package callback accepting `prior_list`,
 #'   `formula_design` and `data`. It receives the combined bound prior list,
 #'   the finalized formula designs and the combined model and formula data,
@@ -386,6 +355,37 @@
 #'   keep their ordinary parameterization. The `nested_weights` entry in
 #'   `attr(fit, "sampler_declarations")` records the two branch indices when
 #'   sharing was used or the reason it was declined. Defaults to `FALSE`.
+#' @param sampler_policy the sampler policy of the fit: \code{NULL} (the
+#'   default), \code{"default"}, or \code{"jags"}; any other value stops with
+#'   an error of class \code{BayesTools_sampler_policy_error} (also
+#'   \code{BayesTools_sampler_declaration_error}). With \code{NULL} the fit is
+#'   the fit without a policy. \code{"default"} applies the current rule set of
+#'   BayesTools, which chooses samplers and sampled parameterizations from the
+#'   prior types and the model structure. A rule fills only what the caller
+#'   left undeclared: an explicit \code{random_block(parameterization = )}, an
+#'   explicit top-level \code{prior_random(parameterization = )},
+#'   \code{sampler_blocks}, \code{sampler_gates} and \code{sampler_joint} take
+#'   precedence. The rule set of \code{"default"} may gain rules between
+#'   versions of BayesTools, so a seeded fit under it is reproducible within a
+#'   version; a fit records what applied. In this version the rule set is
+#'   empty, and a fit under \code{"default"} equals the fit without a policy
+#'   except for its record. \code{"jags"} is the way back to the stock samplers
+#'   of JAGS: no sampler of the BayesTools JAGS module and no policy
+#'   parameterization. The \code{sampler_gates}, \code{sampler_blocks},
+#'   \code{sampler_joint}, \code{sampler_probabilities} and
+#'   \code{sampler_nested_weights} that were set are not applied and are named
+#'   in the record, without a warning; parameterizations declared in
+#'   [prior_random()] and [random_block()] are part of the model and stay. A
+#'   fit under a policy stores its record in
+#'   \code{attr(fit, "sampler_policy")}: a list of the \code{name} of the
+#'   policy, the \code{rules} that applied, the \code{choices} the rules made
+#'   (a data frame with one row per choice, with its \code{rule}, the formula
+#'   \code{parameter}, the \code{target} block or parameter, the chosen
+#'   \code{value}, the value it \code{replaced}, and the \code{reason}; no rows
+#'   when no rule made a choice) and the sampler arguments that \code{"jags"}
+#'   \code{ignored}. \code{JAGS_extend()} keeps the fit's policy and record, and
+#'   [JAGS_bridgesampling()] rebuilds the formulas with the choices of the
+#'   record, not with the current rule set.
 #' @param add_parameters vector of additional parameter names that should be
 #' monitored but were not specified in the \code{prior_list}. Automatic fitting
 #' checks their convergence like that of the other parameters. Fully observed
@@ -822,8 +822,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
                      add_parameters = NULL, required_packages = NULL,
                      formula_random_prior_list = NULL, formula_random_effects_compile_list = NULL,
                      jags_modules = NULL, runtime_setup = NULL, runtime_cache = NULL, worker_output = NULL,
-                     sampler_gates = FALSE, sampler_blocks = NULL, sampler_policy = NULL, runtime_report = NULL,
-                     sampler_joint = NULL, sampler_probabilities = NULL, sampler_nested_weights = FALSE, ...){
+                     sampler_gates = FALSE, sampler_blocks = NULL, runtime_report = NULL,
+                     sampler_joint = NULL, sampler_probabilities = NULL, sampler_nested_weights = FALSE,
+                     sampler_policy = NULL, ...){
 
   .bt_check_numeric_locale()
   # A seeded fit leaves the caller's random-number state as it found it.

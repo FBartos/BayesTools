@@ -99,10 +99,43 @@ test_that("sampler_policy is NULL, 'default' or 'jags', and anything else is an 
     JAGS_fit("model{\n  y ~ dnorm(mu, 1)\n}", list(y = 0), list(mu = .policy_unit_prior), sampler_policy = "stock"),
     class = "BayesTools_sampler_declaration_error"
   )
-  # the argument follows 'sampler_blocks'
-  arguments <- names(formals(JAGS_fit))
-  expect_identical(arguments[match("sampler_blocks", arguments) + 1L], "sampler_policy")
   expect_null(formals(JAGS_fit)$sampler_policy)
+})
+
+test_that("sampler_policy is the last named argument, after the arguments of BayesTools 0.5.0", {
+
+  released <- c(
+    "model_syntax", "data", "prior_list", "formula_list", "formula_data_list", "formula_prior_list",
+    "formula_scale_list", "chains", "adapt", "burnin", "sample", "thin", "autofit", "autofit_control",
+    "parallel", "cores", "silent", "seed", "add_parameters", "required_packages",
+    "formula_random_prior_list", "formula_random_effects_compile_list", "jags_modules", "runtime_setup",
+    "runtime_cache", "worker_output", "sampler_gates", "sampler_blocks", "runtime_report",
+    "sampler_joint", "sampler_probabilities", "sampler_nested_weights"
+  )
+  expect_identical(names(formals(JAGS_fit)), c(released, "sampler_policy", "..."))
+
+  # a call that passes 'runtime_report' by position reaches 'runtime_report'
+  # (the error fit of a captured backend call keeps it)
+  testthat::local_mocked_bindings(
+    .JAGS_run_backend = function(fun, model_call){
+      structure(class = c("simpleError", "error", "condition"),
+                list(message = "captured backend call", call = NULL))
+    },
+    .JAGS_load_modules = function(jags_modules, ...) invisible(TRUE),
+    .package = "BayesTools"
+  )
+  report <- function(context) 42L
+  # the released arguments up to 'runtime_report', in order
+  positional <- list(
+    "model{\n  y ~ dnorm(mu, 1)\n}", list(y = 0), list(mu = .policy_unit_prior), NULL, NULL, NULL, NULL,
+    1, 100, 100, 100, 1, FALSE, list(restarts = 1), FALSE, 1, TRUE, 1, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, FALSE, NULL, report
+  )
+  expect_length(positional, match("runtime_report", released))
+  fit <- do.call(JAGS_fit, positional)
+  expect_true(inherits(fit, "error"))
+  expect_identical(attr(fit, "runtime_report", exact = TRUE), report)
+  expect_null(attr(fit, "sampler_policy", exact = TRUE))
 })
 
 test_that("an undeclared top-level parameterization compiles as 'noncentered' without a policy", {
