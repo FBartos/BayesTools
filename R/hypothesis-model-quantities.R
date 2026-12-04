@@ -82,7 +82,7 @@
       region   = list(plan_of(paste0(
         reference(), " > ", .hypothesis_model_quantities_region_value(point)
       ))),
-      contrast = .hypothesis_model_quantities_R2_contrasts(plan_of, metadata, entry, reference())
+      contrast = .hypothesis_model_quantities_R2_contrasts(metadata, entry, point)
     ))
   }
 
@@ -106,11 +106,16 @@
 }
 
 
-# The plans of the contrasts '<level> = <other level>' of a level of a factor
-# term of an R-squared budget with the other levels of its term (the levels
-# of one such term are one factor, hypothesis-model-R2.R, when the provider
-# tests all of them); NULL for other entries.
-.hypothesis_model_quantities_R2_contrasts <- function(plan_of, metadata, entry, reference) {
+# The plans that stand for the contrasts '<level> = <other level>' of a level
+# of a factor term of an R-squared budget with the other levels of its term
+# (the levels of one such term are one factor, hypothesis-model-R2.R, when the
+# provider tests all of them); NULL for other entries. They are decided from
+# the structure, without the law of a contrast: a contrast with a level fixed
+# at zero is the level itself, and a contrast of two levels is, as a level, a
+# linear projection of the term's coefficients, whose point has an exact
+# prior ordinate when, and only when, a point of the level has one. Each
+# contrast is represented by the level's point plan 'point'.
+.hypothesis_model_quantities_R2_contrasts <- function(metadata, entry, point) {
 
   quantities <- metadata[["catalog"]][["quantities"]]
   row <- quantities[match(entry[["quantity_id"]], quantities[["quantity_id"]]), , drop = FALSE]
@@ -132,9 +137,7 @@
     return(NULL)
   }
 
-  lapply(others[["display_label"]], function(label) {
-    plan_of(paste0(reference, " = `", label, "`"))
-  })
+  list(point)
 }
 
 

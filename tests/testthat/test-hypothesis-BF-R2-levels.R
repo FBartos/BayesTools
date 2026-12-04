@@ -307,3 +307,31 @@ test_that("equivalent writings of one combination of budget levels are tested on
   expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > 0))
   expect_identical(laws, 2L)
 })
+
+
+test_that("the eligibility of the contrasts of budget levels is decided without their laws", {
+
+  fit  <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 3L)
+  laws <- character()
+  law  <- BayesTools:::.bt_parameter_prior_density_quantity
+  local_mocked_bindings(.bt_parameter_prior_density_quantity = function(object, selection, ...){
+    laws <<- c(laws, selection$quantities$canonical_name)
+    law(object, selection, ...)
+  }, .package = "BayesTools")
+
+  # the laws of the total and of the two levels, as without the contrasts
+  quantities <- hypothesis_quantities(fit)
+  expect_setequal(laws, c("mu_R2", "mu_f[b]", "mu_f[c]"))
+  expect_length(laws, 3L)
+  levels <- quantities[quantities$parameter %in% c("mu_f[b]", "mu_f[c]"), , drop = FALSE]
+  expect_identical(nrow(levels), 2L)
+  # a point on a contrast has no exact prior ordinate, as a point on a level
+  expect_identical(levels$contrast_test, levels$point_test)
+  expect_identical(levels$contrast_test_methods, levels$point_test_methods)
+  expect_identical(levels$point_test, c(FALSE, FALSE))
+  expect_identical(levels$direction_test, c(TRUE, TRUE))
+  # a warm call constructs none
+  hypothesis_quantities(fit)
+  expect_length(laws, 3L)
+  expect_error(hypothesis_BF(fit, "f[b] = f[c]"), class = "BayesTools_hypothesis_ordinate")
+})
