@@ -1240,14 +1240,14 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       }
     )
     .hypothesis_multiway_check(ast, multiway)
-    full <- hypothesis_BF_model(
+    full <- .hypothesis_multiway_catch(hypothesis_BF_model(
       object = object, hypothesis = multiway[["statements"]], namespace = namespace,
       component = component, transform_scaled = transform_scaled,
       conditional = conditional, seed = seed, density_method = density_method,
       density_control = density_control, n_samples = n_samples,
       include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE,
       parameter = parameter
-    )
+    ), multiway, ast)
     return(.hypothesis_multiway_assemble(
       full, multiway, ast, include_densities, include_probabilities, include_method,
       logBF, BF01

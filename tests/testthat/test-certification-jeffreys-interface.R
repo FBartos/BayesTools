@@ -396,6 +396,39 @@ test_that("a standardized formula with a flat intercept keeps its original-scale
   expect_true(all(is.na(unlist(inference$inference$mu_f))))
   expect_identical(attr(inference$inference$mu_f$b, "warnings"),
                    "Prior density for 'b' is unavailable: the priors of 'mu_intercept' and 'sigma' are improper.")
+  # and their hypotheses name those priors and the statement as submitted
+  means <- inference$conditional$mu_f
+  for(statement in c("mu_f[b] > 0", "mu_f[b] > mu_f[c]", "mu_f[b] < 0 vs mu_f[b] = 0 vs mu_f[b] > 0")){
+    condition <- tryCatch(hypothesis_BF(means, hypothesis = statement, parameter = "mu_f", seed = 1),
+                          error = function(e) e)
+    expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
+    expect_identical(condition$statement, statement)
+    expect_identical(condition$parameters, c("mu_intercept", "sigma"))
+  }
+  condition <- tryCatch(hypothesis_BF(means$b, hypothesis = "b > 0", parameter = "b", seed = 1), error = function(e) e)
+  expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
+  expect_identical(condition$parameters, c("mu_intercept", "sigma"))
+  statement <- "sigma < 0.8 vs sigma = 0.8 vs sigma > 0.8"
+  condition <- tryCatch(hypothesis_BF(fit, statement), error = function(e) e)
+  expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
+  expect_identical(condition$statement, statement)
+
+  # a statement parsed and resolved against the catalog is refused by every
+  # entry point that evaluates it
+  ast <- hypothesis_parse("sigma > 1", catalog = catalog)
+  expect_s3_class(hypothesis_resolve(ast, catalog), "BayesTools_hypothesis_resolution")
+  statement <- hypothesis_render(ast)
+  draws <- marginal_posterior(as_mixed_posteriors(fit, parameters = "sigma"), "sigma")
+  conditions <- list(
+    hypothesis_BF       = tryCatch(hypothesis_BF(fit, statement), error = function(e) e),
+    hypothesis_BF_model = tryCatch(hypothesis_BF_model(fit, statement), error = function(e) e),
+    draws               = tryCatch(hypothesis_BF(draws, hypothesis = ast, parameter = "sigma", seed = 1),
+                                   error = function(e) e)
+  )
+  for(entry in names(conditions)){
+    expect_s3_class(conditions[[entry]], "BayesTools_hypothesis_improper_prior")
+    expect_identical(conditions[[entry]]$parameters, "sigma", info = entry)
+  }
 
   # the bridge reads the intercept's kernel and records the improper priors
   marglik <- JAGS_bridgesampling(

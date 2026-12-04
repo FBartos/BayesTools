@@ -439,11 +439,11 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
     check_bool(BF01, "BF01", allow_NA = FALSE)
     ast <- hypothesis_parse(multiway[["statements"]])
     .hypothesis_multiway_check(ast, multiway)
-    full <- hypothesis_BF.default(
+    full <- .hypothesis_multiway_catch(hypothesis_BF.default(
       posterior = posterior, prior = prior, hypothesis = multiway[["statements"]],
       parameter = parameter, seed = seed, density_method = density_method,
       include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE
-    )
+    ), multiway, ast)
     return(.hypothesis_multiway_assemble(
       full, multiway, ast, include_densities, include_probabilities, include_method,
       logBF, BF01
@@ -458,11 +458,18 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   columns <- .hypothesis_BF_output_columns(
     hypothesis_ast, include_densities, include_probabilities, include_method
   )
-  .hypothesis_BF_draws(
+  draws <- function() .hypothesis_BF_draws(
     posterior = posterior, prior = prior, hypothesis = hypothesis_ast,
     parameter = parameter, logBF = logBF, BF01 = BF01, seed = seed,
     density_method = density_method, columns = columns
   )
+  if(!is.character(hypothesis)){
+    return(draws())
+  }
+  # a refusal names the statements as submitted
+  .hypothesis_improper_restate(
+    draws(), submitted = hypothesis,
+    spellings = list(vapply(hypothesis_ast[["statements"]], `[[`, character(1), "source")))
 }
 
 

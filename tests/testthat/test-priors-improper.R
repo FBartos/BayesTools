@@ -456,3 +456,28 @@ test_that("prior-measure entry points refuse an improper prior", {
     expect_identical(condition$reason, "improper_prior")
   }
 })
+
+test_that("the refusals of hypotheses name the improper priors and the statement as submitted", {
+
+  expect_identical(.bt_improper_sources_from_text(.bt_improper_sources_text("sigma")), "sigma")
+  expect_identical(.bt_improper_sources_from_text(.bt_improper_sources_text(c("mu_intercept", "sigma"))),
+                   c("mu_intercept", "sigma"))
+  expect_identical(.bt_improper_sources_from_text("the prior Jeffreys(scale) is improper"), character())
+
+  # a declared measure refusal keeps the parameters in its reason
+  draws <- structure(c(0.1, 0.4), parameter = "b")
+  draws <- .bt_formula_measure_mark(draws, "b", "prior_density",
+                                    .bt_improper_sources_text(c("mu_intercept", "sigma")), cause = "improper_prior")
+  condition <- tryCatch(.bt_hypothesis_improper_catch(.bt_improper_measure_check(draws), "b > 0"),
+                        error = function(e) e)
+  expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
+  expect_identical(condition$parameters, c("mu_intercept", "sigma"))
+
+  # the expanded statements of a three-way statement map to it
+  multiway <- .hypothesis_multiway_expand("sigma < 0.8 vs sigma = 0.8 vs sigma > 0.8")
+  ast <- hypothesis_parse(multiway$statements)
+  condition <- tryCatch(.hypothesis_multiway_catch(.bt_hypothesis_improper_stop(
+    multiway$statements[2:3], "sigma"), multiway, ast), error = function(e) e)
+  expect_identical(condition$statement, "sigma < 0.8 vs sigma = 0.8 vs sigma > 0.8")
+  expect_identical(condition$parameters, "sigma")
+})

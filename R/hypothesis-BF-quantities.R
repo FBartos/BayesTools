@@ -721,6 +721,11 @@
     context <- .bt_meta_get(posterior, "prior_context")
   }
   if(is.null(context)){
+    # a level whose prior law reads an improper prior has no joint prior law
+    # either (the refusal names the improper priors)
+    for(level in levels){
+      .bt_improper_measure_check(posterior[[level]])
+    }
     stop("Joint prior information is required for level-comparison hypotheses.",
          call. = FALSE)
   }

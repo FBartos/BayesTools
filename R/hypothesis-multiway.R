@@ -105,6 +105,56 @@
 }
 
 
+# The statement as submitted of each expanded statement.
+.hypothesis_multiway_submitted <- function(multiway) {
+
+  submitted <- multiway[["statements"]]
+  for (entry in multiway[["layout"]]) {
+    if (identical(entry[["type"]], "multiway")) {
+      submitted[c(entry[["values"]], entry[["pairwise"]])] <- entry[["statement"]]
+    }
+  }
+
+  submitted
+}
+
+
+# A refusal of an expanded statement whose quantity depends on an improper
+# prior names the statement as submitted; the refusal names an expanded
+# statement as written or as its parsed statement ('ast', aligned with the
+# expanded statements) renders it.
+.hypothesis_multiway_catch <- function(expr, multiway, ast) {
+
+  .hypothesis_improper_restate(
+    expr,
+    submitted = .hypothesis_multiway_submitted(multiway),
+    spellings = list(multiway[["statements"]],
+                     vapply(ast[["statements"]], `[[`, character(1), "source"))
+  )
+}
+
+
+# The refusal of statements whose quantity depends on an improper prior names
+# each statement as submitted: 'spellings' are character vectors aligned with
+# 'submitted' (the statements as expanded or as parsed and rendered), matched
+# in turn; a statement that none of them spells stays as named.
+.hypothesis_improper_restate <- function(expr, submitted, spellings) {
+
+  tryCatch(
+    expr,
+    BayesTools_hypothesis_improper_prior = function(condition) {
+      statement <- condition[["statement"]]
+      index     <- rep(NA_integer_, length(statement))
+      for (spelling in spellings) {
+        index[is.na(index)] <- match(statement[is.na(index)], spelling)
+      }
+      .bt_hypothesis_improper_stop(unique(ifelse(is.na(index), statement, submitted[index])),
+                                   condition[["parameters"]])
+    }
+  )
+}
+
+
 .hypothesis_multiway_stop <- function(reason) {
 
   .hypothesis_model_stop(.hypothesis_model_refusal(reason, "statement"))

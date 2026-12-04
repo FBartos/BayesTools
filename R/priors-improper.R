@@ -436,6 +436,18 @@ prior_jeffreys <- function(type, prior_weights = 1){
   }
 }
 
+# The parameters of that text (it is what a 'measure_unavailable' entry with
+# cause 'improper_prior' keeps of them); none for other text.
+.bt_improper_sources_from_text <- function(text){
+
+  if(!is.character(text) || length(text) != 1L || is.na(text) ||
+     !grepl("^the priors? of '.*' (is|are) improper$", text)){
+    return(character())
+  }
+  quoted <- regmatches(text, gregexpr("'[^']+'", text))[[1L]]
+  substr(quoted, 2L, nchar(quoted) - 1L)
+}
+
 # An improper prior on a node that no stochastic relation of the model reads
 # has no data below it, so its posterior is improper (JAGS would draw it from
 # the prior when it is monitored, and an observed sampler marker would hide
@@ -608,8 +620,25 @@ prior_jeffreys <- function(type, prior_weights = 1){
 
   if(!is.null(condition[["improper_priors"]])) return(names(condition[["improper_priors"]]))
   if(!is.null(condition[["sources"]])) return(as.character(condition[["sources"]]))
+  # a declared measure refusal keeps the parameters in its reason
+  sources <- .bt_improper_sources_from_text(condition[["detail"]])
+  if(length(sources)) return(sources)
   if(!is.null(condition[["target"]])) return(as.character(condition[["target"]]))
   character()
+}
+
+# The refusal of the prior law of posterior draws that reads an improper prior
+# (a declared 'measure_unavailable' entry with cause 'improper_prior'); other
+# declarations pass.
+.bt_improper_measure_check <- function(x){
+
+  tryCatch(
+    .bt_formula_measure_check(x, "prior_density"),
+    BayesTools_formula_measure_unavailable = function(condition){
+      if(identical(condition[["reason"]], "improper_prior")) stop(condition)
+      invisible(TRUE)
+    }
+  )
 }
 
 .bt_hypothesis_improper_catch <- function(expr, statement){
