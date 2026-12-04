@@ -2107,8 +2107,12 @@
 }
 
 # The environment in which the loop bounds and indices of a syntax are
-# evaluated: the numeric and logical entries of 'data' and the arithmetic
-# that JAGS indices use, nothing else.
+# evaluated: the unclassed (!is.object()) numeric, integer, and logical
+# entries of 'data', whose R arithmetic is the arithmetic of the values JAGS
+# receives, and the arithmetic that JAGS indices use, nothing else. A bound
+# that uses another entry (a classed one, such as a bit64::integer64, whose
+# R methods can compute another value than JAGS does) cannot be evaluated:
+# JAGS decides whether its loop runs.
 .bt_jags_index_environment <- function(data){
 
   operators <- new.env(parent = emptyenv())
@@ -2117,8 +2121,9 @@
   }
   values <- new.env(parent = operators)
   for(name in names(data)){
-    if(nzchar(name) && (is.numeric(data[[name]]) || is.logical(data[[name]]))){
-      assign(name, data[[name]], envir = values)
+    value <- data[[name]]
+    if(nzchar(name) && !is.object(value) && (is.numeric(value) || is.logical(value))){
+      assign(name, value, envir = values)
     }
   }
   values
@@ -2139,8 +2144,9 @@
 # JAGS runs them: the number of combinations of the loop variables ('rows',
 # 0 when a loop runs no iteration: its upper bound is below its lower bound)
 # and the value of each variable in each combination ('values'). The bounds
-# are evaluated in 'env' (the arithmetic of numbers, the values of the model
-# data, and the variables of the outer loops; a range is split at its colon,
+# are evaluated in 'env' (the arithmetic of numbers, the unclassed numeric
+# values of the model data, .bt_jags_index_environment(), and the variables
+# of the outer loops; a range is split at its colon,
 # as JAGS reads it: in JAGS '1:K+1' is 1 to K + 1). NULL when a bound cannot
 # be evaluated, is no whole number, or the loops would run more than 'limit'
 # iterations: whether and how often the relation runs is not known.

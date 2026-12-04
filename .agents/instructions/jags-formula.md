@@ -80,7 +80,9 @@ Whether a relation of a syntax runs is read from its enclosing loops alone
 variables of outer loops): a relation in a loop that runs no iteration
 (`for(i in 4:3)`, a bound of zero in the data) defines nothing, and one in a
 loop whose bounds are not known statically (a bound that a `data {}` block
-defines) is left to JAGS. A relation that runs defines the whole node
+defines, or that uses a data value other than an unclassed, `!is.object()`,
+numeric, integer, or logical vector, such as a `bit64::integer64`, whose R
+arithmetic need not be that of the value JAGS receives) is left to JAGS. A relation that runs defines the whole node
 without an index; an index is decided only when each dimension is empty, a
 whole-number constant, the variable of an enclosing loop, or a range of
 those (`mu[2]`, `mu[i]`, `mu[i:3]`, `mu[i, ]`), not for arithmetic

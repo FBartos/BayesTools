@@ -2980,6 +2980,19 @@ test_that("the definitions of a JAGS syntax carry the coordinates their indices 
   expect_identical(extents("model{ for(i in 1:K){ mu <- 7 } }", list(K = 1L)), list(mu = "whole"))
   expect_identical(extents("data{ K <- 0 } model{ for(i in 1:K){ mu <- 7 } }"), list(K = "whole", mu = "uncertain"))
   expect_identical(extents("data{ for(i in 4:3){ mu <- 7 } } model{ }"), stats::setNames(list(), character()))
+  # bounds are evaluated in R only from unclassed numbers: the R methods of a
+  # classed value (such as a bit64::integer64, whose bits JAGS reads as a
+  # double) need not give the value JAGS computes, so JAGS decides its loop
+  classed <- structure(1, class = "bt_test_count")
+  expect_identical(extents("model{ for(i in 1:K){ mu <- 7 } }", list(K = classed)), list(mu = "uncertain"))
+  expect_identical(extents("model{ for(i in 1:(K + 1 - 1)){ mu <- 7 } }", list(K = classed)), list(mu = "uncertain"))
+  expect_identical(extents("model{ for(i in 1:K[2]){ mu <- 7 } }",
+                           list(K = structure(c(0L, 1L), class = "bt_test_count"))), list(mu = "uncertain"))
+  expect_identical(extents("model{ for(i in 1:(K + 0)){ mu <- 7 } }",
+                           list(K = structure(TRUE, class = "bt_test_count"))), list(mu = "uncertain"))
+  # (unclassed numbers, also an array or a logical, are evaluated)
+  expect_identical(extents("model{ for(i in 1:K[1, 1]){ mu <- 7 } }", list(K = matrix(1L))), list(mu = "whole"))
+  expect_identical(extents("model{ for(i in 1:(K + 0)){ mu <- 7 } }", list(K = TRUE)), list(mu = "whole"))
 
   overlap <- function(a, b){
     .bt_jags_definitions_overlap(if(!identical(a, "whole")) list(coordinates = a),
@@ -3045,6 +3058,8 @@ test_that("relations of loops that run no iteration do not collide with generate
   reached("for(i in 1:K){ mu <- 7 }", data = list(K = 0L))
   reached("for(i in 1:K){ mu <- 7 }", data_block = "data{ K <- 0 }")
   reached("for(i in 4:3){ mu_intercept[i] <- 7 }")
+  # a bound from a classed data value is not evaluated in R
+  reached("for(i in 1:(K + 1 - 1)){ mu <- 7 }", data = list(K = structure(1, class = "bt_test_count")))
   # the whole node in a loop that runs or outside loops
   refused("mu", "for(i in 1:K){ mu <- 7 }", data = list(K = 1L))
   refused("mu", "for(i in 1:2){ for(j in i:2){ mu <- 7 } }")
