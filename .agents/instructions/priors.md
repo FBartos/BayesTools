@@ -799,29 +799,67 @@ probability under the multiplier times the supremum of |t| f_L(t) over its
 arguments t = d / m(s) within the term's support, divided by |w d| (the
 integrand is f_s(s) |t| f_L(t) / |w d|), or, next to a singular bound of the
 term, the supremum of f_s(s) m(s) / m'(s) over the band times the term's
-probability of those arguments. The suprema of the densities come from their
-stationary points in closed form for the normal, t, Cauchy, laplace,
-lognormal, gamma, inverse gamma, Beta, exponential, uniform, moment and
-inverse-moment families (`.prior_density_interval_log_supremum()`); a family
-without one leaves the bound infinite. The integrand at the band's ends is no
-bound: both ends can lie outside a term's support a few units in the last
+probability of those arguments. The suprema of the densities are closed
+forms for the normal, t (and so Cauchy), laplace, lognormal, gamma, inverse
+gamma, Beta, exponential, uniform, moment and inverse-moment families
+(`.prior_density_interval_log_supremum()`): the height of a mode inside the
+interval, decided in the family's stable coordinate (the value; its
+logarithm for the lognormal; its distance from the location for the moment
+families) within 4 eps of the coordinates' magnitudes, divided by the
+truncation's normalizing mass, and otherwise the larger value at the ends
+(the normal and the lognormal are their mode's height less d^2 / (2 sd^2) at
+the interval's distance d from the mode, less that rounding). The density is
+never evaluated at a rounded mode: lognormal(0.1, 1e-18) on [1.1, 1.11] was
+bounded by e^-2367 instead of e^40.4, and a narrow piece of its scale product
+reported 0 with error 0. A family without such a form, or a singular end in
+the interval, leaves the bound infinite, and the value that needs it is
+refused. The integrand at the band's ends is no bound: both ends can lie
+outside a term's support a few units in the last
 place wide (uniform on [1, 1 + 2^-51] times sqrt(3 S), S ~ Beta(1.5, 1), at
 SD 0.1, where the integrand is 2e15). Values whose integrand's domain is
 little wider than the band are refused: next to the end of a support bounded
 above (normal(0, 1) on [0, 2] times sqrt(2 S), S ~ Beta(1, 2): exact up to a
 relative distance 1e-10 from 2 sqrt(2), refused from 1e-11; at 1e-13 the
 value was 5e-4 low with an estimate of 1e-14), or with such a narrow term.
-An image whose band reaches an end of the multiplier's support beyond which
-both the exact jump and the integrand's computed one lie (decided with
-error-free products, `.prior_scale_product_jump_beyond()`) is neither
-protected nor banded: next to a singular end of a Beta(a, b) share a band
-holds (16 eps)^b of its mass (2e-4 for b = 0.25, which refused exact values
-one unit in the last place above sqrt(k) with an exponential scale on
-[1, Inf)). A piece narrower than 4096 units of the resolution of its ends (a
+
+Allocation densities (these scale products and the point-scale leaves below)
+follow three rules. A value marked exact is right to its kernel's tolerance,
+without clamping or loosened tolerances (R1). What double precision cannot
+resolve is refused with a numerical condition that names the cause, not
+computed (R2): (a) a value within the margin of a critical value, a singular
+or bounded end of the support or the image of a truncation bound of the scale
+prior, where the density jumps, kinks or diverges, and a region with an
+endpoint there; (b) a region whose distinct endpoints coincide after a
+transform; (c) a piece too narrow to integrate whose contribution has no
+valid bound. Outside these margins a value that was exact and right stays so,
+at every scale whose mapped values are representable (R3). A critical value
+is computed in ordinary double arithmetic, and one helper
+(`.prior_density_critical_position()`) places a value clearly below it,
+clearly above it, or within its margin, the bound of the rounding of the map
+that produced it: 4 eps |top| for the end t sqrt(k) or t^2 k of a point scale
+(two correctly rounded operations put it within eps (1 + eps / 4) |top| of
+the exact end; another output map within 4 eps; exp(a) adds the rounding of
+its logarithms), and the band of a bound's image (above). Below an end where
+the density behaves as a power distance^e (e != 0) the margin widens to
+|e| times the rounding over 1e-4, where that rounding moves the density by more
+than the relative 1e-4 accepted for an exact value (a Beta(1, 0.3) share 10
+units in the last place below sqrt(0.37) was 1.1% off from the double end).
+An image clearly beyond an end of the multiplier's support is no jump inside
+it and is neither protected nor banded; an image within its band of an end
+refuses the ordinate and a region with an endpoint whose image it is (the
+image of the bound 1 of an exponential scale on [1, Inf) times sqrt(3 S) at
+the SD sqrt(3), one unit in the last place below the share's end, and the
+log image 4.4e-16 above the end 0 of the law of two shares with U[0.9, 1] and
+k = 1e20, where the integrand's rounded argument kept a flat piece
+positive). A piece narrower than 4096 units of the resolution of its ends (a
 protected image a few units from its neighbour or from the share's end 1) is
 not integrated but bounded like a band (by the multiplier's probability of
 it in regions); a total that is zero only because its mass lies in such
-pieces is refused for its error estimate. The square-root map is
+pieces is refused for its error estimate. The cutoff is a conservative
+policy, not a resolution limit: the quadrature's coordinate check accepts
+some narrower pieces (the affine transport of [1, 1 + 2^-42] keeps distinct
+interior nodes), and a shared node-resolution criterion could replace it
+once refinement next to it is verified. The square-root map is
 sqrt(k s) and v^2 / k while these intermediates are normal doubles and
 sqrt(k) sqrt(s) and (v / sqrt(k))^2 otherwise (a share scale k near the
 smallest normal double: k s rounded to a subnormal made exact ordinates 32%
@@ -1254,20 +1292,28 @@ form for one share, `.prior_beta_share_law()`, with the complement
 -expm1(u)) or the kernel of the law of two shares at the mapped value, with
 the limits at 0 and at its upper end from the endpoint coefficients of the
 law and region probabilities from the Beta tails (one share) or h integrated
-over w = (-u)^min(b_1 + b_2, 1). The upper end is computed from the physical
-quantities, t sqrt(k) or t^2 k: its double `top` is the end of the support
-for the hull, the classification (the limit of h at u = 0: infinite for a
-singular end, which no point test admits; zero above it) and the regions,
-and values below it take log(y / end) as log1p of their distance from the
-physical end, a double-double from error-free products, over `top`
-(the one-share leaf was a transformation of the share that compared values
-with exp(a): at the variance end 18.75 of t = 2.5, k = 3 and a Beta(1, 0.3)
-share it was a regular 8.9e8 that point tests admitted, 5 units in the last
-place below 21% low, one above infinite; from `top` alone, 10 units below
-the SD end sqrt(0.37) were 1.1% off); an end that is not a double-double
-(exp(a) where t^2 k leaves the double range) refuses values within its
-rounding, or where that rounding could change the density by more than
-1e-6. A region reaching 0 beyond the median of
+over w = (-u)^min(b_1 + b_2, 1). The upper end `top` is computed in double
+arithmetic from the physical quantities, t sqrt(k) or t^2 k (exp(a) where
+t^2 k leaves the double range), and ends the hull; values are compared with
+it before taking logarithms and below it take log(y / top) as
+log1p((y - top) / top). By the rules above, a value within its rounding,
+the end itself among them, has no side of the end, and a value below it
+within |e| 4 eps |top| / 1e-4 (e = b_1 + b_2 - 1, b - 1 for one share) no
+density resolved to 1e-4; both are refused, and values clearly above it have
+density 0 (the one-share leaf was a transformation of the share that
+compared values with exp(a): at the variance end 18.75 of t = 2.5, k = 3 and a
+Beta(1, 0.3) share it was a regular 8.9e8 that point tests admitted, 5 units
+in the last place below 21% low, one above infinite; the double end
+1.0800000000000001 of t = 0.6, k = 3 lies above the exact end, where the
+double below it took a regular density and a Bayes factor of 8.3e10). A
+region with an endpoint within the end's rounding, or with distinct endpoints
+that the map sends to one value (0.125 and 0.12500000000000003 of a variance
+on [0, 1] both map to log(0.125); the interval was reported as probability 0
+with error 0), is refused with a numerical condition; the error of a region
+probability adds the rounding of its mapped endpoints to that of the tails
+(one share) or of the quadrature (two), and a probability whose error exceeds
+1e-4 of it is refused. The plotted density draws the limit of h at u = 0 at
+the double end itself (a display value). A region reaching 0 beyond the median of
 U is one minus its finite complement (zero within the Chernoff bound
 E[P^s] e^(-s u) of P(U > u) where its density underflows at every node),
 otherwise its lower tail is cut at
