@@ -417,8 +417,10 @@ statement of the pair. \code{as.data.frame()} returns both tables in one
 frame, the pairs with the component \code{"hypothesis/pairwise"}. Rows of a
 statement with more than two hypotheses are named by the statement and the
 hypothesis or pair, for example \code{"mu (2.1)"} and \code{"mu (2.1-3)"}.
-The statements are character strings; \code{\link[=hypothesis_parse]{hypothesis_parse()}} parses
-statements of one or two hypotheses.
+The statements are character strings: \code{\link[=hypothesis_parse]{hypothesis_parse()}} reads such a
+statement as its two-sided statements, which the method for posterior
+draws evaluates as separate rows and the method for a fitted model does
+not accept.
 }
 
 \section{Fitted models}{

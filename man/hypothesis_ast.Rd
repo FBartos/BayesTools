@@ -69,8 +69,13 @@ structure that \code{\link[=hypothesis_BF]{hypothesis_BF()}} attaches to its tab
 \code{attr(, "hypothesis_ast")} (without the pairwise statements of
 \code{include_pairwise = TRUE}), from which the targets of every
 hypothesis can be read before the evaluation (e.g. with
-\code{hypothesis_resolve()}). Passed to \code{\link[=hypothesis_BF]{hypothesis_BF()}}, that tree is
-evaluated as its two-sided statements. \code{hypothesis_render()} returns character text.
+\code{hypothesis_resolve()}). The method of \code{\link[=hypothesis_BF]{hypothesis_BF()}} for posterior
+draws evaluates that tree as its two-sided statements (one row per
+\code{"a vs unconstrained"}); the fitted-model entry points
+(\code{\link[=hypothesis_BF]{hypothesis_BF()}} for a fitted model, \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}}) take
+character statements only, so the table of each hypothesis against the
+others comes from the statement passed as a string.
+\code{hypothesis_render()} returns character text.
 \code{hypothesis_symbols()} returns unique roots or an occurrence data frame.
 \code{hypothesis_resolve()} returns a versioned
 \code{BayesTools_hypothesis_resolution} containing one row per occurrence.

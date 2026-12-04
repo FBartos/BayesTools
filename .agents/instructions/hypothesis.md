@@ -64,11 +64,17 @@ two-sided, and a parsed statement holds one or two hypotheses.
 hypotheses nonempty) as its two-sided statements, after
 `.hypothesis_multiway_check()`: the AST that the entry points attach to their
 table as `attr(, "hypothesis_ast")` (without pairwise statements), so that a
-caller can read the targets before evaluating; passed to `hypothesis_BF()` it
-is evaluated as those two-sided statements.
+caller can read the targets before evaluating. The draws method
+(`hypothesis_BF.default()`) evaluates that tree as its two-sided statements,
+one row each; the fitted-model entry points refuse a parsed tree
+(`BayesTools_hypothesis_statement`), so the multiway table of a model comes
+from the statement as a string.
 
 - `.hypothesis_multiway_expand()` splits each statement at its top-level `vs`
-  (outside quotes, brackets, and parentheses). A statement with more than two
+  (outside quotes, brackets, parentheses, and the catalog aliases that the
+  parser quotes, which can contain `vs`; `hypothesis_parse()` with a catalog
+  and the fitted-model entry points pass them, read only for a statement with
+  more than two separators before masking). A statement with more than two
   parts becomes `"<h> vs unconstrained"` per hypothesis and, with
   `include_pairwise = TRUE`, `"<h_i> vs <h_j>"` per pair in the order written;
   other statements of the request pass through unchanged. The engine runs once
@@ -153,8 +159,12 @@ factor term without a level stands for the token's level (`x = 0.1` with
 ## Random numbers
 
 Draws and prior densities are built during planning without the public `seed`
-(the fit-level methods never reseed); `seed` reaches `.hypothesis_BF_draws()`
-and the prior-draw route of random-effect region tests only. The plan cache
+(the fit-level methods never reseed); `seed` reaches `.hypothesis_BF_draws()`,
+the prior-draw route of random-effect region tests, and the `n_samples` prior
+draws of a joint region of R-squared budget factor levels
+(`.hypothesis_model_plan_execute_R2_levels()`, one sample per group of
+statements, drawn with `seed` and the caller's random-number state restored
+afterwards) only. The plan cache
 does not contain `seed`. The level prior sample is drawn at its first sampled
 region, after any random numbers that earlier statements of the call used.
 
