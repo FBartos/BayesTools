@@ -172,6 +172,63 @@ test_that("'jags' gives the fit without sampler declarations and stock samplers"
     "parameterization_origin", "parameterization_reason"))
 }
 
+# The rows of the record of a fit under the mean-centering rule: one per
+# sampled block of the formulas 'parameters' (whose prior_random() declared no
+# parameterization), with its fitted resolution and reason.
+.policy_rule_rows <- function(fit, parameters){
+  rows <- lapply(parameters, function(parameter){
+    blocks <- attr(fit, "formula_design", exact = TRUE)[[parameter]]$random_effects
+    field <- function(name) vapply(blocks, `[[`, character(1), name)
+    data.frame(rule = "mean_centered", parameter = parameter, target = field("block_name"),
+               value = field("parameterization_resolved"), replaced = "noncentered",
+               reason = field("parameterization_reason"), stringsAsFactors = FALSE)
+  })
+  as.list(do.call(rbind, rows))
+}
+
+# Two formulas, 'mu' and 'eta', with their own random-effect priors.
+.policy_two_formula_fit <- function(random_mu, random_eta, ...){
+  inputs <- .policy_formula_inputs(~ x + (1 | g) + (1 | h), random_mu)
+  inputs$formula_list$eta <- ~ x + (1 | g)
+  inputs$formula_data_list$eta <- .policy_data
+  inputs$formula_prior_list$eta <- inputs$formula_prior_list$mu
+  inputs$formula_random_prior_list$eta <- random_eta
+  do.call(JAGS_fit, c(
+    list(model_syntax = "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i] + eta[i] * z[i], pow(sigma, -2))\n  }\n}\n",
+         data = c(.policy_jags_data, list(z = rep_len(c(-0.5, 0.5), nrow(.policy_data)))),
+         prior_list = list(sigma = prior("lognormal", list(0, 1)))),
+    inputs, .policy_settings, list(...)
+  ))
+}
+
+test_that("the mean-centering rule fits as an explicit top-level request, also with slopes and two formulas", {
+
+  skip_if_not_installed("rjags")
+  .policy_mock_rules("mean_centered")
+  undeclared  <- prior_random(sd = .policy_sd_prior)
+  explicit    <- prior_random(sd = .policy_sd_prior, parameterization = "mean_centered")
+  noncentered <- prior_random(sd = .policy_sd_prior, parameterization = "noncentered")
+  for(formula in list(~ x + (1 | g) + (1 | h), ~ x + (1 + x || g) + (0 + x | h))){
+    policy    <- .policy_random_fit(formula, undeclared, sampler_policy = "default")
+    reference <- .policy_random_fit(formula, explicit)
+    expect_identical(.policy_comparable(policy), .policy_comparable(reference))
+    expect_identical(as.list(attr(policy, "sampler_policy")$choices), .policy_rule_rows(policy, "mu"))
+  }
+  # the crossed model: g takes the intercept, h has nothing left to absorb
+  expect_identical(attr(.policy_random_fit(~ x + (1 | g) + (1 | h), undeclared, sampler_policy = "default"),
+                        "sampler_policy")$choices$value, c("mean_centered", "noncentered"))
+
+  # one formula's prior_random() declares no parameterization, the other's does
+  policy    <- .policy_two_formula_fit(undeclared, noncentered, sampler_policy = "default")
+  reference <- .policy_two_formula_fit(explicit, noncentered)
+  expect_identical(.policy_comparable(policy), .policy_comparable(reference))
+  expect_identical(as.list(attr(policy, "sampler_policy")$choices), .policy_rule_rows(policy, "mu"))
+  policy    <- .policy_two_formula_fit(noncentered, undeclared, sampler_policy = "default")
+  reference <- .policy_two_formula_fit(noncentered, explicit)
+  expect_identical(.policy_comparable(policy), .policy_comparable(reference))
+  expect_identical(as.list(attr(policy, "sampler_policy")$choices), .policy_rule_rows(policy, "eta"))
+})
+
 test_that("rebuilds read the fitted design, not the rules, and the record survives saving and extension", {
 
   skip_if_not_installed("rjags")
@@ -247,4 +304,80 @@ test_that("rebuilds read the fitted design, not the rules, and the record surviv
     expect_error(.policy_bridge(fit, formula, undeclared), class = "BayesTools_refit_required")
     expect_error(JAGS_extend(fit, autofit_control = extend_control, silent = TRUE), class = "BayesTools_refit_required")
   }
+})
+
+test_that("saved inputs rebuild across the undeclared default of prior_random()", {
+
+  skip_if_not_installed("rjags")
+  # a fit made with the undeclared prior rebuilt with an explicit top-level
+  # "noncentered", and a fit made with the explicit value rebuilt with the
+  # undeclared prior
+  formula     <- ~ x + (1 | g) + (1 | h)
+  undeclared  <- prior_random(sd = .policy_sd_prior)
+  noncentered <- prior_random(sd = .policy_sd_prior, parameterization = "noncentered")
+  fit_undeclared  <- .policy_random_fit(formula, undeclared)
+  fit_noncentered <- .policy_random_fit(formula, noncentered)
+  expect_identical(.policy_comparable(fit_undeclared), .policy_comparable(fit_noncentered))
+  logml <- .policy_bridge(fit_undeclared, formula, undeclared)
+  expect_true(is.finite(logml))
+  expect_identical(.policy_bridge(fit_undeclared, formula, noncentered), logml)
+  expect_identical(.policy_bridge(fit_noncentered, formula, undeclared), logml)
+  draws <- .policy_draws(fit_undeclared, formula, undeclared)
+  expect_identical(.policy_draws(fit_undeclared, formula, noncentered), draws)
+  expect_identical(.policy_draws(fit_noncentered, formula, undeclared), draws)
+})
+
+test_that("the record is kept through a parallel fit and an automatic extension", {
+
+  skip_if_not_installed("rjags")
+  formula    <- ~ x + (1 | g) + (1 | h)
+  undeclared <- prior_random(sd = .policy_sd_prior)
+  explicit   <- prior_random(sd = .policy_sd_prior, parameterization = "mean_centered")
+
+  # The parallel workers compare the code of the namespace with this
+  # process's, which a mocked binding changes: the mocked rule set puts the
+  # shipped one back when it is read (once, before the workers start).
+  shipped  <- BayesTools:::.bt_sampler_policy_rules
+  readings <- 0L
+  testthat::local_mocked_bindings(
+    .bt_sampler_policy_rules = function(policy){
+      readings <<- readings + 1L
+      utils::assignInNamespace(".bt_sampler_policy_rules", shipped, "BayesTools")
+      if(identical(policy, "default")) "mean_centered" else character()
+    },
+    .package = "BayesTools"
+  )
+  # the processes that ran chains report their role
+  role <- function(context) context$role
+  environment(role) <- baseenv()
+  parallel <- .policy_random_fit(formula, undeclared, sampler_policy = "default", parallel = TRUE, cores = 2,
+                                 runtime_report = role)
+  expect_identical(readings, 1L)
+  expect_false(inherits(parallel, "error"))
+  expect_identical(attr(parallel, "runtime_report_values", exact = TRUE), list(list("worker", "worker")))
+  .policy_mock_rules("mean_centered")
+  serial <- .policy_random_fit(formula, undeclared, sampler_policy = "default")
+  expect_identical(attr(parallel, "sampler_policy", exact = TRUE), attr(serial, "sampler_policy", exact = TRUE))
+  expect_identical(JAGS_formula_design(parallel), JAGS_formula_design(serial))
+
+  # automatic fitting extends the fit once (an unreachable ESS target); the
+  # rule set changes after its first reading
+  readings <- 0L
+  testthat::local_mocked_bindings(
+    .bt_sampler_policy_rules = function(policy){
+      readings <<- readings + 1L
+      if(readings == 1L) "mean_centered" else character()
+    },
+    .package = "BayesTools"
+  )
+  autofit_control <- list(min_ESS = 1e6, max_Rhat = NULL, max_error = NULL, max_SD_error = NULL,
+                          max_time = list(time = 60, unit = "secs"), restarts = 1, max_extend = 1,
+                          sample_extend = 40, burnin_max_Rhat = NULL)
+  automatic <- .policy_random_fit(formula, undeclared, sampler_policy = "default",
+                                  autofit = TRUE, autofit_control = autofit_control)
+  reference <- .policy_random_fit(formula, explicit, autofit = TRUE, autofit_control = autofit_control)
+  expect_identical(readings, 1L)
+  expect_gt(JAGS_draw_geometry(automatic)$total_draws, 2 * .policy_settings$sample)
+  expect_identical(.policy_comparable(automatic), .policy_comparable(reference))
+  expect_identical(attr(automatic, "sampler_policy", exact = TRUE), attr(serial, "sampler_policy", exact = TRUE))
 })
