@@ -781,6 +781,41 @@ test_that("the top-level mean-centering default follows the support of the prior
                    "mean_centered")
 })
 
+test_that("a bridge rebuild reads a fit whose single formula design is saved as the attribute itself", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  data <- .mean_crossed_data()
+  data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
+    rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  scaled <- sd
+  attr(scaled, "multiply_by") <- "tau"
+  formula <- ~ x + (1 | g)
+  priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  # g is mean-centered because the prior of 'tau' (a positive point) excludes
+  # zero, which the rebuild reads from the fitted prior list
+  random <- prior_random(sd = sd, parameterization = "mean_centered", g = random_block(sd = scaled))
+  fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
+    prior_list = list(tau = prior("point", list(0.8))), formula_list = list(mu = formula),
+    formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+    formula_random_prior_list = list(mu = random),
+    chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE)
+  expect_identical(.mean_multiplier_resolution(fit)[["resolved"]], "mean_centered")
+  # the design of the single formula saved as the attribute, not in a list
+  # named by the parameter (accepted by the bridge of BayesTools 0.5.0)
+  flat <- fit
+  attr(flat, "formula_design") <- attr(fit, "formula_design")$mu
+  log_posterior <- function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 0.5, log = TRUE))
+  stored <- JAGS_bridgesampling(flat, log_posterior = log_posterior, data = list(y = data$y), seed = 1)
+  rebuilt <- JAGS_bridgesampling(flat, log_posterior = log_posterior, data = list(y = data$y),
+                                 formula_list = list(mu = formula), formula_data_list = list(mu = data),
+                                 formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = random),
+                                 seed = 1)
+  expect_true(is.finite(stored$logml))
+  expect_identical(rebuilt$logml, stored$logml)
+})
+
 test_that("a block compiled again for the top-level mean-centering default warns once, and with new warnings", {
 
   # an ar1 block indexed by a factor whose numeric labels are out of order,

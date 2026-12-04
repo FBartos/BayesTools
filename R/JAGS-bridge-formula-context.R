@@ -186,10 +186,13 @@
     )
   }
 
+  # the fitted designs by parameter (a single design saved as the attribute
+  # itself is named by its parameter)
+  fitted_designs <- .bt_JAGS_bridge_formula_design_list(attr(fit, "formula_design", exact = TRUE))
   # the priors of the model's parameters that JAGS_fit() compiled the
   # formulas with: the fitted prior list without the priors of the formulas
   fitted_priors <- attr(fit, "prior_list", exact = TRUE)
-  formula_prior_names <- unlist(lapply(attr(fit, "formula_design", exact = TRUE), function(design){
+  formula_prior_names <- unlist(lapply(fitted_designs, function(design){
     names(design$prior_list)
   }), use.names = FALSE)
   model_priors <- fitted_priors[setdiff(names(fitted_priors), formula_prior_names)]
@@ -199,7 +202,7 @@
     # the formula is recompiled as a rebuild of the fitted design (its coding
     # mode and the contrasts of its logical predictors), without the notice
     # the user saw when it was first compiled
-    fitted_design <- attr(fit, "formula_design", exact = TRUE)[[parameter]]
+    fitted_design <- fitted_designs[[parameter]]
     formula <- formula_list[[parameter]]
     rebuild <- if(inherits(fitted_design, "BayesTools_formula_design") &&
                   inherits(formula, c("formula", "BayesTools_random_effects"))){
@@ -222,7 +225,6 @@
     formula_output[parameter] <- .bt_R2_source_bind(formula_output[parameter], priors)
     rebuilt_priors <- formula_output[[parameter]]$prior_list
     priors <- c(rebuilt_priors, priors[setdiff(names(priors), names(rebuilt_priors))])
-    fitted_design <- attr(fit, "formula_design", exact = TRUE)[[parameter]]
     fitted_spec <- attr(fitted_design$formula_scale, "unscale_design", exact = TRUE)
     completed_scale <- .bt_formula_scale_finalize(formula_output[[parameter]]$formula_scale,
       formula_output[[parameter]]$formula_design, priors,
