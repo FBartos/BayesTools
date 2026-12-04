@@ -1915,6 +1915,11 @@ Keep the parser's two random-effect families separate:
   exactly one discrete column. Discrete indices accept factor, character,
   numeric/integer, or logical values. CAR accepts exactly one finite
   numeric/integer coordinate or an ordered factor with numeric level labels.
+  CAR design columns are named `<time>_<coordinate>` with `p` for the decimal
+  point (always `.`, whatever `options(OutDec)`), `m` for a minus sign; a
+  stored block is compared with a rebuilt one by its time coordinates
+  (`.bt_random_effect_comparable_column_names()`), so a fit saved while
+  another decimal mark was set predicts and bridge samples.
 
 Do not treat `hcs()` as an alias for `us()`: HCS has one common pairwise
 correlation and level-specific SDs, whereas US estimates an unrestricted

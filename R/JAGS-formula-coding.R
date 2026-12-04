@@ -475,7 +475,8 @@
   }
   same_block <- function(x, y){
     identical(x$block_name, y$block_name) &&
-      identical(x$raw_column_names, y$raw_column_names) &&
+      identical(.bt_random_effect_comparable_column_names(x, x$raw_column_names),
+                .bt_random_effect_comparable_column_names(y, y$raw_column_names)) &&
       identical(by_name(x$contrasts), by_name(y$contrasts)) &&
       identical(by_name(x$contrast_matrices), by_name(y$contrast_matrices))
   }

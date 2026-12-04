@@ -222,6 +222,74 @@ test_that("CAR single-coordinate covariance and observed factor basis replay", {
   expect_equal(replay$model_matrix, block$model_matrix)
 })
 
+test_that("CAR column names are written with '.' whatever options(OutDec)", {
+
+  dat <- data.frame(g = factor(rep(c("a", "b"), each = 4)), time = rep(c(-1.5, 0, 0.1, 1.25), 2))
+  block_under <- function(outdec){
+    withr::local_options(OutDec = outdec)
+    JAGS_formula(~ car(time | g), "mu", dat, list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(sd = prior("normal", list(0, 1), list(0, Inf)))
+    )$formula_design$random_effects[[1]]
+  }
+  dot   <- block_under(".")
+  comma <- block_under(",")
+  # the names of the default '.' mark are those written before
+  expect_identical(dot$column_names, c("time_m1p5", "time_0", "time_0p10000000000000001", "time_1p25"))
+  expect_identical(comma$column_names, dot$column_names)
+  expect_identical(comma$raw_column_names, dot$raw_column_names)
+  expect_identical(colnames(comma$model_matrix), colnames(dot$model_matrix))
+})
+
+test_that("a CAR fit predicts and bridge samples under either decimal mark, also with names stored under ','", {
+
+  skip_if_not_installed("rjags")
+  set.seed(3)
+  dat <- data.frame(id = factor(rep(sprintf("m%02d", 1:6), each = 4L)), time = rep(c(0, 0.5, 1.25, 2), 6L))
+  y <- stats::rnorm(nrow(dat))
+  fixed_priors  <- list(intercept = prior("normal", list(0, 1)))
+  random_priors <- prior_random(id = random_block(sd = prior("normal", list(0, 1), list(0, Inf))))
+  fit <- withr::with_options(list(OutDec = ","), suppressWarnings(JAGS_fit(
+    model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }",
+    data = list(y = y, N = nrow(dat)),
+    formula_list = list(mu = ~ 1 + car(time | id)), formula_data_list = list(mu = dat),
+    formula_prior_list = list(mu = fixed_priors), formula_random_prior_list = list(mu = random_priors),
+    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 1, silent = TRUE)))
+  # a fit stored by a version that wrote the names with the session's mark:
+  # the same time coordinates under the names that ',' gave them
+  stored <- fit
+  design <- attr(stored, "formula_design")
+  block <- design$mu$random_effects[[1]]
+  comma_names <- c("time_0", "time_0_5", "time_1_25", "time_2")
+  expect_identical(block$column_names, c("time_0", "time_0p5", "time_1p25", "time_2"))
+  block$column_names <- block$raw_column_names <- block$sd_leaves$column_names <- comma_names
+  colnames(block$model_matrix) <- comma_names
+  design$mu$random_effects[[1]] <- block
+  attr(stored, "formula_design") <- design
+
+  predict <- function(object){
+    JAGS_evaluate_formula(object, parameter = "mu", data = dat, formula_target = "conditional")
+  }
+  bridge <- function(object){
+    suppressWarnings(JAGS_bridgesampling(object,
+      log_posterior = function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 1, log = TRUE)),
+      data = list(y = y), prior_list = list(),
+      formula_list = list(mu = ~ 1 + car(time | id)), formula_data_list = list(mu = dat),
+      formula_prior_list = list(mu = fixed_priors), formula_random_prior_list = list(mu = random_priors),
+      maxiter = 200, seed = 1))$logml
+  }
+  reference_prediction <- predict(fit)
+  reference_logml <- bridge(fit)
+  expect_true(is.finite(reference_logml))
+  for(outdec in c(".", ",")){
+    withr::with_options(list(OutDec = outdec), {
+      for(object in list(fit, stored)){
+        expect_identical(predict(object), reference_prediction)
+        expect_identical(bridge(object), reference_logml)
+      }
+    })
+  }
+})
+
 test_that("structured index levels are identified by exact tuple and numeric keys", {
   compile <- function(formula, data){
     JAGS_formula(formula, "mu", data,
