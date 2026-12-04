@@ -19,10 +19,16 @@
 #' \code{BayesTools_prior_improper_unsupported} (fields \code{parameter} and
 #' \code{reason}): a component or the inclusion prior of
 #' [prior_spike_and_slab()] or [prior_mixture()] (a closed gate draws from the
-#' prior), a factor, R-squared, regularized, ordered, PET/PEESE or
-#' weight-function prior, a prior with a \code{multiply_by} attribute of its
-#' own, a random-effect SD or correlation (the posterior is always improper),
-#' a formula term other than the intercept, and a formula without rows.
+#' prior), the distribution or a parameter of another prior (also a factor,
+#' R-squared, regularized, ordered, PET/PEESE or weight-function prior, and the
+#' weights or inclusion of a variance allocation), a prior with a
+#' \code{multiply_by} attribute of its own, a random-effect SD or correlation
+#' (the posterior is always improper), also an SD that a random-effect block
+#' or variance allocation takes from the parameter through
+#' [random_sd_source()], a formula term other than the intercept, a formula
+#' without rows, and a parameter that no stochastic relation of the model
+#' reads, directly or through deterministic nodes (sampler markers do not
+#' count).
 #'
 #' **Initial values.** JAGS cannot draw a starting value from an improper
 #' prior, so the prior attribute \code{init_range} is required:
@@ -35,29 +41,33 @@
 #' values of the parameter, for example the mean of the outcome plus or minus
 #' a few standard errors, and a range around its standard deviation.
 #'
-#' **What works.** \code{print()}, \code{range()} (the support),
-#' \code{lpdf()} and \code{pdf()}, which return the unnormalized kernel
-#' (\code{0} and \code{-log(x)}, \code{-Inf} outside the support), fitting with
-#' [JAGS_fit()], and marginal likelihoods with [JAGS_bridgesampling()], where
-#' the log prior enters through the kernel. Operations that need a
-#' normalized prior (random draws, distribution and quantile functions,
-#' moments, prior plots and densities, prior draws of a fit, prior curves in
-#' posterior plots) stop with a condition of class
+#' **What works.** \code{print()}, \code{format()}, \code{range()} (the
+#' support), \code{pdf()}, which returns the unnormalized kernel (\code{1} and
+#' \code{1 / x}, \code{0} outside the support), \code{lpdf()}, which returns
+#' its logarithm (\code{0} and \code{-log(x)}, \code{-Inf} outside the
+#' support), fitting with [JAGS_fit()], and marginal likelihoods with
+#' [JAGS_bridgesampling()], where the log prior enters through the kernel.
+#' Operations that need a normalized prior (random draws, distribution and
+#' quantile functions, moments, prior plots and densities, prior density
+#' ordinates, prior draws of a fit) stop with a condition of class
 #' \code{BayesTools_prior_improper} (fields \code{prior} and
-#' \code{operation}). Hypotheses whose quantity depends on a parameter with
-#' an improper prior stop with \code{BayesTools_hypothesis_improper_prior}
-#' (see [hypothesis_BF()]). All four classes inherit from
-#' \code{BayesTools_improper_prior}.
+#' \code{operation}). A posterior plot with \code{prior = TRUE} warns that the
+#' prior curve is unavailable and shows the posterior. Hypotheses whose
+#' quantity depends on a parameter with an improper prior stop with
+#' \code{BayesTools_hypothesis_improper_prior} (see [hypothesis_BF()]). All
+#' four classes inherit from \code{BayesTools_improper_prior}.
 #'
 #' **Posterior propriety is the caller's responsibility.** BayesTools does not
-#' know the likelihood of a user-written model and does not check it. For a
-#' Gaussian model with the location and scale priors and proper coefficient
-#' priors scaled by \code{sigma} (\code{multiply_by = "sigma"}), the posterior
-#' is proper when there are at least two observations and the outcome is not
-#' constant. With other proper priors (for example random effects with their
-#' own SD, or coefficients in outcome units), the posterior is improper
-#' whenever the model can interpolate the outcome. A non-Gaussian likelihood
-#' needs its own argument.
+#' know the likelihood of a user-written model and does not check it. The
+#' intercept-only Gaussian model with the location and scale priors has a
+#' proper posterior when there are at least two observations that are not all
+#' equal. With coefficients, propriety depends on the coefficient prior and
+#' the design: it fails where the model fits the outcome exactly (as many
+#' coefficients as the observations allow, or an outcome in the span of the
+#' design) under heavy-tailed priors scaled by \code{sigma}
+#' (\code{multiply_by = "sigma"}), such as the Cauchy prior of a JZS
+#' regression. Check the conditions for the model and data at hand; a
+#' non-Gaussian likelihood needs its own argument.
 #'
 #' **Marginal likelihoods.** The marginal likelihood of a model with these
 #' priors is the integral of the likelihood times the kernels: it is defined

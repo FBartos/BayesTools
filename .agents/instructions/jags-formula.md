@@ -104,7 +104,10 @@ keep the BayesTools summary print.
 A result computed under improper priors (`prior_jeffreys()`) has the field
 `improper_priors`: a character vector of `"location"` / `"scale"` named by the
 model parameter (a formula intercept by its node, `mu_intercept`), sorted by
-name; it is absent otherwise, so other results are unchanged. Print and
+name; it is absent otherwise, so other results are unchanged. A bridge
+records the union of the improper priors of its prior lists and of the fit's
+own prior list, so a callback that evaluates a fitted improper kernel itself
+does not remove it. Print and
 summary add one line that lists them; `bridgesampling_object(improper_priors =
 )` declares it for a closed-form value. The value is defined up to the constant
 the improper priors share: `.model_averaging_marglik_values()` (and through it
@@ -119,9 +122,13 @@ minus a linear combination of the other coefficients, so its prior is the same
 flat prior and its prior law is unavailable with cause `improper_prior`; the
 catalog keeps such an intercept on the fitted scale when the shift reads a
 model state (slopes with `multiply_by = "sigma"`) and records
-`improper_priors = c(mu_intercept = "location")`. Hypotheses whose
+`improper_priors = c(mu_intercept = "location")`; its original-scale draws
+have no atoms. Hypotheses whose
 prior law reads an improper prior stop with
-`BayesTools_hypothesis_improper_prior`; `.hypothesis_prior_draw_selection()`
+`BayesTools_hypothesis_improper_prior` (also the levels of grouped marginal
+means), which names the parameters (a declared measure refusal keeps them in
+its reason) and the statements as submitted (a statement with more than two
+hypotheses, not its expanded parts); `.hypothesis_prior_draw_selection()`
 leaves improper priors out of every draw.
 Marginal-likelihood `success` records finite-estimate availability; finite
 repetitions remain aggregated even when the known total iteration count

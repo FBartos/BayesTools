@@ -437,29 +437,53 @@ difference in the declaration remains a difference.
 `dbt_jeffreys_scale(0)` of the BayesTools module. Its class is
 `c("prior", "prior.improper")`, not `prior.simple`: every consumer that
 switches on `prior.simple` or on a family name skips it, so a path that is
-not enabled for it fails rather than computes. Enabled: `print()` (label
-`Jeffreys(location)` / `Jeffreys(scale)`, kept in `.bt_improper_label`),
-`range()` (the support, its `truncation`), `lpdf()` and `pdf()` (the
-unnormalized kernel, `0` and `-log(x)`, `-Inf` outside the support), syntax,
+not enabled for it fails rather than computes. Enabled: `print()` and
+`format()` (label `Jeffreys(location)` / `Jeffreys(scale)`, kept in
+`.bt_improper_label`), `range()` (the support, its `truncation`), `pdf()`
+(the unnormalized kernel, `1` and `1 / x`, `0` outside the support) and
+`lpdf()` (its log, `0` and `-log(x)`, `-Inf` outside), syntax,
 monitors, initial values, the module requirement, bridge evaluators (the
 kernel; `JAGS_marglik_priors*()` too), posterior support, and the draws of
 `as_mixed_posteriors()` and `mix_posteriors()` (a parameter improper in every
 model; its prior density marked `measure_unavailable` with cause
-`improper_prior`). Refused with `BayesTools_prior_improper` (fields `prior`,
-`operation`): `rng()`, `cdf()`, `ccdf()`, `quant()`, the moments, `plot()`,
-`lines()`, `density()`, the marginal methods and `range()` with `quantiles`.
+`improper_prior`). `mix_posteriors()` resolves the prior family of a
+parameter after the failure policy (`.mix_posteriors_resolve_improper()`):
+the models `"drop"` removed do not count; under `"zero"` a failed model stays
+in the prior model space, and a parameter improper in some remaining models
+and not in others has no mixed prior (`BayesTools_improper_prior_mismatch`).
+Refused with `BayesTools_prior_improper` (fields `prior`, `operation`):
+`rng()`, `cdf()`, `ccdf()`, `quant()`, the moments, `plot()`, `lines()`,
+`density()`, the marginal methods, `range()` with `quantiles`,
+`prior_density_ordinate()` (`prior_ordinate_status()` reports that condition
+as the reason and suggests no region), the identity display of
+`plot_transformed_prior()`, and the prior draws of `transform_prior_samples()`
+(the typed condition is rethrown).
 A prior law that reads an improper prior, as a source with a nonzero weight or
 as the `multiply_by` multiplier of one, stops with
 `BayesTools_formula_measure_unavailable` (reason `improper_prior`, field
 `improper_priors`): `.prior_linear_improper_sources()` in
 `.prior_linear_combination_density()`, and the formula contribution measures
-(which apply the multiplier only to contributions). Admitted places: a plain
-scalar of `prior_list` and a formula intercept of the location type; every
-other place (a component or the inclusion of a spike-and-slab or mixture, a
-container that draws or normalizes it, its own `multiply_by`, random-effect SDs
-and correlations, other formula terms, a formula without rows, a node the
-model text never reads) is refused before JAGS with
-`BayesTools_prior_improper_unsupported` (fields `parameter`, `reason`). The
+(which apply the multiplier only to contributions). A formula row with a
+nonzero weight on the flat location prior, which no other weighted prior
+reads, is atom-free with the support of the real line
+(`.bt_formula_improper_continuous_rows()`): the original-scale intercept of a
+standardized formula plots, and a prior overlay warns
+(`BayesTools_prior_curve_unavailable`; `plot_models()` omits the prior
+summaries with the same class). Admitted places: a plain scalar of
+`prior_list` and a formula intercept of the location type; every other place
+is refused before JAGS with `BayesTools_prior_improper_unsupported` (fields
+`parameter`, `reason`): a component or the inclusion of a spike-and-slab or
+mixture, a container that draws or normalizes it (the distribution or
+parameters of `prior()`, `prior_factor()`, `prior_PET()` and `prior_PEESE()`,
+variance-allocation weights and inclusion, R-squared, ordered, regularized and
+selection priors), its own `multiply_by`, random-effect SDs and correlations
+(also an external SD that a block or allocation binds through
+`random_sd_source()`: `JAGS_fit()` checks the external sources of every
+resolved binding against the prior list), other formula terms, a formula
+without rows, and a node from which no stochastic relation of the model text
+can be reached through the deterministic nodes that read it (the syntax
+graph of the user's and the formula syntax, before priors and sampler markers
+are added; a use the graph does not resolve is accepted). The
 attribute `init_range` is required and has its own branch
 (`.JAGS_init_range_improper_bounds()`): finite bounds in the support,
 `lower > 0` for the scale type, one uniform drawn (log-uniform for the scale

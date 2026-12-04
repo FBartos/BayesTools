@@ -49,6 +49,7 @@ test_that("lpdf() and pdf() return the unnormalized kernels", {
   expect_identical(lpdf(prior_jeffreys("scale"), x), c(-Inf, -Inf, -Inf, -log(0.5), -log(3), -Inf, NA))
   expect_identical(pdf(prior_jeffreys("location"), c(-2, 5)), c(1, 1))
   expect_equal(pdf(prior_jeffreys("scale"), c(0.5, 4)), c(2, 0.25), tolerance = 1e-15)
+  expect_identical(pdf(prior_jeffreys("scale"), c(-1, 0)), c(0, 0))
 })
 
 test_that("operations that need a normalized prior are refused", {
