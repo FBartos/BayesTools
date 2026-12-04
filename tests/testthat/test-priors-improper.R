@@ -38,6 +38,8 @@ test_that("the priors print as Jeffreys(location) and Jeffreys(scale)", {
   expect_identical(print(prior_jeffreys("scale"), silent = TRUE, short_name = TRUE), "Jeffreys(scale)")
   expect_identical(print(prior_jeffreys("scale"), plot = TRUE), quote(italic("Jeffreys(scale)")))
   expect_output(print(prior_jeffreys("scale")), "Jeffreys(scale)", fixed = TRUE)
+  expect_identical(format(prior_jeffreys("location")), "Jeffreys(location)")
+  expect_identical(format(prior_jeffreys("scale")), "Jeffreys(scale)")
 })
 
 test_that("lpdf() and pdf() return the unnormalized kernels", {

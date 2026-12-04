@@ -496,6 +496,15 @@ print.selection_model <- function(x, ...){
 
   return(output)
 }
+
+#' @rdname print.prior
+#' @return \code{format()} of an improper prior ([prior_jeffreys()]) returns
+#'   its printed label, \code{"Jeffreys(location)"} or \code{"Jeffreys(scale)"}.
+#' @export
+format.prior.improper <- function(x, ...){
+
+  .bt_improper_format(x)
+}
 .print.prior.none           <- function(x, short_name, parameter_names, plot, digits_estimates, silent){
 
   ### prepare prior name
