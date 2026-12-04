@@ -3703,6 +3703,54 @@ test_that("a positive point scale times two shares evaluates the product kernel 
                list(behavior = "regular", log_density = stats::dbeta(1, .5, 1, log = TRUE), exact = TRUE), tolerance = 1e-14)
 })
 
+test_that("displays of a point scale times shares end at the leaf's end", {
+
+  # A point scale 1 times one share S ~ Beta(1, b) or two shares Beta(0.25, b)
+  # x Beta(0.75, b) (B = sqrt(S_1 S_2) ~ Beta(0.5, 2 b)), singular at the end
+  # of its support for b < 1: the SD is sqrt(k) S^(1/2) or sqrt(k) B, the
+  # variance k S or k B^2. The display range of the variance ended at
+  # (sqrt(k))^2, one unit in the last place below k for k = 3 and 0.37; the knot
+  # there took the density next to the singular end (about 1e13), and the
+  # stored grid, normalized by its rectangle sum, fell to 1e-8 to 1e-12 of the
+  # density (the one-share SD, whose end rounds with its map, likewise for
+  # k = 3 and 0.37). The stored grid is the closed-form density up to that
+  # normalization, without a knot next to the end, and the plotted values are
+  # the density. For k = 2 the variance range ends at (sqrt(2))^2, one unit
+  # above 2, and keeps it (one share: a last knot of density 0 there).
+  closed_form <- function(k, b, two, square){
+    top <- if(square) k else sqrt(k)
+    density <- if(!two){
+      if(square) function(v) stats::dbeta(v / top, 1, b) / top else
+        function(y) stats::dbeta((y / top)^2, 1, b) * 2 * y / top^2
+    }else{
+      if(square) function(v) stats::dbeta(sqrt(v / top), .5, 2 * b) / (2 * top * sqrt(v / top)) else
+        function(y) stats::dbeta(y / top, .5, 2 * b) / top
+    }
+    list(top = top, density = density)
+  }
+  for(k in c(3, .37, 2)) for(b in c(.05, .3)) for(two in c(FALSE, TRUE)) for(square in c(TRUE, FALSE)){
+    info <- paste(k, b, two, square)
+    multiplier <- if(two) .prior_allocation_share_product(c(.25, .75), c(b, b), k, 1) else .prior_allocation_share(1, b, k, 1)
+    density <- .prior_allocation_product_density(prior("point", list(1)), list(multiplier), square = square)
+    truth <- closed_form(k, b, two, square)
+    x <- density$density$x
+    y <- density$density$y * density$density$mass
+    step <- x[3L] - x[2L]
+    if(k == 2 && square && !two){
+      expect_identical(x[length(x)], sqrt(2)^2, info = info)
+    }else{
+      expect_gt(truth$top - x[length(x)], step / 2, label = info)
+    }
+    inside <- x > .05 * truth$top & x < .95 * truth$top
+    ratio <- y[inside] / truth$density(x[inside])
+    expect_lt(max(ratio) / min(ratio) - 1, 1e-4, label = info)
+    expect_gt(min(ratio), 1e-3, label = info)
+    curve <- .prior_linear_density_to_plot_data(density)$density
+    plotted <- curve$x > 0 & curve$x < truth$top & curve$y > 0
+    expect_lt(max(abs(curve$y[plotted] / truth$density(curve$x[plotted]) - 1)), 1e-6, label = info)
+  }
+})
+
 test_that("the point-scale leaf compares values with its physical upper end and resolves concentrated lower tails", {
 
   # Q = sqrt(S_1 S_2) ~ Beta(0.5, 2 b) for S_1 ~ Beta(0.25, b), S_2 ~

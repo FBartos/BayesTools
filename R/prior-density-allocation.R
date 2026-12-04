@@ -135,6 +135,58 @@
   NULL
 }
 
+# The map t sqrt(k S) = exp(a + b log(S)) of a point scale t times a share
+# (or a product of two) with scale k, composed with the output transformation
+# (the 'exp_lin' arguments, the square of a variance), and 'top', the upper end
+# of its support from the physical quantities: t sqrt(k), on the output scale
+# e^a_o t^b_o k^(b_o / 2) (t^2 k for the variance), or exp(a) when an
+# intermediate factor leaves the double range. The logarithms are added
+# because t^2 k leaves the double range for t below 1e-154 or above 1e154.
+.prior_allocation_point_map <- function(point, scale, output){
+
+  map <- list(a = log(abs(point)) + log(scale) / 2, b = 1 / 2)
+  top <- abs(point) * sqrt(scale)
+  if(!is.null(output)){
+    map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
+    top <- exp(output$a) * abs(point)^output$b * scale^(output$b / 2)
+  }
+  if(!is.finite(top) || top == 0){
+    top <- exp(map$a)
+  }
+  list(a = map$a, b = map$b, top = top)
+}
+
+# The largest end of the support of a point scale times shares at which the
+# density is infinite (a share singular at 1), on the output scale, or NULL.
+# Each leaf has its own end: the 'top' of a product of two shares
+# (.prior_beta_product_power()), and the image exp(a) of the share's upper
+# bound 1 under the 'exp_lin' map of one share, where its ordinate places the
+# bound (.prior_density_ordinate_endpoint_source(); its density next to it
+# rounds with the map, by up to several units in the last place).
+.prior_allocation_singular_end <- function(arguments, n_grid){
+
+  leaves <- .prior_allocation_source_leaves(arguments$source_prior)
+  output <- arguments$output_transformation_arguments
+  ends <- numeric()
+  for(multiplier in arguments$multipliers){
+    if(multiplier$weight <= 0 || !multiplier$type %in% c("share", "share_product")){
+      next
+    }
+    for(leaf in leaves){
+      if(is.null(leaf$point) || leaf$point <= 0 || leaf$weight <= 0){
+        next
+      }
+      map <- .prior_allocation_point_map(leaf$point, multiplier$scale, output)
+      end <- if(identical(multiplier$type, "share")) exp(map$a) else map$top
+      route <- .prior_allocation_leaf_route(leaf, multiplier, n_grid, output)
+      if(identical(.prior_density_route_ordinate(route, end)$behavior, "infinite")){
+        ends <- c(ends, end)
+      }
+    }
+  }
+  if(length(ends) > 0L) max(ends)
+}
+
 # The locations of the atoms of the product T M (the 'allocation_product' atoms
 # of .prior_allocation_product_density()), without building the density: sorted
 # and unique, the square of each for a variance. NULL when the scale prior has a
@@ -196,16 +248,12 @@
   }
   if(!is.null(leaf$point)){
     # c sqrt(k S) = exp(log(c) + log(k) / 2 + log(S) / 2), composed with the
-    # output; the logarithms are added because c^2 k leaves the double range
-    # for c below 1e-154 or above 1e154
+    # output (.prior_allocation_point_map())
     share <- prior("beta", list(alpha = multiplier$alpha, beta = multiplier$beta))
-    map <- list(a = log(abs(leaf$point)) + log(multiplier$scale) / 2, b = 1 / 2)
-    if(!is.null(output)){
-      map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
-    }
+    map <- .prior_allocation_point_map(leaf$point, multiplier$scale, output)
     return(.prior_density_route_transform(
       .prior_density_route_linear(list(source = share), c(source = 1), NULL, n_grid),
-      "exp_lin", map, function() c(0, 1)
+      "exp_lin", map[c("a", "b")], function() c(0, 1)
     ))
   }
 
@@ -243,19 +291,8 @@
 
   law <- .prior_beta_product_law(multiplier$alpha, multiplier$beta)
   if(!is.null(leaf$point)){
-    map <- list(a = log(abs(leaf$point)) + log(multiplier$scale) / 2, b = 1 / 2)
-    # the upper end of the support from the physical quantities, t sqrt(k)
-    # (on the output scale e^a_o t^b_o k^(b_o / 2), t^2 k for the variance)
-    top <- abs(leaf$point) * sqrt(multiplier$scale)
-    if(!is.null(output)){
-      map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
-      top <- exp(output$a) * abs(leaf$point)^output$b * multiplier$scale^(output$b / 2)
-    }
-    if(!is.finite(top) || top == 0){
-      # an intermediate factor left the double range
-      top <- exp(map$a)
-    }
-    return(list(type = "beta_product_power", spec = .prior_beta_product_power(law, map$a, map$b, top),
+    map <- .prior_allocation_point_map(leaf$point, multiplier$scale, output)
+    return(list(type = "beta_product_power", spec = .prior_beta_product_power(law, map$a, map$b, map$top),
                 n_grid = n_grid))
   }
   spec <- .prior_scale_product_spec(
@@ -422,7 +459,22 @@
     }
     x <- seq(limits[1L], limits[2L], length.out = size)
     dx <- x[2L] - x[1L]
+    # The range of a point scale t times shares ends at the rounded t sqrt(k)
+    # (squared for a variance: (sqrt(3))^2 is one unit in the last place
+    # below 3), not at the leaf's own end. At or short of an end where the
+    # density is infinite, the last knot took the density next to it (about
+    # 1e13), and the grid, renormalized by its rectangle sum, fell to 1e-8 to
+    # 1e-12 of the density. The last knot is then the leaf's end, whose
+    # infinite density leaves it out of the grid; past the end the density is
+    # 0 and the range is kept.
+    end <- .prior_allocation_singular_end(arguments, n_grid)
+    if(!is.null(end) && x[size] <= end){
+      x[size] <- end
+    }
     y <- .prior_density_route_density(route, x)
+    if(!is.null(end) && x[size] == end){
+      y[size] <- Inf
+    }
     if(!is.finite(y[1L])){
       # an infinite density at the lower bound (e.g. a variance at zero):
       # the grid starts just above it, so the plotted range keeps the bound

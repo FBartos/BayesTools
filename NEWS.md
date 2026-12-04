@@ -37,6 +37,7 @@
 - Original-scale correlations of random-effect blocks whose SDs come from an external SD source, such as a scale formula on the block, are converted instead of reported on the fitted scale (refit saved models)
 - A random-effect block that cannot be converted to the original scale is named in the condition (fields `blocks` and `terms`) and its message
 - Prior densities of allocated random-effect SDs and variances, `multiply_by` products, and `prior_ordered()` levels at small values when the scale or total prior is truncated
+- Stored and plotted prior densities of random-effect SDs and variances allocated from a point scale prior
 
 # version 0.5.0
 ### Breaking changes

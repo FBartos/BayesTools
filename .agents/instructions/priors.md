@@ -1174,7 +1174,12 @@ its density is the `allocation_product` measure
 (`R/prior-density-allocation.R`; its stored grid of at most 256 values is a
 display representation normalized to the continuous mass, refused when fewer
 than half of its values resolve within the budget `n_grid`; heights come from
-the route): M is a finite mixture of points (0 when a
+the route; where the range of a point scale t times shares, t sqrt(k) or its
+square, stops at or short of the leaf's end and the density is infinite
+there, the last value is that end and leaves the grid (a value next to the
+end, (sqrt(3))^2 one unit in the last place below 3, took a height of about
+1e13 that the normalization turned into 1e-12 of every other height): M is
+a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
 with every component active or a gate-only chain) and mapped shares
 sqrt(k W) (a component SD: W = w_i ~ Beta(a_i, a_- - a_i), k = K for
