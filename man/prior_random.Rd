@@ -631,19 +631,25 @@ effects need not have Normal priors; multipliers and a compiled
 \code{log(intercept)} contribution are also supported. A block that would
 absorb nothing and a rank-deficient block design are rejected. This mode requires the
 positive-SD contract above and excludes known between-group covariance
-and CAR structures. The contract extends to what multiplies the SDs. A
-\code{multiply_by} parameter whose prior in the \code{prior_list} of \code{\link[=JAGS_fit]{JAGS_fit()}} (or
-among the priors of its other formulas, such as \code{eta_intercept}; an
-indexed name such as \code{tau[1]} reads its own prior, else a coordinate of a
-vector prior) puts positive probability on zero (a point at zero, a
-discrete state at zero, or an active spike or mixture component at zero)
-is refused (class \code{BayesTools_random_effects_mean_centered_unavailable}).
-Continuous priors, also with support touching zero, and points (also at a
-constant expression such as \code{expression(0.8)}), states, and active
-components away from zero are accepted. When this is not established for
-a \code{multiply_by} parameter (it has no prior there, or its prior is a point
-at an expression of other parameters), an explicit request proceeds;
-\code{\link[=JAGS_formula]{JAGS_formula()}} alone does not see those priors. The external total of a
+and CAR structures. The contract extends to what multiplies the SDs. The
+prior of a \code{multiply_by} parameter is the prior under its exact node name
+(such as \code{tau} or \code{tau[1]}) in the \code{prior_list} of \code{\link[=JAGS_fit]{JAGS_fit()}} or among
+the priors its other formulas declare (such as \code{eta_intercept}). It
+certainly has no mass at zero when it is a continuous prior with numeric
+parameters (truncated or not), a point at a nonzero number or at a
+constant expression with a nonzero value (such as \code{expression(0.8)}), an
+untruncated Bernoulli with probability 1, or a spike and slab whose slab
+is such a prior and whose inclusion is a point at 1 or an untruncated
+Bernoulli with probability 1. It certainly has positive mass at zero when
+it is a point at 0, an untruncated Bernoulli with a probability below 1,
+or a spike and slab whose inclusion is a point below 1, such a Bernoulli,
+or a continuous prior; an explicit request is then refused (class
+\code{BayesTools_random_effects_mean_centered_unavailable}). Anything else is
+not established (no prior under that name, as for \code{\link[=JAGS_formula]{JAGS_formula()}} alone,
+\code{prior_none()}, mixtures, other expression parameters, truncated discrete
+priors, a coordinate of a vector or factor prior): an explicit request
+proceeds, and that its SDs cannot be zero is the caller's responsibility.
+The external total of a
 \code{\link[=prior_R2]{prior_R2()}} budget that owns the SDs and whose prior is a point at zero is
 refused (class \code{BayesTools_R2_random_unavailable}). The top-level default
 compiles the blocks of both cases noncentered (see below). A total whose prior has

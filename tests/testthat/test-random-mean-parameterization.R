@@ -780,20 +780,21 @@ test_that("the top-level mean-centering default compiles noncentered a block who
   expect_identical(rebuilt$logml, stored$logml)
 })
 
-# The fits of a crossed model whose block g has its SDs multiplied by 'tau', a
-# parameter of the model, under the top-level mean-centering default, which g
-# overrides with its own request 'parameterization' (h keeps the default).
-.mean_multiplier_fit <- function(model_priors, parameterization = NULL){
+# The fits of a crossed model whose block g has its SDs multiplied by
+# 'multiplier', a parameter of the model (with the model syntax 'syntax'),
+# under the top-level mean-centering default, which g overrides with its own
+# request 'parameterization' (h keeps the default).
+.mean_multiplier_fit <- function(model_priors, parameterization = NULL, multiplier = "tau", syntax = ""){
 
   data <- .mean_crossed_data()
   data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
     c(0.2, -0.1, 0)[as.integer(data$h)] + rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
   sd <- prior("normal", list(0, 1), list(0, Inf))
   scaled <- sd
-  attr(scaled, "multiply_by") <- "tau"
+  attr(scaled, "multiply_by") <- multiplier
   random <- prior_random(sd = sd, parameterization = "mean_centered",
                          g = random_block(sd = scaled, parameterization = parameterization))
-  JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
+  JAGS_fit(paste0("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } ", syntax, " }"), list(y = data$y, N = nrow(data)),
     prior_list = model_priors, formula_list = list(mu = ~ x + (1 | g) + (1 | h)),
     formula_data_list = list(mu = data),
     formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))),
@@ -828,11 +829,13 @@ test_that("the top-level mean-centering default follows the support of the prior
                class = "BayesTools_random_effects_mean_centered_unavailable")
 
   # zero has no probability: g is mean-centered under both request styles,
-  # which fit the same model
+  # which fit the same model (an inclusion fixed at one by Bernoulli(1) was
+  # refused)
   positive <- list(
     bernoulli_one       = list(tau = prior("bernoulli", list(1))),
     constant_expression = list(tau = prior("point", list(expression(0.8)))),
-    inclusion_one       = list(tau = prior_spike_and_slab(sd, prior_inclusion = prior("point", list(1)))))
+    inclusion_one       = list(tau = prior_spike_and_slab(sd, prior_inclusion = prior("point", list(1)))),
+    inclusion_bernoulli_one = list(tau = prior_spike_and_slab(sd, prior_inclusion = prior("bernoulli", list(1)))))
   for(case in names(positive)){
     default <- .mean_multiplier_fit(positive[[case]])
     explicit <- .mean_multiplier_fit(positive[[case]], "mean_centered")
@@ -842,17 +845,51 @@ test_that("the top-level mean-centering default follows the support of the prior
     expect_identical(.mean_multiplier_resolution(explicit)[["resolved"]], "mean_centered", label = case)
     expect_identical(attr(default, "model_syntax"), attr(explicit, "model_syntax"), label = case)
   }
+})
 
-  # a point at an expression of another parameter: whether it can be zero is
-  # not established, so the default compiles g noncentered and an explicit
-  # request is fitted mean-centered
-  parent <- list(tau = prior("point", list(expression(1 + floor0))), floor0 = sd)
-  expect_identical(.mean_multiplier_resolution(.mean_multiplier_fit(parent)), c(
-    requested = "mean_centered", resolved = "noncentered", reason = paste0(
-      "mean centering unavailable: the support of its SD multiplier 'tau' ('multiply_by') could not be ",
-      "established, so its SDs may be exactly zero")))
-  expect_identical(.mean_multiplier_resolution(.mean_multiplier_fit(parent, "mean_centered"))[["resolved"]],
-                   "mean_centered")
+test_that("an SD multiplier whose prior is on neither list falls back under the default and proceeds under an explicit request", {
+
+  skip_if_not_installed("rjags")
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  # one case of each kind that is not established, fitted with the model
+  # syntax 'syntax'; an explicit request fits them as before the multiplier
+  # check (prior_none() with 'tau' defined in the model, and the mixture whose
+  # zero component has a prior weight that underflows, were refused). JAGS
+  # refuses a truncated Bernoulli prior at run time under any
+  # parameterization, so that case is compiled only.
+  cases <- list(
+    none = list(priors = list(tau = prior_none()), syntax = "tau <- 0.8"),
+    mixture = list(priors = list(tau = prior_mixture(list(prior("point", list(0), prior_weights = 1e-300),
+                                                          prior("point", list(0.8), prior_weights = 1e300))))),
+    expression = list(priors = list(tau = prior("point", list(expression(1 + floor0))), floor0 = sd)),
+    truncated_discrete = list(priors = list(tau = prior("bernoulli", list(0.5), list(0.5, 1))), compile_only = TRUE),
+    vector_coordinate = list(priors = list(tau = prior("mpoint", list(location = 0.8, K = 2))), multiplier = "tau[2]"),
+    not_found = list(priors = NULL, syntax = "kappa <- 0.8", multiplier = "kappa"))
+  compile <- function(priors, parameterization = NULL, multiplier = "tau", syntax = ""){
+    scaled <- sd
+    attr(scaled, "multiply_by") <- multiplier
+    compiled <- BayesTools:::.bt_JAGS_formula_compile(~ x + (1 | g) + (1 | h), "mu", .mean_crossed_data(),
+      list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+      prior_random = prior_random(sd = sd, parameterization = "mean_centered",
+                                  g = random_block(sd = scaled, parameterization = parameterization)),
+      model_prior_list = priors)
+    # read as the formula design of a fit
+    structure(list(), formula_design = list(mu = compiled$formula_design))
+  }
+  for(case in names(cases)){
+    spec <- cases[[case]]
+    multiplier <- if(is.null(spec$multiplier)) "tau" else spec$multiplier
+    syntax <- if(is.null(spec$syntax)) "" else spec$syntax
+    run <- if(isTRUE(spec$compile_only)) compile else .mean_multiplier_fit
+    default <- run(spec$priors, multiplier = multiplier, syntax = syntax)
+    expect_identical(.mean_multiplier_resolution(default), c(
+      requested = "mean_centered", resolved = "noncentered", reason = paste0(
+        "mean centering unavailable: the support of its SD multiplier '", multiplier, "' ('multiply_by') ",
+        "could not be established, so its SDs may be exactly zero")), label = case)
+    explicit <- run(spec$priors, "mean_centered", multiplier = multiplier, syntax = syntax)
+    expect_identical(.mean_multiplier_resolution(explicit), c(requested = "mean_centered", resolved = "mean_centered",
+      reason = "explicit hierarchical centering around absorbed fixed terms"), label = case)
+  }
 })
 
 test_that("the prior of an SD multiplier is found under its exact node name and among the priors of other formulas", {
@@ -900,15 +937,17 @@ test_that("the prior of an SD multiplier is found under its exact node name and 
                class = "BayesTools_random_effects_mean_centered_unavailable")
   expect_identical(.mean_multiplier_resolution(fit(indexed(positive), formula_args("tau[1]")))[["resolved"]],
                    "mean_centered")
-  # a coordinate of a prior declared on a vector
+  # a coordinate of a prior declared on a vector is not under its exact
+  # name: not established, whatever the vector prior
   compile_with <- function(model_prior_list){
     .mean_resolutions(BayesTools:::.bt_JAGS_formula_compile(~ x + (1 | g), "mu", data, list(intercept = unit, x = unit),
       prior_random = random("tau[2]"), model_prior_list = model_prior_list))$g
   }
-  expect_identical(compile_with(list(tau = prior("mpoint", list(location = 0, K = 2)))),
-                   c(requested = "mean_centered", resolved = "noncentered", reason = zero_reason("tau[2]")))
-  expect_identical(compile_with(list(tau = prior("mnormal", list(mean = 0, sd = 1, K = 2))))[["resolved"]],
-                   "mean_centered")
+  for(vector in list(prior("mpoint", list(location = 0, K = 2)), prior("mnormal", list(mean = 0, sd = 1, K = 2)))){
+    expect_identical(compile_with(list(tau = vector)), c(requested = "mean_centered", resolved = "noncentered",
+      reason = paste0("mean centering unavailable: the support of its SD multiplier 'tau[2]' ('multiply_by') ",
+                      "could not be established, so its SDs may be exactly zero")))
+  }
 
   # the intercept of a second formula, a point at zero
   fallback <- fit(NULL, formula_args("eta_intercept", eta_intercept = zero))

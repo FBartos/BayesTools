@@ -331,37 +331,22 @@
 }
 
 # The named 'multiply_by' multipliers of a block's SDs ('sd_multiply_by', one
-# entry per column), split by what their priors among the priors of the
-# model's parameters ('model_prior_list', which JAGS_fit() and the bridge
-# rebuilds give the formula compiler) say about zero
-# (.bt_random_effect_multiplier_zero_mass()): list(zero = <the multipliers
-# whose prior puts positive probability on zero, so that the effective SDs of
-# the block can be exactly zero>, unknown = <those for which this is not
-# established, also those without a prior there: JAGS_formula() alone has
-# none>).
+# entry per column), split by what the prior under the exact node name of each
+# (such as "tau" or "tau[2]") among the priors of the model's parameters
+# ('model_prior_list', which JAGS_fit() gives the formula compiler) says about
+# zero (.bt_random_effect_multiplier_zero_mass()): list(zero = <the
+# multipliers whose prior puts positive probability on zero, so that the
+# effective SDs of the block can be exactly zero>, unknown = <those for which
+# this is not established, also those without a prior under their node name:
+# JAGS_formula() alone has none>).
 .bt_random_effect_sd_multiplier_support <- function(sd_multiply_by, model_prior_list){
 
   multipliers <- unique(unlist(Filter(is.character, sd_multiply_by), use.names = FALSE))
   zero_mass <- vapply(multipliers, function(multiplier){
-    .bt_random_effect_multiplier_zero_mass(.bt_random_effect_multiplier_prior(multiplier, model_prior_list))
+    .bt_random_effect_multiplier_zero_mass(model_prior_list[[multiplier]])
   }, logical(1))
 
   list(zero = multipliers[zero_mass %in% TRUE], unknown = multipliers[is.na(zero_mass)])
-}
-
-# The prior of the multiplier 'multiplier' (a node name such as "tau" or
-# "tau[2]") among 'model_prior_list': the prior of its exact name, or else,
-# for an indexed node, the prior declared on the vector or factor it is a
-# coordinate of; NULL when it has none there.
-.bt_random_effect_multiplier_prior <- function(multiplier, model_prior_list){
-
-  prior <- model_prior_list[[multiplier]]
-  if(!is.null(prior)){
-    return(prior)
-  }
-  base <- .bt_jags_parameter_base(multiplier)
-  prior <- if(!identical(base, multiplier)) model_prior_list[[base]]
-  if(is.prior.vector(prior) || is.prior.factor(prior)) prior
 }
 
 # The priors that the formulas of 'formula_prior_list' other than 'parameter'
@@ -385,38 +370,128 @@
   priors
 }
 
-# Whether the prior of an SD multiplier puts positive probability on zero, from
-# the support of the prior (.posterior_support_from_prior(): the discrete
-# states of the prior, the active components of a spike-and-slab or mixture
-# prior, truncation): TRUE (a point at zero, a discrete state at zero, or an
-# active spike or mixture component at zero), FALSE (a continuous prior, also
-# with support touching zero, or points, states, and components away from
-# zero; a point at a constant expression such as expression(0.8) is its
-# value), or NA when it is not established: no prior, a parameter given by an
-# expression of other parameters (a point at expression(1 + sigma), or the
-# probability of a Bernoulli prior), or a prior whose support is not resolved.
+# Whether the prior of an SD multiplier puts positive probability on zero,
+# decided only from closed lists of priors whose JAGS law is known; anything
+# not on a list is not established (NA):
+# - FALSE (certainly no mass at zero): a continuous prior with numeric
+#   parameters (.bt_random_effect_continuous_prior()); a point at a nonzero
+#   number or at a constant expression with a nonzero value; an untruncated
+#   Bernoulli with probability 1; a spike and slab whose slab is on this list
+#   and whose inclusion is certainly one (a point at 1, or an untruncated
+#   Bernoulli with probability 1).
+# - TRUE (certainly positive mass at zero): a point at 0; an untruncated
+#   Bernoulli with a probability below 1; a spike and slab whose spike is a
+#   point at 0 and whose inclusion is a point below 1, an untruncated
+#   Bernoulli with a probability below 1, or a continuous prior.
+# - NA: everything else, such as no prior, prior_none(), mixtures, expression
+#   parameters (other than the constant point), truncated discrete priors,
+#   vector, factor, and ordered priors, and a prior with its own multiplier.
+# A false TRUE refuses an explicit request that JAGS would fit, so that list
+# stays short.
 .bt_random_effect_multiplier_zero_mass <- function(prior){
 
-  if(is.null(prior)){
+  if(is.null(prior) || !is.null(attr(prior, "multiply_by", exact = TRUE))){
     return(NA)
   }
-  location <- if(is.prior.point(prior) && !is.prior.mixture(prior)) prior$parameters[["location"]]
-  if(is.expression(location)){
-    value <- .bt_constant_expression_value(location)
-    if(is.null(value)){
+  if(.bt_random_effect_continuous_prior(prior)){
+    return(FALSE)
+  }
+  point <- .bt_random_effect_point_location(prior)
+  if(!is.null(point)){
+    if(point != 0){
+      return(FALSE)
+    }
+    if(is.numeric(prior$parameters[["location"]])){
+      return(TRUE)
+    }
+    return(NA)
+  }
+  probability <- .bt_random_effect_bernoulli_probability(prior)
+  if(!is.null(probability)){
+    return(probability < 1)
+  }
+  if(is.prior.spike_and_slab(prior) && inherits(prior, "prior.simple_spike_and_slab")){
+    components <- attr(prior, "components")
+    spike <- prior[[which(components == "null")]]
+    slab <- prior[[which(components == "alternative")]]
+    inclusion <- .get_spike_and_slab_inclusion(prior)
+    # the probability of the slab when it is a constant, or NA for a
+    # continuous inclusion probability (below one with probability one)
+    included <- if(.bt_random_effect_continuous_prior(inclusion)){
+      NA_real_
+    }else if(!is.null(attr(inclusion, "multiply_by", exact = TRUE))){
+      NULL
+    }else if(identical(class(inclusion), c("prior", "prior.simple", "prior.point")) &&
+             is.numeric(inclusion$parameters[["location"]])){
+      inclusion$parameters[["location"]]
+    }else{
+      .bt_random_effect_bernoulli_probability(inclusion)
+    }
+    if(is.null(included)){
       return(NA)
     }
-    prior$parameters[["location"]] <- value
-  }
-  if(.bt_prior_has_expression(prior)){
-    return(NA)
-  }
-  support <- tryCatch(.posterior_support_from_prior(prior), error = function(condition) NULL)
-  if(is.null(support)){
-    return(NA)
+    if(isTRUE(included == 1)){
+      return(if(isFALSE(.bt_random_effect_multiplier_zero_mass(slab))) FALSE else NA)
+    }
+    spike_location <- if(identical(class(spike), c("prior", "prior.simple", "prior.point"))) spike$parameters[["location"]]
+    if(is.numeric(spike_location) && isTRUE(spike_location == 0)){
+      return(TRUE)
+    }
   }
 
-  0 %in% support$points
+  NA
+}
+
+# The continuous families of prior(), whose untruncated or truncated laws have
+# no point mass.
+.bt_random_effect_continuous_families <- c(
+  "normal", "laplace", "lognormal", "t", "gamma", "invgamma", "beta", "exp", "uniform", "moment", "invmoment"
+)
+
+# Whether 'prior' is a scalar prior() of a continuous family with numeric
+# parameters and truncation (no other prior class, such as PET or factor).
+.bt_random_effect_continuous_prior <- function(prior){
+
+  identical(class(prior), c("prior", "prior.simple")) &&
+    isTRUE(prior$distribution %in% .bt_random_effect_continuous_families) &&
+    is.null(attr(prior, "multiply_by", exact = TRUE)) &&
+    all(vapply(prior$parameters, is.numeric, logical(1))) &&
+    all(vapply(prior$truncation, is.numeric, logical(1)))
+}
+
+# The location of a scalar point prior(): a number, or the value of a constant
+# expression (.bt_constant_expression_value()); NULL for any other prior or
+# location.
+.bt_random_effect_point_location <- function(prior){
+
+  if(!identical(class(prior), c("prior", "prior.simple", "prior.point"))){
+    return(NULL)
+  }
+  location <- prior$parameters[["location"]]
+  if(is.expression(location)){
+    location <- .bt_constant_expression_value(location)
+  }
+  if(is.numeric(location) && length(location) == 1L && !is.na(location)) location
+}
+
+# The numeric probability of an untruncated Bernoulli prior() (its truncation
+# keeps both states), or NULL.
+.bt_random_effect_bernoulli_probability <- function(prior){
+
+  if(!identical(class(prior), c("prior", "prior.simple", "prior.discrete")) ||
+     !identical(prior$distribution, "bernoulli") ||
+     !is.null(attr(prior, "multiply_by", exact = TRUE))){
+    return(NULL)
+  }
+  probability <- prior$parameters[["probability"]]
+  truncation <- prior$truncation
+  if(!is.numeric(probability) || length(probability) != 1L || is.na(probability) ||
+     !is.numeric(truncation[["lower"]]) || !is.numeric(truncation[["upper"]]) ||
+     !isTRUE(truncation[["lower"]] <= 0) || !isTRUE(truncation[["upper"]] >= 1)){
+    return(NULL)
+  }
+
+  probability
 }
 
 # The value of a single expression without symbols (a constant such as

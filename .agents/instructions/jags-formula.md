@@ -1999,22 +1999,27 @@ or a budget's external total with a point prior at zero. `JAGS_fit()` hands
 those priors, with the priors the other formulas declare under their node
 names (`<formula>_<term>`, `.bt_formula_declared_priors()`), to the compiler
 (`model_prior_list` of `.bt_JAGS_formula_compile()`); a multiplier's prior is
-the prior of its exact node name (`tau[1]`), else of the vector or factor it
-is a coordinate of. So the default falls back and an explicit
-request is refused before JAGS
-(`BayesTools_random_effects_mean_centered_unavailable`,
-`BayesTools_R2_random_unavailable`); refits resolve alike and
-`JAGS_extend()` keeps the stored design. A multiplier's prior is classified
-from `.posterior_support_from_prior()` (discrete states, active spike and
-mixture components, truncation; a point at a constant expression is its
-value): zero in its points means positive probability, no zero point means
-none (continuous priors, also with support touching zero). It is not
-established when the multiplier has no prior there, its prior has an
-expression parameter (a point at an expression of other parameters, a
-Bernoulli expression probability), or the support is not resolved: the
-default falls back with that reason, and an explicit request proceeds as
-before. `JAGS_formula()` alone does not see those priors, so its named
-multipliers are not established.
+the prior under its exact node name (`tau`, `tau[1]`) there. Its zero mass
+is decided by `.bt_random_effect_multiplier_zero_mass()` from two closed
+lists only. Certainly none: a continuous `prior()` family with numeric
+parameters (truncated or not), a point at a nonzero number or at a constant
+expression with a nonzero value, an untruncated `Bernoulli(1)`, a spike and
+slab whose slab is on this list and whose inclusion is a point at 1 or an
+untruncated `Bernoulli(1)`. Certainly positive: a point at numeric 0, an
+untruncated Bernoulli with a numeric probability below 1, a spike and slab
+whose spike is a point at 0 and whose inclusion is a point below 1, such a
+Bernoulli, or a continuous prior. A false "positive" refuses a model that
+fits, so that list stays this short; do not extend either list. Positive
+mass makes the default fall back and an explicit request stop before JAGS
+(`BayesTools_random_effects_mean_centered_unavailable`;
+`BayesTools_R2_random_unavailable` for a budget's zero total); no mass
+mean-centers; refits resolve alike and `JAGS_extend()` keeps the stored
+design. Everything else is not established (no prior under the exact name,
+as for `JAGS_formula()` alone, `prior_none()`, mixtures, other expression
+parameters, truncated discrete priors, coordinates of vector or factor
+priors, a prior with its own `multiply_by`): the default falls back with
+that reason, and an explicit request proceeds as before the check, so that
+its SDs cannot be zero is the caller's responsibility.
 The default's choice is made once, where there is no fitted design
 (`JAGS_fit()`, a bare `JAGS_formula()`). A rebuild against a fitted design
 (the draw carrier of `JAGS_formula_draws()`, conditional and marginal
