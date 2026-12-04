@@ -563,8 +563,10 @@ an error of class \code{BayesTools_generated_node_name} (parent class
 \code{BayesTools_node_name_clash}) whose fields \code{name}, \code{source},
 and \code{owner} name it and what generates it; a \code{data} entry
 identical to the data that a formula generates under that name is the same
-data. Other definitions, also of a formula parameter or its coefficients,
-are left to JAGS. The errors of the checks of formula coefficient,
+data. A \code{prior_list} entry named exactly like a formula parameter
+whose prior defines a node of that name stops with the same class. Other
+definitions, also of a formula parameter or its coefficients, are left to
+JAGS. The errors of the checks of formula coefficient,
 R-squared, and sampler marker names that catch such a name first have this
 class too.}
 }

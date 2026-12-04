@@ -2995,6 +2995,16 @@ test_that("the formula parameters, their coefficients, and other names are left 
   reached(prior_list = list(`mu[2]` = prior_none()))
   reached(prior_list = list(mu = prior_PET("normal", list(0, 1))), likelihood = "dnorm(mu[i] + PET, 1)")
   reached(prior_list = list(`mu[2]` = normal))
+  # an entry of exactly the parameter's name that writes a node of that name
+  # declares the formula's vector as a scalar, which ends the R process in
+  # JAGS: it is refused
+  for(entry in list(normal, prior("point", list(1)), prior_spike_and_slab(normal))){
+    condition <- fit(prior_list = list(mu = entry))
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_identical(condition[c("name", "source", "owner")],
+                     list(name = "mu", source = "prior_list", owner = "the formula for 'mu'"))
+    expect_null(captured)
+  }
   # 'data' entries
   reached(data = list(mu = NA_real_), rows = 1L)
   reached(data = list(mu_intercept = NA_real_))

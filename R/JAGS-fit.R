@@ -471,8 +471,10 @@
 #' \code{BayesTools_node_name_clash}) whose fields \code{name}, \code{source},
 #' and \code{owner} name it and what generates it; a \code{data} entry
 #' identical to the data that a formula generates under that name is the same
-#' data. Other definitions, also of a formula parameter or its coefficients,
-#' are left to JAGS. The errors of the checks of formula coefficient,
+#' data. A \code{prior_list} entry named exactly like a formula parameter
+#' whose prior defines a node of that name stops with the same class. Other
+#' definitions, also of a formula parameter or its coefficients, are left to
+#' JAGS. The errors of the checks of formula coefficient,
 #' R-squared, and sampler marker names that catch such a name first have this
 #' class too.
 #' @param ... additional hidden arguments
@@ -956,6 +958,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     .bt_generated_node_roots(if(!is.null(formula_list)) formula_output, prior_syntax, names(user_names$prior_list)),
     .bt_user_node_names(user_names$model_syntax, user_names$data, user_names$prior_list)
   )
+  if(!is.null(formula_list)){
+    .bt_check_formula_parameter_priors(names(formula_output), prior_syntax, names(user_names$prior_list))
+  }
   .bt_validate_jags_add_parameters(add_parameters, prior_list)
 
   backend_monitor <- .bt_add_backend_anchor(
@@ -1720,6 +1725,29 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
           name = name, source = source, owner = owner
         )
       }
+    }
+  }
+
+  invisible(TRUE)
+}
+
+# A formula parameter is the vector of nodes that its formula defines. A
+# 'prior_list' entry of exactly that name whose prior writes a node of the
+# name declares the whole vector again as a scalar, which no model can hold
+# and which ends the R process in JAGS instead of an error: it stops here.
+# Every other definition of a formula parameter stays with JAGS (an indexed
+# entry, an entry that writes no node of its name such as prior_none(), the
+# model syntax, the data).
+.bt_check_formula_parameter_priors <- function(parameters, prior_syntax, user_priors){
+
+  for(name in intersect(intersect(user_priors, parameters), names(prior_syntax[["pieces"]]))){
+    if(name %in% .bt_jags_syntax_defined_names(prior_syntax[["pieces"]][[name]])){
+      owner <- paste0("the formula for '", name, "'")
+      .bt_generated_node_name_stop(
+        paste0("The 'prior_list' entry '", name, "' is named like the parameter that ", owner,
+               " defines. Rename the 'prior_list' entry."),
+        name = name, source = "prior_list", owner = owner
+      )
     }
   }
 
