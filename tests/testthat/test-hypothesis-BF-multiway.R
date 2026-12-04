@@ -248,3 +248,52 @@ test_that("fitted models and marginal means take statements with more than two h
   expect_identical(level$Alternative, c("f[A] < 0", "f[A] = 0", "f[A] > 0"))
   expect_true(all(is.finite(attr(level, "raw_log_BF"))))
 })
+
+
+test_that("hypothesis_parse() reads a statement with more than two hypotheses as hypothesis_BF() evaluates it", {
+
+  # on a prior: the two-sided statements of the request, the structure that
+  # hypothesis_BF() attaches to its table
+  posterior <- .multiway_test_draws(n = 2000L)
+  prior     <- prior("normal", list(0, 1))
+  request   <- c("mu > 0.2", "mu < 0 vs mu = 0 vs mu > 0")
+  parsed    <- hypothesis_parse(request)
+  expect_s3_class(parsed, "BayesTools_hypothesis_ast")
+  expect_identical(
+    vapply(parsed$statements, `[[`, character(1), "source"),
+    c("mu > 0.2", "mu < 0 vs unconstrained", "mu = 0 vs unconstrained", "mu > 0 vs unconstrained")
+  )
+  result <- hypothesis_BF(posterior, prior, request, parameter = "mu", density_method = "normal", seed = 1)
+  expect_identical(attr(result, "hypothesis_ast"), parsed)
+  expect_identical(hypothesis_symbols(parsed), "mu")
+  # a statement that hypothesis_BF() refuses is refused alike
+  expect_error(hypothesis_parse("mu < 0.1 vs mu = 0 vs mu > 0"), "overlap",
+               class = "BayesTools_hypothesis_statement")
+
+  # on a model parameter: read with the catalog of the fit, the hypotheses
+  # resolve to their targets before anything is evaluated
+  fit       <- .hypothesis_conditional_test_fit()
+  catalog   <- parameter_catalog(fit)
+  statement <- "intercept < 0.1 vs intercept = 0.1 vs intercept > 0.1"
+  parsed    <- hypothesis_parse(statement, catalog = catalog, simplify_names = TRUE)
+  expect_length(parsed$statements, 3L)
+  expect_identical(hypothesis_render(parsed),
+                   hypothesis_render(attr(hypothesis_BF(fit, statement, seed = 1), "hypothesis_ast")))
+  expect_identical(unique(hypothesis_resolve(parsed, catalog)$occurrences$canonical_name), "mu_intercept")
+
+  # statements with one or two hypotheses are parsed as before
+  for(statement in c("mu > 0 vs mu = 0", "mu = 0", "`a vs b` = 0 vs theta != 0")){
+    expect_identical(
+      hypothesis_parse(statement),
+      structure(list(schema_version = 1L, statements = list(
+        BayesTools:::.bt_hypothesis_ast_statement_from_spec(
+          BayesTools:::.hypothesis_parse_statement_spec(statement, statement, statement)
+        )
+      )), class = c("BayesTools_hypothesis_ast", "list")),
+      info = statement
+    )
+  }
+  # an empty hypothesis keeps the parser's refusal
+  expect_error(hypothesis_parse("theta > 0 vs  vs theta < 0"),
+               "Hypothesis must contain one statement or one explicit 'vs' comparison.", fixed = TRUE)
+})

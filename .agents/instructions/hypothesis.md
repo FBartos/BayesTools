@@ -56,8 +56,14 @@ label uses the estimator recorded with the ordinate or density used.
 `"a vs b vs c"` (maintainer decisions, 2026-12-03, RoBMA issue 169) is
 evaluated by the entry point that received it (`hypothesis_BF.default()`,
 `hypothesis_BF_model()` for fits and marginal means) as ordinary two-sided
-statements and assembled in `R/hypothesis-multiway.R`; the parser and the AST
-stay two-sided, and a parsed hypothesis holds one or two hypotheses.
+statements and assembled in `R/hypothesis-multiway.R`; the AST stays
+two-sided, and a parsed statement holds one or two hypotheses.
+`hypothesis_parse()` reads a request with such a statement (all its
+hypotheses nonempty) as its two-sided statements, after
+`.hypothesis_multiway_check()`: the AST that the entry points attach to their
+table as `attr(, "hypothesis_ast")` (without pairwise statements), so that a
+caller can read the targets before evaluating; passed to `hypothesis_BF()` it
+is evaluated as those two-sided statements.
 
 - `.hypothesis_multiway_expand()` splits each statement at its top-level `vs`
   (outside quotes, brackets, and parentheses). A statement with more than two

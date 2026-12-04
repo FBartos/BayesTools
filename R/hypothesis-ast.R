@@ -9,6 +9,12 @@
 #' `hypothesis_parse()` parses the restricted language used by
 #' [hypothesis_BF()] into a validated, serializable syntax tree.
 #' An explicit \code{vs} comparison requires two nonempty statements.
+#' A statement with more than two hypotheses (\code{"a vs b vs c"}, see
+#' [hypothesis_BF()]) is read as the two-sided statements that
+#' [hypothesis_BF()] evaluates it with, \code{"a vs unconstrained"},
+#' \code{"b vs unconstrained"}, ..., in the order written, after the checks
+#' of such statements (points and regions of one quantity that exclude each
+#' other; refusals of class \code{BayesTools_hypothesis_statement}).
 #' `hypothesis_render()` renders that tree with token-safe quoting.
 #' `hypothesis_symbols()` returns exact parameter roots or an occurrence table.
 #' Quoted reserved names and ordinary identifiers retain their exact identity;
@@ -53,7 +59,15 @@
 #'   random-effect aliases. Defaults to `FALSE`.
 #'
 #' @return `hypothesis_parse()` and `hypothesis_rewrite()` return a
-#' `BayesTools_hypothesis_ast`. `hypothesis_render()` returns character text.
+#' `BayesTools_hypothesis_ast`. For a request with a statement of more than
+#' two hypotheses, the tree of `hypothesis_parse()` holds the statements of
+#' the request with that statement replaced by its two-sided statements: the
+#' structure that [hypothesis_BF()] attaches to its table as
+#' \code{attr(, "hypothesis_ast")} (without the pairwise statements of
+#' \code{include_pairwise = TRUE}), from which the targets of every
+#' hypothesis can be read before the evaluation (e.g. with
+#' `hypothesis_resolve()`). Passed to [hypothesis_BF()], that tree is
+#' evaluated as its two-sided statements. `hypothesis_render()` returns character text.
 #' `hypothesis_symbols()` returns unique roots or an occurrence data frame.
 #' `hypothesis_resolve()` returns a versioned
 #' `BayesTools_hypothesis_resolution` containing one row per occurrence.
@@ -74,6 +88,17 @@ hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
   check_char(hypothesis, "hypothesis", check_length = 0, allow_NA = FALSE)
   if(length(hypothesis) == 0L){
     stop("'hypothesis' must contain at least one statement.", call. = FALSE)
+  }
+  # a statement with more than two nonempty hypotheses is read as the
+  # two-sided statements that hypothesis_BF() evaluates it with
+  # (hypothesis-multiway.R); an empty hypothesis is refused by the parser below
+  parts <- lapply(hypothesis, .hypothesis_multiway_parts)
+  if(any(lengths(parts) > 2L) && all(nzchar(unlist(parts[lengths(parts) > 2L])))){
+    multiway <- .hypothesis_multiway_expand(hypothesis)
+    out <- hypothesis_parse(multiway[["statements"]], catalog = catalog, namespace = namespace,
+                            component = component, simplify_names = simplify_names)
+    .hypothesis_multiway_check(out, multiway)
+    return(out)
   }
   aliases <- list(names = character(), refused = NULL)
   if(!is.null(catalog)){
