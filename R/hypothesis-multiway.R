@@ -48,47 +48,76 @@
 
 
 # The hypotheses of each statement of a request, read in two ordered
-# attempts: (A) split at the separators without the catalog aliases; if every
-# part is a hypothesis that the parser reads, that is the reading. Otherwise
-# (B) split with the aliases masked (longest first), if every part is then
-# read. With neither, the reading of A (and its error). An alias in backticks
-# is always one name, so an alias that contains ' vs ' and reads as
-# hypotheses when split needs backticks. The parts are parsed only when the
-# two readings differ and one has more than two hypotheses; otherwise the
-# statement is one or two hypotheses, which the parser reads itself.
-# 'aliases' is NULL or a function that returns the catalog aliases that the
-# parser quotes (called once per request).
+# attempts: (A) split at the separators without the catalog aliases, and (B)
+# split with the aliases masked (longest first). A reading is valid when the
+# expansion accepts its parts (.hypothesis_multiway_valid(), with the aliases
+# quoted in each part, so an operator inside an alias is no operator): A if
+# valid, else B if valid, else A (and the error of its expansion). An alias in
+# backticks is always one name, so an alias that contains ' vs ' and reads as
+# hypotheses when split needs backticks. A statement whose readings both have
+# one or two parts is left to the parser, which reads the aliases as names.
+# Each reading of more than two parts carries the kind of each part
+# (attribute "sides", .hypothesis_multiway_side()). 'aliases' is NULL or a
+# function that returns the catalog aliases that the parser quotes (called
+# once per request).
 .hypothesis_multiway_split <- function(hypothesis, aliases = NULL) {
 
   names <- if (is.function(aliases)) as.character(aliases()) else character()
   lapply(hypothesis, function(statement) {
     plain  <- .hypothesis_multiway_parts(statement)
     masked <- .hypothesis_multiway_parts(statement, names)
-    if (identical(plain, masked) || max(length(plain), length(masked)) <= 2L ||
-        .hypothesis_multiway_readable(plain, names)) {
+    if (max(length(plain), length(masked)) <= 2L) {
       return(plain)
     }
-    if (.hypothesis_multiway_readable(masked, names)) {
-      return(masked)
+    readings <- if (identical(plain, masked)) list(plain) else list(plain, masked)
+    readings <- lapply(readings, function(parts) {
+      structure(parts, sides = vapply(parts, .hypothesis_multiway_side, character(1), aliases = names,
+                                      USE.NAMES = FALSE))
+    })
+    for (reading in readings) {
+      if (.hypothesis_multiway_valid(reading)) {
+        return(reading)
+      }
     }
-    plain
+    readings[[1L]]
   })
 }
 
 
-# Whether the parser reads every part of a statement as a hypothesis:
-# 'unconstrained', or a point or region (as "<part> vs unconstrained", with
-# the catalog aliases 'aliases' quoted).
-.hypothesis_multiway_readable <- function(parts, aliases) {
+# The kind of a part of a statement as the expansion reads it: "empty",
+# "unconstrained", the type of its parsed side ("point", "not_point",
+# "region"; as "<part> vs unconstrained" with the catalog aliases 'aliases'
+# quoted), or "unreadable" when the parser does not read it.
+.hypothesis_multiway_side <- function(part, aliases) {
 
-  all(vapply(parts, function(part) {
-    statement <- paste(part, "vs unconstrained")
-    identical(part, "unconstrained") || nzchar(part) && tryCatch({
-      quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases)
-      .bt_hypothesis_ast_statement_from_spec(.hypothesis_parse_statement_spec(quoted$text, statement, quoted$mask))
-      TRUE
-    }, error = function(condition) FALSE)
-  }, logical(1)))
+  if (!nzchar(part)) {
+    return("empty")
+  }
+  if (identical(part, "unconstrained")) {
+    return("unconstrained")
+  }
+  statement <- paste(part, "vs unconstrained")
+  tryCatch({
+    quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases)
+    .bt_hypothesis_ast_statement_from_spec(
+      .hypothesis_parse_statement_spec(quoted$text, statement, quoted$mask)
+    )[["left"]][["type"]]
+  }, error = function(condition) "unreadable")
+}
+
+
+# Whether the expansion accepts a reading (.hypothesis_multiway_split()):
+# with more than two parts, every part a point or a region (no empty part,
+# 'unconstrained', negated point, or part the parser does not read); with one
+# or two, every part read by the parser ('unconstrained' included).
+.hypothesis_multiway_valid <- function(parts) {
+
+  sides <- attr(parts, "sides")
+  if (length(parts) > 2L) {
+    all(sides %in% c("point", "region"))
+  } else {
+    !any(sides %in% c("empty", "unreadable"))
+  }
 }
 
 
@@ -118,21 +147,22 @@
       layout[[i]] <- list(type = "single", statement = length(statements))
       next
     }
-    hypotheses <- parts[[i]]
-    if (any(!nzchar(hypotheses))) {
+    # (the kinds of the parts by which the reading was chosen; a part that the
+    # parser does not read is refused by the parser of the caller)
+    sides      <- attr(parts[[i]], "sides")
+    hypotheses <- as.vector(parts[[i]])
+    if (any(sides == "empty")) {
       .hypothesis_multiway_stop(paste0(
         "A hypothesis of the statement '", hypothesis[[i]], "' is empty."
       ))
     }
     # 'unconstrained' and a negated point contain the other hypotheses
-    negated <- vapply(hypotheses, function(part) {
-      any(vapply(.hypothesis_top_operators(part), `[[`, character(1), "operator") == "!=")
-    }, logical(1))
-    if (any(negated | hypotheses == "unconstrained")) {
+    contains <- sides %in% c("unconstrained", "not_point")
+    if (any(contains)) {
       .hypothesis_multiway_stop(paste0(
         "A statement with more than two hypotheses compares points ('=') and ",
         "regions that exclude each other; '",
-        hypotheses[negated | hypotheses == "unconstrained"][[1L]], "' in '",
+        hypotheses[contains][[1L]], "' in '",
         hypothesis[[i]], "' contains the other hypotheses."
       ))
     }

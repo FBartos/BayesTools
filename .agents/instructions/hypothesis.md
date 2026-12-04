@@ -72,10 +72,15 @@ from the statement as a string.
 
 - `.hypothesis_multiway_split()` splits each statement at its top-level `vs`
   (outside quotes, brackets, and parentheses) in two ordered attempts: as
-  written, and, only when a part is not a hypothesis that the parser reads,
-  with the catalog aliases that the parser quotes masked (longest first; the
-  quotes and parentheses then read from the masked text). When neither
-  reads, the first is kept with its error. An alias in backticks is always
+  written, and with the catalog aliases that the parser quotes masked
+  (longest first; the quotes and parentheses then read from the masked
+  text). One test decides both: a reading is valid when the expansion
+  accepts its parts, each parsed with the aliases quoted (so an operator
+  inside an alias is no operator); with more than two parts every part must
+  be a point or a region (not empty, `unconstrained`, a negated point, or
+  unreadable), with one or two every part must be read by the parser. The
+  first valid reading is taken; when neither is valid, the first is kept
+  with the error of its expansion. An alias in backticks is always
   one name, so an alias that contains ` vs ` and reads as more than two
   hypotheses when split needs backticks (`hypothesis_parse()` with a catalog
   and the fitted-model entry points pass the aliases; a statement of one or

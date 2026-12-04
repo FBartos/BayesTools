@@ -16,7 +16,9 @@
 #' of such statements (points and regions of one quantity that exclude each
 #' other; refusals of class \code{BayesTools_hypothesis_statement}). A
 #' statement is split at its separators as written when every part is a
-#' hypothesis, and with the catalog aliases as names otherwise, so a catalog
+#' hypothesis that such a statement accepts (a point or a region, read with
+#' the catalog aliases as names), and with the catalog aliases as names
+#' otherwise, so a catalog
 #' alias that contains \code{" vs "} and reads as more than two hypotheses
 #' when split needs backticks.
 #' `hypothesis_render()` renders that tree with token-safe quoting.

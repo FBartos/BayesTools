@@ -376,9 +376,25 @@ test_that("a statement is split as written when its parts are hypotheses, and wi
   expect_identical(attr(hypothesis_BF_model(setup$model, quoted, seed = 1), "raw_log_BF"),
                    attr(hypothesis_BF(fit, "intercept > 0", seed = 1), "raw_log_BF"))
 
+  # a reading whose parts the parser reads but the expansion refuses (a
+  # negated point) is not taken: the statement is one region on the alias
+  name      <- "intercept != 0 vs intercept = 0 vs intercept"
+  setup     <- aliased(name)
+  statement <- paste(name, "> 0")
+  quoted    <- paste0("`", name, "` > 0")
+  parsed    <- hypothesis_parse(statement, catalog = setup$catalog)
+  expect_length(parsed$statements, 1L)
+  expect_identical(hypothesis_render(parsed), hypothesis_render(hypothesis_parse(quoted, catalog = setup$catalog)))
+  for(written in c(statement, quoted)){
+    expect_identical(attr(hypothesis_BF_model(setup$model, written, seed = 1), "raw_log_BF"),
+                     attr(hypothesis_BF(fit, "intercept > 0", seed = 1), "raw_log_BF"), info = written)
+  }
+
   # an alias whose quote or parenthesis hides the separators of the statement
-  # as written: read with the aliases as names, unquoted as in backticks
-  for(name in c("owner's vs term", "owner( vs term")){
+  # as written, or whose operator makes a part of it a negated point or no
+  # hypothesis: read with the aliases as names (an operator inside an alias
+  # is no operator), unquoted as in backticks
+  for(name in c("owner's vs term", "owner( vs term", "owner != term vs name", "owner title != term vs name")){
     setup     <- aliased(name)
     quoted    <- paste0("`", name, "` ", c("< 0", "= 0", "> 0"), collapse = " vs ")
     statement <- gsub("`", "", quoted, fixed = TRUE)
