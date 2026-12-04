@@ -564,7 +564,9 @@ class \code{BayesTools_generated_node_name} (parent class
 and \code{owner} name it and what generates it. Other coordinates of an
 array that a formula generates (\code{mu[4]} beside the \code{mu[1:3]} of a
 formula, or a \code{data} array whose elements at the generated coordinates
-are \code{NA}) are not refused.}
+are \code{NA}) are not refused. The errors of the checks of formula
+coefficient, R-squared, and sampler marker names that catch such a name
+first have this class too.}
 }
 \value{
 A successful fit is a \code{BayesTools_fit}. It contains the sampled

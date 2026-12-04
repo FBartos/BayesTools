@@ -275,6 +275,13 @@ test_that("reserved marker names and invalid arguments stop with the declaration
     "The model uses reserved BayesTools sampler node name 'BayesTools_gate_1'.",
     fixed = TRUE, class = "BayesTools_sampler_declaration_error"
   )
+  # a name of the user that is a marker node also carries the class of the
+  # generated-node check
+  condition <- tryCatch(.declare(prior_list, data = list(y = 0, BayesTools_gate_1 = 0), sampler_gates = TRUE),
+                        error = identity)
+  expect_s3_class(condition, "BayesTools_generated_node_name")
+  expect_identical(condition[c("name", "source", "owner")],
+                   list(name = "BayesTools_gate_1", source = "data", owner = "the sampler declarations"))
   expect_error(
     .declare(prior_list, "model{\n  BayesTools_block_7 <- 1\n  y ~ dnorm(0, 1)\n}", sampler_blocks = list(c("mu", "tau"))),
     class = "BayesTools_sampler_declaration_error"

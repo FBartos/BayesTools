@@ -134,18 +134,25 @@
 }
 
 # Marker node names are reserved: no data, prior, monitored parameter, or node
-# of the model may use them.
+# of the model may use them. The error also carries the class of the
+# generated-node check (.bt_generated_node_name_stop()).
 .bt_sampler_check_reserved_names <- function(model_text, data, prior_list, add_parameters){
 
   prefixes <- c(.bt_sampler_gate_prefix, .bt_sampler_block_prefix)
-  names <- unique(c(
-    names(data), names(prior_list), add_parameters,
-    .bt_sampler_tokens(model_text)
-  ))
+  sources <- list(
+    data           = names(data),
+    prior_list     = names(prior_list),
+    add_parameters = add_parameters,
+    syntax         = .bt_sampler_tokens(model_text)
+  )
+  names <- unique(unlist(sources, use.names = FALSE))
   reserved <- names[vapply(names, function(name) any(startsWith(name, prefixes)), logical(1))]
   if(length(reserved) > 0L){
-    .bt_sampler_declaration_stop(
-      "The model uses reserved BayesTools sampler node name '", reserved[1L], "'."
+    source <- names(sources)[vapply(sources, function(names) reserved[1L] %in% names, logical(1))][[1L]]
+    .bt_generated_node_name_stop(
+      paste0("The model uses reserved BayesTools sampler node name '", reserved[1L], "'."),
+      name = reserved[1L], source = source, owner = "the sampler declarations",
+      class = "BayesTools_sampler_declaration_error"
     )
   }
 

@@ -2973,3 +2973,59 @@ test_that("the definitions of a JAGS syntax carry the coordinates their indices 
   expect_false(.bt_jags_definitions_overlap(list(coordinates = NULL), list(coordinates = matrix(1L))))
   expect_false(overlap(matrix(1L), cbind(1L, 1L)))
 })
+
+# The checks that run before the generated-node check and catch a name of the
+# user that is a generated node carry its class and fields too, with their own
+# messages and classes; 'add_parameters' may still monitor generated nodes.
+test_that("the earlier checks of a user name that is a generated node carry the generated-node class", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  normal <- prior("normal", list(0, 1))
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(12), g = factor(rep(letters[1:4], each = 3L)))
+  fit <- function(prior_list = list(), add_parameters = NULL){
+    captured <<- NULL
+    JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = rep(0, 12L)),
+      prior_list = prior_list, add_parameters = add_parameters,
+      formula_list = list(mu = ~ 1 + x + (1 + x | g)), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = normal, x = normal)),
+      formula_random_prior_list = list(mu = prior_random(sd = prior("normal", list(0, 1), list(0, Inf)))),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE)
+  }
+
+  # the check of the formula coefficients
+  condition <- tryCatch(fit(prior_list = list(mu_intercept = normal)), error = identity)
+  expect_s3_class(condition, "BayesTools_generated_node_name")
+  expect_s3_class(condition, "BayesTools_node_name_clash")
+  expect_identical(conditionMessage(condition), paste0(
+    "formula parameter 'mu' (term 'intercept') and 'prior_list' define the same JAGS node 'mu_intercept'. ",
+    "Rename a formula parameter or predictor so that the node names differ."))
+  expect_identical(condition[c("name", "source", "owner")],
+                   list(name = "mu_intercept", source = "prior_list", owner = "formula parameter 'mu' (term 'intercept')"))
+  expect_null(captured)
+  # two formulas that generate the same node are no name of the user
+  two <- data.frame(b_x = stats::rnorm(5), x = stats::rnorm(5))
+  condition <- tryCatch(JAGS_fit("model{ }", formula_list = list(a = ~ b_x, a_b = ~ x),
+    formula_data_list = list(a = two, a_b = two),
+    formula_prior_list = list(a = list(intercept = normal, b_x = normal), a_b = list(intercept = normal, x = normal)),
+    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  expect_match(conditionMessage(condition), "define the same JAGS node 'a_b_x'", fixed = TRUE)
+  expect_false(inherits(condition, "BayesTools_generated_node_name"))
+
+  # monitoring generated nodes stays valid
+  # (the mocked backend fails, and JAGS_fit() returns)
+  fit(add_parameters = c("mu__xREx__g_xRE_STDx", "mu__xREx__g_xRE_COEFx"))
+  expect_true(all(c("mu__xREx__g_xRE_STDx", "mu__xREx__g_xRE_COEFx") %in% captured$monitor))
+})

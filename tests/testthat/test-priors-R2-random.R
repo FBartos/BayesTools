@@ -288,6 +288,20 @@ test_that("the names that a split adds to a model cannot clash with its other na
   # the marginal R-squared monitored as another parameter of the model
   expect_error(fit(add_parameters = "mu_R2_marginal"), "'add_parameters' use the same name 'mu_R2_marginal'",
                class = "BayesTools_R2_invalid")
+  # a name of the user also carries the class of the generated-node check
+  for(case in list(list(prior_list = list(mu_R2_fixed_share_x = normal), name = "mu_R2_fixed_share_x",
+                        source = "prior_list"),
+                   list(prior_list = list(`prior_par_eta_mu_R2_children_x[2]` = normal),
+                        name = "prior_par_eta_mu_R2_children_x[2]", source = "prior_list"),
+                   list(add_parameters = "mu_R2_marginal", name = "mu_R2_marginal", source = "add_parameters"))){
+    condition <- tryCatch(fit(prior_list = if(is.null(case$prior_list)) list() else case$prior_list,
+                              add_parameters = case$add_parameters), error = identity)
+    expect_s3_class(condition, "BayesTools_R2_invalid")
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_identical(condition$name, case$name)
+    expect_identical(condition$source, case$source)
+    expect_match(condition$owner, "the R-squared budget 'R2' of formula parameter 'mu'", fixed = TRUE)
+  }
   # a coefficient of another formula named like the marginal R-squared
   expect_error(fit(formula_list = list(mu_y = ~ 1 + (1 | g), mu = ~ y_R2_marginal),
     formula_prior_list = list(mu_y = list(intercept = normal, R2 = prior_R2(random = R2_random())),
