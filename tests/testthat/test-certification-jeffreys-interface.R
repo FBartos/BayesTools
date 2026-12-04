@@ -17,7 +17,14 @@ skip_if_not_installed("BayesFactor")
 # of bridgesampling::error_measures()), combined in quadrature for two bridges
 # with a floor of 0.005, and log Bayes factors of the two residual-SD priors
 # within 0.05 (the effect of changing that prior) plus 4 paired standard
-# errors of four replicates.
+# errors of four replicates. The mixed-model bridges and the coefficient Bayes
+# factor are also checked against independent references computed here: the
+# Gaussian model integrated over the coefficients in closed form, the
+# remaining integral by stats::integrate() (relative tolerance 1e-9, below
+# 1e-8 in the log), each bridge within 4 of its standard errors (floor
+# 0.005), and the mean log Bayes factor of four replicates within 4 of their
+# standard errors of the reference shifted by the smoothing bias of the
+# kernel ordinate.
 
 .jeffreys_y <- c(4.9765, 2.101, 4.0312, 4.2662, 2.7318, 0.6181, 3.8379, 3.8986, 1.0609, 0.3713, 3.0863, 2.1737)
 
@@ -513,6 +520,69 @@ test_that("fits refuse improper priors that JAGS would draw or that no data info
   sigma
 }
 
+# The model of .jeffreys_mixed_fit() with the coefficients integrated out:
+# y ~ N(1 b0, V) after the flat intercept b0 and with V = sigma^2 (I + 0.36
+# (x_s x_s' + E (I - J / 3) E')) + tau^2 Z Z' (the slope and the orthonormal
+# factor coefficients N(0, (0.6 sigma)^2), whatever the orthonormal coding,
+# the random intercepts N(0, tau^2)); the log of its density with b0
+# integrated out, from the data and the design built here.
+.jeffreys_mixed_reference <- local({
+
+  mixed <- .jeffreys_mixed
+  y <- mixed$data$y; n <- length(y); ones <- rep(1, n)
+  x <- mixed$predictors$x
+  x_s <- (x - mean(x)) / stats::sd(x)
+  E <- stats::model.matrix(~ f - 1, mixed$predictors)
+  Z <- stats::model.matrix(~ g - 1, mixed$predictors)
+  factor_cov <- 0.36 * E %*% (diag(3) - 1 / 3) %*% t(E)
+  log_density <- function(sigma, tau, slope = TRUE){
+    cov <- sigma^2 * (diag(n) + factor_cov + if(slope) 0.36 * tcrossprod(x_s) else 0) + tau^2 * tcrossprod(Z)
+    upper <- chol(cov)
+    a <- backsolve(upper, ones, transpose = TRUE)
+    b <- backsolve(upper, y, transpose = TRUE)
+    -(n - 1) / 2 * log(2 * pi) - sum(log(diag(upper))) - log(sum(a^2)) / 2 -
+      (sum(b^2) - sum(a * b)^2 / sum(a^2)) / 2
+  }
+  list(
+    # log marginal likelihood with the random intercept: the integral over
+    # log(sigma) (p(sigma) = 1 / sigma) and tau ~ N+(0, 1), on limits outside
+    # of which the integrand is negligible (wider ones change it by < 1e-10)
+    logml = function(){
+      shift <- -log_density(1, 0.5)
+      inner <- function(tau) vapply(tau, function(t){
+        stats::integrate(function(s) vapply(s, function(si) exp(log_density(exp(si), t) + shift), 0),
+                         log(0.2), log(5), rel.tol = 1e-10)$value
+      }, 0)
+      log(stats::integrate(function(tau) inner(tau) * 2 * stats::dnorm(tau), 0, 6, rel.tol = 1e-9)$value) - shift
+    },
+    # log BF10 of 'mu_x = 0' without the random intercept: with V = sigma^2 W,
+    # int sigma^-n exp(-Q / (2 sigma^2)) dsigma = Gamma((n - 1) / 2) (Q / 2)^(-(n - 1) / 2) / 2
+    # cancels to the ratio of |W|, 1' W^-1 1 and Q of the two models
+    log_BF10_slope = function(){
+      terms <- function(slope){
+        W <- diag(n) + factor_cov + if(slope) 0.36 * tcrossprod(x_s) else 0
+        upper <- chol(W)
+        a <- backsolve(upper, ones, transpose = TRUE)
+        b <- backsolve(upper, y, transpose = TRUE)
+        -sum(log(diag(upper))) - log(sum(a^2)) / 2 - (n - 1) / 2 * log(sum(b^2) - sum(a * b)^2 / sum(a^2))
+      }
+      terms(TRUE) - terms(FALSE)
+    }
+  )
+})
+
+# The shift of the log posterior ordinate at zero by the kernel smoothing of
+# the hypothesis (a Gaussian kernel with bandwidth h = bw.nrd0()): for a normal
+# posterior N(m, s^2) the smoothed density is N(m, s^2 + h^2), so the log
+# ordinate changes by -log(1 + r) / 2 + z^2 r / (2 (1 + r)) with r = h^2 / s^2
+# and z = m / s.
+.jeffreys_kernel_shift <- function(draws){
+
+  r <- (stats::bw.nrd0(draws) / stats::sd(draws))^2
+  z <- mean(draws) / stats::sd(draws)
+  -log(1 + r) / 2 + z^2 * r / (2 * (1 + r))
+}
+
 test_that("the conditional and marginalized bridges of a formula with a random intercept agree", {
 
   fit  <- .jeffreys_mixed_fit(.jeffreys_mixed_sigma())
@@ -528,8 +598,12 @@ test_that("the conditional and marginalized bridges of a formula with a random i
     -length(z) * log(2 * pi) / 2 - sum(log(diag(upper))) - sum(z^2) / 2
   }, data = data, bridge_context = "marginal", formula_random_effects_marginalize_list = list(mu = "g"), seed = 432)
 
+  # each bridge against the independent reference (-72.1689693843 on the
+  # development machine), and the two against each other
+  reference <- .jeffreys_mixed_reference$logml()
   for(marglik in list(conditional, marginal)){
     expect_identical(marglik$improper_priors, c(mu_intercept = "location", sigma = "scale"))
+    expect_lt(abs(marglik$logml - reference), max(0.005, 4 * .jeffreys_bridge_se(marglik)))
   }
   bound <- max(0.005, 4 * sqrt(.jeffreys_bridge_se(conditional)^2 + .jeffreys_bridge_se(marginal)^2))
   expect_lt(abs(conditional$logml - marginal$logml), bound)
@@ -544,13 +618,25 @@ test_that("a coefficient hypothesis under the improper residual SD agrees with a
   improper <- .jeffreys_mixed_sigma()
   proper   <- prior("invgamma", list(0.001, 0.001), truncation = list(0.02, 25))
   attr(proper, "init_range") <- attr(improper, "init_range")
+  # each replicate: the log Bayes factor and the kernel shift of its ordinate
   log_BF <- function(sigma, seed){
     fit <- .jeffreys_mixed_fit(sigma, random = FALSE, sample = 3000, seed = seed)
-    log(hypothesis_BF(fit, "mu_x = 0", seed = seed)$BF[[1L]])
+    c(log_BF = log(hypothesis_BF(fit, "mu_x = 0", seed = seed)$BF[[1L]]),
+      shift  = .jeffreys_kernel_shift(as.matrix(coda::as.mcmc.list(fit))[, "mu_x"]))
   }
-  difference <- vapply(701:704, function(seed) log_BF(improper, seed) - log_BF(proper, seed), numeric(1))
+  improper_BF <- vapply(701:704, function(seed) log_BF(improper, seed), numeric(2))
+  proper_BF   <- vapply(701:704, function(seed) log_BF(proper, seed), numeric(2))
+  difference  <- improper_BF["log_BF", ] - proper_BF["log_BF", ]
   bound <- 0.05 + 4 * stats::sd(difference) / sqrt(length(difference))
   expect_lt(abs(mean(difference)), bound)
+
+  # the improper fits against the closed form (log BF10 = -1.1962963915 on
+  # the development machine): the kernel ordinate differs from the posterior
+  # density by the smoothing shift (about -0.005 here), the log Bayes factor
+  # (log prior ordinate minus log posterior ordinate) by minus it
+  expected <- .jeffreys_mixed_reference$log_BF10_slope() - mean(improper_BF["shift", ])
+  bound <- 4 * stats::sd(improper_BF["log_BF", ]) / sqrt(ncol(improper_BF))
+  expect_lt(abs(mean(improper_BF["log_BF", ]) - expected), bound)
 })
 
 test_that("fits with improper priors restart, take joint sampler markers and read data through deterministic nodes", {
