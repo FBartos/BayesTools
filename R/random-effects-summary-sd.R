@@ -7,14 +7,17 @@
                                                               complete_correlation = TRUE,
                                                               shared_leaf = "stop"){
 
-  sd_names <- unique(random_term$sd_parameter_names)
-  sd_names <- sd_names[!is.na(sd_names)]
+  # (the SD leaves of a block with an external SD source, which has no SD draws)
+  sd_names <- .bt_random_effect_unscale_leaf_names(random_term)
   if(length(sd_names) == 0L || is.null(parameter) ||
      is.null(formula_scale) || length(formula_scale) == 0L ||
      is.null(formula_scale[[parameter]]) || length(formula_scale[[parameter]]) == 0L){
     return(model_samples)
   }
   parameter_scale <- formula_scale[[parameter]]
+  # a block with an external SD source of a fit saved before its
+  # correlations were converted
+  .bt_random_effect_external_sd_refit_check(random_term, parameter_scale, parameter)
   column_groups <- .random_sd_column_unscale_groups(
     random_sd_cols = sd_names,
     formula_scale = parameter_scale,
@@ -22,6 +25,29 @@
   )
   if(is.null(column_groups) || length(column_groups) == 0L){
     return(model_samples)
+  }
+  if(.bt_random_effect_external_sd_block(random_term)){
+    # only the correlations of the block are converted, with the relative SDs
+    # of its columns (.random_sd_external_relative_sd())
+    completed <- if(complete_correlation){
+      .bt_random_effect_summary_complete_correlation_samples(
+        random_term = random_term,
+        model_samples = model_samples
+      )
+    }else{
+      model_samples
+    }
+    unscaled <- .apply_random_sd_unscale(
+      posterior = completed,
+      random_sd_cols = sd_names,
+      formula_scale = parameter_scale,
+      prefix = parameter,
+      formula_design = formula_design,
+      shared_leaf = shared_leaf,
+      prior_list = prior_list
+    )
+    attr(unscaled, "original_scale_correlation") <- TRUE
+    return(unscaled)
   }
 
   sd_draws <- .bt_random_effect_sd_draws(

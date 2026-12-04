@@ -508,7 +508,7 @@
     random_sd_leaves <- list()
     for(random_term in random_terms){
       random_key <- paste0("__xREx__", random_term$block_name)
-      random_sd_leaves[[random_key]] <- random_term$sd_leaves
+      random_sd_leaves[[random_key]] <- .bt_random_effect_scale_sd_leaves(random_term)
       n_columns <- random_term$n_columns
       if(.bt_random_effect_structure(random_term) %in% c("us", "cs", "hcs", "ar1", "car", "har") &&
          is.numeric(n_columns) && length(n_columns) == 1L && !is.na(n_columns) && n_columns > 1L){
@@ -1582,6 +1582,20 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
         "Original coefficient categorical arithmetic is numerically unavailable.",
         parameter = prefix, reason = "nonfinite_transform")
       if(any(magnitude == 0) || qr(sweep(C[, columns, drop = FALSE], 2L, magnitude, `/`))$rank < length(columns)){
+        if(isTRUE(spec$random_block)){
+          # the block, not the fixed terms of the formula, cannot be converted
+          terms <- .bt_formula_unscale_term_labels(spec, columns)
+          .random_sd_block_stop(
+            paste0("Cannot transform the random-effect block '", spec$block_name,
+              "' of formula parameter '", prefix, "' to the original predictor scale: ",
+              "its terms ", paste0("'", terms, "'", collapse = ", "), " are linearly ",
+              "dependent, so the original-scale random-effect SDs and correlations of the ",
+              "block are not uniquely determined. Use the fitted scale ",
+              "('transform_scaled = FALSE'), or a block whose terms are linearly independent."),
+            prefix = prefix, reason = "original_scale_not_identified",
+            block = spec$block_name, terms = terms
+          )
+        }
         .bt_formula_transform_stop(
           paste0("Cannot transform the coefficients of formula parameter '", prefix,
             "' to the original predictor scale: the fitted formula terms are linearly ",
@@ -1675,6 +1689,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 #   the random-effect SDs of a parameter are unscaled with the design of its
 #   blocks (see .apply_random_sd_unscale()).
 # @param shared_leaf see .apply_random_sd_unscale()
+# @param prior_list see .apply_random_sd_unscale()
 # @param omitted_columns the columns that the draw of the whole prior list
 #   generates for the priors that a draw restricted on purpose leaves out of
 #   'posterior' (.bt_prior_list_sample_names()): the warnings about scale
@@ -1683,7 +1698,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 # @return Transformed posterior matrix
 .apply_unscale_transform <- function(posterior, formula_scale, targets = NULL,
                                      formula_design = NULL, shared_leaf = "stop",
-                                     omitted_columns = character()) {
+                                     prior_list = NULL, omitted_columns = character()) {
 
   if (is.null(formula_scale) || length(formula_scale) == 0) {
     return(posterior)
@@ -1715,7 +1730,8 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
       next
     posterior <- .apply_unscale_transform_single(posterior, param_scale, prefix = param_name,
       fitted_state = fitted_state, targets = targets,
-      formula_design = formula_design[[param_name]], shared_leaf = shared_leaf)
+      formula_design = formula_design[[param_name]], shared_leaf = shared_leaf,
+      prior_list = prior_list)
   }
 
   if(!matched_prefix){
@@ -1738,7 +1754,8 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 # @return Transformed posterior matrix
 .apply_unscale_transform_single <- function(posterior, formula_scale, prefix,
                                              fitted_state = posterior, targets = NULL,
-                                             formula_design = NULL, shared_leaf = "stop") {
+                                             formula_design = NULL, shared_leaf = "stop",
+                                             prior_list = NULL) {
 
   if (is.null(formula_scale) || length(formula_scale) == 0) {
     return(posterior)
@@ -1796,7 +1813,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   # (named SD multipliers are read on the fitted scale)
   posterior <- .apply_random_sd_unscale(posterior, random_sd_cols, formula_scale, prefix,
     formula_design = formula_design, shared_leaf = shared_leaf,
-    multiplier_state = fitted_state)
+    multiplier_state = fitted_state, prior_list = prior_list, targets = targets)
 
   return(posterior)
 }

@@ -428,6 +428,13 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
       attr(fit, "formula_scale"), attr(fit, "formula_design", exact = TRUE))
   }
 
+  # the table's selection, applied before a random-effect quantity is
+  # evaluated or converted, so that a request that excludes a block never
+  # requests it
+  filters <- list(remove_parameters = remove_parameters, remove_formulas = remove_formulas,
+    keep_parameters = keep_parameters, keep_formulas = keep_formulas,
+    remove_random_effects = remove_random_effects, keep_random_effects = keep_random_effects,
+    remove_random_structures = remove_random_structures, keep_random_structures = keep_random_structures)
   random_summary <- .bt_parameter_catalog_random_summary_samples(
     fit = fit,
     model_samples = model_samples,
@@ -436,7 +443,8 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     mode = random_effects_summary,
     simplify_names = simplify_names,
     transform_scaled = transform_scaled,
-    keep_parameters = keep_parameters
+    keep_parameters = keep_parameters,
+    filters = filters
   )
   model_samples <- random_summary$model_samples
   prior_list <- random_summary$prior_list
@@ -460,21 +468,27 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   # lets summaries reconstruct point-prior/allocation SDs before covariance
   # transformations, while fixed effects still retain all interaction columns.
   if(transform_scaled && !is.null(formula_scale) && length(formula_scale) > 0){
-    omitted <- .filter_parameters(prior_list, remove_parameters = remove_parameters,
-      remove_formulas = remove_formulas, keep_parameters = keep_parameters,
-      keep_formulas = keep_formulas, remove_random_effects = remove_random_effects,
-      keep_random_effects = keep_random_effects, remove_random_structures = remove_random_structures,
-      keep_random_structures = keep_random_structures, remove_spike_0 = FALSE)
+    omitted <- do.call(.filter_parameters, c(list(prior_list = prior_list), filters,
+      list(remove_spike_0 = FALSE)))
     requested <- unique(unlist(lapply(setdiff(names(prior_list), omitted), function(owner){
       .prior_linear_prior_columns(owner, prior_list[[owner]])
     }), use.names = FALSE))
+    # and the raw random-effect correlation coordinates the table keeps (a
+    # block with an external SD source is converted, or refused, only when the
+    # table shows them; .random_sd_external_block_requested())
+    kept <- colnames(do.call(.bt_JAGS_estimates_filter_raw_random_columns, c(list(
+      model_samples = model_samples[0L, , drop = FALSE],
+      prior_list = prior_list[setdiff(names(prior_list), omitted)],
+      coordinates = coordinates), filters)))
+    requested <- c(requested, intersect(kept,
+      coordinates$coordinate_name[coordinates$role == "random_correlation"]))
     original_columns <- colnames(model_samples)
     excluded <- intersect(random_summary$excluded, original_columns)
     if(length(excluded)) model_samples <- model_samples[, !original_columns %in% excluded, drop = FALSE]
     # (an SD leaf shared by columns that are not certified to have one SD is NA, with its note)
     model_samples <- .bt_transform_scale_posterior(model_samples, formula_scale,
       formula_design = attr(fit, "formula_design", exact = TRUE), targets = requested,
-      shared_leaf = "na")
+      shared_leaf = "na", prior_list = attr(fit, "prior_list", exact = TRUE))
     if(length(excluded)){
       missing <- setdiff(excluded, colnames(model_samples))
       if(length(missing)) model_samples <- cbind(model_samples,
