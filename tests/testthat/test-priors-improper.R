@@ -332,3 +332,68 @@ test_that("prior laws that read an improper prior are unavailable and hypothesis
   expect_identical(conditionMessage(condition),
                    "The hypothesis 'sigma > 1' is undefined because the prior of 'sigma' is improper.")
 })
+
+test_that("an improper node must reach a stochastic relation of the model, also beside a sampler block", {
+
+  flat     <- .improper_with_range("location", c(-1, 1))
+  informed <- prior("normal", list(0, 1))
+  check <- function(syntax, prior_list = list(mu = flat)){
+    tryCatch(.bt_check_improper_nodes_used(syntax, prior_list), error = function(e) e)
+  }
+  reason <- paste0("no stochastic relation of the model reads the parameter, directly or through ",
+                   "deterministic nodes, so no data depend on it and its posterior is improper")
+
+  # only deterministic nodes that nothing reads depend on 'mu'
+  for(syntax in c("model{ w <- mu; y ~ dnorm(z, 1) }", "model{ a <- mu; b <- exp(a); y ~ dnorm(0, 1) }")){
+    condition <- check(syntax, list(mu = flat, z = informed))
+    expect_s3_class(condition, "BayesTools_prior_improper_unsupported")
+    expect_identical(condition$parameter, "mu")
+    expect_identical(condition$reason, reason)
+  }
+  # data below it directly, through two deterministic steps in a loop, or
+  # through a truncation bound
+  expect_true(check("model{ a <- mu + 1; for(i in 1:N){ m[i] <- 2 * a + x[i]; y[i] ~ dnorm(m[i], 1) } }"))
+  expect_true(check("model{ y ~ dnorm(0, 1) T(mu, ) }"))
+  # a use that the syntax graph does not resolve stays accepted
+  expect_true(check("data{ k <- mu }\nmodel{ y ~ dnorm(0, 1) }"))
+
+  # JAGS_fit() refuses before JAGS, also when an observed sampler marker would
+  # read the node with an informed one
+  for(blocks in list(NULL, list(c("mu", "z")))){
+    condition <- tryCatch(JAGS_fit("model{ w <- mu; y ~ dnorm(z, 1) }", data = list(y = 0),
+                                   prior_list = list(mu = flat, z = informed), chains = 1, seed = 1,
+                                   sampler_blocks = blocks),
+                          error = function(e) e)
+    expect_s3_class(condition, "BayesTools_prior_improper_unsupported")
+    expect_identical(condition$parameter, "mu")
+  }
+})
+
+test_that("an improper prior bound as an external random-effect SD is refused before JAGS", {
+
+  tau  <- .improper_with_range("scale", c(0.5, 2))
+  data <- data.frame(g = factor(rep(letters[1:4], each = 3)), h = factor(rep(letters[1:3], length.out = 12)),
+                     x = seq(-1, 1, length.out = 12))
+  fit <- function(formula, random){
+    tryCatch(JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }",
+                      data = list(y = seq(-1.1, 2.2, length.out = 12), N = 12L), prior_list = list(tau = tau),
+                      formula_list = list(mu = formula), formula_data_list = list(mu = data),
+                      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)))),
+                      formula_random_prior_list = list(mu = random), chains = 1, seed = 1),
+             error = function(e) e)
+  }
+  conditions <- list(
+    block      = fit(~ 1 + (1 | g), prior_random(g = random_block(sd_source = random_sd_source("tau")))),
+    allocation = fit(~ 1 + (1 | g) + (1 | h), prior_random(allocation = random_variance_allocation(
+      "pool", c("g", "h"), sd_source = random_sd_source("tau")))),
+    component  = fit(~ 1 + (1 + x | g), prior_random(allocation = random_variance_allocation(
+      "slopes", "g", target = "sd_component", sd_source = random_sd_source("tau"))))
+  )
+  owned <- tryCatch(prior_random(sd = tau), error = function(e) e)
+  for(binding in names(conditions)){
+    condition <- conditions[[binding]]
+    expect_s3_class(condition, "BayesTools_prior_improper_unsupported")
+    expect_identical(condition$parameter, "tau", info = binding)
+    expect_identical(condition$reason, owned$reason, info = binding)
+  }
+})

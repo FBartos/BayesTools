@@ -815,6 +815,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     # checked against 'prior_list', whose priors their records keep
     # (R/priors-R2-source.R)
     formula_output <- .bt_R2_source_bind(formula_output, prior_list, data, model_syntax)
+    .bt_check_improper_random_sd_sources(formula_output, prior_list)
     .bt_check_formula_node_clashes(formula_output, prior_list, add_parameters)
     .bt_R2_dilution_check_fit_names(formula_output, data, model_syntax, prior_list)
     formula_prior_output <- do.call(c, unname(lapply(

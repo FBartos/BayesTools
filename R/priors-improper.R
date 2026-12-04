@@ -230,6 +230,43 @@ prior_jeffreys <- function(type, prior_weights = 1){
   )
 }
 
+# The same refusal for an SD that a random-effect block or variance allocation
+# takes from a parameter of the model (random_sd_source()): the external
+# sources of every binding the formulas resolved are checked against the
+# model's prior list (JAGS_fit(), before JAGS runs).
+.bt_check_improper_random_sd_sources <- function(formula_output, prior_list){
+
+  improper <- names(prior_list)[vapply(prior_list, is.prior.improper, logical(1))]
+  if(length(improper) == 0L){
+    return(invisible(TRUE))
+  }
+  for(output in formula_output){
+    design  <- output[["formula_design"]]
+    sources <- .bt_random_external_sd_source_names(list(design[["random_effects"]], design[["random_allocations"]]))
+    for(source in sources){
+      node <- .bt_jags_parameter_base(source)
+      if(node %in% improper){
+        .bt_refuse_random_improper(prior_list[[node]], node)
+      }
+    }
+  }
+  invisible(TRUE)
+}
+
+# The names of the external SD sources stored anywhere in the random-effect
+# records of a formula design (block bindings, per-column sources, allocation
+# roots).
+.bt_random_external_sd_source_names <- function(x, depth = 0L){
+
+  if(depth > 50L || !is.list(x)){
+    return(character())
+  }
+  if(identical(x[["kind"]], "external") && is.character(x[["name"]]) && length(x[["name"]]) == 1L){
+    return(x[["name"]])
+  }
+  unique(unlist(lapply(unclass(x), .bt_random_external_sd_source_names, depth = depth + 1L), use.names = FALSE))
+}
+
 .bt_improper_gate_reason <- paste0(
   "an improper prior cannot be a component or the inclusion prior of a spike-and-slab or ",
   "mixture prior, because a closed gate draws the parameter from its prior")
@@ -351,11 +388,14 @@ prior_jeffreys <- function(type, prior_weights = 1){
   }
 }
 
-# An improper prior on a node that the model text never reads has no data
-# below it, so its posterior is improper (and JAGS would draw it from the
-# prior when it is monitored). Only what BayesTools sees is checked: the name
-# must occur in the model block (the user's syntax with the formula syntax),
-# before the priors are added.
+# An improper prior on a node that no stochastic relation of the model reads
+# has no data below it, so its posterior is improper (JAGS would draw it from
+# the prior when it is monitored, and an observed sampler marker would hide
+# that). Only what BayesTools sees is checked, in the model block (the user's
+# syntax with the formula syntax) before the priors and the sampler markers
+# are added: the name must occur in it, and it must reach a stochastic
+# relation through the deterministic nodes that read it. A use that the
+# syntax graph does not resolve is accepted.
 .bt_check_improper_nodes_used <- function(model_syntax, prior_list){
 
   improper <- names(prior_list)[vapply(prior_list, is.prior.improper, logical(1))]
@@ -363,15 +403,49 @@ prior_jeffreys <- function(type, prior_weights = 1){
     return(invisible(TRUE))
   }
   # comments are not model text
-  text <- gsub("#[^\n]*", "", model_syntax)
+  text  <- gsub("#[^\n]*", "", model_syntax)
+  graph <- tryCatch(.bt_jags_syntax_graph(model_syntax), error = function(e) NULL)
   for(node in improper){
     pattern <- paste0("(^|[^A-Za-z0-9_.])", gsub(".", "\\.", node, fixed = TRUE), "($|[^A-Za-z0-9_.])")
     if(!grepl(pattern, text)){
       .bt_prior_improper_unsupported_stop(
         node, "the model does not use the parameter, so no data depend on it and its posterior is improper")
     }
+    if(isFALSE(.bt_jags_reaches_stochastic(node, graph))){
+      .bt_prior_improper_unsupported_stop(
+        node, paste0("no stochastic relation of the model reads the parameter, directly or through ",
+                     "deterministic nodes, so no data depend on it and its posterior is improper"))
+    }
   }
   invisible(TRUE)
+}
+
+# Whether a stochastic relation of a syntax graph reads 'node', directly or
+# through the deterministic nodes that read it; NA when no relation of the
+# graph reads the node (a use the graph does not resolve).
+.bt_jags_reaches_stochastic <- function(node, graph){
+
+  if(is.null(graph)){
+    return(NA)
+  }
+  reads <- function(relations, nodes){
+    as.character(names(relations))[vapply(relations, function(parents) any(nodes %in% parents), logical(1))]
+  }
+  stochastic_readers    <- function(nodes) reads(graph$stochastic_parents, nodes)
+  deterministic_readers <- function(nodes) reads(graph$deterministic, nodes)
+  if(length(stochastic_readers(node)) == 0L && length(deterministic_readers(node)) == 0L){
+    return(NA)
+  }
+  visited  <- character()
+  frontier <- node
+  while(length(frontier) > 0L){
+    if(length(stochastic_readers(frontier)) > 0L){
+      return(TRUE)
+    }
+    visited  <- c(visited, frontier)
+    frontier <- setdiff(deterministic_readers(frontier), visited)
+  }
+  FALSE
 }
 
 # The improper priors of a model's prior list as the marginal-likelihood
