@@ -979,7 +979,9 @@
 # tails or the quadrature, and a probability whose error exceeds the relative
 # 1e-4 of an accepted value has none (a narrow region next to the end, or one
 # a few units in the last place wide, whose difference of tails was 2.8 times
-# its probability with an error of 0).
+# its probability with an error of 0). A positive probability below
+# .Machine$double.xmin / 1e-4, or one computed as zero, is not carried to the
+# tolerance by double precision and is refused with a numerical condition.
 .prior_beta_product_power_region <- function(spec, region, n_grid){
 
   if(nrow(region$intervals) == 0L){
@@ -1023,8 +1025,20 @@
     result <- .prior_region_result(integral$value, integral$integration)
     result$absolute_error <- result$absolute_error + endpoint_error
   }
-  if(isTRUE(result$converged) &&
-     result$absolute_error > .prior_linear_density_refinement_tolerance()$relative * result$probability){
+  tolerance <- .prior_linear_density_refinement_tolerance()$relative
+  if(isTRUE(result$converged) && !(result$probability >= .Machine$double.xmin / tolerance)){
+    # the region overlaps the support with positive length (a region outside
+    # it returned an exact 0 above), so its probability is positive; below
+    # .Machine$double.xmin / 1e-4 the rounding of the subnormal tails and of
+    # their difference can exceed 1e-4 of it (a variance S, S ~ Beta(2, 1), on
+    # (0, 1e-161), of probability 1e-322, was 1.2% low with an error of 0, and
+    # on (0, 1.9e-162) zero)
+    .prior_numerical_signal("region", "allocation product", "full precision", 1L, paste0(
+      "The probability is below the resolution of double precision (below .Machine$double.xmin / ",
+      format(tolerance), ", the rounding of subnormal numbers can exceed its relative tolerance ", format(tolerance), ")"
+    ), error = TRUE)
+  }
+  if(isTRUE(result$converged) && result$absolute_error > tolerance * result$probability){
     # the observed metric, as for a rejected quadrature
     result$messages <- paste0("relative error estimate ",
                               format(signif(result$absolute_error / result$probability, 3)))

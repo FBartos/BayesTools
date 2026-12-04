@@ -831,7 +831,11 @@ or bounded end of the support or the image of a truncation bound of the scale
 prior, where the density jumps, kinks or diverges, and a region with an
 endpoint there; (b) a region whose distinct endpoints coincide after a
 transform; (c) a piece too narrow to integrate whose contribution has no
-valid bound. Outside these margins a value that was exact and right stays so,
+valid bound; (d) a positive region probability below
+.Machine$double.xmin / 1e-4, or one computed as zero, where the rounding of
+subnormal numbers can exceed the tolerance (a point-scale variance S,
+S ~ Beta(2, 1), on (0, 1e-161) was 1.2% low with an error of 0; a region
+outside the support stays an exact zero). Outside these margins a value that was exact and right stays so,
 at every scale whose mapped values are representable (R3). A critical value
 is computed in ordinary double arithmetic, and one helper
 (`.prior_density_critical_position()`) places a value clearly below it,

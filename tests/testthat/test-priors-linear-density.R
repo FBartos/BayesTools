@@ -4184,6 +4184,17 @@ test_that("point-scale regions refuse collapsed and unresolved intervals instead
   near <- region(route(1, 2.5, .3, 3), 18.749999999999982, Inf)
   expect_false(near$converged)
   expect_true(is.na(near$probability))
+  # a probability below .Machine$double.xmin / 1e-4 is not carried to the
+  # tolerance: the variance S, S ~ Beta(2, 1) (P(S < y) = y^2), on
+  # (0, 1e-161) was 1.2% low and on (0, 1.9e-162) zero, both converged with an
+  # error of 0; they are refused, and (0, 1e-140) is right
+  for(upper in c(1e-161, 1.9e-162)){
+    expect_error(region(route(2), 0, upper), "below the resolution of double precision",
+                 class = "BayesTools_numerical_condition")
+  }
+  tiny <- region(route(2), 0, 1e-140)
+  expect_true(tiny$converged)
+  expect_lt(abs(tiny$probability / 1e-140^2 - 1), 1e-10)
 })
 
 test_that("one-share allocated SDs keep the image of a truncation bound of the scale prior", {
