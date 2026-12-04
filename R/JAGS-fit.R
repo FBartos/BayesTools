@@ -475,9 +475,16 @@
 #' are unchanged. The quantiles of the range are checked before drawing; this
 #' covers the bulk of the range, and a start drawn in its extreme tails that is
 #' not a usable value of the prior is refused when it is drawn, which another
-#' seed or a narrower range avoids.
+#' seed or a narrower range avoids. On a factor prior, the range applies to
+#' every coordinate of the term's node (see [JAGS_get_inits()]), so that, for
+#' example, the starts of the coefficients of a factor in a logistic model
+#' can be kept away from saturated probabilities.
 #' Restarts after a failed initialization draw from the same ranges, and
 #' \code{JAGS_extend()} continues from the stored states.
+#' In a mixed model, the intercept, the coefficients (also of factor terms)
+#' and the random-effect SDs can declare where they start. The priors that
+#' an R-squared budget owns and ordered and regularized priors cannot, and
+#' refuse the attribute.
 #'
 #' @examples \dontrun{
 #' # simulate data

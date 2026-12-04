@@ -209,7 +209,9 @@ test_that("init_range refusals are classed with their reason", {
     discrete       = list(theta = with_init_range(prior("bernoulli", list(0.5)), c(0, 1))),
     vector         = list(theta = with_init_range(prior("mnormal", list(mean = 0, sd = 1, K = 2)), c(0, 1))),
     simplex        = list(theta = with_init_range(prior("dirichlet", list(alpha = c(1, 1))), c(0, 1))),
-    factor         = list(theta = with_init_range(prior_factor_levels(prior_factor("mnormal", list(0, 1), contrast = "orthonormal"), 3), c(0, 1))),
+    point_factor   = list(theta = with_init_range(prior_factor_levels(prior_factor("point", list(0), contrast = "treatment"), 3), c(0, 1))),
+    mpoint_factor  = list(theta = with_init_range(prior_factor_levels(prior_factor("point", list(0), contrast = "orthonormal"), 3), c(0, 1))),
+    factor_spike   = list(theta = with_init_range(prior_spike_and_slab(prior_factor_levels(prior_factor("mnormal", list(0, 1), contrast = "orthonormal"), 3)), c(0, 1))),
     weightfunction = list(omega = with_init_range(prior_weightfunction("one-sided", 0.05, wf_cumulative(c(1, 1))), c(0, 1))),
     PET            = list(PET = with_init_range(prior_PET("normal", list(0, 1)), c(0, 1))),
     PEESE          = list(PEESE = with_init_range(prior_PEESE("normal", list(0, 1)), c(0, 1))),
@@ -233,13 +235,13 @@ test_that("init_range refusals are classed with their reason", {
   condition <- expect_init_range_refusal(JAGS_get_inits(out_of_scope$mixture, 1, 1), "scope")
   expect_identical(conditionMessage(condition), paste0(
     "The prior attribute 'init_range' is unavailable for the prior of 'theta', a spike-and-slab or ",
-    "mixture prior: it applies only to continuous scalar priors and to the components of ",
+    "mixture prior: it applies only to continuous scalar and factor priors and to the components of ",
     "spike-and-slab and mixture priors. Set it on the components instead."
   ))
   condition <- expect_init_range_refusal(JAGS_get_inits(out_of_scope$point, 1, 1), "scope")
   expect_identical(conditionMessage(condition), paste0(
     "The prior attribute 'init_range' is unavailable for the prior of 'theta', a point prior: ",
-    "it applies only to continuous scalar priors and to the components of spike-and-slab and ",
+    "it applies only to continuous scalar and factor priors and to the components of spike-and-slab and ",
     "mixture priors. Remove the attribute."
   ))
   # the spike of a spike-and-slab prior is a point
@@ -912,4 +914,286 @@ test_that("comparisons of priors do not see the attribute", {
   expect_identical(length(same), 2L)
   expect_identical(length(pair_weights(prior_mixture(list(point, normal, prior("normal", list(0, 2))),
                                                      is_null = c(TRUE, FALSE, FALSE)))), 4L)
+})
+
+# Factor priors: every coordinate of the node JAGS samples for the term starts
+# inside the range. A multivariate t is sampled as 'z / sqrt(s)' (centred at
+# zero), so its coordinates are the starts of 'prior_par_z_<name>' over the
+# square root of those of 'prior_par_s_<name>'.
+factor_levels <- function(prior, levels) prior_factor_levels(prior, levels)
+factor_coordinates <- function(chain, name){
+  if(is.null(chain[[name]])){
+    chain[[paste0("prior_par_z_", name)]] / sqrt(chain[[paste0("prior_par_s_", name)]])
+  }else{
+    chain[[name]]
+  }
+}
+
+test_that("init_range is honored for every coordinate of a factor prior, for each contrast and family", {
+
+  factors <- list(
+    treatment   = factor_levels(prior_factor("normal", list(0, 10), contrast = "treatment"), 4),
+    independent = factor_levels(prior_factor("t", list(0, 1, 3), contrast = "independent"), 3),
+    positive    = factor_levels(prior_factor("gamma", list(2, 1), contrast = "independent"), 3),
+    orthonormal = factor_levels(prior_factor("mnormal", list(mean = 0, sd = 1), contrast = "orthonormal"), 4),
+    meandif     = factor_levels(prior_factor("mnormal", list(mean = 0, sd = 2), contrast = "meandif"), 3),
+    mcauchy     = factor_levels(prior_factor("mcauchy", list(location = 0, scale = 0.5), contrast = "meandif"), 4),
+    mt          = factor_levels(prior_factor("mt", list(location = 0, scale = 1, df = 4), contrast = "orthonormal"), 3)
+  )
+  ranges <- list(finite = c(0.25, 0.75), lower_open = c(-Inf, -1), upper_open = c(2, Inf), equal = c(0.3, 0.3))
+
+  problems <- expectation_problems({
+    for(name in names(factors)){
+      K <- BayesTools:::.get_prior_factor_levels(factors[[name]])
+      for(range_name in names(ranges)){
+        range <- ranges[[range_name]]
+        if(name == "positive" && range_name == "lower_open") range <- c(-Inf, 1)
+        label <- paste(name, range_name)
+        inits <- JAGS_get_inits(list(f = with_init_range(factors[[name]], range)), chains = 4, seed = 1)
+        values <- lapply(inits, factor_coordinates, name = "f")
+        expect_identical(lengths(values), rep(K, 4L), info = label)
+        expect_true(all(vapply(values, function(x) all(is.finite(x) & x >= range[1L] & x <= range[2L]), logical(1))),
+                    info = label)
+        if(range[1L] == range[2L]){
+          expect_identical(values, rep(list(rep(range[1L], K)), 4L), info = label)
+        }else{
+          # every chain and coordinate at its own draw
+          expect_identical(length(unique(unlist(values))), 4L * K, info = label)
+        }
+        if(name %in% c("mcauchy", "mt")){
+          expect_identical(vapply(inits, `[[`, numeric(1), "prior_par_s_f"), rep(1, 4L), info = label)
+        }
+      }
+    }
+  })
+  expect_identical(problems, character())
+})
+
+test_that("independent factor coordinates follow the scalar rule, one uniform per coordinate", {
+
+  state_after <- function(code) withr::with_seed(7, {
+    code
+    .Random.seed
+  })
+  normal    <- prior("normal", list(0, 10))
+  treatment <- with_init_range(factor_levels(prior_factor("normal", list(0, 10), contrast = "treatment"), 4), c(0.25, 0.75))
+  ortho     <- with_init_range(factor_levels(prior_factor("mnormal", list(mean = 0, sd = 10), contrast = "orthonormal"), 4),
+                               c(0.25, 0.75))
+  mt        <- with_init_range(factor_levels(prior_factor("mt", list(location = 0, scale = 1, df = 4), contrast = "meandif"), 4),
+                               c(0.25, 0.75))
+  fixed     <- with_init_range(treatment, c(0.5, 0.5))
+
+  # the coordinates of a treatment factor and of a spherical normal are the
+  # draws of the scalar rule on the prior of one coordinate, in order
+  scalar <- withr::with_seed(7, vapply(1:3, function(j){
+    BayesTools:::.JAGS_init.simple(with_init_range(normal, c(0.25, 0.75)), "x")$x
+  }, numeric(1)))
+  expect_identical(withr::with_seed(7, BayesTools:::.JAGS_get_inits.fun(list(f = treatment)))$f, scalar)
+  expect_identical(withr::with_seed(7, BayesTools:::.JAGS_get_inits.fun(list(f = ortho)))$f, scalar)
+
+  # one uniform per coordinate (also for the multivariate t), none for equal
+  # bounds or for the input check
+  for(ranged in list(treatment, ortho, mt)){
+    expect_identical(state_after(BayesTools:::.JAGS_get_inits.fun(list(f = ranged))), state_after(stats::runif(3)))
+  }
+  expect_identical(state_after(BayesTools:::.JAGS_get_inits.fun(list(f = fixed))), state_after(NULL))
+  expect_identical(state_after(BayesTools:::.JAGS_check_inits_input(list(f = mt, g = treatment), 2L, 1L)), state_after(NULL))
+})
+
+test_that("the conditional rule of a multivariate t factor prior agrees with its prior draws", {
+
+  # Without a restriction, coordinates drawn in order from their conditional
+  # laws are draws of the joint prior. 1000 starts (250 seeds of 4 chains) are
+  # compared with 20000 draws of the prior by the two-sample
+  # Kolmogorov-Smirnov statistic of each coordinate, of the norm, and of the
+  # product of the first two coordinates, at the critical value of level
+  # 0.001, 1.95 * sqrt((n + m) / (n m)).
+  df    <- 3
+  scale <- 0.7
+  mt    <- factor_levels(prior_factor("mt", list(location = 0, scale = scale, df = df), contrast = "meandif"), 4)
+  starts <- do.call(rbind, lapply(1:250, function(seed){
+    inits <- JAGS_get_inits(list(f = with_init_range(mt, c(-Inf, Inf))), chains = 4, seed = seed)
+    do.call(rbind, lapply(inits, factor_coordinates, name = "f"))
+  }))
+  draws <- withr::with_seed(20261204, rng(prior("mt", list(location = 0, scale = scale, df = df, K = 3)), 20000))
+  critical  <- 1.95 * sqrt((nrow(starts) + nrow(draws)) / (nrow(starts) * nrow(draws)))
+  statistic <- function(a, b) unname(suppressWarnings(stats::ks.test(a, b))$statistic)
+  statistics <- c(
+    coordinate_1 = statistic(starts[, 1L], draws[, 1L]),
+    coordinate_2 = statistic(starts[, 2L], draws[, 2L]),
+    coordinate_3 = statistic(starts[, 3L], draws[, 3L]),
+    norm         = statistic(sqrt(rowSums(starts^2)), sqrt(rowSums(draws^2))),
+    product      = statistic(starts[, 1L] * starts[, 2L], draws[, 1L] * draws[, 2L])
+  )
+  expect_true(all(statistics < critical), info = paste(names(statistics), signif(statistics, 3), collapse = ", "))
+
+  # restricted to a range, every coordinate is inside it, and the first
+  # coordinate follows its marginal t restricted to the range
+  range <- c(0.2, 1.5)
+  values <- unlist(lapply(1:250, function(seed){
+    inits <- JAGS_get_inits(list(f = with_init_range(mt, range)), chains = 4, seed = seed)
+    lapply(inits, factor_coordinates, name = "f")
+  }), recursive = FALSE)
+  expect_true(all(vapply(values, function(x) all(x >= range[1L] & x <= range[2L]), logical(1))))
+  first <- vapply(values, `[[`, numeric(1), 1L)
+  marginal <- function(x) stats::pt(x / scale, df)
+  u <- (marginal(first) - marginal(range[1L])) / (marginal(range[2L]) - marginal(range[1L]))
+  expect_lt(unname(stats::ks.test(u, "punif")$statistic), 1.95 / sqrt(1000))
+})
+
+test_that("factor priors refuse ranges that their coordinates cannot start in", {
+
+  treatment <- factor_levels(prior_factor("normal", list(0, 1), contrast = "treatment"), 3)
+  positive  <- factor_levels(prior_factor("gamma", list(2, 1), contrast = "independent"), 3)
+  mt        <- factor_levels(prior_factor("mt", list(location = 0, scale = 1, df = 4), contrast = "orthonormal"), 3)
+
+  expect_init_range_refusal(JAGS_get_inits(list(f = with_init_range(treatment, c(1, 0))), 1, 1), "malformed", "f")
+  condition <- expect_init_range_refusal(JAGS_get_inits(list(f = with_init_range(positive, c(-2, -1))), 1, 1), "support", "f")
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior attribute 'init_range' c(-2, -1) of the prior of 'f' does not meet the prior's ",
+    "support c(0, Inf). Use a range that overlaps the support; equal bounds fix the start."
+  ))
+  expect_init_range_refusal(JAGS_get_inits(list(f = with_init_range(treatment, c(1e200, 2e200))), 1, 1), "probability", "f")
+  expect_init_range_refusal(JAGS_get_inits(list(f = with_init_range(mt, c(1e300, 2e300))), 1, 1), "probability", "f")
+
+  # point factor priors keep refusing it (ordered, regularized and R-squared
+  # factor priors: the refusals of formula priors above)
+  condition <- expect_init_range_refusal(JAGS_get_inits(list(
+    f = with_init_range(factor_levels(prior_factor("point", list(0), contrast = "orthonormal"), 3), c(0, 0))
+  ), 1, 1), "scope", "f")
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior attribute 'init_range' is unavailable for the prior of 'f', a point prior: it applies only ",
+    "to continuous scalar and factor priors and to the components of spike-and-slab and mixture priors. ",
+    "Remove the attribute."
+  ))
+})
+
+test_that("init_range reaches factor terms, their components and the factor-indexed SDs of a formula", {
+
+  inside <- function(priors, name, range){
+    values <- lapply(JAGS_get_inits(priors, chains = 3, seed = 1), factor_coordinates, name = name)
+    all(vapply(values, function(x) length(x) > 0L && all(x >= range[1L] & x <= range[2L]), logical(1)))
+  }
+  data <- init_range_formula_data()
+  base <- list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)))
+  slab <- with_init_range(prior_factor("mnormal", list(0, 1), contrast = "orthonormal"), c(1, 2))
+  treatment <- prior_factor("normal", list(0, 1), contrast = "treatment")
+
+  expect_true(inside(init_formula_priors(~ x + s, data, c(base, list(
+    s = with_init_range(prior_factor("normal", list(0, 10), contrast = "treatment"), c(0.5, 1))))), "mu_s", c(0.5, 1)))
+  expect_true(inside(init_formula_priors(~ x + s, data, c(base, list(
+    s = with_init_range(prior_factor("mcauchy", list(0, 1), contrast = "meandif"), c(-0.3, 0.2))))), "mu_s", c(-0.3, 0.2)))
+  # a default factor prior passes the attribute to the terms it fills
+  defaulted <- init_formula_priors(~ x + s + id, data, c(base, list(
+    "__default_factor" = with_init_range(prior_factor("mnormal", list(0, 1), contrast = "meandif"), c(0.1, 0.2)))))
+  expect_true(inside(defaulted, "mu_s", c(0.1, 0.2)) && inside(defaulted, "mu_id", c(0.1, 0.2)))
+  # an interaction of factors
+  expect_true(inside(init_formula_priors(~ x + s * id, data, c(base, list(
+    s = treatment, id = treatment, "s:id" = with_init_range(treatment, c(3, 4))))), "mu_s__xXx__id", c(3, 4)))
+  # the slab of a spike-and-slab and the component of a mixture
+  spiked <- init_formula_priors(~ x + s, data, c(base, list(s = prior_spike_and_slab(
+    slab, prior_inclusion = with_init_range(prior("beta", list(1, 1)), c(0.4, 0.5))))))
+  expect_true(inside(spiked, "mu_s_variable", c(1, 2)) && inside(spiked, "mu_s_inclusion", c(0.4, 0.5)))
+  mixed <- init_formula_priors(~ x + s, data, c(base, list(s = prior_mixture(list(
+    with_init_range(treatment, c(-2, -1)), treatment)))))
+  expect_true(inside(mixed, "mu_s_component_1", c(-2, -1)))
+  expect_false(inside(mixed, "mu_s_component_2", c(-2, -1)))
+  # the SDs of hcs() and har() blocks, one per level, are an independent
+  # factor prior built from the block's SD prior
+  for(structure in c("hcs", "har")){
+    priors <- init_formula_priors(stats::as.formula(paste0("~ 1 + ", structure, "(s | id)")), data, base[1L],
+      prior_random(id = random_block(sd = with_init_range(prior("gamma", list(2, 2)), c(0.4, 0.5)))))
+    expect_true(inside(priors, "mu__xREx__id_s", c(0.4, 0.5)), info = structure)
+  }
+})
+
+test_that("without the attribute factor priors draw the initial values of BayesTools 0.5.0.9025", {
+
+  # Reference values dumped from the build before factor ranges (0.5.0.9025,
+  # db950c7a, .work/tmp/fit-start/factor-inits-before.rds): bit identical on
+  # one platform; elsewhere libm may differ in the last bits.
+  same_values <- function(object, expected){
+    if(identical(.Platform$OS.type, "windows")){
+      expect_identical(object, expected)
+    }else{
+      expect_equal(object, expected, tolerance = 1e-12)
+    }
+  }
+  priors <- list(
+    f_treat = factor_levels(prior_factor("normal", list(0, 1), contrast = "treatment"), 3),
+    f_indep = factor_levels(prior_factor("t", list(0, 1, 3), contrast = "independent"), 3),
+    f_ortho = factor_levels(prior_factor("mnormal", list(mean = 0, sd = 1), contrast = "orthonormal"), 3),
+    f_mcau  = factor_levels(prior_factor("mcauchy", list(location = 0, scale = 0.5), contrast = "meandif"), 3),
+    f_mt    = factor_levels(prior_factor("mt", list(location = 0, scale = 1, df = 4), contrast = "orthonormal"), 3),
+    f_ss    = prior_spike_and_slab(factor_levels(prior_factor("mnormal", list(mean = 0, sd = 1), contrast = "meandif"), 3),
+                                   prior_inclusion = prior("beta", list(1, 1))),
+    f_mix   = prior_mixture(list(factor_levels(prior_factor("normal", list(0, 1), contrast = "treatment"), 3),
+                                 factor_levels(prior_factor("normal", list(0, 2), contrast = "treatment"), 3)))
+  )
+  inits <- JAGS_get_inits(priors, chains = 2, seed = 3)
+  expect_identical(vapply(inits, `[[`, integer(1), ".RNG.seed"), c(721735354L, 1653298151L))
+  values <- lapply(inits, function(chain) chain[setdiff(names(chain), c(".RNG.seed", ".RNG.name"))])
+  same_values(values, list(
+    list(f_treat = c(-0x1.ec8289649c658p-1, -0x1.2b8bdcf401d0cp-2),
+         f_indep = c(0x1.7eca828eb222bp-1, 0x1.a0d1d937afc51p-2, 0x1.e93fc0ca05ebp-4),
+         f_ortho = c(0x1.11f08ec95d1eap-1, -0x1.2ad25d3aec2cap-1),
+         prior_par_s_f_mcau = 0x1.5969734c9b048p-11,
+         prior_par_z_f_mcau = c(-0x1.51f97d80ffb2fp-1, 0x1.9eedeb811b85ep-2),
+         prior_par_s_f_mt = 0x1.cbee6ee648ee8p+0,
+         prior_par_z_f_mt = c(0x1.62963c27d731cp-1, -0x1.4aeea700ea5cap-2),
+         f_ss_variable = c(-0x1.e0801ee690017p-4, -0x1.b0d1e36bc7e2dp-2),
+         f_ss_inclusion = 0x1.989a7ea6p-1,
+         f_mix_component_1 = c(-0x1.a11bc74eef321p-1, 0x1.9650a732483f2p-1),
+         f_mix_component_2 = c(0x1.6d1cd020bfbcep-2, -0x1.3d7352603de09p+0),
+         f_mix_indicator = 2L),
+    list(f_treat = c(-0x1.f0150008bc05ep-2, -0x1.7b6de0338495dp-1),
+         f_indep = c(0x1.e33f4d349c223p-1, -0x1.a2e1937506f6p-3, -0x1.4c5049182e394p+2),
+         f_ortho = c(0x1.7916cf2a55334p-1, -0x1.6894aa92f0634p-2),
+         prior_par_s_f_mcau = 0x1.79472bf7806c2p+1,
+         prior_par_z_f_mcau = c(-0x1.f564aeab4673cp-2, 0x1.9667df3edc482p-2),
+         prior_par_s_f_mt = 0x1.4f17f4435fef4p+0,
+         prior_par_z_f_mt = c(-0x1.3dea0c0855f9bp-2, 0x1.b2ea1e0358a92p+0),
+         f_ss_variable = c(-0x1.96d4fc8fa72d4p-1, 0x1.64ccdb4ebe9dfp-2),
+         f_ss_inclusion = 0x1.f9fcaf62p-1,
+         f_mix_component_1 = c(-0x1.4c32480551a7ap-3, 0x1.21805e3a81dacp+0),
+         f_mix_component_2 = c(-0x1.d27aa4f773c4ap-1, -0x1.cc5f86fdcefcep+0),
+         f_mix_indicator = 1L)
+  ))
+})
+
+test_that("comparisons of priors do not see the attribute of factor priors", {
+
+  treatment <- factor_levels(prior_factor("normal", list(0, 1), contrast = "treatment"), 3)
+  plain  <- list(
+    f = factor_levels(prior_factor("mnormal", list(mean = 0, sd = 1), contrast = "orthonormal"), 3),
+    g = prior_spike_and_slab(treatment)
+  )
+  ranged <- list(
+    f = with_init_range(plain$f, c(0, 1)),
+    g = prior_spike_and_slab(with_init_range(treatment, c(0, 1)))
+  )
+  expect_identical(BayesTools:::.bt_without_init_range(ranged), plain)
+  expect_true(BayesTools:::.bt_convergence_prior_list_matches(plain, ranged))
+  expect_true(BayesTools:::.bt_convergence_prior_list_matches(ranged, plain))
+
+  # the syntax and monitored nodes are those of the prior without it
+  syntax <- "model{\n}"
+  expect_identical(JAGS_add_priors(syntax, ranged), JAGS_add_priors(syntax, plain))
+  expect_identical(JAGS_to_monitor(ranged), JAGS_to_monitor(plain))
+
+  # the formula prior metadata that bridge sampling compares with the fit's
+  data <- init_range_formula_data()
+  design <- function(s){
+    suppressMessages(JAGS_formula(~ x + s, "mu", data, list(
+      intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)), s = s
+    )))
+  }
+  term   <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  fitted <- design(term)
+  attributed <- design(with_init_range(term, c(0, 1)))
+  expect_identical(attributed$formula_syntax, fitted$formula_syntax)
+  mismatches <- BayesTools:::.bt_JAGS_bridge_formula_design_mismatches
+  expect_identical(mismatches(fitted$formula_design, attributed$formula_design), character())
+  expect_match(mismatches(fitted$formula_design, design(prior_factor("normal", list(0, 2), contrast = "treatment"))$formula_design),
+               "formula prior metadata differ")
 })

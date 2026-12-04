@@ -3787,6 +3787,42 @@ test_that("a fit that cannot start returns a classed error with its phase", {
   expect_s3_class(fit_with(logistic, saturated, restarts = 1), "BayesTools_fit")
 })
 
+test_that("init_range starts the coefficients of a wide factor prior in a logistic model", {
+
+  # Five groups with both outcomes in each. Starts of the treatment
+  # coefficients drawn from Normal(0, 100) exceed 37 with probability 0.36
+  # each, and then give p = 1 at an observation y = 0.
+  set.seed(1)
+  data_formula <- data.frame(g = factor(rep(letters[1:5], each = 8)))
+  data <- list(y = rep(c(0, 1, 1, 0, 1, 0, 0, 1), 5), N = 40)
+  model_syntax <- "model{\nfor(i in 1:N){\n  y[i] ~ dbern(ilogit(mu[i]))\n}\n}"
+  fit_factor <- function(g){
+    JAGS_fit(
+      model_syntax = model_syntax, data = data,
+      formula_list = list(mu = ~ g), formula_data_list = list(mu = data_formula),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2.5)), g = g)),
+      chains = 3, adapt = 100, burnin = 200, sample = 500,
+      autofit_control = list(restarts = 1), seed = 1)
+  }
+  wide <- prior_factor("normal", list(0, 100), contrast = "treatment")
+
+  failed <- fit_factor(wide)
+  expect_s3_class(failed, "BayesTools_fit_error")
+  expect_identical(failed$phase, "initialize")
+  expect_match(failed$jags_message, "Node inconsistent with parents", fixed = TRUE)
+
+  attr(wide, "init_range") <- c(-1, 1)
+  started <- fit_factor(wide)
+  expect_s3_class(started, "BayesTools_fit")
+  expect_identical(attr(attr(started, "prior_list")$mu_g, "init_range"), c(-1, 1))
+
+  # a multivariate Cauchy factor prior starts from its scale-mixture
+  # representation at the declared coordinates
+  cauchy <- prior_factor("mcauchy", list(location = 0, scale = 50), contrast = "meandif")
+  attr(cauchy, "init_range") <- c(-0.5, 0.5)
+  expect_s3_class(fit_factor(cauchy), "BayesTools_fit")
+})
+
 # ============================================================================ #
 # MARK THE FIT CACHE
 # ============================================================================ #

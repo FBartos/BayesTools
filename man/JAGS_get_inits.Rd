@@ -60,10 +60,27 @@ formula coefficient (also with a fixed-scale ridge or lasso prior assigned
 to it), a random-effect SD that is one node (of an uncorrelated, correlated
 or \code{cs()}, \code{ar1()} or \code{car()} block, a gated SD, the SD of a
 variance allocation), and the components of a spike-and-slab prior (the slab
-and the inclusion prior) or a mixture prior. Some priors that look eligible
-are not one scalar node and refuse it: the factor-indexed SDs of
-\code{hcs()} and \code{har()} blocks, and a regularized prior that supplies
-the priors of a group of terms or of a factor term.
+and the inclusion prior) or a mixture prior. A regularized prior that
+supplies the priors of a group of terms or of a factor term refuses it.
+
+On a factor prior (\code{\link[=prior_factor]{prior_factor()}} with treatment, independent,
+orthonormal or mean-difference contrasts, also as the slab or a component),
+the range applies to every coordinate of the node of the term: the
+coefficient of each level of treatment and independent contrasts, and each
+of the \code{K - 1} coordinates of orthonormal and mean-difference
+contrasts (not the level effects derived from them). Coordinates with
+independent laws (treatment and independent contrasts, and the
+multivariate normal) are each drawn as a scalar prior is. The coordinates
+of a multivariate t or Cauchy prior are drawn in order, each from its
+conditional law given the earlier coordinates, a t with \code{df + j - 1}
+degrees of freedom and scale
+\code{scale * sqrt((df + sum of the earlier squares / scale^2) / (df + j - 1))},
+restricted to the range; such a start is a point of the range with
+positive prior density, not a draw of the joint prior restricted to the
+range, and the scale-mixture node of the prior starts at 1. The
+factor-indexed SDs of \code{hcs()} and \code{har()} blocks are an
+independent factor prior built from the block's SD prior: each starts in
+the range of that prior.
 
 A malformed declaration (not a numeric vector of two non-missing values
 with \code{lower <= upper}), a range that does not meet the prior's support,
@@ -73,9 +90,10 @@ the range are not finite values with a finite log density of the prior
 (checked before any random number is drawn, so whatever the seed; the
 location of a moment or inverse-moment prior, where its density is zero,
 passes as a point inside the range, such as the quantile at 0.5 of a
-symmetric range), and the
-attribute on any other prior (point, discrete, vector, factor, ordered,
-R-squared, regularized, publication-bias, correlation and expression priors
+symmetric range; for a factor prior, the law of one coordinate), and the
+attribute on any other prior (point, also point factor, discrete, vector,
+ordered, R-squared, regularized, publication-bias, correlation and
+expression priors
 and the components of a correlation mixture, allocation weights, a
 spike-and-slab or mixture prior itself, an unused default prior of a
 formula, and the random-effect specifications and known group covariances
