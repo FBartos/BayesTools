@@ -3,6 +3,7 @@
 
 #include "distributions/DBTLKJCPC.cc"
 #include "distributions/DBTInvGamma.cc"
+#include "distributions/DBTJeffreys.cc"
 #include "distributions/DBTMoment.cc"
 #include "distributions/DBTInvMoment.cc"
 #include "distributions/DBTSamplerMarker.cc"
@@ -15,3 +16,4 @@
 #include "samplers/BTGatedSlice.cc"
 #include "samplers/BTFactorSlice.cc"
 #include "samplers/BTFiniteReadout.cc"
+#include "samplers/BTImproperCheck.cc"

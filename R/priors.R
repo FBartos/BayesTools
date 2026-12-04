@@ -139,8 +139,12 @@
 #' @rdname prior
 prior <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf), prior_weights = 1){
 
-  # general input check (detailed checks are performed withing the constructors)
+  # general input check (detailed checks are performed withing the constructors);
+  # an improper prior is not a distribution or a parameter of another prior,
+  # checked where each argument is first validated
+  .bt_refuse_nested_improper(distribution, "distribution", "another prior")
   check_char(distribution, "distribution")
+  .bt_refuse_nested_improper(parameters, "parameters", "another prior")
   check_list(parameters, "parameters")
   #sapply(seq_along(parameters), function(i)check_real(parameters[[i]], names(parameters[[i]]), check_length = 0))
   check_list(truncation, "truncation")
@@ -329,7 +333,8 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 #' @seealso [prior()], [JAGS_formula()]
 prior_factor <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf), prior_weights = 1, contrast = "meandif"){
 
-  # general input check (detailed checks are performed withing the constructors)
+  # general input check (detailed checks are performed withing the constructors);
+  # prior() refuses an improper prior as the distribution or a parameter
   check_char(contrast, "contrast", allow_values = c("meandif", "orthonormal", "treatment", "dummy", "independent"))
 
   # check its compatibility with the contrasts
@@ -345,6 +350,7 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
     }
 
     # change spike/point into mpoint dispatch
+    .bt_refuse_nested_improper(distribution, "distribution", "a factor prior")
     if(distribution %in% c("spike", "mspike", "point", "mpoint"))
       distribution <- "mpoint"
 
@@ -481,8 +487,10 @@ prior_ordered <- function(total,
   }
   if(!is.null(names(id))) .prior_ordered_map_names_check(id, "id")
   .check_prior_weight(prior_weights)
+  .bt_refuse_nested_improper(total, "total", "an ordered prior")
   .prior_ordered_check_total(total)
 
+  .bt_refuse_nested_improper(allocation, "allocation", "an ordered prior")
   allocation <- .prior_ordered_allocation_spec(allocation)
 
   output <- list(
@@ -543,6 +551,8 @@ prior_spike_and_slab <- function(prior_parameter,
     stop("'prior_parameter' must be a prior distribution")
   if(!is.prior(prior_inclusion))
     stop("'prior_inclusion' must be a prior distribution")
+  .bt_refuse_nested_improper(prior_parameter, "prior_parameter", reason = .bt_improper_gate_reason)
+  .bt_refuse_nested_improper(prior_inclusion, "prior_inclusion", reason = .bt_improper_gate_reason)
   .check_spike_and_slab_inclusion_prior(prior_inclusion)
   .check_prior_weight(prior_weights)
   if(is.prior.point(prior_inclusion) && (prior_inclusion$parameters[["location"]] < 0 | prior_inclusion$parameters[["location"]] > 1))
@@ -681,6 +691,7 @@ prior_spike_and_slab <- function(prior_parameter,
 prior_mixture <- function(prior_list, is_null = rep(FALSE, length(prior_list)), components = NULL){
 
   .check_prior_list(prior_list, allow_expressions = TRUE)
+  .bt_refuse_nested_improper(prior_list, "prior_list", reason = .bt_improper_gate_reason)
   check_bool(is_null, "is_null",       check_length = length(prior_list), allow_NULL = TRUE)
   check_char(components, "components", check_length = length(prior_list), allow_NULL = TRUE)
   if(is.null(is_null) && is.null(components))

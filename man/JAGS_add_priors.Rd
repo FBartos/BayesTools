@@ -20,8 +20,10 @@ priors (\code{\link[=prior_mixture]{prior_mixture()}}) must be named \code{bias}
 Adds priors to a 'JAGS' syntax.
 }
 \details{
-Syntax containing moment, inverse-moment, or inverse-gamma priors
-(\code{dbt_invgamma}) uses the BayesTools JAGS module. \code{JAGS_fit()}
+Syntax containing moment, inverse-moment, inverse-gamma
+(\code{dbt_invgamma}) or improper Jeffreys priors (\code{\link[=prior_jeffreys]{prior_jeffreys()}},
+\code{dbt_jeffreys_location} and \code{dbt_jeffreys_scale}) uses the
+BayesTools JAGS module. \code{JAGS_fit()}
 loads this module automatically;
 users running syntax returned by \code{JAGS_add_priors()} directly in JAGS
 need to load the module first.

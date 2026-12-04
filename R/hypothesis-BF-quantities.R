@@ -436,7 +436,9 @@
       parameter = parameter,
       levels    = level_names,
       n         = max(nrow(posterior_df), 10000L),
-      columns   = names(posterior_df)
+      columns   = names(posterior_df),
+      statements = statements,
+      level_statements = .hypothesis_level_statements(statements, parameter, levels)
     )
   }
 
@@ -708,19 +710,45 @@
 }
 
 
+# The positions of the statements that reference each level ('levels', as the
+# statements write them; one entry per level).
+.hypothesis_level_statements <- function(statements, parameter, levels) {
+
+  occurrences <- .hypothesis_symbol_occurrences(statements)
+  occurrences <- occurrences[!is.na(occurrences$level) & occurrences$parameter == parameter, ,
+                             drop = FALSE]
+  lapply(levels, function(level) sort(unique(occurrences$statement[occurrences$level == level])))
+}
+
+
 # The deferred joint prior draws of level cells: the joint prior context and
 # the linear weights of the levels are resolved and validated now (the
 # refusals of a missing or incompatible context stay where they were), the
 # draws are made by the returned source when the sampled route requests them.
+# 'statements' and 'level_statements' (.hypothesis_level_statements()) name
+# the statements that a refusal of a level is attributed to.
 .hypothesis_level_prior_draws_source <- function(
     posterior, parameter, levels, n,
-    columns = paste0(parameter, "[", levels, "]")) {
+    columns = paste0(parameter, "[", levels, "]"),
+    statements, level_statements) {
 
   context <- .hypothesis_child_prior_context(posterior, levels)
   if(is.null(context)){
     context <- .bt_meta_get(posterior, "prior_context")
   }
   if(is.null(context)){
+    # a level whose prior law reads an improper prior has no joint prior law
+    # either: one refusal names the improper priors of every such level and
+    # only the statements that reference those levels
+    sources  <- vapply(statements, `[[`, character(1), "source")
+    refusals <- lapply(seq_along(levels), function(i) .bt_hypothesis_improper_try(
+      .bt_improper_measure_check(posterior[[levels[[i]]]]),
+      sources[level_statements[[i]]], level_statements[[i]]
+    ))
+    .bt_hypothesis_improper_stop_all(
+      Filter(function(refusal) inherits(refusal, "BayesTools_hypothesis_improper_prior"), refusals),
+      sources
+    )
     stop("Joint prior information is required for level-comparison hypotheses.",
          call. = FALSE)
   }
@@ -931,8 +959,17 @@
                                              formula_scale = context[["formula_scale"]],
                                              formula_design = context[["formula_design"]]) {
 
+  # improper priors are never drawn (.bt_hypothesis_drop_improper())
+  .bt_hypothesis_drop_improper(.hypothesis_prior_draw_selection_all(
+    context, prior_list, columns, formula_scale, formula_design))
+}
+
+.hypothesis_prior_draw_selection_all <- function(context, prior_list, columns,
+                                                 formula_scale = context[["formula_scale"]],
+                                                 formula_design = context[["formula_design"]]) {
+
   whole <- list(prior_list = prior_list, column_names = context[["column_names"]],
-                omitted = character(), omitted_columns = character())
+                omitted = character(), omitted_columns = character(), whole = TRUE)
   if(is.null(columns) || identical(context[["linear_weight_space"]], "formula_contribution") ||
      length(prior_list) == 0L || is.null(names(prior_list))){
     return(whole)
@@ -971,7 +1008,7 @@
   }
 
   list(prior_list = prior_list[entries %in% owners], column_names = columns,
-       omitted = omitted, omitted_columns = omitted_columns)
+       omitted = omitted, omitted_columns = omitted_columns, whole = FALSE)
 }
 
 

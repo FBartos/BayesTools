@@ -62,6 +62,10 @@ A cell may alternatively contain the existing typed
 \code{BayesTools_ordered_expression_unavailable} condition, with a NULL
 call, retaining that ordered-expression refusal. Other condition objects
 are not accepted as diagnostics.
+An optional \code{sources} list column declares the parameters that cause
+the refusal (for the cause \code{improper_prior}, the parameters with
+improper priors): each cell is \code{NULL} or a nonempty character vector
+without missing or empty names. The reason text is for display.
 The cause \code{numerical_model_probability_unavailable} identifies a
 declared law whose active model probabilities cannot be represented at
 full precision. The cause \code{missing_source_context} identifies a prior

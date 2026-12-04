@@ -52,6 +52,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   side <- .weightfunction_normalize_side(side)
   steps <- .weightfunction_validate_steps(steps)
   bins <- .weightfunction_bins(steps)
+  .bt_refuse_nested_improper(weights, "weights", "a publication-bias prior")
   weights <- .weightfunction_validate_weights(weights, n_bins = nrow(bins), reference = reference)
   truncation <- .weightfunction_weights_truncation(weights)
 

@@ -159,11 +159,93 @@
 # the translation specification, its JAGS syntax, and its JAGS data.
 .bt_random_effect_mean_translations <- function(blocks, fixed){
 
+  specs <- .bt_random_effect_mean_specs(blocks, fixed)$specs
+  lapply(seq_along(blocks), function(b){
+    syntax <- .bt_JAGS_mean_centered_random(specs[[b]], blocks[[b]]$term, blocks[[b]]$centering)
+    list(spec = specs[[b]], syntax = syntax$syntax, data = syntax$data)
+  })
+}
+
+# The blocks among 'blocks' (as for .bt_random_effect_mean_translations())
+# that the top-level mean-centering default of prior_random() (centering
+# metadata 'default') cannot mean-center, as a list of reasons named by their
+# position in 'blocks':
+# 1. the first such block in translation order that has a rank-deficient
+#    design or nothing to absorb is compiled noncentered and the others are
+#    translated again without it (leaving it out can change the translation
+#    order), until every remaining block can be mean-centered; a block that
+#    requests mean centering itself is refused as usual;
+# 2. a block left out for having nothing to absorb is added back, the first
+#    in translation order first, when every block of the enlarged set can be
+#    mean-centered (it may become the parent of a remaining block or take its
+#    terms), until none can be added.
+# No block that was left out can then be added on its own; there is no joint
+# search, so several left-out blocks that could only be added together stay
+# out (a larger set of explicit requests may compile). Ties go by translation
+# order: a fixed term that several blocks can absorb goes to the first, and a
+# parent links one child, the first. The blocks that remain are mean-centered
+# exactly as when each of them requests it with random_block().
+.bt_random_effect_mean_fallbacks <- function(blocks, fixed){
+
+  default <- vapply(blocks, function(block) isTRUE(block$centering$default), logical(1))
+  fallbacks <- list()
+  absorb_nothing <- integer()
+  kept <- seq_along(blocks)
+  repeat{
+    failure <- .bt_random_effect_mean_specs(blocks[kept], fixed, fallback = default[kept])$failure
+    if(is.null(failure)){
+      break
+    }
+    block <- kept[[failure$block]]
+    fallbacks[[as.character(block)]] <- failure$reason
+    if(identical(failure$kind, "absorb")){
+      absorb_nothing <- c(absorb_nothing, block)
+    }
+    kept <- kept[-failure$block]
+  }
+
+  order <- .bt_random_effect_mean_order(lapply(blocks, `[[`, "term"))
+  candidates <- order[order %in% absorb_nothing]
+  repeat{
+    added <- NULL
+    for(block in candidates){
+      enlarged <- sort(c(kept, block))
+      failure <- .bt_random_effect_mean_specs(blocks[enlarged], fixed,
+                                              fallback = rep(TRUE, length(enlarged)))$failure
+      if(is.null(failure)){
+        added <- block
+        break
+      }
+      # the reason, given the blocks that remain
+      failed <- enlarged[[failure$block]]
+      fallbacks[[as.character(block)]] <- if(failed == block) failure$reason else paste0(
+        "mean-centering it as well would leave the mean-centered block '", failure$block_name,
+        "' no fixed term to absorb and no mean-centered parent block")
+    }
+    if(is.null(added)){
+      return(fallbacks)
+    }
+    kept <- sort(c(kept, added))
+    candidates <- setdiff(candidates, added)
+    fallbacks[[as.character(added)]] <- NULL
+  }
+}
+
+# The translation specifications of the blocks (list(specs = ), in input
+# order). 'fallback' (one entry per block) marks the blocks for which a
+# rank-deficient design or nothing to absorb is reported instead of refused:
+# the first block in translation order that cannot be mean-centered is
+# returned as list(failure = list(block = <position>, block_name = , kind =
+# "rank" or "absorb", reason = )) when it is marked, and refused otherwise.
+.bt_random_effect_mean_specs <- function(blocks, fixed, fallback = logical(length(blocks))){
+
   n_blocks <- length(blocks)
   terms <- lapply(blocks, `[[`, "term")
   block_names <- vapply(terms, `[[`, character(1), "block_name")
   specs <- vector("list", n_blocks)
   owned <- character()
+  # the child each block's locations are linked to (one per parent)
+  linked_child <- character(n_blocks)
   linked <- logical(n_blocks)
   done <- integer()
 
@@ -172,6 +254,10 @@
     Z <- unname(as.matrix(term$model_matrix))
     stem <- term$parameter_stem
     if(qr(Z)$rank < ncol(Z)){
+      if(fallback[[b]]){
+        return(list(failure = list(block = b, block_name = term$block_name, kind = "rank",
+                                   reason = "rank-deficient random-effect design")))
+      }
       stop("Mean-centered parameterization is unavailable for random-effect block '",
            term$block_name, "': its random-effect design is rank deficient.", call. = FALSE)
     }
@@ -211,26 +297,49 @@
 
     # the finest earlier block whose groups contain this block's groups (every
     # group observed) and whose design is exactly this block's design times a
-    # constant map
+    # constant map; a parent links one child, the first in translation order
+    parent_map <- function(p){
+      index <- .bt_random_effect_group_nesting(term$group_map, term$n_groups, terms[[p]]$group_map)
+      if(is.null(index)){
+        return(NULL)
+      }
+      solved <- .bt_random_effect_mean_constant_map(Z, unname(as.matrix(terms[[p]]$model_matrix)))
+      if(any(solved$residual != 0)){
+        return(NULL)
+      }
+      list(map = solved$map, index = index)
+    }
     parent <- NULL
     candidates <- done[!linked[done]]
     candidates <- candidates[order(-vapply(terms[candidates], `[[`, numeric(1), "n_groups"))]
     for(p in candidates){
-      index <- .bt_random_effect_group_nesting(term$group_map, term$n_groups, terms[[p]]$group_map)
-      if(is.null(index)){
+      solved <- parent_map(p)
+      if(is.null(solved)){
         next
       }
-      solved <- .bt_random_effect_mean_constant_map(Z, unname(as.matrix(terms[[p]]$model_matrix)))
-      if(any(solved$residual != 0)){
-        next
-      }
-      parent <- list(block = terms[[p]]$block_name, map = solved$map, index = index,
+      parent <- list(block = terms[[p]]$block_name, map = solved$map, index = solved$index,
                      location_name = specs[[p]]$location_name,
                      data_name = paste0(stem, "_xRE_PARENTx"))
       linked[p] <- TRUE
+      linked_child[p] <- term$block_name
       break
     }
     if(length(constant$terms) == 0L && length(group$terms) == 0L && is.null(parent)){
+      if(fallback[[b]]){
+        # the finest parent that is already linked to another block
+        taken <- done[linked[done]]
+        taken <- taken[order(-vapply(terms[taken], `[[`, numeric(1), "n_groups"))]
+        taken <- Filter(function(p) !is.null(parent_map(p)), taken)
+        reason <- if(length(taken) > 0L){
+          paste0("its parent block '", terms[[taken[[1L]]]]$block_name, "' is already linked to the ",
+                 "mean-centered block '", linked_child[[taken[[1L]]]], "'")
+        }else{
+          "it has no mean-centered parent block"
+        }
+        return(list(failure = list(block = b, block_name = term$block_name, kind = "absorb", reason = paste0(
+          "its random-effect design spans no fixed term that an earlier mean-centered block ",
+          "does not already absorb, and ", reason))))
+      }
       stop("Mean-centered parameterization is unavailable for random-effect block '",
            term$block_name, "': its random-effect design spans no fixed term that another ",
            "mean-centered block does not already absorb, and no mean-centered parent block. ",
@@ -288,10 +397,7 @@
     }
   }
 
-  lapply(seq_len(n_blocks), function(b){
-    syntax <- .bt_JAGS_mean_centered_random(specs[[b]], terms[[b]], blocks[[b]]$centering)
-    list(spec = specs[[b]], syntax = syntax$syntax, data = syntax$data)
-  })
+  list(specs = specs)
 }
 
 # The block's term of the fitted predictor: its group locations read through

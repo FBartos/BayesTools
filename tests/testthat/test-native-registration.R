@@ -115,8 +115,9 @@ test_that("the BayesTools JAGS module loads", {
   skip_if_not_installed("rjags")
   expect_true(isTRUE(BayesTools_load_JAGS_module(quiet = TRUE, warn = FALSE)))
   expect_true("BayesTools" %in% rjags::list.modules())
-  # the generated syntax names the four distributions and the two functions of
-  # the module; their registration is compiled in test-00-model-fits.R
+  # the generated syntax names the six prior distributions and the two
+  # functions of the module; their registration is compiled in
+  # test-certification-fit-assertions.R
   syntax <- JAGS_add_priors(
     paste0("model{
 ", JAGS_lkj_corr_cholesky("Sigma", K = 3, eta = 1)$syntax, "
@@ -124,10 +125,13 @@ test_that("the BayesTools JAGS module loads", {
     list(
       a = prior("moment", list(location = 0, tau = 1, order = 2)),
       b = prior("invmoment", list(location = 0, tau = 1, order = 2, df = 3)),
-      c = prior("invgamma", list(2, 1))
+      c = prior("invgamma", list(2, 1)),
+      d = prior_jeffreys("location"),
+      e = prior_jeffreys("scale")
     )
   )
   used <- unique(regmatches(syntax, gregexpr("(dbt|bt)_[a-z_]+", syntax))[[1L]])
   expect_setequal(used, c("dbt_lkj_cpc", "dbt_invgamma", "dbt_moment", "dbt_invmoment",
+                          "dbt_jeffreys_location", "dbt_jeffreys_scale",
                           "bt_lkj_cholesky", "bt_lkj_corr"))
 })

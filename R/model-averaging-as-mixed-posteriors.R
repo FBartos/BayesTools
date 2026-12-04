@@ -178,6 +178,10 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       # simple priors
       out[[temp_parameter]] <- .as_mixed_posteriors.simple(parameter_samples, temp_prior, temp_parameter)
 
+    }else if(is.prior.improper(temp_prior)){
+      # improper priors: the draws, without a prior law
+      out[[temp_parameter]] <- .as_mixed_posteriors.improper(parameter_samples, temp_prior, temp_parameter)
+
     }else if(is.prior.R2_budget(temp_prior)){
       # the realized total of a gated or spiked R-squared budget (an atom at
       # zero): the mixed posterior of its catalog quantity
@@ -576,6 +580,26 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   values <- matrix(as.numeric(samples), nrow = NROW(samples), ncol = NCOL(samples))
   if(any(!is.finite(values))) return(NULL)
   .posterior_atoms_observed_tuples(values, labels, source = "fitted_discrete_states")
+}
+
+# The posterior draws of a parameter with an improper prior. Its support is the
+# prior's, it has no atoms, and its prior density is declared unavailable
+# (cause 'improper_prior'): plots draw the posterior without a prior curve.
+.as_mixed_posteriors.improper       <- function(model_samples, prior, parameter){
+
+  samples <- unname(model_samples[, parameter])
+  attr(samples, "parameter")  <- parameter
+  attr(samples, "prior_list") <- prior
+  attr(samples, "interaction")       <- FALSE
+  attr(samples, "interaction_terms") <- NULL
+  samples <- .posterior_support_set_from_prior_list(samples, prior)
+  samples <- .posterior_atoms_set(
+    samples,
+    .posterior_atoms_from_priors(prior, 1, n_columns = 1L, column_names = parameter,
+                                 source = "single_model_structure")
+  )
+  class(samples) <- c("mixed_posteriors", "mixed_posteriors.simple")
+  .bt_improper_mark_prior_density(samples, parameter, prior)
 }
 
 .as_mixed_posteriors.simple         <- function(model_samples, prior, parameter, component_member = FALSE){

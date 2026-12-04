@@ -7,9 +7,11 @@
 # quantile at F(lower) + u * (F(upper) - F(lower)), with the range intersected
 # with the prior's truncation and computed in log space from the better tail,
 # as for truncated priors. Equal bounds fix the start at that value and draw no
-# random number. The prior, the model and every density are unchanged: the
-# attribute is read only where initial values are drawn (.JAGS_init.simple()
-# and the inclusion prior of .JAGS_init.spike_and_slab()), and the declarations
+# random number. On a factor prior the range applies to every coordinate of
+# the term's node (.JAGS_init_range_factor()). The prior, the model and every
+# density are unchanged: the attribute is read only where initial values are
+# drawn (.JAGS_init.simple(), .JAGS_init.factor() and the inclusion prior of
+# .JAGS_init.spike_and_slab()), and the declarations
 # are checked there (.JAGS_check_inits_input()), since the attribute is set
 # after construction. Without the attribute none of this runs. Comparisons of
 # priors that must not see it remove it first (.bt_without_init_range()).
@@ -95,6 +97,11 @@
 # refuses it.
 .JAGS_check_init_range_entry <- function(prior, parameter, component = NULL){
 
+  # an improper prior requires the attribute and has its own branch
+  if(is.prior.improper(prior)){
+    .JAGS_init_range_improper_bounds(prior, parameter)
+    return(invisible(TRUE))
+  }
   if(!is.null(attr(prior, "init_range", exact = TRUE))){
     .JAGS_init_range_bounds(prior, parameter, component)
   }
@@ -138,8 +145,7 @@
         message = paste0(
           "The prior attribute 'init_range' is unavailable for a prior nested in the prior of '",
           parameter, "', ", if(is.null(kind)) "another prior" else kind,
-          ": it applies only to continuous scalar priors and to the components of ",
-          "spike-and-slab and mixture priors. Remove the attribute."
+          ": ", .JAGS_init_range_scope, " Remove the attribute."
         )
       )
     }
@@ -194,8 +200,7 @@
       init_range = attr(.JAGS_init_range_carrier(prior), "init_range", exact = TRUE),
       message = paste0(
         "The prior attribute 'init_range' is unavailable for ", label, ", an R-squared prior: ",
-        "it applies only to continuous scalar priors and to the components of spike-and-slab ",
-        "and mixture priors. Remove the attribute."
+        .JAGS_init_range_scope, " Remove the attribute."
       )
     )
   }
@@ -246,13 +251,19 @@
     init_range = attr(.JAGS_init_range_carrier(x), "init_range", exact = TRUE),
     message = paste0(
       "The prior attribute 'init_range' is unavailable for ", kind, " in ", label,
-      ": it applies only to continuous scalar priors and to the components of spike-and-slab ",
-      "and mixture priors. Remove the attribute."
+      ": ", .JAGS_init_range_scope, " Remove the attribute."
     )
   )
 }
 
-# The kind of a prior that is not in scope, NULL for a continuous scalar prior.
+# The priors in scope, as the refusals name them.
+.JAGS_init_range_scope <- paste0(
+  "it applies only to continuous scalar and factor priors and to the components of ",
+  "spike-and-slab and mixture priors."
+)
+
+# The kind of a prior that is not in scope, NULL for a continuous scalar prior
+# or a continuous factor prior.
 .JAGS_init_range_kind <- function(prior){
 
   if(inherits(prior, "prior.bias_mixture") || is.prior.weightfunction(prior) ||
@@ -279,6 +290,22 @@
     return("an ordered prior")
   }
   if(is.prior.factor(prior)){
+    # a continuous law per coordinate: the prior of each level (treatment and
+    # independent contrasts), or a centred multivariate normal or t
+    # (orthonormal and mean-difference contrasts)
+    if(is.prior.treatment(prior) || is.prior.independent(prior)){
+      return(.JAGS_init_range_kind(.JAGS_init_range_coordinate_prior(prior)))
+    }
+    if(.is_prior_expression(prior)){
+      return("an expression prior")
+    }
+    if(identical(prior$distribution, "mpoint")){
+      return("a point prior")
+    }
+    if((is.prior.orthonormal(prior) || is.prior.meandif(prior)) &&
+       prior$distribution %in% c("mnormal", "mt")){
+      return(NULL)
+    }
     return("a factor prior")
   }
   if(is.prior.vector(prior)){
@@ -359,10 +386,13 @@
   kind <- .JAGS_init_range_kind(prior)
   if(!is.null(kind)){
     refuse("scope", "The prior attribute 'init_range' is unavailable for ", label, ", ", kind,
-           ": it applies only to continuous scalar priors and to the components of spike-and-slab ",
-           "and mixture priors. ",
+           ": ", .JAGS_init_range_scope, " ",
            if(identical(kind, "a spike-and-slab or mixture prior"))
              "Set it on the components instead." else "Remove the attribute.")
+  }
+  # a factor prior: the range of every coordinate, checked on the law of one
+  if(is.prior.factor(prior)){
+    prior <- .JAGS_init_range_coordinate_prior(prior)
   }
 
   range_text <- .JAGS_init_range_text(init_range)
@@ -477,11 +507,95 @@
   value
 }
 
-# The initial value of a prior with the attribute, for the JAGS node
-# 'parameter_name'.
-.JAGS_init_range_draw <- function(prior, parameter_name){
+# The law of one coordinate of the node of a factor prior, with the prior's
+# attribute: the prior of each level without the factor classes (treatment and
+# independent contrasts), or the univariate marginal of the centred
+# multivariate normal or t (orthonormal and mean-difference contrasts).
+.JAGS_init_range_coordinate_prior <- function(prior){
 
+  if(is.prior.orthonormal(prior) || is.prior.meandif(prior)){
+    parameters <- prior$parameters
+    coordinate <- switch(
+      prior$distribution,
+      "mnormal" = prior("normal", list(mean = parameters[["mean"]], sd = parameters[["sd"]])),
+      "mt"      = prior("t", list(location = parameters[["location"]], scale = parameters[["scale"]],
+                                  df = parameters[["df"]]))
+    )
+  }else{
+    coordinate <- prior
+    class(coordinate) <- setdiff(class(coordinate), c("prior.factor", "prior.treatment", "prior.independent"))
+  }
+  attr(coordinate, "init_range") <- attr(prior, "init_range", exact = TRUE)
+
+  coordinate
+}
+
+# The initial values of a factor prior with the attribute, for its JAGS node
+# 'parameter_name': every coordinate of the node inside the range, on the
+# scale of the node, each chain at its own draw. Independent coordinates (the
+# levels of treatment and independent contrasts, and the spherical
+# multivariate normal of orthonormal and mean-difference contrasts) follow the
+# scalar rule per coordinate: one uniform each, none for equal bounds. The
+# coordinates of a multivariate t (or Cauchy) are drawn in order, each from its
+# conditional law given the earlier ones, restricted to the range: a t with
+# 'df + j - 1' degrees of freedom and scale
+# 'scale * sqrt((df + sum of earlier squares / scale^2) / (df + j - 1))'. The
+# first coordinate is drawn from the marginal law itself, without this
+# arithmetic (for a tiny 'df', 'df + 1 - 1' rounds to zero), and equal bounds
+# fix every coordinate without a conditional law. The start is a point of the
+# box with positive prior density, not a draw of the joint prior restricted to
+# the box. JAGS samples the t as 'z / sqrt(s)' (.JAGS_prior.vector(), centred
+# at zero): 's' starts at 1, its prior mean, and 'z' at the coordinates, which
+# JAGS then recovers exactly.
+.JAGS_init_range_factor <- function(prior, parameter_name){
+
+  K      <- .get_prior_factor_levels(prior)
+  # the checks of the law of one coordinate, before any random number
   bounds <- .JAGS_init_range_bounds(prior, parameter_name)
+  coordinate_name <- function(j) paste0(parameter_name, "[", j, "]")
+  coordinate <- .JAGS_init_range_coordinate_prior(prior)
+  init   <- list()
+
+  if(!identical(prior$distribution, "mt")){
+    init[[parameter_name]] <- vapply(seq_len(K), function(j){
+      .JAGS_init_range_draw(coordinate, coordinate_name(j), bounds)
+    }, numeric(1))
+    return(init)
+  }
+
+  location <- prior$parameters[["location"]]
+  scale    <- prior$parameters[["scale"]]
+  df       <- prior$parameters[["df"]]
+  values   <- numeric(K)
+  if(bounds$lower == bounds$upper){
+    values[] <- bounds$lower
+  }else{
+    values[1L] <- .JAGS_init_range_draw(coordinate, coordinate_name(1L), bounds)
+    squares    <- ((values[1L] - location) / scale)^2
+    for(j in seq_len(K)[-1L]){
+      conditional_df <- df + (j - 1L)
+      conditional <- prior("t", list(
+        location = location,
+        scale    = scale * sqrt((df + squares) / conditional_df),
+        df       = conditional_df
+      ))
+      attr(conditional, "init_range") <- attr(prior, "init_range", exact = TRUE)
+      values[j] <- .JAGS_init_range_draw(conditional, coordinate_name(j), .JAGS_init_range_bounds(
+        conditional, parameter_name, paste0("conditional law of coordinate ", j)))
+      squares <- squares + ((values[j] - location) / scale)^2
+    }
+  }
+  init[[paste0("prior_par_s_", parameter_name)]] <- 1
+  init[[paste0("prior_par_z_", parameter_name)]] <- values - location
+
+  init
+}
+
+# The initial value of a prior with the attribute, for the JAGS node
+# 'parameter_name' (or a coordinate of a factor prior's node, with the bounds
+# of its law).
+.JAGS_init_range_draw <- function(prior, parameter_name, bounds = .JAGS_init_range_bounds(prior, parameter_name)){
+
   if(bounds$lower == bounds$upper){
     return(bounds$lower)
   }
@@ -522,4 +636,70 @@
   }
 
   value
+}
+
+# Improper priors ------------------------------------------------------------
+#
+# An improper prior cannot be sampled, so its initial value needs the
+# attribute. The start is a draw from the kernel restricted to the range,
+# without any mass, normalizer or quantile of the prior: uniform for the
+# location prior (kernel 1) and log-uniform for the scale prior (kernel
+# 1 / sigma). One uniform is drawn, as for a proper prior with the attribute;
+# equal bounds fix the start and draw none.
+.JAGS_init_range_improper_bounds <- function(prior, parameter){
+
+  init_range <- attr(prior, "init_range", exact = TRUE)
+  type       <- .bt_improper_type(prior)
+  label      <- .JAGS_init_range_label(parameter)
+  remedy     <- if(identical(type, "location")){
+    "for example the mean of the outcome plus or minus a few standard errors"
+  }else{
+    "for example from half to twice the standard deviation of the outcome"
+  }
+  refuse     <- function(reason, ...){
+    .JAGS_init_range_stop(parameter = parameter, component = NULL, reason = reason,
+                          init_range = init_range, message = paste0(...))
+  }
+
+  if(is.null(init_range)){
+    refuse("required", "The improper prior ", .bt_improper_format(prior), " of '", parameter,
+           "' cannot be sampled, so its initial values need the prior attribute 'init_range'. ",
+           "Set attr(prior, \"init_range\") <- c(lower, upper) to finite bounds that cover ",
+           "plausible values, ", remedy, ".")
+  }
+  if(!is.numeric(init_range) || !is.null(dim(init_range)) || length(init_range) != 2L ||
+     anyNA(init_range) || init_range[[1L]] > init_range[[2L]]){
+    refuse("malformed", "The prior attribute 'init_range' of ", label, " must be a numeric vector ",
+           "c(lower, upper) of two non-missing values with lower <= upper.")
+  }
+  lower <- as.numeric(init_range[[1L]])
+  upper <- as.numeric(init_range[[2L]])
+  if(!is.finite(lower) || !is.finite(upper)){
+    refuse("support", "The prior attribute 'init_range' ", .JAGS_init_range_text(init_range), " of ",
+           label, " must have finite bounds, because the improper prior ", .bt_improper_format(prior),
+           " has no finite mass on an unbounded range. Use finite bounds, ", remedy, ".")
+  }
+  if(identical(type, "scale") && lower <= 0){
+    refuse("support", "The prior attribute 'init_range' ", .JAGS_init_range_text(init_range), " of ",
+           label, " must have a positive lower bound, because the improper prior ",
+           .bt_improper_format(prior), " has no finite mass near zero. Use a positive lower bound, ",
+           remedy, ".")
+  }
+
+  list(lower = lower, upper = upper, type = type)
+}
+
+.JAGS_init_range_improper_draw <- function(prior, parameter_name){
+
+  bounds <- .JAGS_init_range_improper_bounds(prior, parameter_name)
+  if(bounds$lower == bounds$upper){
+    return(bounds$lower)
+  }
+  if(identical(bounds$type, "location")){
+    value <- stats::runif(1, bounds$lower, bounds$upper)
+  }else{
+    value <- exp(stats::runif(1, log(bounds$lower), log(bounds$upper)))
+  }
+  # the draw can round onto a bound, or (log scale) just outside it
+  min(max(value, bounds$lower), bounds$upper)
 }

@@ -176,6 +176,9 @@
 #' or more non-normal terms, or of a Gaussian part and two or more non-normal
 #' terms, are `unknown`.
 #'
+#' An improper prior ([prior_jeffreys()]) has no normalized density: its
+#' ordinate stops with a condition of class `BayesTools_prior_improper`.
+#'
 #' @examples
 #' normal_prior <- prior("normal", list(mean = 0, sd = 1))
 #' prior_density_ordinate(normal_prior, 0)
@@ -201,6 +204,9 @@ prior_density_ordinate <- function(x, value){
   }
   value <- as.numeric(value)
 
+  if(is.prior.improper(x)){
+    .bt_prior_improper_stop(x, "prior_density_ordinate()")
+  }
   if(is.prior(x)){
     return(.prior_density_ordinate_prior(x, value))
   }

@@ -32,6 +32,19 @@
 #' \code{BayesTools_numerical_condition}. The returned numeric fields remain
 #' ordinary probabilities; passing a visible zero to [inclusion_BF()] retains
 #' that function's exact supplied-zero meaning.
+#'
+#' Marginal likelihoods under improper priors ([prior_jeffreys()]) are defined
+#' only up to the constant the improper priors share.
+#' \code{ensemble_inference()} and \code{models_inference()} compare the
+#' \code{improper_priors} fields of the models' marginal-likelihood objects
+#' and refuse a set whose improper priors differ (other parameters or other
+#' types; a model without improper priors against a model with some) with a
+#' condition of class \code{BayesTools_improper_prior_mismatch} (fields
+#' \code{models} and \code{signatures}). A failed computation (\code{NA}) is
+#' left to \code{on_failure}, and a model with prior weight zero is not
+#' compared. \code{compute_inference()} takes bare numbers,
+#' so the caller must ensure that the supplied marginal likelihoods share the
+#' same improper priors.
 #' @param margliks vector of natural-log marginal likelihoods
 #' @param is_null logical vector of indicators specifying whether the model corresponds
 #' to the null or alternative hypothesis (or an integer vector indexing models
@@ -55,7 +68,6 @@
 #' \code{-Inf} is an intentional zero-evidence shortcut (for example via
 #' \code{\link{bridgesampling_object}()}) and quietly receives posterior
 #' model probability zero without consulting \code{on_failure}.
-#'
 #'
 #' @return \code{compute_inference} returns a named list of prior probabilities,
 #' posterior probabilities, and Bayes factors. \code{ensemble_inference} gives a list of named lists of
@@ -270,12 +282,21 @@ print.inference <- function(x, ...){
 
 .model_averaging_marglik_values <- function(model_list){
 
-  vapply(seq_along(model_list), function(i){
+  values <- vapply(seq_along(model_list), function(i){
     .bt_marglik_value(
       model_list[[i]][["marglik"]],
       paste0("model_list[[", i, "]]$marglik")
     )
   }, numeric(1))
+  # marginal likelihoods under improper priors are comparable only between
+  # models with the same improper priors and positive prior weight (a failed
+  # computation has no value and is left to the 'on_failure' policy)
+  prior_weights <- vapply(model_list, function(model) as.numeric(model[["prior_weights"]])[1L], numeric(1))
+  .bt_check_improper_marglik_set(
+    lapply(model_list, function(model) model[["marglik"]]),
+    used = !is.na(values) & !(prior_weights %in% 0)
+  )
+  values
 }
 
 .posterior_mixture_sample_counts <- function(post_probs, n_samples){

@@ -475,9 +475,17 @@
 #' are unchanged. The quantiles of the range are checked before drawing; this
 #' covers the bulk of the range, and a start drawn in its extreme tails that is
 #' not a usable value of the prior is refused when it is drawn, which another
-#' seed or a narrower range avoids.
+#' seed or a narrower range avoids. On a factor prior, the range applies to
+#' every coordinate of the term's node (see [JAGS_get_inits()]), so that, for
+#' example, the starts of the coefficients of a factor in a logistic model
+#' can be kept away from saturated probabilities.
 #' Restarts after a failed initialization draw from the same ranges, and
 #' \code{JAGS_extend()} continues from the stored states.
+#' In a mixed model, the intercept, the coefficients (also of factor terms,
+#' and a continuous coefficient with a fixed-scale ridge or lasso prior) and
+#' the random-effect SDs can declare where they start. The priors that an
+#' R-squared budget owns, ordered priors and the other regularized priors
+#' cannot, and refuse the attribute.
 #'
 #' @examples \dontrun{
 #' # simulate data
@@ -511,8 +519,37 @@
 #' \code{coda::as.mcmc.list(fit)}. The sampler table \code{fit$samplers} is from
 #' the most recent successful backend run. For parallel fits it is the first
 #' worker's table. If worker assignments differ, \code{fit$samplers_by_worker}
-#' gives each worker's \code{chains} and \code{samplers}. A failed initial fit returns its error
-#' condition.
+#' gives each worker's \code{chains} and \code{samplers}.
+#'
+#' A fit that cannot be compiled, initialized or sampled is returned, not
+#' raised, as the error condition of its last attempt with the additional
+#' first class \code{BayesTools_fit_error}; it still inherits \code{"error"}
+#' and its original classes, so that
+#' \code{if(inherits(fit, "BayesTools_fit_error")) stop(fit)} raises it. Its
+#' fields are \code{phase}, \code{jags_message} (the original message,
+#' verbatim) and \code{attempts} (the fitting attempts made: at most
+#' \code{restarts} of \code{autofit_control}, fewer when a failure stops the
+#' restarts, and \code{0} when the data block of the model could not be run
+#' before the first attempt). \code{phase} is \code{"compile"} when JAGS could
+#' not parse or compile the model with its data (or run its data block),
+#' before any initial value was read; \code{"initialize"} when it could not
+#' set the initial values of a chain or initialize the model from them, such
+#' as \code{"Node inconsistent with parents"} for a starting value at which an
+#' observation is impossible, or another failure of JAGS's initialization of
+#' the model; \code{"sample"} when JAGS failed in adaptation, burn-in or
+#' sampling; and \code{NA} for a failure outside these steps, such as a lost
+#' connection to the parallel workers or a failed check of the draws JAGS
+#' returned. Its message (\code{conditionMessage()}) is the
+#' original message, followed for an initialization failure by one sentence
+#' with the remedies: declare where the chains start with
+#' \code{attr(prior, "init_range")}, raise \code{restarts}, or use priors that
+#' keep the starting values in the range where the likelihood can be
+#' evaluated. When the node JAGS names is the SD, the precision computed
+#' from it, or the group effects of a random-effect block that the fit
+#' mean-centers, one more sentence says that the SDs of that block were zero,
+#' too close to zero or not finite at the start and how to avoid it (see
+#' [prior_random()]), and the field
+#' \code{block} names the block.
 #'
 #' \code{JAGS_extend()} rebuilds the sampler from the stored states, adapts
 #' it for \code{adapt * thin} iterations when needed, then appends draws
@@ -687,6 +724,48 @@ NULL
   )
 }
 
+# The error JAGS_fit() returns for a fit that could not be compiled,
+# initialized or sampled: the condition of the last attempt with the class
+# 'BayesTools_fit_error' first and the fields 'phase' (recorded by the fitting
+# step that failed, .bt_fit_phase(); NA outside these steps), 'jags_message'
+# (the original message) and 'attempts'. The message of an initialization
+# failure adds the remedies after the original message; it names
+# 'autofit_control$restarts' only when the call retries ('restarts', FALSE on
+# the JASP path, which runs one attempt). When the failing node is the SD,
+# precision or group effects of a block that the fitted formula designs
+# 'formula_design' (by parameter) record as mean-centered
+# (.bt_mean_centered_start_block()), a last sentence names the block, which
+# is also the field 'block'.
+.bt_fit_error <- function(condition, attempts, restarts = TRUE, formula_design = NULL){
+
+  phase <- condition[["bt_fit_phase"]]
+  if(is.null(phase)){
+    phase <- NA_character_
+  }
+  jags_message <- conditionMessage(condition)
+  condition[["bt_fit_phase"]] <- NULL
+  if(identical(phase, "initialize")){
+    block <- .bt_mean_centered_start_block(jags_message, formula_design)
+    condition$message <- paste0(
+      jags_message, if(!grepl("\n$", jags_message)) "\n",
+      "The initial values drawn in ", attempts, if(attempts == 1L) " attempt" else " attempts",
+      " could not start the model: declare where the chains start with ",
+      "'attr(prior, \"init_range\")', ", if(restarts) "raise 'autofit_control$restarts', ",
+      "or use priors that keep the starting values in the range where the likelihood can be evaluated.",
+      if(!is.null(block)) paste0(
+        " The SDs of the mean-centered random-effect block '", block, "' were zero, too close to ",
+        "zero or not finite at the start; set 'parameterization' to 'noncentered' for this block (random_block()), ",
+        "or use an SD prior and multiplier that stay away from zero.")
+    )
+    condition$block <- block
+  }
+  condition$phase        <- phase
+  condition$jags_message <- jags_message
+  condition$attempts     <- as.integer(attempts)
+  class(condition) <- unique(c("BayesTools_fit_error", class(condition)))
+  condition
+}
+
 .bt_runtime_reports_empty <- function(){
 
   list(runs = list(), warnings = character())
@@ -798,17 +877,23 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   ### add formulas
   if(!is.null(formula_list)){
 
-    # obtain settings for each formula
+    # obtain settings for each formula (JAGS_formula(), whose random-effect
+    # blocks also see the priors of the model's parameters and those the
+    # other formulas declare: whether a named SD multiplier or the external
+    # total of an R-squared budget can be zero decides their
+    # parameterization)
     formula_output <- list()
+    fit_call <- sys.call()
     for(parameter in names(formula_list)){
-      formula_output[[parameter]] <- JAGS_formula(
+      formula_output[[parameter]] <- .bt_JAGS_formula_report_call(.bt_JAGS_formula_compile(
         formula        = formula_list[[parameter]],
         parameter      = parameter,
         data           = formula_data_list[[parameter]],
         prior_list     = formula_prior_list[[parameter]],
         formula_scale  = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
         prior_random   = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
-        random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL)
+        random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
+        model_prior_list = c(prior_list, .bt_formula_declared_priors(formula_prior_list, parameter))), fit_call)
     }
 
     # the external totals of R-squared budgets are SD parameters of the model:
@@ -943,11 +1028,15 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     )
   }
 
+  # the model text with the prior relations, before the sampler markers
+  prior_model_text <- JAGS_add_priors(syntax = model_syntax, prior_list = prior_list)
+  .bt_check_improper_random_sd_sources(formula_design_info, prior_list, prior_model_text)
+
   # Sampler declarations: marker nodes in the final model text and their data.
   # The markers are known only here, so the module requirement is added before
   # packages and modules are loaded (workers included).
   sampler_declarations <- .bt_sampler_declarations(
-    model_text = JAGS_add_priors(syntax = model_syntax, prior_list = prior_list),
+    model_text = prior_model_text,
     data = data,
     prior_list = prior_list,
     add_parameters = add_parameters,
@@ -1029,7 +1118,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   }
   # set while the readiness check assesses a block of burn-in
   assessing <- FALSE
+  # the fitting attempts run (the initial fit and its restarts)
+  attempts <- 0L
   run_initial <- function(call){
+    attempts <<- attempts + 1L
     assessing <<- FALSE
     run <- withRestarts(
       .bt_collect_adaptation_warnings(.JAGS_run_backend(.bt_rjags_fit, call)),
@@ -1038,6 +1130,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         stop(e)
       })
     report_run(run$value)
+    # an improper prior without data below it, which JAGS found in the
+    # compiled graph: a refusal of the model that new initial values cannot
+    # repair
+    .bt_improper_backend_stop(run$value, prior_list)
     # An error of the readiness check itself (such as a convergence monitor
     # that the fitted columns do not contain) is not a sampler failure that
     # new initial values could repair.
@@ -1112,7 +1208,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     )
   }
   if(inherits(prepared, "error")){
-    fit <- prepared
+    # the data block of the model, run before the first attempt
+    fit <- .bt_fit_phase_mark(prepared, "compile")
     report_run(fit)
   }else if(isTRUE(dots[["is_JASP"]])){
     prefix <- dots[["is_JASP_prefix"]]
@@ -1157,6 +1254,12 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   }
 
 
+
+  if(inherits(fit, "error")){
+    # the JASP path runs one attempt, without restarts
+    fit <- .bt_fit_error(fit, attempts, restarts = !isTRUE(dots[["is_JASP"]]),
+                         formula_design = formula_design_info)
+  }
 
   if(inherits(fit, "error") & !silent)
     warning(paste0("The model estimation failed with the following error: ", fit$message), immediate. = TRUE)

@@ -5523,7 +5523,7 @@ test_that("a fit created in a function does not keep that function's frame", {
   )
 })
 
-test_that("the JAGS module registers its six distributions and two functions", {
+test_that("the JAGS module registers its eight distributions and two functions", {
 
   skip_if_not(isTRUE(BayesTools_load_JAGS_module(quiet = TRUE, warn = FALSE)))
   # JAGS compiles (and initializes, without sampling) syntax that uses each of
@@ -5535,21 +5535,26 @@ test_that("the JAGS module registers its six distributions and two functions", {
     list(
       a = prior("moment", list(location = 0, tau = 1, order = 2)),
       b = prior("invmoment", list(location = 0, tau = 1, order = 2, df = 3)),
-      c = prior("invgamma", list(2, 1))
+      c = prior("invgamma", list(2, 1)),
+      d = prior_jeffreys("location"),
+      e = prior_jeffreys("scale")
     )
   )
-  # the sampler markers are emitted by JAGS_fit() only; they are added by hand
+  # the sampler markers are emitted by JAGS_fit() only; they are added by hand;
+  # the improper priors need data below them and initial values
   syntax <- sub("\\}[[:space:]]*$", paste0(
     "BayesTools_gate_1 ~ dbt_gate(a, 1)\n",
-    "BayesTools_block_1 ~ dbt_block(b, 1)\n}"
+    "BayesTools_block_1 ~ dbt_block(b, 1)\n",
+    "for(i in 1:2){ y[i] ~ dnorm(d, 1 / pow(e, 2)) }\n}"
   ), syntax)
-  for(name in c("dbt_lkj_cpc", "dbt_invgamma", "dbt_moment", "dbt_invmoment", "dbt_gate", "dbt_block",
+  for(name in c("dbt_lkj_cpc", "dbt_invgamma", "dbt_moment", "dbt_invmoment",
+                "dbt_jeffreys_location", "dbt_jeffreys_scale", "dbt_gate", "dbt_block",
                 "bt_lkj_cholesky", "bt_lkj_corr")){
     expect_true(grepl(name, syntax, fixed = TRUE), info = name)
   }
   model <- rjags::jags.model(
-    textConnection(syntax), data = list(BayesTools_gate_1 = 0, BayesTools_block_1 = 0),
-    n.chains = 1, n.adapt = 0, quiet = TRUE
+    textConnection(syntax), data = list(BayesTools_gate_1 = 0, BayesTools_block_1 = 0, y = c(-0.5, 0.7)),
+    inits = list(d = 0, e = 1), n.chains = 1, n.adapt = 0, quiet = TRUE
   )
   expect_s3_class(model, "jags")
 })

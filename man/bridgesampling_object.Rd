@@ -4,7 +4,7 @@
 \alias{bridgesampling_object}
 \title{Create a BayesTools marginal-likelihood object}
 \usage{
-bridgesampling_object(logml = -Inf)
+bridgesampling_object(logml = -Inf, improper_priors = NULL)
 }
 \arguments{
 \item{logml}{scalar natural-log marginal likelihood. Defaults to \code{-Inf},
@@ -15,6 +15,14 @@ computation failed: the result is flagged as failed (\code{success = FALSE},
 \code{\link[=ensemble_inference]{ensemble_inference()}}, \code{\link[=models_inference]{models_inference()}}, and \code{\link[=mix_posteriors]{mix_posteriors()}}
 applies to that model. Do not store failed bridge-sampling attempts as
 \code{-Inf} unless zero evidence is scientifically intended.}
+
+\item{improper_priors}{\code{NULL}, or the improper priors a closed-form
+marginal likelihood was computed under (\code{\link[=prior_jeffreys]{prior_jeffreys()}}): a character
+vector of \code{"location"} and \code{"scale"} named by the model
+parameters. Such a value is defined only up to the constant the improper
+priors share, and BayesTools functions that combine marginal likelihoods
+of several models refuse sets with different improper priors. The values
+are stored sorted by name in the \code{improper_priors} field.}
 }
 \value{
 A \code{BayesTools_marglik} object (with the class \code{bridge} of released

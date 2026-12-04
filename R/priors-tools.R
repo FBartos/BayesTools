@@ -397,6 +397,7 @@
 #' @export is.prior.simplex
 #' @export is.prior.point
 #' @export is.prior.none
+#' @export is.prior.improper
 #' @export is.prior.PET
 #' @export is.prior.PEESE
 #' @export is.prior.weightfunction
@@ -424,6 +425,10 @@ is.prior.point           <- function(x){
 #' @rdname is.prior
 is.prior.none            <- function(x){
   inherits(x, "prior.none")
+}
+#' @rdname is.prior
+is.prior.improper        <- function(x){
+  inherits(x, "prior.improper")
 }
 #' @rdname is.prior
 is.prior.simple          <- function(x){

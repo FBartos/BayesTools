@@ -976,7 +976,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
         rng(prior, n_samples),
         error = function(e){
           if(inherits(e, "BayesTools_prior_rng_unavailable") ||
-             inherits(e, "BayesTools_mixture_weights_unnormalizable")){
+             inherits(e, "BayesTools_mixture_weights_unnormalizable") ||
+             inherits(e, "BayesTools_prior_improper")){
             stop(e)
           }
           stop(

@@ -216,6 +216,14 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
       .bt_formula_measure_check(measure, "prior_density", columns,
                                 except = "expression_prior_law_unavailable"),
       BayesTools_formula_measure_unavailable = function(condition){
+        # an improper prior has no curve: the posterior is drawn alone
+        if(identical(condition$reason, "improper_prior")){
+          .plot_data_warn_prior_curve_unavailable(parameter,
+            reason = "its prior is improper",
+            remedy = "plot the posterior with 'prior = FALSE'")
+          prior <<- FALSE
+          return(invisible(NULL))
+        }
         # the prior density of an R2 budget term on a transformed scale is
         # unavailable (its terms are dependent): the posterior is drawn alone
         if(!inherits(condition$diagnostics, "BayesTools_R2_combination_unavailable")) stop(condition)

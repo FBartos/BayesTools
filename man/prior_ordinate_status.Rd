@@ -26,14 +26,16 @@ regular prior ordinate.}
 stops with: \code{"BayesTools_point_mass_at_null"},
 \code{"BayesTools_infinite_ordinate"}, \code{"BayesTools_zero_ordinate"},
 \code{"BayesTools_undefined_ordinate"}, or \code{"BayesTools_inexact_ordinate"}
-(all also of class \code{BayesTools_hypothesis_ordinate}); \code{NA} when
-eligible.}
+(all also of class \code{BayesTools_hypothesis_ordinate}), or
+\code{"BayesTools_prior_improper"} for an improper prior
+(\code{\link[=prior_jeffreys]{prior_jeffreys()}}), which has no ordinate and no region probability;
+\code{NA} when eligible.}
 \item{\code{reason}}{the message of that error; \code{NA} when eligible.}
 \item{\code{continuous_behavior}}{the behavior of the prior without its point
 masses at the value (\code{"regular"}, \code{"zero"}, \code{"infinite"},
 \code{"undefined"}, or \code{"unknown"}): the ordinate's
 \code{provenance$continuous_behavior} at a point mass and its \code{behavior}
-otherwise.}
+otherwise; \code{"undefined"} for an improper prior.}
 }
 }
 \description{
