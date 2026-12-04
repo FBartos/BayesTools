@@ -40,6 +40,10 @@ bayestools_certification_cases <- function() {
       description = "The improper Jeffreys distributions of the JAGS module: log densities, closed-form normal-model posterior quantiles, and the errors of nodes JAGS would draw from them.",
       native      = TRUE
     ),
+    `jeffreys-interface` = list(
+      description = "The R interface of the improper Jeffreys priors: closed-form posterior quantiles and marginal likelihood through JAGS_fit() and JAGS_bridgesampling(), BayesFactor's JZS Bayes factor, refused comparisons, a standardized formula intercept, and exact rescaling.",
+      native      = TRUE
+    ),
     `marginal-likelihood` = list(
       description = "Bridge-sampling log marginal likelihoods of Gaussian models against exact integrals.",
       native      = TRUE

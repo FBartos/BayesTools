@@ -1,0 +1,334 @@
+skip_if_not_test_profile("unit")
+
+# The R interface of the improper Jeffreys priors (prior_jeffreys()): the prior
+# family, the places it is admitted and refused, JAGS syntax and initial
+# values, the marginal-likelihood signature and its comparisons. Live fits are
+# in test-certification-jeffreys-interface.R.
+
+.improper_with_range <- function(type, init_range){
+
+  prior <- prior_jeffreys(type)
+  attr(prior, "init_range") <- init_range
+  prior
+}
+
+test_that("prior_jeffreys() builds the location and scale priors with their supports", {
+
+  mu    <- prior_jeffreys("location")
+  sigma <- prior_jeffreys("scale", prior_weights = 2)
+  expect_true(is.prior(mu))
+  expect_true(is.prior.improper(mu))
+  expect_false(is.prior.simple(mu))
+  expect_false(is.prior.improper(prior("normal", list(0, 1))))
+  expect_identical(mu$truncation, list(lower = -Inf, upper = Inf))
+  expect_identical(sigma$truncation, list(lower = 0, upper = Inf))
+  expect_identical(sigma$prior_weights, 2)
+  expect_identical(range(mu), c(-Inf, Inf))
+  expect_identical(range(sigma), c(0, Inf))
+
+  message <- "The 'type' argument is required and must be \"location\" or \"scale\"."
+  expect_error(prior_jeffreys(), message, fixed = TRUE)
+  expect_error(prior_jeffreys("flat"), message, fixed = TRUE)
+  expect_error(prior_jeffreys(c("location", "scale")), message, fixed = TRUE)
+})
+
+test_that("the priors print as Jeffreys(location) and Jeffreys(scale)", {
+
+  expect_identical(print(prior_jeffreys("location"), silent = TRUE), "Jeffreys(location)")
+  expect_identical(print(prior_jeffreys("scale"), silent = TRUE, short_name = TRUE), "Jeffreys(scale)")
+  expect_identical(print(prior_jeffreys("scale"), plot = TRUE), quote(italic("Jeffreys(scale)")))
+  expect_output(print(prior_jeffreys("scale")), "Jeffreys(scale)", fixed = TRUE)
+})
+
+test_that("lpdf() and pdf() return the unnormalized kernels", {
+
+  x <- c(-Inf, -2, 0, 0.5, 3, Inf, NA)
+  expect_identical(lpdf(prior_jeffreys("location"), x), c(-Inf, 0, 0, 0, 0, -Inf, NA))
+  expect_identical(lpdf(prior_jeffreys("scale"), x), c(-Inf, -Inf, -Inf, -log(0.5), -log(3), -Inf, NA))
+  expect_identical(pdf(prior_jeffreys("location"), c(-2, 5)), c(1, 1))
+  expect_equal(pdf(prior_jeffreys("scale"), c(0.5, 4)), c(2, 0.25), tolerance = 1e-15)
+})
+
+test_that("operations that need a normalized prior are refused", {
+
+  sigma <- prior_jeffreys("scale")
+  operations <- list(
+    "rng()"    = function() rng(sigma, 2),
+    "cdf()"    = function() cdf(sigma, 1),
+    "ccdf()"   = function() ccdf(sigma, 1),
+    "quant()"  = function() quant(sigma, 0.5),
+    "mean()"   = function() mean(sigma),
+    "var()"    = function() var(sigma),
+    "sd()"     = function() sd(sigma),
+    "plot()"   = function() plot(sigma),
+    "lines()"  = function() lines(sigma),
+    "density()" = function() density(sigma),
+    "mcdf()"   = function() mcdf(sigma, 1),
+    "mccdf()"  = function() mccdf(sigma, 1),
+    "mlpdf()"  = function() mlpdf(sigma, 1),
+    "mpdf()"   = function() mpdf(sigma, 1),
+    "mquant()" = function() mquant(sigma, 0.5),
+    "range() with 'quantiles'" = function() range(sigma, quantiles = 0.1)
+  )
+  problems <- expectation_problems({
+    for(operation in names(operations)){
+      condition <- tryCatch(operations[[operation]](), error = function(e) e)
+      expect_true(
+        inherits(condition, "BayesTools_prior_improper") && inherits(condition, "BayesTools_improper_prior") &&
+          identical(condition$operation, operation) && identical(condition$prior, sigma) &&
+          identical(conditionMessage(condition),
+                    paste0("The prior Jeffreys(scale) is improper, so ", operation, " is undefined.")),
+        info = operation
+      )
+    }
+  })
+  expect_identical(problems, character())
+})
+
+test_that("an improper prior is refused inside other priors and random effects", {
+
+  mu    <- prior_jeffreys("location")
+  sigma <- prior_jeffreys("scale")
+  unsupported <- "BayesTools_prior_improper_unsupported"
+  expect_error(prior_spike_and_slab(mu), class = unsupported)
+  expect_error(prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = sigma), class = unsupported)
+  expect_error(prior_mixture(list(mu, prior("normal", list(0, 1))), is_null = c(FALSE, TRUE)), class = unsupported)
+  expect_error(prior_ordered(total = sigma), class = unsupported)
+  expect_error(prior_R2(total = sigma), class = unsupported)
+  expect_error(R2_random(fixed_share = sigma), class = unsupported)
+  expect_error(prior_regularized("ridge", scale = sigma), class = unsupported)
+  expect_error(prior_phacking(alpha = sigma), class = unsupported)
+  expect_error(prior_random(sd = sigma), class = unsupported)
+  expect_error(prior_random(sd = mu), class = unsupported)
+  expect_error(random_block(sd = sigma), class = unsupported)
+  expect_error(random_covariance(cor = mu), class = unsupported)
+
+  condition <- tryCatch(prior_random(sd = sigma), error = function(e) e)
+  expect_identical(condition$parameter, "sd")
+  expect_identical(
+    conditionMessage(condition),
+    paste0("The improper prior of 'sd' is unsupported: an improper prior on a random-effect SD or ",
+           "correlation makes the posterior improper; use a proper prior.")
+  )
+  condition <- tryCatch(prior_spike_and_slab(mu), error = function(e) e)
+  expect_identical(condition$reason, paste0(
+    "an improper prior cannot be a component or the inclusion prior of a spike-and-slab or ",
+    "mixture prior, because a closed gate draws the parameter from its prior"))
+})
+
+test_that("JAGS syntax uses the module distributions and a prior list is checked before JAGS", {
+
+  prior_list <- list(mu = prior_jeffreys("location"), sigma = prior_jeffreys("scale"))
+  syntax <- JAGS_add_priors("model{}", prior_list)
+  expect_true(grepl("mu ~ dbt_jeffreys_location(0)", syntax, fixed = TRUE))
+  expect_true(grepl("sigma ~ dbt_jeffreys_scale(0)", syntax, fixed = TRUE))
+  expect_identical(JAGS_to_monitor(prior_list), c("mu", "sigma"))
+  expect_true(.JAGS_prior_list_uses_BayesTools_module(prior_list["mu"]))
+  expect_true(.JAGS_prior_list_uses_BayesTools_module(prior_list["sigma"]))
+
+  # its own 'multiply_by' (it may be the multiplier of other priors)
+  attr(prior_list$sigma, "multiply_by") <- "mu"
+  condition <- tryCatch(JAGS_add_priors("model{}", prior_list), error = function(e) e)
+  expect_s3_class(condition, "BayesTools_prior_improper_unsupported")
+  expect_identical(condition$parameter, "sigma")
+
+  # a hand-made container holding one
+  nested <- list(beta = structure(list(prior_jeffreys("location"), prior("normal", list(0, 1))),
+                                  class = c("prior", "prior.mixture")))
+  expect_error(JAGS_add_priors("model{}", nested), class = "BayesTools_prior_improper_unsupported")
+
+  # a node the model text never reads has no data below it
+  expect_error(.bt_check_improper_nodes_used("model{ y ~ dnorm(mu, 1) }", list(mu = prior_jeffreys("location"),
+               sigma = prior_jeffreys("scale"))), class = "BayesTools_prior_improper_unsupported")
+  expect_true(.bt_check_improper_nodes_used("model{ y ~ dnorm(mu, 1/sigma) # sigma.x\n}",
+              list(mu = prior_jeffreys("location"), sigma = prior_jeffreys("scale"))))
+  expect_error(.bt_check_improper_nodes_used("model{ y ~ dnorm(mu, 1) # sigma\n}",
+               list(sigma = prior_jeffreys("scale"))), class = "BayesTools_prior_improper_unsupported")
+})
+
+test_that("initial values are drawn from the kernel restricted to 'init_range'", {
+
+  prior_list <- list(
+    a     = structure(prior("normal", list(0, 1)), init_range = c(-1, 1)),
+    mu    = .improper_with_range("location", c(2, 5)),
+    sigma = .improper_with_range("scale", c(0.1, 10)),
+    b     = structure(prior("normal", list(0, 1)), init_range = c(-1, 1))
+  )
+  inits <- JAGS_get_inits(prior_list, chains = 3, seed = 11)
+
+  # one uniform per draw, in the order of the prior list (the proper priors'
+  # starts are their restricted quantiles at the same uniforms)
+  set.seed(11)
+  u <- matrix(stats::runif(12), nrow = 4)
+  expect_equal(vapply(inits, `[[`, numeric(1), "mu"), 2 + 3 * u[2, ], tolerance = 1e-14)
+  expect_equal(vapply(inits, `[[`, numeric(1), "sigma"), exp(log(0.1) + log(100) * u[3, ]), tolerance = 1e-14)
+
+  # the chains' seeds and the starts of the other parameters are those of the
+  # same list with proper priors in their places
+  proper <- prior_list
+  proper$mu    <- structure(prior("normal", list(3, 1)), init_range = c(2, 5))
+  proper$sigma <- structure(prior("normal", list(0, 1), list(0, Inf)), init_range = c(0.1, 10))
+  reference <- JAGS_get_inits(proper, chains = 3, seed = 11)
+  for(field in c("a", "b", ".RNG.seed", ".RNG.name")){
+    expect_identical(lapply(inits, `[[`, field), lapply(reference, `[[`, field))
+  }
+
+  # equal bounds fix the start and draw no uniform
+  fixed <- prior_list
+  attr(fixed$mu, "init_range") <- c(3, 3)
+  fixed_inits <- JAGS_get_inits(fixed, chains = 1, seed = 11)
+  expect_identical(fixed_inits[[1]]$mu, 3)
+  set.seed(11)
+  u <- stats::runif(3)
+  expect_equal(fixed_inits[[1]]$sigma, exp(log(0.1) + log(100) * u[2]), tolerance = 1e-14)
+})
+
+test_that("'init_range' is required and validated for improper priors", {
+
+  check <- function(prior){
+    tryCatch(JAGS_get_inits(list(sigma = prior), chains = 1, seed = 1), error = function(e) e)
+  }
+  missing <- check(prior_jeffreys("scale"))
+  expect_s3_class(missing, "BayesTools_init_range_invalid")
+  expect_identical(missing$reason, "required")
+  expect_identical(missing$parameter, "sigma")
+  expect_identical(conditionMessage(missing), paste0(
+    "The improper prior Jeffreys(scale) of 'sigma' cannot be sampled, so its initial values need ",
+    "the prior attribute 'init_range'. Set attr(prior, \"init_range\") <- c(lower, upper) to finite ",
+    "bounds that cover plausible values, for example from half to twice the standard deviation of ",
+    "the outcome."))
+  expect_identical(check(.improper_with_range("scale", c(0, 1)))$reason, "support")
+  expect_identical(check(.improper_with_range("scale", c(-1, 1)))$reason, "support")
+  expect_identical(check(.improper_with_range("location", c(-Inf, 1)))$reason, "support")
+  expect_identical(check(.improper_with_range("location", c(2, 1)))$reason, "malformed")
+  expect_identical(check(.improper_with_range("location", NA_real_))$reason, "malformed")
+})
+
+test_that("a formula admits the improper prior on its intercept only", {
+
+  data <- data.frame(x = c(-1, 0.5, 2, 3), f = factor(c("a", "b", "a", "b")))
+  intercept <- .improper_with_range("location", c(-1, 1))
+  output <- JAGS_formula(~ x, "mu", data, list(intercept = intercept, x = prior("normal", list(0, 1))))
+  expect_true(is.prior.improper(output$prior_list$mu_intercept))
+  expect_true(grepl("mu_intercept", output$formula_syntax, fixed = TRUE))
+
+  unsupported <- "BayesTools_prior_improper_unsupported"
+  scale <- tryCatch(JAGS_formula(~ x, "mu", data, list(intercept = .improper_with_range("scale", c(1, 2)),
+                                                       x = prior("normal", list(0, 1)))),
+                    error = function(e) e)
+  expect_s3_class(scale, unsupported)
+  expect_identical(scale$parameter, "mu_intercept")
+  term <- tryCatch(JAGS_formula(~ x, "mu", data, list(intercept = prior("normal", list(0, 1)),
+                                                      x = .improper_with_range("location", c(-1, 1)))),
+                   error = function(e) e)
+  expect_s3_class(term, unsupported)
+  expect_identical(term$parameter, "mu_x")
+  expect_error(JAGS_formula(~ x, "mu", data, list(intercept = intercept, "__default_continuous" = prior_jeffreys("location"))),
+               class = unsupported)
+  expect_error(JAGS_formula(~ x, "mu", data[0, ], list(intercept = intercept, x = prior("normal", list(0, 1)))),
+               class = unsupported)
+  log_formula <- ~ x
+  attr(log_formula, "log(intercept)") <- TRUE
+  expect_error(JAGS_formula(log_formula, "mu", data, list(intercept = intercept, x = prior("normal", list(0, 1)))),
+               class = unsupported)
+  expect_error(JAGS_formula(~ x, "mu", data, list(intercept = prior_jeffreys("location"), x = prior("normal", list(0, 1)))),
+               class = "BayesTools_init_range_invalid")
+  expect_error(JAGS_formula(~ x + (1 | f), "mu", data, list(intercept = intercept, x = prior("normal", list(0, 1))),
+                            prior_random = prior_random(sd = prior_jeffreys("scale"))),
+               class = unsupported)
+})
+
+test_that("marginal-likelihood objects record their improper priors", {
+
+  plain <- bridgesampling_object(-3)
+  expect_false("improper_priors" %in% names(plain))
+  expect_identical(names(plain), c("schema_version", "logml", "scale", "success", "iteration_limit_exceeded",
+                                   "repetitions", "aggregation", "diagnostics"))
+
+  declared <- bridgesampling_object(-3, improper_priors = c(sigma = "scale", mu = "location"))
+  expect_identical(declared$improper_priors, c(mu = "location", sigma = "scale"))
+  expect_identical(unclass(declared)[names(plain)], unclass(plain))
+  expect_output(print(declared), paste0(
+    "defined up to a constant shared by models with the same improper priors: ",
+    "mu Jeffreys(location), sigma Jeffreys(scale)"), fixed = TRUE)
+
+  expect_error(bridgesampling_object(-3, improper_priors = c(mu = "flat")), "'improper_priors' must be")
+  expect_error(bridgesampling_object(-3, improper_priors = c("location")), "'improper_priors' must be")
+  corrupted <- declared
+  corrupted$improper_priors <- rev(corrupted$improper_priors)
+  expect_error(.bt_validate_marglik_result(corrupted), "sorted by name")
+})
+
+test_that("model sets whose marginal likelihoods carry different improper priors are refused", {
+
+  both  <- bridgesampling_object(-20, improper_priors = c(mu = "location", sigma = "scale"))
+  same  <- bridgesampling_object(-21, improper_priors = c(sigma = "scale", mu = "location"))
+  none  <- bridgesampling_object(-21)
+  other <- bridgesampling_object(-21, improper_priors = c(mu = "location", tau = "scale"))
+  models <- function(...) lapply(list(...), function(marglik) list(marglik = marglik, prior_weights = 1))
+  is_null <- list(beta = c(FALSE, TRUE))
+
+  accepted <- ensemble_inference(models(both, same), "beta", is_null)
+  expect_equal(accepted$beta$BF, exp(1), tolerance = 1e-14)
+  expect_length(models_inference(models(both, same)), 2L)
+
+  problems <- expectation_problems({
+    for(second in list(none, other)){
+      for(call in list(
+        function() ensemble_inference(models(both, second), "beta", is_null),
+        function() models_inference(models(both, second))
+      )){
+        condition <- tryCatch(call(), error = function(e) e)
+        expect_true(
+          inherits(condition, "BayesTools_improper_prior_mismatch") &&
+            identical(condition$models, 1:2) &&
+            identical(condition$signatures[[1]], both$improper_priors) &&
+            identical(condition$signatures[[2]], second$improper_priors),
+          info = conditionMessage(condition)
+        )
+      }
+    }
+  })
+  expect_identical(problems, character())
+
+  # a failed computation has no value and is left to 'on_failure'
+  dropped <- suppressWarnings(ensemble_inference(models(both, same, bridgesampling_object(NA)), "beta",
+                                                 list(beta = c(FALSE, TRUE, TRUE)), on_failure = "drop"))
+  expect_equal(dropped$beta$BF, exp(1), tolerance = 1e-14)
+})
+
+test_that("prior laws that read an improper prior are unavailable and hypothesis draws leave them out", {
+
+  slope <- prior("normal", list(0, 1))
+  attr(slope, "multiply_by") <- "sigma"
+  prior_list <- list(mu_intercept = prior_jeffreys("location"), mu_x = slope, sigma = prior_jeffreys("scale"))
+  expect_identical(.prior_linear_improper_sources(prior_list, c(mu_x = 1)), "sigma")
+  expect_identical(.prior_linear_improper_sources(prior_list, c(mu_intercept = 1, mu_x = -0.5)),
+                   c("mu_intercept", "sigma"))
+  expect_identical(.prior_linear_improper_sources(.marginal_posterior_strip_multiply_by(prior_list), c(mu_x = 1)),
+                   character())
+
+  condition <- tryCatch(.prior_linear_combination_density(prior_list, c(mu_intercept = 1)), error = function(e) e)
+  expect_s3_class(condition, "BayesTools_formula_measure_unavailable")
+  expect_identical(condition$reason, "improper_prior")
+  expect_identical(condition$improper_priors, c(mu_intercept = "location"))
+  expect_identical(conditionMessage(condition),
+                   "The prior of 'mu_intercept' is improper, so the prior density is unavailable.")
+
+  # a whole-list fallback of the hypothesis draws drops the improper priors
+  context <- list(column_names = names(prior_list))
+  whole <- .hypothesis_prior_draw_selection(context, prior_list, columns = NULL)
+  expect_identical(names(whole$prior_list), "mu_x")
+  expect_identical(whole$column_names, "mu_x")
+  expect_identical(whole$omitted, c("mu_intercept", "sigma"))
+
+  # the refusal of a statement
+  condition <- tryCatch(.bt_hypothesis_improper_catch(.bt_formula_density_stop(
+    "x", reason = "improper_prior", improper_priors = c(sigma = "scale")), "sigma > 1"),
+    error = function(e) e)
+  expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
+  expect_identical(condition$statement, "sigma > 1")
+  expect_identical(condition$parameters, "sigma")
+  expect_identical(conditionMessage(condition),
+                   "The hypothesis 'sigma > 1' is undefined because the prior of 'sigma' is improper.")
+})
