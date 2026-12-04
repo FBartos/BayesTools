@@ -618,7 +618,11 @@ that misses the relative criterion is refined once against its own value
 Gaussian-convolution piece of value 0 whose bound 2 * Phi(-10) of its mass is
 too large for the total by quadrature). A total that still misses it is
 rejected (`exact = FALSE`, refused at point hypotheses); plotted curves may
-draw its estimate, which never makes an ordinate exact.
+draw its estimate, which never makes an ordinate exact. Such a plotted value
+is a display estimate, not an exact density: next to a bounded end of a
+scale product (normal(0, 1) on [0, 2] times sqrt(2 S), S ~ Beta(1, 2), at
+the SD 2.8284271247459074, a relative 1e-13 from the end) the ordinate is
+refused while the plotted value is 5.3e-4 low.
 Budgets are never divided among them; the budget only caps how many mixture
 leaves are expanded. Known limitations: pure scale mixtures with heavy-tailed
 multipliers can stop as non-convergent (mostly with a small multiplied SD); a
@@ -1271,7 +1275,10 @@ u_hi - 60 / a_min or, for concentrated shares, lower, at the gamma-approximated
 quantile at 1e-12 of its probability, with the Chernoff bound there in the
 error), and a variance applies the square
 (`exp_lin`) to every continuous leaf and to the atoms, so ordinates, region
-probabilities and plotted densities are exact and share one route. SD
+probabilities and plotted densities share one route: ordinates and region
+probabilities are exact or refused, and a plotted value is the accepted
+quadrature or, where the ordinate is refused (next to a bounded end of the
+scale prior, above), its display estimate, which is not exact. SD
 components and totals of nested allocations with a term of three or more
 independent shares after the reductions keep a plotting density without
 provenance (`.bt_parameter_prior_density_share_product_grid()`): the masses

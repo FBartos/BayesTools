@@ -4021,6 +4021,16 @@ test_that("one-share allocated SDs keep the image of a truncation bound of the s
   expect_false(results[[2L]]$exact)
   expect_identical(results[[2L]]$behavior, "regular")
   expect_true(is.na(results[[2L]]$log_density))
+  # the plotted value there is a display estimate, not an exact density: it
+  # is drawn (5.3e-4 below the reference 3.1963603380538713e-27, mpmath at 60
+  # digits in the reviewer's reference.py) while the ordinate is refused
+  upper <- .prior_allocation_product_density(prior("normal", list(0, 1), list(0, 2)),
+                                             list(.prior_allocation_share(1, 2, 2, 1)), n_grid = 1024)
+  plotted <- .prior_density_route_density(.prior_density_route_from_adaptive(attr(upper, "adaptive_evaluation")),
+                                          2.8284271247459074)
+  expect_true(is.finite(plotted) && plotted > 0)
+  expect_lt(abs(plotted / 3.1963603380538713e-27 - 1), 1e-3)
+  expect_false(prior_ordinate_status(upper, 2.8284271247459074)$eligible)
 })
 
 test_that("one-share allocated SDs keep their bound images at a share scale near the smallest normal double", {
