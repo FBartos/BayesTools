@@ -712,3 +712,22 @@
 
   paste0(car$time_variable, .bt_random_effect_car_time_suffix(car$time_values))
 }
+
+# The concrete contrast matrices of a random-effect block as a stored and a
+# rebuilt design are compared: the columns of the matrices of a CAR block are
+# its design columns, named by .bt_random_effect_comparable_column_names()
+# (their values and level rows are compared as they are).
+.bt_random_effect_comparable_contrast_matrices <- function(random_term){
+
+  matrices <- random_term$contrast_matrices
+  if(is.null(random_term$car) || !is.list(matrices)){
+    return(matrices)
+  }
+
+  lapply(matrices, function(contrast){
+    if(is.matrix(contrast) && !is.null(colnames(contrast))){
+      colnames(contrast) <- .bt_random_effect_comparable_column_names(random_term, colnames(contrast))
+    }
+    contrast
+  })
+}

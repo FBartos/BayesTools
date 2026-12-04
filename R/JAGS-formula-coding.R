@@ -478,7 +478,8 @@
       identical(.bt_random_effect_comparable_column_names(x, x$raw_column_names),
                 .bt_random_effect_comparable_column_names(y, y$raw_column_names)) &&
       identical(by_name(x$contrasts), by_name(y$contrasts)) &&
-      identical(by_name(x$contrast_matrices), by_name(y$contrast_matrices))
+      identical(by_name(.bt_random_effect_comparable_contrast_matrices(x)),
+                by_name(.bt_random_effect_comparable_contrast_matrices(y)))
   }
   stored_random <- blocks(stored)
   rebuilt_random <- blocks(rebuilt)

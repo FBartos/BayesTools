@@ -236,8 +236,8 @@
   }
   if(!identical(fitted$contrast_owner, rebuilt$contrast_owner) ||
      !identical(
-       fitted$contrast_matrices,
-       rebuilt$contrast_matrices
+       .bt_random_effect_comparable_contrast_matrices(fitted),
+       .bt_random_effect_comparable_contrast_matrices(rebuilt)
      )){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,

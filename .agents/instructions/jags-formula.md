@@ -1945,8 +1945,11 @@ Keep the parser's two random-effect families separate:
   CAR design columns are named `<time>_<coordinate>` with `p` for the decimal
   point (always `.`, whatever `options(OutDec)`), `m` for a minus sign; a
   stored block is compared with a rebuilt one by its time coordinates
-  (`.bt_random_effect_comparable_column_names()`), so a fit saved while
-  another decimal mark was set predicts and bridge samples.
+  (`.bt_random_effect_comparable_column_names()`, and the columns of the
+  contrast matrix of an ordered-factor time with
+  `.bt_random_effect_comparable_contrast_matrices()`; values and level rows
+  are compared as they are), so a fit saved while another decimal mark was
+  set predicts, bridge samples, and rebuilds its draws.
 
 Do not treat `hcs()` as an alias for `us()`: HCS has one common pairwise
 correlation and level-specific SDs, whereas US estimates an unrestricted
