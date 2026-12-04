@@ -68,12 +68,16 @@
 #' intercept-only Gaussian model with the location and scale priors has a
 #' proper posterior when there are at least two observations that are not all
 #' equal. With coefficients, propriety depends on the coefficient prior and
-#' the design: it fails where the model fits the outcome exactly (as many
-#' coefficients as the observations allow, or an outcome in the span of the
-#' design) under heavy-tailed priors scaled by \code{sigma}
-#' (\code{multiply_by = "sigma"}), such as the Cauchy prior of a JZS
-#' regression. Check the conditions for the model and data at hand; a
-#' non-Gaussian likelihood needs its own argument.
+#' the design. Where the model fits the outcome exactly (an outcome in the
+#' span of the design), a heavy-tailed coefficient prior in units of
+#' \code{sigma} (\code{multiply_by = "sigma"}) can give an improper posterior:
+#' with the three observations \code{x = y = c(-1, 0, 1)}, a flat intercept, a
+#' Jeffreys \code{sigma} and a standard Cauchy slope in units of \code{sigma}
+#' (the JZS prior of one slope), the posterior integral diverges
+#' logarithmically as \code{sigma} approaches zero. With two observations, or
+#' with a \eqn{t_3} slope, the same exact fit has a proper posterior. Check
+#' the conditions for the model and data at hand; a non-Gaussian likelihood
+#' needs its own argument.
 #'
 #' **Marginal likelihoods.** The marginal likelihood of a model with these
 #' priors is the integral of the likelihood times the kernels: it is defined
