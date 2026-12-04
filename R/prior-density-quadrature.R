@@ -104,67 +104,33 @@
   max(log_density) + log1p(1e-8)
 }
 
-# The error-free product of doubles (Dekker's splitting, without a fused
-# multiply-add): a b = p + e exactly with p = fl(a b), vectorized; e is NA
-# where the splitting could overflow or the error term be subnormal (a, b or
-# p nonzero outside [2^-480, 2^480]).
-.prior_two_product <- function(a, b){
+# The position of the values 'x' against a critical value of a density (an
+# end of its support, the image of a truncation bound of a scale prior) when
+# ordinary double arithmetic knows their difference only to within 'margin'
+# (the rounding of the map that computed one of them): -1 clearly below
+# (x < critical - margin), 1 clearly above, and 0 within the margin, where
+# the side of the exact critical value, or the density next to it, is not
+# resolved and the value is refused. The rounding of x - critical is
+# monotone, so a difference within a double margin is never rounded out of
+# it.
+.prior_density_critical_position <- function(x, critical, margin){
 
-  p <- a * b
-  split <- function(x){
-    c <- 134217729 * x
-    high <- c - (c - x)
-    list(high = high, low = x - high)
-  }
-  sa <- split(a)
-  sb <- split(b)
-  e <- ((sa$high * sb$high - p) + sa$high * sb$low + sa$low * sb$high) + sa$low * sb$low
-  in_range <- function(x) !is.na(x) & (x == 0 | (abs(x) >= 2^-480 & abs(x) <= 2^480))
-  e[!(in_range(a) & in_range(b) & in_range(p))] <- NA_real_
-  list(p = p, e = e)
+  difference <- x - critical
+  out <- sign(difference)
+  out[!is.na(difference) & abs(difference) <= margin] <- 0
+  out
 }
 
-# The sign of x - y z for doubles, exactly (y z = p + e by .prior_two_product();
-# within a factor two of p, x - p is exact and fl((x - p) - e) has the sign of
-# the exact difference; farther away the sign of x - p decides), NA where the
-# product is not error-free.
-.prior_sign_difference_product <- function(x, y, z){
+# The margin of a critical value that is known to within 'rounding': the
+# rounding itself, which decides the side of a jump or a finite limit of the
+# density, and where the density behaves as a power distance^e of the distance
+# to it (e != 0: a singular or a vanishing end), the distance
+# |e| rounding / 1e-4 within which that rounding moves the density by more than
+# the relative 1e-4 accepted for an exact value
+# (.prior_linear_density_refinement_tolerance()).
+.prior_density_critical_margin <- function(rounding, exponent = 0){
 
-  product <- .prior_two_product(y, z)
-  if(is.na(product$e)){
-    return(NA_real_)
-  }
-  p <- product$p
-  if(!(p / 2 <= x && x <= 2 * p) && !(2 * p <= x && x <= p / 2)){
-    return(sign(x - p))
-  }
-  sign((x - p) - product$e)
-}
-
-# The sign of a^2 - b^2 k for positive doubles a, b and k: the four exact parts
-# of b^2 k (a^2 = p_1 + e_1, b^2 = p_2 + e_2, p_2 k = p_3 + e_3,
-# e_2 k = p_4 + e_4) leave p_1 - p_3, exact within a factor two, and small
-# parts summed with an error of at most 4 units of eps of their magnitudes; NA
-# where that error leaves the sign open or a product is not error-free.
-.prior_sign_square_difference <- function(a, b, k){
-
-  t1 <- .prior_two_product(a, a)
-  t2 <- .prior_two_product(b, b)
-  t3 <- .prior_two_product(t2$p, k)
-  t4 <- .prior_two_product(t2$e, k)
-  if(anyNA(c(t1$e, t2$e, t3$e, t4$e))){
-    return(NA_real_)
-  }
-  if(t1$p > 2 * t3$p || t3$p > 2 * t1$p){
-    return(sign(t1$p - t3$p))
-  }
-  small <- c(t1$e, -t3$e, -t4$p, -t4$e)
-  total <- (t1$p - t3$p) + sum(small)
-  error <- 2 * .Machine$double.eps * (sum(abs(small)) + abs(total))
-  if(total == 0 && all(small == 0)){
-    return(0)
-  }
-  if(abs(total) > error) sign(total) else NA_real_
+  rounding * max(1, abs(exponent) / .prior_linear_density_refinement_tolerance()$relative)
 }
 
 # The logarithm of an upper bound of P(lower < X < upper) for a simple

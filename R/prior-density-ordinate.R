@@ -918,13 +918,14 @@ prior_density_has_provenance <- function(x){
   }else{
     FALSE
   }
-  # a regular mixture without a value keeps the observed cause of its first
-  # regular component without one (a rejected quadrature or a numerical
-  # condition of a leaf), not the generic reason of an unavailable ordinate
+  # a regular or unclassified mixture without a value keeps the observed
+  # cause of its first such component without one (a rejected quadrature or
+  # a numerical condition of a leaf), not the generic reason of an
+  # unavailable ordinate
   reason <- NULL
-  if(identical(continuous_behavior, "regular") && !isTRUE(exact)){
+  if(continuous_behavior %in% c("regular", "unknown") && !isTRUE(exact)){
     for(result in results){
-      if(identical(result$behavior, "regular") && !isTRUE(result$exact) &&
+      if(identical(result$behavior, continuous_behavior) && !isTRUE(result$exact) &&
          is.character(result$reason) && length(result$reason) == 1L && nzchar(result$reason)){
         reason <- result$reason
         break

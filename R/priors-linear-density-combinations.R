@@ -2617,17 +2617,20 @@
 # only to within the band of .prior_scale_product_image_width() around s_q.
 # The part of the integral in the band may be counted on the wrong side of the
 # jump, so the bound of that part (.prior_scale_product_interval_bound()) is
-# added to the ordinate's error (an image within its band of the multiplier's
-# support counts with the part of the band inside it). The bound is negligible
-# unless the integrand's domain is not much wider than the band: next to the
-# end of the support of a product with a factor bounded above (the SD
+# added to the ordinate's error. The bound is negligible unless the
+# integrand's domain is not much wider than the band: next to the end of the
+# support of a product with a factor bounded above (the SD
 # 2 sqrt(2) (1 - 1e-13) of a normal(0, 1) scale on [0, 2] times sqrt(2 S),
 # S ~ Beta(1, 2), was 5e-4 low with a quadrature error estimate of 1e-14), or
 # for a factor whose support is a few units in the last place wide (uniform on
 # [1, 1 + 2^-51]); such values are refused. The integrand at the ends of the
 # band is no bound: both ends of the band of each image of that uniform scale
 # times sqrt(3 S), S ~ Beta(1.5, 1), lie outside its active interval at the SD
-# 0.1, where the integrand is 2e15.
+# 0.1, where the integrand is 2e15. An image clearly beyond an end of the
+# multiplier's support (.prior_scale_product_image_position()) is no jump
+# inside it and has no band; an image within its band of an end leaves the
+# side of the jump open, and the ordinate is refused with a numerical
+# condition.
 .prior_scale_product_location_error <- function(spec, distance, setup){
 
   if(length(setup$bounds) == 0L){
@@ -2640,85 +2643,52 @@
     return(0)
   }
   width <- .prior_scale_product_image_width(spec, distance, bounds, images)
+  position <- .prior_scale_product_image_position(spec, images, width)
+  .prior_scale_product_image_refusal(position)
+  inside <- which(position == "inside")
   lower <- pmax(images - width, spec$bounds[1L])
   upper <- pmin(images + width, spec$bounds[2L])
-  inside <- lower < upper & !.prior_scale_product_beyond_support(spec, distance, bounds, images, width)
-  sum(vapply(which(inside), function(i){
+  sum(vapply(inside, function(i){
     .prior_scale_product_interval_bound(spec, distance, lower[i], upper[i])
   }, numeric(1)))
 }
 
-# Whether the band of each image (of the bound 'bounds[i]' at the distance
-# 'distance[i]', recycled) reaches an end of the multiplier's support beyond
-# which its jump certainly lies (.prior_scale_product_jump_beyond()).
-.prior_scale_product_beyond_support <- function(spec, distance, bounds, images, width){
+# The position of the images of the factor's bounds against the ends of the
+# multiplier's support, with the image's band 'width' as the margin
+# (.prior_density_critical_position()): "margin" within the band of an end,
+# where the side of the jump is open; otherwise "beyond" an end (the jump
+# lies outside the support) or "inside" (NA for NA images).
+.prior_scale_product_image_position <- function(spec, images, width){
 
-  n <- max(length(distance), length(bounds), length(images))
-  distance <- rep_len(distance, n)
-  bounds <- rep_len(bounds, n)
-  out <- rep(FALSE, n)
+  margin <- rep(FALSE, length(images))
+  beyond <- rep(FALSE, length(images))
   for(side in c(-1, 1)){
     end <- spec$bounds[if(side > 0) 2L else 1L]
-    near <- which(!is.na(images) & (if(side > 0) images + width >= end else images - width <= end))
-    for(i in near){
-      out[i] <- out[i] || .prior_scale_product_jump_beyond(spec, distance[i], bounds[i], side)
+    if(!is.finite(end)){
+      next
     }
+    position <- side * .prior_density_critical_position(images, end, width)
+    margin <- margin | (!is.na(position) & position == 0)
+    beyond <- beyond | (!is.na(position) & position > 0)
   }
+  out <- ifelse(margin, "margin", ifelse(beyond, "beyond", "inside"))
+  out[is.na(images)] <- NA_character_
   out
 }
 
-# Whether the integrand has no jump at the factor's bound q inside the
-# multiplier's support next to the support's end on 'side' (1 the upper end,
-# -1 the lower one), because both the exact jump s* (t(s*) = q, t = d / m(s))
-# and the computed one lie at or beyond that end. t is monotone in s
-# (decreasing for d > 0, for every map and either sign of an identity
-# multiplier), and so is the integrand's rounded argument, so s* is beyond the
-# upper end E exactly when t(E) - q has the sign of d (or is zero), and
-# beyond the lower end when it has the opposite sign; the computed jump is
-# decided by the integrand's own argument at E, the exact one by
-# .prior_sign_difference_product() (identity, m(E) = E) or
-# .prior_sign_square_difference() (m = sqrt(k) at the share's end 1, or at
-# u = 0 of the law of two shares). An image within its band of a singular
-# end of the multiplier must not be protected or banded when its jump is
-# beyond it: the band would hold (16 eps)^b of the mass of a Beta(a, b)
-# share there (2e-4 relative for b = 0.25, with an exponential scale on
-# [1, Inf) times sqrt(k S) at SDs one unit in the last place above
-# sqrt(k)). FALSE where it is not certain, or at an end where m is zero.
-.prior_scale_product_jump_beyond <- function(spec, distance, bound, side){
+# The numerical condition of images of the factor's bounds within their band
+# of an end of the multiplier's support (an ordinate, or a region with an
+# endpoint there, is refused).
+.prior_scale_product_image_refusal <- function(position){
 
-  law <- .prior_beta_product_is(spec$multiplier)
-  end <- spec$bounds[if(side > 0) 2L else 1L]
-  if(!is.finite(end) || distance == 0 || bound == 0){
-    return(FALSE)
+  open <- which(!is.na(position) & position == "margin")
+  if(length(open) > 0L){
+    .prior_numerical_signal("bound image", "scale product", "full precision", open, paste0(
+      "The image of a truncation bound of the scale prior is within its rounding of an end of the ",
+      "multiplier's support, which leaves the side of the density's jump open"
+    ), error = TRUE)
   }
-  if(is.null(spec$map)){
-    if(end == 0){
-      return(FALSE)
-    }
-    argument <- distance / end
-    exact <- .prior_sign_difference_product(distance, bound, end) * sign(end)
-  }else{
-    # the end of a share is 1 and of the law 0, both mapped to sqrt(k)
-    if(!(end == if(law) 0 else 1)){
-      return(FALSE)
-    }
-    argument <- if(law){
-      sign(distance) * exp(log(abs(distance)) - (log(spec$map$scale) + end) / 2)
-    }else{
-      distance / .prior_scale_product_map(spec, end)
-    }
-    exact <- if(sign(distance) != sign(bound)){
-      sign(distance)
-    }else{
-      sign(distance) * .prior_sign_square_difference(abs(distance), abs(bound), spec$map$scale)
-    }
-  }
-  if(!.prior_density_full_precision(argument) || is.na(exact)){
-    return(FALSE)
-  }
-  computed <- sign(argument - bound)
-  direction <- side * sign(distance)
-  exact * direction >= 0 && computed * direction >= 0
+  invisible(NULL)
 }
 
 # The half-width of the band around the images s_q = m^-1(d / q) of the
@@ -2882,11 +2852,11 @@
 }
 
 # The protected images of the factor's bounds at the 'distances' (as
-# outer(distances, bounds)): NA where not finite or where the band of the image
-# reaches an end of the multiplier's support beyond which its jump certainly
-# lies (.prior_scale_product_beyond_support(): it is no jump inside the
-# support, and a protected point there would leave a piece of a few units in
-# the last place next to that end); only the kept ones unless 'all'.
+# outer(distances, bounds)): NA where not finite or clearly beyond an end of
+# the multiplier's support (.prior_scale_product_image_position(): it is no
+# jump inside the support, and a protected point there would leave a piece of
+# a few units in the last place next to that end); only the kept ones unless
+# 'all'.
 .prior_scale_product_protected_images <- function(spec, distances, bounds, all = FALSE){
 
   pairs <- expand.grid(distance = distances, bound = bounds)
@@ -2894,7 +2864,8 @@
   images[!is.finite(images)] <- NA_real_
   if(length(images) > 0L){
     width <- .prior_scale_product_image_width(spec, pairs$distance, pairs$bound, images)
-    images[.prior_scale_product_beyond_support(spec, pairs$distance, pairs$bound, images, width)] <- NA_real_
+    position <- .prior_scale_product_image_position(spec, images, width)
+    images[!is.na(position) & position == "beyond"] <- NA_real_
   }
   if(all) images else images[!is.na(images)]
 }
@@ -3677,7 +3648,10 @@
 
 # Region probability of c + w * L * m(s): the 1-D integral over s of its
 # density times P(c + w L m(s) in region), with the ordinate's breakpoints at
-# the images of every finite region endpoint.
+# the images of every finite region endpoint. An endpoint whose image of a
+# bound of the factor is within its band of an end of the multiplier's
+# support is refused with a numerical condition, as an ordinate there
+# (.prior_scale_product_location_error()).
 .prior_scale_product_region <- function(spec, intervals, n_grid){
 
   lower <- intervals[, 1L]
@@ -3713,12 +3687,21 @@
   }
   endpoints <- c(lower, upper)
   endpoints <- unique(endpoints[is.finite(endpoints)])
+  distances <- (endpoints - spec$offset) / spec$scale
+  setup <- .prior_scale_product_breakpoint_setup(spec)
+  pairs <- expand.grid(distance = distances[distances != 0], bound = setup$bounds)
+  if(nrow(pairs) > 0L){
+    images <- .prior_scale_product_map_inverse(spec, pairs$distance / pairs$bound)
+    images[!is.finite(images)] <- NA_real_
+    width <- .prior_scale_product_image_width(spec, pairs$distance, pairs$bound, images)
+    .prior_scale_product_image_refusal(.prior_scale_product_image_position(spec, images, width))
+  }
   # the region's integrand is the multiplier's density times a probability:
   # a narrow piece holds at most the multiplier's probability of it
   law <- .prior_beta_product_is(spec$multiplier)
   .prior_conditional_normal_quadrature(
     integrand,
-    .prior_scale_product_breakpoints(spec, (endpoints - spec$offset) / spec$scale),
+    .prior_scale_product_breakpoints(spec, distances, setup),
     n_grid,
     zero_message = "zero probability for a structurally positive region",
     kind = "scale_mixture",

@@ -3696,11 +3696,17 @@ test_that("a positive point scale times two shares evaluates the product kernel 
   expect_equal(at(route(1, .65, .7, 2, square = TRUE), 0),
                list(behavior = "regular", log_density = -lbeta(2, 1.3) - log(2 * .7^2 * 2), exact = TRUE), tolerance = 1e-14)
   expect_identical(at(route(.05, .05, 1, 1), 0)$behavior, "infinite")
-  expect_identical(at(route(.05, .05, 1, 1), 1)$behavior, "infinite")
-  expect_identical(at(route(.05, .05, 1, 1), 1 + 1e-15)$behavior, "zero")
-  expect_identical(at(route(.5, .65, 1, 1), 1)$behavior, "zero")
-  expect_equal(at(route(.25, .5, 1, 1), 1),
-               list(behavior = "regular", log_density = stats::dbeta(1, .5, 1, log = TRUE), exact = TRUE), tolerance = 1e-14)
+  # the upper end t sqrt(k) is computed in double arithmetic and within its
+  # rounding (4 eps) of itself: refused there, zero clearly above it, and the
+  # regular limit of Beta(0.5, 1) a relative 1e-9 below it
+  for(shape in list(c(.05, .05), c(.5, .65), c(.25, .5))){
+    expect_identical(at(route(shape[1L], shape[2L], 1, 1), 1)[c("behavior", "exact")],
+                     list(behavior = "unknown", exact = FALSE), label = shape[1L])
+    expect_identical(at(route(shape[1L], shape[2L], 1, 1), 1 + 1e-15)[c("behavior", "exact")],
+                     list(behavior = "zero", exact = TRUE), label = shape[1L])
+  }
+  expect_equal(at(route(.25, .5, 1, 1), 1 - 1e-9),
+               list(behavior = "regular", log_density = stats::dbeta(1, .5, 1, log = TRUE), exact = TRUE), tolerance = 1e-8)
 })
 
 test_that("displays of a point scale times shares end at the leaf's end", {
@@ -3804,7 +3810,11 @@ test_that("the point-scale leaf compares values with its physical upper end and 
   # exp(log(k) / 2), one unit in the last place below sqrt(2), where the
   # ordinate returned a finite 2.66e13 as regular, and for k = 0.001 a variance
   # above the hull rounded to the endpoint's logarithm and was infinite. The
-  # hull, the ordinate and the plotted density now use the physical end.
+  # hull, the ordinate and the plotted density use the end sqrt(k) (k)
+  # computed in double arithmetic; the end itself is within its rounding and
+  # refused, a relative 1e-9 on either side the values are resolved (zero
+  # above; within 1e-6 of the end's limit below for b = 0.5), and the plotted
+  # density draws the end's limit.
   leaf <- function(b, k, square){
     .prior_allocation_leaf_route(list(point = 1), .prior_allocation_share_product(c(.25, .75), c(b, b), k, 1),
                                  1024L, if(square) list(a = 0, b = 2))
@@ -3814,17 +3824,17 @@ test_that("the point-scale leaf compares values with its physical upper end and 
     route <- leaf(b, k, square)
     top <- if(square) k else sqrt(k)
     expect_identical(.prior_beta_product_power_hull(route$spec), c(0, top), info = info)
-    values <- top * (1 + c(-1, 0, 1) * .Machine$double.eps)
+    values <- top * (1 + c(-1e-9, 0, 1e-9))
     results <- lapply(values, function(value) .prior_density_route_ordinate(route, value))
-    behaviors <- vapply(results, `[[`, character(1), "behavior")
+    expect_identical(vapply(results, `[[`, character(1), "behavior"), c("regular", "unknown", "zero"), info = info)
+    expect_identical(vapply(results, `[[`, logical(1), "exact"), c(TRUE, FALSE, TRUE), info = info)
+    expect_match(results[[2L]]$reason, "within the rounding of the upper end", fixed = TRUE)
     plotted <- .prior_density_route_density(route, values)
     if(b < .5){
-      expect_identical(behaviors, c("regular", "infinite", "zero"), info = info)
       expect_true(is.finite(plotted[1L]) && plotted[2L] == Inf && plotted[3L] == 0, label = info)
     }else{
-      expect_identical(behaviors, c("regular", "regular", "zero"), info = info)
       end <- log(.5 / top) - if(square) log(2) else 0
-      expect_lt(max(abs(vapply(results[1:2], `[[`, numeric(1), "log_density") - end)), 1e-6, label = info)
+      expect_lt(abs(results[[1L]]$log_density - end), 1e-6, label = info)
       expect_lt(max(abs(log(plotted[1:2]) - end)), 1e-6, label = info)
       expect_identical(plotted[3L], 0, info = info)
     }
@@ -3903,54 +3913,120 @@ test_that("a mixture of point scales times a share keeps every singular end out 
   }
 })
 
-test_that("a point scale times one share has its physical end as the end of its support", {
+test_that("a point scale times shares refuses values within the margin of its end and resolves the others", {
 
   # Y = t^2 k S (the variance) and t sqrt(k S) (the SD), S ~ Beta(1, 0.3). The
   # one-share leaf compared values with exp(a) and inverted them by
   # subtracting logarithms: at the end 18.75 (t = 2.5, k = 3) the density was
   # a regular 8.9e8 and point tests were admitted, 5 units in the last place
   # below it 21% low, and one unit above it infinite. It is now the
-  # 'beta_product_power' leaf of the share, classified at its end as for two
-  # shares, with the distance to the physical end (a double-double) next to
-  # it. References: mpmath at 60 digits of b (1 - u)^(b - 1) / top
-  # (variance, u = y / top) and 2 y b (1 - u)^(b - 1) / top^2 (SD,
-  # u = (y / top)^2) at the exact end, and P(Y > y) = (1 - u)^b.
-  variance <- .prior_allocation_product_density(prior("point", list(2.5)), list(.prior_allocation_share(1, .3, 3, 1)),
-                                                square = TRUE)
-  end <- prior_density_ordinate(variance, 18.75)
-  expect_identical(end$behavior, "infinite")
-  expect_true(end$exact)
-  status <- prior_ordinate_status(variance, 18.75)
-  expect_false(status$eligible)
-  expect_identical(status$condition, "BayesTools_infinite_ordinate")
-  below <- prior_density_ordinate(variance, 18.749999999999982)
-  expect_true(below$exact)
-  expect_lt(abs(exp(below$log_density) / 525472175.39508415438 - 1), 1e-12)
-  expect_true(prior_ordinate_status(variance, 18.749999999999982)$eligible)
-  beyond <- prior_density_ordinate(variance, 18.750000000000007)
-  expect_identical(beyond$behavior, "zero")
-  expect_false(prior_ordinate_status(variance, 18.750000000000007)$eligible)
-  route <- .prior_density_route_from_adaptive(attr(variance, "adaptive_evaluation"))
-  region <- function(route, lower, upper){
+  # 'beta_product_power' leaf of the share, whose end t^2 k (t sqrt(k)) is
+  # computed in double arithmetic within 4 eps of the exact end: a value within
+  # that rounding has no side of the end, and a value below it within
+  # 0.7 * 4 eps / 1e-4 (h ~ (-u)^-0.7) no density resolved to 1e-4; both are
+  # refused with a numerical reason. The double end 1.0800000000000001 of
+  # t = 0.6, k = 3 lies above the exact end 1.07999999999999992006..., where
+  # the next double below had a regular density and a Bayes factor of 8.3e10
+  # (one share and two). References: mpmath at 85 digits of
+  # b (1 - u)^(b - 1) / top (variance, u = y / top) and
+  # 2 y b (1 - u)^(b - 1) / top^2 (SD, u = (y / top)^2) at the exact end, and
+  # P(Y > y) = (1 - u)^b (.work/tmp/alloc-defects/fix2/py/refs.py).
+  region <- function(density, lower, upper){
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
     .prior_density_route_region(route, list(intervals = .prior_region_intervals(lower, upper),
                                             contains = function(x) x > lower & x < upper))$probability
   }
-  expect_lt(abs(region(route, 18.749999999999982, Inf) / 0.000031114203089252859385 - 1), 1e-12)
-
-  # the SD end sqrt(0.37) is half a unit in the last place above its double,
-  # where the leaf takes the end of the support (infinite, as for two shares)
-  sd <- .prior_allocation_product_density(prior("point", list(1)), list(.prior_allocation_share(1, .3, .37, 1)))
-  top <- sqrt(.37)
-  expect_identical(prior_density_ordinate(sd, top)$behavior, "infinite")
-  expect_identical(prior_density_ordinate(sd, top * (1 + 2 * .Machine$double.eps))$behavior, "zero")
-  for(case in list(c(0.6082762530298208, 12192403913.555394942, 0.000047297746423420171003),
-                   c(0.6082762530298214, 19192495697.313398699, 0.000038939810159162118275))){
-    ordinate <- prior_density_ordinate(sd, case[1L])
-    expect_true(ordinate$exact, label = case[1L])
-    expect_lt(abs(exp(ordinate$log_density) / case[2L] - 1), 1e-10, label = case[1L])
-    route <- .prior_density_route_from_adaptive(attr(sd, "adaptive_evaluation"))
-    expect_lt(abs(region(route, case[1L], Inf) / case[3L] - 1), 1e-10, label = case[1L])
+  refused <- function(density, value, behavior, pattern){
+    ordinate <- prior_density_ordinate(density, value)
+    expect_false(ordinate$exact, label = value)
+    expect_identical(ordinate$behavior, behavior, label = value)
+    expect_match(ordinate$reason, pattern, fixed = TRUE, label = value)
+    status <- prior_ordinate_status(density, value)
+    expect_false(status$eligible, label = value)
+    expect_identical(status$condition, "BayesTools_inexact_ordinate", label = value)
   }
+  side <- "within the rounding of the upper end of the prior support"
+  near <- "changes its density by more than a relative 1e-4"
+  variance <- .prior_allocation_product_density(prior("point", list(2.5)), list(.prior_allocation_share(1, .3, 3, 1)),
+                                                square = TRUE)
+  refused(variance, 18.75, "unknown", side)
+  refused(variance, 18.750000000000007, "unknown", side)
+  refused(variance, 18.749999999999982, "regular", near)
+  above <- prior_density_ordinate(variance, 18.75 * (1 + 1e-12))
+  expect_identical(above$behavior, "zero")
+  expect_true(above$exact)
+  below <- prior_density_ordinate(variance, 18.74999998125)
+  expect_true(below$exact)
+  expect_lt(abs(exp(below$log_density) / 31924.19624907178995688733 - 1), 1e-10)
+  expect_lt(abs(region(variance, 18.74999998125, Inf) / 0.001995262336141119716812707 - 1), 1e-10)
+
+  for(two in c(FALSE, TRUE)){
+    multiplier <- if(two) .prior_allocation_share_product(c(.25, .75), c(.3, .3), 3, 1) else .prior_allocation_share(1, .3, 3, 1)
+    rounded <- .prior_allocation_product_density(prior("point", list(.6)), list(multiplier), square = TRUE)
+    refused(rounded, 1.0799999999999998, "unknown", side)
+    refused(rounded, 1.0800000000000001, "unknown", side)
+  }
+  rounded <- .prior_allocation_product_density(prior("point", list(.6)), list(.prior_allocation_share(1, .3, 3, 1)),
+                                               square = TRUE)
+  inside <- prior_density_ordinate(rounded, 1.0799999989200002)
+  expect_true(inside$exact)
+  expect_lt(abs(exp(inside$log_density) / 554239.6338403223339565204 - 1), 1e-6)
+  draws <- structure(seq(.03, .97, length.out = 257) * 1.08, class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- rounded
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, 1.08))
+  expect_error(hypothesis_BF(draws, hypothesis = "x = 1.0799999999999998", parameter = "x"),
+               class = "BayesTools_inexact_ordinate")
+
+  # the SD end sqrt(0.37) is half a unit in the last place above its double
+  sd <- .prior_allocation_product_density(prior("point", list(1)), list(.prior_allocation_share(1, .3, .37, 1)))
+  refused(sd, sqrt(.37), "unknown", side)
+  refused(sd, 0.6082762530298214, "regular", near)
+  refused(sd, 0.6082762530298208, "regular", near)
+  ordinate <- prior_density_ordinate(sd, 0.6082762524215457)
+  expect_true(ordinate$exact)
+  expect_lt(abs(exp(ordinate$log_density) / 1211516.650500827356798667 - 1), 1e-6)
+  expect_lt(abs(region(sd, 0.6082762524215457, Inf) / 0.002456456061206800612056505 - 1), 1e-6)
+
+  # an end far from the value: t = 2^-481, k = 1, at t (1 - 2^-34) the
+  # ordinate, the region above it and the public Bayes factor are those of
+  # db950c7a (log density 348.904668096464605..., P(Y > y) =
+  # 0.001046653771998960... by mpmath at 85 digits, the reviewer's edges.py)
+  t <- 2^-481
+  tiny <- .prior_allocation_product_density(prior("point", list(t)), list(.prior_allocation_share(1, .3, 1, 1)),
+                                            n_grid = 64)
+  x <- t * (1 - 2^-34)
+  ordinate <- prior_density_ordinate(tiny, x)
+  expect_true(ordinate$exact)
+  expect_lt(abs(ordinate$log_density - 348.904668096464605031369439331), 1e-10)
+  expect_lt(abs(region(tiny, x, Inf) / 0.00104665377199896056879703408 - 1), 1e-10)
+  draws <- structure(seq(.03 * t, .97 * t, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- tiny
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, t))
+  bf <- hypothesis_BF(draws, hypothesis = paste("x =", format(x, digits = 17)), parameter = "x", include_densities = TRUE)
+  expect_lt(abs(log(bf$prior_density) - 348.904668096464605031369439331), 1e-10)
+
+  # the image of a bound of a scale prior within its rounding of the share's
+  # end: exp(1) on [1, Inf) times sqrt(3 S) at the SD sqrt(3), whose image
+  # 0.99999999999999989 of the bound 1 lies one unit in the last place below
+  # the share's end, and U[0.9, 1] times sqrt(1e20 S_1 S_2) at the SD
+  # 10000000000.000002, whose log image of the bound 1 lies 4.4e-16 above the
+  # end 0 of the law, where a certificate had admitted a flat integrand that
+  # the rounded factor argument kept positive (the reviewer's cert.R)
+  for(b in c(.5, 2)){
+    density <- .prior_allocation_product_density(prior("exp", list(1), list(1, Inf)),
+                                                 list(.prior_allocation_share(1, b, 3, 1)), n_grid = 1024)
+    ordinate <- prior_density_ordinate(density, sqrt(3))
+    expect_false(ordinate$exact, label = b)
+    expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE, label = b)
+  }
+  density <- .prior_allocation_product_density(prior("uniform", list(.9, 1)),
+                                               list(.prior_allocation_share_product(c(.25, .75), c(.3, .3), 1e20, 1)),
+                                               n_grid = 1024)
+  ordinate <- prior_density_ordinate(density, 10000000000.000002)
+  expect_false(ordinate$exact)
+  expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE)
 })
 
 test_that("one-share allocated SDs keep the image of a truncation bound of the scale prior", {
@@ -4063,19 +4139,20 @@ test_that("one-share allocated SDs keep their bound images at a share scale near
 
 test_that("a scale-product piece too narrow for quadrature is bounded, and mixtures keep the cause of a refusal", {
 
-  # An exponential scale on [1, Inf) times sqrt(3 S) at the SD sqrt(3): the
-  # image (sqrt(3) / 1)^2 / 3 of the bound 1 rounds to 0.99999999999999989,
-  # one unit in the last place below the share's end, and the protected point
-  # left a piece without representable interior nodes, so both ordinates were
-  # refused; db950c7a gave them exactly. The piece's integral is now bounded
-  # (the share's probability of it times the supremum of t f_T(t) / |d|).
-  # References: mpmath at 85 digits of f(x) = (2 x / k) int_1^Inf e^(1 - t)
-  # f_S(x^2 / (k t^2)) / t^2 dt (the reviewer's focus_ref.py).
-  references <- c("0.5" = 0.51521303732965038054, "2" = 0.39192968394627078441)
+  # An exponential scale on [1, Inf) times sqrt(3 S) at the SD
+  # sqrt(3) (1 - 2^-46): the image (1 - 2^-46)^2 of the bound 1 lies 128 units
+  # of eps below the share's end, and the protected point left a piece without
+  # representable interior nodes, so both ordinates were refused (at the SD
+  # sqrt(3) itself, whose image is within its rounding of the end, they are).
+  # The piece's integral is bounded (the share's probability of it times the
+  # supremum of t f_T(t) / |d|). References: mpmath at 85 digits of
+  # f(x) = (2 x / k) int_1^Inf e^(1 - t) f_S(x^2 / (k t^2)) / t^2 dt
+  # (.work/tmp/alloc-defects/fix2/py/refs.py).
+  references <- c("0.5" = 0.5152129459472247977092907, "2" = 0.3919296839462805831713149)
   for(b in c(.5, 2)){
     density <- .prior_allocation_product_density(prior("exp", list(1), list(1, Inf)),
                                                  list(.prior_allocation_share(1, b, 3, 1)), n_grid = 1024)
-    ordinate <- prior_density_ordinate(density, sqrt(3))
+    ordinate <- prior_density_ordinate(density, sqrt(3) * (1 - 2^-46))
     expect_true(ordinate$exact, label = b)
     expect_lt(abs(exp(ordinate$log_density) / references[[as.character(b)]] - 1), 1e-6, label = b)
     integration <- .prior_density_ordinate_integration(ordinate$provenance$components[[1L]]$provenance)

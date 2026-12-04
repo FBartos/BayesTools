@@ -138,63 +138,45 @@
 # The map t sqrt(k S) = exp(a + b log(S)) of a point scale t times a share
 # (or a product of two) with scale k, composed with the output transformation
 # (the 'exp_lin' arguments, the square of a variance), and the upper end of
-# its support from the physical quantities: t sqrt(k), on the output scale
-# e^a_o t^b_o k^(b_o / 2) (t^2 k for the variance), or exp(a) when an
-# intermediate factor leaves the double range. The logarithms are added
-# because t^2 k leaves the double range for t below 1e-154 or above 1e154.
-# The end is the double 'top' plus 'top_low' within 'top_error': the double
-# alone is not where the density changes (the SD end sqrt(0.37) is half a
-# unit in the last place above its double, and a Beta(1, 0.3) share's
-# density 10 units below it was 1.1% off), so t sqrt(k) and t^2 k are
-# double-doubles from error-free products (.prior_two_product(); sqrt(k) is
-# r + (k - r^2) / (2 r) for r = fl(sqrt(k))), within 2 eps^2 of the end and
-# exact (top_error 0) when no part rounds; the other ends carry the bound of
-# their rounding instead.
+# its support computed in double arithmetic from the physical quantities:
+# t sqrt(k), on the output scale e^a_o t^b_o k^(b_o / 2) (t^2 k for the
+# variance), or exp(a) when an intermediate factor leaves the double range
+# (the logarithms are added because t^2 k leaves it for t below 1e-154 or
+# above 1e154). 'top_rounding' bounds the distance of the double 'top' from
+# the exact end, the margin of the end (.prior_density_critical_position()):
+# the SD and the variance take two correctly rounded operations (a square
+# root or a square, and a product; exp(0) and k^1 are exact), within
+# eps (1 + eps / 4) |top| of the end, and another output map three library
+# powers within a unit each and two products; 4 eps |top| covers both.
+# exp(a) adds the absolute rounding of its exponent, half a unit of each
+# logarithm, product and sum: 4 eps |top| (1 + |a| + |a_o| +
+# |b_o| (|log t| + |log k|)). A subnormal end adds the smallest subnormal.
 .prior_allocation_point_map <- function(point, scale, output){
 
-  map <- list(a = log(abs(point)) + log(scale) / 2, b = 1 / 2)
   t <- abs(point)
-  eps <- .Machine$double.eps
-  low <- NA_real_
-  terms <- NA_real_
-  if(is.null(output)){
-    root <- sqrt(scale)
-    top <- t * root
-    square <- .prior_two_product(root, root)
-    root_low <- ((scale - square$p) - square$e) / (2 * root)
-    product <- .prior_two_product(t, root)
-    low <- product$e + t * root_low
-    terms <- c(square$e, root_low, product$e)
-  }else{
+  map <- list(a = log(t) + log(scale) / 2, b = 1 / 2)
+  top <- t * sqrt(scale)
+  if(!is.null(output)){
     map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
     top <- exp(output$a) * t^output$b * scale^(output$b / 2)
-    if(isTRUE(output$a == 0) && isTRUE(output$b == 2)){
-      square <- .prior_two_product(t, t)
-      product <- .prior_two_product(square$p, scale)
-      low <- product$e + square$e * scale
-      terms <- c(square$e, product$e)
-    }
   }
+  rounding <- 4 * .Machine$double.eps
   if(!is.finite(top) || top == 0){
     top <- exp(map$a)
-    return(list(a = map$a, b = map$b, top = top, top_low = 0,
-                top_error = eps * top * (4 + 2 * (abs(map$a) + abs(log(t)) + abs(log(scale))))))
+    rounding <- rounding * (1 + abs(map$a) + if(is.null(output)){
+      abs(log(t)) + abs(log(scale))
+    }else{
+      abs(output$a) + abs(output$b) * (abs(log(t)) + abs(log(scale)))
+    })
   }
-  if(is.na(low) || anyNA(terms) || !is.finite(low)){
-    # no error-free parts: the end of a few roundings
-    error <- if(is.null(output)) 2 * eps * top else
-      eps * top * (4 + abs(output$a) + abs(output$b) * (abs(log(t)) + abs(log(scale))))
-    return(list(a = map$a, b = map$b, top = top, top_low = 0, top_error = error))
-  }
-  list(a = map$a, b = map$b, top = top, top_low = low,
-       top_error = if(all(terms == 0)) 0 else 2 * eps^2 * top)
+  list(a = map$a, b = map$b, top = top, top_rounding = rounding * top + 2^-1074)
 }
 
 # The ends of the supports of the leaves of point scales times shares at which
 # the density is infinite (a share singular at 1), on the output scale, sorted
 # (empty without such a leaf): the 'top' of the leaf of one share or of a
-# product of two (.prior_beta_product_power()), the double of its physical
-# end, where the density is classified structurally
+# product of two (.prior_beta_product_power()), the double end computed from
+# the physical quantities, of a leaf whose density is infinite at its end
 # (.prior_beta_product_power_end_behavior()).
 .prior_allocation_singular_ends <- function(arguments, n_grid){
 
@@ -281,8 +263,8 @@
     # c sqrt(k S) = exp(log(c) + log(k) / 2 + log(S) / 2), composed with the
     # output (.prior_allocation_point_map()): the 'beta_product_power' leaf of
     # the share's law (.prior_beta_share_law()), whose density at y is that of
-    # log(S) at log(y / end) / b, with the stable complement of S next to its
-    # physical end, as for a product of two shares
+    # log(S) at log(y / top) / b, with the stable complement of S next to its
+    # end, as for a product of two shares
     return(.prior_allocation_point_power_route(.prior_beta_share_law(multiplier$alpha, multiplier$beta),
                                                leaf$point, multiplier$scale, output, n_grid))
   }
@@ -343,7 +325,7 @@
 
   map <- .prior_allocation_point_map(point, scale, output)
   list(type = "beta_product_power",
-       spec = .prior_beta_product_power(law, map$a, map$b, map$top, map$top_low, map$top_error),
+       spec = .prior_beta_product_power(law, map$a, map$b, map$top, map$top_rounding),
        n_grid = n_grid)
 }
 
