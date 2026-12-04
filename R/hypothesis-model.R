@@ -1144,8 +1144,9 @@
 #' sum to zero, in an interaction along each factor): for a three-level
 #' mean-difference factor, \code{"f[a] + f[b] > 0.35"} is
 #' \code{"f[c] < -0.35"}, and a comparison they cancel, such as
-#' \code{"f[a] + f[b] + f[c] > 0"}, alone or within a region, stops as a fixed
-#' quantity. Levels of
+#' \code{"f[a] + f[b] + f[c] > 0"}, alone or within a region (also beside a
+#' comparison that is not linear in the levels, such as
+#' \code{"abs(f[c]) > 0.05"}), stops as a fixed quantity. Levels of
 #' different terms, or a level and another quantity, remain ambiguous.
 #'
 #' The lines under the table that name a tested quantity (its inclusion

@@ -122,14 +122,13 @@
   }
 
   # every point side and every comparison of a region side as a linear
-  # combination of the levels, with the identities of the term's coding
-  # substituted (.hypothesis_model_R2_substitute()) before the route is chosen
-  forms <- tryCatch(
-    .hypothesis_model_R2_statement_forms(plan[["hypothesis"]][["statements"]][[1L]], parameter),
-    BayesTools_hypothesis_numerical_unavailable = function(condition) stop(condition),
-    error = function(condition) NULL
-  )
-  if (!is.null(forms)) {
+  # combination of the levels (NULL for one without a linear form,
+  # 'abs(f[c]) > 0.05'), with the identities of the term's coding substituted
+  # (.hypothesis_model_R2_substitute()) in each comparison that has one before
+  # the route is chosen
+  forms  <- .hypothesis_model_R2_statement_forms(plan[["hypothesis"]][["statements"]][[1L]], parameter)
+  linear <- !vapply(forms, is.null, logical(1))
+  if (any(linear)) {
     coding <- .hypothesis_model_R2_coding(provider[["fit"]], metadata, parameter, levels)
     if (is.null(coding)) {
       plan[["kind"]]  <- "R2_levels"
@@ -146,11 +145,12 @@
       quantities[["fixed_value"]][match(levels[["quantity_id"]], quantities[["quantity_id"]])],
       levels[["level"]]
     )
-    written <- lapply(forms, `[[`, "coefficients")
-    forms   <- lapply(forms, .hypothesis_model_R2_substitute, levels = levels, fixed_value = fixed_value,
-                      coding = coding)
+    written <- lapply(forms[linear], `[[`, "coefficients")
+    forms[linear] <- lapply(forms[linear], .hypothesis_model_R2_substitute, levels = levels,
+                            fixed_value = fixed_value, coding = coding)
     # a comparison that the identities cancel is a constant, also in a region
-    constant <- which(lengths(lapply(forms, `[[`, "coefficients")) == 0L)
+    # and beside comparisons without a linear form
+    constant <- which(lengths(lapply(forms[linear], `[[`, "coefficients")) == 0L)
     if (length(constant) > 0L) {
       label <- .hypothesis_model_R2_combination_label(written[[constant[[1L]]]], plan)
       plan[["kind"]]  <- "random"
@@ -163,17 +163,20 @@
     # intervals, complements) have identical canonical coefficients and are
     # one statement on its law; a comparison that does not divide into a
     # representable canonical form keeps its own coefficients
-    canonical <- lapply(forms, .hypothesis_model_R2_canonical_form)
-    combined  <- if (!any(vapply(canonical, is.null, logical(1))) && .hypothesis_model_R2_one_combination(canonical)) {
-      canonical
-    } else if (.hypothesis_model_R2_one_combination(forms)) {
-      forms
+    if (all(linear)) {
+      canonical <- lapply(forms, .hypothesis_model_R2_canonical_form)
+      combined  <- if (!any(vapply(canonical, is.null, logical(1))) && .hypothesis_model_R2_one_combination(canonical)) {
+        canonical
+      } else if (.hypothesis_model_R2_one_combination(forms)) {
+        forms
+      }
+      if (!is.null(combined)) {
+        return(.hypothesis_model_plan_R2_combination(plan, provider, metadata, cache, levels, combined, written[[1L]]))
+      }
     }
-    if (!is.null(combined)) {
-      return(.hypothesis_model_plan_R2_combination(plan, provider, metadata, cache, levels, combined, written[[1L]]))
-    }
-    # the joint region on the substituted combinations
-    if (!plan[["point"]] && any(vapply(forms, `[[`, logical(1), "substituted"))) {
+    # the joint region on the substituted combinations (the comparisons
+    # without a linear form as written)
+    if (!plan[["point"]] && any(vapply(forms[linear], `[[`, logical(1), "substituted"))) {
       plan[["hypothesis"]] <- .hypothesis_model_R2_rewrite(plan[["hypothesis"]], forms, function(form) {
         .hypothesis_model_R2_combination_text(form[["coefficients"]], parameter)
       })
@@ -202,9 +205,18 @@
 # levels of 'parameter': one per point side and one per comparison of a
 # region side built from comparisons with '&', '|', '!', and parentheses, in
 # the order of .hypothesis_model_R2_rewrite() (the complement of a statement
-# without 'vs' is not read). Stops for other statements.
+# without 'vs' is not read), NULL for a side or comparison that has no linear
+# form in the levels ('abs(f[c]) > 0.05'). A linear form whose numbers are not
+# representable stops (BayesTools_hypothesis_numerical_unavailable).
 .hypothesis_model_R2_statement_forms <- function(statement, parameter) {
 
+  form <- function(side) {
+    tryCatch(
+      .hypothesis_linear_target_side(side, parameter),
+      BayesTools_hypothesis_numerical_unavailable = function(condition) stop(condition),
+      error = function(condition) NULL
+    )
+  }
   comparisons <- function(node) {
     if (node[["type"]] %in% c("parentheses", "negation")) {
       return(comparisons(node[["expression"]]))
@@ -212,14 +224,14 @@
     if (identical(node[["type"]], "boolean")) {
       return(c(comparisons(node[["left"]]), comparisons(node[["right"]])))
     }
-    list(.hypothesis_linear_target_side(list(type = "region", expression = node), parameter))
+    list(form(list(type = "region", expression = node)))
   }
   sides <- if (isTRUE(statement[["explicit"]])) statement[c("left", "right")] else statement["left"]
   sides <- Filter(function(side) !identical(side[["type"]], "unconstrained"), sides)
 
   unlist(lapply(sides, function(side) {
     if (side[["type"]] %in% c("point", "not_point")) {
-      return(list(.hypothesis_linear_target_side(side, parameter)))
+      return(list(form(side)))
     }
     comparisons(side[["expression"]])
   }), recursive = FALSE)
@@ -230,13 +242,17 @@
 # 'forms' (.hypothesis_model_R2_statement_forms(), in that order) written as
 # "<quantity> <operator> <value>", the quantity of each form rendered by
 # 'quantity' (the name of its combination, or the combination of the levels),
-# with the labels of its sides.
+# with the labels of its sides. A comparison without a form (NULL) is kept as
+# written.
 .hypothesis_model_R2_rewrite <- function(hypothesis, forms, quantity) {
 
   form_i <- 0L
-  next_text <- function() {
+  next_text <- function(node = NULL) {
     form_i <<- form_i + 1L
     form <- forms[[form_i]]
+    if (is.null(form)) {
+      return(.bt_hypothesis_render_node(node))
+    }
     paste(quantity(form), form[["operator"]], .hypothesis_number_label(form[["value"]]))
   }
   render <- function(node) {
@@ -244,7 +260,7 @@
       parentheses = paste0("(", render(node[["expression"]]), ")"),
       negation    = paste0("!", render(node[["expression"]])),
       boolean     = paste(render(node[["left"]]), node[["operator"]], render(node[["right"]])),
-      next_text()
+      next_text(node)
     )
   }
   statement  <- hypothesis[["statements"]][[1L]]

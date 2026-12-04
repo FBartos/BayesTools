@@ -256,6 +256,52 @@ test_that("the identities of the coding of a budget factor are substituted befor
   expect_identical(joint$posterior_prob_alt, mean(draws[, 2L] > draws[, 1L] & draws[, 1L] > 0))
 })
 
+test_that("the identities are substituted in each comparison that has a linear form in the levels", {
+
+  # a comparison without a linear form ('abs(f[c]) > 0.05') leaves the
+  # identities of the other comparisons of its region substituted: one that
+  # they cancel refuses the region
+  for(contrast in c("meandif", "orthonormal")){
+    fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = contrast)), seed = 2L)
+    for(statement in c("f[a] + f[b] + f[c] > 0 & abs(f[c]) > 0.05", "abs(f[c]) > 0.05 | !(f[a] + f[b] + f[c] < 0)",
+                       "abs(f[c]) > 0.05 vs f[c] + f[b] + f[a] <= 0")){
+      expect_error(hypothesis_BF(fit, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
+                   info = paste(contrast, statement))
+    }
+  }
+  treatment <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 2L)
+  expect_error(hypothesis_BF(treatment, "f[a] > 0 & abs(f[c]) > 0.05", n_samples = 80, seed = 1),
+               class = "BayesTools_hypothesis_fixed")
+
+  # the other regions are evaluated on the joint draws of the levels, with the
+  # comparisons without a linear form as written: beside a comparison that no
+  # identity changes, beside one that an identity changes ('f[a] + f[b]' is
+  # '-f[c]'), and alone
+  fit   <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "meandif")), seed = 2L)
+  draws <- .R2_levels_draws(fit, c("a", "b", "c"))
+  n     <- 4000
+  posterior <- list(
+    "f[b] > f[a] & abs(f[c]) > 0.05"         = draws[, "b"] > draws[, "a"] & abs(draws[, "c"]) > 0.05,
+    "f[a] + f[b] > 0.12 & abs(f[c]) >= 0.12" = -draws[, "c"] > 0.12 & abs(draws[, "c"]) >= 0.12,
+    "abs(f[b] - f[c]) > 0.05"                = abs(draws[, "b"] - draws[, "c"]) > 0.05
+  )
+  for(statement in names(posterior)){
+    result <- hypothesis_BF(fit, statement, n_samples = n, seed = 1, include_probabilities = TRUE)
+    expect_identical(result$posterior_prob_alt, mean(posterior[[statement]]), info = statement)
+    expect_equal(attr(result, "raw_BF"),
+                 .R2_levels_odds(result$posterior_prob_alt) / .R2_levels_odds(result$prior_prob_alt),
+                 tolerance = 1e-12, info = statement)
+    expect_identical(attr(hypothesis_BF(fit, statement, n_samples = n, seed = 1), "raw_log_BF"),
+                     attr(result, "raw_log_BF"), info = statement)
+  }
+  # the substituted region has the prior probability of its combination, from
+  # n prior draws (within 4 of their standard errors of the law of the level)
+  level  <- hypothesis_BF(fit, "-f[c] > 0.12 & abs(f[c]) >= 0.12", include_probabilities = TRUE)$prior_prob_alt
+  joint  <- hypothesis_BF(fit, "f[a] + f[b] > 0.12 & abs(f[c]) >= 0.12", n_samples = n, seed = 1,
+                          include_probabilities = TRUE)$prior_prob_alt
+  expect_lt(abs(joint - level), 4 * sqrt(level * (1 - level) / n))
+})
+
 test_that("the substitution changes only the levels that an identity of the coding fixes", {
 
   substitute <- BayesTools:::.hypothesis_model_R2_substitute

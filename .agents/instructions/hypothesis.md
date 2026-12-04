@@ -277,12 +277,16 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
   value, and the levels of a mean-difference or orthonormal factor sum to
   zero, so the coefficient of the last level is subtracted from the other
   levels (in an interaction, along each such factor; an independent factor
-  has no identity). Every later step uses the substituted coefficients. A
+  has no identity). Every later step uses the substituted coefficients. The
+  substitution holds comparison by comparison: a comparison without a linear
+  form in the levels (`abs(f[c]) > 0.05`) is kept as written for the joint
+  evaluation, and the other comparisons of its statement are substituted. A
   comparison whose coefficients all vanish (`f[a] + f[b] + f[c] > 0` of a
   mean-difference factor, `f[a] > 0` of a treatment reference level) is a
   constant and refuses the statement (`BayesTools_hypothesis_fixed`), also
-  inside `&`, `|`, `!` and on either side of `vs`. A term whose metadata do
-  not state its identities refuses statements on several of its levels
+  inside `&`, `|`, `!`, beside comparisons without a linear form, and on
+  either side of `vs`. A term whose metadata do not state its identities
+  refuses statements with a linear comparison of several of its levels
   (`BayesTools_hypothesis_target`, naming the term).
 - Each substituted comparison is brought to its canonical combination: the
   coefficients are divided by the first of the largest in magnitude (so that
