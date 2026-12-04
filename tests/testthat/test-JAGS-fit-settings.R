@@ -3069,8 +3069,7 @@ test_that("JAGS decides the definitions of a formula parameter beside its rows",
   }
   jags_error(fit(paste0("model{ mu[3] = 77; ", likelihood, " }")), "Attempt to redefine node mu[3]")
   jags_error(fit(paste0("model{ mu <- 77; y0 ~ dnorm(mu, 1); ", likelihood, " }")), "Attempt to redefine node mu[1]")
-  jags_error(fit(paste0("model{ for(k in 2:4){ mu[k] <- 0 }
- ", likelihood, " }")), "Attempt to redefine node mu[2]")
+  jags_error(fit(paste0("model{ for(k in 2:4){ mu[k] <- 0 }\n ", likelihood, " }")), "Attempt to redefine node mu[2]")
   jags_error(fit(paste0("model{ y0 ~ dnorm(mu[2], 1); ", likelihood, " }"), prior_list = list(`mu[2]` = normal)),
              "Attempt to redefine node mu[2]")
   jags_error(fit(paste0("model{ y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), data = list(mu = c(NA, 5, NA, 77))),
