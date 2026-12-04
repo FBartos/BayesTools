@@ -549,6 +549,80 @@ test_that("the top-level mean-centering default follows the budget of blocks who
                "fixed at one", class = "BayesTools_R2_random_unavailable")
 })
 
+test_that("the top-level mean-centering default adds left-out blocks back one at a time and breaks ties in translation order", {
+
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  unit <- prior("normal", list(0, 1))
+  data <- expand.grid(t = seq_len(6), g = factor(1:4), h = factor(1:3), j = factor(1:2))
+  data$x <- c(-1, -0.4, -0.1, 0.2, 0.5, 1)[data$t]
+  data$v <- data$x^2
+  data$w <- data$x^3
+  centered <- function(blocks){
+    do.call(prior_random, c(list(sd = sd), stats::setNames(
+      rep(list(random_block(parameterization = "mean_centered")), length(blocks)), blocks)))
+  }
+  absorbed <- function(result){
+    lapply(stats::setNames(result$formula_design$random_effects,
+                           vapply(result$formula_design$random_effects, `[[`, character(1), "block_name")),
+           function(term) term$mean_translation[c("absorbed_terms", "parent")])
+  }
+
+  # no joint search: c0, d0, and e cannot be added to {a, b} one at a time,
+  # but c0 and e together can (c0 takes x and v and becomes the parent of a,
+  # e takes w and becomes the parent of b), as explicit requests compile
+  five <- ~ 0 + x + v + w + re(0 + x + v | g:h, name = "a") + re(0 + x + v + w | g:j, name = "b") +
+    re(0 + x + v | h, name = "c0") + re(0 + x + v + w | h, name = "d0") + re(0 + x + v + w | g, name = "e")
+  compile <- function(random){
+    JAGS_formula(five, "mu", data, prior_list = list(x = unit, v = unit, w = unit), prior_random = random)
+  }
+  default <- compile(prior_random(sd = sd, parameterization = "mean_centered"))
+  expect_identical(vapply(.mean_resolutions(default), `[[`, character(1), "resolved"),
+                   c(a = "mean_centered", b = "mean_centered", c0 = "noncentered", d0 = "noncentered",
+                     e = "noncentered"))
+  .expect_same_mean_model(default, compile(centered(c("a", "b"))))
+  for(blocks in list(c("a", "b", "c0"), c("a", "b", "d0"), c("a", "b", "e"))){
+    expect_error(compile(centered(blocks)), "Mean-centered parameterization is unavailable for random-effect block",
+                 label = paste(blocks, collapse = ", "))
+  }
+  joint <- compile(centered(c("a", "b", "c0", "e")))
+  expect_identical(vapply(.mean_resolutions(joint), `[[`, character(1), "resolved"),
+                   c(a = "mean_centered", b = "mean_centered", c0 = "mean_centered", d0 = "noncentered",
+                     e = "mean_centered"))
+  translations <- absorbed(joint)
+  expect_identical(translations$c0$absorbed_terms, c("x", "v"))
+  expect_identical(translations$e$absorbed_terms, "w")
+  expect_identical(translations$a$parent$block, "c0")
+  expect_identical(translations$b$parent$block, "e")
+  .expect_mean_translation_identity(joint)
+
+  # a parent links one child, the first in translation order: g takes the
+  # intercept in both orders, and the other child records that its parent is
+  # already linked
+  priors <- list(intercept = unit, x = unit)
+  orders <- list(h_first = c(~ x + (1 | g) + (1 | g:h) + (1 | g:j), "g_h", "g_j"),
+                 j_first = c(~ x + (1 | g) + (1 | g:j) + (1 | g:h), "g_j", "g_h"))
+  for(case in names(orders)){
+    formula <- orders[[case]][[1L]]
+    linked <- orders[[case]][[2L]]
+    other <- orders[[case]][[3L]]
+    result <- JAGS_formula(formula, "mu", data, prior_list = priors,
+                           prior_random = prior_random(sd = sd, parameterization = "mean_centered"))
+    resolutions <- .mean_resolutions(result)
+    expect_identical(resolutions$g, c(requested = "mean_centered", resolved = "mean_centered",
+                                      reason = .mean_default_reason), label = case)
+    expect_identical(resolutions[[linked]][["resolved"]], "mean_centered", label = case)
+    expect_identical(resolutions[[other]], c(requested = "mean_centered", resolved = "noncentered", reason = paste0(
+      "mean centering unavailable: its random-effect design spans no fixed term that an earlier mean-centered ",
+      "block does not already absorb, and its parent block 'g' is already linked to the mean-centered block '",
+      linked, "'")), label = case)
+    translations <- absorbed(result)
+    expect_identical(translations$g$absorbed_terms, "intercept", label = case)
+    expect_identical(translations[[linked]]$parent$block, "g", label = case)
+    .expect_same_mean_model(result, JAGS_formula(formula, "mu", data, prior_list = priors,
+                                                 prior_random = centered(c("g", linked))))
+  }
+})
+
 test_that("the top-level mean-centering default resolves every block of the study designs it refused", {
 
   # the structures of the mixed battery cases where explicit mean centering of

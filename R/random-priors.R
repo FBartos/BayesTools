@@ -413,8 +413,14 @@
 #' mean-centered; then a block left out for having nothing to absorb is added
 #' back, the first in this order first, whenever every block can be
 #' mean-centered with it (it may, for example, become the parent of a
-#' remaining nested block), until none can be added. Where blocks compete for
-#' a fixed term, the first in this order takes it. The resulting blocks are
+#' remaining nested block), until none can be added. No block that was left
+#' out can then be added on its own, but there is no joint search: left-out
+#' blocks that could only be mean-centered together stay noncentered, while
+#' `random_block()` requests of them all may compile. Ties go by this order:
+#' where blocks compete for a fixed term, the first takes it, and a parent
+#' links one child, the first (`~ x + (1 | g) + (1 | g:h) + (1 | g:j)`
+#' mean-centers `g` and `g_h`, and the reason recorded for `g_j` is that its
+#' parent block is already linked). The resulting blocks are
 #' mean-centered exactly as `random_block(parameterization = "mean_centered")`
 #' requests of their own would mean-center them, so the two specifications
 #' compile the same model. The fitted random-effect

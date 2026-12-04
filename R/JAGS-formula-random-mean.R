@@ -169,7 +169,7 @@
 # The blocks among 'blocks' (as for .bt_random_effect_mean_translations())
 # that the top-level mean-centering default of prior_random() (centering
 # metadata 'default') cannot mean-center, as a list of reasons named by their
-# position in 'blocks'; the set it mean-centers is maximal:
+# position in 'blocks':
 # 1. the first such block in translation order that has a rank-deficient
 #    design or nothing to absorb is compiled noncentered and the others are
 #    translated again without it (leaving it out can change the translation
@@ -179,9 +179,12 @@
 #    in translation order first, when every block of the enlarged set can be
 #    mean-centered (it may become the parent of a remaining block or take its
 #    terms), until none can be added.
-# Where blocks compete for a fixed term, the translation order gives it to
-# the first. The blocks that remain are mean-centered exactly as when each of
-# them requests it with random_block().
+# No block that was left out can then be added on its own; there is no joint
+# search, so several left-out blocks that could only be added together stay
+# out (a larger set of explicit requests may compile). Ties go by translation
+# order: a fixed term that several blocks can absorb goes to the first, and a
+# parent links one child, the first. The blocks that remain are mean-centered
+# exactly as when each of them requests it with random_block().
 .bt_random_effect_mean_fallbacks <- function(blocks, fixed){
 
   default <- vapply(blocks, function(block) isTRUE(block$centering$default), logical(1))
@@ -241,6 +244,8 @@
   block_names <- vapply(terms, `[[`, character(1), "block_name")
   specs <- vector("list", n_blocks)
   owned <- character()
+  # the child each block's locations are linked to (one per parent)
+  linked_child <- character(n_blocks)
   linked <- logical(n_blocks)
   done <- integer()
 
@@ -292,30 +297,48 @@
 
     # the finest earlier block whose groups contain this block's groups (every
     # group observed) and whose design is exactly this block's design times a
-    # constant map
+    # constant map; a parent links one child, the first in translation order
+    parent_map <- function(p){
+      index <- .bt_random_effect_group_nesting(term$group_map, term$n_groups, terms[[p]]$group_map)
+      if(is.null(index)){
+        return(NULL)
+      }
+      solved <- .bt_random_effect_mean_constant_map(Z, unname(as.matrix(terms[[p]]$model_matrix)))
+      if(any(solved$residual != 0)){
+        return(NULL)
+      }
+      list(map = solved$map, index = index)
+    }
     parent <- NULL
     candidates <- done[!linked[done]]
     candidates <- candidates[order(-vapply(terms[candidates], `[[`, numeric(1), "n_groups"))]
     for(p in candidates){
-      index <- .bt_random_effect_group_nesting(term$group_map, term$n_groups, terms[[p]]$group_map)
-      if(is.null(index)){
+      solved <- parent_map(p)
+      if(is.null(solved)){
         next
       }
-      solved <- .bt_random_effect_mean_constant_map(Z, unname(as.matrix(terms[[p]]$model_matrix)))
-      if(any(solved$residual != 0)){
-        next
-      }
-      parent <- list(block = terms[[p]]$block_name, map = solved$map, index = index,
+      parent <- list(block = terms[[p]]$block_name, map = solved$map, index = solved$index,
                      location_name = specs[[p]]$location_name,
                      data_name = paste0(stem, "_xRE_PARENTx"))
       linked[p] <- TRUE
+      linked_child[p] <- term$block_name
       break
     }
     if(length(constant$terms) == 0L && length(group$terms) == 0L && is.null(parent)){
       if(fallback[[b]]){
+        # the finest parent that is already linked to another block
+        taken <- done[linked[done]]
+        taken <- taken[order(-vapply(terms[taken], `[[`, numeric(1), "n_groups"))]
+        taken <- Filter(function(p) !is.null(parent_map(p)), taken)
+        reason <- if(length(taken) > 0L){
+          paste0("its parent block '", terms[[taken[[1L]]]]$block_name, "' is already linked to the ",
+                 "mean-centered block '", linked_child[[taken[[1L]]]], "'")
+        }else{
+          "it has no mean-centered parent block"
+        }
         return(list(failure = list(block = b, block_name = term$block_name, kind = "absorb", reason = paste0(
           "its random-effect design spans no fixed term that an earlier mean-centered block ",
-          "does not already absorb, and it has no mean-centered parent block"))))
+          "does not already absorb, and ", reason))))
       }
       stop("Mean-centered parameterization is unavailable for random-effect block '",
            term$block_name, "': its random-effect design spans no fixed term that another ",

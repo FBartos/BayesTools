@@ -1969,14 +1969,23 @@ zero, an inclusion gate, an external SD source, or a budget fixed share at
 one), CAR or known group covariance (all decided when the block resolves its
 parameterization), or a rank-deficient design or nothing to absorb (decided
 by `.bt_random_effect_mean_fallbacks()` for the blocks that pass those
-checks). The mean-centered set is maximal (no block left out can be added):
-the first block in translation order that
+checks). The first block in translation order that
 cannot be mean-centered falls back and the rest are translated again without
 it, until all remaining blocks can be; then each block left out for having
 nothing to absorb is added back, the first in translation order first,
 whenever every block of the enlarged set can be mean-centered (it may take
 the terms of a remaining block that becomes its child), repeated until none
-can be added. Blocks competing for a fixed term get it in translation order.
+can be added. So no block that was left out can be added on its own; there
+is no joint search, and left-out blocks that could only be added together
+stay out (in `~ 0 + x + v + w + re(0 + x + v | g:h, name = 'a') + re(0 + x +
+v + w | g:j, name = 'b') + re(0 + x + v | h, name = 'c0') + re(0 + x + v + w
+| h, name = 'd0') + re(0 + x + v + w | g, name = 'e')` the default keeps
+`{a, b}`, while explicit requests on `{a, b, c0, e}` compile). Ties go by
+translation order: a fixed term that several blocks can absorb goes to the
+first, and a parent links one child, the first (`~ x + (1 | g) + (1 | g:h) +
+(1 | g:j)` keeps `g` and `g_h`; with the children swapped, `g` and `g_j`).
+The losing child's reason names its parent block as already linked to the
+other child.
 The remaining blocks are those that their own `random_block()` requests would
 mean-center, and the two specifications compile the same model. A block that
 falls back there is compiled again noncentered; that compilation does not
