@@ -481,3 +481,30 @@ test_that("the refusals of hypotheses name the improper priors and the statement
   expect_identical(condition$statement, "sigma < 0.8 vs sigma = 0.8 vs sigma > 0.8")
   expect_identical(condition$parameters, "sigma")
 })
+
+test_that("improper priors are refused where a prior takes no prior of this kind", {
+
+  mu    <- prior_jeffreys("location")
+  sigma <- prior_jeffreys("scale")
+  sd    <- prior("lognormal", list(0, 1))
+  calls <- list(
+    "factor distribution"  = list(function() prior_factor(mu, list(0, 1)), "distribution"),
+    "factor parameters"    = list(function() prior_factor("mnormal", list(mu, 1)), "parameters"),
+    "vector parameters"    = list(function() prior("mnormal", list(mu, 1, 3)), "parameters"),
+    "scalar parameters"    = list(function() prior("normal", list(mu, 1)), "parameters"),
+    "PET distribution"     = list(function() prior_PET(mu, list(0, 1)), "distribution"),
+    "PEESE parameters"     = list(function() prior_PEESE("normal", list(mu, 1)), "parameters"),
+    "allocation weights"   = list(function() random_variance_allocation("pool", c("a", "b"), sd = sd, weights = sigma),
+                                  "weights"),
+    "allocation inclusion" = list(function() random_variance_allocation("pool", c("a", "b"), sd = sd,
+                                    inclusion = list(a = mu, b = prior("beta", list(1, 1)))), "inclusion")
+  )
+  problems <- expectation_problems({
+    for(label in names(calls)){
+      condition <- tryCatch(calls[[label]][[1L]](), error = function(e) e)
+      expect_true(inherits(condition, "BayesTools_prior_improper_unsupported") &&
+                    identical(condition$parameter, calls[[label]][[2L]]), info = label)
+    }
+  })
+  expect_identical(problems, character())
+})

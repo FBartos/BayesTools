@@ -139,6 +139,10 @@
 #' @rdname prior
 prior <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf), prior_weights = 1){
 
+  # an improper prior is not a distribution or a parameter of another prior
+  .bt_refuse_nested_improper(distribution, "distribution", "another prior")
+  .bt_refuse_nested_improper(parameters, "parameters", "another prior")
+
   # general input check (detailed checks are performed withing the constructors)
   check_char(distribution, "distribution")
   check_list(parameters, "parameters")
@@ -243,6 +247,8 @@ NULL
 #' @rdname prior_PP
 prior_PET   <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf), prior_weights = 1){
 
+  .bt_refuse_nested_improper(distribution, "distribution", "a publication-bias prior")
+  .bt_refuse_nested_improper(parameters, "parameters", "a publication-bias prior")
   output <- prior(distribution, parameters, truncation, prior_weights)
 
   class(output) <- c(class(output), "prior.PET")
@@ -252,6 +258,8 @@ prior_PET   <- function(distribution, parameters, truncation = list(lower = 0, u
 #' @rdname prior_PP
 prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf), prior_weights = 1){
 
+  .bt_refuse_nested_improper(distribution, "distribution", "a publication-bias prior")
+  .bt_refuse_nested_improper(parameters, "parameters", "a publication-bias prior")
   output <- prior(distribution, parameters, truncation, prior_weights)
 
   class(output) <- c(class(output), "prior.PEESE")
@@ -328,6 +336,9 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 #' @export  prior_factor
 #' @seealso [prior()], [JAGS_formula()]
 prior_factor <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf), prior_weights = 1, contrast = "meandif"){
+
+  .bt_refuse_nested_improper(distribution, "distribution", "a factor prior")
+  .bt_refuse_nested_improper(parameters, "parameters", "a factor prior")
 
   # general input check (detailed checks are performed withing the constructors)
   check_char(contrast, "contrast", allow_values = c("meandif", "orthonormal", "treatment", "dummy", "independent"))
