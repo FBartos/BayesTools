@@ -553,26 +553,20 @@ Fitting and extending stop with an error of class
 \code{BayesTools_numeric_locale} in a session whose numeric locale does not
 use a point as the decimal mark (R's default is the \code{"C"} locale):
 JAGS would read the numeric constants of the model only up to the decimal
-point. A name of the user that defines a node, or coordinates of a node,
-that the fit generates (an entry of \code{prior_list} or \code{data}, or a
-node that \code{model_syntax} defines, named like a coefficient,
-random-effect, allocation, or R-squared budget node of a formula, the data of
-a formula, or an auxiliary node of a prior such as \code{<name>_indicator} or
-\code{prior_par_z_<name>}) stops before JAGS is called with an error of
-class \code{BayesTools_generated_node_name} (parent class
+point. The names of the internal nodes that the fit generates (the
+random-effect, allocation, and R-squared budget nodes and the data of a
+formula, and the auxiliary nodes of a prior such as \code{<name>_indicator}
+or \code{prior_par_z_<name>}) are reserved: a \code{prior_list} or
+\code{data} entry, or a node that \code{model_syntax} defines, of such a
+name, with any index and in any statement, stops before JAGS is called with
+an error of class \code{BayesTools_generated_node_name} (parent class
 \code{BayesTools_node_name_clash}) whose fields \code{name}, \code{source},
-and \code{owner} name it and what generates it. Other coordinates of an
-array that a formula generates (\code{mu[4]} beside the \code{mu[1:3]} of a
-formula, or a \code{data} array whose elements at the generated coordinates
-are \code{NA}) are not refused, nor is a statement of a loop that runs no
-iteration, a \code{prior_list} entry that writes no node of its name (such
-as \code{prior_none()} or a PET prior, which writes \code{PET}), or a
-missing (\code{NA}) \code{data} value. What the check cannot decide (a statement in a loop whose bounds
-are not known before JAGS runs, or an index other than numbers, loop
-variables, and ranges of those) is left to JAGS, which reports a
-redefinition itself. The errors of the checks of formula
-coefficient, R-squared, and sampler marker names that catch such a name
-first have this class too.}
+and \code{owner} name it and what generates it; a \code{data} entry
+identical to the data that a formula generates under that name is the same
+data. Other definitions, also of a formula parameter or its coefficients,
+are left to JAGS. The errors of the checks of formula coefficient,
+R-squared, and sampler marker names that catch such a name first have this
+class too.}
 }
 \value{
 A successful fit is a \code{BayesTools_fit}. It contains the sampled

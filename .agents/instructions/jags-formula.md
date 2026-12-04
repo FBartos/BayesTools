@@ -53,52 +53,26 @@ others rather than patched only at the first failing consumer.
   `R/JAGS-bridge-posterior*.R`.
 - Generated deterministic nodes: `R/JAGS-deterministic-nodes*.R`.
 
-Every node that a fit generates is known to one check,
-`.bt_check_generated_node_names()` (`R/JAGS-fit.R`), which reads the
-definitions from what the generators emit (`.bt_generated_node_definitions()`):
-the syntax and data of each formula (linear predictor, random-effect blocks,
-allocations, scale formulas), the nodes that the prior syntax of each entry
-defines (all of a formula's prior: coefficients, R-squared budgets,
-ordered, regularized, and spike-and-slab auxiliaries, `prior_par_*`; all but
-its own node of a `prior_list` entry), and the names of R-squared random
-splits that no syntax defines, except the marginal R-squared, a catalog
-quantity and no JAGS node. A new generator needs no registration as long as
-it writes its nodes into the emitted syntax or formula data. Each definition
-keeps the coordinates it defines (`.bt_jags_syntax_definitions()`). A
-`prior_list` entry defines what the statements it emits define under its
-name (`.bt_user_node_definitions()`: an entry `name[4]` its index;
-`prior_none()`, which emits nothing, and a PET prior, which emits `PET`,
-define no node of their label); a `data` array defines its elements that are
-not `NA`, a scalar `NA` nothing, and a zero-length entry (`NULL`, `list()`,
-`numeric()`) nothing. A `prior_list` entry, a `data` entry (unless identical to the
-formula's generated data), or a node the model syntax defines that overlaps a
-generated definition stops with `BayesTools_generated_node_name` before JAGS
-is called. The check refuses only what is certain: a definition that
-certainly happens and certainly shares a coordinate with a generated one.
-Whether a relation of a syntax runs is read from its enclosing loops alone
-(`.bt_jags_loop_iterations()`, bounds from numbers, the model data, and the
-variables of outer loops): a relation in a loop that runs no iteration
-(`for(i in 4:3)`, a bound of zero in the data) defines nothing, and one in a
-loop whose bounds are not known statically (a bound that a `data {}` block
-defines, or that uses a data value other than an unclassed, `!is.object()`,
-numeric, integer, or logical vector, such as a `bit64::integer64`, whose R
-arithmetic need not be that of the value JAGS receives) is left to JAGS. A relation that runs defines the whole node
-without an index; an index is decided only when each dimension is empty, a
-whole-number constant, the variable of an enclosing loop, or a range of
-those (`mu[2]`, `mu[i]`, `mu[i:3]`, `mu[i, ]`), not for arithmetic
-(`mu[i + 1]`), data (`mu[K]`, `mu[idx[i]]`, `mu[M[i, i]]`), or functions. A
-definition of the whole node overlaps every definition of its node that runs;
-decided indices overlap when they share a coordinate; every other pair is
-left to JAGS, which reports a redefinition itself (a false refusal of a model
-that fits is worse than a collision left to JAGS; the collision that must be
-caught is a certain definition of a whole generated node, such as an
-unindexed `<stem>_xRE_STDx`, which ends the R process in JAGS). So disjoint
-coordinates of one array (`mu[4]` of the user beside the `mu[1:3]` of a
-formula) and names that only share a prefix with a generated node are not
-refused. The model `data` is checked against the formula data before the two
-are merged; the rest after the fit-local sampler binding
-(`.bt_nested_weights_bind()`, which clears a stored plan) against the prior
-syntax that the fit emits once (`.JAGS_prior_list_syntax()`).
+The names of the internal nodes that BayesTools generates for a fit are
+reserved (`.bt_check_generated_node_names()`, `R/JAGS-fit.R`): a
+`prior_list` entry, a `data` entry, or a left-hand side of the model syntax
+whose base name is an internal root stops with
+`BayesTools_generated_node_name` before JAGS is called, whatever its
+subscript, loop, or value, also in a statement that would not run
+(maintainer decision, 2026-12-04); every other definition is left to JAGS,
+which reports a redefinition itself. The internal roots
+(`.bt_generated_node_roots()`) are the left-hand base names
+(`.bt_jags_syntax_graph()`) of the emitted syntax of each formula and of the
+prior syntax of each entry (its own name excluded), the formula data, and the
+R-squared random splits that no syntax defines (not the marginal R-squared,
+a catalog quantity and no JAGS node), minus the formula parameters and the
+names of their prior-list entries (the coefficients), which the user reads by
+contract; a new generator needs no registration. A `data` entry identical to
+the formula data of its name is the same data. The model `data` is checked
+against the formula data before the two are merged; the rest after the
+fit-local sampler binding (`.bt_nested_weights_bind()`, which clears a stored
+plan) against the prior syntax that the fit emits once
+(`.JAGS_prior_list_syntax()`).
 `add_parameters` entries only monitor and may name generated nodes. The
 specific checks that run first keep their messages and conditions, every
 class included (formula coefficients vs `prior_list`, a `simpleError`;
