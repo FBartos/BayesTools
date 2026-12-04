@@ -36,6 +36,10 @@ bayestools_certification_cases <- function() {
       description = "Point and region Bayes factors of hypothesis_BF() against a conjugate posterior.",
       native      = TRUE
     ),
+    `hypothesis-R2-levels` = list(
+      description = "Exact laws of contrasts of R-squared budget factor levels (an interaction, a budget with a random intercept) against independent JAGS prior references.",
+      native      = TRUE
+    ),
     `marginal-likelihood` = list(
       description = "Bridge-sampling log marginal likelihoods of Gaussian models against exact integrals.",
       native      = TRUE

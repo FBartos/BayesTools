@@ -194,11 +194,14 @@ test_that("a joint region of several levels of a budget factor takes its prior p
                    attr(result, "raw_log_BF"))
 
   # the prior draws are in the units of the coefficients, without the
-  # multiplier of the budget: a numeric multiplier leaves them unchanged
+  # multiplier of the budget: a numeric multiplier leaves them unchanged (a
+  # region with a nonzero threshold, which levels multiplied by two would move)
   multiplied <- .R2_levels_synthetic_fit(~ x + f, prior_R2(model = R2_model(contrast = "meandif", sigma = 2)))
-  expect_identical(hypothesis_BF(multiplied, "f[b] > f[c] & f[c] > f[a]", n_samples = n, seed = 1,
-                                 include_probabilities = TRUE)$prior_prob_alt,
-                   result$prior_prob_alt)
+  threshold  <- function(fit){
+    hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0.1", n_samples = 4000, seed = 1,
+                  include_probabilities = TRUE)$prior_prob_alt
+  }
+  expect_identical(threshold(multiplied), threshold(fit))
 
   # a point side on another combination is refused, as for prior_factor() levels
   expect_error(hypothesis_BF(fit, "f[b] = f[c] vs f[c] > 0"),

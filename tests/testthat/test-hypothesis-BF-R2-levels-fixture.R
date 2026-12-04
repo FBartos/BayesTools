@@ -23,7 +23,8 @@ skip_if_missing_fits(c("fit_R2_levels_treatment", "fit_R2_levels_gated", "fit_R2
   treatment_contrast  = c(p = 0.3975375,  se = 1.2234721e-03),  # f[b] - f[c] > 0.35
   treatment_reference = c(p = 0.3699875,  se = 1.2070024e-03),  # f[b] - f[a] > 0.35
   treatment_joint     = c(p = 0.11426875, se = 7.9534349e-04),  # f[b] > f[c] & f[c] > 0.1
-  gated_averaged      = c(p = 0.24368125, se = 1.0732564e-03)   # f[b] > f[c], conditional = FALSE
+  gated_averaged      = c(p = 0.24368125, se = 1.0732564e-03),  # f[b] > f[c], conditional = FALSE
+  gated_joint         = c(p = 0.54300625, se = 1.2453680e-03)   # f[b] >= f[c] & f[c] >= 0, conditional = FALSE
 )
 .R2_levels_fixture_draws <- function(fit, levels){
   catalog <- parameter_catalog(fit)
@@ -101,6 +102,17 @@ test_that("contrasts of levels of a gated budget factor are tested within the in
   joint <- hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", seed = 1, include_probabilities = TRUE)
   expect_identical(joint$posterior_prob_alt, mean(draws[open, "b"] > draws[open, "c"] & draws[open, "c"] > 0))
   expect_identical(attr(joint, "footnotes"), attr(conditional, "footnotes"))
+
+  # the model-averaged joint region with an inclusive boundary holds the closed
+  # term (all levels zero) with its prior mass, from the package's prior draws
+  n     <- 75000
+  joint <- hypothesis_BF(fit, "f[b] >= f[c] & f[c] >= 0", conditional = FALSE, n_samples = n, seed = 223,
+                         include_probabilities = TRUE)
+  reference <- .R2_levels_fixture_references$gated_joint
+  se <- sqrt(reference[["se"]]^2 + reference[["p"]] * (1 - reference[["p"]]) / n)
+  expect_lt(abs(joint$prior_prob_alt - reference[["p"]]), 4 * se)
+  expect_gt(joint$prior_prob_alt, closed)
+  expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] >= draws[, "c"] & draws[, "c"] >= 0))
 
   # the lines under the table name the quantity as the statement writes it
   lines <- attr(hypothesis_BF(fit, c("x > 0", "(mu) x > 0.1", "f[b] > 0")), "footnotes")

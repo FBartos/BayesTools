@@ -490,8 +490,14 @@ statements with more than two hypotheses against their two-sided statements
 and closed forms), `test-hypothesis-BF-R2-levels.R` (unit, synthetic budget
 fits without JAGS: contrasts of budget-factor levels against the posterior
 odds of their draws, equivalent writings, the laws `hypothesis_quantities()`
-constructs, joint regions against exchangeability, the original scale and a
-numeric multiplier, ambiguity), and `test-hypothesis-BF-R2-levels-fixture.R`
-(cached fits `fit_R2_levels_treatment`, `fit_R2_levels_gated`, and
+constructs, joint regions against exchangeability, the identities of the
+coding, identical canonical coefficients, the original scale and a numeric
+multiplier at a nonzero threshold, ambiguity),
+`test-hypothesis-BF-R2-levels-fixture.R` (cached fits
+`fit_R2_levels_treatment`, `fit_R2_levels_gated`, and
 `fit_R2_random_treatment`: independent JAGS prior references at nonzero
-thresholds, gated budgets, a factor split with random slopes).
+thresholds, gated budgets with the averaged joint prior of an inclusive
+region, a factor split with random slopes), and the certification case
+`hypothesis-R2-levels` (live fits: the exact laws of an interaction contrast
+and of a contrast beside a random intercept the budget owns, against
+independent JAGS prior references).
