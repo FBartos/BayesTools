@@ -4295,6 +4295,40 @@ test_that("the location error of a scale product bounds the integral over the ba
   expect_equal(.prior_density_interval_log_supremum(normal, 2, 3), stats::dnorm(2, 1, 2, log = TRUE) + log1p(1e-8))
   expect_identical(.prior_density_interval_log_supremum(prior("beta", list(1, .5)), .5, 1), Inf)
   expect_identical(.prior_density_interval_log_supremum(normal, 5, 4), -Inf)
+
+  # concentrated modes: the density was evaluated at the rounded mode, far
+  # outside the peak (lognormal(0.1, 1e-18) on [1.1, 1.11]: e^-2367 against
+  # e^40.43), or the mode below the double range was left out (lognormal(0, 30)
+  # on [0, 1e-300], mode 1.4e-391), and likewise for shifted moment and
+  # inverse-moment priors with tau = 2^-120 on [1, 1 + 2^-52]. The bound is at
+  # least the closed-form maximum (mpmath at 60 digits, the reviewer's
+  # bounds.py), and the narrow share interval of the scale product of that
+  # lognormal with sqrt(S), S ~ Beta(1, 1), at the SD 0.5 holds the mass
+  # 0.5 exp(-0.2) of the ordinate integral, so its bounded piece has that
+  # much error instead of 0.
+  cases <- list(
+    list(prior("lognormal", list(.1, 1e-18)), 1.1, 1.11, 40.4275931406881494934499772702),
+    list(prior("lognormal", list(0, 30)), 0, 1e-300, 445.679864085133171882806433572),
+    list(prior("moment", list(location = 1, tau = 2^-120, order = 1)), 1, 1 + 2^-52, 40.3630394809519911326708296725),
+    list(prior("invmoment", list(location = 1, tau = 2^-120, order = 1, df = 3)), 1, 1 + 2^-52,
+         41.0959074323518544062139099762)
+  )
+  for(case in cases){
+    bound <- .prior_density_interval_log_supremum(case[[1L]], case[[2L]], case[[3L]])
+    expect_gte(bound, case[[4L]], label = case[[1L]]$distribution)
+    expect_lt(bound, case[[4L]] + 1e-6, label = case[[1L]]$distribution)
+  }
+  spec <- .prior_scale_product_spec(
+    offset = 0, scale = 1, factor = prior("lognormal", list(.1, 1e-18)),
+    multiplier = prior("beta", list(alpha = 1, beta = 1)),
+    sources = list(additive = character(), multiplied = "scale", multiplier = "share"),
+    map = list(type = "sqrt", scale = 1)
+  )
+  piece <- .prior_scale_product_bounded_piece(function(lower, upper){
+    .prior_scale_product_interval_bound(spec, .5, lower, upper)
+  })(0.20468268826949471, 0.20468268826949615)
+  expect_identical(piece$value, 0)
+  expect_gte(piece$abs.error, 0.40936537653899092479)
 })
 
 test_that("display densities of two-share laws singular at a product of one are batched", {

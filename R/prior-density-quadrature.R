@@ -41,22 +41,23 @@
 
 # The logarithm of an upper bound of the density of a simple continuous prior
 # on [lower, upper] intersected with its support (-Inf for an empty
-# intersection), NA where none is established (a family that is not listed,
-# or a density that cannot be evaluated). The densities of the listed
-# families are monotone between their stationary points (the mode and, for the
-# Beta, moment and inverse-moment families, an antimode), which are known in
-# closed form: normal, t and Cauchy at the location, laplace at its kink,
-# lognormal exp(meanlog - sdlog^2), gamma (shape - 1) / rate for a shape
-# above 1 (decreasing otherwise), inverse gamma scale / (shape + 1), Beta
-# (alpha - 1) / (alpha + beta - 2) (monotone for alpha + beta = 2), the
-# exponential and uniform densities monotone; the moment density
-# d^(2 n) exp(-d^2 / (2 tau)) at the distance d = 0 and sqrt(2 n tau) from the
-# location, the inverse-moment density d^(-nu - 1) exp(-tau^n d^(-2 n)) at
-# d = (2 n tau^n / (nu + 1))^(1 / (2 n)) on either side
-# (.prior_scale_product_factor_tail_start() has their parameterization). The
-# supremum is then the largest density at the ends of the interval and at the
-# stationary points inside it (a density infinite at an end gives Inf), raised
-# by a relative 1e-8 for the rounding of its evaluation, as
+# intersection, Inf where the density is infinite at an end of it), NA where
+# none is established (a family that is not listed, or a density or
+# normalizing mass that cannot be evaluated). The listed families are
+# monotone on either side of their modes, whose heights are closed forms
+# (.prior_density_mode_form()), so the density is never evaluated at a
+# rounded mode: lognormal(0.1, 1e-18) has its mode at exp(0.1 - 1e-36), whose
+# double lies far outside the peak, and the density there, e^-2367, stood for
+# the supremum e^40.4 on [1.1, 1.11]. A mode is inside the interval when it
+# is in its family's stable coordinate (the value; its logarithm for the
+# lognormal; its distance from the location for the moment families) within
+# 4 eps of the magnitudes of the coordinates, which covers their rounding, and
+# then contributes its height divided by the truncation's normalizing mass;
+# otherwise the larger value at the ends of the interval bounds the density
+# there. The normal and the lognormal are exactly their mode's height less
+# d^2 / (2 sd^2) at a distance d from the mode in that coordinate, so their
+# bound takes the distance of the interval from the mode less that rounding.
+# The bound is raised by a relative 1e-8 for the rounding of its evaluation, as
 # .prior_ordered_product_density_supremum() does for the bounds of a total.
 .prior_density_interval_log_supremum <- function(prior, lower, upper){
 
@@ -65,43 +66,94 @@
   if(is.na(lower) || is.na(upper) || lower > upper){
     return(-Inf)
   }
-  parameters <- prior$parameters
-  stationary <- switch(
-    prior$distribution,
-    "normal"    = parameters$mean,
-    "t"         = parameters$location,
-    "cauchy"    = parameters$location,
-    "laplace"   = parameters$location,
-    "lognormal" = exp(parameters$meanlog - parameters$sdlog^2),
-    "gamma"     = if(parameters$shape > 1) (parameters$shape - 1) / parameters$rate else numeric(),
-    "invgamma"  = parameters$scale / (parameters$shape + 1),
-    "beta"      = if(parameters$alpha + parameters$beta != 2){
-      (parameters$alpha - 1) / (parameters$alpha + parameters$beta - 2)
-    }else numeric(),
-    "exp"       = numeric(),
-    "uniform"   = numeric(),
-    "moment"    = parameters$location + c(-1, 0, 1) * sqrt(2 * parameters$order * parameters$tau),
-    "invmoment" = parameters$location + c(-1, 1) * exp((log(2 * parameters$order) +
-      parameters$order * log(parameters$tau) - log(parameters$df + 1)) / (2 * parameters$order)),
-    NULL
-  )
-  if(is.null(stationary) || anyNA(stationary)){
+  form <- .prior_density_mode_form(prior)
+  if(is.null(form)){
     return(NA_real_)
   }
-  points <- unique(c(lower, upper, stationary[stationary > lower & stationary < upper]))
+  log_normalizer <- tryCatch(
+    suppressWarnings(if(.is_prior_default_range(prior)) 0 else .prior_simple_log_C(prior)),
+    error = function(e) NA_real_
+  )
+  if(is.na(log_normalizer)){
+    return(NA_real_)
+  }
+  ends <- form$coordinate(c(lower, upper))
+  magnitude <- max(abs(c(form$at, ends[is.finite(ends)])), 0)
+  distance <- pmax(ends[1L] - form$at, form$at - ends[2L], 0)
+  distance <- pmax(distance - 4 * .Machine$double.eps * magnitude, 0)
+  if(isTRUE(form$gaussian)){
+    return(form$height - distance^2 / (2 * form$sd^2) - log_normalizer + log1p(1e-8))
+  }
+  points <- c(lower, upper)
   # a density vanishes at an infinite end of the support of these families
   points <- points[is.finite(points)]
-  if(length(points) == 0L){
-    return(NA_real_)
+  log_density <- if(length(points) > 0L){
+    tryCatch(suppressWarnings(.prior_simple_lpdf(prior, points)), error = function(e) rep(NA_real_, length(points)))
+  }else{
+    numeric()
   }
-  log_density <- tryCatch(
-    suppressWarnings(.prior_simple_lpdf(prior, points)),
-    error = function(e) rep(NA_real_, length(points))
-  )
   if(anyNA(log_density)){
     return(NA_real_)
   }
-  max(log_density) + log1p(1e-8)
+  max(c(form$height[distance == 0] - log_normalizer, log_density, -Inf)) + log1p(1e-8)
+}
+
+# The modes of the density of a simple continuous prior in a stable
+# coordinate ('coordinate' maps values to it, 'at' the modes there) with their
+# log heights before truncation ('height'), and 'gaussian' with 'sd' where the
+# log density is exactly height - (c - at)^2 / (2 sd^2); none (empty 'at') for
+# a monotone density: the normal, t and laplace at the location, the
+# lognormal at meanlog - sdlog^2 of log(x), gamma (shape - 1) / rate for a
+# shape above 1, inverse gamma scale / (shape + 1), Beta
+# (alpha - 1) / (alpha + beta - 2) for both shapes above 1 (monotone or
+# U-shaped otherwise), the moment density d^(2 n) exp(-d^2 / (2 tau)) at the
+# distance d = sqrt(2 n tau) from the location on either side, the
+# inverse-moment density d^(-nu - 1) exp(-(tau / d^2)^n) at
+# d = (2 n tau^n / (nu + 1))^(1 / (2 n)); the exponential and uniform
+# densities are monotone. NULL for another family.
+.prior_density_mode_form <- function(prior){
+
+  p <- prior$parameters
+  none <- list(coordinate = identity, at = numeric(), height = numeric())
+  switch(
+    prior$distribution,
+    "normal"    = list(coordinate = identity, at = p$mean, height = -log(p$sd) - log(2 * pi) / 2,
+                       gaussian = TRUE, sd = p$sd),
+    "lognormal" = list(coordinate = log, at = p$meanlog - p$sdlog^2,
+                       height = p$sdlog^2 / 2 - p$meanlog - log(p$sdlog) - log(2 * pi) / 2,
+                       gaussian = TRUE, sd = p$sdlog),
+    "t"         = list(coordinate = identity, at = p$location,
+                       height = lgamma((p$df + 1) / 2) - lgamma(p$df / 2) - log(p$df * pi) / 2 - log(p$scale)),
+    "laplace"   = list(coordinate = identity, at = p$location, height = -log(2 * p$scale)),
+    "gamma"     = if(p$shape > 1){
+      list(coordinate = identity, at = (p$shape - 1) / p$rate,
+           height = log(p$rate) + (p$shape - 1) * (log(p$shape - 1) - 1) - lgamma(p$shape))
+    }else none,
+    "invgamma"  = list(coordinate = identity, at = p$scale / (p$shape + 1),
+                       height = (p$shape + 1) * (log(p$shape + 1) - 1) - log(p$scale) - lgamma(p$shape)),
+    "beta"      = if(p$alpha > 1 && p$beta > 1){
+      total <- p$alpha + p$beta - 2
+      list(coordinate = identity, at = (p$alpha - 1) / total,
+           height = (p$alpha - 1) * log((p$alpha - 1) / total) + (p$beta - 1) * log((p$beta - 1) / total) -
+             lbeta(p$alpha, p$beta))
+    }else none,
+    "exp"       = none,
+    "uniform"   = none,
+    "moment"    = {
+      n <- p$order
+      list(coordinate = function(x) x - p$location, at = c(-1, 1) * sqrt(2 * n * p$tau),
+           height = rep(n * log(2 * n) - n - (lgamma(2 * n + 1) - n * log(2) - lgamma(n + 1)) -
+                          log(2 * pi * p$tau) / 2, 2L))
+    },
+    "invmoment" = {
+      n <- p$order
+      log_d <- (log(2 * n) + n * log(p$tau) - log(p$df + 1)) / (2 * n)
+      list(coordinate = function(x) x - p$location, at = c(-1, 1) * exp(log_d),
+           height = rep(log(n) + p$df / 2 * log(p$tau) - lgamma(p$df / (2 * n)) - (p$df + 1) * log_d -
+                          (p$df + 1) / (2 * n), 2L))
+    },
+    NULL
+  )
 }
 
 # The position of the values 'x' against a critical value of a density (an
