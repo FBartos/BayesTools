@@ -1159,6 +1159,16 @@ test_that("JAGS_formula canonicalizes prior_none to a zero point prior", {
     "must have strictly positive support",
     fixed = TRUE
   )
+  # a spike-and-slab intercept is positive when its inclusion prior allows
+  # only the slab: a point or a Bernoulli at 1, not at 0.5
+  positive_slab <- prior("lognormal", list(0, 1))
+  for(inclusion in list(prior("spike", list(1)), prior("bernoulli", list(1)))){
+    expect_no_error(JAGS_formula(log_formula, "mu", data,
+      list(intercept = prior_spike_and_slab(positive_slab, prior_inclusion = inclusion))))
+  }
+  expect_error(JAGS_formula(log_formula, "mu", data,
+    list(intercept = prior_spike_and_slab(positive_slab, prior_inclusion = prior("bernoulli", list(0.5))))),
+    "spike component' prior used by log(intercept) must have strictly positive support", fixed = TRUE)
 })
 
 test_that("fixed formulas reject unsupported calls before data lookup", {

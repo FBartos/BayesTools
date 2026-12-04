@@ -1093,6 +1093,15 @@ the grid is first built, on its first read, as for every deferred grid;
 ordinates, heights and region probabilities of such inputs keep their own
 route checks (maintainer decision, 2026-11-03).
 
+An inclusion prior that allows one state, a point or a Bernoulli with
+probability exactly 0 (only the spike) or 1 (only the slab), is read as that
+state by every reader that decides on states rather than on the inclusion
+probability (`.get_spike_and_slab_inclusion_state()`: support and atoms,
+convergence roles, R-squared dilution roles, positivity checks), so a
+Bernoulli and a point inclusion at 0 or 1 give the same model. Readers of the
+probability itself use `mean()` of the inclusion prior, which is 0 or 1 for
+both.
+
 An expression-valued inclusion hyperparameter leaves the spike-and-slab weight
 unavailable; the monitored indicator still supplies observed states and
 conditional draws. The slab law given inclusion is retained for a continuous

@@ -97,8 +97,7 @@
     return(if(total %in% c("zero", "owner")) total else "compulsory")
   }
   if(is.prior.spike_and_slab(prior)){
-    inclusion <- .get_spike_and_slab_inclusion(prior)
-    p <- if(is.prior.point(inclusion) && !.is_prior_expression(inclusion)) inclusion$parameters[["location"]]
+    p <- .get_spike_and_slab_inclusion_state(prior)
     if(isTRUE(p == 0)){
       return("zero")
     }

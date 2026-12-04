@@ -290,6 +290,23 @@ test_that("a point source is a constant, and a point at zero is refused for a me
   expect_identical(unname(posterior[, c("mu__xREx__g_intercept", "mu_x")]), matrix(0, nrow(posterior), 2))
 })
 
+test_that("a spike-and-slab source whose Bernoulli inclusion allows only the slab is a positive source", {
+
+  skip_if_not_installed("rjags")
+  slab_only <- prior_spike_and_slab(.R2_source_tau, prior_inclusion = prior("bernoulli", list(1)))
+  fit <- .R2_source_fit(~ x + (1 | g), prior_list = list(tau = slab_only))
+  expect_s3_class(fit, "BayesTools_fit")
+  posterior <- as.matrix(BayesTools:::.fit_to_posterior(fit))
+  expect_true(all(posterior[, "tau"] > 0))
+  expect_true(all(posterior[, "tau_indicator"] == 1))
+  # a Bernoulli inclusion that allows the spike keeps its atom at zero
+  for(probability in c(0, 0.5)){
+    expect_error(.R2_source_fit(~ x + (1 | g), prior_list = list(
+      tau = prior_spike_and_slab(.R2_source_tau, prior_inclusion = prior("bernoulli", list(probability))))),
+      "has a point mass \\(at 0\\)", class = "BayesTools_R2_source_unavailable")
+  }
+})
+
 test_that("an init_range on the prior of the source sets the initial value of the source", {
 
   skip_if_not_installed("rjags")

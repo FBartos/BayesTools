@@ -1331,6 +1331,14 @@ test_that("structurally zero term priors are neither inclusion owners nor compul
   }
   # a nonzero slab with an interior inclusion probability owns inclusion
   expect_identical(.bt_R2_dilution_prior_role(prior_spike_and_slab(normal, prior_inclusion = prior("spike", list(0.5)))), "owner")
+  # an inclusion prior that allows one state, a point or a Bernoulli at 0 or 1
+  for(state in c(0, 1)){
+    for(inclusion in list(prior("spike", list(state)), prior("bernoulli", list(state)))){
+      expect_identical(.bt_R2_dilution_prior_role(prior_spike_and_slab(normal, prior_inclusion = inclusion)),
+                       if(state == 0) "zero" else .bt_R2_dilution_prior_role(normal))
+    }
+  }
+  expect_identical(.bt_R2_dilution_prior_role(prior_spike_and_slab(normal, prior_inclusion = prior("bernoulli", list(0.5)))), "owner")
 })
 
 test_that("rare slab inclusion is drawn directly, and generated constants join the fit-wide clash check", {

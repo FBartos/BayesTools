@@ -563,13 +563,7 @@ is.prior.regularized_term <- function(x){
   }
 
   if(is.prior.spike_and_slab(prior)){
-    inclusion_prior <- .get_spike_and_slab_inclusion(prior)
-    inclusion_fixed_one <- is.prior.point(inclusion_prior) &&
-      is.numeric(inclusion_prior$parameters[["location"]]) &&
-      length(inclusion_prior$parameters[["location"]]) == 1L &&
-      is.finite(inclusion_prior$parameters[["location"]]) &&
-      inclusion_prior$parameters[["location"]] == 1
-    if(!inclusion_fixed_one){
+    if(!identical(.get_spike_and_slab_inclusion_state(prior), 1)){
       fail(paste0(name, " spike component"))
     }
     .validate_strictly_positive_prior(
