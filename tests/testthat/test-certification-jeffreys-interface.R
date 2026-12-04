@@ -7,12 +7,17 @@ skip_if_not_installed("BayesFactor")
 # fits: JAGS_fit() and JAGS_bridgesampling() against the closed forms of the
 # normal model, the JZS regression Bayes factor against BayesFactor::lmBF(),
 # refused and accepted model comparisons, a standardized formula with a flat
-# intercept, and the exact rescaling of the outcome. The bounds are fixed in
-# advance: posterior quantiles within 4 Monte Carlo standard errors (ten
-# comparisons per fit, all of which hold with probability 0.9994 under a
-# correct sampler), log marginal likelihoods within 4 bridge standard errors
-# (the square root of the relative mean-squared error of
-# bridgesampling::error_measures()).
+# intercept, a formula with a random intercept bridged conditionally and
+# marginally, coefficient hypotheses under an improper and a diffuse proper
+# residual SD, the exact rescaling of the outcome, and runtime cases. The
+# bounds are fixed in advance: posterior quantiles within 4 Monte Carlo
+# standard errors (ten comparisons per fit, all of which hold with
+# probability 0.9994 under a correct sampler), log marginal likelihoods within
+# 4 bridge standard errors (the square root of the relative mean-squared error
+# of bridgesampling::error_measures()), combined in quadrature for two bridges
+# with a floor of 0.005, and log Bayes factors of the two residual-SD priors
+# within 0.05 (the effect of changing that prior) plus 4 paired standard
+# errors of four replicates.
 
 .jeffreys_y <- c(4.9765, 2.101, 4.0312, 4.2662, 2.7318, 0.6181, 3.8379, 3.8986, 1.0609, 0.3713, 3.0863, 2.1737)
 
@@ -465,4 +470,136 @@ test_that("fits refuse improper priors that JAGS would draw or that no data info
   expect_identical(condition$parameter, "nu")
   expect_error(JAGS_fit("model{}", prior_list = prior_list["mu"], chains = 1, seed = 1),
                class = "BayesTools_prior_improper_unsupported")
+})
+
+# A formula with a standardized predictor, coefficients in units of sigma and
+# a random intercept (the data of the review's numerical check).
+.jeffreys_mixed <- local({
+
+  set.seed(499)
+  n <- 48L
+  group <- factor(rep(letters[1:4], each = 12))
+  x <- stats::rnorm(n, 2, 1.4)
+  f <- factor(rep(letters[1:3], length.out = n))
+  y <- 0.7 + 0.18 * as.numeric(scale(x)) + 0.08 * (f == "b") + c(-0.6, 0.25, 0.45, -0.15)[group] + stats::rnorm(n)
+  list(data = list(y = y, N = n), predictors = data.frame(x = x, f = f, g = group))
+})
+
+.jeffreys_mixed_fit <- function(sigma, random = TRUE, sample = 10000, seed = 431){
+
+  mixed <- .jeffreys_mixed
+  y <- mixed$data$y
+  intercept <- prior_jeffreys("location")
+  attr(intercept, "init_range") <- mean(y) + stats::sd(y) * c(-0.5, 0.5)
+  slope <- prior("normal", list(0, 0.6))
+  attr(slope, "multiply_by") <- "sigma"
+  factor_prior <- prior_factor("mnormal", list(0, 0.6), contrast = "orthonormal")
+  attr(factor_prior, "multiply_by") <- "sigma"
+  JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }", data = mixed$data,
+           prior_list = list(sigma = sigma),
+           formula_list = list(mu = if(random) ~ x + f + (1 | g) else ~ x + f),
+           formula_data_list = list(mu = mixed$predictors),
+           formula_prior_list = list(mu = list(intercept = intercept, x = slope, f = factor_prior)),
+           formula_scale_list = list(mu = list(x = TRUE)),
+           formula_random_prior_list = if(random) list(mu = prior_random(g = random_block(
+             sd = prior("normal", list(0, 1), truncation = list(0, Inf))))),
+           chains = 4, adapt = 1000, burnin = 1500, sample = sample, seed = seed)
+}
+
+.jeffreys_mixed_sigma <- function(){
+
+  sigma <- prior_jeffreys("scale")
+  attr(sigma, "init_range") <- stats::sd(.jeffreys_mixed$data$y) * c(0.65, 1.6)
+  sigma
+}
+
+test_that("the conditional and marginalized bridges of a formula with a random intercept agree", {
+
+  fit  <- .jeffreys_mixed_fit(.jeffreys_mixed_sigma())
+  data <- .jeffreys_mixed$data
+  conditional <- JAGS_bridgesampling(fit, function(parameters, data){
+    sum(stats::dnorm(data$y, parameters$mu, parameters$sigma, log = TRUE))
+  }, data = data, seed = 432)
+  # the random intercepts integrated out: y ~ N(mu, Z G Z' + sigma^2 I)
+  marginal <- JAGS_bridgesampling(fit, function(parameters, data, bridge_context){
+    covariance <- bridge_context$marginalized_random$mu$covariance + diag(parameters$sigma^2, length(data$y))
+    upper <- chol(covariance)
+    z <- backsolve(upper, data$y - parameters$mu, transpose = TRUE)
+    -length(z) * log(2 * pi) / 2 - sum(log(diag(upper))) - sum(z^2) / 2
+  }, data = data, bridge_context = "marginal", formula_random_effects_marginalize_list = list(mu = "g"), seed = 432)
+
+  for(marglik in list(conditional, marginal)){
+    expect_identical(marglik$improper_priors, c(mu_intercept = "location", sigma = "scale"))
+  }
+  bound <- max(0.005, 4 * sqrt(.jeffreys_bridge_se(conditional)^2 + .jeffreys_bridge_se(marginal)^2))
+  expect_lt(abs(conditional$logml - marginal$logml), bound)
+})
+
+test_that("a coefficient hypothesis under the improper residual SD agrees with a diffuse proper one", {
+
+  # coefficients in units of sigma are tested on the scale of their prior, so
+  # the Bayes factor of 'mu_x = 0' barely depends on the prior of sigma: the
+  # improper one against InvGamma(0.001, 0.001) truncated to [0.02, 25], each
+  # fitted with four paired seeds
+  improper <- .jeffreys_mixed_sigma()
+  proper   <- prior("invgamma", list(0.001, 0.001), truncation = list(0.02, 25))
+  attr(proper, "init_range") <- attr(improper, "init_range")
+  log_BF <- function(sigma, seed){
+    fit <- .jeffreys_mixed_fit(sigma, random = FALSE, sample = 3000, seed = seed)
+    log(hypothesis_BF(fit, "mu_x = 0", seed = seed)$BF[[1L]])
+  }
+  difference <- vapply(701:704, function(seed) log_BF(improper, seed) - log_BF(proper, seed), numeric(1))
+  bound <- 0.05 + 4 * stats::sd(difference) / sqrt(length(difference))
+  expect_lt(abs(mean(difference)), bound)
+})
+
+test_that("fits with improper priors restart, take joint sampler markers and read data through deterministic nodes", {
+
+  y <- .jeffreys_y
+  data <- list(y = y, N = length(y))
+  prior_list <- .jeffreys_normal_prior_list(y)
+
+  # a node that reaches the data through two deterministic steps fits:
+  # y_i ~ N(2 (mu + 1), 1) gives mu | y ~ N(mean(y) / 2 - 1, 1 / (4 N))
+  flat <- prior_jeffreys("location")
+  attr(flat, "init_range") <- c(-1, 2)
+  fit <- JAGS_fit("model{ a <- mu + 1; for(i in 1:N){ m[i] <- 2 * a; y[i] ~ dnorm(m[i], 1) } }", data = data,
+                  prior_list = list(mu = flat), chains = 2, adapt = 500, burnin = 500, sample = 4000, seed = 1)
+  draws <- as.numeric(as.matrix(coda::as.mcmc.list(fit))[, "mu"])
+  mcse  <- stats::sd(draws) / sqrt(coda::effectiveSize(coda::as.mcmc.list(fit))[["mu"]])
+  expect_lt(abs(mean(draws) - (mean(y) / 2 - 1)), 4 * mcse)
+
+  # joint sampler markers on both improper nodes: the factor slice sampler
+  # updates them, and the posterior quantiles are the closed forms'
+  joint <- function(prior_list, formula_design, data){
+    list(markers = list(
+      list(name = "jeffreys_joint_mu",    distribution = "dbt_block", arguments = list("mu", 1)),
+      list(name = "jeffreys_joint_sigma", distribution = "dbt_block", arguments = list("sigma", 1))
+    ))
+  }
+  fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu, 1 / pow(sigma, 2)) } }", data = data,
+                  prior_list = prior_list, chains = 2, adapt = 500, burnin = 500, sample = 5000, seed = 1,
+                  sampler_joint = joint, jags_modules = "BayesTools")
+  samplers <- fit$samplers$Sampler[fit$samplers$Node %in% c("mu", "sigma")]
+  expect_identical(samplers, rep("BayesTools::FactorSlice", 2L))
+  expect_lt(max(abs(.jeffreys_quantile_z(fit, y))), 4)
+
+  # an attempt whose start is outside the support of the model restarts with
+  # new starts drawn from 'init_range' (the first seed whose first starts
+  # include a negative 'mu' and whose restart starts are positive)
+  start <- prior_jeffreys("location")
+  attr(start, "init_range") <- c(-1, 1)
+  seed <- which(vapply(seq_len(200), function(i){
+    first  <- .JAGS_fit_inits(list(mu = start), chains = 2L, seed = i)
+    second <- .JAGS_fit_inits(list(mu = start), chains = 2L, seed = .JAGS_restart_seeds(i, 1L)[[1L]],
+                              spread_starts = FALSE)
+    any(vapply(first, function(x) x$mu < 0, logical(1))) && all(vapply(second, function(x) x$mu > 0, logical(1)))
+  }, logical(1)))[[1L]]
+  restarted <- JAGS_fit("model{ y ~ dnorm(mu, 1); present ~ dbern(step(mu)) }", data = list(y = 0.3, present = 1),
+                        prior_list = list(mu = start), chains = 2, adapt = 250, burnin = 100, sample = 220, seed = seed,
+                        autofit = TRUE, autofit_control = list(restarts = 2, sample_extend = 1, max_extend = 1,
+                          min_ESS = NULL, max_Rhat = NULL, max_error = NULL, max_SD_error = NULL, burnin_max_Rhat = NULL))
+  expect_s3_class(restarted, "BayesTools_fit")
+  expect_true(any(grepl("JAGS fitting attempt 1 failed and was restarted", attr(restarted, "warnings"), fixed = TRUE)))
+  expect_true(all(as.matrix(coda::as.mcmc.list(restarted))[, "mu"] >= 0))
 })
