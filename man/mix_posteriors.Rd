@@ -91,7 +91,11 @@ mixes its posterior draws as usual; its mixed prior is the improper prior,
 so its prior density is declared unavailable (see
 \code{\link[=posterior_measure_check]{posterior_measure_check()}}). The marginal likelihoods are compared as in
 \code{\link[=ensemble_inference]{ensemble_inference()}}: models with different improper priors are refused
-with \code{BayesTools_improper_prior_mismatch}.
+with \code{BayesTools_improper_prior_mismatch}. Only models with positive
+prior probability after \code{on_failure} count: a parameter improper in
+every such model mixes although a dropped model or a model with prior
+weight zero has another prior on it, while a failed model that
+\code{on_failure = "zero"} keeps in the prior model space counts.
 
 With \code{on_failure = "drop"} or \code{"zero"}, one warning is emitted
 for the model list, and every mixed parameter carries the

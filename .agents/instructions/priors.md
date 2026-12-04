@@ -450,10 +450,14 @@ kernel; `JAGS_marglik_priors*()` too), posterior support, and the draws of
 `as_mixed_posteriors()` and `mix_posteriors()` (a parameter improper in every
 model; its prior density marked `measure_unavailable` with cause
 `improper_prior`). `mix_posteriors()` resolves the prior family of a
-parameter after the failure policy (`.mix_posteriors_resolve_improper()`):
-the models `"drop"` removed do not count; under `"zero"` a failed model stays
-in the prior model space, and a parameter improper in some remaining models
-and not in others has no mixed prior (`BayesTools_improper_prior_mismatch`).
+parameter among the models with positive effective prior probability, after
+the failure policy (`.mix_posteriors_resolve_improper()`): the models `"drop"`
+removed and the models with prior weight zero do not count; under `"zero"` a
+failed model keeps its prior probability, and a parameter improper in some
+counted models and not in others has no mixed prior
+(`BayesTools_improper_prior_mismatch`). The comparison of marginal
+likelihoods (`.model_averaging_marglik_values()`) leaves out failed
+computations and models with prior weight zero.
 Refused with `BayesTools_prior_improper` (fields `prior`, `operation`):
 `rng()`, `cdf()`, `ccdf()`, `quant()`, the moments, `plot()`, `lines()`,
 `density()`, the marginal methods, `range()` with `quantiles`,

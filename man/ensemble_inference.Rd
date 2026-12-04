@@ -105,7 +105,8 @@ and refuse a set whose improper priors differ (other parameters or other
 types; a model without improper priors against a model with some) with a
 condition of class \code{BayesTools_improper_prior_mismatch} (fields
 \code{models} and \code{signatures}). A failed computation (\code{NA}) is
-left to \code{on_failure}. \code{compute_inference()} takes bare numbers,
+left to \code{on_failure}, and a model with prior weight zero is not
+compared. \code{compute_inference()} takes bare numbers,
 so the caller must ensure that the supplied marginal likelihoods share the
 same improper priors.
 }

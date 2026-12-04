@@ -25,7 +25,11 @@
 #' so its prior density is declared unavailable (see
 #' [posterior_measure_check()]). The marginal likelihoods are compared as in
 #' [ensemble_inference()]: models with different improper priors are refused
-#' with \code{BayesTools_improper_prior_mismatch}.
+#' with \code{BayesTools_improper_prior_mismatch}. Only models with positive
+#' prior probability after \code{on_failure} count: a parameter improper in
+#' every such model mixes although a dropped model or a model with prior
+#' weight zero has another prior on it, while a failed model that
+#' \code{on_failure = "zero"} keeps in the prior model space counts.
 #'
 #' With \code{on_failure = "drop"} or \code{"zero"}, one warning is emitted
 #' for the model list, and every mixed parameter carries the
@@ -124,9 +128,6 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     warning(.model_averaging_failure_message(failure_audit$model, on_failure),
             call. = FALSE, immediate. = TRUE)
   }
-  # the models that the 'drop' policy removed from the model space
-  dropped_models <- if(!is.null(failure_audit) && identical(on_failure, "drop")) failure_audit$model else integer()
-
   # Use one shared sampling seed so formula terms are drawn from aligned
   # posterior rows across parameters.
   if(!is.null(seed)){
@@ -176,8 +177,9 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
         call. = FALSE
       )
     }
-    # improper priors: the families are resolved after the failure policy
-    temp_priors <- .mix_posteriors_resolve_improper(temp_priors, temp_parameter, dropped_models)
+    # improper priors: the families are resolved among the models with
+    # positive effective prior probability (after the failure policy)
+    temp_priors <- .mix_posteriors_resolve_improper(temp_priors, temp_parameter, is.finite(prior_pair$logs))
     # the priors the models declare; the branches below replace the missing
     # ones by spikes, which never define the labels of the mixed columns
     declared_priors <- temp_priors
@@ -614,19 +616,19 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
 # A parameter with improper priors mixes only when every model carries the same
 # improper prior on it (the marginal likelihoods are checked for the same
 # condition; this guards the parameter itself).
-# The prior of a parameter that is improper in some models: the models that
-# the 'drop' policy removed do not count. When it is improper in every
-# remaining model, the removed models take the same prior (they have no
-# posterior probability); when it is improper in none of them, the removed
-# models' improper priors are left out. Otherwise the mixed prior is undefined
-# (under 'zero', a failed model stays in the prior model space).
-.mix_posteriors_resolve_improper <- function(priors, parameter, dropped){
+# The prior of a parameter that is improper in some models: only the models
+# with positive effective prior probability ('kept') count, so neither a
+# model that the 'drop' policy removed nor a model with prior weight zero
+# does. When it is improper in every kept model, the others take the same
+# prior (they have no posterior probability); when it is improper in none of
+# them, the others' improper priors are left out. Otherwise the mixed prior is
+# undefined (under 'zero', a failed model keeps its prior probability).
+.mix_posteriors_resolve_improper <- function(priors, parameter, kept){
 
   improper <- vapply(priors, is.prior.improper, logical(1))
   if(!any(improper)){
     return(priors)
   }
-  kept <- !seq_along(priors) %in% dropped
   if(!any(improper & kept)){
     priors[improper] <- list(NULL)
     return(priors)

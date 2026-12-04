@@ -462,17 +462,17 @@ test_that("a bridge records the improper priors of its prior lists and of the fi
   expect_null(.bt_JAGS_bridge_improper_signature(list(mu = normal), structure(list(), prior_list = list(mu = normal))))
 })
 
-test_that("the prior family of a parameter is resolved after the failure policy", {
+test_that("the prior family of a parameter is resolved among the models with positive prior probability", {
 
   mu     <- prior_jeffreys("location")
   normal <- prior("normal", list(0, 1))
-  # 'drop': the removed model takes the prior of the remaining ones, or its
-  # improper prior is left out
-  expect_identical(.mix_posteriors_resolve_improper(list(mu, NULL), "mu", 2L), list(mu, mu))
-  expect_identical(.mix_posteriors_resolve_improper(list(normal, mu), "mu", 2L), list(normal, NULL))
-  expect_identical(.mix_posteriors_resolve_improper(list(normal, NULL), "mu", 2L), list(normal, NULL))
-  # 'zero' keeps the failed model in the prior model space: no mixed prior
-  condition <- tryCatch(.mix_posteriors_resolve_improper(list(mu, NULL), "mu", integer()), error = function(e) e)
+  # a model without prior probability takes the prior of the counted ones, or
+  # its improper prior is left out
+  expect_identical(.mix_posteriors_resolve_improper(list(mu, NULL), "mu", c(TRUE, FALSE)), list(mu, mu))
+  expect_identical(.mix_posteriors_resolve_improper(list(normal, mu), "mu", c(TRUE, FALSE)), list(normal, NULL))
+  expect_identical(.mix_posteriors_resolve_improper(list(normal, NULL), "mu", c(TRUE, FALSE)), list(normal, NULL))
+  # a counted model with another prior: no mixed prior
+  condition <- tryCatch(.mix_posteriors_resolve_improper(list(mu, NULL), "mu", c(TRUE, TRUE)), error = function(e) e)
   expect_s3_class(condition, "BayesTools_improper_prior_mismatch")
   expect_s3_class(condition, "BayesTools_improper_prior")
   expect_identical(condition$models, 1:2)
@@ -480,6 +480,51 @@ test_that("the prior family of a parameter is resolved after the failure policy"
   expect_identical(conditionMessage(condition), paste0(
     "The posterior samples of 'mu' cannot be mixed: its prior is improper in model 1 and not in model 2, ",
     "which keep prior probability, so the mixed prior is undefined."))
+
+  # fits: a flat intercept against a proper one in a model with prior weight
+  # zero, failed or not, under every failure policy and through every entry
+  # point; 'zero' keeps a failed model with positive weight in the prior
+  # model space
+  frame <- data.frame(x = seq(-1, 1, length.out = 12))
+  data  <- list(y = 0.4 + 0.3 * frame$x + sin(seq_len(12)) / 2, N = 12L)
+  sigma <- .improper_with_range("scale", c(0.3, 1.5))
+  fit <- function(intercept){
+    JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }", data = data,
+             prior_list = list(sigma = sigma), formula_list = list(mu = ~ x), formula_data_list = list(mu = frame),
+             formula_prior_list = list(mu = list(intercept = intercept, x = normal)),
+             chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 7, silent = TRUE)
+  }
+  flat_fit   <- fit(.improper_with_range("location", c(0, 1)))
+  proper_fit <- fit(prior("normal", list(0, 5)))
+  flat_model <- list(fit = flat_fit, prior_weights = 1,
+                     marglik = bridgesampling_object(-20, improper_priors = c(mu_intercept = "location", sigma = "scale")))
+  model <- function(logml, weight){
+    list(fit = proper_fit, prior_weights = weight,
+         marglik = bridgesampling_object(logml, improper_priors = c(sigma = "scale")))
+  }
+  null <- list(mu_intercept = c(FALSE, FALSE), mu_x = c(FALSE, FALSE))
+  flat_draws <- as.matrix(coda::as.mcmc.list(flat_fit))[, "mu_intercept"]
+  for(second in list(model(NA_real_, 0), model(-19, 0))){
+    models <- list(flat_model, second)
+    for(policy in c("error", "drop", "zero")){
+      inference <- models_inference(models, on_failure = policy)
+      expect_identical(unname(vapply(inference, function(x) x$inference$prior_prob, numeric(1))), c(1, 0))
+      expect_no_error(ensemble_inference(models, "mu_intercept", null["mu_intercept"], on_failure = policy))
+      mixed <- mix_posteriors(models, c("mu_intercept", "mu_x"), null, seed = 1, n_samples = 100, on_failure = policy)
+      expect_true(all(as.numeric(mixed$mu_intercept) %in% flat_draws), info = policy)
+    }
+    marginal <- marginal_inference(models, "mu_x", c("mu_intercept", "mu_x"), null, ~ x, n_samples = 100, seed = 1,
+                                   silent = TRUE)
+    expect_s3_class(marginal, "marginal_inference")
+  }
+  failed <- list(flat_model, model(NA_real_, 1))
+  zero <- tryCatch(suppressWarnings(mix_posteriors(failed, "mu_intercept", null["mu_intercept"], seed = 1,
+                                                   n_samples = 100, on_failure = "zero")),
+                   error = function(e) e)
+  expect_s3_class(zero, "BayesTools_improper_prior_mismatch")
+  expect_identical(zero$models, 1:2)
+  # a positive-weight model with other improper priors is still compared
+  expect_error(models_inference(list(flat_model, model(-19, 1))), class = "BayesTools_improper_prior_mismatch")
 })
 
 test_that("prior-measure entry points refuse an improper prior", {

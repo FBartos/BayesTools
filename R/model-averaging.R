@@ -41,7 +41,8 @@
 #' types; a model without improper priors against a model with some) with a
 #' condition of class \code{BayesTools_improper_prior_mismatch} (fields
 #' \code{models} and \code{signatures}). A failed computation (\code{NA}) is
-#' left to \code{on_failure}. \code{compute_inference()} takes bare numbers,
+#' left to \code{on_failure}, and a model with prior weight zero is not
+#' compared. \code{compute_inference()} takes bare numbers,
 #' so the caller must ensure that the supplied marginal likelihoods share the
 #' same improper priors.
 #' @param margliks vector of natural-log marginal likelihoods
@@ -288,11 +289,12 @@ print.inference <- function(x, ...){
     )
   }, numeric(1))
   # marginal likelihoods under improper priors are comparable only between
-  # models with the same improper priors (a failed computation has no value
-  # and is left to the 'on_failure' policy)
+  # models with the same improper priors and positive prior weight (a failed
+  # computation has no value and is left to the 'on_failure' policy)
+  prior_weights <- vapply(model_list, function(model) as.numeric(model[["prior_weights"]])[1L], numeric(1))
   .bt_check_improper_marglik_set(
     lapply(model_list, function(model) model[["marglik"]]),
-    used = !is.na(values)
+    used = !is.na(values) & !(prior_weights %in% 0)
   )
   values
 }
