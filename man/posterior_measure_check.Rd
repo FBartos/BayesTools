@@ -41,8 +41,10 @@ draw metadata are refused by the metadata reader.
 The refusal is an error condition with a \code{NULL} call, the
 \code{message}, and the fields \code{target} (the column), \code{reason}
 (the declared \code{cause} when the entry has one, otherwise the reason
-text), \code{detail} (the reason text of the entry), and \code{diagnostics}
-(the compact model probability diagnostics of the entry, or \code{NULL}).
+text), \code{detail} (the reason text of the entry), \code{diagnostics}
+(the compact model probability diagnostics of the entry, or \code{NULL}),
+and \code{sources} (the parameters that the entry declares as the cause,
+or \code{NULL}).
 Its classes depend on the measure and end with \code{"error"} and
 \code{"condition"}:
 \itemize{

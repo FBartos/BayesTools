@@ -1043,6 +1043,7 @@
       )
     }
   }
+  .bt_refuse_formula_term_improper(default_prior, default_name)
 
   return(default_prior)
 }
@@ -1518,7 +1519,8 @@
 
   if(is.prior.point(prior_object) ||
      is.prior.factor(prior_object) ||
-     is.prior.simple(prior_object)){
+     is.prior.simple(prior_object) ||
+     is.prior.improper(prior_object)){
     return(invisible(TRUE))
   }
 

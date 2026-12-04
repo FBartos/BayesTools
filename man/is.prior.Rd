@@ -4,6 +4,7 @@
 \alias{is.prior}
 \alias{is.prior.point}
 \alias{is.prior.none}
+\alias{is.prior.improper}
 \alias{is.prior.simple}
 \alias{is.prior.discrete}
 \alias{is.prior.vector}
@@ -28,6 +29,8 @@ is.prior(x)
 is.prior.point(x)
 
 is.prior.none(x)
+
+is.prior.improper(x)
 
 is.prior.simple(x)
 

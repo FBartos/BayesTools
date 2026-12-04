@@ -20,6 +20,10 @@
 #' If the prior probability of either the null or alternative hypothesis is
 #' zero, the Bayes factor is undefined and \code{NA} is returned.
 #'
+#' \code{inclusion_BF()} takes bare numbers: with marginal likelihoods under
+#' improper priors ([prior_jeffreys()]), the caller must ensure that all of
+#' them were computed under the same improper priors on the same parameters.
+#'
 #' @return \code{inclusion_BF} returns a Bayes factor.
 #'
 #' @export

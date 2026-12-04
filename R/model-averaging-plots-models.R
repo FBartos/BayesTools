@@ -155,6 +155,22 @@ plot_models <- function(model_list, samples, inference, parameter, plot_type = "
     BF         = sapply(models_inference, function(m)m[["inclusion_BF"]])
   ))
 }
+# The warning of a posterior plot whose prior curve is unavailable
+# (.plot_data_warn_prior_curve_unavailable()), for the prior summaries.
+.plot_models_warn_prior_improper <- function(parameter){
+
+  warning(structure(
+    class = c("BayesTools_prior_curve_unavailable", "BayesTools_plot_condition",
+              "warning", "condition"),
+    list(
+      message = paste0(
+        "The prior means and intervals of '", parameter, "' are unavailable: its prior is improper. ",
+        "They are omitted from the plot; plot the posterior estimates with 'prior = FALSE'."
+      ),
+      call = NULL
+    )
+  ))
+}
 .plot_models_prior_unavailable <- function(model, parameter, reason){
 
   stop(structure(list(message = paste0(
@@ -369,6 +385,14 @@ plot_models <- function(model_list, samples, inference, parameter, plot_type = "
                                         prior_list, parameter, par_name,
                                         plot_type, prior, conditional, order,
                                         transformation, transformation_arguments, transformation_settings, ...){
+
+  # an improper prior has no mean or interval: the posterior summaries are
+  # drawn alone
+  if(prior && any(vapply(if(is.prior(prior_list)) list(prior_list) else prior_list,
+                         is.prior.improper, logical(1)))){
+    .plot_models_warn_prior_improper(parameter)
+    prior <- FALSE
+  }
 
   # create a table with results
   prior_data     <- .plot_models_data_prior(prior_list, models_inference,

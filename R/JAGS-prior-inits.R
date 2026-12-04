@@ -135,6 +135,7 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
     if(is.prior(prior_list) | !all(sapply(prior_list, is.prior)))
       stop("'prior_list' must be a list of priors.")
     .check_prior_list_unique_names(prior_list)
+    .bt_check_improper_prior_list(prior_list)
     .bt_validate_ordered_shared_allocations(prior_list)
     .JAGS_check_init_ranges(prior_list)
   }
@@ -332,6 +333,10 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
     }else if(is.prior.simple(prior_list[[i]])){
 
       temp_inits <- c(temp_inits, .JAGS_init.simple(prior_list[[i]], names(prior_list)[i]))
+
+    }else if(is.prior.improper(prior_list[[i]])){
+
+      temp_inits[[names(prior_list)[i]]] <- .JAGS_init_range_improper_draw(prior_list[[i]], names(prior_list)[i])
 
     }
   }

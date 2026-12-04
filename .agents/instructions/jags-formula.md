@@ -101,6 +101,39 @@ Such a result (successful, one sampler repetition) prints through
 bridgesampling's `print.bridge` as in 0.3.0, plus the iteration-limit line when
 `iteration_limit_exceeded` is TRUE; failed, manual, exact and repeated results
 keep the BayesTools summary print.
+A result computed under improper priors (`prior_jeffreys()`) has the field
+`improper_priors`: a character vector of `"location"` / `"scale"` named by the
+model parameter (a formula intercept by its node, `mu_intercept`), sorted by
+name; it is absent otherwise, so other results are unchanged. A bridge
+records the union of the improper priors of its prior lists and of the fit's
+own prior list, so a callback that evaluates a fitted improper kernel itself
+does not remove it. Print and
+summary add one line that lists them; `bridgesampling_object(improper_priors =
+)` declares it for a closed-form value. The value is defined up to the constant
+the improper priors share: `.model_averaging_marglik_values()` (and through it
+`ensemble_inference()`, `models_inference()`, `mix_posteriors()` and
+`marginal_inference()`) refuses a set whose fields differ, failed values
+excepted (`BayesTools_improper_prior_mismatch`; fields `models`,
+`signatures`). `compute_inference()`, `inclusion_BF()` and bridgesampling's
+`bf()` / `post_prob()` take numbers or bypass the check.
+A formula intercept with `prior_jeffreys("location")` keeps its node and
+syntax; with `formula_scale`, its original-scale value is the fitted intercept
+minus a linear combination of the other coefficients, so its prior is the same
+flat prior and its prior law is unavailable with cause `improper_prior`; the
+catalog keeps such an intercept on the fitted scale when the shift reads a
+model state (slopes with `multiply_by = "sigma"`) and records
+`improper_priors = c(mu_intercept = "location")`; its original-scale draws
+have no atoms. Hypotheses whose
+prior law reads an improper prior stop with
+`BayesTools_hypothesis_improper_prior` (also the levels of grouped marginal
+means), which names the parameters (a declared measure refusal carries them
+in its `sources`) and every refused statement as submitted, in the order
+submitted (a statement with more than two hypotheses, not its expanded
+parts). The statements are identified by position (`statement_index`), which
+the entry points map through the multi-way expansion
+(`.hypothesis_improper_restate()`), never by their text; the statements of a
+request are all checked before the refusal. `.hypothesis_prior_draw_selection()`
+leaves improper priors out of every draw.
 Marginal-likelihood `success` records finite-estimate availability; finite
 repetitions remain aggregated even when the known total iteration count
 exceeds `maxiter`. Optional schema-1 field `iteration_limit_exceeded` is TRUE
