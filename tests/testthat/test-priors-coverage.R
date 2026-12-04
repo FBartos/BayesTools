@@ -2360,6 +2360,41 @@ test_that("a numeric multiplier of a fixed-effect term is written as a JAGS cons
   expect_match(compile("sigma")$formula_syntax, "sigma * mu_x * mu_data_x[i]", fixed = TRUE)
 })
 
+test_that("the numeric constants of expression priors and formula expressions are written as JAGS constants", {
+
+  # beyond 15 significant digits, an integer literal, exponent forms, and a
+  # negative constant (which deparse() writes as '-2^2', the negated square)
+  hard <- 0.12345678901234566
+  priors <- list(
+    tau   = prior("normal", list(0, 1), list(0, Inf)),
+    beta  = prior("normal", list(mean = expression(0.12345678901234566 * tau - 1.5e-300), sd = expression(2L * tau))),
+    gamma = prior("point", list(location = as.expression(bquote(.(-2)^2 * tau + 2.5e+300))))
+  )
+  data <- data.frame(x = c(1, 2, 3))
+  formula <- stats::as.formula(bquote(~ 1 + expression(0.12345678901234566 * x[i]) + expression(2L * x[i]) +
+    expression(.(-0.5) * x[i]^2)))
+  compile_formula <- function(){
+    JAGS_formula(formula, "mu", data, list(intercept = prior("normal", list(0, 1))))
+  }
+  prior_syntax   <- JAGS_add_priors("model{}", priors)
+  formula_output <- compile_formula()
+  expect_match(prior_syntax, "beta ~ dnorm(0.12345678901234566 * tau - 1.5e-300,1/pow(2 * tau, 2))", fixed = TRUE)
+  expect_match(prior_syntax, "gamma = (-2)^2 * tau + 2.5e+300", fixed = TRUE)
+  expect_match(formula_output$formula_syntax,
+    "mu[i] = mu_intercept + 0.12345678901234566 * x[i] + 2 * x[i] + -0.5 * x[i]^2", fixed = TRUE)
+  expect_false(grepl("[0-9]L", paste(prior_syntax, formula_output$formula_syntax)))
+  # JAGS reads the constant back as the double the expression holds, and the
+  # stored term that R evaluates holds the same constant
+  expect_identical(.JAGS_read_number("0.12345678901234566"), hard)
+  terms <- formula_output$formula_design$transformed_terms
+  expect_identical(eval(parse(text = terms[[1L]])[[1L]][[2L]]), hard)
+  expect_identical(eval(parse(text = terms[[2L]])[[1L]][[2L]]), 2)
+
+  withr::local_options(OutDec = ",")
+  expect_identical(JAGS_add_priors("model{}", priors), prior_syntax)
+  expect_identical(compile_formula()$formula_syntax, formula_output$formula_syntax)
+})
+
 test_that("a mean-centered block writes the multipliers of the fixed terms it absorbs as JAGS constants", {
 
   # the block's location reads the effective coefficients of the fixed terms

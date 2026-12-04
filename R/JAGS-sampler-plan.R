@@ -165,7 +165,7 @@
   }
   lines <- vapply(markers, function(marker){
     args <- vapply(marker$arguments, function(value){
-      if(is.numeric(value)) value <- trimws(formatC(value, digits = 17L, format = "g", decimal.mark = "."))
+      if(is.numeric(value)) value <- .JAGS_prior_number(value)
       if(length(value) == 1L) value else paste0("c(", paste(value, collapse = ", "), ")")
     }, character(1))
     if(!is.null(marker$tag)){

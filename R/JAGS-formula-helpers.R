@@ -135,7 +135,9 @@
 .bt_extract_expression_bodies <- function(x){
   if(.bt_is_expression_call(x)){
     return(lapply(as.list(x)[-1], function(expression_body){
-      paste0(deparse(expression_body), collapse = " ")
+      # the text written into the linear predictor and evaluated in R: its
+      # numeric constants as JAGS reads them back (deparse()'s default width)
+      .bt_jags_expression_text(expression_body, width.cutoff = 60L, collapse = " ")
     }))
   }
   if(is.call(x) || is.pairlist(x)){

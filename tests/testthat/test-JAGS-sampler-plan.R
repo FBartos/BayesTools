@@ -46,6 +46,33 @@ test_that("JAGS_fit binds package sampler declarations before creating the backe
   expect_identical(declarations$joint$markers[[1L]]$name, "Package_joint_marker")
 })
 
+test_that("numeric marker arguments are written as JAGS constants that read back exactly", {
+
+  skip_if_not_installed("rjags")
+  backend <- NULL
+  testthat::local_mocked_bindings(
+    .JAGS_load_modules = function(...) invisible(TRUE),
+    .bt_rjags_fit = function(...){
+      backend <<- list(...)
+      simpleError("Captured the backend input")
+    },
+    .package = "BayesTools"
+  )
+  values <- c(0.12345678901234566, -1.5e-300, 0.1)
+  withr::local_options(OutDec = ",")
+  JAGS_fit(
+    "model { y ~ dnorm(mu, 1) }", data = list(y = 0.5), prior_list = list(mu = prior("normal", list(0, 1))),
+    sampler_joint = function(prior_list, formula_design, data){
+      list(markers = list(list(name = "Package_joint_marker", distribution = "dpackage_marker",
+        arguments = list("mu", values, 2L))))
+    },
+    jags_modules = "Package", seed = 1L
+  )
+  written <- regmatches(backend$model, regexpr("dpackage_marker\\(mu, c\\([^)]*\\), [^)]*\\)", backend$model))
+  expect_identical(written, "dpackage_marker(mu, c(0.12345678901234566, -1.5e-300, 0.1), 2)")
+  expect_identical(.JAGS_read_number(c("0.12345678901234566", "-1.5e-300", "0.1")), values)
+})
+
 test_that("package markers leave the scientific gate scan intact", {
 
   priors <- list(bias = prior_mixture(

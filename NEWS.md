@@ -37,6 +37,7 @@
 - Original-scale correlations of random-effect blocks whose SDs come from an external SD source, such as a scale formula on the block, are converted instead of reported on the fitted scale (refit saved models)
 - A random-effect block that cannot be converted to the original scale is named in the condition (fields `blocks` and `terms`) and its message
 - The column names of `car()` random-effect blocks are written with a decimal point whatever `options(OutDec)`, and fits saved under another decimal mark predict and bridge sample
+- Numeric constants of `expression()` priors and formula expressions are written to the model as the doubles they hold, with integer literals (`2L`) as numbers and a decimal point whatever `options(OutDec)`
 
 # version 0.5.0
 ### Breaking changes

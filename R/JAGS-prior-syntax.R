@@ -695,6 +695,37 @@ JAGS_add_priors           <- function(syntax, prior_list){
   }, character(1), USE.NAMES = FALSE)
 }
 
+# The text of an R expression (a call, symbol, or constant) that BayesTools
+# writes into JAGS code: each finite numeric constant is written by
+# .JAGS_prior_number() (digits that read back as the same double, the '.'
+# decimal mark whatever options(OutDec), an integer literal such as 2L as a
+# JAGS number, a negative constant as a negated one), the rest as deparse()
+# writes it with 'width.cutoff', its lines joined by 'collapse'. The constants
+# are written as symbols of the same text, so deparse() breaks the lines where
+# it breaks them for the constants themselves.
+.bt_jags_expression_text <- function(expr, width.cutoff = 500L, collapse = ""){
+
+  constant <- function(value){
+    text <- as.symbol(.JAGS_prior_number(abs(value)))
+    if(value < 0) call("-", text) else text
+  }
+  literal <- function(node){
+    if(is.numeric(node) && length(node) == 1L && is.finite(node)){
+      return(constant(node))
+    }
+    if(is.call(node)){
+      for(k in seq_along(node)){
+        if(!identical(node[[k]], quote(expr = ))){
+          node[[k]] <- literal(node[[k]])
+        }
+      }
+    }
+    node
+  }
+
+  paste(deparse(literal(expr), width.cutoff = width.cutoff, backtick = FALSE), collapse = collapse)
+}
+
 # The doubles JAGS reads from the text of numeric constants: the C library's
 # strtod(), which rounds correctly. as.numeric() can differ in the last digit
 # where R's long double is double (Apple silicon); see src/r-decimal-read.c.

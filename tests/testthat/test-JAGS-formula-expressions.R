@@ -102,6 +102,25 @@ test_that("formula expression terms are parsed structurally", {
   )
 })
 
+test_that("integer literals of formula expressions and expression priors fit as JAGS numbers", {
+
+  skip_if_not_installed("rjags")
+  data <- data.frame(z = c(1, 2, 3))
+  fit <- JAGS_fit(
+    "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) }\n y0 ~ dnorm(beta, 1) }",
+    data = list(y = c(0.1, 0.4, 0.2), y0 = 0.3),
+    prior_list = list(tau = prior("normal", list(0, 1), list(0, Inf)),
+                      beta = prior("normal", list(mean = 0, sd = expression(2L * tau)))),
+    formula_list = list(mu = ~ 1 + expression(2L * z[i])), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)))),
+    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 1, silent = TRUE)
+  expect_false(inherits(fit, "error"))
+  expect_match(attr(fit, "model_syntax"), "mu_intercept + 2 * z[i]", fixed = TRUE)
+  intercept <- as.matrix(coda::as.mcmc.list(fit))[, "mu_intercept"]
+  mu <- unname(JAGS_evaluate_formula(fit, parameter = "mu"))
+  expect_equal(mu, outer(2 * data$z, rep(1, length(intercept))) + rep(intercept, each = nrow(data)))
+})
+
 test_that("JAGS_evaluate_formula includes literal expression contributions", {
   formula_result <- JAGS_formula(
     ~ x + expression(z[i]),

@@ -348,11 +348,13 @@
   }
   is.prior(prior) && .is_prior_expression(prior)
 }
+# The JAGS text of the expression-valued parameters of a prior, with their
+# numeric constants written as JAGS reads them back (.bt_jags_expression_text()).
 .prior_expression_to_character <- function(prior){
   prior[["parameters"]] <- lapply(prior[["parameters"]], function(x){
     if(is.expression(x)){
       return(vapply(as.list(x), function(expr){
-        .clean_from_expression(paste(deparse(expr, width.cutoff = 500L), collapse = ""))
+        .clean_from_expression(.bt_jags_expression_text(expr, width.cutoff = 500L, collapse = ""))
       }, character(1)))
     }else{
       return(x)
