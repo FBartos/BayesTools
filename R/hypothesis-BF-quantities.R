@@ -931,8 +931,17 @@
                                              formula_scale = context[["formula_scale"]],
                                              formula_design = context[["formula_design"]]) {
 
+  # improper priors are never drawn (.bt_hypothesis_drop_improper())
+  .bt_hypothesis_drop_improper(.hypothesis_prior_draw_selection_all(
+    context, prior_list, columns, formula_scale, formula_design))
+}
+
+.hypothesis_prior_draw_selection_all <- function(context, prior_list, columns,
+                                                 formula_scale = context[["formula_scale"]],
+                                                 formula_design = context[["formula_design"]]) {
+
   whole <- list(prior_list = prior_list, column_names = context[["column_names"]],
-                omitted = character(), omitted_columns = character())
+                omitted = character(), omitted_columns = character(), whole = TRUE)
   if(is.null(columns) || identical(context[["linear_weight_space"]], "formula_contribution") ||
      length(prior_list) == 0L || is.null(names(prior_list))){
     return(whole)
@@ -971,7 +980,7 @@
   }
 
   list(prior_list = prior_list[entries %in% owners], column_names = columns,
-       omitted = omitted, omitted_columns = omitted_columns)
+       omitted = omitted, omitted_columns = omitted_columns, whole = FALSE)
 }
 
 

@@ -1298,7 +1298,10 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       n_samples        = n_samples
     )
     for (plan in plans) {
-      .hypothesis_model_plan_check(plan, provider, backend, density_control)
+      .bt_hypothesis_improper_catch(
+        .hypothesis_model_plan_check(plan, provider, backend, density_control),
+        .hypothesis_model_plan_source(plan)
+      )
     }
     if (is.function(provider[["check_plans"]])) {
       provider[["check_plans"]](plans)
@@ -1307,15 +1310,18 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     keys   <- vapply(plans, `[[`, character(1), "group")
     groups <- lapply(unique(keys), function(key) which(keys == key))
     results <- lapply(groups, function(rows) {
-      .hypothesis_model_plan_execute(
-        plans               = plans[rows],
-        provider            = provider,
-        backend             = backend,
-        logBF               = logBF,
-        BF01                = BF01,
-        seed                = seed,
-        density_control     = density_control,
-        columns             = columns
+      .bt_hypothesis_improper_catch(
+        .hypothesis_model_plan_execute(
+          plans               = plans[rows],
+          provider            = provider,
+          backend             = backend,
+          logBF               = logBF,
+          BF01                = BF01,
+          seed                = seed,
+          density_control     = density_control,
+          columns             = columns
+        ),
+        unique(vapply(plans[rows], .hypothesis_model_plan_source, character(1)))
       )
     })
     if (length(results) == 1L) {
@@ -1497,4 +1503,13 @@ hypothesis_cache_clear <- function(){
   )
 
   invisible(FALSE)
+}
+
+
+# The statement text of a plan (the source of its parsed statement).
+.hypothesis_model_plan_source <- function(plan) {
+
+  source <- tryCatch(plan[["statement"]][["statements"]][[1L]][["source"]],
+                     error = function(e) NULL)
+  if (is.character(source) && length(source) == 1L) source else NA_character_
 }

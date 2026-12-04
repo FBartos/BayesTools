@@ -380,6 +380,20 @@
 #' ([parameter_mixed_posterior()] or [as_mixed_posteriors()] with
 #' [marginal_posterior()]) and testing its draws.
 #'
+#' A statement whose quantity depends on a parameter with an improper prior
+#' ([prior_jeffreys()]) is undefined and stops with an error of class
+#' \code{BayesTools_hypothesis_improper_prior} (parent
+#' \code{BayesTools_improper_prior}; fields \code{statement} and
+#' \code{parameters}). The dependence is that of the quantity's prior law:
+#' the parameter itself, an original-scale intercept that involves it, a
+#' marginal mean or contribution that includes the intercept, and a
+#' coefficient whose \code{multiply_by} multiplier is the parameter when it is
+#' tested in the units of the multiplier (a contribution). Coefficients are
+#' otherwise tested in the units of their priors, so with an improper residual
+#' SD \code{"x = 0"}, \code{"x > 0"}, \code{"f[b] = f[c]"} and
+#' \code{"f[b] > f[c]"} remain available; their prior draws never come from an
+#' improper prior.
+#'
 #' @references
 #' \insertAllCited{}
 #'
@@ -472,12 +486,12 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   on.exit(.bt_formula_prediction_restore_seed(seed_state), add = TRUE)
 
   statements <- hypothesis$statements
-  quantities <- .as_hypothesis_quantities(
+  quantities <- .bt_hypothesis_improper_catch(.as_hypothesis_quantities(
     posterior  = posterior,
     prior      = prior,
     statements = statements,
     parameter  = parameter
-  )
+  ), vapply(statements, `[[`, character(1), "source"))
 
   rows <- list()
   log_results <- numeric()
@@ -488,12 +502,12 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   row_i <- 1L
   for(hyp_i in seq_along(statements)){
     for(quantity_i in seq_along(quantities)){
-      result <- .hypothesis_BF_compute(
+      result <- .bt_hypothesis_improper_catch(.hypothesis_BF_compute(
         quantity       = quantities[[quantity_i]],
         statement      = statements[[hyp_i]],
         density_method = density_method,
         allow_unavailable = length(quantities) > 1L
-      )
+      ), statements[[hyp_i]][["source"]])
       log_results[[row_i]] <- if(is.null(result$log_BF)) log(result$BF) else result$log_BF
       numerical_diagnostics[row_i] <- list(result$numerical_diagnostics)
       prior_numerical_diagnostics[row_i] <- list(result$prior_numerical_diagnostics)

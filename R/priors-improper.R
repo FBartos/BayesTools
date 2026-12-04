@@ -440,3 +440,80 @@ prior_jeffreys <- function(type, prior_weights = 1){
     signatures = signatures[checked]
   ))
 }
+
+# Hypotheses -------------------------------------------------------------------
+#
+# A statement whose quantity depends on a parameter with an improper prior is
+# undefined (its prior probabilities and ordinates are). The dependence is the
+# set the prior law of the quantity reads (.prior_linear_improper_sources(),
+# the measure declarations of posterior draws): the refusals of those laws
+# for an improper prior stop as this condition, with the statement.
+.bt_hypothesis_improper_stop <- function(statement, parameters){
+
+  parameters <- unique(parameters[!is.na(parameters) & nzchar(parameters)])
+  stop(errorCondition(
+    message    = paste0(
+      "The hypothesis '", paste(statement, collapse = "', '"), "' is undefined because ",
+      if(length(parameters) > 1L) paste0("the priors of ", paste0("'", parameters, "'", collapse = " and "), " are improper.") else
+      if(length(parameters) == 1L) paste0("the prior of '", parameters, "' is improper.") else
+        "the prior of a parameter it depends on is improper."
+    ),
+    class      = c("BayesTools_hypothesis_improper_prior", "BayesTools_improper_prior"),
+    call       = NULL,
+    statement  = statement,
+    parameters = parameters
+  ))
+}
+
+# The parameters with improper priors that a refused prior law names.
+.bt_hypothesis_improper_parameters <- function(condition){
+
+  if(!is.null(condition[["improper_priors"]])) return(names(condition[["improper_priors"]]))
+  if(!is.null(condition[["sources"]])) return(as.character(condition[["sources"]]))
+  if(!is.null(condition[["target"]])) return(as.character(condition[["target"]]))
+  character()
+}
+
+.bt_hypothesis_improper_catch <- function(expr, statement){
+
+  tryCatch(
+    expr,
+    BayesTools_formula_measure_unavailable = function(condition){
+      if(!identical(condition[["reason"]], "improper_prior")) stop(condition)
+      .bt_hypothesis_improper_stop(statement, .bt_hypothesis_improper_parameters(condition))
+    },
+    BayesTools_prior_improper = function(condition){
+      .bt_hypothesis_improper_stop(statement, character())
+    }
+  )
+}
+
+# The prior draws of a hypothesis never come from an improper prior: the
+# entries are left out of a selection (the statement does not depend on them,
+# or its prior law refused it before), and their columns are NA.
+.bt_hypothesis_drop_improper <- function(selection){
+
+  prior_list <- selection[["prior_list"]]
+  improper <- vapply(prior_list, is.prior.improper, logical(1))
+  if(!any(improper)){
+    return(selection)
+  }
+  dropped <- names(prior_list)[improper]
+  # the priors the target's columns depend on (not a whole-list fallback):
+  # the hypothesis depends on an improper prior
+  if(isFALSE(selection[["whole"]])){
+    detail <- .bt_improper_sources_text(dropped)
+    .bt_formula_density_stop(
+      paste0(toupper(substr(detail, 1L, 1L)), substring(detail, 2L), ", so the prior draws are unavailable."),
+      sources = dropped, reason = "improper_prior",
+      detail = detail,
+      improper_priors = .bt_improper_signature(prior_list[improper]),
+      prior = prior_list[improper][[1L]], operation = "prior draws"
+    )
+  }
+  selection[["prior_list"]] <- prior_list[!improper]
+  selection[["omitted"]] <- c(selection[["omitted"]], dropped)
+  selection[["omitted_columns"]] <- unique(c(selection[["omitted_columns"]], dropped))
+  selection[["column_names"]] <- setdiff(selection[["column_names"]], dropped)
+  selection
+}
