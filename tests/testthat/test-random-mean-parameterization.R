@@ -757,7 +757,7 @@ test_that("the top-level mean-centering default compiles noncentered a block who
   expect_identical(conditionMessage(refusal), paste0(
     "Mean-centered parameterization is unavailable for random-effect block 'g': the prior of its SD multiplier ",
     "'tau' ('multiply_by') has an atom at zero, so its SDs can be exactly zero. Use parameterization = ",
-    "\"noncentered\" for this block, or a multiplier whose prior has no atom at zero."))
+    "'noncentered' for this block, or a multiplier whose prior has no atom at zero."))
 
   # a refit, an extension, and a bridge rebuild resolve the fallback fit
   # identically

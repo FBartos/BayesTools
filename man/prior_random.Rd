@@ -631,21 +631,25 @@ effects need not have Normal priors; multipliers and a compiled
 \code{log(intercept)} contribution are also supported. A block that would
 absorb nothing and a rank-deficient block design are rejected. This mode requires the
 positive-SD contract above and excludes known between-group covariance
-and CAR structures. The contract extends to what multiplies the SDs: a
-\code{multiply_by} parameter, or the external total of a \code{\link[=prior_R2]{prior_R2()}} budget
-that owns the SDs, whose prior in the \code{prior_list} of \code{\link[=JAGS_fit]{JAGS_fit()}} (or
+and CAR structures. The contract extends to what multiplies the SDs. A
+\code{multiply_by} parameter whose prior in the \code{prior_list} of \code{\link[=JAGS_fit]{JAGS_fit()}} (or
 among the priors of its other formulas, such as \code{eta_intercept}; an
 indexed name such as \code{tau[1]} reads its own prior, else a coordinate of a
-vector prior) puts positive probability on zero (a point at zero, a discrete state at zero,
-or an active spike or mixture component at zero) is refused (class
-\code{BayesTools_random_effects_mean_centered_unavailable}, or
-\code{BayesTools_R2_random_unavailable} for a budget). Continuous priors, also
-with support touching zero, and points (also at a constant expression such
-as \code{expression(0.8)}), states, and active components away from zero are
-accepted. When this is not established for a \code{multiply_by} parameter (it
-has no prior there, or its prior is a point at an expression of other
-parameters), an explicit request proceeds; \code{\link[=JAGS_formula]{JAGS_formula()}} alone does not
-see those priors. Selection-model callers must additionally require that
+vector prior) puts positive probability on zero (a point at zero, a
+discrete state at zero, or an active spike or mixture component at zero)
+is refused (class \code{BayesTools_random_effects_mean_centered_unavailable}).
+Continuous priors, also with support touching zero, and points (also at a
+constant expression such as \code{expression(0.8)}), states, and active
+components away from zero are accepted. When this is not established for
+a \code{multiply_by} parameter (it has no prior there, or its prior is a point
+at an expression of other parameters), an explicit request proceeds;
+\code{\link[=JAGS_formula]{JAGS_formula()}} alone does not see those priors. The external total of a
+\code{\link[=prior_R2]{prior_R2()}} budget that owns the SDs and whose prior is a point at zero is
+refused (class \code{BayesTools_R2_random_unavailable}). The top-level default
+compiles the blocks of both cases noncentered (see below). A total whose prior has
+another point mass (a spike and slab, or a mixture or discrete prior with
+a point) is unavailable with any parameterization and refused earlier
+(class \code{BayesTools_R2_source_unavailable}). Selection-model callers must additionally require that
 the translated block is retained in the selection normalizer. Semantic
 random coefficients remain zero-mean deviations; prediction and bridge
 sampling retain their existing coefficient and standardized-latent

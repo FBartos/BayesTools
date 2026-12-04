@@ -459,7 +459,7 @@
     paste0(
       "Mean-centered parameterization is unavailable for random-effect block '", block_name, "': ",
       .bt_random_effect_zero_sd_multipliers_reason(multipliers), ". Use parameterization = ",
-      "\"noncentered\" for this block, or a multiplier whose prior has no atom at zero."
+      "'noncentered' for this block, or a multiplier whose prior has no atom at zero."
     ),
     class = c("BayesTools_random_effects_mean_centered_unavailable", "BayesTools_random_effects_error"),
     block = block_name,
