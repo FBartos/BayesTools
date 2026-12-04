@@ -2870,18 +2870,29 @@ test_that("a prior named like the effective SDs of a block stops instead of endi
   }
 })
 
-# Every internal root of the eight random-effect structures (the names that
-# the model and data reaching the backend define, but the formula parameter,
-# its coefficients, and the data of the user) is refused as a 'prior_list'
-# entry, a 'data' entry, and a node of the model syntax written whole,
-# indexed, and in a loop that does not run.
-test_that("every internal root of a random-effect structure is a reserved name", {
+# Every internal root of the eight random-effect structures, of a mixture
+# prior, of a selection model (a weight function), and of a diluted R-squared
+# budget is refused as a 'prior_list' entry, a 'data' entry, and a node of the
+# model syntax written whole, indexed, and in a loop that does not run. The
+# expected roots are read by a reader of this test, not by the syntax reader
+# of the check (.bt_jags_syntax_graph()): the names that the model text
+# reaching the backend defines and the data names reaching it, but those of
+# the user (the model syntax, 'y', the 'prior_list' entries), the formula
+# parameter, and its coefficients. The check's inventory
+# (.bt_generated_node_roots()) must be exactly these roots.
+test_that("every internal root of random effects, a mixture, a selection model, and diluted R-squared is reserved", {
 
-  captured <- NULL
+  captured  <- NULL
+  inventory <- NULL
+  generated_node_roots <- .bt_generated_node_roots
   testthat::local_mocked_bindings(
     .bt_rjags_fit = function(...){
       captured <<- list(...)
       stop("mocked backend", call. = FALSE)
+    },
+    .bt_generated_node_roots = function(...){
+      inventory <<- generated_node_roots(...)
+      inventory
     },
     .package = "BayesTools"
   )
@@ -2891,54 +2902,77 @@ test_that("every internal root of a random-effect structure is a reserved name",
     .package = "BayesTools"
   )
   set.seed(17)
-  data <- data.frame(g = factor(rep(1:6, each = 3L)), x = stats::rnorm(18), f = factor(rep(c("a", "b", "c"), 6L)),
-                     time = rep(c(-1, 0.2, 1.4), 6L))
+  data <- data.frame(g = factor(rep(1:6, each = 3L)), x = stats::rnorm(18), z = stats::rnorm(18),
+                     f = factor(rep(c("a", "b", "c"), 6L)), time = rep(c(-1, 0.2, 1.4), 6L))
   y <- stats::rnorm(18)
   normal <- prior("normal", list(0, 1))
   random <- prior_random(sd = prior("normal", list(0, 1), list(0, Inf)))
-  syntax <- "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }"
-  fit <- function(formula, model_syntax = syntax, model_data = list(), prior_list = NULL){
+  model <- function(formula, formula_priors = list(intercept = normal), random = NULL, prior_list = NULL,
+                    syntax = "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }"){
+    list(formula = formula, formula_priors = formula_priors, random = random, prior_list = prior_list, syntax = syntax)
+  }
+  fit <- function(model, model_syntax = model$syntax, model_data = list(), prior_list = NULL){
     captured <<- NULL
-    tryCatch(JAGS_fit(model_syntax = model_syntax, data = c(list(y = y), model_data), prior_list = prior_list,
-      formula_list = list(mu = formula), formula_data_list = list(mu = data),
-      formula_prior_list = list(mu = list(intercept = normal)), formula_random_prior_list = list(mu = random),
-      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+    tryCatch(do.call(JAGS_fit, c(list(model_syntax = model_syntax, data = c(list(y = y), model_data),
+      prior_list = c(model$prior_list, prior_list),
+      formula_list = list(mu = model$formula), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = model$formula_priors)),
+      if(!is.null(model$random)) list(formula_random_prior_list = list(mu = model$random)),
+      list(chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE))), error = identity)
+  }
+  # the base names on the left of the '~', '<-', and '=' relations that open
+  # a statement (after a ';', a brace, or a line break), comments removed
+  defined_roots <- function(code){
+    code <- gsub("#[^\r\n]*", "", code, perl = TRUE)
+    pattern <- "(?:^|[;{}\n])\\s*([[:alpha:]][[:alnum:]_.]*)(?:\\[[^\\]\r\n]*\\])?\\s*(?:<-|~|=(?!=))"
+    relations <- regmatches(code, gregexpr(pattern, code, perl = TRUE))[[1L]]
+    unique(sub(pattern, "\\1", relations, perl = TRUE))
   }
   forms <- list(us = ~ us(1 + x | g), diag = ~ diag(1 + x | g), id = ~ id(1 + x | g), cs = ~ cs(f | g),
                 hcs = ~ hcs(f | g), ar1 = ~ ar1(f | g), har = ~ har(f | g), car = ~ car(time | g))
+  models <- c(lapply(forms, model, random = random), list(
+    mixture = model(~ x, list(intercept = normal, x = prior_mixture(list(normal, prior("point", list(0)))))),
+    selection = model(~ 1, prior_list = list(bias = prior_weightfunction("one-sided", c(0.05, 0.5),
+                                                                          wf_cumulative(rep(1, 3)))),
+                      syntax = "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + omega[2], 1) } }"),
+    diluted_R2 = model(~ x + z, list(intercept = normal, R2 = prior_R2(inclusion = prior("beta", list(1, 1)),
+                                       model = R2_model(sigma = "sigma"), dilution = 0.3)),
+                       prior_list = list(sigma = prior("lognormal", list(0, 1))))
+  ))
 
   counts   <- integer()
   failures <- character()
-  for(structure in names(forms)){
-    expect_identical(conditionMessage(fit(forms[[structure]])), "mocked backend")
-    graph  <- .bt_jags_syntax_graph(captured$model)
-    output <- JAGS_formula(forms[[structure]], "mu", data, list(intercept = normal), prior_random = random)
-    roots  <- setdiff(unique(c(graph$stochastic, names(graph$deterministic), graph$data, names(captured$data))),
-                      c("y", "mu", .bt_jags_parameter_base(names(output$prior_list))))
-    # the check reads the same roots from what the generators emit
-    expect_setequal(.bt_generated_node_roots(list(mu = output), .JAGS_prior_list_syntax(output$prior_list))$node, roots)
-    counts[[structure]] <- length(roots)
+  for(model_name in names(models)){
+    current <- models[[model_name]]
+    inventory <- NULL
+    expect_identical(conditionMessage(fit(current)), "mocked backend", info = model_name)
+    output <- JAGS_formula(current$formula, "mu", data, current$formula_priors, prior_random = current$random)
+    own    <- c("mu", sub("\\[.*$", "", names(output$prior_list)), names(current$prior_list))
+    roots  <- setdiff(union(setdiff(defined_roots(captured$model), defined_roots(current$syntax)),
+                            setdiff(names(captured$data), "y")), own)
+    expect_setequal(unique(inventory$node), roots)
+    counts[[model_name]] <- length(roots)
     for(root in roots){
+      in_syntax <- function(statement) sub("model{", paste0("model{ ", statement, " "), current$syntax, fixed = TRUE)
       cases <- list(
         list(source = "prior_list", prior_list = stats::setNames(list(normal), root)),
         list(source = "prior_list", prior_list = stats::setNames(list(normal), paste0(root, "[1]"))),
         list(source = "data", model_data = stats::setNames(list(7), root)),
-        list(source = "syntax", model_syntax = sub("model{", paste0("model{ ", root, " <- 7; "), syntax, fixed = TRUE)),
-        list(source = "syntax", model_syntax = sub("model{", paste0("model{ ", root, "[2, 1] <- 7; "), syntax,
-                                                   fixed = TRUE)),
-        list(source = "syntax", model_syntax = sub("model{", paste0("model{ for(h in 4:3){ ", root, "[h] ~ dnorm(0, 1) } "),
-                                                   syntax, fixed = TRUE))
+        list(source = "syntax", model_syntax = in_syntax(paste0(root, " <- 7;"))),
+        list(source = "syntax", model_syntax = in_syntax(paste0(root, "[2, 1] <- 7;"))),
+        list(source = "syntax", model_syntax = in_syntax(paste0("for(h in 4:3){ ", root, "[h] ~ dnorm(0, 1) }")))
       )
       for(case in cases){
-        condition <- do.call(fit, c(list(formula = forms[[structure]]), case[-1L]))
+        condition <- do.call(fit, c(list(model = current), case[-1L]))
         if(!inherits(condition, "BayesTools_generated_node_name") || !is.null(captured) ||
-           !identical(.bt_jags_parameter_base(condition$name), root) || !identical(condition$source, case$source)){
-          failures <- c(failures, paste(structure, root, case$source, conditionMessage(condition)))
+           !identical(sub("\\[.*$", "", condition$name), root) || !identical(condition$source, case$source)){
+          failures <- c(failures, paste(model_name, root, case$source, conditionMessage(condition)))
         }
       }
     }
   }
-  expect_true(all(counts > 0L))
+  expect_identical(counts, c(us = 13L, diag = 7L, id = 7L, cs = 11L, hcs = 11L, ar1 = 9L, har = 9L, car = 11L,
+                             mixture = 5L, selection = 5L, diluted_R2 = 14L))
   expect_identical(failures, character())
 })
 
