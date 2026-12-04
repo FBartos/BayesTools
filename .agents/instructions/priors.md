@@ -807,13 +807,21 @@ interval, decided in the family's stable coordinate (the value; its
 logarithm for the lognormal; its distance from the location for the moment
 families) within 4 eps of the coordinates' magnitudes, divided by the
 truncation's normalizing mass, and otherwise the larger value at the ends
-(the normal and the lognormal are their mode's height less d^2 / (2 sd^2) at
-the interval's distance d from the mode, less that rounding). The density is
+(the normal and the lognormal are their mode's height less (d / sd)^2 / 2 at
+the interval's distance d from the mode, less that rounding, standardized
+before it is squared: d^2 and sd^2 under- or overflow separately, and
+normal(0, 1e-162) on [2e-162, 3e-162] was bounded by -Inf). Each closed-form
+height is raised by 8 eps times the sum of the magnitudes of its terms (and
+of the subtracted square), which bounds its cancellation, so the bound is
+never below the truth (Gamma(1e14, 1e14) cancels terms of 3e15 to a height
+of 15.2, computed as 14.5; lognormal(0, 1e90) leaves a bound too large to
+use). The density is
 never evaluated at a rounded mode: lognormal(0.1, 1e-18) on [1.1, 1.11] was
 bounded by e^-2367 instead of e^40.4, and a narrow piece of its scale product
-reported 0 with error 0. A family without such a form, or a singular end in
-the interval, leaves the bound infinite, and the value that needs it is
-refused. The integrand at the band's ends is no bound: both ends can lie
+reported 0 with error 0. A family without such a form, a closed form that is
+not finite, or a singular end in the interval, leaves no bound (NA, or an
+infinite one), which every caller treats as no bound, and the value that
+needs it is refused. The integrand at the band's ends is no bound: both ends can lie
 outside a term's support a few units in the last
 place wide (uniform on [1, 1 + 2^-51] times sqrt(3 S), S ~ Beta(1.5, 1), at
 SD 0.1, where the integrand is 2e15). Values whose integrand's domain is

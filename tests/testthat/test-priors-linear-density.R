@@ -4503,6 +4503,60 @@ test_that("the location error of a scale product bounds the integral over the ba
   expect_gte(piece$abs.error, 0.40936537653899092479)
 })
 
+test_that("density suprema stay bounds at extreme parameters", {
+
+  # The normal and lognormal bounds squared the distance and the SD
+  # separately, which under- or overflow (normal(0, 1e-162) on
+  # [2e-162, 3e-162], normal(0, 5e153) on [1.4e154, 1.5e154] and
+  # lognormal(0, 1e90) on [0.5, 2] were bounded by -Inf), and the closed-form
+  # mode heights cancel for large shapes (Gamma(1e14, 1e14): 14.5 against a
+  # log density of 15.2 in the interval). The distance is standardized before
+  # it is squared and each height is raised by 8 eps times the magnitudes of
+  # its terms, so every bound is at least the log density at a point of the
+  # interval, or there is none (NA; the reviewer's bounds.R,
+  # .work/tmp/alloc-defects/review3).
+  cases <- list(
+    list(prior("normal", list(0, 1e-162)), 2e-162, 3e-162, stats::dnorm(2e-162, 0, 1e-162, log = TRUE)),
+    list(prior("normal", list(0, 5e153)), 1.4e154, 1.5e154, stats::dnorm(1.4e154, 0, 5e153, log = TRUE)),
+    list(prior("normal", list(0, 1e155)), -1e155, 1e155, stats::dnorm(0, 0, 1e155, log = TRUE)),
+    list(prior("lognormal", list(0, 1e90)), .5, 2, stats::dlnorm(.5, 0, 1e90, log = TRUE)),
+    list(prior("lognormal", list(700, 1e-150)), exp(700) * (1 + 1e-12), exp(700) * (1 + 2e-12),
+         stats::dlnorm(exp(700) * (1 + 1e-12), 700, 1e-150, log = TRUE)),
+    list(prior("gamma", list(1e14, 1e14)), 1 - 1e-5, 1 + 1e-5, stats::dgamma((1e14 - 1) / 1e14, 1e14, 1e14, log = TRUE)),
+    list(prior("invgamma", list(1e14, 1e14)), 1 - 1e-5, 1 + 1e-5,
+         stats::dgamma((1e14 + 1) / 1e14, 1e14, 1e14, log = TRUE) - 2 * log(1e14 / (1e14 + 1))),
+    list(prior("beta", list(1e14, 1e14)), .5 - 1e-5, .5 + 1e-5, stats::dbeta(.5, 1e14, 1e14, log = TRUE)),
+    list(prior("t", list(0, 1, 1e15)), -.1, .1, stats::dt(0, 1e15, log = TRUE))
+  )
+  for(case in cases){
+    info <- paste(case[[1L]]$distribution, case[[2L]])
+    bound <- .prior_density_interval_log_supremum(case[[1L]], case[[2L]], case[[3L]])
+    expect_true(is.na(bound) || bound >= case[[4L]], label = info)
+  }
+  # ordinary bounds stay tight (within 1e-6 of the height in the interval)
+  expect_lt(.prior_density_interval_log_supremum(prior("normal", list(0, 1e-162)), 2e-162, 3e-162) -
+              stats::dnorm(2e-162, 0, 1e-162, log = TRUE), 1e-6)
+  expect_lt(.prior_density_interval_log_supremum(prior("gamma", list(2, 3)), 0, 1) -
+              stats::dgamma(1 / 3, 2, 3, log = TRUE), 1e-6)
+
+  # the narrow piece next to the bound image of a half-normal(1e-162) scale
+  # times sqrt(S_1 S_2) (uniform shares) at the SD 1.5e-162 was omitted with
+  # value 0 and error 0; its bound is at least the positive lower bound
+  # (hi - lo) min(h) 2 phi(max t) / max m of its contribution, 2.9287e146
+  spec <- .prior_scale_product_spec(
+    offset = 0, scale = 1, factor = prior("normal", list(0, 1e-162), list(0, Inf)),
+    multiplier = .prior_beta_product_law(c(1, 1), c(1, 1)),
+    sources = list(additive = character(), multiplied = "scale", multiplier = "shares"),
+    map = list(type = "sqrt_exp", scale = 1)
+  )
+  lower <- log(.5)
+  piece <- .prior_scale_product_bounded_piece(function(a, b){
+    .prior_scale_product_interval_bound(spec, 1.5e-162, a, b)
+  })(lower, lower + 2^-47)
+  expect_identical(piece$value, 0)
+  expect_gte(piece$abs.error, 2.9287219639164529e146)
+})
+
 test_that("display densities of two-share laws singular at a product of one are batched", {
 
   # b_1 + b_2 < 1 makes the density of u = log(S_1 S_2) behave as
