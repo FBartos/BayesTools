@@ -247,7 +247,10 @@ constant they share. The result then has the field \code{improper_priors}, a
 character vector of \code{"location"} and \code{"scale"} named by the model
 parameters (formula intercepts by their nodes, e.g. \code{mu_intercept}) and
 sorted by name, and its print and summary add a line that lists them; the
-field is absent without improper priors. Compare such a value only with
+field is absent without improper priors. The record is the union of the
+improper priors of the prior lists and of the fit's own prior list: a fit
+drawn under an improper prior carries it whatever \code{log_posterior}
+evaluates (also when its kernel is moved into the callback). Compare such a value only with
 models that carry the same improper priors: \code{\link[=ensemble_inference]{ensemble_inference()}},
 \code{\link[=models_inference]{models_inference()}} and \code{\link[=mix_posteriors]{mix_posteriors()}} refuse other sets, whereas
 \code{bridgesampling::bf()} and \code{post_prob()} do not check it.

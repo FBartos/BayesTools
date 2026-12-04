@@ -102,6 +102,28 @@ test_that("JAGS_fit() and JAGS_bridgesampling() reproduce the normal model's clo
   expect_output(print(summary(marglik)), line, fixed = TRUE)
   models <- models_inference(list(list(fit = fit, marglik = marglik, prior_weights = 1)))
   expect_output(print(model_summary_table(models[[1L]])), "sigma ~ Jeffreys(scale)", fixed = TRUE)
+
+  # a bridge whose callback evaluates the fitted kernel of 'sigma' (passed as
+  # an additional parameter) records it all the same, so its comparison with a
+  # model with a proper 'sigma' prior is refused as the ordinary bridge's
+  data       <- list(y = y, N = length(y))
+  prior_list <- attr(fit, "prior_list")
+  moved <- JAGS_bridgesampling(fit, function(parameters, data){
+    .jeffreys_log_lik(parameters, data) - log(parameters[["sigma"]])
+  }, data = data, prior_list = prior_list["mu"], add_parameters = "sigma",
+  add_bounds = list(lb = c(sigma = 0), ub = c(sigma = Inf)), seed = 1)
+  expect_identical(moved$improper_priors, c(mu = "location", sigma = "scale"))
+  proper_fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu, 1 / pow(sigma, 2)) } }", data = data,
+                         prior_list = list(mu = prior_list$mu, sigma = prior("lognormal", list(0, 1))),
+                         chains = 2, adapt = 500, burnin = 500, sample = 2000, seed = 1)
+  proper_marglik <- JAGS_bridgesampling(proper_fit, .jeffreys_log_lik, data = data, seed = 1)
+  expect_identical(proper_marglik$improper_priors, c(mu = "location"))
+  for(bridge in list(marglik, moved)){
+    condition <- tryCatch(models_inference(list(list(fit = fit, marglik = bridge, prior_weights = 1),
+                                                list(fit = proper_fit, marglik = proper_marglik, prior_weights = 1))),
+                          error = function(e) e)
+    expect_s3_class(condition, "BayesTools_improper_prior_mismatch")
+  }
   expect_output(print(ensemble_summary_table(models, parameters = c("mu", "sigma"))), "Jeffreys(location)", fixed = TRUE)
 
   # post-fit summaries and continuation

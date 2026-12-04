@@ -397,3 +397,15 @@ test_that("an improper prior bound as an external random-effect SD is refused be
     expect_identical(condition$reason, owned$reason, info = binding)
   }
 })
+
+test_that("a bridge records the improper priors of its prior lists and of the fit", {
+
+  mu    <- prior_jeffreys("location")
+  sigma <- prior_jeffreys("scale")
+  fit   <- structure(list(), prior_list = list(mu = mu, sigma = sigma))
+  expect_identical(.bt_JAGS_bridge_improper_signature(list(mu = mu), fit), c(mu = "location", sigma = "scale"))
+  expect_identical(.bt_JAGS_bridge_improper_signature(list(sigma = sigma, mu = mu), structure(list())),
+                   c(mu = "location", sigma = "scale"))
+  normal <- prior("normal", list(0, 1))
+  expect_null(.bt_JAGS_bridge_improper_signature(list(mu = normal), structure(list(), prior_list = list(mu = normal))))
+})

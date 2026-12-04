@@ -465,6 +465,22 @@ prior_jeffreys <- function(type, prior_weights = 1){
   types[order(names(types), method = "radix")]
 }
 
+# The signature of a bridge result: the union of the improper priors of its
+# prior lists and of the fit's own prior list. A fit drawn under an improper
+# prior carries it whatever the callback evaluates (a supplied prior that
+# differs from the fitted one was refused before).
+.bt_JAGS_bridge_improper_signature <- function(prior_list, fit){
+
+  fitted    <- attr(fit, "prior_list", exact = TRUE)
+  signature <- c(.bt_improper_signature(prior_list),
+                 if(is.list(fitted)) .bt_improper_signature(fitted))
+  if(length(signature) == 0L){
+    return(NULL)
+  }
+  signature <- signature[!duplicated(names(signature))]
+  signature[order(names(signature), method = "radix")]
+}
+
 # Marginal likelihoods ---------------------------------------------------------
 
 .bt_check_improper_signature <- function(x, name = "improper_priors"){
