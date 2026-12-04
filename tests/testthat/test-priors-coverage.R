@@ -2395,6 +2395,40 @@ test_that("the numeric constants of expression priors and formula expressions ar
   expect_identical(compile_formula()$formula_syntax, formula_output$formula_syntax)
 })
 
+test_that("a non-finite constant of an expression prior stops before the prior is written into JAGS", {
+
+  # JAGS has no text for Inf, NA, or NaN: the word would be read as a node of
+  # that name, which model data can define
+  constants <- list(expression(Inf), expression(-Inf), expression(NA), expression(NA_real_),
+                    expression(NA_integer_), expression(NaN), expression(2 * tau + NaN))
+  for(constant in constants){
+    for(prior_object in list(prior("point", list(location = constant)),
+                             prior("normal", list(mean = 0, sd = constant)))){
+      condition <- tryCatch(JAGS_add_priors("model{}", list(theta = prior_object)), error = identity)
+      expect_s3_class(condition, "BayesTools_expression_nonfinite_constant")
+      expect_s3_class(condition, "BayesTools_expression_invalid")
+      expect_false(is.finite(condition$constant))
+      # the prior still prints
+      expect_output(print(prior_object))
+    }
+  }
+  condition <- tryCatch(JAGS_add_priors("model{}", list(theta = prior("point", list(location = expression(NaN))))),
+                        error = identity)
+  expect_identical(conditionMessage(condition), paste0(
+    "The expression 'NaN' has the constant 'NaN', which JAGS would read as a node named 'NaN'. ",
+    "Replace the constant with a finite number."))
+
+  # a fit stops before JAGS reads 'Inf' from the data
+  inf_data <- stats::setNames(list(3, 0.5), c("Inf", "y"))
+  expect_error(JAGS_fit("model{ readout <- theta\n y ~ dnorm(theta, 1) }", data = inf_data,
+                        prior_list = list(theta = prior("point", list(location = expression(Inf)))),
+                        add_parameters = "readout", chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1),
+               class = "BayesTools_expression_nonfinite_constant")
+  # a symbol the user wrote is a node
+  symbol_prior <- prior("point", list(location = as.expression(list(as.symbol("Inf")))))
+  expect_match(JAGS_add_priors("model{}", list(theta = symbol_prior)), "theta = Inf", fixed = TRUE)
+})
+
 test_that("a mean-centered block writes the multipliers of the fixed terms it absorbs as JAGS constants", {
 
   # the block's location reads the effective coefficients of the fixed terms

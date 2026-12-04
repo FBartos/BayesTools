@@ -387,7 +387,13 @@ effect. A fit saved before stored the `deparse()` text of its formula
 constants: a supplied formula whose terms are the stored text under the
 formatter or that `deparse()` rendering matches it in bridge sampling, and
 the evaluator then evaluates the stored term
-(`.bt_formula_expression_fitted_terms()`). JAGS cannot bound `dunif`: a truncated uniform prior is
+(`.bt_formula_expression_fitted_terms()`). A non-finite constant (`Inf`,
+`NA`, `NaN`) of an expression-valued prior parameter has no JAGS text (JAGS
+would read the word as a node, which data can define) and stops before the
+prior is written with `BayesTools_expression_nonfinite_constant` (parent
+`BayesTools_expression_invalid`, `.bt_check_expression_constants()`), as
+the formula-expression validator refuses it; a symbol of that name stays a
+node. JAGS cannot bound `dunif`: a truncated uniform prior is
 emitted as the uniform on the intersection of its range and truncation, without
 `T()`. `phack_backend_constants()` refuses cut points whose null moments double
 precision cannot resolve (an a priori relative rounding error above 1e-4).

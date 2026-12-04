@@ -350,10 +350,16 @@
 }
 # The JAGS text of the expression-valued parameters of a prior, with their
 # numeric constants written as JAGS reads them back (.bt_jags_expression_text()).
-.prior_expression_to_character <- function(prior){
+# A non-finite constant has no JAGS text and stops before the prior is
+# written (.bt_check_expression_constants()); 'jags = FALSE' writes the text
+# for printing.
+.prior_expression_to_character <- function(prior, jags = TRUE){
   prior[["parameters"]] <- lapply(prior[["parameters"]], function(x){
     if(is.expression(x)){
       return(vapply(as.list(x), function(expr){
+        if(jags){
+          .bt_check_expression_constants(expr)
+        }
         .clean_from_expression(.bt_jags_expression_text(expr, width.cutoff = 500L, collapse = ""))
       }, character(1)))
     }else{

@@ -64,7 +64,7 @@ print.prior <- function(x, short_name = FALSE, parameter_names = FALSE, plot = F
   }
 
   if(.is_prior_expression(x)){
-    x <- .prior_expression_to_character(x)
+    x <- .prior_expression_to_character(x, jags = FALSE)
   }
 
   if(is.prior.regularized(x) || is.prior.regularized_term(x)){

@@ -727,6 +727,46 @@ JAGS_add_priors           <- function(syntax, prior_list){
   paste(deparse(literal(expr), width.cutoff = width.cutoff, backtick = FALSE), collapse = collapse)
 }
 
+# The constants of an R expression that BayesTools writes into JAGS code must
+# be finite: JAGS has no text for Inf, NA, or NaN, and reads the word that
+# deparse() writes as a node of that name, which model data can define. Such
+# a constant (a non-finite number or a logical NA) stops with an error of
+# class BayesTools_expression_nonfinite_constant (parent
+# BayesTools_expression_invalid); a symbol the user wrote, such as `Inf`,
+# stays a node.
+.bt_check_expression_constants <- function(expr){
+
+  constant <- NULL
+  find <- function(node){
+    if((is.numeric(node) || is.logical(node)) && length(node) == 1L && !is.finite(node)){
+      constant <<- node
+    }else if(is.call(node)){
+      for(k in seq_along(node)[-1L]){
+        if(is.null(constant) && !identical(node[[k]], quote(expr = )) && !is.null(node[[k]])){
+          find(node[[k]])
+        }
+      }
+    }
+  }
+  find(expr)
+  if(is.null(constant)){
+    return(invisible(TRUE))
+  }
+
+  word <- deparse(constant)
+  text <- paste(deparse(expr, width.cutoff = 500L), collapse = "")
+  stop(structure(
+    class = c("BayesTools_expression_nonfinite_constant", "BayesTools_expression_invalid", "error", "condition"),
+    list(
+      message    = paste0("The expression '", text, "' has the constant '", word, "', which JAGS would read as a ",
+                          "node named '", word, "'. Replace the constant with a finite number."),
+      call       = NULL,
+      expression = text,
+      constant   = constant
+    )
+  ))
+}
+
 # The doubles JAGS reads from the text of numeric constants: the C library's
 # strtod(), which rounds correctly. as.numeric() can differ in the last digit
 # where R's long double is double (Apple silicon); see src/r-decimal-read.c.
