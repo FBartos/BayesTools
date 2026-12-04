@@ -172,6 +172,9 @@ ordinate is classified from the terms' declared behavior at those bounds
 exponents sum to one, e.g. two arcsine terms, is \code{unknown}). Sums of three
 or more non-normal terms, or of a Gaussian part and two or more non-normal
 terms, are \code{unknown}.
+
+An improper prior (\code{\link[=prior_jeffreys]{prior_jeffreys()}}) has no normalized density: its
+ordinate stops with a condition of class \code{BayesTools_prior_improper}.
 }
 \description{
 \code{prior_density_ordinate()} classifies the mathematical behavior of a prior at

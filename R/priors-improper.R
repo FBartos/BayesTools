@@ -378,6 +378,26 @@ prior_jeffreys <- function(type, prior_weights = 1){
   }), use.names = FALSE))
 }
 
+# The refusal of the prior law of a combination that reads an improper prior
+# (.prior_linear_improper_sources()): an improper prior has no normalized law,
+# so neither has a combination with it.
+.bt_refuse_improper_density <- function(prior_list, weights){
+
+  sources <- .prior_linear_improper_sources(prior_list, weights)
+  if(length(sources) == 0L){
+    return(invisible(TRUE))
+  }
+  detail <- .bt_improper_sources_text(sources)
+  .bt_formula_density_stop(
+    paste0(toupper(substr(detail, 1L, 1L)), substring(detail, 2L), ", so the prior density is unavailable."),
+    sources = sources,
+    reason  = "improper_prior",
+    detail  = detail,
+    improper_priors = .bt_improper_signature(prior_list[sources]),
+    prior   = prior_list[[sources[[1L]]]]
+  )
+}
+
 # The rows of a weight matrix that have no atoms because of an improper
 # location prior: a nonzero weight on a parameter with the flat prior that no
 # other weighted prior reads (as its multiplier or in an expression). Such a

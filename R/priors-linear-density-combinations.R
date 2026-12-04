@@ -1568,18 +1568,7 @@
 
   # an improper prior has no normalized law, so neither has a combination with
   # it (also as the multiplier of a contributing prior)
-  improper_sources <- .prior_linear_improper_sources(prior_list, weights)
-  if(length(improper_sources) > 0){
-    detail <- .bt_improper_sources_text(improper_sources)
-    .bt_formula_density_stop(
-      paste0(toupper(substr(detail, 1L, 1L)), substring(detail, 2L), ", so the prior density is unavailable."),
-      sources = improper_sources,
-      reason  = "improper_prior",
-      detail  = detail,
-      improper_priors = .bt_improper_signature(prior_list[improper_sources]),
-      prior   = prior_list[[improper_sources[[1L]]]]
-    )
-  }
+  .bt_refuse_improper_density(prior_list, weights)
 
   expression_sources <- .prior_linear_expression_sources(prior_list, weights)
   if(length(expression_sources) > 0){

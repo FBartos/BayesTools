@@ -429,3 +429,30 @@ test_that("the prior family of a parameter is resolved after the failure policy"
     "The posterior samples of 'mu' cannot be mixed: its prior is improper in model 1 and not in model 2, ",
     "which keep prior probability, so the mixed prior is undefined."))
 })
+
+test_that("prior-measure entry points refuse an improper prior", {
+
+  sigma <- prior_jeffreys("scale")
+  condition <- tryCatch(prior_density_ordinate(sigma, 0.5), error = function(e) e)
+  expect_s3_class(condition, "BayesTools_prior_improper")
+  expect_identical(condition$operation, "prior_density_ordinate()")
+
+  # the status reports the improper prior as the reason and suggests nothing
+  status <- prior_ordinate_status(sigma, c(0.5, 2))
+  expect_identical(status$eligible, c(FALSE, FALSE))
+  expect_identical(status$condition, rep("BayesTools_prior_improper", 2L))
+  expect_identical(status$reason, rep(conditionMessage(condition), 2L))
+  expect_identical(status$continuous_behavior, rep("undefined", 2L))
+
+  # the identity display of plot_transformed_prior() is refused as the others
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  for(transformation in list(NULL, "exp")){
+    condition <- tryCatch(plot_transformed_prior(list(q = sigma), "q", parameter = "q", plot_type = "ggplot",
+                                                 transformation = transformation),
+                          error = function(e) e)
+    expect_s3_class(condition, "BayesTools_prior_improper")
+    expect_s3_class(condition, "BayesTools_formula_measure_unavailable")
+    expect_identical(condition$reason, "improper_prior")
+  }
+})

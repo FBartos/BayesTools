@@ -361,6 +361,8 @@ test_that("a standardized formula with a flat intercept keeps its original-scale
   expect_s3_class(plot_posterior(mixed, "mu_intercept", plot_type = "ggplot"), "ggplot")
   expect_warning(plot_posterior(mixed, "mu_intercept", plot_type = "ggplot", prior = TRUE),
                  class = "BayesTools_prior_curve_unavailable")
+  # prior draws of the fit are refused with the typed condition
+  expect_error(transform_prior_samples(fit, n_samples = 64, seed = 6), class = "BayesTools_prior_improper")
 
   # the catalog keeps this intercept on the fitted scale (the slope's
   # multiplier is a model state) and records its improper prior
