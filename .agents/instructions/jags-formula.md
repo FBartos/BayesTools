@@ -61,7 +61,8 @@ allocations, scale formulas), the nodes that the prior syntax of each entry
 defines (all of a formula's prior: coefficients, R-squared budgets,
 ordered, regularized, and spike-and-slab auxiliaries, `prior_par_*`; all but
 its own node of a `prior_list` entry), and the names of R-squared random
-splits that no syntax defines. A new generator needs no registration as long as
+splits that no syntax defines, except the marginal R-squared, a catalog
+quantity and no JAGS node. A new generator needs no registration as long as
 it writes its nodes into the emitted syntax or formula data. Each definition
 keeps the coordinates it defines (`.bt_jags_syntax_definitions()`: the index
 and enclosing loops of its left-hand side, read with the model data; a `data`

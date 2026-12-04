@@ -1544,7 +1544,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # prior_par_z_*), every node but its own of an entry of the user's
 # 'prior_list' ('user_priors', its names). The names of the random-effect
 # splits of R-squared budgets (.bt_R2_random_generated_names()) that no
-# emitted syntax defines are added whole. The definitions are
+# emitted syntax defines are added whole, except the marginal R-squared, which
+# is a quantity of the parameter catalog and no JAGS node. The definitions are
 # read from the syntax the emitters write, so a new generator is known without
 # registering its names; loop bounds and indices are read with the values of
 # 'data'. 'data' marks the generated data of a formula, 'value' holds it.
@@ -1580,7 +1581,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     }
     generated <- .bt_R2_random_generated_names(output)
     if(!is.null(generated)){
-      R2_names[[length(R2_names) + 1L]] <- generated
+      R2_names[[length(R2_names) + 1L]] <- generated[!generated$catalog, , drop = FALSE]
     }
   }
   for(name in intersect(user_priors, names(prior_syntax[["pieces"]]))){

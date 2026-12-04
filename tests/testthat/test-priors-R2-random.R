@@ -301,6 +301,43 @@ test_that("the names that a split adds to a model cannot clash with its other na
   expect_false(inherits(condition, "BayesTools_R2_condition"))
 })
 
+test_that("the marginal R-squared of a split is no JAGS node, so the model may use its name", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  data <- .R2_random_data()
+  y <- stats::rnorm(nrow(data))
+  normal <- prior("normal", list(0, 1))
+  fit <- function(model_syntax, model_data = list()){
+    captured <<- NULL
+    JAGS_fit(model_syntax, data = c(list(y = y, N = nrow(data)), model_data),
+      formula_list = list(mu = ~ x + (1 + x | g)), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = normal, R2 = prior_R2(random = R2_random()))),
+      formula_random_prior_list = list(mu = prior_random()),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE)
+  }
+  # 'mu_R2_marginal' as model data and as a deterministic node of the syntax
+  # (the mocked backend fails, and JAGS_fit() returns)
+  fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], mu_R2_marginal) } }", list(mu_R2_marginal = 2))
+  expect_identical(captured$data$mu_R2_marginal, 2)
+  fit("model{ mu_R2_marginal = 2\n for(i in 1:N){ y[i] ~ dnorm(mu[i], mu_R2_marginal) } }")
+  expect_false(is.null(captured))
+  # the nodes of the split are still generated nodes
+  expect_error(fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }", list(mu_R2_fixed_share_x = 0.5)),
+               class = "BayesTools_generated_node_name")
+})
+
 test_that("a constant predictor of an owned block that cannot be standardized carries the budget's condition", {
 
   data <- .R2_random_data()
