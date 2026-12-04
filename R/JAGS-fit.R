@@ -815,7 +815,6 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     # checked against 'prior_list', whose priors their records keep
     # (R/priors-R2-source.R)
     formula_output <- .bt_R2_source_bind(formula_output, prior_list, data, model_syntax)
-    .bt_check_improper_random_sd_sources(formula_output, prior_list)
     .bt_check_formula_node_clashes(formula_output, prior_list, add_parameters)
     .bt_R2_dilution_check_fit_names(formula_output, data, model_syntax, prior_list)
     formula_prior_output <- do.call(c, unname(lapply(
@@ -944,11 +943,15 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     )
   }
 
+  # the model text with the prior relations, before the sampler markers
+  prior_model_text <- JAGS_add_priors(syntax = model_syntax, prior_list = prior_list)
+  .bt_check_improper_random_sd_sources(formula_design_info, prior_list, prior_model_text)
+
   # Sampler declarations: marker nodes in the final model text and their data.
   # The markers are known only here, so the module requirement is added before
   # packages and modules are loaded (workers included).
   sampler_declarations <- .bt_sampler_declarations(
-    model_text = JAGS_add_priors(syntax = model_syntax, prior_list = prior_list),
+    model_text = prior_model_text,
     data = data,
     prior_list = prior_list,
     add_parameters = add_parameters,

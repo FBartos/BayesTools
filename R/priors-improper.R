@@ -22,10 +22,14 @@
 #' prior), the distribution or a parameter of another prior (also a factor,
 #' R-squared, regularized, ordered, PET/PEESE or weight-function prior, and the
 #' weights or inclusion of a variance allocation), a prior with a
-#' \code{multiply_by} attribute of its own, a random-effect SD or correlation
-#' (the posterior is always improper), also an SD that a random-effect block
-#' or variance allocation takes from the parameter through
-#' [random_sd_source()], a formula term other than the intercept, and a
+#' \code{multiply_by} attribute of its own, a random-effect SD or correlation,
+#' a parameter as or below the SD source of a random effect (an SD that a
+#' random-effect block, variance allocation or SD component takes through
+#' [random_sd_source()] from the parameter or from a deterministic node computed
+#' from it; [JAGS_fit()] refuses it once the formula priors and prior relations
+#' are combined: use a proper prior, or express the SD in units of the residual
+#' SD with a proper SD prior whose \code{multiply_by} attribute names it), a
+#' formula term other than the intercept, and a
 #' formula without rows. A parameter without observed data below it in the
 #' compiled JAGS model (directly, through deterministic nodes, or through
 #' unobserved stochastic nodes; sampler markers do not count) has an improper
@@ -177,11 +181,13 @@ prior_jeffreys <- function(type, prior_weights = 1){
   ))
 }
 
-# Places where an improper prior is not admitted.
-.bt_prior_improper_unsupported_stop <- function(parameter, reason){
+# Places where an improper prior is not admitted ('message' replaces the
+# default message built from the reason).
+.bt_prior_improper_unsupported_stop <- function(parameter, reason, message = NULL){
 
   stop(errorCondition(
-    message   = paste0("The improper prior of '", parameter, "' is unsupported: ", reason, "."),
+    message   = if(!is.null(message)) message else
+      paste0("The improper prior of '", parameter, "' is unsupported: ", reason, "."),
     class     = c("BayesTools_prior_improper_unsupported", "BayesTools_improper_prior",
                   "BayesTools_prior_input"),
     call      = NULL,
@@ -233,38 +239,68 @@ prior_jeffreys <- function(type, prior_weights = 1){
   invisible(TRUE)
 }
 
-# Random-effect SDs and correlations: an improper prior there makes the
-# posterior improper whatever the data (the integral diverges at zero SD).
+# Random-effect SDs and correlations are a settled restriction: they take
+# only proper priors. The refusal claims nothing about the posterior.
 .bt_refuse_random_improper <- function(x, parameter){
 
   .bt_refuse_nested_improper(
     x, parameter, "a random-effect prior",
-    reason = paste0("an improper prior on a random-effect SD or correlation makes the ",
-                    "posterior improper; use a proper prior")
+    reason = "a random-effect SD or correlation needs a proper prior"
   )
 }
 
-# The same refusal for an SD that a random-effect block or variance allocation
-# takes from a parameter of the model (random_sd_source()): the external
-# sources of every binding the formulas resolved are checked against the
-# model's prior list (JAGS_fit(), before JAGS runs).
-.bt_check_improper_random_sd_sources <- function(formula_output, prior_list){
+# The same restriction for the SD that a random-effect block, variance
+# allocation or SD component takes from the model through random_sd_source():
+# checked once the formula priors are combined with the model's prior list
+# and the model text holds the user's, the formula and the prior relations
+# (JAGS_fit(), before the sampler markers). A source is refused when it has
+# an improper prior in the combined prior list, or when it is a deterministic
+# node whose deterministic ancestors (followed by base name through '<-'
+# relations only) include one ('taurow[i] <- tau', the output of another
+# formula). A stochastic relation ends the walk: a proper prior with an
+# improper hyperparameter is not decided here.
+.bt_check_improper_random_sd_sources <- function(formula_design, prior_list, model_text){
 
   improper <- names(prior_list)[vapply(prior_list, is.prior.improper, logical(1))]
-  if(length(improper) == 0L){
+  if(length(improper) == 0L || length(formula_design) == 0L){
     return(invisible(TRUE))
   }
-  for(output in formula_output){
-    design  <- output[["formula_design"]]
-    sources <- .bt_random_external_sd_source_names(list(design[["random_effects"]], design[["random_allocations"]]))
-    for(source in sources){
-      node <- .bt_jags_parameter_base(source)
-      if(node %in% improper){
-        .bt_refuse_random_improper(prior_list[[node]], node)
+  sources <- unique(unlist(lapply(formula_design, function(design){
+    .bt_random_external_sd_source_names(list(design[["random_effects"]], design[["random_allocations"]]))
+  }), use.names = FALSE))
+  if(length(sources) == 0L){
+    return(invisible(TRUE))
+  }
+  graph <- .bt_jags_syntax_graph(model_text)
+  for(source in unique(.bt_jags_parameter_base(sources))){
+    if(source %in% improper){
+      .bt_refuse_random_sd_source(source, source)
+    }
+    visited  <- character()
+    frontier <- intersect(source, names(graph$deterministic))
+    while(length(frontier) > 0L){
+      visited <- c(visited, frontier)
+      parents <- unique(unlist(graph$deterministic[frontier], use.names = FALSE))
+      hit <- intersect(parents, improper)
+      if(length(hit) > 0L){
+        .bt_refuse_random_sd_source(hit[[1L]], source)
       }
+      frontier <- setdiff(intersect(parents, names(graph$deterministic)), visited)
     }
   }
   invisible(TRUE)
+}
+
+.bt_refuse_random_sd_source <- function(parameter, source){
+
+  reason <- paste0(
+    "not supported ", if(identical(parameter, source)) "as" else "below", " the SD source '", source,
+    "' of a random effect; use a proper prior, or express the SD in units of the residual SD ",
+    "with a proper SD prior whose 'multiply_by' attribute names it"
+  )
+  .bt_prior_improper_unsupported_stop(
+    parameter, reason, message = paste0("The improper prior of '", parameter, "' is ", reason, ".")
+  )
 }
 
 # The names of the external SD sources stored anywhere in the random-effect

@@ -480,10 +480,21 @@ mixture, a container that draws or normalizes it (the distribution or
 parameters of `prior()`, `prior_factor()`, `prior_PET()` and `prior_PEESE()`,
 variance-allocation weights and inclusion, R-squared, ordered, regularized and
 selection priors), its own `multiply_by`, random-effect SDs and correlations
-(also an external SD that a block or allocation binds through
-`random_sd_source()`: `JAGS_fit()` checks the external sources of every
-resolved binding against the prior list), other formula terms, and a formula
-without rows. Whether data depend on an improper node is decided by the
+(reason: a random-effect SD or correlation needs a proper prior), other
+formula terms, and a formula without rows. A parameter as or below the SD
+source of a random effect is refused by `JAGS_fit()` with the same class
+(`.bt_check_improper_random_sd_sources()`), after the formula priors are
+combined with the prior list and the prior relations are added, before the
+sampler markers: every declared source (`random_sd_source()` of any shape,
+allocation roots, SD components) with an improper prior in the combined list,
+or a deterministic node whose deterministic ancestors, followed by base name
+through `<-` relations only, include one. A stochastic relation ends the walk
+(a proper conditional prior with an improper hyperparameter is not decided
+there). The message is "The improper prior of '<parameter>' is not supported
+as (below) the SD source '<source>' of a random effect; use a proper prior, or
+express the SD in units of the residual SD with a proper SD prior whose
+'multiply_by' attribute names it" (the record `sd_multiply_by`). Neither
+refusal claims that the posterior is improper. Whether data depend on an improper node is decided by the
 compiled JAGS graph, never by the model text: a node without any observed
 descendant is forward-sampled by JAGS, which the module distributions refuse
 (after compilation, `.bt_rjags_improper_sample_catch()` classes that refusal;

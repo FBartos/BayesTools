@@ -110,8 +110,7 @@ test_that("an improper prior is refused inside other priors and random effects",
   expect_identical(condition$parameter, "sd")
   expect_identical(
     conditionMessage(condition),
-    paste0("The improper prior of 'sd' is unsupported: an improper prior on a random-effect SD or ",
-           "correlation makes the posterior improper; use a proper prior.")
+    "The improper prior of 'sd' is unsupported: a random-effect SD or correlation needs a proper prior."
   )
   condition <- tryCatch(prior_spike_and_slab(mu), error = function(e) e)
   expect_identical(condition$reason, paste0(
@@ -387,33 +386,68 @@ test_that("JAGS decides whether data depend on an improper node, sampler markers
               sampler_blocks = list(c("mu", "q"))), "only a marker")
 })
 
-test_that("an improper prior bound as an external random-effect SD is refused before JAGS", {
+test_that("an improper prior as or below the SD source of a random effect is refused before JAGS", {
 
-  tau  <- .improper_with_range("scale", c(0.5, 2))
-  data <- data.frame(g = factor(rep(letters[1:4], each = 3)), h = factor(rep(letters[1:3], length.out = 12)),
-                     x = seq(-1, 1, length.out = 12))
-  fit <- function(formula, random){
-    tryCatch(JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }",
-                      data = list(y = seq(-1.1, 2.2, length.out = 12), N = 12L), prior_list = list(tau = tau),
-                      formula_list = list(mu = formula), formula_data_list = list(mu = data),
-                      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)))),
-                      formula_random_prior_list = list(mu = random), chains = 1, seed = 1),
+  tau    <- .improper_with_range("scale", c(0.7, 1.4))
+  flat   <- .improper_with_range("location", c(0.1, 0.2))
+  normal <- prior("normal", list(0, 1))
+  y <- c(-0.24, 0.15, 0.5, 0.12, -0.5, 0.77, -0.2, 0.3)
+  frame <- data.frame(g = factor(rep(letters[1:4], each = 2L)), h = factor(rep(1:2, 4L)), x = seq_along(y))
+  source <- function(name, shape = "scalar") random_sd_source(name, shape = shape, positive = TRUE)
+  fit <- function(formula, random, extra = "", residual = "1", prior_list = list(tau = tau),
+                  formula_list = list(mu = formula), formula_prior_list = list(mu = list(intercept = normal))){
+    tryCatch(JAGS_fit(paste0("model{ ", extra, " for(i in 1:N){ y[i] ~ dnorm(mu[i], ", residual, ") } }"),
+                      data = list(y = y, N = length(y)), prior_list = prior_list,
+                      formula_list = formula_list,
+                      formula_data_list = lapply(formula_list, function(formula) frame),
+                      formula_prior_list = formula_prior_list,
+                      formula_random_prior_list = list(mu = random),
+                      chains = 1, adapt = 100, burnin = 50, sample = 100, seed = 12, silent = TRUE),
              error = function(e) e)
   }
-  conditions <- list(
-    block      = fit(~ 1 + (1 | g), prior_random(g = random_block(sd_source = random_sd_source("tau")))),
-    allocation = fit(~ 1 + (1 | g) + (1 | h), prior_random(allocation = random_variance_allocation(
-      "pool", c("g", "h"), sd_source = random_sd_source("tau")))),
-    component  = fit(~ 1 + (1 + x | g), prior_random(allocation = random_variance_allocation(
-      "slopes", "g", target = "sd_component", sd_source = random_sd_source("tau"))))
-  )
-  owned <- tryCatch(prior_random(sd = tau), error = function(e) e)
-  for(binding in names(conditions)){
-    condition <- conditions[[binding]]
+  remedy <- paste0("use a proper prior, or express the SD in units of the residual SD with a proper ",
+                   "SD prior whose 'multiply_by' attribute names it")
+  refused <- function(condition, parameter, source, relation, label){
+    reason <- paste0("not supported ", relation, " the SD source '", source, "' of a random effect; ", remedy)
     expect_s3_class(condition, "BayesTools_prior_improper_unsupported")
-    expect_identical(condition$parameter, "tau", info = binding)
-    expect_identical(condition$reason, owned$reason, info = binding)
+    expect_identical(condition$parameter, parameter, info = label)
+    expect_identical(condition$reason, reason, info = label)
+    expect_identical(conditionMessage(condition), paste0("The improper prior of '", parameter, "' is ", reason, "."),
+                     info = label)
   }
+
+  # the source itself has the improper prior: a block, an allocation root, an
+  # SD component, and a scale shared with the residual SD
+  refused(fit(~ 1 + (1 | g), prior_random(g = random_block(sd_source = source("tau")))),
+          "tau", "tau", "as", "block")
+  refused(fit(~ 1 + (1 | g) + (1 | h), prior_random(allocation = random_variance_allocation(
+    "pool", c("g", "h"), sd_source = source("tau")))), "tau", "tau", "as", "allocation root")
+  refused(fit(~ 1 + (1 + x | g), prior_random(allocation = random_variance_allocation(
+    "pool", "g", target = "sd_component", sd_source = source("tau")))), "tau", "tau", "as", "SD component")
+  refused(fit(~ 1 + (1 | g), prior_random(g = random_block(sd_source = source("tau"))), residual = "pow(tau, -2)",
+              formula_prior_list = list(mu = list(intercept = flat))), "tau", "tau", "as", "shared residual scale")
+  # deterministic nodes computed from it: a per-row alias and the output of
+  # a formula with an improper intercept
+  refused(fit(~ 1 + (1 | g), prior_random(g = random_block(sd_source = source("taurow", "row"))),
+              extra = "for(i in 1:N){ taurow[i] <- tau }"), "tau", "taurow", "below", "per-row alias")
+  refused(fit(~ 1 + (1 | g), prior_random(g = random_block(sd_source = source("aux", "row"))), prior_list = list(),
+              formula_list = list(mu = ~ 1 + (1 | g), aux = ~ 1),
+              formula_prior_list = list(mu = list(intercept = normal), aux = list(intercept = flat))),
+          "aux_intercept", "aux", "below", "formula output")
+
+  # an independent proper SD source beside an improper residual SD fits, and
+  # so does the remedy: the SD of the block in units of the residual SD
+  sigma <- .improper_with_range("scale", c(0.7, 1.4))
+  positive <- prior("lognormal", list(0, 0.5))
+  independent <- fit(~ 1 + (1 | g), prior_random(g = random_block(sd_source = source("tau"))),
+                     residual = "pow(sigma, -2)", prior_list = list(tau = positive, sigma = sigma))
+  expect_s3_class(independent, "BayesTools_fit")
+  sd_prior <- prior("normal", list(0, 1), truncation = list(0, Inf))
+  attr(sd_prior, "multiply_by") <- "sigma"
+  scaled <- fit(~ 1 + (1 | g), prior_random(g = random_block(sd = sd_prior)), residual = "pow(sigma, -2)",
+                prior_list = list(sigma = sigma))
+  expect_s3_class(scaled, "BayesTools_fit")
+  expect_identical(attr(scaled, "formula_design")$mu$random_effects[[1L]]$sd_multiply_by, list("sigma"))
 })
 
 test_that("a bridge records the improper priors of its prior lists and of the fit", {

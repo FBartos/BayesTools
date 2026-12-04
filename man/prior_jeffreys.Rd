@@ -42,10 +42,14 @@ before JAGS runs with a condition of class
 prior), the distribution or a parameter of another prior (also a factor,
 R-squared, regularized, ordered, PET/PEESE or weight-function prior, and the
 weights or inclusion of a variance allocation), a prior with a
-\code{multiply_by} attribute of its own, a random-effect SD or correlation
-(the posterior is always improper), also an SD that a random-effect block
-or variance allocation takes from the parameter through
-\code{\link[=random_sd_source]{random_sd_source()}}, a formula term other than the intercept, and a
+\code{multiply_by} attribute of its own, a random-effect SD or correlation,
+a parameter as or below the SD source of a random effect (an SD that a
+random-effect block, variance allocation or SD component takes through
+\code{\link[=random_sd_source]{random_sd_source()}} from the parameter or from a deterministic node computed
+from it; \code{\link[=JAGS_fit]{JAGS_fit()}} refuses it once the formula priors and prior relations
+are combined: use a proper prior, or express the SD in units of the residual
+SD with a proper SD prior whose \code{multiply_by} attribute names it), a
+formula term other than the intercept, and a
 formula without rows. A parameter without observed data below it in the
 compiled JAGS model (directly, through deterministic nodes, or through
 unobserved stochastic nodes; sampler markers do not count) has an improper
