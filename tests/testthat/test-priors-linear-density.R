@@ -4379,6 +4379,51 @@ test_that("two-share allocated SDs keep the images of a truncation bound of the 
   }
 })
 
+test_that("two-share allocated SDs end their hull at 2 sqrt(k) and check bound images before certifying zero", {
+
+  # T ~ U(1, 2) times sqrt(k S_1 S_2), uniform shares: the hull ended at
+  # 2 exp(log(k) / 2), a few units in the last place below the end 2 sqrt(k)
+  # (2.8544953854119068e45 against 2.8544953854119198e45 for k = 2^300), and
+  # the hull certified values between them zero, with an upper tail of
+  # probability 0 and error 0 (analytic density 6.9e-75 and tail 1.5e-44 at
+  # the midpoint; the reviewer's hull.R and scale-reference.py,
+  # .work/tmp/alloc-defects/review3). The hull now ends at 2 sqrt(k), and an
+  # ordinate or a region endpoint whose image of the bound 2 lies within its
+  # band of the end 0 of the law is refused before the hull certifies
+  # anything, on the SD and, after inversion, on the variance; values clearly
+  # above the end are zero.
+  region <- function(route, lower){
+    .prior_density_route_region(route, list(intervals = .prior_region_intervals(lower, Inf),
+                                            contains = function(v) v > lower))
+  }
+  for(power in c(300, 700, 900)) for(square in c(FALSE, TRUE)){
+    info <- paste(power, square)
+    k <- 2^power
+    density <- .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                                 list(.prior_allocation_share_product(c(1, 1), c(1, 1), k, 1)),
+                                                 n_grid = 64L, square = square)
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
+    leaf <- if(identical(route$type, "mixture")) route$components[[1L]] else route
+    if(identical(leaf$type, "transform")) leaf <- leaf$source
+    expect_identical(.prior_scale_product_hull(leaf$spec), c(0, 2 * sqrt(k)), info = info)
+    end <- if(square) 4 * k else 2 * sqrt(k)
+    rounded <- 2 * exp(log(k) / 2)
+    if(square) rounded <- rounded^2
+    for(x in c((rounded + end) / 2, end * (1 + 2^-50))){
+      ordinate <- prior_density_ordinate(density, x)
+      expect_false(ordinate$exact, label = paste(info, x))
+      expect_match(prior_ordinate_status(density, x)$reason, "image of a truncation bound of the scale prior",
+                   fixed = TRUE, label = paste(info, x))
+      expect_error(region(route, x), class = "BayesTools_numerical_condition", label = paste(info, x))
+    }
+    above <- end * (1 + 1e-9)
+    ordinate <- prior_density_ordinate(density, above)
+    expect_true(ordinate$exact, label = info)
+    expect_identical(ordinate$log_density, -Inf, label = info)
+    expect_identical(region(route, above)$probability, 0, label = info)
+  }
+})
+
 test_that("the location error of a scale product bounds the integral over the band of a bound's image", {
 
   # A uniform scale on [1, 1 + 2^-51] times sqrt(3 S), S ~ Beta(1.5, 1), at

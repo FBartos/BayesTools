@@ -858,7 +858,13 @@ image of the bound 1 of an exponential scale on [1, Inf) times sqrt(3 S) at
 the SD sqrt(3), one unit in the last place below the share's end, and the
 log image 4.4e-16 above the end 0 of the law of two shares with U[0.9, 1] and
 k = 1e20, where the integrand's rounded argument kept a flat piece
-positive). A piece narrower than 4096 units of the resolution of its ends (a
+positive). The images are checked before the support hull certifies
+anything (a zero ordinate, a region probability of 0 or 1), whose end is the
+image of a bound in double arithmetic and next to which a value can lie on
+either side of the exact end; the two-share map ends at the physical sqrt(k)
+(not exp(log(k) / 2), a few units in the last place below it, which put the
+hull's end of T ~ U(1, 2) with k = 2^300 below values of the support, whose
+ordinates and upper tails were certified zero). A piece narrower than 4096 units of the resolution of its ends (a
 protected image a few units from its neighbour or from the share's end 1) is
 not integrated but bounded like a band (by the multiplier's probability of
 it in regions); a total that is zero only because its mass lies in such

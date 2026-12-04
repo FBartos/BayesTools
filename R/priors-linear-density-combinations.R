@@ -2542,14 +2542,21 @@
 # The split form everywhere moved ordinary quadratures by up to 256 units in
 # the last place, so it is used only where the direct form loses its
 # intermediates. A mapped value that is itself subnormal is refused by the
-# integrand (.prior_scale_product_integrand_parts()).
+# integrand (.prior_scale_product_integrand_parts()). The map of the law of
+# log(S_1 S_2) is exp((log(k) + u) / 2) inside its support and sqrt(k), the
+# physical end of the one-share map, at its end u = 0: exp(log(k) / 2) is a
+# few units in the last place below it (k = 2^300: 1.3e-14 relative), which
+# moved the hull's end below values of the support, where an ordinate and a
+# tail region were certified zero.
 .prior_scale_product_map <- function(spec, s){
 
   if(is.null(spec$map)){
     return(s)
   }
   if(identical(spec$map$type, "sqrt_exp")){
-    return(exp((log(spec$map$scale) + s) / 2))
+    out <- exp((log(spec$map$scale) + s) / 2)
+    out[!is.na(s) & s == 0] <- sqrt(spec$map$scale)
+    return(out)
   }
   product <- spec$map$scale * s
   out <- sqrt(product)
@@ -2674,6 +2681,28 @@
   out <- ifelse(margin, "margin", ifelse(beyond, "beyond", "inside"))
   out[is.na(images)] <- NA_character_
   out
+}
+
+# The check of the images of the factor's finite nonzero bounds at the
+# distances 'distance' (vectorized; values less the offset over the scale)
+# against the ends of the multiplier's support: an image within its band of
+# an end refuses with a numerical condition
+# (.prior_scale_product_image_refusal()). It runs before anything is
+# certified from the support hull, whose end is the image of a bound computed
+# in double arithmetic: next to it a value can lie on either side of the
+# exact end.
+.prior_scale_product_check_images <- function(spec, distance){
+
+  bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
+  pairs <- expand.grid(distance = distance[is.finite(distance) & distance != 0],
+                       bound = bounds[is.finite(bounds) & bounds != 0])
+  if(nrow(pairs) == 0L){
+    return(invisible(NULL))
+  }
+  images <- .prior_scale_product_map_inverse(spec, pairs$distance / pairs$bound)
+  images[!is.finite(images)] <- NA_real_
+  width <- .prior_scale_product_image_width(spec, pairs$distance, pairs$bound, images)
+  .prior_scale_product_image_refusal(.prior_scale_product_image_position(spec, images, width))
 }
 
 # The numerical condition of images of the factor's bounds within their band
@@ -3452,6 +3481,14 @@
   provenance <- .prior_scale_product_provenance(spec)
   hull <- .prior_scale_product_hull(spec)
   if(value < hull[1L] || value > hull[2L]){
+    images <- tryCatch(.prior_scale_product_check_images(spec, (value - spec$offset) / spec$scale),
+                       BayesTools_numerical_condition = function(condition) condition)
+    if(inherits(images, "BayesTools_numerical_condition")){
+      provenance$numerical_condition <- images
+      return(.prior_density_ordinate_imprecise(
+        value, paste0("The scale-product ordinate (", images$reason, ")"), "scale_mixture", provenance
+      ))
+    }
     return(.prior_density_ordinate_result(
       value       = value,
       behavior    = "zero",
@@ -3689,13 +3726,7 @@
   endpoints <- unique(endpoints[is.finite(endpoints)])
   distances <- (endpoints - spec$offset) / spec$scale
   setup <- .prior_scale_product_breakpoint_setup(spec)
-  pairs <- expand.grid(distance = distances[distances != 0], bound = setup$bounds)
-  if(nrow(pairs) > 0L){
-    images <- .prior_scale_product_map_inverse(spec, pairs$distance / pairs$bound)
-    images[!is.finite(images)] <- NA_real_
-    width <- .prior_scale_product_image_width(spec, pairs$distance, pairs$bound, images)
-    .prior_scale_product_image_refusal(.prior_scale_product_image_position(spec, images, width))
-  }
+  .prior_scale_product_check_images(spec, distances)
   # the region's integrand is the multiplier's density times a probability:
   # a narrow piece holds at most the multiplier's probability of it
   law <- .prior_beta_product_is(spec$multiplier)
