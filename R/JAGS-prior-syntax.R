@@ -25,6 +25,18 @@ JAGS_add_priors           <- function(syntax, prior_list){
     return(syntax)
   }
 
+  .JAGS_add_priors_emitted(syntax, .JAGS_prior_list_syntax(prior_list))
+}
+
+# The syntax of the priors of a model's 'prior_list' as JAGS_add_priors()
+# emits it, with the statements of each entry ('pieces', NULL for an entry
+# that emits none), or NULL for no priors. JAGS_fit() reads the nodes of each
+# entry from the pieces of the syntax it fits.
+.JAGS_prior_list_syntax <- function(prior_list){
+
+  if(length(prior_list) == 0){
+    return(NULL)
+  }
   check_list(prior_list, "prior_list")
   if(is.prior(prior_list) | !all(sapply(prior_list, is.prior)))
     stop("'prior_list' must be a list of priors.")
@@ -32,62 +44,76 @@ JAGS_add_priors           <- function(syntax, prior_list){
   .bt_validate_ordered_shared_allocations(prior_list)
   .bt_regularized_validate_roots(prior_list)
 
+  .JAGS_add_priors.fun(prior_list, pieces = TRUE)
+}
+
+# The model syntax with the prior syntax of .JAGS_prior_list_syntax() added at
+# the opening of the model block.
+.JAGS_add_priors_emitted <- function(syntax, prior_syntax){
+
+  syntax <- .check_JAGS_syntax(syntax)
+  if(is.null(prior_syntax)){
+    return(syntax)
+  }
+
   # identify parts of the syntax
   opening_bracket <- .JAGS_model_block_opening(syntax)
   syntax_start    <- substr(syntax, 1, opening_bracket)
   syntax_end      <- substr(syntax, opening_bracket + 1, nchar(syntax))
 
-  # create the priors relevant syntax
-  syntax_priors <- .JAGS_add_priors.fun(prior_list)
-
   # merge everything back together
-  syntax <- paste0(syntax_start, "\n", syntax_priors, "\n", syntax_end)
-
-  return(syntax)
+  paste0(syntax_start, "\n", prior_syntax[["syntax"]], "\n", syntax_end)
 }
 
-.JAGS_add_priors.fun       <- function(prior_list, numeric_literals = FALSE){
+# The syntax of the priors of 'prior_list', the statements of each entry in
+# turn (with 'pieces', also the statements of each entry, NULL for an entry
+# that emits none).
+.JAGS_add_priors.fun       <- function(prior_list, numeric_literals = FALSE, pieces = FALSE){
 
   syntax_priors <- ""
+  syntax_pieces <- vector("list", length(prior_list))
+  names(syntax_pieces) <- names(prior_list)
   ordered_allocation_keys <- character()
 
   for(i in seq_along(prior_list)){
 
+    piece <- NULL
+    matched <- TRUE
     if(is.prior.regularized(prior_list[[i]])){
       stop("Bind a regularization group in a formula prior list before generating JAGS priors.", call. = FALSE)
     }else if(is.prior.regularized_term(prior_list[[i]])){
-      syntax_priors <- paste(syntax_priors, .bt_regularized_jags(prior_list[[i]], names(prior_list)[i]))
+      piece <- .bt_regularized_jags(prior_list[[i]], names(prior_list)[i])
     }else if(is.prior.weightfunction(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.weightfunction(prior_list[[i]]))
+      piece <- .JAGS_prior.weightfunction(prior_list[[i]])
 
     }else if(is_prior_phacking(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.phacking(prior_list[[i]]))
+      piece <- .JAGS_prior.phacking(prior_list[[i]])
 
     }else if(is_prior_bias(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.bias(prior_list[[i]]))
+      piece <- .JAGS_prior.bias(prior_list[[i]])
 
     }else if(is.prior.PET(prior_list[[i]]) | is.prior.PEESE(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.PP(prior_list[[i]]))
+      piece <- .JAGS_prior.PP(prior_list[[i]])
 
     }else if(is.prior.R2(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.R2(prior_list[[i]], names(prior_list)[i]))
+      piece <- .JAGS_prior.R2(prior_list[[i]], names(prior_list)[i])
 
     }else if(is.prior.R2_budget(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .bt_R2_core_syntax(prior_list[[i]]))
+      piece <- .bt_R2_core_syntax(prior_list[[i]])
 
     }else if(is.prior.spike_and_slab(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.spike_and_slab(prior_list[[i]], names(prior_list)[i], numeric_literals))
+      piece <- .JAGS_prior.spike_and_slab(prior_list[[i]], names(prior_list)[i], numeric_literals)
 
     }else if(is.prior.mixture(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.mixture(prior_list[[i]], names(prior_list)[i], numeric_literals))
+      piece <- .JAGS_prior.mixture(prior_list[[i]], names(prior_list)[i], numeric_literals)
 
     }else if(is.prior.ordered(prior_list[[i]])){
 
@@ -96,7 +122,7 @@ JAGS_add_priors           <- function(syntax, prior_list){
         names(prior_list)[i],
         emitted_allocations = ordered_allocation_keys
       )
-      syntax_priors <- paste(syntax_priors, ordered_syntax[["syntax"]])
+      piece <- ordered_syntax[["syntax"]]
       ordered_allocation_keys <- unique(c(
         ordered_allocation_keys,
         ordered_syntax[["allocation_keys"]]
@@ -104,19 +130,28 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
     }else if(is.prior.factor(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.factor(prior_list[[i]], names(prior_list)[i]))
+      piece <- .JAGS_prior.factor(prior_list[[i]], names(prior_list)[i])
 
     }else if(is.prior.vector(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.vector(prior_list[[i]], names(prior_list)[i]))
+      piece <- .JAGS_prior.vector(prior_list[[i]], names(prior_list)[i])
 
     }else if(is.prior.simple(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.simple(prior_list[[i]], names(prior_list)[i], numeric_literals))
+      piece <- .JAGS_prior.simple(prior_list[[i]], names(prior_list)[i], numeric_literals)
 
+    }else{
+      matched <- FALSE
+    }
+    if(matched){
+      syntax_priors <- paste(syntax_priors, piece)
+      syntax_pieces[i] <- list(piece)
     }
   }
 
+  if(pieces){
+    return(list(syntax = syntax_priors, pieces = syntax_pieces))
+  }
   return(syntax_priors)
 }
 .JAGS_prior.simple         <- function(prior, parameter_name, numeric_literals = FALSE){

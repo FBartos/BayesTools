@@ -76,7 +76,10 @@ coordinates cannot be determined statically, JAGS decides (a false refusal of
 a model that fits is worse than a collision left to JAGS). So disjoint
 coordinates of one array (`mu[4]` of the user beside the `mu[1:3]` of a
 formula) and names that only share a prefix with a generated node are not
-refused.
+refused. The model `data` is checked against the formula data before the two
+are merged; the rest after the fit-local sampler binding
+(`.bt_nested_weights_bind()`, which clears a stored plan) against the prior
+syntax that the fit emits once (`.JAGS_prior_list_syntax()`).
 `add_parameters` entries only monitor and may name generated nodes. The
 specific checks that run first keep their conditions (formula coefficients vs
 `prior_list`, R-squared names, sampler markers, the backend anchor).

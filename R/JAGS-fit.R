@@ -806,6 +806,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     }
   }
 
+  # the names of the user, which must not be nodes that the fit generates
+  user_names <- list(model_syntax = model_syntax, data = data, prior_list = prior_list)
+
   ### add formulas
   if(!is.null(formula_list)){
 
@@ -840,13 +843,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       formula_prior_output,
       prior_list
     ))
-    # no name of the user may be a node that the formulas or priors generate
-    formula_eval_data <- c(data, do.call(c, unname(lapply(formula_output, function(output) output[["data"]]))))
-    .bt_check_generated_node_names(
-      .bt_generated_node_definitions(formula_output, .bt_prior_syntax_pieces(combined_prior_list), names(prior_list),
-                                     formula_eval_data),
-      .bt_user_node_definitions(model_syntax, data, prior_list, eval_data = formula_eval_data)
-    )
+    # a 'data' entry of the user must not be data a formula generates (the
+    # other names are checked against the fitted model below)
+    .bt_check_generated_node_names(.bt_formula_generated_data(formula_output), .bt_user_node_definitions(data = data))
     expression_parameter_names <- c(
       JAGS_to_monitor(combined_prior_list),
       add_parameters,
@@ -937,17 +936,21 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   }
   if(is.null(formula_list)){
     prior_list <- .complete_factor_metadata_prior_list(prior_list)
-    .bt_check_generated_node_names(
-      .bt_generated_node_definitions(prior_syntax = .bt_prior_syntax_pieces(prior_list), user_priors = names(prior_list),
-                                     data = data),
-      .bt_user_node_definitions(model_syntax, data, prior_list)
-    )
   }
   nested_weights <- .bt_nested_weights_bind(
     prior_list, model_syntax, c(add_parameters, .bt_jags_parameter_base(sampler_probabilities)),
     sampler_nested_weights, data = data
   )
   prior_list <- nested_weights$prior_list
+  # No name of the user may be a node that the formulas or the priors of the
+  # fit generate: the priors are emitted once, after the fit-local sampler
+  # binding, and the nodes of each entry are read from that emission.
+  prior_syntax <- .JAGS_prior_list_syntax(prior_list)
+  .bt_check_generated_node_names(
+    .bt_generated_node_definitions(if(!is.null(formula_list)) formula_output, prior_syntax,
+                                   names(user_names$prior_list), data),
+    .bt_user_node_definitions(user_names$model_syntax, user_names$data, user_names$prior_list, eval_data = data)
+  )
   .bt_validate_jags_add_parameters(add_parameters, prior_list)
 
   backend_monitor <- .bt_add_backend_anchor(
@@ -970,7 +973,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   # The markers are known only here, so the module requirement is added before
   # packages and modules are loaded (workers included).
   sampler_declarations <- .bt_sampler_declarations(
-    model_text = JAGS_add_priors(syntax = model_syntax, prior_list = prior_list),
+    model_text = .JAGS_add_priors_emitted(model_syntax, prior_syntax),
     data = data,
     prior_list = prior_list,
     add_parameters = add_parameters,
@@ -1538,7 +1541,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # data of every formula (linear predictor, random-effect blocks, their
 # allocations and scale formulas), and the nodes that the prior syntax of each
 # entry defines ('prior_syntax', whose 'pieces' are the syntax of each entry of
-# the fitted prior list, .bt_prior_syntax_pieces()): every node of the prior of
+# the fitted prior list, .JAGS_prior_list_syntax()): every node of the prior of
 # a formula (coefficients, R-squared budgets and their allocations, ordered,
 # regularized, and spike-and-slab auxiliaries such as prior_par_eta_* and
 # prior_par_z_*), every node but its own of an entry of the user's
@@ -1597,21 +1600,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   rows
 }
 
-# The prior syntax of each entry of 'prior_list' ('pieces', named by entry), as
-# .bt_generated_node_definitions() reads it. An entry that cannot be emitted on
-# its own stops later in JAGS_add_priors() with its own error.
-.bt_prior_syntax_pieces <- function(prior_list){
-
-  pieces <- lapply(seq_along(prior_list), function(i){
-    tryCatch(.JAGS_add_priors.fun(prior_list[i]), error = function(e) NULL)
-  })
-  names(pieces) <- names(prior_list)
-
-  list(pieces = pieces)
-}
-
 # The generated data of the formulas, as .bt_generated_node_definitions()
-# lists them.
+# lists them, for the check of the model 'data' before the data are merged.
 .bt_formula_generated_data <- function(formula_output){
 
   rows <- list(node = character(), owner = character(), data = logical(), value = list(), extent = list())
