@@ -64,9 +64,12 @@ its own node of a `prior_list` entry), and the names of R-squared random
 splits that no syntax defines, except the marginal R-squared, a catalog
 quantity and no JAGS node. A new generator needs no registration as long as
 it writes its nodes into the emitted syntax or formula data. Each definition
-keeps the coordinates it defines (`.bt_jags_syntax_definitions()`; a `data`
-array defines its elements that are not `NA`; a `prior_list` entry `name[4]`
-its index). A `prior_list` entry, a `data` entry (unless identical to the
+keeps the coordinates it defines (`.bt_jags_syntax_definitions()`). A
+`prior_list` entry defines what the statements it emits define under its
+name (`.bt_user_node_definitions()`: an entry `name[4]` its index;
+`prior_none()`, which emits nothing, and a PET prior, which emits `PET`,
+define no node of their label); a `data` array defines its elements that are
+not `NA`, a scalar `NA` nothing. A `prior_list` entry, a `data` entry (unless identical to the
 formula's generated data), or a node the model syntax defines that overlaps a
 generated definition stops with `BayesTools_generated_node_name` before JAGS
 is called. The check refuses only what is certain: a definition that

@@ -3051,6 +3051,60 @@ test_that("relations of loops that run no iteration do not collide with generate
   refused("mu_intercept", "mu_intercept <- 7")
 })
 
+# A 'prior_list' entry defines the nodes that its prior writes under its name,
+# and a missing data value defines no node: a prior_none() entry, a PET prior
+# (which writes 'PET'), and a missing scalar beside a generated node are no
+# collisions. The model data are still checked against the formula data
+# before the two are merged.
+test_that("names of the user that define no node do not collide with generated nodes", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  normal <- prior("normal", list(0, 1))
+  fit <- function(prior_list = NULL, data = list(), rows = 3L, likelihood = "dnorm(mu[i], 1)"){
+    captured <<- NULL
+    tryCatch(JAGS_fit(
+      model_syntax = paste0("model{ for(i in 1:N_mu){ y[i] ~ ", likelihood, " } }"),
+      data = c(list(y = c(0.1, 0.4, 0.2)[seq_len(rows)]), data), prior_list = prior_list,
+      formula_list = list(mu = ~ 1), formula_data_list = list(mu = data.frame(row = seq_len(rows))),
+      formula_prior_list = list(mu = list(intercept = normal)),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  }
+  reached <- function(...){
+    condition <- fit(...)
+    expect_identical(conditionMessage(condition), "mocked backend")
+    expect_false(is.null(captured))
+  }
+  refused <- function(name, source, ...){
+    condition <- fit(...)
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_identical(condition[c("name", "source")], list(name = name, source = source))
+    expect_null(captured)
+  }
+
+  reached(prior_list = list(mu = prior_none()))
+  reached(prior_list = list(`mu[2]` = prior_none()))
+  reached(prior_list = list(mu = prior_PET("normal", list(0, 1))), likelihood = "dnorm(mu[i] + PET, 1)")
+  reached(data = list(mu = NA_real_), rows = 1L)
+  reached(data = list(mu_intercept = NA_real_))
+  # entries that write the node, observed scalars, and the formula data
+  refused("mu[2]", "prior_list", prior_list = list(`mu[2]` = normal))
+  refused("mu", "prior_list", prior_list = list(mu = prior_spike_and_slab(normal)))
+  refused("mu_intercept", "data", data = list(mu_intercept = 1))
+  refused("N_mu", "data", data = list(N_mu = NA_real_))
+})
+
 # The name check decides an index only from constants, loop variables, and
 # ranges of those; a model with another index reaches JAGS, which reports a
 # redefinition itself.

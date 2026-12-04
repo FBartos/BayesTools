@@ -565,7 +565,9 @@ and \code{owner} name it and what generates it. Other coordinates of an
 array that a formula generates (\code{mu[4]} beside the \code{mu[1:3]} of a
 formula, or a \code{data} array whose elements at the generated coordinates
 are \code{NA}) are not refused, nor is a statement of a loop that runs no
-iteration. What the check cannot decide (a statement in a loop whose bounds
+iteration, a \code{prior_list} entry that writes no node of its name (such
+as \code{prior_none()} or a PET prior, which writes \code{PET}), or a
+missing (\code{NA}) \code{data} value. What the check cannot decide (a statement in a loop whose bounds
 are not known before JAGS runs, or an index other than numbers, loop
 variables, and ranges of those) is left to JAGS, which reports a
 redefinition itself. The errors of the checks of formula

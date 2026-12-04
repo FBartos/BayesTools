@@ -2266,15 +2266,21 @@
 
 # Whether two definitions of one node certainly overlap (extents of
 # .bt_jags_syntax_definitions()). A definition that may not run
-# (certain = FALSE) overlaps nothing: JAGS decides. A definition of the whole
-# node (NULL extent) overlaps every other definition that runs, also one whose
-# coordinates are not decided. Two indexed definitions overlap when they share
-# a coordinate (an empty dimension, 'x[i, ]', covers the dimension); when the
-# coordinates of either are not decided or their numbers of dimensions differ,
-# JAGS decides, and they are taken not to overlap.
+# (certain = FALSE) overlaps nothing, as JAGS decides; nor does one without
+# coordinates (a 'data' entry without an observed element). A definition of
+# the whole node (NULL extent) overlaps every other definition that runs, also
+# one whose coordinates are not decided. Two indexed definitions overlap when
+# they share a coordinate (an empty dimension, 'x[i, ]', covers the
+# dimension); when the coordinates of either are not decided or their numbers
+# of dimensions differ, JAGS decides, and they are taken not to overlap.
 .bt_jags_definitions_overlap <- function(extent, other){
 
   if(isFALSE(extent$certain) || isFALSE(other$certain)){
+    return(FALSE)
+  }
+  if(any(vapply(list(extent$coordinates, other$coordinates), function(coordinates){
+    is.matrix(coordinates) && nrow(coordinates) == 0L
+  }, logical(1)))){
     return(FALSE)
   }
   if(is.null(extent) || is.null(other)){
@@ -2283,9 +2289,6 @@
   a <- extent$coordinates
   b <- other$coordinates
   if(is.null(a) || is.null(b) || ncol(a) != ncol(b)){
-    return(FALSE)
-  }
-  if(nrow(a) == 0L || nrow(b) == 0L){
     return(FALSE)
   }
   compared <- !(apply(is.na(a), 2L, any) | apply(is.na(b), 2L, any))

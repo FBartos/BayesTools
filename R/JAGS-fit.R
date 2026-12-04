@@ -473,7 +473,9 @@
 #' array that a formula generates (\code{mu[4]} beside the \code{mu[1:3]} of a
 #' formula, or a \code{data} array whose elements at the generated coordinates
 #' are \code{NA}) are not refused, nor is a statement of a loop that runs no
-#' iteration. What the check cannot decide (a statement in a loop whose bounds
+#' iteration, a \code{prior_list} entry that writes no node of its name (such
+#' as \code{prior_none()} or a PET prior, which writes \code{PET}), or a
+#' missing (\code{NA}) \code{data} value. What the check cannot decide (a statement in a loop whose bounds
 #' are not known before JAGS runs, or an index other than numbers, loop
 #' variables, and ranges of those) is left to JAGS, which reports a
 #' redefinition itself. The errors of the checks of formula
@@ -955,7 +957,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   .bt_check_generated_node_names(
     .bt_generated_node_definitions(if(!is.null(formula_list)) formula_output, prior_syntax,
                                    names(user_names$prior_list), data),
-    .bt_user_node_definitions(user_names$model_syntax, user_names$data, user_names$prior_list, eval_data = data)
+    .bt_user_node_definitions(user_names$model_syntax, user_names$data, user_names$prior_list, prior_syntax,
+                              eval_data = data)
   )
   .bt_validate_jags_add_parameters(add_parameters, prior_list)
 
@@ -1652,13 +1655,18 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 }
 
 # The definitions of the names of the user ('source', 'label' the name as the
-# user wrote it): the 'prior_list' entries
-# (an entry 'name[1]' defines a coordinate of 'name'), the 'data' entries (an
-# array defines its observed elements, those that are not NA; a scalar or
-# another object the whole node; 'value' holds the entry), and the nodes that
-# 'model_syntax' defines (.bt_jags_syntax_definitions()). Loop bounds and
-# indices are read with the values of 'eval_data'.
-.bt_user_node_definitions <- function(model_syntax = NULL, data = NULL, prior_list = NULL, eval_data = data){
+# user wrote it): the statements that each 'prior_list' entry emits under its
+# own name ('prior_syntax', .JAGS_prior_list_syntax(); an entry 'name[1]'
+# defines a coordinate of 'name', an entry that emits no statement, such as
+# prior_none(), or emits under another name, such as a PET prior, defines no
+# node of its name), the 'data' entries (an array defines its observed
+# elements, those that are not NA, and a missing scalar none, as a missing
+# element; a scalar or another object the whole node; 'value' holds the
+# entry), and the nodes that 'model_syntax' defines
+# (.bt_jags_syntax_definitions()). Loop bounds and indices are read with the
+# values of 'eval_data'.
+.bt_user_node_definitions <- function(model_syntax = NULL, data = NULL, prior_list = NULL, prior_syntax = NULL,
+                                      eval_data = data){
 
   rows <- list(node = character(), label = character(), source = character(), value = list(), extent = list())
   add <- function(source, node, extent = vector("list", length(node)), value = vector("list", length(node)),
@@ -1671,16 +1679,18 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   }
 
   for(name in as.character(names(prior_list))){
-    definition <- if(grepl("[", name, fixed = TRUE)) .bt_jags_syntax_definitions(paste0(name, " <- 0"), eval_data)
-    if(!is.null(definition) && nrow(definition) == 1L){
-      add("prior_list", definition$node, definition$extent, label = name)
-    }else{
-      add("prior_list", trimws(.bt_jags_parameter_base(name)), label = name)
+    piece <- prior_syntax[["pieces"]][[name]]
+    if(is.null(piece)){
+      next
     }
+    definitions <- .bt_jags_syntax_definitions(piece, eval_data)
+    own <- definitions$node == trimws(.bt_jags_parameter_base(name))
+    add("prior_list", definitions$node[own], definitions$extent[own], label = rep(name, sum(own)))
   }
   for(name in as.character(names(data))){
     value <- data[[name]]
-    extent <- if(is.atomic(value) && (length(value) > 1L || !is.null(dim(value)))){
+    scalar <- is.atomic(value) && length(value) == 1L && is.null(dim(value))
+    extent <- if(is.atomic(value) && !(scalar && !is.na(value))){
       observed <- which(!is.na(value), arr.ind = !is.null(dim(value)))
       list(coordinates = unname(if(is.matrix(observed)) observed else matrix(observed, ncol = 1L)))
     }
