@@ -70,12 +70,18 @@ one row each; the fitted-model entry points refuse a parsed tree
 (`BayesTools_hypothesis_statement`), so the multiway table of a model comes
 from the statement as a string.
 
-- `.hypothesis_multiway_expand()` splits each statement at its top-level `vs`
-  (outside quotes, brackets, parentheses, and the catalog aliases that the
-  parser quotes, which can contain `vs`; `hypothesis_parse()` with a catalog
-  and the fitted-model entry points pass them, read only for a statement with
-  more than two separators before masking). A statement with more than two
-  parts becomes `"<h> vs unconstrained"` per hypothesis and, with
+- `.hypothesis_multiway_split()` splits each statement at its top-level `vs`
+  (outside quotes, brackets, and parentheses) in two ordered attempts: as
+  written, and, only when a part is not a hypothesis that the parser reads,
+  with the catalog aliases that the parser quotes masked (longest first; the
+  quotes and parentheses then read from the masked text). When neither
+  reads, the first is kept with its error. An alias in backticks is always
+  one name, so an alias that contains ` vs ` and reads as more than two
+  hypotheses when split needs backticks (`hypothesis_parse()` with a catalog
+  and the fitted-model entry points pass the aliases; a statement of one or
+  two hypotheses goes to the parser, which reads the aliases as names). A
+  statement with more than two parts becomes `"<h> vs unconstrained"` per
+  hypothesis and, with
   `include_pairwise = TRUE`, `"<h_i> vs <h_j>"` per pair in the order written;
   other statements of the request pass through unchanged. The engine runs once
   on all of them with every display column, and the rows are mapped back by

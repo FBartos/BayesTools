@@ -23,14 +23,14 @@
 
 # The hypotheses of a statement: its text split at the whitespace-delimited
 # 'vs' separators outside quotes, brackets, parentheses, and the catalog
-# aliases 'aliases' that the parser quotes (.bt_hypothesis_catalog_aliases()).
+# aliases 'aliases' that the parser quotes (.bt_hypothesis_catalog_aliases()),
+# the quotes and parentheses read from the text with the aliases masked.
 .hypothesis_multiway_parts <- function(statement, aliases = character()) {
 
-  # (quoted names, bracketed level labels, and aliases can contain 'vs')
-  chars  <- strsplit(statement, "", fixed = TRUE)[[1L]]
-  quoted <- .hypothesis_quoted_characters(chars)
-  chars  <- strsplit(.bt_hypothesis_quote_statement_aliases(statement, aliases)[["mask"]], "", fixed = TRUE)[[1L]]
-  chars[quoted] <- "x"
+  # (quoted names, bracketed level labels, and aliases can contain 'vs', quotes
+  # and parentheses)
+  chars <- strsplit(.bt_hypothesis_quote_statement_aliases(statement, aliases)[["mask"]], "", fixed = TRUE)[[1L]]
+  chars[.hypothesis_quoted_characters(chars)] <- "x"
   mask <- paste0(chars, collapse = "")
   brackets <- gregexpr("\\[[^][]*\\]", mask, perl = TRUE)
   matches  <- regmatches(mask, brackets)[[1L]]
@@ -47,20 +47,48 @@
 }
 
 
-# The hypotheses of each statement of a request. 'aliases' is NULL or a
-# function that returns the catalog aliases that the parser quotes; it is
-# called only for a request with a statement of more than two hypotheses
-# before the aliases are masked, which can only remove separators.
+# The hypotheses of each statement of a request, read in two ordered
+# attempts: (A) split at the separators without the catalog aliases; if every
+# part is a hypothesis that the parser reads, that is the reading. Otherwise
+# (B) split with the aliases masked (longest first), if every part is then
+# read. With neither, the reading of A (and its error). An alias in backticks
+# is always one name, so an alias that contains ' vs ' and reads as
+# hypotheses when split needs backticks. The parts are parsed only when the
+# two readings differ and one has more than two hypotheses; otherwise the
+# statement is one or two hypotheses, which the parser reads itself.
+# 'aliases' is NULL or a function that returns the catalog aliases that the
+# parser quotes (called once per request).
 .hypothesis_multiway_split <- function(hypothesis, aliases = NULL) {
 
-  parts   <- lapply(hypothesis, .hypothesis_multiway_parts)
-  several <- lengths(parts) > 2L
-  if (any(several) && is.function(aliases)) {
-    names <- aliases()
-    parts[several] <- lapply(hypothesis[several], .hypothesis_multiway_parts, aliases = names)
-  }
+  names <- if (is.function(aliases)) as.character(aliases()) else character()
+  lapply(hypothesis, function(statement) {
+    plain  <- .hypothesis_multiway_parts(statement)
+    masked <- .hypothesis_multiway_parts(statement, names)
+    if (identical(plain, masked) || max(length(plain), length(masked)) <= 2L ||
+        .hypothesis_multiway_readable(plain, names)) {
+      return(plain)
+    }
+    if (.hypothesis_multiway_readable(masked, names)) {
+      return(masked)
+    }
+    plain
+  })
+}
 
-  parts
+
+# Whether the parser reads every part of a statement as a hypothesis:
+# 'unconstrained', or a point or region (as "<part> vs unconstrained", with
+# the catalog aliases 'aliases' quoted).
+.hypothesis_multiway_readable <- function(parts, aliases) {
+
+  all(vapply(parts, function(part) {
+    statement <- paste(part, "vs unconstrained")
+    identical(part, "unconstrained") || nzchar(part) && tryCatch({
+      quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases)
+      .bt_hypothesis_ast_statement_from_spec(.hypothesis_parse_statement_spec(quoted$text, statement, quoted$mask))
+      TRUE
+    }, error = function(condition) FALSE)
+  }, logical(1)))
 }
 
 

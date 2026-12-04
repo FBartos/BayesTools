@@ -339,3 +339,55 @@ test_that("a catalog alias that contains 'vs' separates no hypotheses", {
   expect_identical(attr(hypothesis_BF_model(model, "a vs b vs c > 0.1", seed = 1), "raw_log_BF"),
                    attr(hypothesis_BF(fit, "intercept > 0.1", seed = 1), "raw_log_BF"))
 })
+
+test_that("a statement is split as written when its parts are hypotheses, and with the catalog aliases otherwise", {
+
+  # a catalog alias of the intercept, in the catalog and in the metadata of a
+  # provider of the fit
+  fit      <- .hypothesis_conditional_test_fit()
+  catalog  <- parameter_catalog(fit)
+  provider <- hypothesis_provider(fit)
+  aliased  <- function(name){
+    alias <- catalog$aliases[catalog$aliases$alias == "(mu) intercept", , drop = FALSE][1L, , drop = FALSE]
+    alias$alias       <- name
+    alias$label_parts <- I(list(NULL))
+    extended <- parameter_catalog_extend(catalog, catalog$quantities[FALSE, , drop = FALSE], alias, "test")
+    metadata <- provider$metadata()
+    metadata$catalog <- extended
+    model_provider <- provider
+    model_provider$metadata <- function() metadata
+    registerS3method("hypothesis_provider", "bt_hypothesis_alias_split", function(object, ...) model_provider,
+                     envir = asNamespace("BayesTools"))
+    list(catalog = extended, model = structure(list(), class = "bt_hypothesis_alias_split"))
+  }
+  ordinary <- "intercept < 0 vs intercept = 0 vs intercept > 0"
+  expected <- attr(hypothesis_BF(fit, ordinary, seed = 1), "raw_log_BF")
+
+  # an alias that spans the separators of a statement whose parts are
+  # hypotheses: the statement as written, and the alias in backticks
+  name  <- "intercept < 0 vs intercept = 0 vs intercept"
+  setup <- aliased(name)
+  expect_length(hypothesis_parse(ordinary, catalog = setup$catalog)$statements, 3L)
+  expect_identical(attr(hypothesis_BF_model(setup$model, ordinary, seed = 1), "raw_log_BF"), expected)
+  quoted <- paste0("`", name, "` > 0")
+  parsed <- hypothesis_parse(quoted, catalog = setup$catalog)
+  expect_length(parsed$statements, 1L)
+  expect_identical(unique(hypothesis_resolve(parsed, setup$catalog)$occurrences$canonical_name), "mu_intercept")
+  expect_identical(attr(hypothesis_BF_model(setup$model, quoted, seed = 1), "raw_log_BF"),
+                   attr(hypothesis_BF(fit, "intercept > 0", seed = 1), "raw_log_BF"))
+
+  # an alias whose quote or parenthesis hides the separators of the statement
+  # as written: read with the aliases as names, unquoted as in backticks
+  for(name in c("owner's vs term", "owner( vs term")){
+    setup     <- aliased(name)
+    quoted    <- paste0("`", name, "` ", c("< 0", "= 0", "> 0"), collapse = " vs ")
+    statement <- gsub("`", "", quoted, fixed = TRUE)
+    parsed    <- hypothesis_parse(statement, catalog = setup$catalog)
+    expect_length(parsed$statements, 3L)
+    expect_identical(hypothesis_render(parsed), hypothesis_render(hypothesis_parse(quoted, catalog = setup$catalog)),
+                     info = name)
+    for(written in c(statement, quoted)){
+      expect_identical(attr(hypothesis_BF_model(setup$model, written, seed = 1), "raw_log_BF"), expected, info = written)
+    }
+  }
+})

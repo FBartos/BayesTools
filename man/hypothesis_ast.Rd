@@ -89,7 +89,11 @@ A statement with more than two hypotheses (\code{"a vs b vs c"}, see
 \code{\link[=hypothesis_BF]{hypothesis_BF()}} evaluates it with, \code{"a vs unconstrained"},
 \code{"b vs unconstrained"}, ..., in the order written, after the checks
 of such statements (points and regions of one quantity that exclude each
-other; refusals of class \code{BayesTools_hypothesis_statement}).
+other; refusals of class \code{BayesTools_hypothesis_statement}). A
+statement is split at its separators as written when every part is a
+hypothesis, and with the catalog aliases as names otherwise, so a catalog
+alias that contains \code{" vs "} and reads as more than two hypotheses
+when split needs backticks.
 \code{hypothesis_render()} renders that tree with token-safe quoting.
 \code{hypothesis_symbols()} returns exact parameter roots or an occurrence table.
 Quoted reserved names and ordinary identifiers retain their exact identity;
