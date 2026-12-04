@@ -594,7 +594,12 @@ ulps wide, but the merge width never exceeds half the peak's local SD, so the
 peak breakpoints are never merged. In a two-term convolution the images of
 the other term's finite support bounds are never thinned or merged away (the
 neighbouring breakpoint is dropped instead), so a narrow piece beside a
-singular bound keeps its own breakpoint. Every piece gets the full budget, and the
+singular bound keeps its own breakpoint; so are the images of a scale
+product's factor bounds, where its integrand jumps (except over the law of
+two shares, below, whose images are logarithms). Merged next to a share's
+zero, a lower bound's image cost one-share allocation SDs 2.1% at SD 0.01
+(exp(1) scale on [50, Inf), Beta(1, 2) share, k = 2) with exact ordinates.
+Every piece gets the full budget, and the
 acceptance criterion applies to the summed value and error: every piece
 converged, a positive value, and a reported absolute error of at most 1e-4 of
 the value. The criterion is purely relative (Savage-Dickey uses log
@@ -773,7 +778,15 @@ makes both one-sided limits infinite, e.g. the level of a t total with a
 Beta(1, b) share). The same leaf with the multiplier map m(s) = sqrt(k s) of
 a Beta(a, b) share is the continuous part of allocated random-effect SDs
 (below): the integral over the share is split at its quantiles and at the
-images s = (d / q)^2 / k of the term's quantiles q, and the mapped share's
+images s = (d / q)^2 / k of the term's quantiles and bounds q. The jump at a
+bound's image is located only to a few units of its floating-point
+resolution (the image and the integrand's argument are rounded), so an
+ordinate adds 8 units on either side times the larger integrand there to its
+error estimate; next to the end of a support bounded above, where the
+integrand's domain is little wider than that, values are refused (normal(0,
+1) on [0, 2] times sqrt(2 S), S ~ Beta(1, 2): exact up to a relative
+distance 1e-10 from 2 sqrt(2), refused from 1e-11; at 1e-13 the value was
+5e-4 low with an estimate of 1e-14). The mapped share's
 density at zero behaves like v^(2a - 1) (zero for a > 1/2, 2 / (sqrt(k)
 B(1/2, b)) at a = 1/2, infinite below), with E[1 / sqrt(k S)] =
 B(a - 1/2, b) / (sqrt(k) B(a, b)). The product of two independent shares

@@ -3777,6 +3777,52 @@ test_that("the point-scale leaf compares values with its physical upper end and 
   }
 })
 
+test_that("one-share allocated SDs keep the image of a truncation bound of the scale prior", {
+
+  # Y = T sqrt(2 S), S ~ Beta(1, 2). The image s = (y / q)^2 / 2 of a finite
+  # bound q of T is a jump of the integrand over the share. At small SDs the
+  # quantile images crowd next to it within the merge width of 1e-9 and the
+  # bound's image was merged away, so the piece across the jump missed the
+  # mass in between with no sign in its error estimate: exact ordinates were
+  # 2.1% low at 0.01 for an exp(1) scale on [50, Inf), 0.1% at 0.3, and 0.3%
+  # at 0.001 for Cauchy and inverse-gamma scales on [2, Inf); at 1e-4 the
+  # exp(1) ordinate was refused as zero. References: f(y) = int f_T(t)
+  # f_W(y / t) / t dt, W = sqrt(2 S), by mpmath 1.3.0 tanh-sinh quadrature at
+  # 70 digits over t split at the bounds and at the share's edge t = y / sqrt(2)
+  # (90 digits agree within 1e-15; R's integrate() within 2e-15). The
+  # half-normal scale is an untruncated control.
+  ordinates <- function(source, y){
+    density <- .prior_allocation_product_density(source, list(.prior_allocation_share(1, 2, 2, 1)), n_grid = 1024)
+    lapply(y, function(value) prior_density_ordinate(density, value))
+  }
+  check <- function(source, y, reference, label){
+    results <- ordinates(source, y)
+    expect_true(all(vapply(results, `[[`, logical(1), "exact")), label = label)
+    log_density <- vapply(results, `[[`, numeric(1), "log_density")
+    expect_lt(max(abs(log_density - log(reference))), 1e-4, label = label)
+  }
+  check(prior("exp", list(1), list(50, Inf)), c(1e-4, .01, .03, .1, .3),
+        c(7.697801397687759e-08, 7.697801249357612e-06, 2.309340018779329e-05,
+          7.697786563204508e-05, 2.309300366165947e-04), "exp(1) on [50, Inf)")
+  check(prior("cauchy", list(0, 1), list(2, Inf)), 1e-3, 1.568104208297248e-04, "Cauchy on [2, Inf)")
+  check(prior("invgamma", list(1, 1), list(2, Inf)), 1e-3, 1.462647831596638e-04, "inverse gamma on [2, Inf)")
+  check(prior("normal", list(0, 1), list(0, Inf)), c(1e-3, .3, 2),
+        c(1.502506684173231, 0.9974399392665542, 0.05829194611968500), "half-normal")
+
+  # Next to the end 2 sqrt(2) of the support with a scale bounded above
+  # (normal(0, 1) on [0, 2]) the integrand lives on [s_U, 1], and the jump at
+  # s_U is located to about 1e-16: at a relative distance 1e-13 from the end
+  # the value was 5e-4 low with a quadrature error estimate of 1e-14. The
+  # location's rounding enters the error estimate, so such values are refused;
+  # at 1e-9 the value is exact (reference as above).
+  results <- ordinates(prior("normal", list(0, 1), list(0, 2)), c(2.8284271219177635, 2.8284271247459074))
+  expect_true(results[[1L]]$exact)
+  expect_lt(abs(results[[1L]]$log_density - log(3.199780061236119e-19)), 1e-4)
+  expect_false(results[[2L]]$exact)
+  expect_identical(results[[2L]]$behavior, "regular")
+  expect_true(is.na(results[[2L]]$log_density))
+})
+
 test_that("display densities of two-share laws singular at a product of one are batched", {
 
   # b_1 + b_2 < 1 makes the density of u = log(S_1 S_2) behave as
@@ -4331,6 +4377,27 @@ test_that("batched densities compute the single-value breakpoints and integrals 
         .prior_scale_product_breakpoints_values(spec, distances, setup),
         lapply(distances, .prior_scale_product_breakpoints, spec = spec, setup = setup)
       )
+    }
+  }
+  # the images of a truncated factor's bounds are kept by both (protected
+  # from merging and from the thinning next to a share singular at 0), also
+  # where they crowd towards the share's zero with the quantile images
+  for(factor in list(prior("exp", list(1), list(50, Inf)), prior("normal", list(0, 1), list(.5, 2)))){
+    for(share in list(prior("beta", list(1, 2)), prior("beta", list(.5, 1.5)))){
+      spec <- .prior_scale_product_spec(
+        offset = 0, scale = 1, factor = factor, multiplier = share, sources = list(),
+        map = list(type = "sqrt", scale = 2)
+      )
+      setup <- .prior_scale_product_breakpoint_setup(spec)
+      distances <- c(1e-6, 1e-4, .01, .3, 1, 30, 70)
+      single <- lapply(distances, .prior_scale_product_breakpoints, spec = spec, setup = setup)
+      expect_identical(.prior_scale_product_breakpoints_values(spec, distances, setup), single)
+      bounds <- unlist(factor$truncation, use.names = FALSE)
+      for(i in seq_along(distances)){
+        images <- (distances[i] / bounds)^2 / 2
+        images <- images[images > 0 & images < 1]
+        expect_true(all(images %in% single[[i]]), info = paste(factor$distribution, share$parameters$alpha, distances[i]))
+      }
     }
   }
 

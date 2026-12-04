@@ -2559,7 +2559,10 @@
 }
 
 # Quadrature settings of a scale product: the multiplier's breakpoints, no
-# Gaussian peak window. 'setup' holds the value-independent parts.
+# Gaussian peak window. 'setup' holds the value-independent parts, among them
+# the factor's finite nonzero support bounds, whose images are protected
+# (none for the law of log(S_1 S_2), whose images lie in logarithmic
+# coordinates, where the merge width of 1e-9 is relative).
 .prior_scale_product_breakpoint_setup <- function(spec){
 
   factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
@@ -2570,11 +2573,13 @@
     error = function(e) numeric()
   )
   targets <- c(quantiles, factor_bounds)
+  law <- .prior_beta_product_is(spec$multiplier)
   list(
     targets    = targets[is.finite(targets) & targets != 0],
+    bounds     = if(law) numeric() else factor_bounds[is.finite(factor_bounds) & factor_bounds != 0],
     spec       = list(additive_mean = 0, additive_sd = 1, product_mean = 0, product_sd = 0,
                       multiplier = spec$multiplier, bounds = spec$bounds),
-    multiplier = if(.prior_beta_product_is(spec$multiplier)){
+    multiplier = if(law){
       .prior_beta_product_breakpoint_setup(spec$multiplier)
     }else{
       .prior_conditional_normal_breakpoint_setup(spec$multiplier, spec$bounds)
@@ -2582,17 +2587,67 @@
   )
 }
 
+# The error of a scale-product ordinate from the location of the jumps of its
+# integrand. The factor's density jumps (or is singular) at its finite nonzero
+# bounds q, whose images s_q = m^-1(d / q) are protected breakpoints; but the
+# integrand places each jump by its own rounded argument d / m(s), and the
+# image is itself a few roundings from the exact one, so the jump is known
+# only to within a few units of the floating-point resolution of s_q (at most
+# about 4.5 for the square-root map). The band of 8 units on either side may
+# be counted on the wrong side of the jump, which changes the integral by at
+# most its width times the larger integrand at its two ends (an end beyond the
+# multiplier's support is moved onto it). The bound is negligible unless the
+# domain of the integrand is not much wider than the band, next to the end of
+# the support of a product with a factor bounded above: the SD
+# 2 sqrt(2) (1 - 1e-13) of a normal(0, 1) scale on [0, 2] times sqrt(2 S),
+# S ~ Beta(1, 2), was 5e-4 low with a quadrature error estimate of 1e-14, and
+# such values are refused. A subnormal image has the resolution of the
+# smallest subnormal (2^-1074; the upper bound of a normal(0, 1) scale on
+# [0, 2] maps there at SDs below 1e-154, where the jump is next to the share's
+# zero and its band negligible), and an integrand without a value next to a
+# jump leaves the bound infinite. The law of log(S_1 S_2) has no protected
+# images (0).
+.prior_scale_product_location_error <- function(spec, distance, setup, integrand){
+
+  if(length(setup$bounds) == 0L){
+    return(0)
+  }
+  images <- .prior_scale_product_map_inverse(spec, distance / setup$bounds)
+  images <- images[is.finite(images) & images > spec$bounds[1L] & images < spec$bounds[2L]]
+  if(length(images) == 0L){
+    return(0)
+  }
+  width <- 8 * pmax(.Machine$double.eps * abs(images), 2^-1074)
+  ends <- pmin(pmax(c(images - width, images + width), spec$bounds[1L]), spec$bounds[2L])
+  heights <- matrix(integrand(ends, distance), ncol = 2L)
+  out <- sum(width * pmax(heights[, 1L], heights[, 2L]))
+  if(is.na(out)) Inf else out
+}
+
+# The images of the factor's finite support bounds are never thinned or
+# merged away (as for a two-term convolution; not for the law of
+# log(S_1 S_2), see .prior_scale_product_breakpoint_setup()): the integrand
+# jumps or is singular there. Next to the offset all images crowd towards the
+# multiplier's zero, and the merge width is absolute there (1e-9 for a share
+# on [0, 1]): with the image of a lower bound 50 merged into a quantile image
+# 1.6e-11 below it, the piece crossing the jump missed 2.1% of the density of
+# the SD 0.01 of an exp(1) scale on [50, Inf) times sqrt(2 S), S ~ Beta(1, 2),
+# without a sign in the error estimate.
 .prior_scale_product_breakpoints <- function(spec, distances,
                                              setup = .prior_scale_product_breakpoint_setup(spec)){
 
   images <- .prior_scale_product_map_inverse(
     spec, as.vector(outer(distances, setup$targets, `/`))
   )
+  protected <- .prior_scale_product_map_inverse(
+    spec, as.vector(outer(distances, setup$bounds, `/`))
+  )
   .prior_conditional_normal_breakpoints(
     setup$spec,
     value = 0,
     extra = c(0, images[is.finite(images)]),
-    setup = setup$multiplier
+    setup = setup$multiplier,
+    protected = protected[is.finite(protected)]
   )
 }
 
@@ -2600,16 +2655,18 @@
 # computed together (.prior_conditional_normal_breakpoints_values()).
 .prior_scale_product_breakpoints_values <- function(spec, distances, setup){
 
-  images <- .prior_scale_product_map_inverse(
-    spec, as.vector(outer(distances, setup$targets, `/`))
-  )
-  images <- matrix(images, nrow = length(distances))
-  images[!is.finite(images)] <- NA_real_
+  image_matrix <- function(targets){
+    images <- .prior_scale_product_map_inverse(spec, as.vector(outer(distances, targets, `/`)))
+    images <- matrix(images, nrow = length(distances))
+    images[!is.finite(images)] <- NA_real_
+    images
+  }
   .prior_conditional_normal_breakpoints_values(
     setup$spec,
-    values = rep(0, length(distances)),
-    setup  = setup$multiplier,
-    extra  = cbind(0, images)
+    values    = rep(0, length(distances)),
+    setup     = setup$multiplier,
+    extra     = cbind(0, image_matrix(setup$targets)),
+    protected = image_matrix(setup$bounds)
   )
 }
 
@@ -3206,15 +3263,20 @@
   distance <- (value - spec$offset) / spec$scale
   integrand <- .prior_scale_product_integrand(spec)
   parts <- .prior_scale_product_integrand_parts(spec)
-  integral <- tryCatch(.prior_conditional_normal_quadrature(
-    function(multiplier) integrand(multiplier, distance),
-    .prior_scale_product_breakpoints(spec, distance), n_grid,
-    zero_message = "zero ordinate for a structurally positive density",
-    kind = "scale_mixture",
-    log_integrand = function(multiplier) parts$log_value(parts$shared(multiplier), distance),
-    kernel_error = .prior_scale_product_kernel_error(spec),
-    omitted_error = if(is.function(parts$omitted)) exp(parts$omitted(distance)) else 0
-  ), BayesTools_numerical_condition = function(condition) condition)
+  setup <- .prior_scale_product_breakpoint_setup(spec)
+  integral <- tryCatch({
+    location_error <- .prior_scale_product_location_error(spec, distance, setup, integrand)
+    .prior_conditional_normal_quadrature(
+      function(multiplier) integrand(multiplier, distance),
+      .prior_scale_product_breakpoints(spec, distance, setup), n_grid,
+      zero_message = "zero ordinate for a structurally positive density",
+      kind = "scale_mixture",
+      log_integrand = function(multiplier) parts$log_value(parts$shared(multiplier), distance),
+      kernel_error = .prior_scale_product_kernel_error(spec),
+      omitted_error = if(is.function(parts$omitted)) exp(parts$omitted(distance)) else 0,
+      location_error = location_error
+    )
+  }, BayesTools_numerical_condition = function(condition) condition)
   if(inherits(integral, "BayesTools_numerical_condition")){
     provenance$numerical_condition <- integral
     return(.prior_density_ordinate_imprecise(value, integral$reason, "scale_mixture", provenance))
@@ -3923,14 +3985,18 @@
 # 'omitted_error' bounds a part of the integral that the integrand leaves out
 # (the far tail of a scale product over the Beta-product law) and is added
 # to the error of the total as it is (a total refused for it keeps no display
-# estimate).
+# estimate); a positive 'location_error' bounds the change of the integral by
+# the rounding of the location of its integrand's jumps
+# (.prior_scale_product_location_error()) and is added to the error of the
+# total as it is.
 .prior_conditional_normal_quadrature <- function(integrand, points, n_grid,
                                                  zero_message,
                                                  exact_piece = NULL,
                                                  kind = "conditional_normal_mixture",
                                                  log_integrand = NULL,
                                                  kernel_error = 0,
-                                                 omitted_error = 0){
+                                                 omitted_error = 0,
+                                                 location_error = 0){
 
   tolerance <- .prior_linear_density_refinement_tolerance()
   n_pieces <- length(points) - 1L
@@ -3968,6 +4034,9 @@
     }
     if(omitted_error > 0){
       integral$abs.error <- integral$abs.error + omitted_error
+    }
+    if(location_error > 0){
+      integral$abs.error <- integral$abs.error + location_error
     }
     integral
   }
@@ -4054,6 +4123,9 @@
   }
   if(omitted_error > 0){
     integration$omitted_error <- omitted_error
+  }
+  if(location_error > 0){
+    integration$location_error <- location_error
   }
   list(value = integral$value, integration = integration)
 }
@@ -4273,12 +4345,14 @@
 # together (batched densities evaluate hundreds of values): element j of the
 # returned list is identical to
 # .prior_conditional_normal_breakpoints(spec, values[j], extra[j, ], setup)
-# with the NA entries of row j of the matrix 'extra' left out. The points of
-# all values are filtered, sorted and deduplicated in one pass, and the two
-# sequential rules (the thinning next to a singular bound and the merging of
-# close points) run over the values' points in the same order, one position
-# at a time for all values.
-.prior_conditional_normal_breakpoints_values <- function(spec, values, setup, extra = NULL){
+# with the NA entries of row j of the matrix 'extra' left out (and, with a
+# matrix 'protected', with 'protected = ' its row j without NA entries). The
+# points of all values are filtered, sorted and deduplicated in one pass, and
+# the two sequential rules (the thinning next to a singular bound and the
+# merging of close points) run over the values' points in the same order, one
+# position at a time for all values.
+.prior_conditional_normal_breakpoints_values <- function(spec, values, setup, extra = NULL,
+                                                         protected = NULL){
 
   n <- length(values)
   if(n == 0L){
@@ -4351,6 +4425,12 @@
   index <- index[first]
   is_peak <- is_peak[first]
   widths <- widths[first]
+  # the points equal to a protected point of their value
+  guarded <- if(is.null(protected) || length(point) == 0L){
+    rep(FALSE, length(point))
+  }else{
+    rowSums(protected[index, , drop = FALSE] == point, na.rm = TRUE) > 0
+  }
 
   # the rank of each point in 'order' within its value, as a matrix of point
   # positions with one row per value
@@ -4378,7 +4458,7 @@
         i <- visit[, rank]
         i <- i[!is.na(i)]
         i <- i[distance[i] < start]
-        exempt <- is_peak[i] & distance[i] >= widths[i]
+        exempt <- (is_peak[i] & distance[i] >= widths[i]) | guarded[i]
         take <- exempt | distance[i] >= 1e-3 * last[index[i]]
         last[index[i][take]] <- distance[i][take]
         keep[i[!take]] <- FALSE
@@ -4387,6 +4467,7 @@
       index <- index[keep]
       is_peak <- is_peak[keep]
       widths <- widths[keep]
+      guarded <- guarded[keep]
     }
   }
 
@@ -4397,6 +4478,7 @@
   keep <- rep(FALSE, length(point))
   last <- rep(lower, n)
   last_kept <- rep(NA_integer_, n)
+  last_guarded <- rep(FALSE, n)
   visit <- positions(seq_along(point))
   for(rank in seq_len(ncol(visit))){
     i <- visit[, rank]
@@ -4404,11 +4486,18 @@
     value_index <- index[i]
     take <- point[i] - last[value_index] >=
       minimum_width(last[value_index], point[i], peak_width[value_index])
+    # a protected point closer than the width is kept too, replacing the
+    # last kept point unless that is the lower end or protected itself
+    forced <- !take & guarded[i]
+    replaced <- forced & !is.na(last_kept[value_index]) & !last_guarded[value_index]
+    keep[last_kept[value_index[replaced]]] <- FALSE
+    take <- take | forced
     keep[i[take]] <- TRUE
     last[value_index[take]] <- point[i][take]
     last_kept[value_index[take]] <- i[take]
+    last_guarded[value_index[take]] <- guarded[i][take]
   }
-  closing <- !is.na(last_kept)
+  closing <- !is.na(last_kept) & !last_guarded
   closing[closing] <- upper - point[last_kept[closing]] <
     minimum_width(point[last_kept[closing]], upper, peak_width[closing])
   keep[last_kept[closing]] <- FALSE
