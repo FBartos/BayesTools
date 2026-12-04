@@ -3734,6 +3734,124 @@ test_that("init_range starts a near-improper residual SD at the scale of the out
 })
 
 # ============================================================================ #
+# SECTION: FITS THAT CANNOT START
+# ============================================================================ #
+# Not cached: JAGS_fit() returns the error of a model that cannot be compiled
+# or whose starting values make an observation impossible.
+test_that("a fit that cannot start returns a classed error with its phase", {
+
+  data <- list(y = c(0, 1, 1, 0), N = 4)
+  fit_with <- function(model_syntax, b, restarts, ...){
+    JAGS_fit(model_syntax, data, list(b = b), chains = 2, adapt = 100, burnin = 100, sample = 100,
+             autofit_control = list(restarts = restarts), seed = 1, ...)
+  }
+  expect_fit_error <- function(fit, phase, attempts){
+    expect_s3_class(fit, "BayesTools_fit_error")
+    expect_identical(class(fit)[1L], "BayesTools_fit_error")
+    expect_true(inherits(fit, "error"))
+    expect_identical(fit$phase, phase)
+    expect_identical(fit$attempts, attempts)
+    expect_true(startsWith(conditionMessage(fit), fit$jags_message))
+    expect_error(stop(fit), class = "BayesTools_fit_error")
+  }
+
+  # a variable that is neither data nor defined cannot compile; no remedy
+  compile <- fit_with("model{ for(i in 1:N){ y[i] ~ dbern(q) } }", prior("normal", list(0, 1)), restarts = 2)
+  expect_fit_error(compile, "compile", 2L)
+  expect_match(compile$jags_message, "Unknown variable q", fixed = TRUE)
+  expect_identical(conditionMessage(compile), compile$jags_message)
+
+  # a start at b = 50 gives p = 1 in double precision, at which y = 0 is
+  # impossible, in every attempt
+  saturated <- prior("normal", list(0, 1))
+  attr(saturated, "init_range") <- c(50, 50)
+  logistic <- "model{ for(i in 1:N){ logit(p[i]) <- b; y[i] ~ dbern(p[i]) } }"
+  initialize <- fit_with(logistic, saturated, restarts = 3)
+  expect_fit_error(initialize, "initialize", 3L)
+  expect_match(initialize$jags_message, "Node inconsistent with parents", fixed = TRUE)
+  expect_identical(conditionMessage(initialize), paste0(
+    initialize$jags_message,
+    if(!endsWith(initialize$jags_message, "\n")) "\n",
+    "The initial values drawn in 3 attempts could not start the model: declare where the chains start ",
+    "with 'attr(prior, \"init_range\")', raise 'autofit_control$restarts', or use priors that keep the ",
+    "starting values in the range where the likelihood can be evaluated."
+  ))
+
+  # the phase is recorded where the chains run, also on parallel workers
+  parallel <- fit_with(logistic, saturated, restarts = 1, parallel = TRUE, cores = 2)
+  expect_fit_error(parallel, "initialize", 1L)
+  expect_identical(parallel$jags_message, initialize$jags_message)
+
+  # a start inside the range where the likelihood can be evaluated fits
+  attr(saturated, "init_range") <- c(-1, 1)
+  expect_s3_class(fit_with(logistic, saturated, restarts = 1), "BayesTools_fit")
+})
+
+test_that("the sample phase is a failure of JAGS, not of BayesTools' checks of its draws", {
+
+  fit_one <- function(model_syntax, x, add_parameters, ...){
+    JAGS_fit(model_syntax, list(y = 0), list(x = x), chains = 2, adapt = 50, burnin = 50, sample = 100,
+             add_parameters = add_parameters, autofit_control = list(restarts = 1), seed = 12, ...)
+  }
+
+  # x has no observed descendant and is drawn afresh from its prior: log(x)
+  # fails in JAGS once x is negative, serially and on a worker
+  x <- prior("normal", list(0, 1))
+  attr(x, "init_range") <- c(1, 1)
+  for(parallel in c(FALSE, TRUE)){
+    sampled <- fit_one("model{ z <- log(x); y ~ dnorm(0, 1) }", x, "z", parallel = parallel, cores = 1)
+    expect_s3_class(sampled, "BayesTools_fit_error")
+    expect_identical(sampled$phase, "sample", info = paste("parallel", parallel))
+    expect_identical(sampled$attempts, 1L)
+    expect_match(sampled$jags_message, "Invalid parent values", fixed = TRUE)
+  }
+
+  # a monitored subset beyond a two-element array, refused after JAGS returned
+  # its draws
+  subset <- fit_one("model{ v__tag__[1] <- x; v__tag__[2] <- x + 1; y ~ dnorm(x, 1) }",
+                    prior("normal", list(0, 1)), "v__tag__[3]")
+  expect_s3_class(subset, "BayesTools_fit_error")
+  expect_identical(subset$phase, NA_character_)
+  expect_identical(conditionMessage(subset), "JAGS did not return the full requested subset 'v__tag__[3]'.")
+})
+
+test_that("init_range starts the coefficients of a wide factor prior in a logistic model", {
+
+  # Five groups with both outcomes in each. Starts of the treatment
+  # coefficients drawn from Normal(0, 100) exceed 37 with probability 0.36
+  # each, and then give p = 1 at an observation y = 0.
+  set.seed(1)
+  data_formula <- data.frame(g = factor(rep(letters[1:5], each = 8)))
+  data <- list(y = rep(c(0, 1, 1, 0, 1, 0, 0, 1), 5), N = 40)
+  model_syntax <- "model{\nfor(i in 1:N){\n  y[i] ~ dbern(ilogit(mu[i]))\n}\n}"
+  fit_factor <- function(g){
+    JAGS_fit(
+      model_syntax = model_syntax, data = data,
+      formula_list = list(mu = ~ g), formula_data_list = list(mu = data_formula),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2.5)), g = g)),
+      chains = 3, adapt = 100, burnin = 200, sample = 500,
+      autofit_control = list(restarts = 1), seed = 1)
+  }
+  wide <- prior_factor("normal", list(0, 100), contrast = "treatment")
+
+  failed <- fit_factor(wide)
+  expect_s3_class(failed, "BayesTools_fit_error")
+  expect_identical(failed$phase, "initialize")
+  expect_match(failed$jags_message, "Node inconsistent with parents", fixed = TRUE)
+
+  attr(wide, "init_range") <- c(-1, 1)
+  started <- fit_factor(wide)
+  expect_s3_class(started, "BayesTools_fit")
+  expect_identical(attr(attr(started, "prior_list")$mu_g, "init_range"), c(-1, 1))
+
+  # a multivariate Cauchy factor prior starts from its scale-mixture
+  # representation at the declared coordinates
+  cauchy <- prior_factor("mcauchy", list(location = 0, scale = 50), contrast = "meandif")
+  attr(cauchy, "init_range") <- c(-0.5, 0.5)
+  expect_s3_class(fit_factor(cauchy), "BayesTools_fit")
+})
+
+# ============================================================================ #
 # MARK THE FIT CACHE
 # ============================================================================ #
 # Keep this the last test block of the file. The marker certifies a passing run

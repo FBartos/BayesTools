@@ -388,11 +388,38 @@ value of a continuous prior is drawn from, on the scale of its own node
 (`multiply_by` does not enter). Eligibility is by the compiled node: the prior
 must be initialized as one scalar node through `.JAGS_init.simple()` (an entry
 of a prior list, a continuous formula coefficient, also with a fixed-scale ridge
-or lasso prior, a random-effect SD that is one node) or be the slab, inclusion
-prior or component of a spike-and-slab or mixture prior. Priors that look
-eligible but are not one scalar node refuse it: the factor-indexed SDs of `hcs`
-and `har` blocks, a regularized prior that supplies a group or a factor term,
-and the components of a correlation mixture.
+or lasso prior, a random-effect SD that is one node), be a continuous factor
+prior (treatment, independent, orthonormal or mean-difference contrast), or be
+the slab, inclusion prior or component of a spike-and-slab or mixture prior. A
+regularized prior that supplies a group or a factor term and the components of
+a correlation mixture refuse it, as do point, ordered and R-squared factor
+priors. On a factor prior the range applies to every coordinate of the term's
+node (`.JAGS_init_range_factor()`): the level coefficients of treatment and
+independent contrasts, the `K - 1` coordinates of orthonormal and
+mean-difference contrasts. The checks below run on the law of one coordinate
+(`.JAGS_init_range_coordinate_prior()`: the level prior, or the marginal normal
+or t). Independent coordinates (treatment, independent, the spherical
+multivariate normal) take the scalar rule one after another. Multivariate t and
+Cauchy coordinates are drawn in order from their conditional laws given the
+earlier ones, `t(df + j - 1)` with scale
+`scale * sqrt((df + sum of earlier squares / scale^2) / (df + j - 1))`
+(checked against prior draws), each restricted to the range and checked as a
+scalar prior (component `conditional law of coordinate j`): a point of the box
+with positive prior density, not a draw of the joint prior restricted to it.
+The first coordinate is drawn from the marginal law itself (for a tiny `df`,
+`df + 1 - 1` rounds to zero), later ones use `df + (j - 1L)`, and equal bounds
+fix every coordinate without a conditional law.
+Its scale-mixture node `prior_par_s_<name>` starts at 1 and
+`prior_par_z_<name>` at the coordinates, which JAGS's `z / sqrt(s)` (the
+prior is centred at zero) recovers exactly; it draws one uniform per
+coordinate, like the others. The factor-indexed SDs of `hcs` and `har` blocks
+are such an independent factor prior, built from the block's SD prior. For a
+mixed model a consumer can declare the starts of the intercept, the
+coefficients (also of factor terms) and the random-effect SDs. The priors an
+R-squared budget owns, ordered priors and regularized priors other than a
+fixed-scale ridge or lasso on a single continuous coefficient stay unavailable.
+The range applies to the values handed to JAGS: JAGS' own initialization of a
+multivariate normal node can move a coordinate by a rounding error.
 `.JAGS_init_range_draw()` (`R/JAGS-prior-inits-range.R`) intersects the range
 with the truncation and maps one uniform through the quantile function between
 the prior probabilities of the two bounds, in log space from the better tail as
@@ -426,7 +453,8 @@ else reads the attribute: emitted syntax and data, densities, `rng()`, printing,
 bridge sampling and `JAGS_extend()` are those of the prior without it, and
 without it the initial values and the random numbers they consume are the
 default draw's. Comparisons of priors that must not see it remove it
-recursively with `.bt_without_init_range()`: the `prior_list` check of
+recursively with `.bt_without_init_range()`, from factor priors as from the
+others: the `prior_list` check of
 `JAGS_check_convergence()`, the formula prior metadata of bridge sampling, and
 the merging of equal prior pairs in the conditional PET-PEESE plot. Any other
 difference in the declaration remains a difference.
