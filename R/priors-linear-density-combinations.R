@@ -2592,36 +2592,154 @@
 # bounds q, whose images s_q = m^-1(d / q) are protected breakpoints; but the
 # integrand places each jump by its own rounded argument d / m(s), and the
 # image is itself a few roundings from the exact one, so the jump is known
-# only to within a few units of the floating-point resolution of s_q (at most
-# about 4.5 for the square-root map). The band of 8 units on either side may
-# be counted on the wrong side of the jump, which changes the integral by at
-# most its width times the larger integrand at its two ends (an end beyond the
-# multiplier's support is moved onto it). The bound is negligible unless the
-# domain of the integrand is not much wider than the band, next to the end of
-# the support of a product with a factor bounded above: the SD
+# only to within the band of .prior_scale_product_image_width() around s_q.
+# The part of the integral in the band may be counted on the wrong side of the
+# jump, so the bound of that part (.prior_scale_product_interval_bound()) is
+# added to the ordinate's error (an image within its band of the multiplier's
+# support counts with the part of the band inside it). The bound is negligible
+# unless the integrand's domain is not much wider than the band: next to the
+# end of the support of a product with a factor bounded above (the SD
 # 2 sqrt(2) (1 - 1e-13) of a normal(0, 1) scale on [0, 2] times sqrt(2 S),
-# S ~ Beta(1, 2), was 5e-4 low with a quadrature error estimate of 1e-14, and
-# such values are refused. A subnormal image has the resolution of the
-# smallest subnormal (2^-1074; the upper bound of a normal(0, 1) scale on
-# [0, 2] maps there at SDs below 1e-154, where the jump is next to the share's
-# zero and its band negligible), and an integrand without a value next to a
-# jump leaves the bound infinite. The law of log(S_1 S_2) has no protected
-# images (0).
-.prior_scale_product_location_error <- function(spec, distance, setup, integrand){
+# S ~ Beta(1, 2), was 5e-4 low with a quadrature error estimate of 1e-14), or
+# for a factor whose support is a few units in the last place wide (uniform on
+# [1, 1 + 2^-51]); such values are refused. The integrand at the ends of the
+# band is no bound: both ends of the band of each image of that uniform scale
+# times sqrt(3 S), S ~ Beta(1.5, 1), lie outside its active interval at the SD
+# 0.1, where the integrand is 2e15.
+.prior_scale_product_location_error <- function(spec, distance, setup){
 
   if(length(setup$bounds) == 0L){
     return(0)
   }
   images <- .prior_scale_product_map_inverse(spec, distance / setup$bounds)
-  images <- images[is.finite(images) & images > spec$bounds[1L] & images < spec$bounds[2L]]
+  bounds <- setup$bounds[is.finite(images)]
+  images <- images[is.finite(images)]
   if(length(images) == 0L){
     return(0)
   }
-  width <- 8 * pmax(.Machine$double.eps * abs(images), 2^-1074)
-  ends <- pmin(pmax(c(images - width, images + width), spec$bounds[1L]), spec$bounds[2L])
-  heights <- matrix(integrand(ends, distance), ncol = 2L)
-  out <- sum(width * pmax(heights[, 1L], heights[, 2L]))
-  if(is.na(out)) Inf else out
+  width <- .prior_scale_product_image_width(spec, distance, bounds, images)
+  lower <- pmax(images - width, spec$bounds[1L])
+  upper <- pmin(images + width, spec$bounds[2L])
+  inside <- lower < upper
+  sum(vapply(which(inside), function(i){
+    .prior_scale_product_interval_bound(spec, distance, lower[i], upper[i])
+  }, numeric(1)))
+}
+
+# The half-width of the band around the images s_q = m^-1(d / q) of the
+# factor's bounds q within which the integrand's jump lies. The square-root
+# map computes the image from d / q, sqrt(k) (or k), a division and a square
+# (at most 3.5 units of eps relative), and the integrand places the jump by
+# m(s) and d / m(s) (at most 4 units of t, 8 of s), so 16 units of eps |s_q|
+# cover both, and an image below .Machine$double.xmin has the resolution of
+# the smallest subnormal; the identity map rounds less. The law of
+# U = log(S_1 S_2) takes u_q = 2 log(d / q) - log(k) and places the jump by
+# log(d) - (log(k) + u) / 2: the roundings of these logarithms are absolute,
+# eps times their magnitudes, which gives 8 eps (1 + |log d| + |log q| +
+# |log k| + |u_q|) (twice their sum).
+.prior_scale_product_image_width <- function(spec, distance, bounds, images){
+
+  eps <- .Machine$double.eps
+  if(!is.null(spec$map) && identical(spec$map$type, "sqrt_exp")){
+    return(8 * eps * (1 + abs(log(abs(distance))) + abs(log(abs(bounds))) +
+                        abs(log(spec$map$scale)) + abs(images)))
+  }
+  16 * pmax(eps * abs(images), 2^-1074)
+}
+
+# An upper bound of the integral of the scale-product integrand
+# f_s(s) f_L(t) / |w m(s)|, t = d / m(s), over the multiplier interval
+# [lower, upper] of its support. With 1 / |m(s)| = |t| / |d| the integrand is
+# f_s(s) |t| f_L(t) / |w d|, so the integral is at most
+#   P(lower < s < upper) sup |t| f_L(t) / |w d|                         (a)
+# with the supremum over the arguments t of the interval within the factor's
+# support (.prior_scale_product_factor_log_tsup(); the interval's
+# probability by .prior_log_interval_probability_bound(), and for the law of
+# log(S_1 S_2) by .prior_beta_product_log_interval_bound()). Substituting t,
+# ds = m(s)^2 dt / (|d| |m'(s)|), it is also at most
+#   sup f_s(s) |m(s) / m'(s)| P(t in the arguments) / |w d|             (b)
+# with m / m' = s for the identity and 2 s for the square-root map (not used
+# for the law: its density has no closed-form supremum). (a) bounds an interval
+# next to a singular end of the multiplier (a Beta(1, 0.5) share at 1), (b) one
+# next to a singular bound of the factor. An interval that contains the
+# multiplier's zero is split there; the arguments are widened by 4 units of
+# eps for their rounding. Inf where neither is established.
+.prior_scale_product_interval_bound <- function(spec, distance, lower, upper){
+
+  if(!(lower < upper)){
+    return(0)
+  }
+  law <- .prior_beta_product_is(spec$multiplier)
+  if(!law && lower < 0 && upper > 0){
+    return(.prior_scale_product_interval_bound(spec, distance, lower, 0) +
+             .prior_scale_product_interval_bound(spec, distance, 0, upper))
+  }
+  mapped <- .prior_scale_product_map(spec, c(lower, upper))
+  arguments <- sort(distance / mapped)
+  arguments <- arguments + c(-1, 1) * 4 * .Machine$double.eps * abs(arguments)
+  factor_lower <- max(arguments[1L], spec$factor$truncation$lower)
+  factor_upper <- min(arguments[2L], spec$factor$truncation$upper)
+  if(is.na(factor_lower) || is.na(factor_upper)){
+    return(Inf)
+  }
+  if(factor_lower > factor_upper){
+    return(0)
+  }
+  # a product of bounds in logarithms: a zero probability or supremum makes
+  # the part zero whatever the other factor (also an infinite one)
+  log_product <- function(...){
+    terms <- c(...)
+    if(any(!is.na(terms) & terms == -Inf)) -Inf else sum(terms)
+  }
+  log_scale <- log(abs(spec$scale)) + log(abs(distance))
+  bound_a <- log_product(
+    if(law){
+      .prior_beta_product_log_interval_bound(spec$multiplier, lower, upper)
+    }else{
+      .prior_log_interval_probability_bound(spec$multiplier, lower, upper)
+    },
+    .prior_scale_product_factor_log_tsup(spec$factor, factor_lower, factor_upper)
+  ) - log_scale
+  bound_b <- if(!law){
+    ratio <- if(is.null(spec$map)) max(abs(c(lower, upper))) else 2 * max(abs(c(lower, upper)))
+    log_product(
+      log(ratio) + .prior_density_interval_log_supremum(spec$multiplier, lower, upper),
+      .prior_log_interval_probability_bound(spec$factor, factor_lower, factor_upper)
+    ) - log_scale
+  }else{
+    NA_real_
+  }
+  out <- suppressWarnings(min(c(bound_a, bound_b), na.rm = TRUE))
+  if(is.na(out) || out == Inf) Inf else exp(out)
+}
+
+# The logarithm of an upper bound of |t| f_L(t) on [lower, upper] (within the
+# factor's support; one sign of t), NA where none is established: the largest
+# |t| times the density's supremum (.prior_density_interval_log_supremum()) on
+# a bounded interval. On an unbounded one, t f_L(side t) decreases beyond the
+# start t0 of the factor's tail (.prior_scale_product_factor_tail_start()), so
+# with c = max(|t_inner|, t0) it is at most c times the density's supremum on
+# the part between the inner end and c.
+.prior_scale_product_factor_log_tsup <- function(factor, lower, upper){
+
+  if(is.finite(lower) && is.finite(upper)){
+    return(log(max(abs(c(lower, upper)))) + .prior_density_interval_log_supremum(factor, lower, upper))
+  }
+  side <- if(is.finite(lower)) 1 else -1
+  inner <- if(side > 0) lower else upper
+  if(!is.finite(inner) || side * inner < 0){
+    return(NA_real_)
+  }
+  start <- .prior_scale_product_factor_tail_start(factor, side)
+  if(!is.finite(start)){
+    return(NA_real_)
+  }
+  reach <- max(abs(inner), start)
+  log(reach) + if(side > 0){
+    .prior_density_interval_log_supremum(factor, inner, reach)
+  }else{
+    .prior_density_interval_log_supremum(factor, -reach, inner)
+  }
 }
 
 # The images of the factor's finite support bounds are never thinned or
@@ -3265,7 +3383,7 @@
   parts <- .prior_scale_product_integrand_parts(spec)
   setup <- .prior_scale_product_breakpoint_setup(spec)
   integral <- tryCatch({
-    location_error <- .prior_scale_product_location_error(spec, distance, setup, integrand)
+    location_error <- .prior_scale_product_location_error(spec, distance, setup)
     .prior_conditional_normal_quadrature(
       function(multiplier) integrand(multiplier, distance),
       .prior_scale_product_breakpoints(spec, distance, setup), n_grid,

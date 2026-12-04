@@ -779,14 +779,27 @@ Beta(1, b) share). The same leaf with the multiplier map m(s) = sqrt(k s) of
 a Beta(a, b) share is the continuous part of allocated random-effect SDs
 (below): the integral over the share is split at its quantiles and at the
 images s = (d / q)^2 / k of the term's quantiles and bounds q. The jump at a
-bound's image is located only to a few units of its floating-point
-resolution (the image and the integrand's argument are rounded), so an
-ordinate adds 8 units on either side times the larger integrand there to its
-error estimate; next to the end of a support bounded above, where the
-integrand's domain is little wider than that, values are refused (normal(0,
-1) on [0, 2] times sqrt(2 S), S ~ Beta(1, 2): exact up to a relative
-distance 1e-10 from 2 sqrt(2), refused from 1e-11; at 1e-13 the value was
-5e-4 low with an estimate of 1e-14). The mapped share's
+bound's image is located only to within a band of a few units of its
+floating-point resolution (the image and the integrand's argument are
+rounded; 16 units of eps |s| for the square-root map), so an ordinate adds a
+bound of the integral over the band to its error estimate: the band's
+probability under the multiplier times the supremum of |t| f_L(t) over its
+arguments t = d / m(s) within the term's support, divided by |w d| (the
+integrand is f_s(s) |t| f_L(t) / |w d|), or, next to a singular bound of the
+term, the supremum of f_s(s) m(s) / m'(s) over the band times the term's
+probability of those arguments. The suprema of the densities come from their
+stationary points in closed form for the normal, t, Cauchy, laplace,
+lognormal, gamma, inverse gamma, Beta, exponential, uniform, moment and
+inverse-moment families (`.prior_density_interval_log_supremum()`); a family
+without one leaves the bound infinite. The integrand at the band's ends is no
+bound: both ends can lie outside a term's support a few units in the last
+place wide (uniform on [1, 1 + 2^-51] times sqrt(3 S), S ~ Beta(1.5, 1), at
+SD 0.1, where the integrand is 2e15). Values whose integrand's domain is
+little wider than the band are refused: next to the end of a support bounded
+above (normal(0, 1) on [0, 2] times sqrt(2 S), S ~ Beta(1, 2): exact up to a
+relative distance 1e-10 from 2 sqrt(2), refused from 1e-11; at 1e-13 the
+value was 5e-4 low with an estimate of 1e-14), or with such a narrow term.
+The mapped share's
 density at zero behaves like v^(2a - 1) (zero for a > 1/2, 2 / (sqrt(k)
 B(1/2, b)) at a = 1/2, infinite below), with E[1 / sqrt(k S)] =
 B(a - 1/2, b) / (sqrt(k) B(a, b)). The product of two independent shares

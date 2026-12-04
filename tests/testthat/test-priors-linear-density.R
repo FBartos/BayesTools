@@ -3871,6 +3871,40 @@ test_that("one-share allocated SDs keep the image of a truncation bound of the s
   expect_true(is.na(results[[2L]]$log_density))
 })
 
+test_that("the location error of a scale product bounds the integral over the band of a bound's image", {
+
+  # A uniform scale on [1, 1 + 2^-51] times sqrt(3 S), S ~ Beta(1.5, 1), at
+  # SD 0.1: the integrand over the share lives between the two bound images,
+  # which are a few units in the last place apart, so both ends of each band
+  # lie outside it and the integrand there was zero; the location error was
+  # zero where the whole density (2e15 times a width of 3e-18) is at stake.
+  # The bound is the band's share probability times the supremum of
+  # t f_T(t) / |d| over the support: at least the density itself,
+  # f(0.1) = 3 (0.1)^2 / 3^1.5 (1 + O(2^-51)) = 0.01 / sqrt(3) (closed form of
+  # the density 3 w^2 / k^1.5 of W = sqrt(k S) at T = 1), so the value is
+  # refused.
+  spec <- .prior_scale_product_spec(
+    offset = 0, scale = 1, factor = prior("uniform", list(1, 1 + 2^-51)),
+    multiplier = prior("beta", list(alpha = 1.5, beta = 1)),
+    sources = list(additive = character(), multiplied = "scale", multiplier = "share"),
+    map = list(type = "sqrt", scale = 3)
+  )
+  setup <- .prior_scale_product_breakpoint_setup(spec)
+  reference <- 0.01 / sqrt(3)
+  expect_gte(.prior_scale_product_location_error(spec, 0.1, setup), reference * (1 - 1e-12))
+  ordinate <- .prior_scale_product_ordinate(spec, 0.1, 1024L)
+  expect_false(ordinate$exact)
+  expect_true(is.na(ordinate$log_density))
+
+  # the supremum of a density on an interval: at the stationary point inside
+  # (the normal mean), at the nearer end otherwise, infinite at a singular end
+  normal <- prior("normal", list(1, 2))
+  expect_equal(.prior_density_interval_log_supremum(normal, 0, 3), stats::dnorm(1, 1, 2, log = TRUE) + log1p(1e-8))
+  expect_equal(.prior_density_interval_log_supremum(normal, 2, 3), stats::dnorm(2, 1, 2, log = TRUE) + log1p(1e-8))
+  expect_identical(.prior_density_interval_log_supremum(prior("beta", list(1, .5)), .5, 1), Inf)
+  expect_identical(.prior_density_interval_log_supremum(normal, 5, 4), -Inf)
+})
+
 test_that("display densities of two-share laws singular at a product of one are batched", {
 
   # b_1 + b_2 < 1 makes the density of u = log(S_1 S_2) behave as

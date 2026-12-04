@@ -39,6 +39,112 @@
   }, logical(1))
 }
 
+# The logarithm of an upper bound of the density of a simple continuous prior
+# on [lower, upper] intersected with its support (-Inf for an empty
+# intersection), NA where none is established (a family that is not listed,
+# or a density that cannot be evaluated). The densities of the listed
+# families are monotone between their stationary points (the mode and, for the
+# Beta, moment and inverse-moment families, an antimode), which are known in
+# closed form: normal, t and Cauchy at the location, laplace at its kink,
+# lognormal exp(meanlog - sdlog^2), gamma (shape - 1) / rate for a shape
+# above 1 (decreasing otherwise), inverse gamma scale / (shape + 1), Beta
+# (alpha - 1) / (alpha + beta - 2) (monotone for alpha + beta = 2), the
+# exponential and uniform densities monotone; the moment density
+# d^(2 n) exp(-d^2 / (2 tau)) at the distance d = 0 and sqrt(2 n tau) from the
+# location, the inverse-moment density d^(-nu - 1) exp(-tau^n d^(-2 n)) at
+# d = (2 n tau^n / (nu + 1))^(1 / (2 n)) on either side
+# (.prior_scale_product_factor_tail_start() has their parameterization). The
+# supremum is then the largest density at the ends of the interval and at the
+# stationary points inside it (a density infinite at an end gives Inf), raised
+# by a relative 1e-8 for the rounding of its evaluation, as
+# .prior_ordered_product_density_supremum() does for the bounds of a total.
+.prior_density_interval_log_supremum <- function(prior, lower, upper){
+
+  lower <- max(lower, prior$truncation$lower)
+  upper <- min(upper, prior$truncation$upper)
+  if(is.na(lower) || is.na(upper) || lower > upper){
+    return(-Inf)
+  }
+  parameters <- prior$parameters
+  stationary <- switch(
+    prior$distribution,
+    "normal"    = parameters$mean,
+    "t"         = parameters$location,
+    "cauchy"    = parameters$location,
+    "laplace"   = parameters$location,
+    "lognormal" = exp(parameters$meanlog - parameters$sdlog^2),
+    "gamma"     = if(parameters$shape > 1) (parameters$shape - 1) / parameters$rate else numeric(),
+    "invgamma"  = parameters$scale / (parameters$shape + 1),
+    "beta"      = if(parameters$alpha + parameters$beta != 2){
+      (parameters$alpha - 1) / (parameters$alpha + parameters$beta - 2)
+    }else numeric(),
+    "exp"       = numeric(),
+    "uniform"   = numeric(),
+    "moment"    = parameters$location + c(-1, 0, 1) * sqrt(2 * parameters$order * parameters$tau),
+    "invmoment" = parameters$location + c(-1, 1) * exp((log(2 * parameters$order) +
+      parameters$order * log(parameters$tau) - log(parameters$df + 1)) / (2 * parameters$order)),
+    NULL
+  )
+  if(is.null(stationary) || anyNA(stationary)){
+    return(NA_real_)
+  }
+  points <- unique(c(lower, upper, stationary[stationary > lower & stationary < upper]))
+  # a density vanishes at an infinite end of the support of these families
+  points <- points[is.finite(points)]
+  if(length(points) == 0L){
+    return(NA_real_)
+  }
+  log_density <- tryCatch(
+    suppressWarnings(.prior_simple_lpdf(prior, points)),
+    error = function(e) rep(NA_real_, length(points))
+  )
+  if(anyNA(log_density)){
+    return(NA_real_)
+  }
+  max(log_density) + log1p(1e-8)
+}
+
+# The logarithm of an upper bound of P(lower < X < upper) for a simple
+# continuous prior X (with its truncation), -Inf for an empty interval and NA
+# where none is established. It is the smaller of two bounds: the interval mass
+# from the prior's tail probabilities (.prior_simple_log_interval_mass(), which
+# takes the difference within the smaller tail), raised by a relative 1e-8 and
+# by 1e-13 of that tail for the cancellation and the rounding of the two tail
+# probabilities (a difference of two tails cannot resolve an interval of a few
+# units in the last place), and the width of the interval times the density's
+# supremum on it (.prior_density_interval_log_supremum()), which resolves such
+# an interval where the density is finite.
+.prior_log_interval_probability_bound <- function(prior, lower, upper){
+
+  lower <- max(lower, prior$truncation$lower)
+  upper <- min(upper, prior$truncation$upper)
+  if(is.na(lower) || is.na(upper)){
+    return(NA_real_)
+  }
+  if(lower >= upper){
+    return(-Inf)
+  }
+  from_tails <- tryCatch(suppressWarnings({
+    log_normalizer <- if(.is_prior_default_range(prior)) 0 else .prior_simple_log_C(prior)
+    log_mass <- .prior_simple_log_interval_mass(prior, lower, upper)
+    log_tail <- min(
+      .prior_simple_base_p(prior, upper, log.p = TRUE),
+      .prior_simple_base_p(prior, lower, lower.tail = FALSE, log.p = TRUE)
+    )
+    .prior_normal_logaddexp(log_mass + log1p(1e-8), log(1e-13) + log_tail) - log_normalizer
+  }), error = function(e) NA_real_)
+  if(isTRUE(is.nan(from_tails))){
+    from_tails <- NA_real_
+  }
+  from_density <- if(is.finite(upper - lower)){
+    log(upper - lower) + .prior_density_interval_log_supremum(prior, lower, upper)
+  }else{
+    NA_real_
+  }
+  out <- suppressWarnings(min(c(from_tails, from_density), na.rm = TRUE))
+  if(!is.finite(out) && out != -Inf) NA_real_ else min(out, 0)
+}
+
 # Smallest exponent p of an infinite density at a finite bound (a density
 # ~ distance^(p - 1) there: the shape of a gamma density at 0, of a beta
 # density at either bound, .prior_density_bound_exponent()) that is not a
