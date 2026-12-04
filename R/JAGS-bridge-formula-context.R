@@ -536,8 +536,7 @@
   }
   # (the terms of a fit saved before the constants were written exactly
   # match in the text that fit wrote; the fit is evaluated with its terms)
-  if(!identical(fitted$transformed_terms, rebuilt$transformed_terms) &&
-     !.bt_formula_expression_terms_match(fitted$transformed_terms, rebuilt$transformed_terms, formula)){
+  if(!.bt_formula_expression_terms_match(fitted, rebuilt$transformed_terms, formula)){
     mismatches <- c(mismatches, paste0(
       "literal expression() terms differ for parameter '", parameter, "'"
     ))

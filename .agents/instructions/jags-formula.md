@@ -912,7 +912,12 @@ covariance parameters.
 Replayable data-array expressions pair multiple indices pointwise as JAGS does;
 only scalar indices repeat to a common nonzero length. Coordinates must be
 finite positive integers within their declared array dimensions. One-index
-parameter reconstruction retains its existing vector rules. A coefficient
+parameter reconstruction retains its existing vector rules. A supplied
+formula matches the `expression()` terms of a fitted design by their text as
+the formatter writes it; only a design without the `expression_rendering`
+record (saved before the constants were written exactly) also matches the
+`deparse()` rendering of a supplied term, and is evaluated with its stored
+term (see the numeric constants in [priors](priors.md)). A coefficient
 transform request for an absent formula parameter, including scalar and weighted
 prior-density requests, raises `BayesTools_formula_transform_unavailable` with
 reason `missing_formula_design` after fit-contract validation.

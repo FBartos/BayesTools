@@ -212,6 +212,13 @@
   # TRUE for a formula without an intercept (written without one, with the
   # structural zero intercept prior), whose intercept column is the structural
   # zero; absent otherwise and in designs saved before it was recorded
+  # "exact" for expression() terms written by .bt_jags_expression_text(),
+  # whose numeric constants are the doubles they hold; a design saved before
+  # this record stored the deparse() text of its terms (15 significant
+  # digits), the text its fit used (.bt_formula_design_exact_expressions())
+  if(length(expressions) > 0L){
+    out$expression_rendering <- "exact"
+  }
   if(isTRUE(no_intercept)){
     out$no_intercept <- TRUE
   }

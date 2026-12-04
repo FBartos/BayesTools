@@ -123,8 +123,10 @@ test_that("integer literals of formula expressions and expression priors fit as 
 
 # A fit saved before the constants of expression() terms were written exactly
 # was fitted with the constants that deparse() wrote (15 significant digits),
-# and stores that text: supplying its original formula again matches it and
-# evaluates the stored term, as the fit did.
+# and stores that text without a record of the rendering: supplying its
+# original formula again matches it and evaluates the stored term, as the fit
+# did. A fit of this version records the exact rendering, and only its exact
+# text matches.
 test_that("the original formula of a fit whose expression constants deparse() rounded evaluates the stored terms", {
 
   skip_if_not_installed("rjags")
@@ -137,17 +139,24 @@ test_that("the original formula of a fit whose expression constants deparse() ro
   original <- ~ 1 + expression(1e16 * (0.12345678901234566 - 0.123456789012346) * x[i])
   changed  <- ~ 1 + expression(0.5 * x[i])
   priors <- list(intercept = prior("normal", list(0, 1)))
-  # the fit as a fit of that time was: fitted with the rounded constants and
-  # storing their text
-  fit <- JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = y),
+  fresh <- JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = y),
     formula_list = list(mu = rounded), formula_data_list = list(mu = data),
     formula_prior_list = list(mu = priors),
     chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 1, silent = TRUE)
-  expect_identical(attr(fit, "formula_design")$mu$transformed_terms,
+  expect_identical(attr(fresh, "formula_design")$mu$transformed_terms,
                    list("1e+16 * (0.123456789012346 - 0.123456789012346) * x[i]"))
+  expect_identical(attr(fresh, "formula_design")$mu$expression_rendering, "exact")
+  # the fit as a fit of that time was: fitted with the rounded constants and
+  # storing their text, without the record
+  legacy <- fresh
+  designs <- attr(legacy, "formula_design")
+  designs$mu$expression_rendering <- NULL
+  attr(legacy, "formula_design") <- designs
 
-  evaluate <- function(formula = NULL) JAGS_evaluate_formula(fit, formula = formula, data = data, parameter = "mu")
-  bridge <- function(formula = NULL){
+  evaluate <- function(formula = NULL, fit = legacy){
+    JAGS_evaluate_formula(fit, formula = formula, data = data, parameter = "mu")
+  }
+  bridge <- function(formula = NULL, fit = legacy){
     suppressWarnings(do.call(JAGS_bridgesampling, c(list(fit,
       log_posterior = function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 1, log = TRUE)),
       data = list(y = y), prior_list = list(), maxiter = 200, seed = 1),
@@ -171,6 +180,19 @@ test_that("the original formula of a fit whose expression constants deparse() ro
   # deparse() wrote the original term as the stored text; the formatter does not
   expect_identical(.extract_expressions(original, legacy = TRUE), .extract_expressions(rounded))
   expect_false(identical(.extract_expressions(original), .extract_expressions(rounded)))
+
+  # the fit of this version used the exact constants of its formula: the
+  # original formula is another expression, which the evaluator applies (a
+  # shift of up to 3) and bridge sampling refuses
+  expect_identical(evaluate(fit = fresh), stored_prediction)
+  expect_identical(bridge(fit = fresh), stored_logml)
+  shift <- 1e16 * (0.12345678901234566 - 0.123456789012346) * x
+  expect_gt(max(abs(shift)), 2.9)
+  expect_equal(evaluate(original, fit = fresh) - stored_prediction, outer(shift, rep(1, ncol(stored_prediction))),
+               ignore_attr = TRUE)
+  expect_error(bridge(original, fit = fresh), "literal expression() terms differ for parameter 'mu'", fixed = TRUE)
+  expect_identical(evaluate(rounded, fit = fresh), stored_prediction)
+  expect_identical(bridge(rounded, fit = fresh), stored_logml)
 })
 
 test_that("JAGS_evaluate_formula includes literal expression contributions", {

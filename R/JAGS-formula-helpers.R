@@ -151,17 +151,29 @@
 
   list()
 }
-# The expression() terms of a supplied 'formula' as the fitted design wrote them
-# ('fitted_terms', its transformed_terms): a supplied term whose text is not a
-# fitted term but whose legacy text is (.bt_extract_expression_bodies()) is the
-# term of a fit saved before the constants were written exactly, which was
-# fitted with the constants of that text; it is that fitted term, evaluated as
-# the fit evaluated it. Other terms keep their text.
-.bt_formula_expression_fitted_terms <- function(formula, fitted_terms){
+# Whether a fitted formula design records that its expression() terms are
+# written exactly (.bt_jags_expression_text(), the 'expression_rendering' of
+# .JAGS_formula_design_object()). A design without the record was saved
+# before: its fit used the deparse() text of its terms (15 significant
+# digits), which supplied terms may match (.bt_formula_expression_terms_match()).
+.bt_formula_design_exact_expressions <- function(design){
+
+  identical(design$expression_rendering, "exact")
+}
+# The expression() terms of a supplied 'formula' as the 'fitted_design' wrote
+# them. A design that records the exact rendering wrote the supplied text. For
+# one saved before, a supplied term whose text is not a fitted term but whose
+# legacy text is (.bt_extract_expression_bodies()) is the term of that fit,
+# which was fitted with the constants of that text; it is that fitted term,
+# evaluated as the fit evaluated it. Other terms keep their text.
+.bt_formula_expression_fitted_terms <- function(formula, fitted_design){
 
   supplied <- .extract_expressions(formula)
+  if(.bt_formula_design_exact_expressions(fitted_design)){
+    return(supplied)
+  }
   legacy <- .extract_expressions(formula, legacy = TRUE)
-  fitted_terms <- vapply(fitted_terms, paste, character(1), collapse = " ")
+  fitted_terms <- vapply(fitted_design$transformed_terms, paste, character(1), collapse = " ")
   for(k in seq_along(supplied)){
     if(!supplied[[k]] %in% fitted_terms && legacy[[k]] %in% fitted_terms){
       supplied[[k]] <- legacy[[k]]
@@ -171,13 +183,19 @@
   supplied
 }
 # Whether the expression() terms of a design rebuilt from a supplied
-# 'formula' ('rebuilt', the text of the formatter) are the terms of a fitted
-# design ('fitted'): each term is the fitted text as the formatter or the
-# legacy rendering (.bt_extract_expression_bodies()) writes it, the latter for a
-# fit saved before the constants were written exactly.
-.bt_formula_expression_terms_match <- function(fitted, rebuilt, formula){
+# 'formula' ('rebuilt', the text of the formatter) are the terms of a
+# 'fitted_design': the same text; for a design saved before it recorded the
+# exact rendering (.bt_formula_design_exact_expressions()), also the fitted
+# text as the legacy rendering (.bt_extract_expression_bodies()) writes the
+# supplied term.
+.bt_formula_expression_terms_match <- function(fitted_design, rebuilt, formula){
 
-  if(!inherits(formula, "formula") || length(fitted) != length(rebuilt)){
+  fitted <- fitted_design$transformed_terms
+  if(identical(fitted, rebuilt)){
+    return(TRUE)
+  }
+  if(.bt_formula_design_exact_expressions(fitted_design) || !inherits(formula, "formula") ||
+     length(fitted) != length(rebuilt)){
     return(FALSE)
   }
   legacy <- .extract_expressions(formula, legacy = TRUE)
@@ -952,7 +970,7 @@
   }
   # a supplied term of a fit saved before the constants were written exactly
   # is evaluated with the constants the fit used
-  .bt_formula_expression_fitted_terms(formula, fitted_design$transformed_terms)
+  .bt_formula_expression_fitted_terms(formula, fitted_design)
 }
 
 .bt_remove_expression_terms <- function(x){

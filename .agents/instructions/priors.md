@@ -382,12 +382,15 @@ into JAGS code (expression-valued prior parameters, formula `expression()`
 terms) and the numeric arguments of sampler markers go through the same
 formatter (`.bt_jags_expression_text()`): an integer literal such as `2L` is a
 JAGS number, a negative constant is written negated, and `OutDec` has no
-effect. A fit saved before stored the `deparse()` text of its formula
-`expression()` terms (15 significant digits) and was fitted with those
-constants: a supplied formula whose terms are the stored text under the
-formatter or that `deparse()` rendering matches it in bridge sampling, and
-the evaluator then evaluates the stored term
-(`.bt_formula_expression_fitted_terms()`). A non-finite constant (`Inf`,
+effect. A formula design written by this version records that rendering
+(`expression_rendering = "exact"` when it has `expression()` terms; no schema
+change), and a supplied formula matches its terms only by the formatter's
+text. A design without the record was saved before: it stored the
+`deparse()` text of its terms (15 significant digits) and was fitted with
+those constants, so for it a supplied term whose `deparse()` rendering is the
+stored text also matches in bridge sampling, and the evaluator then evaluates
+the stored term (`.bt_formula_expression_terms_match()`,
+`.bt_formula_expression_fitted_terms()`). A non-finite constant (`Inf`,
 `NA`, `NaN`) of an expression-valued prior parameter has no JAGS text (JAGS
 would read the word as a node, which data can define) and stops before the
 prior is written with `BayesTools_expression_nonfinite_constant` (parent
