@@ -714,8 +714,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
       return(constant(node))
     }
     if(is.call(node)){
+      # (an empty or NULL argument is kept as it is: assigning NULL would drop it)
       for(k in seq_along(node)){
-        if(!identical(node[[k]], quote(expr = ))){
+        if(!identical(node[[k]], quote(expr = )) && !is.null(node[[k]])){
           node[[k]] <- literal(node[[k]])
         }
       }
