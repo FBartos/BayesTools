@@ -64,16 +64,29 @@ its own node of a `prior_list` entry), and the names of R-squared random
 splits that no syntax defines, except the marginal R-squared, a catalog
 quantity and no JAGS node. A new generator needs no registration as long as
 it writes its nodes into the emitted syntax or formula data. Each definition
-keeps the coordinates it defines (`.bt_jags_syntax_definitions()`: the index
-and enclosing loops of its left-hand side, read with the model data; a `data`
+keeps the coordinates it defines (`.bt_jags_syntax_definitions()`; a `data`
 array defines its elements that are not `NA`; a `prior_list` entry `name[4]`
 its index). A `prior_list` entry, a `data` entry (unless identical to the
 formula's generated data), or a node the model syntax defines that overlaps a
 generated definition stops with `BayesTools_generated_node_name` before JAGS
-is called. A definition without an index overlaps every definition of its
-node; indexed ones overlap when they share a coordinate; where the
-coordinates cannot be determined statically, JAGS decides (a false refusal of
-a model that fits is worse than a collision left to JAGS). So disjoint
+is called. The check refuses only what is certain: a definition that
+certainly happens and certainly shares a coordinate with a generated one.
+Whether a relation of a syntax runs is read from its enclosing loops alone
+(`.bt_jags_loop_iterations()`, bounds from numbers, the model data, and the
+variables of outer loops): a relation in a loop that runs no iteration
+(`for(i in 4:3)`, a bound of zero in the data) defines nothing, and one in a
+loop whose bounds are not known statically (a bound that a `data {}` block
+defines) is left to JAGS. A relation that runs defines the whole node
+without an index; an index is decided only when each dimension is empty, a
+whole-number constant, the variable of an enclosing loop, or a range of
+those (`mu[2]`, `mu[i]`, `mu[i:3]`, `mu[i, ]`), not for arithmetic
+(`mu[i + 1]`), data (`mu[K]`, `mu[idx[i]]`, `mu[M[i, i]]`), or functions. A
+definition of the whole node overlaps every definition of its node that runs;
+decided indices overlap when they share a coordinate; every other pair is
+left to JAGS, which reports a redefinition itself (a false refusal of a model
+that fits is worse than a collision left to JAGS; the collision that must be
+caught is a certain definition of a whole generated node, such as an
+unindexed `<stem>_xRE_STDx`, which ends the R process in JAGS). So disjoint
 coordinates of one array (`mu[4]` of the user beside the `mu[1:3]` of a
 formula) and names that only share a prefix with a generated node are not
 refused. The model `data` is checked against the formula data before the two

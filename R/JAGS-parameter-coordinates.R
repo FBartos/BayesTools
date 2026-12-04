@@ -2007,13 +2007,18 @@
 }
 
 # The definitions of a JAGS syntax: one row per relation ('<-', '=', or '~',
-# in the model or a data block) with the root of the node it defines
-# ('node') and what of it the relation defines ('extent'): NULL for the whole
-# node (no index on the left-hand side), otherwise the coordinates that its
-# index and enclosing loops give (.bt_jags_definition_coordinates()), read
-# with the values of 'data' for loop bounds and indices, with NULL
-# coordinates where they cannot be determined statically. A link function on
-# the left-hand side defines its argument.
+# in the model or a data block) that may run, with the root of the node it
+# defines ('node') and what of it the relation defines ('extent'). Whether a
+# relation runs is read from its enclosing loops alone
+# (.bt_jags_loop_iterations(), bounds read with the values of 'data'): a
+# relation in a loop that runs no iteration defines nothing and has no row;
+# one in a loop whose bounds are not known statically (or in a syntax whose
+# loops cannot be read) may not run, and its extent is list(certain = FALSE).
+# A relation that runs (outside every loop, or in loops that run) defines the
+# whole node (extent NULL) without an index on the left-hand side, otherwise
+# the coordinates of its index (list(coordinates = ),
+# .bt_jags_definition_coordinates(), NULL where the index is not decided). A
+# link function on the left-hand side defines its argument.
 .bt_jags_syntax_definitions <- function(model_syntax, data = NULL){
 
   definitions <- data.frame(node = character(), stringsAsFactors = FALSE)
@@ -2080,9 +2085,14 @@
     if(is.na(node)){
       next
     }
-    extent <- if(!is.null(index)){
-      enclosing <- Filter(function(loop) loop$from < k && k < loop$to, loops)
-      list(coordinates = if(loops_known) .bt_jags_definition_coordinates(index, enclosing, env))
+    enclosing  <- Filter(function(loop) loop$from < k && k < loop$to, loops)
+    iterations <- if(loops_known) .bt_jags_loop_iterations(enclosing, env)
+    if(is.null(iterations)){
+      extent <- list(certain = FALSE)
+    }else if(iterations$rows == 0L){
+      next
+    }else{
+      extent <- if(!is.null(index)) list(coordinates = .bt_jags_definition_coordinates(index, iterations))
     }
     nodes <- c(nodes, node)
     extents[length(extents) + 1L] <- list(extent)
@@ -2114,22 +2124,28 @@
   values
 }
 
-# The coordinates that an index of a definition defines within its enclosing
-# 'loops' (outermost first): an integer matrix with a row per coordinate and a
-# column per dimension, NA in the columns of empty dimensions ('x[i, ]', the
-# whole dimension). NULL when an index or loop bound cannot be evaluated in
-# 'env', is no whole number, or the definition has more than 'limit'
-# coordinates. A range in an index or loop is split at its colon, as JAGS
-# reads it (in JAGS '1:K+1' is 1 to K + 1).
-.bt_jags_definition_coordinates <- function(index, loops, env, limit = 1e6){
+# The tokens of an index or loop range split at the 'separator' (',' or ':')
+# that are outside brackets.
+.bt_jags_split_top <- function(tokens, separator){
 
-  split_top <- function(tokens, separator){
-    depth <- cumsum(tokens %in% c("(", "[")) - cumsum(tokens %in% c(")", "]"))
-    at <- which(tokens == separator & depth == 0L)
-    lapply(Map(c, c(0L, at) + 1L, c(at, length(tokens) + 1L) - 1L), function(bounds){
-      if(bounds[[1L]] <= bounds[[2L]]) tokens[seq.int(bounds[[1L]], bounds[[2L]])] else character()
-    })
-  }
+  depth <- cumsum(tokens %in% c("(", "[")) - cumsum(tokens %in% c(")", "]"))
+  at <- which(tokens == separator & depth == 0L)
+  lapply(Map(c, c(0L, at) + 1L, c(at, length(tokens) + 1L) - 1L), function(bounds){
+    if(bounds[[1L]] <= bounds[[2L]]) tokens[seq.int(bounds[[1L]], bounds[[2L]])] else character()
+  })
+}
+
+# The iterations of the enclosing 'loops' (outermost first) of a relation as
+# JAGS runs them: the number of combinations of the loop variables ('rows',
+# 0 when a loop runs no iteration: its upper bound is below its lower bound)
+# and the value of each variable in each combination ('values'). The bounds
+# are evaluated in 'env' (the arithmetic of numbers, the values of the model
+# data, and the variables of the outer loops; a range is split at its colon,
+# as JAGS reads it: in JAGS '1:K+1' is 1 to K + 1). NULL when a bound cannot
+# be evaluated, is no whole number, or the loops would run more than 'limit'
+# iterations: whether and how often the relation runs is not known.
+.bt_jags_loop_iterations <- function(loops, env, limit = 1e6){
+
   allowed <- function(tokens){
     all(grepl("^([A-Za-z][A-Za-z0-9._]*|[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?|[-+*/(),]|\\[|\\])$", tokens))
   }
@@ -2147,7 +2163,7 @@
     rep_len(as.numeric(value), rows)
   }
   bounds <- function(tokens, scope, rows){
-    parts <- split_top(tokens, ":")
+    parts <- .bt_jags_split_top(tokens, ":")
     if(length(parts) != 2L){
       return(NULL)
     }
@@ -2156,14 +2172,17 @@
     if(is.null(from) || is.null(to)) NULL else list(from = from, to = to)
   }
 
-  # the combinations of the loop variables; a loop whose upper bound is below
-  # its lower bound runs no iteration
-  scope <- new.env(parent = env)
-  grid  <- list()
-  rows  <- 1L
+  # the combinations of the loop variables; once a loop runs no iteration, the
+  # relation does not run, whatever the loops inside it
+  scope  <- new.env(parent = env)
+  values <- list()
+  rows   <- 1L
   for(loop in loops){
+    if(rows == 0L){
+      break
+    }
     range <- bounds(loop$range, scope, rows)
-    if(is.null(range)){
+    if(is.null(range) || any(abs(c(range$from, range$to)) > .Machine$integer.max)){
       return(NULL)
     }
     lengths <- pmax(range$to - range$from + 1, 0)
@@ -2171,42 +2190,71 @@
       return(NULL)
     }
     repeated <- rep(seq_len(rows), lengths)
-    grid <- lapply(grid, function(values) values[repeated])
-    grid[[loop$variable]] <- sequence(lengths, from = range$from[seq_len(rows)])
+    values   <- lapply(values, function(value) value[repeated])
+    values[[loop$variable]] <- sequence(lengths, from = range$from)
     rows <- length(repeated)
-    for(variable in names(grid)){
-      assign(variable, grid[[variable]], envir = scope)
+    for(variable in names(values)){
+      assign(variable, values[[variable]], envir = scope)
     }
+  }
+
+  list(rows = rows, values = values)
+}
+
+# The coordinates that the index of a relation defines in the 'iterations' of
+# its enclosing loops (.bt_jags_loop_iterations(), loops that run): an
+# integer matrix with a row per coordinate and a column per dimension, NA in
+# the columns of empty dimensions ('x[i, ]', the whole dimension). Only an
+# index whose every dimension is empty, a whole-number constant, the variable
+# of an enclosing loop, or a range of those ('2:4', 'i:3') is decided; any
+# other index (arithmetic such as 'i + 1', data such as 'K', 'idx[i]', or
+# 'M[i, i]', a function), a coordinate below 1, a range that runs backwards,
+# or more than 'limit' coordinates give NULL: JAGS decides such a definition.
+.bt_jags_definition_coordinates <- function(index, iterations, limit = 1e6){
+
+  rows <- iterations$rows
+  # the values of a constant or loop variable in each combination, or NULL
+  term <- function(tokens){
+    if(length(tokens) != 1L){
+      return(NULL)
+    }
+    if(tokens %in% names(iterations$values)){
+      return(as.numeric(iterations$values[[tokens]]))
+    }
+    if(!grepl("^[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?$", tokens)){
+      return(NULL)
+    }
+    value <- as.numeric(tokens)
+    if(!is.finite(value) || value != round(value) || value > .Machine$integer.max){
+      return(NULL)
+    }
+    rep_len(value, rows)
   }
 
   # the coordinates, each with the combination ('row') it belongs to
   row <- seq_len(rows)
   coordinates <- matrix(integer(), nrow = rows, ncol = 0L)
-  for(dimension in split_top(index, ",")){
+  for(dimension in .bt_jags_split_top(index, ",")){
     if(length(dimension) == 0L){
       coordinates <- cbind(coordinates, rep(NA_integer_, length(row)))
       next
     }
-    parts <- split_top(dimension, ":")
-    if(length(parts) == 1L){
-      values <- evaluate(dimension, scope, rows)
-      if(is.null(values)){
-        return(NULL)
-      }
-      coordinates <- cbind(coordinates, as.integer(values[row]))
-      next
-    }
-    range <- bounds(dimension, scope, rows)
-    if(is.null(range)){
+    parts <- .bt_jags_split_top(dimension, ":")
+    if(length(parts) > 2L){
       return(NULL)
     }
-    lengths <- (range$to - range$from + 1)[row]
+    from <- term(parts[[1L]])
+    to   <- if(length(parts) == 2L) term(parts[[2L]]) else from
+    if(is.null(from) || is.null(to)){
+      return(NULL)
+    }
+    lengths <- (to - from + 1)[row]
     if(any(lengths < 1) || sum(lengths) > limit){
       return(NULL)
     }
     repeated <- rep(seq_along(row), lengths)
     coordinates <- cbind(coordinates[repeated, , drop = FALSE],
-                         as.integer(sequence(lengths, from = range$from[row])))
+                         as.integer(sequence(lengths, from = from[row])))
     row <- row[repeated]
   }
   if(any(coordinates < 1L, na.rm = TRUE)){
@@ -2216,13 +2264,19 @@
   unname(unique(coordinates))
 }
 
-# Whether two definitions of one node overlap. A definition of the whole node
-# (NULL extent) overlaps every definition. Two indexed definitions overlap
-# when they share a coordinate (an empty dimension, 'x[i, ]', covers the
-# dimension); when the coordinates of either are unknown or their numbers of
-# dimensions differ, JAGS decides, and they are taken not to overlap.
+# Whether two definitions of one node certainly overlap (extents of
+# .bt_jags_syntax_definitions()). A definition that may not run
+# (certain = FALSE) overlaps nothing: JAGS decides. A definition of the whole
+# node (NULL extent) overlaps every other definition that runs, also one whose
+# coordinates are not decided. Two indexed definitions overlap when they share
+# a coordinate (an empty dimension, 'x[i, ]', covers the dimension); when the
+# coordinates of either are not decided or their numbers of dimensions differ,
+# JAGS decides, and they are taken not to overlap.
 .bt_jags_definitions_overlap <- function(extent, other){
 
+  if(isFALSE(extent$certain) || isFALSE(other$certain)){
+    return(FALSE)
+  }
   if(is.null(extent) || is.null(other)){
     return(TRUE)
   }
