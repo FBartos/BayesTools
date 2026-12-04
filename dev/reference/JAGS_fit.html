@@ -18,7 +18,7 @@ a model and samples it using rjags."><meta name="robots" content="noindex"><!-- 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9028</span>
       </span>
     </div>
 
@@ -750,7 +750,12 @@ original message, followed for an initialization failure by one sentence
 with the remedies: declare where the chains start with
 <code>attr(prior, "init_range")</code>, raise <code>restarts</code>, or use priors that
 keep the starting values in the range where the likelihood can be
-evaluated.</p>
+evaluated. When the node JAGS names is the SD, the precision computed
+from it, or the group effects of a random-effect block that the fit
+mean-centers, one more sentence says that the SDs of that block were zero,
+too close to zero or not finite at the start and how to avoid it (see
+<code><a href="prior_random.html">prior_random()</a></code>), and the field
+<code>block</code> names the block.</p>
 <p><code>JAGS_extend()</code> rebuilds the sampler from the stored states, adapts
 it for <code>adapt * thin</code> iterations when needed, then appends draws
 without further burn-in. A saved and reloaded fit extends from the same state.

@@ -27,7 +27,7 @@ standardization of data."><meta name="robots" content="noindex"><!-- mathjax -->
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9028</span>
       </span>
     </div>
 
@@ -114,11 +114,17 @@ coordinates (e.g. <code>mu_intercept</code>, <code>mu_x</code>, <code>mu_g[1]</c
 by <code>JAGS_formula_draws()</code> keep their designs, so that the designs of
 several formula parameters can be attached one after another. Draws that
 already carry a design of <code>parameter</code> rebuild it with its fitted
-coding (see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>) and keep the rebuilt design only if its fixed
+coding (see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>) and the parameterizations that the top-level
+mean-centering default gave its random-effect blocks (see
+<code><a href="prior_random.html">prior_random()</a></code>), and keep the rebuilt design only if its fixed
 and random-effect designs have the carried column names and the same coding
 of their variables (codes, factor levels and contrasts, including the
 contrasts recorded for logical predictors), up to the order of the terms;
 otherwise they stop with an error of class <code>BayesTools_refit_required</code>.
+A <code>random_effects_compile</code> that samples a block the carried design
+marginalized, or the reverse, stops with the error that
+<code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code> gives for differing random-effect compile
+metadata, before the formula is compiled.
 An explicit <code>"coding"</code> attribute of <code>formula</code> that does not give
 the carried coding stops with an error of class
 <code>BayesTools_formula_transform_unavailable</code> with reason
