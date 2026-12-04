@@ -160,23 +160,55 @@
 
   identical(design$expression_rendering, "exact")
 }
+# Whether two texts of an expression() term are the same term: the same text,
+# or texts that parse to the same call with the same doubles as numeric
+# constants (identical()). The text of a constant depends on options(scipen)
+# ('1e-08' or '0.00000001'), its value does not.
+.bt_formula_expression_terms_equal <- function(x, y){
+
+  x <- paste(x, collapse = " ")
+  y <- paste(y, collapse = " ")
+  if(identical(x, y)){
+    return(TRUE)
+  }
+  parse_term <- function(text) tryCatch(str2lang(text), error = function(e) NULL)
+  x <- parse_term(x)
+
+  !is.null(x) && identical(x, parse_term(y))
+}
+# The legacy texts (.bt_extract_expression_bodies()) of the expression() terms
+# of a supplied 'formula' that may match the terms of a 'fitted_design': only
+# for a design saved before it recorded the exact rendering
+# (.bt_formula_design_exact_expressions()), NULL otherwise.
+.bt_formula_expression_legacy_terms <- function(formula, fitted_design){
+
+  if(.bt_formula_design_exact_expressions(fitted_design) || !inherits(formula, "formula")){
+    return(NULL)
+  }
+
+  .extract_expressions(formula, legacy = TRUE)
+}
 # The expression() terms of a supplied 'formula' as the 'fitted_design' wrote
-# them. A design that records the exact rendering wrote the supplied text. For
-# one saved before, a supplied term whose text is not a fitted term but whose
-# legacy text is (.bt_extract_expression_bodies()) is the term of that fit,
-# which was fitted with the constants of that text; it is that fitted term,
-# evaluated as the fit evaluated it. Other terms keep their text.
+# them: a supplied term that is a fitted term (.bt_formula_expression_terms_equal())
+# is the fitted text. For a design saved before it recorded the exact
+# rendering, a supplied term whose legacy text is a fitted term is also that
+# fitted term, which the fit used (fitted with the constants of that text).
+# Other terms keep their text.
 .bt_formula_expression_fitted_terms <- function(formula, fitted_design){
 
   supplied <- .extract_expressions(formula)
-  if(.bt_formula_design_exact_expressions(fitted_design)){
-    return(supplied)
+  legacy <- .bt_formula_expression_legacy_terms(formula, fitted_design)
+  fitted_terms <- fitted_design$transformed_terms
+  fitted_term <- function(term){
+    Find(function(fitted) .bt_formula_expression_terms_equal(fitted, term), fitted_terms)
   }
-  legacy <- .extract_expressions(formula, legacy = TRUE)
-  fitted_terms <- vapply(fitted_design$transformed_terms, paste, character(1), collapse = " ")
   for(k in seq_along(supplied)){
-    if(!supplied[[k]] %in% fitted_terms && legacy[[k]] %in% fitted_terms){
-      supplied[[k]] <- legacy[[k]]
+    fitted <- fitted_term(supplied[[k]])
+    if(is.null(fitted) && !is.null(legacy)){
+      fitted <- fitted_term(legacy[[k]])
+    }
+    if(!is.null(fitted)){
+      supplied[[k]] <- paste(fitted, collapse = " ")
     }
   }
 
@@ -184,27 +216,27 @@
 }
 # Whether the expression() terms of a design rebuilt from a supplied
 # 'formula' ('rebuilt', the text of the formatter) are the terms of a
-# 'fitted_design': the same text; for a design saved before it recorded the
-# exact rendering (.bt_formula_design_exact_expressions()), also the fitted
-# text as the legacy rendering (.bt_extract_expression_bodies()) writes the
-# supplied term.
+# 'fitted_design', in order (.bt_formula_expression_terms_equal(), whatever
+# the options that wrote either text); for a design saved before it recorded
+# the exact rendering, also the fitted term as the legacy rendering writes
+# the supplied term (.bt_formula_expression_legacy_terms()).
 .bt_formula_expression_terms_match <- function(fitted_design, rebuilt, formula){
 
   fitted <- fitted_design$transformed_terms
   if(identical(fitted, rebuilt)){
     return(TRUE)
   }
-  if(.bt_formula_design_exact_expressions(fitted_design) || !inherits(formula, "formula") ||
-     length(fitted) != length(rebuilt)){
+  if(length(fitted) != length(rebuilt)){
     return(FALSE)
   }
-  legacy <- .extract_expressions(formula, legacy = TRUE)
-  if(length(legacy) != length(fitted)){
+  legacy <- .bt_formula_expression_legacy_terms(formula, fitted_design)
+  if(!is.null(legacy) && length(legacy) != length(fitted)){
     return(FALSE)
   }
 
   all(vapply(seq_along(fitted), function(k){
-    identical(fitted[[k]], rebuilt[[k]]) || identical(fitted[[k]], legacy[[k]])
+    .bt_formula_expression_terms_equal(fitted[[k]], rebuilt[[k]]) ||
+      (!is.null(legacy) && .bt_formula_expression_terms_equal(fitted[[k]], legacy[[k]]))
   }, logical(1)))
 }
 .bt_formula_expression_label <- function(expression_body){

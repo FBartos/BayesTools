@@ -444,8 +444,9 @@
 # and every random-effect block (matched by name) keeps its columns, in order,
 # their coding, and the multipliers of their SDs, and the expression() terms
 # of the supplied 'formula' are the stored ones by the rule of bridge sampling
-# (.bt_formula_expression_terms_match(): the exact text, or for a design saved
-# before the record of the rendering, the deparse() text the fit used).
+# (.bt_formula_expression_terms_match(): the same text or call with the same
+# constants, or for a design saved before the record of the rendering, the
+# deparse() text the fit used).
 # Otherwise they refuse with BayesTools_refit_required.
 # Only the designs are compared: the standardization of the predictors and the
 # levels of the grouping factors come from the supplied inputs, which must be

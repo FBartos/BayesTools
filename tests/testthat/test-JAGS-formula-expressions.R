@@ -215,6 +215,98 @@ test_that("the original formula of a fit whose expression constants deparse() ro
   }
 })
 
+# options(scipen) writes a constant as '1e-08' or '0.00000001', and deparse()
+# as '0.123456789012346' or '1.23456789012346e-01': a supplied term is the
+# fitted one when it parses to the same call with the same doubles, whatever
+# options(scipen) and options(OutDec) at fitting and at replay, and the fitted
+# text is evaluated; another double is another term.
+test_that("expression terms match by the doubles of their constants whatever options(scipen) and options(OutDec)", {
+
+  skip_if_not_installed("rjags")
+  x <- seq(0.1, 0.9, length.out = 12L)
+  data <- data.frame(x = x)
+  y <- 0.8 - x + cos(seq_along(x))
+  priors <- list(intercept = prior("normal", list(0, 1)))
+  formula <- ~ 1 + expression(1e-8 * x[i]) + expression(0.12345678901234566 * x[i])
+  # the second constant as deparse() wrote it (15 significant digits)
+  rounded <- ~ 1 + expression(1e-8 * x[i]) + expression(0.123456789012346 * x[i])
+  # a changed constant, and the next double after 1e-8
+  changed <- ~ 1 + expression(2e-8 * x[i]) + expression(0.12345678901234566 * x[i])
+  next_double <- ~ 1 + expression(1.0000000000000002e-8 * x[i]) + expression(0.12345678901234566 * x[i])
+  expect_false(identical(1e-8, 1.0000000000000002e-8))
+  fit_formula <- function(formula) JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }",
+    data = list(y = y), formula_list = list(mu = formula), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = priors),
+    chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 1, silent = TRUE)
+  fresh <- fit_formula(formula)
+  # the saved fit of a version without the record of the rendering: fitted
+  # with the deparse() constants and storing their text
+  legacy <- fit_formula(rounded)
+  designs <- attr(legacy, "formula_design")
+  designs$mu$expression_rendering <- NULL
+  attr(legacy, "formula_design") <- designs
+  # a fit under options(scipen = 100) stores the other notation
+  wide <- withr::with_options(list(scipen = 100), fit_formula(formula))
+  expect_identical(attr(wide, "formula_design")$mu$transformed_terms[[1L]], "0.00000001 * x[i]")
+  expect_identical(attr(fresh, "formula_design")$mu$transformed_terms[[1L]], "1e-08 * x[i]")
+  expect_identical(attr(legacy, "formula_design")$mu$transformed_terms,
+                   list("1e-08 * x[i]", "0.123456789012346 * x[i]"))
+
+  evaluate <- function(fit, formula = NULL){
+    JAGS_evaluate_formula(fit, formula = formula, data = data, parameter = "mu")
+  }
+  bridge <- function(fit, formula = NULL){
+    suppressWarnings(do.call(JAGS_bridgesampling, c(list(fit,
+      log_posterior = function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 1, log = TRUE)),
+      data = list(y = y), prior_list = list(), maxiter = 200, seed = 1),
+      if(!is.null(formula)) list(formula_list = list(mu = formula), formula_data_list = list(mu = data),
+                                 formula_prior_list = list(mu = priors)))))$logml
+  }
+  carrier <- function(fit, formula){
+    draws <- as.matrix(coda::as.mcmc.list(fit))
+    attr(draws, "formula_design") <- attr(fit, "formula_design")
+    tryCatch(JAGS_formula_draws(draws, formula, "mu", data, priors), error = identity)
+  }
+  stored <- list(fresh = fresh, legacy = legacy, wide = wide)
+  stored_prediction <- lapply(stored, evaluate)
+  stored_logml <- lapply(stored, bridge)
+  expect_true(all(is.finite(unlist(stored_logml))))
+
+  settings <- list(list(scipen = 100, OutDec = "."), list(scipen = -9, OutDec = "."),
+                   list(scipen = 100, OutDec = ","), list(scipen = -9, OutDec = ","),
+                   list(scipen = 0, OutDec = "."))
+  for(setting in settings){
+    withr::local_options(setting)
+    label <- paste(names(setting), unlist(setting), collapse = ", ")
+    for(fit_name in names(stored)){
+      fit <- stored[[fit_name]]
+      fitted_terms <- attr(fit, "formula_design")$mu$transformed_terms
+      # the formula the fit was fitted with
+      expect_identical(
+        .bt_formula_expression_fitted_terms(formula, attr(fit, "formula_design")$mu),
+        fitted_terms, info = paste(fit_name, label))
+      expect_identical(evaluate(fit, formula), stored_prediction[[fit_name]], info = paste(fit_name, label))
+      expect_identical(bridge(fit, formula), stored_logml[[fit_name]], info = paste(fit_name, label))
+      kept <- carrier(fit, formula)
+      expect_s3_class(kept, "mcmc")
+      expect_identical(attr(kept, "formula_design")$mu$transformed_terms, fitted_terms, info = paste(fit_name, label))
+      expect_identical(evaluate(kept), stored_prediction[[fit_name]], info = paste(fit_name, label))
+      # another constant
+      refused <- list(carrier = carrier(fit, changed), bridge = tryCatch(bridge(fit, changed), error = identity))
+      if(!identical(fit_name, "legacy")){
+        # (deparse() writes the next double as the fitted text '1e-08')
+        refused <- c(refused, list(next_carrier = carrier(fit, next_double),
+                                   next_bridge = tryCatch(bridge(fit, next_double), error = identity)))
+      }
+      for(route in names(refused)){
+        expect_s3_class(refused[[route]], "error")
+        expect_match(conditionMessage(refused[[route]]), "literal expression() terms differ for parameter 'mu'",
+                     fixed = TRUE, info = paste(fit_name, route, label))
+      }
+    }
+  }
+})
+
 test_that("JAGS_evaluate_formula includes literal expression contributions", {
   formula_result <- JAGS_formula(
     ~ x + expression(z[i]),
