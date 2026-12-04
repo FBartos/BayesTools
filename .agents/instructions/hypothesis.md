@@ -285,21 +285,27 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
   not state its identities refuses statements on several of its levels
   (`BayesTools_hypothesis_target`, naming the term).
 - Each substituted comparison is brought to its canonical combination: the
-  coefficients are divided by the first of them in the order of the term's
-  levels, a negative divisor turning the inequality
-  (`.hypothesis_model_R2_canonical_form()`). A statement whose sides all have
-  one canonical combination (`f[b] > f[c]`, `f[c] >= f[b]`,
-  `2*f[b] - 2*f[c] > 0.7`, `0 < f[b] - f[c] < 0.35`, `f[b] = f[c]`; for a
-  mean-difference factor also `-f[c] > 0.35 vs f[a] + f[b] <= 0.35`) is a
-  statement on that combination, so equivalent writings give the identical
-  Bayes factor from one law. The combination is a quantity of the term: its
-  catalog key combines the keys of the levels, so its draws, its prior law
-  (the term's law restricted to the combination, `.bt_R2_functional_law()`),
-  its atoms, and its inclusion event are those a level has, and it takes the
-  route of the R-squared budget quantities with every density method and
-  refusal of a level (a point without an exact ordinate stops with the class a
-  level gets). A combination that is one level (a contrast with a level fixed
-  at zero) is planned as a statement on that level, with its law and cache.
+  coefficients are divided by the first of the largest in magnitude (so that
+  none exceeds one and the law of the combination stays representable), a
+  negative divisor turning the inequality
+  (`.hypothesis_model_R2_canonical_form()`). A comparison whose quotients are
+  not finite, underflow, or are subnormal is not canonicalised and keeps its
+  substituted coefficients. Comparisons share a law only when their
+  coefficient vectors are identical doubles (`identical()`, no tolerance). A
+  statement whose sides all have one combination (`f[b] > f[c]`,
+  `f[c] >= f[b]`, `2*f[b] - 2*f[c] > 0.7`, `0 < f[b] - f[c] < 0.35`,
+  `f[b] = f[c]`; for a mean-difference factor also
+  `-f[c] > 0.35 vs f[a] + f[b] <= 0.35`) is a statement on that combination,
+  so equivalent writings give the identical Bayes factor from one law; nearly
+  parallel writings take the joint route. The combination is a quantity of
+  the term: its catalog key combines the keys of the levels, so its draws,
+  its prior law (the term's law restricted to the combination,
+  `.bt_R2_functional_law()`), its atoms, and its inclusion event are those a
+  level has, and it takes the route of the R-squared budget quantities with
+  every density method and refusal of a level (a point without an exact
+  ordinate stops with the class a level gets). A combination that is one
+  level with coefficient one (a contrast with a level fixed at zero) is
+  planned as a statement on that level, with its law and cache.
 - Statements whose sides need two different combinations
   (`f[b] > f[c] & f[c] > 0`) are evaluated on the joint posterior draws of the
   levels of their substituted combinations (rewritten onto them when an

@@ -289,6 +289,32 @@ test_that("the substitution changes only the levels that an identity of the codi
   expect_identical(out$coefficients, c(`f=a, g=u` = 1))
 })
 
+test_that("writings of budget levels share a law only with identical canonical coefficients", {
+
+  # 800 of the 2,000 posterior draws on the boundary f[b] = f[c] of the first
+  # comparison, which the second, almost parallel, classifies differently
+  fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 4L)
+  draws <- as.matrix(fit$mcmc[[1L]])
+  draws[1:800, c("mu_f[1]", "mu_f[2]")] <- 0.4
+  fit$mcmc <- coda::mcmc.list(coda::mcmc(draws))
+  levels <- .R2_levels_draws(fit, c("b", "c"))
+  result <- hypothesis_BF(fit, "f[b] > f[c] vs f[b] <= 0.9999999999999998*f[c]", n_samples = 80, seed = 1,
+                          include_probabilities = TRUE)
+  expect_identical(result$posterior_prob_alt, mean(levels[, "b"] > levels[, "c"]))
+  expect_identical(result$posterior_prob_null, mean(levels[, "b"] <= 0.9999999999999998 * levels[, "c"]))
+
+  # a combination whose canonical coefficients are not representable keeps its
+  # own coefficients: the Bayes factor of its dominant level
+  fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 2L)
+  log_BF <- function(statement) attr(hypothesis_BF(fit, statement), "raw_log_BF")
+  for(statement in c("2e-160*f[b] + 4e149*f[c] > 0", "1e-150*f[b] + 1e150*f[c] > 0")){
+    expect_equal(log_BF(statement), log_BF("f[c] > 0"), tolerance = .R2_levels_tolerance, info = statement)
+  }
+  for(statement in c("1e-308*f[b] + f[c] > .35", "1e-309*f[b] + f[c] > .35")){
+    expect_equal(log_BF(statement), log_BF("f[c] > .35"), tolerance = .R2_levels_tolerance, info = statement)
+  }
+})
+
 test_that("the original-scale levels of an interaction with a scaled predictor are its fitted levels rescaled", {
 
   fit   <- .R2_levels_synthetic_fit(~ x * f, prior_R2(model = R2_model(contrast = "meandif")),

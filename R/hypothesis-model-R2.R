@@ -160,13 +160,17 @@
       return(plan)
     }
     # equivalent writings of one combination (multiples, reversed comparisons,
-    # intervals, complements) have one canonical combination and are one
-    # statement on its law
+    # intervals, complements) have identical canonical coefficients and are
+    # one statement on its law; a comparison that does not divide into a
+    # representable canonical form keeps its own coefficients
     canonical <- lapply(forms, .hypothesis_model_R2_canonical_form)
-    if (all(vapply(canonical, function(form) {
-      .hypothesis_model_R2_same_combination(form[["coefficients"]], canonical[[1L]][["coefficients"]])
-    }, logical(1)))) {
-      return(.hypothesis_model_plan_R2_combination(plan, provider, metadata, cache, levels, canonical, written[[1L]]))
+    combined  <- if (!any(vapply(canonical, is.null, logical(1))) && .hypothesis_model_R2_one_combination(canonical)) {
+      canonical
+    } else if (.hypothesis_model_R2_one_combination(forms)) {
+      forms
+    }
+    if (!is.null(combined)) {
+      return(.hypothesis_model_plan_R2_combination(plan, provider, metadata, cache, levels, combined, written[[1L]]))
     }
     # the joint region on the substituted combinations
     if (!plan[["point"]] && any(vapply(forms, `[[`, logical(1), "substituted"))) {
@@ -353,17 +357,27 @@
 
 
 # A substituted comparison (.hypothesis_model_R2_substitute()) on its
-# canonical combination: the coefficients divided by the first of them in the
-# order of the term's levels, a negative divisor turning the inequality, so
-# that every nonzero multiple of a combination has the same canonical
-# combination.
+# canonical combination: the coefficients divided by the first of the largest
+# in magnitude (so that none exceeds one and the combination's law stays
+# representable), a negative divisor turning the inequality, so that every
+# nonzero multiple of a combination has the same canonical coefficients. NULL
+# when a quotient is not finite, underflows to zero or is subnormal: the
+# comparison then keeps its own coefficients.
 .hypothesis_model_R2_canonical_form <- function(form) {
 
   coefficients <- form[["coefficients"]]
-  divisor <- coefficients[[1L]]
-  form[["coefficients"]] <- coefficients / divisor
+  divisor <- coefficients[[which.max(abs(coefficients))]]
+  scaled  <- coefficients / divisor
+  value   <- form[["value"]] / divisor
+  representable <- function(quotient, numerator) {
+    is.finite(quotient) & (numerator == 0 | abs(quotient) >= .Machine$double.xmin)
+  }
+  if (!all(representable(scaled, coefficients)) || !representable(value, form[["value"]])) {
+    return(NULL)
+  }
+  form[["coefficients"]] <- scaled
   # (adding 0 turns a negative zero into zero)
-  form[["value"]] <- .hypothesis_linear_target_divide(form[["value"]], divisor) + 0
+  form[["value"]] <- value + 0
   if (divisor < 0) {
     form[["operator"]] <- switch(form[["operator"]], ">" = "<", ">=" = "<=", "<" = ">", "<=" = ">=",
                                  form[["operator"]])
@@ -373,13 +387,11 @@
 }
 
 
-# Whether two canonical combinations ('.hypothesis_model_R2_canonical_form()')
-# are one: the same levels, with coefficients equal up to the rounding of
-# their division by the first coefficient.
-.hypothesis_model_R2_same_combination <- function(x, y) {
+# Whether comparisons are on one combination: identical coefficients (the
+# same doubles, no tolerance).
+.hypothesis_model_R2_one_combination <- function(forms) {
 
-  identical(names(x), names(y)) &&
-    all(abs(x - y) <= 8 * .Machine$double.eps * pmax(abs(x), abs(y)))
+  all(vapply(forms, function(form) identical(form[["coefficients"]], forms[[1L]][["coefficients"]]), logical(1)))
 }
 
 
@@ -401,13 +413,15 @@
 }
 
 
-# A statement on one linear combination of the levels, its sides on the
-# canonical combination ('forms', .hypothesis_model_R2_canonical_form();
-# 'written' are the coefficients of its first side as written): the
+# A statement on one linear combination of the levels, its sides on that
+# combination ('forms', .hypothesis_model_R2_canonical_form(), or the
+# substituted forms when they have no canonical form; 'written' are the
+# coefficients of its first side as written): the
 # combination is a quantity of the budget term (its catalog key combines the
 # keys of the levels), tested on the route of the R-squared budget
-# quantities. A combination that is one level (a contrast with a level fixed
-# at zero) is that level, tested as a statement on it alone.
+# quantities. A combination that is one level with coefficient one (a
+# contrast with a level fixed at zero) is that level, tested as a statement on
+# it alone.
 .hypothesis_model_plan_R2_combination <- function(plan, provider, metadata, cache,
                                                   levels, forms, written) {
 
@@ -425,7 +439,7 @@
     plan[["refusal"]] <- .hypothesis_model_plan_fixed_refusal(label)
     plan
   }
-  if (length(coefficients) == 1L) {
+  if (length(coefficients) == 1L && coefficients[[1L]] == 1) {
     entries <- metadata[["entries"]]
     target  <- entries[["parameter"]][[match(levels[["quantity_id"]][rows], entries[["quantity_id"]])]]
     plan[["parameter"]]  <- target
