@@ -24,6 +24,8 @@ metadata are in [jags-formula.md](jags-formula.md).
   `posterior_fitted_linear_weights()`), `hypothesis_stop()`.
 - `R/hypothesis-model-random.R`: random-effect routes (SD, variance through its
   SD, variance point against region, prior-draw region route).
+- `R/hypothesis-model-R2.R`: statements on several levels of a factor term that
+  an R-squared budget owns (one linear combination, joint regions).
 - `R/hypothesis-model-marginal.R`: marginal-means plans (provider kind
   `"marginal_means"`).
 - `R/hypothesis-model-select.R`: parsing against the provider catalog, parameter
@@ -56,12 +58,35 @@ label uses the estimator recorded with the ordinate or density used.
 `"a vs b vs c"` (maintainer decisions, 2026-12-03, RoBMA issue 169) is
 evaluated by the entry point that received it (`hypothesis_BF.default()`,
 `hypothesis_BF_model()` for fits and marginal means) as ordinary two-sided
-statements and assembled in `R/hypothesis-multiway.R`; the parser and the AST
-stay two-sided, and a parsed hypothesis holds one or two hypotheses.
+statements and assembled in `R/hypothesis-multiway.R`; the AST stays
+two-sided, and a parsed statement holds one or two hypotheses.
+`hypothesis_parse()` reads a request with such a statement (all its
+hypotheses nonempty) as its two-sided statements, after
+`.hypothesis_multiway_check()`: the AST that the entry points attach to their
+table as `attr(, "hypothesis_ast")` (without pairwise statements), so that a
+caller can read the targets before evaluating. The draws method
+(`hypothesis_BF.default()`) evaluates that tree as its two-sided statements,
+one row each; the fitted-model entry points refuse a parsed tree
+(`BayesTools_hypothesis_statement`), so the multiway table of a model comes
+from the statement as a string.
 
-- `.hypothesis_multiway_expand()` splits each statement at its top-level `vs`
-  (outside quotes, brackets, and parentheses). A statement with more than two
-  parts becomes `"<h> vs unconstrained"` per hypothesis and, with
+- `.hypothesis_multiway_split()` splits each statement at its top-level `vs`
+  (outside quotes, brackets, and parentheses) in two ordered attempts: as
+  written, and with the catalog aliases that the parser quotes masked
+  (longest first; the quotes and parentheses then read from the masked
+  text). One test decides both: a reading is valid when the expansion
+  accepts its parts, each parsed with the aliases quoted (so an operator
+  inside an alias is no operator); with more than two parts every part must
+  be a point or a region (not empty, `unconstrained`, a negated point, or
+  unreadable), with one or two every part must be read by the parser. The
+  first valid reading is taken; when neither is valid, the first is kept
+  with the error of its expansion. An alias in backticks is always
+  one name, so an alias that contains ` vs ` and reads as more than two
+  hypotheses when split needs backticks (`hypothesis_parse()` with a catalog
+  and the fitted-model entry points pass the aliases; a statement of one or
+  two hypotheses goes to the parser, which reads the aliases as names). A
+  statement with more than two parts becomes `"<h> vs unconstrained"` per
+  hypothesis and, with
   `include_pairwise = TRUE`, `"<h_i> vs <h_j>"` per pair in the order written;
   other statements of the request pass through unchanged. The engine runs once
   on all of them with every display column, and the rows are mapped back by
@@ -77,7 +102,8 @@ stay two-sided, and a parsed hypothesis holds one or two hypotheses.
   are absent, or `NA` beside ordinary statements).
 - The pairwise table (attribute `"pairwise"`, printed below the main table,
   component `"hypothesis/pairwise"` of `as.data.frame()`) holds the rows of the
-  two-sided pair statements unchanged.
+  two-sided pair statements unchanged. Each table prints a distinct warning
+  once, while its `"warnings"` attribute keeps it for every row it applies to.
 - The hypotheses must be points or regions of one quantity that exclude each
   other (`.hypothesis_multiway_check()`, on the parsed left sides, before
   anything is evaluated): every region is built from comparisons of the same
@@ -123,7 +149,11 @@ factor term without a level stands for the token's level (`x = 0.1` with
    made or checked (`available()` is not called).
 4. `provider$check_plans(plans)` validates across statements.
 5. Statements with the same plan `group` are evaluated together (scalar,
-   levels, combination, random, random sd, random sd-region, marginal means).
+   levels, combination, random, random sd, random sd-region, levels of an
+   R-squared budget factor, marginal means); the group includes the name by
+   which a statement writes its quantity (`plan$written`, see Scale and
+   conditioning), so statements that write one quantity differently are
+   evaluated apart.
    Point statements under an ordinate backend: stored ordinates at the requested
    values are dropped unless `reuse()` accepts them, `attach()` computes the
    missing ones, the engine checks them with `posterior_ordinate_supports_bf()`,
@@ -140,8 +170,12 @@ factor term without a level stands for the token's level (`x = 0.1` with
 ## Random numbers
 
 Draws and prior densities are built during planning without the public `seed`
-(the fit-level methods never reseed); `seed` reaches `.hypothesis_BF_draws()`
-and the prior-draw route of random-effect region tests only. The plan cache
+(the fit-level methods never reseed); `seed` reaches `.hypothesis_BF_draws()`,
+the prior-draw route of random-effect region tests, and the `n_samples` prior
+draws of a joint region of R-squared budget factor levels
+(`.hypothesis_model_plan_execute_R2_levels()`, one sample per group of
+statements, drawn with `seed` and the caller's random-number state restored
+afterwards) only. The plan cache
 does not contain `seed`. The level prior sample is drawn at its first sampled
 region, after any random numbers that earlier statements of the call used.
 
@@ -228,6 +262,92 @@ projection or gated configuration produces a target-local
 `BayesTools_R2_density_unavailable` refusal in both the plan and the
 eligibility table. Other quantities of the fit retain their own eligibility.
 
+The levels of one factor term that a budget owns (catalog levels of one
+term, formula parameter, and budget; an interaction term is one factor) are
+one factor, as the levels of a `prior_factor()` term
+(`R/hypothesis-model-R2.R`, maintainer decision 2026-12-03): a statement that
+references several of them selects one entry built for it (role
+`"R2_factor_levels"`, members all levels of the term, including those its
+contrast fixes), not the per-level entries. Levels of two terms, or a level
+and another quantity, stay `BayesTools_hypothesis_ambiguous`.
+
+- Every point side and every comparison of a region side (bounds, intervals,
+  `&`, `|`, `!`, complements) is read as a linear combination of the levels
+  (`hypothesis_linear_target_side()`), and the identities that the declared
+  contrast of the term fixes are substituted before the route is chosen and
+  before anything is evaluated (`.hypothesis_model_R2_substitute()`, the
+  identities from the contrast metadata of the term's prior,
+  `.hypothesis_model_R2_coding()`, never from the numbers of the coding or
+  from draws): a treatment reference level is zero and moves to the compared
+  value, and the levels of a mean-difference or orthonormal factor sum to
+  zero, so the coefficient of the last level is subtracted from the other
+  levels (in an interaction, along each such factor; an independent factor
+  has no identity). Every later step uses the substituted coefficients. The
+  substitution holds comparison by comparison: a comparison without a linear
+  form in the levels (`abs(f[c]) > 0.05`) is kept as written for the joint
+  evaluation, and the other comparisons of its statement are substituted. A
+  comparison whose coefficients all vanish (`f[a] + f[b] + f[c] > 0` of a
+  mean-difference factor, `f[a] > 0` of a treatment reference level) is a
+  constant and refuses the statement (`BayesTools_hypothesis_fixed`), also
+  inside `&`, `|`, `!`, beside comparisons without a linear form, and on
+  either side of `vs`. A term whose metadata do not state its identities
+  refuses statements with a linear comparison of several of its levels
+  (`BayesTools_hypothesis_target`, naming the term).
+- Each substituted comparison is brought to its canonical combination: the
+  coefficients are divided by the first of the largest in magnitude (so that
+  none exceeds one and the law of the combination stays representable), a
+  negative divisor turning the inequality
+  (`.hypothesis_model_R2_canonical_form()`). A comparison whose quotients are
+  not finite, underflow, or are subnormal is not canonicalised and keeps its
+  substituted coefficients. Comparisons share a law only when their
+  coefficient vectors are identical doubles (`identical()`, no tolerance).
+  Comparisons whose canonical coefficients are identical doubles are one
+  comparison: they can differ from the written comparisons only on draws
+  within rounding of the boundary, which a fitted model does not produce
+  apart from exact zeros of closed terms, where homogeneous comparisons
+  agree. Combinations whose coefficients differ by more than double precision
+  resolves (a ratio near `2^53`) are outside the numerical domain of the
+  substitution. A
+  statement whose sides all have one combination (`f[b] > f[c]`,
+  `f[c] >= f[b]`, `2*f[b] - 2*f[c] > 0.7`, `0 < f[b] - f[c] < 0.35`,
+  `f[b] = f[c]`; for a mean-difference factor also
+  `-f[c] > 0.35 vs f[a] + f[b] <= 0.35`) is a statement on that combination,
+  so equivalent writings give the identical Bayes factor from one law; nearly
+  parallel writings take the joint route. The combination is a quantity of
+  the term: its catalog key combines the keys of the levels, so its draws,
+  its prior law (the term's law restricted to the combination,
+  `.bt_R2_functional_law()`), its atoms, and its inclusion event are those a
+  level has, and it takes the route of the R-squared budget quantities with
+  every density method and refusal of a level (a point without an exact
+  ordinate stops with the class a level gets). A combination that is one
+  level with coefficient one (a contrast with a level fixed at zero) is
+  planned as a statement on that level, with its law and cache.
+- Statements whose sides need two different combinations
+  (`f[b] > f[c] & f[c] > 0`) are evaluated on the joint posterior draws of the
+  levels of their substituted combinations (rewritten onto them when an
+  identity changed a comparison), within the inclusion event of the term when
+  `conditional`, with the prior probability from `n_samples` draws of the
+  term's prior (residual-SD units, without `multiply_by`; the continuous part
+  given an open term when conditional), drawn at the evaluation with `seed`.
+  On the original scale each level, in both draws, is multiplied by the
+  constant of the predictor scaling of its coefficients
+  (`.bt_R2_original_scale_factor()`: 1 for a factor, `1 / sd(x)` for an
+  interaction with a scaled `x`); a level that combines several fitted
+  coefficients there is refused (`BayesTools_hypothesis_target`). A point
+  side of such a statement is refused (`BayesTools_hypothesis_statement`), as
+  for `prior_factor()` levels.
+- A factor whose own allocation is split between fixed effects and random
+  slopes (`R2_random(fixed_share = )`) has no projected law: a level and a
+  contrast are refused alike (`BayesTools_R2_density_unavailable`). Whether
+  such regions take prior draws instead is open for the maintainer.
+- `hypothesis_quantities()` lists, for a level of such a term, the contrasts
+  with the other levels of its term (`contrast_test`, `contrast_test_methods`),
+  decided from the structure without the law of a contrast: a contrast with a
+  level fixed at zero is the level, and a point on a contrast of two levels
+  has an exact ordinate exactly when a point on a level has one (both are
+  linear projections of the term's coefficients), so the contrasts report the
+  level's point plan and a cold call constructs the laws of the levels only.
+
 ## Scale and conditioning
 
 `transform_scaled = FALSE` (fitted scale) is the default for coefficients and
@@ -276,9 +396,19 @@ ensemble is gone, and `conditional_omitted` is accepted and unused.
   their event (`posterior_metadata(x, "condition")$probability`, set by
   `as_mixed_posteriors()`, `parameter_mixed_posterior()`, and the conditional
   marginals of `as_marginal_inference()`). The table names the event and that
-  share in a footnote (`<label>: conditional on its inclusion (posterior
+  share in a footnote (`<name>: conditional on its inclusion (posterior
   probability p).`; for an event of several terms `... on the inclusion of at
   least one of <terms> ...`).
+- Every line under a table that names the tested quantity (the event
+  footnote, the footnote of the defined draws, and the warnings of density
+  backends, which name it from `request$label`) uses the name by which the
+  statement refers to it (maintainer decision, 2026-12-03): the reference as
+  written (`x`, `f[b]`, `(mu) x`), or for a factor term or the levels of one
+  factor the root of its references (`f`); a level request of a factor names
+  the level as written (`.hypothesis_model_written_name()`,
+  `.hypothesis_model_written_label()`). A term in `<terms>` that is the
+  statement's own quantity is named so as well; the others keep their
+  displayed labels. Equal lines print once.
 - An event without posterior draws is a target refusal that names the remedy
   (`.hypothesis_model_no_event_draws_reason()`): fitting the model without the
   null component for the event of one term, more posterior samples for an event of
@@ -371,6 +501,19 @@ empty quantities, refusal types, backend request conditioning), and
 equal the three-step extraction exactly for the same seed.
 `test-hypothesis-BF-conditional.R` (unit, synthetic model-averaged fits of
 `helper-hypothesis-conditional.R`: the conditional default, events without
-draws, marginal-means events) and `test-hypothesis-BF-multiway.R` (unit:
+draws, marginal-means events), `test-hypothesis-BF-multiway.R` (unit:
 statements with more than two hypotheses against their two-sided statements
-and closed forms).
+and closed forms), `test-hypothesis-BF-R2-levels.R` (unit, synthetic budget
+fits without JAGS: contrasts of budget-factor levels against the posterior
+odds of their draws, equivalent writings, the laws `hypothesis_quantities()`
+constructs, joint regions against exchangeability, the identities of the
+coding, identical canonical coefficients, the original scale and a numeric
+multiplier at a nonzero threshold, ambiguity),
+`test-hypothesis-BF-R2-levels-fixture.R` (cached fits
+`fit_R2_levels_treatment`, `fit_R2_levels_gated`, and
+`fit_R2_random_treatment`: independent JAGS prior references at nonzero
+thresholds, gated budgets with the averaged joint prior of an inclusive
+region, a factor split with random slopes), and the certification case
+`hypothesis-R2-levels` (live fits: the exact laws of an interaction contrast
+and of a contrast beside a random intercept the budget owns, against
+independent JAGS prior references).

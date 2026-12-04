@@ -248,3 +248,162 @@ test_that("fitted models and marginal means take statements with more than two h
   expect_identical(level$Alternative, c("f[A] < 0", "f[A] = 0", "f[A] > 0"))
   expect_true(all(is.finite(attr(level, "raw_log_BF"))))
 })
+
+
+test_that("hypothesis_parse() reads a statement with more than two hypotheses as hypothesis_BF() evaluates it", {
+
+  # on a prior: the two-sided statements of the request, the structure that
+  # hypothesis_BF() attaches to its table
+  posterior <- .multiway_test_draws(n = 2000L)
+  prior     <- prior("normal", list(0, 1))
+  request   <- c("mu > 0.2", "mu < 0 vs mu = 0 vs mu > 0")
+  parsed    <- hypothesis_parse(request)
+  expect_s3_class(parsed, "BayesTools_hypothesis_ast")
+  expect_identical(
+    vapply(parsed$statements, `[[`, character(1), "source"),
+    c("mu > 0.2", "mu < 0 vs unconstrained", "mu = 0 vs unconstrained", "mu > 0 vs unconstrained")
+  )
+  result <- hypothesis_BF(posterior, prior, request, parameter = "mu", density_method = "normal", seed = 1)
+  expect_identical(attr(result, "hypothesis_ast"), parsed)
+  expect_identical(hypothesis_symbols(parsed), "mu")
+  # a statement that hypothesis_BF() refuses is refused alike
+  expect_error(hypothesis_parse("mu < 0.1 vs mu = 0 vs mu > 0"), "overlap",
+               class = "BayesTools_hypothesis_statement")
+
+  # on a model parameter: read with the catalog of the fit, the hypotheses
+  # resolve to their targets before anything is evaluated
+  fit       <- .hypothesis_conditional_test_fit()
+  catalog   <- parameter_catalog(fit)
+  statement <- "intercept < 0.1 vs intercept = 0.1 vs intercept > 0.1"
+  parsed    <- hypothesis_parse(statement, catalog = catalog, simplify_names = TRUE)
+  expect_length(parsed$statements, 3L)
+  expect_identical(hypothesis_render(parsed),
+                   hypothesis_render(attr(hypothesis_BF(fit, statement, seed = 1), "hypothesis_ast")))
+  expect_identical(unique(hypothesis_resolve(parsed, catalog)$occurrences$canonical_name), "mu_intercept")
+
+  # statements with one or two hypotheses are parsed as before
+  for(statement in c("mu > 0 vs mu = 0", "mu = 0", "`a vs b` = 0 vs theta != 0")){
+    expect_identical(
+      hypothesis_parse(statement),
+      structure(list(schema_version = 1L, statements = list(
+        BayesTools:::.bt_hypothesis_ast_statement_from_spec(
+          BayesTools:::.hypothesis_parse_statement_spec(statement, statement, statement)
+        )
+      )), class = c("BayesTools_hypothesis_ast", "list")),
+      info = statement
+    )
+  }
+  # an empty hypothesis keeps the parser's refusal
+  expect_error(hypothesis_parse("theta > 0 vs  vs theta < 0"),
+               "Hypothesis must contain one statement or one explicit 'vs' comparison.", fixed = TRUE)
+})
+
+
+test_that("a catalog alias that contains 'vs' separates no hypotheses", {
+
+  # the alias 'a vs b vs c' of the intercept, in the catalog and in the
+  # metadata of a provider of the fit
+  fit     <- .hypothesis_conditional_test_fit()
+  catalog <- parameter_catalog(fit)
+  alias   <- catalog$aliases[catalog$aliases$alias == "(mu) intercept", , drop = FALSE][1L, , drop = FALSE]
+  alias$alias       <- "a vs b vs c"
+  alias$label_parts <- I(list(NULL))
+  catalog  <- parameter_catalog_extend(catalog, catalog$quantities[FALSE, , drop = FALSE], alias, "test")
+  provider <- hypothesis_provider(fit)
+  metadata <- provider$metadata()
+  metadata$catalog  <- catalog
+  provider$metadata <- function() metadata
+  registerS3method("hypothesis_provider", "bt_hypothesis_alias_vs", function(object, ...) provider,
+                   envir = asNamespace("BayesTools"))
+  model <- structure(list(), class = "bt_hypothesis_alias_vs")
+
+  # one, two, and three hypotheses, read as with the alias in backticks
+  quoted <- c("`a vs b vs c` > 0.1", "`a vs b vs c` > 0.1 vs `a vs b vs c` < 0",
+              "`a vs b vs c` < 0.1 vs `a vs b vs c` = 0.1 vs `a vs b vs c` > 0.1")
+  for(i in seq_along(quoted)){
+    statement <- gsub("`", "", quoted[[i]], fixed = TRUE)
+    parsed    <- hypothesis_parse(statement, catalog = catalog)
+    expect_length(parsed$statements, c(1L, 1L, 3L)[[i]])
+    expect_identical(hypothesis_render(parsed), hypothesis_render(hypothesis_parse(quoted[[i]], catalog = catalog)),
+                     info = statement)
+    expect_identical(unique(hypothesis_resolve(parsed, catalog)$occurrences$canonical_name), "mu_intercept",
+                     info = statement)
+  }
+  # the fitted-model entry point reads them alike
+  statement <- "a vs b vs c < 0.1 vs a vs b vs c = 0.1 vs a vs b vs c > 0.1"
+  result    <- hypothesis_BF_model(model, statement, seed = 1)
+  expect_identical(result$Alternative, c("a vs b vs c < 0.1", "a vs b vs c = 0.1", "a vs b vs c > 0.1"))
+  expect_identical(attr(result, "raw_log_BF"),
+                   attr(hypothesis_BF(fit, "intercept < 0.1 vs intercept = 0.1 vs intercept > 0.1", seed = 1),
+                        "raw_log_BF"))
+  expect_identical(attr(hypothesis_BF_model(model, "a vs b vs c > 0.1", seed = 1), "raw_log_BF"),
+                   attr(hypothesis_BF(fit, "intercept > 0.1", seed = 1), "raw_log_BF"))
+})
+
+test_that("a statement is split as written when its parts are hypotheses, and with the catalog aliases otherwise", {
+
+  # a catalog alias of the intercept, in the catalog and in the metadata of a
+  # provider of the fit
+  fit      <- .hypothesis_conditional_test_fit()
+  catalog  <- parameter_catalog(fit)
+  provider <- hypothesis_provider(fit)
+  aliased  <- function(name){
+    alias <- catalog$aliases[catalog$aliases$alias == "(mu) intercept", , drop = FALSE][1L, , drop = FALSE]
+    alias$alias       <- name
+    alias$label_parts <- I(list(NULL))
+    extended <- parameter_catalog_extend(catalog, catalog$quantities[FALSE, , drop = FALSE], alias, "test")
+    metadata <- provider$metadata()
+    metadata$catalog <- extended
+    model_provider <- provider
+    model_provider$metadata <- function() metadata
+    registerS3method("hypothesis_provider", "bt_hypothesis_alias_split", function(object, ...) model_provider,
+                     envir = asNamespace("BayesTools"))
+    list(catalog = extended, model = structure(list(), class = "bt_hypothesis_alias_split"))
+  }
+  ordinary <- "intercept < 0 vs intercept = 0 vs intercept > 0"
+  expected <- attr(hypothesis_BF(fit, ordinary, seed = 1), "raw_log_BF")
+
+  # an alias that spans the separators of a statement whose parts are
+  # hypotheses: the statement as written, and the alias in backticks
+  name  <- "intercept < 0 vs intercept = 0 vs intercept"
+  setup <- aliased(name)
+  expect_length(hypothesis_parse(ordinary, catalog = setup$catalog)$statements, 3L)
+  expect_identical(attr(hypothesis_BF_model(setup$model, ordinary, seed = 1), "raw_log_BF"), expected)
+  quoted <- paste0("`", name, "` > 0")
+  parsed <- hypothesis_parse(quoted, catalog = setup$catalog)
+  expect_length(parsed$statements, 1L)
+  expect_identical(unique(hypothesis_resolve(parsed, setup$catalog)$occurrences$canonical_name), "mu_intercept")
+  expect_identical(attr(hypothesis_BF_model(setup$model, quoted, seed = 1), "raw_log_BF"),
+                   attr(hypothesis_BF(fit, "intercept > 0", seed = 1), "raw_log_BF"))
+
+  # a reading whose parts the parser reads but the expansion refuses (a
+  # negated point) is not taken: the statement is one region on the alias
+  name      <- "intercept != 0 vs intercept = 0 vs intercept"
+  setup     <- aliased(name)
+  statement <- paste(name, "> 0")
+  quoted    <- paste0("`", name, "` > 0")
+  parsed    <- hypothesis_parse(statement, catalog = setup$catalog)
+  expect_length(parsed$statements, 1L)
+  expect_identical(hypothesis_render(parsed), hypothesis_render(hypothesis_parse(quoted, catalog = setup$catalog)))
+  for(written in c(statement, quoted)){
+    expect_identical(attr(hypothesis_BF_model(setup$model, written, seed = 1), "raw_log_BF"),
+                     attr(hypothesis_BF(fit, "intercept > 0", seed = 1), "raw_log_BF"), info = written)
+  }
+
+  # an alias whose quote or parenthesis hides the separators of the statement
+  # as written, or whose operator makes a part of it a negated point or no
+  # hypothesis: read with the aliases as names (an operator inside an alias
+  # is no operator), unquoted as in backticks
+  for(name in c("owner's vs term", "owner( vs term", "owner != term vs name", "owner title != term vs name")){
+    setup     <- aliased(name)
+    quoted    <- paste0("`", name, "` ", c("< 0", "= 0", "> 0"), collapse = " vs ")
+    statement <- gsub("`", "", quoted, fixed = TRUE)
+    parsed    <- hypothesis_parse(statement, catalog = setup$catalog)
+    expect_length(parsed$statements, 3L)
+    expect_identical(hypothesis_render(parsed), hypothesis_render(hypothesis_parse(quoted, catalog = setup$catalog)),
+                     info = name)
+    for(written in c(statement, quoted)){
+      expect_identical(attr(hypothesis_BF_model(setup$model, written, seed = 1), "raw_log_BF"), expected, info = written)
+    }
+  }
+})

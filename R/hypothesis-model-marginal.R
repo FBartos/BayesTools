@@ -61,6 +61,8 @@
     component  = "marginal_means",
     selected   = selected
   )
+  plan[["written"]]           <- .hypothesis_model_written_root(plan, parameter)
+  plan[["written_levels"]]    <- .hypothesis_model_written_levels(plan, parameter)
   plan[["kind"]]              <- "marginal_mean"
   plan[["route"]]             <- "levels"
   plan[["group"]]             <- .hypothesis_model_plan_levels_group(plan, parameter)
@@ -107,6 +109,9 @@
   } else {
     .hypothesis_model_plan_marginal_levels(plan, provider)
   }
+  # statements that write their quantity differently are evaluated apart, so
+  # that the lines under the table name it as each statement does
+  plan[["group"]] <- paste(plan[["group"]], .hypothesis_model_written_label(plan), sep = "\r")
 
   .hypothesis_model_plan_finish(plan)
 }

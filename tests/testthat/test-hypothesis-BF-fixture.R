@@ -161,11 +161,12 @@ test_that("spike-and-slab coefficients are tested within their inclusion event",
                                   parameter = "mu_x", seed = 1)
   expect_identical(attr(conditional, "raw_log_BF"), attr(manual, "raw_log_BF"))
   expect_identical(attr(conditional, "type"), attr(manual, "type"))
-  # the inclusion event is the default, named under the table
+  # the inclusion event is the default, named under the table as the
+  # statements write the quantity
   default <- expect_no_warning(hypothesis_BF(fit, c("x = 0", "x = 0.1"), seed = 1))
   expect_identical(attr(default, "raw_log_BF"), attr(conditional, "raw_log_BF"))
   expect_match(attr(default, "footnotes"),
-               "^\\(mu\\) x: conditional on its inclusion \\(posterior probability [01]\\.[0-9]{3}\\)\\.$")
+               "^x: conditional on its inclusion \\(posterior probability [01]\\.[0-9]{3}\\)\\.$")
 
   # the full ensemble is an explicit request and does not warn
   full <- expect_no_warning(hypothesis_BF(fit, "x = 0.1", conditional = FALSE, seed = 1))

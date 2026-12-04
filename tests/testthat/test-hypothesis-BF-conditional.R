@@ -48,6 +48,36 @@ test_that("a coefficient with a null component is tested within its inclusion by
 })
 
 
+test_that("the event line names the quantity as the statement writes it", {
+
+  fit   <- .hypothesis_conditional_test_fit()
+  draws <- .hypothesis_conditional_draws(fit)
+  share <- function(indicator) {
+    paste0(" (posterior probability ", format(round(mean(draws[, indicator] == 1), 3), nsmall = 3), ").")
+  }
+  printed <- function(result) {
+    lines <- utils::capture.output(print(result))
+    lines[grepl("conditional on", lines, fixed = TRUE)]
+  }
+
+  # a spike-and-slab factor is named by the root of its levels, a coefficient
+  # by its reference; the prefixed and the canonical names as written
+  result <- hypothesis_BF(fit, c("f[A] > 0", "intercept > 0.2", "(mu) intercept > 0.1"), seed = 1)
+  expect_identical(printed(result), c(
+    paste0("f: conditional on its inclusion", share("mu_f_indicator")),
+    paste0("intercept: conditional on its inclusion", share("mu_intercept_indicator")),
+    paste0("(mu) intercept: conditional on its inclusion", share("mu_intercept_indicator"))
+  ))
+  expect_identical(printed(hypothesis_BF(fit, c("mu_f[A] > mu_f[B]", "f[A] > f[B]"), seed = 1)), c(
+    paste0("mu_f: conditional on its inclusion", share("mu_f_indicator")),
+    paste0("f: conditional on its inclusion", share("mu_f_indicator"))
+  ))
+  # statements that write the quantity alike share one line
+  expect_identical(printed(hypothesis_BF(fit, c("f[A] > 0", "f[B] < f[C]"), seed = 1)),
+                   paste0("f: conditional on its inclusion", share("mu_f_indicator")))
+})
+
+
 test_that("conditioning does not change the test of a quantity without a null component", {
 
   fit <- .hypothesis_conditional_test_fit(intercept_null = FALSE)
@@ -167,6 +197,38 @@ test_that("marginal means are tested on one posterior that 'conditional' selects
   mixed <- hypothesis_BF_model(emm$model, c("f[A] = 0", "f[B] > 0", "f[C] = 0"), seed = 1)
   expect_identical(nrow(mixed), 3L)
   expect_identical(attr(mixed, "raw_log_BF")[[1L]], attr(conditional, "raw_log_BF")[[1L]])
+})
+
+
+test_that("the event line of marginal means names the tested term by its parameter", {
+
+  fit   <- .hypothesis_conditional_test_fit()
+  draws <- .hypothesis_conditional_draws(fit)
+  emm   <- .hypothesis_conditional_marginal_model(fit, "bt_hypothesis_conditional_terms")
+  share <- format(round(mean(draws[, "mu_intercept_indicator"] == 1 | draws[, "mu_f_indicator"] == 1), 3), nsmall = 3)
+  # providers whose terms are displayed by other labels than their names
+  relabelled <- function(class, labels){
+    provider <- hypothesis_provider(emm$model)
+    provider$metadata <- function(){
+      list(term_map = data.frame(parameter = c("mu_intercept", "mu_f"), term = c("intercept", "f"),
+                                 label = labels, stringsAsFactors = FALSE))
+    }
+    registerS3method("hypothesis_provider", class, function(object, ...) provider,
+                     envir = asNamespace("BayesTools"))
+    structure(list(), class = class)
+  }
+  line <- function(model){
+    attr(hypothesis_BF_model(model, "mu_f[A] > 0", seed = 1), "footnotes")
+  }
+
+  # the tested term is named as the statement writes it, the other term by
+  # its label, also when the labels differ from the term names or coincide
+  expect_identical(line(relabelled("bt_hypothesis_conditional_distinct", c("intercept display", "factor display"))),
+    paste0("mu_f[A]: conditional on the inclusion of at least one of intercept display, mu_f ",
+           "(posterior probability ", share, ")."))
+  expect_identical(line(relabelled("bt_hypothesis_conditional_same", c("f", "f"))),
+    paste0("mu_f[A]: conditional on the inclusion of at least one of f, mu_f ",
+           "(posterior probability ", share, ")."))
 })
 
 

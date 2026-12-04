@@ -82,7 +82,7 @@
       region   = list(plan_of(paste0(
         reference(), " > ", .hypothesis_model_quantities_region_value(point)
       ))),
-      contrast = NULL
+      contrast = .hypothesis_model_quantities_R2_contrasts(metadata, entry, point)
     ))
   }
 
@@ -103,6 +103,41 @@
   })
 
   list(point = point, region = region, contrast = contrast)
+}
+
+
+# The plans that stand for the contrasts '<level> = <other level>' of a level
+# of a factor term of an R-squared budget with the other levels of its term
+# (the levels of one such term are one factor, hypothesis-model-R2.R, when the
+# provider tests all of them); NULL for other entries. They are decided from
+# the structure, without the law of a contrast: a contrast with a level fixed
+# at zero is the level itself, and a contrast of two levels is, as a level, a
+# linear projection of the term's coefficients, whose point has an exact
+# prior ordinate when, and only when, a point of the level has one. Each
+# contrast is represented by the level's point plan 'point'.
+.hypothesis_model_quantities_R2_contrasts <- function(metadata, entry, point) {
+
+  quantities <- metadata[["catalog"]][["quantities"]]
+  row <- quantities[match(entry[["quantity_id"]], quantities[["quantity_id"]]), , drop = FALSE]
+  if (!identical(entry[["source"]], "BayesTools::r2_budget") || nrow(row) != 1L ||
+      is.na(row[["quantity_id"]]) || !isTRUE(.hypothesis_model_R2_level_rows(row))) {
+    return(NULL)
+  }
+  others <- quantities[
+    .hypothesis_model_R2_level_rows(quantities) &
+      quantities[["formula_parameter"]] == row[["formula_parameter"]] &
+      quantities[["owner_name"]] == row[["owner_name"]] &
+      quantities[["term"]] == row[["term"]] &
+      quantities[["quantity_id"]] != row[["quantity_id"]], , drop = FALSE
+  ]
+  others <- others[vapply(others[["quantity_id"]], function(quantity_id) {
+    !is.null(.hypothesis_model_R2_level_group(metadata, c(row[["quantity_id"]], quantity_id)))
+  }, logical(1)), , drop = FALSE]
+  if (nrow(others) == 0L) {
+    return(NULL)
+  }
+
+  list(point)
 }
 
 
@@ -450,7 +485,10 @@
 #' hypotheses at such values follow the per-value rules of
 #' [hypothesis_BF_model()]. A factor term lists the point-test methods
 #' available for all of its levels that the contrast does not fix, and the
-#' contrast-test methods available for all pairs of its levels. Region tests
+#' contrast-test methods available for all pairs of its levels. A level of a
+#' factor term of an R-squared budget ([prior_R2()]), listed as a quantity of
+#' its own, lists the contrast-test methods available for its contrasts with
+#' the other levels of its term. Region tests
 #' do not use a density method. The methods are the registered density
 #' backends that are advertised ([hypothesis_density_backends()]; the normal
 #' approximation is a rough check and is not listed).
@@ -465,7 +503,7 @@
 #' \code{parameter[level]} template for fitted factor terms, or a concrete
 #' level selector for each marginal-mean row), \code{point_test},
 #' \code{direction_test}, \code{contrast_test} (\code{NA} for quantities
-#' without levels), \code{point_test_methods}, \code{contrast_test_methods},
+#' without levels or contrasts), \code{point_test_methods}, \code{contrast_test_methods},
 #' and \code{reason} (the refusals of the rendered statements).
 #'
 #' @seealso [hypothesis_BF()], [hypothesis_BF_model()]
