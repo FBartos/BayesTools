@@ -406,6 +406,9 @@ earlier ones, `t(df + j - 1)` with scale
 (checked against prior draws), each restricted to the range and checked as a
 scalar prior (component `conditional law of coordinate j`): a point of the box
 with positive prior density, not a draw of the joint prior restricted to it.
+The first coordinate is drawn from the marginal law itself (for a tiny `df`,
+`df + 1 - 1` rounds to zero), later ones use `df + (j - 1L)`, and equal bounds
+fix every coordinate without a conditional law.
 Its scale-mixture node `prior_par_s_<name>` starts at 1 and
 `prior_par_z_<name>` at the coordinates, which JAGS's `z / sqrt(s)` (the
 prior is centred at zero) recovers exactly; it draws one uniform per
@@ -413,7 +416,10 @@ coordinate, like the others. The factor-indexed SDs of `hcs` and `har` blocks
 are such an independent factor prior, built from the block's SD prior. For a
 mixed model a consumer can declare the starts of the intercept, the
 coefficients (also of factor terms) and the random-effect SDs. The priors an
-R-squared budget owns and ordered and regularized priors stay unavailable.
+R-squared budget owns, ordered priors and regularized priors other than a
+fixed-scale ridge or lasso on a single continuous coefficient stay unavailable.
+The range applies to the values handed to JAGS: JAGS' own initialization of a
+multivariate normal node can move a coordinate by a rounding error.
 `.JAGS_init_range_draw()` (`R/JAGS-prior-inits-range.R`) intersects the range
 with the truncation and maps one uniform through the quantile function between
 the prior probabilities of the two bounds, in log space from the better tail as

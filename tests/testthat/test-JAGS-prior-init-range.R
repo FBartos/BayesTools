@@ -1041,6 +1041,72 @@ test_that("the conditional rule of a multivariate t factor prior agrees with its
   expect_lt(unname(stats::ks.test(u, "punif")$statistic), 1.95 / sqrt(1000))
 })
 
+test_that("later multivariate t coordinates follow their restricted conditional laws", {
+
+  # An independent calculation from the same uniforms: coordinate j is the t
+  # with df + j - 1 degrees of freedom and scale
+  # sqrt((df * scale^2 + sum of the earlier squares) / (df + j - 1)),
+  # restricted to the range by its probabilities at the two bounds.
+  df    <- 2.5
+  scale <- 0.7
+  range <- c(0.2, 1.5)
+  mt    <- with_init_range(factor_levels(prior_factor("mt", list(location = 0, scale = scale, df = df),
+                                                      contrast = "meandif"), 4), range)
+  restricted_quantiles <- function(u){
+    x <- numeric(length(u))
+    for(j in seq_along(u)){
+      nu    <- df + j - 1
+      sigma <- sqrt((df * scale^2 + sum(x[seq_len(j - 1L)]^2)) / nu)
+      p     <- stats::pt(range / sigma, nu)
+      x[j]  <- sigma * stats::qt(p[1L] + u[j] * diff(p), nu)
+    }
+    x
+  }
+  compared <- lapply(1:30, function(seed){
+    drawn <- withr::with_seed(seed, list(
+      x = BayesTools:::.JAGS_get_inits.fun(list(f = mt))$prior_par_z_f, state = .Random.seed))
+    expected <- withr::with_seed(seed, list(x = restricted_quantiles(stats::runif(3)), state = .Random.seed))
+    list(error = max(abs(drawn$x - expected$x)), same_state = identical(drawn$state, expected$state))
+  })
+  expect_lt(max(vapply(compared, `[[`, numeric(1), "error")), 1e-12)
+  expect_true(all(vapply(compared, `[[`, logical(1), "same_state")))
+})
+
+test_that("a multivariate t factor prior with tiny degrees of freedom starts at equal bounds", {
+
+  # 'df + 1 - 1' rounds to zero for df = 2^-55: the first coordinate is drawn
+  # from the marginal law itself, and equal bounds need no conditional law
+  mt <- with_init_range(factor_levels(prior_factor("mt", list(location = 0, scale = 1, df = 2^-55),
+                                                   contrast = "orthonormal"), 3), c(0.25, 0.25))
+  inits <- JAGS_get_inits(list(f = mt), chains = 2, seed = 12)
+  expect_identical(lapply(inits, `[[`, "prior_par_z_f"), rep(list(c(0.25, 0.25)), 2L))
+  expect_identical(vapply(inits, `[[`, numeric(1), "prior_par_s_f"), c(1, 1))
+  # no random number is drawn
+  expect_identical(withr::with_seed(7, {
+    BayesTools:::.JAGS_get_inits.fun(list(f = mt))
+    .Random.seed
+  }), withr::with_seed(7, .Random.seed))
+})
+
+test_that("multivariate t starts in a range are those of the build before the marginal first coordinate", {
+
+  # Reference values dumped from ae118341, which drew the first coordinate
+  # from the conditional law with 'df + j - 1' degrees of freedom: bit
+  # identical on one platform; elsewhere libm may differ in the last bits.
+  mt <- with_init_range(factor_levels(prior_factor("mt", list(location = 0, scale = 0.7, df = 2.5),
+                                                   contrast = "meandif"), 4), c(0.2, 1.5))
+  values <- lapply(JAGS_get_inits(list(f = mt), chains = 2, seed = 5), `[[`, "prior_par_z_f")
+  expected <- list(
+    c(0x1.5d6a213299c83p-2, 0x1.841834ac337f4p-1, 0x1.313e14d886521p+0),
+    c(0x1.9fac1cd2cafbcp-2, 0x1.1085635755228p-2, 0x1.79c9a4ebdb84fp-1)
+  )
+  if(identical(.Platform$OS.type, "windows")){
+    expect_identical(values, expected)
+  }else{
+    expect_equal(values, expected, tolerance = 1e-12)
+  }
+})
+
 test_that("factor priors refuse ranges that their coordinates cannot start in", {
 
   treatment <- factor_levels(prior_factor("normal", list(0, 1), contrast = "treatment"), 3)

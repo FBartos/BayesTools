@@ -535,20 +535,23 @@
 # conditional law given the earlier ones, restricted to the range: a t with
 # 'df + j - 1' degrees of freedom and scale
 # 'scale * sqrt((df + sum of earlier squares / scale^2) / (df + j - 1))'. The
-# start is a point of the box with positive prior density, not a draw of the
-# joint prior restricted to the box. JAGS samples the t as 'z / sqrt(s)'
-# (.JAGS_prior.vector(), centred at zero): 's' starts at 1, its prior mean,
-# and 'z' at the coordinates, which JAGS then recovers exactly.
+# first coordinate is drawn from the marginal law itself, without this
+# arithmetic (for a tiny 'df', 'df + 1 - 1' rounds to zero), and equal bounds
+# fix every coordinate without a conditional law. The start is a point of the
+# box with positive prior density, not a draw of the joint prior restricted to
+# the box. JAGS samples the t as 'z / sqrt(s)' (.JAGS_prior.vector(), centred
+# at zero): 's' starts at 1, its prior mean, and 'z' at the coordinates, which
+# JAGS then recovers exactly.
 .JAGS_init_range_factor <- function(prior, parameter_name){
 
   K      <- .get_prior_factor_levels(prior)
   # the checks of the law of one coordinate, before any random number
   bounds <- .JAGS_init_range_bounds(prior, parameter_name)
   coordinate_name <- function(j) paste0(parameter_name, "[", j, "]")
+  coordinate <- .JAGS_init_range_coordinate_prior(prior)
   init   <- list()
 
   if(!identical(prior$distribution, "mt")){
-    coordinate <- .JAGS_init_range_coordinate_prior(prior)
     init[[parameter_name]] <- vapply(seq_len(K), function(j){
       .JAGS_init_range_draw(coordinate, coordinate_name(j), bounds)
     }, numeric(1))
@@ -559,17 +562,23 @@
   scale    <- prior$parameters[["scale"]]
   df       <- prior$parameters[["df"]]
   values   <- numeric(K)
-  squares  <- 0
-  for(j in seq_len(K)){
-    conditional <- prior("t", list(
-      location = location,
-      scale    = scale * sqrt((df + squares) / (df + j - 1)),
-      df       = df + j - 1
-    ))
-    attr(conditional, "init_range") <- attr(prior, "init_range", exact = TRUE)
-    values[j] <- .JAGS_init_range_draw(conditional, coordinate_name(j), .JAGS_init_range_bounds(
-      conditional, parameter_name, paste0("conditional law of coordinate ", j)))
-    squares <- squares + ((values[j] - location) / scale)^2
+  if(bounds$lower == bounds$upper){
+    values[] <- bounds$lower
+  }else{
+    values[1L] <- .JAGS_init_range_draw(coordinate, coordinate_name(1L), bounds)
+    squares    <- ((values[1L] - location) / scale)^2
+    for(j in seq_len(K)[-1L]){
+      conditional_df <- df + (j - 1L)
+      conditional <- prior("t", list(
+        location = location,
+        scale    = scale * sqrt((df + squares) / conditional_df),
+        df       = conditional_df
+      ))
+      attr(conditional, "init_range") <- attr(prior, "init_range", exact = TRUE)
+      values[j] <- .JAGS_init_range_draw(conditional, coordinate_name(j), .JAGS_init_range_bounds(
+        conditional, parameter_name, paste0("conditional law of coordinate ", j)))
+      squares <- squares + ((values[j] - location) / scale)^2
+    }
   }
   init[[paste0("prior_par_s_", parameter_name)]] <- 1
   init[[paste0("prior_par_z_", parameter_name)]] <- values - location

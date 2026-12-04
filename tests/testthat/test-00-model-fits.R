@@ -3787,6 +3787,34 @@ test_that("a fit that cannot start returns a classed error with its phase", {
   expect_s3_class(fit_with(logistic, saturated, restarts = 1), "BayesTools_fit")
 })
 
+test_that("the sample phase is a failure of JAGS, not of BayesTools' checks of its draws", {
+
+  fit_one <- function(model_syntax, x, add_parameters, ...){
+    JAGS_fit(model_syntax, list(y = 0), list(x = x), chains = 2, adapt = 50, burnin = 50, sample = 100,
+             add_parameters = add_parameters, autofit_control = list(restarts = 1), seed = 12, ...)
+  }
+
+  # x has no observed descendant and is drawn afresh from its prior: log(x)
+  # fails in JAGS once x is negative, serially and on a worker
+  x <- prior("normal", list(0, 1))
+  attr(x, "init_range") <- c(1, 1)
+  for(parallel in c(FALSE, TRUE)){
+    sampled <- fit_one("model{ z <- log(x); y ~ dnorm(0, 1) }", x, "z", parallel = parallel, cores = 1)
+    expect_s3_class(sampled, "BayesTools_fit_error")
+    expect_identical(sampled$phase, "sample", info = paste("parallel", parallel))
+    expect_identical(sampled$attempts, 1L)
+    expect_match(sampled$jags_message, "Invalid parent values", fixed = TRUE)
+  }
+
+  # a monitored subset beyond a two-element array, refused after JAGS returned
+  # its draws
+  subset <- fit_one("model{ v__tag__[1] <- x; v__tag__[2] <- x + 1; y ~ dnorm(x, 1) }",
+                    prior("normal", list(0, 1)), "v__tag__[3]")
+  expect_s3_class(subset, "BayesTools_fit_error")
+  expect_identical(subset$phase, NA_character_)
+  expect_identical(conditionMessage(subset), "JAGS did not return the full requested subset 'v__tag__[3]'.")
+})
+
 test_that("init_range starts the coefficients of a wide factor prior in a logistic model", {
 
   # Five groups with both outcomes in each. Starts of the treatment

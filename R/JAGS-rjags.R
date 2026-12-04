@@ -132,7 +132,7 @@
 # descendants) from the chain's own generator.
 .bt_rjags_burnin_block <- function(draws, thin, monitor, progress, session = .bt_rjags_worker_session){
 
-  .bt_fit_phase(.bt_rjags_samples(session$model, monitor, draws, thin, progress), "sample")
+  .bt_rjags_samples(session$model, monitor, draws, thin, progress)
 }
 
 # Compiles the model and initializes its chains. rjags::jags.model() reads a
@@ -159,9 +159,10 @@
 
 # Records on the condition of a failed fitting step its phase, for the error
 # JAGS_fit() returns (.bt_fit_error()): "compile", "initialize", or "sample"
-# (adaptation, burn-in and sampling). The innermost step records it; a
-# condition that already has a phase keeps it. The condition is signalled
-# again otherwise unchanged, also from a parallel worker.
+# (the JAGS calls of adaptation, burn-in and sampling; BayesTools' own checks
+# and processing of the returned draws keep no phase). The innermost step
+# records it; a condition that already has a phase keeps it. The condition is
+# signalled again otherwise unchanged, also from a parallel worker.
 .bt_fit_phase <- function(expr, phase){
 
   tryCatch(expr, error = function(condition) stop(.bt_fit_phase_mark(condition, phase)))
@@ -203,8 +204,7 @@
   readouts <- if(!is.null(probability_plan)){
     stats::setNames(probability_plan$readout, probability_plan$node)
   }
-  draws <- .bt_fit_phase(.bt_rjags_samples(live_model, monitor, sample, thin, progress, readouts, session, last),
-    "sample")
+  draws <- .bt_rjags_samples(live_model, monitor, sample, thin, progress, readouts, session, last)
   if(!last) return(NULL)
   assignments <- rjags::list.samplers(live_model)
   samplers <- data.frame(
@@ -286,8 +286,8 @@
   indexed <- base != monitor
   whole <- unique(c(base[!indexed], base[indexed & grepl("_[A-Za-z][A-Za-z0-9]*_", base)]))
   native <- ifelse(base %in% whole, base, monitor)
-  draws <- rjags::coda.samples(model, variable.names = unique(c(unname(native), unname(readouts))),
-    n.iter = as.double(sample) * thin, thin = thin, na.rm = FALSE, progress.bar = progress)
+  draws <- .bt_fit_phase(rjags::coda.samples(model, variable.names = unique(c(unname(native), unname(readouts))),
+    n.iter = as.double(sample) * thin, thin = thin, na.rm = FALSE, progress.bar = progress), "sample")
   if(!is.null(session)){
     session$chunks[[length(session$chunks) + 1L]] <- draws
     if(!last) return(NULL)

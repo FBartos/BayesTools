@@ -481,10 +481,11 @@
 #' can be kept away from saturated probabilities.
 #' Restarts after a failed initialization draw from the same ranges, and
 #' \code{JAGS_extend()} continues from the stored states.
-#' In a mixed model, the intercept, the coefficients (also of factor terms)
-#' and the random-effect SDs can declare where they start. The priors that
-#' an R-squared budget owns and ordered and regularized priors cannot, and
-#' refuse the attribute.
+#' In a mixed model, the intercept, the coefficients (also of factor terms,
+#' and a continuous coefficient with a fixed-scale ridge or lasso prior) and
+#' the random-effect SDs can declare where they start. The priors that an
+#' R-squared budget owns, ordered priors and the other regularized priors
+#' cannot, and refuse the attribute.
 #'
 #' @examples \dontrun{
 #' # simulate data
@@ -535,9 +536,10 @@
 #' set the initial values of a chain or initialize the model from them, such
 #' as \code{"Node inconsistent with parents"} for a starting value at which an
 #' observation is impossible, or another failure of JAGS's initialization of
-#' the model; \code{"sample"} when adaptation, burn-in or sampling failed; and
-#' \code{NA} for a failure outside these steps, such as a lost connection to
-#' the parallel workers. Its message (\code{conditionMessage()}) is the
+#' the model; \code{"sample"} when JAGS failed in adaptation, burn-in or
+#' sampling; and \code{NA} for a failure outside these steps, such as a lost
+#' connection to the parallel workers or a failed check of the draws JAGS
+#' returned. Its message (\code{conditionMessage()}) is the
 #' original message, followed for an initialization failure by one sentence
 #' with the remedies: declare where the chains start with
 #' \code{attr(prior, "init_range")}, raise \code{restarts}, or use priors that
@@ -722,8 +724,10 @@ NULL
 # 'BayesTools_fit_error' first and the fields 'phase' (recorded by the fitting
 # step that failed, .bt_fit_phase(); NA outside these steps), 'jags_message'
 # (the original message) and 'attempts'. The message of an initialization
-# failure adds the remedies after the original message.
-.bt_fit_error <- function(condition, attempts){
+# failure adds the remedies after the original message; it names
+# 'autofit_control$restarts' only when the call retries ('restarts', FALSE on
+# the JASP path, which runs one attempt).
+.bt_fit_error <- function(condition, attempts, restarts = TRUE){
 
   phase <- condition[["bt_fit_phase"]]
   if(is.null(phase)){
@@ -736,8 +740,8 @@ NULL
       jags_message, if(!grepl("\n$", jags_message)) "\n",
       "The initial values drawn in ", attempts, if(attempts == 1L) " attempt" else " attempts",
       " could not start the model: declare where the chains start with ",
-      "'attr(prior, \"init_range\")', raise 'autofit_control$restarts', or use priors that keep ",
-      "the starting values in the range where the likelihood can be evaluated."
+      "'attr(prior, \"init_range\")', ", if(restarts) "raise 'autofit_control$restarts', ",
+      "or use priors that keep the starting values in the range where the likelihood can be evaluated."
     )
   }
   condition$phase        <- phase
@@ -1223,7 +1227,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 
 
   if(inherits(fit, "error")){
-    fit <- .bt_fit_error(fit, attempts)
+    # the JASP path runs one attempt, without restarts
+    fit <- .bt_fit_error(fit, attempts, restarts = !isTRUE(dots[["is_JASP"]]))
   }
 
   if(inherits(fit, "error") & !silent)

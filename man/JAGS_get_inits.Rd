@@ -60,8 +60,10 @@ formula coefficient (also with a fixed-scale ridge or lasso prior assigned
 to it), a random-effect SD that is one node (of an uncorrelated, correlated
 or \code{cs()}, \code{ar1()} or \code{car()} block, a gated SD, the SD of a
 variance allocation), and the components of a spike-and-slab prior (the slab
-and the inclusion prior) or a mixture prior. A regularized prior that
-supplies the priors of a group of terms or of a factor term refuses it.
+and the inclusion prior) or a mixture prior. The other regularized priors
+refuse it: a horseshoe prior, a ridge or lasso prior with an estimated
+scale or with \code{terms}, and one on a factor term or supplying the
+priors of a group of terms.
 
 On a factor prior (\code{\link[=prior_factor]{prior_factor()}} with treatment, independent,
 orthonormal or mean-difference contrasts, also as the slab or a component),
@@ -77,7 +79,10 @@ degrees of freedom and scale
 \code{scale * sqrt((df + sum of the earlier squares / scale^2) / (df + j - 1))},
 restricted to the range; such a start is a point of the range with
 positive prior density, not a draw of the joint prior restricted to the
-range, and the scale-mixture node of the prior starts at 1. The
+range, and the scale-mixture node of the prior starts at 1. The range
+applies to the initial values handed to JAGS: JAGS' own initialization of
+the node of a multivariate normal prior can move a coordinate by a rounding
+error (a start of \code{0.1} can become \code{0.10000000000000009}). The
 factor-indexed SDs of \code{hcs()} and \code{har()} blocks are an
 independent factor prior built from the block's SD prior: each starts in
 the range of that prior.

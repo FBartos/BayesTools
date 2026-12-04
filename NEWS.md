@@ -15,7 +15,7 @@
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)
 - Several unnamed random-effect terms on one grouping factor are named `g`, `g_1`, ... when no prior addresses a block by name
 - `attr(prior, "init_range") <- c(lower, upper)` draws the initial values of a continuous prior initialized as one scalar node, or of every coordinate of a factor prior, from that range
-- The error `JAGS_fit()` returns for a fit that cannot start has the class `BayesTools_fit_error` with the fields `phase`, `jags_message` and `attempts`, and the message of an initialization failure names the remedies
+- `JAGS_fit()` reports whether a failed fit could not be compiled, initialized or sampled, and names the remedies for a fit that cannot start
 - `hypothesis_BF_model()` takes `conditional` for marginal means: a statement may compare a point with a region, a call may mix point and region statements, and a combination of levels such as `g[a] = g[b]` is conditioned on the terms that contribute to it
 - `hypothesis_BF()` accepts statements with more than two hypotheses, such as `"mu < 0 vs mu = 0 vs mu > 0"`, testing each against the others; `include_pairwise = TRUE` adds the pairwise Bayes factors
 
