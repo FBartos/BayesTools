@@ -1330,11 +1330,18 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       model_prior_list = model_prior_list
     )
   }
-  compiled_random_blocks <- lapply(seq_along(parsed_random_effects), compile_random_block)
+  # the warnings of each block's first compilation (shown), which its
+  # recompilation does not repeat
+  first_warnings <- vector("list", length(parsed_random_effects))
+  compiled_random_blocks <- lapply(seq_along(parsed_random_effects), function(random_i){
+    withCallingHandlers(compile_random_block(random_i), warning = function(condition){
+      first_warnings[[random_i]] <<- c(first_warnings[[random_i]], conditionMessage(condition))
+    })
+  })
   # the top-level mean-centering default of prior_random() compiles the
   # blocks that cannot be mean-centered noncentered
-  # (.bt_random_effect_mean_fallbacks()); their priors warned when they were
-  # first compiled
+  # (.bt_random_effect_mean_fallbacks()); a warning that the first
+  # compilation of the block raised is not raised again, any other is
   default_mean_blocks <- which(vapply(compiled_random_blocks, function(temp_random){
     isTRUE(temp_random[["mean_centering"]]$default)
   }, logical(1)))
@@ -1355,8 +1362,13 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     )
     for(j in as.integer(names(fallbacks))){
       random_i <- mean_blocks[[j]]
-      compiled_random_blocks[[random_i]] <- suppressWarnings(
-        compile_random_block(random_i, mean_centering_fallback = fallbacks[[as.character(j)]])
+      compiled_random_blocks[[random_i]] <- withCallingHandlers(
+        compile_random_block(random_i, mean_centering_fallback = fallbacks[[as.character(j)]]),
+        warning = function(condition){
+          if(conditionMessage(condition) %in% first_warnings[[random_i]]){
+            invokeRestart("muffleWarning")
+          }
+        }
       )
     }
   }

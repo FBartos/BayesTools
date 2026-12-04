@@ -689,3 +689,63 @@ test_that("the top-level mean-centering default compiles noncentered a block who
   expect_true(is.finite(rebuilt$logml))
   expect_identical(rebuilt$logml, stored$logml)
 })
+
+test_that("a block compiled again for the top-level mean-centering default warns once, and with new warnings", {
+
+  # an ar1 block indexed by a factor whose numeric labels are out of order,
+  # with a raw correlation prior wider than the correlation range: both warn
+  # on the first compilation; h takes the intercept and x, so the ar1 block
+  # g falls back and is compiled again
+  data <- expand.grid(h = factor(1:2), g = factor(1:3), k = factor(1:2),
+                      t = factor(c("1", "10", "2"), levels = c("1", "10", "2")))
+  data$x <- c(-1, 0, 1)[data$t]
+  unit <- prior("normal", list(0, 1))
+  random <- prior_random(sd = prior("normal", list(0, 0.7), list(0, Inf)), parameterization = "mean_centered",
+    g = random_block(covariance = random_covariance(cor = prior("normal", list(0, 1), list(-2, 2)),
+                                                    cor_scale = "cor")))
+  compile <- function(){
+    warnings <- character()
+    result <- withCallingHandlers(
+      JAGS_formula(~ x + (1 + x | h) + ar1(t | g), "mu", data, list(intercept = unit, x = unit),
+                   prior_random = random),
+      warning = function(condition){
+        warnings <<- c(warnings, conditionMessage(condition))
+        invokeRestart("muffleWarning")
+      })
+    list(result = result, warnings = warnings)
+  }
+  # the warnings each compilation of a block raises
+  original_block <- BayesTools:::.JAGS_random_effect_formula
+  raised <- character()
+  testthat::local_mocked_bindings(
+    .JAGS_random_effect_formula = function(...){
+      withCallingHandlers(original_block(...), warning = function(condition){
+        raised <<- c(raised, conditionMessage(condition))
+      })
+    },
+    .package = "BayesTools"
+  )
+  shown <- compile()
+  expect_identical(vapply(.mean_resolutions(shown$result), `[[`, character(1), "resolved"),
+                   c(h = "mean_centered", g = "noncentered"))
+  expect_length(shown$warnings, 2L)
+  expect_identical(sum(grepl("The 'ar1' index variable 't' uses declared factor level order: 1, 10, 2.",
+                             shown$warnings, fixed = TRUE)), 1L)
+  expect_identical(sum(shown$warnings == "ar1 raw correlation prior was truncated to the valid correlation range."), 1L)
+  # the second compilation of g raised both again
+  expect_identical(raised, rep(shown$warnings, 2L))
+
+  # a warning that only the second compilation raises is shown
+  original <- BayesTools:::.bt_random_effect_resolve_parameterization
+  testthat::local_mocked_bindings(
+    .bt_random_effect_resolve_parameterization = function(...){
+      if(!is.null(list(...)$mean_centering_fallback)){
+        warning("raised by the second compilation only", call. = FALSE)
+      }
+      original(...)
+    },
+    .package = "BayesTools"
+  )
+  shown_again <- compile()
+  expect_identical(shown_again$warnings, c(shown$warnings, "raised by the second compilation only"))
+})

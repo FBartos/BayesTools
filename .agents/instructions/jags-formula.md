@@ -1978,7 +1978,10 @@ whenever every block of the enlarged set can be mean-centered (it may take
 the terms of a remaining block that becomes its child), repeated until none
 can be added. Blocks competing for a fixed term get it in translation order.
 The remaining blocks are those that their own `random_block()` requests would
-mean-center, and the two specifications compile the same model. Its record
+mean-center, and the two specifications compile the same model. A block that
+falls back there is compiled again noncentered; that compilation does not
+repeat a warning its first compilation raised (same message) and shows any
+other. Its record
 keeps `requested = "mean_centered"` with `resolved = "noncentered"` and the
 reason; a marginalized block resolves to `"marginalized"`. The SDs can also
 be zero through the priors of model parameters that `JAGS_fit()` holds: a
