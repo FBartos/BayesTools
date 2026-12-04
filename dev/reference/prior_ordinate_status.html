@@ -23,7 +23,7 @@ message with which a point hypothesis at that value stops.'><meta name="robots" 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -117,8 +117,10 @@ regular prior ordinate.</p></dd>
 stops with: <code>"BayesTools_point_mass_at_null"</code>,
 <code>"BayesTools_infinite_ordinate"</code>, <code>"BayesTools_zero_ordinate"</code>,
 <code>"BayesTools_undefined_ordinate"</code>, or <code>"BayesTools_inexact_ordinate"</code>
-(all also of class <code>BayesTools_hypothesis_ordinate</code>); <code>NA</code> when
-eligible.</p></dd>
+(all also of class <code>BayesTools_hypothesis_ordinate</code>), or
+<code>"BayesTools_prior_improper"</code> for an improper prior
+(<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>), which has no ordinate and no region probability;
+<code>NA</code> when eligible.</p></dd>
 
 <dt><code>reason</code></dt>
 <dd><p>the message of that error; <code>NA</code> when eligible.</p></dd>
@@ -128,7 +130,7 @@ eligible.</p></dd>
 masses at the value (<code>"regular"</code>, <code>"zero"</code>, <code>"infinite"</code>,
 <code>"undefined"</code>, or <code>"unknown"</code>): the ordinate's
 <code>provenance$continuous_behavior</code> at a point mass and its <code>behavior</code>
-otherwise.</p></dd>
+otherwise; <code>"undefined"</code> for an improper prior.</p></dd>
 
 
 </dl></div>

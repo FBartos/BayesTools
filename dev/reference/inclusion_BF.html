@@ -19,7 +19,7 @@ indicator of whether the models represent the null or alternative hypothesis."><
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -121,6 +121,9 @@ under/overflow (posterior probabilities are very close to either 0 or 1). In cas
 <code>post_probs</code> and <code>margliks</code> are supplied, the results are based on <code>margliks</code>.
 If the prior probability of either the null or alternative hypothesis is
 zero, the Bayes factor is undefined and <code>NA</code> is returned.</p>
+<p><code>inclusion_BF()</code> takes bare numbers: with marginal likelihoods under
+improper priors (<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>), the caller must ensure that all of
+them were computed under the same improper priors on the same parameters.</p>
     </div>
 
   </div>

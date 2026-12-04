@@ -23,7 +23,7 @@ models for each model."><meta name="robots" content="noindex"><!-- mathjax --><s
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -184,6 +184,18 @@ differences outside the logarithmic range stop with
 <code>BayesTools_numerical_condition</code>. The returned numeric fields remain
 ordinary probabilities; passing a visible zero to <code><a href="inclusion_BF.html">inclusion_BF()</a></code> retains
 that function's exact supplied-zero meaning.</p>
+<p>Marginal likelihoods under improper priors (<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>) are defined
+only up to the constant the improper priors share.
+<code>ensemble_inference()</code> and <code>models_inference()</code> compare the
+<code>improper_priors</code> fields of the models' marginal-likelihood objects
+and refuse a set whose improper priors differ (other parameters or other
+types; a model without improper priors against a model with some) with a
+condition of class <code>BayesTools_improper_prior_mismatch</code> (fields
+<code>models</code> and <code>signatures</code>). A failed computation (<code>NA</code>) is
+left to <code>on_failure</code>, and a model with prior weight zero is not
+compared. <code>compute_inference()</code> takes bare numbers,
+so the caller must ensure that the supplied marginal likelihoods share the
+same improper priors.</p>
     </div>
     <div id="see-also">
     <h2>See also</h2>

@@ -20,7 +20,7 @@ for each parameter."><meta name="robots" content="noindex"><!-- mathjax --><scri
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -169,6 +169,16 @@ requested parameter. That holds for unconditional averaging even when
 produces different <code>post_probs</code> and therefore different mixture
 allocations; <code>mix_posteriors()</code> hard-errors in that case. Mix each
 conditional parameter in a separate call instead.</p>
+<p>A parameter whose prior is improper (<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>) in every model
+mixes its posterior draws as usual; its mixed prior is the improper prior,
+so its prior density is declared unavailable (see
+<code><a href="posterior_measure_check.html">posterior_measure_check()</a></code>). The marginal likelihoods are compared as in
+<code><a href="ensemble_inference.html">ensemble_inference()</a></code>: models with different improper priors are refused
+with <code>BayesTools_improper_prior_mismatch</code>. Only models with positive
+prior probability after <code>on_failure</code> count: a parameter improper in
+every such model mixes although a dropped model or a model with prior
+weight zero has another prior on it, while a failed model that
+<code>on_failure = "zero"</code> keeps in the prior model space counts.</p>
 <p>With <code>on_failure = "drop"</code> or <code>"zero"</code>, one warning is emitted
 for the model list, and every mixed parameter carries the
 <code>marglik_failure</code> attribute that <code><a href="ensemble_inference.html">ensemble_inference()</a></code> returns for

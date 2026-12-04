@@ -20,7 +20,7 @@ sampling."><meta name="robots" content="noindex"><!-- mathjax --><script src="ht
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -75,7 +75,7 @@ sampling.</p>
     </div>
 
     <div id="ref-usage">
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">bridgesampling_object</span><span class="op">(</span>logml <span class="op">=</span> <span class="op">-</span><span class="cn">Inf</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">bridgesampling_object</span><span class="op">(</span>logml <span class="op">=</span> <span class="op">-</span><span class="cn">Inf</span>, improper_priors <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div id="arguments">
@@ -91,6 +91,16 @@ computation failed: the result is flagged as failed (<code>success = FALSE</code
 <code><a href="ensemble_inference.html">ensemble_inference()</a></code>, <code><a href="ensemble_inference.html">models_inference()</a></code>, and <code><a href="mix_posteriors.html">mix_posteriors()</a></code>
 applies to that model. Do not store failed bridge-sampling attempts as
 <code>-Inf</code> unless zero evidence is scientifically intended.</p></dd>
+
+
+<dt id="arg-improper-priors">improper_priors<a class="anchor" aria-label="anchor" href="#arg-improper-priors"></a></dt>
+<dd><p><code>NULL</code>, or the improper priors a closed-form
+marginal likelihood was computed under (<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>): a character
+vector of <code>"location"</code> and <code>"scale"</code> named by the model
+parameters. Such a value is defined only up to the constant the improper
+priors share, and BayesTools functions that combine marginal likelihoods
+of several models refuse sets with different improper priors. The values
+are stored sorted by name in the <code>improper_priors</code> field.</p></dd>
 
 </dl></div>
     <div id="value">

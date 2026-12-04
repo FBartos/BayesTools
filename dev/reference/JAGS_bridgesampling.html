@@ -22,7 +22,7 @@ additional arguments, and returns the log likelihood of the model part."><meta n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -366,6 +366,19 @@ Manual/imported and exact zero-dimensional results have <code>NA</code>; histori
 schema-1 objects may omit the field, meaning unavailable telemetry.
 This flag does not assert convergence: counts can include upstream retries,
 including a successful retry whose total count exceeds <code>maxiter</code>.</p>
+<p>A model with improper priors (<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>) enters through their
+unnormalized kernels, so its marginal likelihood is defined only up to the
+constant they share. The result then has the field <code>improper_priors</code>, a
+character vector of <code>"location"</code> and <code>"scale"</code> named by the model
+parameters (formula intercepts by their nodes, e.g. <code>mu_intercept</code>) and
+sorted by name, and its print and summary add a line that lists them; the
+field is absent without improper priors. The record is the union of the
+improper priors of the prior lists and of the fit's own prior list: a fit
+drawn under an improper prior carries it whatever <code>log_posterior</code>
+evaluates (also when its kernel is moved into the callback). Compare such a value only with
+models that carry the same improper priors: <code><a href="ensemble_inference.html">ensemble_inference()</a></code>,
+<code><a href="ensemble_inference.html">models_inference()</a></code> and <code><a href="mix_posteriors.html">mix_posteriors()</a></code> refuse other sets, whereas
+<code><a href="https://rdrr.io/pkg/bridgesampling/man/bf.html" class="external-link">bridgesampling::bf()</a></code> and <code>post_prob()</code> do not check it.</p>
 <p>The columns of <code>repetitions</code> are <code>repetition</code>, <code>logml</code>, <code>niter</code> (iterations
 used), <code>mcse</code> (Monte Carlo standard error of <code>logml</code>), <code>finite</code> (whether
 <code>logml</code> is finite), <code>within_maxiter</code> (whether <code>niter</code> did not exceed

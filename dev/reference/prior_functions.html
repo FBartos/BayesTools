@@ -61,7 +61,7 @@ draws, density values, and normalization, without redraw or model repair."><meta
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -237,7 +237,12 @@ the (marginal) density and the log of (marginal) density,
 <code>cdf</code> (<code>mcdf</code>) and <code>ccdf</code> (<code>mccdf</code>) give the
 (marginal) distribution and the complement of (marginal) distribution function,
 <code>quant</code> (<code>mquant</code>) give the (marginal) quantile function,
-and <code>rng</code> generates random deviates for an object of class 'prior'.</p>
+and <code>rng</code> generates random deviates for an object of class 'prior'.
+For an improper prior (<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>), <code>pdf</code> returns the
+unnormalized kernel (<code>1</code> on the real line or <code>1 / x</code> on
+<code>(0, Inf)</code>, <code>0</code> outside the support) and <code>lpdf</code> its
+logarithm (<code>0</code> or <code>-log(x)</code>, <code>-Inf</code> outside); the other
+functions stop with a condition of class <code>BayesTools_prior_improper</code>.</p>
     </div>
     <div id="details">
     <h2>Details</h2>

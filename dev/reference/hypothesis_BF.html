@@ -36,7 +36,7 @@ marginal-posterior list is reused for matching level hypotheses."><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -556,6 +556,23 @@ backends that evaluate point hypotheses (<code><a href="hypothesis_density_backe
 The result is the same as extracting the quantity
 (<code><a href="parameter_mixed_posterior.html">parameter_mixed_posterior()</a></code> or <code><a href="as_mixed_posteriors.html">as_mixed_posteriors()</a></code> with
 <code><a href="marginal_posterior.html">marginal_posterior()</a></code>) and testing its draws.</p>
+<p>A statement whose quantity depends on a parameter with an improper prior
+(<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>) is undefined and stops with an error of class
+<code>BayesTools_hypothesis_improper_prior</code> (parent
+<code>BayesTools_improper_prior</code>; fields <code>statement</code>,
+<code>statement_index</code> and <code>parameters</code>). The refusal names every
+submitted statement that depends on an improper prior, as submitted and in
+the order submitted (<code>statement_index</code> gives their positions; a
+statement with more than two hypotheses is named as a whole). The
+dependence is that of the quantity's prior law:
+the parameter itself, an original-scale intercept that involves it, a
+marginal mean or contribution that includes the intercept, and a
+coefficient whose <code>multiply_by</code> multiplier is the parameter when it is
+tested in the units of the multiplier (a contribution). Coefficients are
+otherwise tested in the units of their priors, so with an improper residual
+SD <code>"x = 0"</code>, <code>"x &gt; 0"</code>, <code>"f[b] = f[c]"</code> and
+<code>"f[b] &gt; f[c]"</code> remain available; their prior draws never come from an
+improper prior.</p>
     </div>
     <div id="references">
     <h2>References</h2>

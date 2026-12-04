@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -78,7 +78,10 @@
 <span>  digits_estimates <span class="op">=</span> <span class="fl">2</span>,</span>
 <span>  silent <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  <span class="va">...</span></span>
-<span><span class="op">)</span></span></code></pre></div>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S3 method for class 'prior.improper'</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/format.html" class="external-link">format</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div id="arguments">
@@ -120,6 +123,8 @@ for printed parameters.</p></dd>
     <div id="value">
     <h2>Value</h2>
     <p><code>print.prior</code> invisibly returns the print statement.</p>
+<p><code><a href="https://rdrr.io/r/base/format.html" class="external-link">format()</a></code> of an improper prior (<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>) returns
+its printed label, <code>"Jeffreys(location)"</code> or <code>"Jeffreys(scale)"</code>.</p>
     </div>
     <div id="details">
     <h2>Details</h2>

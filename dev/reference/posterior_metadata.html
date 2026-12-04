@@ -22,7 +22,7 @@ use this accessor instead of setting attributes."><meta name="robots" content="n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9027</span>
       </span>
     </div>
 
@@ -160,6 +160,10 @@ A cell may alternatively contain the existing typed
 <code>BayesTools_ordered_expression_unavailable</code> condition, with a NULL
 call, retaining that ordered-expression refusal. Other condition objects
 are not accepted as diagnostics.
+An optional <code>sources</code> list column declares the parameters that cause
+the refusal (for the cause <code>improper_prior</code>, the parameters with
+improper priors): each cell is <code>NULL</code> or a nonempty character vector
+without missing or empty names. The reason text is for display.
 The cause <code>numerical_model_probability_unavailable</code> identifies a
 declared law whose active model probabilities cannot be represented at
 full precision. The cause <code>missing_source_context</code> identifies a prior
