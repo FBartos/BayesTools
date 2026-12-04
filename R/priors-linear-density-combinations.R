@@ -2531,7 +2531,18 @@
 }
 
 # The mapped multiplier m(s) of a scale product (the identity without a map)
-# and its inverse on the mapped values (NA where no share maps to them).
+# and its inverse on the mapped values (NA where no share maps to them). The
+# square-root map is sqrt(k s) and its inverse v^2 / k while these
+# intermediates are normal doubles, and otherwise sqrt(k) sqrt(s) and
+# (v / sqrt(k))^2, whose intermediates stay normal for every admitted k
+# (sqrt(k) is normal for any positive double k): k s and v^2 round to
+# subnormals for a small k (k = 2.2e-308, s near 1e-16), which put the image
+# of a bound of a U[1, 2] scale at 2.22e-16 instead of 1.67e-16 and made the
+# SD 3.8e-162 of sqrt(k S), S ~ Beta(1, 1), 32% high with an exact ordinate.
+# The split form everywhere moved ordinary quadratures by up to 256 units in
+# the last place, so it is used only where the direct form loses its
+# intermediates. A mapped value that is itself subnormal is refused by the
+# integrand (.prior_scale_product_integrand_parts()).
 .prior_scale_product_map <- function(spec, s){
 
   if(is.null(spec$map)){
@@ -2540,7 +2551,11 @@
   if(identical(spec$map$type, "sqrt_exp")){
     return(exp((log(spec$map$scale) + s) / 2))
   }
-  sqrt(spec$map$scale * s)
+  product <- spec$map$scale * s
+  out <- sqrt(product)
+  split <- !is.na(s) & s > 0 & !.prior_density_full_precision(product)
+  out[split] <- sqrt(spec$map$scale) * sqrt(s[split])
+  out
 }
 
 .prior_scale_product_map_inverse <- function(spec, v){
@@ -2553,7 +2568,10 @@
     out[!is.finite(v) | v <= 0] <- NA_real_
     return(out)
   }
-  out <- v^2 / spec$map$scale
+  square <- v^2
+  out <- square / spec$map$scale
+  split <- !is.na(v) & v > 0 & (!.prior_density_full_precision(square) | !.prior_density_full_precision(out))
+  out[split] <- (v[split] / sqrt(spec$map$scale))^2
   out[!is.finite(v) | v < 0] <- NA_real_
   out
 }
@@ -2620,10 +2638,83 @@
   width <- .prior_scale_product_image_width(spec, distance, bounds, images)
   lower <- pmax(images - width, spec$bounds[1L])
   upper <- pmin(images + width, spec$bounds[2L])
-  inside <- lower < upper
+  inside <- lower < upper & !.prior_scale_product_beyond_support(spec, distance, bounds, images, width)
   sum(vapply(which(inside), function(i){
     .prior_scale_product_interval_bound(spec, distance, lower[i], upper[i])
   }, numeric(1)))
+}
+
+# Whether the band of each image (of the bound 'bounds[i]' at the distance
+# 'distance[i]', recycled) reaches an end of the multiplier's support beyond
+# which its jump certainly lies (.prior_scale_product_jump_beyond()).
+.prior_scale_product_beyond_support <- function(spec, distance, bounds, images, width){
+
+  n <- max(length(distance), length(bounds), length(images))
+  distance <- rep_len(distance, n)
+  bounds <- rep_len(bounds, n)
+  out <- rep(FALSE, n)
+  for(side in c(-1, 1)){
+    end <- spec$bounds[if(side > 0) 2L else 1L]
+    near <- which(!is.na(images) & (if(side > 0) images + width >= end else images - width <= end))
+    for(i in near){
+      out[i] <- out[i] || .prior_scale_product_jump_beyond(spec, distance[i], bounds[i], side)
+    }
+  }
+  out
+}
+
+# Whether the integrand has no jump at the factor's bound q inside the
+# multiplier's support next to the support's end on 'side' (1 the upper end,
+# -1 the lower one), because both the exact jump s* (t(s*) = q, t = d / m(s))
+# and the computed one lie at or beyond that end. t is monotone in s
+# (decreasing for d > 0, for every map and either sign of an identity
+# multiplier), and so is the integrand's rounded argument, so s* is beyond the
+# upper end E exactly when t(E) - q has the sign of d (or is zero), and
+# beyond the lower end when it has the opposite sign; the computed jump is
+# decided by the integrand's own argument at E, the exact one by
+# .prior_sign_difference_product() (identity, m(E) = E) or
+# .prior_sign_square_difference() (m = sqrt(k) at the share's end 1, or at
+# u = 0 of the law of two shares). An image within its band of a singular
+# end of the multiplier must not be protected or banded when its jump is
+# beyond it: the band would hold (16 eps)^b of the mass of a Beta(a, b)
+# share there (2e-4 relative for b = 0.25, with an exponential scale on
+# [1, Inf) times sqrt(k S) at SDs one unit in the last place above
+# sqrt(k)). FALSE where it is not certain, or at an end where m is zero.
+.prior_scale_product_jump_beyond <- function(spec, distance, bound, side){
+
+  law <- .prior_beta_product_is(spec$multiplier)
+  end <- spec$bounds[if(side > 0) 2L else 1L]
+  if(!is.finite(end) || distance == 0 || bound == 0){
+    return(FALSE)
+  }
+  if(is.null(spec$map)){
+    if(end == 0){
+      return(FALSE)
+    }
+    argument <- distance / end
+    exact <- .prior_sign_difference_product(distance, bound, end) * sign(end)
+  }else{
+    # the end of a share is 1 and of the law 0, both mapped to sqrt(k)
+    if(!(end == if(law) 0 else 1)){
+      return(FALSE)
+    }
+    argument <- if(law){
+      sign(distance) * exp(log(abs(distance)) - (log(spec$map$scale) + end) / 2)
+    }else{
+      distance / .prior_scale_product_map(spec, end)
+    }
+    exact <- if(sign(distance) != sign(bound)){
+      sign(distance)
+    }else{
+      sign(distance) * .prior_sign_square_difference(abs(distance), abs(bound), spec$map$scale)
+    }
+  }
+  if(!.prior_density_full_precision(argument) || is.na(exact)){
+    return(FALSE)
+  }
+  computed <- sign(argument - bound)
+  direction <- side * sign(distance)
+  exact * direction >= 0 && computed * direction >= 0
 }
 
 # The half-width of the band around the images s_q = m^-1(d / q) of the
@@ -2757,9 +2848,7 @@
   images <- .prior_scale_product_map_inverse(
     spec, as.vector(outer(distances, setup$targets, `/`))
   )
-  protected <- .prior_scale_product_map_inverse(
-    spec, as.vector(outer(distances, setup$bounds, `/`))
-  )
+  protected <- .prior_scale_product_protected_images(spec, distances, setup$bounds)
   .prior_conditional_normal_breakpoints(
     setup$spec,
     value = 0,
@@ -2784,8 +2873,27 @@
     values    = rep(0, length(distances)),
     setup     = setup$multiplier,
     extra     = cbind(0, image_matrix(setup$targets)),
-    protected = image_matrix(setup$bounds)
+    protected = matrix(.prior_scale_product_protected_images(spec, distances, setup$bounds, all = TRUE),
+                       nrow = length(distances))
   )
+}
+
+# The protected images of the factor's bounds at the 'distances' (as
+# outer(distances, bounds)): NA where not finite or where the band of the image
+# reaches an end of the multiplier's support beyond which its jump certainly
+# lies (.prior_scale_product_beyond_support(): it is no jump inside the
+# support, and a protected point there would leave a piece of a few units in
+# the last place next to that end); only the kept ones unless 'all'.
+.prior_scale_product_protected_images <- function(spec, distances, bounds, all = FALSE){
+
+  pairs <- expand.grid(distance = distances, bound = bounds)
+  images <- .prior_scale_product_map_inverse(spec, pairs$distance / pairs$bound)
+  images[!is.finite(images)] <- NA_real_
+  if(length(images) > 0L){
+    width <- .prior_scale_product_image_width(spec, pairs$distance, pairs$bound, images)
+    images[.prior_scale_product_beyond_support(spec, pairs$distance, pairs$bound, images, width)] <- NA_real_
+  }
+  if(all) images else images[!is.na(images)]
 }
 
 # Integrand of the scale-product ordinate over the multiplier s at the
@@ -2833,6 +2941,15 @@
       if(any(!is.finite(mapped))){
         .prior_numerical_signal("scale-product source map", "declared", "finite", which(!is.finite(mapped)),
           "The required mapped multiplier lost representable range", error = TRUE)
+      }
+      # sqrt(k) sqrt(s) is rounded to a multiple of the smallest subnormal
+      # below .Machine$double.xmin (k near 1e-308 and s below 1e-300); the
+      # identity map is the node itself
+      lost <- !is.null(spec$map) && identical(spec$map$type, "sqrt")
+      lost <- lost & mapped != 0 & !.prior_density_full_precision(mapped)
+      if(any(lost)){
+        .prior_numerical_signal("scale-product source map", "declared", "full precision", which(lost),
+          "The required mapped multiplier lost representable precision", error = TRUE)
       }
       log_jacobian <- log(abs(spec$scale)) + log(abs(mapped))
       active <- mapped != 0
@@ -3392,12 +3509,17 @@
       log_integrand = function(multiplier) parts$log_value(parts$shared(multiplier), distance),
       kernel_error = .prior_scale_product_kernel_error(spec),
       omitted_error = if(is.function(parts$omitted)) exp(parts$omitted(distance)) else 0,
-      location_error = location_error
+      location_error = location_error,
+      bounded_piece = .prior_scale_product_bounded_piece(function(lower, upper){
+        .prior_scale_product_interval_bound(spec, distance, lower, upper)
+      })
     )
   }, BayesTools_numerical_condition = function(condition) condition)
   if(inherits(integral, "BayesTools_numerical_condition")){
     provenance$numerical_condition <- integral
-    return(.prior_density_ordinate_imprecise(value, integral$reason, "scale_mixture", provenance))
+    return(.prior_density_ordinate_imprecise(
+      value, paste0("The scale-product quadrature (", integral$reason, ")"), "scale_mixture", provenance
+    ))
   }
   .prior_density_quadrature_ordinate(value, integral, "scale_mixture", provenance)
 }
@@ -3573,14 +3695,47 @@
   }
   endpoints <- c(lower, upper)
   endpoints <- unique(endpoints[is.finite(endpoints)])
+  # the region's integrand is the multiplier's density times a probability:
+  # a narrow piece holds at most the multiplier's probability of it
+  law <- .prior_beta_product_is(spec$multiplier)
   .prior_conditional_normal_quadrature(
     integrand,
     .prior_scale_product_breakpoints(spec, (endpoints - spec$offset) / spec$scale),
     n_grid,
     zero_message = "zero probability for a structurally positive region",
     kind = "scale_mixture",
-    kernel_error = .prior_scale_product_kernel_error(spec)
+    kernel_error = .prior_scale_product_kernel_error(spec),
+    bounded_piece = .prior_scale_product_bounded_piece(function(a, b){
+      log_probability <- if(law){
+        .prior_beta_product_log_interval_bound(spec$multiplier, a, b)
+      }else{
+        .prior_log_interval_probability_bound(spec$multiplier, a, b)
+      }
+      if(is.na(log_probability)) Inf else exp(log_probability)
+    })
   )
+}
+
+# The 'bounded_piece' of .prior_conditional_normal_quadrature() for the pieces
+# of a scale product: a piece narrower than 4096 units of the floating-point
+# resolution of its larger end (eps times it, at least the smallest
+# subnormal; two breakpoints of which one is a protected image of a bound,
+# kept a few units in the last place from its neighbour, e.g. the image
+# 0.99999999999999989 of the bound 1 of an exponential scale on [1, Inf)
+# times sqrt(3 S) at the SD sqrt(3), next to the share's end 1, or images
+# among the subnormals) has no representable interior for the quadrature
+# rules (its nodes would round onto each other or its ends), so its integral
+# is not computed but bounded by 'bound(lower, upper)' (the ordinary
+# breakpoints are at least 1e-9 apart, .prior_conditional_normal_breakpoints()).
+.prior_scale_product_bounded_piece <- function(bound){
+
+  function(lower, upper){
+    resolution <- max(.Machine$double.eps * max(abs(c(lower, upper))), 2^-1074)
+    if(!is.finite(lower) || !is.finite(upper) || upper - lower >= 4096 * resolution){
+      return(NULL)
+    }
+    list(value = 0, abs.error = bound(lower, upper), message = "OK", evaluations = 0L)
+  }
 }
 
 # Relative error of the multiplier's density that the quadrature of a scale
@@ -4106,7 +4261,11 @@
 # estimate); a positive 'location_error' bounds the change of the integral by
 # the rounding of the location of its integrand's jumps
 # (.prior_scale_product_location_error()) and is added to the error of the
-# total as it is.
+# total as it is. An optional 'bounded_piece(lower, upper)' returns, for a
+# piece too narrow for quadrature (a protected breakpoint a few units in the
+# last place from its neighbour), the piece with the value 0 and a bound of
+# its integral as its error (never integrated, also in the refinement), or
+# NULL for an ordinary piece.
 .prior_conditional_normal_quadrature <- function(integrand, points, n_grid,
                                                  zero_message,
                                                  exact_piece = NULL,
@@ -4114,12 +4273,21 @@
                                                  log_integrand = NULL,
                                                  kernel_error = 0,
                                                  omitted_error = 0,
-                                                 location_error = 0){
+                                                 location_error = 0,
+                                                 bounded_piece = NULL){
 
   tolerance <- .prior_linear_density_refinement_tolerance()
   n_pieces <- length(points) - 1L
   exact <- rep(FALSE, n_pieces)
+  bounded <- rep(FALSE, n_pieces)
   pieces <- lapply(seq_len(n_pieces), function(i){
+    if(!is.null(bounded_piece)){
+      piece <- bounded_piece(points[i], points[i + 1L])
+      if(!is.null(piece)){
+        bounded[i] <<- TRUE
+        return(piece)
+      }
+    }
     if(!is.null(exact_piece)){
       piece <- exact_piece(points[i], points[i + 1L])
       if(!is.null(piece)){
@@ -4144,7 +4312,10 @@
         paste(unique(piece_messages[piece_messages != "OK"]), collapse = "; ")
       }
     )
-    if(identical(integral$message, "OK") && isTRUE(integral$value == 0)){
+    # a total that is zero because its mass lies in bounded pieces is
+    # refused for its error estimate (Inf relative), not as a zero integral
+    if(identical(integral$message, "OK") && isTRUE(integral$value == 0) &&
+       !any(bounded & vapply(pieces, `[[`, numeric(1), "abs.error") > 0)){
       integral$message <- zero_message
     }
     if(kernel_error > 0){
@@ -4180,9 +4351,9 @@
     # as their mass have a bound relative to their own value and are kept.
     refined <- TRUE
     target <- tolerance$relative * integral$value / (2 * n_pieces)
-    quadrature <- !exact | vapply(pieces, function(piece){
+    quadrature <- (!exact | vapply(pieces, function(piece){
       piece$value == 0 && piece$abs.error > target
-    }, logical(1))
+    }, logical(1))) & !bounded
     pieces[quadrature] <- lapply(which(quadrature), function(i){
       .prior_conditional_normal_piece(
         integrand, points[i], points[i + 1L], n_grid,
@@ -4222,8 +4393,9 @@
     piece_evaluations = vapply(pieces, `[[`, integer(1), "evaluations"),
     piece_absolute_errors = vapply(pieces, `[[`, numeric(1), "abs.error")
   )
+  # (a bounded piece has none: it was not integrated)
   if(!is.null(log_integrand)) integration$piece_coordinates <- lapply(seq_len(n_pieces), function(i){
-    .prior_density_quadrature_coordinate(points[[i]], points[[i + 1L]], TRUE)
+    if(!bounded[i]) .prior_density_quadrature_coordinate(points[[i]], points[[i + 1L]], TRUE)
   })
   if(!accepted && identical(integral$message, "OK")){
     # the observed metric, not the criterion (public-API message rules); the
@@ -4235,6 +4407,9 @@
   }
   if(!is.null(exact_piece)){
     integration$exact_pieces <- exact
+  }
+  if(any(bounded)){
+    integration$bounded_pieces <- bounded
   }
   if(kernel_error > 0){
     integration$kernel_error <- kernel_error

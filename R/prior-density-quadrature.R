@@ -104,6 +104,69 @@
   max(log_density) + log1p(1e-8)
 }
 
+# The error-free product of doubles (Dekker's splitting, without a fused
+# multiply-add): a b = p + e exactly with p = fl(a b), vectorized; e is NA
+# where the splitting could overflow or the error term be subnormal (a, b or
+# p nonzero outside [2^-480, 2^480]).
+.prior_two_product <- function(a, b){
+
+  p <- a * b
+  split <- function(x){
+    c <- 134217729 * x
+    high <- c - (c - x)
+    list(high = high, low = x - high)
+  }
+  sa <- split(a)
+  sb <- split(b)
+  e <- ((sa$high * sb$high - p) + sa$high * sb$low + sa$low * sb$high) + sa$low * sb$low
+  in_range <- function(x) !is.na(x) & (x == 0 | (abs(x) >= 2^-480 & abs(x) <= 2^480))
+  e[!(in_range(a) & in_range(b) & in_range(p))] <- NA_real_
+  list(p = p, e = e)
+}
+
+# The sign of x - y z for doubles, exactly (y z = p + e by .prior_two_product();
+# within a factor two of p, x - p is exact and fl((x - p) - e) has the sign of
+# the exact difference; farther away the sign of x - p decides), NA where the
+# product is not error-free.
+.prior_sign_difference_product <- function(x, y, z){
+
+  product <- .prior_two_product(y, z)
+  if(is.na(product$e)){
+    return(NA_real_)
+  }
+  p <- product$p
+  if(!(p / 2 <= x && x <= 2 * p) && !(2 * p <= x && x <= p / 2)){
+    return(sign(x - p))
+  }
+  sign((x - p) - product$e)
+}
+
+# The sign of a^2 - b^2 k for positive doubles a, b and k: the four exact parts
+# of b^2 k (a^2 = p_1 + e_1, b^2 = p_2 + e_2, p_2 k = p_3 + e_3,
+# e_2 k = p_4 + e_4) leave p_1 - p_3, exact within a factor two, and small
+# parts summed with an error of at most 4 units of eps of their magnitudes; NA
+# where that error leaves the sign open or a product is not error-free.
+.prior_sign_square_difference <- function(a, b, k){
+
+  t1 <- .prior_two_product(a, a)
+  t2 <- .prior_two_product(b, b)
+  t3 <- .prior_two_product(t2$p, k)
+  t4 <- .prior_two_product(t2$e, k)
+  if(anyNA(c(t1$e, t2$e, t3$e, t4$e))){
+    return(NA_real_)
+  }
+  if(t1$p > 2 * t3$p || t3$p > 2 * t1$p){
+    return(sign(t1$p - t3$p))
+  }
+  small <- c(t1$e, -t3$e, -t4$p, -t4$e)
+  total <- (t1$p - t3$p) + sum(small)
+  error <- 2 * .Machine$double.eps * (sum(abs(small)) + abs(total))
+  if(total == 0 && all(small == 0)){
+    return(0)
+  }
+  if(abs(total) > error) sign(total) else NA_real_
+}
+
 # The logarithm of an upper bound of P(lower < X < upper) for a simple
 # continuous prior X (with its truncation), -Inf for an empty interval and NA
 # where none is established. It is the smaller of two bounds: the interval mass

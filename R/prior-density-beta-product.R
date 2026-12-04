@@ -509,6 +509,64 @@
   }, numeric(1))
 }
 
+# log of an upper bound of P(lower < U < upper), U = log(S_1 S_2) = V_1 + V_2
+# with V_i = log S_i of density g_i(v) = e^(a_i v) (1 - e^v)^(b_i - 1) /
+# B(a_i, b_i) on (-Inf, 0), in closed form (the kernel h is an estimate,
+# .prior_beta_product_log_h()). G_i(y), the supremum of g_i on (-Inf, y], is
+# g_i(y) for b_i <= 1 (g_i increases) and g_i(min(y, v_i)) at the mode
+# v_i = log(a_i / (a_i + b_i - 1)) of the log-concave g_i otherwise, and
+# T_i(e) = P(V_i > -e) the Beta tail P(1 - S_i < 1 - e^-e). For an interval of
+# width w ending at upper <= 0 and any e in [0, -upper],
+#   P <= P(V_i > -e) sup P(V_j in a window of width w left of upper + e)
+#        + sup P(V_i in a window of width w left of -e)
+#     <= w (T_i(e) G_j(upper + e) + G_i(-e)),
+# taken at e = 0 (finite for b_i >= 1) and e = -upper / 2, for both orders of
+# the shares; also P <= P(V_i > lower) = T_i(-lower), as U <= V_i. The smallest
+# of these, raised by a relative 1e-8 for the rounding of its evaluation.
+.prior_beta_product_log_interval_bound <- function(law, lower, upper){
+
+  upper <- min(upper, 0)
+  if(is.na(lower) || is.na(upper)){
+    return(NA_real_)
+  }
+  if(lower >= upper){
+    return(-Inf)
+  }
+  log_g <- function(i, v){
+    if(v == 0){
+      return(if(law$beta[i] < 1) Inf else if(law$beta[i] == 1) log(law$alpha[i]) else -Inf)
+    }
+    law$alpha[i] * v + (if(law$beta[i] == 1) 0 else (law$beta[i] - 1) * log(-expm1(v))) -
+      lbeta(law$alpha[i], law$beta[i])
+  }
+  log_sup <- function(i, y){
+    if(law$beta[i] > 1){
+      y <- min(y, log(law$alpha[i] / (law$alpha[i] + law$beta[i] - 1)))
+    }
+    log_g(i, y)
+  }
+  log_tail <- function(i, e){
+    stats::pbeta(-expm1(-e), law$beta[i], law$alpha[i], log.p = TRUE)
+  }
+  log_width <- log(upper - lower)
+  candidates <- c(log_tail(1L, -lower), log_tail(2L, -lower))
+  for(order in list(c(1L, 2L), c(2L, 1L))){
+    i <- order[1L]
+    j <- order[2L]
+    candidates <- c(candidates, log_width + log_sup(i, 0))
+    if(upper < 0){
+      e <- -upper / 2
+      candidates <- c(candidates, log_width + .prior_normal_logaddexp(
+        log_tail(i, e) + log_sup(j, upper + e), log_sup(i, -e)))
+    }
+  }
+  candidates <- candidates[!is.na(candidates)]
+  if(length(candidates) == 0L){
+    return(NA_real_)
+  }
+  min(min(candidates) + log1p(1e-8), 0)
+}
+
 # The message of a region integral that is zero at every node.
 .prior_beta_product_zero_region <- function(){
 

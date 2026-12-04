@@ -3871,6 +3871,73 @@ test_that("one-share allocated SDs keep the image of a truncation bound of the s
   expect_true(is.na(results[[2L]]$log_density))
 })
 
+test_that("one-share allocated SDs keep their bound images at a share scale near the smallest normal double", {
+
+  # T ~ U[1, 2] times sqrt(k S), S ~ Beta(1, 1), k = .Machine$double.xmin: for
+  # x < sqrt(k) the density is f(x) = int_1^2 2 x / (k t^2) dt = x / k and
+  # P(0 < X < x) = int_1^2 x^2 / (k t^2) dt = x^2 / (2 k) (closed forms).
+  # k s and (x / q)^2 rounded to subnormals before the scaling by k: the image
+  # of the bound 2 was 2.22e-16 instead of 1.67e-16, and exact ordinates were
+  # 12% to 32% off (2.28e146 at x = 3.85e-162 against 1.73e146); the region
+  # probability was 2.12e-16 against 3.33e-16.
+  k <- .Machine$double.xmin
+  density <- .prior_allocation_product_density(prior("uniform", list(1, 2)), list(.prior_allocation_share(1, 1, k, 1)),
+                                               n_grid = 1024)
+  for(n in c(1.3, 2, 3)){
+    x <- sqrt(2^-1074) * sqrt(n)
+    ordinate <- prior_density_ordinate(density, x)
+    expect_true(ordinate$exact, label = n)
+    expect_lt(abs(ordinate$log_density - log(x / k)), 1e-10, label = n)
+  }
+  x <- sqrt(2^-1074) * sqrt(3)
+  route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
+  region <- .prior_density_route_region(route, list(intervals = .prior_region_intervals(0, x),
+                                                    contains = function(value) value > 0 & value < x))
+  expect_lt(abs(region$probability / ((x / sqrt(k))^2 / 2) - 1), 1e-12)
+  spec <- route$components[[1L]]$spec
+  expect_identical(.prior_scale_product_map_inverse(spec, x / 2), (x / 2 / sqrt(k))^2)
+  expect_identical(.prior_scale_product_map(spec, 1e-16), sqrt(k) * sqrt(1e-16))
+})
+
+test_that("a scale-product piece too narrow for quadrature is bounded, and mixtures keep the cause of a refusal", {
+
+  # An exponential scale on [1, Inf) times sqrt(3 S) at the SD sqrt(3): the
+  # image (sqrt(3) / 1)^2 / 3 of the bound 1 rounds to 0.99999999999999989,
+  # one unit in the last place below the share's end, and the protected point
+  # left a piece without representable interior nodes, so both ordinates were
+  # refused; db950c7a gave them exactly. The piece's integral is now bounded
+  # (the share's probability of it times the supremum of t f_T(t) / |d|).
+  # References: mpmath at 85 digits of f(x) = (2 x / k) int_1^Inf e^(1 - t)
+  # f_S(x^2 / (k t^2)) / t^2 dt (the reviewer's focus_ref.py).
+  references <- c("0.5" = 0.51521303732965038054, "2" = 0.39192968394627078441)
+  for(b in c(.5, 2)){
+    density <- .prior_allocation_product_density(prior("exp", list(1), list(1, Inf)),
+                                                 list(.prior_allocation_share(1, b, 3, 1)), n_grid = 1024)
+    ordinate <- prior_density_ordinate(density, sqrt(3))
+    expect_true(ordinate$exact, label = b)
+    expect_lt(abs(exp(ordinate$log_density) / references[[as.character(b)]] - 1), 1e-6, label = b)
+    integration <- .prior_density_ordinate_integration(ordinate$provenance$components[[1L]]$provenance)
+    expect_true(any(integration$bounded_pieces), label = b)
+  }
+
+  # a mixture (the allocation route) keeps the observed cause of a refused
+  # component instead of "no structural value": a uniform scale on
+  # [1, 1 + 2^-51] has all its density in the bounded piece between the two
+  # bound images, and a requested value with a subnormal distance has no
+  # value at full precision
+  narrow <- .prior_allocation_product_density(prior("uniform", list(1, 1 + 2^-51)),
+                                              list(.prior_allocation_share(1.5, 1, 3, 1)), n_grid = 1024)
+  status <- prior_ordinate_status(narrow, 0.1)
+  expect_false(status$eligible)
+  expect_match(status$reason, "rejected by its diagnostics ('relative error estimate Inf')", fixed = TRUE)
+  wide <- .prior_allocation_product_density(prior("uniform", list(1, 2)), list(.prior_allocation_share(1, 1, 1, 1)),
+                                            n_grid = 1024)
+  ordinate <- prior_density_ordinate(wide, 1e-310)
+  expect_false(ordinate$exact)
+  expect_match(ordinate$reason, "distance of the requested value", fixed = TRUE)
+  expect_no_match(prior_ordinate_status(wide, 1e-310)$reason, "no structural value", fixed = TRUE)
+})
+
 test_that("the location error of a scale product bounds the integral over the band of a bound's image", {
 
   # A uniform scale on [1, 1 + 2^-51] times sqrt(3 S), S ~ Beta(1.5, 1), at

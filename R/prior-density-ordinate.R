@@ -918,12 +918,26 @@ prior_density_has_provenance <- function(x){
   }else{
     FALSE
   }
+  # a regular mixture without a value keeps the observed cause of its first
+  # regular component without one (a rejected quadrature or a numerical
+  # condition of a leaf), not the generic reason of an unavailable ordinate
+  reason <- NULL
+  if(identical(continuous_behavior, "regular") && !isTRUE(exact)){
+    for(result in results){
+      if(identical(result$behavior, "regular") && !isTRUE(result$exact) &&
+         is.character(result$reason) && length(result$reason) == 1L && nzchar(result$reason)){
+        reason <- result$reason
+        break
+      }
+    }
+  }
   .prior_density_ordinate_result(
     value       = value,
     behavior    = continuous_behavior,
     log_density = log_density,
     exact       = exact,
     method      = method,
+    reason      = reason,
     provenance  = provenance
   )
 }

@@ -799,7 +799,23 @@ little wider than the band are refused: next to the end of a support bounded
 above (normal(0, 1) on [0, 2] times sqrt(2 S), S ~ Beta(1, 2): exact up to a
 relative distance 1e-10 from 2 sqrt(2), refused from 1e-11; at 1e-13 the
 value was 5e-4 low with an estimate of 1e-14), or with such a narrow term.
-The mapped share's
+An image whose band reaches an end of the multiplier's support beyond which
+both the exact jump and the integrand's computed one lie (decided with
+error-free products, `.prior_scale_product_jump_beyond()`) is neither
+protected nor banded: next to a singular end of a Beta(a, b) share a band
+holds (16 eps)^b of its mass (2e-4 for b = 0.25, which refused exact values
+one unit in the last place above sqrt(k) with an exponential scale on
+[1, Inf)). A piece narrower than 4096 units of the resolution of its ends (a
+protected image a few units from its neighbour or from the share's end 1) is
+not integrated but bounded like a band (by the multiplier's probability of
+it in regions); a total that is zero only because its mass lies in such
+pieces is refused for its error estimate. The square-root map is
+sqrt(k s) and v^2 / k while these intermediates are normal doubles and
+sqrt(k) sqrt(s) and (v / sqrt(k))^2 otherwise (a share scale k near the
+smallest normal double: k s rounded to a subnormal made exact ordinates 32%
+off), and a mapped value that is itself subnormal is refused. A mixture
+(the allocation route) whose regular value is unavailable keeps the reason of
+its first such component. The mapped share's
 density at zero behaves like v^(2a - 1) (zero for a > 1/2, 2 / (sqrt(k)
 B(1/2, b)) at a = 1/2, infinite below), with E[1 / sqrt(k S)] =
 B(a - 1/2, b) / (sqrt(k) B(a, b)). The product of two independent shares
