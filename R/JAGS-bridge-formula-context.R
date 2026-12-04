@@ -83,8 +83,9 @@
   if(!isTRUE(rebuildability$rebuildable)){
     .bt_JAGS_bridge_stop_formula_mismatch(rebuildability$detail)
   }
-  # a malformed sampler policy record asks for a refit, not for other inputs
-  .bt_sampler_policy_fit_record(fit)
+  # a malformed sampler policy record, or one that the fitted designs do not
+  # carry out, asks for a refit, not for other inputs
+  .bt_sampler_policy_fit_record(fit, fitted_formula_design)
 
   rebuilt_context <- tryCatch(.bt_JAGS_bridge_rebuild_formula_context(
     fit = fit,
@@ -192,11 +193,6 @@
   # itself is named by its parameter)
   fitted_designs <- .bt_JAGS_bridge_formula_design_list(attr(fit, "formula_design", exact = TRUE))
 
-  # an undeclared top-level random-effect parameterization takes the value
-  # that the rules of the fit's sampler policy record filled (not the current
-  # rules of the policy); "noncentered" for a fit without a policy
-  undeclared_parameterization <- .bt_sampler_policy_fit_parameterization(fit)
-
   formula_output <- list()
   for(parameter in names(formula_list)){
     # the formula is recompiled as a rebuild of the fitted design (its coding
@@ -208,6 +204,13 @@
     rebuild <- if(inherits(fitted_design, "BayesTools_formula_design") &&
                   inherits(formula, c("formula", "BayesTools_random_effects"))){
       .bt_formula_rebuild_state(formula, fitted_design, "JAGS_bridgesampling()")
+    }
+    # an undeclared top-level random-effect parameterization is read from the
+    # fitted design (never from the rules of a sampler policy)
+    undeclared_parameterization <- if(!is.null(rebuild)){
+      .bt_formula_design_undeclared_parameterization(fitted_design)
+    }else{
+      "noncentered"
     }
     formula_output[[parameter]] <- .bt_without_formula_notice(.bt_JAGS_formula_compile(
       formula       = formula,

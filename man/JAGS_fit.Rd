@@ -572,9 +572,14 @@ policy, the \code{rules} that applied, the \code{choices} the rules made
 \code{parameter}, the \code{target} block or parameter, the chosen
 \code{value}, the value it \code{replaced}, and the \code{reason}; no rows
 when no rule made a choice) and the sampler arguments that \code{"jags"}
-\code{ignored}. \code{JAGS_extend()} keeps the fit's policy and record, and
-\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} rebuilds the formulas with the choices of the
-record, not with the current rule set.}
+\code{ignored}. Nothing that extends or rebuilds a fit applies a rule:
+\code{JAGS_extend()} keeps the record with the compiled model, and the
+formula rebuilds of \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} and \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}}
+read the parameterizations from the fitted formula designs (see
+\code{parameterization} in \code{\link[=prior_random]{prior_random()}}). A record that is malformed
+or does not match the fitted designs stops \code{JAGS_extend()} and the
+formula rebuild of \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} with an error of class
+\code{BayesTools_refit_required}.}
 
 \item{...}{additional hidden arguments}
 

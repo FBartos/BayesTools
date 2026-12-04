@@ -103,7 +103,12 @@ blocks that cannot be mean-centered noncentered, while a block's own
 The top-level default \code{NULL} declares no parameterization: the blocks
 are compiled noncentered, as under \code{"noncentered"}, unless a sampler
 policy of \code{\link[=JAGS_fit]{JAGS_fit()}} (\code{sampler_policy}) fills it, which an explicit
-value prevents. In \code{random_block()}, \code{NULL} inherits the top-level value.}
+value prevents. A rebuild against a fitted design (\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}
+with formula inputs, \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}} on draws that carry the
+design) reads \code{NULL} from that design: \code{"mean_centered"} when one of its
+sampled blocks took its parameterization from the top-level default,
+\code{"noncentered"} otherwise. In \code{random_block()}, \code{NULL} inherits the
+top-level value.}
 
 \item{terms}{for \code{random_block()}, an optional named list of term-specific
 SD overrides. Each entry must be either a prior object or

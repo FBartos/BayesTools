@@ -6,8 +6,10 @@ skip_if_not_test_profile("certification")
 # the fit without sampler declarations, and the mean-centering rule (through
 # a mocked rule set of "default") the fit of an explicit top-level
 # prior_random(parameterization = "mean_centered"). The record must survive
-# saving, JAGS_extend() and the bridge-sampling rebuild under a rule set that
-# has changed since the fit.
+# saving, JAGS_extend(), parallel and automatic fitting, and the rebuilds of
+# JAGS_bridgesampling() and JAGS_formula_draws() must reproduce the fitted
+# design from the design alone, under a rule set that has changed since the
+# fit.
 
 .policy_prior    <- prior("normal", list(0, 1))
 .policy_sd_prior <- prior("normal", list(0, 1), list(0, Inf))
@@ -144,54 +146,105 @@ test_that("'jags' gives the fit without sampler declarations and stock samplers"
   expect_false(any(startsWith(scientific$samplers$Sampler, "BayesTools::")))
 })
 
-test_that("the mean-centering rule fits as an explicit top-level request and its record survives rebuilds", {
+# The rebuilds of a fit: JAGS_bridgesampling() with formula inputs and
+# JAGS_formula_draws() on the fit's draws carrying its design, both with the
+# random-effect prior 'random'; and the parameterization records of the
+# blocks of a fitted or rebuilt design.
+.policy_log_posterior <- function(parameters, data){
+  sum(stats::dnorm(data$y, parameters$mu, parameters$sigma, log = TRUE))
+}
+.policy_bridge <- function(fit, formula, random){
+  do.call(JAGS_bridgesampling, c(
+    list(fit = fit, log_posterior = .policy_log_posterior, data = .policy_jags_data,
+         prior_list = list(sigma = prior("lognormal", list(0, 1))), seed = 1),
+    .policy_formula_inputs(formula, random)
+  ))$logml
+}
+.policy_draws <- function(fit, formula, random){
+  draws <- as.matrix(fit$mcmc)
+  attr(draws, "formula_design") <- attr(fit, "formula_design", exact = TRUE)
+  JAGS_formula_draws(draws, formula, "mu", .policy_data, list(intercept = .policy_prior, x = .policy_prior),
+                     prior_random = random)
+}
+.policy_blocks <- function(object){
+  lapply(attr(object, "formula_design", exact = TRUE)$mu$random_effects, `[`, c(
+    "block_name", "parameterization_requested", "parameterization_resolved",
+    "parameterization_origin", "parameterization_reason"))
+}
+
+test_that("rebuilds read the fitted design, not the rules, and the record survives saving and extension", {
 
   skip_if_not_installed("rjags")
-  formula <- ~ x + (1 | g) + (1 | h)
+  formula    <- ~ x + (1 | g) + (1 | h)
+  undeclared <- prior_random(sd = .policy_sd_prior)
+  explicit   <- prior_random(sd = .policy_sd_prior, parameterization = "mean_centered")
   .policy_mock_rules("mean_centered")
-  policy    <- .policy_random_fit(formula, prior_random(sd = .policy_sd_prior), sampler_policy = "default")
-  reference <- .policy_random_fit(formula, prior_random(sd = .policy_sd_prior, parameterization = "mean_centered"))
-  expect_identical(.policy_comparable(policy), .policy_comparable(reference))
+  policy    <- .policy_random_fit(formula, undeclared, sampler_policy = "default")
+  reference <- .policy_random_fit(formula, explicit)
   record <- attr(policy, "sampler_policy", exact = TRUE)
-  expect_identical(record$rules, "mean_centered")
   expect_identical(record$choices$target, c("g", "h"))
   expect_identical(record$choices$value, c("mean_centered", "noncentered"))
 
-  # the rule set has changed since the fit: the record decides
-  .policy_mock_rules(character())
   file <- tempfile(fileext = ".rds")
   on.exit(unlink(file), add = TRUE)
   saveRDS(policy, file)
   restored <- readRDS(file)
   expect_identical(attr(restored, "sampler_policy", exact = TRUE), record)
-
-  extended <- JAGS_extend(restored, autofit_control = list(
+  extend_control <- list(
     max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
     max_time = list(time = 60, unit = "secs"), sample_extend = 100, restarts = 1, max_extend = 1
-  ), silent = TRUE)
+  )
+  extended <- JAGS_extend(restored, autofit_control = extend_control, silent = TRUE)
   expect_gt(JAGS_draw_geometry(extended)$total_draws, JAGS_draw_geometry(restored)$total_draws)
   expect_identical(attr(extended, "sampler_policy", exact = TRUE), record)
   expect_identical(extended$model, restored$model)
   expect_identical(JAGS_formula_design(extended), JAGS_formula_design(restored))
 
-  # the bridge rebuilds the formula from inputs that declare no
-  # parameterization, as the fit compiled them (with the recorded rule)
-  log_posterior <- function(parameters, data){
-    sum(stats::dnorm(data$y, parameters$mu, parameters$sigma, log = TRUE))
+  # the bridge and the draws rebuild an undeclared prior as the fit compiled
+  # it (g mean-centered, h noncentered), also after the rule set has changed
+  # since the fit: its rule now returns "noncentered", the rule set is empty,
+  # or the rule is gone
+  logml  <- .policy_bridge(reference, formula, explicit)
+  blocks <- .policy_blocks(restored)
+  expect_identical(vapply(blocks, `[[`, character(1), "parameterization_resolved"), c("mean_centered", "noncentered"))
+  expect_identical(.policy_draws(restored, formula, undeclared), .policy_draws(restored, formula, explicit))
+  rebuild <- function(){
+    list(logml = .policy_bridge(restored, formula, undeclared),
+         blocks = .policy_blocks(.policy_draws(restored, formula, undeclared)))
   }
-  bridge <- function(fit, random){
-    do.call(JAGS_bridgesampling, c(
-      list(fit = fit, log_posterior = log_posterior, data = .policy_jags_data,
-           prior_list = list(sigma = prior("lognormal", list(0, 1))), seed = 1),
-      .policy_formula_inputs(formula, random)
-    ))
+  changed <- list(
+    testthat::with_mocked_bindings(rebuild(), .package = "BayesTools",
+      .bt_sampler_policy_rule_mean_centered = function() list(parameterization = "noncentered")),
+    testthat::with_mocked_bindings(rebuild(), .package = "BayesTools",
+      .bt_sampler_policy_rules = function(policy) character()),
+    testthat::with_mocked_bindings(rebuild(), .package = "BayesTools",
+      .bt_sampler_policy_rule = function(rule) stop("this version does not know the rule '", rule, "'"))
+  )
+  for(rebuilt in changed){
+    expect_true(is.finite(rebuilt$logml))
+    expect_identical(rebuilt$logml, logml)
+    expect_identical(rebuilt$blocks, blocks)
   }
-  rebuilt   <- bridge(restored, prior_random(sd = .policy_sd_prior))
-  reference_bridge <- bridge(reference, prior_random(sd = .policy_sd_prior, parameterization = "mean_centered"))
-  expect_true(is.finite(rebuilt$logml))
-  expect_identical(rebuilt$logml, reference_bridge$logml)
-  # without the record the same inputs mean "noncentered" and do not match the fit
+  # the design carries the choices: a fit without its record, and the fit of
+  # the explicit request, rebuild from undeclared inputs as from explicit ones
   unrecorded <- restored
   attr(unrecorded, "sampler_policy") <- NULL
-  expect_error(bridge(unrecorded, prior_random(sd = .policy_sd_prior)), "do not fully match", fixed = TRUE)
+  expect_identical(.policy_bridge(unrecorded, formula, undeclared), logml)
+  expect_identical(.policy_bridge(reference, formula, undeclared), logml)
+
+  # corrupted records ask for a refit
+  corrupt <- function(change){
+    fit <- restored
+    attr(fit, "sampler_policy") <- change(record)
+    fit
+  }
+  corrupted <- list(
+    unknown_rule = corrupt(function(record){ record$choices$rule <- c("future_rule", "future_rule"); record }),
+    wrong_value  = corrupt(function(record){ record$choices$value <- c("centered", "centered"); record }),
+    list_reason  = corrupt(function(record){ record$choices$reason <- list(7, 42); record })
+  )
+  for(fit in corrupted){
+    expect_error(.policy_bridge(fit, formula, undeclared), class = "BayesTools_refit_required")
+    expect_error(JAGS_extend(fit, autofit_control = extend_control, silent = TRUE), class = "BayesTools_refit_required")
+  }
 })

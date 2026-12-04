@@ -6,14 +6,17 @@
 # parameterization. A rule fills only what the caller left undeclared. The fit
 # records the policy (attr(fit, "sampler_policy")): its name, the rules that
 # applied, one row per choice a rule made, and, for "jags", the sampler
-# arguments it ignored. Everything that rebuilds a fit (JAGS_extend() and the
-# formula rebuild of JAGS_bridgesampling()) reads the record, never the
-# current rule set, which may change between versions.
+# arguments it ignored. Nothing that rebuilds or extends a fit executes a rule
+# (the rule set may change between versions): JAGS_extend() keeps the compiled
+# model and the record, and the formula rebuilds of JAGS_bridgesampling() and
+# JAGS_formula_draws() read the parameterizations from the fitted design
+# (.bt_formula_design_undeclared_parameterization()). The record is checked
+# (.bt_sampler_policy_fit_record()), not executed.
 
 .bt_sampler_policy_values <- c("default", "jags")
 
-# The sampler arguments of JAGS_fit() that "jags" ignores, with their
-# defaults (an argument at its default is not recorded as ignored).
+# The sampler arguments of JAGS_fit() that "jags" ignores (an argument at its
+# default is not recorded as ignored).
 .bt_sampler_policy_ignorable <- c("sampler_gates", "sampler_blocks", "sampler_joint",
                                   "sampler_probabilities", "sampler_nested_weights")
 
@@ -55,17 +58,13 @@
   )
 }
 
-# The definition of a rule: what it fills of the declarations a caller left
-# undeclared. A record whose rule this version does not know cannot be
-# reproduced.
+# The definition of a rule of the current rule set: what it fills of the
+# declarations a caller left undeclared.
 .bt_sampler_policy_rule <- function(rule){
 
   switch(rule,
     mean_centered = .bt_sampler_policy_rule_mean_centered(),
-    .bt_stop_refit_required(
-      "The fit's sampler policy record names the rule '", rule, "', which this version of BayesTools ",
-      "does not provide. Refit the model with this version of BayesTools."
-    )
+    stop("Internal error: unknown sampler policy rule '", rule, "'.", call. = FALSE)
   )
 }
 
@@ -212,36 +211,57 @@
   )
 }
 
-# The sampler policy record of a fit (NULL for a fit without a policy), checked
-# before a rebuild reproduces its choices.
-.bt_sampler_policy_fit_record <- function(fit){
+# The sampler policy record of a fit (NULL for a fit without a policy),
+# checked: its fields; the 'choices' columns are character vectors, without
+# NA in 'rule', 'parameter', 'target' and 'value', and each choice names a
+# rule of the record; 'ignored' names sampler arguments. With the fitted
+# formula designs 'formula_designs' (by parameter), each choice must name a
+# sampled block of the design of its parameter whose parameterization came
+# from the top-level default and resolved to the recorded value. A record
+# that fails asks for a refit. It is never executed: its rules may be
+# unknown to this version.
+.bt_sampler_policy_fit_record <- function(fit, formula_designs = NULL){
 
   record <- attr(fit, "sampler_policy", exact = TRUE)
   if(is.null(record)){
     return(NULL)
   }
+  choices <- record$choices
   valid <- is.list(record) && identical(names(record), c("name", "rules", "choices", "ignored")) &&
-    is.character(record$name) && length(record$name) == 1L && record$name %in% .bt_sampler_policy_values &&
+    is.character(record$name) && length(record$name) == 1L && isTRUE(record$name %in% .bt_sampler_policy_values) &&
     is.character(record$rules) && !anyNA(record$rules) &&
-    is.data.frame(record$choices) &&
-    identical(names(record$choices), names(.bt_sampler_policy_choices_table())) &&
-    is.character(record$ignored) && !anyNA(record$ignored)
+    is.data.frame(choices) && identical(names(choices), names(.bt_sampler_policy_choices_table())) &&
+    all(vapply(choices, is.character, logical(1))) &&
+    !any(vapply(choices[c("rule", "parameter", "target", "value")], anyNA, logical(1))) &&
+    all(choices$rule %in% record$rules) &&
+    is.character(record$ignored) && all(record$ignored %in% .bt_sampler_policy_ignorable)
+  if(valid && !is.null(formula_designs)){
+    valid <- all(.bt_sampler_policy_choices_fitted(choices, formula_designs))
+  }
   if(!valid){
     .bt_stop_refit_required(
-      "The fit's sampler policy record is malformed. Refit the model with this version of BayesTools."
+      "The fit's sampler policy record is malformed or does not match the fitted formula designs. ",
+      "Refit the model with this version of BayesTools."
     )
   }
-  # every recorded rule must be one this version provides
-  .bt_sampler_policy_fills(record$rules)
 
   record
 }
 
-# The top-level parameterization that an undeclared prior_random() of a
-# rebuilt formula takes: the one the rules of the fit's record filled, or
-# "noncentered" for a fit without a policy.
-.bt_sampler_policy_fit_parameterization <- function(fit){
+# Whether each choice of a record names a sampled block of the fitted design
+# of its parameter ('formula_designs', by parameter) whose parameterization
+# came from the top-level default and resolved to the recorded value.
+.bt_sampler_policy_choices_fitted <- function(choices, formula_designs){
 
-  record <- .bt_sampler_policy_fit_record(fit)
-  .bt_sampler_policy_parameterization(if(is.null(record)) character() else record$rules)
+  vapply(seq_len(nrow(choices)), function(i){
+    design <- formula_designs[[choices$parameter[[i]]]]
+    if(!inherits(design, "BayesTools_formula_design")){
+      return(FALSE)
+    }
+    any(vapply(.bt_formula_design_sampled_random_effects(design), function(random_term){
+      identical(random_term$block_name, choices$target[[i]]) &&
+        identical(random_term$parameterization_origin, "default") &&
+        identical(random_term$parameterization_resolved, choices$value[[i]])
+    }, logical(1)))
+  }, logical(1))
 }

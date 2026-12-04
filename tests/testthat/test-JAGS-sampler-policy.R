@@ -404,29 +404,74 @@ test_that("restarts reuse the choices made once, before compilation", {
   expect_identical(attr(policy$fit, "sampler_policy")$rules, "mean_centered")
 })
 
-test_that("a rebuild reads the record and refuses a malformed one", {
+test_that("rebuilds read the fitted design, and a record is checked, never executed", {
 
-  carrier <- function(record) structure(list(), sampler_policy = record)
-  record <- list(name = "default", rules = "mean_centered",
-                 choices = BayesTools:::.bt_sampler_policy_choices_table(), ignored = character())
-  # the record's rules decide, whatever the current rule set
-  testthat::local_mocked_bindings(.bt_sampler_policy_rules = function(policy) character(), .package = "BayesTools")
-  expect_identical(BayesTools:::.bt_sampler_policy_fit_parameterization(carrier(record)), "mean_centered")
-  expect_identical(BayesTools:::.bt_sampler_policy_fit_parameterization(carrier(NULL)), "noncentered")
-  record_empty <- record
-  record_empty$rules <- character()
-  expect_identical(BayesTools:::.bt_sampler_policy_fit_parameterization(carrier(record_empty)), "noncentered")
+  undeclared <- BayesTools:::.bt_formula_design_undeclared_parameterization
+  check <- BayesTools:::.bt_sampler_policy_fit_record
+  formula <- ~ x + (1 | g) + (1 | h)
+  .policy_mock_rule_1()
+  fit <- .policy_random_fit(formula, prior_random(sd = .policy_unit_sd_prior), sampler_policy = "default")$fit
+  designs <- attr(fit, "formula_design", exact = TRUE)
+  record <- attr(fit, "sampler_policy", exact = TRUE)
+  explicit <- .policy_random_fit(formula, prior_random(sd = .policy_unit_sd_prior,
+                                                       h = random_block(parameterization = "noncentered")),
+                                 sampler_policy = "default")$fit
 
-  malformed <- list(
-    record[c("name", "rules", "choices")],
-    replace(record, "name", list("stock")),
-    replace(record, "rules", list(NA_character_)),
-    replace(record, "choices", list(data.frame(rule = character())))
+  # an undeclared prior_random() of a rebuild takes "mean_centered" when a
+  # sampled block of the fitted design took the top-level default
+  expect_identical(undeclared(designs$mu), "mean_centered")
+  expect_identical(undeclared(attr(.policy_random_fit(formula, prior_random(
+    sd = .policy_unit_sd_prior, parameterization = "mean_centered"))$fit, "formula_design")$mu), "mean_centered")
+  for(random in list(prior_random(sd = .policy_unit_sd_prior),
+                     prior_random(sd = .policy_unit_sd_prior, parameterization = "noncentered"),
+                     prior_random(sd = .policy_unit_sd_prior, parameterization = "mean_centered",
+                                  g = random_block(parameterization = "noncentered"),
+                                  h = random_block(parameterization = "noncentered")))){
+    expect_identical(undeclared(attr(.policy_random_fit(formula, random)$fit, "formula_design")$mu), "noncentered")
+  }
+  expect_identical(undeclared(NULL), "noncentered")
+
+  # the record is checked against the fitted designs; a rule this version does
+  # not know (removed, or renamed) is no reason to refuse
+  expect_identical(check(fit, designs), record)
+  testthat::local_mocked_bindings(
+    .bt_sampler_policy_rules = function(policy) character(),
+    .bt_sampler_policy_rule = function(rule) stop("a rule was executed"),
+    .package = "BayesTools"
   )
-  for(value in malformed){
-    expect_error(BayesTools:::.bt_sampler_policy_fit_record(carrier(value)), "malformed",
+  expect_identical(check(fit, designs), record)
+  renamed <- record
+  renamed$rules <- "future_rule"
+  renamed$choices$rule <- c("future_rule", "future_rule")
+  expect_identical(check(structure(list(), sampler_policy = renamed), designs), renamed)
+  expect_null(check(structure(list(), sampler_policy = NULL), designs))
+
+  corrupted <- list(
+    shape            = record[c("name", "rules", "choices")],
+    name             = replace(record, "name", list("stock")),
+    rules            = replace(record, "rules", list(NA_character_)),
+    columns          = replace(record, "choices", list(data.frame(rule = character()))),
+    unknown_rule     = within(record, choices$rule <- c("future_rule", "future_rule")),
+    missing_target   = within(record, choices$target[2L] <- NA_character_),
+    list_reason      = within(record, choices$reason <- list(7, 42)),
+    factor_value     = within(record, choices$value <- factor(choices$value)),
+    ignored          = replace(record, "ignored", list("not_a_sampler_argument"))
+  )
+  for(value in corrupted){
+    expect_error(check(structure(list(), sampler_policy = value)), "malformed",
                  class = "BayesTools_refit_required")
   }
-  expect_error(BayesTools:::.bt_sampler_policy_fit_record(carrier(replace(record, "rules", list("scale_move")))),
-               "the rule 'scale_move'", class = "BayesTools_refit_required")
+  # choices that the fitted design does not carry out
+  wrong_value  <- within(record, choices$value <- c("centered", "centered"))
+  wrong_block  <- within(record, choices$target[2L] <- "k")
+  wrong_formula <- within(record, choices$parameter[2L] <- "eta")
+  for(value in list(wrong_value, wrong_block, wrong_formula)){
+    expect_identical(check(structure(list(), sampler_policy = value)), value)
+    expect_error(check(structure(list(), sampler_policy = value), designs), "fitted formula designs",
+                 class = "BayesTools_refit_required")
+  }
+  # a block whose parameterization did not come from the top-level default
+  expect_identical(attr(explicit, "sampler_policy")$choices$target, "g")
+  expect_error(check(structure(list(), sampler_policy = record), attr(explicit, "formula_design")),
+               class = "BayesTools_refit_required")
 })

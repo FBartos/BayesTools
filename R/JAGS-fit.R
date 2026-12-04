@@ -389,9 +389,14 @@
 #'   \code{parameter}, the \code{target} block or parameter, the chosen
 #'   \code{value}, the value it \code{replaced}, and the \code{reason}; no rows
 #'   when no rule made a choice) and the sampler arguments that \code{"jags"}
-#'   \code{ignored}. \code{JAGS_extend()} keeps the fit's policy and record, and
-#'   [JAGS_bridgesampling()] rebuilds the formulas with the choices of the
-#'   record, not with the current rule set.
+#'   \code{ignored}. Nothing that extends or rebuilds a fit applies a rule:
+#'   \code{JAGS_extend()} keeps the record with the compiled model, and the
+#'   formula rebuilds of [JAGS_bridgesampling()] and [JAGS_formula_draws()]
+#'   read the parameterizations from the fitted formula designs (see
+#'   \code{parameterization} in [prior_random()]). A record that is malformed
+#'   or does not match the fitted designs stops \code{JAGS_extend()} and the
+#'   formula rebuild of [JAGS_bridgesampling()] with an error of class
+#'   \code{BayesTools_refit_required}.
 #' @param add_parameters vector of additional parameter names that should be
 #' monitored but were not specified in the \code{prior_list}. Automatic fitting
 #' checks their convergence like that of the other parameters. Fully observed
@@ -1794,10 +1799,11 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
   fitted_parameter_map <- parameter_map(fit)
   backend_anchor     <- attr(fit, "backend_anchor", exact = TRUE)
   sampler_declarations <- attr(fit, "sampler_declarations", exact = TRUE)
-  # the sampler policy is the fit's: its compiled model already holds the
-  # choices it records, and the extension keeps the record
-  sampler_policy     <- .bt_sampler_policy_fit_record(fit)
   formula_design     <- attr(fit, "formula_design", exact = TRUE)
+  # the sampler policy is the fit's: its compiled model already holds the
+  # choices it records, and the extension keeps the record (checked against
+  # the fitted designs, never executed)
+  sampler_policy     <- .bt_sampler_policy_fit_record(fit, .bt_JAGS_bridge_formula_design_list(formula_design))
 
   coordinates <- .bt_require_fit_contract(fit)
   .bt_R2_validate_fitted_owners(fit)

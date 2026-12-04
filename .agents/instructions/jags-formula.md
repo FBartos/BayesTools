@@ -542,16 +542,27 @@ glmmBMA's battery and RoBMA's scenarios; tests reach it by mocking
 `choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
 row per sampled block that took a filled parameterization, in design order)
 and `ignored`; error fits keep it too. The rule set may change between
-versions, so the record is the authority after fitting: `JAGS_extend()` keeps it with the compiled model, and the
-formula rebuild of `JAGS_bridgesampling()` resolves an undeclared supplied
-parameterization from the record's `rules`
-(`.bt_sampler_policy_fit_parameterization()`), never from the current rule
-set, after which the blocks replay their fitted resolutions as for an
-explicit top-level `"mean_centered"`. Restarts reuse the compiled model call,
-so the rule set is read once per `JAGS_fit()` call. A malformed record or a
-recorded rule this version does not provide stops a rebuild with
-`BayesTools_refit_required`. `JAGS_formula()` and `JAGS_formula_draws()` take
-no policy and resolve `NULL` to `"noncentered"`.
+versions, so no rebuild or extension executes a rule; the fitted design is
+the only source of what a rule chose. `JAGS_extend()` keeps the record with
+the compiled model. A rebuild against a fitted or carried design (the formula
+rebuild of `JAGS_bridgesampling()`, `JAGS_formula_draws()` on draws that carry
+a design) compiles an undeclared top-level parameterization as
+`"mean_centered"` when a sampled block of that parameter's fitted design has
+`parameterization_origin = "default"` and as `"noncentered"` otherwise
+(`.bt_formula_design_undeclared_parameterization()`); the blocks then replay
+their fitted resolutions and reasons (`random_default_parameterizations` of
+`.bt_formula_rebuild_state()`). A record naming a rule this version does not
+know is therefore no reason to refuse. A fresh compilation (`JAGS_formula()`,
+`JAGS_formula_draws()` without a carried design) takes `"noncentered"`.
+Restarts reuse the compiled model call, so the rule set is read once per
+`JAGS_fit()` call. `.bt_sampler_policy_fit_record()` checks a record before
+the bridge rebuild and the extension use the fit, with
+`BayesTools_refit_required` when it fails: the outer shape, character
+`choices` columns without `NA` in `rule`, `parameter`, `target` and `value`,
+each `choices$rule` in `rules`, `ignored` within the five argument names
+(`.bt_sampler_policy_ignorable`), and each choice row naming a sampled block
+of the fitted design of `parameter` with `parameterization_origin =
+"default"` and `parameterization_resolved` equal to `value`.
 
 The block source rules share the bound prior metadata and naming helpers
 with the prior emitters, including factor dimensions and the Dirichlet
