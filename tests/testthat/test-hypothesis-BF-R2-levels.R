@@ -205,6 +205,90 @@ test_that("a joint region of several levels of a budget factor takes its prior p
                "must all use the same linear combination", class = "BayesTools_hypothesis_statement")
 })
 
+test_that("the identities of the coding of a budget factor are substituted before a statement is routed", {
+
+  # the levels of a mean-difference or orthonormal factor sum to zero
+  for(contrast in c("meandif", "orthonormal")){
+    fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = contrast)), seed = 2L)
+    # a comparison of their sum is a constant, alone and within a region
+    for(statement in c("f[a] + f[b] + f[c] > 0", "f[a] + f[b] + f[c] > 0 & f[c] > 0",
+                       "!(f[a] + f[b] + f[c] > 0) | f[b] > 0", "f[b] > 0 vs f[a] + f[b] + f[c] <= 0",
+                       "2*f[c] + 2*f[a] + 2*f[b] = 1")){
+      expect_error(hypothesis_BF(fit, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
+                   info = paste(contrast, statement))
+    }
+    # f[a] + f[b] is -f[c]: one law, without prior draws, as a statement on f[c]
+    level <- hypothesis_BF(fit, "f[c] < -.35", include_probabilities = TRUE)
+    for(statement in c("-f[c] > .35 vs f[a] + f[b] <= .35", "f[a] + f[b] > .35")){
+      info   <- paste(contrast, statement)
+      result <- hypothesis_BF(fit, statement, n_samples = 80, seed = 1, include_probabilities = TRUE)
+      expect_identical(attr(hypothesis_BF(fit, statement, n_samples = 2, seed = 2), "raw_log_BF"),
+                       attr(result, "raw_log_BF"), info = info)
+      expect_equal(attr(result, "raw_log_BF"), attr(level, "raw_log_BF"), tolerance = .R2_levels_tolerance, info = info)
+      expect_identical(result$posterior_prob_alt, level$posterior_prob_alt, info = info)
+    }
+    # a region on several combinations is evaluated on the draws of the levels
+    draws <- .R2_levels_draws(fit, c("a", "b", "c"))
+    joint <- hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", n_samples = 80, seed = 1, include_probabilities = TRUE)
+    expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > 0), info = contrast)
+  }
+
+  # the reference level of a treatment factor is zero; there is no other identity
+  treatment <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 2L)
+  expect_error(hypothesis_BF(treatment, "f[a] > 0 & f[b] > 0", n_samples = 80, seed = 1),
+               class = "BayesTools_hypothesis_fixed")
+  expect_identical(attr(hypothesis_BF(treatment, "f[b] > f[a] & f[c] > 0", n_samples = 80, seed = 1), "raw_log_BF"),
+                   attr(hypothesis_BF(treatment, "f[b] > 0 & f[c] > 0", n_samples = 80, seed = 1), "raw_log_BF"))
+
+  # an interaction of two mean-difference factors sums to zero along each factor
+  fit   <- .R2_levels_synthetic_fit(~ f * g, prior_R2(model = R2_model(contrast = "meandif")), seed = 2L)
+  along <- c(f = "f:g[f=a, g=u] + f:g[f=b, g=u] + f:g[f=c, g=u]", g = "f:g[f=a, g=u] + f:g[f=a, g=v] + f:g[f=a, g=w]")
+  for(statement in c(paste(along[["f"]], "> 0 & f:g[f=c, g=w] > 0"), paste(along[["g"]], "< 0 | f:g[f=b, g=v] > 0"))){
+    expect_error(hypothesis_BF(fit, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
+                 info = statement)
+  }
+  draws <- .R2_levels_draws(fit, c("f=b, g=v", "f=c, g=w"), term = "f:g")
+  joint <- hypothesis_BF(fit, "f:g[f=c, g=w] > f:g[f=b, g=v] & f:g[f=b, g=v] > 0", n_samples = 80, seed = 1,
+                         include_probabilities = TRUE)
+  expect_identical(joint$posterior_prob_alt, mean(draws[, 2L] > draws[, 1L] & draws[, 1L] > 0))
+})
+
+test_that("the substitution changes only the levels that an identity of the coding fixes", {
+
+  substitute <- BayesTools:::.hypothesis_model_R2_substitute
+  coding <- function(factor_levels, sum_to_zero){
+    cells <- as.matrix(expand.grid(factor_levels, KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE))
+    rownames(cells) <- if(ncol(cells) == 1L) cells[, 1L] else apply(cells, 1L, function(cell){
+      paste0(names(cell), "=", cell, collapse = ", ")
+    })
+    list(sum_to_zero = sum_to_zero, levels = factor_levels, cells = cells)
+  }
+  term_levels <- function(coding, fixed = character()){
+    data.frame(level = rownames(coding$cells), fixed = rownames(coding$cells) %in% fixed)
+  }
+  form <- list(operator = ">", coefficients = c(a = 1, c = -2), value = 0.3)
+
+  # an independent factor has no identity; a treatment reference level is zero
+  independent <- coding(list(f = c("a", "b", "c")), character())
+  out <- substitute(form, term_levels(independent), c(a = NA, b = NA, c = NA), independent)
+  expect_identical(out[c("operator", "coefficients", "value")], form)
+  expect_false(out$substituted)
+  out <- substitute(form, term_levels(independent, "a"), c(a = 0, b = NA, c = NA), independent)
+  expect_identical(out$coefficients, c(c = -2))
+  expect_identical(out$value, 0.3)
+  expect_true(out$substituted)
+
+  # a factor that sums to zero: the last level is minus the sum of the others
+  meandif <- coding(list(f = c("a", "b", "c")), "f")
+  out <- substitute(form, term_levels(meandif), c(a = NA, b = NA, c = NA), meandif)
+  expect_identical(out$coefficients, c(a = 3, b = 2))
+  # an interaction: along each factor
+  interaction <- coding(list(f = c("a", "b"), g = c("u", "v")), c("f", "g"))
+  cell <- list(operator = ">", coefficients = c(`f=b, g=v` = 1), value = 0)
+  out  <- substitute(cell, term_levels(interaction), stats::setNames(rep(NA, 4L), rownames(interaction$cells)), interaction)
+  expect_identical(out$coefficients, c(`f=a, g=u` = 1))
+})
+
 test_that("the original-scale levels of an interaction with a scaled predictor are its fitted levels rescaled", {
 
   fit   <- .R2_levels_synthetic_fit(~ x * f, prior_R2(model = R2_model(contrast = "meandif")),

@@ -158,7 +158,14 @@ linear combination of them, however it is written (\code{"f[b] > f[c]"},
 is tested on that combination, with the budget's law of the combination and
 the refusals of a single level; other region statements on several levels
 (\code{"f[b] > f[c] & f[c] > 0"}) take their prior probability from
-\code{n_samples} draws of the budget's prior of the term. Levels of
+\code{n_samples} draws of the budget's prior of the term. The identities of
+the term's contrast are applied first (the reference level of a treatment
+contrast is zero; the levels of a mean-difference or orthonormal contrast
+sum to zero, in an interaction along each factor): for a three-level
+mean-difference factor, \code{"f[a] + f[b] > 0.35"} is
+\code{"f[c] < -0.35"}, and a comparison they cancel, such as
+\code{"f[a] + f[b] + f[c] > 0"}, alone or within a region, stops as a fixed
+quantity. Levels of
 different terms, or a level and another quantity, remain ambiguous.
 
 The lines under the table that name a tested quantity (its inclusion

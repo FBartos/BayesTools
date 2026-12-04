@@ -121,29 +121,62 @@
     return(plan)
   }
 
-  # every point side and every comparison of a region side on its canonical
-  # combination of the levels that are not fixed: equivalent writings of one
-  # combination (multiples, reversed comparisons, intervals, complements) are
-  # one statement on its law
+  # every point side and every comparison of a region side as a linear
+  # combination of the levels, with the identities of the term's coding
+  # substituted (.hypothesis_model_R2_substitute()) before the route is chosen
   forms <- tryCatch(
     .hypothesis_model_R2_statement_forms(plan[["hypothesis"]][["statements"]][[1L]], parameter),
     BayesTools_hypothesis_numerical_unavailable = function(condition) stop(condition),
     error = function(condition) NULL
   )
   if (!is.null(forms)) {
+    coding <- .hypothesis_model_R2_coding(provider[["fit"]], metadata, parameter, levels)
+    if (is.null(coding)) {
+      plan[["kind"]]  <- "R2_levels"
+      plan[["route"]] <- "R2_levels"
+      plan[["group"]] <- paste("R2_levels", parameter, sep = "\r")
+      plan[["refusal"]] <- .hypothesis_model_refusal(paste0(
+        "The contrast metadata of the term '", plan[["label"]], "' do not state which combinations of ",
+        "its levels are fixed; statements on several of its levels are unavailable."
+      ), "target")
+      return(plan)
+    }
     quantities  <- parameter_catalog(provider[["fit"]], transform_scaled = plan[["transform_scaled"]])[["quantities"]]
     fixed_value <- stats::setNames(
       quantities[["fixed_value"]][match(levels[["quantity_id"]], quantities[["quantity_id"]])],
       levels[["level"]]
     )
-    written <- forms[[1L]][["coefficients"]]
-    forms   <- lapply(forms, .hypothesis_model_R2_canonical_form, levels = levels, fixed_value = fixed_value)
-  }
-  combination <- !is.null(forms) && all(vapply(forms, function(form) {
-    .hypothesis_model_R2_same_combination(form[["coefficients"]], forms[[1L]][["coefficients"]])
-  }, logical(1)))
-  if (combination) {
-    return(.hypothesis_model_plan_R2_combination(plan, provider, metadata, cache, levels, forms, written))
+    written <- lapply(forms, `[[`, "coefficients")
+    forms   <- lapply(forms, .hypothesis_model_R2_substitute, levels = levels, fixed_value = fixed_value,
+                      coding = coding)
+    # a comparison that the identities cancel is a constant, also in a region
+    constant <- which(lengths(lapply(forms, `[[`, "coefficients")) == 0L)
+    if (length(constant) > 0L) {
+      label <- .hypothesis_model_R2_combination_label(written[[constant[[1L]]]], plan)
+      plan[["kind"]]  <- "random"
+      plan[["route"]] <- "random"
+      plan[["group"]] <- paste("random", plan[["parameter"]], "fixed", sep = "\r")
+      plan[["refusal"]] <- .hypothesis_model_plan_fixed_refusal(if (nzchar(label)) label else plan[["label"]])
+      return(plan)
+    }
+    # equivalent writings of one combination (multiples, reversed comparisons,
+    # intervals, complements) have one canonical combination and are one
+    # statement on its law
+    canonical <- lapply(forms, .hypothesis_model_R2_canonical_form)
+    if (all(vapply(canonical, function(form) {
+      .hypothesis_model_R2_same_combination(form[["coefficients"]], canonical[[1L]][["coefficients"]])
+    }, logical(1)))) {
+      return(.hypothesis_model_plan_R2_combination(plan, provider, metadata, cache, levels, canonical, written[[1L]]))
+    }
+    # the joint region on the substituted combinations
+    if (!plan[["point"]] && any(vapply(forms, `[[`, logical(1), "substituted"))) {
+      plan[["hypothesis"]] <- .hypothesis_model_R2_rewrite(plan[["hypothesis"]], forms, function(form) {
+        .hypothesis_model_R2_combination_text(form[["coefficients"]], parameter)
+      })
+      occurrences <- hypothesis_symbols(plan[["hypothesis"]], occurrences = TRUE)
+      referenced  <- unique(occurrences[["level"]][occurrences[["parameter"]] == parameter])
+      plan[["refs"]] <- hypothesis_parse_point_reference(hypothesis = plan[["hypothesis"]], allow_compound = TRUE)
+    }
   }
   if (plan[["point"]]) {
     # as for the levels of a prior_factor() term
@@ -190,16 +223,17 @@
 
 
 # A statement on the levels with the point sides and comparisons of its
-# 'forms' (.hypothesis_model_R2_statement_forms(), on one canonical
-# combination) written on the quantity 'target' ("`target` > value"), with
-# the labels of its sides.
-.hypothesis_model_R2_rewrite <- function(hypothesis, forms, target) {
+# 'forms' (.hypothesis_model_R2_statement_forms(), in that order) written as
+# "<quantity> <operator> <value>", the quantity of each form rendered by
+# 'quantity' (the name of its combination, or the combination of the levels),
+# with the labels of its sides.
+.hypothesis_model_R2_rewrite <- function(hypothesis, forms, quantity) {
 
   form_i <- 0L
   next_text <- function() {
     form_i <<- form_i + 1L
     form <- forms[[form_i]]
-    paste0("`", target, "` ", form[["operator"]], " ", .hypothesis_number_label(form[["value"]]))
+    paste(quantity(form), form[["operator"]], .hypothesis_number_label(form[["value"]]))
   }
   render <- function(node) {
     switch(node[["type"]],
@@ -230,14 +264,59 @@
 }
 
 
-# One side of a statement on the levels ('.hypothesis_linear_target_side()')
-# on its canonical combination: the fixed levels moved to the compared value
-# ('fixed_value', named by level), and the coefficients of the other levels
-# divided by the coefficient of the first of them in the order of the term's
-# 'levels', a negative divisor turning the inequality. Every nonzero multiple
-# of a combination has the same canonical combination; a side on fixed levels
-# alone keeps no coefficients.
-.hypothesis_model_R2_canonical_form <- function(form, levels, fixed_value) {
+# The identities that the declared coding of a factor term of an R-squared
+# budget fixes among its 'levels' (.hypothesis_model_plan_term_levels()),
+# from the contrast metadata of its prior 'parameter' (never from the numbers
+# of its design or from draws): a treatment reference level is zero (a fixed
+# level of the catalog), the levels of an orthonormal or mean-difference
+# factor sum to zero, in an interaction along each such factor, and an
+# independent factor has no identity. A list with
+# the factors that sum to zero ('sum_to_zero'), their levels ('levels'), and
+# the level of each factor in each cell ('cells', one row per level); NULL
+# when the metadata do not state the identities.
+.hypothesis_model_R2_coding <- function(fit, metadata, parameter, levels) {
+
+  prior     <- attr(fit, "prior_list", exact = TRUE)[[parameter]]
+  contrasts <- attr(prior, "factor_contrasts", exact = TRUE)
+  factor_levels <- if (!is.null(prior)) tryCatch(.factor_level_list(prior), error = function(condition) NULL)
+  if (is.null(contrasts) || is.null(factor_levels) || is.null(names(contrasts)) ||
+      !setequal(names(contrasts), names(factor_levels)) ||
+      !all(contrasts %in% c("contr.treatment", "contr.independent", "contr.meandif", "contr.orthonormal"))) {
+    return(NULL)
+  }
+  factors    <- names(factor_levels)
+  quantities <- metadata[["catalog"]][["quantities"]]
+  parts      <- quantities[["label_parts"]][match(levels[["quantity_id"]], quantities[["quantity_id"]])]
+  cells <- lapply(parts, function(part) part[["levels"]])
+  if (nrow(levels) != prod(lengths(factor_levels)) || !all(vapply(cells, function(cell) {
+    identical(sort(names(cell)), sort(factors)) &&
+      all(vapply(factors, function(factor) cell[[factor]] %in% factor_levels[[factor]], logical(1)))
+  }, logical(1)))) {
+    return(NULL)
+  }
+  cells <- do.call(rbind, lapply(cells, function(cell) unlist(cell)[factors]))
+  if (anyDuplicated(cells)) {
+    return(NULL)
+  }
+
+  list(
+    sum_to_zero = factors[contrasts[factors] %in% c("contr.meandif", "contr.orthonormal")],
+    levels      = factor_levels,
+    cells       = matrix(cells, nrow = nrow(levels), dimnames = list(levels[["level"]], factors))
+  )
+}
+
+
+# One side or comparison of a statement on the levels
+# ('.hypothesis_linear_target_side()') with the identities of the coding
+# ('coding', .hypothesis_model_R2_coding()) substituted, so that it is written
+# on levels that are free of each other: the fixed levels move to the compared
+# value ('fixed_value', named by level), and for every factor whose levels sum
+# to zero the coefficient of each cell at its last level is subtracted from
+# the cells at its other levels (the other factors at the same levels). The
+# coefficients are in the order of the term's 'levels', without zeros (none
+# for a constant); 'substituted' tells whether an identity changed the form.
+.hypothesis_model_R2_substitute <- function(form, levels, fixed_value, coding) {
 
   coefficients <- form[["coefficients"]]
   fixed  <- names(coefficients) %in% levels[["level"]][levels[["fixed"]]]
@@ -245,14 +324,42 @@
   if (!is.finite(offset)) {
     stop("Internal error: a fixed level of an R-squared budget factor has no finite value.", call. = FALSE)
   }
-  coefficients <- coefficients[!fixed]
-  coefficients <- coefficients[order(match(names(coefficients), levels[["level"]]))]
   form[["value"]] <- form[["value"]] - offset
-  if (length(coefficients) == 0L) {
-    form[["coefficients"]] <- coefficients
-    return(form)
-  }
 
+  full <- stats::setNames(numeric(nrow(levels)), levels[["level"]])
+  full[names(coefficients)[!fixed]] <- coefficients[!fixed]
+  substituted <- any(fixed)
+  cells <- coding[["cells"]]
+  for (factor in coding[["sum_to_zero"]]) {
+    last  <- utils::tail(coding[["levels"]][[factor]], 1L)
+    rest  <- setdiff(colnames(cells), factor)
+    along <- if (length(rest) > 0L) {
+      apply(cells[, rest, drop = FALSE], 1L, paste, collapse = "\r")
+    } else {
+      rep("", nrow(cells))
+    }
+    for (cell in which(cells[, factor] == last & full != 0)) {
+      others <- which(along == along[[cell]] & cells[, factor] != last)
+      full[others] <- full[others] - full[[cell]]
+      full[[cell]] <- 0
+      substituted  <- TRUE
+    }
+  }
+  form[["coefficients"]] <- full[full != 0]
+  form[["substituted"]]  <- substituted
+
+  form
+}
+
+
+# A substituted comparison (.hypothesis_model_R2_substitute()) on its
+# canonical combination: the coefficients divided by the first of them in the
+# order of the term's levels, a negative divisor turning the inequality, so
+# that every nonzero multiple of a combination has the same canonical
+# combination.
+.hypothesis_model_R2_canonical_form <- function(form) {
+
+  coefficients <- form[["coefficients"]]
   divisor <- coefficients[[1L]]
   form[["coefficients"]] <- coefficients / divisor
   # (adding 0 turns a negative zero into zero)
@@ -273,6 +380,24 @@
 
   identical(names(x), names(y)) &&
     all(abs(x - y) <= 8 * .Machine$double.eps * pmax(abs(x), abs(y)))
+}
+
+
+# A linear combination of the levels of 'parameter' ('coefficients', named by
+# level) as statement text: "`f[a]` + 2 * `f[b]`".
+.hypothesis_model_R2_combination_text <- function(coefficients, parameter) {
+
+  terms <- vapply(seq_along(coefficients), function(i) {
+    coefficient <- coefficients[[i]]
+    reference   <- .bt_hypothesis_render_node(list(
+      type = "level_reference", source = "", parameter = parameter, level = names(coefficients)[[i]]
+    ))
+    term <- if (abs(coefficient) == 1) reference else paste(.hypothesis_number_label(abs(coefficient)), "*", reference)
+    sign <- if (coefficient < 0) "-" else if (i > 1L) "+"
+    paste(c(sign, term), collapse = " ")
+  }, character(1))
+
+  paste(terms, collapse = " ")
 }
 
 
@@ -300,14 +425,11 @@
     plan[["refusal"]] <- .hypothesis_model_plan_fixed_refusal(label)
     plan
   }
-  if (length(coefficients) == 0L) {
-    return(fixed(plan))
-  }
   if (length(coefficients) == 1L) {
     entries <- metadata[["entries"]]
     target  <- entries[["parameter"]][[match(levels[["quantity_id"]][rows], entries[["quantity_id"]])]]
     plan[["parameter"]]  <- target
-    plan[["hypothesis"]] <- .hypothesis_model_R2_rewrite(plan[["hypothesis"]], forms, target)
+    plan[["hypothesis"]] <- .hypothesis_model_R2_rewrite(plan[["hypothesis"]], forms, function(form) paste0("`", target, "`"))
     plan[["refs"]]       <- hypothesis_parse_point_reference(hypothesis = plan[["hypothesis"]], allow_compound = TRUE)
     return(.hypothesis_model_plan_random(plan, provider, cache))
   }
@@ -320,7 +442,7 @@
   weights <- .hypothesis_linear_target_combine_weights(level_weights, coefficients)
   weights <- weights[weights != 0]
   if (length(weights) == 0L) {
-    # (the levels of a sum-to-zero coding sum to zero)
+    # (weights that cancel to rounding residues)
     return(fixed(plan))
   }
 
@@ -371,7 +493,7 @@
   )
 
   plan[["parameter"]]  <- target
-  plan[["hypothesis"]] <- .hypothesis_model_R2_rewrite(plan[["hypothesis"]], forms, target)
+  plan[["hypothesis"]] <- .hypothesis_model_R2_rewrite(plan[["hypothesis"]], forms, function(form) paste0("`", target, "`"))
   plan[["refs"]]       <- hypothesis_parse_point_reference(hypothesis = plan[["hypothesis"]], allow_compound = TRUE)
 
   .hypothesis_model_plan_random(plan, provider, cache, selected = selected, random = random)

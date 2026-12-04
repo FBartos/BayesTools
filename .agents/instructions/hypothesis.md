@@ -268,13 +268,29 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
 
 - Every point side and every comparison of a region side (bounds, intervals,
   `&`, `|`, `!`, complements) is read as a linear combination of the levels
-  (`hypothesis_linear_target_side()`) and brought to its canonical
-  combination: the fixed levels move to the compared value, and the
+  (`hypothesis_linear_target_side()`), and the identities that the declared
+  contrast of the term fixes are substituted before the route is chosen and
+  before anything is evaluated (`.hypothesis_model_R2_substitute()`, the
+  identities from the contrast metadata of the term's prior,
+  `.hypothesis_model_R2_coding()`, never from the numbers of the coding or
+  from draws): a treatment reference level is zero and moves to the compared
+  value, and the levels of a mean-difference or orthonormal factor sum to
+  zero, so the coefficient of the last level is subtracted from the other
+  levels (in an interaction, along each such factor; an independent factor
+  has no identity). Every later step uses the substituted coefficients. A
+  comparison whose coefficients all vanish (`f[a] + f[b] + f[c] > 0` of a
+  mean-difference factor, `f[a] > 0` of a treatment reference level) is a
+  constant and refuses the statement (`BayesTools_hypothesis_fixed`), also
+  inside `&`, `|`, `!` and on either side of `vs`. A term whose metadata do
+  not state its identities refuses statements on several of its levels
+  (`BayesTools_hypothesis_target`, naming the term).
+- Each substituted comparison is brought to its canonical combination: the
   coefficients are divided by the first of them in the order of the term's
   levels, a negative divisor turning the inequality
   (`.hypothesis_model_R2_canonical_form()`). A statement whose sides all have
   one canonical combination (`f[b] > f[c]`, `f[c] >= f[b]`,
-  `2*f[b] - 2*f[c] > 0.7`, `0 < f[b] - f[c] < 0.35`, `f[b] = f[c]`) is a
+  `2*f[b] - 2*f[c] > 0.7`, `0 < f[b] - f[c] < 0.35`, `f[b] = f[c]`; for a
+  mean-difference factor also `-f[c] > 0.35 vs f[a] + f[b] <= 0.35`) is a
   statement on that combination, so equivalent writings give the identical
   Bayes factor from one law. The combination is a quantity of the term: its
   catalog key combines the keys of the levels, so its draws, its prior law
@@ -286,7 +302,8 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
   at zero) is planned as a statement on that level, with its law and cache.
 - Statements whose sides need two different combinations
   (`f[b] > f[c] & f[c] > 0`) are evaluated on the joint posterior draws of the
-  referenced levels, within the inclusion event of the term when
+  levels of their substituted combinations (rewritten onto them when an
+  identity changed a comparison), within the inclusion event of the term when
   `conditional`, with the prior probability from `n_samples` draws of the
   term's prior (residual-SD units, without `multiply_by`; the continuous part
   given an open term when conditional), drawn at the evaluation with `seed`.
