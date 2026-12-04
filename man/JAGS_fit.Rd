@@ -553,15 +553,18 @@ Fitting and extending stop with an error of class
 \code{BayesTools_numeric_locale} in a session whose numeric locale does not
 use a point as the decimal mark (R's default is the \code{"C"} locale):
 JAGS would read the numeric constants of the model only up to the decimal
-point. A name of the user that is also a node that the fit generates (an
-entry of \code{prior_list} or \code{data}, or a node that
-\code{model_syntax} defines, named like a coefficient, random-effect,
-allocation, or R-squared budget node of a formula, the data of a formula, or
-an auxiliary node of a prior such as \code{<name>_indicator} or
+point. A name of the user that defines a node, or coordinates of a node,
+that the fit generates (an entry of \code{prior_list} or \code{data}, or a
+node that \code{model_syntax} defines, named like a coefficient,
+random-effect, allocation, or R-squared budget node of a formula, the data of
+a formula, or an auxiliary node of a prior such as \code{<name>_indicator} or
 \code{prior_par_z_<name>}) stops before JAGS is called with an error of
 class \code{BayesTools_generated_node_name} (parent class
 \code{BayesTools_node_name_clash}) whose fields \code{name}, \code{source},
-and \code{owner} name it and what generates it.}
+and \code{owner} name it and what generates it. Other coordinates of an
+array that a formula generates (\code{mu[4]} beside the \code{mu[1:3]} of a
+formula, or a \code{data} array whose elements at the generated coordinates
+are \code{NA}) are not refused.}
 }
 \value{
 A successful fit is a \code{BayesTools_fit}. It contains the sampled

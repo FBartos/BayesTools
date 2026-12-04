@@ -2836,7 +2836,9 @@ test_that("a prior named like the effective SDs of a block stops instead of endi
 
   skip_if_not_installed("rjags")
   # the backend ended the R process with an access violation for this model,
-  # so it runs in a new R session with the BayesTools code under test
+  # so it runs in a new R session with the BayesTools code under test; an
+  # entry for one coordinate of the SDs ('<stem>_xRE_STDx[1]', which the
+  # formula defines as an array) is refused as well
   host_path <- normalizePath(getNamespaceInfo(asNamespace("BayesTools"), "path"), winslash = "/", mustWork = TRUE)
   if(file.exists(file.path(host_path, "Meta", "package.rds"))){
     load_line <- paste0("suppressMessages(library(BayesTools, lib.loc = ", deparse(dirname(host_path)), "))")
@@ -2844,30 +2846,130 @@ test_that("a prior named like the effective SDs of a block stops instead of endi
     skip_if_not_installed("pkgload")
     load_line <- paste0("suppressMessages(pkgload::load_all(", deparse(host_path), ", quiet = TRUE))")
   }
-  script_file <- tempfile(fileext = ".R")
-  on.exit(unlink(script_file), add = TRUE)
-  writeLines(c(
-    paste0(".libPaths(", paste(deparse(.libPaths()), collapse = ""), ")"),
-    load_line,
-    "set.seed(1)",
-    "data <- data.frame(x = stats::rnorm(20), g = factor(rep(letters[1:4], each = 5L)))",
-    "condition <- tryCatch(JAGS_fit(",
-    "  model_syntax = 'model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }', data = list(y = stats::rnorm(20)),",
-    "  prior_list = list(mu__xREx__g_xRE_STDx = prior('normal', list(0, 1), list(0, Inf))),",
-    "  formula_list = list(mu = ~ 1 + x + random(1 + x | g, name = 'g', covariance = 'diag')),",
-    "  formula_data_list = list(mu = data),",
-    "  formula_prior_list = list(mu = list(intercept = prior('normal', list(0, 1)), x = prior('normal', list(0, 1)))),",
-    "  formula_random_prior_list = list(mu = prior_random(g = random_block(sd = prior('normal', list(0, 1), list(0, Inf))))),",
-    "  chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)",
-    "writeLines(paste('CLASS:', paste(class(condition), collapse = ' ')))",
-    "writeLines(paste('MESSAGE:', conditionMessage(condition)))"
-  ), script_file)
-  rscript <- file.path(R.home("bin"), if(.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
-  output <- suppressWarnings(system2(rscript, c("--vanilla", shQuote(script_file)), stdout = TRUE, stderr = TRUE))
-  # the session ends normally, with the classed error
-  expect_null(attr(output, "status"), info = paste(utils::tail(output, 5L), collapse = " "))
-  expect_true(any(grepl("^CLASS: BayesTools_generated_node_name BayesTools_node_name_clash error condition", output)),
-              info = paste(utils::tail(output, 5L), collapse = " "))
-  expect_true(any(grepl("'mu__xREx__g_xRE_STDx' is named like a node that the formula for 'mu' generates",
-                        output, fixed = TRUE)))
+  for(name in c("mu__xREx__g_xRE_STDx", "mu__xREx__g_xRE_STDx[1]")){
+    script_file <- tempfile(fileext = ".R")
+    on.exit(unlink(script_file), add = TRUE)
+    writeLines(c(
+      paste0(".libPaths(", paste(deparse(.libPaths()), collapse = ""), ")"),
+      load_line,
+      "set.seed(1)",
+      "data <- data.frame(x = stats::rnorm(20), g = factor(rep(letters[1:4], each = 5L)))",
+      "condition <- tryCatch(JAGS_fit(",
+      "  model_syntax = 'model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }', data = list(y = stats::rnorm(20)),",
+      paste0("  prior_list = stats::setNames(list(prior('normal', list(0, 1), list(0, Inf))), '", name, "'),"),
+      "  formula_list = list(mu = ~ 1 + x + random(1 + x | g, name = 'g', covariance = 'diag')),",
+      "  formula_data_list = list(mu = data),",
+      "  formula_prior_list = list(mu = list(intercept = prior('normal', list(0, 1)), x = prior('normal', list(0, 1)))),",
+      "  formula_random_prior_list = list(mu = prior_random(g = random_block(sd = prior('normal', list(0, 1), list(0, Inf))))),",
+      "  chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)",
+      "writeLines(paste('CLASS:', paste(class(condition), collapse = ' ')))",
+      "writeLines(paste('MESSAGE:', conditionMessage(condition)))"
+    ), script_file)
+    rscript <- file.path(R.home("bin"), if(.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+    output <- suppressWarnings(system2(rscript, c("--vanilla", shQuote(script_file)), stdout = TRUE, stderr = TRUE))
+    # the session ends normally, with the classed error
+    expect_null(attr(output, "status"), info = paste(utils::tail(output, 5L), collapse = " "))
+    expect_true(any(grepl("^CLASS: BayesTools_generated_node_name BayesTools_node_name_clash error condition", output)),
+                info = paste(utils::tail(output, 5L), collapse = " "))
+    expect_true(any(grepl(paste0("'", name, "' is named like a node that the formula for 'mu' generates"),
+                          output, fixed = TRUE)))
+  }
+})
+
+# Definitions of disjoint coordinates of one array do not collide: the user
+# may define 'mu[4]' beside the 'mu[1:3]' of a formula, in the model syntax, as
+# a 'prior_list' entry, or as observed elements of a 'data' array.
+test_that("disjoint coordinates of an array that a formula generates can be defined by the user", {
+
+  skip_if_not_installed("rjags")
+  normal <- prior("normal", list(0, 1))
+  fit <- function(model_syntax, data = list(), prior_list = NULL, add_parameters = NULL){
+    JAGS_fit(model_syntax = model_syntax, data = c(list(y = c(0.1, 0.4, 0.2), y0 = 0.3), data),
+      prior_list = prior_list, add_parameters = add_parameters,
+      formula_list = list(mu = ~ 1), formula_data_list = list(mu = data.frame(row = 1:3)),
+      formula_prior_list = list(mu = list(intercept = normal)),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE)
+  }
+  likelihood <- "for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) }"
+  draws <- function(fit) as.matrix(coda::as.mcmc.list(fit))
+
+  # the model syntax defines mu[4]
+  syntax_fit <- fit(paste0("model{ mu[4] = 77; y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), add_parameters = "mu[4]")
+  expect_true(all(draws(syntax_fit)[, "mu[4]"] == 77))
+  # a 'prior_list' entry mu[4] (rjags does not use the initial value that
+  # BayesTools gives an indexed entry, as before)
+  prior_fit <- withCallingHandlers(
+    fit(paste0("model{ y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), prior_list = list(`mu[4]` = normal)),
+    warning = function(w){
+      if(grepl("Unused initial value for \"mu[4]\"", conditionMessage(w), fixed = TRUE)){
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
+  expect_true("mu[4]" %in% colnames(draws(prior_fit)))
+  # a 'data' array that observes mu[4] only
+  data_fit <- fit(paste0("model{ y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), data = list(mu = c(NA, NA, NA, 77)))
+  expect_s3_class(data_fit, "BayesTools_fit")
+
+  # overlapping definitions stop before JAGS is called: mu[3], the whole mu,
+  # mu[2:4] in a loop, a 'prior_list' entry mu[2], and a data array that
+  # observes mu[2]
+  refused <- function(expr, name, source){
+    condition <- tryCatch(expr, error = identity)
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_identical(condition$name, name)
+    expect_identical(condition$source, source)
+    expect_identical(condition$owner, "the formula for 'mu'")
+  }
+  refused(fit(paste0("model{ mu[3] = 77; ", likelihood, " }")), "mu", "syntax")
+  refused(fit(paste0("model{ mu <- 77; y0 ~ dnorm(mu, 1); ", likelihood, " }")), "mu", "syntax")
+  refused(fit(paste0("model{ for(k in 2:4){ mu[k] <- 0 }; ", likelihood, " }")), "mu", "syntax")
+  refused(fit(paste0("model{ y0 ~ dnorm(mu[2], 1); ", likelihood, " }"), prior_list = list(`mu[2]` = normal)),
+          "mu[2]", "prior_list")
+  refused(fit(paste0("model{ y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), data = list(mu = c(NA, 5, NA, 77))),
+          "mu", "data")
+})
+
+test_that("the definitions of a JAGS syntax carry the coordinates their indices and loops define", {
+
+  extents <- function(syntax, data = NULL){
+    definitions <- .bt_jags_syntax_definitions(syntax, data)
+    stats::setNames(lapply(definitions$extent, function(extent){
+      if(is.null(extent)) "whole" else if(is.null(extent$coordinates)) "unknown" else extent$coordinates
+    }), definitions$node)
+  }
+  defined <- extents(paste(sep = "\n",
+    "data{ n <- 3; for(i in 1:n){ w[i] <- 1 } }",
+    "model{",
+    "  # z[9] <- 0",
+    "  for(i in 1:3){ for(j in 1:(i - 1)){ a[i, j] <- 0 }; b[i, ] <- 1 }",
+    "  c[1:K+1] <- 0; logit(p[2]) <- 0; x ~ dnorm(0, 1)",
+    "  for(i in 1:M){ u[i] <- 0 }; v[idx[2]] <- 1; s[round(2)] <- 0; t[0] <- 1",
+    "}"
+  ), data = list(K = 2, idx = c(5, 6)))
+  expect_identical(names(defined), c("n", "w", "a", "b", "c", "p", "x", "u", "v", "s", "t"))
+  # 'n' is defined in the data block, so the loop over it is unknown; so are
+  # a missing bound, a function in an index, and an index below 1
+  expect_identical(defined[c("n", "w", "x", "u", "s", "t")],
+                   list(n = "whole", w = "unknown", x = "whole", u = "unknown", s = "unknown", t = "unknown"))
+  # an inner loop over 1:(i - 1) runs no iteration for i = 1
+  expect_identical(defined$a, matrix(c(2L, 3L, 3L, 1L, 1L, 2L), ncol = 2L))
+  # an empty index covers its dimension
+  expect_identical(defined$b, cbind(1:3, NA_integer_))
+  # in JAGS '1:K+1' runs from 1 to K + 1
+  expect_identical(defined$c, matrix(1:3, ncol = 1L))
+  expect_identical(defined$p, matrix(2L, ncol = 1L))
+  expect_identical(defined$v, matrix(6L, ncol = 1L))
+
+  overlap <- function(a, b){
+    .bt_jags_definitions_overlap(if(!identical(a, "whole")) list(coordinates = a),
+                                 if(!identical(b, "whole")) list(coordinates = b))
+  }
+  expect_true(overlap("whole", matrix(4L)))
+  expect_false(overlap(matrix(1:3), matrix(4L)))
+  expect_true(overlap(cbind(1:3, NA_integer_), cbind(2L, 7L)))
+  expect_false(overlap(cbind(1:3, NA_integer_), cbind(4L, 1L)))
+  # unknown coordinates or another number of dimensions: JAGS decides
+  expect_false(.bt_jags_definitions_overlap(list(coordinates = NULL), list(coordinates = matrix(1L))))
+  expect_false(overlap(matrix(1L), cbind(1L, 1L)))
 })

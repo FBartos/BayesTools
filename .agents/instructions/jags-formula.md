@@ -53,23 +53,32 @@ others rather than patched only at the first failing consumer.
   `R/JAGS-bridge-posterior*.R`.
 - Generated deterministic nodes: `R/JAGS-deterministic-nodes*.R`.
 
-Every node root that a fit generates is known to one check,
-`.bt_check_generated_node_names()` (`R/JAGS-fit.R`), which reads the roots
-from what the generators emit (`.bt_generated_node_roots()`): the output,
-syntax, and data of each formula (linear predictor, random-effect blocks,
-allocations, scale formulas), the nodes the priors of the formulas emit
-(coefficients, R-squared budgets, ordered, regularized, and spike-and-slab
-auxiliaries, `prior_par_*`), the names of R-squared random splits, and the
-auxiliary nodes of each `prior_list` entry besides its own node. A new
-generator needs no registration as long as it writes its nodes into the
-emitted syntax or formula data. A `prior_list` root, a `data` entry (unless
-identical to the formula's generated data), or a node the model syntax defines
-that equals a generated root stops with `BayesTools_generated_node_name`
-before JAGS is called; names that only share a prefix with a generated root
-are not refused. `add_parameters` entries only monitor and may name generated
-nodes. The specific checks that run first keep their conditions (formula
-coefficients vs `prior_list`, R-squared names, sampler markers, the backend
-anchor).
+Every node that a fit generates is known to one check,
+`.bt_check_generated_node_names()` (`R/JAGS-fit.R`), which reads the
+definitions from what the generators emit (`.bt_generated_node_definitions()`):
+the syntax and data of each formula (linear predictor, random-effect blocks,
+allocations, scale formulas), the nodes that the prior syntax of each entry
+defines (all of a formula's prior: coefficients, R-squared budgets,
+ordered, regularized, and spike-and-slab auxiliaries, `prior_par_*`; all but
+its own node of a `prior_list` entry), and the names of R-squared random
+splits that no syntax defines. A new generator needs no registration as long as
+it writes its nodes into the emitted syntax or formula data. Each definition
+keeps the coordinates it defines (`.bt_jags_syntax_definitions()`: the index
+and enclosing loops of its left-hand side, read with the model data; a `data`
+array defines its elements that are not `NA`; a `prior_list` entry `name[4]`
+its index). A `prior_list` entry, a `data` entry (unless identical to the
+formula's generated data), or a node the model syntax defines that overlaps a
+generated definition stops with `BayesTools_generated_node_name` before JAGS
+is called. A definition without an index overlaps every definition of its
+node; indexed ones overlap when they share a coordinate; where the
+coordinates cannot be determined statically, JAGS decides (a false refusal of
+a model that fits is worse than a collision left to JAGS). So disjoint
+coordinates of one array (`mu[4]` of the user beside the `mu[1:3]` of a
+formula) and names that only share a prefix with a generated node are not
+refused.
+`add_parameters` entries only monitor and may name generated nodes. The
+specific checks that run first keep their conditions (formula coefficients vs
+`prior_list`, R-squared names, sampler markers, the backend anchor).
 
 Ordinary scalar and vector bridge parameter extraction checks required monitor
 names before reading a posterior row and uses `BayesTools_missing_monitored_columns`

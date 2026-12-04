@@ -1984,3 +1984,263 @@
 
   1L
 }
+
+# The position of the bracket that closes the bracket at 'open' ('(', '[', or
+# '{'), NA when it is not closed.
+.bt_jags_syntax_match_close <- function(tokens, open){
+
+  opener <- tokens[[open]]
+  closer <- c("(" = ")", "[" = "]", "{" = "}")[[opener]]
+  depth <- 0L
+  for(k in seq.int(open, length(tokens))){
+    if(tokens[[k]] == opener){
+      depth <- depth + 1L
+    }else if(tokens[[k]] == closer){
+      depth <- depth - 1L
+      if(depth == 0L){
+        return(k)
+      }
+    }
+  }
+
+  NA_integer_
+}
+
+# The definitions of a JAGS syntax: one row per relation ('<-', '=', or '~',
+# in the model or a data block) with the root of the node it defines
+# ('node') and what of it the relation defines ('extent'): NULL for the whole
+# node (no index on the left-hand side), otherwise the coordinates that its
+# index and enclosing loops give (.bt_jags_definition_coordinates()), read
+# with the values of 'data' for loop bounds and indices, with NULL
+# coordinates where they cannot be determined statically. A link function on
+# the left-hand side defines its argument.
+.bt_jags_syntax_definitions <- function(model_syntax, data = NULL){
+
+  definitions <- data.frame(node = character(), stringsAsFactors = FALSE)
+  definitions$extent <- list()
+  tokens <- .bt_jags_syntax_tokens(model_syntax)
+  n <- length(tokens)
+  if(n == 0L){
+    return(definitions)
+  }
+  identifier <- grepl("^[A-Za-z]", tokens)
+  next_token <- c(tokens[-1L], "")
+  delta <- as.integer(tokens %in% c("(", "[")) - as.integer(tokens %in% c(")", "]"))
+  level <- cumsum(delta) - delta
+
+  # the loops: their variable, the tokens of their range, and the tokens of
+  # their body; a loop whose body is no braced block leaves the extents of
+  # the syntax unknown
+  loops <- list()
+  loops_known <- TRUE
+  for(start in which(tokens == "for" & next_token == "(")){
+    close <- .bt_jags_syntax_match_close(tokens, start + 1L)
+    body  <- if(!is.na(close) && close < n && tokens[[close + 1L]] == "{"){
+      .bt_jags_syntax_match_close(tokens, close + 1L)
+    }else{
+      NA_integer_
+    }
+    if(is.na(body) || close - start < 5L || tokens[[start + 3L]] != "in"){
+      loops_known <- FALSE
+      next
+    }
+    loops[[length(loops) + 1L]] <- list(
+      variable = tokens[[start + 2L]],
+      range    = tokens[seq.int(start + 4L, close - 1L)],
+      from     = close + 1L,
+      to       = body
+    )
+  }
+
+  env <- .bt_jags_index_environment(data)
+  nodes   <- character()
+  extents <- list()
+  for(k in which(tokens %in% c("<-", "~", "=") & level == 0L)){
+    j <- k - 1L
+    index <- NULL
+    node  <- NA_character_
+    if(j >= 1L && tokens[[j]] == "]"){
+      open  <- .bt_jags_syntax_match_open(tokens, j)
+      index <- if(open + 1L <= j - 1L) tokens[seq.int(open + 1L, j - 1L)] else character()
+      if(open >= 2L && identifier[[open - 1L]]){
+        node <- tokens[[open - 1L]]
+      }
+    }else if(j >= 1L && tokens[[j]] == ")"){
+      open <- .bt_jags_syntax_match_open(tokens, j)
+      if(open + 1L < j && identifier[[open + 1L]]){
+        node <- tokens[[open + 1L]]
+        if(open + 2L < j && tokens[[open + 2L]] == "["){
+          close <- .bt_jags_syntax_match_close(tokens, open + 2L)
+          index <- if(!is.na(close) && close > open + 3L) tokens[seq.int(open + 3L, close - 1L)] else character()
+        }
+      }
+    }else if(j >= 1L && identifier[[j]]){
+      node <- tokens[[j]]
+    }
+    if(is.na(node)){
+      next
+    }
+    extent <- if(!is.null(index)){
+      enclosing <- Filter(function(loop) loop$from < k && k < loop$to, loops)
+      list(coordinates = if(loops_known) .bt_jags_definition_coordinates(index, enclosing, env))
+    }
+    nodes <- c(nodes, node)
+    extents[length(extents) + 1L] <- list(extent)
+  }
+  if(length(nodes) == 0L){
+    return(definitions)
+  }
+
+  definitions <- data.frame(node = nodes, stringsAsFactors = FALSE)
+  definitions$extent <- extents
+  definitions
+}
+
+# The environment in which the loop bounds and indices of a syntax are
+# evaluated: the numeric and logical entries of 'data' and the arithmetic
+# that JAGS indices use, nothing else.
+.bt_jags_index_environment <- function(data){
+
+  operators <- new.env(parent = emptyenv())
+  for(operator in c("+", "-", "*", "/", "(", "[")){
+    assign(operator, get(operator, envir = baseenv()), envir = operators)
+  }
+  values <- new.env(parent = operators)
+  for(name in names(data)){
+    if(nzchar(name) && (is.numeric(data[[name]]) || is.logical(data[[name]]))){
+      assign(name, data[[name]], envir = values)
+    }
+  }
+  values
+}
+
+# The coordinates that an index of a definition defines within its enclosing
+# 'loops' (outermost first): an integer matrix with a row per coordinate and a
+# column per dimension, NA in the columns of empty dimensions ('x[i, ]', the
+# whole dimension). NULL when an index or loop bound cannot be evaluated in
+# 'env', is no whole number, or the definition has more than 'limit'
+# coordinates. A range in an index or loop is split at its colon, as JAGS
+# reads it (in JAGS '1:K+1' is 1 to K + 1).
+.bt_jags_definition_coordinates <- function(index, loops, env, limit = 1e6){
+
+  split_top <- function(tokens, separator){
+    depth <- cumsum(tokens %in% c("(", "[")) - cumsum(tokens %in% c(")", "]"))
+    at <- which(tokens == separator & depth == 0L)
+    lapply(Map(c, c(0L, at) + 1L, c(at, length(tokens) + 1L) - 1L), function(bounds){
+      if(bounds[[1L]] <= bounds[[2L]]) tokens[seq.int(bounds[[1L]], bounds[[2L]])] else character()
+    })
+  }
+  allowed <- function(tokens){
+    all(grepl("^([A-Za-z][A-Za-z0-9._]*|[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?|[-+*/(),]|\\[|\\])$", tokens))
+  }
+  # the values of an expression for each of 'rows' combinations of the loop
+  # variables in 'scope', or NULL
+  evaluate <- function(tokens, scope, rows){
+    if(length(tokens) == 0L || !allowed(tokens)){
+      return(NULL)
+    }
+    value <- tryCatch(eval(str2lang(paste(tokens, collapse = " ")), envir = scope), error = function(e) NULL)
+    if(!is.numeric(value) || !length(value) %in% c(1L, rows) || anyNA(value) ||
+       any(!is.finite(value)) || any(value != round(value))){
+      return(NULL)
+    }
+    rep_len(as.numeric(value), rows)
+  }
+  bounds <- function(tokens, scope, rows){
+    parts <- split_top(tokens, ":")
+    if(length(parts) != 2L){
+      return(NULL)
+    }
+    from <- evaluate(parts[[1L]], scope, rows)
+    to   <- evaluate(parts[[2L]], scope, rows)
+    if(is.null(from) || is.null(to)) NULL else list(from = from, to = to)
+  }
+
+  # the combinations of the loop variables; a loop whose upper bound is below
+  # its lower bound runs no iteration
+  scope <- new.env(parent = env)
+  grid  <- list()
+  rows  <- 1L
+  for(loop in loops){
+    range <- bounds(loop$range, scope, rows)
+    if(is.null(range)){
+      return(NULL)
+    }
+    lengths <- pmax(range$to - range$from + 1, 0)
+    if(sum(lengths) > limit){
+      return(NULL)
+    }
+    repeated <- rep(seq_len(rows), lengths)
+    grid <- lapply(grid, function(values) values[repeated])
+    grid[[loop$variable]] <- sequence(lengths, from = range$from[seq_len(rows)])
+    rows <- length(repeated)
+    for(variable in names(grid)){
+      assign(variable, grid[[variable]], envir = scope)
+    }
+  }
+
+  # the coordinates, each with the combination ('row') it belongs to
+  row <- seq_len(rows)
+  coordinates <- matrix(integer(), nrow = rows, ncol = 0L)
+  for(dimension in split_top(index, ",")){
+    if(length(dimension) == 0L){
+      coordinates <- cbind(coordinates, rep(NA_integer_, length(row)))
+      next
+    }
+    parts <- split_top(dimension, ":")
+    if(length(parts) == 1L){
+      values <- evaluate(dimension, scope, rows)
+      if(is.null(values)){
+        return(NULL)
+      }
+      coordinates <- cbind(coordinates, as.integer(values[row]))
+      next
+    }
+    range <- bounds(dimension, scope, rows)
+    if(is.null(range)){
+      return(NULL)
+    }
+    lengths <- (range$to - range$from + 1)[row]
+    if(any(lengths < 1) || sum(lengths) > limit){
+      return(NULL)
+    }
+    repeated <- rep(seq_along(row), lengths)
+    coordinates <- cbind(coordinates[repeated, , drop = FALSE],
+                         as.integer(sequence(lengths, from = range$from[row])))
+    row <- row[repeated]
+  }
+  if(any(coordinates < 1L, na.rm = TRUE)){
+    return(NULL)
+  }
+
+  unname(unique(coordinates))
+}
+
+# Whether two definitions of one node overlap. A definition of the whole node
+# (NULL extent) overlaps every definition. Two indexed definitions overlap
+# when they share a coordinate (an empty dimension, 'x[i, ]', covers the
+# dimension); when the coordinates of either are unknown or their numbers of
+# dimensions differ, JAGS decides, and they are taken not to overlap.
+.bt_jags_definitions_overlap <- function(extent, other){
+
+  if(is.null(extent) || is.null(other)){
+    return(TRUE)
+  }
+  a <- extent$coordinates
+  b <- other$coordinates
+  if(is.null(a) || is.null(b) || ncol(a) != ncol(b)){
+    return(FALSE)
+  }
+  if(nrow(a) == 0L || nrow(b) == 0L){
+    return(FALSE)
+  }
+  compared <- !(apply(is.na(a), 2L, any) | apply(is.na(b), 2L, any))
+  if(!any(compared)){
+    return(TRUE)
+  }
+  key <- function(coordinates){
+    do.call(paste, c(lapply(which(compared), function(column) coordinates[, column]), sep = ","))
+  }
+
+  any(key(a) %in% key(b))
+}
