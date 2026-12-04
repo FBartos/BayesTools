@@ -431,6 +431,42 @@ recursively with `.bt_without_init_range()`: the `prior_list` check of
 the merging of equal prior pairs in the conditional PET-PEESE plot. Any other
 difference in the declaration remains a difference.
 
+`prior_jeffreys(type)` (`R/priors-improper.R`) is the improper prior
+`p(mu) = 1` on the real line (`"location"`) or `p(sigma) = 1 / sigma` on
+`(0, Inf)` (`"scale"`), emitted as `dbt_jeffreys_location(0)` /
+`dbt_jeffreys_scale(0)` of the BayesTools module. Its class is
+`c("prior", "prior.improper")`, not `prior.simple`: every consumer that
+switches on `prior.simple` or on a family name skips it, so a path that is
+not enabled for it fails rather than computes. Enabled: `print()` (label
+`Jeffreys(location)` / `Jeffreys(scale)`, kept in `.bt_improper_label`),
+`range()` (the support, its `truncation`), `lpdf()` and `pdf()` (the
+unnormalized kernel, `0` and `-log(x)`, `-Inf` outside the support), syntax,
+monitors, initial values, the module requirement, bridge evaluators (the
+kernel; `JAGS_marglik_priors*()` too), posterior support, and the draws of
+`as_mixed_posteriors()` and `mix_posteriors()` (a parameter improper in every
+model; its prior density marked `measure_unavailable` with cause
+`improper_prior`). Refused with `BayesTools_prior_improper` (fields `prior`,
+`operation`): `rng()`, `cdf()`, `ccdf()`, `quant()`, the moments, `plot()`,
+`lines()`, `density()`, the marginal methods and `range()` with `quantiles`.
+A prior law that reads an improper prior, as a source with a nonzero weight or
+as the `multiply_by` multiplier of one, stops with
+`BayesTools_formula_measure_unavailable` (reason `improper_prior`, field
+`improper_priors`): `.prior_linear_improper_sources()` in
+`.prior_linear_combination_density()`, and the formula contribution measures
+(which apply the multiplier only to contributions). Admitted places: a plain
+scalar of `prior_list` and a formula intercept of the location type; every
+other place (a component or the inclusion of a spike-and-slab or mixture, a
+container that draws or normalizes it, its own `multiply_by`, random-effect SDs
+and correlations, other formula terms, a formula without rows, a node the
+model text never reads) is refused before JAGS with
+`BayesTools_prior_improper_unsupported` (fields `parameter`, `reason`). The
+attribute `init_range` is required and has its own branch
+(`.JAGS_init_range_improper_bounds()`): finite bounds in the support,
+`lower > 0` for the scale type, one uniform drawn (log-uniform for the scale
+type), no mass, normalizer or quantile. All four improper-prior conditions
+inherit from `BayesTools_improper_prior`. Posterior propriety is the caller's
+responsibility (documented on `?prior_jeffreys`).
+
 ## Structural Prior-Density Ordinates
 
 A posterior-only atom probability owner certifies that posterior measure's
