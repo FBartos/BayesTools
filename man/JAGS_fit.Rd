@@ -556,8 +556,10 @@ except for its record. \code{"jags"} is the way back to the stock samplers
 of JAGS: no sampler of the BayesTools JAGS module and no policy
 parameterization. The \code{sampler_gates}, \code{sampler_blocks},
 \code{sampler_joint}, \code{sampler_probabilities} and
-\code{sampler_nested_weights} that were set are not applied and are named
-in the record, without a warning; parameterizations declared in
+\code{sampler_nested_weights} are checked for type and syntax and then
+set aside: they are not used, so their references to model nodes are not
+checked and their functions are not called. Those that were set are
+named in the record, without a warning. Parameterizations declared in
 \code{\link[=prior_random]{prior_random()}} and \code{\link[=random_block]{random_block()}} are part of the model and stay. A
 fit under a policy stores its record in
 \code{attr(fit, "sampler_policy")}: a list of the \code{name} of the

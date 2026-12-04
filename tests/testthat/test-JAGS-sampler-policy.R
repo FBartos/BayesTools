@@ -225,6 +225,18 @@ test_that("'jags' sets aside every sampler argument and names them in the record
   # invalid sampler arguments are still refused
   expect_error(do.call(JAGS_fit, c(.policy_gate_model, list(sampler_blocks = list(1), sampler_policy = "jags"))),
                class = "BayesTools_sampler_declaration_error")
+  # but only for type and syntax: the arguments are not used, so a block that
+  # names a node the model lacks and a callback that would stop do not stop
+  # the fit
+  unused <- list(sampler_blocks = list(c("missing", "sigma")),
+                 sampler_joint = function(prior_list, formula_design, data) stop("the joint callback was called"))
+  expect_error(do.call(.policy_capture, c(.policy_gate_model, unused["sampler_blocks"])),
+               "missing", class = "BayesTools_sampler_declaration_error")
+  expect_error(do.call(.policy_capture, c(.policy_gate_model, unused["sampler_joint"])),
+               "the joint callback was called")
+  unused_jags <- do.call(.policy_capture, c(.policy_gate_model, unused, list(sampler_policy = "jags")))
+  expect_identical(.policy_call(unused_jags), .policy_call(stock))
+  expect_identical(attr(unused_jags$fit, "sampler_policy")$ignored, c("sampler_blocks", "sampler_joint"))
 
   # an explicit parameterization is a model declaration and stays, also with
   # the mean-centering rule in the rule set

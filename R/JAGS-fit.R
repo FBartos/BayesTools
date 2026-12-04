@@ -373,8 +373,10 @@
 #'   of JAGS: no sampler of the BayesTools JAGS module and no policy
 #'   parameterization. The \code{sampler_gates}, \code{sampler_blocks},
 #'   \code{sampler_joint}, \code{sampler_probabilities} and
-#'   \code{sampler_nested_weights} that were set are not applied and are named
-#'   in the record, without a warning; parameterizations declared in
+#'   \code{sampler_nested_weights} are checked for type and syntax and then
+#'   set aside: they are not used, so their references to model nodes are not
+#'   checked and their functions are not called. Those that were set are
+#'   named in the record, without a warning. Parameterizations declared in
 #'   [prior_random()] and [random_block()] are part of the model and stay. A
 #'   fit under a policy stores its record in
 #'   \code{attr(fit, "sampler_policy")}: a list of the \code{name} of the
@@ -868,9 +870,11 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   check_bool(sampler_nested_weights, "sampler_nested_weights", allow_NA = FALSE)
   sampler_policy <- .bt_check_sampler_policy(sampler_policy)
   # The sampler policy (R/JAGS-sampler-policy.R): NULL changes nothing; "jags"
-  # sets aside the sampler arguments (recorded as ignored); the rules of
-  # "default" fill only what the caller left undeclared, here the top-level
-  # parameterization of a prior_random() that declares none.
+  # sets aside the sampler arguments (recorded as ignored), which are checked
+  # above for type and syntax only: they are not used, so their references to
+  # model nodes are not checked and their functions are not called; the rules
+  # of "default" fill only what the caller left undeclared, here the
+  # top-level parameterization of a prior_random() that declares none.
   policy <- .bt_sampler_policy_plan(sampler_policy, sampler_gates, sampler_blocks, sampler_joint,
                                     sampler_probabilities, sampler_nested_weights)
   if(identical(policy$name, "jags")){

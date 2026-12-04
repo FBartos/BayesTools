@@ -508,10 +508,13 @@ declarations.
 The sampler policy (`sampler_policy` of `JAGS_fit()`,
 `R/JAGS-sampler-policy.R`; decided by the maintainer on 2026-12-04) is `NULL`,
 `"default"` or `"jags"`. `NULL`
-is the fit without a policy, bit for bit, with no record. `"jags"` sets aside
-the five `sampler_*` arguments after validating them (no marker, no joint
-callback, no probability recorder, no nested weights) and names those set to
-a non-default value in the record, without a warning; it applies no rule.
+is the fit without a policy, bit for bit, with no record. `"jags"` checks the
+five `sampler_*` arguments for type and syntax and then sets them aside (no
+marker, no joint callback, no probability recorder, no nested weights): they
+are not used, so their references to model nodes are not checked and their
+functions (a `sampler_blocks` function, the `sampler_joint` callback) are not
+called. It names those set to a non-default value in the record, without a
+warning, and applies no rule.
 `"default"` applies the rule names of `.bt_sampler_policy_rules()`; each rule
 is one function (`.bt_sampler_policy_rule()`) returning what it fills of the
 declarations a caller left undeclared, and the first rule that fills a
