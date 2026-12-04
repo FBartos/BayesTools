@@ -1001,11 +1001,11 @@
   for (key in unique(keys)) {
     members   <- names(draws)[conditioned][keys == key]
     condition <- conditions[[members[[1L]]]]
-    terms     <- .hypothesis_model_first_nonempty_condition(
+    ids       <- .hypothesis_model_first_nonempty_condition(
       condition, c("effective_conditional", "conditional")
     )
-    terms     <- .hypothesis_model_marginal_terms(provider, terms)
-    terms[terms == plan[["label"]]] <- .hypothesis_model_written_label(plan)
+    terms     <- .hypothesis_model_marginal_terms(provider, ids)
+    terms[ids == plan[["parameter"]]] <- .hypothesis_model_written_label(plan)
     out <- .hypothesis_model_add_event_footnote(
       out, paste(members, collapse = ", "), condition, terms
     )

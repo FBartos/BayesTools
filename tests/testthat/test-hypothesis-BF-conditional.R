@@ -200,6 +200,38 @@ test_that("marginal means are tested on one posterior that 'conditional' selects
 })
 
 
+test_that("the event line of marginal means names the tested term by its parameter", {
+
+  fit   <- .hypothesis_conditional_test_fit()
+  draws <- .hypothesis_conditional_draws(fit)
+  emm   <- .hypothesis_conditional_marginal_model(fit, "bt_hypothesis_conditional_terms")
+  share <- format(round(mean(draws[, "mu_intercept_indicator"] == 1 | draws[, "mu_f_indicator"] == 1), 3), nsmall = 3)
+  # providers whose terms are displayed by other labels than their names
+  relabelled <- function(class, labels){
+    provider <- hypothesis_provider(emm$model)
+    provider$metadata <- function(){
+      list(term_map = data.frame(parameter = c("mu_intercept", "mu_f"), term = c("intercept", "f"),
+                                 label = labels, stringsAsFactors = FALSE))
+    }
+    registerS3method("hypothesis_provider", class, function(object, ...) provider,
+                     envir = asNamespace("BayesTools"))
+    structure(list(), class = class)
+  }
+  line <- function(model){
+    attr(hypothesis_BF_model(model, "mu_f[A] > 0", seed = 1), "footnotes")
+  }
+
+  # the tested term is named as the statement writes it, the other term by
+  # its label, also when the labels differ from the term names or coincide
+  expect_identical(line(relabelled("bt_hypothesis_conditional_distinct", c("intercept display", "factor display"))),
+    paste0("mu_f[A]: conditional on the inclusion of at least one of intercept display, mu_f ",
+           "(posterior probability ", share, ")."))
+  expect_identical(line(relabelled("bt_hypothesis_conditional_same", c("f", "f"))),
+    paste0("mu_f[A]: conditional on the inclusion of at least one of f, mu_f ",
+           "(posterior probability ", share, ")."))
+})
+
+
 test_that("a combination of marginal means is conditioned on the terms that contribute to it", {
 
   fit   <- .hypothesis_conditional_test_fit()
