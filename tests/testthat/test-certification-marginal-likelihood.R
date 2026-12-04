@@ -294,3 +294,133 @@ test_that("bridge sampling recovers the exact log marginal likelihood of mean-ce
   log_posterior <- function(parameters, data) sum(stats::dnorm(data$y, parameters$mu, 0.25, log = TRUE))
   expect_bridge_close(bridge_logml(fit, log_posterior, data = jags_data), exact)
 })
+
+test_that("the top-level mean-centering default fits as explicit requests and agrees with noncentered fits", {
+
+  # Crossed random intercepts of g and h (six levels each, one row per cell)
+  # with the residual SD known: under prior_random(parameterization =
+  # "mean_centered") g takes the intercept and h, with nothing left to absorb,
+  # is noncentered. The fit equals the fit of an explicit request on g with
+  # the same seed. Its posterior means of the coefficients and SDs agree with
+  # a noncentered fit within 4 combined Monte Carlo SEs (from coda's effective
+  # sample sizes of 4 x 5000 draws). In development the largest differences
+  # were 1.3, 0.4, and 3.2 SEs across three fit seeds; the 3.2 was the
+  # noncentered SD of g, 2.7 SEs from its exact posterior mean (quadrature),
+  # and fits of 4 x 50000 draws of both parameterizations were within 1.3 SEs
+  # of the exact means of both SDs. Both fits' bridge estimates are held to
+  # the exact value as the mean-centered blocks above (0.05, and a Monte
+  # Carlo SD below 0.025 across 10 bridge seeds; in development errors up to
+  # 0.039 and 0.044 and SDs up to 0.018 and 0.023 for the default and the
+  # noncentered fits), and their means to each other within 0.05 (at most
+  # 0.015); the marginal bridge context, with the mean-centered block g
+  # integrated out, is held to 0.05 under 3 bridge seeds (at most 0.013).
+  sigma <- 0.5
+  data <- local({
+    set.seed(11)
+    data <- expand.grid(g = factor(1:6), h = factor(1:6))
+    data$x <- stats::rnorm(nrow(data))
+    data$y <- 0.3 + 0.5 * data$x + stats::rnorm(6L, 0, 0.5)[as.integer(data$g)] +
+      stats::rnorm(6L, 0, 0.4)[as.integer(data$h)] + stats::rnorm(nrow(data), 0, sigma)
+    data
+  })
+  n <- nrow(data)
+  jags_data <- list(y = data$y, N = n)
+  likelihood <- "model{
+    for(i in 1:N){
+      y[i] ~ dnorm(mu[i], pow(0.5, -2))
+    }
+  }
+  "
+  fit_crossed <- function(random, seed) {
+    JAGS_fit(
+      likelihood, jags_data,
+      formula_list = list(mu = ~ x + (1 | g) + (1 | h)), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = unit_prior, x = unit_prior)),
+      formula_random_prior_list = list(mu = random),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = seed
+    )
+  }
+  default     <- fit_crossed(prior_random(sd = unit_sd_prior, parameterization = "mean_centered"), seed = 1)
+  explicit    <- fit_crossed(prior_random(sd = unit_sd_prior, g = random_block(parameterization = "mean_centered")),
+                             seed = 1)
+  noncentered <- fit_crossed(prior_random(sd = unit_sd_prior), seed = 101)
+
+  # two nested blocks and one correlated block of a random intercept and
+  # slope: seeded fits under the default equal those of explicit requests on
+  # every block, as do their evaluated predictors, and the default fit refits
+  # with JAGS_extend()
+  seeded_fit <- function(formula, random) {
+    JAGS_fit(
+      likelihood, jags_data,
+      formula_list = list(mu = formula), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = unit_prior, x = unit_prior)),
+      formula_random_prior_list = list(mu = random),
+      chains = 2, adapt = 100, burnin = 200, sample = 300, seed = 5, silent = TRUE
+    )
+  }
+  centered <- function() random_block(parameterization = "mean_centered")
+  equivalent <- list(
+    nested = list(formula  = ~ x + (1 | g/h),
+                  default  = prior_random(sd = unit_sd_prior, parameterization = "mean_centered"),
+                  explicit = prior_random(sd = unit_sd_prior, g = centered(), h_g = centered())),
+    slope  = list(formula  = ~ x + (1 + x | g),
+                  default  = prior_random(sd = unit_sd_prior, cor = prior_lkj(eta = 1), parameterization = "mean_centered"),
+                  explicit = prior_random(sd = unit_sd_prior, cor = prior_lkj(eta = 1), g = centered()))
+  )
+  for(model in equivalent) {
+    seeded_default  <- seeded_fit(model$formula, model$default)
+    seeded_explicit <- seeded_fit(model$formula, model$explicit)
+    expect_identical(
+      vapply(JAGS_formula_design(seeded_default)$mu$random_effects, `[[`, character(1), "parameterization_resolved"),
+      rep("mean_centered", length(model$explicit$blocks))
+    )
+    expect_identical(seeded_default$mcmc, seeded_explicit$mcmc)
+    expect_identical(JAGS_evaluate_formula(seeded_default, parameter = "mu", formula_target = "conditional"),
+                     JAGS_evaluate_formula(seeded_explicit, parameter = "mu", formula_target = "conditional"))
+    extended <- JAGS_extend(seeded_default, autofit_control = list(
+      max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
+      max_time = list(time = 60, unit = "secs"), sample_extend = 100, restarts = 1, max_extend = 1
+    ), silent = TRUE)
+    expect_gt(JAGS_draw_geometry(extended)$total_draws, JAGS_draw_geometry(seeded_default)$total_draws)
+    expect_identical(JAGS_formula_design(extended)$mu$random_effects,
+                     JAGS_formula_design(seeded_default)$mu$random_effects)
+  }
+
+  blocks <- JAGS_formula_design(default)$mu$random_effects
+  expect_identical(vapply(blocks, `[[`, character(1), "parameterization_resolved"), c("mean_centered", "noncentered"))
+  expect_identical(vapply(blocks, `[[`, character(1), "parameterization_requested"), rep("mean_centered", 2L))
+  expect_identical(default$mcmc, explicit$mcmc)
+
+  columns <- c("mu_intercept", "mu_x", unlist(lapply(blocks, `[[`, "sd_parameter_names")))
+  moments <- lapply(list(default, noncentered), function(fit) {
+    chains <- coda::as.mcmc.list(fit)[, columns, drop = FALSE]
+    draws  <- as.matrix(chains)
+    list(mean = colMeans(draws), mcse = apply(draws, 2L, stats::sd) / sqrt(coda::effectiveSize(chains)))
+  })
+  expect_lt(max(abs(moments[[1L]]$mean - moments[[2L]]$mean) /
+                  sqrt(moments[[1L]]$mcse^2 + moments[[2L]]$mcse^2)), 4)
+
+  same_g <- outer(data$g, data$g, "==") * 1
+  same_h <- outer(data$h, data$h, "==") * 1
+  fixed  <- tcrossprod(cbind(1, data$x))
+  exact  <- log_integrate_half_normal(function(tau_g) {
+    log_integrate_half_normal(function(tau_h) {
+      gaussian_log_density(data$y, fixed + tau_g^2 * same_g + tau_h^2 * same_h + sigma^2 * diag(n))
+    })
+  })
+  log_posterior <- function(parameters, data) sum(stats::dnorm(data$y, parameters$mu, sigma, log = TRUE))
+  log_posterior_marginal <- function(parameters, data, bridge_context) {
+    covariance <- bridge_context$marginalized_random$mu$covariance + sigma^2 * diag(length(data$y))
+    gaussian_log_density(data$y - parameters$mu, covariance)
+  }
+  logml_default     <- bridge_logml(default, log_posterior, data = jags_data)
+  logml_noncentered <- bridge_logml(noncentered, log_posterior, data = jags_data)
+  for(logml in list(logml_default, logml_noncentered)) {
+    expect_lt(stats::sd(logml), 0.025)
+    expect_lt(max(abs(logml - exact)), certification_tolerance)
+  }
+  expect_lt(abs(mean(logml_default) - mean(logml_noncentered)), certification_tolerance)
+  marginal <- bridge_logml(default, log_posterior_marginal, seeds = 1:3, data = jags_data,
+                           bridge_context = "marginal", formula_random_effects_marginalize_list = list(mu = "g"))
+  expect_lt(max(abs(marginal - exact)), certification_tolerance)
+})

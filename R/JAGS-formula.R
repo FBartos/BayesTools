@@ -560,18 +560,25 @@
 JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                          prior_random = NULL, random_effects_compile = NULL){
 
-  # errors that the compiler raises with its own call report this call
   public_call <- sys.call()
+  .bt_JAGS_formula_report_call(.bt_JAGS_formula_compile(
+    formula                = formula,
+    parameter              = parameter,
+    data                   = data,
+    prior_list             = prior_list,
+    formula_scale          = formula_scale,
+    prior_random           = prior_random,
+    random_effects_compile = random_effects_compile
+  ), public_call)
+}
+
+# Evaluates 'compiled', a call of .bt_JAGS_formula_compile(): the errors that
+# the compiler raises with its own call report 'public_call' (the call of
+# JAGS_formula() or JAGS_fit()).
+.bt_JAGS_formula_report_call <- function(compiled, public_call){
+
   tryCatch(
-    .bt_JAGS_formula_compile(
-      formula                = formula,
-      parameter              = parameter,
-      data                   = data,
-      prior_list             = prior_list,
-      formula_scale          = formula_scale,
-      prior_random           = prior_random,
-      random_effects_compile = random_effects_compile
-    ),
+    compiled,
     error = function(condition){
       call <- conditionCall(condition)
       if(is.call(call) && identical(call[[1L]], quote(.bt_JAGS_formula_compile))){
@@ -586,10 +593,15 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 # formula recompiled for a stored design (see .bt_formula_rebuild_state()):
 # its fitted coding mode, including the legacy mode of designs saved by
 # BayesTools 0.5.0 or earlier, and the contrasts the stored design recorded
-# for its logical predictors.
+# for its logical predictors, and the parameterizations the top-level
+# mean-centering default gave its blocks, which are replayed. 'model_prior_list'
+# (internal) holds the priors of the model's parameters outside the formula,
+# the 'prior_list' of JAGS_fit(): they tell the random-effect blocks of a new
+# compilation whether a named SD multiplier or the external total of an
+# R-squared budget can be zero (see .JAGS_random_effect_formula()).
 .bt_JAGS_formula_compile <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                                      prior_random = NULL, random_effects_compile = NULL,
-                                     rebuild = NULL){
+                                     rebuild = NULL, model_prior_list = NULL){
 
   formula_input <- formula
   # the coding mode of the fixed-effect terms and random-coefficient blocks:
@@ -610,6 +622,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     stop("'data' must be a data.frame")
   check_list(prior_list, "prior_list")
   .JAGS_formula_check_prior_list(prior_list)
+  .bt_check_improper_formula_prior_list(prior_list, parameter, data, formula)
   .bt_check_prior_random(prior_random, allow_NULL = TRUE)
   .bt_check_random_effects_compile(random_effects_compile, allow_NULL = TRUE)
   .JAGS_check_init_range_inputs(prior_list, prior_random, parameter)
@@ -640,6 +653,11 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     random_effects = parsed_random_effects,
     random_effects_compile = random_effects_compile
   )
+  # a rebuild keeps the stored compile mode of every block, checked before
+  # any block (and the planner of the mean-centering default) is compiled
+  if(!is.null(rebuild)){
+    .bt_formula_rebuild_compile_modes_check(rebuild, random_effects_compile$mode)
+  }
   random_effects_interface <- .bt_random_effects_interface(parsed_random_effects, prior_random)
   random_predictors_type <- .bt_random_effects_predictor_types(parsed_random_effects, data)
   # remove expressions and random effects from the formula
@@ -1292,7 +1310,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
   compiled_random_effects <- parsed_random_effects
   mean_centering <- list()
-  for(random_i in seq_along(parsed_random_effects)){
+  compile_random_block <- function(random_i, mean_centering_fallback = NULL){
     random_effect_data <- random_effect_scaled_data
     random_structure <- .bt_random_effect_structure(parsed_random_effects[[random_i]])
     if(random_structure %in% c("cs", "hcs", "ar1", "car", "har")){
@@ -1302,7 +1320,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       random_effects_compile,
       parsed_random_effects[[random_i]]$block_name
     )
-    temp_random   <- .JAGS_random_effect_formula(
+    .JAGS_random_effect_formula(
       parsed_random_effects[[random_i]],
       parameter,
       random_effect_data,
@@ -1314,8 +1332,56 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       fitted_codes = rebuild$random_factor_codes[[parsed_random_effects[[random_i]]$block_name]],
       logical_contrasts = rebuild$random_logical_contrasts[[
         parsed_random_effects[[random_i]]$block_name]],
-      rebuild = rebuild
+      rebuild = rebuild,
+      mean_centering_fallback = mean_centering_fallback,
+      model_prior_list = model_prior_list
     )
+  }
+  # the warnings of each block's first compilation (shown), which its
+  # recompilation does not repeat
+  first_warnings <- vector("list", length(parsed_random_effects))
+  compiled_random_blocks <- lapply(seq_along(parsed_random_effects), function(random_i){
+    withCallingHandlers(compile_random_block(random_i), warning = function(condition){
+      first_warnings[[random_i]] <<- c(first_warnings[[random_i]], conditionMessage(condition))
+    })
+  })
+  # the top-level mean-centering default of prior_random() compiles the
+  # blocks that cannot be mean-centered noncentered
+  # (.bt_random_effect_mean_fallbacks()); a warning that the first
+  # compilation of the block raised is not raised again, any other is
+  default_mean_blocks <- which(vapply(compiled_random_blocks, function(temp_random){
+    isTRUE(temp_random[["mean_centering"]]$default)
+  }, logical(1)))
+  if(length(default_mean_blocks) > 0L){
+    mean_blocks <- which(!vapply(compiled_random_blocks, function(temp_random){
+      is.null(temp_random[["mean_centering"]])
+    }, logical(1)))
+    fallbacks <- .bt_random_effect_mean_fallbacks(
+      blocks = lapply(mean_blocks, function(random_i){
+        list(term = compiled_random_blocks[[random_i]][["random_effect"]],
+             centering = compiled_random_blocks[[random_i]][["mean_centering"]])
+      }),
+      fixed = .bt_random_effect_mean_fixed_design(
+        parameter = parameter, model_matrix = model_matrix, terms_indexes = terms_indexes,
+        model_terms = model_terms, model_terms_type = model_terms_type, prior_list = prior_list,
+        has_intercept = has_intercept, log_intercept = log_intercept
+      )
+    )
+    for(j in as.integer(names(fallbacks))){
+      random_i <- mean_blocks[[j]]
+      compiled_random_blocks[[random_i]] <- withCallingHandlers(
+        compile_random_block(random_i, mean_centering_fallback = fallbacks[[as.character(j)]]),
+        warning = function(condition){
+          if(conditionMessage(condition) %in% first_warnings[[random_i]]){
+            invokeRestart("muffleWarning")
+          }
+        }
+      )
+    }
+  }
+  for(random_i in seq_along(parsed_random_effects)){
+    random_structure <- .bt_random_effect_structure(parsed_random_effects[[random_i]])
+    temp_random <- compiled_random_blocks[[random_i]]
     notice_cases <- c(notice_cases, temp_random[["notice_cases"]])
     compiled_random_effects[[random_i]] <- temp_random[["random_effect"]]
     if(!is.null(temp_random[["mean_centering"]])){

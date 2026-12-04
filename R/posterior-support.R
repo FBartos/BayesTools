@@ -723,7 +723,7 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
   if(is_prior_phacking(prior) || is_prior_bias(prior)){
     return(NULL)
   }
-  if(is.prior.simple(prior)){
+  if(is.prior.simple(prior) || is.prior.improper(prior)){
     bounds <- c(prior$truncation[["lower"]], prior$truncation[["upper"]])
     return(.posterior_support_new(bounds, source = source, type = "interval"))
   }

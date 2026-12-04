@@ -103,6 +103,11 @@
 #' (marginal) distribution and the complement of (marginal) distribution function,
 #' \code{quant} (\code{mquant}) give the (marginal) quantile function,
 #' and \code{rng} generates random deviates for an object of class 'prior'.
+#' For an improper prior ([prior_jeffreys()]), \code{pdf} returns the
+#' unnormalized kernel (\code{1} on the real line or \code{1 / x} on
+#' \code{(0, Inf)}, \code{0} outside the support) and \code{lpdf} its
+#' logarithm (\code{0} or \code{-log(x)}, \code{-Inf} outside); the other
+#' functions stop with a condition of class \code{BayesTools_prior_improper}.
 #'
 #' @exportS3Method rng prior
 #' @exportS3Method cdf prior
@@ -201,6 +206,7 @@ rng.prior   <- function(x, n, ...){
 
   .check_n(n)
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "rng()")
 
   dots  <- list(...)
   if(!is.null(dots[["transform_factor_samples"]])){
@@ -496,6 +502,7 @@ cdf.prior   <- function(x, q, ...){
 
   .check_q(as.vector(q))
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "cdf()")
   .check_regularized_joint_method(prior, "cdf")
   if(is.prior.R2(prior)){
     return(.bt_R2_prior_method(prior, "cdf", q))
@@ -543,6 +550,7 @@ ccdf.prior  <- function(x, q, ...){
 
   .check_q(as.vector(q))
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "ccdf()")
   .check_regularized_joint_method(prior, "ccdf")
   if(is.prior.R2(prior)){
     return(.bt_R2_prior_method(prior, "ccdf", q))
@@ -599,6 +607,10 @@ lpdf.prior  <- function(x, y, ...){
 # (pdf() evaluates the same density).
 .prior_joint_lpdf <- function(prior, x, method){
 
+  # the unnormalized kernel of an improper prior
+  if(is.prior.improper(prior)){
+    return(.bt_improper_lpdf(prior, x))
+  }
   if(is.prior.R2(prior)){
     return(.bt_R2_prior_method(prior, "lpdf", x))
   }
@@ -712,6 +724,7 @@ quant.prior <- function(x, p, ...){
 
   .check_p(p, log.p = FALSE)
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "quant()")
   .check_regularized_joint_method(prior, "quant")
   if(is.prior.R2(prior)){
     return(.bt_R2_prior_method(prior, "quant", p))

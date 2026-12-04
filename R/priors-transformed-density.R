@@ -321,6 +321,10 @@ transformed_prior_density <- function(prior_list, column_names, formula_scale = 
     .plot_transformed_prior_is_identity(prior_list, column_names, formula_scale, coordinate)
   }, logical(1)))
   if(omit_identity && identity && !(project && .bt_factor_needs_cell_priors(owner))){
+    # the caller would plot the declared prior, which has no density when it
+    # is improper
+    .bt_refuse_improper_density(.marginal_posterior_strip_multiply_by(prior_list),
+                                stats::setNames(rep(1, length(coordinates)), coordinates))
     return(NULL)
   }
   if(multi && (!identity || !project)){

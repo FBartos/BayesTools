@@ -33,6 +33,7 @@ lines.prior <- function(x, xlim = NULL, x_seq = NULL, x_range_quant = NULL, n_po
 
   # check input (most arguments are checked within density)
   .check_prior(x)
+  if(is.prior.improper(x)) .bt_prior_improper_stop(x, "lines()")
   check_bool(individual, "individual")
   check_bool(rescale_x, "rescale_x")
   .check_transformation_input(transformation, transformation_arguments, transformation_settings)

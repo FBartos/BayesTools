@@ -37,19 +37,27 @@ test_that("the JAGS module compiles, samples, and bridges a minimal model", {
 
   # the priors, the LKJ block, a gate on z (closed: z is drawn from its prior),
   # and a block of theta and phi use every distribution, function, and sampler
-  # of the module
+  # of the module; the improper priors of mu and tau have data below them
+  mu  <- prior_jeffreys("location")
+  tau <- prior_jeffreys("scale")
+  attr(mu, "init_range")  <- c(-1, 1)
+  attr(tau, "init_range") <- c(0.5, 2)
   prior_list <- list(
     theta = prior("moment", list(mode = .5)),
     phi   = prior("invmoment", list(mode = .5, df = 6)),
-    sigma = prior("invgamma", list(2, 1))
+    sigma = prior("invgamma", list(2, 1)),
+    mu    = mu,
+    tau   = tau
   )
+  y <- c(-0.8, 0.1, 0.4, 1.3)
   lkj <- JAGS_lkj_corr_cholesky("Omega", K = 3, eta = 1, include_correlation = TRUE)
   ordered <- "Omega_L_ordered[1:9] <- bt_lkj_cholesky_ordered(Omega_lkj_u[1:3], 3, position[1:3])"
   gate <- "z ~ dnorm(0, 1)\ngate_marker ~ dbt_gate(z, 0)"
 
+  likelihood <- "for(i in 1:4){ y[i] ~ dnorm(mu, 1 / pow(tau, 2)) }"
   fit <- suppressWarnings(JAGS_fit(
-    model_syntax   = paste0("model{\n", lkj$syntax, ordered, "\n", gate, "\n}"),
-    data           = list(position = c(3, 1, 2), gate_marker = 0),
+    model_syntax   = paste0("model{\n", lkj$syntax, ordered, "\n", gate, "\n", likelihood, "\n}"),
+    data           = list(position = c(3, 1, 2), gate_marker = 0, y = y),
     prior_list     = prior_list,
     add_parameters = c(lkj$monitor, "Omega_lkj_u", "Omega_L_ordered"),
     chains = 1, adapt = 100, burnin = 100, sample = 500,
@@ -59,9 +67,10 @@ test_that("the JAGS module compiles, samples, and bridges a minimal model", {
   expect_identical(attr(fit, "sampler_declarations")$blocks$node, c("theta", "phi"))
   expect_true("BayesTools" %in% attr(fit, "jags_modules"))
   samples <- as.matrix(fit$mcmc)
-  expect_true(all(c("theta", "phi", "sigma") %in% colnames(samples)))
+  expect_true(all(c("theta", "phi", "sigma", "mu", "tau") %in% colnames(samples)))
   expect_true(all(is.finite(samples)))
   expect_true(all(samples[, "sigma"] > 0))
+  expect_true(all(samples[, "tau"] > 0))
   # the ordered factor of the module is the R kernel (JAGS flattens row by row)
   u <- samples[, paste0("Omega_lkj_u[", 1:3, "]"), drop = FALSE]
   expected <- .bt_lkj_cholesky_cpc_u_to_L_ordered(u, K = 3, position = c(3, 1, 2))
@@ -72,11 +81,14 @@ test_that("the JAGS module compiles, samples, and bridges a minimal model", {
 
   marglik <- JAGS_bridgesampling(
     fit           = fit,
-    log_posterior = function(parameters, data) 0,
-    data          = list(),
+    log_posterior = function(parameters, data){
+      sum(stats::dnorm(data$y, parameters$mu, parameters$tau, log = TRUE))
+    },
+    data          = list(y = y),
     prior_list    = prior_list,
     seed          = 1
   )
   expect_s3_class(marglik, "BayesTools_marglik")
   expect_true(is.finite(marglik$logml))
+  expect_identical(marglik$improper_priors, c(mu = "location", tau = "scale"))
 })

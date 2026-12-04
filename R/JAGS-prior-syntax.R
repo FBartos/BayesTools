@@ -7,8 +7,10 @@
 #' (names correspond to the parameter names); a mixture of publication-bias
 #' priors ([prior_mixture()]) must be named \code{bias}
 #'
-#' @details Syntax containing moment, inverse-moment, or inverse-gamma priors
-#' (\code{dbt_invgamma}) uses the BayesTools JAGS module. \code{JAGS_fit()}
+#' @details Syntax containing moment, inverse-moment, inverse-gamma
+#' (\code{dbt_invgamma}) or improper Jeffreys priors ([prior_jeffreys()],
+#' \code{dbt_jeffreys_location} and \code{dbt_jeffreys_scale}) uses the
+#' BayesTools JAGS module. \code{JAGS_fit()}
 #' loads this module automatically;
 #' users running syntax returned by \code{JAGS_add_priors()} directly in JAGS
 #' need to load the module first.
@@ -41,6 +43,7 @@ JAGS_add_priors           <- function(syntax, prior_list){
   if(is.prior(prior_list) | !all(sapply(prior_list, is.prior)))
     stop("'prior_list' must be a list of priors.")
   .check_prior_list_unique_names(prior_list)
+  .bt_check_improper_prior_list(prior_list)
   .bt_validate_ordered_shared_allocations(prior_list)
   .bt_regularized_validate_roots(prior_list)
 
@@ -140,6 +143,10 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
       piece <- .JAGS_prior.simple(prior_list[[i]], names(prior_list)[i], numeric_literals)
 
+    }else if(is.prior.improper(prior_list[[i]])){
+
+      piece <- .JAGS_prior.improper(prior_list[[i]], names(prior_list)[i], i)
+
     }else{
       matched <- FALSE
     }
@@ -218,6 +225,14 @@ JAGS_add_priors           <- function(syntax, prior_list){
   syntax <- paste0(syntax, "\n")
 
   return(syntax)
+}
+# an improper prior: the BayesTools module distribution, whose argument is the
+# position of the prior in the prior list
+.JAGS_prior.improper       <- function(prior, parameter_name, position){
+
+  check_char(parameter_name, "parameter_name")
+  .bt_check_improper_entry(prior, parameter_name)
+  paste0(parameter_name, " ~ ", .bt_improper_jags_distribution(prior, position), "\n")
 }
 .JAGS_prior_dirichlet_eta_name <- function(parameter_name){
   paste0("prior_par_eta_", parameter_name)

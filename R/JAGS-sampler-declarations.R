@@ -740,6 +740,10 @@ JAGS_mixture_sources <- function(prior_list, name){
   if(is.prior.simple(prior) && !is.prior.factor(prior)){
     return(list(leaves = name, reason = NULL))
   }
+  # an improper prior is one scalar node; the factor slice evaluates its kernel
+  if(is.prior.improper(prior)){
+    return(list(leaves = name, reason = NULL))
+  }
 
   reason("its prior type is not supported in a block")
 }

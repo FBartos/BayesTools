@@ -41,6 +41,7 @@ mcdf.prior   <- function(x, q, ...){
 
   .check_q(as.vector(q))
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "mcdf()")
   if(is.prior.R2(prior)){
     return(.bt_R2_prior_method(prior, "mcdf", q))
   }
@@ -119,6 +120,7 @@ mccdf.prior  <- function(x, q, ...){
 
   .check_q(as.vector(q))
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "mccdf()")
   if(is.prior.R2(prior)){
     return(.bt_R2_prior_method(prior, "mccdf", q))
   }
@@ -198,6 +200,7 @@ mlpdf.prior  <- function(x, y, ...){
 
   .check_x(as.vector(x))
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "mlpdf()")
 
   .prior_marginal_lpdf(prior, x, "mlpdf")
 }
@@ -283,6 +286,7 @@ mpdf.prior   <- function(x, y, ...){
 
   .check_x(as.vector(x))
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "mpdf()")
 
   if(is.prior.R2(prior)){
     lik <- .bt_R2_prior_method(prior, "mpdf", x)
@@ -304,6 +308,7 @@ mquant.prior <- function(x, p, ...){
 
   .check_p(p, log.p = FALSE)
   .check_prior(prior)
+  if(is.prior.improper(prior)) .bt_prior_improper_stop(prior, "mquant()")
   if(is.prior.R2(prior)){
     return(.bt_R2_prior_method(prior, "mquant", p))
   }

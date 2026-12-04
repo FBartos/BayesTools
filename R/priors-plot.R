@@ -109,6 +109,7 @@ plot.prior <- function(x, plot_type = "base",
 
   # check input (most arguments are checked within density)
   .check_prior(x)
+  if(is.prior.improper(x)) .bt_prior_improper_stop(x, "plot()")
   check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
   check_bool(individual, "individual")
   check_bool(rescale_x, "rescale_x")

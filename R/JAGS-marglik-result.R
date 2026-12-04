@@ -32,7 +32,7 @@
     is.na(logml) && !is.nan(logml)
 }
 
-.bt_marglik_manual_result <- function(logml){
+.bt_marglik_manual_result <- function(logml, improper_priors = NULL){
 
   failed <- .bt_marglik_is_failure_value(logml)
   if(!failed &&
@@ -70,7 +70,34 @@
     )
   )
   class(out) <- .bt_marglik_class
-  out
+  .bt_marglik_set_improper(out, improper_priors)
+}
+
+# The improper priors a marginal likelihood was computed under: a character
+# vector of "location" / "scale" named by model parameter, sorted by name. The
+# field is absent without improper priors, so other results are unchanged.
+.bt_marglik_set_improper <- function(x, improper_priors){
+
+  improper_priors <- .bt_check_improper_signature(improper_priors)
+  if(!is.null(improper_priors)){
+    x[["improper_priors"]] <- improper_priors
+  }
+  x
+}
+
+.bt_marglik_improper <- function(x){
+
+  x[["improper_priors"]]
+}
+
+# The line that print() and summary() add for a result with improper priors.
+.bt_marglik_improper_line <- function(improper_priors){
+
+  paste0(
+    "  defined up to a constant shared by models with the same improper priors: ",
+    paste0(names(improper_priors), " ", .bt_improper_label, "(", improper_priors, ")", collapse = ", "),
+    "\n"
+  )
 }
 
 .bt_marglik_exact_result <- function(logml, chain_metadata){
@@ -366,6 +393,18 @@
       call. = FALSE
     )
   }
+  if("improper_priors" %in% names(x)){
+    signature <- tryCatch(.bt_check_improper_signature(x[["improper_priors"]]),
+                          error = function(e) NULL)
+    if(is.null(signature) || !identical(unname(signature), unname(x[["improper_priors"]])) ||
+       !identical(names(signature), names(x[["improper_priors"]]))){
+      stop(
+        "'", name, "$improper_priors' must be a character vector of \"location\" and \"scale\" ",
+        "named by distinct model parameters and sorted by name.",
+        call. = FALSE
+      )
+    }
+  }
   logml <- x[["logml"]]
   if(isFALSE(success)){
     # A failed computation is stored as NA so that the ensemble 'on_failure'
@@ -484,7 +523,22 @@
 #' @export
 summary.BayesTools_marglik <- function(object, ...){
 
-  summary(.bt_marglik_sampler_result(object), ...)
+  out <- summary(.bt_marglik_sampler_result(object), ...)
+  improper_priors <- .bt_marglik_improper(object)
+  if(!is.null(improper_priors)){
+    attr(out, "improper_priors") <- improper_priors
+    class(out) <- c("BayesTools_marglik_summary", class(out))
+  }
+  out
+}
+
+#' @export
+print.BayesTools_marglik_summary <- function(x, ...){
+
+  improper_priors <- attr(x, "improper_priors", exact = TRUE)
+  NextMethod()
+  cat(.bt_marglik_improper_line(improper_priors))
+  invisible(x)
 }
 
 #' @exportS3Method bridgesampling::error_measures
@@ -504,6 +558,9 @@ print.BayesTools_marglik <- function(x, ...){
     NextMethod()
     if(isTRUE(x[["iteration_limit_exceeded"]])){
       cat(.bt_marglik_iteration_limit_line())
+    }
+    if(!is.null(.bt_marglik_improper(x))){
+      cat(.bt_marglik_improper_line(.bt_marglik_improper(x)))
     }
     return(invisible(x))
   }
@@ -526,6 +583,9 @@ print.BayesTools_marglik <- function(x, ...){
   }
   if(isTRUE(x[["iteration_limit_exceeded"]])){
     cat(.bt_marglik_iteration_limit_line())
+  }
+  if(!is.null(.bt_marglik_improper(x))){
+    cat(.bt_marglik_improper_line(.bt_marglik_improper(x)))
   }
   invisible(x)
 }

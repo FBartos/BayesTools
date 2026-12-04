@@ -936,14 +936,16 @@
 #'   stops with: `"BayesTools_point_mass_at_null"`,
 #'   `"BayesTools_infinite_ordinate"`, `"BayesTools_zero_ordinate"`,
 #'   `"BayesTools_undefined_ordinate"`, or `"BayesTools_inexact_ordinate"`
-#'   (all also of class `BayesTools_hypothesis_ordinate`); `NA` when
-#'   eligible.}
+#'   (all also of class `BayesTools_hypothesis_ordinate`), or
+#'   `"BayesTools_prior_improper"` for an improper prior
+#'   ([prior_jeffreys()]), which has no ordinate and no region probability;
+#'   `NA` when eligible.}
 #'   \item{`reason`}{the message of that error; `NA` when eligible.}
 #'   \item{`continuous_behavior`}{the behavior of the prior without its point
 #'   masses at the value (`"regular"`, `"zero"`, `"infinite"`,
 #'   `"undefined"`, or `"unknown"`): the ordinate's
 #'   `provenance$continuous_behavior` at a point mass and its `behavior`
-#'   otherwise.}
+#'   otherwise; `"undefined"` for an improper prior.}
 #' }
 #'
 #' @examples
@@ -978,7 +980,26 @@ prior_ordinate_status <- function(prior_density, values, labels = NULL){
     )
   }
 
+  if(is.prior.improper(prior_density)){
+    return(.prior_ordinate_status_improper(prior_density, as.numeric(values)))
+  }
   .prior_ordinate_status(prior_density, as.numeric(values), labels)$status
+}
+
+# An improper prior has no normalized density: no point or region hypothesis
+# is defined, so the reason names the improper prior and suggests nothing.
+.prior_ordinate_status_improper <- function(prior, values){
+
+  refusal <- tryCatch(.bt_prior_improper_stop(prior, "prior_density_ordinate()"),
+                      BayesTools_prior_improper = function(condition) condition)
+  data.frame(
+    value               = values,
+    eligible            = FALSE,
+    condition           = "BayesTools_prior_improper",
+    reason              = conditionMessage(refusal),
+    continuous_behavior = "undefined",
+    stringsAsFactors    = FALSE
+  )
 }
 
 # The exactness rule of point hypotheses as data: one row per value with its

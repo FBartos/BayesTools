@@ -96,6 +96,19 @@ differences outside the logarithmic range stop with
 \code{BayesTools_numerical_condition}. The returned numeric fields remain
 ordinary probabilities; passing a visible zero to \code{\link[=inclusion_BF]{inclusion_BF()}} retains
 that function's exact supplied-zero meaning.
+
+Marginal likelihoods under improper priors (\code{\link[=prior_jeffreys]{prior_jeffreys()}}) are defined
+only up to the constant the improper priors share.
+\code{ensemble_inference()} and \code{models_inference()} compare the
+\code{improper_priors} fields of the models' marginal-likelihood objects
+and refuse a set whose improper priors differ (other parameters or other
+types; a model without improper priors against a model with some) with a
+condition of class \code{BayesTools_improper_prior_mismatch} (fields
+\code{models} and \code{signatures}). A failed computation (\code{NA}) is
+left to \code{on_failure}, and a model with prior weight zero is not
+compared. \code{compute_inference()} takes bare numbers,
+so the caller must ensure that the supplied marginal likelihoods share the
+same improper priors.
 }
 \seealso{
 \link{mix_posteriors} \link{BayesTools_ensemble_tables}
