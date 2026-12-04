@@ -183,6 +183,7 @@ bayestools_test_profile_contexts <- list(
     "formula-contribution-fixture",
     "fixture-integrity",
     "hypothesis-BF-fixture",
+    "hypothesis-BF-R2-levels-fixture",
     "JAGS-deterministic-nodes-fixture",
     "JAGS-random-effect-external-scaling-fixture",
     "JAGS-ensemble-tables",

@@ -3464,6 +3464,41 @@ test_that("R-squared budgets that own an unbalanced factor block are cached", {
   )$registry_entry
 })
 
+test_that("R-squared budgets that own an unbalanced factor beside a predictor are cached", {
+
+  skip_if_not_installed("rjags")
+  # the data and priors of the independent JAGS references of the tests of
+  # their levels (test-hypothesis-BF-R2-levels-fixture.R)
+  set.seed(20261)
+  data <- data.frame(x = stats::rnorm(90, 8, 3), f = factor(rep(c("a", "b", "c"), c(48, 26, 16))))
+  data$g <- factor(rep(c("u", "v"), 45))
+  data$y <- 1 + 0.18 * (data$x - 8) + 0.43 * (data$f == "b") - 0.16 * (data$f == "c") +
+    0.25 * (data$g == "v") + stats::rnorm(90, 0, 1.35)
+  fit_budget <- function(budget, sample){
+    JAGS_fit(
+      model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+      data = list(y = data$y, N = nrow(data)), prior_list = list(sigma = prior("invgamma", list(3, 3))),
+      formula_list = list(mu = ~ x + f), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), R2 = budget)),
+      chains = 1, adapt = 200, burnin = 500, sample = sample, seed = 154, silent = TRUE)
+  }
+  model_registry[["fit_R2_levels_treatment"]] <<- save_fit(
+    fit_budget(prior_R2(model = R2_model(contrast = "treatment")), sample = 1000), "fit_R2_levels_treatment",
+    simple_priors = TRUE, formulas = TRUE, assertion_only = TRUE,
+    note = "R-squared budget owning an unbalanced treatment-coded factor beside a predictor."
+  )$registry_entry
+  gated <- prior_R2(
+    total     = prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = prior("spike", list(0.65))),
+    inclusion = prior("beta", list(1, 1)),
+    model     = R2_model(contrast = "meandif")
+  )
+  model_registry[["fit_R2_levels_gated"]] <<- save_fit(
+    fit_budget(gated, sample = 2000), "fit_R2_levels_gated",
+    simple_priors = TRUE, formulas = TRUE, spike_and_slab_priors = TRUE, assertion_only = TRUE,
+    note = "Gated R-squared budget owning an unbalanced mean-difference factor beside a predictor."
+  )$registry_entry
+})
+
 # ============================================================================ #
 # SAVE MODEL REGISTRY
 # ============================================================================ #

@@ -281,6 +281,10 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
   coefficients there is refused (`BayesTools_hypothesis_target`). A point
   side of such a statement is refused (`BayesTools_hypothesis_statement`), as
   for `prior_factor()` levels.
+- A factor whose own allocation is split between fixed effects and random
+  slopes (`R2_random(fixed_share = )`) has no projected law: a level and a
+  contrast are refused alike (`BayesTools_R2_density_unavailable`). Whether
+  such regions take prior draws instead is open for the maintainer.
 - `hypothesis_quantities()` lists, for a level of such a term, the contrasts
   with the other levels of its term (`contrast_test`, `contrast_test_methods`),
   decided from the structure without the law of a contrast: a contrast with a
@@ -444,7 +448,11 @@ equal the three-step extraction exactly for the same seed.
 `helper-hypothesis-conditional.R`: the conditional default, events without
 draws, marginal-means events), `test-hypothesis-BF-multiway.R` (unit:
 statements with more than two hypotheses against their two-sided statements
-and closed forms), and `test-hypothesis-BF-R2-levels.R` (unit, small live fits
-as the other tests of budgets: contrasts of budget-factor levels against the
-posterior odds of their draws, joint regions against prior draws, gated
-budgets, ambiguity).
+and closed forms), `test-hypothesis-BF-R2-levels.R` (unit, synthetic budget
+fits without JAGS: contrasts of budget-factor levels against the posterior
+odds of their draws, equivalent writings, the laws `hypothesis_quantities()`
+constructs, joint regions against exchangeability, the original scale and a
+numeric multiplier, ambiguity), and `test-hypothesis-BF-R2-levels-fixture.R`
+(cached fits `fit_R2_levels_treatment`, `fit_R2_levels_gated`, and
+`fit_R2_random_treatment`: independent JAGS prior references at nonzero
+thresholds, gated budgets, a factor split with random slopes).
