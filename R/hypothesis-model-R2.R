@@ -121,19 +121,29 @@
     return(plan)
   }
 
-  statement <- plan[["hypothesis"]][["statements"]][[1L]]
-  sides <- Filter(function(side) !identical(side[["type"]], "unconstrained"),
-                  list(statement[["left"]], statement[["right"]]))
+  # every point side and every comparison of a region side on its canonical
+  # combination of the levels that are not fixed: equivalent writings of one
+  # combination (multiples, reversed comparisons, intervals, complements) are
+  # one statement on its law
   forms <- tryCatch(
-    lapply(sides, .hypothesis_linear_target_side, parameter = parameter),
+    .hypothesis_model_R2_statement_forms(plan[["hypothesis"]][["statements"]][[1L]], parameter),
     BayesTools_hypothesis_numerical_unavailable = function(condition) stop(condition),
     error = function(condition) NULL
   )
+  if (!is.null(forms)) {
+    quantities  <- parameter_catalog(provider[["fit"]], transform_scaled = plan[["transform_scaled"]])[["quantities"]]
+    fixed_value <- stats::setNames(
+      quantities[["fixed_value"]][match(levels[["quantity_id"]], quantities[["quantity_id"]])],
+      levels[["level"]]
+    )
+    written <- forms[[1L]][["coefficients"]]
+    forms   <- lapply(forms, .hypothesis_model_R2_canonical_form, levels = levels, fixed_value = fixed_value)
+  }
   combination <- !is.null(forms) && all(vapply(forms, function(form) {
-    identical(form[["coefficients"]], forms[[1L]][["coefficients"]])
+    .hypothesis_model_R2_same_combination(form[["coefficients"]], forms[[1L]][["coefficients"]])
   }, logical(1)))
   if (combination) {
-    return(.hypothesis_model_plan_R2_combination(plan, provider, cache, levels, forms))
+    return(.hypothesis_model_plan_R2_combination(plan, provider, metadata, cache, levels, forms, written))
   }
   if (plan[["point"]]) {
     # as for the levels of a prior_factor() term
@@ -151,48 +161,167 @@
 }
 
 
-# A statement on one linear combination of the levels: the combination is a
-# quantity of the budget term (its catalog key combines the keys of the
-# levels), tested on the route of the R-squared budget quantities. Levels the
-# contrast fixes enter with their fixed values.
-.hypothesis_model_plan_R2_combination <- function(plan, provider, cache, levels,
-                                                  forms) {
+# The linear forms (.hypothesis_linear_target_side()) of a statement on the
+# levels of 'parameter': one per point side and one per comparison of a
+# region side built from comparisons with '&', '|', '!', and parentheses, in
+# the order of .hypothesis_model_R2_rewrite() (the complement of a statement
+# without 'vs' is not read). Stops for other statements.
+.hypothesis_model_R2_statement_forms <- function(statement, parameter) {
+
+  comparisons <- function(node) {
+    if (node[["type"]] %in% c("parentheses", "negation")) {
+      return(comparisons(node[["expression"]]))
+    }
+    if (identical(node[["type"]], "boolean")) {
+      return(c(comparisons(node[["left"]]), comparisons(node[["right"]])))
+    }
+    list(.hypothesis_linear_target_side(list(type = "region", expression = node), parameter))
+  }
+  sides <- if (isTRUE(statement[["explicit"]])) statement[c("left", "right")] else statement["left"]
+  sides <- Filter(function(side) !identical(side[["type"]], "unconstrained"), sides)
+
+  unlist(lapply(sides, function(side) {
+    if (side[["type"]] %in% c("point", "not_point")) {
+      return(list(.hypothesis_linear_target_side(side, parameter)))
+    }
+    comparisons(side[["expression"]])
+  }), recursive = FALSE)
+}
+
+
+# A statement on the levels with the point sides and comparisons of its
+# 'forms' (.hypothesis_model_R2_statement_forms(), on one canonical
+# combination) written on the quantity 'target' ("`target` > value"), with
+# the labels of its sides.
+.hypothesis_model_R2_rewrite <- function(hypothesis, forms, target) {
+
+  form_i <- 0L
+  next_text <- function() {
+    form_i <<- form_i + 1L
+    form <- forms[[form_i]]
+    paste0("`", target, "` ", form[["operator"]], " ", .hypothesis_number_label(form[["value"]]))
+  }
+  render <- function(node) {
+    switch(node[["type"]],
+      parentheses = paste0("(", render(node[["expression"]]), ")"),
+      negation    = paste0("!", render(node[["expression"]])),
+      boolean     = paste(render(node[["left"]]), node[["operator"]], render(node[["right"]])),
+      next_text()
+    )
+  }
+  statement  <- hypothesis[["statements"]][[1L]]
+  side_names <- if (isTRUE(statement[["explicit"]])) c("left", "right") else "left"
+  texts <- vapply(side_names, function(side_name) {
+    side <- statement[[side_name]]
+    if (identical(side[["type"]], "unconstrained")) {
+      return("unconstrained")
+    }
+    if (side[["type"]] %in% c("point", "not_point")) {
+      return(next_text())
+    }
+    render(side[["expression"]])
+  }, character(1))
+  out <- hypothesis_parse(paste(texts, collapse = " vs "))
+  out[["statements"]][[1L]][["left"]][["label"]]  <- statement[["left"]][["label"]]
+  out[["statements"]][[1L]][["right"]][["label"]] <- statement[["right"]][["label"]]
+  .bt_validate_hypothesis_ast(out)
+
+  out
+}
+
+
+# One side of a statement on the levels ('.hypothesis_linear_target_side()')
+# on its canonical combination: the fixed levels moved to the compared value
+# ('fixed_value', named by level), and the coefficients of the other levels
+# divided by the coefficient of the first of them in the order of the term's
+# 'levels', a negative divisor turning the inequality. Every nonzero multiple
+# of a combination has the same canonical combination; a side on fixed levels
+# alone keeps no coefficients.
+.hypothesis_model_R2_canonical_form <- function(form, levels, fixed_value) {
+
+  coefficients <- form[["coefficients"]]
+  fixed  <- names(coefficients) %in% levels[["level"]][levels[["fixed"]]]
+  offset <- sum(coefficients[fixed] * fixed_value[names(coefficients)[fixed]])
+  if (!is.finite(offset)) {
+    stop("Internal error: a fixed level of an R-squared budget factor has no finite value.", call. = FALSE)
+  }
+  coefficients <- coefficients[!fixed]
+  coefficients <- coefficients[order(match(names(coefficients), levels[["level"]]))]
+  form[["value"]] <- form[["value"]] - offset
+  if (length(coefficients) == 0L) {
+    form[["coefficients"]] <- coefficients
+    return(form)
+  }
+
+  divisor <- coefficients[[1L]]
+  form[["coefficients"]] <- coefficients / divisor
+  # (adding 0 turns a negative zero into zero)
+  form[["value"]] <- .hypothesis_linear_target_divide(form[["value"]], divisor) + 0
+  if (divisor < 0) {
+    form[["operator"]] <- switch(form[["operator"]], ">" = "<", ">=" = "<=", "<" = ">", "<=" = ">=",
+                                 form[["operator"]])
+  }
+
+  form
+}
+
+
+# Whether two canonical combinations ('.hypothesis_model_R2_canonical_form()')
+# are one: the same levels, with coefficients equal up to the rounding of
+# their division by the first coefficient.
+.hypothesis_model_R2_same_combination <- function(x, y) {
+
+  identical(names(x), names(y)) &&
+    all(abs(x - y) <= 8 * .Machine$double.eps * pmax(abs(x), abs(y)))
+}
+
+
+# A statement on one linear combination of the levels, its sides on the
+# canonical combination ('forms', .hypothesis_model_R2_canonical_form();
+# 'written' are the coefficients of its first side as written): the
+# combination is a quantity of the budget term (its catalog key combines the
+# keys of the levels), tested on the route of the R-squared budget
+# quantities. A combination that is one level (a contrast with a level fixed
+# at zero) is that level, tested as a statement on it alone.
+.hypothesis_model_plan_R2_combination <- function(plan, provider, metadata, cache,
+                                                  levels, forms, written) {
 
   fit          <- provider[["fit"]]
   coefficients <- forms[[1L]][["coefficients"]]
   rows         <- match(names(coefficients), levels[["level"]])
-  fixed        <- levels[["fixed"]][rows]
   quantities   <- parameter_catalog(fit, transform_scaled = plan[["transform_scaled"]])[["quantities"]]
   level_rows   <- quantities[match(levels[["quantity_id"]][rows], quantities[["quantity_id"]]), , drop = FALSE]
 
-  # the fixed levels move to the compared values
-  offset <- sum(coefficients[fixed] * level_rows[["fixed_value"]][fixed])
-  if (!is.finite(offset)) {
-    stop("Internal error: a fixed level of an R-squared budget factor has no finite value.", call. = FALSE)
-  }
-  forms <- lapply(forms, function(form) {
-    form[["value"]] <- form[["value"]] - offset
-    form
-  })
-  level_weights <- lapply(which(!fixed), function(i) {
-    key <- level_rows[["extraction_key"]][[i]]
-    stats::setNames(as.numeric(key[["weights"]]), key[["dependencies"]])
-  })
-  names(level_weights) <- names(coefficients)[!fixed]
-  weights <- if (length(level_weights) > 0L) {
-    .hypothesis_linear_target_combine_weights(level_weights, coefficients[!fixed])
-  } else {
-    numeric()
-  }
-  weights <- weights[weights != 0]
-
-  label <- .hypothesis_model_R2_combination_label(coefficients, plan)
-  if (length(weights) == 0L) {
+  label <- .hypothesis_model_R2_combination_label(written, plan)
+  fixed <- function(plan) {
     plan[["kind"]]  <- "random"
     plan[["route"]] <- "random"
     plan[["group"]] <- paste("random", plan[["parameter"]], "fixed", sep = "\r")
     plan[["refusal"]] <- .hypothesis_model_plan_fixed_refusal(label)
-    return(plan)
+    plan
+  }
+  if (length(coefficients) == 0L) {
+    return(fixed(plan))
+  }
+  if (length(coefficients) == 1L) {
+    entries <- metadata[["entries"]]
+    target  <- entries[["parameter"]][[match(levels[["quantity_id"]][rows], entries[["quantity_id"]])]]
+    plan[["parameter"]]  <- target
+    plan[["hypothesis"]] <- .hypothesis_model_R2_rewrite(plan[["hypothesis"]], forms, target)
+    plan[["refs"]]       <- hypothesis_parse_point_reference(hypothesis = plan[["hypothesis"]], allow_compound = TRUE)
+    return(.hypothesis_model_plan_random(plan, provider, cache))
+  }
+
+  level_weights <- lapply(seq_along(rows), function(i) {
+    key <- level_rows[["extraction_key"]][[i]]
+    stats::setNames(as.numeric(key[["weights"]]), key[["dependencies"]])
+  })
+  names(level_weights) <- names(coefficients)
+  weights <- .hypothesis_linear_target_combine_weights(level_weights, coefficients)
+  weights <- weights[weights != 0]
+  if (length(weights) == 0L) {
+    # (the levels of a sum-to-zero coding sum to zero)
+    return(fixed(plan))
   }
 
   # the combination as a catalog quantity of the budget term, named by a
@@ -201,7 +330,7 @@
     plan[["parameter"]], "_combination_",
     substr(rlang::hash(list(names(weights), sprintf("%a", weights))), 1L, 16L)
   )
-  quantity <- level_rows[which(!fixed)[[1L]], , drop = FALSE]
+  quantity <- level_rows[1L, , drop = FALSE]
   quantity[["quantity_id"]]    <- paste0("BayesToolsHypothesis::R2_combination_", target)
   quantity[["canonical_name"]] <- target
   quantity[["component"]]      <- ""
@@ -242,7 +371,7 @@
   )
 
   plan[["parameter"]]  <- target
-  plan[["hypothesis"]] <- .hypothesis_linear_target_rewrite(plan[["hypothesis"]], forms, target)
+  plan[["hypothesis"]] <- .hypothesis_model_R2_rewrite(plan[["hypothesis"]], forms, target)
   plan[["refs"]]       <- hypothesis_parse_point_reference(hypothesis = plan[["hypothesis"]], allow_compound = TRUE)
 
   .hypothesis_model_plan_random(plan, provider, cache, selected = selected, random = random)

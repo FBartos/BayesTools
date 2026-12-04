@@ -250,28 +250,37 @@ references several of them selects one entry built for it (role
 contrast fixes), not the per-level entries. Levels of two terms, or a level
 and another quantity, stay `BayesTools_hypothesis_ambiguous`.
 
-- A statement whose sides all state one linear combination of the levels
-  (`hypothesis_linear_target_side()`; `f[b] > f[c]`, `f[b] = f[c]`,
-  `f[b] - f[c] > 0.2 vs f[b] - f[c] < 0`, a level against a fixed level)
-  tests that combination as a quantity of the term: its catalog key combines
-  the keys of the levels (fixed levels move to the compared values), so its
-  draws, its prior law (the term's law restricted to the combination,
-  `.bt_R2_functional_law()`), its atoms, and its inclusion event are those a
-  level has, and it takes the route of the R-squared budget quantities with
-  every density method and refusal of a level (a point without an exact
-  ordinate stops with the class a level gets).
-- Other region statements (`f[b] > f[c] & f[c] > 0`) are evaluated on the
-  joint posterior draws of the referenced levels, within the inclusion event of
-  the term when `conditional`, with the prior probability from `n_samples`
-  draws of the term's prior (residual-SD units, without `multiply_by`; the
-  continuous part given an open term when conditional), drawn at the
-  evaluation with `seed`. On the original scale each level, in both draws,
-  is multiplied by the constant of the predictor scaling of its coefficients
+- Every point side and every comparison of a region side (bounds, intervals,
+  `&`, `|`, `!`, complements) is read as a linear combination of the levels
+  (`hypothesis_linear_target_side()`) and brought to its canonical
+  combination: the fixed levels move to the compared value, and the
+  coefficients are divided by the first of them in the order of the term's
+  levels, a negative divisor turning the inequality
+  (`.hypothesis_model_R2_canonical_form()`). A statement whose sides all have
+  one canonical combination (`f[b] > f[c]`, `f[c] >= f[b]`,
+  `2*f[b] - 2*f[c] > 0.7`, `0 < f[b] - f[c] < 0.35`, `f[b] = f[c]`) is a
+  statement on that combination, so equivalent writings give the identical
+  Bayes factor from one law. The combination is a quantity of the term: its
+  catalog key combines the keys of the levels, so its draws, its prior law
+  (the term's law restricted to the combination, `.bt_R2_functional_law()`),
+  its atoms, and its inclusion event are those a level has, and it takes the
+  route of the R-squared budget quantities with every density method and
+  refusal of a level (a point without an exact ordinate stops with the class a
+  level gets). A combination that is one level (a contrast with a level fixed
+  at zero) is planned as a statement on that level, with its law and cache.
+- Statements whose sides need two different combinations
+  (`f[b] > f[c] & f[c] > 0`) are evaluated on the joint posterior draws of the
+  referenced levels, within the inclusion event of the term when
+  `conditional`, with the prior probability from `n_samples` draws of the
+  term's prior (residual-SD units, without `multiply_by`; the continuous part
+  given an open term when conditional), drawn at the evaluation with `seed`.
+  On the original scale each level, in both draws, is multiplied by the
+  constant of the predictor scaling of its coefficients
   (`.bt_R2_original_scale_factor()`: 1 for a factor, `1 / sd(x)` for an
   interaction with a scaled `x`); a level that combines several fitted
   coefficients there is refused (`BayesTools_hypothesis_target`). A point
-  side of such a statement is refused
-  (`BayesTools_hypothesis_statement`), as for `prior_factor()` levels.
+  side of such a statement is refused (`BayesTools_hypothesis_statement`), as
+  for `prior_factor()` levels.
 - `hypothesis_quantities()` lists, for a level of such a term, the contrasts
   with the other levels of its term (`contrast_test`, `contrast_test_methods`).
 

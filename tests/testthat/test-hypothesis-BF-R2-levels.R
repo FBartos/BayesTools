@@ -262,3 +262,48 @@ test_that("the original-scale levels of an interaction with a scaled predictor a
                "combine several fitted coefficients", class = "BayesTools_hypothesis_target")
   expect_true(is.finite(attr(hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", seed = 1), "raw_log_BF")))
 })
+
+
+test_that("equivalent writings of one combination of budget levels are tested on its law", {
+
+  fit  <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 2L)
+  laws <- 0L
+  law  <- BayesTools:::.bt_parameter_prior_density_quantity
+  local_mocked_bindings(.bt_parameter_prior_density_quantity = function(...){
+    laws <<- laws + 1L
+    law(...)
+  }, .package = "BayesTools")
+  log_BF <- function(statement){
+    attr(hypothesis_BF(fit, statement, n_samples = 80, seed = 1), "raw_log_BF")
+  }
+
+  # multiples of a combination (the sign turning the inequality), bounds,
+  # intervals, and complements; the reference level of a treatment contrast
+  # is fixed at zero, so that a contrast with it is the other level
+  equivalent <- list(
+    c("f[b] - f[c] > .35", "f[b] - f[c] > .35 vs f[b] - f[c] <= .35",
+      "f[b] - f[c] > .35 vs 2 * f[b] - 2 * f[c] <= .7", "2*f[b] - 2*f[c] > .7", "f[c] - f[b] < -.35"),
+    c("f[b] > f[c]", "f[b] > f[c] vs f[c] >= f[b]", "f[c] < f[b]", "-f[c] + f[b] > 0"),
+    c("0 < f[b] - f[c] < .35", "f[b] - f[c] > 0 & f[b] - f[c] < .35",
+      "2*f[b] - 2*f[c] > 0 & f[c] - f[b] > -.35"),
+    c("f[b] > 0", "f[b] > f[a]", "f[b] > f[a] vs f[b] <= 0", "-f[a] + f[b] > 0"),
+    c("f[b] > 0.35", "f[b] - f[a] > 0.35", "-.35 > f[a] - f[b]")
+  )
+  for(statements in equivalent){
+    values <- vapply(statements, log_BF, numeric(1))
+    expect_identical(unname(values), rep(values[[1L]], length(values)), info = statements[[1L]])
+  }
+  for(complement in c("f[b] - f[c] < 0 | f[b] - f[c] > .35", "!(0 < f[b] - f[c] & f[b] - f[c] < .35)")){
+    expect_identical(log_BF(complement), -log_BF("0 < f[b] - f[c] < .35"), info = complement)
+  }
+  # one law for the contrast and one for the level, also without prior draws
+  expect_identical(laws, 2L)
+  result <- hypothesis_BF(fit, "f[b] > f[c] vs f[c] >= f[b]", n_samples = 2, include_probabilities = TRUE)
+  expect_equal(result$prior_prob_alt, 0.5, tolerance = .R2_levels_tolerance)
+
+  # statements on two combinations remain regions of the joint draws
+  draws <- .R2_levels_draws(fit, c("b", "c"))
+  joint <- hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", n_samples = 80, seed = 1, include_probabilities = TRUE)
+  expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > 0))
+  expect_identical(laws, 2L)
+})

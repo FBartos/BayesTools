@@ -1132,8 +1132,10 @@
 #'
 #' The levels of a factor term that an R-squared budget ([prior_R2()]) owns
 #' are one factor, as the levels of a [prior_factor()] term: a statement on one
-#' linear combination of them (\code{"f[b] > f[c]"}, \code{"f[b] = f[c]"}) is
-#' tested on that combination, with the budget's law of the combination and
+#' linear combination of them, however it is written (\code{"f[b] > f[c]"},
+#' \code{"f[c] <= f[b]"}, \code{"0 < 2*f[b] - 2*f[c] < 0.7"},
+#' \code{"f[b] = f[c]"}; a contrast with a level fixed at zero is that level),
+#' is tested on that combination, with the budget's law of the combination and
 #' the refusals of a single level; other region statements on several levels
 #' (\code{"f[b] > f[c] & f[c] > 0"}) take their prior probability from
 #' \code{n_samples} draws of the budget's prior of the term. Levels of
