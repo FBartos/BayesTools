@@ -94,6 +94,12 @@
 
       add_parameter <- .JAGS_bridgesampling_posterior_info.simple(prior_list[[i]], names(prior_list)[i])
 
+    }else if(is.prior.improper(prior_list[[i]])){
+
+      add_parameter <- names(prior_list)[i]
+      attr(add_parameter, "lb") <- stats::setNames(prior_list[[i]]$truncation[["lower"]], add_parameter)
+      attr(add_parameter, "ub") <- stats::setNames(prior_list[[i]]$truncation[["upper"]], add_parameter)
+
     }
 
     if(!is.null(add_parameter)){

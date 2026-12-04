@@ -20,6 +20,13 @@
 #' allocations; \code{mix_posteriors()} hard-errors in that case. Mix each
 #' conditional parameter in a separate call instead.
 #'
+#' A parameter whose prior is improper ([prior_jeffreys()]) in every model
+#' mixes its posterior draws as usual; its mixed prior is the improper prior,
+#' so its prior density is declared unavailable (see
+#' [posterior_measure_check()]). The marginal likelihoods are compared as in
+#' [ensemble_inference()]: models with different improper priors are refused
+#' with \code{BayesTools_improper_prior_mismatch}.
+#'
 #' With \code{on_failure = "drop"} or \code{"zero"}, one warning is emitted
 #' for the model list, and every mixed parameter carries the
 #' \code{marglik_failure} attribute that [ensemble_inference()] returns for
@@ -236,6 +243,19 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       }
 
       out[[temp_parameter]] <- .mix_posteriors.vector(fits, temp_priors, temp_parameter, temp_inference$post_probs, common_sample_seed, n_samples, posterior_pair = posterior_pair)
+
+    }else if(length(temp_priors) > 0L && all(vapply(temp_priors, is.prior.improper, logical(1)))){
+      # improper priors (the same in every model, as the comparison of the
+      # marginal likelihoods requires): the posterior draws mix as usual; the
+      # mixed prior is the improper prior, without a prior law
+      .mix_posteriors_check_improper(temp_priors, temp_parameter)
+      for(i in seq_along(temp_priors)){
+        declaration <- prior_pair$declaration
+        declaration$model_indices <- as.integer(i)
+        temp_priors[[i]] <- .set_prior_model_probability(temp_priors[[i]], prior_pair$probabilities[i], prior_pair$logs[i], declaration)
+      }
+      out[[temp_parameter]] <- .mix_posteriors.simple(fits, temp_priors, temp_parameter, temp_inference$post_probs, common_sample_seed, n_samples, posterior_pair = posterior_pair)
+      out[[temp_parameter]] <- .bt_improper_mark_prior_density(out[[temp_parameter]], temp_parameter, temp_priors[[1L]])
 
     }else if(all(sapply(temp_priors, is.prior.simple) | sapply(temp_priors, is.prior.point) | sapply(temp_priors, is.null))){
       # simple priors:
@@ -587,6 +607,25 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   }
 }
 
+# A parameter with improper priors mixes only when every model carries the same
+# improper prior on it (the marginal likelihoods are checked for the same
+# condition; this guards the parameter itself).
+.mix_posteriors_check_improper <- function(priors, parameter){
+
+  types <- vapply(priors, .bt_improper_type, character(1))
+  if(length(unique(types)) != 1L){
+    stop(errorCondition(
+      message = paste0("The posterior samples of '", parameter, "' cannot be mixed: the models carry ",
+                       "different improper priors on it (", paste(unique(types), collapse = ", "), ")."),
+      class = c("BayesTools_improper_prior_mismatch", "BayesTools_improper_prior"),
+      call = NULL,
+      models = seq_along(priors),
+      signatures = lapply(types, function(type) stats::setNames(type, parameter))
+    ))
+  }
+  invisible(TRUE)
+}
+
 .mix_posteriors.simple         <- function(fits, priors, parameter, post_probs, seed = NULL, n_samples = 10000, posterior_pair = NULL){
 
   # check input
@@ -598,12 +637,12 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   check_real(seed, "seed", allow_NULL = TRUE)
   check_int(n_samples, "n_samples")
   .mix_posteriors_check_fits(fits)
-  if(!all(sapply(priors, is.prior.simple) | sapply(priors, is.prior.point)))
+  if(!all(sapply(priors, is.prior.simple) | sapply(priors, is.prior.point) | sapply(priors, is.prior.improper)))
     stop("'priors' must be a list of simple priors")
 
   # gather and check compatibility of prior distributions
   priors_info <- lapply(priors, function(p){
-    if(is.prior.point(p) | is.prior.none(p)){
+    if(is.prior.point(p) | is.prior.none(p) | is.prior.improper(p)){
       return(FALSE)
     }else{
       list(

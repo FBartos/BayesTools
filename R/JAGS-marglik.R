@@ -319,6 +319,17 @@
 #' This flag does not assert convergence: counts can include upstream retries,
 #' including a successful retry whose total count exceeds `maxiter`.
 #'
+#' A model with improper priors ([prior_jeffreys()]) enters through their
+#' unnormalized kernels, so its marginal likelihood is defined only up to the
+#' constant they share. The result then has the field `improper_priors`, a
+#' character vector of `"location"` and `"scale"` named by the model
+#' parameters (formula intercepts by their nodes, e.g. `mu_intercept`) and
+#' sorted by name, and its print and summary add a line that lists them; the
+#' field is absent without improper priors. Compare such a value only with
+#' models that carry the same improper priors: [ensemble_inference()],
+#' [models_inference()] and [mix_posteriors()] refuse other sets, whereas
+#' `bridgesampling::bf()` and `post_prob()` do not check it.
+#'
 #' The columns of `repetitions` are `repetition`, `logml`, `niter` (iterations
 #' used), `mcse` (Monte Carlo standard error of `logml`), `finite` (whether
 #' `logml` is finite), `within_maxiter` (whether `niter` did not exceed
@@ -739,6 +750,7 @@ JAGS_bridgesampling <- function(fit, log_posterior, data = NULL, prior_list = NU
     })
     result <- .bt_marglik_exact_result(logml, chain_metadata)
     result[["diagnostics"]][["upstream_warnings"]] <- unique(upstream_warnings)
+    result <- .bt_marglik_set_improper(result, .bt_improper_signature(all_prior_list))
     return(result)
   }
 
@@ -789,6 +801,8 @@ JAGS_bridgesampling <- function(fit, log_posterior, data = NULL, prior_list = NU
     chain_metadata = chain_metadata,
     upstream_warnings = upstream_warnings
   )
+  # the improper priors the value is defined under (absent without them)
+  result <- .bt_marglik_set_improper(result, .bt_improper_signature(all_prior_list))
 
   return(result)
 }

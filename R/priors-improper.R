@@ -390,3 +390,53 @@ prior_jeffreys <- function(type, prior_weights = 1){
   names(types) <- names(prior_list)[improper]
   types[order(names(types), method = "radix")]
 }
+
+# Marginal likelihoods ---------------------------------------------------------
+
+.bt_check_improper_signature <- function(x, name = "improper_priors"){
+
+  if(is.null(x)){
+    return(invisible(NULL))
+  }
+  if(!is.character(x) || length(x) == 0L || is.null(names(x)) || anyNA(x) ||
+     any(!nzchar(names(x))) || anyDuplicated(names(x)) ||
+     !all(x %in% c("location", "scale"))){
+    stop("'", name, "' must be a character vector of \"location\" and \"scale\" ",
+         "named by distinct model parameters.", call. = FALSE)
+  }
+  x[order(names(x), method = "radix")]
+}
+
+# Marginal likelihoods of several models are comparable only when they carry
+# identical improper priors (same parameters, same types); a model without
+# improper priors against one with some is a mismatch.
+.bt_check_improper_marglik_set <- function(margliks, used = rep(TRUE, length(margliks))){
+
+  signatures <- lapply(margliks, function(marglik) .bt_marglik_improper(marglik))
+  checked    <- which(used)
+  if(length(checked) < 2L){
+    return(invisible(TRUE))
+  }
+  reference <- signatures[[checked[[1L]]]]
+  same <- vapply(signatures[checked], identical, logical(1), y = reference)
+  if(all(same)){
+    return(invisible(TRUE))
+  }
+  describe <- vapply(checked, function(i){
+    signature <- signatures[[i]]
+    paste0("model ", i, ": ", if(is.null(signature)) "none" else
+      paste0(names(signature), " ", .bt_improper_label, "(", signature, ")", collapse = ", "))
+  }, character(1))
+  stop(errorCondition(
+    message = paste0(
+      "The marginal likelihoods cannot be compared because the models carry different improper ",
+      "priors (", paste(describe, collapse = "; "), "). A marginal likelihood under improper ",
+      "priors is defined only up to the constant they share. Compare only models with the same ",
+      "improper priors on the same parameters."
+    ),
+    class      = c("BayesTools_improper_prior_mismatch", "BayesTools_improper_prior"),
+    call       = NULL,
+    models     = checked,
+    signatures = signatures[checked]
+  ))
+}

@@ -86,6 +86,13 @@ produces different \code{post_probs} and therefore different mixture
 allocations; \code{mix_posteriors()} hard-errors in that case. Mix each
 conditional parameter in a separate call instead.
 
+A parameter whose prior is improper (\code{\link[=prior_jeffreys]{prior_jeffreys()}}) in every model
+mixes its posterior draws as usual; its mixed prior is the improper prior,
+so its prior density is declared unavailable (see
+\code{\link[=posterior_measure_check]{posterior_measure_check()}}). The marginal likelihoods are compared as in
+\code{\link[=ensemble_inference]{ensemble_inference()}}: models with different improper priors are refused
+with \code{BayesTools_improper_prior_mismatch}.
+
 With \code{on_failure = "drop"} or \code{"zero"}, one warning is emitted
 for the model list, and every mixed parameter carries the
 \code{marglik_failure} attribute that \code{\link[=ensemble_inference]{ensemble_inference()}} returns for
