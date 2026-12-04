@@ -139,37 +139,48 @@
 # (or a product of two) with scale k, composed with the output transformation
 # (the 'exp_lin' arguments, the square of a variance), and the upper end of
 # its support computed in double arithmetic from the physical quantities:
-# t sqrt(k), on the output scale e^a_o t^b_o k^(b_o / 2) (t^2 k for the
-# variance), or exp(a) when an intermediate factor leaves the double range
-# (the logarithms are added because t^2 k leaves it for t below 1e-154 or
-# above 1e154). 'top_rounding' bounds the distance of the double 'top' from
-# the exact end, the margin of the end (.prior_density_critical_position()):
-# the SD and the variance take two correctly rounded operations (a square
-# root or a square, and a product; exp(0) and k^1 are exact), within
-# eps (1 + eps / 4) |top| of the end, and another output map three library
-# powers within a unit each and two products; 4 eps |top| covers both.
-# exp(a) adds the absolute rounding of its exponent, half a unit of each
-# logarithm, product and sum: 4 eps |top| (1 + |a| + |a_o| +
-# |b_o| (|log t| + |log k|)). A subnormal end adds the smallest subnormal.
+# the SD end t sqrt(k) first, and on the output scale e^a_o (t sqrt(k))^b_o
+# (its square for the variance). Squaring t first loses bits: t = 1.1 2^-537
+# squares to the smallest subnormal, and with k = 2^1000 the variance end
+# became 5.29e-23 instead of 6.41e-23, so a uniform share's density was 21%
+# off and values above it were certified zero. 'top_rounding' bounds the
+# distance of the double 'top' from the exact end, the margin of the end
+# (.prior_density_critical_position()): the SD end takes a correctly rounded
+# square root and product, within eps (1 + eps / 4) |top| of the end, and its
+# square (x^2 is x * x) one more product, within 2.5 eps (1 + eps) |top|;
+# 4 eps |top| covers both. Another output map adds a library power, which
+# multiplies the SD end's rounding by |b_o| and adds a unit, and exp(a_o) and a
+# product: (|b_o| + 4) eps |top|. Where any of these intermediates or the end
+# is subnormal, zero or not finite, the end is not represented to that
+# rounding, and the leaf is refused with a numerical condition.
 .prior_allocation_point_map <- function(point, scale, output){
 
   t <- abs(point)
   map <- list(a = log(t) + log(scale) / 2, b = 1 / 2)
-  top <- t * sqrt(scale)
+  root <- sqrt(scale)
+  top <- t * root
+  steps <- c(root, top)
+  rounding <- 4 * .Machine$double.eps
   if(!is.null(output)){
     map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
-    top <- exp(output$a) * t^output$b * scale^(output$b / 2)
-  }
-  rounding <- 4 * .Machine$double.eps
-  if(!is.finite(top) || top == 0){
-    top <- exp(map$a)
-    rounding <- rounding * (1 + abs(map$a) + if(is.null(output)){
-      abs(log(t)) + abs(log(scale))
+    if(output$a == 0 && output$b == 2){
+      top <- top^2
+      steps <- c(steps, top)
     }else{
-      abs(output$a) + abs(output$b) * (abs(log(t)) + abs(log(scale)))
-    })
+      factor <- exp(output$a)
+      power <- top^output$b
+      top <- factor * power
+      steps <- c(steps, factor, power, top)
+      rounding <- (abs(output$b) + 4) * .Machine$double.eps
+    }
   }
-  list(a = map$a, b = map$b, top = top, top_rounding = rounding * top + 2^-1074)
+  if(!all(.prior_density_full_precision(steps))){
+    .prior_numerical_signal("support end", "allocation product", "full precision", 1L, paste0(
+      "The upper end of the support of a point scale times shares (t sqrt(k), or its square for the variance, ",
+      "in double arithmetic) or an intermediate of it is subnormal, zero or not finite"
+    ), error = TRUE)
+  }
+  list(a = map$a, b = map$b, top = top, top_rounding = rounding * top)
 }
 
 # The ends of the supports of the leaves of point scales times shares at which

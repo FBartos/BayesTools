@@ -3548,8 +3548,9 @@ test_that("allocation products of two shares are exact for point, mixture and sp
   # product is Beta(1.5, 4.5) exactly (Beta(a, b) x Beta(a + b, c)), and k = 2.
   # The product routes do not reduce the pair, so the one-share law is an
   # independent reference: for a point T = t, log f(y) = log Beta(u^2 / k; a, b)
-  # + log(2 u) - log(t k), u = y / t, also where t^2 k leaves the double range
-  # (the logarithms are added). Ordinates are accepted at a relative error
+  # + log(2 u) - log(t k), u = y / t, also at t = 2e-162 and 1e200, where t^2 k
+  # would leave the double range (the logarithms are added, and the end is
+  # t sqrt(k)). Ordinates are accepted at a relative error
   # estimate of 1e-4, so they meet the references within 1e-4 on the log scale.
   k <- 2
   product <- function(source, weight = 1, square = FALSE){
@@ -4027,6 +4028,66 @@ test_that("a point scale times shares refuses values within the margin of its en
   ordinate <- prior_density_ordinate(density, 10000000000.000002)
   expect_false(ordinate$exact)
   expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE)
+})
+
+test_that("the end of a point scale is its SD end t sqrt(k), squared for the variance", {
+
+  # t = 1.1 2^-537, k = 2^1000, uniform shares, the variance: t^2 rounded to
+  # the smallest subnormal, so the end t^2 k was 2^-74 = 5.29e-23 instead of
+  # 6.41e-23, the density 21% high (57% for two shares) and values above
+  # 2^-74 certified zero with error 0; the public point and region Bayes
+  # factors (0.97276485412338 and 0.87777046302373 at db950c7a) failed on a
+  # zero prior. References: mpmath at 85 digits (the reviewer's
+  # point-reference.py, .work/tmp/alloc-defects/review3/probes-codex): value,
+  # log density and P(Y > value) of one share, then of two.
+  t <- 1.1 * 2^-537
+  k <- 2^1000
+  route <- function(two){
+    .prior_density_route_allocation_product(list(
+      source_prior = prior("point", list(t)), n_grid = 1024L, output_transformation_arguments = list(a = 0, b = 2),
+      multipliers = list(if(two) .prior_allocation_share_product(c(1, 1), c(1, 1), k, 1) else .prior_allocation_share(1, 1, k, 1))
+    ))
+  }
+  references <- list(
+    c(4.7645603283054395e-23, 51.102271001827303, 0.25619834710743812, 49.884810564495643, 0.036047282859645965),
+    c(5.2939559203393959e-23, 51.102271001827303, 0.17355371900826166, 49.444799526873936, 0.016016231728388127)
+  )
+  for(two in c(FALSE, TRUE)){
+    leaf <- route(two)
+    expect_identical(leaf$components[[1L]]$spec$top, (t * sqrt(k))^2, label = two)
+    for(reference in references){
+      info <- paste(two, reference[1L])
+      ordinate <- .prior_density_route_ordinate(leaf, reference[1L])
+      tail <- .prior_density_route_region(leaf, list(intervals = .prior_region_intervals(reference[1L], Inf),
+                                                     contains = function(x) x > reference[1L]))
+      expect_true(ordinate$exact, label = info)
+      expect_true(tail$converged, label = info)
+      if(two){
+        expect_lt(abs(ordinate$log_density - reference[4L]), 1e-5, label = info)
+        expect_lt(abs(tail$probability / reference[5L] - 1), 1e-6, label = info)
+      }else{
+        expect_lt(abs(ordinate$log_density - reference[2L]), 1e-10, label = info)
+        expect_lt(abs(tail$probability / reference[3L] - 1), 1e-10, label = info)
+      }
+    }
+  }
+  density <- .prior_allocation_product_density(prior("point", list(t)), list(.prior_allocation_share(1, 1, k, 1)),
+                                               n_grid = 64L, square = TRUE)
+  top <- (t * sqrt(k))^2
+  draws <- structure(seq(.03 * top, .97 * top, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- density
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, top))
+  x <- "5.2939559203393959e-23"
+  point <- hypothesis_BF(draws, hypothesis = paste("x =", x), parameter = "x")
+  region <- hypothesis_BF(draws, hypothesis = paste("x >", x), parameter = "x")
+  expect_lt(abs(attr(point, "raw_BF")[[1L]] / 0.97276485412338054 - 1), 1e-8)
+  expect_lt(abs(attr(region, "raw_BF")[[1L]] / 0.87777046302373152 - 1), 1e-8)
+
+  # an end that double precision does not represent refuses the leaf: the
+  # variance end 1e-400 of t = 1e-200, k = 1
+  expect_error(.prior_allocation_point_map(1e-200, 1, list(a = 0, b = 2)), class = "BayesTools_numerical_condition")
+  expect_error(.prior_allocation_point_map(1e-160, 1e-320, NULL), class = "BayesTools_numerical_condition")
 })
 
 test_that("point-scale regions refuse collapsed and unresolved intervals instead of dropping their mass", {

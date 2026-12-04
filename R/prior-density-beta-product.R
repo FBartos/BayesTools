@@ -708,7 +708,7 @@
 # e = b_1 + b_2 - 1 (b - 1 for one share). Region probabilities integrate h
 # over the mapped intervals (.prior_beta_product_probability()).
 # 'top' is the upper end of the support computed in double arithmetic from
-# the physical quantities (t sqrt(k), t^2 k for the variance; exp(a) by
+# the physical quantities (t sqrt(k), its square for the variance; exp(a) by
 # default), within 'top_rounding' of the exact end
 # (.prior_allocation_point_map()). The hull, the ordinate, the display density
 # and the regions compare values with it before taking logarithms: exp(a) and
@@ -840,10 +840,10 @@
   open <- .prior_beta_product_power_position(spec, value, side = TRUE) == 0
   reason <- if(open){
     paste0("The requested value is within the rounding of the upper end of the prior support ",
-           "(t sqrt(k) or t^2 k in double arithmetic), which leaves its side of the end open")
+           "(t sqrt(k), or its square for the variance, in double arithmetic), which leaves its side of the end open")
   }else{
     paste0("The requested value is so close to the upper end of the prior support that the rounding ",
-           "of that end (t sqrt(k) or t^2 k in double arithmetic) changes its density by more than a relative 1e-4")
+           "of that end (t sqrt(k), or its square for the variance, in double arithmetic) changes its density by more than a relative 1e-4")
   }
   provenance$numerical_condition <- .prior_numerical_condition(
     "ordinate", "allocation product", "full precision", 1L, reason
@@ -951,7 +951,7 @@
   if(length(open) > 0L){
     .prior_numerical_signal("region", "allocation product", "full precision", open, paste0(
       "A region endpoint is within the rounding of the upper end of the prior support ",
-      "(t sqrt(k) or t^2 k in double arithmetic), which leaves its side of the end open"
+      "(t sqrt(k), or its square for the variance, in double arithmetic), which leaves its side of the end open"
     ), error = TRUE)
   }
   outside <- .prior_region_hull_probability(region, .prior_beta_product_power_hull(spec))
