@@ -1988,8 +1988,11 @@ be zero through the priors of model parameters that `JAGS_fit()` holds: a
 named `multiply_by` multiplier whose prior puts positive probability on zero,
 or a budget's external total with a point prior at zero. `JAGS_fit()` and
 the bridge rebuilds (the fitted prior list without the formula priors) hand
-those priors to the compiler (`model_prior_list` of
-`.bt_JAGS_formula_compile()`), so the default falls back and an explicit
+those priors, with the priors the other formulas declare under their node
+names (`<formula>_<term>`, `.bt_formula_declared_priors()`), to the compiler
+(`model_prior_list` of `.bt_JAGS_formula_compile()`); a multiplier's prior is
+the prior of its exact node name (`tau[1]`), else of the vector or factor it
+is a coordinate of. So the default falls back and an explicit
 request is refused before JAGS
 (`BayesTools_random_effects_mean_centered_unavailable`,
 `BayesTools_R2_random_unavailable`); refits resolve alike and

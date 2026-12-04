@@ -377,8 +377,10 @@
 #' positive-SD contract above and excludes known between-group covariance
 #' and CAR structures. The contract extends to what multiplies the SDs: a
 #' `multiply_by` parameter, or the external total of a [prior_R2()] budget
-#' that owns the SDs, whose prior in the `prior_list` of [JAGS_fit()] puts
-#' positive probability on zero (a point at zero, a discrete state at zero,
+#' that owns the SDs, whose prior in the `prior_list` of [JAGS_fit()] (or
+#' among the priors of its other formulas, such as `eta_intercept`; an
+#' indexed name such as `tau[1]` reads its own prior, else a coordinate of a
+#' vector prior) puts positive probability on zero (a point at zero, a discrete state at zero,
 #' or an active spike or mixture component at zero) is refused (class
 #' `BayesTools_random_effects_mean_centered_unavailable`, or
 #' `BayesTools_R2_random_unavailable` for a budget). Continuous priors, also

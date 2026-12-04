@@ -350,10 +350,39 @@
 }
 
 # The prior of the multiplier 'multiplier' (a node name such as "tau" or
-# "tau[2]") among 'model_prior_list', or NULL.
+# "tau[2]") among 'model_prior_list': the prior of its exact name, or else,
+# for an indexed node, the prior declared on the vector or factor it is a
+# coordinate of; NULL when it has none there.
 .bt_random_effect_multiplier_prior <- function(multiplier, model_prior_list){
 
-  model_prior_list[[.bt_jags_parameter_base(multiplier)]]
+  prior <- model_prior_list[[multiplier]]
+  if(!is.null(prior)){
+    return(prior)
+  }
+  base <- .bt_jags_parameter_base(multiplier)
+  prior <- if(!identical(base, multiplier)) model_prior_list[[base]]
+  if(is.prior.vector(prior) || is.prior.factor(prior)) prior
+}
+
+# The priors that the formulas of 'formula_prior_list' other than 'parameter'
+# declare, named by the nodes their compilation gives them
+# ("<formula>_<term>", the names of the 'prior_list' of their
+# .bt_JAGS_formula_compile() outputs), so that the random-effect blocks of
+# 'parameter' read the priors of SD multipliers that other formulas own (such
+# as the intercept 'eta_intercept' of a formula for 'eta').
+.bt_formula_declared_priors <- function(formula_prior_list, parameter){
+
+  priors <- list()
+  for(other in setdiff(names(formula_prior_list), parameter)){
+    declared <- formula_prior_list[[other]]
+    if(!is.list(declared) || is.prior(declared) || is.null(names(declared))){
+      next
+    }
+    names(declared) <- paste0(other, "_", gsub(":", "__xXx__", names(declared)))
+    priors <- c(priors, declared)
+  }
+
+  priors
 }
 
 # Whether the prior of an SD multiplier puts positive probability on zero, from

@@ -781,6 +781,82 @@ test_that("the top-level mean-centering default follows the support of the prior
                    "mean_centered")
 })
 
+test_that("the prior of an SD multiplier is found under its exact node name and among the priors of other formulas", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  data <- .mean_crossed_data()
+  data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
+    rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  unit <- prior("normal", list(0, 1))
+  zero <- prior("point", list(0))
+  positive <- prior("point", list(0.8))
+  zero_reason <- function(multiplier) paste0("mean centering unavailable: the prior of its SD multiplier '",
+    multiplier, "' ('multiply_by') has an atom at zero, so its SDs can be exactly zero")
+  # the SDs of g are multiplied by 'multiplier'; 'eta' adds a second formula
+  # whose intercept has the prior 'eta_intercept'
+  random <- function(multiplier, parameterization = NULL){
+    scaled <- sd
+    attr(scaled, "multiply_by") <- multiplier
+    prior_random(sd = sd, parameterization = "mean_centered",
+                 g = random_block(sd = scaled, parameterization = parameterization))
+  }
+  formula_args <- function(multiplier, parameterization = NULL, eta_intercept = NULL){
+    list(formula_list = c(list(mu = ~ x + (1 | g)), if(!is.null(eta_intercept)) list(eta = ~ x)),
+         formula_data_list = c(list(mu = data), if(!is.null(eta_intercept)) list(eta = data)),
+         formula_prior_list = c(list(mu = list(intercept = unit, x = unit)),
+                                if(!is.null(eta_intercept)) list(eta = list(intercept = eta_intercept, x = unit))),
+         formula_random_prior_list = list(mu = random(multiplier, parameterization)))
+  }
+  fit <- function(model_priors, args){
+    do.call(JAGS_fit, c(list(
+      model_syntax = paste0("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i]",
+                            if(length(args$formula_list) > 1L) " + eta[i]", ", 4) } }"),
+      data = list(y = data$y, N = nrow(data)), prior_list = model_priors), args,
+      list(chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE)))
+  }
+
+  # a prior under the exact name of the indexed node 'tau[1]'
+  indexed <- function(first) stats::setNames(list(first, positive), c("tau[1]", "tau[2]"))
+  fallback <- fit(indexed(zero), formula_args("tau[1]"))
+  expect_identical(.mean_multiplier_resolution(fallback),
+                   c(requested = "mean_centered", resolved = "noncentered", reason = zero_reason("tau[1]")))
+  expect_error(fit(indexed(zero), formula_args("tau[1]", "mean_centered")),
+               class = "BayesTools_random_effects_mean_centered_unavailable")
+  expect_identical(.mean_multiplier_resolution(fit(indexed(positive), formula_args("tau[1]")))[["resolved"]],
+                   "mean_centered")
+  # a coordinate of a prior declared on a vector
+  compile_with <- function(model_prior_list){
+    .mean_resolutions(BayesTools:::.bt_JAGS_formula_compile(~ x + (1 | g), "mu", data, list(intercept = unit, x = unit),
+      prior_random = random("tau[2]"), model_prior_list = model_prior_list))$g
+  }
+  expect_identical(compile_with(list(tau = prior("mpoint", list(location = 0, K = 2)))),
+                   c(requested = "mean_centered", resolved = "noncentered", reason = zero_reason("tau[2]")))
+  expect_identical(compile_with(list(tau = prior("mnormal", list(mean = 0, sd = 1, K = 2))))[["resolved"]],
+                   "mean_centered")
+
+  # the intercept of a second formula, a point at zero
+  fallback <- fit(NULL, formula_args("eta_intercept", eta_intercept = zero))
+  expect_identical(.mean_multiplier_resolution(fallback),
+                   c(requested = "mean_centered", resolved = "noncentered", reason = zero_reason("eta_intercept")))
+  expect_error(fit(NULL, formula_args("eta_intercept", "mean_centered", eta_intercept = zero)),
+               class = "BayesTools_random_effects_mean_centered_unavailable")
+  # a positive point: mean-centered, also when a bridge rebuild recompiles
+  # the formulas
+  args <- formula_args("eta_intercept", eta_intercept = positive)
+  centered <- fit(NULL, args)
+  expect_identical(.mean_multiplier_resolution(centered)[["resolved"]], "mean_centered")
+  log_posterior <- function(parameters, data){
+    sum(stats::dnorm(data$y, parameters[["mu"]] + parameters[["eta"]], 0.5, log = TRUE))
+  }
+  stored <- JAGS_bridgesampling(centered, log_posterior = log_posterior, data = list(y = data$y), seed = 1)
+  rebuilt <- do.call(JAGS_bridgesampling, c(list(fit = centered, log_posterior = log_posterior,
+                                                 data = list(y = data$y), seed = 1), args))
+  expect_true(is.finite(stored$logml))
+  expect_identical(rebuilt$logml, stored$logml)
+})
+
 test_that("a bridge rebuild reads a fit whose single formula design is saved as the attribute itself", {
 
   skip_if_not_installed("rjags")

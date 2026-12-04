@@ -190,7 +190,8 @@
   # itself is named by its parameter)
   fitted_designs <- .bt_JAGS_bridge_formula_design_list(attr(fit, "formula_design", exact = TRUE))
   # the priors of the model's parameters that JAGS_fit() compiled the
-  # formulas with: the fitted prior list without the priors of the formulas
+  # formulas with: the fitted prior list without the priors of the formulas,
+  # and, for each formula, the priors the other formulas declare
   fitted_priors <- attr(fit, "prior_list", exact = TRUE)
   formula_prior_names <- unlist(lapply(fitted_designs, function(design){
     names(design$prior_list)
@@ -217,7 +218,7 @@
       prior_random  = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
       random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
       rebuild       = rebuild,
-      model_prior_list = model_priors
+      model_prior_list = c(model_priors, .bt_formula_declared_priors(formula_prior_list, parameter))
     ))
     priors <- attr(fit, "prior_list", exact = TRUE)
     # the external totals of R-squared budgets keep the priors of the fit
