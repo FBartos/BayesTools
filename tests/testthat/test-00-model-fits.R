@@ -3734,6 +3734,60 @@ test_that("init_range starts a near-improper residual SD at the scale of the out
 })
 
 # ============================================================================ #
+# SECTION: FITS THAT CANNOT START
+# ============================================================================ #
+# Not cached: JAGS_fit() returns the error of a model that cannot be compiled
+# or whose starting values make an observation impossible.
+test_that("a fit that cannot start returns a classed error with its phase", {
+
+  data <- list(y = c(0, 1, 1, 0), N = 4)
+  fit_with <- function(model_syntax, b, restarts, ...){
+    JAGS_fit(model_syntax, data, list(b = b), chains = 2, adapt = 100, burnin = 100, sample = 100,
+             autofit_control = list(restarts = restarts), seed = 1, ...)
+  }
+  expect_fit_error <- function(fit, phase, attempts){
+    expect_s3_class(fit, "BayesTools_fit_error")
+    expect_identical(class(fit)[1L], "BayesTools_fit_error")
+    expect_true(inherits(fit, "error"))
+    expect_identical(fit$phase, phase)
+    expect_identical(fit$attempts, attempts)
+    expect_true(startsWith(conditionMessage(fit), fit$jags_message))
+    expect_error(stop(fit), class = "BayesTools_fit_error")
+  }
+
+  # a variable that is neither data nor defined cannot compile; no remedy
+  compile <- fit_with("model{ for(i in 1:N){ y[i] ~ dbern(q) } }", prior("normal", list(0, 1)), restarts = 2)
+  expect_fit_error(compile, "compile", 2L)
+  expect_match(compile$jags_message, "Unknown variable q", fixed = TRUE)
+  expect_identical(conditionMessage(compile), compile$jags_message)
+
+  # a start at b = 50 gives p = 1 in double precision, at which y = 0 is
+  # impossible, in every attempt
+  saturated <- prior("normal", list(0, 1))
+  attr(saturated, "init_range") <- c(50, 50)
+  logistic <- "model{ for(i in 1:N){ logit(p[i]) <- b; y[i] ~ dbern(p[i]) } }"
+  initialize <- fit_with(logistic, saturated, restarts = 3)
+  expect_fit_error(initialize, "initialize", 3L)
+  expect_match(initialize$jags_message, "Node inconsistent with parents", fixed = TRUE)
+  expect_identical(conditionMessage(initialize), paste0(
+    initialize$jags_message,
+    if(!endsWith(initialize$jags_message, "\n")) "\n",
+    "The initial values drawn in 3 attempts could not start the model: declare where the chains start ",
+    "with 'attr(prior, \"init_range\")', raise 'autofit_control$restarts', or use priors that keep the ",
+    "starting values in the range where the likelihood can be evaluated."
+  ))
+
+  # the phase is recorded where the chains run, also on parallel workers
+  parallel <- fit_with(logistic, saturated, restarts = 1, parallel = TRUE, cores = 2)
+  expect_fit_error(parallel, "initialize", 1L)
+  expect_identical(parallel$jags_message, initialize$jags_message)
+
+  # a start inside the range where the likelihood can be evaluated fits
+  attr(saturated, "init_range") <- c(-1, 1)
+  expect_s3_class(fit_with(logistic, saturated, restarts = 1), "BayesTools_fit")
+})
+
+# ============================================================================ #
 # MARK THE FIT CACHE
 # ============================================================================ #
 # Keep this the last test block of the file. The marker certifies a passing run

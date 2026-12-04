@@ -177,6 +177,18 @@ components and draws its starting component from its prior weights
 `JAGS_extend()` has no seed: it continues the stored generator state of every
 chain, and no extension replays the streams of the fit.
 
+A fit that cannot start is returned, not raised (RoBMA and RoBSA test
+`inherits(fit, "error")` and continue): `.bt_fit_error()` gives the condition
+of the last attempt the first class `BayesTools_fit_error` and the fields
+`phase`, `jags_message` and `attempts`. The step that fails records the phase
+on its condition, also on a worker (`.bt_fit_phase()`): `.bt_rjags_model()`
+passes the initial values to `rjags::jags.model()` as a function, which rjags
+reads only after compiling, so a failure before the read is `compile` and one
+after it `initialize`; adaptation, burn-in and sampling are `sample`; a data
+block that fails before the first attempt is `compile` with zero attempts;
+anything else is `NA`. Only an `initialize` failure appends the remedy sentence
+to the verbatim message; restart warnings keep the original message.
+
 Autofit, `JAGS_extend()` and the default `JAGS_check_convergence()` share one
 selection read from the fit's `convergence_role` column. The roles are set at
 fit time from the prior list, the parsed model syntax, the fully observed

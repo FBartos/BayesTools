@@ -85,13 +85,12 @@
     if(!is.null(probability_plan)) .bt_rjags_prepare_finite_readout()
     connection <- textConnection(model)
     on.exit(close(connection))
-    live_model <- rjags::jags.model(connection, data = data, inits = inits,
-      n.chains = length(inits), n.threads = 1L, n.adapt = 0L, quiet = silent)
+    live_model <- .bt_rjags_model(connection, data, inits, silent)
     # in the type of 'adapt' (the range checks of the callers keep an integer
     # product within the integer range)
     adapt_iterations <- adapt * if(is.integer(adapt)) as.integer(thin) else thin
-    adapted <- rjags::adapt(live_model, n.iter = adapt_iterations, end.adaptation = TRUE,
-      progress.bar = progress)
+    adapted <- .bt_fit_phase(rjags::adapt(live_model, n.iter = adapt_iterations, end.adaptation = TRUE,
+      progress.bar = progress), "sample")
     if(!adapted){
       warning(warningCondition(
         paste0("The JAGS adaptation phase was incomplete after ", format(adapt_iterations, scientific = FALSE),
@@ -111,7 +110,7 @@
   # refuses an update of zero iterations
   unmonitored <- (as.double(burnin) - block) * thin
   if(unmonitored > 0){
-    stats::update(live_model, n.iter = unmonitored, progress.bar = progress)
+    .bt_fit_phase(stats::update(live_model, n.iter = unmonitored, progress.bar = progress), "sample")
   }
   if(prepare){
     session$model <- live_model
@@ -133,7 +132,47 @@
 # descendants) from the chain's own generator.
 .bt_rjags_burnin_block <- function(draws, thin, monitor, progress, session = .bt_rjags_worker_session){
 
-  .bt_rjags_samples(session$model, monitor, draws, thin, progress)
+  .bt_fit_phase(.bt_rjags_samples(session$model, monitor, draws, thin, progress), "sample")
+}
+
+# Compiles the model and initializes its chains. rjags::jags.model() reads a
+# function 'inits' only after the model has compiled with its data: a failure
+# before the read is one of compilation, a failure after it one of setting the
+# initial values or of initializing the model from them. The function returns
+# the same initial values the list would give.
+.bt_rjags_model <- function(connection, data, inits, silent){
+
+  chain_inits <- inits
+  inits_read  <- FALSE
+  inits <- function(chain){
+    inits_read <<- TRUE
+    chain_inits[[chain]]
+  }
+  tryCatch(
+    rjags::jags.model(connection, data = data, inits = inits,
+      n.chains = length(chain_inits), n.threads = 1L, n.adapt = 0L, quiet = silent),
+    error = function(condition){
+      stop(.bt_fit_phase_mark(condition, if(inits_read) "initialize" else "compile"))
+    }
+  )
+}
+
+# Records on the condition of a failed fitting step its phase, for the error
+# JAGS_fit() returns (.bt_fit_error()): "compile", "initialize", or "sample"
+# (adaptation, burn-in and sampling). The innermost step records it; a
+# condition that already has a phase keeps it. The condition is signalled
+# again otherwise unchanged, also from a parallel worker.
+.bt_fit_phase <- function(expr, phase){
+
+  tryCatch(expr, error = function(condition) stop(.bt_fit_phase_mark(condition, phase)))
+}
+
+.bt_fit_phase_mark <- function(condition, phase){
+
+  if(is.null(condition[["bt_fit_phase"]])){
+    condition[["bt_fit_phase"]] <- phase
+  }
+  condition
 }
 
 # The burn-in blocks of the chain groups, as one mcmc.list in the original
@@ -164,7 +203,8 @@
   readouts <- if(!is.null(probability_plan)){
     stats::setNames(probability_plan$readout, probability_plan$node)
   }
-  draws <- .bt_rjags_samples(live_model, monitor, sample, thin, progress, readouts, session, last)
+  draws <- .bt_fit_phase(.bt_rjags_samples(live_model, monitor, sample, thin, progress, readouts, session, last),
+    "sample")
   if(!last) return(NULL)
   assignments <- rjags::list.samplers(live_model)
   samplers <- data.frame(
