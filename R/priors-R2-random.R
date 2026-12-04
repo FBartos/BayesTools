@@ -89,12 +89,15 @@
 R2_random <- function(fixed_share = prior("beta", list(1, 1)), weights = NULL){
 
   # a fixed share is bound into the budget: its initial values cannot be
-  # declared, as for the budget's total
+  # declared, as for the budget's total; an improper prior is refused in each
+  # argument where it is first validated
+  .bt_refuse_nested_improper(fixed_share, "fixed_share", "an R-squared prior")
   for(share in if(is.prior(fixed_share)) list(fixed_share) else if(is.list(fixed_share)) fixed_share){
     .JAGS_check_init_range_consumed(share, "a 'fixed_share' prior of R2_random()", "fixed_share")
   }
   .bt_R2_validated({
     fixed_share <- .bt_R2_check_fixed_share(fixed_share)
+    .bt_refuse_nested_improper(weights, "weights", "an R-squared prior")
     weights <- .bt_R2_check_random_weights(weights)
   })
 
@@ -1047,9 +1050,15 @@ print.R2_random <- function(x, ...){
 
 # The parameterization of a block whose SDs a budget owns: noncentered or
 # mean-centered; "auto" resolves to noncentered, and "centered" is refused.
-# A mean-centered block needs SDs that cannot be exactly zero, so a fixed
-# share of its terms that is a point at one is refused.
-.bt_R2_random_block_parameterization <- function(block_prior, sd_binding, compile_mode){
+# A mean-centered block needs SDs that cannot be exactly zero, so an explicit
+# request on a block with a fixed share of its terms that is a point at one,
+# or whose budget's external total has a point prior at zero in the priors of
+# the model's parameters ('model_prior_list', JAGS_fit()), is refused; under
+# the top-level default of prior_random() ('mean_centering_default') such a
+# block is noncentered (.bt_R2_random_mean_centering_reason()).
+.bt_R2_random_block_parameterization <- function(block_prior, sd_binding, compile_mode,
+                                                 mean_centering_default = FALSE,
+                                                 model_prior_list = NULL){
 
   record <- sd_binding$R2
   requested <- .bt_random_effect_parameterization_requested(block_prior)
@@ -1061,22 +1070,40 @@ print.R2_random <- function(x, ...){
       "' whose SDs belong to the R-squared budget '", record$budget,
       "'; use \"noncentered\" (the default), \"mean_centered\", or \"auto\" (noncentered for such blocks)."),
       class = "BayesTools_R2_random_unavailable")
-  }else if(identical(requested, "mean_centered") && identical(compile_mode, "sampled")){
-    zero <- vapply(record$block$children, function(child){
-      prior <- child$fixed_share_prior
-      !is.null(prior) && is.prior.point(prior) && prior$parameters[["location"]] == 1
-    }, logical(1))
-    if(any(zero)){
+  }else if(identical(requested, "mean_centered") && identical(compile_mode, "sampled") &&
+           !isTRUE(mean_centering_default)){
+    reason <- .bt_R2_random_mean_centering_reason(sd_binding, model_prior_list)
+    if(!is.null(reason)){
       .bt_R2_unavailable(paste0(
         "The mean-centered parameterization is unavailable for the random-effect block '", record$block$block,
-        "': the fixed share of ", paste0("'", vapply(record$block$children[zero], `[[`, character(1), "unit_label"),
-        "'", collapse = ", "), " is fixed at one, so its random-effect SD is exactly zero. ",
-        "Use the noncentered parameterization."),
+        "': ", reason, ". Use the noncentered parameterization."),
         class = "BayesTools_R2_random_unavailable")
     }
   }
 
   block_prior
+}
+
+# Why an owned block cannot be mean-centered, or NULL: a fixed share of one of
+# its terms is a point at one, so its SD is exactly zero, or the external
+# total of its budget has a point prior at zero among the priors of the
+# model's parameters ('model_prior_list'; .bt_R2_source_zero_reason()).
+.bt_R2_random_mean_centering_reason <- function(sd_binding, model_prior_list = NULL){
+
+  children <- sd_binding$R2$block$children
+  zero <- vapply(children, function(child){
+    prior <- child$fixed_share_prior
+    !is.null(prior) && is.prior.point(prior) && prior$parameters[["location"]] == 1
+  }, logical(1))
+  if(!any(zero)){
+    source <- sd_binding$R2$source
+    if(!identical(source$kind, "parameter")){
+      return(NULL)
+    }
+    return(.bt_R2_source_zero_reason(sd_binding$R2, model_prior_list[[source$name]]))
+  }
+  paste0("the fixed share of ", paste0("'", vapply(children[zero], `[[`, character(1), "unit_label"),
+    "'", collapse = ", "), " is fixed at one, so its random-effect SD is exactly zero")
 }
 
 # The SD evaluator of an owned block for bridge sampling and the

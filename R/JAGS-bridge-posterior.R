@@ -272,6 +272,14 @@
 #' \code{-Inf} unless zero evidence is scientifically intended.
 #'
 #'
+#' @param improper_priors \code{NULL}, or the improper priors a closed-form
+#' marginal likelihood was computed under ([prior_jeffreys()]): a character
+#' vector of \code{"location"} and \code{"scale"} named by the model
+#' parameters. Such a value is defined only up to the constant the improper
+#' priors share, and BayesTools functions that combine marginal likelihoods
+#' of several models refuse sets with different improper priors. The values
+#' are stored sorted by name in the \code{improper_priors} field.
+#'
 #' @return A `BayesTools_marglik` object (with the class `bridge` of released
 #' versions, so that `bridgesampling::bf()`, `post_prob()` and `logml()` apply)
 #' with no repetition rows and the
@@ -279,9 +287,9 @@
 #' a failed computation (\code{logml = NA}).
 #'
 #' @export
-bridgesampling_object <- function(logml = -Inf){
+bridgesampling_object <- function(logml = -Inf, improper_priors = NULL){
 
-  .bt_marglik_manual_result(logml)
+  .bt_marglik_manual_result(logml, improper_priors = improper_priors)
 }
 
 
@@ -496,7 +504,8 @@ JAGS_bridgesampling_posterior <- function(posterior, prior_list, add_parameters 
       owned <- c(owned, "PEESE")
     }else if(is.prior.factor(prior) ||
              is.prior.vector(prior) ||
-             is.prior.simple(prior)){
+             is.prior.simple(prior) ||
+             is.prior.improper(prior)){
       owned <- c(owned, .bt_JAGS_bridge_owned_prior_parameter_names(
         prior = prior,
         parameter_name = parameter_name

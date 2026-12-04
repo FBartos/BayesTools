@@ -89,10 +89,13 @@
         all(is.na(value$cause) | value$cause %in% .bt_formula_measure_causes))
       valid_diagnostics <- !"diagnostics" %in% names(value) || (is.list(value$diagnostics) &&
         all(vapply(value$diagnostics, .bt_formula_measure_diagnostics_valid, logical(1))))
+      valid_sources <- !"sources" %in% names(value) || (is.list(value$sources) &&
+        all(vapply(value$sources, function(x) is.null(x) || (is.character(x) && is.null(attributes(x)) &&
+          length(x) > 0L && !anyNA(x) && all(nzchar(x))), logical(1))))
       if(is.data.frame(value) && identical(class(value), "data.frame") &&
          identical(names(value)[seq_along(columns)], columns) &&
-         all(names(value) %in% c(columns, "cause", "diagnostics")) &&
-         !anyDuplicated(names(value)) && valid_cause && valid_diagnostics &&
+         all(names(value) %in% c(columns, "cause", "diagnostics", "sources")) &&
+         !anyDuplicated(names(value)) && valid_cause && valid_diagnostics && valid_sources &&
          all(vapply(value[columns], function(x) is.character(x) && !anyNA(x) && all(nzchar(x)), logical(1))) &&
          all(value$measure %in% c("prior_density", "atoms", "support")) &&
          !anyDuplicated(value[c("column", "measure")])) return(NULL)
@@ -826,16 +829,19 @@
   entry <- unavailable[which(selected)[1L], , drop = FALSE]
   cause <- if("cause" %in% names(entry) && !is.na(entry$cause)) entry$cause else entry$reason
   diagnostics <- if("diagnostics" %in% names(entry)) entry$diagnostics[[1L]] else NULL
+  # the parameters that cause the refusal (the owners of improper priors); the
+  # reason text names them for display only
+  sources <- if("sources" %in% names(entry)) entry$sources[[1L]] else NULL
   # the stored reasons are sentences; the message adds its own full stop and 'detail' keeps the raw reason
   reason <- sub("[.]+$", "", entry$reason)
   if(identical(measure, "prior_density")) .bt_formula_density_stop(
     paste0("Prior density for '", entry$column, "' is unavailable: ", reason, "."),
-    target = entry$column, reason = cause, detail = entry$reason, diagnostics = diagnostics)
+    target = entry$column, reason = cause, detail = entry$reason, diagnostics = diagnostics, sources = sources)
   stop(errorCondition(paste0("Formula ", measure, " for '", entry$column, "' ",
     if(identical(measure, "support")) "is" else "are", " unavailable: ", reason, "."), call = NULL,
     class = c(paste0("BayesTools_formula_", measure, "_unavailable"),
       if(cause %in% .bt_formula_measure_causes) "BayesTools_formula_measure_unavailable"),
-    target = entry$column, reason = cause, detail = entry$reason, diagnostics = diagnostics))
+    target = entry$column, reason = cause, detail = entry$reason, diagnostics = diagnostics, sources = sources))
 }
 
 #' @title Check that a measure of posterior draws is available
@@ -856,8 +862,10 @@
 #' The refusal is an error condition with a \code{NULL} call, the
 #' \code{message}, and the fields \code{target} (the column), \code{reason}
 #' (the declared \code{cause} when the entry has one, otherwise the reason
-#' text), \code{detail} (the reason text of the entry), and \code{diagnostics}
-#' (the compact model probability diagnostics of the entry, or \code{NULL}).
+#' text), \code{detail} (the reason text of the entry), \code{diagnostics}
+#' (the compact model probability diagnostics of the entry, or \code{NULL}),
+#' and \code{sources} (the parameters that the entry declares as the cause,
+#' or \code{NULL}).
 #' Its classes depend on the measure and end with \code{"error"} and
 #' \code{"condition"}:
 #'
@@ -914,16 +922,19 @@ posterior_measure_check <- function(x, measure, column = NULL){
   .bt_formula_measure_check(x, measure, column)
 }
 
-.bt_formula_measure_mark <- function(x, column, measure, reason, cause = NULL, diagnostics = NULL){
+.bt_formula_measure_mark <- function(x, column, measure, reason, cause = NULL, diagnostics = NULL, sources = NULL){
 
   unavailable <- .bt_meta_get(x, "measure_unavailable")
   entry <- data.frame(column = column, measure = measure, reason = reason, stringsAsFactors = FALSE)
   if(!is.null(cause)) entry$cause <- cause
   if(!is.null(diagnostics)) entry$diagnostics <- list(diagnostics)
+  if(length(sources)) entry$sources <- list(as.character(sources))
   if(!is.null(unavailable) && "cause" %in% names(unavailable) && !"cause" %in% names(entry)) entry$cause <- NA_character_
   if(!is.null(unavailable) && "cause" %in% names(entry) && !"cause" %in% names(unavailable)) unavailable$cause <- NA_character_
-  if(!is.null(unavailable) && "diagnostics" %in% names(unavailable) && !"diagnostics" %in% names(entry)) entry$diagnostics <- list(NULL)
-  if(!is.null(unavailable) && "diagnostics" %in% names(entry) && !"diagnostics" %in% names(unavailable)) unavailable$diagnostics <- rep(list(NULL), nrow(unavailable))
+  for(field in c("diagnostics", "sources")){
+    if(!is.null(unavailable) && field %in% names(unavailable) && !field %in% names(entry)) entry[[field]] <- list(NULL)
+    if(!is.null(unavailable) && field %in% names(entry) && !field %in% names(unavailable)) unavailable[[field]] <- rep(list(NULL), nrow(unavailable))
+  }
   if(!is.null(unavailable)){
     replaced <- vapply(seq_len(nrow(unavailable)), function(i){
       any(entry$column == unavailable$column[[i]] & entry$measure == unavailable$measure[[i]])
@@ -950,7 +961,8 @@ posterior_measure_check <- function(x, measure, column = NULL){
       target <- .bt_formula_measure_mark(target, target_columns[[row]], measure,
         entries$reason[entries$measure == measure][[1L]],
         cause = if("cause" %in% names(entries)) entries$cause[entries$measure == measure][[1L]],
-        diagnostics = if("diagnostics" %in% names(entries)) entries$diagnostics[entries$measure == measure][[1L]])
+        diagnostics = if("diagnostics" %in% names(entries)) entries$diagnostics[entries$measure == measure][[1L]],
+        sources = if("sources" %in% names(entries)) unique(unlist(entries$sources[entries$measure == measure], use.names = FALSE)))
     }
   }
   target
@@ -1016,6 +1028,10 @@ posterior_measure_check <- function(x, measure, column = NULL){
 #'   \code{BayesTools_ordered_expression_unavailable} condition, with a NULL
 #'   call, retaining that ordered-expression refusal. Other condition objects
 #'   are not accepted as diagnostics.
+#'   An optional \code{sources} list column declares the parameters that cause
+#'   the refusal (for the cause \code{improper_prior}, the parameters with
+#'   improper priors): each cell is \code{NULL} or a nonempty character vector
+#'   without missing or empty names. The reason text is for display.
 #'   The cause \code{numerical_model_probability_unavailable} identifies a
 #'   declared law whose active model probabilities cannot be represented at
 #'   full precision. The cause \code{missing_source_context} identifies a prior

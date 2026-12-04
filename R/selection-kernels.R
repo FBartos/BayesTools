@@ -40,6 +40,7 @@ prior_phacking <- function(side = "one-sided",
                            prior_weights = 1){
 
   check_char(side, "side", allow_NA = FALSE)
+  .bt_refuse_nested_improper(alpha, "alpha", "a publication-bias prior")
   check_real(target, "target", lower = 0, upper = 1, allow_bound = FALSE, allow_NA = FALSE)
   check_real(source, "source", lower = 0, upper = 1, allow_bound = FALSE, allow_NA = FALSE)
   check_real(destination, "destination", lower = 0, upper = 1, allow_bound = FALSE, allow_NA = FALSE)
@@ -101,6 +102,7 @@ prior_phacking <- function(side = "one-sided",
 prior_bias <- function(selection = NULL, phacking = NULL, prior_weights = 1){
 
   .check_prior_weight(prior_weights)
+  .bt_refuse_nested_improper(list(selection, phacking), "selection", "a publication-bias prior")
 
   if(is.null(selection) && is.null(phacking)){
     stop("At least one of 'selection' or 'phacking' must be specified.", call. = FALSE)

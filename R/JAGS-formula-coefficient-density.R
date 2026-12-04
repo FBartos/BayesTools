@@ -2107,6 +2107,8 @@ JAGS_formula_prior_density <- function(
   prior_reason <- atom_reason <- support_reason <- "unsupported_contribution_measure"
   prior_cause <- atom_cause <- support_cause <- NULL
   prior_diagnostics <- atom_diagnostics <- support_diagnostics <- NULL
+  # the parameters with improper priors that the laws of the models read
+  prior_sources <- NULL
   prior_refusal <- tryCatch(.model_probability_measure_stop(prior_pair),
     BayesTools_formula_measure_unavailable = function(condition) condition)
   model_prior_available <- !inherits(prior_refusal, "BayesTools_formula_measure_unavailable")
@@ -2152,6 +2154,36 @@ JAGS_formula_prior_density <- function(
       if(identical(transform$output_transforms[[coefficient]], "exp")) output_transform <- "exp"
     }
     row_weights[[model]] <- weights
+    # a law that reads an improper prior (also as the 'multiply_by' multiplier
+    # of a contribution; a coefficient recipe reads the coefficients without
+    # it) is unavailable; the posterior measures are kept
+    improper_sources <- .bt_formula_improper_sources(
+      if(identical(recipe_type, "contribution_affine")) record$prior_list else
+        .marginal_posterior_strip_multiply_by(record$prior_list),
+      weights)
+    if(length(improper_sources) && is.finite(record$prior_log_probability)){
+      prior_available <- FALSE
+      prior_sources <- unique(c(prior_sources, improper_sources))
+      prior_reason <- .bt_improper_sources_text(prior_sources)
+      prior_cause <- "improper_prior"
+    }
+    # every row adds a parameter with the flat improper prior (an intercept)
+    # to terms independent of it: no atoms, the support of the real line (the
+    # positive half-line for an exponentiated output), whatever the other
+    # terms and their gates are
+    if(length(improper_sources) && all(.bt_formula_improper_continuous_rows(
+      if(identical(recipe_type, "contribution_affine")) record$prior_list else
+        .marginal_posterior_strip_multiply_by(record$prior_list),
+      weights))){
+      if(is.finite(state$posterior_log_model_probabilities[[model]])){
+        continuous <- TRUE
+        model_atoms[[model]] <- data.frame(x = numeric(), mass = numeric(), log_mass = numeric())
+        model_supports[[model]] <- .posterior_support_new(
+          if(identical(output_transform, "exp")) c(0, Inf) else c(-Inf, Inf),
+          source = "formula_contribution", type = "interval")
+      }
+      next
+    }
     # a combination of dependent parameters of an R-squared budget (or of the
     # coded coefficients of an R2 factor) has no prior-density law, but it is
     # absolutely continuous on the real line: such an evaluation row has no
@@ -2440,7 +2472,9 @@ JAGS_formula_prior_density <- function(
         arguments = list(dists = laws[positive], weights = probabilities, n_grid = n_grid))
     }
     marginal <- .bt_meta_set(marginal, "prior_density", law)
-  }else if(!prior_available) marginal <- .bt_formula_measure_mark(marginal, column, "prior_density", prior_reason, cause = prior_cause, diagnostics = prior_diagnostics)
+  }else if(!prior_available) marginal <- .bt_formula_measure_mark(marginal, column, "prior_density", prior_reason,
+    cause = prior_cause, diagnostics = prior_diagnostics,
+    sources = if(identical(prior_cause, "improper_prior")) prior_sources)
   if(atoms_available){
     points <- .model_probability_atom_table(do.call(rbind, model_atoms), continuous, posterior_pair)
     if(inherits(points, "BayesTools_formula_measure_unavailable")){
@@ -2488,12 +2522,17 @@ JAGS_formula_prior_density <- function(
 
   fields <- list(...)
   measure <- fields$reason %in% .bt_formula_measure_causes
+  # a law that reads an improper prior is also the refusal of an operation
+  # that needs a normalized prior (R/priors-improper.R)
+  improper <- identical(fields$reason, "improper_prior")
+  if(improper && is.null(fields$operation)) fields$operation <- "the prior density"
   condition <- structure(
     c(list(message = message, call = NULL), fields),
     class = c(
       "BayesTools_formula_prior_density_unavailable",
       if(isTRUE(measure)) "BayesTools_formula_measure_unavailable",
       "BayesTools_formula_transform_unavailable",
+      if(improper) c("BayesTools_prior_improper", "BayesTools_improper_prior"),
       "error",
       "condition"
     )
@@ -2506,4 +2545,5 @@ JAGS_formula_prior_density <- function(
   "structural_target_law_unavailable", "unsupported_contribution_measure",
   "numerical_model_probability_unavailable", "missing_source_context",
   "random_sd_prior_law_unavailable", "random_effect_design_unavailable",
-  "expression_prior_law_unavailable", "positive_block_variance_prior_unavailable")
+  "expression_prior_law_unavailable", "positive_block_variance_prior_unavailable",
+  "improper_prior")

@@ -309,7 +309,8 @@ model_summary_table <- function(model, model_description = NULL, title = NULL, f
     }else if(is.prior.weightfunction(prior_list[[i]]) | is.prior.PET(prior_list[[i]]) | is.prior.PEESE(prior_list[[i]]) |
              is_prior_phacking(prior_list[[i]]) | is_prior_bias(prior_list[[i]])){
       temp_prior <- print(prior_list[[i]], silent = TRUE, short_name = short_name)
-    }else if(is.prior.simple(prior_list[[i]]) | is.prior.vector(prior_list[[i]]) | is.prior.factor(prior_list[[i]]) | is.prior.spike_and_slab(prior_list[[i]]) | is.prior.mixture(prior_list[[i]])){
+    }else if(is.prior.simple(prior_list[[i]]) | is.prior.vector(prior_list[[i]]) | is.prior.factor(prior_list[[i]]) | is.prior.spike_and_slab(prior_list[[i]]) | is.prior.mixture(prior_list[[i]]) |
+             is.prior.improper(prior_list[[i]])){
       temp_prior <- paste0(
         .bt_label(
           .bt_label_parts_term(names(prior_list)[i], prior_list[[i]]),

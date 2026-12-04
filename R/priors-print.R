@@ -71,6 +71,8 @@ print.prior <- function(x, short_name = FALSE, parameter_names = FALSE, plot = F
     output <- .print_prior_regularized(x, digits_estimates, short_name)
   }else if(is.prior.none(x)){
     output <- .print.prior.none(x, short_name, parameter_names, plot, digits_estimates, silent)
+  }else if(is.prior.improper(x)){
+    output <- .print.prior.improper(x, plot)
   }else if(is.prior.R2(x)){
     output <- .print.prior.R2(x, short_name, digits_estimates)
   }else if(is.prior.R2_budget(x)){
@@ -483,6 +485,25 @@ print.selection_model <- function(x, ...){
   }
 
   return(output)
+}
+# 'Jeffreys(location)' and 'Jeffreys(scale)'; the short name is the same
+.print.prior.improper       <- function(x, plot){
+
+  output <- .bt_improper_format(x)
+  if(plot){
+    output <- bquote(italic(.(output)))
+  }
+
+  return(output)
+}
+
+#' @rdname print.prior
+#' @return \code{format()} of an improper prior ([prior_jeffreys()]) returns
+#'   its printed label, \code{"Jeffreys(location)"} or \code{"Jeffreys(scale)"}.
+#' @export
+format.prior.improper <- function(x, ...){
+
+  .bt_improper_format(x)
 }
 .print.prior.none           <- function(x, short_name, parameter_names, plot, digits_estimates, silent){
 

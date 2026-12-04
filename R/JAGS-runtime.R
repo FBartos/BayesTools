@@ -687,7 +687,8 @@ JAGS_package_builds <- function(packages){
     return(FALSE)
   }
 
-  if(isTRUE(prior[["distribution"]] %in% c("invgamma", "moment", "invmoment"))){
+  if(isTRUE(prior[["distribution"]] %in% c("invgamma", "moment", "invmoment")) ||
+     is.prior.improper(prior)){
     return(TRUE)
   }
   if(is.prior.regularized_term(prior)){

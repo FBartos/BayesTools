@@ -433,7 +433,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     tail_prob   = tail_prob,
     conditional = conditional
   ), BayesTools_formula_measure_unavailable = function(e){
-    if(!identical(e$reason, "positive_block_variance_prior_unavailable")) stop(e)
+    # the posterior of a quantity whose prior is improper has no prior law
+    if(!e$reason %in% c("positive_block_variance_prior_unavailable", "improper_prior")) stop(e)
     e
   })
   prior_failure <- if(inherits(prior_density, "condition")) prior_density
@@ -480,7 +481,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   if(!is.null(prior_density)){
     out <- .bt_meta_set(out, "prior_density", prior_density)
   }else if(!is.null(prior_failure)){
-    out <- .bt_formula_measure_mark(out, name, "prior_density", prior_failure$detail, cause = prior_failure$reason)
+    # the parameters with improper priors that the refusal names
+    sources <- if(identical(prior_failure$reason, "improper_prior")) .bt_hypothesis_improper_parameters(prior_failure)
+    out <- .bt_formula_measure_mark(out, name, "prior_density", prior_failure$detail, cause = prior_failure$reason,
+      sources = if(length(sources)) sources)
   }
   if(!is.null(atoms)){
     out <- .posterior_atoms_set(out, atoms)

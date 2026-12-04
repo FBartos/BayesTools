@@ -2,6 +2,7 @@
 % Please edit documentation in R/priors-print.R
 \name{print.prior}
 \alias{print.prior}
+\alias{format.prior.improper}
 \title{Prints a prior object}
 \usage{
 \method{print}{prior}(
@@ -13,6 +14,8 @@
   silent = FALSE,
   ...
 )
+
+\method{format}{prior.improper}(x, ...)
 }
 \arguments{
 \item{x}{a prior}
@@ -35,6 +38,9 @@ for printed parameters.}
 }
 \value{
 \code{print.prior} invisibly returns the print statement.
+
+\code{format()} of an improper prior (\code{\link[=prior_jeffreys]{prior_jeffreys()}}) returns
+its printed label, \code{"Jeffreys(location)"} or \code{"Jeffreys(scale)"}.
 }
 \description{
 Prints a prior object

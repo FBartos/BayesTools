@@ -92,6 +92,8 @@
     return(.bt_JAGS_bridge_compile_vector_evaluator(prior_object, parameter_name))
   }else if(is.prior.simple(prior_object)){
     return(.bt_JAGS_bridge_compile_simple_evaluator(prior_object, parameter_name))
+  }else if(is.prior.improper(prior_object)){
+    return(.bt_JAGS_bridge_compile_improper_evaluator(prior_object, parameter_name))
   }
 
   stop("Unsupported prior object.", call. = FALSE)
@@ -200,6 +202,32 @@
 
   list(
     log_prior = log_prior,
+    parameters = function(samples){
+      if(!parameter_name %in% names(samples)){
+        .bt_JAGS_marglik_missing_columns("'samples' does not contain all monitored scalar prior parameters.")
+      }
+      parameter <- list()
+      parameter[[parameter_name]] <- samples[[parameter_name]]
+      parameter
+    }
+  )
+}
+
+# An improper prior enters the bridge through its unnormalized log kernel (0
+# or -log(sigma)); the marginal likelihood is defined up to the constant the
+# improper priors share (see the 'improper_priors' field of the result).
+.bt_JAGS_bridge_compile_improper_evaluator <- function(prior_object, parameter_name){
+
+  force(prior_object)
+  force(parameter_name)
+
+  list(
+    log_prior = function(samples){
+      if(!parameter_name %in% names(samples)){
+        .bt_JAGS_marglik_missing_columns("'samples' does not contain all monitored scalar prior parameters.")
+      }
+      sum(.bt_improper_lpdf(prior_object, samples[[parameter_name]]))
+    },
     parameters = function(samples){
       if(!parameter_name %in% names(samples)){
         .bt_JAGS_marglik_missing_columns("'samples' does not contain all monitored scalar prior parameters.")
