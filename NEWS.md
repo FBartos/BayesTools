@@ -18,7 +18,8 @@
 - `attr(prior, "init_range") <- c(lower, upper)` draws the initial values of a continuous prior initialized as one scalar node, or of every coordinate of a factor prior, from that range
 - `JAGS_fit()` reports whether a failed fit could not be compiled, initialized or sampled, and names the remedies for a fit that cannot start
 - `hypothesis_BF_model()` takes `conditional` for marginal means: a statement may compare a point with a region, a call may mix point and region statements, and a combination of levels such as `g[a] = g[b]` is conditioned on the terms that contribute to it
-- `hypothesis_BF()` accepts statements with more than two hypotheses, such as `"mu < 0 vs mu = 0 vs mu > 0"`, testing each against the others; `include_pairwise = TRUE` adds the pairwise Bayes factors
+- `hypothesis_BF()` accepts statements with more than two hypotheses, such as `"mu < 0 vs mu = 0 vs mu > 0"`, testing each against the others; `include_pairwise = TRUE` adds the pairwise Bayes factors, and `hypothesis_parse()` reads such statements as the two-sided statements they are evaluated with
+- `hypothesis_BF()` tests statements on several levels of a factor term of a `prior_R2()` budget, such as `f[b] > f[c]`, as statements on one factor
 - `prior_jeffreys()` adds the improper Jeffreys location and scale priors for scalar parameters and formula intercepts
 - `JAGS_fit()` gains `sampler_policy`: `"default"` applies BayesTools' rules for what a call leaves undeclared, `"jags"` uses only JAGS' own samplers
 - `prior_random(parameterization = )` defaults to `NULL` (no declaration, sampled as `"noncentered"`)
@@ -41,6 +42,8 @@
 - Fitted-scale requests (`transform_scaled = FALSE`, `mix_posteriors()`) work for fits whose original-scale conversion is unavailable: `as_mixed_posteriors()`, `hypothesis_BF()`, `hypothesis_BF_model()`, `hypothesis_quantities()`, and `as_marginal_inference()` no longer stop
 - Original-scale correlations of random-effect blocks whose SDs come from an external SD source, such as a scale formula on the block, are converted instead of reported on the fitted scale (refit saved models)
 - A random-effect block that cannot be converted to the original scale is named in the condition (fields `blocks` and `terms`) and its message
+- The lines under a `hypothesis_BF()` table (inclusion event, defined draws, density-backend warnings) name the tested quantity as the statement writes it
+- A warning that applies to several rows of a printed table is printed once
 
 # version 0.5.0
 ### Breaking changes

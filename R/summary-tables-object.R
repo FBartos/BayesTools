@@ -12,6 +12,9 @@
 #' A validated finite-log endpoint whose natural value in the displayed
 #' orientation is not representable (\code{0} or \code{Inf}) is printed as
 #' \code{exp(log_endpoint)}.
+#' Each distinct warning of a table is printed once below it, also when it
+#' applies to several rows (the \code{"warnings"} attribute keeps one entry per
+#' row it applies to).
 #'
 #' @return \code{print.BayesTools_table} returns \code{NULL}.
 #'
@@ -54,9 +57,10 @@ print.BayesTools_table <- function(x, ...){
     cat(paste0(attr(x, "footnotes")[i], "\n"))
   }
 
-  # print warnings in red
-  for(i in seq_along(attr(x, "warnings"))){
-    cat(paste0("\033[0;31m", attr(x, "warnings")[i], "\033[0m\n"))
+  # print warnings in red, each distinct warning once (a warning that applies
+  # to several rows is kept for each of them in the attribute)
+  for(warning in unique(as.character(attr(x, "warnings")))){
+    cat(paste0("\033[0;31m", warning, "\033[0m\n"))
   }
 
   if(inherits(pairwise, "BayesTools_table")){

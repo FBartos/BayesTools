@@ -22,11 +22,14 @@
 
 
 # The hypotheses of a statement: its text split at the whitespace-delimited
-# 'vs' separators outside quotes, brackets, and parentheses.
-.hypothesis_multiway_parts <- function(statement) {
+# 'vs' separators outside quotes, brackets, parentheses, and the catalog
+# aliases 'aliases' that the parser quotes (.bt_hypothesis_catalog_aliases()),
+# the quotes and parentheses read from the text with the aliases masked.
+.hypothesis_multiway_parts <- function(statement, aliases = character()) {
 
-  # (quoted names and bracketed level labels can contain 'vs')
-  chars <- strsplit(statement, "", fixed = TRUE)[[1L]]
+  # (quoted names, bracketed level labels, and aliases can contain 'vs', quotes
+  # and parentheses)
+  chars <- strsplit(.bt_hypothesis_quote_statement_aliases(statement, aliases)[["mask"]], "", fixed = TRUE)[[1L]]
   chars[.hypothesis_quoted_characters(chars)] <- "x"
   mask <- paste0(chars, collapse = "")
   brackets <- gregexpr("\\[[^][]*\\]", mask, perl = TRUE)
@@ -44,18 +47,93 @@
 }
 
 
+# The hypotheses of each statement of a request, read in two ordered
+# attempts: (A) split at the separators without the catalog aliases, and (B)
+# split with the aliases masked (longest first). A reading is valid when the
+# expansion accepts its parts (.hypothesis_multiway_valid(), with the aliases
+# quoted in each part, so an operator inside an alias is no operator): A if
+# valid, else B if valid, else A (and the error of its expansion). An alias in
+# backticks is always one name, so an alias that contains ' vs ' and reads as
+# hypotheses when split needs backticks. A statement whose readings both have
+# one or two parts is left to the parser, which reads the aliases as names.
+# Each reading of more than two parts carries the kind of each part
+# (attribute "sides", .hypothesis_multiway_side()). 'aliases' is NULL or a
+# function that returns the catalog aliases that the parser quotes (called
+# once per request).
+.hypothesis_multiway_split <- function(hypothesis, aliases = NULL) {
+
+  names <- if (is.function(aliases)) as.character(aliases()) else character()
+  lapply(hypothesis, function(statement) {
+    plain  <- .hypothesis_multiway_parts(statement)
+    masked <- .hypothesis_multiway_parts(statement, names)
+    if (max(length(plain), length(masked)) <= 2L) {
+      return(plain)
+    }
+    readings <- if (identical(plain, masked)) list(plain) else list(plain, masked)
+    readings <- lapply(readings, function(parts) {
+      structure(parts, sides = vapply(parts, .hypothesis_multiway_side, character(1), aliases = names,
+                                      USE.NAMES = FALSE))
+    })
+    for (reading in readings) {
+      if (.hypothesis_multiway_valid(reading)) {
+        return(reading)
+      }
+    }
+    readings[[1L]]
+  })
+}
+
+
+# The kind of a part of a statement as the expansion reads it: "empty",
+# "unconstrained", the type of its parsed side ("point", "not_point",
+# "region"; as "<part> vs unconstrained" with the catalog aliases 'aliases'
+# quoted), or "unreadable" when the parser does not read it.
+.hypothesis_multiway_side <- function(part, aliases) {
+
+  if (!nzchar(part)) {
+    return("empty")
+  }
+  if (identical(part, "unconstrained")) {
+    return("unconstrained")
+  }
+  statement <- paste(part, "vs unconstrained")
+  tryCatch({
+    quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases)
+    .bt_hypothesis_ast_statement_from_spec(
+      .hypothesis_parse_statement_spec(quoted$text, statement, quoted$mask)
+    )[["left"]][["type"]]
+  }, error = function(condition) "unreadable")
+}
+
+
+# Whether the expansion accepts a reading (.hypothesis_multiway_split()):
+# with more than two parts, every part a point or a region (no empty part,
+# 'unconstrained', negated point, or part the parser does not read); with one
+# or two, every part read by the parser ('unconstrained' included).
+.hypothesis_multiway_valid <- function(parts) {
+
+  sides <- attr(parts, "sides")
+  if (length(parts) > 2L) {
+    all(sides %in% c("point", "region"))
+  } else {
+    !any(sides %in% c("empty", "unreadable"))
+  }
+}
+
+
 # The two-sided statements that evaluate the statements of a request with a
 # statement of more than two hypotheses, and their layout: for each statement
 # of the request either the position of its statement ('single') or the
 # hypotheses, the positions of their "h vs unconstrained" statements
 # ('values'), the pairs, and the positions of the pairs' statements
 # ('pairwise', on request). NULL for a request without such a statement.
-.hypothesis_multiway_expand <- function(hypothesis, include_pairwise = FALSE) {
+# 'aliases' as in .hypothesis_multiway_split().
+.hypothesis_multiway_expand <- function(hypothesis, include_pairwise = FALSE, aliases = NULL) {
 
   if (!is.character(hypothesis) || length(hypothesis) == 0L || anyNA(hypothesis)) {
     return(NULL)
   }
-  parts   <- lapply(hypothesis, .hypothesis_multiway_parts)
+  parts   <- .hypothesis_multiway_split(hypothesis, aliases)
   n_parts <- lengths(parts)
   if (!any(n_parts > 2L)) {
     return(NULL)
@@ -69,21 +147,22 @@
       layout[[i]] <- list(type = "single", statement = length(statements))
       next
     }
-    hypotheses <- parts[[i]]
-    if (any(!nzchar(hypotheses))) {
+    # (the kinds of the parts by which the reading was chosen; a part that the
+    # parser does not read is refused by the parser of the caller)
+    sides      <- attr(parts[[i]], "sides")
+    hypotheses <- as.vector(parts[[i]])
+    if (any(sides == "empty")) {
       .hypothesis_multiway_stop(paste0(
         "A hypothesis of the statement '", hypothesis[[i]], "' is empty."
       ))
     }
     # 'unconstrained' and a negated point contain the other hypotheses
-    negated <- vapply(hypotheses, function(part) {
-      any(vapply(.hypothesis_top_operators(part), `[[`, character(1), "operator") == "!=")
-    }, logical(1))
-    if (any(negated | hypotheses == "unconstrained")) {
+    contains <- sides %in% c("unconstrained", "not_point")
+    if (any(contains)) {
       .hypothesis_multiway_stop(paste0(
         "A statement with more than two hypotheses compares points ('=') and ",
         "regions that exclude each other; '",
-        hypotheses[negated | hypotheses == "unconstrained"][[1L]], "' in '",
+        hypotheses[contains][[1L]], "' in '",
         hypothesis[[i]], "' contains the other hypotheses."
       ))
     }

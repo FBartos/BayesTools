@@ -36,6 +36,10 @@ bayestools_certification_cases <- function() {
       description = "Point and region Bayes factors of hypothesis_BF() against a conjugate posterior.",
       native      = TRUE
     ),
+    `hypothesis-R2-levels` = list(
+      description = "Exact laws of contrasts of R-squared budget factor levels (an interaction, a budget with a random intercept) against independent JAGS prior references.",
+      native      = TRUE
+    ),
     `jeffreys-priors` = list(
       description = "The improper Jeffreys distributions of the JAGS module: log densities, closed-form normal-model posterior quantiles, and the errors of nodes JAGS would draw from them.",
       native      = TRUE

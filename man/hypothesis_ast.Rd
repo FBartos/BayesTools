@@ -62,7 +62,20 @@ random-effect aliases. Defaults to \code{FALSE}.}
 }
 \value{
 \code{hypothesis_parse()} and \code{hypothesis_rewrite()} return a
-\code{BayesTools_hypothesis_ast}. \code{hypothesis_render()} returns character text.
+\code{BayesTools_hypothesis_ast}. For a request with a statement of more than
+two hypotheses, the tree of \code{hypothesis_parse()} holds the statements of
+the request with that statement replaced by its two-sided statements: the
+structure that \code{\link[=hypothesis_BF]{hypothesis_BF()}} attaches to its table as
+\code{attr(, "hypothesis_ast")} (without the pairwise statements of
+\code{include_pairwise = TRUE}), from which the targets of every
+hypothesis can be read before the evaluation (e.g. with
+\code{hypothesis_resolve()}). The method of \code{\link[=hypothesis_BF]{hypothesis_BF()}} for posterior
+draws evaluates that tree as its two-sided statements (one row per
+\code{"a vs unconstrained"}); the fitted-model entry points
+(\code{\link[=hypothesis_BF]{hypothesis_BF()}} for a fitted model, \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}}) take
+character statements only, so the table of each hypothesis against the
+others comes from the statement passed as a string.
+\code{hypothesis_render()} returns character text.
 \code{hypothesis_symbols()} returns unique roots or an occurrence data frame.
 \code{hypothesis_resolve()} returns a versioned
 \code{BayesTools_hypothesis_resolution} containing one row per occurrence.
@@ -71,6 +84,18 @@ random-effect aliases. Defaults to \code{FALSE}.}
 \code{hypothesis_parse()} parses the restricted language used by
 \code{\link[=hypothesis_BF]{hypothesis_BF()}} into a validated, serializable syntax tree.
 An explicit \code{vs} comparison requires two nonempty statements.
+A statement with more than two hypotheses (\code{"a vs b vs c"}, see
+\code{\link[=hypothesis_BF]{hypothesis_BF()}}) is read as the two-sided statements that
+\code{\link[=hypothesis_BF]{hypothesis_BF()}} evaluates it with, \code{"a vs unconstrained"},
+\code{"b vs unconstrained"}, ..., in the order written, after the checks
+of such statements (points and regions of one quantity that exclude each
+other; refusals of class \code{BayesTools_hypothesis_statement}). A
+statement is split at its separators as written when every part is a
+hypothesis that such a statement accepts (a point or a region, read with
+the catalog aliases as names), and with the catalog aliases as names
+otherwise, so a catalog
+alias that contains \code{" vs "} and reads as more than two hypotheses
+when split needs backticks.
 \code{hypothesis_render()} renders that tree with token-safe quoting.
 \code{hypothesis_symbols()} returns exact parameter roots or an occurrence table.
 Quoted reserved names and ordinary identifiers retain their exact identity;
