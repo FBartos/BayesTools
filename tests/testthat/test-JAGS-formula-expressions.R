@@ -230,9 +230,9 @@ test_that("the original formula of a fit whose expression constants deparse() ro
 
 # options(scipen) writes a constant as '1e-08' or '0.00000001', and deparse()
 # as '0.123456789012346' or '1.23456789012346e-01': a supplied term is the
-# fitted one when it parses to the same call with the same doubles, whatever
-# options(scipen) and options(OutDec) at fitting and at replay, and the fitted
-# text is evaluated; another double is another term.
+# fitted one when it has the same tokens with the same doubles as JAGS reads
+# them, whatever options(scipen) and options(OutDec) at fitting and at replay,
+# and the fitted text is evaluated; another double is another term.
 test_that("expression terms match by the doubles of their constants whatever options(scipen) and options(OutDec)", {
 
   skip_if_not_installed("rjags")
@@ -319,6 +319,130 @@ test_that("expression terms match by the doubles of their constants whatever opt
       }
     }
   }
+})
+
+# JAGS reads the numeric constants of a model with the C library's strtod(),
+# which rounds correctly; R's parser does not round long digit strings
+# correctly. Expression terms compare, and R evaluates, their constants as
+# JAGS reads them (.JAGS_read_number()). The two tests below fit, replay
+# (JAGS_formula_draws() on carried draws, and bridge sampling) and evaluate
+# one-formula models of 'mu' with these tools.
+jags_reading_replay_tools <- function(){
+  x <- seq(0.1, 0.9, length.out = 12L)
+  data <- data.frame(x = x)
+  y <- 0.8 - x + cos(seq_along(x))
+  priors <- list(intercept = prior("normal", list(0, 1)))
+  list(
+    x = x,
+    fit = function(formula, syntax = "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", ...){
+      JAGS_fit(syntax, data = list(y = y), formula_list = list(mu = formula), formula_data_list = list(mu = data),
+        formula_prior_list = list(mu = priors),
+        chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 1, silent = TRUE, ...)
+    },
+    evaluate = function(fit) JAGS_evaluate_formula(fit, data = data, parameter = "mu"),
+    bridge = function(fit, formula){
+      tryCatch(suppressWarnings(JAGS_bridgesampling(fit,
+        log_posterior = function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 1, log = TRUE)),
+        data = list(y = y), prior_list = list(), maxiter = 200, seed = 1,
+        formula_list = list(mu = formula), formula_data_list = list(mu = data),
+        formula_prior_list = list(mu = priors)))$logml, error = identity)
+    },
+    carrier = function(fit, formula){
+      draws <- as.matrix(coda::as.mcmc.list(fit))
+      attr(draws, "formula_design") <- attr(fit, "formula_design")
+      tryCatch(JAGS_formula_draws(draws, formula, "mu", data, priors), error = identity)
+    }
+  )
+}
+
+# Two texts JAGS reads as adjacent doubles are two terms: the amplified
+# difference moves the term by about 1.
+test_that("expression constants JAGS reads as adjacent doubles are different terms", {
+
+  skip_if_not_installed("rjags")
+  tools <- jags_reading_replay_tools()
+  x <- tools$x
+  evaluate <- tools$evaluate
+  bridge <- tools$bridge
+  carrier <- tools$carrier
+
+  # two adjacent doubles, written with 15 and 16 significant digits
+  x0 <- 0x1.1144f0697fffbp-1
+  x1 <- 0x1.1144f0697fffcp-1
+  expect_identical(.JAGS_prior_number(c(x0, x1)), c("0.533729088667314", "0.5337290886673141"))
+  expect_identical(.JAGS_read_number(c("0.533729088667314", "0.5337290886673141")), c(x0, x1))
+  expect_false(.bt_formula_expression_terms_equal("0.533729088667314 * x[i]", "0.5337290886673141 * x[i]"))
+  original <- eval(bquote(~ 1 + expression(1e16 * (.(x0) - .(x0)) * x[i])))
+  changed  <- eval(bquote(~ 1 + expression(1e16 * (.(x1) - .(x0)) * x[i])))
+  monitored <- "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } gap <- mu[N_mu] - mu_intercept }"
+  original_fit <- tools$fit(original, monitored, add_parameters = "gap")
+  changed_fit  <- tools$fit(changed, monitored, add_parameters = "gap")
+  expect_identical(attr(changed_fit, "formula_design")$mu$transformed_terms,
+                   list("1e+16 * (0.5337290886673141 - 0.533729088667314) * x[i]"))
+  # JAGS evaluates the changed term to about 1 at the last row, and R evaluates
+  # each fitted term as JAGS did
+  expect_gt(min(as.matrix(coda::as.mcmc.list(changed_fit))[, "gap"]), 0.99)
+  for(fit in list(original_fit, changed_fit)){
+    draws <- as.matrix(coda::as.mcmc.list(fit))
+    expect_equal(unname(evaluate(fit)[length(x), ] - draws[, "mu_intercept"]), unname(draws[, "gap"]),
+                 tolerance = 1e-12)
+  }
+  expect_s3_class(carrier(original_fit, original), "mcmc")
+  expect_true(is.finite(bridge(original_fit, original)))
+  refused <- list(carrier(original_fit, changed), bridge(original_fit, changed),
+                  carrier(changed_fit, original), bridge(changed_fit, original))
+  for(refusal in refused){
+    expect_s3_class(refusal, "error")
+    expect_false(inherits(refusal, "BayesTools_refit_required"))
+    expect_match(if(inherits(refusal, "error")) conditionMessage(refusal) else class(refusal)[[1L]],
+                 "literal expression() terms differ for parameter 'mu'", fixed = TRUE)
+  }
+})
+
+# The texts of one double under options(scipen = -9) and options(scipen = 100)
+# are one term, which R evaluates with the double JAGS read.
+test_that("expression constants JAGS reads as one double are one term whatever their notation", {
+
+  skip_if_not_installed("rjags")
+  tools <- jags_reading_replay_tools()
+  evaluate <- tools$evaluate
+  bridge <- tools$bridge
+  carrier <- tools$carrier
+
+  # one double, which R's parser reads from its 15-digit text as the double below
+  value <- 0x1.7fb6fb043512fp+77
+  expect_identical(.JAGS_read_number(c("2.26505219750106e+23", "226505219750106016784802")), c(value, value))
+  expect_true(.bt_formula_expression_terms_equal("1e-23 * 2.26505219750106e+23 * x[i]",
+                                                 "0.00000000000000000000001 * 226505219750106016784802 * x[i]"))
+  formula <- eval(bquote(~ 1 + expression(1e-23 * .(value) * x[i])))
+  fit <- withr::with_options(list(scipen = -9), tools$fit(formula))
+  expect_identical(attr(fit, "formula_design")$mu$transformed_terms, list("1e-23 * 2.26505219750106e+23 * x[i]"))
+  expect_identical(attr(fit, "formula_design")$mu$expression_specs[[1L]]$parsed, bquote(1e-23 * .(value) * x[i]))
+  stored_prediction <- evaluate(fit)
+  stored_logml <- bridge(fit, formula)
+  expect_true(is.finite(stored_logml))
+  for(scipen in c(-9, 100)){
+    withr::with_options(list(scipen = scipen), {
+      expect_identical(.extract_expressions(formula)[[1L]], if(scipen < 0) "1e-23 * 2.26505219750106e+23 * x[i]" else
+        "0.00000000000000000000001 * 226505219750106016784802 * x[i]")
+      kept <- carrier(fit, formula)
+      expect_s3_class(kept, "mcmc")
+      if(inherits(kept, "mcmc")) expect_identical(evaluate(kept), stored_prediction)
+      expect_identical(bridge(fit, formula), stored_logml)
+    })
+  }
+  # a design saved before its specs carried the doubles JAGS read holds R's
+  # parse of the fitted text, and is evaluated with JAGS's doubles as well
+  saved <- fit
+  designs <- attr(saved, "formula_design")
+  designs$mu$expression_specs[[1L]]$parsed <- str2lang(designs$mu$expression_specs[[1L]]$label)
+  attr(saved, "formula_design") <- designs
+  expect_identical(evaluate(saved), stored_prediction)
+  expect_identical(bridge(saved, formula), stored_logml)
+
+  # a text that does not parse is only the same as an identical text
+  expect_true(.bt_formula_expression_terms_equal("1 * (x[i]", "1 * (x[i]"))
+  expect_false(.bt_formula_expression_terms_equal("1 * (x[i]", "1 * ( x[i]"))
 })
 
 test_that("JAGS_evaluate_formula includes literal expression contributions", {

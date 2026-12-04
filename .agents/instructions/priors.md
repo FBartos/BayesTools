@@ -385,8 +385,8 @@ JAGS number, a negative constant is written negated, and `OutDec` has no
 effect. A formula design written by this version records that rendering
 (`expression_rendering = "exact"` when it has `expression()` terms; no schema
 change), and a supplied formula matches its terms only by the formatter's
-text or a text that parses to the same call with the same doubles (the
-notation of `scipen` differs, the value does not;
+text or a text of the same tokens whose constants JAGS reads as the same
+doubles (the notation of `scipen` differs, the value does not;
 `.bt_formula_expression_terms_equal()`). A design without the record was saved
 before: it stored the `deparse()` text of its terms (15 significant digits) and
 was fitted with those constants, so for it a supplied term whose `deparse()`

@@ -445,8 +445,8 @@
 # their coding, and the multipliers of their SDs; otherwise they refuse with
 # BayesTools_refit_required. The expression() terms of the supplied 'formula'
 # must be the stored ones by the rule of bridge sampling
-# (.bt_formula_expression_terms_match(): the same text or call with the same
-# constants, or for a design saved before the record of the rendering, the
+# (.bt_formula_expression_terms_match(): the same text or tokens with the same
+# constants as JAGS reads them, or for a design saved before the record of the rendering, the
 # deparse() text the fit used); other terms are a supplied formula that is not
 # the fitted one, refused as bridge sampling refuses it
 # (.bt_stop_formula_input_mismatch()).
