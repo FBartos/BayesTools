@@ -148,15 +148,29 @@
   names <- unique(unlist(sources, use.names = FALSE))
   reserved <- names[vapply(names, function(name) any(startsWith(name, prefixes)), logical(1))]
   if(length(reserved) > 0L){
-    source <- names(sources)[vapply(sources, function(names) reserved[1L] %in% names, logical(1))][[1L]]
-    .bt_generated_node_name_stop(
+    .bt_sampler_name_stop(
       paste0("The model uses reserved BayesTools sampler node name '", reserved[1L], "'."),
-      name = reserved[1L], source = source, owner = "the sampler declarations",
-      class = "BayesTools_sampler_declaration_error"
+      reserved[1L], sources, owner = "the sampler declarations"
     )
   }
 
   invisible(TRUE)
+}
+
+# A sampler node name that a name of the model also uses stops with the
+# sampler declaration error and the class and fields of the generated-node
+# check (.bt_generated_node_name_stop()): the 'name', its source (the first
+# of the named 'sources', each the names of the model from one source, that
+# has it), and the 'owner' of the sampler node. A name that no source has
+# stops with the sampler declaration error alone.
+.bt_sampler_name_stop <- function(message, name, sources, owner){
+
+  found <- names(sources)[vapply(sources, function(names) name %in% names, logical(1))]
+  if(length(found) == 0L){
+    .bt_sampler_declaration_stop(message)
+  }
+  .bt_generated_node_name_stop(message, name = name, source = found[[1L]], owner = owner,
+                               class = "BayesTools_sampler_declaration_error")
 }
 
 # The JAGS identifiers of a syntax, comments excluded.
