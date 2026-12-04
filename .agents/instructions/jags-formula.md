@@ -223,7 +223,21 @@ block that fails before the first attempt is `compile` with zero attempts;
 anything else, including BayesTools' checks and processing of the returned
 draws, is `NA`. Only an `initialize` failure appends the remedy sentence to the
 verbatim message, naming `restarts` only off the JASP path (one attempt);
-restart warnings keep the original message.
+restart warnings keep the original message. When the node of that message
+("Error in node <node>") is, or has in its expression, the effective SD
+`<stem>_xRE_STDx` of a sampled block that the fitted designs record as
+mean-centered (the precision `pow(<SD>[j], -2)` prints as `(<SD>[j]^(-2))`),
+or is that block's group effects `<stem>_xRE_MEANx` (an SD too close to zero
+gives them an infinite precision, reported as "Node inconsistent with
+parents"; `.bt_mean_centered_start_block()` resolves the block from the
+records, never from the shape of a name), one more sentence says that the SDs
+of that block were zero, too close to zero or not finite at the start and
+names the remedies (noncentered for
+the block, or SD and multiplier priors away from zero), and the condition
+gets the field `block`. This is the representability limit of the
+continuous-family list of the multiplier classifier below: a continuous law
+can underflow to zero, or to a value whose precision overflows, in JAGS
+(`Gamma(0.0001, 1)`).
 
 Autofit, `JAGS_extend()` and the default `JAGS_check_convergence()` share one
 selection read from the fit's `convergence_role` column. The roles are set at
@@ -682,7 +696,13 @@ codes, recorded contrasts and factor levels; each random block, matched by
 name, its columns in order and their contrasts), otherwise
 `BayesTools_refit_required`. It does not check the standardization or the
 grouping-factor levels; the caller supplies the `formula_scale` and data the
-draws were fitted with. The bridge comparison compares the effective
+draws were fitted with. Every rebuild keeps the stored compile mode of each
+block it shares with the stored design: a supplied compilation that samples
+a block the fit marginalized, or the reverse, is refused when the modes are
+resolved, before any block or the mean-centering planner is compiled
+(`.bt_formula_rebuild_compile_modes_check()`), with the bridge's refusal of
+differing compile metadata (`.bt_JAGS_bridge_random_design_mismatch()`,
+whose message names the route). The bridge comparison compares the effective
 codes of factors and logicals (and modes only when both designs record one),
 then the remaining scale metadata.
 
@@ -1338,7 +1358,8 @@ coordinates through the `R2_random_sd` nodes and never read the monitored SD
 columns; the block binding carries the split record in `sd_binding$R2`. An
 owned block is noncentered (also for `"auto"`) or mean-centered; a
 mean-centered block with a fixed share fixed at one (an SD of exactly zero) is
-refused.
+refused when the block requests mean-centering and noncentered under the
+top-level default.
 
 A budget with an external total, `total = parameter_source("tau")`
 (`R/priors-R2-source.R`), allocates `tau^2` and has no total or marginal
@@ -2007,7 +2028,86 @@ mean-centered parent whose groups contain its groups and whose design is
 exactly `Z P`. Blocks resolve parents first (proper nesting, formula order
 otherwise); each fixed term and each parent is absorbed once; terms only
 partly spanned stay in the predictor; a rank-deficient design or nothing to
-absorb is refused. The fitted predictor reads the group locations instead of
+absorb is refused. The top-level `prior_random(parameterization =
+"mean_centered")` is the request of every sampled block without its own
+`parameterization`; it names no block, so automatic block names stay
+available. Such a block is compiled noncentered instead of refused when it
+cannot be mean-centered: an SD that can be zero (an SD prior with an atom at
+zero, an inclusion gate, an external SD source, or a budget fixed share at
+one), CAR or known group covariance (all decided when the block resolves its
+parameterization), or a rank-deficient design or nothing to absorb (decided
+by `.bt_random_effect_mean_fallbacks()` for the blocks that pass those
+checks). The first block in translation order that
+cannot be mean-centered falls back and the rest are translated again without
+it, until all remaining blocks can be; then each block left out for having
+nothing to absorb is added back, the first in translation order first,
+whenever every block of the enlarged set can be mean-centered (it may take
+the terms of a remaining block that becomes its child), repeated until none
+can be added. So no block that was left out can be added on its own; there
+is no joint search, and left-out blocks that could only be added together
+stay out (in `~ 0 + x + v + w + re(0 + x + v | g:h, name = 'a') + re(0 + x +
+v + w | g:j, name = 'b') + re(0 + x + v | h, name = 'c0') + re(0 + x + v + w
+| h, name = 'd0') + re(0 + x + v + w | g, name = 'e')` the default keeps
+`{a, b}`, while explicit requests on `{a, b, c0, e}` compile). Ties go by
+translation order: a fixed term that several blocks can absorb goes to the
+first, and a parent links one child, the first (`~ x + (1 | g) + (1 | g:h) +
+(1 | g:j)` keeps `g` and `g_h`; with the children swapped, `g` and `g_j`).
+The losing child's reason names its parent block as already linked to the
+other child.
+The remaining blocks are those that their own `random_block()` requests would
+mean-center, and the two specifications compile the same model. A block that
+falls back there is compiled again noncentered; that compilation does not
+repeat a warning its first compilation raised (same message) and shows any
+other. Its record
+keeps `requested = "mean_centered"` with `resolved = "noncentered"` and the
+reason; a marginalized block resolves to `"marginalized"`. The SDs can also
+be zero through the priors of model parameters that `JAGS_fit()` holds: a
+named `multiply_by` multiplier whose prior puts positive probability on zero,
+or a budget's external total with a point prior at zero. `JAGS_fit()` hands
+those priors, with the priors the other formulas declare under their node
+names (`<formula>_<term>`, `.bt_formula_declared_priors()`), to the compiler
+(`model_prior_list` of `.bt_JAGS_formula_compile()`); a multiplier's prior is
+the prior under its exact node name (`tau`, `tau[1]`) there. Its zero mass
+is decided by `.bt_random_effect_multiplier_zero_mass()` from two closed
+lists only. Certainly none: a continuous `prior()` family with numeric
+parameters (truncated or not), a point at a nonzero number, an untruncated
+`Bernoulli(1)`, a spike and
+slab whose slab is on this list and whose inclusion is a point at 1 or an
+untruncated `Bernoulli(1)`. Certainly positive: a point at numeric 0, an
+untruncated Bernoulli with a numeric probability below 1, a spike and slab
+whose spike is a point at 0 and whose inclusion is a point below 1, such a
+Bernoulli, or a continuous prior. A false "positive" refuses a model that
+fits, so that list stays this short; do not extend either list. Positive
+mass makes the default fall back and an explicit request stop before JAGS
+(`BayesTools_random_effects_mean_centered_unavailable`;
+`BayesTools_R2_random_unavailable` for a budget's zero total); no mass
+mean-centers; refits resolve alike and `JAGS_extend()` keeps the stored
+design. Everything else is not established (no prior under the exact name,
+as for `JAGS_formula()` alone, `prior_none()`, mixtures, a point or spike
+whose location is an expression (never evaluated in R: JAGS evaluates the
+emitted text, and a constant that cancels can be nonzero in R and exactly 0
+in JAGS), other expression parameters, truncated discrete priors,
+coordinates of vector or factor
+priors, a prior with its own `multiply_by`): the default falls back with
+that reason, and an explicit request proceeds as before the check, so that
+its SDs cannot be zero is the caller's responsibility.
+The default's choice is made once, where there is no fitted design
+(`JAGS_fit()`, a bare `JAGS_formula()`). A rebuild against a fitted design
+(the draw carrier of `JAGS_formula_draws()`, conditional and marginal
+bridge rebuilds with formula inputs) compiles each block that the supplied
+`prior_random()` leaves to the default and whose fitted record came from it
+(`.bt_random_effect_default_resolution()`) as if its fitted resolution were
+requested explicitly, keeping the fitted request and reason; the planner
+(fallback loop, add-back, multiplier classification) does not run there and
+needs no model priors. Each block's record keeps where its resolution came
+from, `parameterization_origin`: `"default"` (the top-level default, also
+when replayed) or `"explicit"` (any other request); the replay is decided
+from this field only, never from the reason text. A record without the field
+is explicit: designs saved before the default existed rebuild as before, and
+designs saved by earlier states of this unreleased branch are not replayed.
+The checks that supplied inputs match the fit are unchanged and independent
+of the replay (a supplied explicit setting that differs from the fitted
+request is refused). The fitted predictor reads the group locations instead of
 the absorbed terms and parent; the translation has a unit Jacobian, so
 priors, posterior, semantic coefficients, standardized latents, evaluator,
 predictions, and bridge coordinates stay those of the noncentered model.

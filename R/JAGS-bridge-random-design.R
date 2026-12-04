@@ -582,11 +582,15 @@
   .bt_random_effect_group_covariance_metadata(random_term)
 }
 
+# The refusal of a rebuilt random-effect design that does not match the
+# fitted one, by the bridge and, for compile modes, by every rebuild
+# (.bt_formula_rebuild_compile_modes_check(); 'context' names the route).
 .bt_JAGS_bridge_random_design_mismatch <- function(parameter, detail,
-                                                   block = NULL){
+                                                   block = NULL,
+                                                   context = "JAGS_bridgesampling()"){
 
   stop(
-    "JAGS_bridgesampling() rebuilt formula random-effect design does not match the fitted design for parameter '",
+    context, " rebuilt formula random-effect design does not match the fitted design for parameter '",
     parameter,
     "'",
     if(!is.null(block)) paste0(", block '", block, "'") else "",

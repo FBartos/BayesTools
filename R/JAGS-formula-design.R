@@ -543,11 +543,17 @@ JAGS_formula_design <- function(fit, parameter = NULL){
 #' by \code{JAGS_formula_draws()} keep their designs, so that the designs of
 #' several formula parameters can be attached one after another. Draws that
 #' already carry a design of \code{parameter} rebuild it with its fitted
-#' coding (see [JAGS_formula()]) and keep the rebuilt design only if its fixed
+#' coding (see [JAGS_formula()]) and the parameterizations that the top-level
+#' mean-centering default gave its random-effect blocks (see
+#' [prior_random()]), and keep the rebuilt design only if its fixed
 #' and random-effect designs have the carried column names and the same coding
 #' of their variables (codes, factor levels and contrasts, including the
 #' contrasts recorded for logical predictors), up to the order of the terms;
 #' otherwise they stop with an error of class \code{BayesTools_refit_required}.
+#' A \code{random_effects_compile} that samples a block the carried design
+#' marginalized, or the reverse, stops with the error that
+#' [JAGS_bridgesampling()] gives for differing random-effect compile
+#' metadata, before the formula is compiled.
 #' An explicit \code{"coding"} attribute of \code{formula} that does not give
 #' the carried coding stops with an error of class
 #' \code{BayesTools_formula_transform_unavailable} with reason
@@ -613,8 +619,9 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
 
   # the design of JAGS_fit(): JAGS_formula() and the finalized expressions.
   # Draws that carry a design of 'parameter' (stored draws, possibly from
-  # BayesTools 0.5.0 or earlier) rebuild that design (its coding and the
-  # contrasts of its logical predictors), without the notice of a first
+  # BayesTools 0.5.0 or earlier) rebuild that design (its coding, the
+  # contrasts of its logical predictors, and the parameterizations the
+  # top-level mean-centering default gave its blocks), without the notice of a first
   # compilation, and keep their coefficients only if the rebuilt design has
   # the carried columns and their coding (.bt_formula_rebuilt_design_check();
   # the standardization and the grouping levels come from the caller).

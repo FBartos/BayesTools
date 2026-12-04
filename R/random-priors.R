@@ -358,10 +358,10 @@
 #' compiled only noncentered. `"auto"` falls back to `"noncentered"` when those
 #' contracts or its design-information checks do not support centering.
 #'
-#' An explicitly named `random_block()` may request `"mean_centered"` for a
-#' sampled block. It samples the group effects around the compiled
-#' contribution of the fixed terms the block absorbs, preserving the original
-#' effect, SD, allocation, and correlation priors (hierarchical centering).
+#' `"mean_centered"` samples the group effects of a sampled block around the
+#' compiled contribution of the fixed terms the block absorbs, preserving the
+#' original effect, SD, allocation, and correlation priors (hierarchical
+#' centering).
 #' A block absorbs every fixed term whose design columns its random-effect
 #' design spans (such as the intercept and the slope of `x` for `(1 + x | g)`,
 #' or the intercept and a factor term for `us(0 + f | g)`), every term
@@ -375,12 +375,87 @@
 #' `log(intercept)` contribution are also supported. A block that would
 #' absorb nothing and a rank-deficient block design are rejected. This mode requires the
 #' positive-SD contract above and excludes known between-group covariance
-#' and CAR structures. Selection-model callers must additionally require that
+#' and CAR structures. The contract extends to what multiplies the SDs. The
+#' prior of a `multiply_by` parameter is the prior under its exact node name
+#' (such as `tau` or `tau[1]`) in the `prior_list` of [JAGS_fit()] or among
+#' the priors its other formulas declare (such as `eta_intercept`). It
+#' certainly has no mass at zero when it is a continuous prior with numeric
+#' parameters (truncated or not), a point at a nonzero number, an
+#' untruncated Bernoulli with probability 1, or a spike and slab whose slab
+#' is such a prior and whose inclusion is a point at 1 or an untruncated
+#' Bernoulli with probability 1. It certainly has positive mass at zero when
+#' it is a point at 0, an untruncated Bernoulli with a probability below 1,
+#' or a spike and slab whose inclusion is a point below 1, such a Bernoulli,
+#' or a continuous prior; an explicit request is then refused (class
+#' `BayesTools_random_effects_mean_centered_unavailable`). A continuous SD or
+#' multiplier prior can still draw values that JAGS represents as exactly
+#' zero, or so close to zero that their precision is infinite (such as a
+#' Gamma with a very small shape), and a mean-centered block with such SDs
+#' cannot start: the error of [JAGS_fit()] names the block (field `block`).
+#' Anything else is
+#' not established (no prior under that name, as for [JAGS_formula()] alone,
+#' `prior_none()`, mixtures, a point or spike whose location is an
+#' expression, such as `expression(0.8)`, which JAGS evaluates and is not
+#' evaluated here, other expression parameters, truncated discrete
+#' priors, a coordinate of a vector or factor prior, and any prior that has
+#' its own `multiply_by`, such as a point at 0.8 multiplied by another
+#' parameter): an explicit request
+#' proceeds, and that its SDs cannot be zero is the caller's responsibility.
+#' The external total of a
+#' [prior_R2()] budget that owns the SDs and whose prior is a point at zero is
+#' refused (class `BayesTools_R2_random_unavailable`). The top-level default
+#' compiles the blocks of both cases noncentered (see below). A total whose prior has
+#' another point mass (a spike and slab, or a mixture or discrete prior with
+#' a point) is unavailable with any parameterization and refused earlier
+#' (class `BayesTools_R2_source_unavailable`). Selection-model callers must additionally require that
 #' the translated block is retained in the selection normalizer. Semantic
 #' random coefficients remain zero-mean deviations; prediction and bridge
 #' sampling retain their existing coefficient and standardized-latent
 #' conventions. Mean centering usually mixes better when the data inform the
 #' group effects well, and noncentering when they do not.
+#'
+#' A `random_block()` that requests `"mean_centered"` is refused when the
+#' block cannot be mean-centered. The top-level
+#' `prior_random(parameterization = "mean_centered")` names no block, so the
+#' automatic block names remain available: it mean-centers the sampled blocks
+#' without their own `parameterization` that can be mean-centered and
+#' compiles the others noncentered (a marginalized block stays marginalized),
+#' including the blocks whose SDs or SD multipliers can be zero and those with
+#' a `multiply_by` parameter that is not established to be nonzero (see
+#' above).
+#' Blocks are translated coarser groupings first (a block before the blocks
+#' nested in it), then in formula order. Once the SDs and structure of each
+#' block are checked, the first block in this order that has nothing left to
+#' absorb or a rank-deficient design is compiled noncentered and the others
+#' are translated again without it, until every remaining block can be
+#' mean-centered; then a block left out for having nothing to absorb is added
+#' back, the first in this order first, whenever every block can be
+#' mean-centered with it (it may, for example, become the parent of a
+#' remaining nested block), until none can be added. No block that was left
+#' out can then be added on its own, but there is no joint search: left-out
+#' blocks that could only be mean-centered together stay noncentered, while
+#' `random_block()` requests of them all may compile. Ties go by this order:
+#' where blocks compete for a fixed term, the first takes it, and a parent
+#' links one child, the first (`~ x + (1 | g) + (1 | g:h) + (1 | g:j)`
+#' mean-centers `g` and `g_h`, and the reason recorded for `g_j` is that its
+#' parent block is already linked). The resulting blocks are
+#' mean-centered exactly as `random_block(parameterization = "mean_centered")`
+#' requests of their own would mean-center them, so the two specifications
+#' compile the same model. The fitted random-effect
+#' metadata records `"mean_centered"` as requested for every such block, its
+#' resolved parameterization, that the request came from the top-level
+#' default (`parameterization_origin = "default"`; `"explicit"` for other
+#' requests), and, for a block compiled noncentered, the
+#' reason (for example, that a later crossed block has no fixed term left to
+#' absorb). These choices are made once, by [JAGS_fit()] (or [JAGS_formula()]):
+#' [JAGS_formula_draws()] on draws that carry the fitted design, and
+#' [JAGS_bridgesampling()] with formula inputs, compile each block that the
+#' supplied `prior_random()` leaves to the top-level default with the
+#' resolution and reason the fit recorded for it, as if that resolution were
+#' requested explicitly, when the fitted record's origin is `"default"` (a
+#' record without an origin is explicit). The supplied inputs are still checked against the
+#' fit; for example, a block's own `parameterization` that differs from the
+#' fitted request is refused by the bridge.
 #'
 #' @param ... named `random_block()` specifications and, optionally,
 #'   top-level `random_variance_allocation()` specifications.
@@ -396,9 +471,11 @@
 #' @param new_levels `random_new_levels()` object controlling prediction for
 #'   previously unseen grouping levels.
 #' @param parameterization requested sampled random-effect parameterization:
-#'   `"noncentered"`, `"centered"`, or `"auto"`. The top-level value is
-#'   inherited by blocks without an explicit `random_block()` override.
-#'   A named block can additionally request `"mean_centered"`; see details.
+#'   `"noncentered"`, `"centered"`, `"mean_centered"`, or `"auto"`. The
+#'   top-level value is inherited by blocks without an explicit
+#'   `random_block()` override; a top-level `"mean_centered"` compiles the
+#'   blocks that cannot be mean-centered noncentered, while a block's own
+#'   `"mean_centered"` is refused there (see the parameterization section).
 #' @param allocation optional `random_variance_allocation()` specification, or
 #'   a list of such specifications, defining aggregate-SD plus Dirichlet variance
 #'   allocation across named random-effect blocks.
@@ -522,7 +599,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL,
 
   .bt_check_random_monitor(monitor)
   .bt_check_random_new_levels(new_levels)
-  .bt_check_random_parameterization(parameterization, allow_mean_centered = FALSE)
+  .bt_check_random_parameterization(parameterization)
   .bt_check_random_allocation(allocation)
 
   out <- list(
@@ -1030,7 +1107,7 @@ is.prior_random <- function(x){
     stop("'prior_random' must be created with prior_random().", call. = FALSE)
   }
   .bt_refuse_random_improper(x, "prior_random")
-  .bt_check_random_parameterization(x$parameterization, allow_mean_centered = FALSE)
+  .bt_check_random_parameterization(x$parameterization)
   .bt_check_random_prior_blocks(x$blocks)
 
   invisible(TRUE)
@@ -1492,13 +1569,7 @@ is.prior_random <- function(x){
   invisible(TRUE)
 }
 
-.bt_check_random_parameterization <- function(x, allow_NULL = FALSE,
-                                               allow_mean_centered = TRUE){
-
-  if(!allow_mean_centered && identical(x, "mean_centered")){
-    stop("Mean-centered parameterization requires an explicitly named 'random_block()'.",
-         call. = FALSE)
-  }
+.bt_check_random_parameterization <- function(x, allow_NULL = FALSE){
 
   check_char(
     x,

@@ -544,7 +544,12 @@
 #' with the remedies: declare where the chains start with
 #' \code{attr(prior, "init_range")}, raise \code{restarts}, or use priors that
 #' keep the starting values in the range where the likelihood can be
-#' evaluated.
+#' evaluated. When the node JAGS names is the SD, the precision computed
+#' from it, or the group effects of a random-effect block that the fit
+#' mean-centers, one more sentence says that the SDs of that block were zero,
+#' too close to zero or not finite at the start and how to avoid it (see
+#' [prior_random()]), and the field
+#' \code{block} names the block.
 #'
 #' \code{JAGS_extend()} rebuilds the sampler from the stored states, adapts
 #' it for \code{adapt * thin} iterations when needed, then appends draws
@@ -726,8 +731,12 @@ NULL
 # (the original message) and 'attempts'. The message of an initialization
 # failure adds the remedies after the original message; it names
 # 'autofit_control$restarts' only when the call retries ('restarts', FALSE on
-# the JASP path, which runs one attempt).
-.bt_fit_error <- function(condition, attempts, restarts = TRUE){
+# the JASP path, which runs one attempt). When the failing node is the SD,
+# precision or group effects of a block that the fitted formula designs
+# 'formula_design' (by parameter) record as mean-centered
+# (.bt_mean_centered_start_block()), a last sentence names the block, which
+# is also the field 'block'.
+.bt_fit_error <- function(condition, attempts, restarts = TRUE, formula_design = NULL){
 
   phase <- condition[["bt_fit_phase"]]
   if(is.null(phase)){
@@ -736,13 +745,19 @@ NULL
   jags_message <- conditionMessage(condition)
   condition[["bt_fit_phase"]] <- NULL
   if(identical(phase, "initialize")){
+    block <- .bt_mean_centered_start_block(jags_message, formula_design)
     condition$message <- paste0(
       jags_message, if(!grepl("\n$", jags_message)) "\n",
       "The initial values drawn in ", attempts, if(attempts == 1L) " attempt" else " attempts",
       " could not start the model: declare where the chains start with ",
       "'attr(prior, \"init_range\")', ", if(restarts) "raise 'autofit_control$restarts', ",
-      "or use priors that keep the starting values in the range where the likelihood can be evaluated."
+      "or use priors that keep the starting values in the range where the likelihood can be evaluated.",
+      if(!is.null(block)) paste0(
+        " The SDs of the mean-centered random-effect block '", block, "' were zero, too close to ",
+        "zero or not finite at the start; set 'parameterization' to 'noncentered' for this block (random_block()), ",
+        "or use an SD prior and multiplier that stay away from zero.")
     )
+    condition$block <- block
   }
   condition$phase        <- phase
   condition$jags_message <- jags_message
@@ -862,17 +877,23 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   ### add formulas
   if(!is.null(formula_list)){
 
-    # obtain settings for each formula
+    # obtain settings for each formula (JAGS_formula(), whose random-effect
+    # blocks also see the priors of the model's parameters and those the
+    # other formulas declare: whether a named SD multiplier or the external
+    # total of an R-squared budget can be zero decides their
+    # parameterization)
     formula_output <- list()
+    fit_call <- sys.call()
     for(parameter in names(formula_list)){
-      formula_output[[parameter]] <- JAGS_formula(
+      formula_output[[parameter]] <- .bt_JAGS_formula_report_call(.bt_JAGS_formula_compile(
         formula        = formula_list[[parameter]],
         parameter      = parameter,
         data           = formula_data_list[[parameter]],
         prior_list     = formula_prior_list[[parameter]],
         formula_scale  = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
         prior_random   = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
-        random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL)
+        random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
+        model_prior_list = c(prior_list, .bt_formula_declared_priors(formula_prior_list, parameter))), fit_call)
     }
 
     # the external totals of R-squared budgets are SD parameters of the model:
@@ -1236,7 +1257,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 
   if(inherits(fit, "error")){
     # the JASP path runs one attempt, without restarts
-    fit <- .bt_fit_error(fit, attempts, restarts = !isTRUE(dots[["is_JASP"]]))
+    fit <- .bt_fit_error(fit, attempts, restarts = !isTRUE(dots[["is_JASP"]]),
+                         formula_design = formula_design_info)
   }
 
   if(inherits(fit, "error") & !silent)

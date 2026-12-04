@@ -263,6 +263,12 @@
 # when BayesTools rebuilds a stored design ('rebuild', the rebuild state of
 # .bt_formula_rebuild_state(), whose explicit coding attribute must give the
 # fitted codes of a block saved by BayesTools 0.5.0).
+# 'mean_centering_fallback' is the reason a block that the top-level default
+# of prior_random() would mean-center cannot be (.bt_random_effect_mean_fallbacks()):
+# the block is compiled noncentered. 'model_prior_list' holds the priors of
+# the model's parameters outside the formula (the 'prior_list' of JAGS_fit()),
+# which tell whether a named SD multiplier or the external total of an owning
+# budget can be zero; NULL when they are unknown (JAGS_formula()).
 .JAGS_random_effect_formula <- function(formula, parameter, data,
                                         prior_random = NULL,
                                         sd_binding_context = NULL,
@@ -271,7 +277,9 @@
                                         coding = "declared",
                                         fitted_codes = NULL,
                                         logical_contrasts = NULL,
-                                        rebuild = NULL){
+                                        rebuild = NULL,
+                                        mean_centering_fallback = NULL,
+                                        model_prior_list = NULL){
 
   if(is.null(prior_random)){
     stop("Formula random effects require 'prior_random'.", call. = FALSE)
@@ -837,10 +845,51 @@
     formula_structure <- random_structure
   }
 
+  # a rebuild against a fitted design replays the sampled parameterization
+  # that the top-level mean-centering default gave the fitted block
+  # (.bt_formula_rebuild_state()) when the supplied prior_random() leaves the
+  # block to that default: the block is compiled as if the fitted resolution
+  # were its own request, without the planner and the multiplier
+  # classification below, and records the fitted request and reason (the
+  # routes compare the rest of the rebuilt design with the fitted one). The
+  # record's 'origin' says whether the block's request is that default
+  # ("default", also when replayed) or explicit ("explicit"), from which a
+  # rebuild decides the replay (.bt_random_effect_default_resolution()).
+  mean_centering_default <- .bt_random_mean_centering_default(prior_random, random_term$block_name)
+  parameterization_origin <- if(mean_centering_default) "default" else "explicit"
+  replayed <- if(mean_centering_default && sampled_random_effect){
+    rebuild$random_default_parameterizations[[random_term$block_name]]
+  }
+  if(!is.null(replayed)){
+    block_prior$parameterization <- replayed$resolved
+    mean_centering_default <- FALSE
+  }
   # a block whose SDs an R-squared budget owns is sampled noncentered or
-  # mean-centered ("auto" resolves to noncentered)
+  # mean-centered ("auto" resolves to noncentered); under the top-level
+  # mean-centering default, a budget that fixes one of its SDs at zero makes
+  # it noncentered. The priors of the model's parameters ('model_prior_list')
+  # tell whether the external total of the budget or a named SD multiplier
+  # can be zero (refused for an explicit request below and in
+  # .bt_R2_random_block_parameterization()); a multiplier for which this is
+  # not established makes the default noncentered, and an explicit request
+  # proceeds.
   if(!is.null(sd_binding$R2)){
-    block_prior <- .bt_R2_random_block_parameterization(block_prior, sd_binding, compile_mode)
+    block_prior <- .bt_R2_random_block_parameterization(block_prior, sd_binding, compile_mode,
+                                                        mean_centering_default, model_prior_list)
+    if(mean_centering_default && is.null(mean_centering_fallback)){
+      mean_centering_fallback <- .bt_R2_random_mean_centering_reason(sd_binding, model_prior_list)
+    }
+  }
+  sd_multipliers <- if(sampled_random_effect && apply_multipliers && is.null(replayed)){
+    .bt_random_effect_sd_multiplier_support(sd_spec$sd_multiply_by, model_prior_list)
+  }
+  if(mean_centering_default && is.null(mean_centering_fallback)){
+    if(length(sd_multipliers$zero) > 0L){
+      mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$zero)
+    }else if(length(sd_multipliers$unknown) > 0L){
+      mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$unknown,
+                                                                              unknown = TRUE)
+    }
   }
   parameterization <- .bt_random_effect_resolve_parameterization(
     block_prior = block_prior,
@@ -853,8 +902,18 @@
     compile_mode = compile_mode,
     block_name = random_term$block_name,
     structure = random_structure,
-    group_covariance = random_term$group_covariance
+    group_covariance = random_term$group_covariance,
+    mean_centering_default = mean_centering_default,
+    mean_centering_fallback = mean_centering_fallback
   )
+  if(!is.null(replayed)){
+    parameterization$requested <- "mean_centered"
+    parameterization$reason <- replayed$reason
+  }
+  parameterization$origin <- parameterization_origin
+  if(identical(parameterization$resolved, "mean_centered") && length(sd_multipliers$zero) > 0L){
+    .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, sd_multipliers$zero)
+  }
   dense_status <- .bt_random_effect_dense_complexity_status(
     structure = random_structure,
     n_groups = n_id,
@@ -928,7 +987,8 @@
   mean_centering <- NULL
   if(mean_centered){
     .bt_random_effect_mean_centering_check(random_term$block_name, random_structure, group_covariance)
-    mean_centering <- list(sd_name = paste0(parameter, "_xRE_STDx"), cholesky_name = NULL)
+    mean_centering <- list(sd_name = paste0(parameter, "_xRE_STDx"), cholesky_name = NULL,
+                           default = mean_centering_default)
   }
   # step 1:
   if(isTRUE(sampled_random_effect) &&
@@ -1472,6 +1532,7 @@
   random_term$parameterization_resolved  <- parameterization$resolved
   random_term$parameterization_reason    <- parameterization$reason
   random_term$parameterization_policy    <- parameterization$policy
+  random_term$parameterization_origin    <- parameterization$origin
   random_term$mean_translation           <- NULL
   random_term$latent_layout <- latent_layout
   attr(random_term, "random_block") <- random_term$block_name
