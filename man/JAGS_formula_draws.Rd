@@ -27,10 +27,15 @@ already carry a design of \code{parameter} rebuild it with its fitted
 coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}) and keep the rebuilt design only if its fixed
 and random-effect designs have the carried column names and the same coding
 of their variables (codes, factor levels and contrasts, including the
-contrasts recorded for logical predictors), up to the order of the terms,
-and the \code{expression()} terms that bridge sampling would match (see
-\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}), which are kept as the fit wrote them;
+contrasts recorded for logical predictors), up to the order of the terms;
 otherwise they stop with an error of class \code{BayesTools_refit_required}.
+The \code{expression()} terms of \code{formula} must be those that bridge
+sampling would match (see \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}: the same terms, in order,
+with the same numeric constants whatever their notation), which are kept as
+the fit wrote them; other terms stop with the error of
+\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} for supplied formula inputs that do not match the
+fitted design ("supplied formula-related inputs do not fully match the
+fitted formula design"): supply the formula the draws were fitted with.
 An explicit \code{"coding"} attribute of \code{formula} that does not give
 the carried coding stops with an error of class
 \code{BayesTools_formula_transform_unavailable} with reason

@@ -442,12 +442,14 @@
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
 # and every random-effect block (matched by name) keeps its columns, in order,
-# their coding, and the multipliers of their SDs, and the expression() terms
-# of the supplied 'formula' are the stored ones by the rule of bridge sampling
+# their coding, and the multipliers of their SDs; otherwise they refuse with
+# BayesTools_refit_required. The expression() terms of the supplied 'formula'
+# must be the stored ones by the rule of bridge sampling
 # (.bt_formula_expression_terms_match(): the same text or call with the same
 # constants, or for a design saved before the record of the rendering, the
-# deparse() text the fit used).
-# Otherwise they refuse with BayesTools_refit_required.
+# deparse() text the fit used); other terms are a supplied formula that is not
+# the fitted one, refused as bridge sampling refuses it
+# (.bt_stop_formula_input_mismatch()).
 # Only the designs are compared: the standardization of the predictors and the
 # levels of the grouping factors come from the supplied inputs, which must be
 # those the draws were fitted with.
@@ -519,11 +521,9 @@
     }
   }
   if(!.bt_formula_expression_terms_match(stored, rebuilt$transformed_terms, formula)){
-    .bt_stop_refit_required(
-      context, ": literal expression() terms differ for parameter '", stored$parameter,
-      "': the formula gives other expression() terms than those the draws were fitted with, so the ",
-      "draws would be evaluated with another expression. Supply the formula the draws were fitted ",
-      "with, or draws that carry no design of '", stored$parameter, "'."
+    .bt_stop_formula_input_mismatch(
+      paste0("literal expression() terms differ for parameter '", stored$parameter, "'"),
+      context = context
     )
   }
 

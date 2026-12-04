@@ -208,11 +208,24 @@ test_that("the original formula of a fit whose expression constants deparse() ro
   expect_null(attr(legacy_carrier, "formula_design")$mu$expression_rendering)
   expect_identical(max(abs(from_carrier(legacy_carrier) - stored_prediction)), 0)
   expect_identical(max(abs(from_carrier(carrier(fresh, rounded)) - stored_prediction)), 0)
+  # another formula than the fitted one is an input mismatch, refused with the
+  # condition and wording of bridge sampling, not a fit to refit
   refusal <- function(fit, formula) tryCatch(carrier(fit, formula), error = identity)
+  bridge_refusal <- tryCatch(bridge(original, fit = fresh), error = identity)
   for(refused in list(refusal(legacy, changed), refusal(fresh, original), refusal(fresh, changed))){
-    expect_s3_class(refused, "BayesTools_refit_required")
-    expect_match(conditionMessage(refused), "literal expression() terms differ for parameter 'mu'", fixed = TRUE)
+    expect_identical(class(refused), class(bridge_refusal))
+    expect_false(inherits(refused, "BayesTools_refit_required"))
+    expect_identical(
+      conditionMessage(refused),
+      sub("JAGS_bridgesampling()", "JAGS_formula_draws()", conditionMessage(bridge_refusal), fixed = TRUE)
+    )
+    expect_identical(
+      conditionMessage(refused),
+      paste0("JAGS_formula_draws() supplied formula-related inputs do not fully match the fitted ",
+             "formula design. First mismatch: literal expression() terms differ for parameter 'mu'")
+    )
   }
+  expect_identical(class(bridge_refusal), c("simpleError", "error", "condition"))
 })
 
 # options(scipen) writes a constant as '1e-08' or '0.00000001', and deparse()
@@ -300,6 +313,7 @@ test_that("expression terms match by the doubles of their constants whatever opt
       }
       for(route in names(refused)){
         expect_s3_class(refused[[route]], "error")
+        expect_false(inherits(refused[[route]], "BayesTools_refit_required"))
         expect_match(conditionMessage(refused[[route]]), "literal expression() terms differ for parameter 'mu'",
                      fixed = TRUE, info = paste(fit_name, route, label))
       }
