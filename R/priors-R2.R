@@ -607,11 +607,11 @@
 prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation = R2_dirichlet(),
                      inclusion = NULL, dilution = 0, model = R2_model(), random = NULL){
 
-  .bt_refuse_nested_improper(list(total, allocation, inclusion, random), "total", "an R-squared prior")
-
   dilution_supplied <- !missing(dilution)
   # the total becomes the Beta shapes of the budget, or the source of an
-  # external total: its initial values cannot be declared
+  # external total: its initial values cannot be declared; an improper prior
+  # is refused in each argument where it is first validated
+  .bt_refuse_nested_improper(total, "total", "an R-squared prior")
   .JAGS_check_init_range_consumed(total, "the 'total' prior of prior_R2()", "total")
   # an external total, the square of an SD parameter of the model
   # (R/priors-R2-source.R)
@@ -621,7 +621,9 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
     if(!is.null(terms)){
       terms <- .bt_R2_check_terms(terms)
     }
+    .bt_refuse_nested_improper(allocation, "allocation", "an R-squared prior")
     .bt_R2_check_allocation_spec(allocation)
+    .bt_refuse_nested_improper(inclusion, "inclusion", "an R-squared prior")
     .bt_R2_check_inclusion(inclusion, terms)
     if(dilution_supplied){
       dilution <- .bt_R2_check_dilution(dilution)
@@ -629,6 +631,7 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
     if(is.null(source)) .bt_R2_check_total(total) else .bt_R2_check_source_total(total, model)
   })
   .bt_R2_check_source_budget(source, model, inclusion, if(dilution_supplied) dilution else 0)
+  .bt_refuse_nested_improper(random, "random", "an R-squared prior")
   .bt_R2_check_random_budget(random, model, inclusion, if(dilution_supplied) dilution else 0,
                              shapes[["inclusion"]])
 

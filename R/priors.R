@@ -139,12 +139,12 @@
 #' @rdname prior
 prior <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf), prior_weights = 1){
 
-  # an improper prior is not a distribution or a parameter of another prior
+  # general input check (detailed checks are performed withing the constructors);
+  # an improper prior is not a distribution or a parameter of another prior,
+  # checked where each argument is first validated
   .bt_refuse_nested_improper(distribution, "distribution", "another prior")
-  .bt_refuse_nested_improper(parameters, "parameters", "another prior")
-
-  # general input check (detailed checks are performed withing the constructors)
   check_char(distribution, "distribution")
+  .bt_refuse_nested_improper(parameters, "parameters", "another prior")
   check_list(parameters, "parameters")
   #sapply(seq_along(parameters), function(i)check_real(parameters[[i]], names(parameters[[i]]), check_length = 0))
   check_list(truncation, "truncation")
@@ -247,8 +247,6 @@ NULL
 #' @rdname prior_PP
 prior_PET   <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf), prior_weights = 1){
 
-  .bt_refuse_nested_improper(distribution, "distribution", "a publication-bias prior")
-  .bt_refuse_nested_improper(parameters, "parameters", "a publication-bias prior")
   output <- prior(distribution, parameters, truncation, prior_weights)
 
   class(output) <- c(class(output), "prior.PET")
@@ -258,8 +256,6 @@ prior_PET   <- function(distribution, parameters, truncation = list(lower = 0, u
 #' @rdname prior_PP
 prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf), prior_weights = 1){
 
-  .bt_refuse_nested_improper(distribution, "distribution", "a publication-bias prior")
-  .bt_refuse_nested_improper(parameters, "parameters", "a publication-bias prior")
   output <- prior(distribution, parameters, truncation, prior_weights)
 
   class(output) <- c(class(output), "prior.PEESE")
@@ -337,10 +333,8 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 #' @seealso [prior()], [JAGS_formula()]
 prior_factor <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf), prior_weights = 1, contrast = "meandif"){
 
-  .bt_refuse_nested_improper(distribution, "distribution", "a factor prior")
-  .bt_refuse_nested_improper(parameters, "parameters", "a factor prior")
-
-  # general input check (detailed checks are performed withing the constructors)
+  # general input check (detailed checks are performed withing the constructors);
+  # prior() refuses an improper prior as the distribution or a parameter
   check_char(contrast, "contrast", allow_values = c("meandif", "orthonormal", "treatment", "dummy", "independent"))
 
   # check its compatibility with the contrasts
@@ -356,6 +350,7 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
     }
 
     # change spike/point into mpoint dispatch
+    .bt_refuse_nested_improper(distribution, "distribution", "a factor prior")
     if(distribution %in% c("spike", "mspike", "point", "mpoint"))
       distribution <- "mpoint"
 
@@ -480,8 +475,6 @@ prior_ordered <- function(total,
                           prior_weights = 1){
 
   check_char(contrast, "contrast", allow_values = .prior_ordered_contrast_values)
-  .bt_refuse_nested_improper(total, "total", "an ordered prior")
-  .bt_refuse_nested_improper(allocation, "allocation", "an ordered prior")
   check_char(id, "id", check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   if(!is.null(id) && length(id) == 0L){
     stop("The 'id' argument must be NULL or contain at least one identifier.", call. = FALSE)
@@ -494,8 +487,10 @@ prior_ordered <- function(total,
   }
   if(!is.null(names(id))) .prior_ordered_map_names_check(id, "id")
   .check_prior_weight(prior_weights)
+  .bt_refuse_nested_improper(total, "total", "an ordered prior")
   .prior_ordered_check_total(total)
 
+  .bt_refuse_nested_improper(allocation, "allocation", "an ordered prior")
   allocation <- .prior_ordered_allocation_spec(allocation)
 
   output <- list(

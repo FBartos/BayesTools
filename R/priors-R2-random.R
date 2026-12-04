@@ -88,15 +88,16 @@
 #' @export
 R2_random <- function(fixed_share = prior("beta", list(1, 1)), weights = NULL){
 
-  .bt_refuse_nested_improper(list(fixed_share, weights), "fixed_share", "an R-squared prior")
-
   # a fixed share is bound into the budget: its initial values cannot be
-  # declared, as for the budget's total
+  # declared, as for the budget's total; an improper prior is refused in each
+  # argument where it is first validated
+  .bt_refuse_nested_improper(fixed_share, "fixed_share", "an R-squared prior")
   for(share in if(is.prior(fixed_share)) list(fixed_share) else if(is.list(fixed_share)) fixed_share){
     .JAGS_check_init_range_consumed(share, "a 'fixed_share' prior of R2_random()", "fixed_share")
   }
   .bt_R2_validated({
     fixed_share <- .bt_R2_check_fixed_share(fixed_share)
+    .bt_refuse_nested_improper(weights, "weights", "an R-squared prior")
     weights <- .bt_R2_check_random_weights(weights)
   })
 

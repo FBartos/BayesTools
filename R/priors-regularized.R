@@ -125,7 +125,6 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
                               contrast = NULL){
 
   check_char(family, "family", allow_values = c("ridge", "lasso", "horseshoe"), allow_NA = FALSE)
-  .bt_refuse_nested_improper(list(scale, slab_scale), "scale", "a regularized prior")
   check_char(terms, "terms", check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   if(!is.null(contrast)){
     check_char(contrast, "contrast", allow_values = c("treatment", "independent", "meandif", "orthonormal"),
@@ -135,6 +134,7 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
                          any(terms %in% c("intercept", "(Intercept)")))){
     stop("Supply distinct non-intercept term labels in 'terms'.", call. = FALSE)
   }
+  .bt_refuse_nested_improper(scale, "scale", "a regularized prior")
   if(is.prior(scale)){
     if(!is.prior.simple(scale) || is.prior.factor(scale) || is.prior.discrete(scale) ||
        is.prior.PET(scale) || is.prior.PEESE(scale) || .is_prior_expression(scale) ||
@@ -151,6 +151,7 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
   if(!is.prior(scale)){
     .regularized_check_positive(scale, "scale")
   }
+  .bt_refuse_nested_improper(slab_scale, "slab_scale", "a regularized prior")
   if(!is.null(slab_scale)){
     if(family != "horseshoe"){
       stop("'slab_scale' applies only to the horseshoe.", call. = FALSE)

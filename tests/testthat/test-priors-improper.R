@@ -657,3 +657,25 @@ test_that("improper priors are refused where a prior takes no prior of this kind
   })
   expect_identical(problems, character())
 })
+
+test_that("the improper-prior checks keep the validation order of the constructors", {
+
+  # the conditions of BayesTools 0.5.0.9025 (db950c7a): an argument is checked
+  # for improper priors where it is first validated, so an earlier invalid or
+  # missing argument is reported as before
+  character_vector <- "The 'distribution' argument must be a character vector."
+  bad_contrast     <- "The 'bad' values are not recognized by the 'contrast' argument."
+  calls <- list(
+    "prior(1)"                = list(function() prior(1), character_vector),
+    "prior(NULL)"             = list(function() prior(NULL), "The 'distribution' argument cannot be NULL."),
+    "prior_PET(1)"            = list(function() prior_PET(1), character_vector),
+    "prior_PEESE(1)"          = list(function() prior_PEESE(1), character_vector),
+    "factor, no parameters"   = list(function() prior_factor("normal", contrast = "bad"), bad_contrast),
+    "factor, no distribution" = list(function() prior_factor(parameters = list(0, 1), contrast = "bad"), bad_contrast)
+  )
+  for(label in names(calls)){
+    condition <- tryCatch(calls[[label]][[1L]](), error = function(e) e)
+    expect_identical(class(condition), c("simpleError", "error", "condition"), info = label)
+    expect_identical(conditionMessage(condition), calls[[label]][[2L]], info = label)
+  }
+})
