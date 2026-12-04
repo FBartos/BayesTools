@@ -18,7 +18,7 @@ a model and samples it using rjags."><meta name="robots" content="noindex"><!-- 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9025</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9026</span>
       </span>
     </div>
 
@@ -726,8 +726,31 @@ per-chain parameter and RNG states. Extract the chains with
 <code>coda::as.mcmc.list(fit)</code>. The sampler table <code>fit$samplers</code> is from
 the most recent successful backend run. For parallel fits it is the first
 worker's table. If worker assignments differ, <code>fit$samplers_by_worker</code>
-gives each worker's <code>chains</code> and <code>samplers</code>. A failed initial fit returns its error
-condition.</p>
+gives each worker's <code>chains</code> and <code>samplers</code>.</p>
+<p>A fit that cannot be compiled, initialized or sampled is returned, not
+raised, as the error condition of its last attempt with the additional
+first class <code>BayesTools_fit_error</code>; it still inherits <code>"error"</code>
+and its original classes, so that
+<code>if(inherits(fit, "BayesTools_fit_error")) stop(fit)</code> raises it. Its
+fields are <code>phase</code>, <code>jags_message</code> (the original message,
+verbatim) and <code>attempts</code> (the fitting attempts made: at most
+<code>restarts</code> of <code>autofit_control</code>, fewer when a failure stops the
+restarts, and <code>0</code> when the data block of the model could not be run
+before the first attempt). <code>phase</code> is <code>"compile"</code> when JAGS could
+not parse or compile the model with its data (or run its data block),
+before any initial value was read; <code>"initialize"</code> when it could not
+set the initial values of a chain or initialize the model from them, such
+as <code>"Node inconsistent with parents"</code> for a starting value at which an
+observation is impossible, or another failure of JAGS's initialization of
+the model; <code>"sample"</code> when JAGS failed in adaptation, burn-in or
+sampling; and <code>NA</code> for a failure outside these steps, such as a lost
+connection to the parallel workers or a failed check of the draws JAGS
+returned. Its message (<code><a href="https://rdrr.io/r/base/conditions.html" class="external-link">conditionMessage()</a></code>) is the
+original message, followed for an initialization failure by one sentence
+with the remedies: declare where the chains start with
+<code>attr(prior, "init_range")</code>, raise <code>restarts</code>, or use priors that
+keep the starting values in the range where the likelihood can be
+evaluated.</p>
 <p><code>JAGS_extend()</code> rebuilds the sampler from the stored states, adapts
 it for <code>adapt * thin</code> iterations when needed, then appends draws
 without further burn-in. A saved and reloaded fit extends from the same state.
@@ -787,9 +810,17 @@ range), or at the value of equal bounds, and the model and its posterior
 are unchanged. The quantiles of the range are checked before drawing; this
 covers the bulk of the range, and a start drawn in its extreme tails that is
 not a usable value of the prior is refused when it is drawn, which another
-seed or a narrower range avoids.
+seed or a narrower range avoids. On a factor prior, the range applies to
+every coordinate of the term's node (see <code><a href="JAGS_get_inits.html">JAGS_get_inits()</a></code>), so that, for
+example, the starts of the coefficients of a factor in a logistic model
+can be kept away from saturated probabilities.
 Restarts after a failed initialization draw from the same ranges, and
-<code>JAGS_extend()</code> continues from the stored states.</p>
+<code>JAGS_extend()</code> continues from the stored states.
+In a mixed model, the intercept, the coefficients (also of factor terms,
+and a continuous coefficient with a fixed-scale ridge or lasso prior) and
+the random-effect SDs can declare where they start. The priors that an
+R-squared budget owns, ordered priors and the other regularized priors
+cannot, and refuse the attribute.</p>
     </div>
     <div id="see-also">
     <h2>See also</h2>
