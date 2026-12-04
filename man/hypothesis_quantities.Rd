@@ -34,7 +34,7 @@ several quantities of a component is not listed), \code{parameter},
 \code{parameter[level]} template for fitted factor terms, or a concrete
 level selector for each marginal-mean row), \code{point_test},
 \code{direction_test}, \code{contrast_test} (\code{NA} for quantities
-without levels), \code{point_test_methods}, \code{contrast_test_methods},
+without levels or contrasts), \code{point_test_methods}, \code{contrast_test_methods},
 and \code{reason} (the refusals of the rendered statements).
 }
 \description{
@@ -56,7 +56,10 @@ support, one unit inside a half-bounded support, and 1 otherwise): point
 hypotheses at such values follow the per-value rules of
 \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}}. A factor term lists the point-test methods
 available for all of its levels that the contrast does not fix, and the
-contrast-test methods available for all pairs of its levels. Region tests
+contrast-test methods available for all pairs of its levels. A level of a
+factor term of an R-squared budget (\code{\link[=prior_R2]{prior_R2()}}), listed as a quantity of
+its own, lists the contrast-test methods available for its contrasts with
+the other levels of its term. Region tests
 do not use a density method. The methods are the registered density
 backends that are advertised (\code{\link[=hypothesis_density_backends]{hypothesis_density_backends()}}; the normal
 approximation is a rough check and is not listed).
