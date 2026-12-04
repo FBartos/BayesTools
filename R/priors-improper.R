@@ -378,6 +378,34 @@ prior_jeffreys <- function(type, prior_weights = 1){
   }), use.names = FALSE))
 }
 
+# The rows of a weight matrix that have no atoms because of an improper
+# location prior: a nonzero weight on a parameter with the flat prior that no
+# other weighted prior reads (as its multiplier or in an expression). Such a
+# row is the sum of a parameter with a continuous (flat) law and of terms
+# independent of it, so its posterior has no atoms and the real line as its
+# support, whatever the other terms are.
+.bt_formula_improper_continuous_rows <- function(prior_list, weights){
+
+  rows <- rep(FALSE, nrow(weights))
+  flat <- names(prior_list)[vapply(prior_list, function(prior){
+    is.prior.improper(prior) && identical(.bt_improper_type(prior), "location")
+  }, logical(1))]
+  flat <- intersect(flat, colnames(weights))
+  if(length(flat) == 0L){
+    return(rows)
+  }
+  others <- setdiff(names(prior_list), flat)
+  readers <- vapply(prior_list[others], function(prior){
+    multiplier <- attr(prior, "multiply_by", exact = TRUE)
+    (is.character(multiplier) && any(multiplier %in% flat)) ||
+      isTRUE(tryCatch(.bt_prior_has_expression(prior), error = function(e) TRUE))
+  }, logical(1))
+  if(any(readers)){
+    return(rows)
+  }
+  rowSums(weights[, flat, drop = FALSE] != 0) > 0
+}
+
 # "the prior of 'a' is improper" / "the priors of 'a' and 'b' are improper"
 .bt_improper_sources_text <- function(sources){
 

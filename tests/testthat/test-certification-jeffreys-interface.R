@@ -304,6 +304,18 @@ test_that("model comparisons require the same improper priors", {
   condition <- tryCatch(marginal_posterior(mixed, "mu", prior_samples = TRUE), error = function(e) e)
   expect_s3_class(condition, "BayesTools_prior_improper")
   expect_identical(condition$reason, "improper_prior")
+
+  # plot_models() draws the posterior summaries and omits the prior ones
+  models <- lapply(models_inference(same), function(model){
+    model$fit_summary <- runjags_estimates_table(model$fit)
+    model
+  })
+  inference <- ensemble_inference(same, c("mu", "sigma"), list(mu = c(FALSE, FALSE), sigma = c(FALSE, FALSE)))
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_warning(plot <- plot_models(models, mixed, inference, "sigma", prior = TRUE, plot_type = "ggplot"),
+                 class = "BayesTools_prior_curve_unavailable")
+  expect_s3_class(plot, "ggplot")
 })
 
 test_that("a standardized formula with a flat intercept keeps its original-scale intercept and slope hypotheses", {
@@ -340,6 +352,15 @@ test_that("a standardized formula with a flat intercept keeps its original-scale
   density <- tryCatch(posterior_measure_check(mixed$mu_intercept, "prior_density"), error = function(e) e)
   expect_s3_class(density, "BayesTools_prior_improper")
   expect_identical(density$reason, "improper_prior")
+  # the flat intercept makes it atom-free: its posterior plots, with the prior
+  # curve declared unavailable
+  expect_true(posterior_measure_check(mixed$mu_intercept, "atoms"))
+  expect_length(.posterior_atoms_get(mixed$mu_intercept)$mass, 0L)
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_s3_class(plot_posterior(mixed, "mu_intercept", plot_type = "ggplot"), "ggplot")
+  expect_warning(plot_posterior(mixed, "mu_intercept", plot_type = "ggplot", prior = TRUE),
+                 class = "BayesTools_prior_curve_unavailable")
 
   # the catalog keeps this intercept on the fitted scale (the slope's
   # multiplier is a model state) and records its improper prior

@@ -2164,6 +2164,23 @@ JAGS_formula_prior_density <- function(
       prior_reason <- .bt_improper_sources_text(improper_sources)
       prior_cause <- "improper_prior"
     }
+    # every row adds a parameter with the flat improper prior (an intercept)
+    # to terms independent of it: no atoms, the support of the real line (the
+    # positive half-line for an exponentiated output), whatever the other
+    # terms and their gates are
+    if(length(improper_sources) && all(.bt_formula_improper_continuous_rows(
+      if(identical(recipe_type, "contribution_affine")) record$prior_list else
+        .marginal_posterior_strip_multiply_by(record$prior_list),
+      weights))){
+      if(is.finite(state$posterior_log_model_probabilities[[model]])){
+        continuous <- TRUE
+        model_atoms[[model]] <- data.frame(x = numeric(), mass = numeric(), log_mass = numeric())
+        model_supports[[model]] <- .posterior_support_new(
+          if(identical(output_transform, "exp")) c(0, Inf) else c(-Inf, Inf),
+          source = "formula_contribution", type = "interval")
+      }
+      next
+    }
     # a combination of dependent parameters of an R-squared budget (or of the
     # coded coefficients of an R2 factor) has no prior-density law, but it is
     # absolutely continuous on the real line: such an evaluation row has no
