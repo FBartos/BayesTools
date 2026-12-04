@@ -48,6 +48,36 @@ test_that("a coefficient with a null component is tested within its inclusion by
 })
 
 
+test_that("the event line names the quantity as the statement writes it", {
+
+  fit   <- .hypothesis_conditional_test_fit()
+  draws <- .hypothesis_conditional_draws(fit)
+  share <- function(indicator) {
+    paste0(" (posterior probability ", format(round(mean(draws[, indicator] == 1), 3), nsmall = 3), ").")
+  }
+  printed <- function(result) {
+    lines <- utils::capture.output(print(result))
+    lines[grepl("conditional on", lines, fixed = TRUE)]
+  }
+
+  # a spike-and-slab factor is named by the root of its levels, a coefficient
+  # by its reference; the prefixed and the canonical names as written
+  result <- hypothesis_BF(fit, c("f[A] > 0", "intercept > 0.2", "(mu) intercept > 0.1"), seed = 1)
+  expect_identical(printed(result), c(
+    paste0("f: conditional on its inclusion", share("mu_f_indicator")),
+    paste0("intercept: conditional on its inclusion", share("mu_intercept_indicator")),
+    paste0("(mu) intercept: conditional on its inclusion", share("mu_intercept_indicator"))
+  ))
+  expect_identical(printed(hypothesis_BF(fit, c("mu_f[A] > mu_f[B]", "f[A] > f[B]"), seed = 1)), c(
+    paste0("mu_f: conditional on its inclusion", share("mu_f_indicator")),
+    paste0("f: conditional on its inclusion", share("mu_f_indicator"))
+  ))
+  # statements that write the quantity alike share one line
+  expect_identical(printed(hypothesis_BF(fit, c("f[A] > 0", "f[B] < f[C]"), seed = 1)),
+                   paste0("f: conditional on its inclusion", share("mu_f_indicator")))
+})
+
+
 test_that("conditioning does not change the test of a quantity without a null component", {
 
   fit <- .hypothesis_conditional_test_fit(intercept_null = FALSE)

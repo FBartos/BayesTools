@@ -130,7 +130,10 @@ factor term without a level stands for the token's level (`x = 0.1` with
    made or checked (`available()` is not called).
 4. `provider$check_plans(plans)` validates across statements.
 5. Statements with the same plan `group` are evaluated together (scalar,
-   levels, combination, random, random sd, random sd-region, marginal means).
+   levels, combination, random, random sd, random sd-region, marginal means);
+   the group includes the name by which a statement writes its quantity
+   (`plan$written`, see Scale and conditioning), so statements that write one
+   quantity differently are evaluated apart.
    Point statements under an ordinate backend: stored ordinates at the requested
    values are dropped unless `reuse()` accepts them, `attach()` computes the
    missing ones, the engine checks them with `posterior_ordinate_supports_bf()`,
@@ -283,9 +286,19 @@ ensemble is gone, and `conditional_omitted` is accepted and unused.
   their event (`posterior_metadata(x, "condition")$probability`, set by
   `as_mixed_posteriors()`, `parameter_mixed_posterior()`, and the conditional
   marginals of `as_marginal_inference()`). The table names the event and that
-  share in a footnote (`<label>: conditional on its inclusion (posterior
+  share in a footnote (`<name>: conditional on its inclusion (posterior
   probability p).`; for an event of several terms `... on the inclusion of at
   least one of <terms> ...`).
+- Every line under a table that names the tested quantity (the event
+  footnote, the footnote of the defined draws, and the warnings of density
+  backends, which name it from `request$label`) uses the name by which the
+  statement refers to it (maintainer decision, 2026-12-03): the reference as
+  written (`x`, `f[b]`, `(mu) x`), or for a factor term or the levels of one
+  factor the root of its references (`f`); a level request of a factor names
+  the level as written (`.hypothesis_model_written_name()`,
+  `.hypothesis_model_written_label()`). A term in `<terms>` that is the
+  statement's own quantity is named so as well; the others keep their
+  displayed labels. Equal lines print once.
 - An event without posterior draws is a target refusal that names the remedy
   (`.hypothesis_model_no_event_draws_reason()`): fitting the model without the
   null component for the event of one term, more posterior samples for an event of

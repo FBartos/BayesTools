@@ -149,6 +149,11 @@ finite, and regular stops with the class of \code{\link[=prior_ordinate_status]{
 A density backend owns its own conditions (a failed ordinate, a model it
 does not support).
 
+The lines under the table that name a tested quantity (its inclusion
+event, its defined draws, and the warnings of density backends) name it as
+the statement writes it (\code{x}, \code{(mu) x}, \code{f[b]}, or the root
+\code{f} of the levels of a factor).
+
 Random numbers: the draws of every statement are extracted while it is
 planned, without \code{seed}; \code{seed} only reaches the evaluation of
 the Bayes factors of the draws (\code{\link[=hypothesis_BF]{hypothesis_BF()}}) and the prior draws of

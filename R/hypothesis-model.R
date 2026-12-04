@@ -53,7 +53,7 @@
     stop("Internal error: unknown hypothesis route.", call. = FALSE)
   ))
   out <- .hypothesis_model_add_event_footnote(
-    out, plan[["label"]], .hypothesis_model_plan_condition(plan)
+    out, .hypothesis_model_written_label(plan), .hypothesis_model_plan_condition(plan)
   )
 
   .hypothesis_model_restore_hypothesis_labels(
@@ -288,7 +288,7 @@
       plan            = plan,
       posterior       = posterior,
       parameter       = plan[["parameter"]],
-      parameter_label = plan[["label"]],
+      parameter_label = .hypothesis_model_written_label(plan),
       values          = vapply(targets, `[[`, numeric(1), "value"),
       spec            = targets[[1L]][["spec"]],
       conditional     = if (plan[["conditional"]]) plan[["parameter"]],
@@ -352,7 +352,8 @@
       )[[1L]]]]
       request <- .hypothesis_model_request(
         provider, backend, plan, kind = "level",
-        parameter = plan[["parameter"]], label = plan[["parameter"]],
+        parameter = plan[["parameter"]],
+        label = .hypothesis_model_written_label(plan, refs[["level"]][[i]]),
         values = refs[["value"]][[i]],
         sample = posterior[[refs[["level"]][[i]]]], spec = target[["spec"]],
         conditional = if (plan[["conditional"]]) plan[["parameter"]],
@@ -425,7 +426,7 @@
       plan            = plan,
       posterior       = target[["posterior"]],
       parameter       = target[["parameter"]],
-      parameter_label = plan[["label"]],
+      parameter_label = .hypothesis_model_written_label(plan),
       values          = vapply(targets, `[[`, numeric(1), "value"),
       spec            = targets[[1L]][["spec"]],
       conditional     = .hypothesis_model_first_nonempty_condition(
@@ -873,7 +874,7 @@
         plan            = plan,
         posterior       = target[["posterior"]],
         parameter       = target[["parameter"]],
-        parameter_label = parameter,
+        parameter_label = .hypothesis_model_written_label(plan),
         values          = vapply(targets, `[[`, numeric(1), "value"),
         spec            = targets[[1L]][["spec"]],
         conditional     = .hypothesis_model_first_nonempty_condition(
@@ -904,7 +905,8 @@
       )
     }
     out <- .hypothesis_model_marginal_event_footnotes(
-      out, plan, provider, stats::setNames(list(target[["posterior"]]), plan[["label"]])
+      out, plan, provider,
+      stats::setNames(list(target[["posterior"]]), .hypothesis_model_written_label(plan))
     )
     # One linear target: row i is statement i.
     return(.hypothesis_model_set_row_names(
@@ -962,9 +964,11 @@
     } else {
       intersect(names(posterior), referenced)
     }
-    stats::setNames(posterior[levels], paste0(plan[["label"]], "[", levels, "]"))
+    stats::setNames(posterior[levels], vapply(levels, function(level) {
+      .hypothesis_model_written_label(plan, level)
+    }, character(1), USE.NAMES = FALSE))
   } else {
-    stats::setNames(list(posterior), plan[["label"]])
+    stats::setNames(list(posterior), .hypothesis_model_written_label(plan))
   }
 
   .hypothesis_model_marginal_event_footnotes(out, plan, provider, draws)
@@ -973,7 +977,9 @@
 
 # The event lines of a group of conditional marginal-means statements: one per
 # conditioning event of the draws the group was evaluated on ('draws', named
-# by the displayed quantity), naming the quantities that share the event.
+# by the quantity as the statements write it), naming the quantities that
+# share the event. A term of the event that is the statements' own quantity
+# is named as they write it; the other terms by their displayed labels.
 .hypothesis_model_marginal_event_footnotes <- function(out, plan, provider, draws) {
 
   if (!isTRUE(plan[["conditional"]])) {
@@ -993,9 +999,10 @@
     terms     <- .hypothesis_model_first_nonempty_condition(
       condition, c("effective_conditional", "conditional")
     )
+    terms     <- .hypothesis_model_marginal_terms(provider, terms)
+    terms[terms == plan[["label"]]] <- .hypothesis_model_written_label(plan)
     out <- .hypothesis_model_add_event_footnote(
-      out, paste(members, collapse = ", "), condition,
-      .hypothesis_model_marginal_terms(provider, terms)
+      out, paste(members, collapse = ", "), condition, terms
     )
   }
 
@@ -1017,7 +1024,7 @@
   if (nrow(point_refs) == 0L) {
     request <- .hypothesis_model_request(
       provider, backend, plan, kind = "level", parameter = parameter,
-      label = parameter, values = numeric(), sample = NULL
+      label = .hypothesis_model_written_label(plan), values = numeric(), sample = NULL
     )
     return(list(provider = provider, request = request))
   }
@@ -1045,7 +1052,7 @@
     ref     <- point_refs[i, , drop = FALSE]
     request <- .hypothesis_model_request(
       provider, backend, plan, kind = "level", parameter = parameter,
-      label = paste0(parameter, "[", ref[["level"]], "]"),
+      label = .hypothesis_model_written_label(plan, ref[["level"]]),
       values = ref[["value"]], sample = samples[[ref[["level"]]]],
       level = ref[["level"]]
     )
@@ -1117,6 +1124,11 @@
 #' }
 #' A density backend owns its own conditions (a failed ordinate, a model it
 #' does not support).
+#'
+#' The lines under the table that name a tested quantity (its inclusion
+#' event, its defined draws, and the warnings of density backends) name it as
+#' the statement writes it (\code{x}, \code{(mu) x}, \code{f[b]}, or the root
+#' \code{f} of the levels of a factor).
 #'
 #' Random numbers: the draws of every statement are extracted while it is
 #' planned, without \code{seed}; \code{seed} only reaches the evaluation of

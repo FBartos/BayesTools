@@ -537,6 +537,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
     conditional  = conditional,
     n_samples    = n_samples
   )
+  plan[["written"]] <- .hypothesis_model_written_name(selected)
   plan  <- if (random) {
     .hypothesis_model_catalog_labels(
       selected, plan[["label"]], .hypothesis_model_plan_random(plan, provider, cache)
@@ -546,6 +547,9 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   } else {
     .hypothesis_model_plan_scalar(plan, provider, cache)
   }
+  # statements that write their quantity differently are evaluated apart, so
+  # that the lines under the table name it as each statement does
+  plan[["group"]] <- paste(plan[["group"]], .hypothesis_model_written_label(plan), sep = "\r")
 
   .hypothesis_model_plan_finish(plan)
 }
@@ -1501,6 +1505,7 @@ posterior_fitted_linear_weights <- function(sample, weights,
   levels    <- .hypothesis_model_plan_term_levels(metadata, entry)
   plan[["hypothesis"]] <- .hypothesis_model_catalog_levels(plan[["hypothesis"]], parameter, levels[["level"]])
   plan[["refs"]] <- hypothesis_parse_point_reference(hypothesis = plan[["hypothesis"]], allow_compound = TRUE)
+  plan[["written_levels"]] <- .hypothesis_model_written_levels(plan, parameter)
   occurrences <- hypothesis_symbols(
     plan[["hypothesis"]],
     occurrences = TRUE

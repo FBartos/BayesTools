@@ -677,6 +677,85 @@
 }
 
 
+# The name by which a statement refers to its tested quantity, as written:
+# the reference of the quantity ('x', 'f[b]', '(mu) x'), or the root of the
+# references of a factor term or of the levels of one factor ('f'). The lines
+# under a hypothesis table that name the quantity (the inclusion event, the
+# defined draws, the warnings of density backends) use it. NULL when the
+# statement has no reference of the quantity.
+.hypothesis_model_written_name <- function(selected) {
+
+  entry       <- selected[["entry"]]
+  occurrences <- selected[["resolution"]][["occurrences"]]
+  own   <- occurrences[["quantity_id"]] %in% c(
+    entry[["quantity_id"]], unlist(entry[["member_quantity_ids"]], use.names = FALSE)
+  )
+  group <- identical(entry[["role"]], "formula_coefficient_group")
+  names <- if (group) occurrences[["parameter"]][own] else occurrences[["symbol"]][own]
+  names <- unique(names[!is.na(names) & nzchar(names)])
+  if (length(names) == 0L) {
+    return(NULL)
+  }
+
+  names[[1L]]
+}
+
+
+# The written reference of each level of 'parameter' in the statement of a
+# plan ('plan$statement'), named by the level as the rewritten statement
+# ('plan$hypothesis', which keeps the structure of the statement) holds it.
+.hypothesis_model_written_levels <- function(plan, parameter) {
+
+  written   <- hypothesis_symbols(.hypothesis_model_ast(plan[["statement"]]), occurrences = TRUE)
+  rewritten <- hypothesis_symbols(.hypothesis_model_ast(plan[["hypothesis"]]), occurrences = TRUE)
+  if (nrow(written) != nrow(rewritten)) {
+    return(character())
+  }
+  keep <- rewritten[["parameter"]] == parameter & !is.na(rewritten[["level"]]) &
+    !is.na(written[["level"]])
+  out  <- stats::setNames(written[["symbol"]][keep], rewritten[["level"]][keep])
+
+  out[!duplicated(names(out))]
+}
+
+
+# The root with which the statement of a plan writes the references of
+# 'parameter' (the parameter of the rewritten statement), or NULL.
+.hypothesis_model_written_root <- function(plan, parameter) {
+
+  written   <- hypothesis_symbols(.hypothesis_model_ast(plan[["statement"]]), occurrences = TRUE)
+  rewritten <- hypothesis_symbols(.hypothesis_model_ast(plan[["hypothesis"]]), occurrences = TRUE)
+  if (nrow(written) != nrow(rewritten)) {
+    return(NULL)
+  }
+  roots <- unique(written[["parameter"]][rewritten[["parameter"]] == parameter])
+  if (length(roots) == 0L) {
+    return(NULL)
+  }
+
+  roots[[1L]]
+}
+
+
+# The written name of the quantity of a plan, or of one of its levels.
+.hypothesis_model_written_label <- function(plan, level = NULL) {
+
+  label <- plan[["written"]]
+  if (is.null(label)) {
+    label <- plan[["label"]]
+  }
+  if (is.null(level) || is.na(level)) {
+    return(label)
+  }
+  written <- plan[["written_levels"]][level]
+  if (length(written) == 1L && !is.na(written)) {
+    return(unname(written))
+  }
+
+  paste0(label, "[", level, "]")
+}
+
+
 .hypothesis_model_symbol_roots <- function(hypothesis) {
 
   return(hypothesis_symbols(.hypothesis_model_ast(hypothesis)))

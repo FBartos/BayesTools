@@ -26,7 +26,7 @@
   selected  <- plan[["random"]]
   random    <- provider[["random"]]
   defined_footnote <- random[["defined_footnote"]](
-    label             = selected[["spec"]][["label"]],
+    label             = .hypothesis_model_written_label(plan),
     samples           = samples[[parameter]],
     posterior_defined = random[["defined_share"]](
       samples[[parameter]],
@@ -53,7 +53,8 @@
       n_samples                 = plan[["n_samples"]],
       columns                   = columns,
       density_method            = method,
-      conditional               = plan[["conditional"]]
+      conditional               = plan[["conditional"]],
+      label                     = .hypothesis_model_written_label(plan)
     ))
   }
 
@@ -113,7 +114,7 @@
       plan              = plan,
       posterior         = posterior,
       parameter         = target[["parameter"]],
-      parameter_label   = plan[["label"]],
+      parameter_label   = .hypothesis_model_written_label(plan),
       values            = values,
       spec              = target[["parameter_spec"]],
       conditional       = NULL,
@@ -171,7 +172,7 @@
         condition,
         requested      = values,
         evaluated      = sqrt(values),
-        label          = plan[["label"]],
+        label          = .hypothesis_model_written_label(plan),
         density_method = backend[["name"]]
       )
       if (!is.null(restated)) condition <- restated
@@ -393,11 +394,13 @@
 }
 
 # Region hypotheses on a random-effect quantity without a canonical prior
-# density: prior probabilities from the quantity's prior draws.
+# density: prior probabilities from the quantity's prior draws. 'label' names
+# the quantity in the footnote of the defined draws.
 .hypothesis_model_random_prior_draws <- function(
     provider, parameter, selected, posterior, hypothesis,
     transform_scaled, logBF, BF01, seed, n_samples,
-    columns, density_method, conditional) {
+    columns, density_method, conditional,
+    label = selected[["spec"]][["label"]]) {
 
   random <- provider[["random"]]
   prior  <- random[["prior_draws"]](
@@ -426,7 +429,7 @@
     density_method = density_method
   )
   footnote <- random[["defined_footnote"]](
-    label             = selected[["spec"]][["label"]],
+    label             = label,
     samples           = prior[["samples"]],
     posterior_defined = random[["defined_share"]](
       posterior, selected = selected, conditional = conditional

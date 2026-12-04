@@ -36,6 +36,7 @@
 - Fitted-scale requests (`transform_scaled = FALSE`, `mix_posteriors()`) work for fits whose original-scale conversion is unavailable: `as_mixed_posteriors()`, `hypothesis_BF()`, `hypothesis_BF_model()`, `hypothesis_quantities()`, and `as_marginal_inference()` no longer stop
 - Original-scale correlations of random-effect blocks whose SDs come from an external SD source, such as a scale formula on the block, are converted instead of reported on the fitted scale (refit saved models)
 - A random-effect block that cannot be converted to the original scale is named in the condition (fields `blocks` and `terms`) and its message
+- The lines under a `hypothesis_BF()` table (inclusion event, defined draws, density-backend warnings) name the tested quantity as the statement writes it
 - A warning that applies to several rows of a printed table is printed once
 
 # version 0.5.0
