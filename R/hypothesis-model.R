@@ -1247,7 +1247,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       density_control = density_control, n_samples = n_samples,
       include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE,
       parameter = parameter
-    ), multiway, ast)
+    ), multiway)
     return(.hypothesis_multiway_assemble(
       full, multiway, ast, include_densities, include_probabilities, include_method,
       logBF, BF01
@@ -1297,12 +1297,21 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       metadata         = metadata,
       n_samples        = n_samples
     )
-    for (plan in plans) {
-      .bt_hypothesis_improper_catch(
-        .hypothesis_model_plan_check(plan, provider, backend, density_control),
-        .hypothesis_model_plan_source(plan)
+    # the statements as submitted, which the refusal of the statements that
+    # depend on an improper prior names (every one, in the order submitted)
+    submitted <- if (is.character(hypothesis) && length(hypothesis) == length(plans)) hypothesis else
+      vapply(plans, .hypothesis_model_plan_source, character(1))
+    refusals <- list()
+    for (i in seq_along(plans)) {
+      refusal <- .bt_hypothesis_improper_try(
+        .hypothesis_model_plan_check(plans[[i]], provider, backend, density_control),
+        submitted[[i]], i
       )
+      if (inherits(refusal, "BayesTools_hypothesis_improper_prior")) {
+        refusals[[length(refusals) + 1L]] <- refusal
+      }
     }
+    .bt_hypothesis_improper_stop_all(refusals, submitted)
     if (is.function(provider[["check_plans"]])) {
       provider[["check_plans"]](plans)
     }
@@ -1310,7 +1319,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     keys   <- vapply(plans, `[[`, character(1), "group")
     groups <- lapply(unique(keys), function(key) which(keys == key))
     results <- lapply(groups, function(rows) {
-      .bt_hypothesis_improper_catch(
+      .bt_hypothesis_improper_try(
         .hypothesis_model_plan_execute(
           plans               = plans[rows],
           provider            = provider,
@@ -1321,9 +1330,11 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
           density_control     = density_control,
           columns             = columns
         ),
-        unique(vapply(plans[rows], .hypothesis_model_plan_source, character(1)))
+        submitted[rows], rows
       )
     })
+    .bt_hypothesis_improper_stop_all(
+      Filter(function(result) inherits(result, "BayesTools_hypothesis_improper_prior"), results), submitted)
     if (length(results) == 1L) {
       results[[1L]]
     } else {

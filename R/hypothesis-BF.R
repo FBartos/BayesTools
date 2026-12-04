@@ -383,8 +383,12 @@
 #' A statement whose quantity depends on a parameter with an improper prior
 #' ([prior_jeffreys()]) is undefined and stops with an error of class
 #' \code{BayesTools_hypothesis_improper_prior} (parent
-#' \code{BayesTools_improper_prior}; fields \code{statement} and
-#' \code{parameters}). The dependence is that of the quantity's prior law:
+#' \code{BayesTools_improper_prior}; fields \code{statement},
+#' \code{statement_index} and \code{parameters}). The refusal names every
+#' submitted statement that depends on an improper prior, as submitted and in
+#' the order submitted (\code{statement_index} gives their positions; a
+#' statement with more than two hypotheses is named as a whole). The
+#' dependence is that of the quantity's prior law:
 #' the parameter itself, an original-scale intercept that involves it, a
 #' marginal mean or contribution that includes the intercept, and a
 #' coefficient whose \code{multiply_by} multiplier is the parameter when it is
@@ -443,7 +447,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
       posterior = posterior, prior = prior, hypothesis = multiway[["statements"]],
       parameter = parameter, seed = seed, density_method = density_method,
       include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE
-    ), multiway, ast)
+    ), multiway)
     return(.hypothesis_multiway_assemble(
       full, multiway, ast, include_densities, include_probabilities, include_method,
       logBF, BF01
@@ -467,9 +471,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
     return(draws())
   }
   # a refusal names the statements as submitted
-  .hypothesis_improper_restate(
-    draws(), submitted = hypothesis,
-    spellings = list(vapply(hypothesis_ast[["statements"]], `[[`, character(1), "source")))
+  .hypothesis_improper_restate(draws(), submitted = hypothesis)
 }
 
 
@@ -493,12 +495,13 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   on.exit(.bt_formula_prediction_restore_seed(seed_state), add = TRUE)
 
   statements <- hypothesis$statements
+  sources    <- vapply(statements, `[[`, character(1), "source")
   quantities <- .bt_hypothesis_improper_catch(.as_hypothesis_quantities(
     posterior  = posterior,
     prior      = prior,
     statements = statements,
     parameter  = parameter
-  ), vapply(statements, `[[`, character(1), "source"))
+  ), sources, seq_along(statements))
 
   rows <- list()
   log_results <- numeric()
@@ -507,14 +510,21 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   row_statements <- integer()
   inexact_priors <- character()
   row_i <- 1L
+  # the refusals of the statements that depend on an improper prior, all
+  # collected before one refusal names them
+  refusals <- list()
   for(hyp_i in seq_along(statements)){
     for(quantity_i in seq_along(quantities)){
-      result <- .bt_hypothesis_improper_catch(.hypothesis_BF_compute(
+      result <- .bt_hypothesis_improper_try(.hypothesis_BF_compute(
         quantity       = quantities[[quantity_i]],
         statement      = statements[[hyp_i]],
         density_method = density_method,
         allow_unavailable = length(quantities) > 1L
-      ), statements[[hyp_i]][["source"]])
+      ), sources[[hyp_i]], hyp_i)
+      if(inherits(result, "BayesTools_hypothesis_improper_prior")){
+        refusals[[length(refusals) + 1L]] <- result
+        next
+      }
       log_results[[row_i]] <- if(is.null(result$log_BF)) log(result$BF) else result$log_BF
       numerical_diagnostics[row_i] <- list(result$numerical_diagnostics)
       prior_numerical_diagnostics[row_i] <- list(result$prior_numerical_diagnostics)
@@ -528,6 +538,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
       row_i <- row_i + 1L
     }
   }
+  .bt_hypothesis_improper_stop_all(refusals, sources)
 
   out <- do.call(rbind, rows)
   rownames(out) <- .hypothesis_BF_row_names(row_labels, row_statements)

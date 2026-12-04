@@ -611,7 +611,10 @@ prior_jeffreys <- function(type, prior_weights = 1){
 # set the prior law of the quantity reads (.prior_linear_improper_sources(),
 # the measure declarations of posterior draws): the refusals of those laws
 # for an improper prior stop as this condition, with the statement.
-.bt_hypothesis_improper_stop <- function(statement, parameters){
+# 'index' holds the positions of the statements among those of the request
+# that raised it, which the entry points map to the statements as submitted
+# (.hypothesis_improper_restate()).
+.bt_hypothesis_improper_stop <- function(statement, parameters, index = NULL){
 
   parameters <- unique(parameters[!is.na(parameters) & nzchar(parameters)])
   stop(errorCondition(
@@ -624,8 +627,22 @@ prior_jeffreys <- function(type, prior_weights = 1){
     class      = c("BayesTools_hypothesis_improper_prior", "BayesTools_improper_prior"),
     call       = NULL,
     statement  = statement,
-    parameters = parameters
+    parameters = parameters,
+    statement_index = if(!is.null(index)) as.integer(index)
   ))
+}
+
+# One refusal for the refusals of several statements of a request
+# ('refusals', conditions of .bt_hypothesis_improper_stop() with indices):
+# every refused statement of 'submitted', in the order of the request.
+.bt_hypothesis_improper_stop_all <- function(refusals, submitted){
+
+  if(length(refusals) == 0L){
+    return(invisible(TRUE))
+  }
+  index <- sort(unique(unlist(lapply(refusals, `[[`, "statement_index"), use.names = FALSE)))
+  .bt_hypothesis_improper_stop(submitted[index],
+                               unlist(lapply(refusals, `[[`, "parameters"), use.names = FALSE), index)
 }
 
 # The parameters with improper priors that a refused prior law names.
@@ -652,18 +669,31 @@ prior_jeffreys <- function(type, prior_weights = 1){
   )
 }
 
-.bt_hypothesis_improper_catch <- function(expr, statement){
+.bt_hypothesis_improper_catch <- function(expr, statement, index = NULL){
 
   tryCatch(
     expr,
     BayesTools_formula_measure_unavailable = function(condition){
       if(!identical(condition[["reason"]], "improper_prior")) stop(condition)
-      .bt_hypothesis_improper_stop(statement, .bt_hypothesis_improper_parameters(condition))
+      .bt_hypothesis_improper_stop(statement, .bt_hypothesis_improper_parameters(condition), index)
     },
     BayesTools_prior_improper = function(condition){
-      .bt_hypothesis_improper_stop(statement, character())
+      .bt_hypothesis_improper_stop(statement, character(), index)
     }
   )
+}
+
+# The value of 'expr', or the refusal of its statements by an improper prior
+# (returned, so that the caller collects the refusals of every statement). A
+# refusal raised while evaluating them is a refusal of these statements.
+.bt_hypothesis_improper_try <- function(expr, statement, index){
+
+  tryCatch(.bt_hypothesis_improper_catch(expr, statement, index),
+           BayesTools_hypothesis_improper_prior = function(condition){
+             condition[["statement"]] <- statement
+             condition[["statement_index"]] <- as.integer(index)
+             condition
+           })
 }
 
 # The prior draws of a hypothesis never come from an improper prior: the

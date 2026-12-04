@@ -126,9 +126,13 @@ model state (slopes with `multiply_by = "sigma"`) and records
 have no atoms. Hypotheses whose
 prior law reads an improper prior stop with
 `BayesTools_hypothesis_improper_prior` (also the levels of grouped marginal
-means), which names the parameters (a declared measure refusal keeps them in
-its reason) and the statements as submitted (a statement with more than two
-hypotheses, not its expanded parts); `.hypothesis_prior_draw_selection()`
+means), which names the parameters (a declared measure refusal carries them
+in its `sources`) and every refused statement as submitted, in the order
+submitted (a statement with more than two hypotheses, not its expanded
+parts). The statements are identified by position (`statement_index`), which
+the entry points map through the multi-way expansion
+(`.hypothesis_improper_restate()`), never by their text; the statements of a
+request are all checked before the refusal. `.hypothesis_prior_draw_selection()`
 leaves improper priors out of every draw.
 Marginal-likelihood `success` records finite-estimate availability; finite
 repetitions remain aggregated even when the known total iteration count

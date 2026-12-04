@@ -586,13 +586,49 @@ test_that("the refusals of hypotheses name the improper priors and the statement
   expect_error(.bt_formula_measure_mark(matrix_draws, "a", "atoms", "a reason", cause = "nonlinear_map",
                                         sources = NA_character_))
 
-  # the expanded statements of a three-way statement map to it
-  multiway <- .hypothesis_multiway_expand("sigma < 0.8 vs sigma = 0.8 vs sigma > 0.8")
-  ast <- hypothesis_parse(multiway$statements)
+  # the expanded statements of a three-way statement map to it by position
+  three <- "sigma < 0.8 vs sigma = 0.8 vs sigma > 0.8"
+  single <- "sigma < 0.8 vs unconstrained"
+  multiway <- .hypothesis_multiway_expand(c(three, single))
   condition <- tryCatch(.hypothesis_multiway_catch(.bt_hypothesis_improper_stop(
-    multiway$statements[2:3], "sigma"), multiway, ast), error = function(e) e)
-  expect_identical(condition$statement, "sigma < 0.8 vs sigma = 0.8 vs sigma > 0.8")
+    multiway$statements[2:3], "sigma", 2:3), multiway), error = function(e) e)
+  expect_identical(condition$statement, three)
+  expect_identical(condition$statement_index, 1L)
   expect_identical(condition$parameters, "sigma")
+  # the single statement spelled like the first expanded one stays its own
+  condition <- tryCatch(.hypothesis_multiway_catch(.bt_hypothesis_improper_stop(
+    multiway$statements[4L], "sigma", 4L), multiway), error = function(e) e)
+  expect_identical(condition$statement, single)
+
+  # every refused statement as submitted (spacing kept), in the order of the
+  # request: draws, a fit, and two-sided and three-way statements in either
+  # order, also when an expanded statement repeats a submitted one
+  spaced <- "  sigma > 0.8   vs sigma < 0.6  "
+  refused <- function(expr){
+    condition <- tryCatch(expr, error = function(e) e)
+    expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
+    condition
+  }
+  sigma_draws <- seq(0.2, 1.8, length.out = 120)
+  for(request in list(c(single, three), c(three, single), spaced, c(spaced, three))){
+    condition <- refused(hypothesis_BF(sigma_draws, prior_jeffreys("scale"), request, parameter = "sigma", seed = 1))
+    expect_identical(condition$statement, request)
+    expect_identical(condition$parameters, "sigma")
+  }
+  data <- list(y = c(-0.24, 0.15, 0.5, 0.12, -0.5, 0.77, -0.2, 0.3), N = 8L)
+  fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu + q, 1 / pow(sigma, 2)) } }", data = data,
+                  prior_list = list(mu = .improper_with_range("location", c(-0.2, 0.2)),
+                                    sigma = .improper_with_range("scale", c(0.3, 0.8)),
+                                    q = prior("normal", list(0, 1))),
+                  chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 3, silent = TRUE)
+  for(request in list(c(single, three), c(three, single), spaced, c(spaced, three))){
+    condition <- refused(hypothesis_BF(fit, request, seed = 1))
+    expect_identical(condition$statement, request)
+    expect_identical(condition$parameters, "sigma")
+  }
+  condition <- refused(hypothesis_BF(fit, c("mu > 0", "q > 0", spaced), seed = 1))
+  expect_identical(condition$statement, c("mu > 0", spaced))
+  expect_identical(condition$parameters, c("mu", "sigma"))
 })
 
 test_that("improper priors are refused where a prior takes no prior of this kind", {

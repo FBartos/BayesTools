@@ -105,51 +105,56 @@
 }
 
 
-# The statement as submitted of each expanded statement.
-.hypothesis_multiway_submitted <- function(multiway) {
+# The statements of the request as submitted, and the position in the
+# request of the statement that each expanded statement evaluates.
+.hypothesis_multiway_requested <- function(multiway) {
 
-  submitted <- multiway[["statements"]]
-  for (entry in multiway[["layout"]]) {
-    if (identical(entry[["type"]], "multiway")) {
-      submitted[c(entry[["values"]], entry[["pairwise"]])] <- entry[["statement"]]
-    }
+  vapply(multiway[["layout"]], function(entry) {
+    if (identical(entry[["type"]], "multiway")) entry[["statement"]] else
+      multiway[["statements"]][[entry[["statement"]]]]
+  }, character(1))
+}
+
+.hypothesis_multiway_origin <- function(multiway) {
+
+  origin <- integer(length(multiway[["statements"]]))
+  for (i in seq_along(multiway[["layout"]])) {
+    entry <- multiway[["layout"]][[i]]
+    origin[if (identical(entry[["type"]], "multiway")) c(entry[["values"]], entry[["pairwise"]]) else
+      entry[["statement"]]] <- i
   }
 
-  submitted
+  origin
 }
 
 
-# A refusal of an expanded statement whose quantity depends on an improper
-# prior names the statement as submitted; the refusal names an expanded
-# statement as written or as its parsed statement ('ast', aligned with the
-# expanded statements) renders it.
-.hypothesis_multiway_catch <- function(expr, multiway, ast) {
+# A refusal of expanded statements whose quantity depends on an improper prior
+# names the statements as submitted.
+.hypothesis_multiway_catch <- function(expr, multiway) {
 
   .hypothesis_improper_restate(
     expr,
-    submitted = .hypothesis_multiway_submitted(multiway),
-    spellings = list(multiway[["statements"]],
-                     vapply(ast[["statements"]], `[[`, character(1), "source"))
+    submitted = .hypothesis_multiway_requested(multiway),
+    origin    = .hypothesis_multiway_origin(multiway)
   )
 }
 
 
 # The refusal of statements whose quantity depends on an improper prior names
-# each statement as submitted: 'spellings' are character vectors aligned with
-# 'submitted' (the statements as expanded or as parsed and rendered), matched
-# in turn; a statement that none of them spells stays as named.
-.hypothesis_improper_restate <- function(expr, submitted, spellings) {
+# each refused statement as submitted ('submitted', the statements of the
+# request), in the order of the request. The refusal holds the positions of
+# the statements it evaluated, which 'origin' maps to the request (the
+# identity without a multi-way expansion); a refusal without positions stays
+# as it is.
+.hypothesis_improper_restate <- function(expr, submitted, origin = seq_along(submitted)) {
 
   tryCatch(
     expr,
     BayesTools_hypothesis_improper_prior = function(condition) {
-      statement <- condition[["statement"]]
-      index     <- rep(NA_integer_, length(statement))
-      for (spelling in spellings) {
-        index[is.na(index)] <- match(statement[is.na(index)], spelling)
-      }
-      .bt_hypothesis_improper_stop(unique(ifelse(is.na(index), statement, submitted[index])),
-                                   condition[["parameters"]])
+      index <- condition[["statement_index"]]
+      if (is.null(index)) stop(condition)
+      index <- sort(unique(origin[index]))
+      .bt_hypothesis_improper_stop(submitted[index], condition[["parameters"]], index)
     }
   )
 }
