@@ -439,7 +439,10 @@
 }
 
 # The continuous families of prior(), whose untruncated or truncated laws have
-# no point mass.
+# no point mass. In the backend these laws can still underflow to zero (in
+# JAGS, 228 of 256 draws of a Gamma(0.0001, 1) are exactly 0), which no list
+# can establish: the error of a fit that cannot start then names the
+# mean-centered block (.bt_fit_error(), .bt_mean_centered_start_block()).
 .bt_random_effect_continuous_families <- c(
   "normal", "laplace", "lognormal", "t", "gamma", "invgamma", "beta", "exp", "uniform", "moment", "invmoment"
 )
@@ -583,4 +586,33 @@
   }
 
   invisible(TRUE)
+}
+
+# The mean-centered block whose SDs stopped a fit from starting, for the error
+# of JAGS_fit() (.bt_fit_error()): the name of the first block, among the
+# sampled blocks that the formula designs 'formula_design' (by parameter)
+# record as mean-centered, whose effective SD node '<stem>_xRE_STDx' is the
+# node that the JAGS message 'jags_message' names ("Error in node <node>") or
+# a name in that node's expression (the precision 'pow(<SD>[j], -2)' of its
+# group effects, which JAGS prints as '(<SD>[j]^(-2))'); NULL otherwise. A
+# continuous SD or multiplier prior can draw values that the backend
+# represents as zero (.bt_random_effect_continuous_families), which no check
+# of the priors establishes.
+.bt_mean_centered_start_block <- function(jags_message, formula_design){
+
+  node <- regmatches(jags_message, regexec("Error in node ([^\n]+)", jags_message))[[1L]]
+  if(length(node) != 2L){
+    return(NULL)
+  }
+  node_names <- regmatches(node[[2L]], gregexpr("[A-Za-z.][A-Za-z0-9._]*", node[[2L]]))[[1L]]
+  for(design in formula_design){
+    for(random_term in .bt_formula_design_sampled_random_effects(design)){
+      if(identical(random_term$parameterization_resolved, "mean_centered") &&
+         paste0(random_term$parameter_stem, "_xRE_STDx") %in% node_names){
+        return(random_term$block_name)
+      }
+    }
+  }
+
+  NULL
 }

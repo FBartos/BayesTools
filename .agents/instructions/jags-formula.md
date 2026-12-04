@@ -190,7 +190,17 @@ block that fails before the first attempt is `compile` with zero attempts;
 anything else, including BayesTools' checks and processing of the returned
 draws, is `NA`. Only an `initialize` failure appends the remedy sentence to the
 verbatim message, naming `restarts` only off the JASP path (one attempt);
-restart warnings keep the original message.
+restart warnings keep the original message. When the node of that message
+("Error in node <node>") is, or has in its expression, the effective SD
+`<stem>_xRE_STDx` of a sampled block that the fitted designs record as
+mean-centered (the precision `pow(<SD>[j], -2)` prints as `(<SD>[j]^(-2))`;
+`.bt_mean_centered_start_block()` resolves the block from the records, never
+from the shape of a name), one more sentence says that the SDs of that block
+were zero or not finite at the start and names the remedies (noncentered for
+the block, or SD and multiplier priors away from zero), and the condition
+gets the field `block`. This is the representability limit of the
+continuous-family list of the multiplier classifier below: a continuous law
+can underflow to zero in JAGS (`Gamma(0.0001, 1)`).
 
 Autofit, `JAGS_extend()` and the default `JAGS_check_convergence()` share one
 selection read from the fit's `convergence_role` column. The roles are set at

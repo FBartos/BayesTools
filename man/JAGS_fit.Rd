@@ -587,7 +587,11 @@ original message, followed for an initialization failure by one sentence
 with the remedies: declare where the chains start with
 \code{attr(prior, "init_range")}, raise \code{restarts}, or use priors that
 keep the starting values in the range where the likelihood can be
-evaluated.
+evaluated. When the node JAGS names is the SD, or the precision computed
+from it, of a random-effect block that the fit mean-centers, one more
+sentence says that the SDs of that block were zero or not finite at the
+start and how to avoid it (see \code{\link[=prior_random]{prior_random()}}), and the field
+\code{block} names the block.
 
 \code{JAGS_extend()} rebuilds the sampler from the stored states, adapts
 it for \code{adapt * thin} iterations when needed, then appends draws

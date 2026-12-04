@@ -901,6 +901,60 @@ test_that("an SD multiplier whose prior is on neither list falls back under the 
   expect_true(all(suppressWarnings(as.matrix(coda::as.mcmc(fallback)))[, "tau"] == 0))
 })
 
+test_that("a fit whose mean-centered block cannot start names the block", {
+
+  skip_if_not_installed("rjags")
+  # a Gamma(0.0001, 1) multiplier is continuous, so the default mean-centers
+  # g, but JAGS represents most of its draws as exactly 0: the SDs of g start
+  # at zero in every attempt, and the error names the block; noncentered,
+  # the model fits (after restarts from a start at tau = 0)
+  gamma <- list(tau = prior("gamma", list(.0001, 1)))
+  sentence <- paste0(
+    " The SDs of the mean-centered random-effect block 'g' were zero or not finite at the start; ",
+    "set 'parameterization' to 'noncentered' for this block (random_block()), or use an SD prior ",
+    "and multiplier that stay away from zero.")
+  failed <- .mean_multiplier_fit(gamma)
+  expect_s3_class(failed, "BayesTools_fit_error")
+  expect_identical(failed$phase, "initialize")
+  expect_identical(failed$block, "g")
+  expect_true(endsWith(conditionMessage(failed), sentence))
+  expect_true(startsWith(conditionMessage(failed), failed$jags_message))
+  expect_match(failed$jags_message, "mu__xREx__g_xRE_STDx", fixed = TRUE)
+  noncentered <- .mean_multiplier_fit(gamma, "noncentered")
+  expect_s3_class(noncentered, "BayesTools_fit")
+  expect_identical(.mean_multiplier_resolution(noncentered)[["resolved"]], "noncentered")
+
+  # the block comes from the records of the fitted design: a node of a block
+  # recorded noncentered, a node other than the SDs and their precision, or
+  # a failure outside the initialization adds nothing
+  failure <- function(message, phase = "initialize"){
+    structure(class = c("simpleError", "error", "condition"),
+              list(message = message, call = NULL, bt_fit_phase = phase))
+  }
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  scaled <- sd
+  attr(scaled, "multiply_by") <- "tau"
+  compiled <- BayesTools:::.bt_JAGS_formula_compile(~ x + (1 | g) + (1 | h), "mu", .mean_crossed_data(),
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    prior_random = prior_random(sd = sd, parameterization = "mean_centered", g = random_block(sd = scaled)),
+    model_prior_list = gamma)
+  centered <- list(mu = compiled$formula_design)
+  expect_identical(vapply(compiled$formula_design$random_effects, `[[`, character(1), "parameterization_resolved"),
+                   c("mean_centered", "noncentered"))
+  block_of <- function(message, designs, phase = "initialize"){
+    BayesTools:::.bt_fit_error(failure(message, phase), 1L, formula_design = designs)$block
+  }
+  precision <- "Error in node (mu__xREx__g_xRE_STDx^(-2))\nInvalid parent values at model initialization\n"
+  expect_identical(block_of(precision, centered), "g")
+  expect_identical(block_of("Error in node mu__xREx__g_xRE_STDx[1]\nInvalid parent values\n", centered), "g")
+  expect_null(block_of(precision, attr(noncentered, "formula_design")))
+  expect_null(block_of("Error in node (mu__xREx__h_xRE_STDx^(-2))\nInvalid parent values\n", centered))
+  expect_null(block_of("Error in node mu__xREx__g_xRE_MEANx[1,1]\nNode inconsistent with parents\n", centered))
+  expect_null(block_of(precision, centered, phase = "sample"))
+  plain <- BayesTools:::.bt_fit_error(failure(precision), 1L, formula_design = attr(noncentered, "formula_design"))
+  expect_false(grepl("mean-centered random-effect block", conditionMessage(plain), fixed = TRUE))
+})
+
 test_that("the prior of an SD multiplier is found under its exact node name and among the priors of other formulas", {
 
   skip_if_not_installed("rjags")

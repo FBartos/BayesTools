@@ -643,7 +643,11 @@ Bernoulli with probability 1. It certainly has positive mass at zero when
 it is a point at 0, an untruncated Bernoulli with a probability below 1,
 or a spike and slab whose inclusion is a point below 1, such a Bernoulli,
 or a continuous prior; an explicit request is then refused (class
-\code{BayesTools_random_effects_mean_centered_unavailable}). Anything else is
+\code{BayesTools_random_effects_mean_centered_unavailable}). A continuous SD or
+multiplier prior can still draw values that JAGS represents as exactly
+zero (such as a Gamma with a very small shape), and a mean-centered block
+whose SDs are then zero cannot start: the error of \code{\link[=JAGS_fit]{JAGS_fit()}} names the
+block (field \code{block}). Anything else is
 not established (no prior under that name, as for \code{\link[=JAGS_formula]{JAGS_formula()}} alone,
 \code{prior_none()}, mixtures, a point or spike whose location is an
 expression, such as \code{expression(0.8)}, which JAGS evaluates and is not
