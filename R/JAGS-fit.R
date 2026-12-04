@@ -866,7 +866,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   .bt_check_sampler_declaration_arguments(sampler_gates, sampler_blocks)
   sampler_probabilities <- .bt_sampler_check_plan_arguments(sampler_joint, sampler_probabilities)
   check_bool(sampler_nested_weights, "sampler_nested_weights", allow_NA = FALSE)
-  .bt_check_sampler_policy(sampler_policy)
+  sampler_policy <- .bt_check_sampler_policy(sampler_policy)
   # The sampler policy (R/JAGS-sampler-policy.R): NULL changes nothing; "jags"
   # sets aside the sampler arguments (recorded as ignored); the rules of
   # "default" fill only what the caller left undeclared, here the top-level

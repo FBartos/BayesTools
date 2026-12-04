@@ -25,10 +25,13 @@
   ))
 }
 
+# The checked policy: NULL, or its value as a plain character scalar (names
+# and other attributes dropped, so that every later reader compares a plain
+# value).
 .bt_check_sampler_policy <- function(sampler_policy){
 
   if(is.null(sampler_policy)){
-    return(invisible(TRUE))
+    return(NULL)
   }
   if(!is.character(sampler_policy) || length(sampler_policy) != 1L || is.na(sampler_policy) ||
      !sampler_policy %in% .bt_sampler_policy_values){
@@ -37,7 +40,7 @@
     )
   }
 
-  invisible(TRUE)
+  as.vector(sampler_policy)
 }
 
 # The rule names of a policy, in the order in which they apply. "default" is

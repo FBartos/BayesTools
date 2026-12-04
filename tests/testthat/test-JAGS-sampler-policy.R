@@ -87,8 +87,11 @@ skip_if_not_test_profile("unit")
 
 test_that("sampler_policy is NULL, 'default' or 'jags', and anything else is an input error", {
 
-  for(value in list(NULL, "default", "jags")){
-    expect_invisible(BayesTools:::.bt_check_sampler_policy(value))
+  # the checked value is a plain character scalar, whatever names it had
+  expect_null(BayesTools:::.bt_check_sampler_policy(NULL))
+  for(value in c("default", "jags")){
+    expect_identical(BayesTools:::.bt_check_sampler_policy(value), value)
+    expect_identical(BayesTools:::.bt_check_sampler_policy(c(fallback = value)), value)
   }
   for(value in list("auto", "Default", c("default", "jags"), NA_character_, character(), 1, TRUE, list("jags"))){
     expect_error(BayesTools:::.bt_check_sampler_policy(value),
@@ -236,6 +239,27 @@ test_that("'jags' sets aside every sampler argument and names them in the record
   expect_identical(.policy_call(undeclared),
                    .policy_call(.policy_random_fit(~ x + (1 | g) + (1 | h), prior_random(sd = .policy_unit_sd_prior))))
   expect_identical(attr(undeclared$fit, "sampler_policy")$rules, character())
+})
+
+test_that("a named policy value fits as the plain value", {
+
+  declared <- c(.policy_gate_model, list(sampler_gates = TRUE, sampler_blocks = list(c("mu", "sigma"))))
+  plain <- do.call(.policy_capture, c(declared, list(sampler_policy = "jags")))
+  named <- do.call(.policy_capture, c(declared, list(sampler_policy = c(fallback = "jags"))))
+  expect_identical(.policy_call(named), .policy_call(plain))
+  expect_identical(.policy_without_record(named$fit), .policy_without_record(plain$fit))
+  expect_identical(attr(named$fit, "sampler_policy", exact = TRUE), attr(plain$fit, "sampler_policy", exact = TRUE))
+  expect_identical(attr(named$fit, "sampler_policy")$ignored, c("sampler_gates", "sampler_blocks"))
+
+  .policy_mock_rule_1()
+  random <- prior_random(sd = .policy_unit_sd_prior)
+  plain <- .policy_random_fit(~ x + (1 | g) + (1 | h), random, sampler_policy = "default")
+  named <- .policy_random_fit(~ x + (1 | g) + (1 | h), random, sampler_policy = c(fallback = "default"))
+  expect_identical(.policy_call(named), .policy_call(plain))
+  expect_identical(.policy_without_record(named$fit), .policy_without_record(plain$fit))
+  expect_identical(attr(named$fit, "sampler_policy", exact = TRUE), attr(plain$fit, "sampler_policy", exact = TRUE))
+  expect_identical(attr(named$fit, "sampler_policy")$name, "default")
+  expect_identical(nrow(attr(named$fit, "sampler_policy")$choices), 2L)
 })
 
 test_that("the mean-centering rule compiles undeclared formulas as prior_random(parameterization = 'mean_centered')", {
