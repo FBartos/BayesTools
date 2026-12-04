@@ -1,0 +1,310 @@
+skip_if_not_test_profile("unit")
+
+# The sampler policy of JAGS_fit() ('sampler_policy'): its values, what each
+# hands the backend, the policy record, and the whole-model mean-centering
+# rule through a mocked rule set. No model is compiled here: the backend call
+# is captured and answered with an error, so that JAGS_fit() returns the
+# error fit with its metadata. Live fits are the certification case
+# 'sampler-policy'.
+
+.policy_unit_prior    <- prior("normal", list(0, 1))
+.policy_unit_sd_prior <- prior("normal", list(0, 1), list(0, Inf))
+
+.policy_re_data <- local({
+  set.seed(11)
+  data <- expand.grid(g = factor(1:6), h = factor(1:4))
+  data$x <- stats::rnorm(nrow(data))
+  data$y <- 0.3 + 0.5 * data$x + stats::rnorm(6L, 0, 0.5)[as.integer(data$g)] +
+    stats::rnorm(4L, 0, 0.4)[as.integer(data$h)] + stats::rnorm(nrow(data), 0, 0.5)
+  data
+})
+
+# Runs JAGS_fit(...) with the backend replaced: every attempt's call is
+# recorded and answered with an error. Returns the calls and the error fit.
+.policy_capture <- function(...){
+
+  calls <- list()
+  testthat::local_mocked_bindings(
+    .JAGS_run_backend = function(fun, model_call){
+      calls[[length(calls) + 1L]] <<- model_call
+      structure(class = c("simpleError", "error", "condition"),
+                list(message = "captured backend call", call = NULL))
+    },
+    .JAGS_load_modules = function(jags_modules, ...) invisible(TRUE),
+    .package = "BayesTools"
+  )
+  fit <- JAGS_fit(..., chains = 2, adapt = 50, burnin = 50, sample = 100, seed = 1,
+                  autofit_control = list(restarts = 2))
+  list(calls = calls, fit = fit)
+}
+
+# The parts of a backend call that define the model and its chains.
+.policy_call <- function(capture){
+  lapply(capture$calls, function(call) call[c("model", "data", "inits", "monitor")])
+}
+
+.policy_random_fit <- function(formula, random, ...){
+  .policy_capture(
+    model_syntax = "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], pow(sigma, -2))\n  }\n}\n",
+    data = list(y = .policy_re_data$y, N = nrow(.policy_re_data)),
+    prior_list = list(sigma = prior("lognormal", list(0, 1))),
+    formula_list = list(mu = formula), formula_data_list = list(mu = .policy_re_data),
+    formula_prior_list = list(mu = list(intercept = .policy_unit_prior, x = .policy_unit_prior)),
+    formula_random_prior_list = list(mu = random), ...
+  )
+}
+
+.policy_gate_model <- list(
+  model_syntax = "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu + PET * se[i], pow(sigma, -2))\n  }\n}\n",
+  data = list(y = c(0.1, 0.4, -0.2, 0.8, 0.3), se = c(0.2, 0.3, 0.1, 0.4, 0.2), N = 5),
+  prior_list = list(
+    mu    = .policy_unit_prior,
+    sigma = prior("lognormal", list(0, 1)),
+    bias  = prior_mixture(list(prior_none(), prior_PET("normal", list(0, 1), list(0, Inf))),
+                          is_null = c(TRUE, FALSE))
+  )
+)
+
+# A mocked rule set of "default" with the whole-model mean-centering rule.
+.policy_mock_rule_1 <- function(env = parent.frame()){
+  testthat::local_mocked_bindings(
+    .bt_sampler_policy_rules = function(policy) if(identical(policy, "default")) "mean_centered" else character(),
+    .package = "BayesTools", .env = env
+  )
+}
+
+# A fit without its policy record and without the session identifier of its
+# parameter map (process ID and time), the only stamp of a fit.
+.policy_without_record <- function(fit){
+  attr(fit, "sampler_policy") <- NULL
+  map <- attr(fit, "parameter_map", exact = TRUE)
+  if(!is.null(map)){
+    attr(map, "runtime_cache_id") <- NULL
+    attr(fit, "parameter_map") <- map
+  }
+  fit
+}
+
+test_that("sampler_policy is NULL, 'default' or 'jags', and anything else is an input error", {
+
+  for(value in list(NULL, "default", "jags")){
+    expect_invisible(BayesTools:::.bt_check_sampler_policy(value))
+  }
+  for(value in list("auto", "Default", c("default", "jags"), NA_character_, character(), 1, TRUE, list("jags"))){
+    expect_error(BayesTools:::.bt_check_sampler_policy(value),
+                 "The 'sampler_policy' argument must be NULL, \"default\", or \"jags\".", fixed = TRUE,
+                 class = "BayesTools_sampler_policy_error")
+  }
+  expect_error(
+    JAGS_fit("model{\n  y ~ dnorm(mu, 1)\n}", list(y = 0), list(mu = .policy_unit_prior), sampler_policy = "stock"),
+    class = "BayesTools_sampler_declaration_error"
+  )
+  # the argument follows 'sampler_blocks'
+  arguments <- names(formals(JAGS_fit))
+  expect_identical(arguments[match("sampler_blocks", arguments) + 1L], "sampler_policy")
+  expect_null(formals(JAGS_fit)$sampler_policy)
+})
+
+test_that("an undeclared top-level parameterization compiles as 'noncentered' without a policy", {
+
+  expect_null(prior_random()$parameterization)
+  expect_identical(names(prior_random()), names(prior_random(parameterization = "noncentered")))
+  # one formula environment for both compilations
+  formula <- ~ x + (1 | g) + (1 | h)
+  compile <- function(random){
+    JAGS_formula(formula, parameter = "mu", data = .policy_re_data,
+                 prior_list = list(intercept = .policy_unit_prior, x = .policy_unit_prior), prior_random = random)
+  }
+  expect_identical(compile(prior_random(sd = .policy_unit_sd_prior)),
+                   compile(prior_random(sd = .policy_unit_sd_prior, parameterization = "noncentered")))
+  expect_identical(
+    capture.output(print(prior_random(sd = .policy_unit_sd_prior))),
+    capture.output(print(prior_random(sd = .policy_unit_sd_prior, parameterization = "noncentered")))
+  )
+
+  undeclared <- .policy_random_fit(~ x + (1 | g) + (1 | h), prior_random(sd = .policy_unit_sd_prior))
+  explicit   <- .policy_random_fit(~ x + (1 | g) + (1 | h),
+                                   prior_random(sd = .policy_unit_sd_prior, parameterization = "noncentered"))
+  expect_identical(.policy_call(undeclared), .policy_call(explicit))
+  expect_identical(.policy_without_record(undeclared$fit), .policy_without_record(explicit$fit))
+  expect_null(attr(undeclared$fit, "sampler_policy", exact = TRUE))
+})
+
+test_that("'default' with the shipped rule set hands the backend what no policy does", {
+
+  expect_identical(BayesTools:::.bt_sampler_policy_rules("default"), character())
+  models <- list(
+    plain  = c(.policy_gate_model[c("model_syntax", "data")], list(prior_list = .policy_gate_model$prior_list[c("mu", "sigma")])),
+    gates  = c(.policy_gate_model, list(sampler_gates = TRUE)),
+    blocks = c(.policy_gate_model, list(sampler_blocks = list(c("mu", "sigma"))))
+  )
+  for(model in models){
+    none     <- do.call(.policy_capture, model)
+    policy   <- do.call(.policy_capture, c(model, list(sampler_policy = "default")))
+    expect_length(none$calls, 2L)
+    expect_identical(.policy_call(policy), .policy_call(none))
+    expect_identical(.policy_without_record(policy$fit), .policy_without_record(none$fit))
+    expect_identical(attr(policy$fit, "sampler_policy", exact = TRUE), list(
+      name = "default", rules = character(), choices = BayesTools:::.bt_sampler_policy_choices_table(),
+      ignored = character()
+    ))
+  }
+  random_none   <- .policy_random_fit(~ x + (1 | g/h), prior_random(sd = .policy_unit_sd_prior))
+  random_policy <- .policy_random_fit(~ x + (1 | g/h), prior_random(sd = .policy_unit_sd_prior),
+                                      sampler_policy = "default")
+  expect_identical(.policy_call(random_policy), .policy_call(random_none))
+  expect_identical(.policy_without_record(random_policy$fit), .policy_without_record(random_none$fit))
+  expect_identical(nrow(attr(random_policy$fit, "sampler_policy")$choices), 0L)
+})
+
+test_that("'jags' sets aside every sampler argument and names them in the record", {
+
+  # every sampler argument set (a joint callback that would stop if called)
+  declared <- c(.policy_gate_model, list(
+    sampler_gates = TRUE, sampler_blocks = list(c("mu", "sigma")),
+    sampler_joint = function(prior_list, formula_design, data) stop("the joint callback was called"),
+    sampler_probabilities = "bias_indicator", sampler_nested_weights = TRUE
+  ))
+  stock <- do.call(.policy_capture, .policy_gate_model)
+  jags  <- do.call(.policy_capture, c(declared, list(sampler_policy = "jags")))
+  expect_identical(.policy_call(jags), .policy_call(stock))
+  expect_false(any(grepl("BayesTools_(gate|block)_", jags$calls[[1L]]$model)))
+  expect_null(jags$calls[[1L]]$probability_plan)
+  expect_identical(.policy_without_record(jags$fit), .policy_without_record(stock$fit))
+  expect_identical(attr(jags$fit, "sampler_policy", exact = TRUE), list(
+    name = "jags", rules = character(), choices = BayesTools:::.bt_sampler_policy_choices_table(),
+    ignored = c("sampler_gates", "sampler_blocks", "sampler_joint", "sampler_probabilities", "sampler_nested_weights")
+  ))
+  # only the arguments set to another value than their default are named
+  partial <- do.call(.policy_capture, c(.policy_gate_model, list(sampler_gates = FALSE, sampler_blocks = list(c("mu", "sigma")),
+                                                                 sampler_policy = "jags")))
+  expect_identical(attr(partial$fit, "sampler_policy")$ignored, "sampler_blocks")
+  # invalid sampler arguments are still refused
+  expect_error(do.call(JAGS_fit, c(.policy_gate_model, list(sampler_blocks = list(1), sampler_policy = "jags"))),
+               class = "BayesTools_sampler_declaration_error")
+
+  # an explicit parameterization is a model declaration and stays, also with
+  # the mean-centering rule in the rule set
+  .policy_mock_rule_1()
+  explicit <- prior_random(sd = .policy_unit_sd_prior, parameterization = "mean_centered")
+  expect_identical(
+    .policy_call(.policy_random_fit(~ x + (1 | g) + (1 | h), explicit, sampler_policy = "jags")),
+    .policy_call(.policy_random_fit(~ x + (1 | g) + (1 | h), explicit))
+  )
+  undeclared <- .policy_random_fit(~ x + (1 | g) + (1 | h), prior_random(sd = .policy_unit_sd_prior),
+                                   sampler_policy = "jags")
+  expect_identical(.policy_call(undeclared),
+                   .policy_call(.policy_random_fit(~ x + (1 | g) + (1 | h), prior_random(sd = .policy_unit_sd_prior))))
+  expect_identical(attr(undeclared$fit, "sampler_policy")$rules, character())
+})
+
+test_that("the mean-centering rule compiles undeclared formulas as prior_random(parameterization = 'mean_centered')", {
+
+  .policy_mock_rule_1()
+  sd_prior <- .policy_unit_sd_prior
+  mean_centered_reason <- BayesTools:::.bt_random_effect_mean_default_reason
+  cases <- list(
+    # crossed: g takes the intercept, h has nothing left to absorb
+    crossed = list(formula = ~ x + (1 | g) + (1 | h),
+                   undeclared = prior_random(sd = sd_prior),
+                   reference  = prior_random(sd = sd_prior, parameterization = "mean_centered"),
+                   blocks = c("g", "h"), values = c("mean_centered", "noncentered")),
+    # nested: both blocks are mean-centered
+    nested  = list(formula = ~ x + (1 | g/h),
+                   undeclared = prior_random(sd = sd_prior),
+                   reference  = prior_random(sd = sd_prior, parameterization = "mean_centered"),
+                   blocks = c("g", "h_g"), values = c("mean_centered", "mean_centered")),
+    # an explicit block parameterization is kept, the other block follows the rule
+    centered_block = list(formula = ~ x + (1 | g) + (1 | h),
+                   undeclared = prior_random(sd = sd_prior, h = random_block(parameterization = "centered")),
+                   reference  = prior_random(sd = sd_prior, h = random_block(parameterization = "centered"),
+                                             parameterization = "mean_centered"),
+                   blocks = "g", values = "mean_centered")
+  )
+  for(case in cases){
+    policy    <- .policy_random_fit(case$formula, case$undeclared, sampler_policy = "default")
+    reference <- .policy_random_fit(case$formula, case$reference)
+    expect_identical(.policy_call(policy), .policy_call(reference))
+    expect_identical(attr(policy$fit, "formula_design"), attr(reference$fit, "formula_design"))
+    record <- attr(policy$fit, "sampler_policy", exact = TRUE)
+    expect_identical(record$name, "default")
+    expect_identical(record$rules, "mean_centered")
+    expect_identical(record$ignored, character())
+    # one row per block that took the rule's parameterization, in the order
+    # of the formula design
+    blocks <- attr(policy$fit, "formula_design")$mu$random_effects
+    names(blocks) <- vapply(blocks, `[[`, character(1), "block_name")
+    chosen <- intersect(names(blocks), case$blocks)
+    expect_setequal(chosen, case$blocks)
+    expect_identical(record$choices, data.frame(
+      rule = "mean_centered", parameter = "mu", target = chosen, value = case$values[match(chosen, case$blocks)],
+      replaced = "noncentered",
+      reason = unname(vapply(blocks[chosen], `[[`, character(1), "parameterization_reason")),
+      stringsAsFactors = FALSE
+    ))
+  }
+  # the recorded reasons: the default's own, and the fallback of a crossed block
+  crossed <- attr(.policy_random_fit(~ x + (1 | g) + (1 | h), prior_random(sd = sd_prior),
+                                     sampler_policy = "default")$fit, "sampler_policy")$choices
+  expect_identical(crossed$reason[[1L]], mean_centered_reason)
+  expect_match(crossed$reason[[2L]], "absorb", fixed = TRUE)
+
+  # an explicit top-level "noncentered" is not overridden
+  explicit <- prior_random(sd = sd_prior, parameterization = "noncentered")
+  policy <- .policy_random_fit(~ x + (1 | g) + (1 | h), explicit, sampler_policy = "default")
+  expect_identical(.policy_call(policy), .policy_call(.policy_random_fit(~ x + (1 | g) + (1 | h), explicit)))
+  expect_identical(attr(policy$fit, "sampler_policy")$rules, "mean_centered")
+  expect_identical(nrow(attr(policy$fit, "sampler_policy")$choices), 0L)
+})
+
+test_that("restarts reuse the choices made once, before compilation", {
+
+  # the rule set changes after its first reading; every attempt (the initial
+  # one and its restart) compiles the choices of that reading
+  readings <- 0L
+  testthat::local_mocked_bindings(
+    .bt_sampler_policy_rules = function(policy){
+      readings <<- readings + 1L
+      if(readings == 1L) "mean_centered" else character()
+    },
+    .package = "BayesTools"
+  )
+  policy <- .policy_random_fit(~ x + (1 | g) + (1 | h), prior_random(sd = .policy_unit_sd_prior),
+                               sampler_policy = "default")
+  expect_identical(readings, 1L)
+  expect_length(policy$calls, 2L)
+  expect_identical(policy$calls[[1L]]$model, policy$calls[[2L]]$model)
+  expect_identical(policy$calls[[1L]]$data, policy$calls[[2L]]$data)
+  testthat::local_mocked_bindings(.bt_sampler_policy_rules = function(policy) character(), .package = "BayesTools")
+  reference <- .policy_random_fit(~ x + (1 | g) + (1 | h),
+                                  prior_random(sd = .policy_unit_sd_prior, parameterization = "mean_centered"))
+  expect_identical(.policy_call(policy), .policy_call(reference))
+  expect_identical(attr(policy$fit, "sampler_policy")$rules, "mean_centered")
+})
+
+test_that("a rebuild reads the record and refuses a malformed one", {
+
+  carrier <- function(record) structure(list(), sampler_policy = record)
+  record <- list(name = "default", rules = "mean_centered",
+                 choices = BayesTools:::.bt_sampler_policy_choices_table(), ignored = character())
+  # the record's rules decide, whatever the current rule set
+  testthat::local_mocked_bindings(.bt_sampler_policy_rules = function(policy) character(), .package = "BayesTools")
+  expect_identical(BayesTools:::.bt_sampler_policy_fit_parameterization(carrier(record)), "mean_centered")
+  expect_identical(BayesTools:::.bt_sampler_policy_fit_parameterization(carrier(NULL)), "noncentered")
+  record_empty <- record
+  record_empty$rules <- character()
+  expect_identical(BayesTools:::.bt_sampler_policy_fit_parameterization(carrier(record_empty)), "noncentered")
+
+  malformed <- list(
+    record[c("name", "rules", "choices")],
+    replace(record, "name", list("stock")),
+    replace(record, "rules", list(NA_character_)),
+    replace(record, "choices", list(data.frame(rule = character())))
+  )
+  for(value in malformed){
+    expect_error(BayesTools:::.bt_sampler_policy_fit_record(carrier(value)), "malformed",
+                 class = "BayesTools_refit_required")
+  }
+  expect_error(BayesTools:::.bt_sampler_policy_fit_record(carrier(replace(record, "rules", list("scale_move")))),
+               "the rule 'scale_move'", class = "BayesTools_refit_required")
+})

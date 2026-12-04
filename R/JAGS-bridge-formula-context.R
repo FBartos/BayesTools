@@ -83,6 +83,8 @@
   if(!isTRUE(rebuildability$rebuildable)){
     .bt_JAGS_bridge_stop_formula_mismatch(rebuildability$detail)
   }
+  # a malformed sampler policy record asks for a refit, not for other inputs
+  .bt_sampler_policy_fit_record(fit)
 
   rebuilt_context <- tryCatch(.bt_JAGS_bridge_rebuild_formula_context(
     fit = fit,
@@ -190,6 +192,11 @@
   # itself is named by its parameter)
   fitted_designs <- .bt_JAGS_bridge_formula_design_list(attr(fit, "formula_design", exact = TRUE))
 
+  # an undeclared top-level random-effect parameterization takes the value
+  # that the rules of the fit's sampler policy record filled (not the current
+  # rules of the policy); "noncentered" for a fit without a policy
+  undeclared_parameterization <- .bt_sampler_policy_fit_parameterization(fit)
+
   formula_output <- list()
   for(parameter in names(formula_list)){
     # the formula is recompiled as a rebuild of the fitted design (its coding
@@ -210,7 +217,8 @@
       formula_scale = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
       prior_random  = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
       random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
-      rebuild       = rebuild
+      rebuild       = rebuild,
+      undeclared_parameterization = undeclared_parameterization
     ))
     priors <- attr(fit, "prior_list", exact = TRUE)
     # the external totals of R-squared budgets keep the priors of the fit

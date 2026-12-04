@@ -73,6 +73,10 @@ bayestools_certification_cases <- function() {
       description = "Diluted R-squared budget gates in live fits: prior-only joint tables and Bayes factors, duplicate-chain connectivity, the bridge-sampling model average, and an exact alias at one million rows.",
       native      = TRUE
     ),
+    `sampler-policy` = list(
+      description = "Sampler policies of JAGS_fit() in seeded live fits: 'default' and 'jags' against the fits without a policy or without sampler declarations, the mean-centering rule against explicit mean-centering, and the record through saving, extension and the bridge-sampling rebuild.",
+      native      = TRUE
+    ),
     `savage-dickey-ordinates` = list(
       description = "Savage-Dickey Bayes factors at nulls away from the posterior mode against exact conjugate ordinates.",
       native      = TRUE

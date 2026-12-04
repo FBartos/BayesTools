@@ -599,9 +599,13 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 # the 'prior_list' of JAGS_fit(): they tell the random-effect blocks of a new
 # compilation whether a named SD multiplier or the external total of an
 # R-squared budget can be zero (see .JAGS_random_effect_formula()).
+# 'undeclared_parameterization' (internal) is the top-level parameterization
+# of a 'prior_random' that declares none: "noncentered", or what the rules of
+# a sampler policy fill (R/JAGS-sampler-policy.R).
 .bt_JAGS_formula_compile <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                                      prior_random = NULL, random_effects_compile = NULL,
-                                     rebuild = NULL, model_prior_list = NULL){
+                                     rebuild = NULL, model_prior_list = NULL,
+                                     undeclared_parameterization = "noncentered"){
 
   formula_input <- formula
   # the coding mode of the fixed-effect terms and random-coefficient blocks:
@@ -624,6 +628,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   .JAGS_formula_check_prior_list(prior_list)
   .bt_check_improper_formula_prior_list(prior_list, parameter, data, formula)
   .bt_check_prior_random(prior_random, allow_NULL = TRUE)
+  prior_random <- .bt_prior_random_resolve(prior_random, undeclared_parameterization)
   .bt_check_random_effects_compile(random_effects_compile, allow_NULL = TRUE)
   .JAGS_check_init_range_inputs(prior_list, prior_random, parameter)
   # formula_scale can be TRUE/FALSE (apply to all continuous predictors) or a named list

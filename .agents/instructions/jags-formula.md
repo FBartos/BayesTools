@@ -505,6 +505,45 @@ rejection could silently truncate the target). With the defaults
 the model text and data handed to rjags are those of a fit without
 declarations.
 
+The sampler policy (`sampler_policy` of `JAGS_fit()`,
+`R/JAGS-sampler-policy.R`; decided by the maintainer on 2026-12-04) is `NULL`,
+`"default"` or `"jags"`. `NULL`
+is the fit without a policy, bit for bit, with no record. `"jags"` sets aside
+the five `sampler_*` arguments after validating them (no marker, no joint
+callback, no probability recorder, no nested weights) and names those set to
+a non-default value in the record, without a warning; it applies no rule.
+`"default"` applies the rule names of `.bt_sampler_policy_rules()`; each rule
+is one function (`.bt_sampler_policy_rule()`) returning what it fills of the
+declarations a caller left undeclared, and the first rule that fills a
+declaration gives it. Explicit declarations always win: `random_block()` and
+top-level `prior_random()` parameterizations, `sampler_blocks`,
+`sampler_gates`, `sampler_joint`. Rule `mean_centered` fills the top-level
+parameterization of a `prior_random()` that declares none (`NULL`, the
+constructor's default): the formula compiles exactly as under
+`prior_random(parameterization = "mean_centered")`, so its blocks record
+`parameterization_origin = "default"` and their fallback reasons. Without a
+filling rule `NULL` is resolved to `"noncentered"` at the entry of
+`.bt_JAGS_formula_compile()` (`.bt_prior_random_resolve()`), before any reader
+of the object; no fit stores a `prior_random()` object, so stored fits of calls
+without a policy are unchanged. The rule set of `"default"` is empty until
+the maintainer adds the mean-centering rule after a MetaCentrum run over
+glmmBMA's battery and RoBMA's scenarios; tests reach it by mocking
+`.bt_sampler_policy_rules()`. A fit under a policy stores
+`attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
+`choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
+row per sampled block that took a filled parameterization, in design order)
+and `ignored`; error fits keep it too. The rule set may change between
+versions, so the record is the authority after fitting: `JAGS_extend()` keeps it with the compiled model, and the
+formula rebuild of `JAGS_bridgesampling()` resolves an undeclared supplied
+parameterization from the record's `rules`
+(`.bt_sampler_policy_fit_parameterization()`), never from the current rule
+set, after which the blocks replay their fitted resolutions as for an
+explicit top-level `"mean_centered"`. Restarts reuse the compiled model call,
+so the rule set is read once per `JAGS_fit()` call. A malformed record or a
+recorded rule this version does not provide stops a rebuild with
+`BayesTools_refit_required`. `JAGS_formula()` and `JAGS_formula_draws()` take
+no policy and resolve `NULL` to `"noncentered"`.
+
 The block source rules share the bound prior metadata and naming helpers
 with the prior emitters, including factor dimensions and the Dirichlet
 auxiliary names. `JAGS_mixture_sources()` reads the mixture and selection
@@ -2031,7 +2070,9 @@ partly spanned stay in the predictor; a rank-deficient design or nothing to
 absorb is refused. The top-level `prior_random(parameterization =
 "mean_centered")` is the request of every sampled block without its own
 `parameterization`; it names no block, so automatic block names stay
-available. Such a block is compiled noncentered instead of refused when it
+available. The top-level default `NULL` declares no parameterization and
+means `"noncentered"` unless a sampler policy fills it (the sampler policy
+paragraph above). Such a block is compiled noncentered instead of refused when it
 cannot be mean-centered: an SD that can be zero (an SD prior with an atom at
 zero, an inclusion gate, an external SD source, or a budget fixed share at
 one), CAR or known group covariance (all decided when the block resolves its

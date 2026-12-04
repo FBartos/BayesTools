@@ -19,7 +19,7 @@ prior_random(
   monitor = random_monitor(),
   new_levels = random_new_levels(),
   allocation = NULL,
-  parameterization = "noncentered"
+  parameterization = NULL
 )
 
 random_block(
@@ -99,7 +99,11 @@ allocation across named random-effect blocks.}
 top-level value is inherited by blocks without an explicit
 \code{random_block()} override; a top-level \code{"mean_centered"} compiles the
 blocks that cannot be mean-centered noncentered, while a block's own
-\code{"mean_centered"} is refused there (see the parameterization section).}
+\code{"mean_centered"} is refused there (see the parameterization section).
+The top-level default \code{NULL} declares no parameterization: the blocks
+are compiled noncentered, as under \code{"noncentered"}, unless a sampler
+policy of \code{\link[=JAGS_fit]{JAGS_fit()}} (\code{sampler_policy}) fills it, which an explicit
+value prevents. In \code{random_block()}, \code{NULL} inherits the top-level value.}
 
 \item{terms}{for \code{random_block()}, an optional named list of term-specific
 SD overrides. Each entry must be either a prior object or
@@ -605,7 +609,9 @@ likelihood curvature. The resolved choice, reason, and tuning thresholds are
 stored in fitted random-effect metadata; those thresholds are computational
 tuning defaults, not statistical assumptions. The choice does not change the
 SD, allocation, or correlation priors. Block-specific values supplied through \code{random_block()}
-override the top-level default. Explicit \code{"centered"} compilation requires
+override the top-level value. A top-level value that is not supplied
+(\code{NULL}) means \code{"noncentered"} unless the \code{sampler_policy} of
+\code{\link[=JAGS_fit]{JAGS_fit()}} fills it. Explicit \code{"centered"} compilation requires
 strictly positive backend-owned SD coordinates and therefore rejects
 point-mass-at-zero scales, inclusion-gated variance allocations, and external
 or row-indexed SD sources. A centered CAR block additionally requires one
