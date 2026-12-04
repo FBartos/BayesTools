@@ -392,7 +392,8 @@ stored text also matches in bridge sampling and `JAGS_formula_draws()`, and
 the evaluator and the draws then use the stored term
 (`.bt_formula_expression_terms_match()`,
 `.bt_formula_expression_fitted_terms()`). A non-finite constant (`Inf`,
-`NA`, `NaN`) of an expression-valued prior parameter has no JAGS text (JAGS
+`NA`, `NaN`, also an element of a vector constant such as the `c(1, Inf)` of
+a constructed call) of an expression-valued prior parameter has no JAGS text (JAGS
 would read the word as a node, which data can define) and stops before the
 prior is written with `BayesTools_expression_nonfinite_constant` (parent
 `BayesTools_expression_invalid`, `.bt_check_expression_constants()`), as

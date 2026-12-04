@@ -765,16 +765,17 @@ JAGS_add_priors           <- function(syntax, prior_list){
 # The constants of an R expression that BayesTools writes into JAGS code must
 # be finite: JAGS has no text for Inf, NA, or NaN, and reads the word that
 # deparse() writes as a node of that name, which model data can define. Such
-# a constant (a non-finite number or a logical NA) stops with an error of
-# class BayesTools_expression_nonfinite_constant (parent
-# BayesTools_expression_invalid); a symbol the user wrote, such as `Inf`,
-# stays a node.
+# a constant (a non-finite number or a logical NA, also an element of a vector
+# constant such as c(1, Inf) in a constructed expression) stops with an error
+# of class BayesTools_expression_nonfinite_constant (parent
+# BayesTools_expression_invalid), whose 'constant' is that element; a symbol
+# the user wrote, such as `Inf`, stays a node.
 .bt_check_expression_constants <- function(expr){
 
   constant <- NULL
   find <- function(node){
-    if((is.numeric(node) || is.logical(node)) && length(node) == 1L && !is.finite(node)){
-      constant <<- node
+    if((is.numeric(node) || is.logical(node)) && any(!is.finite(node))){
+      constant <<- node[!is.finite(node)][[1L]]
     }else if(is.call(node)){
       for(k in seq_along(node)[-1L]){
         if(is.null(constant) && !identical(node[[k]], quote(expr = )) && !is.null(node[[k]])){

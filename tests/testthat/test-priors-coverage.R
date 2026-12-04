@@ -2434,6 +2434,21 @@ test_that("a non-finite constant of an expression prior stops before the prior i
                         prior_list = list(theta = prior("point", list(location = expression(Inf)))),
                         add_parameters = "readout", chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1),
                class = "BayesTools_expression_nonfinite_constant")
+  # so does an element of a vector constant of a constructed expression (with
+  # 'Inf' in the data, the fit would read the sum as 4)
+  for(case in list(list(leaf = c(1, Inf), constant = Inf), list(leaf = c(TRUE, NA), constant = NA))){
+    vector_prior <- prior("point", list(location = as.expression(list(call("sum", case$leaf)))))
+    condition <- tryCatch(JAGS_fit("model{ readout <- theta\n y ~ dnorm(theta, 1) }", data = inf_data,
+                                   prior_list = list(theta = vector_prior), add_parameters = "readout",
+                                   chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE),
+                          error = identity)
+    expect_s3_class(condition, "BayesTools_expression_nonfinite_constant")
+    expect_identical(condition$constant, case$constant)
+    word <- deparse(case$constant)
+    expect_identical(conditionMessage(condition), paste0(
+      "The expression '", deparse(call("sum", case$leaf)), "' has the constant '", word,
+      "', which JAGS would read as a node named '", word, "'. Replace the constant with a finite number."))
+  }
   # a symbol the user wrote is a node
   symbol_prior <- prior("point", list(location = as.expression(list(as.symbol("Inf")))))
   expect_match(JAGS_add_priors("model{}", list(theta = symbol_prior)), "theta = Inf", fixed = TRUE)
