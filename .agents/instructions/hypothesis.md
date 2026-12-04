@@ -265,7 +265,12 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
   the term when `conditional`, with the prior probability from `n_samples`
   draws of the term's prior (residual-SD units, without `multiply_by`; the
   continuous part given an open term when conditional), drawn at the
-  evaluation with `seed`. A point side of such a statement is refused
+  evaluation with `seed`. On the original scale each level, in both draws,
+  is multiplied by the constant of the predictor scaling of its coefficients
+  (`.bt_R2_original_scale_factor()`: 1 for a factor, `1 / sd(x)` for an
+  interaction with a scaled `x`); a level that combines several fitted
+  coefficients there is refused (`BayesTools_hypothesis_target`). A point
+  side of such a statement is refused
   (`BayesTools_hypothesis_statement`), as for `prior_factor()` levels.
 - `hypothesis_quantities()` lists, for a level of such a term, the contrasts
   with the other levels of its term (`contrast_test`, `contrast_test_methods`).

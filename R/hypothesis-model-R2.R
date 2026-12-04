@@ -333,13 +333,17 @@
     plan[["refusal"]] <- .hypothesis_model_plan_fixed_refusal(plan[["label"]])
     return(plan)
   }
-  # factor levels are not rescaled by the scale of the predictors; a level that
-  # is (an interaction with a scaled predictor) has no joint law here
+  # an original-scale level is its fitted level multiplied by the constant
+  # that the scale of the predictors applies to its coefficients (1 for the
+  # levels of a factor, 1 / sd(x) for those of an interaction with a scaled
+  # predictor 'x'); a level that combines several fitted coefficients has no
+  # joint law here
+  scale <- rep(1, length(referenced))
   if (plan[["transform_scaled"]]) {
     factors <- lapply(keys[free], function(key) {
       .bt_R2_original_scale_factor(fit, level_rows[["formula_parameter"]][[1L]], key[["dependencies"]])
     })
-    if (!all(vapply(factors, function(factor) identical(factor, 1), logical(1)))) {
+    if (any(vapply(factors, is.null, logical(1)))) {
       plan[["refusal"]] <- .hypothesis_model_refusal(
         paste0(
           "The original-scale levels of '", plan[["label"]], "' combine several fitted coefficients of an ",
@@ -350,6 +354,7 @@
       )
       return(plan)
     }
+    scale[free] <- unlist(factors)
   }
 
   # the joint draws of the levels, within the inclusion event of the term
@@ -367,7 +372,7 @@
       })
     }
   )
-  posterior <- as.data.frame(stats::setNames(draws[rows], referenced), check.names = FALSE)
+  posterior <- as.data.frame(stats::setNames(Map(`*`, draws[rows], scale), referenced), check.names = FALSE)
   gate_plan <- .bt_parameter_gate_plan(fit, level_rows[which(free)[[1L]], , drop = FALSE])
   condition <- NULL
   if (plan[["conditional"]] && !is.null(gate_plan) && length(gate_plan[["event_gates"]]) > 0L) {
@@ -396,6 +401,7 @@
     gated      = .bt_R2_term_is_gated(prior_list[[owner]]),
     levels     = referenced,
     keys       = keys,
+    scale      = scale,
     fixed      = !free,
     fixed_value = level_rows[["fixed_value"]]
   )
@@ -407,7 +413,8 @@
 # Draws of the prior of the levels 'spec$levels' of the budget term
 # 'spec$owner': draws of its coefficients (in the units of the residual SD,
 # without the 'multiply_by' multiplier; given that the term is open for a
-# statement within its inclusion event) combined by the levels' weights.
+# statement within its inclusion event) combined by the levels' weights, and
+# multiplied by the levels' original-scale constants 'spec$scale'.
 .hypothesis_model_R2_level_prior_draws <- function(fit, spec, conditional, n_samples) {
 
   prior <- .bt_prior_without_multiply_by(attr(fit, "prior_list", exact = TRUE)[[spec[["owner"]]]])
@@ -421,7 +428,8 @@
       return(rep(spec[["fixed_value"]][[i]], n_samples))
     }
     key <- spec[["keys"]][[i]]
-    as.vector(coefficients[, key[["dependencies"]], drop = FALSE] %*% as.numeric(key[["weights"]]))
+    as.vector(coefficients[, key[["dependencies"]], drop = FALSE] %*% as.numeric(key[["weights"]])) *
+      spec[["scale"]][[i]]
   })
 
   as.data.frame(stats::setNames(out, spec[["levels"]]), check.names = FALSE)
@@ -494,7 +502,11 @@
   values <- unlist(lapply(plans, function(other) {
     stats::setNames(other[["R2_levels"]][["fixed_value"]], other[["R2_levels"]][["levels"]])
   }))
+  scale <- unlist(lapply(plans, function(other) {
+    stats::setNames(other[["R2_levels"]][["scale"]], other[["R2_levels"]][["levels"]])
+  }))
   spec[["keys"]]        <- unname(keys[spec[["levels"]]])
+  spec[["scale"]]       <- unname(scale[spec[["levels"]]])
   spec[["fixed"]]       <- unname(fixed[spec[["levels"]]])
   spec[["fixed_value"]] <- unname(values[spec[["levels"]]])
 

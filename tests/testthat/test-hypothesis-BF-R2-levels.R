@@ -38,6 +38,38 @@ skip_if_not_test_profile("unit")
 # numerical error of that cdf (< 1e-6), and the Bayes factor equals the
 # posterior odds of the same draws within that error.
 .R2_levels_tolerance <- 1e-6
+# A fit of 'formula' with the R-squared budget 'budget' on the data above:
+# 'n' normal draws of each coefficient (the draws of the total, the shares,
+# and sigma are placeholders).
+.R2_levels_synthetic_fit <- function(formula, budget, formula_scale = NULL, n = 2000L, seed = 1L){
+  compiled <- JAGS_formula(formula, "mu", .R2_levels_data(),
+                           list(intercept = prior("normal", list(0, 5)), R2 = budget),
+                           formula_scale = formula_scale)
+  terms <- setdiff(names(compiled$prior_list), c("mu_intercept", "mu_R2", "mu_R2_allocation"))
+  set.seed(seed)
+  columns <- list(mu_intercept = stats::rnorm(n))
+  for(term in terms){
+    k     <- NCOL(compiled$data[[paste0("mu_data_", sub("^mu_", "", term))]])
+    index <- if(k > 1L) paste0("[", seq_len(k), "]") else ""
+    for(i in seq_len(k)){
+      columns[[paste0(term, index[[i]])]] <- stats::rnorm(n, 0.4 - 0.5 * (i - 1), 0.3)
+      columns[[paste0("prior_par_z_", term, index[[i]])]] <- stats::rnorm(n)
+    }
+  }
+  columns$mu_R2 <- stats::rbeta(n, 2, 5)
+  shares <- matrix(stats::rgamma(n * length(terms), 1), n)
+  shares <- shares / rowSums(shares)
+  for(i in seq_along(terms)){
+    columns[[paste0("mu_R2_allocation[", i, "]")]] <- shares[, i]
+    columns[[paste0("prior_par_eta_mu_R2_allocation[", i, "]")]] <- shares[, i]
+  }
+  columns$sigma <- stats::rgamma(n, 50, 50)
+  .parameter_catalog_test_fit(
+    coda::mcmc.list(coda::mcmc(do.call(cbind, columns))),
+    c(compiled$prior_list, list(sigma = prior("invgamma", list(1, 1)))),
+    list(mu = compiled$formula_design), list(mu = compiled$formula_scale)
+  )
+}
 
 
 test_that("a contrast of two exchangeable levels of a budget factor has prior probability 1/2", {
@@ -202,4 +234,31 @@ test_that("levels of an interaction term and of a budget with a random split are
   expect_equal(result$prior_prob_alt, 0.5, tolerance = .R2_levels_tolerance)
   expect_equal(attr(result, "raw_BF"), .R2_levels_odds(mean(draws[, "b"] > draws[, "c"])),
                tolerance = .R2_levels_tolerance)
+})
+
+test_that("the original-scale levels of an interaction with a scaled predictor are its fitted levels rescaled", {
+
+  fit   <- .R2_levels_synthetic_fit(~ x * f, prior_R2(model = R2_model(contrast = "meandif")),
+                                    formula_scale = list(x = TRUE))
+  sd_x  <- stats::sd(.R2_levels_data()$x)
+  draws <- .R2_levels_draws(fit, c("b", "c"), term = "x:f")
+  # an original-scale level is its fitted level divided by sd(x): a region at
+  # the threshold t on the original scale is the fitted region at t * sd(x),
+  # in the posterior draws and in the prior draws of the same seed
+  original <- hypothesis_BF(fit, "x:f[b] > x:f[c] & x:f[c] < -0.05", transform_scaled = TRUE,
+                            n_samples = 4000, seed = 1, include_probabilities = TRUE)
+  fitted   <- hypothesis_BF(fit, sprintf("x:f[b] > x:f[c] & x:f[c] < %.17g", -0.05 * sd_x),
+                            n_samples = 4000, seed = 1, include_probabilities = TRUE)
+  expect_identical(original$prior_prob_alt, fitted$prior_prob_alt)
+  expect_identical(original$posterior_prob_alt, fitted$posterior_prob_alt)
+  expect_identical(fitted$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] < -0.05 * sd_x))
+  expect_false(isTRUE(all.equal(original$prior_prob_alt,
+    hypothesis_BF(fit, "x:f[b] > x:f[c] & x:f[c] < -0.05", n_samples = 4000, seed = 1,
+                  include_probabilities = TRUE)$prior_prob_alt)))
+
+  # the original-scale levels of 'f' combine its fitted coefficients with
+  # those of 'x:f' (x is centered): they have no joint law
+  expect_error(hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", transform_scaled = TRUE),
+               "combine several fitted coefficients", class = "BayesTools_hypothesis_target")
+  expect_true(is.finite(attr(hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", seed = 1), "raw_log_BF")))
 })
