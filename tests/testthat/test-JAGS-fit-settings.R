@@ -806,6 +806,252 @@ test_that("the final failed fitting attempt is not announced as a restart", {
   expect_identical(inits_drawn, 3L)
 })
 
+# A fit that cannot start: the rjags model constructor and its adaptation are mocked
+# below the BayesTools steps that record the phase of the failure.
+fit_that_fails <- function(restarts = 1, silent = TRUE, model_syntax = "model{ mu ~ dnorm(0, 1) }", ...){
+
+  JAGS_fit(
+    model_syntax = model_syntax,
+    prior_list = list(mu = prior("normal", list(0, 1))),
+    chains = 2, adapt = 50, burnin = 50, sample = 100,
+    autofit_control = list(
+      max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
+      max_time = list(time = 60, unit = "secs"), sample_extend = 1,
+      restarts = restarts, max_extend = 1, check_indicators = FALSE
+    ),
+    silent = silent, seed = 1, ...
+  )
+}
+
+local_failing_rjags <- function(phase, message, env = parent.frame()){
+
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools", .env = env
+  )
+  testthat::local_mocked_bindings(
+    jags.model = function(file, data, inits, n.chains, ...){
+      if(phase == "compile") stop(message)
+      # rjags reads the initial values after compiling the model
+      for(chain in seq_len(n.chains)) inits(chain = chain)
+      if(phase == "initialize") stop(message)
+      structure(list(), class = "jags")
+    },
+    adapt = function(...) stop(message),
+    .package = "rjags", .env = env
+  )
+}
+
+test_that("a fit that cannot start returns a classed error with its phase, message and attempts", {
+
+  messages <- list(
+    compile    = "\nRUNTIME ERROR:\nCompilation error on line 1.\nUnknown variable q\n\n",
+    initialize = "Error in node y[1]\nNode inconsistent with parents\n\n",
+    sample     = "Error in node mu\nSlicer stuck at value with infinite density\n"
+  )
+  remedy <- paste0(
+    "The initial values drawn in 3 attempts could not start the model: declare where the chains ",
+    "start with 'attr(prior, \"init_range\")', raise 'autofit_control$restarts', or use priors that ",
+    "keep the starting values in the range where the likelihood can be evaluated."
+  )
+  for(phase in names(messages)){
+    local({
+      local_failing_rjags(phase, messages[[phase]])
+      fit <- fit_that_fails(restarts = 3)
+
+      expect_s3_class(fit, c("BayesTools_fit_error", "simpleError", "error", "condition"), exact = TRUE)
+      expect_identical(fit$phase, phase)
+      expect_identical(fit$jags_message, messages[[phase]])
+      expect_identical(fit$attempts, 3L)
+      expect_null(fit[["bt_fit_phase"]])
+      expected <- if(phase == "initialize") paste0(messages[[phase]], remedy) else messages[[phase]]
+      expect_identical(conditionMessage(fit), expected)
+      expect_true(startsWith(conditionMessage(fit), fit$jags_message))
+
+      # a consumer raises it as a classed error
+      raised <- expect_error(stop(fit), class = "BayesTools_fit_error")
+      expect_identical(conditionMessage(raised), expected)
+
+      # failed fits are refused as before
+      expect_error(JAGS_extend(fit), "'fit' must be a fitted 'BayesTools_fit'.", fixed = TRUE)
+      expect_error(
+        JAGS_bridgesampling(fit, log_posterior = function(parameters, data) 0, data = list()),
+        paste0("Bridge sampling is unavailable because the model fit failed: ",
+               sub("[.[:space:]]+$", "", expected), "."),
+        fixed = TRUE
+      )
+    })
+  }
+
+  # a message without a final newline is separated from the remedy by one;
+  # one attempt is named in the singular
+  local({
+    local_failing_rjags("initialize", "Invalid parent values")
+    fit <- fit_that_fails(restarts = 1)
+    expect_identical(fit$attempts, 1L)
+    expect_identical(conditionMessage(fit), paste0(
+      "Invalid parent values\nThe initial values drawn in 1 attempt could not start the model: ",
+      "declare where the chains start with 'attr(prior, \"init_range\")', raise ",
+      "'autofit_control$restarts', or use priors that keep the starting values in the range where ",
+      "the likelihood can be evaluated."
+    ))
+  })
+})
+
+test_that("restart warnings keep the original message and the attempts count every restart", {
+
+  local_failing_rjags("initialize", "Error in node y[1]\nNode inconsistent with parents\n")
+  emitted <- character()
+  fit <- withCallingHandlers(fit_that_fails(restarts = 2, silent = FALSE), warning = function(w){
+    emitted <<- c(emitted, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  expect_identical(fit$attempts, 2L)
+  expect_identical(emitted, c(
+    "JAGS fitting attempt 1 failed and was restarted: Error in node y[1]\nNode inconsistent with parents\n.",
+    paste0("The model estimation failed with the following error: ", conditionMessage(fit))
+  ))
+
+  # without restarts, one attempt
+  local_failing_rjags("compile", "Compilation error")
+  fit <- fit_that_fails(restarts = NULL)
+  expect_identical(fit$attempts, 1L)
+  expect_identical(fit$phase, "compile")
+})
+
+test_that("the phase of a failure is recorded only by the fitting steps", {
+
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+
+  # an error outside the steps (such as a lost worker connection) has no phase
+  local({
+    testthat::local_mocked_bindings(.bt_rjags_fit = function(...) stop("backend exploded"), .package = "BayesTools")
+    fit <- fit_that_fails(restarts = 2)
+    expect_s3_class(fit, c("BayesTools_fit_error", "simpleError", "error", "condition"), exact = TRUE)
+    expect_identical(fit$phase, NA_character_)
+    expect_identical(conditionMessage(fit), "backend exploded")
+    expect_identical(fit$attempts, 2L)
+  })
+  local({
+    testthat::local_mocked_bindings(
+      .bt_rjags_fit = function(...) stop(BayesTools:::.JAGS_worker_connection_error(simpleError("socket closed"))),
+      .package = "BayesTools"
+    )
+    fit <- fit_that_fails(restarts = 3)
+    expect_s3_class(fit, c("BayesTools_fit_error", "BayesTools_JAGS_worker_connection_error", "error", "condition"),
+                    exact = TRUE)
+    expect_identical(fit$phase, NA_character_)
+    expect_identical(fit$attempts, 1L)
+  })
+
+  # the data block of the model fails before the first attempt
+  local({
+    testthat::local_mocked_bindings(.bt_rjags_realize_data = function(...) stop("data block failed"),
+                                    .package = "BayesTools")
+    fit <- fit_that_fails(restarts = 3)
+    expect_identical(fit$phase, "compile")
+    expect_identical(fit$attempts, 0L)
+    expect_identical(conditionMessage(fit), "data block failed")
+  })
+
+  # the innermost step records the phase; the condition is otherwise unchanged
+  condition <- tryCatch(
+    BayesTools:::.bt_fit_phase(BayesTools:::.bt_fit_phase(stop("inner"), "initialize"), "sample"),
+    error = identity)
+  expect_identical(condition$bt_fit_phase, "initialize")
+  expect_identical(conditionMessage(condition), "inner")
+})
+
+test_that("the remedy of a JASP fit, which makes one attempt, does not name restarts", {
+
+  testthat::local_mocked_bindings(
+    .JASP_progress_bar_start = function(...) invisible(NULL),
+    .JASP_progress_bar_tick = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  local_failing_rjags("initialize", "Error in node y[1]\nNode inconsistent with parents\n")
+  fit <- fit_that_fails(restarts = 5, is_JASP = TRUE)
+  expect_s3_class(fit, "BayesTools_fit_error")
+  expect_identical(fit$phase, "initialize")
+  expect_identical(fit$attempts, 1L)
+  expect_identical(conditionMessage(fit), paste0(
+    "Error in node y[1]\nNode inconsistent with parents\n",
+    "The initial values drawn in 1 attempt could not start the model: declare where the chains start ",
+    "with 'attr(prior, \"init_range\")', or use priors that keep the starting values in the range where ",
+    "the likelihood can be evaluated."
+  ))
+  expect_false(grepl("restarts", conditionMessage(fit), fixed = TRUE))
+})
+
+test_that("a warning or an interrupt inside a wrapped JAGS call reaches the caller unchanged", {
+
+  warning_probe   <- warningCondition("JAGS warns", class = "bt_test_warning")
+  interrupt_probe <- structure(list(message = "cancelled", call = NULL), class = c("interrupt", "condition"))
+  draws <- coda::mcmc.list(coda::mcmc(matrix(c(0.1, 0.2), ncol = 1L, dimnames = list(NULL, "mu"))))
+  signals <- function(condition, value){
+    function(...){
+      if(inherits(condition, "warning")) warning(condition) else stop(condition)
+      value
+    }
+  }
+  # the compilation (.bt_rjags_model()) and the sampling (.bt_fit_phase())
+  # wrappers, with the JAGS call mocked
+  wrapped <- list(
+    jags.model   = function(){
+      connection <- textConnection("model{}")
+      on.exit(close(connection))
+      BayesTools:::.bt_rjags_model(connection, list(), list(list()), TRUE)
+    },
+    coda.samples = function() BayesTools:::.bt_rjags_samples(NULL, "mu", 2, 1, "none")
+  )
+  values <- list(jags.model = structure(list(), class = "jags"), coda.samples = draws)
+  for(call in names(wrapped)){
+    local({
+      mocked <- list(signals(warning_probe, values[[call]]), .package = "rjags")
+      names(mocked)[1L] <- call
+      do.call(testthat::local_mocked_bindings, mocked)
+      seen   <- NULL
+      result <- withCallingHandlers(wrapped[[call]](), warning = function(w){
+        seen <<- w
+        invokeRestart("muffleWarning")
+      })
+      expect_identical(seen, warning_probe, info = call)
+      expect_identical(result, values[[call]], info = call)
+    })
+    local({
+      mocked <- list(signals(interrupt_probe, values[[call]]), .package = "rjags")
+      names(mocked)[1L] <- call
+      do.call(testthat::local_mocked_bindings, mocked)
+      expect_identical(tryCatch(wrapped[[call]](), interrupt = identity), interrupt_probe, info = call)
+    })
+  }
+})
+
+test_that("the initial values reach rjags unchanged through the function it reads them from", {
+
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  read <- NULL
+  testthat::local_mocked_bindings(
+    jags.model = function(file, data, inits, n.chains, ...){
+      read <<- lapply(seq_len(n.chains), function(chain) inits(chain = chain))
+      stop("stop after reading")
+    },
+    .package = "rjags"
+  )
+  fit <- fit_that_fails(restarts = 1)
+  expect_identical(fit$phase, "initialize")
+  expect_identical(read, JAGS_get_inits(list(mu = prior("normal", list(0, 1))), chains = 2, seed = 1))
+})
+
 test_that("JAGS_extend resets its time budget for every call", {
 
   fit <- .jags_extend_test_fit()
