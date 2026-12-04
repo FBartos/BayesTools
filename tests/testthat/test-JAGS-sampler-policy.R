@@ -121,6 +121,13 @@ test_that("an undeclared top-level parameterization compiles as 'noncentered' wi
     capture.output(print(prior_random(sd = .policy_unit_sd_prior))),
     capture.output(print(prior_random(sd = .policy_unit_sd_prior, parameterization = "noncentered")))
   )
+  # a block's own "noncentered" is a declaration, printed unless the top level
+  # declares the same
+  expect_identical(capture.output(print(prior_random(study = random_block(parameterization = "noncentered")))),
+                   c("block: study", "  parameterization: noncentered"))
+  expect_identical(capture.output(print(prior_random(study = random_block(parameterization = "noncentered"),
+                                                     parameterization = "noncentered"))),
+                   "block: study")
 
   undeclared <- .policy_random_fit(~ x + (1 | g) + (1 | h), prior_random(sd = .policy_unit_sd_prior))
   explicit   <- .policy_random_fit(~ x + (1 | g) + (1 | h),

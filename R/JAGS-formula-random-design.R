@@ -284,6 +284,10 @@
   if(is.null(prior_random)){
     stop("Formula random effects require 'prior_random'.", call. = FALSE)
   }
+  # the formula compiler resolves an undeclared top-level parameterization
+  # first (.bt_prior_random_resolve()); without a sampler policy it means
+  # "noncentered"
+  prior_random <- .bt_prior_random_resolve(prior_random, "noncentered")
   compile_mode <- match.arg(compile_mode)
   sampled_random_effect <- identical(compile_mode, "sampled")
   # the 'multiply_by' multipliers of the SD priors, unless a design saved

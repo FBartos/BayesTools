@@ -2222,7 +2222,9 @@ is.prior_random <- function(x){
   )
   .bt_check_random_block_terms(block$terms)
   .bt_check_random_new_levels(block$new_levels, allow_NULL = TRUE)
-  .bt_check_random_parameterization(block$parameterization)
+  # NULL: inherited from a top-level prior_random() that declares none,
+  # which means "noncentered" without a sampler policy
+  .bt_check_random_parameterization(block$parameterization, allow_NULL = TRUE)
 
   invisible(TRUE)
 }
