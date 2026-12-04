@@ -283,14 +283,14 @@ test_that("'jags' refuses sampler markers in the model syntax and keeps the modu
   expect_error(do.call(.policy_capture, c(gate, list(sampler_policy = "jags"))), "'dbt_gate'",
                class = "BayesTools_sampler_policy_error")
   # a tag function of the module's finite sampler is refused as a marker is
-  tagged <- manual
-  tagged$model_syntax <- sub("manual_mu ~ dbt_block(mu, 1)", "manual_tag <- bt_finite_tag(mu)",
-                             sub("  manual_sigma ~ dbt_block(sigma, 1)
-", "", tagged$model_syntax, fixed = TRUE),
-                             fixed = TRUE)
-  tagged$data <- tagged$data[c("y", "N")]
-  expect_error(do.call(.policy_capture, c(tagged, list(sampler_policy = "jags"))), "tag function 'bt_finite_tag'",
-               class = "BayesTools_sampler_policy_error")
+  for(tag in c("bt_finite_tag", "bt_finite_witness_tag")){
+    tagged <- manual
+    tagged$model_syntax <- paste0("model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu, pow(sigma, -2))\n  }\n",
+                                  "  manual_tag <- ", tag, "(mu)\n}\n")
+    tagged$data <- tagged$data[c("y", "N")]
+    expect_error(do.call(.policy_capture, c(tagged, list(sampler_policy = "jags"))),
+                 paste0("tag function '", tag, "'"), fixed = TRUE, class = "BayesTools_sampler_policy_error")
+  }
   # a marker in a comment is no marker
   commented <- manual
   commented$model_syntax <- gsub("manual_(mu|sigma) ~", "# manual_\\1 ~", commented$model_syntax)
@@ -483,7 +483,10 @@ test_that("rebuilds read the fitted design, and a record is checked, never execu
     missing_target   = within(record, choices$target[2L] <- NA_character_),
     list_reason      = within(record, choices$reason <- list(7, 42)),
     factor_value     = within(record, choices$value <- factor(choices$value)),
-    ignored          = replace(record, "ignored", list("not_a_sampler_argument"))
+    matrix_value     = within(record, choices$value <- cbind(choices$value, c("centered", "centered"))),
+    ignored          = replace(record, "ignored", list("not_a_sampler_argument")),
+    atomic           = "malformed",
+    closure          = function() NULL
   )
   for(value in corrupted){
     expect_error(check(structure(list(), sampler_policy = value)), "malformed",

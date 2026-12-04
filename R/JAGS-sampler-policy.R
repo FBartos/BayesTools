@@ -237,15 +237,22 @@
   if(is.null(record)){
     return(NULL)
   }
-  choices <- record$choices
-  valid <- is.list(record) && identical(names(record), c("name", "rules", "choices", "ignored")) &&
-    is.character(record$name) && length(record$name) == 1L && isTRUE(record$name %in% .bt_sampler_policy_values) &&
-    is.character(record$rules) && !anyNA(record$rules) &&
-    is.data.frame(choices) && identical(names(choices), names(.bt_sampler_policy_choices_table())) &&
-    all(vapply(choices, is.character, logical(1))) &&
-    !any(vapply(choices[c("rule", "parameter", "target", "value")], anyNA, logical(1))) &&
-    all(choices$rule %in% record$rules) &&
-    is.character(record$ignored) && all(record$ignored %in% .bt_sampler_policy_ignorable)
+  # the outer shape first: a record that is no list has no fields to read
+  valid <- is.list(record) && identical(names(record), c("name", "rules", "choices", "ignored"))
+  if(valid){
+    choices <- record$choices
+    # a column is a plain character vector with one entry per row (a
+    # character matrix would carry values that no check below reads)
+    column <- function(x) is.character(x) && is.null(dim(x)) && length(x) == nrow(choices)
+    valid <- is.character(record$name) && length(record$name) == 1L &&
+      isTRUE(record$name %in% .bt_sampler_policy_values) &&
+      is.character(record$rules) && !anyNA(record$rules) &&
+      is.data.frame(choices) && identical(names(choices), names(.bt_sampler_policy_choices_table())) &&
+      all(vapply(choices, column, logical(1))) &&
+      !any(vapply(choices[c("rule", "parameter", "target", "value")], anyNA, logical(1))) &&
+      all(choices$rule %in% record$rules) &&
+      is.character(record$ignored) && all(record$ignored %in% .bt_sampler_policy_ignorable)
+  }
   if(valid && !is.null(formula_designs)){
     valid <- all(.bt_sampler_policy_choices_fitted(choices, formula_designs))
   }

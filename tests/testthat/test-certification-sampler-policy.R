@@ -298,7 +298,8 @@ test_that("rebuilds read the fitted design, not the rules, and the record surviv
   corrupted <- list(
     unknown_rule = corrupt(function(record){ record$choices$rule <- c("future_rule", "future_rule"); record }),
     wrong_value  = corrupt(function(record){ record$choices$value <- c("centered", "centered"); record }),
-    list_reason  = corrupt(function(record){ record$choices$reason <- list(7, 42); record })
+    list_reason  = corrupt(function(record){ record$choices$reason <- list(7, 42); record }),
+    atomic       = corrupt(function(record) "malformed")
   )
   for(fit in corrupted){
     expect_error(.policy_bridge(fit, formula, undeclared), class = "BayesTools_refit_required")
