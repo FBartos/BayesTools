@@ -3751,6 +3751,50 @@ test_that("displays of a point scale times shares end at the leaf's end", {
   }
 })
 
+test_that("nonsingular point-scale displays are the route density on the whole grid, and posterior plots overlay it", {
+
+  # Without a singular end (at 0 or at the upper end) the stored grid of a
+  # point scale 1 times one share Beta(1, b) or two shares Beta(1, b) x
+  # Beta(1.5, b) is the route density at every knot up to the constant of its
+  # rectangle normalization, including the knots next to both ends.
+  for(k in c(3, .37, 2)) for(b in c(1, 2)) for(two in c(FALSE, TRUE)) for(square in c(TRUE, FALSE)){
+    info <- paste(k, b, two, square)
+    multiplier <- if(two) .prior_allocation_share_product(c(1, 1.5), c(b, b), k, 1) else .prior_allocation_share(1, b, k, 1)
+    density <- .prior_allocation_product_density(prior("point", list(1)), list(multiplier), square = square)
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
+    grid <- density$density
+    exact <- .prior_density_route_density(route, grid$x)
+    positive <- exact > 0
+    ratio <- grid$y[positive] / exact[positive]
+    expect_lt(max(ratio) / min(ratio) - 1, 1e-12, label = info)
+    expect_true(all(grid$y[!positive] == 0), label = info)
+    expect_true(all(ratio * grid$mass > .5 & ratio * grid$mass < 2), label = info)
+  }
+
+  # a posterior plot with the prior overlays the density of the point-scale
+  # mixture (0.6 and 1 times sqrt(3 S), S ~ Beta(1, 0.3), whose stored grid
+  # had collapsed at the inner singular end) at its closed form
+  skip_if_not_installed("ggplot2")
+  closed_form <- function(x){
+    (stats::dbeta((x / (.6 * sqrt(3)))^2, 1, .3) * 2 * x / (3 * .36) + stats::dbeta(x^2 / 3, 1, .3) * 2 * x / 3) / 2
+  }
+  density <- .prior_allocation_product_density(prior_mixture(list(prior("point", list(.6)), prior("point", list(1)))),
+                                               list(.prior_allocation_share(1, .3, 3, 1)))
+  draws <- structure(seq(.12, .88, length.out = 257) * sqrt(3), class = c("mixed_posteriors.simple", "mixed_posteriors"))
+  posterior_metadata(draws, "prior_density") <- density
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, sqrt(3)))
+  posterior <- structure(list(x = draws), class = c("as_mixed_posteriors", "mixed_posteriors"))
+  built <- ggplot2::ggplot_build(plot_posterior(posterior, "x", plot_type = "ggplot", prior = TRUE, n_points = 101))
+  errors <- vapply(built$data, function(layer){
+    if(is.null(layer$x) || is.null(layer$y)) return(Inf)
+    keep <- layer$x > .05 * sqrt(3) & layer$x < .96 * sqrt(3) & abs(layer$x - .6 * sqrt(3)) > .02
+    if(!any(keep)) return(Inf)
+    max(abs(layer$y[keep] / closed_form(layer$x[keep]) - 1))
+  }, numeric(1))
+  expect_lt(min(errors), 1e-8)
+})
+
 test_that("the point-scale leaf compares values with its physical upper end and resolves concentrated lower tails", {
 
   # Q = sqrt(S_1 S_2) ~ Beta(0.5, 2 b) for S_1 ~ Beta(0.25, b), S_2 ~
@@ -3940,6 +3984,30 @@ test_that("one-share allocated SDs keep the image of a truncation bound of the s
   check(prior("invgamma", list(1, 1), list(2, Inf)), 1e-3, 1.462647831596638e-04, "inverse gamma on [2, Inf)")
   check(prior("normal", list(0, 1), list(0, Inf)), c(1e-3, .3, 2),
         c(1.502506684173231, 0.9974399392665542, 0.05829194611968500), "half-normal")
+
+  # the region probability of the exp(1) scale on [50, Inf) and the point and
+  # region Bayes factors that use the route: P(Y < y) = int_50^Inf e^(50 - t)
+  # (y^2 / t^2 - y^4 / (4 t^4)) dt (the Beta(1, 2) share's CDF 1 - (1 - s)^2),
+  # by mpmath at 50 digits
+  density <- .prior_allocation_product_density(prior("exp", list(1), list(50, Inf)),
+                                               list(.prior_allocation_share(1, 2, 2, 1)), n_grid = 1024)
+  route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
+  for(case in list(c(.01, 3.848900661765051293431802e-8), c(.3, 0.000034639805891075433306768))){
+    region <- .prior_density_route_region(route, list(intervals = .prior_region_intervals(0, case[1L]),
+                                                      contains = function(x) x > 0 & x < case[1L]))
+    expect_lt(abs(region$probability / case[2L] - 1), 1e-6, label = case[1L])
+  }
+  set.seed(1)
+  draws <- structure(abs(stats::rnorm(20000, .3, .1)), class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- density
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, Inf))
+  point <- hypothesis_BF(draws, hypothesis = "x = 0.3", parameter = "x", include_densities = TRUE)
+  expect_lt(abs(point$prior_density / 2.309300366165947e-04 - 1), 1e-4)
+  region <- hypothesis_BF(draws, hypothesis = "x < 0.3", parameter = "x")
+  posterior_odds <- mean(draws < .3) / mean(draws >= .3)
+  prior_odds <- 0.000034639805891075433306768 / (1 - 0.000034639805891075433306768)
+  expect_lt(abs(as.data.frame(region)$BF10 / (posterior_odds / prior_odds) - 1), 1e-6)
 
   # Next to the end 2 sqrt(2) of the support with a scale bounded above
   # (normal(0, 1) on [0, 2]) the integrand lives on [s_U, 1], and the jump at
