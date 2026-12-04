@@ -359,8 +359,16 @@ test_that("writings of budget levels share a law only with identical canonical c
   for(statement in c("2e-160*f[b] + 4e149*f[c] > 0", "1e-150*f[b] + 1e150*f[c] > 0")){
     expect_equal(log_BF(statement), log_BF("f[c] > 0"), tolerance = .R2_levels_tolerance, info = statement)
   }
+  # subnormal coefficients: a platform whose R reads such a literal as a double
+  # that no text reproduces (no extended precision, arm64 macOS) refuses the
+  # statement (.hypothesis_exact_number_label())
   for(statement in c("1e-308*f[b] + f[c] > .35", "1e-309*f[b] + f[c] > .35")){
-    expect_equal(log_BF(statement), log_BF("f[c] > .35"), tolerance = .R2_levels_tolerance, info = statement)
+    value <- tryCatch(log_BF(statement), BayesTools_hypothesis_statement = function(e) e)
+    if(inherits(value, "condition")){
+      expect_match(conditionMessage(value), "is subnormal, and no text of it reads back", fixed = TRUE, info = statement)
+    }else{
+      expect_equal(value, log_BF("f[c] > .35"), tolerance = .R2_levels_tolerance, info = statement)
+    }
   }
 })
 
