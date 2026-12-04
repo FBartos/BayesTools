@@ -470,7 +470,14 @@ as the `multiply_by` multiplier of one, stops with
 `BayesTools_formula_measure_unavailable` (reason `improper_prior`, field
 `improper_priors`): `.prior_linear_improper_sources()` in
 `.prior_linear_combination_density()`, and the formula contribution measures
-(which apply the multiplier only to contributions). A formula row with a
+(which apply the multiplier only to contributions). Draws whose prior density
+is unavailable for this cause declare the parameters with improper priors in
+the `sources` list column of `measure_unavailable` (set where the measure is
+marked: `.bt_improper_mark_prior_density()`, the contribution measures, the
+mixed-posterior refusal, and propagated by `.bt_formula_measure_linear()`);
+the measure refusal returns them as its `sources` field, which the hypothesis
+refusal reads (`.bt_hypothesis_improper_parameters()`). The reason text only
+displays them. A formula row with a
 nonzero weight on the flat location prior, which no other weighted prior
 reads, is atom-free with the support of the real line
 (`.bt_formula_improper_continuous_rows()`): the original-scale intercept of a

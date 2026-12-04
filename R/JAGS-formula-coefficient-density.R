@@ -2107,6 +2107,8 @@ JAGS_formula_prior_density <- function(
   prior_reason <- atom_reason <- support_reason <- "unsupported_contribution_measure"
   prior_cause <- atom_cause <- support_cause <- NULL
   prior_diagnostics <- atom_diagnostics <- support_diagnostics <- NULL
+  # the parameters with improper priors that the laws of the models read
+  prior_sources <- NULL
   prior_refusal <- tryCatch(.model_probability_measure_stop(prior_pair),
     BayesTools_formula_measure_unavailable = function(condition) condition)
   model_prior_available <- !inherits(prior_refusal, "BayesTools_formula_measure_unavailable")
@@ -2161,7 +2163,8 @@ JAGS_formula_prior_density <- function(
       weights)
     if(length(improper_sources) && is.finite(record$prior_log_probability)){
       prior_available <- FALSE
-      prior_reason <- .bt_improper_sources_text(improper_sources)
+      prior_sources <- unique(c(prior_sources, improper_sources))
+      prior_reason <- .bt_improper_sources_text(prior_sources)
       prior_cause <- "improper_prior"
     }
     # every row adds a parameter with the flat improper prior (an intercept)
@@ -2469,7 +2472,9 @@ JAGS_formula_prior_density <- function(
         arguments = list(dists = laws[positive], weights = probabilities, n_grid = n_grid))
     }
     marginal <- .bt_meta_set(marginal, "prior_density", law)
-  }else if(!prior_available) marginal <- .bt_formula_measure_mark(marginal, column, "prior_density", prior_reason, cause = prior_cause, diagnostics = prior_diagnostics)
+  }else if(!prior_available) marginal <- .bt_formula_measure_mark(marginal, column, "prior_density", prior_reason,
+    cause = prior_cause, diagnostics = prior_diagnostics,
+    sources = if(identical(prior_cause, "improper_prior")) prior_sources)
   if(atoms_available){
     points <- .model_probability_atom_table(do.call(rbind, model_atoms), continuous, posterior_pair)
     if(inherits(points, "BayesTools_formula_measure_unavailable")){

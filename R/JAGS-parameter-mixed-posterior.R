@@ -481,7 +481,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   if(!is.null(prior_density)){
     out <- .bt_meta_set(out, "prior_density", prior_density)
   }else if(!is.null(prior_failure)){
-    out <- .bt_formula_measure_mark(out, name, "prior_density", prior_failure$detail, cause = prior_failure$reason)
+    # the parameters with improper priors that the refusal names
+    sources <- if(identical(prior_failure$reason, "improper_prior")) .bt_hypothesis_improper_parameters(prior_failure)
+    out <- .bt_formula_measure_mark(out, name, "prior_density", prior_failure$detail, cause = prior_failure$reason,
+      sources = if(length(sources)) sources)
   }
   if(!is.null(atoms)){
     out <- .posterior_atoms_set(out, atoms)

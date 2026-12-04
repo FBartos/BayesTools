@@ -416,8 +416,9 @@ prior_jeffreys <- function(type, prior_weights = 1){
 
   .bt_formula_measure_mark(
     samples, column, "prior_density",
-    reason = paste0("the prior ", .bt_improper_format(prior), " is improper"),
-    cause  = "improper_prior"
+    reason  = paste0("the prior ", .bt_improper_format(prior), " is improper"),
+    cause   = "improper_prior",
+    sources = column
   )
 }
 
@@ -488,18 +489,6 @@ prior_jeffreys <- function(type, prior_weights = 1){
   }else{
     paste0("the priors of ", paste0("'", sources, "'", collapse = " and "), " are improper")
   }
-}
-
-# The parameters of that text (it is what a 'measure_unavailable' entry with
-# cause 'improper_prior' keeps of them); none for other text.
-.bt_improper_sources_from_text <- function(text){
-
-  if(!is.character(text) || length(text) != 1L || is.na(text) ||
-     !grepl("^the priors? of '.*' (is|are) improper$", text)){
-    return(character())
-  }
-  quoted <- regmatches(text, gregexpr("'[^']+'", text))[[1L]]
-  substr(quoted, 2L, nchar(quoted) - 1L)
 }
 
 # An improper prior without observed data below it has an improper posterior.
@@ -643,10 +632,8 @@ prior_jeffreys <- function(type, prior_weights = 1){
 .bt_hypothesis_improper_parameters <- function(condition){
 
   if(!is.null(condition[["improper_priors"]])) return(names(condition[["improper_priors"]]))
+  # a declared measure refusal carries the parameters it declares
   if(!is.null(condition[["sources"]])) return(as.character(condition[["sources"]]))
-  # a declared measure refusal keeps the parameters in its reason
-  sources <- .bt_improper_sources_from_text(condition[["detail"]])
-  if(length(sources)) return(sources)
   if(!is.null(condition[["target"]])) return(as.character(condition[["target"]]))
   character()
 }

@@ -556,19 +556,35 @@ test_that("prior-measure entry points refuse an improper prior", {
 
 test_that("the refusals of hypotheses name the improper priors and the statement as submitted", {
 
-  expect_identical(.bt_improper_sources_from_text(.bt_improper_sources_text("sigma")), "sigma")
-  expect_identical(.bt_improper_sources_from_text(.bt_improper_sources_text(c("mu_intercept", "sigma"))),
-                   c("mu_intercept", "sigma"))
-  expect_identical(.bt_improper_sources_from_text("the prior Jeffreys(scale) is improper"), character())
-
-  # a declared measure refusal keeps the parameters in its reason
-  draws <- structure(c(0.1, 0.4), parameter = "b")
-  draws <- .bt_formula_measure_mark(draws, "b", "prior_density",
-                                    .bt_improper_sources_text(c("mu_intercept", "sigma")), cause = "improper_prior")
+  # a declared measure refusal carries its parameters as declared, whatever
+  # quotes or words their names hold; the reason text is for display
+  for(sources in list("sigma", c("mu_intercept", "sigma"), "mu_f[O'Brien]", "mu_f['a' and 'b']",
+                      c("mu_f[O'Brien]", "lp_intercept"), "mu_a and b")){
+    draws <- structure(c(0.1, 0.4), parameter = "b")
+    draws <- .bt_formula_measure_mark(draws, "b", "prior_density", .bt_improper_sources_text(sources),
+                                      cause = "improper_prior", sources = sources)
+    expect_identical(posterior_metadata(draws, "measure_unavailable")$sources, list(sources))
+    measure <- tryCatch(posterior_measure_check(draws, "prior_density"), error = function(e) e)
+    expect_identical(measure$sources, sources)
+    condition <- tryCatch(.bt_hypothesis_improper_catch(.bt_improper_measure_check(draws), "b > 0"),
+                          error = function(e) e)
+    expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
+    expect_identical(condition$parameters, sources)
+  }
+  # an entry without declared parameters names its column; other entries
+  # keep their own (or none) beside it
+  draws <- .bt_formula_measure_mark(structure(c(0.1, 0.4), parameter = "b"), "b", "prior_density",
+                                    "the prior Jeffreys(scale) is improper", cause = "improper_prior")
   condition <- tryCatch(.bt_hypothesis_improper_catch(.bt_improper_measure_check(draws), "b > 0"),
                         error = function(e) e)
-  expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
-  expect_identical(condition$parameters, c("mu_intercept", "sigma"))
+  expect_identical(condition$parameters, "b")
+  matrix_draws <- matrix(1:4 / 10, 2L, dimnames = list(NULL, c("a", "b")))
+  matrix_draws <- .bt_formula_measure_mark(matrix_draws, "a", "support", "a reason", cause = "nonlinear_map")
+  matrix_draws <- .bt_formula_measure_mark(matrix_draws, "b", "prior_density", "the prior of 'z' is improper",
+                                           cause = "improper_prior", sources = "z")
+  expect_identical(posterior_metadata(matrix_draws, "measure_unavailable")$sources, list(NULL, "z"))
+  expect_error(.bt_formula_measure_mark(matrix_draws, "a", "atoms", "a reason", cause = "nonlinear_map",
+                                        sources = NA_character_))
 
   # the expanded statements of a three-way statement map to it
   multiway <- .hypothesis_multiway_expand("sigma < 0.8 vs sigma = 0.8 vs sigma > 0.8")
