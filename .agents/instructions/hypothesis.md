@@ -300,7 +300,14 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
   (`.hypothesis_model_R2_canonical_form()`). A comparison whose quotients are
   not finite, underflow, or are subnormal is not canonicalised and keeps its
   substituted coefficients. Comparisons share a law only when their
-  coefficient vectors are identical doubles (`identical()`, no tolerance). A
+  coefficient vectors are identical doubles (`identical()`, no tolerance).
+  Comparisons whose canonical coefficients are identical doubles are one
+  comparison: they can differ from the written comparisons only on draws
+  within rounding of the boundary, which a fitted model does not produce
+  apart from exact zeros of closed terms, where homogeneous comparisons
+  agree. Combinations whose coefficients differ by more than double precision
+  resolves (a ratio near `2^53`) are outside the numerical domain of the
+  substitution. A
   statement whose sides all have one combination (`f[b] > f[c]`,
   `f[c] >= f[b]`, `2*f[b] - 2*f[c] > 0.7`, `0 < f[b] - f[c] < 0.35`,
   `f[b] = f[c]`; for a mean-difference factor also
