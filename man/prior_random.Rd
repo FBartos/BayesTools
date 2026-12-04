@@ -641,14 +641,22 @@ group effects well, and noncentering when they do not.
 A \code{random_block()} that requests \code{"mean_centered"} is refused when the
 block cannot be mean-centered. The top-level
 \code{prior_random(parameterization = "mean_centered")} names no block, so the
-automatic block names remain available: it mean-centers every sampled
-block without its own \code{parameterization} that can be mean-centered, given
-the blocks translated before it, and compiles the others noncentered (a
-marginalized block stays marginalized). Each such block is mean-centered
-exactly when a \code{random_block(parameterization = "mean_centered")} of its
-own would be accepted alongside the other mean-centered blocks, so the two
-specifications compile the same model; when a block falls back, the
-remaining blocks are translated again without it. The fitted random-effect
+automatic block names remain available: it mean-centers the sampled blocks
+without their own \code{parameterization} that can be mean-centered and
+compiles the others noncentered (a marginalized block stays marginalized).
+Blocks are translated coarser groupings first (a block before the blocks
+nested in it), then in formula order. Once the SDs and structure of each
+block are checked, the first block in this order that has nothing left to
+absorb or a rank-deficient design is compiled noncentered and the others
+are translated again without it, until every remaining block can be
+mean-centered; then a block left out for having nothing to absorb is added
+back, the first in this order first, whenever every block can be
+mean-centered with it (it may, for example, become the parent of a
+remaining nested block), until none can be added. Where blocks compete for
+a fixed term, the first in this order takes it. The resulting blocks are
+mean-centered exactly as \code{random_block(parameterization = "mean_centered")}
+requests of their own would mean-center them, so the two specifications
+compile the same model. The fitted random-effect
 metadata records \code{"mean_centered"} as requested for every such block, its
 resolved parameterization, and, for a block compiled noncentered, the
 reason (for example, that a later crossed block has no fixed term left to

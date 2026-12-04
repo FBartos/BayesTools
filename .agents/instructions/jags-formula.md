@@ -1968,10 +1968,17 @@ cannot be mean-centered: an SD that can be zero (an SD prior with an atom at
 zero, an inclusion gate, an external SD source, or a budget fixed share at
 one), CAR or known group covariance (all decided when the block resolves its
 parameterization), or a rank-deficient design or nothing to absorb (decided
-by `.bt_random_effect_mean_fallbacks()`: the first such block in translation
-order falls back and the rest are translated again without it, so the
-remaining blocks are those that their own `random_block()` requests would
-mean-center, and the two specifications compile the same model). Its record
+by `.bt_random_effect_mean_fallbacks()` for the blocks that pass those
+checks). The mean-centered set is maximal (no block left out can be added):
+the first block in translation order that
+cannot be mean-centered falls back and the rest are translated again without
+it, until all remaining blocks can be; then each block left out for having
+nothing to absorb is added back, the first in translation order first,
+whenever every block of the enlarged set can be mean-centered (it may take
+the terms of a remaining block that becomes its child), repeated until none
+can be added. Blocks competing for a fixed term get it in translation order.
+The remaining blocks are those that their own `random_block()` requests would
+mean-center, and the two specifications compile the same model. Its record
 keeps `requested = "mean_centered"` with `resolved = "noncentered"` and the
 reason; a marginalized block resolves to `"marginalized"`. A budget whose
 external total has a point prior at zero is known only when `JAGS_fit()`

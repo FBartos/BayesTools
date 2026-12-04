@@ -167,36 +167,74 @@
 }
 
 # The blocks among 'blocks' (as for .bt_random_effect_mean_translations())
-# that the top-level mean-centering default of prior_random() cannot
-# mean-center, as a list of reasons named by their position in 'blocks'. The
-# first such block in translation order is compiled noncentered, and the
-# others are translated again without it (a block that falls back absorbs
-# nothing, but leaving it out can change the translation order), so that the
-# blocks that remain are mean-centered exactly as when each of them requests
-# it with random_block(). A block that requests it itself is refused as
-# usual.
+# that the top-level mean-centering default of prior_random() (centering
+# metadata 'default') cannot mean-center, as a list of reasons named by their
+# position in 'blocks'; the set it mean-centers is maximal:
+# 1. the first such block in translation order that has a rank-deficient
+#    design or nothing to absorb is compiled noncentered and the others are
+#    translated again without it (leaving it out can change the translation
+#    order), until every remaining block can be mean-centered; a block that
+#    requests mean centering itself is refused as usual;
+# 2. a block left out for having nothing to absorb is added back, the first
+#    in translation order first, when every block of the enlarged set can be
+#    mean-centered (it may become the parent of a remaining block or take its
+#    terms), until none can be added.
+# Where blocks compete for a fixed term, the translation order gives it to
+# the first. The blocks that remain are mean-centered exactly as when each of
+# them requests it with random_block().
 .bt_random_effect_mean_fallbacks <- function(blocks, fixed){
 
+  default <- vapply(blocks, function(block) isTRUE(block$centering$default), logical(1))
   fallbacks <- list()
-  remaining <- seq_along(blocks)
+  absorb_nothing <- integer()
+  kept <- seq_along(blocks)
   repeat{
-    resolved <- .bt_random_effect_mean_specs(blocks[remaining], fixed, fallback = TRUE)
-    if(is.null(resolved$fallback)){
+    failure <- .bt_random_effect_mean_specs(blocks[kept], fixed, fallback = default[kept])$failure
+    if(is.null(failure)){
+      break
+    }
+    block <- kept[[failure$block]]
+    fallbacks[[as.character(block)]] <- failure$reason
+    if(identical(failure$kind, "absorb")){
+      absorb_nothing <- c(absorb_nothing, block)
+    }
+    kept <- kept[-failure$block]
+  }
+
+  order <- .bt_random_effect_mean_order(lapply(blocks, `[[`, "term"))
+  candidates <- order[order %in% absorb_nothing]
+  repeat{
+    added <- NULL
+    for(block in candidates){
+      enlarged <- sort(c(kept, block))
+      failure <- .bt_random_effect_mean_specs(blocks[enlarged], fixed,
+                                              fallback = rep(TRUE, length(enlarged)))$failure
+      if(is.null(failure)){
+        added <- block
+        break
+      }
+      # the reason, given the blocks that remain
+      failed <- enlarged[[failure$block]]
+      fallbacks[[as.character(block)]] <- if(failed == block) failure$reason else paste0(
+        "mean-centering it as well would leave the mean-centered block '", failure$block_name,
+        "' no fixed term to absorb and no mean-centered parent block")
+    }
+    if(is.null(added)){
       return(fallbacks)
     }
-    block <- remaining[[resolved$fallback]]
-    fallbacks[[as.character(block)]] <- resolved$reason
-    remaining <- remaining[-resolved$fallback]
+    kept <- sort(c(kept, added))
+    candidates <- setdiff(candidates, added)
+    fallbacks[[as.character(added)]] <- NULL
   }
 }
 
 # The translation specifications of the blocks (list(specs = ), in input
-# order). With 'fallback', the first block in translation order whose
-# mean-centering is the top-level default (its centering metadata 'default')
-# and that has a rank-deficient design or nothing to absorb is returned as
-# list(fallback = <position>, reason = ) instead; other such blocks are
-# refused.
-.bt_random_effect_mean_specs <- function(blocks, fixed, fallback = FALSE){
+# order). 'fallback' (one entry per block) marks the blocks for which a
+# rank-deficient design or nothing to absorb is reported instead of refused:
+# the first block in translation order that cannot be mean-centered is
+# returned as list(failure = list(block = <position>, block_name = , kind =
+# "rank" or "absorb", reason = )) when it is marked, and refused otherwise.
+.bt_random_effect_mean_specs <- function(blocks, fixed, fallback = logical(length(blocks))){
 
   n_blocks <- length(blocks)
   terms <- lapply(blocks, `[[`, "term")
@@ -210,10 +248,10 @@
     term <- terms[[b]]
     Z <- unname(as.matrix(term$model_matrix))
     stem <- term$parameter_stem
-    default <- fallback && isTRUE(blocks[[b]]$centering$default)
     if(qr(Z)$rank < ncol(Z)){
-      if(default){
-        return(list(fallback = b, reason = "rank-deficient random-effect design"))
+      if(fallback[[b]]){
+        return(list(failure = list(block = b, block_name = term$block_name, kind = "rank",
+                                   reason = "rank-deficient random-effect design")))
       }
       stop("Mean-centered parameterization is unavailable for random-effect block '",
            term$block_name, "': its random-effect design is rank deficient.", call. = FALSE)
@@ -274,10 +312,10 @@
       break
     }
     if(length(constant$terms) == 0L && length(group$terms) == 0L && is.null(parent)){
-      if(default){
-        return(list(fallback = b, reason = paste0(
+      if(fallback[[b]]){
+        return(list(failure = list(block = b, block_name = term$block_name, kind = "absorb", reason = paste0(
           "its random-effect design spans no fixed term that an earlier mean-centered block ",
-          "does not already absorb, and it has no mean-centered parent block")))
+          "does not already absorb, and it has no mean-centered parent block"))))
       }
       stop("Mean-centered parameterization is unavailable for random-effect block '",
            term$block_name, "': its random-effect design spans no fixed term that another ",

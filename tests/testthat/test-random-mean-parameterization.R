@@ -480,20 +480,36 @@ test_that("the top-level mean-centering default compiles noncentered the blocks 
   expect_identical(nested$formula_design$random_effects[[2L]]$mean_translation$parent$block, "g")
   .expect_mean_translation_identity(nested)
 
-  # a block that falls back is left out of the translation order: g comes
-  # before its cells g:h, and k (crossed) before g in formula order, so k
-  # would take the intercept; without g, the cells come first in formula
-  # order and take it, and k falls back, as explicit requests on the cells
-  # alone compile
+  # the mean-centered set does not depend on the order of crossed blocks: g
+  # comes before its cells g:h and takes the intercept, the cells take the
+  # locations of g, and k (crossed) is noncentered whether it comes before g
+  # in formula order (it would take the intercept and leave g nothing) or
+  # after it (nothing left to absorb); the blocks left out once are added
+  # back, so k first leaving g out and the cells then leaving k out ends with
+  # g and the cells as well
   data$k <- factor(data$rep)
-  order <- compile(prior_random(sd = sd, parameterization = "mean_centered"),
-                   formula = ~ x + (1 | g:h) + (1 | k) + (1 | g))
-  resolutions <- .mean_resolutions(order)
-  expect_identical(vapply(resolutions, `[[`, character(1), "resolved"),
-                   c(g_h = "mean_centered", k = "noncentered", g = "noncentered"))
-  expect_identical(unname(vapply(resolutions[-1L], `[[`, character(1), "reason")), rep(.mean_absorbs_nothing, 2L))
-  .expect_same_mean_model(order, compile(prior_random(sd = sd, g_h = random_block(parameterization = "mean_centered")),
-                                         formula = ~ x + (1 | g:h) + (1 | k) + (1 | g)))
+  centered <- function() random_block(parameterization = "mean_centered")
+  formulas <- list(k_first = ~ x + (1 | g:h) + (1 | k) + (1 | g), k_last = ~ x + (1 | g:h) + (1 | g) + (1 | k))
+  k_reasons <- list(
+    k_first = paste0("mean centering unavailable: mean-centering it as well would leave the mean-centered ",
+                     "block 'g' no fixed term to absorb and no mean-centered parent block"),
+    k_last = .mean_absorbs_nothing)
+  for(case in names(formulas)){
+    order <- compile(prior_random(sd = sd, parameterization = "mean_centered"), formula = formulas[[case]])
+    resolutions <- .mean_resolutions(order)
+    expect_identical(vapply(resolutions, `[[`, character(1), "resolved")[c("g_h", "g", "k")],
+                     c(g_h = "mean_centered", g = "mean_centered", k = "noncentered"), label = case)
+    expect_identical(resolutions$g[["reason"]], .mean_default_reason, label = case)
+    expect_identical(resolutions$k[["reason"]], k_reasons[[case]], label = case)
+    blocks <- stats::setNames(order$formula_design$random_effects,
+                              vapply(order$formula_design$random_effects, `[[`, character(1), "block_name"))
+    expect_identical(blocks$g$mean_translation$absorbed_terms, "intercept", label = case)
+    expect_identical(blocks$g_h$mean_translation$parent$block, "g", label = case)
+    .expect_mean_translation_identity(order)
+    # the model of explicit requests on g and its cells, with k noncentered
+    .expect_same_mean_model(order, compile(prior_random(sd = sd, g_h = centered(), g = centered()),
+                                           formula = formulas[[case]]))
+  }
 })
 
 test_that("the top-level mean-centering default follows the budget of blocks whose SDs an R-squared budget owns", {
@@ -548,7 +564,10 @@ test_that("the top-level mean-centering default resolves every block of the stud
     `lmer-tvbo-full-random-structure` = list(~ TVset * Picture + (1 | Assessor:TVset) + (1 | Assessor:Picture) +
       (1 | Assessor:Picture:TVset) + (1 | Repeat) + (1 | Repeat:Picture) + (1 | Repeat:TVset) +
       (1 | Repeat:TVset:Picture) + (1 | Assessor), tvbo,
-      list(intercept = unit, TVset = treatment, Picture = treatment, `TVset:Picture` = treatment), NULL),
+      list(intercept = unit, TVset = treatment, Picture = treatment, `TVset:Picture` = treatment),
+      # Assessor (last in formula order) is added back as the parent of
+      # Assessor:TVset, and takes the intercept
+      c("Assessor_TVset", "Assessor_Picture", "Assessor_Picture_TVset", "Assessor")),
     `lmer-orthodont-sex-specific-slopes` = list(~ age + (age | Subject) + (0 + nsex | Subject) +
       (0 + nsexage | Subject), orthodont, list(intercept = unit, age = unit), "Subject"),
     `lmer-pixel-dog-side-slope` = list(~ day + day2 + (day | Dog) + (1 | Dog:Side), pixel,
@@ -566,8 +585,12 @@ test_that("the top-level mean-centering default resolves every block of the stud
     expect_true(all(vapply(resolutions, `[[`, character(1), "requested") == "mean_centered"), label = case)
     expect_true(all(resolved %in% c("mean_centered", "noncentered")), label = case)
     expect_true(any(resolved == "mean_centered") && any(resolved == "noncentered"), label = case)
-    expect_true(all(vapply(resolutions[resolved == "noncentered"], `[[`, character(1), "reason") ==
-                      .mean_absorbs_nothing), label = case)
+    # nothing left to absorb, or taking the terms another mean-centered block
+    # needs
+    expect_true(all(vapply(resolutions[resolved == "noncentered"], `[[`, character(1), "reason") %in%
+                      c(.mean_absorbs_nothing, paste0("mean centering unavailable: mean-centering it as well would ",
+                        "leave the mean-centered block '", names(resolved)[resolved == "mean_centered"],
+                        "' no fixed term to absorb and no mean-centered parent block"))), label = case)
     if(!is.null(spec[[4L]])){
       expect_identical(names(resolved)[resolved == "mean_centered"], spec[[4L]], label = case)
     }
