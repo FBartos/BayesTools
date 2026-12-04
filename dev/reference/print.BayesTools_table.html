@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9028</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9029</span>
       </span>
     </div>
 
@@ -100,7 +100,10 @@ changes only their presentation; numeric values, BF direction and bound
 operators are retained.
 A validated finite-log endpoint whose natural value in the displayed
 orientation is not representable (<code>0</code> or <code>Inf</code>) is printed as
-<code>exp(log_endpoint)</code>.</p>
+<code>exp(log_endpoint)</code>.
+Each distinct warning of a table is printed once below it, also when it
+applies to several rows (the <code>"warnings"</code> attribute keeps one entry per
+row it applies to).</p>
     </div>
 
   </div>

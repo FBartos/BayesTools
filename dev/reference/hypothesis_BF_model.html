@@ -28,7 +28,7 @@ methods to evaluate a point hypothesis are the density backends
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9028</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9029</span>
       </span>
     </div>
 
@@ -190,7 +190,8 @@ that the backend validates), or <code>NULL</code>.</p></dd>
 <dt id="arg-n-samples">n_samples<a class="anchor" aria-label="anchor" href="#arg-n-samples"></a></dt>
 <dd><p>the number of prior samples or grid points for the
 deterministic marginal prior densities and for the prior draws of
-random-effect quantities.</p></dd>
+random-effect quantities and of regions on several levels of an
+R-squared budget factor.</p></dd>
 
 
 <dt id="arg-parameter">parameter<a class="anchor" aria-label="anchor" href="#arg-parameter"></a></dt>
@@ -255,10 +256,33 @@ finite, and regular stops with the class of <code><a href="prior_ordinate_status
 
 </dl><p>A density backend owns its own conditions (a failed ordinate, a model it
 does not support).</p>
+<p>The levels of a factor term that an R-squared budget (<code><a href="prior_R2.html">prior_R2()</a></code>) owns
+are one factor, as the levels of a <code><a href="prior_factor.html">prior_factor()</a></code> term: a statement on one
+linear combination of them, however it is written (<code>"f[b] &gt; f[c]"</code>,
+<code>"f[c] &lt;= f[b]"</code>, <code>"0 &lt; 2*f[b] - 2*f[c] &lt; 0.7"</code>,
+<code>"f[b] = f[c]"</code>; a contrast with a level fixed at zero is that level),
+is tested on that combination, with the budget's law of the combination and
+the refusals of a single level; other region statements on several levels
+(<code>"f[b] &gt; f[c] &amp; f[c] &gt; 0"</code>) take their prior probability from
+<code>n_samples</code> draws of the budget's prior of the term. The identities of
+the term's contrast are applied first (the reference level of a treatment
+contrast is zero; the levels of a mean-difference or orthonormal contrast
+sum to zero, in an interaction along each factor): for a three-level
+mean-difference factor, <code>"f[a] + f[b] &gt; 0.35"</code> is
+<code>"f[c] &lt; -0.35"</code>, and a comparison they cancel, such as
+<code>"f[a] + f[b] + f[c] &gt; 0"</code>, alone or within a region (also beside a
+comparison that is not linear in the levels, such as
+<code>"abs(f[c]) &gt; 0.05"</code>), stops as a fixed quantity. Levels of
+different terms, or a level and another quantity, remain ambiguous.</p>
+<p>The lines under the table that name a tested quantity (its inclusion
+event, its defined draws, and the warnings of density backends) name it as
+the statement writes it (<code>x</code>, <code>(mu) x</code>, <code>f[b]</code>, or the root
+<code>f</code> of the levels of a factor).</p>
 <p>Random numbers: the draws of every statement are extracted while it is
 planned, without <code>seed</code>; <code>seed</code> only reaches the evaluation of
-the Bayes factors of the draws (<code><a href="hypothesis_BF.html">hypothesis_BF()</a></code>) and the prior draws of
-random-effect quantities that have no prior density.</p>
+the Bayes factors of the draws (<code><a href="hypothesis_BF.html">hypothesis_BF()</a></code>), the prior draws of
+random-effect quantities that have no prior density, and the prior draws
+of the regions on several levels of an R-squared budget factor.</p>
     </div>
     <div id="references">
     <h2>References</h2>

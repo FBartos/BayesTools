@@ -36,7 +36,7 @@ marginal-posterior list is reused for matching level hypotheses."><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9028</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9029</span>
       </span>
     </div>
 
@@ -518,8 +518,10 @@ statement of the pair. <code><a href="https://rdrr.io/r/base/as.data.frame.html"
 frame, the pairs with the component <code>"hypothesis/pairwise"</code>. Rows of a
 statement with more than two hypotheses are named by the statement and the
 hypothesis or pair, for example <code>"mu (2.1)"</code> and <code>"mu (2.1-3)"</code>.
-The statements are character strings; <code><a href="hypothesis_ast.html">hypothesis_parse()</a></code> parses
-statements of one or two hypotheses.</p>
+The statements are character strings: <code><a href="hypothesis_ast.html">hypothesis_parse()</a></code> reads such a
+statement as its two-sided statements, which the method for posterior
+draws evaluates as separate rows and the method for a fitted model does
+not accept.</p>
     </div>
     <div id="fitted-models">
     <h2>Fitted models</h2>

@@ -19,7 +19,7 @@ on each of them."><meta name="robots" content="noindex"><!-- mathjax --><script 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9028</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9029</span>
       </span>
     </div>
 
@@ -114,7 +114,7 @@ several quantities of a component is not listed), <code>parameter</code>,
 <code>parameter[level]</code> template for fitted factor terms, or a concrete
 level selector for each marginal-mean row), <code>point_test</code>,
 <code>direction_test</code>, <code>contrast_test</code> (<code>NA</code> for quantities
-without levels), <code>point_test_methods</code>, <code>contrast_test_methods</code>,
+without levels or contrasts), <code>point_test_methods</code>, <code>contrast_test_methods</code>,
 and <code>reason</code> (the refusals of the rendered statements).</p>
     </div>
     <div id="details">
@@ -132,7 +132,10 @@ support, one unit inside a half-bounded support, and 1 otherwise): point
 hypotheses at such values follow the per-value rules of
 <code><a href="hypothesis_BF_model.html">hypothesis_BF_model()</a></code>. A factor term lists the point-test methods
 available for all of its levels that the contrast does not fix, and the
-contrast-test methods available for all pairs of its levels. Region tests
+contrast-test methods available for all pairs of its levels. A level of a
+factor term of an R-squared budget (<code><a href="prior_R2.html">prior_R2()</a></code>), listed as a quantity of
+its own, lists the contrast-test methods available for its contrasts with
+the other levels of its term. Region tests
 do not use a density method. The methods are the registered density
 backends that are advertised (<code><a href="hypothesis_density_backend.html">hypothesis_density_backends()</a></code>; the normal
 approximation is a rough check and is not listed).</p>
