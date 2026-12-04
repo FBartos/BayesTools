@@ -108,8 +108,8 @@
 
 # The plans of the contrasts '<level> = <other level>' of a level of a factor
 # term of an R-squared budget with the other levels of its term (the levels
-# of one such term are one factor, hypothesis-model-R2.R); NULL for other
-# entries.
+# of one such term are one factor, hypothesis-model-R2.R, when the provider
+# tests all of them); NULL for other entries.
 .hypothesis_model_quantities_R2_contrasts <- function(plan_of, metadata, entry, reference) {
 
   quantities <- metadata[["catalog"]][["quantities"]]
@@ -125,6 +125,9 @@
       quantities[["term"]] == row[["term"]] &
       quantities[["quantity_id"]] != row[["quantity_id"]], , drop = FALSE
   ]
+  others <- others[vapply(others[["quantity_id"]], function(quantity_id) {
+    !is.null(.hypothesis_model_R2_level_group(metadata, c(row[["quantity_id"]], quantity_id)))
+  }, logical(1)), , drop = FALSE]
   if (nrow(others) == 0L) {
     return(NULL)
   }
