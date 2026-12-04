@@ -806,7 +806,7 @@ test_that("the final failed fitting attempt is not announced as a restart", {
   expect_identical(inits_drawn, 3L)
 })
 
-# A fit that cannot start: rjags::jags.model() and rjags::adapt() mocked
+# A fit that cannot start: the rjags model constructor and its adaptation are mocked
 # below the BayesTools steps that record the phase of the failure.
 fit_that_fails <- function(restarts = 1, silent = TRUE, model_syntax = "model{ mu ~ dnorm(0, 1) }", ...){
 
