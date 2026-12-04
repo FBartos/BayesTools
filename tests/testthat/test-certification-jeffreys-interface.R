@@ -8,9 +8,10 @@ skip_if_not_installed("BayesFactor")
 # normal model, the JZS regression Bayes factor against BayesFactor::lmBF(),
 # refused and accepted model comparisons, a standardized formula with a flat
 # intercept, a formula with a random intercept bridged conditionally and
-# marginally, coefficient hypotheses under an improper and a diffuse proper
-# residual SD, the exact rescaling of the outcome, and runtime cases. The
-# bounds are fixed in advance: posterior quantiles within 4 Monte Carlo
+# marginally (also with its SD in units of the residual SD), coefficient
+# hypotheses under an improper and a diffuse proper residual SD, the exact
+# rescaling of the outcome, and runtime cases. The bounds are fixed in
+# advance: posterior quantiles within 4 Monte Carlo
 # standard errors (ten comparisons per fit, all of which hold with
 # probability 0.9994 under a correct sampler), log marginal likelihoods within
 # 4 bridge standard errors (the square root of the relative mean-squared error
@@ -19,8 +20,9 @@ skip_if_not_installed("BayesFactor")
 # within 0.05 (the effect of changing that prior) plus 4 paired standard
 # errors of four replicates. The mixed-model bridges and the coefficient Bayes
 # factor are also checked against independent references computed here: the
-# Gaussian model integrated over the coefficients in closed form, the
-# remaining integral by stats::integrate() (relative tolerance 1e-9, below
+# Gaussian model integrated over the coefficients (and, for the SD in units
+# of the residual SD, over the residual SD) in closed form, the remaining
+# integral by stats::integrate() (relative tolerance 1e-9, below
 # 1e-8 in the log), each bridge within 4 of its standard errors (floor
 # 0.005), and the mean log Bayes factor of four replicates within 4 of their
 # standard errors of the reference shifted by the smoothing bias of the
@@ -583,20 +585,23 @@ test_that("fits refuse improper priors that JAGS would draw or that no data info
   -log(1 + r) / 2 + z^2 * r / (2 * (1 + r))
 }
 
+# The likelihood with the random intercepts integrated out:
+# y ~ N(mu, Z G Z' + sigma^2 I).
+.jeffreys_marginal_log_lik <- function(parameters, data, bridge_context){
+
+  covariance <- bridge_context$marginalized_random$mu$covariance + diag(parameters$sigma^2, length(data$y))
+  upper <- chol(covariance)
+  z <- backsolve(upper, data$y - parameters$mu, transpose = TRUE)
+  -length(z) * log(2 * pi) / 2 - sum(log(diag(upper))) - sum(z^2) / 2
+}
+
 test_that("the conditional and marginalized bridges of a formula with a random intercept agree", {
 
   fit  <- .jeffreys_mixed_fit(.jeffreys_mixed_sigma())
   data <- .jeffreys_mixed$data
-  conditional <- JAGS_bridgesampling(fit, function(parameters, data){
-    sum(stats::dnorm(data$y, parameters$mu, parameters$sigma, log = TRUE))
-  }, data = data, seed = 432)
-  # the random intercepts integrated out: y ~ N(mu, Z G Z' + sigma^2 I)
-  marginal <- JAGS_bridgesampling(fit, function(parameters, data, bridge_context){
-    covariance <- bridge_context$marginalized_random$mu$covariance + diag(parameters$sigma^2, length(data$y))
-    upper <- chol(covariance)
-    z <- backsolve(upper, data$y - parameters$mu, transpose = TRUE)
-    -length(z) * log(2 * pi) / 2 - sum(log(diag(upper))) - sum(z^2) / 2
-  }, data = data, bridge_context = "marginal", formula_random_effects_marginalize_list = list(mu = "g"), seed = 432)
+  conditional <- JAGS_bridgesampling(fit, .jeffreys_log_lik, data = data, seed = 432)
+  marginal <- JAGS_bridgesampling(fit, .jeffreys_marginal_log_lik, data = data, bridge_context = "marginal",
+                                  formula_random_effects_marginalize_list = list(mu = "g"), seed = 432)
 
   # each bridge against the independent reference (-72.1689693843 on the
   # development machine), and the two against each other
@@ -607,6 +612,66 @@ test_that("the conditional and marginalized bridges of a formula with a random i
   }
   bound <- max(0.005, 4 * sqrt(.jeffreys_bridge_se(conditional)^2 + .jeffreys_bridge_se(marginal)^2))
   expect_lt(abs(conditional$logml - marginal$logml), bound)
+})
+
+# The remedy of a refused improper SD source: a proper half-normal SD of a
+# random intercept in units of the residual SD (multiply_by = "sigma") under
+# p(sigma) = 1 / sigma and a flat intercept (the data of the review's check).
+.jeffreys_unit_sd <- list(
+  data       = list(y = c(-0.24, 0.15, 0.5, 0.12, -0.5, 0.77, -0.2, 0.3), N = 8L),
+  predictors = data.frame(g = factor(rep(letters[1:4], each = 2L)))
+)
+
+# Its log marginal likelihood: with tau = rho sigma, rho ~ N+(0, 1), the
+# random intercepts and the flat intercept b0 integrated out leave
+# y ~ N(1 b0, sigma^2 W), W = I + rho^2 Z Z', and
+# (2 pi sigma^2)^(-(n - 1) / 2) |W|^(-1 / 2) (1' W^-1 1)^(-1 / 2) exp(-Q / (2 sigma^2))
+# with Q = y' W^-1 y - (1' W^-1 y)^2 / 1' W^-1 1; times 1 / sigma, the integral
+# over sigma is Gamma((n - 1) / 2) (Q / 2)^(-(n - 1) / 2) / 2, and the one over
+# rho is left to stats::integrate().
+.jeffreys_unit_sd_reference <- function(){
+
+  y <- .jeffreys_unit_sd$data$y; n <- length(y); ones <- rep(1, n)
+  ZZ <- tcrossprod(stats::model.matrix(~ g - 1, .jeffreys_unit_sd$predictors))
+  log_given_rho <- function(rho){
+    upper <- chol(diag(n) + rho^2 * ZZ)
+    a <- backsolve(upper, ones, transpose = TRUE)
+    b <- backsolve(upper, y, transpose = TRUE)
+    Q <- sum(b^2) - sum(a * b)^2 / sum(a^2)
+    -(n - 1) / 2 * log(2 * pi) - sum(log(diag(upper))) - log(sum(a^2)) / 2 +
+      lgamma((n - 1) / 2) - (n - 1) / 2 * log(Q / 2) - log(2)
+  }
+  shift <- -log_given_rho(1)
+  integrand <- function(rho) vapply(rho, function(r) exp(log_given_rho(r) + shift), 0) * 2 * stats::dnorm(rho)
+  log(stats::integrate(integrand, 0, Inf, rel.tol = 1e-9)$value) - shift
+}
+
+test_that("a random-intercept SD in units of the improper residual SD bridges to its reference", {
+
+  sigma <- prior_jeffreys("scale")
+  attr(sigma, "init_range") <- c(0.4, 1)
+  intercept <- prior_jeffreys("location")
+  attr(intercept, "init_range") <- c(-0.3, 0.3)
+  sd <- prior("normal", list(0, 1), truncation = list(0, Inf))
+  attr(sd, "multiply_by") <- "sigma"
+  data <- .jeffreys_unit_sd$data
+  fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }", data = data,
+                  prior_list = list(sigma = sigma), formula_list = list(mu = ~ 1 + (1 | g)),
+                  formula_data_list = list(mu = .jeffreys_unit_sd$predictors),
+                  formula_prior_list = list(mu = list(intercept = intercept)),
+                  formula_random_prior_list = list(mu = prior_random(g = random_block(sd = sd))),
+                  chains = 2, adapt = 800, burnin = 1500, sample = 10000, seed = 433)
+  conditional <- JAGS_bridgesampling(fit, .jeffreys_log_lik, data = data, seed = 434)
+  marginal <- JAGS_bridgesampling(fit, .jeffreys_marginal_log_lik, data = data, bridge_context = "marginal",
+                                  formula_random_effects_marginalize_list = list(mu = "g"), seed = 434)
+
+  # each bridge against the independent reference (-5.9226244442 on the
+  # development machine)
+  reference <- .jeffreys_unit_sd_reference()
+  for(marglik in list(conditional, marginal)){
+    expect_identical(marglik$improper_priors, c(mu_intercept = "location", sigma = "scale"))
+    expect_lt(abs(marglik$logml - reference), max(0.005, 4 * .jeffreys_bridge_se(marglik)))
+  }
 })
 
 test_that("a coefficient hypothesis under the improper residual SD agrees with a diffuse proper one", {
