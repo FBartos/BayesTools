@@ -912,8 +912,8 @@ test_that("a fit whose mean-centered block cannot start names the block", {
   # the model fits (after restarts from a start at tau = 0)
   gamma <- list(tau = prior("gamma", list(.0001, 1)))
   sentence <- paste0(
-    " The SDs of the mean-centered random-effect block 'g' were zero or not finite at the start; ",
-    "set 'parameterization' to 'noncentered' for this block (random_block()), or use an SD prior ",
+    " The SDs of the mean-centered random-effect block 'g' were zero, too close to zero or not finite ",
+    "at the start; set 'parameterization' to 'noncentered' for this block (random_block()), or use an SD prior ",
     "and multiplier that stay away from zero.")
   failed <- .mean_multiplier_fit(gamma)
   expect_s3_class(failed, "BayesTools_fit_error")
@@ -926,8 +926,9 @@ test_that("a fit whose mean-centered block cannot start names the block", {
   expect_s3_class(noncentered, "BayesTools_fit")
   expect_identical(.mean_multiplier_resolution(noncentered)[["resolved"]], "noncentered")
 
-  # the block comes from the records of the fitted design: a node of a block
-  # recorded noncentered, a node other than the SDs and their precision, or
+  # the block comes from the records of the fitted design: the SDs, their
+  # precision, or the group effects (whose precision an SD too close to zero
+  # makes infinite); a node of a block recorded noncentered, another node, or
   # a failure outside the initialization adds nothing
   failure <- function(message, phase = "initialize"){
     structure(class = c("simpleError", "error", "condition"),
@@ -951,7 +952,11 @@ test_that("a fit whose mean-centered block cannot start names the block", {
   expect_identical(block_of("Error in node mu__xREx__g_xRE_STDx[1]\nInvalid parent values\n", centered), "g")
   expect_null(block_of(precision, attr(noncentered, "formula_design")))
   expect_null(block_of("Error in node (mu__xREx__h_xRE_STDx^(-2))\nInvalid parent values\n", centered))
-  expect_null(block_of("Error in node mu__xREx__g_xRE_MEANx[1,1]\nNode inconsistent with parents\n", centered))
+  effects <- "Error in node mu__xREx__g_xRE_MEANx[1,1]\nNode inconsistent with parents\n"
+  expect_identical(block_of(effects, centered), "g")
+  expect_null(block_of(effects, attr(noncentered, "formula_design")))
+  expect_null(block_of("Error in node mu__xREx__h_xRE_MEANx[1,1]\nNode inconsistent with parents\n", centered))
+  expect_null(block_of("Error in node mu_intercept\nNode inconsistent with parents\n", centered))
   expect_null(block_of(precision, centered, phase = "sample"))
   plain <- BayesTools:::.bt_fit_error(failure(precision), 1L, formula_design = attr(noncentered, "formula_design"))
   expect_false(grepl("mean-centered random-effect block", conditionMessage(plain), fixed = TRUE))

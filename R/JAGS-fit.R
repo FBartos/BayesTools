@@ -544,10 +544,11 @@
 #' with the remedies: declare where the chains start with
 #' \code{attr(prior, "init_range")}, raise \code{restarts}, or use priors that
 #' keep the starting values in the range where the likelihood can be
-#' evaluated. When the node JAGS names is the SD, or the precision computed
-#' from it, of a random-effect block that the fit mean-centers, one more
-#' sentence says that the SDs of that block were zero or not finite at the
-#' start and how to avoid it (see [prior_random()]), and the field
+#' evaluated. When the node JAGS names is the SD, the precision computed
+#' from it, or the group effects of a random-effect block that the fit
+#' mean-centers, one more sentence says that the SDs of that block were zero,
+#' too close to zero or not finite at the start and how to avoid it (see
+#' [prior_random()]), and the field
 #' \code{block} names the block.
 #'
 #' \code{JAGS_extend()} rebuilds the sampler from the stored states, adapts
@@ -730,10 +731,11 @@ NULL
 # (the original message) and 'attempts'. The message of an initialization
 # failure adds the remedies after the original message; it names
 # 'autofit_control$restarts' only when the call retries ('restarts', FALSE on
-# the JASP path, which runs one attempt). When the failing node is the SD or
-# precision of a block that the fitted formula designs 'formula_design' (by
-# parameter) record as mean-centered (.bt_mean_centered_start_block()), a
-# last sentence names the block, which is also the field 'block'.
+# the JASP path, which runs one attempt). When the failing node is the SD,
+# precision or group effects of a block that the fitted formula designs
+# 'formula_design' (by parameter) record as mean-centered
+# (.bt_mean_centered_start_block()), a last sentence names the block, which
+# is also the field 'block'.
 .bt_fit_error <- function(condition, attempts, restarts = TRUE, formula_design = NULL){
 
   phase <- condition[["bt_fit_phase"]]
@@ -751,8 +753,8 @@ NULL
       "'attr(prior, \"init_range\")', ", if(restarts) "raise 'autofit_control$restarts', ",
       "or use priors that keep the starting values in the range where the likelihood can be evaluated.",
       if(!is.null(block)) paste0(
-        " The SDs of the mean-centered random-effect block '", block, "' were zero or not finite ",
-        "at the start; set 'parameterization' to 'noncentered' for this block (random_block()), ",
+        " The SDs of the mean-centered random-effect block '", block, "' were zero, too close to ",
+        "zero or not finite at the start; set 'parameterization' to 'noncentered' for this block (random_block()), ",
         "or use an SD prior and multiplier that stay away from zero.")
     )
     condition$block <- block

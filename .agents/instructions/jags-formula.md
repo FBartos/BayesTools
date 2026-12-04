@@ -193,14 +193,18 @@ verbatim message, naming `restarts` only off the JASP path (one attempt);
 restart warnings keep the original message. When the node of that message
 ("Error in node <node>") is, or has in its expression, the effective SD
 `<stem>_xRE_STDx` of a sampled block that the fitted designs record as
-mean-centered (the precision `pow(<SD>[j], -2)` prints as `(<SD>[j]^(-2))`;
-`.bt_mean_centered_start_block()` resolves the block from the records, never
-from the shape of a name), one more sentence says that the SDs of that block
-were zero or not finite at the start and names the remedies (noncentered for
+mean-centered (the precision `pow(<SD>[j], -2)` prints as `(<SD>[j]^(-2))`),
+or is that block's group effects `<stem>_xRE_MEANx` (an SD too close to zero
+gives them an infinite precision, reported as "Node inconsistent with
+parents"; `.bt_mean_centered_start_block()` resolves the block from the
+records, never from the shape of a name), one more sentence says that the SDs
+of that block were zero, too close to zero or not finite at the start and
+names the remedies (noncentered for
 the block, or SD and multiplier priors away from zero), and the condition
 gets the field `block`. This is the representability limit of the
 continuous-family list of the multiplier classifier below: a continuous law
-can underflow to zero in JAGS (`Gamma(0.0001, 1)`).
+can underflow to zero, or to a value whose precision overflows, in JAGS
+(`Gamma(0.0001, 1)`).
 
 Autofit, `JAGS_extend()` and the default `JAGS_check_convergence()` share one
 selection read from the fit's `convergence_role` column. The roles are set at

@@ -592,10 +592,13 @@
 # record as mean-centered, whose effective SD node '<stem>_xRE_STDx' is the
 # node that the JAGS message 'jags_message' names ("Error in node <node>") or
 # a name in that node's expression (the precision 'pow(<SD>[j], -2)' of its
-# group effects, which JAGS prints as '(<SD>[j]^(-2))'); NULL otherwise. A
-# continuous SD or multiplier prior can draw values that the backend
-# represents as zero (.bt_random_effect_continuous_families), which no check
-# of the priors establishes.
+# group effects, which JAGS prints as '(<SD>[j]^(-2))'), or whose group
+# effects '<stem>_xRE_MEANx' are that node (an SD too close to zero gives
+# them an infinite precision, which JAGS reports at the effects); NULL
+# otherwise. A continuous SD or multiplier prior can draw values that the
+# backend represents as zero or whose precision it cannot represent
+# (.bt_random_effect_continuous_families), which no check of the priors
+# establishes.
 .bt_mean_centered_start_block <- function(jags_message, formula_design){
 
   node <- regmatches(jags_message, regexec("Error in node ([^\n]+)", jags_message))[[1L]]
@@ -606,7 +609,7 @@
   for(design in formula_design){
     for(random_term in .bt_formula_design_sampled_random_effects(design)){
       if(identical(random_term$parameterization_resolved, "mean_centered") &&
-         paste0(random_term$parameter_stem, "_xRE_STDx") %in% node_names){
+         any(paste0(random_term$parameter_stem, c("_xRE_STDx", "_xRE_MEANx")) %in% node_names)){
         return(random_term$block_name)
       }
     }
