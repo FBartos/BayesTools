@@ -3755,10 +3755,13 @@
 # kept a few units in the last place from its neighbour, e.g. the image
 # 0.99999999999999989 of the bound 1 of an exponential scale on [1, Inf)
 # times sqrt(3 S) at the SD sqrt(3), next to the share's end 1, or images
-# among the subnormals) has no representable interior for the quadrature
-# rules (its nodes would round onto each other or its ends), so its integral
-# is not computed but bounded by 'bound(lower, upper)' (the ordinary
-# breakpoints are at least 1e-9 apart, .prior_conditional_normal_breakpoints()).
+# among the subnormals) is not integrated but bounded by
+# 'bound(lower, upper)' (the ordinary breakpoints are at least 1e-9 apart,
+# .prior_conditional_normal_breakpoints()). The cutoff is a conservative
+# policy, not a resolution limit: the quadrature's coordinate check accepts
+# some narrower pieces (the affine transport of [1, 1 + 2^-42] keeps distinct
+# interior nodes), and a shared node-resolution criterion could replace it
+# once refinement next to it is verified.
 .prior_scale_product_bounded_piece <- function(bound){
 
   function(lower, upper){

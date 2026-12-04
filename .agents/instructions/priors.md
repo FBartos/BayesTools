@@ -862,7 +862,16 @@ by more than the relative 1e-4 accepted for an exact value, where one of
 them is not finite, or where the interval reaches the end (a Beta(1, 0.3)
 share 10 units in the last place below sqrt(0.37) was 1.1% off from the
 double end, h ~ (-u)^-0.7; a Beta(1e14, 1) share 4 units below the end
-0.3 sqrt(1.5) 1.6% off, h ~ e^(1e14 u)).
+0.3 sqrt(1.5) 1.6% off, h ~ e^(1e14 u)). A region endpoint is refused
+within the 4 eps rounding margin of a point-scale end; beyond it the region
+is accepted when its error bound, which includes the rounding of its mapped
+endpoints, is within the tolerance of its probability, and refused
+otherwise. A tail region whose probability is of the order of the endpoint
+rounding (about 1e-11 of the density times the end for a tolerance of 1e-4)
+is therefore refused, also where the map happens to be exact. The absolute
+error returned with a scale-product region is the integration's error
+estimate; the rounding of the mapped arguments is covered by the acceptance
+margins (the image bands and the refusals above), not by that field.
 An image clearly beyond an end of the multiplier's support is no jump inside
 it and is neither protected nor banded; an image within its band of an end
 refuses the ordinate and a region with an endpoint whose image it is (the
@@ -1342,13 +1351,20 @@ Beta(1, 0.3) share it was a regular 8.9e8 that point tests admitted, 5 units
 in the last place below 21% low, one above infinite; the double end
 1.0800000000000001 of t = 0.6, k = 3 lies above the exact end, where the
 double below it took a regular density and a Bayes factor of 8.3e10). A
-region with an endpoint within the end's rounding, or with distinct endpoints
-that the map sends to one value (0.125 and 0.12500000000000003 of a variance
-on [0, 1] both map to log(0.125); the interval was reported as probability 0
-with error 0), is refused with a numerical condition; the error of a region
-probability adds the rounding of its mapped endpoints to that of the tails
-(one share) or of the quadrature (two), and a probability whose error exceeds
-1e-4 of it is refused. The plotted density draws the limit of h at u = 0 at
+region with an endpoint within the end's 4 eps rounding, or with distinct
+endpoints that the map sends to one value (0.125 and 0.12500000000000003 of a
+variance on [0, 1] both map to log(0.125); the interval was reported as
+probability 0 with error 0), is refused with a numerical condition, as is one
+whose distinct endpoints coincide after the second transform w = (-u)^c of
+two shares (u = -2.5091953381045289 and -2.5091953381045284 for two
+Beta(1, 0.3) shares, which gave the generic zero-integral diagnostic and
+disappeared from a union). Beyond the 4 eps margin a region is accepted when
+its error bound, the rounding of its mapped endpoints added to that of the
+tails (one share) or of the quadrature (two), is within 1e-4 of its
+probability, and refused otherwise; so a tail region whose probability is
+of the order of the endpoint rounding (about 1e-11 of the density times the
+end) is refused, also where the map happens to be exact (the uniform
+variance above 1 - 2^-36 for t = k = 1). The plotted density draws the limit of h at u = 0 at
 the double end itself (a display value). A region reaching 0 beyond the median of
 U is one minus its finite complement (zero within the Chernoff bound
 E[P^s] e^(-s u) of P(U > u) where its density underflows at every node),

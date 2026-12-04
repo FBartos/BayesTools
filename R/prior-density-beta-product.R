@@ -1139,6 +1139,10 @@
   omitted <- sum(exp(.prior_beta_product_log_lower_tail_bound(law, lower[tail])))
   w_lower <- to_w(upper)
   w_upper <- to_w(lower)
+  # distinct endpoints that the transform sends to one w (u = -2.5091953381045289
+  # and -2.5091953381045284 of two Beta(1, 0.3) shares, (-u)^0.6 equal) are
+  # refused as a collapsed inversion, not integrated to a zero
+  .prior_region_check_inverse_intervals(cbind(lower, upper), cbind(w_lower, w_upper))
   inside <- function(w){
     out <- rep(FALSE, length(w))
     for(i in seq_along(w_lower)){

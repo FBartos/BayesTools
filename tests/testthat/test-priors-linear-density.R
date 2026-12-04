@@ -4195,6 +4195,18 @@ test_that("point-scale regions refuse collapsed and unresolved intervals instead
   tiny <- region(route(2), 0, 1e-140)
   expect_true(tiny$converged)
   expect_lt(abs(tiny$probability / 1e-140^2 - 1), 1e-10)
+  # two Beta(1, 0.3) shares: the variance endpoints 0.081333659013190035 and
+  # 0.081333659013190049 map to distinct u but one w = (-u)^0.6 of the
+  # quadrature; alone the interval gave the generic zero-integral diagnostic,
+  # and in a union with (0.999, 1.1) it disappeared. It is a collapsed
+  # inversion.
+  two <- .prior_density_route_allocation_product(list(
+    source_prior = prior("point", list(1)), n_grid = 1024L, output_transformation_arguments = list(a = 0, b = 2),
+    multipliers = list(.prior_allocation_share_product(c(1, 1), c(.3, .3), 1, 1))
+  ))
+  ends <- c(0.081333659013190035, 0.081333659013190049)
+  expect_error(region(two, ends[1L], ends[2L]), "collapsed", class = "BayesTools_numerical_condition")
+  expect_error(region(two, c(ends[1L], .999), c(ends[2L], 1.1)), "collapsed", class = "BayesTools_numerical_condition")
 })
 
 test_that("one-share allocated SDs keep the image of a truncation bound of the scale prior", {
@@ -4309,11 +4321,12 @@ test_that("a scale-product piece too narrow for quadrature is bounded, and mixtu
 
   # An exponential scale on [1, Inf) times sqrt(3 S) at the SD
   # sqrt(3) (1 - 2^-46): the image (1 - 2^-46)^2 of the bound 1 lies 128 units
-  # of eps below the share's end, and the protected point left a piece without
-  # representable interior nodes, so both ordinates were refused (at the SD
-  # sqrt(3) itself, whose image is within its rounding of the end, they are).
-  # The piece's integral is bounded (the share's probability of it times the
-  # supremum of t f_T(t) / |d|). References: mpmath at 85 digits of
+  # of eps below the share's end, and the protected point left a piece 128
+  # units wide, below the cutoff of 4096 units (a conservative policy, not a
+  # resolution limit), so both ordinates were refused (at the SD sqrt(3)
+  # itself, whose image is within its rounding of the end, they are). The
+  # piece is not integrated but bounded (the share's probability of it times
+  # the supremum of t f_T(t) / |d|). References: mpmath at 85 digits of
   # f(x) = (2 x / k) int_1^Inf e^(1 - t) f_S(x^2 / (k t^2)) / t^2 dt
   # (.work/tmp/alloc-defects/fix2/py/refs.py).
   references <- c("0.5" = 0.5152129459472247977092907, "2" = 0.3919296839462805831713149)
