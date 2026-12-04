@@ -53,6 +53,24 @@ others rather than patched only at the first failing consumer.
   `R/JAGS-bridge-posterior*.R`.
 - Generated deterministic nodes: `R/JAGS-deterministic-nodes*.R`.
 
+Every node root that a fit generates is known to one check,
+`.bt_check_generated_node_names()` (`R/JAGS-fit.R`), which reads the roots
+from what the generators emit (`.bt_generated_node_roots()`): the output,
+syntax, and data of each formula (linear predictor, random-effect blocks,
+allocations, scale formulas), the nodes the priors of the formulas emit
+(coefficients, R-squared budgets, ordered, regularized, and spike-and-slab
+auxiliaries, `prior_par_*`), the names of R-squared random splits, and the
+auxiliary nodes of each `prior_list` entry besides its own node. A new
+generator needs no registration as long as it writes its nodes into the
+emitted syntax or formula data. A `prior_list` root, a `data` entry (unless
+identical to the formula's generated data), or a node the model syntax defines
+that equals a generated root stops with `BayesTools_generated_node_name`
+before JAGS is called; names that only share a prefix with a generated root
+are not refused. `add_parameters` entries only monitor and may name generated
+nodes. The specific checks that run first keep their conditions (formula
+coefficients vs `prior_list`, R-squared names, sampler markers, the backend
+anchor).
+
 Ordinary scalar and vector bridge parameter extraction checks required monitor
 names before reading a posterior row and uses `BayesTools_missing_monitored_columns`
 (parent `BayesTools_marglik_input`) for absent coordinates. Preserve row-value

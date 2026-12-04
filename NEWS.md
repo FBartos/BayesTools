@@ -39,6 +39,7 @@
 - The column names of `car()` random-effect blocks are written with a decimal point whatever `options(OutDec)`, and fits saved under another decimal mark predict and bridge sample
 - Numeric constants of `expression()` priors and formula expressions are written to the model as the doubles they hold, with integer literals (`2L`) as numbers and a decimal point whatever `options(OutDec)`
 - A spike-and-slab prior whose inclusion prior is a Bernoulli with probability 0 or 1 is read as the spike or the slab alone, as a point inclusion is; an external R-squared total with such a prior is no longer refused
+- `JAGS_fit()` refuses a `prior_list` or `data` entry or a node of the model syntax that is named like a node its formulas or priors generate
 
 # version 0.5.0
 ### Breaking changes
