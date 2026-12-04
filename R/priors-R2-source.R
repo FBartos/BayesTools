@@ -308,12 +308,11 @@
 
 # A sampled mean-centered block divides by its SDs
 # (R/JAGS-formula-random-mean.R), which a source that is a point at zero makes
-# exactly zero: refused, as a fixed share of one is. JAGS_fit() and the
-# bridge rebuilds give the formula compiler the priors of the model's
-# parameters, so the compiler already refused such a block or, under the
-# top-level mean-centering default, compiled it noncentered
-# (.bt_R2_random_block_parameterization()); this check remains for a block
-# compiled without them.
+# exactly zero: refused, as a fixed share of one is. JAGS_fit() gives the
+# formula compiler the priors of the model's parameters, so the compiler
+# already refused such a block or, under the top-level mean-centering
+# default, compiled it noncentered (.bt_R2_random_block_parameterization());
+# this check remains for a block compiled without them (a rebuild).
 .bt_R2_source_check_mean_centered <- function(random_term, prior){
 
   if(!identical(random_term$parameterization_resolved, "mean_centered") ||

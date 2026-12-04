@@ -262,7 +262,7 @@
         reason = paste0("mean centering unavailable: ", unavailable), policy = policy))
     }
     return(list(requested = requested, resolved = "mean_centered",
-      reason = "default hierarchical centering around absorbed fixed terms", policy = policy))
+      reason = .bt_random_effect_mean_default_reason, policy = policy))
   }
   if(identical(requested, "mean_centered")){
     if(!isTRUE(eligibility$ok)){
@@ -475,6 +475,33 @@
 
   identical(prior_random$parameterization, "mean_centered") &&
     is.null(prior_random$blocks[[block_name]]$parameterization)
+}
+
+# The reason that a block the top-level mean-centering default mean-centers
+# records (an explicit request records "explicit hierarchical centering ...").
+.bt_random_effect_mean_default_reason <- "default hierarchical centering around absorbed fixed terms"
+
+# The sampled parameterization that the top-level mean-centering default gave
+# the fitted block 'random_term', as list(resolved = "mean_centered" or
+# "noncentered", reason = ), or NULL for a block whose parameterization did not
+# come from the default. The fitted record identifies the default: the request
+# "mean_centered" resolved noncentered (an explicit request is refused
+# instead) or resolved mean-centered with the default's reason. Designs saved
+# before the default existed have no such block.
+.bt_random_effect_default_resolution <- function(random_term){
+
+  if(!identical(random_term$parameterization_requested, "mean_centered")){
+    return(NULL)
+  }
+  resolved <- random_term$parameterization_resolved
+  reason <- random_term$parameterization_reason
+  default <- identical(resolved, "noncentered") ||
+    (identical(resolved, "mean_centered") && identical(reason, .bt_random_effect_mean_default_reason))
+  if(!default || !is.character(reason) || length(reason) != 1L){
+    return(NULL)
+  }
+
+  list(resolved = resolved, reason = reason)
 }
 
 # Structures and covariances whose group effects a mean-centered block cannot

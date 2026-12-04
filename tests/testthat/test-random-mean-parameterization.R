@@ -931,6 +931,33 @@ test_that("the prior of an SD multiplier is found under its exact node name and 
   expect_identical(rebuilt$logml, stored$logml)
 })
 
+# The log marginal likelihood that JAGS_bridgesampling() estimates for 'fit'
+# from its stored design (or, with 'formula_args', from the supplied formula
+# inputs): y ~ Normal(mean, residual_sd), conditional on the random effects or
+# with block 'g' of 'mu' marginalized.
+.mean_bridge_logml <- function(fit, y, formula_args = NULL, marginal = FALSE,
+                               mean = function(parameters) parameters[["mu"]],
+                               residual_sd = function(parameters) 0.5){
+
+  log_posterior <- function(parameters, data, bridge_context = NULL){
+    location <- mean(parameters)
+    scale <- residual_sd(parameters)
+    if(!marginal){
+      return(sum(stats::dnorm(data$y, location, scale, log = TRUE)))
+    }
+    factor <- chol(diag(scale^2, length(data$y)) + bridge_context$marginalized_random$mu$covariance)
+    z <- backsolve(factor, data$y - location, transpose = TRUE)
+    -sum(log(diag(factor))) - 0.5 * (length(z) * log(2 * pi) + sum(z^2))
+  }
+  args <- list(fit = fit, log_posterior = log_posterior, data = list(y = y), seed = 1)
+  if(marginal){
+    args$bridge_context <- "marginal"
+    args$formula_random_effects_marginalize_list <- list(mu = "g")
+  }
+
+  do.call(JAGS_bridgesampling, c(args, formula_args))$logml
+}
+
 test_that("a bridge rebuild reads a fit whose single formula design is saved as the attribute itself", {
 
   skip_if_not_installed("rjags")
@@ -944,7 +971,8 @@ test_that("a bridge rebuild reads a fit whose single formula design is saved as 
   formula <- ~ x + (1 | g)
   priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
   # g is mean-centered because the prior of 'tau' (a positive point) excludes
-  # zero, which the rebuild reads from the fitted prior list
+  # zero, which only JAGS_fit() sees; the rebuild replays the fitted
+  # resolution
   random <- prior_random(sd = sd, parameterization = "mean_centered", g = random_block(sd = scaled))
   fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
     prior_list = list(tau = prior("point", list(0.8))), formula_list = list(mu = formula),
@@ -956,14 +984,154 @@ test_that("a bridge rebuild reads a fit whose single formula design is saved as 
   # named by the parameter (accepted by the bridge of BayesTools 0.5.0)
   flat <- fit
   attr(flat, "formula_design") <- attr(fit, "formula_design")$mu
-  log_posterior <- function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 0.5, log = TRUE))
-  stored <- JAGS_bridgesampling(flat, log_posterior = log_posterior, data = list(y = data$y), seed = 1)
-  rebuilt <- JAGS_bridgesampling(flat, log_posterior = log_posterior, data = list(y = data$y),
-                                 formula_list = list(mu = formula), formula_data_list = list(mu = data),
-                                 formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = random),
-                                 seed = 1)
-  expect_true(is.finite(stored$logml))
-  expect_identical(rebuilt$logml, stored$logml)
+  formula_args <- list(formula_list = list(mu = formula), formula_data_list = list(mu = data),
+                       formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = random))
+  for(marginal in c(FALSE, TRUE)){
+    stored <- .mean_bridge_logml(flat, data$y, marginal = marginal)
+    expect_true(is.finite(stored), label = paste("marginal", marginal))
+    expect_identical(.mean_bridge_logml(flat, data$y, formula_args, marginal = marginal), stored,
+                     label = paste("marginal", marginal))
+  }
+})
+
+test_that("a rebuild against a fitted design replays the parameterizations of the top-level mean-centering default", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  data <- .mean_crossed_data()
+  data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
+    c(0.2, -0.1, 0)[as.integer(data$h)] + rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  unit <- prior("normal", list(0, 1))
+  scaled <- sd
+  attr(scaled, "multiply_by") <- "tau"
+  # the planner sees the model's priors only in JAGS_fit(): there, g is
+  # mean-centered because the prior of its multiplier 'tau' (a positive
+  # point) or of the residual SD 'sigma' by which the R-squared budget
+  # multiplies its SDs (half-normal) excludes zero, and h, with nothing left
+  # to absorb, is noncentered; run again without them, the planner would
+  # compile g noncentered and h mean-centered
+  cases <- list(
+    crossed = list(formula = ~ x + (1 | g) + (1 | h), priors = list(intercept = unit, x = unit),
+                   random = prior_random(sd = sd, parameterization = "mean_centered", g = random_block(sd = scaled)),
+                   model_priors = list(tau = prior("point", list(0.8))), precision = "4",
+                   residual_sd = function(parameters) 0.5),
+    R2 = list(formula = ~ x + (1 + x | g) + (1 | h), priors = list(intercept = unit, R2 = prior_R2(random = R2_random())),
+              random = prior_random(parameterization = "mean_centered"),
+              model_priors = list(sigma = sd), precision = "pow(sigma, -2)",
+              residual_sd = function(parameters) parameters[["sigma"]]))
+  # the compilations of the formula: by JAGS_fit() and by the rebuilds
+  original <- BayesTools:::.bt_JAGS_formula_compile
+  compiled <- list()
+  testthat::local_mocked_bindings(
+    .bt_JAGS_formula_compile = function(...){
+      output <- original(...)
+      compiled[[length(compiled) + 1L]] <<- output
+      output
+    },
+    .package = "BayesTools"
+  )
+  conditional <- function(fit) JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional")
+
+  fits <- list()
+  for(case in names(cases)){
+    spec <- cases[[case]]
+    formula_args <- list(formula_list = list(mu = spec$formula), formula_data_list = list(mu = data),
+                         formula_prior_list = list(mu = spec$priors), formula_random_prior_list = list(mu = spec$random))
+    compiled <- list()
+    fit <- do.call(JAGS_fit, c(list(
+      model_syntax = paste0("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], ", spec$precision, ") } }"),
+      data = list(y = data$y, N = nrow(data)), prior_list = spec$model_priors), formula_args,
+      list(chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE)))
+    fits[[case]] <- fit
+    fitted <- compiled[[1L]]
+    design <- attr(fit, "formula_design")$mu
+    expect_identical(vapply(.mean_resolutions(list(formula_design = design)), `[[`, character(1), "resolved"),
+                     c(g = "mean_centered", h = "noncentered"), label = case)
+    expect_identical(.mean_resolutions(list(formula_design = design))$g[["reason"]], .mean_default_reason,
+                     label = case)
+
+    # draws that carry the fitted design rebuild it with the fitted
+    # resolutions: the same syntax, data, and design, and the same predictions
+    draws <- suppressWarnings(as.matrix(coda::as.mcmc(fit)))
+    attr(draws, "formula_design") <- attr(fit, "formula_design")
+    attr(draws, "prior_list") <- attr(fit, "prior_list")
+    compiled <- list()
+    carrier <- JAGS_formula_draws(draws, spec$formula, "mu", data, spec$priors, prior_random = spec$random)
+    expect_identical(compiled[[1L]]$formula_syntax, fitted$formula_syntax, label = case)
+    expect_identical(compiled[[1L]]$data, fitted$data, label = case)
+    expect_identical(.mean_resolutions(compiled[[1L]]), .mean_resolutions(fitted), label = case)
+    expect_identical(attr(carrier, "formula_design")$mu, design, label = case)
+    expect_identical(conditional(carrier), conditional(fit), label = case)
+
+    # an extension keeps the fitted model
+    extended <- JAGS_extend(fit, autofit_control = list(
+      max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
+      max_time = list(time = 30, unit = "secs"), sample_extend = 100, restarts = 1, max_extend = 1), silent = TRUE)
+    expect_identical(attr(extended, "formula_design"), attr(fit, "formula_design"), label = case)
+    expect_identical(attr(extended, "model_syntax"), attr(fit, "model_syntax"), label = case)
+
+    # bridge sampling with the supplied formula inputs gives the estimate of
+    # the stored design, conditional on the random effects and with g
+    # marginalized
+    for(marginal in c(FALSE, TRUE)){
+      label <- paste(case, if(marginal) "marginal" else "conditional")
+      stored <- .mean_bridge_logml(fit, data$y, marginal = marginal, residual_sd = spec$residual_sd)
+      compiled <- list()
+      rebuilt <- .mean_bridge_logml(fit, data$y, formula_args, marginal = marginal, residual_sd = spec$residual_sd)
+      expect_true(is.finite(stored), label = label)
+      expect_identical(rebuilt, stored, label = label)
+      expect_identical(compiled[[1L]]$formula_syntax, fitted$formula_syntax, label = label)
+    }
+  }
+
+  # a supplied explicit setting that differs from the fitted request is
+  # refused
+  differing <- list(formula_list = list(mu = cases$crossed$formula), formula_data_list = list(mu = data),
+                    formula_prior_list = list(mu = cases$crossed$priors),
+                    formula_random_prior_list = list(mu = prior_random(sd = sd, parameterization = "mean_centered",
+                      g = random_block(sd = scaled, parameterization = "noncentered"))))
+  expect_error(.mean_bridge_logml(fits$crossed, data$y, differing), "random-effect parameterization differs",
+               fixed = TRUE)
+})
+
+test_that("a bridge rebuild replays the fitted parameterization with either spelling of another formula's priors", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  data <- .mean_crossed_data()
+  data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
+    rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  unit <- prior("normal", list(0, 1))
+  positive <- prior("point", list(0.8))
+  scaled <- sd
+  attr(scaled, "multiply_by") <- "eta_x"
+  # the SDs of g are multiplied by the slope 'eta_x' of a second formula,
+  # whose prior comes from the default of the formula's priors, so it is not
+  # found under its node name: g is noncentered; the rebuilds replay that
+  # resolution also when the slope's prior is spelled out
+  declared <- list(intercept = unit, "__default_continuous" = positive)
+  formula_args <- function(eta_priors){
+    list(formula_list = list(mu = ~ x + (1 | g), eta = ~ x), formula_data_list = list(mu = data, eta = data),
+         formula_prior_list = list(mu = list(intercept = unit, x = unit), eta = eta_priors),
+         formula_random_prior_list = list(mu = prior_random(sd = scaled, parameterization = "mean_centered")))
+  }
+  fit <- do.call(JAGS_fit, c(list(model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i] + eta[i], 4) } }",
+    data = list(y = data$y, N = nrow(data))), formula_args(declared),
+    list(chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE)))
+  expect_identical(.mean_multiplier_resolution(fit), c(requested = "mean_centered", resolved = "noncentered",
+    reason = paste0("mean centering unavailable: the support of its SD multiplier 'eta_x' ('multiply_by') ",
+                    "could not be established, so its SDs may be exactly zero")))
+  mean <- function(parameters) parameters[["mu"]] + parameters[["eta"]]
+  for(marginal in c(FALSE, TRUE)){
+    stored <- .mean_bridge_logml(fit, data$y, marginal = marginal, mean = mean)
+    expect_true(is.finite(stored))
+    for(eta_priors in list(declared, list(intercept = unit, x = positive))){
+      expect_identical(.mean_bridge_logml(fit, data$y, formula_args(eta_priors), marginal = marginal, mean = mean),
+                       stored, label = paste("marginal", marginal, paste(names(eta_priors), collapse = ", ")))
+    }
+  }
 })
 
 test_that("a block compiled again for the top-level mean-centering default warns once, and with new warnings", {

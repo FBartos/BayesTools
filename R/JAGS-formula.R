@@ -593,11 +593,12 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 # formula recompiled for a stored design (see .bt_formula_rebuild_state()):
 # its fitted coding mode, including the legacy mode of designs saved by
 # BayesTools 0.5.0 or earlier, and the contrasts the stored design recorded
-# for its logical predictors. 'model_prior_list' (internal) holds the priors
-# of the model's parameters outside the formula, the 'prior_list' of
-# JAGS_fit(): they tell the random-effect blocks whether a named SD
-# multiplier or the external total of an R-squared budget can be zero (see
-# .JAGS_random_effect_formula()).
+# for its logical predictors, and the parameterizations the top-level
+# mean-centering default gave its blocks, which are replayed. 'model_prior_list'
+# (internal) holds the priors of the model's parameters outside the formula,
+# the 'prior_list' of JAGS_fit(): they tell the random-effect blocks of a new
+# compilation whether a named SD multiplier or the external total of an
+# R-squared budget can be zero (see .JAGS_random_effect_formula()).
 .bt_JAGS_formula_compile <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                                      prior_random = NULL, random_effects_compile = NULL,
                                      rebuild = NULL, model_prior_list = NULL){

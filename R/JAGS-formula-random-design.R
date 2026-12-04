@@ -845,6 +845,21 @@
     formula_structure <- random_structure
   }
 
+  # a rebuild against a fitted design replays the sampled parameterization
+  # that the top-level mean-centering default gave the fitted block
+  # (.bt_formula_rebuild_state()) when the supplied prior_random() leaves the
+  # block to that default: the block is compiled as if the fitted resolution
+  # were its own request, without the planner and the multiplier
+  # classification below, and records the fitted request and reason (the
+  # routes compare the rest of the rebuilt design with the fitted one)
+  mean_centering_default <- .bt_random_mean_centering_default(prior_random, random_term$block_name)
+  replayed <- if(mean_centering_default && sampled_random_effect){
+    rebuild$random_default_parameterizations[[random_term$block_name]]
+  }
+  if(!is.null(replayed)){
+    block_prior$parameterization <- replayed$resolved
+    mean_centering_default <- FALSE
+  }
   # a block whose SDs an R-squared budget owns is sampled noncentered or
   # mean-centered ("auto" resolves to noncentered); under the top-level
   # mean-centering default, a budget that fixes one of its SDs at zero makes
@@ -854,7 +869,6 @@
   # .bt_R2_random_block_parameterization()); a multiplier for which this is
   # not established makes the default noncentered, and an explicit request
   # proceeds.
-  mean_centering_default <- .bt_random_mean_centering_default(prior_random, random_term$block_name)
   if(!is.null(sd_binding$R2)){
     block_prior <- .bt_R2_random_block_parameterization(block_prior, sd_binding, compile_mode,
                                                         mean_centering_default, model_prior_list)
@@ -862,7 +876,7 @@
       mean_centering_fallback <- .bt_R2_random_mean_centering_reason(sd_binding, model_prior_list)
     }
   }
-  sd_multipliers <- if(sampled_random_effect && apply_multipliers){
+  sd_multipliers <- if(sampled_random_effect && apply_multipliers && is.null(replayed)){
     .bt_random_effect_sd_multiplier_support(sd_spec$sd_multiply_by, model_prior_list)
   }
   if(mean_centering_default && is.null(mean_centering_fallback)){
@@ -888,6 +902,10 @@
     mean_centering_default = mean_centering_default,
     mean_centering_fallback = mean_centering_fallback
   )
+  if(!is.null(replayed)){
+    parameterization$requested <- "mean_centered"
+    parameterization$reason <- replayed$reason
+  }
   if(identical(parameterization$resolved, "mean_centered") && length(sd_multipliers$zero) > 0L){
     .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, sd_multipliers$zero)
   }

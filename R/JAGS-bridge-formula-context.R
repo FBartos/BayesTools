@@ -189,20 +189,13 @@
   # the fitted designs by parameter (a single design saved as the attribute
   # itself is named by its parameter)
   fitted_designs <- .bt_JAGS_bridge_formula_design_list(attr(fit, "formula_design", exact = TRUE))
-  # the priors of the model's parameters that JAGS_fit() compiled the
-  # formulas with: the fitted prior list without the priors of the formulas,
-  # and, for each formula, the priors the other formulas declare
-  fitted_priors <- attr(fit, "prior_list", exact = TRUE)
-  formula_prior_names <- unlist(lapply(fitted_designs, function(design){
-    names(design$prior_list)
-  }), use.names = FALSE)
-  model_priors <- fitted_priors[setdiff(names(fitted_priors), formula_prior_names)]
 
   formula_output <- list()
   for(parameter in names(formula_list)){
     # the formula is recompiled as a rebuild of the fitted design (its coding
-    # mode and the contrasts of its logical predictors), without the notice
-    # the user saw when it was first compiled
+    # mode, the contrasts of its logical predictors, and the parameterizations
+    # the top-level mean-centering default gave its blocks), without the
+    # notice the user saw when it was first compiled
     fitted_design <- fitted_designs[[parameter]]
     formula <- formula_list[[parameter]]
     rebuild <- if(inherits(fitted_design, "BayesTools_formula_design") &&
@@ -217,8 +210,7 @@
       formula_scale = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
       prior_random  = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
       random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
-      rebuild       = rebuild,
-      model_prior_list = c(model_priors, .bt_formula_declared_priors(formula_prior_list, parameter))
+      rebuild       = rebuild
     ))
     priors <- attr(fit, "prior_list", exact = TRUE)
     # the external totals of R-squared budgets keep the priors of the fit

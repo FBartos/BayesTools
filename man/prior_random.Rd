@@ -687,7 +687,14 @@ compile the same model. The fitted random-effect
 metadata records \code{"mean_centered"} as requested for every such block, its
 resolved parameterization, and, for a block compiled noncentered, the
 reason (for example, that a later crossed block has no fixed term left to
-absorb).
+absorb). These choices are made once, by \code{\link[=JAGS_fit]{JAGS_fit()}} (or \code{\link[=JAGS_formula]{JAGS_formula()}}):
+\code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}} on draws that carry the fitted design, and
+\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} with formula inputs, compile each block that the
+supplied \code{prior_random()} leaves to the top-level default with the
+resolution and reason the fit recorded for it, as if that resolution were
+requested explicitly. The supplied inputs are still checked against the
+fit; for example, a block's own \code{parameterization} that differs from the
+fitted request is refused by the bridge.
 }
 
 \examples{

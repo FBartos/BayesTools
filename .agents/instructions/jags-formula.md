@@ -1995,8 +1995,7 @@ keeps `requested = "mean_centered"` with `resolved = "noncentered"` and the
 reason; a marginalized block resolves to `"marginalized"`. The SDs can also
 be zero through the priors of model parameters that `JAGS_fit()` holds: a
 named `multiply_by` multiplier whose prior puts positive probability on zero,
-or a budget's external total with a point prior at zero. `JAGS_fit()` and
-the bridge rebuilds (the fitted prior list without the formula priors) hand
+or a budget's external total with a point prior at zero. `JAGS_fit()` hands
 those priors, with the priors the other formulas declare under their node
 names (`<formula>_<term>`, `.bt_formula_declared_priors()`), to the compiler
 (`model_prior_list` of `.bt_JAGS_formula_compile()`); a multiplier's prior is
@@ -2014,8 +2013,20 @@ established when the multiplier has no prior there, its prior has an
 expression parameter (a point at an expression of other parameters, a
 Bernoulli expression probability), or the support is not resolved: the
 default falls back with that reason, and an explicit request proceeds as
-before. `JAGS_formula()` and `JAGS_formula_draws()` do not see those priors,
-so their named multipliers are not established. The fitted predictor reads the group locations instead of
+before. `JAGS_formula()` alone does not see those priors, so its named
+multipliers are not established.
+The default's choice is made once, where there is no fitted design
+(`JAGS_fit()`, a bare `JAGS_formula()`). A rebuild against a fitted design
+(the draw carrier of `JAGS_formula_draws()`, conditional and marginal
+bridge rebuilds with formula inputs) compiles each block that the supplied
+`prior_random()` leaves to the default and whose fitted record came from it
+(`.bt_random_effect_default_resolution()`) as if its fitted resolution were
+requested explicitly, keeping the fitted request and reason; the planner
+(fallback loop, add-back, multiplier classification) does not run there and
+needs no model priors. The checks that supplied inputs match the fit are
+unchanged and independent of the replay (a supplied explicit setting that
+differs from the fitted request is refused); designs saved before the
+default existed rebuild as before. The fitted predictor reads the group locations instead of
 the absorbed terms and parent; the translation has a unit Jacobian, so
 priors, posterior, semantic coefficients, standardized latents, evaluator,
 predictions, and bridge coordinates stay those of the noncentered model.

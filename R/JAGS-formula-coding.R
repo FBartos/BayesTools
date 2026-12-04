@@ -375,6 +375,12 @@
 # - no_intercept: whether the stored design records a formula without an
 #   intercept (see .JAGS_formula_design_object()); a design saved without the
 #   record is rebuilt without it.
+# - random_default_parameterizations: the sampled parameterization (resolution
+#   and reason) that the top-level mean-centering default of prior_random()
+#   gave each stored block (named by block;
+#   .bt_random_effect_default_resolution()), which the rebuild replays for a
+#   block that the supplied prior_random() also leaves to that default
+#   (.JAGS_random_effect_formula()).
 .bt_formula_rebuild_state <- function(formula, design, context){
 
   fitted_coding <- .bt_formula_design_coding(design)
@@ -396,6 +402,9 @@
     block_name <- random_term$block_name
     if(is.character(block_name) && length(block_name) == 1L) block_name else ""
   }, character(1))
+  random_default_parameterizations <- lapply(random_effects, .bt_random_effect_default_resolution)
+  names(random_default_parameterizations) <- names(random_logical_contrasts)
+  random_default_parameterizations <- Filter(Negate(is.null), random_default_parameterizations)
 
   list(
     coding                   = fitted_coding,
@@ -406,7 +415,8 @@
     random_logical_contrasts = random_logical_contrasts,
     random_factor_codes      = .bt_formula_design_random_codes(design),
     random_sd_multipliers    = .bt_formula_design_random_sd_multipliers(design),
-    no_intercept             = isTRUE(design$no_intercept)
+    no_intercept             = isTRUE(design$no_intercept),
+    random_default_parameterizations = random_default_parameterizations
   )
 }
 
