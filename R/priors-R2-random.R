@@ -88,6 +88,8 @@
 #' @export
 R2_random <- function(fixed_share = prior("beta", list(1, 1)), weights = NULL){
 
+  .bt_refuse_nested_improper(list(fixed_share, weights), "fixed_share", "an R-squared prior")
+
   # a fixed share is bound into the budget: its initial values cannot be
   # declared, as for the budget's total
   for(share in if(is.prior(fixed_share)) list(fixed_share) else if(is.list(fixed_share)) fixed_share){

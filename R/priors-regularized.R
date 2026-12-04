@@ -125,6 +125,7 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
                               contrast = NULL){
 
   check_char(family, "family", allow_values = c("ridge", "lasso", "horseshoe"), allow_NA = FALSE)
+  .bt_refuse_nested_improper(list(scale, slab_scale), "scale", "a regularized prior")
   check_char(terms, "terms", check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   if(!is.null(contrast)){
     check_char(contrast, "contrast", allow_values = c("treatment", "independent", "meandif", "orthonormal"),

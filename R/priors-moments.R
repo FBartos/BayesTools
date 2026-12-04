@@ -31,6 +31,7 @@
 mean.prior   <- function(x, ...){
 
   .check_prior(x, "x")
+  if(is.prior.improper(x)) .bt_prior_improper_stop(x, "mean()")
   if(is.prior.regularized_term(x)) return(.regularized_moment(.bt_regularized_level_prior(x), FALSE))
   if(is.prior.R2(x)){
     return(.bt_R2_prior_method(x, "mean"))
@@ -232,6 +233,7 @@ var.default <- function(x, ...){
 var.prior   <- function(x, ...){
 
   .check_prior(x, "x")
+  if(is.prior.improper(x)) .bt_prior_improper_stop(x, "var()")
   if(is.prior.regularized_term(x)) return(.regularized_moment(.bt_regularized_level_prior(x), TRUE))
   if(is.prior.R2(x)){
     return(.bt_R2_prior_method(x, "var"))
@@ -416,6 +418,7 @@ var.prior   <- function(x, ...){
 sd.prior     <- function(x, ...){
 
   .check_prior(x, "x")
+  if(is.prior.improper(x)) .bt_prior_improper_stop(x, "sd()")
 
   sd <- sqrt(var(x))
 

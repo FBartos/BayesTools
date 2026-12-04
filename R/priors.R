@@ -469,6 +469,8 @@ prior_ordered <- function(total,
                           prior_weights = 1){
 
   check_char(contrast, "contrast", allow_values = .prior_ordered_contrast_values)
+  .bt_refuse_nested_improper(total, "total", "an ordered prior")
+  .bt_refuse_nested_improper(allocation, "allocation", "an ordered prior")
   check_char(id, "id", check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
   if(!is.null(id) && length(id) == 0L){
     stop("The 'id' argument must be NULL or contain at least one identifier.", call. = FALSE)
@@ -543,6 +545,8 @@ prior_spike_and_slab <- function(prior_parameter,
     stop("'prior_parameter' must be a prior distribution")
   if(!is.prior(prior_inclusion))
     stop("'prior_inclusion' must be a prior distribution")
+  .bt_refuse_nested_improper(prior_parameter, "prior_parameter", reason = .bt_improper_gate_reason)
+  .bt_refuse_nested_improper(prior_inclusion, "prior_inclusion", reason = .bt_improper_gate_reason)
   .check_spike_and_slab_inclusion_prior(prior_inclusion)
   .check_prior_weight(prior_weights)
   if(is.prior.point(prior_inclusion) && (prior_inclusion$parameters[["location"]] < 0 | prior_inclusion$parameters[["location"]] > 1))
@@ -681,6 +685,7 @@ prior_spike_and_slab <- function(prior_parameter,
 prior_mixture <- function(prior_list, is_null = rep(FALSE, length(prior_list)), components = NULL){
 
   .check_prior_list(prior_list, allow_expressions = TRUE)
+  .bt_refuse_nested_improper(prior_list, "prior_list", reason = .bt_improper_gate_reason)
   check_bool(is_null, "is_null",       check_length = length(prior_list), allow_NULL = TRUE)
   check_char(components, "components", check_length = length(prior_list), allow_NULL = TRUE)
   if(is.null(is_null) && is.null(components))

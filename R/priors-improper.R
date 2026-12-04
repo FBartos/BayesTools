@@ -1,0 +1,318 @@
+#' @title Improper Jeffreys priors
+#'
+#' @description \code{prior_jeffreys} creates the improper Jeffreys prior of a
+#' location parameter, \eqn{p(\mu) = 1} on the real line, or of a scale
+#' parameter, \eqn{p(\sigma) = 1 / \sigma} on \eqn{(0, \infty)}. Both are
+#' unnormalized kernels: nothing is truncated, approximated by a proper
+#' stand-in, or reparameterized.
+#'
+#' @param type \code{"location"} or \code{"scale"}; there is no default.
+#' @inheritParams prior
+#'
+#' @details
+#' **Where the priors can be used.** A plain scalar parameter of a
+#' \code{prior_list} (both types) and the intercept of a formula
+#' (\code{type = "location"} only). They may also be the multiplier of other
+#' priors: \code{attr(prior, "multiply_by") <- "sigma"} with an improper
+#' \code{sigma} is the JZS regression prior. Every other place is refused
+#' before JAGS runs with a condition of class
+#' \code{BayesTools_prior_improper_unsupported} (fields \code{parameter} and
+#' \code{reason}): a component or the inclusion prior of
+#' [prior_spike_and_slab()] or [prior_mixture()] (a closed gate draws from the
+#' prior), a factor, R-squared, regularized, ordered, PET/PEESE or
+#' weight-function prior, a prior with a \code{multiply_by} attribute of its
+#' own, a random-effect SD or correlation (the posterior is always improper),
+#' a formula term other than the intercept, and a formula without rows.
+#'
+#' **Initial values.** JAGS cannot draw a starting value from an improper
+#' prior, so the prior attribute \code{init_range} is required:
+#' \code{attr(prior, "init_range") <- c(lower, upper)} with finite bounds
+#' inside the support (\code{lower > 0} for the scale type). The initial value
+#' is drawn from the kernel restricted to the range: uniformly for the
+#' location type and log-uniformly for the scale type (equal bounds fix the
+#' start). A missing or invalid range is refused with
+#' \code{BayesTools_init_range_invalid}. A good range covers the plausible
+#' values of the parameter, for example the mean of the outcome plus or minus
+#' a few standard errors, and a range around its standard deviation.
+#'
+#' **What works.** \code{print()}, \code{range()} (the support),
+#' \code{lpdf()} and \code{pdf()}, which return the unnormalized kernel
+#' (\code{0} and \code{-log(x)}, \code{-Inf} outside the support), fitting with
+#' [JAGS_fit()], and marginal likelihoods with [JAGS_bridgesampling()], where
+#' the log prior enters through the kernel. Operations that need a
+#' normalized prior (random draws, distribution and quantile functions,
+#' moments, prior plots and densities, prior draws of a fit, prior curves in
+#' posterior plots) stop with a condition of class
+#' \code{BayesTools_prior_improper} (fields \code{prior} and
+#' \code{operation}). Hypotheses whose quantity depends on a parameter with
+#' an improper prior stop with \code{BayesTools_hypothesis_improper_prior}
+#' (see [hypothesis_BF()]). All four classes inherit from
+#' \code{BayesTools_improper_prior}.
+#'
+#' **Posterior propriety is the caller's responsibility.** BayesTools does not
+#' know the likelihood of a user-written model and does not check it. For a
+#' Gaussian model with the location and scale priors and proper coefficient
+#' priors scaled by \code{sigma} (\code{multiply_by = "sigma"}), the posterior
+#' is proper when there are at least two observations and the outcome is not
+#' constant. With other proper priors (for example random effects with their
+#' own SD, or coefficients in outcome units), the posterior is improper
+#' whenever the model can interpolate the outcome. A non-Gaussian likelihood
+#' needs its own argument.
+#'
+#' **Marginal likelihoods.** The marginal likelihood of a model with these
+#' priors is the integral of the likelihood times the kernels: it is defined
+#' only up to the constant the improper priors share. It can be compared only
+#' between models that carry the same improper priors on the same parameters.
+#' The marginal-likelihood object records them in its \code{improper_priors}
+#' field, and BayesTools functions that combine marginal likelihoods of
+#' several models refuse sets with different improper priors (class
+#' \code{BayesTools_improper_prior_mismatch}).
+#'
+#' @examples
+#' mu    <- prior_jeffreys("location")
+#' sigma <- prior_jeffreys("scale")
+#' attr(mu, "init_range")    <- c(-1, 1)
+#' attr(sigma, "init_range") <- c(0.5, 2)
+#' mu
+#' lpdf(sigma, c(0.5, 1, 2))
+#'
+#' @return An object of class \code{prior} and \code{prior.improper}.
+#'
+#' @seealso [prior()], [is.prior.improper()], [JAGS_fit()],
+#'   [JAGS_bridgesampling()]
+#' @export
+prior_jeffreys <- function(type, prior_weights = 1){
+
+  if(missing(type) || !is.character(type) || length(type) != 1L || is.na(type) ||
+     !type %in% c("location", "scale")){
+    stop("The 'type' argument is required and must be \"location\" or \"scale\".", call. = FALSE)
+  }
+  .check_prior_weight(prior_weights)
+
+  structure(
+    list(
+      distribution  = "jeffreys",
+      type          = type,
+      parameters    = list(),
+      truncation    = .bt_improper_support(type),
+      prior_weights = prior_weights
+    ),
+    class = c("prior", "prior.improper")
+  )
+}
+
+# The label of the improper priors in printed output, kept in one place.
+.bt_improper_label <- "Jeffreys"
+
+.bt_improper_support <- function(type){
+
+  switch(
+    type,
+    "location" = list(lower = -Inf, upper = Inf),
+    "scale"    = list(lower = 0,    upper = Inf)
+  )
+}
+
+.bt_improper_type <- function(prior){
+
+  type <- prior[["type"]]
+  if(!is.character(type) || length(type) != 1L || !type %in% c("location", "scale")){
+    stop("The improper prior is malformed: its 'type' must be \"location\" or \"scale\".", call. = FALSE)
+  }
+  type
+}
+
+# The JAGS distribution of the BayesTools module (stage A); the argument is a
+# dummy the module requires and ignores.
+.bt_improper_jags_distribution <- function(prior){
+
+  paste0("dbt_jeffreys_", .bt_improper_type(prior), "(0)")
+}
+
+.bt_improper_format <- function(prior){
+
+  paste0(.bt_improper_label, "(", .bt_improper_type(prior), ")")
+}
+
+# The unnormalized log kernel: 0 on the real line, -log(x) on (0, Inf), -Inf
+# outside the support.
+.bt_improper_lpdf <- function(prior, x){
+
+  type <- .bt_improper_type(prior)
+  out  <- rep(-Inf, length(x))
+  if(identical(type, "location")){
+    out[is.finite(x)] <- 0
+  }else{
+    inside <- is.finite(x) & x > 0
+    out[inside] <- -log(x[inside])
+  }
+  out[is.na(x)] <- NA_real_
+  out
+}
+
+# Operations that need a normalized prior.
+.bt_prior_improper_stop <- function(prior, operation){
+
+  stop(errorCondition(
+    message   = paste0("The prior ", .bt_improper_format(prior), " is improper, so ",
+                       operation, " is undefined."),
+    class     = c("BayesTools_prior_improper", "BayesTools_improper_prior"),
+    call      = NULL,
+    prior     = prior,
+    operation = operation
+  ))
+}
+
+# Places where an improper prior is not admitted.
+.bt_prior_improper_unsupported_stop <- function(parameter, reason){
+
+  stop(errorCondition(
+    message   = paste0("The improper prior of '", parameter, "' is unsupported: ", reason, "."),
+    class     = c("BayesTools_prior_improper_unsupported", "BayesTools_improper_prior",
+                  "BayesTools_prior_input"),
+    call      = NULL,
+    parameter = parameter,
+    reason    = reason
+  ))
+}
+
+# Whether an improper prior is stored anywhere in x: x itself, a list element,
+# or an attribute that holds a prior (an inclusion prior, a multiplier source).
+.bt_contains_improper <- function(x, depth = 0L){
+
+  if(depth > 50L || is.null(x) || is.function(x) || is.environment(x)){
+    return(FALSE)
+  }
+  if(is.prior.improper(x)){
+    return(TRUE)
+  }
+  attributes_x <- attributes(x)
+  for(name in setdiff(names(attributes_x), c("names", "class", "dim", "dimnames", "row.names"))){
+    value <- attributes_x[[name]]
+    if(is.list(value) && .bt_contains_improper(value, depth + 1L)){
+      return(TRUE)
+    }
+  }
+  if(is.list(x)){
+    for(element in x){
+      if(.bt_contains_improper(element, depth + 1L)){
+        return(TRUE)
+      }
+    }
+  }
+  FALSE
+}
+
+# Refuses an improper prior nested in a container (a constructor argument or a
+# prior-list entry that is not itself the improper prior).
+.bt_refuse_nested_improper <- function(x, parameter, container, reason = NULL){
+
+  if(.bt_contains_improper(x)){
+    .bt_prior_improper_unsupported_stop(
+      parameter,
+      if(!is.null(reason)) reason else
+        paste0("an improper prior cannot be part of ", container,
+               "; it is admitted only as a plain scalar parameter of 'prior_list' ",
+               "and as the intercept of a formula")
+    )
+  }
+  invisible(TRUE)
+}
+
+# Random-effect SDs and correlations: an improper prior there makes the
+# posterior improper whatever the data (the integral diverges at zero SD).
+.bt_refuse_random_improper <- function(x, parameter){
+
+  .bt_refuse_nested_improper(
+    x, parameter, "a random-effect prior",
+    reason = paste0("an improper prior on a random-effect SD or correlation makes the ",
+                    "posterior improper; use a proper prior")
+  )
+}
+
+.bt_improper_gate_reason <- paste0(
+  "an improper prior cannot be a component or the inclusion prior of a spike-and-slab or ",
+  "mixture prior, because a closed gate draws the parameter from its prior")
+
+# The checks of an improper prior at its own place: no 'multiply_by' of its
+# own (it may be the multiplier of other priors).
+.bt_check_improper_entry <- function(prior, parameter){
+
+  if(!is.null(attr(prior, "multiply_by", exact = TRUE))){
+    .bt_prior_improper_unsupported_stop(
+      parameter,
+      paste0("a 'multiply_by' attribute on an improper prior would make it the prior ",
+             "of a product; remove the attribute (an improper prior may be the ",
+             "multiplier of other priors)")
+    )
+  }
+  invisible(TRUE)
+}
+
+# The improper priors of a prior list: each entry is either an improper prior
+# at its own place, or a prior that holds none.
+.bt_check_improper_prior_list <- function(prior_list){
+
+  for(i in seq_along(prior_list)){
+    parameter <- names(prior_list)[i]
+    if(is.prior.improper(prior_list[[i]])){
+      .bt_check_improper_entry(prior_list[[i]], parameter)
+    }else{
+      .bt_refuse_nested_improper(prior_list[[i]], parameter,
+                                 .bt_improper_container_name(prior_list[[i]]))
+    }
+  }
+  invisible(TRUE)
+}
+
+# A formula admits an improper prior only on its intercept, of the location
+# type, and only when the intercept has data below it (a formula with rows).
+.bt_check_improper_formula_prior_list <- function(prior_list, parameter, data, formula){
+
+  for(i in seq_along(prior_list)){
+    name  <- names(prior_list)[i]
+    prior <- prior_list[[i]]
+    node  <- paste0(parameter, "_", name)
+    if(identical(name, "intercept") && is.prior.improper(prior)){
+      if(!identical(.bt_improper_type(prior), "location")){
+        .bt_prior_improper_unsupported_stop(
+          node, "a formula intercept admits only the improper location prior prior_jeffreys(\"location\")")
+      }
+      if(isTRUE(attr(formula, "log(intercept)"))){
+        .bt_prior_improper_unsupported_stop(
+          node, "the intercept of a 'log(intercept)' formula is positive; use a proper prior")
+      }
+      .bt_check_improper_entry(prior, node)
+      .JAGS_init_range_improper_bounds(prior, node)
+      if(is.data.frame(data) && nrow(data) == 0L){
+        .bt_prior_improper_unsupported_stop(
+          node, "the formula has no rows, so no data depend on the intercept and its posterior is improper")
+      }
+    }else if(!.JAGS_formula_is_lazy_default_prior(prior)){
+      .bt_refuse_formula_term_improper(prior, name, node)
+    }
+  }
+  invisible(TRUE)
+}
+
+.bt_refuse_formula_term_improper <- function(prior, name, node = name){
+
+  .bt_refuse_nested_improper(
+    prior, node, "a formula term",
+    reason = if(identical(name, "intercept")) "the intercept admits the improper prior only on its own" else
+      paste0("an improper prior is admitted on the formula intercept only, not on the term '", name, "'")
+  )
+}
+
+.bt_improper_container_name <- function(prior){
+
+  if(is.prior.spike_and_slab(prior)) "a spike-and-slab prior" else
+    if(is.prior.mixture(prior)) "a mixture prior" else
+    if(is.prior.R2(prior) || is.prior.R2_budget(prior)) "an R-squared prior" else
+    if(is.prior.regularized(prior) || is.prior.regularized_term(prior)) "a regularized prior" else
+    if(is.prior.ordered(prior)) "an ordered prior" else
+    if(is.prior.factor(prior)) "a factor prior" else
+    if(is.prior.weightfunction(prior) || is_prior_phacking(prior) || is_prior_bias(prior) ||
+       is.prior.PET(prior) || is.prior.PEESE(prior)) "a publication-bias prior" else
+    "another prior"
+}

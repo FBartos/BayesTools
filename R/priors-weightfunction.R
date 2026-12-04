@@ -44,6 +44,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
                                  model = selection_model()){
 
   check_char(side, "side")
+  .bt_refuse_nested_improper(weights, "weights", "a publication-bias prior")
   check_real(steps, "steps", check_length = 0)
   check_char(reference, "reference", allow_values = "most_significant")
   .check_prior_weight(prior_weights)

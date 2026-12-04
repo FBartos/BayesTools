@@ -71,6 +71,8 @@ print.prior <- function(x, short_name = FALSE, parameter_names = FALSE, plot = F
     output <- .print_prior_regularized(x, digits_estimates, short_name)
   }else if(is.prior.none(x)){
     output <- .print.prior.none(x, short_name, parameter_names, plot, digits_estimates, silent)
+  }else if(is.prior.improper(x)){
+    output <- .print.prior.improper(x, plot)
   }else if(is.prior.R2(x)){
     output <- .print.prior.R2(x, short_name, digits_estimates)
   }else if(is.prior.R2_budget(x)){
@@ -480,6 +482,16 @@ print.selection_model <- function(x, ...){
     }else{
       output <- bquote(italic(.(out_prefix))[.(steps_name)*.(out_steps)]~"~"~italic(.(out_distribution))*(.(out_parameters)))
     }
+  }
+
+  return(output)
+}
+# 'Jeffreys(location)' and 'Jeffreys(scale)'; the short name is the same
+.print.prior.improper       <- function(x, plot){
+
+  output <- .bt_improper_format(x)
+  if(plot){
+    output <- bquote(italic(.(output)))
   }
 
   return(output)

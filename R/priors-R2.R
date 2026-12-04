@@ -607,6 +607,8 @@
 prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation = R2_dirichlet(),
                      inclusion = NULL, dilution = 0, model = R2_model(), random = NULL){
 
+  .bt_refuse_nested_improper(list(total, allocation, inclusion, random), "total", "an R-squared prior")
+
   dilution_supplied <- !missing(dilution)
   # the total becomes the Beta shapes of the budget, or the source of an
   # external total: its initial values cannot be declared
