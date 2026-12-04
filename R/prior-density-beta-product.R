@@ -673,7 +673,8 @@
 # one share in closed form: the lower tail P(S < e^u) up to u = log(1 / 2)
 # (e^(alpha u) / (alpha B(alpha, beta)) once e^u is subnormal, where
 # (1 - s)^(beta - 1) is 1 to within it), and otherwise the upper tail
-# P(1 - S < -expm1(u)) of 1 - S ~ Beta(beta, alpha).
+# P(1 - S < -expm1(u)) of 1 - S ~ Beta(beta, alpha); with the bound 1e-13 of
+# the tail it takes of the rounding of each difference of tails ('error').
 .prior_beta_share_probability <- function(law, lower, upper){
 
   lower_tail <- function(u){
@@ -685,7 +686,8 @@
     ifelse(u == -Inf, 1, stats::pbeta(-expm1(u), law$beta, law$alpha))
   }
   low_side <- upper <= log(.5)
-  sum(ifelse(low_side, lower_tail(upper) - lower_tail(lower), upper_tail(lower) - upper_tail(upper)))
+  list(value = sum(ifelse(low_side, lower_tail(upper) - lower_tail(lower), upper_tail(lower) - upper_tail(upper))),
+       error = 1e-13 * sum(ifelse(low_side, lower_tail(upper), upper_tail(lower))))
 }
 
 # ---- a positive point scale times the product --------------------------------
@@ -926,7 +928,16 @@
 
 # Region probability of Y: the intervals mapped to U and integrated there. An
 # endpoint within the rounding of the upper end leaves its side of the end
-# open and is refused with a numerical condition.
+# open and is refused with a numerical condition, as are distinct endpoints
+# inside the support that the map sends to one value (0.125 and
+# 0.12500000000000003 of a variance uniform on [0, 1] both map to
+# -2.0794415416798357; the interval was dropped and the probability reported
+# as 0 with error 0). The error of the probability adds the rounding of the
+# mapped endpoints (.prior_beta_product_power_endpoint_error()) to that of the
+# tails or the quadrature, and a probability whose error exceeds the relative
+# 1e-4 of an accepted value has none (a narrow region next to the end, or one
+# a few units in the last place wide, whose difference of tails was 2.8 times
+# its probability with an error of 0).
 .prior_beta_product_power_region <- function(spec, region, n_grid){
 
   if(nrow(region$intervals) == 0L){
@@ -956,12 +967,58 @@
   }
   lower <- to_u(region$intervals[, 1L])
   upper <- to_u(region$intervals[, 2L])
+  clipped <- cbind(pmax(region$intervals[, 1L], 0), pmin(region$intervals[, 2L], spec$top))
+  inside <- clipped[, 1L] < clipped[, 2L]
+  .prior_region_check_inverse_intervals(clipped[inside, , drop = FALSE], cbind(lower, upper)[inside, , drop = FALSE])
   keep <- lower < upper
+  endpoint_error <- .prior_beta_product_power_endpoint_error(spec, as.vector(region$intervals[keep, , drop = FALSE]))
   if(.prior_beta_share_is(spec$law)){
-    return(.prior_region_result(.prior_beta_share_probability(spec$law, lower[keep], upper[keep])))
+    probability <- .prior_beta_share_probability(spec$law, lower[keep], upper[keep])
+    result <- .prior_region_result(probability$value)
+    result$absolute_error <- probability$error + endpoint_error
+  }else{
+    integral <- .prior_beta_product_probability(spec$law, lower[keep], upper[keep], n_grid)
+    result <- .prior_region_result(integral$value, integral$integration)
+    result$absolute_error <- result$absolute_error + endpoint_error
   }
-  integral <- .prior_beta_product_probability(spec$law, lower[keep], upper[keep], n_grid)
-  .prior_region_result(integral$value, integral$integration)
+  if(isTRUE(result$converged) &&
+     result$absolute_error > .prior_linear_density_refinement_tolerance()$relative * result$probability){
+    # the observed metric, as for a rejected quadrature
+    result$messages <- paste0("relative error estimate ",
+                              format(signif(result$absolute_error / result$probability, 3)))
+    result$probability <- NA_real_
+    result$converged <- FALSE
+  }
+  result
+}
+
+# A bound of the change of a region probability of Y by the rounding of its
+# mapped endpoints u = log(y / top) / b, at the finite endpoints y inside
+# (0, top) (vectorized over y): the rounding Delta of u (log1p of the
+# difference from 'top' over 'top', or log(y) - a and the difference of a and
+# log(top), the end's own 'top_rounding' / top, over b) times twice the
+# largest h at u and u +- Delta (h is monotone there, or its mode lies within
+# and exceeds them by less than that factor); infinite where the kernel has no
+# value.
+.prior_beta_product_power_endpoint_error <- function(spec, y){
+
+  y <- y[is.finite(y) & y > 0 & y < spec$top]
+  if(length(y) == 0L){
+    return(0)
+  }
+  eps <- .Machine$double.eps
+  ratio <- .prior_beta_product_power_log_ratio(spec, y)
+  far <- y < spec$top / 2 | !(is.finite(spec$top) && spec$top >= .Machine$double.xmin)
+  delta <- (2 * eps * abs(ratio) + spec$top_rounding / spec$top + ifelse(
+    far, 2 * eps * (abs(log(y)) + abs(log(spec$top))) + abs(spec$a - log(spec$top)), 0
+  )) / spec$b
+  u <- ratio / spec$b
+  height <- tryCatch(pmax(
+    exp(.prior_beta_power_log_h(spec$law, u - delta)),
+    exp(.prior_beta_power_log_h(spec$law, u)),
+    exp(.prior_beta_power_log_h(spec$law, pmin(u + delta, 0)))
+  ), BayesTools_numerical_condition = function(condition) Inf)
+  sum(2 * height * delta)
 }
 
 # P(U in the union of the disjoint intervals (lower, upper) of (-Inf, 0]) by the

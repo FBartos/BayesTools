@@ -4029,6 +4029,47 @@ test_that("a point scale times shares refuses values within the margin of its en
   expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE)
 })
 
+test_that("point-scale regions refuse collapsed and unresolved intervals instead of dropping their mass", {
+
+  # The variance of a point scale 1 times k S, k = 1: S ~ Beta(a, 1) on [0, 1].
+  # The region (0.125, 0.12500000000000003) has probability 2.8e-17 (a = 1),
+  # but both endpoints map to log(0.125): the interval was dropped and the
+  # probability reported as 0 with error 0. Distinct endpoints that collapse
+  # are refused with a numerical condition, as db950c7a did; an interval that
+  # survives the map but is a few units in the last place wide, or ends next
+  # to the end of the support, has a probability whose error (the rounding of
+  # the mapped endpoints and of the tails) exceeds 1e-4 of it and is refused;
+  # a wider one is resolved (reference sqrt(hi) - sqrt(lo) for a = 0.5, mpmath
+  # at 50 digits).
+  route <- function(a, point = 1, b = 1, k = 1){
+    .prior_density_route_allocation_product(list(
+      source_prior = prior("point", list(point)), n_grid = 1024L,
+      multipliers = list(.prior_allocation_share(a, b, k, 1)), output_transformation_arguments = list(a = 0, b = 2)
+    ))
+  }
+  region <- function(route, lower, upper){
+    .prior_density_route_region(route, list(intervals = .prior_region_intervals(lower, upper),
+                                            contains = function(x) x > lower & x < upper))
+  }
+  for(a in c(.5, 1, 2)){
+    expect_error(region(route(a), .125, 0.12500000000000003), class = "BayesTools_numerical_condition")
+    narrow <- region(route(a), .5, 0.50000000000000011)
+    expect_false(narrow$converged, label = a)
+    expect_true(is.na(narrow$probability), label = a)
+    expect_match(narrow$messages, "relative error estimate", fixed = TRUE)
+  }
+  wide <- region(route(.5), .5, 0.500000001110223)
+  expect_true(wide$converged)
+  expect_lt(abs(wide$probability / 7.850462289060993305752509e-10 - 1), 1e-6)
+  expect_gt(wide$absolute_error, 0)
+  # next to the end 18.75 of t = 2.5, k = 3 and a Beta(1, 0.3) share, the
+  # tail above 18.749999999999982 was 11% high (3.45e-5 against 3.11e-5) with
+  # an error of 0
+  near <- region(route(1, 2.5, .3, 3), 18.749999999999982, Inf)
+  expect_false(near$converged)
+  expect_true(is.na(near$probability))
+})
+
 test_that("one-share allocated SDs keep the image of a truncation bound of the scale prior", {
 
   # Y = T sqrt(2 S), S ~ Beta(1, 2). The image s = (y / q)^2 / 2 of a finite
