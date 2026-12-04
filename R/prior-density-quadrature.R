@@ -173,18 +173,6 @@
   out
 }
 
-# The margin of a critical value that is known to within 'rounding': the
-# rounding itself, which decides the side of a jump or a finite limit of the
-# density, and where the density behaves as a power distance^e of the distance
-# to it (e != 0: a singular or a vanishing end), the distance
-# |e| rounding / 1e-4 within which that rounding moves the density by more than
-# the relative 1e-4 accepted for an exact value
-# (.prior_linear_density_refinement_tolerance()).
-.prior_density_critical_margin <- function(rounding, exponent = 0){
-
-  rounding * max(1, abs(exponent) / .prior_linear_density_refinement_tolerance()$relative)
-}
-
 # The logarithm of an upper bound of P(lower < X < upper) for a simple
 # continuous prior X (with its truncation), -Inf for an empty interval and NA
 # where none is established. It is the smaller of two bounds: the interval mass

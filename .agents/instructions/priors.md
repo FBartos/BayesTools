@@ -839,11 +839,18 @@ clearly above it, or within its margin, the bound of the rounding of the map
 that produced it: 4 eps |top| for the ends t sqrt(k) and t (t k) of a point
 scale (SD and variance; two correctly rounded operations put each within
 eps (1 + eps / 4) |top| of the exact end; another output map within
-(|b_o| + 4) eps |top|), and the band of a bound's image (above). Below an end where
-the density behaves as a power distance^e (e != 0) the margin widens to
-|e| times the rounding over 1e-4, where that rounding moves the density by more
-than the relative 1e-4 accepted for an exact value (a Beta(1, 0.3) share 10
-units in the last place below sqrt(0.37) was 1.1% off from the double end).
+(|b_o| + 4) eps |top|), and the band of a bound's image (above). Outside the
+end's rounding, an ordinate next to an inexact end is accepted by one rule:
+the rounding of its mapped argument (the end's rounding and that of the
+map's own operations), carried through the density that is evaluated, stays
+within the tolerance. The log density is evaluated at the mapped argument
+and at the two ends of its rounding interval, and the ordinate is refused
+with a numerical condition naming the end and its rounding where they differ
+by more than the relative 1e-4 accepted for an exact value, where one of
+them is not finite, or where the interval reaches the end (a Beta(1, 0.3)
+share 10 units in the last place below sqrt(0.37) was 1.1% off from the
+double end, h ~ (-u)^-0.7; a Beta(1e14, 1) share 4 units below the end
+0.3 sqrt(1.5) 1.6% off, h ~ e^(1e14 u)).
 An image clearly beyond an end of the multiplier's support is no jump inside
 it and is neither protected nor banded; an image within its band of an end
 refuses the ordinate and a region with an endpoint whose image it is (the
@@ -1303,8 +1310,14 @@ condition), and ends the hull; values are compared with
 it before taking logarithms and below it take log(y / top) as
 log1p((y - top) / top). By the rules above, a value within its rounding,
 the end itself among them, has no side of the end, and a value below it
-within |e| 4 eps |top| / 1e-4 (e = b_1 + b_2 - 1, b - 1 for one share) no
-density resolved to 1e-4; both are refused, and values clearly above it have
+whose log kernel h at u = log(y / top) / b and at u +- Delta differ by more
+than 1e-4 (Delta the rounding of u: the end's top_rounding / top, the
+quotient and log1p, and away from the end the logarithms, over b) has no
+density resolved to 1e-4 (`.prior_beta_product_power_kernel()`; next to a
+singular or vanishing end, h ~ (-u)^e with e = b_1 + b_2 - 1, b - 1 for one
+share, that is within about |e| 4 eps |top| / 1e-4; for concentrated shares
+also in their bulk); both are refused, the plotted density is NA there, and
+values clearly above the end have
 density 0 (the one-share leaf was a transformation of the share that
 compared values with exp(a): at the variance end 18.75 of t = 2.5, k = 3 and a
 Beta(1, 0.3) share it was a regular 8.9e8 that point tests admitted, 5 units

@@ -3921,11 +3921,12 @@ test_that("a point scale times shares refuses values within the margin of its en
   # subtracting logarithms: at the end 18.75 (t = 2.5, k = 3) the density was
   # a regular 8.9e8 and point tests were admitted, 5 units in the last place
   # below it 21% low, and one unit above it infinite. It is now the
-  # 'beta_product_power' leaf of the share, whose end t^2 k (t sqrt(k)) is
+  # 'beta_product_power' leaf of the share, whose end t (t k) (t sqrt(k)) is
   # computed in double arithmetic within 4 eps of the exact end: a value within
-  # that rounding has no side of the end, and a value below it within
-  # 0.7 * 4 eps / 1e-4 (h ~ (-u)^-0.7) no density resolved to 1e-4; both are
-  # refused with a numerical reason. The double end 1.0800000000000001 of
+  # that rounding has no side of the end, and a value below it whose density
+  # moves by more than 1e-4 over the rounding of its mapped argument (here
+  # within about 0.7 * 4 eps / 1e-4, h ~ (-u)^-0.7) has no density resolved to
+  # 1e-4; both are refused with a numerical reason. The double end 1.0800000000000001 of
   # t = 0.6, k = 3 lies above the exact end 1.07999999999999992006..., where
   # the next double below had a regular density and a Bayes factor of 8.3e10
   # (one share and two). References: mpmath at 85 digits of
@@ -4030,7 +4031,61 @@ test_that("a point scale times shares refuses values within the margin of its en
   expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE)
 })
 
-test_that("the end of a point scale is its SD end t sqrt(k), squared for the variance", {
+test_that("the rounding of a point scale's end, carried through the density, refuses unresolved ordinates", {
+
+  # The margin |e| 4 eps |top| / 1e-4 covered only the end's power
+  # h ~ (-u)^e: a Beta(1e14, 1) share (e = 0), whose density e^(1e14 u) moves
+  # by 1e14 times the rounding of u, was 1.6% off 4 units in the last place
+  # below the SD end 0.3 sqrt(1.5) with an exact flag, and two Beta(1e12, 1)
+  # shares (e = 1) 1.5e-4 off on both scales (the reviewer's point.R and its
+  # references by mpmath at 85 digits, .work/tmp/alloc-defects/review3). The
+  # rounding of the mapped argument, carried through h, is compared with the
+  # tolerance: these are refused, also in the bulk of the concentrated two
+  # shares, which double precision does not resolve.
+  refused <- function(route, value){
+    ordinate <- .prior_density_route_ordinate(route, value)
+    expect_false(ordinate$exact, label = value)
+    expect_identical(ordinate$behavior, "regular", label = value)
+    expect_match(ordinate$reason, "changes its density by more than a relative 1e-4", fixed = TRUE, label = value)
+    expect_true(is.na(.prior_density_route_density(route, value)), label = value)
+  }
+  leaf <- function(t, multiplier, square){
+    .prior_allocation_leaf_route(list(point = t), multiplier, 1024L, if(square) list(a = 0, b = 2))
+  }
+  refused(leaf(.3, .prior_allocation_share(1e14, 1, 1.5, 1), FALSE), 0.36742346141747634)
+  for(square in c(FALSE, TRUE)){
+    route <- leaf(.3, .prior_allocation_share_product(c(1e12, 1e12), c(1, 1), 1.5, 1), square)
+    refused(route, route$spec$top - 1.04e4 * route$spec$top_rounding)
+    refused(route, route$spec$top * (1 - 2e-12))
+  }
+
+  # far enough from the end its rounding stays below the tolerance: t = 2^-481,
+  # k = 1 and a Beta(1, 0.3) share at t (1 - 2^-m) (SD) and t^2 (1 - 2^-m)
+  # (variance) are exact and the closed forms
+  # log(0.6) + log1p(-2^-m) - log(t) - 0.7 log(2^(1 - m) - 2^(-2 m)) and
+  # log(0.3) + 0.7 m log(2) - 2 log(t) for m = 31 to 37; at m = 38 the
+  # rounding 4 eps of the end moves h ~ (-u)^-0.7 by 1.7e-4 and the ordinate
+  # is refused
+  t <- 2^-481
+  for(square in c(FALSE, TRUE)){
+    route <- leaf(t, .prior_allocation_share(1, .3, 1, 1), square)
+    for(m in 31:38){
+      value <- if(square) t^2 * (1 - 2^-m) else t * (1 - 2^-m)
+      if(m == 38){
+        refused(route, value)
+        next
+      }
+      expected <- if(square) log(.3) + .7 * m * log(2) - 2 * log(t) else
+        log(.6) + log1p(-2^-m) - log(t) - .7 * log(2^(1 - m) - 2^(-2 * m))
+      ordinate <- .prior_density_route_ordinate(route, value)
+      expect_true(ordinate$exact, label = paste(square, m))
+      expect_lt(abs(ordinate$log_density - expected), 1e-9, label = paste(square, m))
+      expect_lt(abs(log(.prior_density_route_density(route, value)) - expected), 1e-9, label = paste(square, m))
+    }
+  }
+})
+
+test_that("the end of a point scale is t sqrt(k), and t (t k) for the variance", {
 
   # t = 1.1 2^-537, k = 2^1000, uniform shares, the variance (t (t k)): t^2 rounded to
   # the smallest subnormal, so the end t^2 k was 2^-74 = 5.29e-23 instead of
