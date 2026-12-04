@@ -83,7 +83,8 @@ is evaluated as those two-sided statements.
   are absent, or `NA` beside ordinary statements).
 - The pairwise table (attribute `"pairwise"`, printed below the main table,
   component `"hypothesis/pairwise"` of `as.data.frame()`) holds the rows of the
-  two-sided pair statements unchanged.
+  two-sided pair statements unchanged. Each table prints a distinct warning
+  once, while its `"warnings"` attribute keeps it for every row it applies to.
 - The hypotheses must be points or regions of one quantity that exclude each
   other (`.hypothesis_multiway_check()`, on the parsed left sides, before
   anything is evaluated): every region is built from comparisons of the same

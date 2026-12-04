@@ -579,6 +579,24 @@ test_that("an ordinate backend attaches ordinates that the draws evaluate", {
 
 })
 
+test_that("a warning of a density backend is printed once under each table it applies to", {
+
+  fit <- .hypothesis_model_test_fit()
+  toy <- .hypothesis_model_toy_backend()
+  with_toy_backend(toy, {
+    result <- hypothesis_BF(fit, "x < 0.1 vs x = 0.1 vs x > 0.1", density_method = "toyNormal",
+                            seed = 1, include_pairwise = TRUE)
+    # the point applies to its row and to two pairs: the attributes keep it
+    # for each of these rows, the printed tables once each
+    expect_identical(unname(attr(result, "warnings")), "toy warning at 0.1")
+    expect_identical(unname(attr(attr(result, "pairwise"), "warnings")), rep("toy warning at 0.1", 2L))
+    printed <- utils::capture.output(print(result))
+    expect_identical(sum(grepl("toy warning at 0.1", printed, fixed = TRUE)), 2L)
+    expect_identical(sum(grepl("toy warning at 0.1", utils::capture.output(print(attr(result, "pairwise"))),
+                               fixed = TRUE)), 1L)
+  })
+})
+
 
 test_that("a backend failure propagates and its settings are validated by it", {
 
