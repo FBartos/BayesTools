@@ -523,7 +523,8 @@ test_that("an ordinate backend attaches ordinates that the draws evaluate", {
     expect_identical(request$kind, "scalar")
     expect_identical(request$route, "scalar")
     expect_identical(request$parameter, "mu_x")
-    expect_identical(request$label, "(mu) x")
+    # the backend names the quantity as the statement writes it
+    expect_identical(request$label, "x")
     expect_identical(request$values, 0.1)
     expect_identical(request$density_method, "toyNormal")
     expect_null(request$conditional)
@@ -575,8 +576,32 @@ test_that("an ordinate backend attaches ordinates that the draws evaluate", {
     expect_identical(rownames(mixed), c("(mu) x (1)", "f", "(mu) x (3)"))
     expect_identical(names(attr(mixed, "warnings")), c("(mu) x (1)", "f"))
     expect_identical(nrow(attr(mixed, "density_diagnostics")), 2L)
+
+    # the requests name a prefixed statement and a level as they are written
+    state$requests <- list()
+    hypothesis_BF(fit, c("(mu) x = 0.1", "f[B] = 0.2"), density_method = "toyNormal", seed = 1)
+    expect_identical(vapply(state$requests, `[[`, character(1), "label"), c("(mu) x", "f[B]"))
   })
 
+})
+
+
+test_that("a warning of a density backend is printed once under each table it applies to", {
+
+  fit <- .hypothesis_model_test_fit()
+  toy <- .hypothesis_model_toy_backend()
+  with_toy_backend(toy, {
+    result <- hypothesis_BF(fit, "x < 0.1 vs x = 0.1 vs x > 0.1", density_method = "toyNormal",
+                            seed = 1, include_pairwise = TRUE)
+    # the point applies to its row and to two pairs: the attributes keep it
+    # for each of these rows, the printed tables once each
+    expect_identical(unname(attr(result, "warnings")), "toy warning at 0.1")
+    expect_identical(unname(attr(attr(result, "pairwise"), "warnings")), rep("toy warning at 0.1", 2L))
+    printed <- utils::capture.output(print(result))
+    expect_identical(sum(grepl("toy warning at 0.1", printed, fixed = TRUE)), 2L)
+    expect_identical(sum(grepl("toy warning at 0.1", utils::capture.output(print(attr(result, "pairwise"))),
+                               fixed = TRUE)), 1L)
+  })
 })
 
 

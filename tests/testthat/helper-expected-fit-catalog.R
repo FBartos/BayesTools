@@ -2143,6 +2143,42 @@ bayestools_semantic_fit_catalog_overrides <- function() {
         assertion_only = TRUE)
     ),
     catalog_row(
+      "fit_R2_levels_treatment",
+      has_marglik = FALSE,
+      model_family = "gaussian-regression",
+      formula = "~ x + f",
+      prior_features = "simple,formula,R2-budget",
+      expected_monitor = c(
+        "mu_intercept", "mu_x", "prior_par_z_mu_x", "mu_f[1]", "mu_f[2]", "prior_par_z_mu_f[1]",
+        "prior_par_z_mu_f[2]", "mu_R2", .bayestools_indexed_monitors("mu_R2_allocation", 2L),
+        .bayestools_indexed_monitors("prior_par_eta_mu_R2_allocation", 2L), "sigma"
+      ),
+      expected_formula_parameters = "mu",
+      oracle_type = "formula-fixture-metadata",
+      expected_chains = 1L,
+      expected_iterations = 1000L,
+      flags = list(simple_priors = TRUE, formulas = TRUE, assertion_only = TRUE)
+    ),
+    catalog_row(
+      "fit_R2_levels_gated",
+      has_marglik = FALSE,
+      model_family = "gaussian-regression",
+      formula = "~ x + f",
+      prior_features = "simple,formula,spike-and-slab,R2-budget",
+      expected_monitor = c(
+        "mu_intercept", "mu_x", "prior_par_z_mu_x", "mu_f[1]", "mu_f[2]", "prior_par_z_mu_f[1]",
+        "prior_par_z_mu_f[2]", "mu_R2", "mu_R2_indicator", "mu_R2_rate",
+        .bayestools_indexed_monitors("mu_R2_gate", 2L), .bayestools_indexed_monitors("mu_R2_open", 2L),
+        .bayestools_indexed_monitors("mu_R2_allocation", 2L),
+        .bayestools_indexed_monitors("prior_par_eta_mu_R2_allocation", 2L), "mu_R2_variable", "sigma"
+      ),
+      expected_formula_parameters = "mu",
+      oracle_type = "formula-fixture-metadata",
+      expected_chains = 1L,
+      expected_iterations = 2000L,
+      flags = list(simple_priors = TRUE, formulas = TRUE, spike_and_slab_priors = TRUE, assertion_only = TRUE)
+    ),
+    catalog_row(
       "fit_convergence_observed_data",
       has_marglik = FALSE,
       model_family = "normal-regression-monitored-data",

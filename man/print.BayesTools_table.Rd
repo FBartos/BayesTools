@@ -28,4 +28,7 @@ operators are retained.
 A validated finite-log endpoint whose natural value in the displayed
 orientation is not representable (\code{0} or \code{Inf}) is printed as
 \code{exp(log_endpoint)}.
+Each distinct warning of a table is printed once below it, also when it
+applies to several rows (the \code{"warnings"} attribute keeps one entry per
+row it applies to).
 }

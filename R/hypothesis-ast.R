@@ -9,6 +9,18 @@
 #' `hypothesis_parse()` parses the restricted language used by
 #' [hypothesis_BF()] into a validated, serializable syntax tree.
 #' An explicit \code{vs} comparison requires two nonempty statements.
+#' A statement with more than two hypotheses (\code{"a vs b vs c"}, see
+#' [hypothesis_BF()]) is read as the two-sided statements that
+#' [hypothesis_BF()] evaluates it with, \code{"a vs unconstrained"},
+#' \code{"b vs unconstrained"}, ..., in the order written, after the checks
+#' of such statements (points and regions of one quantity that exclude each
+#' other; refusals of class \code{BayesTools_hypothesis_statement}). A
+#' statement is split at its separators as written when every part is a
+#' hypothesis that such a statement accepts (a point or a region, read with
+#' the catalog aliases as names), and with the catalog aliases as names
+#' otherwise, so a catalog
+#' alias that contains \code{" vs "} and reads as more than two hypotheses
+#' when split needs backticks.
 #' `hypothesis_render()` renders that tree with token-safe quoting.
 #' `hypothesis_symbols()` returns exact parameter roots or an occurrence table.
 #' Quoted reserved names and ordinary identifiers retain their exact identity;
@@ -53,7 +65,20 @@
 #'   random-effect aliases. Defaults to `FALSE`.
 #'
 #' @return `hypothesis_parse()` and `hypothesis_rewrite()` return a
-#' `BayesTools_hypothesis_ast`. `hypothesis_render()` returns character text.
+#' `BayesTools_hypothesis_ast`. For a request with a statement of more than
+#' two hypotheses, the tree of `hypothesis_parse()` holds the statements of
+#' the request with that statement replaced by its two-sided statements: the
+#' structure that [hypothesis_BF()] attaches to its table as
+#' \code{attr(, "hypothesis_ast")} (without the pairwise statements of
+#' \code{include_pairwise = TRUE}), from which the targets of every
+#' hypothesis can be read before the evaluation (e.g. with
+#' `hypothesis_resolve()`). The method of [hypothesis_BF()] for posterior
+#' draws evaluates that tree as its two-sided statements (one row per
+#' \code{"a vs unconstrained"}); the fitted-model entry points
+#' ([hypothesis_BF()] for a fitted model, [hypothesis_BF_model()]) take
+#' character statements only, so the table of each hypothesis against the
+#' others comes from the statement passed as a string.
+#' `hypothesis_render()` returns character text.
 #' `hypothesis_symbols()` returns unique roots or an occurrence data frame.
 #' `hypothesis_resolve()` returns a versioned
 #' `BayesTools_hypothesis_resolution` containing one row per occurrence.
@@ -96,6 +121,19 @@ hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
     if(simplify_names){
       stop("'simplify_names = TRUE' requires 'catalog'.", call. = FALSE)
     }
+  }
+  # a statement with more than two nonempty hypotheses is read as the
+  # two-sided statements that hypothesis_BF() evaluates it with
+  # (hypothesis-multiway.R; a catalog alias can contain 'vs'); an empty
+  # hypothesis is refused by the parser below
+  alias_names <- function() aliases$names
+  parts <- .hypothesis_multiway_split(hypothesis, alias_names)
+  if(any(lengths(parts) > 2L) && all(nzchar(unlist(parts[lengths(parts) > 2L])))){
+    multiway <- .hypothesis_multiway_expand(hypothesis, aliases = alias_names)
+    out <- hypothesis_parse(multiway[["statements"]], catalog = catalog, namespace = namespace,
+                            component = component, simplify_names = simplify_names)
+    .hypothesis_multiway_check(out, multiway)
+    return(out)
   }
   statements <- lapply(hypothesis, function(statement){
     quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases$names, aliases$refused)
