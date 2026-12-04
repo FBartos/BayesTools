@@ -430,12 +430,14 @@
 # or the reverse, before any block is compiled, with the refusal the bridge
 # gives a difference in compile metadata
 # (.bt_JAGS_bridge_validate_formula_random_design()); other differences of
-# the blocks are left to the routes' comparisons of the rebuilt design.
+# the blocks are left to the routes' comparisons of the rebuilt design. A
+# state without stored modes (such as the internal 0.5.0 compilation) has
+# none to keep.
 .bt_formula_rebuild_compile_modes_check <- function(rebuild, modes){
 
   stored <- rebuild$random_compile_modes
   shared <- intersect(names(stored), names(modes))
-  if(!identical(unname(stored[shared]), unname(modes[shared]))){
+  if(any(stored[shared] != modes[shared])){
     .bt_JAGS_bridge_random_design_mismatch(rebuild$parameter, "random-effect compile metadata differ",
                                            context = rebuild$context)
   }
