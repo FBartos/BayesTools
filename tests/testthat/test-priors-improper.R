@@ -631,6 +631,60 @@ test_that("the refusals of hypotheses name the improper priors and the statement
   expect_identical(condition$parameters, c("mu", "sigma"))
 })
 
+test_that("a refusal of grouped posterior draws names only the statements on the refused levels", {
+
+  # level A declares an improper prior law, level B a proper one; the joint
+  # prior of the levels is prepared for every statement of the request
+  level_draws <- function(){
+    structure(rnorm(500), class = c("marginal_posterior.simple", "marginal_posterior", "numeric"),
+              parameter = "f")
+  }
+  improper_level <- function(owners){
+    draws <- level_draws()
+    posterior_metadata(draws, "measure_unavailable") <- data.frame(
+      column = "f", measure = "prior_density", reason = "prior unavailable", cause = "improper_prior",
+      sources = I(list(owners)))
+    draws
+  }
+  set.seed(57)
+  owners  <- c("mu_f[O'Brien]", "mu_f['a' and 'b']")
+  level_B <- level_draws()
+  posterior_metadata(level_B, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(level_B, "prior_density") <- transformed_prior_density(
+    list(f = prior("normal", list(0, 1))), "f", parameter = "f")
+  grouped <- function(A, B){
+    structure(list(A = A, B = B), class = c("marginal_posterior.factor", "marginal_posterior", "list"),
+              parameter = "f")
+  }
+  posterior <- grouped(improper_level(owners), level_B)
+  refused <- function(request, posterior){
+    condition <- tryCatch(hypothesis_BF(posterior, hypothesis = request, parameter = "f", seed = 25),
+                          error = function(e) e)
+    expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
+    condition
+  }
+
+  expect_s3_class(hypothesis_BF(posterior, hypothesis = "f[B] = 0", parameter = "f", seed = 25),
+                  "BayesTools_table")
+  # a two-way and a three-way statement on A beside a valid statement on B,
+  # in either order; a statement on both levels is refused with A's
+  three <- "f[A] < 0 vs f[A] = 0 vs f[A] > 0"
+  for(request in list(c("f[B] = 0", "  f[A] > 0  "), c("f[B] = 0", three),
+                      c(three, "f[B] = 0"), c("f[B] = 0", "f[B] < f[A]", "  f[A] > 0  "))){
+    condition <- refused(request, posterior)
+    on_A <- grepl("f[A]", request, fixed = TRUE)
+    expect_identical(condition$statement, request[on_A])
+    expect_identical(condition$statement_index, which(on_A))
+    expect_identical(condition$parameters, owners)
+  }
+  # with both levels improper, every statement and the owners of both levels
+  # in the order the request references the levels
+  condition <- refused(c("f[B] = 0", "  f[A] > 0  "), grouped(improper_level(owners), improper_level("sigma")))
+  expect_identical(condition$statement, c("f[B] = 0", "  f[A] > 0  "))
+  expect_identical(condition$statement_index, 1:2)
+  expect_identical(condition$parameters, c("sigma", owners))
+})
+
 test_that("improper priors are refused where a prior takes no prior of this kind", {
 
   mu    <- prior_jeffreys("location")
