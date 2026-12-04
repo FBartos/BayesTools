@@ -433,8 +433,11 @@ difference in the declaration remains a difference.
 
 `prior_jeffreys(type)` (`R/priors-improper.R`) is the improper prior
 `p(mu) = 1` on the real line (`"location"`) or `p(sigma) = 1 / sigma` on
-`(0, Inf)` (`"scale"`), emitted as `dbt_jeffreys_location(0)` /
-`dbt_jeffreys_scale(0)` of the BayesTools module. Its class is
+`(0, Inf)` (`"scale"`), emitted as `dbt_jeffreys_location(k)` /
+`dbt_jeffreys_scale(k)` of the BayesTools module, where the ignored argument
+`k` is the position of the prior in the prior list; the module's refusals of
+the node report it, and `.bt_improper_backend_stop()` names the parameter by
+it whatever alias JAGS reports for the node. Its class is
 `c("prior", "prior.improper")`, not `prior.simple`: every consumer that
 switches on `prior.simple` or on a family name skips it, so a path that is
 not enabled for it fails rather than computes. Enabled: `print()` and
@@ -479,11 +482,19 @@ variance-allocation weights and inclusion, R-squared, ordered, regularized and
 selection priors), its own `multiply_by`, random-effect SDs and correlations
 (also an external SD that a block or allocation binds through
 `random_sd_source()`: `JAGS_fit()` checks the external sources of every
-resolved binding against the prior list), other formula terms, a formula
-without rows, and a node from which no stochastic relation of the model text
-can be reached through the deterministic nodes that read it (the syntax
-graph of the user's and the formula syntax, before priors and sampler markers
-are added; a use the graph does not resolve is accepted). The
+resolved binding against the prior list), other formula terms, and a formula
+without rows. Whether data depend on an improper node is decided by the
+compiled JAGS graph, never by the model text: a node without any observed
+descendant is forward-sampled by JAGS, which the module distributions refuse
+(after compilation, `.bt_rjags_improper_sample_catch()` classes that refusal;
+during compilation it concerns a missing initial value), and the sampler
+factory `BayesTools::ImproperCheck` (`src/samplers/BTImproperCheck.cc`, moved
+to the front of JAGS's factories before such a model compiles) refuses a node
+whose observed descendants, reached through deterministic and unobserved
+stochastic nodes, are all sampler markers (`dbt_gate`, `dbt_block`, or a
+point mass with a fixed support, as package markers are). `JAGS_fit()` stops
+both as `BayesTools_prior_improper_unsupported` with the reason that no data
+depend on the parameter, so its posterior is improper. The
 attribute `init_range` is required and has its own branch
 (`.JAGS_init_range_improper_bounds()`): finite bounds in the support,
 `lower > 0` for the scale type, one uniform drawn (log-uniform for the scale

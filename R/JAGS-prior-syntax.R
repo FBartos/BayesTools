@@ -119,7 +119,7 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
     }else if(is.prior.improper(prior_list[[i]])){
 
-      syntax_priors <- paste(syntax_priors, .JAGS_prior.improper(prior_list[[i]], names(prior_list)[i]))
+      syntax_priors <- paste(syntax_priors, .JAGS_prior.improper(prior_list[[i]], names(prior_list)[i], i))
 
     }
   }
@@ -191,12 +191,13 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
   return(syntax)
 }
-# an improper prior: the BayesTools module distribution with its dummy argument
-.JAGS_prior.improper       <- function(prior, parameter_name){
+# an improper prior: the BayesTools module distribution, whose argument is the
+# position of the prior in the prior list
+.JAGS_prior.improper       <- function(prior, parameter_name, position){
 
   check_char(parameter_name, "parameter_name")
   .bt_check_improper_entry(prior, parameter_name)
-  paste0(parameter_name, " ~ ", .bt_improper_jags_distribution(prior), "\n")
+  paste0(parameter_name, " ~ ", .bt_improper_jags_distribution(prior, position), "\n")
 }
 .JAGS_prior_dirichlet_eta_name <- function(parameter_name){
   paste0("prior_par_eta_", parameter_name)

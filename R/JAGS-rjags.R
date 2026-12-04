@@ -83,6 +83,7 @@
       rjags::load.module("lecuyer", quiet = TRUE)
     }
     if(!is.null(probability_plan)) .bt_rjags_prepare_finite_readout()
+    if(grepl("dbt_jeffreys_", model, fixed = TRUE)) .bt_rjags_prepare_improper_check()
     connection <- textConnection(model)
     on.exit(close(connection))
     live_model <- rjags::jags.model(connection, data = data, inits = inits,
@@ -90,8 +91,8 @@
     # in the type of 'adapt' (the range checks of the callers keep an integer
     # product within the integer range)
     adapt_iterations <- adapt * if(is.integer(adapt)) as.integer(thin) else thin
-    adapted <- rjags::adapt(live_model, n.iter = adapt_iterations, end.adaptation = TRUE,
-      progress.bar = progress)
+    adapted <- .bt_rjags_improper_sample_catch(rjags::adapt(live_model, n.iter = adapt_iterations,
+      end.adaptation = TRUE, progress.bar = progress))
     if(!adapted){
       warning(warningCondition(
         paste0("The JAGS adaptation phase was incomplete after ", format(adapt_iterations, scientific = FALSE),
@@ -111,7 +112,7 @@
   # refuses an update of zero iterations
   unmonitored <- (as.double(burnin) - block) * thin
   if(unmonitored > 0){
-    stats::update(live_model, n.iter = unmonitored, progress.bar = progress)
+    .bt_rjags_improper_sample_catch(stats::update(live_model, n.iter = unmonitored, progress.bar = progress))
   }
   if(prepare){
     session$model <- live_model
@@ -133,7 +134,7 @@
 # descendants) from the chain's own generator.
 .bt_rjags_burnin_block <- function(draws, thin, monitor, progress, session = .bt_rjags_worker_session){
 
-  .bt_rjags_samples(session$model, monitor, draws, thin, progress)
+  .bt_rjags_improper_sample_catch(.bt_rjags_samples(session$model, monitor, draws, thin, progress))
 }
 
 # The burn-in blocks of the chain groups, as one mcmc.list in the original
@@ -164,7 +165,8 @@
   readouts <- if(!is.null(probability_plan)){
     stats::setNames(probability_plan$readout, probability_plan$node)
   }
-  draws <- .bt_rjags_samples(live_model, monitor, sample, thin, progress, readouts, session, last)
+  draws <- .bt_rjags_improper_sample_catch(
+    .bt_rjags_samples(live_model, monitor, sample, thin, progress, readouts, session, last))
   if(!last) return(NULL)
   assignments <- rjags::list.samplers(live_model)
   samplers <- data.frame(
@@ -187,6 +189,32 @@
 .bt_rjags_prepare_finite_readout <- function(){
 
   invisible(.Call("BayesTools_prepare_finite_readout", PACKAGE = "BayesTools"))
+}
+
+# Put the check of the improper priors in front of every sampler factory
+# before compilation (src/samplers/BTImproperCheck.h).
+.bt_rjags_prepare_improper_check <- function(){
+
+  invisible(.Call("BayesTools_prepare_improper_check", PACKAGE = "BayesTools"))
+}
+
+# The refusal of the improper Jeffreys distributions to be sampled
+# (src/distributions/DBTJeffreys.cc) after compilation: JAGS then samples a
+# node from its prior only when no observed data are below it (the forward
+# sampling of a monitored node without a sampler). The same refusal during
+# compilation concerns a node without an initial value. The refusal after
+# compilation is classed for .bt_improper_backend_stop().
+.bt_rjags_improper_sample_message <- "The prior is improper and cannot be sampled."
+
+.bt_rjags_improper_sample_catch <- function(expr){
+
+  withCallingHandlers(expr, error = function(condition){
+    if(inherits(condition, "BayesTools_jags_improper_sample") ||
+       !grepl(.bt_rjags_improper_sample_message, conditionMessage(condition), fixed = TRUE)){
+      return()
+    }
+    stop(errorCondition(conditionMessage(condition), class = "BayesTools_jags_improper_sample"))
+  })
 }
 
 .bt_rjags_probability_stop <- function(...){

@@ -123,8 +123,9 @@ test_that("JAGS syntax uses the module distributions and a prior list is checked
 
   prior_list <- list(mu = prior_jeffreys("location"), sigma = prior_jeffreys("scale"))
   syntax <- JAGS_add_priors("model{}", prior_list)
-  expect_true(grepl("mu ~ dbt_jeffreys_location(0)", syntax, fixed = TRUE))
-  expect_true(grepl("sigma ~ dbt_jeffreys_scale(0)", syntax, fixed = TRUE))
+  # the argument is the position of the prior in the prior list
+  expect_true(grepl("mu ~ dbt_jeffreys_location(1)", syntax, fixed = TRUE))
+  expect_true(grepl("sigma ~ dbt_jeffreys_scale(2)", syntax, fixed = TRUE))
   expect_identical(JAGS_to_monitor(prior_list), c("mu", "sigma"))
   expect_true(.JAGS_prior_list_uses_BayesTools_module(prior_list["mu"]))
   expect_true(.JAGS_prior_list_uses_BayesTools_module(prior_list["sigma"]))
@@ -139,14 +140,6 @@ test_that("JAGS syntax uses the module distributions and a prior list is checked
   nested <- list(beta = structure(list(prior_jeffreys("location"), prior("normal", list(0, 1))),
                                   class = c("prior", "prior.mixture")))
   expect_error(JAGS_add_priors("model{}", nested), class = "BayesTools_prior_improper_unsupported")
-
-  # a node the model text never reads has no data below it
-  expect_error(.bt_check_improper_nodes_used("model{ y ~ dnorm(mu, 1) }", list(mu = prior_jeffreys("location"),
-               sigma = prior_jeffreys("scale"))), class = "BayesTools_prior_improper_unsupported")
-  expect_true(.bt_check_improper_nodes_used("model{ y ~ dnorm(mu, 1/sigma) # sigma.x\n}",
-              list(mu = prior_jeffreys("location"), sigma = prior_jeffreys("scale"))))
-  expect_error(.bt_check_improper_nodes_used("model{ y ~ dnorm(mu, 1) # sigma\n}",
-               list(sigma = prior_jeffreys("scale"))), class = "BayesTools_prior_improper_unsupported")
 })
 
 test_that("initial values are drawn from the kernel restricted to 'init_range'", {
@@ -336,40 +329,62 @@ test_that("prior laws that read an improper prior are unavailable and hypothesis
                    "The hypothesis 'sigma > 1' is undefined because the prior of 'sigma' is improper.")
 })
 
-test_that("an improper node must reach a stochastic relation of the model, also beside a sampler block", {
+test_that("JAGS decides whether data depend on an improper node, sampler markers aside", {
 
-  flat     <- .improper_with_range("location", c(-1, 1))
+  flat     <- .improper_with_range("location", c(-0.15, 0.15))
   informed <- prior("normal", list(0, 1))
-  check <- function(syntax, prior_list = list(mu = flat)){
-    tryCatch(.bt_check_improper_nodes_used(syntax, prior_list), error = function(e) e)
+  y <- c(-0.24, 0.15, 0.5, 0.12, -0.5, 0.77, -0.2, 0.3)
+  fit <- function(syntax, prior_list = list(mu = flat), data = list(y = y, N = length(y)), ...){
+    tryCatch(JAGS_fit(syntax, data = data, prior_list = prior_list, chains = 1, adapt = 100, burnin = 50,
+                      sample = 100, seed = 12, silent = TRUE, ...),
+             error = function(e) e)
   }
-  reason <- paste0("no stochastic relation of the model reads the parameter, directly or through ",
-                   "deterministic nodes, so no data depend on it and its posterior is improper")
-
-  # only deterministic nodes that nothing reads depend on 'mu'
-  for(syntax in c("model{ w <- mu; y ~ dnorm(z, 1) }", "model{ a <- mu; b <- exp(a); y ~ dnorm(0, 1) }")){
-    condition <- check(syntax, list(mu = flat, z = informed))
+  reason <- "no data depend on the parameter, so its posterior is improper"
+  refused <- function(condition, label){
     expect_s3_class(condition, "BayesTools_prior_improper_unsupported")
-    expect_identical(condition$parameter, "mu")
-    expect_identical(condition$reason, reason)
+    expect_identical(condition$parameter, "mu", info = label)
+    expect_identical(condition$reason, reason, info = label)
+    expect_identical(conditionMessage(condition),
+                     paste0("The improper prior of 'mu' is unsupported: ", reason, "."), info = label)
   }
-  # data below it directly, through two deterministic steps in a loop, or
-  # through a truncation bound
-  expect_true(check("model{ a <- mu + 1; for(i in 1:N){ m[i] <- 2 * a + x[i]; y[i] ~ dnorm(m[i], 1) } }"))
-  expect_true(check("model{ y ~ dnorm(0, 1) T(mu, ) }"))
-  # a use that the syntax graph does not resolve stays accepted
-  expect_true(check("data{ k <- mu }\nmodel{ y ~ dnorm(0, 1) }"))
 
-  # JAGS_fit() refuses before JAGS, also when an observed sampler marker would
-  # read the node with an informed one
+  # data below 'mu' through a latent node, a generated prior relation, indexed
+  # deterministic steps, a truncation bound, a link function, beside a
+  # disjoint loop, and beside a sampler marker
+  valid <- list(
+    "unobserved hierarchy" = fit("model{ z ~ dnorm(mu, 1); for(i in 1:N){ y[i] ~ dnorm(z, 1) } }",
+                                 add_parameters = "z"),
+    "generated prior relation" = fit("model{ w <- mu; for(i in 1:N){ y[i] ~ dnorm(z, 1) } }",
+                                     prior_list = list(mu = flat, z = prior("normal", list(expression(w), 1)))),
+    "indexed deterministic steps" = fit("model{ a <- mu; for(i in 1:N){ m[i] <- 2 * a; y[i] ~ dnorm(m[i], 1) } }"),
+    "truncation bounds" = fit("model{ a <- mu; y ~ dnorm(0, 1) T(a, a + 1) }", data = list(y = 0.2)),
+    "link function" = fit("model{ a <- mu; for(i in 1:N){ log(m[i]) <- a; y[i] ~ dnorm(m[i], 1) } }",
+                          data = list(y = exp(y), N = length(y))),
+    "disjoint loop" = fit("model{ a <- mu; for(i in 1:N){ d[i] <- i; y[i] ~ dnorm(a, 1) } }"),
+    "marked node with data" = fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu + q, 1) } }",
+                                  prior_list = list(mu = flat, q = informed), sampler_blocks = list(c("mu", "q")))
+  )
+  for(label in names(valid)){
+    expect_s3_class(valid[[label]], "BayesTools_fit")
+    expect_true(all(is.finite(as.matrix(coda::as.mcmc.list(valid[[label]]))[, "mu"])), info = label)
+  }
+
+  # no data below 'mu': nothing reads it, only a deterministic node that
+  # nothing reads, an unobserved node, an array element that the data do not
+  # read, or a sampler marker. Without a marker JAGS refuses to draw it from
+  # its prior; with one, the module refuses it.
   for(blocks in list(NULL, list(c("mu", "z")))){
-    condition <- tryCatch(JAGS_fit("model{ w <- mu; y ~ dnorm(z, 1) }", data = list(y = 0),
-                                   prior_list = list(mu = flat, z = informed), chains = 1, seed = 1,
-                                   sampler_blocks = blocks),
-                          error = function(e) e)
-    expect_s3_class(condition, "BayesTools_prior_improper_unsupported")
-    expect_identical(condition$parameter, "mu")
+    refused(fit("model{ w <- mu; for(i in 1:N){ y[i] ~ dnorm(z, 1) } }", prior_list = list(mu = flat, z = informed),
+                sampler_blocks = blocks), paste("dead deterministic, blocks:", length(blocks)))
   }
+  refused(fit("model{ for(i in 1:N){ y[i] ~ dnorm(q, 1) } }", prior_list = list(mu = flat, q = informed)), "unused")
+  refused(fit("model{ z ~ dnorm(mu, 1); for(i in 1:N){ y[i] ~ dnorm(q, 1) } }", prior_list = list(mu = flat, q = informed),
+              sampler_blocks = list(c("mu", "q")), add_parameters = "z"), "unobserved terminal node")
+  # JAGS names the node by its alias 'a[1]'; the refusal names the parameter
+  refused(fit("model{ a[1] <- mu; a[2] <- 0; for(i in 1:N){ y[i] ~ dnorm(q + a[2], 1) } }",
+              prior_list = list(mu = flat, q = informed), sampler_blocks = list(c("mu", "q"))), "index distinction")
+  refused(fit("model{ for(i in 1:N){ y[i] ~ dnorm(q, 1) } }", prior_list = list(mu = flat, q = informed),
+              sampler_blocks = list(c("mu", "q"))), "only a marker")
 })
 
 test_that("an improper prior bound as an external random-effect SD is refused before JAGS", {

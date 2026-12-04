@@ -25,10 +25,12 @@
 #' \code{multiply_by} attribute of its own, a random-effect SD or correlation
 #' (the posterior is always improper), also an SD that a random-effect block
 #' or variance allocation takes from the parameter through
-#' [random_sd_source()], a formula term other than the intercept, a formula
-#' without rows, and a parameter that no stochastic relation of the model
-#' reads, directly or through deterministic nodes (sampler markers do not
-#' count).
+#' [random_sd_source()], a formula term other than the intercept, and a
+#' formula without rows. A parameter without observed data below it in the
+#' compiled JAGS model (directly, through deterministic nodes, or through
+#' unobserved stochastic nodes; sampler markers do not count) has an improper
+#' posterior: [JAGS_fit()] stops with the same class when JAGS compiles or
+#' samples the model.
 #'
 #' **Initial values.** JAGS cannot draw a starting value from an improper
 #' prior, so the prior attribute \code{init_range} is required:
@@ -132,11 +134,13 @@ prior_jeffreys <- function(type, prior_weights = 1){
   type
 }
 
-# The JAGS distribution of the BayesTools module (stage A); the argument is a
-# dummy the module requires and ignores.
-.bt_improper_jags_distribution <- function(prior){
+# The JAGS distribution of the BayesTools module. The density ignores its
+# argument; BayesTools writes the position of the prior in the prior list
+# there, which the module's refusals of the node report, so that they name the
+# parameter whatever names JAGS gives the node (.bt_improper_backend_stop()).
+.bt_improper_jags_distribution <- function(prior, position = 0L){
 
-  paste0("dbt_jeffreys_", .bt_improper_type(prior), "(0)")
+  paste0("dbt_jeffreys_", .bt_improper_type(prior), "(", position, ")")
 }
 
 .bt_improper_format <- function(prior){
@@ -333,7 +337,7 @@ prior_jeffreys <- function(type, prior_weights = 1){
       .JAGS_init_range_improper_bounds(prior, node)
       if(is.data.frame(data) && nrow(data) == 0L){
         .bt_prior_improper_unsupported_stop(
-          node, "the formula has no rows, so no data depend on the intercept and its posterior is improper")
+          node, "an improper intercept needs a formula with rows")
       }
     }else if(!.JAGS_formula_is_lazy_default_prior(prior)){
       .bt_refuse_formula_term_improper(prior, name, node)
@@ -458,64 +462,34 @@ prior_jeffreys <- function(type, prior_weights = 1){
   substr(quoted, 2L, nchar(quoted) - 1L)
 }
 
-# An improper prior on a node that no stochastic relation of the model reads
-# has no data below it, so its posterior is improper (JAGS would draw it from
-# the prior when it is monitored, and an observed sampler marker would hide
-# that). Only what BayesTools sees is checked, in the model block (the user's
-# syntax with the formula syntax) before the priors and the sampler markers
-# are added: the name must occur in it, and it must reach a stochastic
-# relation through the deterministic nodes that read it. A use that the
-# syntax graph does not resolve is accepted.
-.bt_check_improper_nodes_used <- function(model_syntax, prior_list){
+# An improper prior without observed data below it has an improper posterior.
+# Whether data depend on a node is a property of the compiled JAGS graph, so
+# JAGS decides it: the check of the BayesTools module refuses a node that
+# JAGS would sample although only sampler markers are below it
+# (src/samplers/BTImproperCheck.cc), and JAGS samples a node without any
+# observed descendant from its prior, which the Jeffreys distributions refuse
+# (.bt_rjags_improper_sample_catch()). Both refusals stop the fit as an
+# unsupported improper prior that names the parameter: the argument of the
+# node, which both report, is the position of its prior in the prior list
+# (.bt_improper_jags_distribution()). JAGS may name the node by another
+# variable that aliases it ('a[1] <- mu').
+.bt_improper_uninformed_message <- "BayesTools: no observed data depend on this node, which has an improper prior"
 
-  improper <- names(prior_list)[vapply(prior_list, is.prior.improper, logical(1))]
-  if(length(improper) == 0L){
-    return(invisible(TRUE))
-  }
-  # comments are not model text
-  text  <- gsub("#[^\n]*", "", model_syntax)
-  graph <- tryCatch(.bt_jags_syntax_graph(model_syntax), error = function(e) NULL)
-  for(node in improper){
-    pattern <- paste0("(^|[^A-Za-z0-9_.])", gsub(".", "\\.", node, fixed = TRUE), "($|[^A-Za-z0-9_.])")
-    if(!grepl(pattern, text)){
-      .bt_prior_improper_unsupported_stop(
-        node, "the model does not use the parameter, so no data depend on it and its posterior is improper")
-    }
-    if(isFALSE(.bt_jags_reaches_stochastic(node, graph))){
-      .bt_prior_improper_unsupported_stop(
-        node, paste0("no stochastic relation of the model reads the parameter, directly or through ",
-                     "deterministic nodes, so no data depend on it and its posterior is improper"))
-    }
-  }
-  invisible(TRUE)
-}
+.bt_improper_backend_stop <- function(condition, prior_list){
 
-# Whether a stochastic relation of a syntax graph reads 'node', directly or
-# through the deterministic nodes that read it; NA when no relation of the
-# graph reads the node (a use the graph does not resolve).
-.bt_jags_reaches_stochastic <- function(node, graph){
-
-  if(is.null(graph)){
-    return(NA)
+  message <- if(inherits(condition, "error")) conditionMessage(condition) else ""
+  if(!inherits(condition, "BayesTools_jags_improper_sample") &&
+     !grepl(.bt_improper_uninformed_message, message, fixed = TRUE)){
+    return(invisible(FALSE))
   }
-  reads <- function(relations, nodes){
-    as.character(names(relations))[vapply(relations, function(parents) any(nodes %in% parents), logical(1))]
+  argument <- regmatches(message, regexec("\\(argument ([^)]+)\\)", message))[[1L]]
+  position <- suppressWarnings(as.numeric(argument[2L]))
+  if(length(position) != 1L || !is.finite(position) || position != round(position) ||
+     position < 1 || position > length(prior_list) || !is.prior.improper(prior_list[[position]])){
+    return(invisible(FALSE))
   }
-  stochastic_readers    <- function(nodes) reads(graph$stochastic_parents, nodes)
-  deterministic_readers <- function(nodes) reads(graph$deterministic, nodes)
-  if(length(stochastic_readers(node)) == 0L && length(deterministic_readers(node)) == 0L){
-    return(NA)
-  }
-  visited  <- character()
-  frontier <- node
-  while(length(frontier) > 0L){
-    if(length(stochastic_readers(frontier)) > 0L){
-      return(TRUE)
-    }
-    visited  <- c(visited, frontier)
-    frontier <- setdiff(deterministic_readers(frontier), visited)
-  }
-  FALSE
+  .bt_prior_improper_unsupported_stop(names(prior_list)[position],
+                                      "no data depend on the parameter, so its posterior is improper")
 }
 
 # The improper priors of a model's prior list as the marginal-likelihood

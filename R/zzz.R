@@ -200,6 +200,7 @@ BayesTools_load_JAGS_module <- function(quiet = TRUE, warn = TRUE){
     "BayesTools_native_range_environment",
     "BayesTools_decimal_read",
     "BayesTools_prepare_finite_readout",
+    "BayesTools_prepare_improper_check",
     "BayesTools_jags_threads"
   )
 }

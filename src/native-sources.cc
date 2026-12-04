@@ -16,3 +16,4 @@
 #include "samplers/BTGatedSlice.cc"
 #include "samplers/BTFactorSlice.cc"
 #include "samplers/BTFiniteReadout.cc"
+#include "samplers/BTImproperCheck.cc"

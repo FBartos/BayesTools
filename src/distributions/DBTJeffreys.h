@@ -3,6 +3,8 @@
 
 #include <distribution/ScalarDist.h>
 
+#include <string>
+
 namespace jags {
   namespace BayesTools {
 
@@ -43,6 +45,11 @@ namespace jags {
       bool isDiscreteValued(std::vector<bool> const &mask) const override;
       bool canBound() const override;
     };
+
+    // " (argument <value>)": the argument of a Jeffreys node in its refusals.
+    // JAGS_fit() writes the position of the prior in its prior list there, so
+    // that R names the parameter whatever names JAGS gives the node.
+    std::string improper_argument_text(double argument);
   }
 }
 

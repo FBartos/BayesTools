@@ -45,10 +45,12 @@ weights or inclusion of a variance allocation), a prior with a
 \code{multiply_by} attribute of its own, a random-effect SD or correlation
 (the posterior is always improper), also an SD that a random-effect block
 or variance allocation takes from the parameter through
-\code{\link[=random_sd_source]{random_sd_source()}}, a formula term other than the intercept, a formula
-without rows, and a parameter that no stochastic relation of the model
-reads, directly or through deterministic nodes (sampler markers do not
-count).
+\code{\link[=random_sd_source]{random_sd_source()}}, a formula term other than the intercept, and a
+formula without rows. A parameter without observed data below it in the
+compiled JAGS model (directly, through deterministic nodes, or through
+unobserved stochastic nodes; sampler markers do not count) has an improper
+posterior: \code{\link[=JAGS_fit]{JAGS_fit()}} stops with the same class when JAGS compiles or
+samples the model.
 
 \strong{Initial values.} JAGS cannot draw a starting value from an improper
 prior, so the prior attribute \code{init_range} is required:

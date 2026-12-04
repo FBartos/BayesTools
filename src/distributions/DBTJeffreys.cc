@@ -1,6 +1,8 @@
 #include "DBTJeffreys.h"
 
 #include <cmath>
+#include <cstdio>
+#include <string>
 #include <util/nainf.h>
 #include <module/ModuleError.h>
 
@@ -14,6 +16,13 @@ namespace jags {
         "The prior is improper and cannot be sampled. Supply an initial value "
         "for this node in every chain, and keep data that depend on it in the "
         "model; a node without data below it is forward-sampled.";
+    }
+
+    std::string improper_argument_text(double argument)
+    {
+      char buffer[64];
+      std::snprintf(buffer, sizeof buffer, " (argument %.17g)", argument);
+      return buffer;
     }
 
     DBTJeffreysLocation::DBTJeffreysLocation() : ScalarDist("dbt_jeffreys_location", 1, DIST_UNBOUNDED)
@@ -46,7 +55,7 @@ namespace jags {
                                              double const *lower, double const *upper,
                                              RNG *rng) const
     {
-      throwDistError(this, improper_sample_message);
+      throwDistError(this, improper_sample_message + improper_argument_text(*par[0]));
     }
 
     bool DBTJeffreysLocation::canBound() const
@@ -84,7 +93,7 @@ namespace jags {
                                           double const *lower, double const *upper,
                                           RNG *rng) const
     {
-      throwDistError(this, improper_sample_message);
+      throwDistError(this, improper_sample_message + improper_argument_text(*par[0]));
     }
 
     bool DBTJeffreysScale::canBound() const

@@ -918,7 +918,6 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     jags_modules <- unique(c(jags_modules, "BayesTools"))
     required_packages <- unique(c(required_packages, "BayesTools"))
   }
-  .bt_check_improper_nodes_used(model_syntax, prior_list)
   if(is.null(formula_list)){
     prior_list <- .complete_factor_metadata_prior_list(prior_list)
   }
@@ -1040,6 +1039,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         stop(e)
       })
     report_run(run$value)
+    # an improper prior without data below it, which JAGS found in the
+    # compiled graph: a refusal of the model that new initial values cannot
+    # repair
+    .bt_improper_backend_stop(run$value, prior_list)
     # An error of the readiness check itself (such as a convergence monitor
     # that the fitted columns do not contain) is not a sampler failure that
     # new initial values could repair.

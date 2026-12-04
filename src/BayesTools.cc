@@ -13,6 +13,7 @@ static_assert(JAGS_MAJOR >= 5, "BayesTools requires JAGS 5.0.0 or later");
 #include "samplers/BTGatedSlice.h"
 #include "samplers/BTFactorSlice.h"
 #include "samplers/BTFiniteReadout.h"
+#include "samplers/BTImproperCheck.h"
 
 #include <cstdio>
 #include <exception>
@@ -50,6 +51,10 @@ namespace jags {
       // factory skips every node with a gate marker.
       insert(gated_slice_factory());
       insert(factor_slice_factory());
+      // Makes no sampler; tried first of the module's factories, and moved to
+      // the front of all of them before a model with an improper prior is
+      // compiled (BayesTools_prepare_improper_check()).
+      insert(improper_check_factory());
     }
 
     BayesToolsModule::~BayesToolsModule()
@@ -70,6 +75,13 @@ namespace jags {
 }
 
 jags::BayesTools::BayesToolsModule _BayesTools_module;
+
+extern "C" SEXP BayesTools_prepare_improper_check()
+{
+  // Moving a list element neither allocates nor throws.
+  jags::BayesTools::prepare_improper_check();
+  return R_NilValue;
+}
 
 extern "C" SEXP BayesTools_prepare_finite_readout()
 {
