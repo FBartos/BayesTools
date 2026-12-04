@@ -3098,11 +3098,18 @@ test_that("names of the user that define no node do not collide with generated n
   reached(prior_list = list(mu = prior_PET("normal", list(0, 1))), likelihood = "dnorm(mu[i] + PET, 1)")
   reached(data = list(mu = NA_real_), rows = 1L)
   reached(data = list(mu_intercept = NA_real_))
-  # entries that write the node, observed scalars, and the formula data
+  # a zero-length entry has no element and defines no node
+  reached(data = list(mu = NULL))
+  reached(data = list(mu_intercept = NULL))
+  reached(data = list(mu = list()))
+  reached(data = list(mu = numeric()))
+  # entries that write the node, observed scalars, and the formula data (also
+  # a zero-length entry of its name, which is not the same data)
   refused("mu[2]", "prior_list", prior_list = list(`mu[2]` = normal))
   refused("mu", "prior_list", prior_list = list(mu = prior_spike_and_slab(normal)))
   refused("mu_intercept", "data", data = list(mu_intercept = 1))
   refused("N_mu", "data", data = list(N_mu = NA_real_))
+  refused("N_mu", "data", data = list(N_mu = NULL))
 })
 
 # The name check decides an index only from constants, loop variables, and

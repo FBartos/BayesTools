@@ -69,7 +69,8 @@ keeps the coordinates it defines (`.bt_jags_syntax_definitions()`). A
 name (`.bt_user_node_definitions()`: an entry `name[4]` its index;
 `prior_none()`, which emits nothing, and a PET prior, which emits `PET`,
 define no node of their label); a `data` array defines its elements that are
-not `NA`, a scalar `NA` nothing. A `prior_list` entry, a `data` entry (unless identical to the
+not `NA`, a scalar `NA` nothing, and a zero-length entry (`NULL`, `list()`,
+`numeric()`) nothing. A `prior_list` entry, a `data` entry (unless identical to the
 formula's generated data), or a node the model syntax defines that overlaps a
 generated definition stops with `BayesTools_generated_node_name` before JAGS
 is called. The check refuses only what is certain: a definition that

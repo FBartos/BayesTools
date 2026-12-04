@@ -1664,7 +1664,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # prior_none(), or emits under another name, such as a PET prior, defines no
 # node of its name), the 'data' entries (an array defines its observed
 # elements, those that are not NA, and a missing scalar none, as a missing
-# element; a scalar or another object the whole node; 'value' holds the
+# element; a zero-length entry, such as NULL or list(), has no element and
+# defines none; a scalar or another object the whole node; 'value' holds the
 # entry), and the nodes that 'model_syntax' defines
 # (.bt_jags_syntax_definitions()). Loop bounds and indices are read with the
 # values of 'eval_data'.
@@ -1693,7 +1694,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   for(name in as.character(names(data))){
     value <- data[[name]]
     scalar <- is.atomic(value) && length(value) == 1L && is.null(dim(value))
-    extent <- if(is.atomic(value) && !(scalar && !is.na(value))){
+    extent <- if(length(value) == 0L){
+      list(coordinates = matrix(integer(), ncol = 1L))
+    }else if(is.atomic(value) && !(scalar && !is.na(value))){
       observed <- which(!is.na(value), arr.ind = !is.null(dim(value)))
       list(coordinates = unname(if(is.matrix(observed)) observed else matrix(observed, ncol = 1L)))
     }
