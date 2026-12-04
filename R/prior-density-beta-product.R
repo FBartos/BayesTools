@@ -511,18 +511,24 @@
 
 # log of an upper bound of P(lower < U < upper), U = log(S_1 S_2) = V_1 + V_2
 # with V_i = log S_i of density g_i(v) = e^(a_i v) (1 - e^v)^(b_i - 1) /
-# B(a_i, b_i) on (-Inf, 0), in closed form (the kernel h is an estimate,
-# .prior_beta_product_log_h()). G_i(y), the supremum of g_i on (-Inf, y], is
-# g_i(y) for b_i <= 1 (g_i increases) and g_i(min(y, v_i)) at the mode
-# v_i = log(a_i / (a_i + b_i - 1)) of the log-concave g_i otherwise, and
-# T_i(e) = P(V_i > -e) the Beta tail P(1 - S_i < 1 - e^-e). For an interval of
-# width w ending at upper <= 0 and any e in [0, -upper],
-#   P <= P(V_i > -e) sup P(V_j in a window of width w left of upper + e)
-#        + sup P(V_i in a window of width w left of -e)
-#     <= w (T_i(e) G_j(upper + e) + G_i(-e)),
-# taken at e = 0 (finite for b_i >= 1) and e = -upper / 2, for both orders of
-# the shares; also P <= P(V_i > lower) = T_i(-lower), as U <= V_i. The smallest
-# of these, raised by a relative 1e-8 for the rounding of its evaluation.
+# B(a_i, b_i) on (-Inf, 0), from closed forms (the kernel h is an estimate,
+# .prior_beta_product_log_h()). G_j(y), the supremum of g_j on (-Inf, y], is
+# g_j(y) for b_j <= 1 (g_j increases) and g_j(min(y, v_j)) at the mode
+# v_j = log(a_j / (a_j + b_j - 1)) of the log-concave g_j otherwise, and
+# T_j(e) = P(V_j > -e) the Beta tail P(1 - S_j < 1 - e^-e). Given V_i = v, U
+# is in the interval of width w = upper - lower when V_j is in a window of
+# width w ending at upper - v: for v in [lower, upper] that window reaches
+# above -w, and for v in a piece [v_l, v_r] of [upper, 0] it lies below
+# upper - v_l and above lower - v_r, so
+#   P <= P(V_i in [lower, upper]) T_j(w)
+#        + sum over the pieces P(V_i in [v_l, v_r]) min(w G_j(upper - v_l), T_j(v_r - lower)),
+# with the probabilities of V_i from its Beta tails. The pieces are geometric
+# towards v = upper (where G_j may be singular) and 64 equal ones, so the
+# bound stays within a small factor of the probability (a bound from the
+# suprema of g_i alone was e^(23 a) too large at u = -46 and refused SDs of
+# 1e-10 with truncated scales); the smaller of the two orders of the shares,
+# and P(V_i > lower) (U <= V_i), each raised by a relative 1e-8 and by 1e-13
+# of the tail it takes for the rounding of the Beta tails.
 .prior_beta_product_log_interval_bound <- function(law, lower, upper){
 
   upper <- min(upper, 0)
@@ -532,33 +538,65 @@
   if(lower >= upper){
     return(-Inf)
   }
-  log_g <- function(i, v){
-    if(v == 0){
-      return(if(law$beta[i] < 1) Inf else if(law$beta[i] == 1) log(law$alpha[i]) else -Inf)
+  # log sup of g_j on (-Inf, y] (vectorized over y <= 0)
+  log_sup <- function(j, y){
+    alpha <- law$alpha[j]
+    beta <- law$beta[j]
+    if(beta > 1){
+      y <- pmin(y, log(alpha / (alpha + beta - 1)))
     }
-    law$alpha[i] * v + (if(law$beta[i] == 1) 0 else (law$beta[i] - 1) * log(-expm1(v))) -
-      lbeta(law$alpha[i], law$beta[i])
+    out <- alpha * y - lbeta(alpha, beta) + if(beta == 1) 0 else (beta - 1) * log(-expm1(y))
+    out[y == 0] <- if(beta < 1) Inf else if(beta == 1) log(alpha) else -Inf
+    out
   }
-  log_sup <- function(i, y){
-    if(law$beta[i] > 1){
-      y <- min(y, log(law$alpha[i] / (law$alpha[i] + law$beta[i] - 1)))
+  # log P(V_j > -e) (vectorized over e >= 0)
+  log_tail <- function(j, e){
+    out <- stats::pbeta(-expm1(-e), law$beta[j], law$alpha[j], log.p = TRUE)
+    out[e == Inf] <- 0
+    out
+  }
+  # log of a bound of P(l < V_i < r) for l < r <= 0 (vectorized)
+  log_mass <- function(i, l, r){
+    alpha <- law$alpha[i]
+    beta <- law$beta[i]
+    log_lower <- function(x){
+      out <- stats::pbeta(exp(x), alpha, beta, log.p = TRUE)
+      small <- exp(x) < .Machine$double.xmin
+      out[small] <- alpha * x[small] - log(alpha) - lbeta(alpha, beta)
+      out
     }
-    log_g(i, y)
-  }
-  log_tail <- function(i, e){
-    stats::pbeta(-expm1(-e), law$beta[i], law$alpha[i], log.p = TRUE)
+    low <- r <= log(.5)
+    out <- numeric(length(l))
+    tail <- numeric(length(l))
+    if(any(low)){
+      top <- log_lower(r[low])
+      out[low] <- .prior_logdiffexp(top, log_lower(l[low]))
+      tail[low] <- top
+    }
+    if(any(!low)){
+      first <- log_tail(i, -l[!low])
+      out[!low] <- .prior_logdiffexp(first, log_tail(i, -r[!low]))
+      tail[!low] <- first
+    }
+    .prior_normal_logaddexp(out + log1p(1e-8), log(1e-13) + tail)
   }
   log_width <- log(upper - lower)
+  fractions <- sort(unique(c(0, 2^(-(0:80) / 2), (1:63) / 64)))
+  points <- unique(upper * (1 - fractions))
+  points <- sort(points[points >= upper & points <= 0])
+  v_l <- points[-length(points)]
+  v_r <- points[-1L]
   candidates <- c(log_tail(1L, -lower), log_tail(2L, -lower))
   for(order in list(c(1L, 2L), c(2L, 1L))){
     i <- order[1L]
     j <- order[2L]
-    candidates <- c(candidates, log_width + log_sup(i, 0))
-    if(upper < 0){
-      e <- -upper / 2
-      candidates <- c(candidates, log_width + .prior_normal_logaddexp(
-        log_tail(i, e) + log_sup(j, upper + e), log_sup(i, -e)))
+    terms <- log_mass(i, lower, upper) + log_tail(j, upper - lower)
+    if(length(v_l) > 0L){
+      window <- pmin(log_width + log_sup(j, upper - v_l), log_tail(j, v_r - lower))
+      terms <- c(terms, log_mass(i, v_l, v_r) + window)
     }
+    terms <- terms[!is.na(terms) & terms > -Inf]
+    candidates <- c(candidates, if(length(terms) == 0L) -Inf else max(terms) + log(sum(exp(terms - max(terms)))))
   }
   candidates <- candidates[!is.na(candidates)]
   if(length(candidates) == 0L){

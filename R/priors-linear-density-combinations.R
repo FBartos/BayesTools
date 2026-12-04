@@ -2578,9 +2578,13 @@
 
 # Quadrature settings of a scale product: the multiplier's breakpoints, no
 # Gaussian peak window. 'setup' holds the value-independent parts, among them
-# the factor's finite nonzero support bounds, whose images are protected
-# (none for the law of log(S_1 S_2), whose images lie in logarithmic
-# coordinates, where the merge width of 1e-9 is relative).
+# the factor's finite nonzero support bounds, whose images are protected, also
+# for the law of log(S_1 S_2): its images are logarithms, where the merge
+# width of 1e-9 is relative, but still wider than the distance between the
+# images of the bounds of a narrow factor (a uniform scale on
+# [1, 1 + 2^-25], whose log image -14.914122846632383 was merged into the
+# quantile image 1.2e-9 away; the SD 0.001 times shares Beta(0.25, 0.3) and
+# Beta(0.75, 0.3) with k = 3 was 2.0% low with an exact ordinate).
 .prior_scale_product_breakpoint_setup <- function(spec){
 
   factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
@@ -2594,7 +2598,7 @@
   law <- .prior_beta_product_is(spec$multiplier)
   list(
     targets    = targets[is.finite(targets) & targets != 0],
-    bounds     = if(law) numeric() else factor_bounds[is.finite(factor_bounds) & factor_bounds != 0],
+    bounds     = factor_bounds[is.finite(factor_bounds) & factor_bounds != 0],
     spec       = list(additive_mean = 0, additive_sd = 1, product_mean = 0, product_sd = 0,
                       multiplier = spec$multiplier, bounds = spec$bounds),
     multiplier = if(law){
@@ -2834,9 +2838,8 @@
 }
 
 # The images of the factor's finite support bounds are never thinned or
-# merged away (as for a two-term convolution; not for the law of
-# log(S_1 S_2), see .prior_scale_product_breakpoint_setup()): the integrand
-# jumps or is singular there. Next to the offset all images crowd towards the
+# merged away (as for a two-term convolution, also for the law of
+# log(S_1 S_2)): the integrand jumps or is singular there. Next to the offset all images crowd towards the
 # multiplier's zero, and the merge width is absolute there (1e-9 for a share
 # on [0, 1]): with the image of a lower bound 50 merged into a quantile image
 # 1.6e-11 below it, the piece crossing the jump missed 2.1% of the density of
@@ -3282,8 +3285,10 @@
 # grid over the images u = 2 log(d / q) - log(k) of the factor's extreme
 # quantiles q for the extreme distances d, with at most a quarter of the
 # interquartile range of log(L) (in units of u) and at most 1 between points,
-# so that every feature of the factor spans several pieces. NULL (the values'
-# own break points) when the grid would need more than 512 points.
+# so that every feature of the factor spans several pieces, plus each value's
+# protected images of the factor's finite bounds, where its integrand jumps.
+# NULL (the values' own break points) when the grid would need more than 512
+# points.
 .prior_scale_product_law_common_breakpoints <- function(spec, distances, setup){
 
   if(length(distances) == 0L || any(!is.finite(distances) | distances <= 0)){
@@ -3308,8 +3313,21 @@
   }
   grid <- if(lower < upper) seq(lower, upper, by = spacing) else numeric()
   points <- sort(unique(c(setup$multiplier$quantiles, grid)))
-  points <- points[is.finite(points) & points < 0]
-  rep(list(c(-Inf, points, 0)), length(distances))
+  points <- c(-Inf, points[is.finite(points) & points < 0], 0)
+  # the images of the factor's bounds are each value's own protected points
+  # (.prior_scale_product_breakpoints()), replacing common points closer than
+  # the merge width; only the pieces around them differ between the values
+  protected <- matrix(.prior_scale_product_protected_images(spec, distances, setup$bounds, all = TRUE),
+                      nrow = length(distances))
+  lapply(seq_along(distances), function(j){
+    images <- protected[j, ]
+    images <- images[!is.na(images) & images > -Inf & images < 0]
+    for(image in images){
+      width <- 1e-9 * max(1, abs(image))
+      points <- sort(c(points[!(abs(points - image) < width & is.finite(points) & points != 0)], image))
+    }
+    points
+  })
 }
 
 # Closed interval containing the support of the product term w * L * m(s).

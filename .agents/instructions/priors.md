@@ -595,10 +595,18 @@ peak breakpoints are never merged. In a two-term convolution the images of
 the other term's finite support bounds are never thinned or merged away (the
 neighbouring breakpoint is dropped instead), so a narrow piece beside a
 singular bound keeps its own breakpoint; so are the images of a scale
-product's factor bounds, where its integrand jumps (except over the law of
-two shares, below, whose images are logarithms). Merged next to a share's
-zero, a lower bound's image cost one-share allocation SDs 2.1% at SD 0.01
-(exp(1) scale on [50, Inf), Beta(1, 2) share, k = 2) with exact ordinates.
+product's factor bounds, where its integrand jumps, also over the law of two
+shares (below), whose images are logarithms, and in the common partition of
+its batched display values (each value adds its own images). Merged next to a
+share's zero, a lower bound's image cost one-share allocation SDs 2.1% at SD
+0.01 (exp(1) scale on [50, Inf), Beta(1, 2) share, k = 2) with exact
+ordinates; merged into a quantile image 1.2e-9 away in u (a uniform scale on
+[1, 1 + 2^-25] times shares Beta(0.25, 0.3) and Beta(0.75, 0.3), k = 3), it
+cost a two-share SD 2.0% at 0.001. The band of a log image u_q =
+2 log(d / q) - log(k) is 8 eps (1 + |log d| + |log q| + |log k| + |u_q|) wide
+(absolute roundings of the logarithms), and its probability under the law is
+bounded in closed form through the log-Beta factors
+(`.prior_beta_product_log_interval_bound()`).
 Every piece gets the full budget, and the
 acceptance criterion applies to the summed value and error: every piece
 converged, a positive value, and a reported absolute error of at most 1e-4 of

@@ -3938,6 +3938,51 @@ test_that("a scale-product piece too narrow for quadrature is bounded, and mixtu
   expect_no_match(prior_ordinate_status(wide, 1e-310)$reason, "no structural value", fixed = TRUE)
 })
 
+test_that("two-share allocated SDs keep the images of a truncation bound of the scale prior", {
+
+  # T ~ U[1, 1 + 2^-25] times sqrt(3 S_1 S_2), S_1 ~ Beta(0.25, 0.3),
+  # S_2 ~ Beta(0.75, 0.3): the log images of the two bounds of T are 6e-8
+  # apart, and the merge width of 1e-9 (relative in u) removed the image
+  # -14.914122846632383 of the bound 1 in favour of a quantile image 1.2e-9
+  # away, so the ordinate at SD 0.001 was 2.0% low (8.4891) with an exact
+  # flag, in single and batched (plotted) evaluations. References: the
+  # average over T of the density of T sqrt(3 P), where sqrt(P) has the
+  # Beta(0.5, 0.6) law (Gamma duplication), by mpmath at 60 and 85 digits (the
+  # reviewer's reference.py and focus_ref.py); the kernel of the law is
+  # accepted at 1e-6.
+  source <- prior("uniform", list(1, 1 + 2^-25))
+  multiplier <- .prior_allocation_share_product(c(.25, .75), c(.3, .3), 3, 1)
+  for(square in c(FALSE, TRUE)){
+    density <- .prior_allocation_product_density(source, list(multiplier), square = square)
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
+    value <- if(square) 9.9999999999999995e-7 else .001
+    reference <- if(square) 4331.1675333529804109883715445489 else 8.6623350667059604379129001159715
+    ordinate <- prior_density_ordinate(density, value)
+    expect_true(ordinate$exact, label = square)
+    expect_lt(abs(exp(ordinate$log_density) / reference - 1), 1e-5, label = square)
+    expect_lt(abs(.prior_density_route_density(route, value) / reference - 1), 1e-5, label = square)
+  }
+
+  # the closed-form bound of the law's probability of a short interval
+  # (.prior_beta_product_log_interval_bound()) holds the kernel's estimate of
+  # it, without being far above it
+  law <- .prior_beta_product_law(c(.25, .75), c(.3, .3))
+  for(interval in list(c(-2, -2 + 1e-10), c(-15, -15 + 1e-12), c(-1e-6, 0))){
+    width <- diff(interval)
+    estimate <- exp(.prior_beta_product_log_h(law, mean(interval))) * width
+    bound <- exp(.prior_beta_product_log_interval_bound(law, interval[1L], interval[2L]))
+    if(interval[2L] < 0){
+      expect_gte(bound, estimate * (1 - 1e-4))
+      expect_lt(bound, 1e3 * estimate)
+    }else{
+      # next to u = 0, where h ~ (-u)^(b_1 + b_2 - 1) is singular, against
+      # the probability by quadrature
+      probability <- .prior_beta_product_probability(law, interval[1L], interval[2L], 4096L)$value
+      expect_gte(bound, probability)
+    }
+  }
+})
+
 test_that("the location error of a scale product bounds the integral over the band of a bound's image", {
 
   # A uniform scale on [1, 1 + 2^-51] times sqrt(3 S), S ~ Beta(1.5, 1), at
