@@ -608,3 +608,84 @@ test_that("the top-level mean-centering default resolves every block of the stud
     }
   }
 })
+
+test_that("the top-level mean-centering default compiles noncentered a block whose SD multiplier can be zero", {
+
+  skip_if_not_installed("rjags")
+  data <- .mean_crossed_data()
+  data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
+    c(0.2, -0.1, 0)[as.integer(data$h)] + rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  scaled <- sd
+  attr(scaled, "multiply_by") <- "tau"
+  priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  formula <- ~ x + (1 | g) + (1 | h)
+  # the SDs of g are multiplied by 'tau', a parameter of the model
+  random <- function(...) prior_random(sd = sd, parameterization = "mean_centered", g = random_block(sd = scaled, ...))
+  fit <- function(tau, random){
+    JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
+      prior_list = list(tau = tau), formula_list = list(mu = formula), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = random),
+      chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE)
+  }
+  resolved <- function(fit){
+    vapply(.mean_resolutions(list(formula_design = attr(fit, "formula_design")$mu)), `[[`, character(1), "resolved")
+  }
+  zero <- prior("point", list(0))
+
+  # a point at zero makes the SDs of g zero: g is noncentered with the
+  # reason, and h takes the intercept
+  fallback <- fit(zero, random())
+  resolutions <- .mean_resolutions(list(formula_design = attr(fallback, "formula_design")$mu))
+  expect_identical(resolutions$g, c(requested = "mean_centered", resolved = "noncentered", reason = paste0(
+    "mean centering unavailable: the prior of its SD multiplier 'tau' ('multiply_by') has an atom at zero, ",
+    "so its SDs can be exactly zero")))
+  expect_identical(resolutions$h, c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason))
+  expect_identical(attr(fallback, "formula_design")$mu$random_effects[[2L]]$mean_translation$absorbed_terms, "intercept")
+  # a spike and slab with its spike at zero, from the model's prior list
+  slab <- prior_spike_and_slab(prior("normal", list(0, 1), list(0, Inf)),
+                               prior_inclusion = prior("beta", list(1, 1)))
+  compiled <- BayesTools:::.bt_JAGS_formula_compile(formula, "mu", data, priors, prior_random = random(),
+                                                    model_prior_list = list(tau = slab))
+  expect_identical(.mean_resolutions(compiled)$g[["resolved"]], "noncentered")
+  # without the model's priors (JAGS_formula() alone), the multiplier is not
+  # known to be zero
+  expect_identical(.mean_resolutions(JAGS_formula(formula, "mu", data, priors, prior_random = random()))$g[["resolved"]],
+                   "mean_centered")
+
+  # a positive point: g is mean-centered and takes the intercept
+  positive <- fit(prior("point", list(0.8)), random())
+  expect_identical(resolved(positive), c(g = "mean_centered", h = "noncentered"))
+
+  # an explicit request is refused before JAGS, naming the block and the
+  # multiplier
+  refusal <- tryCatch(fit(zero, random(parameterization = "mean_centered")), error = identity)
+  expect_s3_class(refusal, "BayesTools_random_effects_mean_centered_unavailable")
+  expect_s3_class(refusal, "BayesTools_random_effects_error")
+  expect_identical(refusal$block, "g")
+  expect_identical(refusal$source, "tau")
+  expect_identical(conditionMessage(refusal), paste0(
+    "Mean-centered parameterization is unavailable for random-effect block 'g': the prior of its SD multiplier ",
+    "'tau' ('multiply_by') has an atom at zero, so its SDs can be exactly zero. Use parameterization = ",
+    "\"noncentered\" for this block, or a multiplier whose prior has no atom at zero."))
+
+  # a refit, an extension, and a bridge rebuild resolve the fallback fit
+  # identically
+  refit <- fit(zero, random())
+  expect_identical(attr(refit, "formula_design"), attr(fallback, "formula_design"))
+  expect_identical(attr(refit, "model_syntax"), attr(fallback, "model_syntax"))
+  extended <- JAGS_extend(fallback, autofit_control = list(
+    max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
+    max_time = list(time = 30, unit = "secs"), sample_extend = 100, restarts = 1, max_extend = 1), silent = TRUE)
+  expect_identical(attr(extended, "formula_design"), attr(fallback, "formula_design"))
+  expect_identical(nrow(suppressWarnings(coda::as.mcmc(extended))), 300L)
+  log_posterior <- function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 0.5, log = TRUE))
+  stored <- JAGS_bridgesampling(fallback, log_posterior = log_posterior, data = list(y = data$y),
+                                prior_list = list(tau = zero), seed = 1)
+  rebuilt <- JAGS_bridgesampling(fallback, log_posterior = log_posterior, data = list(y = data$y),
+                                 prior_list = list(tau = zero), formula_list = list(mu = formula),
+                                 formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+                                 formula_random_prior_list = list(mu = random()), seed = 1)
+  expect_true(is.finite(rebuilt$logml))
+  expect_identical(rebuilt$logml, stored$logml)
+})

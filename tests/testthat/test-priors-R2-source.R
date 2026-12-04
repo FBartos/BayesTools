@@ -279,11 +279,20 @@ test_that("a point source is a constant, and a point at zero is refused for a me
                                        random = mean_centered), error = identity)
   expect_s3_class(condition, "BayesTools_R2_random_unavailable")
   expect_match(conditionMessage(condition), "block 'g'.*parameter 'tau', whose prior is a point at zero")
-  # also under the top-level mean-centering default: the prior of 'tau' is
-  # known only when the fit binds the source, after the formula is compiled
-  expect_error(.R2_source_fit(~ x + (1 | g), prior_list = list(tau = prior("spike", list(0))),
-                              random = prior_random(parameterization = "mean_centered")),
-               "block 'g'.*parameter 'tau', whose prior is a point at zero", class = "BayesTools_R2_random_unavailable")
+  # the top-level mean-centering default compiles the block noncentered: the
+  # formula compiler sees the prior of 'tau' in the model's prior list
+  default <- .R2_source_fit(~ x + (1 | g), prior_list = list(tau = prior("spike", list(0))),
+                            random = prior_random(parameterization = "mean_centered"))
+  block <- attr(default, "formula_design")$mu$random_effects[[1L]]
+  expect_identical(c(block$parameterization_requested, block$parameterization_resolved),
+                   c("mean_centered", "noncentered"))
+  expect_identical(block$parameterization_reason, paste0(
+    "mean centering unavailable: the total of the R-squared budget 'R2' that owns its SDs is the parameter ",
+    "'tau', whose prior is a point at zero, so the SDs of the block are exactly zero"))
+  noncentered <- .R2_source_fit(~ x + (1 | g), prior_list = list(tau = prior("spike", list(0))))
+  expect_identical(attr(default, "model_syntax"), attr(noncentered, "model_syntax"))
+  expect_identical(as.matrix(BayesTools:::.fit_to_posterior(default)),
+                   as.matrix(BayesTools:::.fit_to_posterior(noncentered)))
   # a positive point with a mean-centered block, and a point at zero with a
   # noncentered block (SDs of zero)
   fit <- .R2_source_fit(~ x + (1 | g), prior_list = list(tau = prior("spike", list(0.7))), random = mean_centered)

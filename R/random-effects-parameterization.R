@@ -330,6 +330,48 @@
   )
 }
 
+# The named 'multiply_by' multipliers of a block's SDs ('sd_multiply_by', one
+# entry per column) whose priors among the priors of the model's parameters
+# ('model_prior_list', which JAGS_fit() and the bridge rebuilds give the
+# formula compiler) have an atom at zero, so that the effective SDs of the
+# block can be exactly zero. A multiplier without a prior there (JAGS_formula()
+# alone has none) is not known to have one.
+.bt_random_effect_zero_sd_multipliers <- function(sd_multiply_by, model_prior_list){
+
+  multipliers <- unique(unlist(Filter(is.character, sd_multiply_by), use.names = FALSE))
+  if(length(multipliers) == 0L || length(model_prior_list) == 0L){
+    return(character())
+  }
+  multipliers[vapply(multipliers, function(multiplier){
+    .bt_random_effect_prior_has_zero_atom(model_prior_list[[.bt_jags_parameter_base(multiplier)]])
+  }, logical(1))]
+}
+
+# Why the top-level mean-centering default compiles a block whose SD
+# multipliers 'multipliers' have a zero atom noncentered.
+.bt_random_effect_zero_sd_multipliers_reason <- function(multipliers){
+
+  paste0("the prior of its SD multiplier ", paste0("'", multipliers, "'", collapse = ", "),
+         " ('multiply_by') has an atom at zero, so its SDs can be exactly zero")
+}
+
+# An explicit mean-centering request on a block whose SD multipliers
+# 'multipliers' have a zero atom (.bt_random_effect_zero_sd_multipliers()).
+.bt_random_effect_zero_sd_multipliers_stop <- function(block_name, multipliers){
+
+  stop(errorCondition(
+    paste0(
+      "Mean-centered parameterization is unavailable for random-effect block '", block_name, "': ",
+      .bt_random_effect_zero_sd_multipliers_reason(multipliers), ". Use parameterization = ",
+      "\"noncentered\" for this block, or a multiplier whose prior has no atom at zero."
+    ),
+    class = c("BayesTools_random_effects_mean_centered_unavailable", "BayesTools_random_effects_error"),
+    block = block_name,
+    source = multipliers,
+    call = NULL
+  ))
+}
+
 # Whether a block's "mean_centered" request is the top-level default of
 # prior_random(), which the block does not override with its own
 # random_block(parameterization = ).

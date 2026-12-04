@@ -186,6 +186,14 @@
     )
   }
 
+  # the priors of the model's parameters that JAGS_fit() compiled the
+  # formulas with: the fitted prior list without the priors of the formulas
+  fitted_priors <- attr(fit, "prior_list", exact = TRUE)
+  formula_prior_names <- unlist(lapply(attr(fit, "formula_design", exact = TRUE), function(design){
+    names(design$prior_list)
+  }), use.names = FALSE)
+  model_priors <- fitted_priors[setdiff(names(fitted_priors), formula_prior_names)]
+
   formula_output <- list()
   for(parameter in names(formula_list)){
     # the formula is recompiled as a rebuild of the fitted design (its coding
@@ -205,7 +213,8 @@
       formula_scale = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
       prior_random  = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
       random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
-      rebuild       = rebuild
+      rebuild       = rebuild,
+      model_prior_list = model_priors
     ))
     priors <- attr(fit, "prior_list", exact = TRUE)
     # the external totals of R-squared budgets keep the priors of the fit

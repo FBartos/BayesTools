@@ -1980,9 +1980,17 @@ can be added. Blocks competing for a fixed term get it in translation order.
 The remaining blocks are those that their own `random_block()` requests would
 mean-center, and the two specifications compile the same model. Its record
 keeps `requested = "mean_centered"` with `resolved = "noncentered"` and the
-reason; a marginalized block resolves to `"marginalized"`. A budget whose
-external total has a point prior at zero is known only when `JAGS_fit()`
-binds the source and is still refused. The fitted predictor reads the group locations instead of
+reason; a marginalized block resolves to `"marginalized"`. The SDs can also
+be zero through the priors of model parameters that `JAGS_fit()` holds: a
+named `multiply_by` multiplier with a zero atom, or a budget's external total
+with a point prior at zero. `JAGS_fit()` and the bridge rebuilds (the fitted
+prior list without the formula priors) hand those priors to the compiler
+(`model_prior_list` of `.bt_JAGS_formula_compile()`), so the default falls
+back and an explicit request is refused before JAGS
+(`BayesTools_random_effects_mean_centered_unavailable`,
+`BayesTools_R2_random_unavailable`); refits resolve alike and
+`JAGS_extend()` keeps the stored design. `JAGS_formula()` and
+`JAGS_formula_draws()` do not see them. The fitted predictor reads the group locations instead of
 the absorbed terms and parent; the translation has a unit Jacobian, so
 priors, posterior, semantic coefficients, standardized latents, evaluator,
 predictions, and bridge coordinates stay those of the noncentered model.

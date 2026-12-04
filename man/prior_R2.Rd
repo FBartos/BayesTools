@@ -436,11 +436,12 @@ mixture prior) are not. Inclusion gates, dilution, a prior of \code{tau}
 with a point mass other than a point prior (a spike, a discrete prior, or a
 mixture or spike and slab with such a component), the kernel laws and the
 linked and conditioning conventions are not yet available with an external
-total (\code{BayesTools_R2_source_unavailable}), nor is a mean-centered
-block (also one that the top-level \code{"mean_centered"} of
-\code{prior_random()} mean-centers) owned by a budget whose \code{tau} is a
-point at zero, which makes its SDs zero
-(\code{BayesTools_R2_random_unavailable}). A row-shaped source, an
+total (\code{BayesTools_R2_source_unavailable}), nor is a block that its
+\code{random_block()} requests to be mean-centered owned by a budget whose
+\code{tau} is a point at zero, which makes its SDs zero
+(\code{BayesTools_R2_random_unavailable}); the top-level
+\code{"mean_centered"} of \code{prior_random()} compiles such a block
+noncentered. A row-shaped source, an
 attribute on the source that the budget would drop, a non-default
 \code{sigma}, and a source that is a term or node of its formula, has no
 prior in \code{prior_list}, is also data or a node of the model syntax or

@@ -798,17 +798,22 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   ### add formulas
   if(!is.null(formula_list)){
 
-    # obtain settings for each formula
+    # obtain settings for each formula (JAGS_formula(), whose random-effect
+    # blocks also see the priors of the model's parameters: whether a named SD
+    # multiplier or the external total of an R-squared budget can be zero
+    # decides their parameterization)
     formula_output <- list()
+    fit_call <- sys.call()
     for(parameter in names(formula_list)){
-      formula_output[[parameter]] <- JAGS_formula(
+      formula_output[[parameter]] <- .bt_JAGS_formula_report_call(.bt_JAGS_formula_compile(
         formula        = formula_list[[parameter]],
         parameter      = parameter,
         data           = formula_data_list[[parameter]],
         prior_list     = formula_prior_list[[parameter]],
         formula_scale  = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
         prior_random   = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
-        random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL)
+        random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
+        model_prior_list = prior_list), fit_call)
     }
 
     # the external totals of R-squared budgets are SD parameters of the model:

@@ -308,22 +308,37 @@
 
 # A sampled mean-centered block divides by its SDs
 # (R/JAGS-formula-random-mean.R), which a source that is a point at zero makes
-# exactly zero: refused, as a fixed share of one is
-# (.bt_R2_random_block_parameterization()).
+# exactly zero: refused, as a fixed share of one is. JAGS_fit() and the
+# bridge rebuilds give the formula compiler the priors of the model's
+# parameters, so the compiler already refused such a block or, under the
+# top-level mean-centering default, compiled it noncentered
+# (.bt_R2_random_block_parameterization()); this check remains for a block
+# compiled without them.
 .bt_R2_source_check_mean_centered <- function(random_term, prior){
 
   if(!identical(random_term$parameterization_resolved, "mean_centered") ||
-     !identical(random_term$compile_mode, "sampled") || !.bt_R2_source_is_constant(prior) ||
-     !isTRUE(.bt_formula_numeric_point(prior) == 0)){
+     !identical(random_term$compile_mode, "sampled")){
     return(invisible(TRUE))
   }
-  record <- random_term$sd_binding$R2
+  reason <- .bt_R2_source_zero_reason(random_term$sd_binding$R2, prior)
+  if(is.null(reason)){
+    return(invisible(TRUE))
+  }
   .bt_R2_unavailable(paste0(
     "The mean-centered parameterization is unavailable for the random-effect block '", random_term$block_name,
-    "': the total of the R-squared budget '", record$budget, "' that owns its SDs is the parameter '",
-    record$source$name, "', whose prior is a point at zero, so the SDs of the block are exactly zero. ",
-    "Use the noncentered parameterization."),
+    "': ", reason, ". Use the noncentered parameterization."),
     class = "BayesTools_R2_random_unavailable")
+}
+
+# Why the SDs of a block owned by the budget record 'record' are exactly zero
+# (its external total has the point prior 'prior' at zero), or NULL.
+.bt_R2_source_zero_reason <- function(record, prior){
+
+  if(is.null(prior) || !.bt_R2_source_is_constant(prior) || !isTRUE(.bt_formula_numeric_point(prior) == 0)){
+    return(NULL)
+  }
+  paste0("the total of the R-squared budget '", record$budget, "' that owns its SDs is the parameter '",
+         record$source$name, "', whose prior is a point at zero, so the SDs of the block are exactly zero")
 }
 
 .bt_R2_source_stamp_prior_list <- function(prior_list, priors){

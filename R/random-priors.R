@@ -375,7 +375,13 @@
 #' `log(intercept)` contribution are also supported. A block that would
 #' absorb nothing and a rank-deficient block design are rejected. This mode requires the
 #' positive-SD contract above and excludes known between-group covariance
-#' and CAR structures. Selection-model callers must additionally require that
+#' and CAR structures. The contract extends to what multiplies the SDs: a
+#' `multiply_by` parameter, or the external total of a [prior_R2()] budget
+#' that owns the SDs, whose prior in the `prior_list` of [JAGS_fit()] has an
+#' atom at zero is refused (class
+#' `BayesTools_random_effects_mean_centered_unavailable`, or
+#' `BayesTools_R2_random_unavailable` for a budget); [JAGS_formula()] alone
+#' does not see those priors. Selection-model callers must additionally require that
 #' the translated block is retained in the selection normalizer. Semantic
 #' random coefficients remain zero-mean deviations; prediction and bridge
 #' sampling retain their existing coefficient and standardized-latent
@@ -387,7 +393,8 @@
 #' `prior_random(parameterization = "mean_centered")` names no block, so the
 #' automatic block names remain available: it mean-centers the sampled blocks
 #' without their own `parameterization` that can be mean-centered and
-#' compiles the others noncentered (a marginalized block stays marginalized).
+#' compiles the others noncentered (a marginalized block stays marginalized),
+#' including the blocks whose SDs or SD multipliers can be zero.
 #' Blocks are translated coarser groupings first (a block before the blocks
 #' nested in it), then in formula order. Once the SDs and structure of each
 #' block are checked, the first block in this order that has nothing left to

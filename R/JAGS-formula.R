@@ -560,18 +560,25 @@
 JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                          prior_random = NULL, random_effects_compile = NULL){
 
-  # errors that the compiler raises with its own call report this call
   public_call <- sys.call()
+  .bt_JAGS_formula_report_call(.bt_JAGS_formula_compile(
+    formula                = formula,
+    parameter              = parameter,
+    data                   = data,
+    prior_list             = prior_list,
+    formula_scale          = formula_scale,
+    prior_random           = prior_random,
+    random_effects_compile = random_effects_compile
+  ), public_call)
+}
+
+# Evaluates 'compiled', a call of .bt_JAGS_formula_compile(): the errors that
+# the compiler raises with its own call report 'public_call' (the call of
+# JAGS_formula() or JAGS_fit()).
+.bt_JAGS_formula_report_call <- function(compiled, public_call){
+
   tryCatch(
-    .bt_JAGS_formula_compile(
-      formula                = formula,
-      parameter              = parameter,
-      data                   = data,
-      prior_list             = prior_list,
-      formula_scale          = formula_scale,
-      prior_random           = prior_random,
-      random_effects_compile = random_effects_compile
-    ),
+    compiled,
     error = function(condition){
       call <- conditionCall(condition)
       if(is.call(call) && identical(call[[1L]], quote(.bt_JAGS_formula_compile))){
@@ -586,10 +593,14 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 # formula recompiled for a stored design (see .bt_formula_rebuild_state()):
 # its fitted coding mode, including the legacy mode of designs saved by
 # BayesTools 0.5.0 or earlier, and the contrasts the stored design recorded
-# for its logical predictors.
+# for its logical predictors. 'model_prior_list' (internal) holds the priors
+# of the model's parameters outside the formula, the 'prior_list' of
+# JAGS_fit(): they tell the random-effect blocks whether a named SD
+# multiplier or the external total of an R-squared budget can be zero (see
+# .JAGS_random_effect_formula()).
 .bt_JAGS_formula_compile <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                                      prior_random = NULL, random_effects_compile = NULL,
-                                     rebuild = NULL){
+                                     rebuild = NULL, model_prior_list = NULL){
 
   formula_input <- formula
   # the coding mode of the fixed-effect terms and random-coefficient blocks:
@@ -1315,7 +1326,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       logical_contrasts = rebuild$random_logical_contrasts[[
         parsed_random_effects[[random_i]]$block_name]],
       rebuild = rebuild,
-      mean_centering_fallback = mean_centering_fallback
+      mean_centering_fallback = mean_centering_fallback,
+      model_prior_list = model_prior_list
     )
   }
   compiled_random_blocks <- lapply(seq_along(parsed_random_effects), compile_random_block)
