@@ -4032,7 +4032,7 @@ test_that("a point scale times shares refuses values within the margin of its en
 
 test_that("the end of a point scale is its SD end t sqrt(k), squared for the variance", {
 
-  # t = 1.1 2^-537, k = 2^1000, uniform shares, the variance: t^2 rounded to
+  # t = 1.1 2^-537, k = 2^1000, uniform shares, the variance (t (t k)): t^2 rounded to
   # the smallest subnormal, so the end t^2 k was 2^-74 = 5.29e-23 instead of
   # 6.41e-23, the density 21% high (57% for two shares) and values above
   # 2^-74 certified zero with error 0; the public point and region Bayes
@@ -4054,7 +4054,7 @@ test_that("the end of a point scale is its SD end t sqrt(k), squared for the var
   )
   for(two in c(FALSE, TRUE)){
     leaf <- route(two)
-    expect_identical(leaf$components[[1L]]$spec$top, (t * sqrt(k))^2, label = two)
+    expect_identical(leaf$components[[1L]]$spec$top, t * (t * k), label = two)
     for(reference in references){
       info <- paste(two, reference[1L])
       ordinate <- .prior_density_route_ordinate(leaf, reference[1L])
@@ -4073,7 +4073,7 @@ test_that("the end of a point scale is its SD end t sqrt(k), squared for the var
   }
   density <- .prior_allocation_product_density(prior("point", list(t)), list(.prior_allocation_share(1, 1, k, 1)),
                                                n_grid = 64L, square = TRUE)
-  top <- (t * sqrt(k))^2
+  top <- t * (t * k)
   draws <- structure(seq(.03 * top, .97 * top, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
   posterior_metadata(draws, "prior_density") <- density
   posterior_metadata(draws, "atoms") <- posterior_atom_attribute()

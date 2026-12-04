@@ -836,11 +836,10 @@ at every scale whose mapped values are representable (R3). A critical value
 is computed in ordinary double arithmetic, and one helper
 (`.prior_density_critical_position()`) places a value clearly below it,
 clearly above it, or within its margin, the bound of the rounding of the map
-that produced it: 4 eps |top| for the end t sqrt(k) of a point scale and its
-square, the variance end (a square root and a product put the SD end within
-eps (1 + eps / 4) |top| of the exact end, and squaring it within
-2.5 eps (1 + eps) |top|; another output map within (|b_o| + 4) eps |top|),
-and the band of a bound's image (above). Below an end where
+that produced it: 4 eps |top| for the ends t sqrt(k) and t (t k) of a point
+scale (SD and variance; two correctly rounded operations put each within
+eps (1 + eps / 4) |top| of the exact end; another output map within
+(|b_o| + 4) eps |top|), and the band of a bound's image (above). Below an end where
 the density behaves as a power distance^e (e != 0) the margin widens to
 |e| times the rounding over 1e-4, where that rounding moves the density by more
 than the relative 1e-4 accepted for an exact value (a Beta(1, 0.3) share 10
@@ -1294,11 +1293,13 @@ form for one share, `.prior_beta_share_law()`, with the complement
 the limits at 0 and at its upper end from the endpoint coefficients of the
 law and region probabilities from the Beta tails (one share) or h integrated
 over w = (-u)^min(b_1 + b_2, 1). The upper end `top` is computed in double
-arithmetic from the physical quantities, the SD end t sqrt(k) and for the
-variance its square (squaring t first lost bits: t = 1.1 2^-537 squared to
-the smallest subnormal, and with k = 2^1000 the variance end was 17% low; an
-intermediate or an end that is subnormal, zero or not finite refuses the leaf
-with a numerical condition), and ends the hull; values are compared with
+arithmetic from the physical quantities, the SD end t sqrt(k) and the
+variance end t (t k) (squaring t first lost bits: t = 1.1 2^-537 squared to
+the smallest subnormal, and with k = 2^1000 the variance end was 17% low;
+t k lies between k and the end, and the order keeps an exact end such as k
+for t = 1 exact, which the square of sqrt(k) is not; an intermediate or an
+end that is subnormal, zero or not finite refuses the leaf with a numerical
+condition), and ends the hull; values are compared with
 it before taking logarithms and below it take log(y / top) as
 log1p((y - top) / top). By the rules above, a value within its rounding,
 the end itself among them, has no side of the end, and a value below it
