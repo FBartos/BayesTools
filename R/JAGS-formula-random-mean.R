@@ -159,6 +159,45 @@
 # the translation specification, its JAGS syntax, and its JAGS data.
 .bt_random_effect_mean_translations <- function(blocks, fixed){
 
+  specs <- .bt_random_effect_mean_specs(blocks, fixed)$specs
+  lapply(seq_along(blocks), function(b){
+    syntax <- .bt_JAGS_mean_centered_random(specs[[b]], blocks[[b]]$term, blocks[[b]]$centering)
+    list(spec = specs[[b]], syntax = syntax$syntax, data = syntax$data)
+  })
+}
+
+# The blocks among 'blocks' (as for .bt_random_effect_mean_translations())
+# that the top-level mean-centering default of prior_random() cannot
+# mean-center, as a list of reasons named by their position in 'blocks'. The
+# first such block in translation order is compiled noncentered, and the
+# others are translated again without it (a block that falls back absorbs
+# nothing, but leaving it out can change the translation order), so that the
+# blocks that remain are mean-centered exactly as when each of them requests
+# it with random_block(). A block that requests it itself is refused as
+# usual.
+.bt_random_effect_mean_fallbacks <- function(blocks, fixed){
+
+  fallbacks <- list()
+  remaining <- seq_along(blocks)
+  repeat{
+    resolved <- .bt_random_effect_mean_specs(blocks[remaining], fixed, fallback = TRUE)
+    if(is.null(resolved$fallback)){
+      return(fallbacks)
+    }
+    block <- remaining[[resolved$fallback]]
+    fallbacks[[as.character(block)]] <- resolved$reason
+    remaining <- remaining[-resolved$fallback]
+  }
+}
+
+# The translation specifications of the blocks (list(specs = ), in input
+# order). With 'fallback', the first block in translation order whose
+# mean-centering is the top-level default (its centering metadata 'default')
+# and that has a rank-deficient design or nothing to absorb is returned as
+# list(fallback = <position>, reason = ) instead; other such blocks are
+# refused.
+.bt_random_effect_mean_specs <- function(blocks, fixed, fallback = FALSE){
+
   n_blocks <- length(blocks)
   terms <- lapply(blocks, `[[`, "term")
   block_names <- vapply(terms, `[[`, character(1), "block_name")
@@ -171,7 +210,11 @@
     term <- terms[[b]]
     Z <- unname(as.matrix(term$model_matrix))
     stem <- term$parameter_stem
+    default <- fallback && isTRUE(blocks[[b]]$centering$default)
     if(qr(Z)$rank < ncol(Z)){
+      if(default){
+        return(list(fallback = b, reason = "rank-deficient random-effect design"))
+      }
       stop("Mean-centered parameterization is unavailable for random-effect block '",
            term$block_name, "': its random-effect design is rank deficient.", call. = FALSE)
     }
@@ -231,6 +274,11 @@
       break
     }
     if(length(constant$terms) == 0L && length(group$terms) == 0L && is.null(parent)){
+      if(default){
+        return(list(fallback = b, reason = paste0(
+          "its random-effect design spans no fixed term that an earlier mean-centered block ",
+          "does not already absorb, and it has no mean-centered parent block")))
+      }
       stop("Mean-centered parameterization is unavailable for random-effect block '",
            term$block_name, "': its random-effect design spans no fixed term that another ",
            "mean-centered block does not already absorb, and no mean-centered parent block. ",
@@ -288,10 +336,7 @@
     }
   }
 
-  lapply(seq_len(n_blocks), function(b){
-    syntax <- .bt_JAGS_mean_centered_random(specs[[b]], terms[[b]], blocks[[b]]$centering)
-    list(spec = specs[[b]], syntax = syntax$syntax, data = syntax$data)
-  })
+  list(specs = specs)
 }
 
 # The block's term of the fitted predictor: its group locations read through

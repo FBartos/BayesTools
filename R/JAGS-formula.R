@@ -1292,7 +1292,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
   compiled_random_effects <- parsed_random_effects
   mean_centering <- list()
-  for(random_i in seq_along(parsed_random_effects)){
+  compile_random_block <- function(random_i, mean_centering_fallback = NULL){
     random_effect_data <- random_effect_scaled_data
     random_structure <- .bt_random_effect_structure(parsed_random_effects[[random_i]])
     if(random_structure %in% c("cs", "hcs", "ar1", "car", "har")){
@@ -1302,7 +1302,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       random_effects_compile,
       parsed_random_effects[[random_i]]$block_name
     )
-    temp_random   <- .JAGS_random_effect_formula(
+    .JAGS_random_effect_formula(
       parsed_random_effects[[random_i]],
       parameter,
       random_effect_data,
@@ -1314,8 +1314,43 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       fitted_codes = rebuild$random_factor_codes[[parsed_random_effects[[random_i]]$block_name]],
       logical_contrasts = rebuild$random_logical_contrasts[[
         parsed_random_effects[[random_i]]$block_name]],
-      rebuild = rebuild
+      rebuild = rebuild,
+      mean_centering_fallback = mean_centering_fallback
     )
+  }
+  compiled_random_blocks <- lapply(seq_along(parsed_random_effects), compile_random_block)
+  # the top-level mean-centering default of prior_random() compiles the
+  # blocks that cannot be mean-centered noncentered
+  # (.bt_random_effect_mean_fallbacks()); their priors warned when they were
+  # first compiled
+  default_mean_blocks <- which(vapply(compiled_random_blocks, function(temp_random){
+    isTRUE(temp_random[["mean_centering"]]$default)
+  }, logical(1)))
+  if(length(default_mean_blocks) > 0L){
+    mean_blocks <- which(!vapply(compiled_random_blocks, function(temp_random){
+      is.null(temp_random[["mean_centering"]])
+    }, logical(1)))
+    fallbacks <- .bt_random_effect_mean_fallbacks(
+      blocks = lapply(mean_blocks, function(random_i){
+        list(term = compiled_random_blocks[[random_i]][["random_effect"]],
+             centering = compiled_random_blocks[[random_i]][["mean_centering"]])
+      }),
+      fixed = .bt_random_effect_mean_fixed_design(
+        parameter = parameter, model_matrix = model_matrix, terms_indexes = terms_indexes,
+        model_terms = model_terms, model_terms_type = model_terms_type, prior_list = prior_list,
+        has_intercept = has_intercept, log_intercept = log_intercept
+      )
+    )
+    for(j in as.integer(names(fallbacks))){
+      random_i <- mean_blocks[[j]]
+      compiled_random_blocks[[random_i]] <- suppressWarnings(
+        compile_random_block(random_i, mean_centering_fallback = fallbacks[[as.character(j)]])
+      )
+    }
+  }
+  for(random_i in seq_along(parsed_random_effects)){
+    random_structure <- .bt_random_effect_structure(parsed_random_effects[[random_i]])
+    temp_random <- compiled_random_blocks[[random_i]]
     notice_cases <- c(notice_cases, temp_random[["notice_cases"]])
     compiled_random_effects[[random_i]] <- temp_random[["random_effect"]]
     if(!is.null(temp_random[["mean_centering"]])){

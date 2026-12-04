@@ -95,9 +95,11 @@ a list of such specifications, defining aggregate-SD plus Dirichlet variance
 allocation across named random-effect blocks.}
 
 \item{parameterization}{requested sampled random-effect parameterization:
-\code{"noncentered"}, \code{"centered"}, or \code{"auto"}. The top-level value is
-inherited by blocks without an explicit \code{random_block()} override.
-A named block can additionally request \code{"mean_centered"}; see details.}
+\code{"noncentered"}, \code{"centered"}, \code{"mean_centered"}, or \code{"auto"}. The
+top-level value is inherited by blocks without an explicit
+\code{random_block()} override; a top-level \code{"mean_centered"} compiles the
+blocks that cannot be mean-centered noncentered, while a block's own
+\code{"mean_centered"} is refused there (see the parameterization section).}
 
 \item{terms}{for \code{random_block()}, an optional named list of term-specific
 SD overrides. Each entry must be either a prior object or
@@ -612,10 +614,10 @@ and a known between-group covariance with several random-effect columns is
 compiled only noncentered. \code{"auto"} falls back to \code{"noncentered"} when those
 contracts or its design-information checks do not support centering.
 
-An explicitly named \code{random_block()} may request \code{"mean_centered"} for a
-sampled block. It samples the group effects around the compiled
-contribution of the fixed terms the block absorbs, preserving the original
-effect, SD, allocation, and correlation priors (hierarchical centering).
+\code{"mean_centered"} samples the group effects of a sampled block around the
+compiled contribution of the fixed terms the block absorbs, preserving the
+original effect, SD, allocation, and correlation priors (hierarchical
+centering).
 A block absorbs every fixed term whose design columns its random-effect
 design spans (such as the intercept and the slope of \code{x} for \code{(1 + x | g)},
 or the intercept and a factor term for \code{us(0 + f | g)}), every term
@@ -635,6 +637,22 @@ random coefficients remain zero-mean deviations; prediction and bridge
 sampling retain their existing coefficient and standardized-latent
 conventions. Mean centering usually mixes better when the data inform the
 group effects well, and noncentering when they do not.
+
+A \code{random_block()} that requests \code{"mean_centered"} is refused when the
+block cannot be mean-centered. The top-level
+\code{prior_random(parameterization = "mean_centered")} names no block, so the
+automatic block names remain available: it mean-centers every sampled
+block without its own \code{parameterization} that can be mean-centered, given
+the blocks translated before it, and compiles the others noncentered (a
+marginalized block stays marginalized). Each such block is mean-centered
+exactly when a \code{random_block(parameterization = "mean_centered")} of its
+own would be accepted alongside the other mean-centered blocks, so the two
+specifications compile the same model; when a block falls back, the
+remaining blocks are translated again without it. The fitted random-effect
+metadata records \code{"mean_centered"} as requested for every such block, its
+resolved parameterization, and, for a block compiled noncentered, the
+reason (for example, that a later crossed block has no fixed term left to
+absorb).
 }
 
 \examples{

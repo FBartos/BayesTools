@@ -358,10 +358,10 @@
 #' compiled only noncentered. `"auto"` falls back to `"noncentered"` when those
 #' contracts or its design-information checks do not support centering.
 #'
-#' An explicitly named `random_block()` may request `"mean_centered"` for a
-#' sampled block. It samples the group effects around the compiled
-#' contribution of the fixed terms the block absorbs, preserving the original
-#' effect, SD, allocation, and correlation priors (hierarchical centering).
+#' `"mean_centered"` samples the group effects of a sampled block around the
+#' compiled contribution of the fixed terms the block absorbs, preserving the
+#' original effect, SD, allocation, and correlation priors (hierarchical
+#' centering).
 #' A block absorbs every fixed term whose design columns its random-effect
 #' design spans (such as the intercept and the slope of `x` for `(1 + x | g)`,
 #' or the intercept and a factor term for `us(0 + f | g)`), every term
@@ -382,6 +382,22 @@
 #' conventions. Mean centering usually mixes better when the data inform the
 #' group effects well, and noncentering when they do not.
 #'
+#' A `random_block()` that requests `"mean_centered"` is refused when the
+#' block cannot be mean-centered. The top-level
+#' `prior_random(parameterization = "mean_centered")` names no block, so the
+#' automatic block names remain available: it mean-centers every sampled
+#' block without its own `parameterization` that can be mean-centered, given
+#' the blocks translated before it, and compiles the others noncentered (a
+#' marginalized block stays marginalized). Each such block is mean-centered
+#' exactly when a `random_block(parameterization = "mean_centered")` of its
+#' own would be accepted alongside the other mean-centered blocks, so the two
+#' specifications compile the same model; when a block falls back, the
+#' remaining blocks are translated again without it. The fitted random-effect
+#' metadata records `"mean_centered"` as requested for every such block, its
+#' resolved parameterization, and, for a block compiled noncentered, the
+#' reason (for example, that a later crossed block has no fixed term left to
+#' absorb).
+#'
 #' @param ... named `random_block()` specifications and, optionally,
 #'   top-level `random_variance_allocation()` specifications.
 #' @param sd prior distribution for random-effect standard deviations. In
@@ -396,9 +412,11 @@
 #' @param new_levels `random_new_levels()` object controlling prediction for
 #'   previously unseen grouping levels.
 #' @param parameterization requested sampled random-effect parameterization:
-#'   `"noncentered"`, `"centered"`, or `"auto"`. The top-level value is
-#'   inherited by blocks without an explicit `random_block()` override.
-#'   A named block can additionally request `"mean_centered"`; see details.
+#'   `"noncentered"`, `"centered"`, `"mean_centered"`, or `"auto"`. The
+#'   top-level value is inherited by blocks without an explicit
+#'   `random_block()` override; a top-level `"mean_centered"` compiles the
+#'   blocks that cannot be mean-centered noncentered, while a block's own
+#'   `"mean_centered"` is refused there (see the parameterization section).
 #' @param allocation optional `random_variance_allocation()` specification, or
 #'   a list of such specifications, defining aggregate-SD plus Dirichlet variance
 #'   allocation across named random-effect blocks.
@@ -522,7 +540,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL,
 
   .bt_check_random_monitor(monitor)
   .bt_check_random_new_levels(new_levels)
-  .bt_check_random_parameterization(parameterization, allow_mean_centered = FALSE)
+  .bt_check_random_parameterization(parameterization)
   .bt_check_random_allocation(allocation)
 
   out <- list(
@@ -1029,7 +1047,7 @@ is.prior_random <- function(x){
   if(!is.prior_random(x)){
     stop("'prior_random' must be created with prior_random().", call. = FALSE)
   }
-  .bt_check_random_parameterization(x$parameterization, allow_mean_centered = FALSE)
+  .bt_check_random_parameterization(x$parameterization)
   .bt_check_random_prior_blocks(x$blocks)
 
   invisible(TRUE)
@@ -1489,13 +1507,7 @@ is.prior_random <- function(x){
   invisible(TRUE)
 }
 
-.bt_check_random_parameterization <- function(x, allow_NULL = FALSE,
-                                               allow_mean_centered = TRUE){
-
-  if(!allow_mean_centered && identical(x, "mean_centered")){
-    stop("Mean-centered parameterization requires an explicitly named 'random_block()'.",
-         call. = FALSE)
-  }
+.bt_check_random_parameterization <- function(x, allow_NULL = FALSE){
 
   check_char(
     x,

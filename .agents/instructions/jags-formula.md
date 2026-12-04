@@ -1290,7 +1290,8 @@ coordinates through the `R2_random_sd` nodes and never read the monitored SD
 columns; the block binding carries the split record in `sd_binding$R2`. An
 owned block is noncentered (also for `"auto"`) or mean-centered; a
 mean-centered block with a fixed share fixed at one (an SD of exactly zero) is
-refused.
+refused when the block requests mean-centering and noncentered under the
+top-level default.
 
 A budget with an external total, `total = parameter_source("tau")`
 (`R/priors-R2-source.R`), allocates `tau^2` and has no total or marginal
@@ -1959,7 +1960,22 @@ mean-centered parent whose groups contain its groups and whose design is
 exactly `Z P`. Blocks resolve parents first (proper nesting, formula order
 otherwise); each fixed term and each parent is absorbed once; terms only
 partly spanned stay in the predictor; a rank-deficient design or nothing to
-absorb is refused. The fitted predictor reads the group locations instead of
+absorb is refused. The top-level `prior_random(parameterization =
+"mean_centered")` is the request of every sampled block without its own
+`parameterization`; it names no block, so automatic block names stay
+available. Such a block is compiled noncentered instead of refused when it
+cannot be mean-centered: an SD that can be zero (an SD prior with an atom at
+zero, an inclusion gate, an external SD source, or a budget fixed share at
+one), CAR or known group covariance (all decided when the block resolves its
+parameterization), or a rank-deficient design or nothing to absorb (decided
+by `.bt_random_effect_mean_fallbacks()`: the first such block in translation
+order falls back and the rest are translated again without it, so the
+remaining blocks are those that their own `random_block()` requests would
+mean-center, and the two specifications compile the same model). Its record
+keeps `requested = "mean_centered"` with `resolved = "noncentered"` and the
+reason; a marginalized block resolves to `"marginalized"`. A budget whose
+external total has a point prior at zero is known only when `JAGS_fit()`
+binds the source and is still refused. The fitted predictor reads the group locations instead of
 the absorbed terms and parent; the translation has a unit Jacobian, so
 priors, posterior, semantic coefficients, standardized latents, evaluator,
 predictions, and bridge coordinates stay those of the noncentered model.

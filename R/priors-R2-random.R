@@ -1047,9 +1047,13 @@ print.R2_random <- function(x, ...){
 
 # The parameterization of a block whose SDs a budget owns: noncentered or
 # mean-centered; "auto" resolves to noncentered, and "centered" is refused.
-# A mean-centered block needs SDs that cannot be exactly zero, so a fixed
-# share of its terms that is a point at one is refused.
-.bt_R2_random_block_parameterization <- function(block_prior, sd_binding, compile_mode){
+# A mean-centered block needs SDs that cannot be exactly zero, so an explicit
+# request on a block with a fixed share of its terms that is a point at one is
+# refused; under the top-level default of prior_random()
+# ('mean_centering_default') such a block is noncentered
+# (.bt_R2_random_mean_centering_reason()).
+.bt_R2_random_block_parameterization <- function(block_prior, sd_binding, compile_mode,
+                                                 mean_centering_default = FALSE){
 
   record <- sd_binding$R2
   requested <- .bt_random_effect_parameterization_requested(block_prior)
@@ -1061,22 +1065,34 @@ print.R2_random <- function(x, ...){
       "' whose SDs belong to the R-squared budget '", record$budget,
       "'; use \"noncentered\" (the default), \"mean_centered\", or \"auto\" (noncentered for such blocks)."),
       class = "BayesTools_R2_random_unavailable")
-  }else if(identical(requested, "mean_centered") && identical(compile_mode, "sampled")){
-    zero <- vapply(record$block$children, function(child){
-      prior <- child$fixed_share_prior
-      !is.null(prior) && is.prior.point(prior) && prior$parameters[["location"]] == 1
-    }, logical(1))
-    if(any(zero)){
+  }else if(identical(requested, "mean_centered") && identical(compile_mode, "sampled") &&
+           !isTRUE(mean_centering_default)){
+    reason <- .bt_R2_random_mean_centering_reason(sd_binding)
+    if(!is.null(reason)){
       .bt_R2_unavailable(paste0(
         "The mean-centered parameterization is unavailable for the random-effect block '", record$block$block,
-        "': the fixed share of ", paste0("'", vapply(record$block$children[zero], `[[`, character(1), "unit_label"),
-        "'", collapse = ", "), " is fixed at one, so its random-effect SD is exactly zero. ",
-        "Use the noncentered parameterization."),
+        "': ", reason, ". Use the noncentered parameterization."),
         class = "BayesTools_R2_random_unavailable")
     }
   }
 
   block_prior
+}
+
+# Why an owned block cannot be mean-centered (a fixed share of one of its
+# terms is a point at one, so its SD is exactly zero), or NULL.
+.bt_R2_random_mean_centering_reason <- function(sd_binding){
+
+  children <- sd_binding$R2$block$children
+  zero <- vapply(children, function(child){
+    prior <- child$fixed_share_prior
+    !is.null(prior) && is.prior.point(prior) && prior$parameters[["location"]] == 1
+  }, logical(1))
+  if(!any(zero)){
+    return(NULL)
+  }
+  paste0("the fixed share of ", paste0("'", vapply(children[zero], `[[`, character(1), "unit_label"),
+    "'", collapse = ", "), " is fixed at one, so its random-effect SD is exactly zero")
 }
 
 # The SD evaluator of an owned block for bridge sampling and the

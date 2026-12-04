@@ -209,6 +209,13 @@
   )
 }
 
+# 'mean_centering_default': the block's "mean_centered" request is the
+# top-level default of prior_random() (.bt_random_mean_centering_default()),
+# which compiles a block that cannot be mean-centered noncentered and records
+# why; an explicit random_block() request is refused there instead.
+# 'mean_centering_fallback': the reason such a block cannot be mean-centered
+# when the reason is found outside this function (a budget-owned SD fixed at
+# zero, or nothing for the block to absorb; .bt_random_effect_mean_fallbacks()).
 .bt_random_effect_resolve_parameterization <- function(block_prior, prior_list,
                                                        sd_binding,
                                                        row_indexed_external_sd,
@@ -217,12 +224,14 @@
                                                        compile_mode,
                                                        block_name = NULL,
                                                        structure = NULL,
-                                                       group_covariance = NULL){
+                                                       group_covariance = NULL,
+                                                       mean_centering_default = FALSE,
+                                                       mean_centering_fallback = NULL){
 
   requested <- .bt_random_effect_parameterization_requested(block_prior)
   policy <- .bt_random_effect_auto_parameterization_policy()
   if(!identical(compile_mode, "sampled")){
-    if(identical(requested, "mean_centered")){
+    if(identical(requested, "mean_centered") && !isTRUE(mean_centering_default)){
       stop("Mean-centered parameterization is unavailable for marginalized random-effect blocks.",
            call. = FALSE)
     }
@@ -240,6 +249,21 @@
     sd_binding = sd_binding,
     row_indexed_external_sd = row_indexed_external_sd
   )
+  if(identical(requested, "mean_centered") && isTRUE(mean_centering_default)){
+    unavailable <- if(!is.null(mean_centering_fallback)){
+      mean_centering_fallback
+    }else if(!isTRUE(eligibility$ok)){
+      eligibility$reason
+    }else{
+      .bt_random_effect_mean_centering_structure_reason(structure, group_covariance)
+    }
+    if(!is.null(unavailable)){
+      return(list(requested = requested, resolved = "noncentered",
+        reason = paste0("mean centering unavailable: ", unavailable), policy = policy))
+    }
+    return(list(requested = requested, resolved = "mean_centered",
+      reason = "default hierarchical centering around absorbed fixed terms", policy = policy))
+  }
   if(identical(requested, "mean_centered")){
     if(!isTRUE(eligibility$ok)){
       stop("Mean-centered parameterization is unavailable for random-effect block '",
@@ -306,9 +330,31 @@
   )
 }
 
+# Whether a block's "mean_centered" request is the top-level default of
+# prior_random(), which the block does not override with its own
+# random_block(parameterization = ).
+.bt_random_mean_centering_default <- function(prior_random, block_name){
+
+  identical(prior_random$parameterization, "mean_centered") &&
+    is.null(prior_random$blocks[[block_name]]$parameterization)
+}
+
 # Structures and covariances whose group effects a mean-centered block cannot
 # sample around a location: CAR blocks (their centered form is a Markov
-# chain of conditionals) and known between-group covariance.
+# chain of conditionals) and known between-group covariance. The reason, or
+# NULL; .bt_random_effect_mean_centering_check() refuses an explicit request.
+.bt_random_effect_mean_centering_structure_reason <- function(structure, group_covariance){
+
+  if(identical(structure, "car")){
+    return("continuous-time AR(1) structure")
+  }
+  if(!is.null(group_covariance)){
+    return("known between-group covariance")
+  }
+
+  NULL
+}
+
 .bt_random_effect_mean_centering_check <- function(block_name, structure, group_covariance){
 
   if(identical(structure, "car")){

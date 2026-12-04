@@ -263,6 +263,9 @@
 # when BayesTools rebuilds a stored design ('rebuild', the rebuild state of
 # .bt_formula_rebuild_state(), whose explicit coding attribute must give the
 # fitted codes of a block saved by BayesTools 0.5.0).
+# 'mean_centering_fallback' is the reason a block that the top-level default
+# of prior_random() would mean-center cannot be (.bt_random_effect_mean_fallbacks()):
+# the block is compiled noncentered.
 .JAGS_random_effect_formula <- function(formula, parameter, data,
                                         prior_random = NULL,
                                         sd_binding_context = NULL,
@@ -271,7 +274,8 @@
                                         coding = "declared",
                                         fitted_codes = NULL,
                                         logical_contrasts = NULL,
-                                        rebuild = NULL){
+                                        rebuild = NULL,
+                                        mean_centering_fallback = NULL){
 
   if(is.null(prior_random)){
     stop("Formula random effects require 'prior_random'.", call. = FALSE)
@@ -838,9 +842,16 @@
   }
 
   # a block whose SDs an R-squared budget owns is sampled noncentered or
-  # mean-centered ("auto" resolves to noncentered)
+  # mean-centered ("auto" resolves to noncentered); under the top-level
+  # mean-centering default, a budget that fixes one of its SDs at zero makes
+  # it noncentered
+  mean_centering_default <- .bt_random_mean_centering_default(prior_random, random_term$block_name)
   if(!is.null(sd_binding$R2)){
-    block_prior <- .bt_R2_random_block_parameterization(block_prior, sd_binding, compile_mode)
+    block_prior <- .bt_R2_random_block_parameterization(block_prior, sd_binding, compile_mode,
+                                                        mean_centering_default)
+    if(mean_centering_default && is.null(mean_centering_fallback)){
+      mean_centering_fallback <- .bt_R2_random_mean_centering_reason(sd_binding)
+    }
   }
   parameterization <- .bt_random_effect_resolve_parameterization(
     block_prior = block_prior,
@@ -853,7 +864,9 @@
     compile_mode = compile_mode,
     block_name = random_term$block_name,
     structure = random_structure,
-    group_covariance = random_term$group_covariance
+    group_covariance = random_term$group_covariance,
+    mean_centering_default = mean_centering_default,
+    mean_centering_fallback = mean_centering_fallback
   )
   dense_status <- .bt_random_effect_dense_complexity_status(
     structure = random_structure,
@@ -928,7 +941,8 @@
   mean_centering <- NULL
   if(mean_centered){
     .bt_random_effect_mean_centering_check(random_term$block_name, random_structure, group_covariance)
-    mean_centering <- list(sd_name = paste0(parameter, "_xRE_STDx"), cholesky_name = NULL)
+    mean_centering <- list(sd_name = paste0(parameter, "_xRE_STDx"), cholesky_name = NULL,
+                           default = mean_centering_default)
   }
   # step 1:
   if(isTRUE(sampled_random_effect) &&
