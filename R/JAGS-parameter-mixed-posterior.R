@@ -433,7 +433,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     tail_prob   = tail_prob,
     conditional = conditional
   ), BayesTools_formula_measure_unavailable = function(e){
-    if(!identical(e$reason, "positive_block_variance_prior_unavailable")) stop(e)
+    # the posterior of a quantity whose prior is improper has no prior law
+    if(!e$reason %in% c("positive_block_variance_prior_unavailable", "improper_prior")) stop(e)
     e
   })
   prior_failure <- if(inherits(prior_density, "condition")) prior_density

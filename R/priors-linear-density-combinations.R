@@ -1180,6 +1180,37 @@
   folded
 }
 
+# The parameters with improper priors that a combination reads: those with a
+# nonzero weight, and the 'multiply_by' multipliers of those.
+.prior_linear_improper_sources <- function(prior_list, weights){
+
+  # (a list without improper priors reads none; its other priors are not read)
+  if(!any(vapply(prior_list, is.prior.improper, logical(1)))){
+    return(character())
+  }
+  sources <- character()
+  for(parameter in names(prior_list)){
+    prior <- prior_list[[parameter]]
+    if(!is.prior(prior)){
+      next
+    }
+    columns <- .prior_linear_prior_columns(parameter, prior)
+    present <- intersect(columns, names(weights))
+    if(!any(weights[present] != 0)){
+      next
+    }
+    if(is.prior.improper(prior)){
+      sources <- c(sources, parameter)
+    }
+    multiply_by <- attr(prior, "multiply_by", exact = TRUE)
+    if(is.character(multiply_by) && length(multiply_by) == 1L &&
+       is.prior.improper(prior_list[[multiply_by]])){
+      sources <- c(sources, multiply_by)
+    }
+  }
+  unique(sources)
+}
+
 .prior_linear_split_multiply_groups <- function(prior_list, weights){
 
   additive_weights <- weights
@@ -1533,6 +1564,21 @@
       weights <- regularized$weights
       if(!is.null(source_transforms)) source_transforms <- stats::setNames(source_transforms[names(weights)], names(weights))
     }
+  }
+
+  # an improper prior has no normalized law, so neither has a combination with
+  # it (also as the multiplier of a contributing prior)
+  improper_sources <- .prior_linear_improper_sources(prior_list, weights)
+  if(length(improper_sources) > 0){
+    detail <- .bt_improper_sources_text(improper_sources)
+    .bt_formula_density_stop(
+      paste0(toupper(substr(detail, 1L, 1L)), substring(detail, 2L), ", so the prior density is unavailable."),
+      sources = improper_sources,
+      reason  = "improper_prior",
+      detail  = detail,
+      improper_priors = .bt_improper_signature(prior_list[improper_sources]),
+      prior   = prior_list[[improper_sources[[1L]]]]
+    )
   }
 
   expression_sources <- .prior_linear_expression_sources(prior_list, weights)

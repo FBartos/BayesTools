@@ -316,3 +316,77 @@ prior_jeffreys <- function(type, prior_weights = 1){
        is.prior.PET(prior) || is.prior.PEESE(prior)) "a publication-bias prior" else
     "another prior"
 }
+
+# Fitting and prior laws -------------------------------------------------------
+
+# Marks the prior density of a column of posterior draws as unavailable
+# because its prior is improper.
+.bt_improper_mark_prior_density <- function(samples, column, prior){
+
+  .bt_formula_measure_mark(
+    samples, column, "prior_density",
+    reason = paste0("the prior ", .bt_improper_format(prior), " is improper"),
+    cause  = "improper_prior"
+  )
+}
+
+# The improper priors that the rows of a weight matrix read.
+.bt_formula_improper_sources <- function(prior_list, weights){
+
+  if(!any(vapply(prior_list, is.prior.improper, logical(1)))){
+    return(character())
+  }
+  unique(unlist(lapply(seq_len(nrow(weights)), function(row){
+    .prior_linear_improper_sources(prior_list, weights[row, ])
+  }), use.names = FALSE))
+}
+
+# "the prior of 'a' is improper" / "the priors of 'a' and 'b' are improper"
+.bt_improper_sources_text <- function(sources){
+
+  if(length(sources) == 1L){
+    paste0("the prior of '", sources, "' is improper")
+  }else{
+    paste0("the priors of ", paste0("'", sources, "'", collapse = " and "), " are improper")
+  }
+}
+
+# An improper prior on a node that the model text never reads has no data
+# below it, so its posterior is improper (and JAGS would draw it from the
+# prior when it is monitored). Only what BayesTools sees is checked: the name
+# must occur in the model block (the user's syntax with the formula syntax),
+# before the priors are added.
+.bt_check_improper_nodes_used <- function(model_syntax, prior_list){
+
+  improper <- names(prior_list)[vapply(prior_list, is.prior.improper, logical(1))]
+  if(length(improper) == 0L){
+    return(invisible(TRUE))
+  }
+  # comments are not model text
+  text <- gsub("#[^\n]*", "", model_syntax)
+  for(node in improper){
+    pattern <- paste0("(^|[^A-Za-z0-9_.])", gsub(".", "\\.", node, fixed = TRUE), "($|[^A-Za-z0-9_.])")
+    if(!grepl(pattern, text)){
+      .bt_prior_improper_unsupported_stop(
+        node, "the model does not use the parameter, so no data depend on it and its posterior is improper")
+    }
+  }
+  invisible(TRUE)
+}
+
+# The improper priors of a model's prior list as the marginal-likelihood
+# signature: a character vector of types named by parameter, sorted by name;
+# NULL without improper priors.
+.bt_improper_signature <- function(prior_list){
+
+  if(length(prior_list) == 0L){
+    return(NULL)
+  }
+  improper <- vapply(prior_list, is.prior.improper, logical(1))
+  if(!any(improper)){
+    return(NULL)
+  }
+  types <- vapply(prior_list[improper], .bt_improper_type, character(1))
+  names(types) <- names(prior_list)[improper]
+  types[order(names(types), method = "radix")]
+}

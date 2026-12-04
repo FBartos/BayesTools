@@ -69,7 +69,7 @@ JAGS_to_monitor             <- function(prior_list){
 
       monitor <- c(monitor, .JAGS_monitor.vector(prior_list[[i]], names(prior_list)[i]))
 
-    }else if(is.prior.simple(prior_list[[i]])){
+    }else if(is.prior.simple(prior_list[[i]]) || is.prior.improper(prior_list[[i]])){
 
       monitor <- c(monitor, .JAGS_monitor.simple(prior_list[[i]], names(prior_list)[i]))
 
@@ -89,7 +89,7 @@ JAGS_to_monitor             <- function(prior_list){
 .JAGS_monitor.simple         <- function(prior, parameter_name){
 
   .check_prior(prior, allow_expressions = TRUE)
-  if(!(is.prior.simple(prior) | is.prior.vector(prior) | is.prior.factor(prior)))
+  if(!(is.prior.simple(prior) | is.prior.vector(prior) | is.prior.factor(prior) | is.prior.improper(prior)))
     stop("improper prior provided")
   check_char(parameter_name, "parameter_name")
 

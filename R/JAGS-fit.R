@@ -917,6 +917,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     jags_modules <- unique(c(jags_modules, "BayesTools"))
     required_packages <- unique(c(required_packages, "BayesTools"))
   }
+  .bt_check_improper_nodes_used(model_syntax, prior_list)
   if(is.null(formula_list)){
     prior_list <- .complete_factor_metadata_prior_list(prior_list)
   }

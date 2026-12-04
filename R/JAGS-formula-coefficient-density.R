@@ -2152,6 +2152,18 @@ JAGS_formula_prior_density <- function(
       if(identical(transform$output_transforms[[coefficient]], "exp")) output_transform <- "exp"
     }
     row_weights[[model]] <- weights
+    # a law that reads an improper prior (also as the 'multiply_by' multiplier
+    # of a contribution; a coefficient recipe reads the coefficients without
+    # it) is unavailable; the posterior measures are kept
+    improper_sources <- .bt_formula_improper_sources(
+      if(identical(recipe_type, "contribution_affine")) record$prior_list else
+        .marginal_posterior_strip_multiply_by(record$prior_list),
+      weights)
+    if(length(improper_sources) && is.finite(record$prior_log_probability)){
+      prior_available <- FALSE
+      prior_reason <- .bt_improper_sources_text(improper_sources)
+      prior_cause <- "improper_prior"
+    }
     # a combination of dependent parameters of an R-squared budget (or of the
     # coded coefficients of an R2 factor) has no prior-density law, but it is
     # absolutely continuous on the real line: such an evaluation row has no
@@ -2488,12 +2500,17 @@ JAGS_formula_prior_density <- function(
 
   fields <- list(...)
   measure <- fields$reason %in% .bt_formula_measure_causes
+  # a law that reads an improper prior is also the refusal of an operation
+  # that needs a normalized prior (R/priors-improper.R)
+  improper <- identical(fields$reason, "improper_prior")
+  if(improper && is.null(fields$operation)) fields$operation <- "the prior density"
   condition <- structure(
     c(list(message = message, call = NULL), fields),
     class = c(
       "BayesTools_formula_prior_density_unavailable",
       if(isTRUE(measure)) "BayesTools_formula_measure_unavailable",
       "BayesTools_formula_transform_unavailable",
+      if(improper) c("BayesTools_prior_improper", "BayesTools_improper_prior"),
       "error",
       "condition"
     )
@@ -2506,4 +2523,5 @@ JAGS_formula_prior_density <- function(
   "structural_target_law_unavailable", "unsupported_contribution_measure",
   "numerical_model_probability_unavailable", "missing_source_context",
   "random_sd_prior_law_unavailable", "random_effect_design_unavailable",
-  "expression_prior_law_unavailable", "positive_block_variance_prior_unavailable")
+  "expression_prior_law_unavailable", "positive_block_variance_prior_unavailable",
+  "improper_prior")
