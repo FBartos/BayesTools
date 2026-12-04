@@ -471,7 +471,10 @@
 #' \code{BayesTools_node_name_clash}) whose fields \code{name}, \code{source},
 #' and \code{owner} name it and what generates it; a \code{data} entry
 #' identical to the data that a formula generates under that name is the same
-#' data. A \code{prior_list} entry named exactly like a formula parameter
+#' data, except for the constants of a diluted R-squared budget (such as
+#' \code{mu_R2_gate_slab2}), whose name a \code{data} entry may not take even
+#' when identical and \code{model_syntax} may not even read. A
+#' \code{prior_list} entry named exactly like a formula parameter
 #' whose prior defines a node of that name stops with the same class. Other
 #' definitions, also of a formula parameter or its coefficients, are left to
 #' JAGS. The errors of the checks of formula coefficient,

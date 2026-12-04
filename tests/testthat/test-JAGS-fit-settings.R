@@ -3034,6 +3034,66 @@ test_that("the formula parameters, their coefficients, and other names are left 
   expect_setequal(user$node[user$source == "syntax"], c("n", "w", "a", "p", "x"))
 })
 
+# The constants of a diluted R-squared budget keep their own, stricter check
+# (.bt_R2_dilution_check_fit_names()): a 'data' entry of their name is refused
+# also when it is identical to the constants, and so is model syntax that
+# only reads the name.
+test_that("the constants of a diluted R-squared budget are refused as data and in the model syntax", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  set.seed(19)
+  data <- data.frame(x = stats::rnorm(18), z = stats::rnorm(18))
+  y <- stats::rnorm(18)
+  formula_priors <- list(intercept = prior("normal", list(0, 1)),
+    R2 = prior_R2(inclusion = prior("beta", list(1, 1)), model = R2_model(sigma = "sigma"), dilution = 0.3))
+  syntax <- "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }"
+  fit <- function(model_syntax = syntax, model_data = list()){
+    captured <<- NULL
+    tryCatch(JAGS_fit(model_syntax, data = c(list(y = y), model_data),
+      prior_list = list(sigma = prior("lognormal", list(0, 1))),
+      formula_list = list(mu = ~ x + z), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = formula_priors),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  }
+  constants <- JAGS_formula(~ x + z, "mu", data, formula_priors)$data["mu_R2_gate_slab2"]
+  expect_length(constants[[1L]], 2L)
+  expect_identical(conditionMessage(fit()), "mocked backend")
+
+  cases <- list(
+    identical = list(source = "data", collision = "the model 'data' already use", model_data = constants),
+    read = list(source = "syntax", collision = "the model syntax already defines or reads",
+                model_syntax = sub("}$", " prior_read <- sum(mu_R2_gate_slab2[]) }", syntax)),
+    different = list(source = "data", collision = "the model 'data' already use",
+                     model_data = list(mu_R2_gate_slab2 = constants[[1L]] / 2))
+  )
+  for(case_name in names(cases)){
+    case <- cases[[case_name]]
+    condition <- do.call(fit, case[setdiff(names(case), c("source", "collision"))])
+    expect_identical(class(condition), c("BayesTools_R2_invalid", "BayesTools_R2_condition",
+      "BayesTools_generated_node_name", "BayesTools_node_name_clash", "error", "condition"), info = case_name)
+    expect_identical(conditionMessage(condition), paste0(
+      "The constants of the diluted R-squared budget 'R2' of the formula 'mu' would be named 'mu_R2_gate_slab2', ",
+      "which ", case$collision, "; rename the budget."), info = case_name)
+    expect_identical(condition[c("name", "source", "owner")],
+                     list(name = "mu_R2_gate_slab2", source = case$source,
+                          owner = "the diluted R-squared budget 'R2' of the formula 'mu' (its constants)"),
+                     info = case_name)
+    expect_null(captured, info = case_name)
+  }
+})
+
 # JAGS decides the definitions of a formula parameter beside the rows of the
 # formula: other coordinates fit, and a redefinition of a row is a JAGS error.
 test_that("JAGS decides the definitions of a formula parameter beside its rows", {

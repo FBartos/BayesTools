@@ -68,7 +68,11 @@ R-squared random splits that no syntax defines (not the marginal R-squared,
 a catalog quantity and no JAGS node), minus the formula parameters and the
 names of their prior-list entries (the coefficients), which the user reads by
 contract; a new generator needs no registration. A `data` entry identical to
-the formula data of its name is the same data. One definition of a formula
+the formula data of its name is the same data, except for the constants of a
+diluted R-squared budget (`<parameter>_<budget>_gate_slab<k>`), which keep
+their own stricter check (`.bt_R2_dilution_check_fit_names()`): a `data`
+entry of that name is refused also when identical, and so is model syntax
+that only reads the name. One definition of a formula
 parameter is refused with the same class
 (`.bt_check_formula_parameter_priors()`): a `prior_list` entry of exactly the
 parameter's name whose prior writes a node of that name (a scalar declaration
