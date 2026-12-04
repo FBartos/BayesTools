@@ -193,6 +193,26 @@ test_that("the original formula of a fit whose expression constants deparse() ro
   expect_error(bridge(original, fit = fresh), "literal expression() terms differ for parameter 'mu'", fixed = TRUE)
   expect_identical(evaluate(rounded, fit = fresh), stored_prediction)
   expect_identical(bridge(rounded, fit = fresh), stored_logml)
+
+  # draws that carry the design of either fit match the supplied terms by the
+  # same rule and keep the fitted term
+  carrier <- function(fit, formula){
+    draws <- as.matrix(coda::as.mcmc.list(fit))
+    attr(draws, "formula_design") <- attr(fit, "formula_design")
+    JAGS_formula_draws(draws, formula, "mu", data, priors)
+  }
+  from_carrier <- function(carrier) JAGS_evaluate_formula(carrier, data = data, parameter = "mu")
+  legacy_carrier <- carrier(legacy, original)
+  expect_identical(attr(legacy_carrier, "formula_design")$mu$transformed_terms,
+                   attr(legacy, "formula_design")$mu$transformed_terms)
+  expect_null(attr(legacy_carrier, "formula_design")$mu$expression_rendering)
+  expect_identical(max(abs(from_carrier(legacy_carrier) - stored_prediction)), 0)
+  expect_identical(max(abs(from_carrier(carrier(fresh, rounded)) - stored_prediction)), 0)
+  refusal <- function(fit, formula) tryCatch(carrier(fit, formula), error = identity)
+  for(refused in list(refusal(legacy, changed), refusal(fresh, original), refusal(fresh, changed))){
+    expect_s3_class(refused, "BayesTools_refit_required")
+    expect_match(conditionMessage(refused), "literal expression() terms differ for parameter 'mu'", fixed = TRUE)
+  }
 })
 
 test_that("JAGS_evaluate_formula includes literal expression contributions", {

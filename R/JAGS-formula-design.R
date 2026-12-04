@@ -553,7 +553,9 @@ JAGS_formula_design <- function(fit, parameter = NULL){
 #' coding (see [JAGS_formula()]) and keep the rebuilt design only if its fixed
 #' and random-effect designs have the carried column names and the same coding
 #' of their variables (codes, factor levels and contrasts, including the
-#' contrasts recorded for logical predictors), up to the order of the terms;
+#' contrasts recorded for logical predictors), up to the order of the terms,
+#' and the \code{expression()} terms that bridge sampling would match (see
+#' [JAGS_bridgesampling()]), which are kept as the fit wrote them;
 #' otherwise they stop with an error of class \code{BayesTools_refit_required}.
 #' An explicit \code{"coding"} attribute of \code{formula} that does not give
 #' the carried coding stops with an error of class
@@ -623,8 +625,11 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # BayesTools 0.5.0 or earlier) rebuild that design (its coding and the
   # contrasts of its logical predictors), without the notice of a first
   # compilation, and keep their coefficients only if the rebuilt design has
-  # the carried columns and their coding (.bt_formula_rebuilt_design_check();
-  # the standardization and the grouping levels come from the caller).
+  # the carried columns, their coding, and their expression() terms
+  # (.bt_formula_rebuilt_design_check(); the standardization and the grouping
+  # levels come from the caller). The expression() terms are then those the
+  # draws were fitted with (a fit saved before wrote the rounded text of the
+  # supplied terms).
   carried_design <- if(is.list(formula_design)) formula_design[[parameter]]
   compile <- identity
   rebuild <- NULL
@@ -644,7 +649,11 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     rebuild = rebuild
   ))
   if(!is.null(rebuild)){
-    .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()")
+    .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
+    if(length(carried_design$transformed_terms) > 0L){
+      output$formula_design$transformed_terms    <- carried_design$transformed_terms
+      output$formula_design$expression_rendering <- carried_design$expression_rendering
+    }
   }
   formula_design <- if(is.list(formula_design)) formula_design else list()
   formula_design[[parameter]] <- .bt_formula_expression_finalize_design(

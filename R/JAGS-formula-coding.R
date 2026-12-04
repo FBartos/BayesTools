@@ -442,12 +442,15 @@
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
 # and every random-effect block (matched by name) keeps its columns, in order,
-# their coding, and the multipliers of their SDs. Otherwise they refuse with
-# BayesTools_refit_required.
+# their coding, and the multipliers of their SDs, and the expression() terms
+# of the supplied 'formula' are the stored ones by the rule of bridge sampling
+# (.bt_formula_expression_terms_match(): the exact text, or for a design saved
+# before the record of the rendering, the deparse() text the fit used).
+# Otherwise they refuse with BayesTools_refit_required.
 # Only the designs are compared: the standardization of the predictors and the
 # levels of the grouping factors come from the supplied inputs, which must be
 # those the draws were fitted with.
-.bt_formula_rebuilt_design_check <- function(stored, rebuilt, context){
+.bt_formula_rebuilt_design_check <- function(stored, rebuilt, context, formula = NULL){
 
   by_name <- function(x){
     if(is.null(names(x))) x else x[order(names(x), method = "radix")]
@@ -513,6 +516,14 @@
         stored$parameter, "'."
       )
     }
+  }
+  if(!.bt_formula_expression_terms_match(stored, rebuilt$transformed_terms, formula)){
+    .bt_stop_refit_required(
+      context, ": literal expression() terms differ for parameter '", stored$parameter,
+      "': the formula gives other expression() terms than those the draws were fitted with, so the ",
+      "draws would be evaluated with another expression. Supply the formula the draws were fitted ",
+      "with, or draws that carry no design of '", stored$parameter, "'."
+    )
   }
 
   invisible(TRUE)

@@ -917,7 +917,10 @@ formula matches the `expression()` terms of a fitted design by their text as
 the formatter writes it; only a design without the `expression_rendering`
 record (saved before the constants were written exactly) also matches the
 `deparse()` rendering of a supplied term, and is evaluated with its stored
-term (see the numeric constants in [priors](priors.md)). A coefficient
+term (see the numeric constants in [priors](priors.md)). Bridge sampling and
+`JAGS_formula_draws()` on draws that carry a design apply the same rule
+(`.bt_formula_expression_terms_match()`); the draws refuse other terms with
+`BayesTools_refit_required` and keep the fitted text and its record. A coefficient
 transform request for an absent formula parameter, including scalar and weighted
 prior-density requests, raises `BayesTools_formula_transform_unavailable` with
 reason `missing_formula_design` after fit-contract validation.
