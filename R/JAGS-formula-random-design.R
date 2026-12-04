@@ -851,8 +851,12 @@
   # block to that default: the block is compiled as if the fitted resolution
   # were its own request, without the planner and the multiplier
   # classification below, and records the fitted request and reason (the
-  # routes compare the rest of the rebuilt design with the fitted one)
+  # routes compare the rest of the rebuilt design with the fitted one). The
+  # record's 'origin' says whether the block's request is that default
+  # ("default", also when replayed) or explicit ("explicit"), from which a
+  # rebuild decides the replay (.bt_random_effect_default_resolution()).
   mean_centering_default <- .bt_random_mean_centering_default(prior_random, random_term$block_name)
+  parameterization_origin <- if(mean_centering_default) "default" else "explicit"
   replayed <- if(mean_centering_default && sampled_random_effect){
     rebuild$random_default_parameterizations[[random_term$block_name]]
   }
@@ -906,6 +910,7 @@
     parameterization$requested <- "mean_centered"
     parameterization$reason <- replayed$reason
   }
+  parameterization$origin <- parameterization_origin
   if(identical(parameterization$resolved, "mean_centered") && length(sd_multipliers$zero) > 0L){
     .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, sd_multipliers$zero)
   }
@@ -1527,6 +1532,7 @@
   random_term$parameterization_resolved  <- parameterization$resolved
   random_term$parameterization_reason    <- parameterization$reason
   random_term$parameterization_policy    <- parameterization$policy
+  random_term$parameterization_origin    <- parameterization$origin
   random_term$mean_translation           <- NULL
   random_term$latent_layout <- latent_layout
   attr(random_term, "random_block") <- random_term$block_name

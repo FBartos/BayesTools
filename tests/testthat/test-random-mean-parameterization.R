@@ -1266,6 +1266,87 @@ test_that("a rebuild refuses a block sampled in the fit and marginalized in the 
   }
 })
 
+test_that("a rebuild decides the replay from the origin recorded for each block", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  data <- .mean_crossed_data()
+  data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
+    c(0.2, -0.1, 0)[as.integer(data$h)] + rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  unit <- prior("normal", list(0, 1))
+  priors <- list(intercept = unit, x = unit)
+  scaled <- sd
+  attr(scaled, "multiply_by") <- "tau"
+  # the SDs of g are multiplied by 'tau', whose positive point prior only
+  # JAGS_fit() sees: the planner of a rebuild, which has no model priors,
+  # would compile g noncentered and h mean-centered
+  formula_args <- function(g = NULL){
+    list(formula_list = list(mu = ~ x + (1 | g) + (1 | h)), formula_data_list = list(mu = data),
+         formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = prior_random(
+           sd = sd, parameterization = "mean_centered", g = random_block(sd = scaled, parameterization = g))))
+  }
+  fit_with <- function(args){
+    do.call(JAGS_fit, c(list(model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }",
+      data = list(y = data$y, N = nrow(data)), prior_list = list(tau = prior("point", list(0.8)))), args,
+      list(chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE)))
+  }
+  field <- function(fit, name){
+    blocks <- attr(fit, "formula_design")$mu$random_effects
+    stats::setNames(lapply(blocks, `[[`, name), vapply(blocks, `[[`, character(1), "block_name"))
+  }
+  # the fit with the record of block 'block' edited (NULL removes the field)
+  edit <- function(fit, block, name, value){
+    design <- attr(fit, "formula_design")
+    i <- match(block, vapply(design$mu$random_effects, `[[`, character(1), "block_name"))
+    design$mu$random_effects[[i]][[name]] <- value
+    attr(fit, "formula_design") <- design
+    fit
+  }
+  # the resolutions of the design that the draw carrier rebuilds
+  carried <- function(fit, args){
+    draws <- suppressWarnings(as.matrix(coda::as.mcmc(fit)))
+    attr(draws, "formula_design") <- attr(fit, "formula_design")
+    attr(draws, "prior_list") <- attr(fit, "prior_list")
+    carrier <- JAGS_formula_draws(draws, args$formula_list$mu, "mu", data, priors,
+                                  prior_random = args$formula_random_prior_list$mu)
+    unlist(field(carrier, "parameterization_resolved"))
+  }
+  differs <- "random-effect parameterization differs"
+
+  default <- fit_with(formula_args())
+  explicit <- fit_with(formula_args("mean_centered"))
+  expect_identical(field(default, "parameterization_origin"), list(g = "default", h = "default"))
+  expect_identical(field(explicit, "parameterization_origin"), list(g = "explicit", h = "default"))
+  expect_identical(unlist(field(default, "parameterization_resolved")), c(g = "mean_centered", h = "noncentered"))
+  stored <- .mean_bridge_logml(default, data$y)
+  expect_true(is.finite(stored))
+
+  # an edited reason does not change the replay: it is replayed as recorded
+  edited <- edit(default, "g", "parameterization_reason", "an edited reason")
+  expect_identical(carried(edited, formula_args()), c(g = "mean_centered", h = "noncentered"))
+  expect_identical(.mean_bridge_logml(edited, data$y, formula_args()), stored)
+
+  # an explicit record without the field rebuilds as explicit: with the
+  # explicit request supplied, the fit; leaving g to the default, g is not
+  # replayed, so the planner compiles it noncentered (h, recorded as default,
+  # keeps its replayed resolution), which the bridge refuses
+  unrecorded <- edit(explicit, "g", "parameterization_origin", NULL)
+  expect_null(field(unrecorded, "parameterization_origin")$g)
+  expect_identical(.mean_bridge_logml(unrecorded, data$y, formula_args("mean_centered")),
+                   .mean_bridge_logml(explicit, data$y))
+  expect_identical(carried(unrecorded, formula_args()), c(g = "noncentered", h = "noncentered"))
+  expect_error(.mean_bridge_logml(unrecorded, data$y, formula_args()), differs, fixed = TRUE)
+
+  # a default record without the field is not replayed either: the planner
+  # runs again, without the model's priors, as for a design saved before the
+  # default existed; the draw carrier then attaches g noncentered and h
+  # mean-centered, and the bridge refuses
+  unrecorded <- edit(edit(default, "g", "parameterization_origin", NULL), "h", "parameterization_origin", NULL)
+  expect_identical(carried(unrecorded, formula_args()), c(g = "noncentered", h = "mean_centered"))
+  expect_error(.mean_bridge_logml(unrecorded, data$y, formula_args()), differs, fixed = TRUE)
+})
+
 test_that("a bridge rebuild replays the fitted parameterization with either spelling of another formula's priors", {
 
   skip_if_not_installed("rjags")

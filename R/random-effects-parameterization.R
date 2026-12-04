@@ -538,20 +538,18 @@
 # The sampled parameterization that the top-level mean-centering default gave
 # the fitted block 'random_term', as list(resolved = "mean_centered" or
 # "noncentered", reason = ), or NULL for a block whose parameterization did not
-# come from the default. The fitted record identifies the default: the request
-# "mean_centered" resolved noncentered (an explicit request is refused
-# instead) or resolved mean-centered with the default's reason. Designs saved
-# before the default existed have no such block.
+# come from the default. The record's 'parameterization_origin' decides
+# ("default"); a record without it is explicit (every design saved before
+# the default existed). The reason is replayed as recorded, not read.
 .bt_random_effect_default_resolution <- function(random_term){
 
-  if(!identical(random_term$parameterization_requested, "mean_centered")){
+  if(!identical(random_term$parameterization_origin, "default")){
     return(NULL)
   }
   resolved <- random_term$parameterization_resolved
   reason <- random_term$parameterization_reason
-  default <- identical(resolved, "noncentered") ||
-    (identical(resolved, "mean_centered") && identical(reason, .bt_random_effect_mean_default_reason))
-  if(!default || !is.character(reason) || length(reason) != 1L){
+  if(length(resolved) != 1L || !isTRUE(resolved %in% c("mean_centered", "noncentered")) ||
+     !is.character(reason) || length(reason) != 1L){
     return(NULL)
   }
 

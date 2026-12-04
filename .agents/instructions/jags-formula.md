@@ -2062,10 +2062,15 @@ bridge rebuilds with formula inputs) compiles each block that the supplied
 (`.bt_random_effect_default_resolution()`) as if its fitted resolution were
 requested explicitly, keeping the fitted request and reason; the planner
 (fallback loop, add-back, multiplier classification) does not run there and
-needs no model priors. The checks that supplied inputs match the fit are
-unchanged and independent of the replay (a supplied explicit setting that
-differs from the fitted request is refused); designs saved before the
-default existed rebuild as before. The fitted predictor reads the group locations instead of
+needs no model priors. Each block's record keeps where its resolution came
+from, `parameterization_origin`: `"default"` (the top-level default, also
+when replayed) or `"explicit"` (any other request); the replay is decided
+from this field only, never from the reason text. A record without the field
+is explicit: designs saved before the default existed rebuild as before, and
+designs saved by earlier states of this unreleased branch are not replayed.
+The checks that supplied inputs match the fit are unchanged and independent
+of the replay (a supplied explicit setting that differs from the fitted
+request is refused). The fitted predictor reads the group locations instead of
 the absorbed terms and parent; the translation has a unit Jacobian, so
 priors, posterior, semantic coefficients, standardized latents, evaluator,
 predictions, and bridge coordinates stay those of the noncentered model.
