@@ -1216,7 +1216,9 @@ square, stops at or short of the leaf's end `top` (for one share and for two)
 and the density is infinite there, the last value is that end and leaves the
 grid (a value next to the end, (sqrt(3))^2 one unit in the last place below
 3, took a height of about 1e13 that the normalization turned into 1e-12 of
-every other height): M is
+every other height), as does an interior value at or up to 16 units of eps
+below the singular end of another leaf (a mixture of point scales 0.6 and 1
+hits 0.6 sqrt(3)): M is
 a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
 with every component active or a gate-only chain) and mapped shares

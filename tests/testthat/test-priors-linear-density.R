@@ -3825,6 +3825,40 @@ test_that("the point-scale leaf compares values with its physical upper end and 
   }
 })
 
+test_that("a mixture of point scales times a share keeps every singular end out of its stored grid", {
+
+  # An equal mixture of the point scales 0.6 and 1 times sqrt(3 S),
+  # S ~ Beta(1, 0.3): the SD grid hits the smaller leaf's end 0.6 sqrt(3) at
+  # an interior knot, whose density next to that end (about 1e9) dominated the
+  # rectangle sum, so the stored heights fell to 5.6e-9 of the density (1.25e-9
+  # at the SD 0.5026 against 0.2217). Every singular leaf end on the grid now
+  # leaves it. The stored grid is proportional to the closed form
+  # sum_t 0.5 Beta((x / (t sqrt(3)))^2; 1, 0.3) 2 x / (3 t^2) in the bulk
+  # (its rectangle normalization of a singular density is a display
+  # representation), and the plotted density equals it.
+  closed_form <- function(x, square){
+    terms <- vapply(c(.6, 1), function(t){
+      top <- if(square) 3 * t^2 else sqrt(3) * t
+      if(square) stats::dbeta(x / top, 1, .3) / top else stats::dbeta((x / top)^2, 1, .3) * 2 * x / top^2
+    }, numeric(length(x)))
+    rowSums(matrix(terms, ncol = 2L)) / 2
+  }
+  source <- prior_mixture(list(prior("point", list(.6)), prior("point", list(1))))
+  for(square in c(FALSE, TRUE)){
+    density <- .prior_allocation_product_density(source, list(.prior_allocation_share(1, .3, 3, 1)), square = square)
+    top <- if(square) 3 else sqrt(3)
+    inner <- if(square) .6^2 * 3 else .6 * sqrt(3)
+    grid <- density$density
+    bulk <- grid$x > .05 * top & grid$x < .96 * top & abs(grid$x - inner) > .02 * top
+    ratio <- grid$y[bulk] * grid$mass / closed_form(grid$x[bulk], square)
+    expect_lt(max(ratio) / min(ratio) - 1, 1e-10, label = square)
+    expect_true(all(ratio > .5 & ratio < 2), label = square)
+    plotted <- .prior_linear_density_to_plot_data(density, n_points = 101)$density
+    selected <- plotted$x > .05 * top & plotted$x < .96 * top
+    expect_lt(max(abs(plotted$y[selected] / closed_form(plotted$x[selected], square) - 1)), 1e-10, label = square)
+  }
+})
+
 test_that("a point scale times one share has its physical end as the end of its support", {
 
   # Y = t^2 k S (the variance) and t sqrt(k S) (the SD), S ~ Beta(1, 0.3). The

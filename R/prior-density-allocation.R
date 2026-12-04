@@ -190,13 +190,13 @@
        top_error = if(all(terms == 0)) 0 else 2 * eps^2 * top)
 }
 
-# The largest end of the support of a point scale times shares at which the
-# density is infinite (a share singular at 1), on the output scale, or NULL:
-# the 'top' of the leaf of one share or of a product of two
-# (.prior_beta_product_power()), the double of its physical end, where the
-# density is classified structurally
+# The ends of the supports of the leaves of point scales times shares at which
+# the density is infinite (a share singular at 1), on the output scale, sorted
+# (empty without such a leaf): the 'top' of the leaf of one share or of a
+# product of two (.prior_beta_product_power()), the double of its physical
+# end, where the density is classified structurally
 # (.prior_beta_product_power_end_behavior()).
-.prior_allocation_singular_end <- function(arguments, n_grid){
+.prior_allocation_singular_ends <- function(arguments, n_grid){
 
   leaves <- .prior_allocation_source_leaves(arguments$source_prior)
   output <- arguments$output_transformation_arguments
@@ -215,7 +215,7 @@
       }
     }
   }
-  if(length(ends) > 0L) max(ends)
+  sort(unique(ends))
 }
 
 # The locations of the atoms of the product T M (the 'allocation_product' atoms
@@ -502,17 +502,22 @@
     # below 3), not at the leaf's own end. At or short of an end where the
     # density is infinite, the last knot took the density next to it (about
     # 1e13), and the grid, renormalized by its rectangle sum, fell to 1e-8 to
-    # 1e-12 of the density. The last knot is then the leaf's end, whose
+    # 1e-12 of the density. The last knot is then the largest such end, whose
     # infinite density leaves it out of the grid; past the end the density is
-    # 0 and the range is kept.
-    end <- .prior_allocation_singular_end(arguments, n_grid)
-    if(!is.null(end) && x[size] <= end){
-      x[size] <- end
+    # 0 and the range is kept. An interior knot at or up to 16 units of eps
+    # below the singular end of another leaf (a mixture of point scales: the
+    # grid of 0.6 and 1 times sqrt(3 S), S ~ Beta(1, 0.3), hits 0.6 sqrt(3),
+    # and the stored height at the SD 0.5 fell to 1.25e-9 of 0.22) is that
+    # end, and leaves the grid as well (above an end, that leaf adds 0).
+    ends <- .prior_allocation_singular_ends(arguments, n_grid)
+    if(length(ends) > 0L && x[size] <= max(ends)){
+      x[size] <- max(ends)
+    }
+    for(end in ends){
+      x[x <= end & end - x <= 16 * .Machine$double.eps * end] <- end
     }
     y <- .prior_density_route_density(route, x)
-    if(!is.null(end) && x[size] == end){
-      y[size] <- Inf
-    }
+    y[x %in% ends] <- Inf
     if(!is.finite(y[1L])){
       # an infinite density at the lower bound (e.g. a variance at zero):
       # the grid starts just above it, so the plotted range keeps the bound
