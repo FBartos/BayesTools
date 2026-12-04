@@ -282,6 +282,15 @@ test_that("'jags' refuses sampler markers in the model syntax and keeps the modu
   gate$model_syntax <- sub("manual_mu ~ dbt_block(mu, 1)", "", gate$model_syntax, fixed = TRUE)
   expect_error(do.call(.policy_capture, c(gate, list(sampler_policy = "jags"))), "'dbt_gate'",
                class = "BayesTools_sampler_policy_error")
+  # a tag function of the module's finite sampler is refused as a marker is
+  tagged <- manual
+  tagged$model_syntax <- sub("manual_mu ~ dbt_block(mu, 1)", "manual_tag <- bt_finite_tag(mu)",
+                             sub("  manual_sigma ~ dbt_block(sigma, 1)
+", "", tagged$model_syntax, fixed = TRUE),
+                             fixed = TRUE)
+  tagged$data <- tagged$data[c("y", "N")]
+  expect_error(do.call(.policy_capture, c(tagged, list(sampler_policy = "jags"))), "tag function 'bt_finite_tag'",
+               class = "BayesTools_sampler_policy_error")
   # a marker in a comment is no marker
   commented <- manual
   commented$model_syntax <- gsub("manual_(mu|sigma) ~", "# manual_\\1 ~", commented$model_syntax)
@@ -430,6 +439,25 @@ test_that("rebuilds read the fitted design, and a record is checked, never execu
     expect_identical(undeclared(attr(.policy_random_fit(formula, random)$fit, "formula_design")$mu), "noncentered")
   }
   expect_identical(undeclared(NULL), "noncentered")
+  # a marginalized block records the top-level request too: a formula whose
+  # only block is marginalized rebuilds with the fitted request
+  marginalized <- function(random, undeclared_parameterization = "noncentered"){
+    BayesTools:::.bt_JAGS_formula_compile(
+      ~ x + (1 | g), "mu", .policy_re_data, list(intercept = .policy_unit_prior, x = .policy_unit_prior),
+      prior_random = random, random_effects_compile = random_effects_compile("g"),
+      undeclared_parameterization = undeclared_parameterization
+    )$formula_design
+  }
+  point_sd <- prior("point", list(0.4))
+  fitted_marginalized <- marginalized(prior_random(sd = point_sd, parameterization = "mean_centered"))
+  requested <- c("parameterization_requested", "parameterization_origin")
+  expect_identical(fitted_marginalized$random_effects[[1L]]$parameterization_origin, "default")
+  expect_identical(undeclared(fitted_marginalized), "mean_centered")
+  expect_identical(
+    marginalized(prior_random(sd = point_sd), undeclared(fitted_marginalized))$random_effects[[1L]][requested],
+    fitted_marginalized$random_effects[[1L]][requested]
+  )
+  expect_identical(undeclared(marginalized(prior_random(sd = point_sd))), "noncentered")
 
   # the record is checked against the fitted designs; a rule this version does
   # not know (removed, or renamed) is no reason to refuse

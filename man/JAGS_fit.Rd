@@ -561,7 +561,8 @@ set aside: they are not used, so their references to model nodes are not
 checked and their functions are not called. Those that were set are
 named in the record, without a warning. A model syntax that uses the
 sampler marker distributions of the module (\code{dbt_gate},
-\code{dbt_block}) is refused with a
+\code{dbt_block}) or calls its sampler tag functions
+(\code{bt_finite_tag}, \code{bt_finite_witness_tag}) is refused with a
 \code{BayesTools_sampler_policy_error}; its other distributions stay
 available. Parameterizations declared in
 \code{\link[=prior_random]{prior_random()}} and \code{\link[=random_block]{random_block()}} are part of the model and stay. A

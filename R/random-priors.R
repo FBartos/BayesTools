@@ -485,7 +485,7 @@
 #'   value prevents. A rebuild against a fitted design ([JAGS_bridgesampling()]
 #'   with formula inputs, [JAGS_formula_draws()] on draws that carry the
 #'   design) reads `NULL` from that design: `"mean_centered"` when one of its
-#'   sampled blocks took its parameterization from the top-level default,
+#'   blocks took its parameterization from the top-level default,
 #'   `"noncentered"` otherwise. In `random_block()`, `NULL` inherits the
 #'   top-level value.
 #' @param allocation optional `random_variance_allocation()` specification, or

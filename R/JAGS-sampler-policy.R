@@ -104,19 +104,30 @@
 
 # "jags" promises no sampler of the BayesTools JAGS module, whose gate and
 # block samplers claim the nodes that its marker distributions (dbt_gate,
-# dbt_block) observe. A model syntax that uses a marker distribution (after
-# '~', comments excluded) is refused before any backend work; the scientific
-# distributions of the module (dbt_invgamma, dbt_lkj_*, ...) stay available.
+# dbt_block) observe and whose finite sampler claims the nodes that its tag
+# functions (bt_finite_tag, bt_finite_witness_tag) read. A model syntax that
+# uses a marker distribution (after '~') or calls a tag function (comments
+# excluded) is refused before any backend work; the scientific distributions
+# of the module (dbt_invgamma, dbt_lkj_*, ...) stay available.
 .bt_sampler_policy_check_markers <- function(model_syntax){
 
   tokens <- .bt_jags_syntax_tokens(model_syntax)
   n <- length(tokens)
-  distributions <- tokens[c("", tokens[-n]) == "~" & c(tokens[-1L], "") == "("]
+  called <- c(tokens[-1L], "") == "("
+  distributions <- tokens[c("", tokens[-n]) == "~" & called]
   markers <- intersect(distributions, .bt_sampler_marker_distributions)
   if(length(markers) > 0L){
     .bt_sampler_policy_stop(
       "The model syntax uses the BayesTools sampler marker distribution '", markers[[1L]],
       "', but sampler_policy = \"jags\" uses only the stock samplers of JAGS. Remove the marker ",
+      "from the model syntax, or fit without sampler_policy = \"jags\"."
+    )
+  }
+  tags <- intersect(tokens[called], .bt_sampler_finite_functions)
+  if(length(tags) > 0L){
+    .bt_sampler_policy_stop(
+      "The model syntax calls the BayesTools sampler tag function '", tags[[1L]],
+      "', but sampler_policy = \"jags\" uses only the stock samplers of JAGS. Remove the tag ",
       "from the model syntax, or fit without sampler_policy = \"jags\"."
     )
   }

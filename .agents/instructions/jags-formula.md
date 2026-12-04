@@ -516,7 +516,8 @@ functions (a `sampler_blocks` function, the `sampler_joint` callback) are not
 called. It names those set to a non-default value in the record, without a
 warning, and applies no rule. A model whose assembled syntax uses a sampler
 marker distribution of the module (`.bt_sampler_marker_distributions`:
-`dbt_gate`, `dbt_block`; after `~`, comments excluded) is refused under
+`dbt_gate`, `dbt_block`; after `~`, comments excluded) or calls a tag
+function of its finite sampler (`.bt_sampler_finite_functions`) is refused under
 `"jags"` with `BayesTools_sampler_policy_error` before any backend work
 (`.bt_sampler_policy_check_markers()`); the scientific distributions of the
 module (`dbt_invgamma`, `dbt_moment`, `dbt_lkj_*`, `dbt_jeffreys_*`, ...) stay
@@ -549,8 +550,9 @@ the only source of what a rule chose. `JAGS_extend()` keeps the record with
 the compiled model. A rebuild against a fitted or carried design (the formula
 rebuild of `JAGS_bridgesampling()`, `JAGS_formula_draws()` on draws that carry
 a design) compiles an undeclared top-level parameterization as
-`"mean_centered"` when a sampled block of that parameter's fitted design has
-`parameterization_origin = "default"` and as `"noncentered"` otherwise
+`"mean_centered"` when a block of that parameter's fitted design, sampled or
+marginalized, has `parameterization_origin = "default"` and as
+`"noncentered"` otherwise
 (`.bt_formula_design_undeclared_parameterization()`); the blocks then replay
 their fitted resolutions and reasons (`random_default_parameterizations` of
 `.bt_formula_rebuild_state()`). A record naming a rule this version does not
