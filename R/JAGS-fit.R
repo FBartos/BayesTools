@@ -1530,20 +1530,20 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   if(length(clashes) == 0L){
     return(invisible(TRUE))
   }
-  # the first clash of a name of the user with a generated name
-  user_clash <- NULL
-  for(node in clashes){
-    rows <- owners[owners$node == node, , drop = FALSE]
-    if(is.null(user_clash) && any(!is.na(rows$source)) && any(is.na(rows$source))){
-      user <- which(!is.na(rows$source))[[1L]]
-      user_clash <- list(name = rows$label[[user]], source = rows$source[[user]],
-                         owner = rows$owner[[which(is.na(rows$source))[[1L]]]])
-    }
-  }
-  clash_stop <- function(message, R2 = FALSE){
-    if(!is.null(user_clash)){
-      .bt_generated_node_name_stop(message, name = user_clash$name, source = user_clash$source,
-        owner = user_clash$owner, class = if(R2) c("BayesTools_R2_invalid", "BayesTools_R2_condition"))
+  # the error of the 'reported' clashes of the message: when one of them is a
+  # clash of a name of the user with a generated name, the first such clash
+  # gives the fields of the generated-node condition, which keeps the classes
+  # of this check (BayesTools_R2_invalid for R-squared names, simpleError
+  # otherwise)
+  clash_stop <- function(message, reported, R2 = FALSE){
+    for(node in reported){
+      rows <- owners[owners$node == node, , drop = FALSE]
+      if(any(!is.na(rows$source)) && any(is.na(rows$source))){
+        user <- which(!is.na(rows$source))[[1L]]
+        .bt_generated_node_name_stop(message, name = rows$label[[user]], source = rows$source[[user]],
+          owner = rows$owner[[which(is.na(rows$source))[[1L]]]],
+          class = if(R2) c("BayesTools_R2_invalid", "BayesTools_R2_condition"), parent = if(!R2) "simpleError")
+      }
     }
     if(R2){
       .bt_R2_stop(message)
@@ -1556,7 +1556,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       paste0(paste(owners$owner[owners$node == node], collapse = " and "), " use the same name '", node, "'")
     }, character(1)), collapse = "; "), ". Rename the R-squared budget entry, a formula parameter or predictor, ",
     "or the other parameter so that the names differ.")
-    clash_stop(paste0(toupper(substr(message, 1L, 1L)), substring(message, 2L)), R2 = TRUE)
+    clash_stop(paste0(toupper(substr(message, 1L, 1L)), substring(message, 2L)), R2_clashes, R2 = TRUE)
   }
   messages <- vapply(clashes, function(node){
     node_owners <- owners$owner[owners$node == node]
@@ -1568,7 +1568,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   clash_stop(paste0(
     paste(messages, collapse = "; "),
     ". Rename a formula parameter or predictor so that the node names differ."
-  ))
+  ), clashes)
 }
 
 # The definitions of the nodes that BayesTools generates for a fit besides the
@@ -1759,11 +1759,14 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # The condition of a name of the user that is a node the fit generates: its
 # 'name', the 'source' of the name ("prior_list", "data", "syntax", or
 # "add_parameters"), and the 'owner' that generates the node; 'class' adds the
-# classes of the check that caught the collision.
-.bt_generated_node_name_stop <- function(message, name, source, owner, class = NULL){
+# classes of the check that caught the collision, and 'parent' the classes
+# between BayesTools_node_name_clash and "error" (a check whose condition was
+# a simpleError keeps that class).
+.bt_generated_node_name_stop <- function(message, name, source, owner, class = NULL, parent = NULL){
 
   stop(structure(
-    class = unique(c(class, "BayesTools_generated_node_name", "BayesTools_node_name_clash", "error", "condition")),
+    class = unique(c(class, "BayesTools_generated_node_name", "BayesTools_node_name_clash", parent, "error",
+                     "condition")),
     list(message = message, call = NULL, name = name, source = source, owner = owner)
   ))
 }

@@ -3169,6 +3169,24 @@ test_that("the earlier checks of a user name that is a generated node carry the 
     "Rename a formula parameter or predictor so that the node names differ."))
   expect_identical(condition[c("name", "source", "owner")],
                    list(name = "mu_intercept", source = "prior_list", owner = "formula parameter 'mu' (term 'intercept')"))
+  # (the condition of the check was a simpleError, and still is one)
+  expect_identical(class(condition), c("BayesTools_generated_node_name", "BayesTools_node_name_clash", "simpleError",
+                                       "error", "condition"))
+  expect_null(captured)
+  # with an R-squared name and a coefficient, the message reports the
+  # R-squared clash, and the fields describe it
+  condition <- tryCatch(JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }",
+    data = list(y = rep(0, 12L), sigma = 1), prior_list = list(mu_intercept = normal, mu_R2_fixed_share_x = normal),
+    formula_list = list(mu = ~ x + (1 + x | g)), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = normal, R2 = prior_R2(random = R2_random()))),
+    formula_random_prior_list = list(mu = prior_random()),
+    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  expect_identical(class(condition), c("BayesTools_R2_invalid", "BayesTools_R2_condition", "BayesTools_generated_node_name",
+                                       "BayesTools_node_name_clash", "error", "condition"))
+  expect_match(conditionMessage(condition), "and 'prior_list' use the same name 'mu_R2_fixed_share_x'", fixed = TRUE)
+  expect_identical(condition[c("name", "source", "owner")],
+                   list(name = "mu_R2_fixed_share_x", source = "prior_list",
+                        owner = "the R-squared budget 'R2' of formula parameter 'mu' (the fixed share of 'x')"))
   expect_null(captured)
   # two formulas that generate the same node are no name of the user
   two <- data.frame(b_x = stats::rnorm(5), x = stats::rnorm(5))

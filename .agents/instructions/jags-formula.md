@@ -97,10 +97,12 @@ are merged; the rest after the fit-local sampler binding
 (`.bt_nested_weights_bind()`, which clears a stored plan) against the prior
 syntax that the fit emits once (`.JAGS_prior_list_syntax()`).
 `add_parameters` entries only monitor and may name generated nodes. The
-specific checks that run first keep their messages and conditions (formula
-coefficients vs `prior_list`, R-squared names, sampler markers) and add
-`BayesTools_generated_node_name` with its fields when the clash involves a
-name of the user; the backend anchor keeps its own error.
+specific checks that run first keep their messages and conditions, every
+class included (formula coefficients vs `prior_list`, a `simpleError`;
+R-squared names; sampler markers), and add `BayesTools_generated_node_name`
+with its fields when a clash that the message reports involves a name of the
+user (the fields describe the first such clash); the backend anchor keeps its
+own error.
 
 Ordinary scalar and vector bridge parameter extraction checks required monitor
 names before reading a posterior row and uses `BayesTools_missing_monitored_columns`
