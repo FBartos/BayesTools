@@ -2395,6 +2395,16 @@ test_that("the numeric constants of expression priors and formula expressions ar
   expect_identical(compile_formula()$formula_syntax, formula_output$formula_syntax)
 })
 
+test_that("an empty or NULL argument of an expression is written as it is, beside a numeric constant", {
+
+  # replacing the numeric constants must not drop an argument that is NULL or
+  # empty (assigning NULL into a call removes the argument)
+  expect_identical(.bt_jags_expression_text(quote(max(x, NULL, 2))), "max(x, NULL, 2)")
+  expect_identical(.bt_jags_expression_text(quote(x[i, ] * 0.5)), "x[i, ] * 0.5")
+  expect_identical(.bt_jags_expression_text(quote(x[, 2.5] + max(NULL, 0.12345678901234566))),
+                   "x[, 2.5] + max(NULL, 0.12345678901234566)")
+})
+
 test_that("a non-finite constant of an expression prior stops before the prior is written into JAGS", {
 
   # JAGS has no text for Inf, NA, or NaN: the word would be read as a node of
