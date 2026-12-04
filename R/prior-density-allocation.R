@@ -137,32 +137,65 @@
 
 # The map t sqrt(k S) = exp(a + b log(S)) of a point scale t times a share
 # (or a product of two) with scale k, composed with the output transformation
-# (the 'exp_lin' arguments, the square of a variance), and 'top', the upper end
-# of its support from the physical quantities: t sqrt(k), on the output scale
+# (the 'exp_lin' arguments, the square of a variance), and the upper end of
+# its support from the physical quantities: t sqrt(k), on the output scale
 # e^a_o t^b_o k^(b_o / 2) (t^2 k for the variance), or exp(a) when an
 # intermediate factor leaves the double range. The logarithms are added
 # because t^2 k leaves the double range for t below 1e-154 or above 1e154.
+# The end is the double 'top' plus 'top_low' within 'top_error': the double
+# alone is not where the density changes (the SD end sqrt(0.37) is half a
+# unit in the last place above its double, and a Beta(1, 0.3) share's
+# density 10 units below it was 1.1% off), so t sqrt(k) and t^2 k are
+# double-doubles from error-free products (.prior_two_product(); sqrt(k) is
+# r + (k - r^2) / (2 r) for r = fl(sqrt(k))), within 2 eps^2 of the end and
+# exact (top_error 0) when no part rounds; the other ends carry the bound of
+# their rounding instead.
 .prior_allocation_point_map <- function(point, scale, output){
 
   map <- list(a = log(abs(point)) + log(scale) / 2, b = 1 / 2)
-  top <- abs(point) * sqrt(scale)
-  if(!is.null(output)){
+  t <- abs(point)
+  eps <- .Machine$double.eps
+  low <- NA_real_
+  terms <- NA_real_
+  if(is.null(output)){
+    root <- sqrt(scale)
+    top <- t * root
+    square <- .prior_two_product(root, root)
+    root_low <- ((scale - square$p) - square$e) / (2 * root)
+    product <- .prior_two_product(t, root)
+    low <- product$e + t * root_low
+    terms <- c(square$e, root_low, product$e)
+  }else{
     map <- list(a = output$a + output$b * map$a, b = output$b * map$b)
-    top <- exp(output$a) * abs(point)^output$b * scale^(output$b / 2)
+    top <- exp(output$a) * t^output$b * scale^(output$b / 2)
+    if(isTRUE(output$a == 0) && isTRUE(output$b == 2)){
+      square <- .prior_two_product(t, t)
+      product <- .prior_two_product(square$p, scale)
+      low <- product$e + square$e * scale
+      terms <- c(square$e, product$e)
+    }
   }
   if(!is.finite(top) || top == 0){
     top <- exp(map$a)
+    return(list(a = map$a, b = map$b, top = top, top_low = 0,
+                top_error = eps * top * (4 + 2 * (abs(map$a) + abs(log(t)) + abs(log(scale))))))
   }
-  list(a = map$a, b = map$b, top = top)
+  if(is.na(low) || anyNA(terms) || !is.finite(low)){
+    # no error-free parts: the end of a few roundings
+    error <- if(is.null(output)) 2 * eps * top else
+      eps * top * (4 + abs(output$a) + abs(output$b) * (abs(log(t)) + abs(log(scale))))
+    return(list(a = map$a, b = map$b, top = top, top_low = 0, top_error = error))
+  }
+  list(a = map$a, b = map$b, top = top, top_low = low,
+       top_error = if(all(terms == 0)) 0 else 2 * eps^2 * top)
 }
 
 # The largest end of the support of a point scale times shares at which the
-# density is infinite (a share singular at 1), on the output scale, or NULL.
-# Each leaf has its own end: the 'top' of a product of two shares
-# (.prior_beta_product_power()), and the image exp(a) of the share's upper
-# bound 1 under the 'exp_lin' map of one share, where its ordinate places the
-# bound (.prior_density_ordinate_endpoint_source(); its density next to it
-# rounds with the map, by up to several units in the last place).
+# density is infinite (a share singular at 1), on the output scale, or NULL:
+# the 'top' of the leaf of one share or of a product of two
+# (.prior_beta_product_power()), the double of its physical end, where the
+# density is classified structurally
+# (.prior_beta_product_power_end_behavior()).
 .prior_allocation_singular_end <- function(arguments, n_grid){
 
   leaves <- .prior_allocation_source_leaves(arguments$source_prior)
@@ -176,11 +209,9 @@
       if(is.null(leaf$point) || leaf$point <= 0 || leaf$weight <= 0){
         next
       }
-      map <- .prior_allocation_point_map(leaf$point, multiplier$scale, output)
-      end <- if(identical(multiplier$type, "share")) exp(map$a) else map$top
       route <- .prior_allocation_leaf_route(leaf, multiplier, n_grid, output)
-      if(identical(.prior_density_route_ordinate(route, end)$behavior, "infinite")){
-        ends <- c(ends, end)
+      if(identical(.prior_beta_product_power_end_behavior(route$spec), "infinite")){
+        ends <- c(ends, route$spec$top)
       }
     }
   }
@@ -248,13 +279,12 @@
   }
   if(!is.null(leaf$point)){
     # c sqrt(k S) = exp(log(c) + log(k) / 2 + log(S) / 2), composed with the
-    # output (.prior_allocation_point_map())
-    share <- prior("beta", list(alpha = multiplier$alpha, beta = multiplier$beta))
-    map <- .prior_allocation_point_map(leaf$point, multiplier$scale, output)
-    return(.prior_density_route_transform(
-      .prior_density_route_linear(list(source = share), c(source = 1), NULL, n_grid),
-      "exp_lin", map[c("a", "b")], function() c(0, 1)
-    ))
+    # output (.prior_allocation_point_map()): the 'beta_product_power' leaf of
+    # the share's law (.prior_beta_share_law()), whose density at y is that of
+    # log(S) at log(y / end) / b, with the stable complement of S next to its
+    # physical end, as for a product of two shares
+    return(.prior_allocation_point_power_route(.prior_beta_share_law(multiplier$alpha, multiplier$beta),
+                                               leaf$point, multiplier$scale, output, n_grid))
   }
 
   if(identical(multiplier$type, "point")){
@@ -291,9 +321,7 @@
 
   law <- .prior_beta_product_law(multiplier$alpha, multiplier$beta)
   if(!is.null(leaf$point)){
-    map <- .prior_allocation_point_map(leaf$point, multiplier$scale, output)
-    return(list(type = "beta_product_power", spec = .prior_beta_product_power(law, map$a, map$b, map$top),
-                n_grid = n_grid))
+    return(.prior_allocation_point_power_route(law, leaf$point, multiplier$scale, output, n_grid))
   }
   spec <- .prior_scale_product_spec(
     offset     = 0,
@@ -307,6 +335,16 @@
     list(type = "scale_product", spec = spec, n_grid = n_grid),
     .prior_scale_product_hull(spec)
   )
+}
+
+# The 'beta_product_power' route of a positive point scale t times one share
+# or a product of two with scale k ('law'), on the output scale.
+.prior_allocation_point_power_route <- function(law, point, scale, output, n_grid){
+
+  map <- .prior_allocation_point_map(point, scale, output)
+  list(type = "beta_product_power",
+       spec = .prior_beta_product_power(law, map$a, map$b, map$top, map$top_low, map$top_error),
+       n_grid = n_grid)
 }
 
 # Route of a recorded allocation product (the mixture over the scale prior's

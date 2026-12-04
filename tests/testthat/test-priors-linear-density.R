@@ -3825,6 +3825,56 @@ test_that("the point-scale leaf compares values with its physical upper end and 
   }
 })
 
+test_that("a point scale times one share has its physical end as the end of its support", {
+
+  # Y = t^2 k S (the variance) and t sqrt(k S) (the SD), S ~ Beta(1, 0.3). The
+  # one-share leaf compared values with exp(a) and inverted them by
+  # subtracting logarithms: at the end 18.75 (t = 2.5, k = 3) the density was
+  # a regular 8.9e8 and point tests were admitted, 5 units in the last place
+  # below it 21% low, and one unit above it infinite. It is now the
+  # 'beta_product_power' leaf of the share, classified at its end as for two
+  # shares, with the distance to the physical end (a double-double) next to
+  # it. References: mpmath at 60 digits of b (1 - u)^(b - 1) / top
+  # (variance, u = y / top) and 2 y b (1 - u)^(b - 1) / top^2 (SD,
+  # u = (y / top)^2) at the exact end, and P(Y > y) = (1 - u)^b.
+  variance <- .prior_allocation_product_density(prior("point", list(2.5)), list(.prior_allocation_share(1, .3, 3, 1)),
+                                                square = TRUE)
+  end <- prior_density_ordinate(variance, 18.75)
+  expect_identical(end$behavior, "infinite")
+  expect_true(end$exact)
+  status <- prior_ordinate_status(variance, 18.75)
+  expect_false(status$eligible)
+  expect_identical(status$condition, "BayesTools_infinite_ordinate")
+  below <- prior_density_ordinate(variance, 18.749999999999982)
+  expect_true(below$exact)
+  expect_lt(abs(exp(below$log_density) / 525472175.39508415438 - 1), 1e-12)
+  expect_true(prior_ordinate_status(variance, 18.749999999999982)$eligible)
+  beyond <- prior_density_ordinate(variance, 18.750000000000007)
+  expect_identical(beyond$behavior, "zero")
+  expect_false(prior_ordinate_status(variance, 18.750000000000007)$eligible)
+  route <- .prior_density_route_from_adaptive(attr(variance, "adaptive_evaluation"))
+  region <- function(route, lower, upper){
+    .prior_density_route_region(route, list(intervals = .prior_region_intervals(lower, upper),
+                                            contains = function(x) x > lower & x < upper))$probability
+  }
+  expect_lt(abs(region(route, 18.749999999999982, Inf) / 0.000031114203089252859385 - 1), 1e-12)
+
+  # the SD end sqrt(0.37) is half a unit in the last place above its double,
+  # where the leaf takes the end of the support (infinite, as for two shares)
+  sd <- .prior_allocation_product_density(prior("point", list(1)), list(.prior_allocation_share(1, .3, .37, 1)))
+  top <- sqrt(.37)
+  expect_identical(prior_density_ordinate(sd, top)$behavior, "infinite")
+  expect_identical(prior_density_ordinate(sd, top * (1 + 2 * .Machine$double.eps))$behavior, "zero")
+  for(case in list(c(0.6082762530298208, 12192403913.555394942, 0.000047297746423420171003),
+                   c(0.6082762530298214, 19192495697.313398699, 0.000038939810159162118275))){
+    ordinate <- prior_density_ordinate(sd, case[1L])
+    expect_true(ordinate$exact, label = case[1L])
+    expect_lt(abs(exp(ordinate$log_density) / case[2L] - 1), 1e-10, label = case[1L])
+    route <- .prior_density_route_from_adaptive(attr(sd, "adaptive_evaluation"))
+    expect_lt(abs(region(route, case[1L], Inf) / case[3L] - 1), 1e-10, label = case[1L])
+  }
+})
+
 test_that("one-share allocated SDs keep the image of a truncation bound of the scale prior", {
 
   # Y = T sqrt(2 S), S ~ Beta(1, 2). The image s = (y / q)^2 / 2 of a finite

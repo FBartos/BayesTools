@@ -637,13 +637,65 @@
   list(kind = "beta_product", alpha = law$alpha, beta = law$beta, coordinate = "log")
 }
 
+# The law of U = log S of one share S ~ Beta(alpha, beta), for the
+# 'beta_product_power' leaf of a point scale times one share: its density
+# e^(alpha u) (1 - e^u)^(beta - 1) / B(alpha, beta) is closed-form, with the
+# complement 1 - e^u = -expm1(u) stable next to u = 0.
+.prior_beta_share_law <- function(alpha, beta){
+
+  if(!is.numeric(alpha) || !is.numeric(beta) || length(alpha) != 1L || length(beta) != 1L ||
+     !is.finite(alpha) || !is.finite(beta) || alpha <= 0 || beta <= 0){
+    stop("A Beta-share law needs a positive finite 'alpha' and 'beta'.", call. = FALSE)
+  }
+  list(type = "beta_share", alpha = alpha, beta = beta)
+}
+
+.prior_beta_share_is <- function(x){
+
+  is.list(x) && identical(x$type, "beta_share")
+}
+
+# log of the density of U = log S at u (vectorized; the limit at u = 0).
+.prior_beta_share_log_h <- function(law, u){
+
+  out <- rep(NA_real_, length(u))
+  known <- !is.na(u)
+  out[known & (u > 0 | u == -Inf)] <- -Inf
+  one <- known & u == 0
+  out[one] <- if(law$beta < 1) Inf else if(law$beta > 1) -Inf else log(law$alpha)
+  inside <- known & u < 0 & u > -Inf
+  out[inside] <- law$alpha * u[inside] - lbeta(law$alpha, law$beta) +
+    if(law$beta == 1) 0 else (law$beta - 1) * log(-expm1(u[inside]))
+  out
+}
+
+# P(U in the union of the disjoint intervals (lower, upper) of (-Inf, 0]) of
+# one share in closed form: the lower tail P(S < e^u) up to u = log(1 / 2)
+# (e^(alpha u) / (alpha B(alpha, beta)) once e^u is subnormal, where
+# (1 - s)^(beta - 1) is 1 to within it), and otherwise the upper tail
+# P(1 - S < -expm1(u)) of 1 - S ~ Beta(beta, alpha).
+.prior_beta_share_probability <- function(law, lower, upper){
+
+  lower_tail <- function(u){
+    ifelse(u == -Inf, 0, ifelse(exp(u) < .Machine$double.xmin,
+      exp(law$alpha * u - log(law$alpha) - lbeta(law$alpha, law$beta)),
+      stats::pbeta(exp(u), law$alpha, law$beta)))
+  }
+  upper_tail <- function(u){
+    ifelse(u == -Inf, 1, stats::pbeta(-expm1(u), law$beta, law$alpha))
+  }
+  low_side <- upper <= log(.5)
+  sum(ifelse(low_side, lower_tail(upper) - lower_tail(lower), upper_tail(lower) - upper_tail(upper)))
+}
+
 # ---- a positive point scale times the product --------------------------------
 
 # Y = exp(a + b U), b > 0, of U = log P: a positive point scale t times
-# sqrt(k P) (a = log(t) + log(k) / 2, b = 1 / 2; the logarithms are added, as
-# for one share) and its square (a and b doubled), the 'beta_product_power'
-# leaf of an allocation product (R/prior-density-allocation.R). Its density on
-# (0, e^a) is
+# sqrt(k P) (a = log(t) + log(k) / 2, b = 1 / 2; the logarithms are added) and
+# its square (a and b doubled), the 'beta_product_power' leaf of an allocation
+# product (R/prior-density-allocation.R), for a product of two shares and,
+# with the closed-form law of .prior_beta_share_law(), for one share P = S.
+# Its density on (0, e^a) is
 #   f_Y(y) = h((log(y) - a) / b) / (b y),
 # the kernel itself at the mapped value (no quadrature over a second
 # variable; its accepted error is .prior_beta_product_kernel_error()). At 0,
@@ -656,19 +708,59 @@
 # 'top' is the upper end of the support computed from the physical quantities
 # (t sqrt(k), t^2 k for the variance; exp(a) by default), the one endpoint
 # that the hull, the ordinate, the display density and the regions compare
-# values with before taking logarithms
-# (.prior_beta_product_power_log_ratio()): exp(a) and the logarithm of a value
+# values with before taking logarithms: exp(a) and the logarithm of a value
 # next to it round independently (exp(log(2) / 2) is one unit in the last
-# place below sqrt(2)).
-.prior_beta_product_power <- function(law, a, b, top = exp(a)){
+# place below sqrt(2)). The double 'top' is the end: its density is the limit
+# of h at u = 0 (infinite for a singular end, which no point test admits) and
+# values above it have density 0. The physical end is 'top' + 'top_low'
+# within 'top_error' (.prior_allocation_point_map()), at most half a unit in
+# the last place from 'top', so no other double lies between them; values
+# below 'top' take their log ratio from it
+# (.prior_beta_product_power_offset(), .prior_beta_product_power_log_ratio()):
+# from 'top' alone, the density of a Beta(1, 0.3) share 10 units in the last
+# place below the end sqrt(0.37) was 1.1% off, and 5 units below the end
+# 18.75 of a variance 21% off. A value within 'top_error' of the end has no
+# density (only an end that is not a double-double, e.g. exp(a)), nor one
+# where that rounding could change it by more than 1e-6.
+.prior_beta_product_power <- function(law, a, b, top = exp(a), top_low = 0, top_error = 0){
 
-  if(!.prior_beta_product_is(law) || !is.numeric(a) || length(a) != 1L || !is.finite(a) ||
+  if(!(.prior_beta_product_is(law) || .prior_beta_share_is(law)) ||
+     !is.numeric(a) || length(a) != 1L || !is.finite(a) ||
      !is.numeric(b) || length(b) != 1L || !is.finite(b) || b <= 0 ||
-     !is.numeric(top) || length(top) != 1L || is.na(top) || top < 0){
-    stop("A Beta-product power needs a Beta-product law, a finite 'a', a positive 'b' and a nonnegative 'top'.",
+     !is.numeric(top) || length(top) != 1L || is.na(top) || top < 0 ||
+     !is.numeric(top_low) || length(top_low) != 1L || !is.finite(top_low) ||
+     !is.numeric(top_error) || length(top_error) != 1L || !is.finite(top_error) || top_error < 0){
+    stop("A Beta-product power needs a Beta-product law, a finite 'a', a positive 'b', a nonnegative 'top' and finite end corrections.",
          call. = FALSE)
   }
-  list(law = law, a = a, b = b, top = top)
+  list(law = law, a = a, b = b, top = top, top_low = top_low, top_error = top_error)
+}
+
+# The kernel h of the leaf's law (one share or a product of two) and its
+# exponent e at the end u = 0, h ~ (-u)^e there.
+.prior_beta_power_log_h <- function(law, u){
+
+  if(.prior_beta_share_is(law)) .prior_beta_share_log_h(law, u) else .prior_beta_product_log_h(law, u)
+}
+
+.prior_beta_power_end_exponent <- function(law){
+
+  sum(law$beta) - 1
+}
+
+# The structural behavior of the density at the physical end of the support:
+# "infinite", "regular" or "zero" by the limit of h at u = 0.
+.prior_beta_product_power_end_behavior <- function(spec){
+
+  log_h <- .prior_beta_power_log_h(spec$law, 0)
+  if(log_h == Inf) "infinite" else if(log_h == -Inf) "zero" else "regular"
+}
+
+# y minus the physical end, (y - top) - top_low (vectorized): exact in sign,
+# and y - top is exact within a factor two of 'top'.
+.prior_beta_product_power_offset <- function(spec, y){
+
+  (y - spec$top) - spec$top_low
 }
 
 .prior_beta_product_power_hull <- function(spec){
@@ -676,35 +768,60 @@
   c(0, spec$top)
 }
 
-# log(y / e^a) at positive values y up to the upper end 'top': within a factor
-# two of a normal 'top' it is log1p((y - top) / top) (y - top is exact there,
-# so it is negative below 'top' and zero at it), below that log(y) - a.
+# log(y / e^a) at positive values y up to the upper end: within a factor two
+# of a normal 'top' it is log1p of the offset from the physical end over
+# 'top' (.prior_beta_product_power_offset(), negative below the end and zero
+# at it; 'top' for the end changes the ratio by at most half a unit in the
+# last place), below that log(y) - a.
 .prior_beta_product_power_log_ratio <- function(spec, y){
 
   out <- log(y) - spec$a
   if(is.finite(spec$top) && spec$top >= .Machine$double.xmin){
     near <- y >= spec$top / 2
-    out[near] <- log1p((y[near] - spec$top) / spec$top)
+    out[near] <- log1p(.prior_beta_product_power_offset(spec, y[near]) / spec$top)
   }
   out
+}
+
+# Whether the rounding of the end ('top_error') could change the density at
+# the values y next to it by more than a relative 1e-6 (h ~ (-u)^e there, and
+# the distance to the end is known to a relative top_error / |offset|), or
+# leaves their side of the end open.
+.prior_beta_product_power_end_unresolved <- function(spec, y){
+
+  if(spec$top_error == 0){
+    return(rep(FALSE, length(y)))
+  }
+  offset <- abs(.prior_beta_product_power_offset(spec, y))
+  abs(.prior_beta_power_end_exponent(spec$law)) * spec$top_error > 1e-6 * offset |
+    offset <= spec$top_error
 }
 
 .prior_beta_product_power_provenance <- function(spec){
 
   list(
     kind         = "beta_product_power",
-    multiplier   = .prior_beta_product_provenance(spec$law),
+    multiplier   = if(.prior_beta_share_is(spec$law)){
+      list(kind = "beta_share", alpha = spec$law$alpha, beta = spec$law$beta, coordinate = "log")
+    }else{
+      .prior_beta_product_provenance(spec$law)
+    },
     a            = spec$a,
     b            = spec$b,
     support      = .prior_beta_product_power_hull(spec),
-    kernel_error = .prior_beta_product_kernel_error()
+    kernel_error = if(.prior_beta_share_is(spec$law)) 0 else .prior_beta_product_kernel_error()
   )
 }
 
 # The behavior of f_Y at 0 and its log value there (see above).
 .prior_beta_product_power_zero <- function(spec){
 
-  zero <- .prior_beta_product_zero(spec$law)
+  zero <- if(.prior_beta_share_is(spec$law)){
+    # h(u) ~ e^(alpha u) / B(alpha, beta) as u -> -Inf
+    list(exponent = spec$law$alpha, multiplicity = 1L, log_coefficient = -lbeta(spec$law$alpha, spec$law$beta))
+  }else{
+    .prior_beta_product_zero(spec$law)
+  }
   exponent <- zero$exponent / spec$b
   behavior <- if(exponent > 1) "zero" else
     if(exponent < 1 || zero$multiplicity > 1L) "infinite" else "regular"
@@ -743,16 +860,28 @@
   if(value == spec$top){
     # the upper bound: the limit of h at u = 0
     provenance$structural_regularity <- "beta_product_power_upper_bound"
-    log_h <- .prior_beta_product_log_h(spec$law, 0)
-    behavior <- if(log_h == Inf) "infinite" else if(log_h == -Inf) "zero" else "regular"
-    return(result(behavior, log_h - log(spec$b) - log(value)))
+    log_h <- .prior_beta_power_log_h(spec$law, 0)
+    return(result(.prior_beta_product_power_end_behavior(spec), log_h - log(spec$b) - log(value)))
+  }
+  if(abs(.prior_beta_product_power_offset(spec, value)) <= spec$top_error){
+    return(.prior_density_ordinate_result(
+      value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE, method = "scale_mixture",
+      reason = "The requested value is within the rounding error of the upper end of the prior support.",
+      provenance = provenance
+    ))
   }
   if(!.prior_density_full_precision(value)){
     return(.prior_density_ordinate_imprecise(value, "The requested value", "scale_mixture", provenance))
   }
+  if(.prior_beta_product_power_end_unresolved(spec, value)){
+    return(.prior_density_ordinate_imprecise(
+      value, "The distance of the requested value from the upper end of the prior support", "scale_mixture",
+      provenance
+    ))
+  }
   log_ratio <- .prior_beta_product_power_log_ratio(spec, value)
   log_h <- tryCatch(
-    .prior_beta_product_log_h(spec$law, log_ratio / spec$b),
+    .prior_beta_power_log_h(spec$law, log_ratio / spec$b),
     BayesTools_numerical_condition = function(condition) condition
   )
   if(inherits(log_h, "BayesTools_numerical_condition")){
@@ -771,20 +900,21 @@
   out <- rep(0, length(x))
   out[is.na(x)] <- NA_real_
   interior <- !is.na(x) & x > 0 & x < spec$top
-  inside <- which(interior & .prior_density_full_precision(x))
+  resolved <- interior & .prior_density_full_precision(x) & !.prior_beta_product_power_end_unresolved(spec, x)
+  inside <- which(resolved)
   if(length(inside) > 0L){
     u <- .prior_beta_product_power_log_ratio(spec, x[inside]) / spec$b
-    log_h <- tryCatch(.prior_beta_product_log_h(spec$law, u),
+    log_h <- tryCatch(.prior_beta_power_log_h(spec$law, u),
                       BayesTools_numerical_condition = function(condition) NULL)
     if(is.null(log_h)){
       log_h <- vapply(u, function(value){
-        tryCatch(.prior_beta_product_log_h(spec$law, value),
+        tryCatch(.prior_beta_power_log_h(spec$law, value),
                  BayesTools_numerical_condition = function(condition) NA_real_)
       }, numeric(1))
     }
     out[inside] <- exp(log_h - log(spec$b) - log(x[inside]))
   }
-  out[which(interior & !.prior_density_full_precision(x))] <- NA_real_
+  out[which(interior & !resolved)] <- NA_real_
   bounds <- which(!is.na(x) & (x == 0 | x == spec$top))
   out[bounds] <- vapply(x[bounds], function(value){
     .prior_density_ordinate_height_value(.prior_beta_product_power_ordinate(spec, value))
@@ -805,6 +935,11 @@
   if(!is.null(outside)){
     return(.prior_region_result(outside))
   }
+  ends <- as.vector(region$intervals)
+  ends <- ends[is.finite(ends) & ends > 0 & ends < spec$top]
+  if(any(.prior_beta_product_power_end_unresolved(spec, ends))){
+    return(.prior_region_unavailable())
+  }
   to_u <- function(y){
     u <- rep(-Inf, length(y))
     u[y >= spec$top] <- 0
@@ -815,6 +950,9 @@
   lower <- to_u(region$intervals[, 1L])
   upper <- to_u(region$intervals[, 2L])
   keep <- lower < upper
+  if(.prior_beta_share_is(spec$law)){
+    return(.prior_region_result(.prior_beta_share_probability(spec$law, lower[keep], upper[keep])))
+  }
   integral <- .prior_beta_product_probability(spec$law, lower[keep], upper[keep], n_grid)
   .prior_region_result(integral$value, integral$integration)
 }

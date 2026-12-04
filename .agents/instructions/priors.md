@@ -1212,10 +1212,11 @@ its density is the `allocation_product` measure
 display representation normalized to the continuous mass, refused when fewer
 than half of its values resolve within the budget `n_grid`; heights come from
 the route; where the range of a point scale t times shares, t sqrt(k) or its
-square, stops at or short of the leaf's end and the density is infinite
-there, the last value is that end and leaves the grid (a value next to the
-end, (sqrt(3))^2 one unit in the last place below 3, took a height of about
-1e13 that the normalization turned into 1e-12 of every other height): M is
+square, stops at or short of the leaf's end `top` (for one share and for two)
+and the density is infinite there, the last value is that end and leaves the
+grid (a value next to the end, (sqrt(3))^2 one unit in the last place below
+3, took a height of about 1e13 that the normalization turned into 1e-12 of
+every other height): M is
 a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
 with every component active or a gate-only chain) and mapped shares
@@ -1239,15 +1240,28 @@ total: the parent gates on and the own empty set dropped), so RoBMA's
 `study / esid` total, T times a gate, is exact. T's mixture and
 spike-and-slab components are expanded; each leaf is an atom, the scaled
 scale prior, the square-root share scale product above, or the scale
-product over the law of the logarithm of two shares (a positive point leaf
-t: the `beta_product_power` leaf Y = exp(a + b U) with a = log t + log(k) / 2,
-b = 1 / 2, doubled for the variance, whose density h((log y - a) / b) / (b y)
-is the kernel of U at the mapped value, with the limits at 0 and at its upper
-end from the endpoint coefficients of the law and region probabilities from h
-integrated over w = (-u)^min(b_1 + b_2, 1); the upper end is computed from the
-physical quantities, t sqrt(k) or t^2 k, and the hull, ordinates, plotted values
-and regions compare values with it before taking logarithms, with log(y / top)
-as log1p((y - top) / top) next to it; a region reaching 0 beyond the median of
+product over the law of the logarithm of two shares. A positive point leaf
+t times one share or two is the `beta_product_power` leaf Y = exp(a + b U)
+with a = log t + log(k) / 2, b = 1 / 2, doubled for the variance, whose
+density h((log y - a) / b) / (b y) is the density h of U = log S (closed
+form for one share, `.prior_beta_share_law()`, with the complement
+-expm1(u)) or the kernel of the law of two shares at the mapped value, with
+the limits at 0 and at its upper end from the endpoint coefficients of the
+law and region probabilities from the Beta tails (one share) or h integrated
+over w = (-u)^min(b_1 + b_2, 1). The upper end is computed from the physical
+quantities, t sqrt(k) or t^2 k: its double `top` is the end of the support
+for the hull, the classification (the limit of h at u = 0: infinite for a
+singular end, which no point test admits; zero above it) and the regions,
+and values below it take log(y / end) as log1p of their distance from the
+physical end, a double-double from error-free products, over `top`
+(the one-share leaf was a transformation of the share that compared values
+with exp(a): at the variance end 18.75 of t = 2.5, k = 3 and a Beta(1, 0.3)
+share it was a regular 8.9e8 that point tests admitted, 5 units in the last
+place below 21% low, one above infinite; from `top` alone, 10 units below
+the SD end sqrt(0.37) were 1.1% off); an end that is not a double-double
+(exp(a) where t^2 k leaves the double range) refuses values within its
+rounding, or where that rounding could change the density by more than
+1e-6. A region reaching 0 beyond the median of
 U is one minus its finite complement (zero within the Chernoff bound
 E[P^s] e^(-s u) of P(U > u) where its density underflows at every node),
 otherwise its lower tail is cut at
