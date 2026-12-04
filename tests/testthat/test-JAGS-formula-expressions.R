@@ -121,6 +121,58 @@ test_that("integer literals of formula expressions and expression priors fit as 
   expect_equal(mu, outer(2 * data$z, rep(1, length(intercept))) + rep(intercept, each = nrow(data)))
 })
 
+# A fit saved before the constants of expression() terms were written exactly
+# was fitted with the constants that deparse() wrote (15 significant digits),
+# and stores that text: supplying its original formula again matches it and
+# evaluates the stored term, as the fit did.
+test_that("the original formula of a fit whose expression constants deparse() rounded evaluates the stored terms", {
+
+  skip_if_not_installed("rjags")
+  x <- seq(0.1, 0.9, length.out = 12L)
+  data <- data.frame(x = x)
+  y <- 0.8 - x + cos(seq_along(x))
+  # the term as deparse() wrote it, and the original (the difference of the
+  # two constants is one unit in the 16th digit, amplified by 1e16)
+  rounded  <- ~ 1 + expression(1e+16 * (0.123456789012346 - 0.123456789012346) * x[i])
+  original <- ~ 1 + expression(1e16 * (0.12345678901234566 - 0.123456789012346) * x[i])
+  changed  <- ~ 1 + expression(0.5 * x[i])
+  priors <- list(intercept = prior("normal", list(0, 1)))
+  # the fit as a fit of that time was: fitted with the rounded constants and
+  # storing their text
+  fit <- JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = y),
+    formula_list = list(mu = rounded), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = priors),
+    chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 1, silent = TRUE)
+  expect_identical(attr(fit, "formula_design")$mu$transformed_terms,
+                   list("1e+16 * (0.123456789012346 - 0.123456789012346) * x[i]"))
+
+  evaluate <- function(formula = NULL) JAGS_evaluate_formula(fit, formula = formula, data = data, parameter = "mu")
+  bridge <- function(formula = NULL){
+    suppressWarnings(do.call(JAGS_bridgesampling, c(list(fit,
+      log_posterior = function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], 1, log = TRUE)),
+      data = list(y = y), prior_list = list(), maxiter = 200, seed = 1),
+      if(!is.null(formula)) list(formula_list = list(mu = formula), formula_data_list = list(mu = data),
+                                 formula_prior_list = list(mu = priors)))))$logml
+  }
+  stored_prediction <- evaluate()
+  stored_logml <- bridge()
+  expect_true(is.finite(stored_logml))
+  # the original formula is the fitted one: its term is evaluated as stored
+  # (the exact constants would shift the predictions by up to 3)
+  expect_identical(evaluate(original), stored_prediction)
+  expect_identical(bridge(original), stored_logml)
+  expect_identical(evaluate(rounded), stored_prediction)
+  expect_identical(bridge(rounded), stored_logml)
+
+  # another expression is evaluated as supplied and refused by bridge sampling
+  expect_equal(evaluate(changed) - stored_prediction, outer(0.5 * x, rep(1, ncol(stored_prediction))),
+               ignore_attr = TRUE)
+  expect_error(bridge(changed), "literal expression() terms differ for parameter 'mu'", fixed = TRUE)
+  # deparse() wrote the original term as the stored text; the formatter does not
+  expect_identical(.extract_expressions(original, legacy = TRUE), .extract_expressions(rounded))
+  expect_false(identical(.extract_expressions(original), .extract_expressions(rounded)))
+})
+
 test_that("JAGS_evaluate_formula includes literal expression contributions", {
   formula_result <- JAGS_formula(
     ~ x + expression(z[i]),

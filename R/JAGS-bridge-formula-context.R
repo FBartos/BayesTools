@@ -108,7 +108,8 @@
   }
   mismatches <- .bt_JAGS_bridge_formula_design_mismatches(
     fitted_formula_design = fitted_formula_design,
-    rebuilt_formula_design = rebuilt_context$formula_design_list
+    rebuilt_formula_design = rebuilt_context$formula_design_list,
+    formula_list = formula_list
   )
   if(length(mismatches) > 0L){
     .bt_JAGS_bridge_stop_formula_mismatch(mismatches)
@@ -446,7 +447,8 @@
 }
 
 .bt_JAGS_bridge_formula_design_mismatches <- function(fitted_formula_design,
-                                                      rebuilt_formula_design){
+                                                      rebuilt_formula_design,
+                                                      formula_list = NULL){
 
   fitted_formula_design <- .bt_JAGS_bridge_formula_design_list(fitted_formula_design)
   rebuilt_formula_design <- .bt_JAGS_bridge_formula_design_list(rebuilt_formula_design)
@@ -472,7 +474,8 @@
       .bt_JAGS_bridge_formula_design_parameter_mismatches(
         parameter = parameter,
         fitted = fitted,
-        rebuilt = rebuilt
+        rebuilt = rebuilt,
+        formula = formula_list[[parameter]]
       )
     )
   }
@@ -482,7 +485,8 @@
 
 .bt_JAGS_bridge_formula_design_parameter_mismatches <- function(parameter,
                                                                fitted,
-                                                               rebuilt){
+                                                               rebuilt,
+                                                               formula = NULL){
 
   mismatches <- character()
   if(!inherits(fitted, "BayesTools_formula_design") ||
@@ -530,7 +534,10 @@
       "original formula source data differ for parameter '", parameter, "'"
     ))
   }
-  if(!identical(fitted$transformed_terms, rebuilt$transformed_terms)){
+  # (the terms of a fit saved before the constants were written exactly
+  # match in the text that fit wrote; the fit is evaluated with its terms)
+  if(!identical(fitted$transformed_terms, rebuilt$transformed_terms) &&
+     !.bt_formula_expression_terms_match(fitted$transformed_terms, rebuilt$transformed_terms, formula)){
     mismatches <- c(mismatches, paste0(
       "literal expression() terms differ for parameter '", parameter, "'"
     ))

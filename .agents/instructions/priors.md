@@ -382,7 +382,12 @@ into JAGS code (expression-valued prior parameters, formula `expression()`
 terms) and the numeric arguments of sampler markers go through the same
 formatter (`.bt_jags_expression_text()`): an integer literal such as `2L` is a
 JAGS number, a negative constant is written negated, and `OutDec` has no
-effect. JAGS cannot bound `dunif`: a truncated uniform prior is
+effect. A fit saved before stored the `deparse()` text of its formula
+`expression()` terms (15 significant digits) and was fitted with those
+constants: a supplied formula whose terms are the stored text under the
+formatter or that `deparse()` rendering matches it in bridge sampling, and
+the evaluator then evaluates the stored term
+(`.bt_formula_expression_fitted_terms()`). JAGS cannot bound `dunif`: a truncated uniform prior is
 emitted as the uniform on the intersection of its range and truncation, without
 `T()`. `phack_backend_constants()` refuses cut points whose null moments double
 precision cannot resolve (an a priori relative rounding error above 1e-4).
