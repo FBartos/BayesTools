@@ -22,12 +22,15 @@
 
 
 # The hypotheses of a statement: its text split at the whitespace-delimited
-# 'vs' separators outside quotes, brackets, and parentheses.
-.hypothesis_multiway_parts <- function(statement) {
+# 'vs' separators outside quotes, brackets, parentheses, and the catalog
+# aliases 'aliases' that the parser quotes (.bt_hypothesis_catalog_aliases()).
+.hypothesis_multiway_parts <- function(statement, aliases = character()) {
 
-  # (quoted names and bracketed level labels can contain 'vs')
-  chars <- strsplit(statement, "", fixed = TRUE)[[1L]]
-  chars[.hypothesis_quoted_characters(chars)] <- "x"
+  # (quoted names, bracketed level labels, and aliases can contain 'vs')
+  chars  <- strsplit(statement, "", fixed = TRUE)[[1L]]
+  quoted <- .hypothesis_quoted_characters(chars)
+  chars  <- strsplit(.bt_hypothesis_quote_statement_aliases(statement, aliases)[["mask"]], "", fixed = TRUE)[[1L]]
+  chars[quoted] <- "x"
   mask <- paste0(chars, collapse = "")
   brackets <- gregexpr("\\[[^][]*\\]", mask, perl = TRUE)
   matches  <- regmatches(mask, brackets)[[1L]]
@@ -44,18 +47,36 @@
 }
 
 
+# The hypotheses of each statement of a request. 'aliases' is NULL or a
+# function that returns the catalog aliases that the parser quotes; it is
+# called only for a request with a statement of more than two hypotheses
+# before the aliases are masked, which can only remove separators.
+.hypothesis_multiway_split <- function(hypothesis, aliases = NULL) {
+
+  parts   <- lapply(hypothesis, .hypothesis_multiway_parts)
+  several <- lengths(parts) > 2L
+  if (any(several) && is.function(aliases)) {
+    names <- aliases()
+    parts[several] <- lapply(hypothesis[several], .hypothesis_multiway_parts, aliases = names)
+  }
+
+  parts
+}
+
+
 # The two-sided statements that evaluate the statements of a request with a
 # statement of more than two hypotheses, and their layout: for each statement
 # of the request either the position of its statement ('single') or the
 # hypotheses, the positions of their "h vs unconstrained" statements
 # ('values'), the pairs, and the positions of the pairs' statements
 # ('pairwise', on request). NULL for a request without such a statement.
-.hypothesis_multiway_expand <- function(hypothesis, include_pairwise = FALSE) {
+# 'aliases' as in .hypothesis_multiway_split().
+.hypothesis_multiway_expand <- function(hypothesis, include_pairwise = FALSE, aliases = NULL) {
 
   if (!is.character(hypothesis) || length(hypothesis) == 0L || anyNA(hypothesis)) {
     return(NULL)
   }
-  parts   <- lapply(hypothesis, .hypothesis_multiway_parts)
+  parts   <- .hypothesis_multiway_split(hypothesis, aliases)
   n_parts <- lengths(parts)
   if (!any(n_parts > 2L)) {
     return(NULL)

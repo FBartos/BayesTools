@@ -89,17 +89,6 @@ hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
   if(length(hypothesis) == 0L){
     stop("'hypothesis' must contain at least one statement.", call. = FALSE)
   }
-  # a statement with more than two nonempty hypotheses is read as the
-  # two-sided statements that hypothesis_BF() evaluates it with
-  # (hypothesis-multiway.R); an empty hypothesis is refused by the parser below
-  parts <- lapply(hypothesis, .hypothesis_multiway_parts)
-  if(any(lengths(parts) > 2L) && all(nzchar(unlist(parts[lengths(parts) > 2L])))){
-    multiway <- .hypothesis_multiway_expand(hypothesis)
-    out <- hypothesis_parse(multiway[["statements"]], catalog = catalog, namespace = namespace,
-                            component = component, simplify_names = simplify_names)
-    .hypothesis_multiway_check(out, multiway)
-    return(out)
-  }
   aliases <- list(names = character(), refused = NULL)
   if(!is.null(catalog)){
     aliases <- .bt_hypothesis_catalog_aliases(
@@ -121,6 +110,19 @@ hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
     if(simplify_names){
       stop("'simplify_names = TRUE' requires 'catalog'.", call. = FALSE)
     }
+  }
+  # a statement with more than two nonempty hypotheses is read as the
+  # two-sided statements that hypothesis_BF() evaluates it with
+  # (hypothesis-multiway.R; a catalog alias can contain 'vs'); an empty
+  # hypothesis is refused by the parser below
+  alias_names <- function() aliases$names
+  parts <- .hypothesis_multiway_split(hypothesis, alias_names)
+  if(any(lengths(parts) > 2L) && all(nzchar(unlist(parts[lengths(parts) > 2L])))){
+    multiway <- .hypothesis_multiway_expand(hypothesis, aliases = alias_names)
+    out <- hypothesis_parse(multiway[["statements"]], catalog = catalog, namespace = namespace,
+                            component = component, simplify_names = simplify_names)
+    .hypothesis_multiway_check(out, multiway)
+    return(out)
   }
   statements <- lapply(hypothesis, function(statement){
     quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases$names, aliases$refused)

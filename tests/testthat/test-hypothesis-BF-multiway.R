@@ -297,3 +297,45 @@ test_that("hypothesis_parse() reads a statement with more than two hypotheses as
   expect_error(hypothesis_parse("theta > 0 vs  vs theta < 0"),
                "Hypothesis must contain one statement or one explicit 'vs' comparison.", fixed = TRUE)
 })
+
+
+test_that("a catalog alias that contains 'vs' separates no hypotheses", {
+
+  # the alias 'a vs b vs c' of the intercept, in the catalog and in the
+  # metadata of a provider of the fit
+  fit     <- .hypothesis_conditional_test_fit()
+  catalog <- parameter_catalog(fit)
+  alias   <- catalog$aliases[catalog$aliases$alias == "(mu) intercept", , drop = FALSE][1L, , drop = FALSE]
+  alias$alias       <- "a vs b vs c"
+  alias$label_parts <- I(list(NULL))
+  catalog  <- parameter_catalog_extend(catalog, catalog$quantities[FALSE, , drop = FALSE], alias, "test")
+  provider <- hypothesis_provider(fit)
+  metadata <- provider$metadata()
+  metadata$catalog  <- catalog
+  provider$metadata <- function() metadata
+  registerS3method("hypothesis_provider", "bt_hypothesis_alias_vs", function(object, ...) provider,
+                   envir = asNamespace("BayesTools"))
+  model <- structure(list(), class = "bt_hypothesis_alias_vs")
+
+  # one, two, and three hypotheses, read as with the alias in backticks
+  quoted <- c("`a vs b vs c` > 0.1", "`a vs b vs c` > 0.1 vs `a vs b vs c` < 0",
+              "`a vs b vs c` < 0.1 vs `a vs b vs c` = 0.1 vs `a vs b vs c` > 0.1")
+  for(i in seq_along(quoted)){
+    statement <- gsub("`", "", quoted[[i]], fixed = TRUE)
+    parsed    <- hypothesis_parse(statement, catalog = catalog)
+    expect_length(parsed$statements, c(1L, 1L, 3L)[[i]])
+    expect_identical(hypothesis_render(parsed), hypothesis_render(hypothesis_parse(quoted[[i]], catalog = catalog)),
+                     info = statement)
+    expect_identical(unique(hypothesis_resolve(parsed, catalog)$occurrences$canonical_name), "mu_intercept",
+                     info = statement)
+  }
+  # the fitted-model entry point reads them alike
+  statement <- "a vs b vs c < 0.1 vs a vs b vs c = 0.1 vs a vs b vs c > 0.1"
+  result    <- hypothesis_BF_model(model, statement, seed = 1)
+  expect_identical(result$Alternative, c("a vs b vs c < 0.1", "a vs b vs c = 0.1", "a vs b vs c > 0.1"))
+  expect_identical(attr(result, "raw_log_BF"),
+                   attr(hypothesis_BF(fit, "intercept < 0.1 vs intercept = 0.1 vs intercept > 0.1", seed = 1),
+                        "raw_log_BF"))
+  expect_identical(attr(hypothesis_BF_model(model, "a vs b vs c > 0.1", seed = 1), "raw_log_BF"),
+                   attr(hypothesis_BF(fit, "intercept > 0.1", seed = 1), "raw_log_BF"))
+})

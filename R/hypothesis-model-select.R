@@ -788,6 +788,20 @@
 }
 
 
+# The catalog aliases that .hypothesis_model_ast() quotes in 'hypothesis'.
+.hypothesis_model_ast_aliases <- function(hypothesis, catalog = NULL) {
+
+  if (is.null(catalog)) {
+    return(character())
+  }
+
+  .bt_hypothesis_catalog_aliases(
+    hypothesis = hypothesis, catalog = catalog, namespace = NULL,
+    component = NULL, simplify_names = TRUE
+  )[["names"]]
+}
+
+
 # Re-raises a BayesTools refusal of a hypothesis statement (its message,
 # classes, and fields) as a statement error, with
 # "BayesTools_hypothesis_statement" before its classes; a condition that is a

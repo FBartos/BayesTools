@@ -1254,8 +1254,15 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
   check_bool(include_pairwise, "include_pairwise", allow_NA = FALSE)
 
   # a statement with more than two hypotheses is evaluated as two-sided
-  # statements and assembled (hypothesis-multiway.R)
-  multiway <- .hypothesis_multiway_expand(hypothesis, include_pairwise)
+  # statements and assembled (hypothesis-multiway.R); the catalog aliases
+  # that the statements are parsed with can contain 'vs'
+  multiway <- .hypothesis_multiway_expand(hypothesis, include_pairwise, aliases = function(){
+    if(identical(provider[["kind"]], "marginal_means")){
+      character()
+    }else{
+      .hypothesis_model_ast_aliases(hypothesis, provider[["metadata"]]()[["catalog"]])
+    }
+  })
   if(!is.null(multiway)){
     check_bool(include_densities, "include_densities", allow_NA = FALSE)
     check_bool(include_probabilities, "include_probabilities", allow_NA = FALSE)
