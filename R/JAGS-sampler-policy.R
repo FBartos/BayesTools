@@ -103,6 +103,28 @@
   list(name = sampler_policy, rules = .bt_sampler_policy_rules(sampler_policy), ignored = ignored)
 }
 
+# "jags" promises no sampler of the BayesTools JAGS module, whose gate and
+# block samplers claim the nodes that its marker distributions (dbt_gate,
+# dbt_block) observe. A model syntax that uses a marker distribution (after
+# '~', comments excluded) is refused before any backend work; the scientific
+# distributions of the module (dbt_invgamma, dbt_lkj_*, ...) stay available.
+.bt_sampler_policy_check_markers <- function(model_syntax){
+
+  tokens <- .bt_jags_syntax_tokens(model_syntax)
+  n <- length(tokens)
+  distributions <- tokens[c("", tokens[-n]) == "~" & c(tokens[-1L], "") == "("]
+  markers <- intersect(distributions, .bt_sampler_marker_distributions)
+  if(length(markers) > 0L){
+    .bt_sampler_policy_stop(
+      "The model syntax uses the BayesTools sampler marker distribution '", markers[[1L]],
+      "', but sampler_policy = \"jags\" uses only the stock samplers of JAGS. Remove the marker ",
+      "from the model syntax, or fit without sampler_policy = \"jags\"."
+    )
+  }
+
+  invisible(TRUE)
+}
+
 # What the rules 'rules' fill, by declaration (the first rule that fills a
 # declaration gives it), and which rule filled it.
 .bt_sampler_policy_fills <- function(rules){

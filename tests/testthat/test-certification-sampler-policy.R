@@ -118,6 +118,30 @@ test_that("'jags' gives the fit without sampler declarations and stock samplers"
   # the same declarations without the policy do claim nodes with the module's samplers
   declared_fit <- do.call(.policy_bias_fit, declared[c("sampler_gates", "sampler_blocks")])
   expect_true(all(c("BayesTools::GatedSlice", "BayesTools::FactorSlice") %in% declared_fit$samplers$Sampler))
+
+  # block markers written into the model syntax: the module's block sampler
+  # without a policy, refused under "jags"
+  plain <- list(
+    model_syntax = paste0("model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu, pow(sigma, -2))\n  }\n",
+                          "  manual_mu ~ dbt_block(mu, 1)\n  manual_sigma ~ dbt_block(sigma, 1)\n}\n"),
+    data = c(.policy_bias_model$data[c("y", "N")], list(manual_mu = 0, manual_sigma = 0)),
+    prior_list = .policy_bias_model$prior_list[c("mu", "sigma")],
+    jags_modules = "BayesTools"
+  )
+  manual <- do.call(.policy_bias_fit, plain)
+  expect_true("BayesTools::FactorSlice" %in% manual$samplers$Sampler)
+  expect_error(do.call(.policy_bias_fit, c(plain, list(sampler_policy = "jags"))), "'dbt_block'",
+               class = "BayesTools_sampler_policy_error")
+  # a scientific distribution of the module fits with the stock samplers
+  scientific <- do.call(.policy_bias_fit, list(
+    model_syntax = "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu, pow(sigma, -2))\n  }\n}\n",
+    data = .policy_bias_model$data[c("y", "N")],
+    prior_list = list(mu = .policy_prior, sigma = prior("invgamma", list(3, 2))),
+    sampler_policy = "jags"
+  ))
+  expect_false(inherits(scientific, "error"))
+  expect_match(scientific$model, "dbt_invgamma", fixed = TRUE)
+  expect_false(any(startsWith(scientific$samplers$Sampler, "BayesTools::")))
 })
 
 test_that("the mean-centering rule fits as an explicit top-level request and its record survives rebuilds", {

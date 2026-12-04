@@ -514,7 +514,13 @@ marker, no joint callback, no probability recorder, no nested weights): they
 are not used, so their references to model nodes are not checked and their
 functions (a `sampler_blocks` function, the `sampler_joint` callback) are not
 called. It names those set to a non-default value in the record, without a
-warning, and applies no rule.
+warning, and applies no rule. A model whose assembled syntax uses a sampler
+marker distribution of the module (`.bt_sampler_marker_distributions`:
+`dbt_gate`, `dbt_block`; after `~`, comments excluded) is refused under
+`"jags"` with `BayesTools_sampler_policy_error` before any backend work
+(`.bt_sampler_policy_check_markers()`); the scientific distributions of the
+module (`dbt_invgamma`, `dbt_moment`, `dbt_lkj_*`, `dbt_jeffreys_*`, ...) stay
+available.
 `"default"` applies the rule names of `.bt_sampler_policy_rules()`; each rule
 is one function (`.bt_sampler_policy_rule()`) returning what it fills of the
 declarations a caller left undeclared, and the first rule that fills a

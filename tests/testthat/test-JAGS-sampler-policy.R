@@ -253,6 +253,52 @@ test_that("'jags' sets aside every sampler argument and names them in the record
   expect_identical(attr(undeclared$fit, "sampler_policy")$rules, character())
 })
 
+test_that("'jags' refuses sampler markers in the model syntax and keeps the module's distributions", {
+
+  # two observed dbt_block() markers written by the caller
+  manual <- list(
+    model_syntax = paste0("model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu, pow(sigma, -2))\n  }\n",
+                          "  manual_mu ~ dbt_block(mu, 1)\n  manual_sigma ~ dbt_block(sigma, 1)\n}\n"),
+    data = list(y = c(0.1, 0.4, -0.2), N = 3, manual_mu = 0, manual_sigma = 0),
+    prior_list = list(mu = .policy_unit_prior, sigma = prior("lognormal", list(0, 1))),
+    jags_modules = "BayesTools"
+  )
+  none    <- do.call(.policy_capture, manual)
+  default <- do.call(.policy_capture, c(manual, list(sampler_policy = "default")))
+  expect_match(none$calls[[1L]]$model, "manual_sigma ~ dbt_block(sigma, 1)", fixed = TRUE)
+  expect_identical(.policy_call(default), .policy_call(none))
+  # refused before any backend work (modules are loaded first of it)
+  local({
+    testthat::local_mocked_bindings(
+      .JAGS_load_modules = function(jags_modules, ...) stop("the modules were loaded"),
+      .package = "BayesTools"
+    )
+    expect_error(do.call(JAGS_fit, c(manual, list(sample = 100, burnin = 100, adapt = 100, sampler_policy = "jags"))),
+                 "uses the BayesTools sampler marker distribution 'dbt_block'", fixed = TRUE,
+                 class = "BayesTools_sampler_policy_error")
+  })
+  gate <- manual
+  gate$model_syntax <- sub("dbt_block(sigma, 1)", "dbt_gate(sigma, 1)", gate$model_syntax, fixed = TRUE)
+  gate$model_syntax <- sub("manual_mu ~ dbt_block(mu, 1)", "", gate$model_syntax, fixed = TRUE)
+  expect_error(do.call(.policy_capture, c(gate, list(sampler_policy = "jags"))), "'dbt_gate'",
+               class = "BayesTools_sampler_policy_error")
+  # a marker in a comment is no marker
+  commented <- manual
+  commented$model_syntax <- gsub("manual_(mu|sigma) ~", "# manual_\\1 ~", commented$model_syntax)
+  commented$data <- commented$data[c("y", "N")]
+  commented_jags <- do.call(.policy_capture, c(commented, list(sampler_policy = "jags")))
+  expect_length(commented_jags$calls, 2L)
+
+  # a scientific distribution of the module is no marker
+  scientific <- c(.policy_gate_model[c("model_syntax", "data")],
+                  list(prior_list = list(mu = .policy_unit_prior, sigma = prior("invgamma", list(3, 2)))))
+  scientific$model_syntax <- sub(" + PET * se[i]", "", scientific$model_syntax, fixed = TRUE)
+  stock <- do.call(.policy_capture, scientific)
+  jags  <- do.call(.policy_capture, c(scientific, list(sampler_policy = "jags")))
+  expect_match(jags$calls[[1L]]$model, "dbt_invgamma", fixed = TRUE)
+  expect_identical(.policy_call(jags), .policy_call(stock))
+})
+
 test_that("a named policy value fits as the plain value", {
 
   declared <- c(.policy_gate_model, list(sampler_gates = TRUE, sampler_blocks = list(c("mu", "sigma"))))

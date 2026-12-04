@@ -14,6 +14,8 @@
 
 .bt_sampler_gate_prefix  <- "BayesTools_gate_"
 .bt_sampler_block_prefix <- "BayesTools_block_"
+# the marker distributions of the BayesTools JAGS module (src/distributions/DBTSamplerMarker.h)
+.bt_sampler_marker_distributions <- c("dbt_gate", "dbt_block")
 
 .bt_sampler_declaration_stop <- function(...){
 

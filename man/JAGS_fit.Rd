@@ -559,7 +559,11 @@ parameterization. The \code{sampler_gates}, \code{sampler_blocks},
 \code{sampler_nested_weights} are checked for type and syntax and then
 set aside: they are not used, so their references to model nodes are not
 checked and their functions are not called. Those that were set are
-named in the record, without a warning. Parameterizations declared in
+named in the record, without a warning. A model syntax that uses the
+sampler marker distributions of the module (\code{dbt_gate},
+\code{dbt_block}) is refused with a
+\code{BayesTools_sampler_policy_error}; its other distributions stay
+available. Parameterizations declared in
 \code{\link[=prior_random]{prior_random()}} and \code{\link[=random_block]{random_block()}} are part of the model and stay. A
 fit under a policy stores its record in
 \code{attr(fit, "sampler_policy")}: a list of the \code{name} of the

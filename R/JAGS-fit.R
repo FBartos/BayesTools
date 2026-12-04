@@ -376,7 +376,11 @@
 #'   \code{sampler_nested_weights} are checked for type and syntax and then
 #'   set aside: they are not used, so their references to model nodes are not
 #'   checked and their functions are not called. Those that were set are
-#'   named in the record, without a warning. Parameterizations declared in
+#'   named in the record, without a warning. A model syntax that uses the
+#'   sampler marker distributions of the module (\code{dbt_gate},
+#'   \code{dbt_block}) is refused with a
+#'   \code{BayesTools_sampler_policy_error}; its other distributions stay
+#'   available. Parameterizations declared in
 #'   [prior_random()] and [random_block()] are part of the model and stay. A
 #'   fit under a policy stores its record in
 #'   \code{attr(fit, "sampler_policy")}: a list of the \code{name} of the
@@ -1083,6 +1087,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   # the model text with the prior relations, before the sampler markers
   prior_model_text <- JAGS_add_priors(syntax = model_syntax, prior_list = prior_list)
   .bt_check_improper_random_sd_sources(formula_design_info, prior_list, prior_model_text)
+  # "jags" refuses sampler markers that the caller wrote into the model syntax
+  if(identical(policy$name, "jags")){
+    .bt_sampler_policy_check_markers(prior_model_text)
+  }
 
   # Sampler declarations: marker nodes in the final model text and their data.
   # The markers are known only here, so the module requirement is added before
