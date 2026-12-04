@@ -41,4 +41,8 @@ under/overflow (posterior probabilities are very close to either 0 or 1). In cas
 \code{post_probs} and \code{margliks} are supplied, the results are based on \code{margliks}.
 If the prior probability of either the null or alternative hypothesis is
 zero, the Bayes factor is undefined and \code{NA} is returned.
+
+\code{inclusion_BF()} takes bare numbers: with marginal likelihoods under
+improper priors (\code{\link[=prior_jeffreys]{prior_jeffreys()}}), the caller must ensure that all of
+them were computed under the same improper priors on the same parameters.
 }

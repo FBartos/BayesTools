@@ -137,6 +137,10 @@ JAGS_marglik_priors                <- function(samples, prior_list){
 
       marglik <- marglik + .JAGS_marglik_priors.simple(samples, prior_list[[i]], names(prior_list)[i])
 
+    }else if(is.prior.improper(prior_list[[i]])){
+
+      marglik <- marglik + .bt_JAGS_bridge_compile_improper_evaluator(prior_list[[i]], names(prior_list)[i])$log_prior(samples)
+
     }else if(!is.prior.none(prior_list[[i]])){
 
       stop("Unsupported prior object.", call. = FALSE)
@@ -250,6 +254,14 @@ JAGS_marglik_priors_rows_evaluator <- function(prior_list){
   }
   if(is.prior.none(prior_object) || is.prior.point(prior_object)){
     return(function(samples) numeric(nrow(samples)))
+  }
+  # the unnormalized kernel of an improper prior
+  if(is.prior.improper(prior_object)){
+    return(function(samples){
+      if(!parameter_name %in% colnames(samples))
+        .bt_JAGS_marglik_missing_columns("'samples' does not contain all monitored prior parameters.")
+      .bt_improper_lpdf(prior_object, samples[, parameter_name])
+    })
   }
 
   if(is.prior.R2(prior_object)){

@@ -1029,6 +1029,7 @@ is.prior_random <- function(x){
   if(!is.prior_random(x)){
     stop("'prior_random' must be created with prior_random().", call. = FALSE)
   }
+  .bt_refuse_random_improper(x, "prior_random")
   .bt_check_random_parameterization(x$parameterization, allow_mean_centered = FALSE)
   .bt_check_random_prior_blocks(x$blocks)
 
@@ -1153,6 +1154,7 @@ is.prior_random <- function(x){
   if(!is.prior(x)){
     stop("Random-effect SD specifications must be prior objects.", call. = FALSE)
   }
+  .bt_refuse_random_improper(x, "sd")
   .bt_check_random_sd_prior_support(x)
 
   invisible(TRUE)
@@ -1418,6 +1420,7 @@ is.prior_random <- function(x){
 
 .bt_check_random_correlation_prior <- function(x){
 
+  .bt_refuse_random_improper(x, "cor")
   if(inherits(x, "prior_lkj")){
     return(invisible(TRUE))
   }
@@ -1676,6 +1679,7 @@ is.prior_random <- function(x){
   if(is.null(inclusion)){
     return(invisible(TRUE))
   }
+  .bt_refuse_nested_improper(inclusion, "inclusion", "a variance allocation")
   if(inherits(inclusion, "prior") || !is.list(inclusion)){
     stop("'inclusion' must be a named list of scalar probability priors.", call. = FALSE)
   }
@@ -1836,6 +1840,7 @@ is.prior_random <- function(x){
 
 .bt_check_random_allocation_prior <- function(x){
 
+  .bt_refuse_nested_improper(x, "weights", "a variance allocation")
   if(!is.prior.simplex(x) || !identical(x$distribution, "dirichlet")){
     stop(
       "Variance allocation priors must be Dirichlet simplex priors created with prior('dirichlet', list(alpha = ...)).",

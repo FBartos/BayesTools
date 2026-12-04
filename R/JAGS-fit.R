@@ -1007,11 +1007,15 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     )
   }
 
+  # the model text with the prior relations, before the sampler markers
+  prior_model_text <- JAGS_add_priors(syntax = model_syntax, prior_list = prior_list)
+  .bt_check_improper_random_sd_sources(formula_design_info, prior_list, prior_model_text)
+
   # Sampler declarations: marker nodes in the final model text and their data.
   # The markers are known only here, so the module requirement is added before
   # packages and modules are loaded (workers included).
   sampler_declarations <- .bt_sampler_declarations(
-    model_text = JAGS_add_priors(syntax = model_syntax, prior_list = prior_list),
+    model_text = prior_model_text,
     data = data,
     prior_list = prior_list,
     add_parameters = add_parameters,
@@ -1105,6 +1109,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         stop(e)
       })
     report_run(run$value)
+    # an improper prior without data below it, which JAGS found in the
+    # compiled graph: a refusal of the model that new initial values cannot
+    # repair
+    .bt_improper_backend_stop(run$value, prior_list)
     # An error of the readiness check itself (such as a convergence monitor
     # that the fitted columns do not contain) is not a sampler failure that
     # new initial values could repair.

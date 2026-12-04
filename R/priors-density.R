@@ -148,6 +148,7 @@ density.prior <- function(x,
 
   # input check
   .check_prior(x, "x")
+  if(is.prior.improper(x)) .bt_prior_improper_stop(x, "density()")
   check_real(x_seq, "x_seq", check_length = 0, allow_NULL = TRUE)
   check_real(x_range, "x_range", check_length = 2, allow_NULL = TRUE)
   if(!is.null(x_range) && x_range[1] > x_range[2])
@@ -1844,6 +1845,11 @@ print.density.prior.spike_and_slab <- function(x, ...){
 range.prior  <- function(x, quantiles = NULL, ..., na.rm = FALSE){
 
   .check_prior(x)
+  # the support of an improper prior; it has no quantiles
+  if(is.prior.improper(x)){
+    if(!is.null(quantiles)) .bt_prior_improper_stop(x, "range() with 'quantiles'")
+    return(c(x[["truncation"]][["lower"]], x[["truncation"]][["upper"]]))
+  }
   if(is.prior.none(x) || is.prior.mixture(x)){
     .prior_stop_unsupported_method("range", x)
   }

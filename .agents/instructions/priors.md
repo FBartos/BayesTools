@@ -459,6 +459,99 @@ others: the `prior_list` check of
 the merging of equal prior pairs in the conditional PET-PEESE plot. Any other
 difference in the declaration remains a difference.
 
+`prior_jeffreys(type)` (`R/priors-improper.R`) is the improper prior
+`p(mu) = 1` on the real line (`"location"`) or `p(sigma) = 1 / sigma` on
+`(0, Inf)` (`"scale"`), emitted as `dbt_jeffreys_location(k)` /
+`dbt_jeffreys_scale(k)` of the BayesTools module, where the ignored argument
+`k` is the position of the prior in the prior list; the module's refusals of
+the node report it, and `.bt_improper_backend_stop()` names the parameter by
+it whatever alias JAGS reports for the node. Its class is
+`c("prior", "prior.improper")`, not `prior.simple`: every consumer that
+switches on `prior.simple` or on a family name skips it, so a path that is
+not enabled for it fails rather than computes. Enabled: `print()` and
+`format()` (label `Jeffreys(location)` / `Jeffreys(scale)`, kept in
+`.bt_improper_label`), `range()` (the support, its `truncation`), `pdf()`
+(the unnormalized kernel, `1` and `1 / x`, `0` outside the support) and
+`lpdf()` (its log, `0` and `-log(x)`, `-Inf` outside), syntax,
+monitors, initial values, the module requirement, bridge evaluators (the
+kernel; `JAGS_marglik_priors*()` too), posterior support, and the draws of
+`as_mixed_posteriors()` and `mix_posteriors()` (a parameter improper in every
+model; its prior density marked `measure_unavailable` with cause
+`improper_prior`). `mix_posteriors()` resolves the prior family of a
+parameter among the models with positive effective prior probability, after
+the failure policy (`.mix_posteriors_resolve_improper()`): the models `"drop"`
+removed and the models with prior weight zero do not count; under `"zero"` a
+failed model keeps its prior probability, and a parameter improper in some
+counted models and not in others has no mixed prior
+(`BayesTools_improper_prior_mismatch`). The comparison of marginal
+likelihoods (`.model_averaging_marglik_values()`) leaves out failed
+computations and models with prior weight zero.
+Refused with `BayesTools_prior_improper` (fields `prior`, `operation`):
+`rng()`, `cdf()`, `ccdf()`, `quant()`, the moments, `plot()`, `lines()`,
+`density()`, the marginal methods, `range()` with `quantiles`,
+`prior_density_ordinate()` (`prior_ordinate_status()` reports that condition
+as the reason and suggests no region), the identity display of
+`plot_transformed_prior()`, and the prior draws of `transform_prior_samples()`
+(the typed condition is rethrown).
+A prior law that reads an improper prior, as a source with a nonzero weight or
+as the `multiply_by` multiplier of one, stops with
+`BayesTools_formula_measure_unavailable` (reason `improper_prior`, field
+`improper_priors`): `.prior_linear_improper_sources()` in
+`.prior_linear_combination_density()`, and the formula contribution measures
+(which apply the multiplier only to contributions). Draws whose prior density
+is unavailable for this cause declare the parameters with improper priors in
+the `sources` list column of `measure_unavailable` (set where the measure is
+marked: `.bt_improper_mark_prior_density()`, the contribution measures, the
+mixed-posterior refusal, and propagated by `.bt_formula_measure_linear()`);
+the measure refusal returns them as its `sources` field, which the hypothesis
+refusal reads (`.bt_hypothesis_improper_parameters()`). The reason text only
+displays them. A formula row with a
+nonzero weight on the flat location prior, which no other weighted prior
+reads, is atom-free with the support of the real line
+(`.bt_formula_improper_continuous_rows()`): the original-scale intercept of a
+standardized formula plots, and a prior overlay warns
+(`BayesTools_prior_curve_unavailable`; `plot_models()` omits the prior
+summaries with the same class). Admitted places: a plain scalar of
+`prior_list` and a formula intercept of the location type; every other place
+is refused before JAGS with `BayesTools_prior_improper_unsupported` (fields
+`parameter`, `reason`): a component or the inclusion of a spike-and-slab or
+mixture, a container that draws or normalizes it (the distribution or
+parameters of `prior()`, `prior_factor()`, `prior_PET()` and `prior_PEESE()`,
+variance-allocation weights and inclusion, R-squared, ordered, regularized and
+selection priors), its own `multiply_by`, random-effect SDs and correlations
+(reason: a random-effect SD or correlation needs a proper prior), other
+formula terms, and a formula without rows. A parameter as or below the SD
+source of a random effect is refused by `JAGS_fit()` with the same class
+(`.bt_check_improper_random_sd_sources()`), after the formula priors are
+combined with the prior list and the prior relations are added, before the
+sampler markers: every declared source (`random_sd_source()` of any shape,
+allocation roots, SD components) with an improper prior in the combined list,
+or a deterministic node whose deterministic ancestors, followed by base name
+through `<-` relations only, include one. A stochastic relation ends the walk
+(a proper conditional prior with an improper hyperparameter is not decided
+there). The message is "The improper prior of '<parameter>' is not supported
+as (below) the SD source '<source>' of a random effect; use a proper prior, or
+express the SD in units of the residual SD with a proper SD prior whose
+'multiply_by' attribute names it" (the record `sd_multiply_by`). Neither
+refusal claims that the posterior is improper. Whether data depend on an improper node is decided by the
+compiled JAGS graph, never by the model text: a node without any observed
+descendant is forward-sampled by JAGS, which the module distributions refuse
+(after compilation, `.bt_rjags_improper_sample_catch()` classes that refusal;
+during compilation it concerns a missing initial value), and the sampler
+factory `BayesTools::ImproperCheck` (`src/samplers/BTImproperCheck.cc`, moved
+to the front of JAGS's factories before such a model compiles) refuses a node
+whose observed descendants, reached through deterministic and unobserved
+stochastic nodes, are all sampler markers (`dbt_gate`, `dbt_block`, or a
+point mass with a fixed support, as package markers are). `JAGS_fit()` stops
+both as `BayesTools_prior_improper_unsupported` with the reason that no data
+depend on the parameter, so its posterior is improper. The
+attribute `init_range` is required and has its own branch
+(`.JAGS_init_range_improper_bounds()`): finite bounds in the support,
+`lower > 0` for the scale type, one uniform drawn (log-uniform for the scale
+type), no mass, normalizer or quantile. All four improper-prior conditions
+inherit from `BayesTools_improper_prior`. Posterior propriety is the caller's
+responsibility (documented on `?prior_jeffreys`).
+
 ## Structural Prior-Density Ordinates
 
 A posterior-only atom probability owner certifies that posterior measure's

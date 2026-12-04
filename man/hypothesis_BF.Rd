@@ -453,6 +453,24 @@ backends that evaluate point hypotheses (\code{\link[=hypothesis_density_backend
 The result is the same as extracting the quantity
 (\code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} or \code{\link[=as_mixed_posteriors]{as_mixed_posteriors()}} with
 \code{\link[=marginal_posterior]{marginal_posterior()}}) and testing its draws.
+
+A statement whose quantity depends on a parameter with an improper prior
+(\code{\link[=prior_jeffreys]{prior_jeffreys()}}) is undefined and stops with an error of class
+\code{BayesTools_hypothesis_improper_prior} (parent
+\code{BayesTools_improper_prior}; fields \code{statement},
+\code{statement_index} and \code{parameters}). The refusal names every
+submitted statement that depends on an improper prior, as submitted and in
+the order submitted (\code{statement_index} gives their positions; a
+statement with more than two hypotheses is named as a whole). The
+dependence is that of the quantity's prior law:
+the parameter itself, an original-scale intercept that involves it, a
+marginal mean or contribution that includes the intercept, and a
+coefficient whose \code{multiply_by} multiplier is the parameter when it is
+tested in the units of the multiplier (a contribution). Coefficients are
+otherwise tested in the units of their priors, so with an improper residual
+SD \code{"x = 0"}, \code{"x > 0"}, \code{"f[b] = f[c]"} and
+\code{"f[b] > f[c]"} remain available; their prior draws never come from an
+improper prior.
 }
 
 \references{

@@ -97,6 +97,11 @@
 # refuses it.
 .JAGS_check_init_range_entry <- function(prior, parameter, component = NULL){
 
+  # an improper prior requires the attribute and has its own branch
+  if(is.prior.improper(prior)){
+    .JAGS_init_range_improper_bounds(prior, parameter)
+    return(invisible(TRUE))
+  }
   if(!is.null(attr(prior, "init_range", exact = TRUE))){
     .JAGS_init_range_bounds(prior, parameter, component)
   }
@@ -631,4 +636,70 @@
   }
 
   value
+}
+
+# Improper priors ------------------------------------------------------------
+#
+# An improper prior cannot be sampled, so its initial value needs the
+# attribute. The start is a draw from the kernel restricted to the range,
+# without any mass, normalizer or quantile of the prior: uniform for the
+# location prior (kernel 1) and log-uniform for the scale prior (kernel
+# 1 / sigma). One uniform is drawn, as for a proper prior with the attribute;
+# equal bounds fix the start and draw none.
+.JAGS_init_range_improper_bounds <- function(prior, parameter){
+
+  init_range <- attr(prior, "init_range", exact = TRUE)
+  type       <- .bt_improper_type(prior)
+  label      <- .JAGS_init_range_label(parameter)
+  remedy     <- if(identical(type, "location")){
+    "for example the mean of the outcome plus or minus a few standard errors"
+  }else{
+    "for example from half to twice the standard deviation of the outcome"
+  }
+  refuse     <- function(reason, ...){
+    .JAGS_init_range_stop(parameter = parameter, component = NULL, reason = reason,
+                          init_range = init_range, message = paste0(...))
+  }
+
+  if(is.null(init_range)){
+    refuse("required", "The improper prior ", .bt_improper_format(prior), " of '", parameter,
+           "' cannot be sampled, so its initial values need the prior attribute 'init_range'. ",
+           "Set attr(prior, \"init_range\") <- c(lower, upper) to finite bounds that cover ",
+           "plausible values, ", remedy, ".")
+  }
+  if(!is.numeric(init_range) || !is.null(dim(init_range)) || length(init_range) != 2L ||
+     anyNA(init_range) || init_range[[1L]] > init_range[[2L]]){
+    refuse("malformed", "The prior attribute 'init_range' of ", label, " must be a numeric vector ",
+           "c(lower, upper) of two non-missing values with lower <= upper.")
+  }
+  lower <- as.numeric(init_range[[1L]])
+  upper <- as.numeric(init_range[[2L]])
+  if(!is.finite(lower) || !is.finite(upper)){
+    refuse("support", "The prior attribute 'init_range' ", .JAGS_init_range_text(init_range), " of ",
+           label, " must have finite bounds, because the improper prior ", .bt_improper_format(prior),
+           " has no finite mass on an unbounded range. Use finite bounds, ", remedy, ".")
+  }
+  if(identical(type, "scale") && lower <= 0){
+    refuse("support", "The prior attribute 'init_range' ", .JAGS_init_range_text(init_range), " of ",
+           label, " must have a positive lower bound, because the improper prior ",
+           .bt_improper_format(prior), " has no finite mass near zero. Use a positive lower bound, ",
+           remedy, ".")
+  }
+
+  list(lower = lower, upper = upper, type = type)
+}
+
+.JAGS_init_range_improper_draw <- function(prior, parameter_name){
+
+  bounds <- .JAGS_init_range_improper_bounds(prior, parameter_name)
+  if(bounds$lower == bounds$upper){
+    return(bounds$lower)
+  }
+  if(identical(bounds$type, "location")){
+    value <- stats::runif(1, bounds$lower, bounds$upper)
+  }else{
+    value <- exp(stats::runif(1, log(bounds$lower), log(bounds$upper)))
+  }
+  # the draw can round onto a bound, or (log scale) just outside it
+  min(max(value, bounds$lower), bounds$upper)
 }

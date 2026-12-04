@@ -69,6 +69,11 @@ the (marginal) density and the log of (marginal) density,
 (marginal) distribution and the complement of (marginal) distribution function,
 \code{quant} (\code{mquant}) give the (marginal) quantile function,
 and \code{rng} generates random deviates for an object of class 'prior'.
+For an improper prior (\code{\link[=prior_jeffreys]{prior_jeffreys()}}), \code{pdf} returns the
+unnormalized kernel (\code{1} on the real line or \code{1 / x} on
+\code{(0, Inf)}, \code{0} outside the support) and \code{lpdf} its
+logarithm (\code{0} or \code{-log(x)}, \code{-Inf} outside); the other
+functions stop with a condition of class \code{BayesTools_prior_improper}.
 }
 \description{
 Density (pdf / lpdf), distribution
