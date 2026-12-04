@@ -2093,8 +2093,8 @@ absorb is refused. The top-level `prior_random(parameterization =
 "mean_centered")` is the request of every sampled block without its own
 `parameterization`; it names no block, so automatic block names stay
 available. The top-level default `NULL` declares no parameterization and
-means `"noncentered"` unless a sampler policy fills it (the sampler policy
-paragraph above). Such a block is compiled noncentered instead of refused when it
+means `"noncentered"` unless a sampler policy fills it or a rebuild reads it
+from the fitted design (the sampler policy paragraph above). Such a block is compiled noncentered instead of refused when it
 cannot be mean-centered: an SD that can be zero (an SD prior with an atom at
 zero, an inclusion gate, an external SD source, or a budget fixed share at
 one), CAR or known group covariance (all decided when the block resolves its

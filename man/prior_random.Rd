@@ -616,7 +616,8 @@ tuning defaults, not statistical assumptions. The choice does not change the
 SD, allocation, or correlation priors. Block-specific values supplied through \code{random_block()}
 override the top-level value. A top-level value that is not supplied
 (\code{NULL}) means \code{"noncentered"} unless the \code{sampler_policy} of
-\code{\link[=JAGS_fit]{JAGS_fit()}} fills it. Explicit \code{"centered"} compilation requires
+\code{\link[=JAGS_fit]{JAGS_fit()}} fills it or a rebuild reads it from a fitted design (see the
+\code{parameterization} argument). Explicit \code{"centered"} compilation requires
 strictly positive backend-owned SD coordinates and therefore rejects
 point-mass-at-zero scales, inclusion-gated variance allocations, and external
 or row-indexed SD sources. A centered CAR block additionally requires one
