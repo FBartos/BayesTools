@@ -55,6 +55,7 @@ bayestools_test_profile_contexts <- list(
     "hypothesis-BF-model",
     "hypothesis-BF-conditional",
     "hypothesis-BF-multiway",
+    "hypothesis-BF-R2-levels",
     "hypothesis-ordered",
     "hypothesis-BF-parser-adversarial",
     "hypothesis-prior-region-grid",

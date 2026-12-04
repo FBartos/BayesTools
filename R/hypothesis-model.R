@@ -50,6 +50,7 @@
     levels      = do.call(.hypothesis_model_plan_execute_levels, arguments),
     combination = do.call(.hypothesis_model_plan_execute_combination, arguments),
     random      = do.call(.hypothesis_model_plan_execute_random, arguments),
+    R2_levels   = do.call(.hypothesis_model_plan_execute_R2_levels, arguments),
     stop("Internal error: unknown hypothesis route.", call. = FALSE)
   ))
   out <- .hypothesis_model_add_event_footnote(
@@ -120,12 +121,16 @@
 
 # The conditioning of the draws a plan is evaluated on: the 'condition' draw
 # metadata of its mixed posteriors (fixed effects: of the object; random-effect
-# quantities: of the tested quantity), or NULL for a plan that is not
+# quantities: of the tested quantity; the joint draws of the levels of an
+# R-squared budget factor: of the plan), or NULL for a plan that is not
 # conditioned.
 .hypothesis_model_plan_condition <- function(plan) {
 
   if (!isTRUE(plan[["conditional"]])) {
     return(NULL)
+  }
+  if (!is.null(plan[["condition"]])) {
+    return(plan[["condition"]])
   }
   samples <- plan[["draws"]][["samples"]]
   for (draws in list(samples, samples[[plan[["parameter"]]]],
@@ -1125,6 +1130,15 @@
 #' A density backend owns its own conditions (a failed ordinate, a model it
 #' does not support).
 #'
+#' The levels of a factor term that an R-squared budget ([prior_R2()]) owns
+#' are one factor, as the levels of a [prior_factor()] term: a statement on one
+#' linear combination of them (\code{"f[b] > f[c]"}, \code{"f[b] = f[c]"}) is
+#' tested on that combination, with the budget's law of the combination and
+#' the refusals of a single level; other region statements on several levels
+#' (\code{"f[b] > f[c] & f[c] > 0"}) take their prior probability from
+#' \code{n_samples} draws of the budget's prior of the term. Levels of
+#' different terms, or a level and another quantity, remain ambiguous.
+#'
 #' The lines under the table that name a tested quantity (its inclusion
 #' event, its defined draws, and the warnings of density backends) name it as
 #' the statement writes it (\code{x}, \code{(mu) x}, \code{f[b]}, or the root
@@ -1132,8 +1146,9 @@
 #'
 #' Random numbers: the draws of every statement are extracted while it is
 #' planned, without \code{seed}; \code{seed} only reaches the evaluation of
-#' the Bayes factors of the draws ([hypothesis_BF()]) and the prior draws of
-#' random-effect quantities that have no prior density.
+#' the Bayes factors of the draws ([hypothesis_BF()]), the prior draws of
+#' random-effect quantities that have no prior density, and the prior draws
+#' of the regions on several levels of an R-squared budget factor.
 #'
 #' @param object a model object with a [hypothesis_provider()] method.
 #' @param hypothesis character vector with hypothesis statements (see
@@ -1180,7 +1195,8 @@
 #'   that the backend validates), or \code{NULL}.
 #' @param n_samples the number of prior samples or grid points for the
 #'   deterministic marginal prior densities and for the prior draws of
-#'   random-effect quantities.
+#'   random-effect quantities and of regions on several levels of an
+#'   R-squared budget factor.
 #' @param parameter for a marginal-means provider, the marginal-means
 #'   parameter that the statements refer to.
 #' @param conditional_omitted no longer used; accepted for callers written for

@@ -80,7 +80,8 @@ that the backend validates), or \code{NULL}.}
 
 \item{n_samples}{the number of prior samples or grid points for the
 deterministic marginal prior densities and for the prior draws of
-random-effect quantities.}
+random-effect quantities and of regions on several levels of an
+R-squared budget factor.}
 
 \item{parameter}{for a marginal-means provider, the marginal-means
 parameter that the statements refer to.}
@@ -149,6 +150,15 @@ finite, and regular stops with the class of \code{\link[=prior_ordinate_status]{
 A density backend owns its own conditions (a failed ordinate, a model it
 does not support).
 
+The levels of a factor term that an R-squared budget (\code{\link[=prior_R2]{prior_R2()}}) owns
+are one factor, as the levels of a \code{\link[=prior_factor]{prior_factor()}} term: a statement on one
+linear combination of them (\code{"f[b] > f[c]"}, \code{"f[b] = f[c]"}) is
+tested on that combination, with the budget's law of the combination and
+the refusals of a single level; other region statements on several levels
+(\code{"f[b] > f[c] & f[c] > 0"}) take their prior probability from
+\code{n_samples} draws of the budget's prior of the term. Levels of
+different terms, or a level and another quantity, remain ambiguous.
+
 The lines under the table that name a tested quantity (its inclusion
 event, its defined draws, and the warnings of density backends) name it as
 the statement writes it (\code{x}, \code{(mu) x}, \code{f[b]}, or the root
@@ -156,8 +166,9 @@ the statement writes it (\code{x}, \code{(mu) x}, \code{f[b]}, or the root
 
 Random numbers: the draws of every statement are extracted while it is
 planned, without \code{seed}; \code{seed} only reaches the evaluation of
-the Bayes factors of the draws (\code{\link[=hypothesis_BF]{hypothesis_BF()}}) and the prior draws of
-random-effect quantities that have no prior density.
+the Bayes factors of the draws (\code{\link[=hypothesis_BF]{hypothesis_BF()}}), the prior draws of
+random-effect quantities that have no prior density, and the prior draws
+of the regions on several levels of an R-squared budget factor.
 }
 \references{
 \insertAllCited{}

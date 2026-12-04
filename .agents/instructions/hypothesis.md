@@ -24,6 +24,8 @@ metadata are in [jags-formula.md](jags-formula.md).
   `posterior_fitted_linear_weights()`), `hypothesis_stop()`.
 - `R/hypothesis-model-random.R`: random-effect routes (SD, variance through its
   SD, variance point against region, prior-draw region route).
+- `R/hypothesis-model-R2.R`: statements on several levels of a factor term that
+  an R-squared budget owns (one linear combination, joint regions).
 - `R/hypothesis-model-marginal.R`: marginal-means plans (provider kind
   `"marginal_means"`).
 - `R/hypothesis-model-select.R`: parsing against the provider catalog, parameter
@@ -130,10 +132,11 @@ factor term without a level stands for the token's level (`x = 0.1` with
    made or checked (`available()` is not called).
 4. `provider$check_plans(plans)` validates across statements.
 5. Statements with the same plan `group` are evaluated together (scalar,
-   levels, combination, random, random sd, random sd-region, marginal means);
-   the group includes the name by which a statement writes its quantity
-   (`plan$written`, see Scale and conditioning), so statements that write one
-   quantity differently are evaluated apart.
+   levels, combination, random, random sd, random sd-region, levels of an
+   R-squared budget factor, marginal means); the group includes the name by
+   which a statement writes its quantity (`plan$written`, see Scale and
+   conditioning), so statements that write one quantity differently are
+   evaluated apart.
    Point statements under an ordinate backend: stored ordinates at the requested
    values are dropped unless `reuse()` accepts them, `attach()` computes the
    missing ones, the engine checks them with `posterior_ordinate_supports_bf()`,
@@ -237,6 +240,35 @@ unavailable for a kernel
 projection or gated configuration produces a target-local
 `BayesTools_R2_density_unavailable` refusal in both the plan and the
 eligibility table. Other quantities of the fit retain their own eligibility.
+
+The levels of one factor term that a budget owns (catalog levels of one
+term, formula parameter, and budget; an interaction term is one factor) are
+one factor, as the levels of a `prior_factor()` term
+(`R/hypothesis-model-R2.R`, maintainer decision 2026-12-03): a statement that
+references several of them selects one entry built for it (role
+`"R2_factor_levels"`, members all levels of the term, including those its
+contrast fixes), not the per-level entries. Levels of two terms, or a level
+and another quantity, stay `BayesTools_hypothesis_ambiguous`.
+
+- A statement whose sides all state one linear combination of the levels
+  (`hypothesis_linear_target_side()`; `f[b] > f[c]`, `f[b] = f[c]`,
+  `f[b] - f[c] > 0.2 vs f[b] - f[c] < 0`, a level against a fixed level)
+  tests that combination as a quantity of the term: its catalog key combines
+  the keys of the levels (fixed levels move to the compared values), so its
+  draws, its prior law (the term's law restricted to the combination,
+  `.bt_R2_functional_law()`), its atoms, and its inclusion event are those a
+  level has, and it takes the route of the R-squared budget quantities with
+  every density method and refusal of a level (a point without an exact
+  ordinate stops with the class a level gets).
+- Other region statements (`f[b] > f[c] & f[c] > 0`) are evaluated on the
+  joint posterior draws of the referenced levels, within the inclusion event of
+  the term when `conditional`, with the prior probability from `n_samples`
+  draws of the term's prior (residual-SD units, without `multiply_by`; the
+  continuous part given an open term when conditional), drawn at the
+  evaluation with `seed`. A point side of such a statement is refused
+  (`BayesTools_hypothesis_statement`), as for `prior_factor()` levels.
+- `hypothesis_quantities()` lists, for a level of such a term, the contrasts
+  with the other levels of its term (`contrast_test`, `contrast_test_methods`).
 
 ## Scale and conditioning
 
@@ -391,6 +423,9 @@ empty quantities, refusal types, backend request conditioning), and
 equal the three-step extraction exactly for the same seed.
 `test-hypothesis-BF-conditional.R` (unit, synthetic model-averaged fits of
 `helper-hypothesis-conditional.R`: the conditional default, events without
-draws, marginal-means events) and `test-hypothesis-BF-multiway.R` (unit:
+draws, marginal-means events), `test-hypothesis-BF-multiway.R` (unit:
 statements with more than two hypotheses against their two-sided statements
-and closed forms).
+and closed forms), and `test-hypothesis-BF-R2-levels.R` (unit, small live fits
+as the other tests of budgets: contrasts of budget-factor levels against the
+posterior odds of their draws, joint regions against prior draws, gated
+budgets, ambiguity).

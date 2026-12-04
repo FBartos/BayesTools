@@ -256,10 +256,15 @@
     stop("Internal error: the hypothesis resolved to no catalog quantities.",
          call. = FALSE)
   }
-  entries <- .hypothesis_model_entries_for_quantities(
-    entries      = metadata[["entries"]],
-    quantity_ids = quantity_ids
-  )
+  # several levels of one factor term of an R-squared budget are one factor,
+  # as the levels of a prior_factor() term are
+  entries <- .hypothesis_model_R2_level_group(metadata, quantity_ids)
+  if (is.null(entries)) {
+    entries <- .hypothesis_model_entries_for_quantities(
+      entries      = metadata[["entries"]],
+      quantity_ids = quantity_ids
+    )
+  }
   covered <- vapply(quantity_ids, function(quantity_id) {
     any(entries[["quantity_id"]] == quantity_id) ||
       any(vapply(
@@ -690,7 +695,7 @@
   own   <- occurrences[["quantity_id"]] %in% c(
     entry[["quantity_id"]], unlist(entry[["member_quantity_ids"]], use.names = FALSE)
   )
-  group <- identical(entry[["role"]], "formula_coefficient_group")
+  group <- isTRUE(entry[["role"]] %in% c("formula_coefficient_group", "R2_factor_levels"))
   names <- if (group) occurrences[["parameter"]][own] else occurrences[["symbol"]][own]
   names <- unique(names[!is.na(names) & nzchar(names)])
   if (length(names) == 0L) {

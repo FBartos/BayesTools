@@ -538,7 +538,9 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
     n_samples    = n_samples
   )
   plan[["written"]] <- .hypothesis_model_written_name(selected)
-  plan  <- if (random) {
+  plan  <- if (identical(entry[["role"]], "R2_factor_levels")) {
+    .hypothesis_model_plan_R2_levels(plan, provider, metadata, cache)
+  } else if (random) {
     .hypothesis_model_catalog_labels(
       selected, plan[["label"]], .hypothesis_model_plan_random(plan, provider, cache)
     )

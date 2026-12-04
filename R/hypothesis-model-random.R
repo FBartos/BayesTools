@@ -452,26 +452,31 @@
 # statements comparing a variance point with a region, are evaluated through
 # its standard deviation with the square display transform, so that a
 # variance and its standard deviation give the same Bayes factor with every
-# method.
-.hypothesis_model_plan_random <- function(plan, provider, cache) {
+# method. A quantity that is no entry of the provider (a linear combination of
+# the levels of an R-squared budget factor, hypothesis-model-R2.R) comes with
+# its 'selected' description and the 'random' callbacks that read it.
+.hypothesis_model_plan_random <- function(plan, provider, cache, selected = NULL,
+                                          random = provider[["random"]]) {
 
   parameter <- plan[["parameter"]]
   plan[["kind"]]  <- "random"
   plan[["route"]] <- "random"
   plan[["group"]] <- paste("random", parameter, sep = "\r")
-  selected <- .hypothesis_model_plan_cached(
-    cache,
-    paste("random_select", parameter, plan[["transform_scaled"]], sep = "\r"),
-    function() {
-      provider[["random"]][["select"]](
-        parameter        = parameter,
-        transform_scaled = plan[["transform_scaled"]]
-      )
-    }
-  )
+  if (is.null(selected)) {
+    selected <- .hypothesis_model_plan_cached(
+      cache,
+      paste("random_select", parameter, plan[["transform_scaled"]], sep = "\r"),
+      function() {
+        random[["select"]](
+          parameter        = parameter,
+          transform_scaled = plan[["transform_scaled"]]
+        )
+      }
+    )
+  }
   label <- selected[["spec"]][["label"]]
   plan[["random"]]  <- selected
-  plan[["support"]] <- provider[["random"]][["support"]](selected)
+  plan[["support"]] <- random[["support"]](selected)
   if (identical(selected[["spec"]][["status"]], "structural")) {
     plan[["refusal"]] <- .hypothesis_model_plan_fixed_refusal(label)
     return(plan)
@@ -491,7 +496,7 @@
       function() {
         tryCatch(
           {
-            sample <- provider[["random"]][["mixed_posterior"]](
+            sample <- random[["mixed_posterior"]](
               parameter        = parameter,
               transform_scaled = plan[["transform_scaled"]],
               conditional      = conditional,
@@ -568,7 +573,7 @@
     return(plan)
   }
 
-  evaluation <- .hypothesis_model_plan_random_evaluation(plan, provider, cache, selected)
+  evaluation <- .hypothesis_model_plan_random_evaluation(plan, provider, cache, selected, random)
   if (!is.null(evaluation[["refusal"]])) {
     plan[["refusal"]] <- evaluation[["refusal"]]
     return(plan)
@@ -581,7 +586,7 @@
     )
   }
   zero_boundary <- if (any(refs[["value"]] == 0)) {
-    provider[["random"]][["zero_boundary"]](selected)
+    random[["zero_boundary"]](selected)
   }
   zero_alternative <- zero_boundary[["alternative"]]
   point_mass_advice <- provider[["random_point_mass_advice"]]
@@ -777,7 +782,8 @@
 # quantities on themselves (NULL 'parameter'). Of a statement comparing a
 # variance point with a region, only the point part is evaluated on the
 # standard deviation; the region part is evaluated on the variance draws.
-.hypothesis_model_plan_random_evaluation <- function(plan, provider, cache, selected) {
+.hypothesis_model_plan_random_evaluation <- function(plan, provider, cache, selected,
+                                                     random = provider[["random"]]) {
 
   statement <- plan[["hypothesis"]][["statements"]][[1L]]
   sides <- vapply(list(statement[["left"]], statement[["right"]]),
@@ -792,7 +798,7 @@
       "statement"
     )))
   }
-  pair <- provider[["random"]][["sd_pair"]](selected)
+  pair <- random[["sd_pair"]](selected)
   # At a variance of 0 the square map is singular: the variance is evaluated
   # on its own draws there (its prior ordinate is classified on its own
   # scale).
@@ -804,7 +810,7 @@
     paste("random_samples", pair, plan[["transform_scaled"]],
           plan[["conditional"]], sep = "\r"),
     function() {
-      provider[["random"]][["mixed_posterior"]](
+      random[["mixed_posterior"]](
         parameter        = pair,
         transform_scaled = plan[["transform_scaled"]],
         conditional      = plan[["conditional"]],
