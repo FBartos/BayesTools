@@ -381,6 +381,9 @@
 #   .bt_random_effect_default_resolution()), which the rebuild replays for a
 #   block that the supplied prior_random() also leaves to that default
 #   (.JAGS_random_effect_formula()).
+# - random_compile_modes: the compile mode ("sampled" or "marginalized") of
+#   each stored block (named by block), which the rebuild must keep
+#   (.bt_formula_rebuild_compile_modes_check()).
 .bt_formula_rebuild_state <- function(formula, design, context){
 
   fitted_coding <- .bt_formula_design_coding(design)
@@ -416,8 +419,28 @@
     random_factor_codes      = .bt_formula_design_random_codes(design),
     random_sd_multipliers    = .bt_formula_design_random_sd_multipliers(design),
     no_intercept             = isTRUE(design$no_intercept),
-    random_default_parameterizations = random_default_parameterizations
+    random_default_parameterizations = random_default_parameterizations,
+    random_compile_modes     = .bt_random_effects_compile_modes_from_terms(random_effects)
   )
+}
+
+# Refuses a rebuild against a stored design (the rebuild state 'rebuild')
+# whose supplied compilation ('modes': the resolved compile mode of each
+# block, named by block) samples a block that the stored design marginalized,
+# or the reverse, before any block is compiled, with the refusal the bridge
+# gives a difference in compile metadata
+# (.bt_JAGS_bridge_validate_formula_random_design()); other differences of
+# the blocks are left to the routes' comparisons of the rebuilt design.
+.bt_formula_rebuild_compile_modes_check <- function(rebuild, modes){
+
+  stored <- rebuild$random_compile_modes
+  shared <- intersect(names(stored), names(modes))
+  if(!identical(unname(stored[shared]), unname(modes[shared]))){
+    .bt_JAGS_bridge_random_design_mismatch(rebuild$parameter, "random-effect compile metadata differ",
+                                           context = rebuild$context)
+  }
+
+  invisible(TRUE)
 }
 
 # Whether the random-effect blocks of a stored formula design apply the

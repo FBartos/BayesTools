@@ -31,6 +31,10 @@ and random-effect designs have the carried column names and the same coding
 of their variables (codes, factor levels and contrasts, including the
 contrasts recorded for logical predictors), up to the order of the terms;
 otherwise they stop with an error of class \code{BayesTools_refit_required}.
+A \code{random_effects_compile} that samples a block the carried design
+marginalized, or the reverse, stops with the error that
+\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} gives for differing random-effect compile
+metadata, before the formula is compiled.
 An explicit \code{"coding"} attribute of \code{formula} that does not give
 the carried coding stops with an error of class
 \code{BayesTools_formula_transform_unavailable} with reason

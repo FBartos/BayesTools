@@ -1197,6 +1197,75 @@ test_that("a rebuild against a fitted design replays the parameterizations of th
                fixed = TRUE)
 })
 
+test_that("a rebuild refuses a block sampled in the fit and marginalized in the supplied inputs, or the reverse", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  data <- .mean_crossed_data()
+  data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
+    rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
+  unit <- prior("normal", list(0, 1))
+  priors <- list(intercept = unit, x = unit)
+  random <- prior_random(sd = prior("point", list(0.4)), parameterization = "mean_centered")
+  marginalized <- random_effects_compile("g")
+  formula_args <- function(compile){
+    c(list(formula_list = list(mu = ~ x + (1 | g)), formula_data_list = list(mu = data),
+           formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = random)),
+      if(!is.null(compile)) list(formula_random_effects_compile_list = list(mu = compile)))
+  }
+  # g sampled (mean-centered by the default), and g marginalized (its known
+  # covariance in the likelihood)
+  group <- as.integer(data$g)
+  fits <- list(
+    sampled = do.call(JAGS_fit, c(list(model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }",
+      data = list(y = data$y, N = nrow(data))), formula_args(NULL),
+      list(chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE))),
+    marginalized = do.call(JAGS_fit, c(list(model_syntax = "model{ y[1:N] ~ dmnorm(mu[1:N], precision[1:N,1:N]) }",
+      data = list(y = data$y, N = nrow(data),
+                  precision = solve(diag(0.25, nrow(data)) + 0.4^2 * outer(group, group, "==")))),
+      formula_args(marginalized), list(chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE))))
+  expect_identical(.mean_multiplier_resolution(fits$sampled)[["resolved"]], "mean_centered")
+  expect_identical(.mean_multiplier_resolution(fits$marginalized)[["resolved"]], "marginalized")
+
+  original <- BayesTools:::.bt_random_effect_resolve_parameterization
+  planned <- 0L
+  testthat::local_mocked_bindings(
+    .bt_random_effect_resolve_parameterization = function(...){
+      planned <<- planned + 1L
+      original(...)
+    },
+    .package = "BayesTools"
+  )
+  carry <- function(fit, compile){
+    draws <- suppressWarnings(as.matrix(coda::as.mcmc(fit)))
+    attr(draws, "formula_design") <- attr(fit, "formula_design")
+    attr(draws, "prior_list") <- attr(fit, "prior_list")
+    JAGS_formula_draws(draws, ~ x + (1 | g), "mu", data, priors, prior_random = random,
+                       random_effects_compile = compile)
+  }
+  refusal <- function(route) paste0(route, " rebuilt formula random-effect design does not match the fitted ",
+    "design for parameter 'mu': random-effect compile metadata differ. Supply the same formula, data, scaling, ",
+    "and prior_random() metadata used to fit the model.")
+  # the draw carrier refuses before any block is compiled, with the refusal
+  # of the bridge
+  for(case in list(list(fit = fits$marginalized, compile = NULL), list(fit = fits$sampled, compile = marginalized))){
+    planned <- 0L
+    condition <- tryCatch(carry(case$fit, case$compile), error = identity)
+    expect_identical(conditionMessage(condition), refusal("JAGS_formula_draws()"))
+    expect_null(conditionCall(condition))
+    expect_identical(planned, 0L)
+  }
+  planned <- 0L
+  expect_error(.mean_bridge_logml(fits$sampled, data$y, formula_args(marginalized)),
+               refusal("JAGS_bridgesampling()"), fixed = TRUE)
+  expect_identical(planned, 0L)
+  # matching compilations rebuild the carried design
+  for(case in names(fits)){
+    carrier <- carry(fits[[case]], if(case == "marginalized") marginalized)
+    expect_identical(attr(carrier, "formula_design")$mu, attr(fits[[case]], "formula_design")$mu, label = case)
+  }
+})
+
 test_that("a bridge rebuild replays the fitted parameterization with either spelling of another formula's priors", {
 
   skip_if_not_installed("rjags")

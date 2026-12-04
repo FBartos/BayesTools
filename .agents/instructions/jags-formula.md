@@ -659,7 +659,13 @@ codes, recorded contrasts and factor levels; each random block, matched by
 name, its columns in order and their contrasts), otherwise
 `BayesTools_refit_required`. It does not check the standardization or the
 grouping-factor levels; the caller supplies the `formula_scale` and data the
-draws were fitted with. The bridge comparison compares the effective
+draws were fitted with. Every rebuild keeps the stored compile mode of each
+block it shares with the stored design: a supplied compilation that samples
+a block the fit marginalized, or the reverse, is refused when the modes are
+resolved, before any block or the mean-centering planner is compiled
+(`.bt_formula_rebuild_compile_modes_check()`), with the bridge's refusal of
+differing compile metadata (`.bt_JAGS_bridge_random_design_mismatch()`,
+whose message names the route). The bridge comparison compares the effective
 codes of factors and logicals (and modes only when both designs record one),
 then the remaining scale metadata.
 

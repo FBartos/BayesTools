@@ -652,6 +652,11 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     random_effects = parsed_random_effects,
     random_effects_compile = random_effects_compile
   )
+  # a rebuild keeps the stored compile mode of every block, checked before
+  # any block (and the planner of the mean-centering default) is compiled
+  if(!is.null(rebuild)){
+    .bt_formula_rebuild_compile_modes_check(rebuild, random_effects_compile$mode)
+  }
   random_effects_interface <- .bt_random_effects_interface(parsed_random_effects, prior_random)
   random_predictors_type <- .bt_random_effects_predictor_types(parsed_random_effects, data)
   # remove expressions and random effects from the formula
