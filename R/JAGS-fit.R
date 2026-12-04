@@ -952,7 +952,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   prior_list <- nested_weights$prior_list
   # No name of the user may be a node that the formulas or the priors of the
   # fit generate: the priors are emitted once, after the fit-local sampler
-  # binding, and the nodes of each entry are read from that emission.
+  # binding, and the nodes of each entry are read from that emission. (An
+  # empty 'add_parameters' name is refused before the priors are emitted, as
+  # before; the other checks of 'add_parameters' follow the name check.)
+  .bt_validate_jags_add_parameters(add_parameters, prior_list = NULL)
   prior_syntax <- .JAGS_prior_list_syntax(prior_list)
   .bt_check_generated_node_names(
     .bt_generated_node_definitions(if(!is.null(formula_list)) formula_output, prior_syntax,

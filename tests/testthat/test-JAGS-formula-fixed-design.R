@@ -315,6 +315,16 @@ test_that("JAGS_fit rejects prior-backed add_parameters before fitting", {
     "cannot contain empty parameter names",
     fixed = TRUE
   )
+  # an empty name is reported before duplicate prior names
+  expect_error(
+    JAGS_fit(
+      model_syntax = "model{}",
+      prior_list = list(theta = prior("normal", list(0, 1)), theta = prior("normal", list(0, 1))),
+      add_parameters = ""
+    ),
+    "The 'add_parameters' argument cannot contain empty parameter names.",
+    fixed = TRUE
+  )
   expect_error(
     JAGS_fit(
       model_syntax = "model{}",
