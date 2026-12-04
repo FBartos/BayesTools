@@ -124,6 +124,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     warning(.model_averaging_failure_message(failure_audit$model, on_failure),
             call. = FALSE, immediate. = TRUE)
   }
+  # the models that the 'drop' policy removed from the model space
+  dropped_models <- if(!is.null(failure_audit) && identical(on_failure, "drop")) failure_audit$model else integer()
 
   # Use one shared sampling seed so formula terms are drawn from aligned
   # posterior rows across parameters.
@@ -174,6 +176,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
         call. = FALSE
       )
     }
+    # improper priors: the families are resolved after the failure policy
+    temp_priors <- .mix_posteriors_resolve_improper(temp_priors, temp_parameter, dropped_models)
     # the priors the models declare; the branches below replace the missing
     # ones by spikes, which never define the labels of the mixed columns
     declared_priors <- temp_priors
@@ -610,6 +614,42 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
 # A parameter with improper priors mixes only when every model carries the same
 # improper prior on it (the marginal likelihoods are checked for the same
 # condition; this guards the parameter itself).
+# The prior of a parameter that is improper in some models: the models that
+# the 'drop' policy removed do not count. When it is improper in every
+# remaining model, the removed models take the same prior (they have no
+# posterior probability); when it is improper in none of them, the removed
+# models' improper priors are left out. Otherwise the mixed prior is undefined
+# (under 'zero', a failed model stays in the prior model space).
+.mix_posteriors_resolve_improper <- function(priors, parameter, dropped){
+
+  improper <- vapply(priors, is.prior.improper, logical(1))
+  if(!any(improper)){
+    return(priors)
+  }
+  kept <- !seq_along(priors) %in% dropped
+  if(!any(improper & kept)){
+    priors[improper] <- list(NULL)
+    return(priors)
+  }
+  if(all(improper[kept])){
+    priors[!kept] <- priors[which(improper & kept)[1L]]
+    return(priors)
+  }
+  models <- which(kept)
+  describe <- function(i) paste0("model", if(length(i) > 1L) "s", " ", paste(i, collapse = ", "))
+  stop(errorCondition(
+    message = paste0("The posterior samples of '", parameter, "' cannot be mixed: its prior is improper in ",
+                     describe(which(improper & kept)), " and not in ", describe(which(!improper & kept)),
+                     ", which keep prior probability, so the mixed prior is undefined."),
+    class = c("BayesTools_improper_prior_mismatch", "BayesTools_improper_prior"),
+    call = NULL,
+    models = models,
+    signatures = lapply(priors[models], function(prior){
+      if(is.prior.improper(prior)) stats::setNames(.bt_improper_type(prior), parameter)
+    })
+  ))
+}
+
 .mix_posteriors_check_improper <- function(priors, parameter){
 
   types <- vapply(priors, .bt_improper_type, character(1))

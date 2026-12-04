@@ -124,6 +124,24 @@ test_that("JAGS_fit() and JAGS_bridgesampling() reproduce the normal model's clo
                           error = function(e) e)
     expect_s3_class(condition, "BayesTools_improper_prior_mismatch")
   }
+
+  # a failed model without 'mu': 'drop' removes it before the prior families
+  # are resolved; 'zero' keeps it in the prior model space, where the mixed
+  # prior of 'mu' is undefined
+  no_mu <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(0, 1 / pow(sigma, 2)) } }", data = data,
+                    prior_list = prior_list["sigma"], chains = 2, adapt = 200, burnin = 200, sample = 500, seed = 1)
+  failed <- list(list(fit = fit, marglik = marglik, prior_weights = 1),
+                 list(fit = no_mu, marglik = bridgesampling_object(NA_real_, improper_priors = c(sigma = "scale")),
+                      prior_weights = 1))
+  dropped <- suppressWarnings(mix_posteriors(failed, "mu", list(mu = c(FALSE, TRUE)), seed = 1, n_samples = 200,
+                                             on_failure = "drop"))
+  expect_true(all(as.numeric(dropped$mu) %in% as.matrix(coda::as.mcmc.list(fit))[, "mu"]))
+  expect_identical(posterior_metadata(dropped$mu, "measure_unavailable")$cause, "improper_prior")
+  zero <- tryCatch(suppressWarnings(mix_posteriors(failed, "mu", list(mu = c(FALSE, TRUE)), seed = 1,
+                                                   n_samples = 200, on_failure = "zero")),
+                   error = function(e) e)
+  expect_s3_class(zero, "BayesTools_improper_prior_mismatch")
+  expect_identical(zero$models, 1:2)
   expect_output(print(ensemble_summary_table(models, parameters = c("mu", "sigma"))), "Jeffreys(location)", fixed = TRUE)
 
   # post-fit summaries and continuation

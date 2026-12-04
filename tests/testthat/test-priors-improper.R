@@ -409,3 +409,23 @@ test_that("a bridge records the improper priors of its prior lists and of the fi
   normal <- prior("normal", list(0, 1))
   expect_null(.bt_JAGS_bridge_improper_signature(list(mu = normal), structure(list(), prior_list = list(mu = normal))))
 })
+
+test_that("the prior family of a parameter is resolved after the failure policy", {
+
+  mu     <- prior_jeffreys("location")
+  normal <- prior("normal", list(0, 1))
+  # 'drop': the removed model takes the prior of the remaining ones, or its
+  # improper prior is left out
+  expect_identical(.mix_posteriors_resolve_improper(list(mu, NULL), "mu", 2L), list(mu, mu))
+  expect_identical(.mix_posteriors_resolve_improper(list(normal, mu), "mu", 2L), list(normal, NULL))
+  expect_identical(.mix_posteriors_resolve_improper(list(normal, NULL), "mu", 2L), list(normal, NULL))
+  # 'zero' keeps the failed model in the prior model space: no mixed prior
+  condition <- tryCatch(.mix_posteriors_resolve_improper(list(mu, NULL), "mu", integer()), error = function(e) e)
+  expect_s3_class(condition, "BayesTools_improper_prior_mismatch")
+  expect_s3_class(condition, "BayesTools_improper_prior")
+  expect_identical(condition$models, 1:2)
+  expect_identical(condition$signatures, list(c(mu = "location"), NULL))
+  expect_identical(conditionMessage(condition), paste0(
+    "The posterior samples of 'mu' cannot be mixed: its prior is improper in model 1 and not in model 2, ",
+    "which keep prior probability, so the mixed prior is undefined."))
+})
