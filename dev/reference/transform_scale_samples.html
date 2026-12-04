@@ -19,7 +19,7 @@ were standardized during model fitting via the formula_scale parameter."><meta n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9024</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9025</span>
       </span>
     </div>
 
@@ -183,6 +183,23 @@ unavailable, with reason <code>"random_sd_multiplier"</code>. The original-scale
 correlations are those of the effective covariance (the SDs times their
 multipliers), which needs the draws of a named multiplier where a column
 combines columns of different multipliers.</p>
+<p>A block whose SDs come from an external SD source (<code><a href="parameter_source.html">random_sd_source()</a></code>,
+bound to the block or allocated over its columns from a row-indexed source
+such as a scale formula) has no SD draws. Its original-scale correlations
+are those of \(A D R D A'\), with \(D\) the diagonal matrix of its SDs,
+which depend on the SDs only through their ratios: the relative SDs of the
+allocation (the source set to 1) or the SD draws of a scalar source bound
+to the block. The allocation weights and variance shares of the block are
+declared in fitted coefficient units and are the same on either scale.
+The source cancels where it is positive: a source declared strictly
+positive (<code>random_sd_source(positive = TRUE)</code>, or a scalar source whose
+prior support excludes zero) is set to 1 and needs no draws; otherwise its
+draws decide per draw, a draw with the source zero (in every row) having no
+correlation, and, for a row source, a draw with the source zero in some rows
+only, or samples without the draws of every fitted row, having no single
+correlation for all rows. The correlations of a column that the block
+cannot represent on the original scale (the level intercepts that centering
+<code>x</code> induces in <code>us(1 + g:x | id)</code>) are unavailable.</p>
     </div>
     <div id="conditions">
     <h2>Conditions</h2>
@@ -202,11 +219,26 @@ fitted model; the fields <code>parameter</code> and <code>predictors</code> name
 <code>"original_scale_not_identified"</code>,
 <code>"random_sd_multiplier"</code>,
 <code>"homogeneous_scaled_block"</code> (hand-built metadata of a homogeneous-SD
-block with a scaled slope, which <code><a href="JAGS_formula.html">JAGS_formula()</a></code> refuses), or
-<code>"nonfinite_transform"</code>)
+block with a scaled slope, which <code><a href="JAGS_formula.html">JAGS_formula()</a></code> refuses),
+<code>"random_effect_design_unavailable"</code> or
+<code>"random_effect_sd_unavailable"</code> (a block with an external SD source
+whose samples lack its fitted design or the draws that relate the SDs of its
+columns), <code>"random_effect_correlation_row_dependent"</code> (a row source
+that is zero in some rows of a draw only), <code>"random_effect_block_incomplete"</code>,
+or <code>"nonfinite_transform"</code>)
 reports a transformation that is structurally or numerically unavailable.
+When a random-effect block is the part that cannot be converted, the
+condition names it: the field <code>blocks</code> holds the block names and
+<code>terms</code> the terms of the block concerned (for a linearly dependent
+block design, reason <code>"original_scale_not_identified"</code>, its
+linearly dependent terms).
 A condition of class <code>BayesTools_refit_required</code> reports a fit whose
-stored formula declarations are missing or disagree.</p>
+stored formula declarations are missing or disagree, or a fit saved before
+the correlations of a block with an external SD source were converted (the
+fields <code>parameter</code>, <code>blocks</code> and <code>terms</code> name the block; refit
+the model or use the fitted scale). Missing allocation coordinates of a
+row-indexed source raise <code>BayesTools_refit_monitoring</code> with the same
+<code>blocks</code> and <code>terms</code> fields.</p>
     </div>
     <div id="see-also">
     <h2>See also</h2>
