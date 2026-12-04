@@ -851,7 +851,9 @@
   # it noncentered. The priors of the model's parameters ('model_prior_list')
   # tell whether the external total of the budget or a named SD multiplier
   # can be zero (refused for an explicit request below and in
-  # .bt_R2_random_block_parameterization()).
+  # .bt_R2_random_block_parameterization()); a multiplier for which this is
+  # not established makes the default noncentered, and an explicit request
+  # proceeds.
   mean_centering_default <- .bt_random_mean_centering_default(prior_random, random_term$block_name)
   if(!is.null(sd_binding$R2)){
     block_prior <- .bt_R2_random_block_parameterization(block_prior, sd_binding, compile_mode,
@@ -860,11 +862,16 @@
       mean_centering_fallback <- .bt_R2_random_mean_centering_reason(sd_binding, model_prior_list)
     }
   }
-  zero_sd_multipliers <- if(sampled_random_effect){
-    .bt_random_effect_zero_sd_multipliers(sd_spec$sd_multiply_by, model_prior_list)
+  sd_multipliers <- if(sampled_random_effect && apply_multipliers){
+    .bt_random_effect_sd_multiplier_support(sd_spec$sd_multiply_by, model_prior_list)
   }
-  if(mean_centering_default && is.null(mean_centering_fallback) && length(zero_sd_multipliers) > 0L){
-    mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(zero_sd_multipliers)
+  if(mean_centering_default && is.null(mean_centering_fallback)){
+    if(length(sd_multipliers$zero) > 0L){
+      mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$zero)
+    }else if(length(sd_multipliers$unknown) > 0L){
+      mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$unknown,
+                                                                              unknown = TRUE)
+    }
   }
   parameterization <- .bt_random_effect_resolve_parameterization(
     block_prior = block_prior,
@@ -881,8 +888,8 @@
     mean_centering_default = mean_centering_default,
     mean_centering_fallback = mean_centering_fallback
   )
-  if(identical(parameterization$resolved, "mean_centered") && length(zero_sd_multipliers) > 0L){
-    .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, zero_sd_multipliers)
+  if(identical(parameterization$resolved, "mean_centered") && length(sd_multipliers$zero) > 0L){
+    .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, sd_multipliers$zero)
   }
   dense_status <- .bt_random_effect_dense_complexity_status(
     structure = random_structure,

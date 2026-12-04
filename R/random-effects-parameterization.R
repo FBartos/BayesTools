@@ -331,32 +331,99 @@
 }
 
 # The named 'multiply_by' multipliers of a block's SDs ('sd_multiply_by', one
-# entry per column) whose priors among the priors of the model's parameters
-# ('model_prior_list', which JAGS_fit() and the bridge rebuilds give the
-# formula compiler) have an atom at zero, so that the effective SDs of the
-# block can be exactly zero. A multiplier without a prior there (JAGS_formula()
-# alone has none) is not known to have one.
-.bt_random_effect_zero_sd_multipliers <- function(sd_multiply_by, model_prior_list){
+# entry per column), split by what their priors among the priors of the
+# model's parameters ('model_prior_list', which JAGS_fit() and the bridge
+# rebuilds give the formula compiler) say about zero
+# (.bt_random_effect_multiplier_zero_mass()): list(zero = <the multipliers
+# whose prior puts positive probability on zero, so that the effective SDs of
+# the block can be exactly zero>, unknown = <those for which this is not
+# established, also those without a prior there: JAGS_formula() alone has
+# none>).
+.bt_random_effect_sd_multiplier_support <- function(sd_multiply_by, model_prior_list){
 
   multipliers <- unique(unlist(Filter(is.character, sd_multiply_by), use.names = FALSE))
-  if(length(multipliers) == 0L || length(model_prior_list) == 0L){
-    return(character())
-  }
-  multipliers[vapply(multipliers, function(multiplier){
-    .bt_random_effect_prior_has_zero_atom(model_prior_list[[.bt_jags_parameter_base(multiplier)]])
-  }, logical(1))]
+  zero_mass <- vapply(multipliers, function(multiplier){
+    .bt_random_effect_multiplier_zero_mass(.bt_random_effect_multiplier_prior(multiplier, model_prior_list))
+  }, logical(1))
+
+  list(zero = multipliers[zero_mass %in% TRUE], unknown = multipliers[is.na(zero_mass)])
 }
 
-# Why the top-level mean-centering default compiles a block whose SD
-# multipliers 'multipliers' have a zero atom noncentered.
-.bt_random_effect_zero_sd_multipliers_reason <- function(multipliers){
+# The prior of the multiplier 'multiplier' (a node name such as "tau" or
+# "tau[2]") among 'model_prior_list', or NULL.
+.bt_random_effect_multiplier_prior <- function(multiplier, model_prior_list){
 
-  paste0("the prior of its SD multiplier ", paste0("'", multipliers, "'", collapse = ", "),
+  model_prior_list[[.bt_jags_parameter_base(multiplier)]]
+}
+
+# Whether the prior of an SD multiplier puts positive probability on zero, from
+# the support of the prior (.posterior_support_from_prior(): the discrete
+# states of the prior, the active components of a spike-and-slab or mixture
+# prior, truncation): TRUE (a point at zero, a discrete state at zero, or an
+# active spike or mixture component at zero), FALSE (a continuous prior, also
+# with support touching zero, or points, states, and components away from
+# zero; a point at a constant expression such as expression(0.8) is its
+# value), or NA when it is not established: no prior, a parameter given by an
+# expression of other parameters (a point at expression(1 + sigma), or the
+# probability of a Bernoulli prior), or a prior whose support is not resolved.
+.bt_random_effect_multiplier_zero_mass <- function(prior){
+
+  if(is.null(prior)){
+    return(NA)
+  }
+  location <- if(is.prior.point(prior) && !is.prior.mixture(prior)) prior$parameters[["location"]]
+  if(is.expression(location)){
+    value <- .bt_constant_expression_value(location)
+    if(is.null(value)){
+      return(NA)
+    }
+    prior$parameters[["location"]] <- value
+  }
+  if(.bt_prior_has_expression(prior)){
+    return(NA)
+  }
+  support <- tryCatch(.posterior_support_from_prior(prior), error = function(condition) NULL)
+  if(is.null(support)){
+    return(NA)
+  }
+
+  0 %in% support$points
+}
+
+# The value of a single expression without symbols (a constant such as
+# expression(0.8) or expression(2 / 5)), evaluated as the expressions of
+# formula terms and points are (.bt_formula_expression_specs() and
+# .bt_formula_expression_eval()), or NULL.
+.bt_constant_expression_value <- function(location){
+
+  if(length(location) != 1L){
+    return(NULL)
+  }
+  tryCatch({
+    spec <- .bt_formula_expression_specs(list(location[[1L]]), allow_unresolved = TRUE)[[1L]]
+    if(length(.bt_formula_expression_symbols(spec$parsed)) == 0L){
+      .bt_formula_expression_eval(spec, list(), 1L, context = "Constant expression", mode = "point")
+    }
+  }, error = function(condition) NULL)
+}
+
+# Why the top-level mean-centering default compiles a block noncentered whose
+# SD multipliers 'multipliers' have a prior that puts positive probability on
+# zero ('unknown' FALSE), or for which this is not established ('unknown'
+# TRUE).
+.bt_random_effect_zero_sd_multipliers_reason <- function(multipliers, unknown = FALSE){
+
+  names <- paste0("'", multipliers, "'", collapse = ", ")
+  if(unknown){
+    return(paste0("the support of its SD multiplier ", names,
+                  " ('multiply_by') could not be established, so its SDs may be exactly zero"))
+  }
+  paste0("the prior of its SD multiplier ", names,
          " ('multiply_by') has an atom at zero, so its SDs can be exactly zero")
 }
 
 # An explicit mean-centering request on a block whose SD multipliers
-# 'multipliers' have a zero atom (.bt_random_effect_zero_sd_multipliers()).
+# 'multipliers' have a zero atom (.bt_random_effect_sd_multiplier_support()).
 .bt_random_effect_zero_sd_multipliers_stop <- function(block_name, multipliers){
 
   stop(errorCondition(

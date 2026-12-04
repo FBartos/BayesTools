@@ -515,16 +515,27 @@ test_that("the top-level mean-centering default compiles noncentered the blocks 
 test_that("the top-level mean-centering default follows the budget of blocks whose SDs an R-squared budget owns", {
 
   data <- .mean_crossed_data()
-  compile <- function(budget, random){
-    JAGS_formula(~ x + (1 + x | g), "mu", data,
-                 prior_list = list(intercept = prior("normal", list(0, 1)), R2 = budget), prior_random = random)
+  # the budget multiplies the SDs by the residual SD 'sigma', whose prior
+  # among the priors of the model's parameters (JAGS_fit()) excludes zero
+  compile <- function(budget, random, model_prior_list = list(sigma = prior("normal", list(0, 1), list(0, Inf)))){
+    BayesTools:::.bt_JAGS_formula_compile(~ x + (1 + x | g), "mu", data,
+      prior_list = list(intercept = prior("normal", list(0, 1)), R2 = budget), prior_random = random,
+      model_prior_list = model_prior_list)
   }
   default <- prior_random(parameterization = "mean_centered")
+  explicit <- prior_random(g = random_block(parameterization = "mean_centered"))
   owned <- compile(prior_R2(random = R2_random()), default)
   expect_identical(.mean_resolutions(owned)$g, c(requested = "mean_centered", resolved = "mean_centered",
                                                  reason = .mean_default_reason))
-  .expect_same_mean_model(owned, compile(prior_R2(random = R2_random()),
-                                         prior_random(g = random_block(parameterization = "mean_centered"))))
+  .expect_same_mean_model(owned, compile(prior_R2(random = R2_random()), explicit))
+  # without that prior (JAGS_formula() alone), whether 'sigma' can be zero is
+  # not established: noncentered under the default, and an explicit request
+  # proceeds
+  alone <- .mean_resolutions(compile(prior_R2(random = R2_random()), default, NULL))$g
+  expect_identical(alone, c(requested = "mean_centered", resolved = "noncentered", reason = paste0(
+    "mean centering unavailable: the support of its SD multiplier 'sigma' ('multiply_by') could not be ",
+    "established, so its SDs may be exactly zero")))
+  .expect_same_mean_model(compile(prior_R2(random = R2_random()), explicit, NULL), owned)
 
   # a fixed share at one makes an SD exactly zero: noncentered under the
   # default, refused when the block requests mean centering
@@ -648,10 +659,15 @@ test_that("the top-level mean-centering default compiles noncentered a block who
   compiled <- BayesTools:::.bt_JAGS_formula_compile(formula, "mu", data, priors, prior_random = random(),
                                                     model_prior_list = list(tau = slab))
   expect_identical(.mean_resolutions(compiled)$g[["resolved"]], "noncentered")
-  # without the model's priors (JAGS_formula() alone), the multiplier is not
-  # known to be zero
-  expect_identical(.mean_resolutions(JAGS_formula(formula, "mu", data, priors, prior_random = random()))$g[["resolved"]],
-                   "mean_centered")
+  # without the model's priors (JAGS_formula() alone), whether the multiplier
+  # can be zero is not established: noncentered under the default, and an
+  # explicit request proceeds
+  alone <- .mean_resolutions(JAGS_formula(formula, "mu", data, priors, prior_random = random()))
+  expect_identical(alone$g, c(requested = "mean_centered", resolved = "noncentered", reason = paste0(
+    "mean centering unavailable: the support of its SD multiplier 'tau' ('multiply_by') could not be ",
+    "established, so its SDs may be exactly zero")))
+  expect_identical(.mean_resolutions(JAGS_formula(formula, "mu", data, priors,
+    prior_random = random(parameterization = "mean_centered")))$g[["resolved"]], "mean_centered")
 
   # a positive point: g is mean-centered and takes the intercept
   positive <- fit(prior("point", list(0.8)), random())
@@ -688,6 +704,81 @@ test_that("the top-level mean-centering default compiles noncentered a block who
                                  formula_random_prior_list = list(mu = random()), seed = 1)
   expect_true(is.finite(rebuilt$logml))
   expect_identical(rebuilt$logml, stored$logml)
+})
+
+# The fits of a crossed model whose block g has its SDs multiplied by 'tau', a
+# parameter of the model, under the top-level mean-centering default, which g
+# overrides with its own request 'parameterization' (h keeps the default).
+.mean_multiplier_fit <- function(model_priors, parameterization = NULL){
+
+  data <- .mean_crossed_data()
+  data$y <- 0.3 + 0.5 * data$x + c(-0.2, 0.1, 0.3, -0.1)[as.integer(data$g)] +
+    c(0.2, -0.1, 0)[as.integer(data$h)] + rep(c(-0.05, 0.05, 0, 0.1), length.out = nrow(data))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  scaled <- sd
+  attr(scaled, "multiply_by") <- "tau"
+  random <- prior_random(sd = sd, parameterization = "mean_centered",
+                         g = random_block(sd = scaled, parameterization = parameterization))
+  JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
+    prior_list = model_priors, formula_list = list(mu = ~ x + (1 | g) + (1 | h)),
+    formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))),
+    formula_random_prior_list = list(mu = random),
+    chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 5, silent = TRUE)
+}
+
+.mean_multiplier_resolution <- function(fit){
+  .mean_resolutions(list(formula_design = attr(fit, "formula_design")$mu))$g
+}
+
+test_that("the top-level mean-centering default follows the support of the prior of an SD multiplier", {
+
+  skip_if_not_installed("rjags")
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  tau_draws <- function(fit) suppressWarnings(as.matrix(coda::as.mcmc(fit)))[, "tau"]
+
+  # zero has positive probability under Bernoulli(0.5): the default compiles
+  # g noncentered (h takes the intercept), so the posterior keeps its mass at
+  # zero (the fit of an explicit noncentered request on g), and an explicit
+  # request is refused
+  bernoulli <- list(tau = prior("bernoulli", list(0.5)))
+  fallback <- .mean_multiplier_fit(bernoulli)
+  expect_identical(.mean_multiplier_resolution(fallback), c(requested = "mean_centered", resolved = "noncentered",
+    reason = paste0("mean centering unavailable: the prior of its SD multiplier 'tau' ('multiply_by') has an atom ",
+                    "at zero, so its SDs can be exactly zero")))
+  noncentered <- .mean_multiplier_fit(bernoulli, "noncentered")
+  expect_identical(attr(fallback, "model_syntax"), attr(noncentered, "model_syntax"))
+  expect_gt(sum(tau_draws(fallback) == 0), 0L)
+  expect_identical(tau_draws(fallback), tau_draws(noncentered))
+  expect_error(.mean_multiplier_fit(bernoulli, "mean_centered"),
+               class = "BayesTools_random_effects_mean_centered_unavailable")
+
+  # zero has no probability: g is mean-centered under both request styles,
+  # which fit the same model
+  positive <- list(
+    bernoulli_one       = list(tau = prior("bernoulli", list(1))),
+    constant_expression = list(tau = prior("point", list(expression(0.8)))),
+    inclusion_one       = list(tau = prior_spike_and_slab(sd, prior_inclusion = prior("point", list(1)))))
+  for(case in names(positive)){
+    default <- .mean_multiplier_fit(positive[[case]])
+    explicit <- .mean_multiplier_fit(positive[[case]], "mean_centered")
+    expect_identical(.mean_multiplier_resolution(default),
+                     c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason),
+                     label = case)
+    expect_identical(.mean_multiplier_resolution(explicit)[["resolved"]], "mean_centered", label = case)
+    expect_identical(attr(default, "model_syntax"), attr(explicit, "model_syntax"), label = case)
+  }
+
+  # a point at an expression of another parameter: whether it can be zero is
+  # not established, so the default compiles g noncentered and an explicit
+  # request is fitted mean-centered
+  parent <- list(tau = prior("point", list(expression(1 + floor0))), floor0 = sd)
+  expect_identical(.mean_multiplier_resolution(.mean_multiplier_fit(parent)), c(
+    requested = "mean_centered", resolved = "noncentered", reason = paste0(
+      "mean centering unavailable: the support of its SD multiplier 'tau' ('multiply_by') could not be ",
+      "established, so its SDs may be exactly zero")))
+  expect_identical(.mean_multiplier_resolution(.mean_multiplier_fit(parent, "mean_centered"))[["resolved"]],
+                   "mean_centered")
 })
 
 test_that("a block compiled again for the top-level mean-centering default warns once, and with new warnings", {

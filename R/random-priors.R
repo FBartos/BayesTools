@@ -377,11 +377,17 @@
 #' positive-SD contract above and excludes known between-group covariance
 #' and CAR structures. The contract extends to what multiplies the SDs: a
 #' `multiply_by` parameter, or the external total of a [prior_R2()] budget
-#' that owns the SDs, whose prior in the `prior_list` of [JAGS_fit()] has an
-#' atom at zero is refused (class
+#' that owns the SDs, whose prior in the `prior_list` of [JAGS_fit()] puts
+#' positive probability on zero (a point at zero, a discrete state at zero,
+#' or an active spike or mixture component at zero) is refused (class
 #' `BayesTools_random_effects_mean_centered_unavailable`, or
-#' `BayesTools_R2_random_unavailable` for a budget); [JAGS_formula()] alone
-#' does not see those priors. Selection-model callers must additionally require that
+#' `BayesTools_R2_random_unavailable` for a budget). Continuous priors, also
+#' with support touching zero, and points (also at a constant expression such
+#' as `expression(0.8)`), states, and active components away from zero are
+#' accepted. When this is not established for a `multiply_by` parameter (it
+#' has no prior there, or its prior is a point at an expression of other
+#' parameters), an explicit request proceeds; [JAGS_formula()] alone does not
+#' see those priors. Selection-model callers must additionally require that
 #' the translated block is retained in the selection normalizer. Semantic
 #' random coefficients remain zero-mean deviations; prediction and bridge
 #' sampling retain their existing coefficient and standardized-latent
@@ -394,7 +400,9 @@
 #' automatic block names remain available: it mean-centers the sampled blocks
 #' without their own `parameterization` that can be mean-centered and
 #' compiles the others noncentered (a marginalized block stays marginalized),
-#' including the blocks whose SDs or SD multipliers can be zero.
+#' including the blocks whose SDs or SD multipliers can be zero and those with
+#' a `multiply_by` parameter that is not established to be nonzero (see
+#' above).
 #' Blocks are translated coarser groupings first (a block before the blocks
 #' nested in it), then in formula order. Once the SDs and structure of each
 #' block are checked, the first block in this order that has nothing left to
