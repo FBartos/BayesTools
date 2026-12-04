@@ -396,7 +396,9 @@
 #' `prior_none()`, mixtures, a point or spike whose location is an
 #' expression, such as `expression(0.8)`, which JAGS evaluates and is not
 #' evaluated here, other expression parameters, truncated discrete
-#' priors, a coordinate of a vector or factor prior): an explicit request
+#' priors, a coordinate of a vector or factor prior, and any prior that has
+#' its own `multiply_by`, such as a point at 0.8 multiplied by another
+#' parameter): an explicit request
 #' proceeds, and that its SDs cannot be zero is the caller's responsibility.
 #' The external total of a
 #' [prior_R2()] budget that owns the SDs and whose prior is a point at zero is

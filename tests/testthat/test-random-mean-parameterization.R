@@ -863,6 +863,8 @@ test_that("an SD multiplier whose prior is on neither list falls back under the 
                                                           prior("point", list(0.8), prior_weights = 1e300))))),
     expression = list(priors = list(tau = prior("point", list(expression(1 + floor0))), floor0 = sd)),
     truncated_discrete = list(priors = list(tau = prior("bernoulli", list(0.5), list(0.5, 1))), compile_only = TRUE),
+    own_multiplier = list(priors = list(tau = structure(prior("point", list(0.8)), multiply_by = "kappa")),
+                          compile_only = TRUE),
     vector_coordinate = list(priors = list(tau = prior("mpoint", list(location = 0.8, K = 2))), multiplier = "tau[2]"),
     not_found = list(priors = NULL, syntax = "kappa <- 0.8", multiplier = "kappa"))
   compile <- function(priors, parameterization = NULL, multiplier = "tau", syntax = ""){
