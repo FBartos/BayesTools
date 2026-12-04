@@ -2017,8 +2017,8 @@ names (`<formula>_<term>`, `.bt_formula_declared_priors()`), to the compiler
 the prior under its exact node name (`tau`, `tau[1]`) there. Its zero mass
 is decided by `.bt_random_effect_multiplier_zero_mass()` from two closed
 lists only. Certainly none: a continuous `prior()` family with numeric
-parameters (truncated or not), a point at a nonzero number or at a constant
-expression with a nonzero value, an untruncated `Bernoulli(1)`, a spike and
+parameters (truncated or not), a point at a nonzero number, an untruncated
+`Bernoulli(1)`, a spike and
 slab whose slab is on this list and whose inclusion is a point at 1 or an
 untruncated `Bernoulli(1)`. Certainly positive: a point at numeric 0, an
 untruncated Bernoulli with a numeric probability below 1, a spike and slab
@@ -2030,8 +2030,11 @@ mass makes the default fall back and an explicit request stop before JAGS
 `BayesTools_R2_random_unavailable` for a budget's zero total); no mass
 mean-centers; refits resolve alike and `JAGS_extend()` keeps the stored
 design. Everything else is not established (no prior under the exact name,
-as for `JAGS_formula()` alone, `prior_none()`, mixtures, other expression
-parameters, truncated discrete priors, coordinates of vector or factor
+as for `JAGS_formula()` alone, `prior_none()`, mixtures, a point or spike
+whose location is an expression (never evaluated in R: JAGS evaluates the
+emitted text, and a constant that cancels can be nonzero in R and exactly 0
+in JAGS), other expression parameters, truncated discrete priors,
+coordinates of vector or factor
 priors, a prior with its own `multiply_by`): the default falls back with
 that reason, and an explicit request proceeds as before the check, so that
 its SDs cannot be zero is the caller's responsibility.

@@ -375,19 +375,21 @@
 # not on a list is not established (NA):
 # - FALSE (certainly no mass at zero): a continuous prior with numeric
 #   parameters (.bt_random_effect_continuous_prior()); a point at a nonzero
-#   number or at a constant expression with a nonzero value; an untruncated
-#   Bernoulli with probability 1; a spike and slab whose slab is on this list
-#   and whose inclusion is certainly one (a point at 1, or an untruncated
-#   Bernoulli with probability 1).
+#   number; an untruncated Bernoulli with probability 1; a spike and slab
+#   whose slab is on this list and whose inclusion is certainly one (a point
+#   at 1, or an untruncated Bernoulli with probability 1).
 # - TRUE (certainly positive mass at zero): a point at 0; an untruncated
 #   Bernoulli with a probability below 1; a spike and slab whose spike is a
 #   point at 0 and whose inclusion is a point below 1, an untruncated
 #   Bernoulli with a probability below 1, or a continuous prior.
-# - NA: everything else, such as no prior, prior_none(), mixtures, expression
-#   parameters (other than the constant point), truncated discrete priors,
-#   vector, factor, and ordered priors, and a prior with its own multiplier.
-# A false TRUE refuses an explicit request that JAGS would fit, so that list
-# stays short.
+# - NA: everything else, such as no prior, prior_none(), mixtures, a point
+#   (or spike) whose location is an expression, other expression parameters,
+#   truncated discrete priors, vector, factor, and ordered priors, and a prior
+#   with its own multiplier.
+# A location expression is not evaluated here: JAGS evaluates the emitted
+# text, whose value can differ from R's (a constant that cancels to exactly
+# zero in JAGS can be nonzero in R). A false TRUE refuses an explicit request
+# that JAGS would fit, so that list stays short.
 .bt_random_effect_multiplier_zero_mass <- function(prior){
 
   if(is.null(prior) || !is.null(attr(prior, "multiply_by", exact = TRUE))){
@@ -398,13 +400,7 @@
   }
   point <- .bt_random_effect_point_location(prior)
   if(!is.null(point)){
-    if(point != 0){
-      return(FALSE)
-    }
-    if(is.numeric(prior$parameters[["location"]])){
-      return(TRUE)
-    }
-    return(NA)
+    return(point == 0)
   }
   probability <- .bt_random_effect_bernoulli_probability(prior)
   if(!is.null(probability)){
@@ -459,18 +455,15 @@
     all(vapply(prior$truncation, is.numeric, logical(1)))
 }
 
-# The location of a scalar point prior(): a number, or the value of a constant
-# expression (.bt_constant_expression_value()); NULL for any other prior or
-# location.
+# The numeric location of a scalar point prior(); NULL for any other prior or
+# location, such as an expression (not evaluated: its value in JAGS can
+# differ from its value in R).
 .bt_random_effect_point_location <- function(prior){
 
   if(!identical(class(prior), c("prior", "prior.simple", "prior.point"))){
     return(NULL)
   }
   location <- prior$parameters[["location"]]
-  if(is.expression(location)){
-    location <- .bt_constant_expression_value(location)
-  }
   if(is.numeric(location) && length(location) == 1L && !is.na(location)) location
 }
 
@@ -492,23 +485,6 @@
   }
 
   probability
-}
-
-# The value of a single expression without symbols (a constant such as
-# expression(0.8) or expression(2 / 5)), evaluated as the expressions of
-# formula terms and points are (.bt_formula_expression_specs() and
-# .bt_formula_expression_eval()), or NULL.
-.bt_constant_expression_value <- function(location){
-
-  if(length(location) != 1L){
-    return(NULL)
-  }
-  tryCatch({
-    spec <- .bt_formula_expression_specs(list(location[[1L]]), allow_unresolved = TRUE)[[1L]]
-    if(length(.bt_formula_expression_symbols(spec$parsed)) == 0L){
-      .bt_formula_expression_eval(spec, list(), 1L, context = "Constant expression", mode = "point")
-    }
-  }, error = function(condition) NULL)
 }
 
 # Why the top-level mean-centering default compiles a block noncentered whose

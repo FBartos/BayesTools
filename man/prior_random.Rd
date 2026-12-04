@@ -636,8 +636,7 @@ prior of a \code{multiply_by} parameter is the prior under its exact node name
 (such as \code{tau} or \code{tau[1]}) in the \code{prior_list} of \code{\link[=JAGS_fit]{JAGS_fit()}} or among
 the priors its other formulas declare (such as \code{eta_intercept}). It
 certainly has no mass at zero when it is a continuous prior with numeric
-parameters (truncated or not), a point at a nonzero number or at a
-constant expression with a nonzero value (such as \code{expression(0.8)}), an
+parameters (truncated or not), a point at a nonzero number, an
 untruncated Bernoulli with probability 1, or a spike and slab whose slab
 is such a prior and whose inclusion is a point at 1 or an untruncated
 Bernoulli with probability 1. It certainly has positive mass at zero when
@@ -646,7 +645,9 @@ or a spike and slab whose inclusion is a point below 1, such a Bernoulli,
 or a continuous prior; an explicit request is then refused (class
 \code{BayesTools_random_effects_mean_centered_unavailable}). Anything else is
 not established (no prior under that name, as for \code{\link[=JAGS_formula]{JAGS_formula()}} alone,
-\code{prior_none()}, mixtures, other expression parameters, truncated discrete
+\code{prior_none()}, mixtures, a point or spike whose location is an
+expression, such as \code{expression(0.8)}, which JAGS evaluates and is not
+evaluated here, other expression parameters, truncated discrete
 priors, a coordinate of a vector or factor prior): an explicit request
 proceeds, and that its SDs cannot be zero is the caller's responsibility.
 The external total of a

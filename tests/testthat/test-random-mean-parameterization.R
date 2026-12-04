@@ -833,7 +833,6 @@ test_that("the top-level mean-centering default follows the support of the prior
   # refused)
   positive <- list(
     bernoulli_one       = list(tau = prior("bernoulli", list(1))),
-    constant_expression = list(tau = prior("point", list(expression(0.8)))),
     inclusion_one       = list(tau = prior_spike_and_slab(sd, prior_inclusion = prior("point", list(1)))),
     inclusion_bernoulli_one = list(tau = prior_spike_and_slab(sd, prior_inclusion = prior("bernoulli", list(1)))))
   for(case in names(positive)){
@@ -859,6 +858,7 @@ test_that("an SD multiplier whose prior is on neither list falls back under the 
   # parameterization, so that case is compiled only.
   cases <- list(
     none = list(priors = list(tau = prior_none()), syntax = "tau <- 0.8"),
+    constant_expression = list(priors = list(tau = prior("point", list(expression(0.8))))),
     mixture = list(priors = list(tau = prior_mixture(list(prior("point", list(0), prior_weights = 1e-300),
                                                           prior("point", list(0.8), prior_weights = 1e300))))),
     expression = list(priors = list(tau = prior("point", list(expression(1 + floor0))), floor0 = sd)),
@@ -890,6 +890,15 @@ test_that("an SD multiplier whose prior is on neither list falls back under the 
     expect_identical(.mean_multiplier_resolution(explicit), c(requested = "mean_centered", resolved = "mean_centered",
       reason = "explicit hierarchical centering around absorbed fixed terms"), label = case)
   }
+
+  # a point location that is an expression is not evaluated in R: JAGS
+  # evaluates the emitted text, and this constant, 3.31 in R, is exactly 0
+  # there; the default compiles g noncentered, which starts and keeps the
+  # SDs of g at zero (mean-centered, the fit could not start)
+  cancelling <- list(tau = prior("point", list(expression(((.0491767068273092^3)^2 - .0491767068273092^6) * 1e24))))
+  fallback <- .mean_multiplier_fit(cancelling)
+  expect_identical(.mean_multiplier_resolution(fallback)[["resolved"]], "noncentered")
+  expect_true(all(suppressWarnings(as.matrix(coda::as.mcmc(fallback)))[, "tau"] == 0))
 })
 
 test_that("the prior of an SD multiplier is found under its exact node name and among the priors of other formulas", {

@@ -380,8 +380,7 @@
 #' (such as `tau` or `tau[1]`) in the `prior_list` of [JAGS_fit()] or among
 #' the priors its other formulas declare (such as `eta_intercept`). It
 #' certainly has no mass at zero when it is a continuous prior with numeric
-#' parameters (truncated or not), a point at a nonzero number or at a
-#' constant expression with a nonzero value (such as `expression(0.8)`), an
+#' parameters (truncated or not), a point at a nonzero number, an
 #' untruncated Bernoulli with probability 1, or a spike and slab whose slab
 #' is such a prior and whose inclusion is a point at 1 or an untruncated
 #' Bernoulli with probability 1. It certainly has positive mass at zero when
@@ -390,7 +389,9 @@
 #' or a continuous prior; an explicit request is then refused (class
 #' `BayesTools_random_effects_mean_centered_unavailable`). Anything else is
 #' not established (no prior under that name, as for [JAGS_formula()] alone,
-#' `prior_none()`, mixtures, other expression parameters, truncated discrete
+#' `prior_none()`, mixtures, a point or spike whose location is an
+#' expression, such as `expression(0.8)`, which JAGS evaluates and is not
+#' evaluated here, other expression parameters, truncated discrete
 #' priors, a coordinate of a vector or factor prior): an explicit request
 #' proceeds, and that its SDs cannot be zero is the caller's responsibility.
 #' The external total of a
