@@ -21,6 +21,7 @@
 - `hypothesis_BF()` accepts statements with more than two hypotheses, such as `"mu < 0 vs mu = 0 vs mu > 0"`, testing each against the others; `include_pairwise = TRUE` adds the pairwise Bayes factors
 - `prior_jeffreys()` adds the improper Jeffreys location and scale priors for scalar parameters and formula intercepts
 - `JAGS_fit()` gains `sampler_policy`: `"default"` applies BayesTools' rules for what a call leaves undeclared, `"jags"` uses only JAGS' own samplers
+- `prior_random(parameterization = )` defaults to `NULL` (no declaration, sampled as `"noncentered"`)
 
 ### Fixes
 - The latent slab variable of a spike-and-slab prior whose gate can close is not part of the default convergence checks when the model uses it only through the gate (refit saved models)

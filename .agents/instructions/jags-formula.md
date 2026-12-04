@@ -541,7 +541,9 @@ glmmBMA's battery and RoBMA's scenarios; tests reach it by mocking
 `attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
 `choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
 row per sampled block that took a filled parameterization, in design order)
-and `ignored`; error fits keep it too. The rule set may change between
+and `ignored`; error fits keep it too. A choice of a rule is traced through
+the record's `choices$rule`; `JAGS_sampler_sources()` is unchanged in step 1
+and does not report the policy. The rule set may change between
 versions, so no rebuild or extension executes a rule; the fitted design is
 the only source of what a rule chose. `JAGS_extend()` keeps the record with
 the compiled model. A rebuild against a fitted or carried design (the formula
