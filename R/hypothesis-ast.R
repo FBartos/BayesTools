@@ -96,6 +96,16 @@ NULL
 hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
                              component = NULL, simplify_names = FALSE){
 
+  .hypothesis_parse(hypothesis, catalog, namespace, component, simplify_names)
+}
+
+# 'parts': NULL, or for each statement either NULL or the hypotheses of a
+# two-sided statement that a multi-way expansion wrote
+# (.hypothesis_multiway_expand()), whose catalog aliases are read within each
+# hypothesis, as the expansion read them, never across the separator it wrote.
+.hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
+                              component = NULL, simplify_names = FALSE, parts = NULL){
+
   check_char(hypothesis, "hypothesis", check_length = 0, allow_NA = FALSE)
   if(length(hypothesis) == 0L){
     stop("'hypothesis' must contain at least one statement.", call. = FALSE)
@@ -127,16 +137,21 @@ hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
   # (hypothesis-multiway.R; a catalog alias can contain 'vs'); an empty
   # hypothesis is refused by the parser below
   alias_names <- function() aliases$names
-  parts <- .hypothesis_multiway_split(hypothesis, alias_names)
-  if(any(lengths(parts) > 2L) && all(nzchar(unlist(parts[lengths(parts) > 2L])))){
-    multiway <- .hypothesis_multiway_expand(hypothesis, aliases = alias_names)
-    out <- hypothesis_parse(multiway[["statements"]], catalog = catalog, namespace = namespace,
-                            component = component, simplify_names = simplify_names)
-    .hypothesis_multiway_check(out, multiway)
-    return(out)
+  if(is.null(parts)){
+    split <- .hypothesis_multiway_split(hypothesis, alias_names)
+    if(any(lengths(split) > 2L) && all(nzchar(unlist(split[lengths(split) > 2L])))){
+      multiway <- .hypothesis_multiway_expand(hypothesis, aliases = alias_names)
+      out <- .hypothesis_parse(multiway[["statements"]], catalog = catalog, namespace = namespace,
+                               component = component, simplify_names = simplify_names,
+                               parts = multiway[["parts"]])
+      .hypothesis_multiway_check(out, multiway)
+      return(out)
+    }
   }
-  statements <- lapply(hypothesis, function(statement){
-    quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases$names, aliases$refused)
+  statements <- lapply(seq_along(hypothesis), function(i){
+    statement <- hypothesis[[i]]
+    quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases$names, aliases$refused,
+                                                     parts = parts[[i]])
     .bt_hypothesis_ast_statement_from_spec(
       .hypothesis_parse_statement_spec(quoted$text, statement, quoted$mask)
     )
@@ -207,8 +222,20 @@ hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
 }
 
 .bt_hypothesis_quote_statement_aliases <- function(statement, aliases,
-                                                   refused = NULL){
+                                                   refused = NULL, parts = NULL){
 
+  # the hypotheses of a statement that a multi-way expansion wrote: each is
+  # read on its own, so no alias spans the separator the expansion wrote
+  if(!is.null(parts)){
+    if(!identical(paste(parts, collapse = " vs "), statement)){
+      stop("Internal error: the hypotheses of an expanded statement do not form it.", call. = FALSE)
+    }
+    quoted <- lapply(parts, .bt_hypothesis_quote_statement_aliases, aliases = aliases, refused = refused)
+    return(list(
+      text = paste(vapply(quoted, `[[`, character(1), "text"), collapse = " vs "),
+      mask = paste(vapply(quoted, `[[`, character(1), "mask"), collapse = " vs ")
+    ))
+  }
   n <- nchar(statement, type = "chars")
   if(n == 0L || !length(aliases)){
     return(list(text = statement, mask = statement))

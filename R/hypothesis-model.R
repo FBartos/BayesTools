@@ -1277,19 +1277,23 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     check_bool(include_densities, "include_densities", allow_NA = FALSE)
     check_bool(include_probabilities, "include_probabilities", allow_NA = FALSE)
     check_bool(include_method, "include_method", allow_NA = FALSE)
+    # (the catalog aliases of a written statement are read within each of its
+    # hypotheses, and the statements are evaluated as parsed here)
+    marginal_means <- identical(provider[["kind"]], "marginal_means")
     ast <- .hypothesis_model_catch_statement_resolution(
-      if(identical(provider[["kind"]], "marginal_means")){
+      if(marginal_means){
         hypothesis_parse(multiway[["statements"]])
       }else{
-        .hypothesis_model_ast(multiway[["statements"]], provider[["metadata"]]()[["catalog"]])
+        .hypothesis_model_ast(multiway[["statements"]], provider[["metadata"]]()[["catalog"]],
+                              parts = multiway[["parts"]])
       }
     )
     .hypothesis_multiway_check(ast, multiway)
-    full <- .hypothesis_multiway_catch(hypothesis_BF_model(
-      object = object, hypothesis = multiway[["statements"]], namespace = namespace,
-      component = component, transform_scaled = transform_scaled,
-      conditional = conditional, seed = seed, density_method = density_method,
-      density_control = density_control, n_samples = n_samples,
+    full <- .hypothesis_multiway_catch(.hypothesis_model_evaluate(
+      provider = provider, hypothesis = multiway[["statements"]], ast = if(!marginal_means) ast,
+      namespace = namespace, component = component, transform_scaled = transform_scaled,
+      conditional = conditional, logBF = FALSE, BF01 = FALSE, seed = seed,
+      density_method = density_method, density_control = density_control, n_samples = n_samples,
       include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE,
       parameter = parameter
     ), multiway)
@@ -1298,6 +1302,29 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       logBF, BF01
     ))
   }
+
+  .hypothesis_model_evaluate(
+    provider = provider, hypothesis = hypothesis, ast = NULL, namespace = namespace,
+    component = component, transform_scaled = transform_scaled, conditional = conditional,
+    logBF = logBF, BF01 = BF01, seed = seed, density_method = density_method,
+    density_control = density_control, n_samples = n_samples,
+    include_densities = include_densities, include_probabilities = include_probabilities,
+    include_method = include_method, parameter = parameter
+  )
+}
+
+
+# The table of the statements 'hypothesis' of hypothesis_BF_model() after its
+# argument checks. 'ast' is NULL (the statements are parsed with the catalog of
+# the provider) or their parsed tree: the two-sided statements of a multi-way
+# expansion, whose catalog aliases were read within each hypothesis
+# (.hypothesis_multiway_expand()); a marginal-means provider parses the
+# statements without a catalog.
+.hypothesis_model_evaluate <- function(provider, hypothesis, ast, namespace, component,
+                                       transform_scaled, conditional, logBF, BF01, seed,
+                                       density_method, density_control, n_samples,
+                                       include_densities, include_probabilities,
+                                       include_method, parameter){
 
   if(identical(provider[["kind"]], "marginal_means")){
     return(.hypothesis_model_marginal_means(
@@ -1328,7 +1355,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
   # planning and the evaluation have one catch point for BayesTools'
   # refusals of the statements' references, which stop as statement errors.
   .hypothesis_model_catch_statement_resolution({
-    ast <- .hypothesis_model_ast(hypothesis, metadata[["catalog"]])
+    if(is.null(ast)) ast <- .hypothesis_model_ast(hypothesis, metadata[["catalog"]])
     columns <- .hypothesis_BF_output_columns(
       ast, include_densities, include_probabilities, include_method
     )
