@@ -4006,8 +4006,16 @@ test_that("a point scale times shares refuses values within the margin of its en
   posterior_metadata(draws, "prior_density") <- tiny
   posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
   posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, t))
-  bf <- hypothesis_BF(draws, hypothesis = paste("x =", format(x, digits = 17)), parameter = "x", include_densities = TRUE)
-  expect_lt(abs(log(bf$prior_density) - 348.904668096464605031369439331), 1e-10)
+  # the statement's value is the double R's parser reads from the text, a
+  # neighbouring double where R's long double is double (Apple silicon); one
+  # unit in the last place moves this log density by 4e-6
+  statement_value <- format(x, digits = 17)
+  x_read <- eval(parse(text = statement_value)[[1L]])
+  bf <- hypothesis_BF(draws, hypothesis = paste("x =", statement_value), parameter = "x", include_densities = TRUE)
+  expect_lt(abs(log(bf$prior_density) - prior_density_ordinate(tiny, x_read)$log_density), 1e-10)
+  if(identical(x_read, x)){
+    expect_lt(abs(log(bf$prior_density) - 348.904668096464605031369439331), 1e-10)
+  }
 
   # the image of a bound of a scale prior within its rounding of the share's
   # end: exp(1) on [1, Inf) times sqrt(3 S) at the SD sqrt(3), whose image
