@@ -1877,8 +1877,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # parameter: the nodes it generates ('formula_nodes',
 # .bt_formula_generated_nodes()), its parameter (the linear predictor), and
 # the base names of the entries of its prior list (its coefficients, among
-# others). A node of its name map outside
-# this set is a node it references (.bt_formula_record_referenced_nodes()).
+# others). A node of its name map outside this set is a node it references
+# (.bt_formula_record_referenced_nodes()).
 .bt_formula_defined_names <- function(formula_output, formula_nodes){
 
   out <- lapply(names(formula_output), function(parameter){
@@ -1891,7 +1891,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # The record of the nodes each formula references (JAGS_fit(), once the prior
 # syntax of the fit exists): the field 'referenced_nodes' of each design, the
 # names of its own name map that the formula does not define in the fitted
-# model ('defined', .bt_formula_defined_names()). Each formula is compiled
+# model ('defined', .bt_formula_defined_names()), absent when there are none
+# (a design without the record references nothing, so the design of a formula
+# without references is the design that JAGS_formula_draws() compiles for it,
+# as before). Each formula is compiled
 # alone, so its map also lists the nodes it only references, as rows whose
 # shape does not tell them from its own; the combined name map of the fit
 # reads the record (.bt_parameter_coordinates_name_map()). The only nodes a
@@ -1911,7 +1914,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       stop("Internal error: the name map of the formula for '", parameter, "' lists the node '", unexpected[[1L]],
            "', which the formula neither defines nor declares as a random-effect SD source.", call. = FALSE)
     }
-    formula_design[[parameter]]$referenced_nodes <- referenced
+    if(length(referenced) > 0L){
+      formula_design[[parameter]]$referenced_nodes <- referenced
+    }
   }
   formula_design
 }

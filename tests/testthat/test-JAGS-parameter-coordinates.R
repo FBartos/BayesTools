@@ -1241,7 +1241,8 @@ test_that("JAGS_fit() records the nodes of each formula's map that it references
   # the map of 'mu' lists 'tau_b' (the source of a block) and 'mu_x' (its own
   # coefficient); it references 'tau_b' only
   expect_true(all(c("tau_b", "mu_x") %in% designs$mu$name_map$jags_name))
-  expect_identical(lapply(designs, `[[`, "referenced_nodes"), list(mu = "tau_b", aux = character()))
+  # (no record for a formula without references)
+  expect_identical(lapply(designs, `[[`, "referenced_nodes"), list(mu = "tau_b", aux = NULL))
 })
 
 test_that("a node of a formula's map that the formula neither defines nor declares as a source is an internal error", {
@@ -1265,7 +1266,7 @@ test_that("JAGS_extend(), saved fits, and draws rebuilt from a fit keep the reco
 
   skip_if_not_installed("rjags")
   fit     <- .shared_nodes_models("shared")
-  records <- list(mu = "tau", aux = "tau", third = character())
+  records <- list(mu = "tau", aux = "tau", third = NULL)
   expect_identical(lapply(attr(fit, "formula_design"), `[[`, "referenced_nodes"), records)
   extended <- JAGS_extend(fit, autofit_control = list(sample_extend = 50, max_extend = 1, max_Rhat = 10,
     min_ESS = 1, max_error = 1, max_SD_error = 1, max_time = list(time = 5, unit = "mins")), silent = TRUE)
@@ -1384,16 +1385,18 @@ test_that("a node in the name maps of several formulas is the row of the formula
 test_that("two formulas that each define a node in their name maps are a generated-name collision", {
 
   skip_if_not_installed("rjags")
-  # 'mu' and 'mu_x' of two fits each define 'mu_x_g_global' (their records
-  # name no reference to it), whether or not 'mu' also uses it as the SD source
-  # of its own block
+  # 'mu' and 'mu_x' of two fits each define 'mu_x_g_global' (they reference
+  # nothing), whether or not 'mu' also uses it as the SD source of its own
+  # block; 'aux' of the fit of 'mu' references it
   other <- attr(.shared_nodes_models("ridge_other"), "formula_design")$mu_x
-  expect_identical(other$referenced_nodes, character())
+  expect_null(other$referenced_nodes)
   for(name in c("ridge", "ridge_own")){
-    mu <- attr(.shared_nodes_models(name), "formula_design")$mu
-    expect_identical(mu$referenced_nodes, character())
-    for(designs in list(list(mu = mu, mu_x = other), list(mu_x = other, mu = mu))){
-      expect_error(.bt_parameter_coordinates_name_map(designs), "Formula name maps contain a duplicate JAGS base name",
+    fitted <- attr(.shared_nodes_models(name), "formula_design")
+    expect_null(fitted$mu$referenced_nodes)
+    expect_identical(fitted$aux$referenced_nodes, "mu_x_g_global")
+    designs <- list(mu = fitted$mu, aux = fitted$aux, mu_x = other)
+    for(order in list(c("mu", "aux", "mu_x"), c("mu_x", "aux", "mu"), c("aux", "mu_x", "mu"))){
+      expect_error(.bt_parameter_coordinates_name_map(designs[order]), "Formula name maps contain a duplicate JAGS base name",
                    class = "BayesTools_refit_required")
     }
   }

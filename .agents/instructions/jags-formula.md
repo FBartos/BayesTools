@@ -1458,7 +1458,9 @@ shape does not tell a reference from an owned node, and what a formula defines
 is a property of the whole emitted model. `JAGS_fit()` therefore records, once
 the prior syntax of the fit exists, the names of each formula's own map that
 the formula does not define in the fitted model in the design field
-`referenced_nodes` (`.bt_formula_record_referenced_nodes()`). A formula
+`referenced_nodes` (`.bt_formula_record_referenced_nodes()`; absent when there
+are none, so that the design of a formula without references stays the
+design `JAGS_formula_draws()` compiles for it). A formula
 defines the nodes it generates (`.bt_formula_generated_nodes()`, also read by
 the reserved-name check: the left-hand sides of its formula syntax, its
 generated data, the left-hand sides of the piece of the fit's prior syntax of
