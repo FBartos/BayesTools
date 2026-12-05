@@ -315,6 +315,29 @@ test_that("owners of 0.5.0 fits validate whatever the number formatting options 
   }
 })
 
+test_that("a point replay computes with integer and logical owned data as JAGS doubles", {
+  theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
+  carrier <- function(location, model_data, draws = cbind(theta = theta), parents = list(theta = prior("normal", list(0, 1)))){
+    .point_replay_carrier(location, draws, parents = parents, model_data = model_data)
+  }
+  # 46341L * 46341L overflows R's integers, not JAGS's doubles
+  overflow <- carrier(expression((u * v / 1e9) * theta), list(u = 46341L, v = 46341L))
+  expect_identical(.point_replay_coefficient(overflow), (46341 * 46341 / 1e9) * theta)
+  fit <- .point_replay_fit(overflow)
+  expect_identical(unname(JAGS_evaluate_deterministic(fit, cbind(theta = theta), nodes = "mu_x")[, "mu_x"]),
+    (46341 * 46341 / 1e9) * theta)
+  # JAGS reads a logical datum as 0 or 1
+  flag <- carrier(expression(flag), list(flag = TRUE), cbind(unrelated = c(1, 2)), list())
+  expect_identical(.point_replay_coefficient(flag), c(1, 1))
+  expect_identical(unname(JAGS_evaluate_formula(flag, parameter = "mu")), matrix(c(-2, -1, 1, 2), 4, 2))
+  # the stored owner keeps the data as they were declared
+  expect_identical(attr(overflow, "formula_design")$mu$point_expression_owner$data, list(u = 46341L, v = 46341L))
+  # indexed integer data
+  expect_identical(.point_replay_coefficient(carrier(expression(u[2] * theta), list(u = c(3L, 5L, 7L)))), 5 * theta)
+  expect_identical(.point_replay_coefficient(carrier(expression(A[2, 1] * theta), list(A = matrix(1:6, 3, 2)))), 2 * theta)
+  expect_identical(.point_replay_coefficient(carrier(expression(A[3, 2] * theta), list(A = matrix(1:6 > 3, 3, 2)))), theta)
+})
+
 test_that("the text of a prior expression unwraps a nested expression() call, not a text", {
   theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
   # 'expression(' inside the text is kept

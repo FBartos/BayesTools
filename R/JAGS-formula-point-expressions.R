@@ -441,6 +441,12 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
      !identical(prior$parameters[["location"]][[1L]], owner$points[[name]]$location)){
     .bt_formula_point_stop(name, "contradictory_point_owner", "the coefficient declaration disagrees with its retained owner")
   }
+  # JAGS computes with the owned data as doubles: integer and logical data
+  # are converted (keeping their dimensions), the stored owner is not
+  data <- lapply(owner$data, function(value){
+    storage.mode(value) <- "double"
+    value
+  })
   context <- paste0("Expression point '", name, "'")
   monitor <- function(parameter){
     sample_names <- .bt_formula_expression_sample_names(samples)
@@ -497,7 +503,7 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
       names(parents) <- spec$parameter_dependencies
       lapply(seq_len(n_draws), function(draw){
         values <- lapply(parents, `[[`, draw)
-        value <- tryCatch(.bt_formula_expression_eval(spec, owner$data, 1L,
+        value <- tryCatch(.bt_formula_expression_eval(spec, data, 1L,
           values, context, mode = "point"), error = identity)
         if(inherits(value, "error")){
           if(inherits(value, "BayesTools_formula_point_unavailable")) stop(value)
