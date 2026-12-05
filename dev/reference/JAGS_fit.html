@@ -18,7 +18,7 @@ a model and samples it using rjags."><meta name="robots" content="noindex"><!-- 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9033</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9034</span>
       </span>
     </div>
 
@@ -482,7 +482,14 @@ a library and set <code>R_LIBS_USER</code> before starting R and its workers.</p
 <dt id="arg-formula-random-prior-list">formula_random_prior_list<a class="anchor" aria-label="anchor" href="#arg-formula-random-prior-list"></a></dt>
 <dd><p>optional named list of <code><a href="prior_random.html">prior_random()</a></code>
 objects for random effects in <code>formula_list</code>. Required for any formula that
-contains random effects.</p></dd>
+contains random effects. The SD source of a block (<code><a href="parameter_source.html">random_sd_source()</a></code>) may
+be a parameter of <code>prior_list</code> that the blocks of several formulas share, or
+a node of another formula, such as its coefficient. An internal node of a
+formula that the fit does not report, such as the number of its data rows,
+as the scalar source of the blocks of several formulas is refused before
+sampling with an error of class <code>BayesTools_random_sd_source_unavailable</code>
+(also <code>BayesTools_random_effects_error</code>); a row-shaped source is not
+affected.</p></dd>
 
 
 <dt id="arg-formula-random-effects-compile-list">formula_random_effects_compile_list<a class="anchor" aria-label="anchor" href="#arg-formula-random-effects-compile-list"></a></dt>

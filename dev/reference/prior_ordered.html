@@ -19,7 +19,7 @@ ordered-level increments."><meta name="robots" content="noindex"><!-- mathjax --
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9033</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9034</span>
       </span>
     </div>
 
@@ -114,7 +114,10 @@ first level a non-zero allocation share.</p></dd>
 <dt id="arg-id">id<a class="anchor" aria-label="anchor" href="#arg-id"></a></dt>
 <dd><p>optional allocation-sharing id. Sharing uses the id and factor
 together. For terms with multiple ordered factors, use a named character
-vector; partial named maps may be reused across terms.</p></dd>
+vector; partial named maps may be reused across terms. In <code><a href="JAGS_fit.html">JAGS_fit()</a></code>, the
+priors of two formulas cannot share a Dirichlet allocation (an error of class
+<code>BayesTools_ordered_unavailable</code> before sampling); the terms of one
+formula, or a formula and the model's <code>prior_list</code>, can.</p></dd>
 
 
 <dt id="arg-prior-weights">prior_weights<a class="anchor" aria-label="anchor" href="#arg-prior-weights"></a></dt>
