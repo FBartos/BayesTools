@@ -479,4 +479,18 @@ test_that("bridge sampling names the expression points of the formulas and the m
   expect_identical(condition$parameters, stats::setNames(c("sigma", "z"), c("", "mu")))
   expect_identical(conditionMessage(condition),
     "Bridge sampling is unavailable for priors with parameter expressions: 'sigma', 'z' of formula 'mu'.")
+  # the terms of several formulas, as formula_prior_list declares them
+  point <- prior("point", list(location = expression(theta)))
+  normal <- prior("normal", list(0, 1))
+  data <- data.frame(a = c(-1, -0.5, 0.5, 1), b = c(0, 1, 0, 1))
+  draws <- cbind(theta = c(.25, .75), mu_a = c(.1, .2), mu_b = c(.3, .4), mu_x_intercept = c(0, 1))
+  attr(draws, "prior_list") <- list(theta = normal)
+  carrier <- JAGS_formula_draws(draws, ~ a + b + a:b, "mu", data,
+    list(intercept = point, a = normal, b = normal, "a:b" = point))
+  carrier <- JAGS_formula_draws(carrier, ~ a, "mu_x", data, list(intercept = normal, a = point))
+  condition <- tryCatch(JAGS_bridgesampling(.point_replay_fit(carrier), never), error = identity)
+  expect_s3_class(condition, "BayesTools_marglik_prior_expression")
+  expect_identical(condition$parameters, c(mu = "intercept", mu = "a:b", mu_x = "a"))
+  expect_identical(conditionMessage(condition), paste0("Bridge sampling is unavailable for priors with ",
+    "parameter expressions: 'intercept' of formula 'mu', 'a:b' of formula 'mu', 'a' of formula 'mu_x'."))
 })

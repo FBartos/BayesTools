@@ -1267,8 +1267,11 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
   formula <- rep("", length(declared))
   for(parameter in names(formula_prior_list)){
     terms <- offending(formula_prior_list[[parameter]])
-    prefixed <- startsWith(terms, paste0(parameter, "_"))
-    terms[prefixed] <- substring(terms[prefixed], nchar(parameter) + 2L)
+    if(length(terms) > 0L){
+      # the terms as formula_prior_list declares them ('a:b' for the node
+      # 'mu_a__xXx__b')
+      terms <- format_parameter_names(terms, formula_parameters = parameter, formula_prefix = FALSE)
+    }
     declared <- c(declared, terms)
     formula <- c(formula, rep(parameter, length(terms)))
   }
