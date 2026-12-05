@@ -631,6 +631,25 @@ test_that("priors with parameter expressions are refused by name before the brid
   expect_identical(condition$parameters, stats::setNames(c("x", "x_sigma"), c("", "")))
   expect_identical(conditionMessage(condition),
     "Bridge sampling is unavailable for priors with parameter expressions: 'x', 'x_sigma'.")
+
+  # the refusal does not replace the input errors of the call (as BayesTools
+  # 0.5.0.9034 reported them for these calls)
+  input_errors <- list(
+    list(call = list(prior_list = list(x_sigma = sigma, expression_normal)),
+         message = "The 'prior_list' argument must be a fully named list."),
+    list(call = list(prior_list = list(x_sigma = sigma, x_sigma = expression_normal)),
+         message = "The 'prior_list' argument must not contain duplicate names ('x_sigma')."),
+    list(call = list(prior_list = list(x = expression_normal, x_sigma = sigma), add_parameters = "unmonitored"),
+         message = "'add_bounds' must be a list."),
+    list(call = list(prior_list = list(x = expression_normal, x_sigma = sigma), fit = "bad"),
+         message = "the method is not implemented for this output")
+  )
+  for(input_error in input_errors){
+    condition <- tryCatch(do.call(JAGS_bridgesampling, utils::modifyList(
+      list(fit = draws, log_posterior = never), input_error$call)), error = identity)
+    expect_identical(class(condition), c("simpleError", "error", "condition"))
+    expect_identical(conditionMessage(condition), input_error$message)
+  }
 })
 
 test_that("JAGS_bridgesampling bypasses formula and context replay for ordinary models", {

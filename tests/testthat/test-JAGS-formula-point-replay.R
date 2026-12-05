@@ -466,6 +466,12 @@ test_that("bridge sampling names the expression points of the formulas and the m
   expect_identical(condition$parameters, c(mu = "x"))
   expect_identical(conditionMessage(condition),
     "Bridge sampling is unavailable for priors with parameter expressions: 'x' of formula 'mu'.")
+  # the refusal does not replace the input error of a formula parameter in
+  # 'add_parameters'
+  condition <- tryCatch(JAGS_bridgesampling(.point_replay_fit(.point_replay_carrier()), never, add_parameters = "mu",
+    add_bounds = list(lb = c(mu = -Inf), ub = c(mu = Inf))), error = identity)
+  expect_identical(class(condition), c("simpleError", "error", "condition"))
+  expect_identical(conditionMessage(condition), "'add_parameters' contains BayesTools-owned formula parameter(s): mu.")
   # an expression-point multiplier of the model priors and a formula point
   scaled <- prior("normal", list(0, 1))
   attr(scaled, "multiply_by") <- "sigma"

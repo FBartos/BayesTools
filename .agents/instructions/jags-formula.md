@@ -753,8 +753,9 @@ unaffected formula/map schemas unchanged: expression points were already
 derived in map schema 10, and their new declared parents are compiled at
 the actual owner. Full public bridge prior-expression refusal remains:
 `JAGS_bridgesampling()` refuses any prior with a parameter expression
-(also a mixture or spike-and-slab component) at its input checks, before the
-posterior is processed, with class `BayesTools_marglik_prior_expression`
+(also a mixture or spike-and-slab component) after its other input checks,
+whose errors it does not replace, and before any prior density or callback
+evaluation, with class `BayesTools_marglik_prior_expression`
 (parent `BayesTools_marglik_input`), naming the declared priors and their
 formula parameter in the field `parameters`.
 
