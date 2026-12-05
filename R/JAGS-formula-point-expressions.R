@@ -31,6 +31,13 @@
                                        model_data = NULL,
                                        parameter_names = character()){
 
+  # an owner the design already carries (the design of fitted draws rebuilt by
+  # JAGS_formula_draws()) keeps its generation: the owner of a fit saved by
+  # BayesTools 0.5.0 (version 1) replays the text that fit wrote
+  # (.bt_formula_point_label())
+  carried <- design$point_expression_owner
+  version <- if(is.list(carried) && identical(carried$version, 1L)) 1L else 2L
+  carried_points <- if(identical(version, 1L) && is.list(carried$points)) carried$points else list()
   fixed <- intersect(names(design$prior_list), paste0(design$parameter, "_", design$model_terms))
   targets <- fixed[vapply(design$prior_list[fixed], function(prior){
     is.prior.point(prior) && is.expression(prior$parameters[["location"]])
@@ -46,7 +53,10 @@
     }, logical(1))]
   }else character()
   targets <- unique(c(targets, multipliers))
-  if(!length(targets)) return(design)
+  if(!length(targets)){
+    design$point_expression_owner <- NULL
+    return(design)
+  }
   if(!is.list(prior_list) || is.null(names(prior_list)) || anyDuplicated(names(prior_list)) ||
      any(!vapply(prior_list, is.prior, logical(1)))){
     .bt_formula_point_stop(design$parameter, "malformed_point_owner", "prior declarations are malformed")
@@ -83,11 +93,13 @@
     overlap <- intersect(dependencies, intersect(names(data), parameters))
     if(length(overlap)) .bt_formula_point_stop(name, "contradictory_point_owner",
       "a parent is declared as both data and a parameter")
-    # the text written into the JAGS model for the location, with its
-    # constants as JAGS reads them (the 'label' and 'parsed' of version 2)
-    spec <- tryCatch(.bt_formula_expression_specs(list(.bt_prior_expression_text(original)),
-      names(data), parameters, allow_unresolved = TRUE, jags_constants = TRUE)[[1L]],
-      error = identity)
+    # the text of the location in the model of the owner's generation
+    # ('label'), as R's parse of it in version 1 and with its constants as
+    # JAGS reads them in version 2 ('parsed')
+    spec <- tryCatch(.bt_formula_expression_specs(
+      list(.bt_formula_point_label(original, version, carried_points[[name]])),
+      names(data), parameters, allow_unresolved = TRUE,
+      jags_constants = identical(version, 2L))[[1L]], error = identity)
     reason <- detail <- NULL
     if(inherits(spec, "error")){
       reason <- "unsupported_point_expression"
@@ -117,10 +129,33 @@
       .bt_formula_point_stop(name, "malformed_point_data", "owned data must be finite numeric or logical values")
     }
   }
-  design$point_expression_owner <- list(version = 2L, targets = targets,
+  design$point_expression_owner <- list(version = version, targets = targets,
     points = points, prior_list = prior_list[intersect(retained, names(prior_list))],
     data = data, extra_parents = setdiff(retained, names(prior_list)))
   design
+}
+
+# The text the spec of an expression point 'location' is built from in an
+# owner of 'version': the text its fit wrote into the JAGS model. Version 2:
+# the exact text (.bt_prior_expression_text()). Version 1, the owner of a fit
+# saved by BayesTools 0.5.0, which wrote the deparse() text of the location
+# (15 significant digits, in the notation options(scipen) chose): the label of
+# 'carried_point', the point a carried version-1 owner holds for the same
+# location, which is the fitted text; otherwise the deparse() text as 0.5.0
+# wrote it (the one place where R builds that text).
+.bt_formula_point_label <- function(location, version, carried_point = NULL){
+
+  if(identical(version, 2L)){
+    return(.bt_prior_expression_text(location))
+  }
+  if(is.list(carried_point) && identical(carried_point$location, location) &&
+     is.list(carried_point$spec)){
+    label <- carried_point$spec$label
+    if(is.character(label) && length(label) == 1L && !is.na(label)){
+      return(label)
+    }
+  }
+  .bt_formula_expression_label(location)
 }
 
 #' @title Finalize formula designs built outside JAGS_fit()
@@ -153,8 +188,12 @@
 #' the text the model writes for it into JAGS, the parent priors it reads, and
 #' the data it reads, in the \code{point_expression_owner} element of the
 #' design. When a fit did not monitor such a coefficient, R evaluates that text
-#' with the numeric constants JAGS reads from it. A design without such a
-#' coefficient or multiplier is returned unchanged.
+#' with the numeric constants JAGS reads from it. A \code{design} that already
+#' carries the owner of a fit saved by BayesTools 0.5.0, whose model has the
+#' \code{deparse()} text of the expressions (15 significant digits), gets an
+#' owner of that generation, which keeps the carried text of an expression it
+#' holds. A design without such a coefficient or multiplier is returned
+#' without an owner.
 #' Malformed or contradictory declarations stop with an error of class
 #' \code{BayesTools_formula_point_unavailable} (also
 #' \code{BayesTools_formula_transform_unavailable}) whose field \code{reason}

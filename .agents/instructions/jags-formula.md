@@ -734,7 +734,10 @@ validated independently of `OutDec`, `scipen` and `digits`. A version-1
 owner (BayesTools 0.5.0, whose fit wrote the `deparse()` text, 15 significant
 digits) still validates against R's parse of that label and replays the label
 with the constants JAGS read from it; unreleased builds between #159 and
-version 2 replay as version 1. Supported replay
+version 2 replay as version 1. A design rebuilt for fitted draws
+(`JAGS_formula_draws()`) keeps the generation of the owner it carries: a
+version-1 owner keeps the fitted label of a location it holds and writes the
+`deparse()` text for another. Supported replay
 uses the bounded expression grammar in scalar mode, with no loop `i`, through
 the registered `point_expression` family; missing parents, syntax, scalar,
 index, cycle and owner failures remain distinct typed unavailability.

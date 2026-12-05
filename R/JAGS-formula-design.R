@@ -672,6 +672,10 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
       output$formula_design$transformed_terms    <- carried_design$transformed_terms
       output$formula_design$expression_rendering <- carried_design$expression_rendering
     }
+    # the expression points keep the generation of the carried owner and, for
+    # a fit saved by BayesTools 0.5.0, the text it wrote for them
+    # (.bt_formula_point_finalize())
+    output$formula_design$point_expression_owner <- carried_design$point_expression_owner
   }
   formula_design <- if(is.list(formula_design)) formula_design else list()
   formula_design[[parameter]] <- .bt_formula_expression_finalize_design(

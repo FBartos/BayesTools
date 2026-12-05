@@ -267,6 +267,51 @@ test_that("owners of fits saved by BayesTools 0.5.0 replay their deparse() text 
   expect_identical(vapply(malformed, .point_replay_owner_reason, character(1)), rep("malformed_point_owner", length(malformed)))
 })
 
+test_that("a design rebuilt for fitted draws keeps the generation of the owner it carries", {
+  theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
+  x <- c(-2, -1, 1, 2)
+  # JAGS_formula_draws() rebuilding the design carried by draws without the
+  # coefficient column
+  rebuild <- function(carrier, location){
+    draws <- cbind(theta = theta)
+    attr(draws, "formula_design") <- attr(carrier, "formula_design")
+    attr(draws, "prior_list") <- attr(carrier, "prior_list")
+    JAGS_formula_draws(draws, ~ x, "mu", data.frame(x = x),
+      list(intercept = prior("point", list(0)), x = prior("point", list(location = location))))
+  }
+  owner <- function(carrier) attr(carrier, "formula_design")$mu$point_expression_owner
+  # the 0.5.0 fits used the texts '0.123456789012346 * theta' and
+  # '(1 - 1) * 1e+16 * theta' as JAGS read them
+  cases <- list(
+    list(location = expression(0.1234567890123456789 * theta), value = .JAGS_read_number("0.123456789012346") * theta),
+    list(location = expression((1.0000000000000002 - 1) * 1e16 * theta), value = 0 * theta)
+  )
+  for(case in cases){
+    fresh <- .point_replay_carrier(case$location, cbind(theta = theta))
+    expect_identical(owner(fresh)$version, 2L)
+    legacy <- .point_replay_version_1(fresh)
+    rebuilt <- rebuild(legacy, case$location)
+    expect_identical(owner(rebuilt)$version, 1L)
+    expect_identical(owner(rebuilt)$points$mu_x$spec, owner(legacy)$points$mu_x$spec)
+    expect_identical(.point_replay_coefficient(rebuilt), case$value)
+    expect_identical(JAGS_evaluate_formula(rebuilt, parameter = "mu"), JAGS_evaluate_formula(legacy, parameter = "mu"))
+    expect_identical(unname(JAGS_evaluate_formula(rebuilt, parameter = "mu")), outer(x, case$value))
+    # a carried version-2 owner stays version 2
+    exact <- rebuild(fresh, case$location)
+    expect_identical(owner(exact), owner(fresh))
+    expect_identical(.point_replay_coefficient(exact), .point_replay_coefficient(fresh))
+  }
+  # a point the carried version-1 owner does not hold gets the deparse() text
+  legacy <- .point_replay_version_1(.point_replay_carrier(expression(0.5 * theta), cbind(theta = theta)))
+  rebuilt <- rebuild(legacy, expression(0.1234567890123456789 * theta))
+  expect_identical(owner(rebuilt)$version, 1L)
+  expect_identical(owner(rebuilt)$points$mu_x$spec$label, "0.123456789012346 * theta")
+  expect_identical(.point_replay_coefficient(rebuilt), .JAGS_read_number("0.123456789012346") * theta)
+  # a rebuilt design without an expression point carries no owner
+  numeric <- rebuild(legacy, 2)
+  expect_null(owner(numeric))
+})
+
 test_that("point owners validate and replay alike under other number formatting options", {
   theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
   carrier <- .point_replay_carrier(expression(0.1234567890123456789 * theta + 1234.5 * 1e-8), cbind(theta = theta))
