@@ -732,8 +732,12 @@ never from the AST, whose meaning the text can differ from. An owner of
 version 2 stores that call (the exact text of `.bt_jags_expression_text()`),
 validated independently of `OutDec`, `scipen` and `digits`. A version-1
 owner (BayesTools 0.5.0, whose fit wrote the `deparse()` text, 15 significant
-digits) still validates against R's parse of that label and replays the label
-with the constants JAGS read from it; unreleased builds between #159 and
+digits) validates its label as a `deparse()` text of the location (each
+constant in fixed or scientific notation, whichever `scipen` the writer had)
+and its stored call by structure, with the constants JAGS reads from the
+label in place of R's doubles, so neither the reader's options nor the
+platform's parser enter; it replays the label with the constants JAGS read
+from it; unreleased builds between #159 and
 version 2 replay as version 1. A design rebuilt for fitted draws
 (`JAGS_formula_draws()`) keeps the generation of the owner it carries: a
 version-1 owner keeps the fitted label of a location it holds and writes the

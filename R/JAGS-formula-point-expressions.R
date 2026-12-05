@@ -310,16 +310,11 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
         .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay declaration is malformed")
       }
       if(!is.null(point$spec)){
-        # the stored call is the location's in the owner's generation, and its
-        # label (which a version-1 replay reads) parses to that call
-        validated <- tryCatch(.bt_formula_point_parse(point$location, owner$version),
+        # the stored spec is the location's in the owner's generation; the
+        # symbols and dependencies are those of the call R replays
+        validated <- tryCatch(.bt_formula_point_checked_call(point, owner$version),
                               error = identity)
-        labelled <- if(is.character(point$spec$label) && length(point$spec$label) == 1L){
-          tryCatch(.bt_parse_formula_expression(point$spec$label,
-            jags_constants = identical(owner$version, 2L)), error = identity)
-        }
-        if(inherits(validated, "error") || !identical(validated, point$spec$parsed) ||
-           !identical(labelled, point$spec$parsed) ||
+        if(is.null(validated) || inherits(validated, "error") ||
            !identical(.bt_formula_expression_symbols(validated),
              .bt_formula_expression_symbols(point$location))){
           .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay AST disagrees with its location declaration")
@@ -344,17 +339,76 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
   owner
 }
 
-# The call of an expression point 'location' that an owner of 'version' stores
-# in the 'parsed' of its spec. Version 2: the text written into the JAGS model
-# for the location (.bt_prior_expression_text()), with its numeric constants as
-# JAGS reads them (.bt_parse_formula_expression()). Version 1 (BayesTools
-# 0.5.0): R's parse of the deparse() label of the location.
-.bt_formula_point_parse <- function(location, version){
+# The call of an expression point 'location' that a version-2 owner stores in
+# the 'parsed' of its spec: the text written into the JAGS model for the
+# location (.bt_prior_expression_text()), with its numeric constants as JAGS
+# reads them (.bt_parse_formula_expression()).
+.bt_formula_point_parse <- function(location){
 
-  if(identical(version, 2L)){
-    return(.bt_parse_formula_expression(.bt_prior_expression_text(location), jags_constants = TRUE))
+  .bt_parse_formula_expression(.bt_prior_expression_text(location), jags_constants = TRUE)
+}
+
+# The call R replays for a 'point' of an owner of 'version' (its label with the
+# constants JAGS reads from it), or NULL when the stored spec of the point is
+# not the one that generation builds for its location. Version 2: the stored
+# call is that of the location (.bt_formula_point_parse()) and of the label.
+# Version 1: the label is a deparse() text of the location
+# (.bt_formula_point_label_written()), and the stored call, R's parse of the
+# label on the machine that wrote it, has the structure of the replay call:
+# with its numeric constants replaced by the doubles JAGS reads from the
+# label it is that call. R's doubles are not compared: R's parser does not
+# round long digit strings alike on all platforms. Neither check depends on
+# the options of the reading session.
+.bt_formula_point_checked_call <- function(point, version){
+
+  spec <- point$spec
+  label <- spec$label
+  if(!is.character(label) || length(label) != 1L || is.na(label)){
+    return(NULL)
   }
-  .bt_parse_formula_expression(location, jags_constants = FALSE)
+  replay <- .bt_parse_formula_expression(label, jags_constants = TRUE)
+  if(identical(version, 2L)){
+    written <- .bt_formula_point_parse(point$location)
+    return(if(identical(written, spec$parsed) && identical(replay, spec$parsed)) replay)
+  }
+  stored <- spec$parsed
+  if(!.bt_formula_point_label_written(label, point$location) ||
+     !(is.language(stored) || is.numeric(stored))){
+    return(NULL)
+  }
+  tokens <- .bt_formula_expression_tokens(label)
+  stored <- .bt_formula_expression_jags_constants(stored, tokens$value[tokens$token == "NUM_CONST"])
+  if(identical(stored, replay)) replay
+}
+
+# Whether 'label' is a deparse() text of the expression point 'location', as
+# BayesTools 0.5.0 wrote the label of a version-1 owner under any
+# options(scipen): it has the tokens of the deparse() texts of the location in
+# scientific (scipen = -9, the smallest value R accepts) and in fixed notation
+# (scipen = 999), the text of each token that is not a numeric constant, and
+# the text of each numeric constant in one of the two notations. deparse()
+# ignores options(OutDec) and options(digits), so nothing else of the reading
+# session enters.
+.bt_formula_point_label_written <- function(label, location){
+
+  written <- function(scipen){
+    old <- options(scipen = scipen)
+    on.exit(options(old))
+    .bt_formula_expression_label(location)
+  }
+  stored <- .bt_formula_expression_tokens(label)
+  scientific <- .bt_formula_expression_tokens(written(-9L))
+  fixed <- .bt_formula_expression_tokens(written(999L))
+  if(is.null(stored) || is.null(scientific) || is.null(fixed) ||
+     !identical(stored$token, scientific$token) || !identical(stored$token, fixed$token)){
+    return(FALSE)
+  }
+  numeric <- stored$token == "NUM_CONST"
+
+  identical(stored$text[!numeric], scientific$text[!numeric]) &&
+    identical(stored$text[!numeric], fixed$text[!numeric]) &&
+    all(stored$text[numeric] == scientific$text[numeric] |
+          stored$text[numeric] == fixed$text[numeric])
 }
 
 # The spec R replays a point from: R evaluates the text the fit wrote into the

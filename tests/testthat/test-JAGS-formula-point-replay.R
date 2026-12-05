@@ -255,16 +255,64 @@ test_that("owners of fits saved by BayesTools 0.5.0 replay their deparse() text 
   exact_parse <- attr(exact, "formula_design")$mu$point_expression_owner$points$mu_x$spec$parsed
   legacy_parse <- attr(long, "formula_design")$mu$point_expression_owner$points$mu_x$spec$parsed
   expect_false(identical(exact_parse, legacy_parse))
+  # a version-1 owner replays its label as JAGS reads it: the doubles of the
+  # stored call (R's parse of the label on the machine that wrote it) are
+  # not compared, only its structure
+  for(parsed in list(exact_parse, quote(0.5 * theta))){
+    other_doubles <- with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- parsed; owner })
+    expect_identical(.point_replay_coefficient(other_doubles), .JAGS_read_number("0.123456789012346") * theta)
+  }
+  # the 17-digit text of the double R reads from a 15-digit label
+  parser_label <- function(label) with_owner(.point_replay_version_1(carrier(parser)),
+    function(owner){ owner$points$mu_x$spec$label <- label; owner })
+  expect_identical(.point_replay_coefficient(parser_label("0.378968694689683 * theta")),
+    .JAGS_read_number("0.378968694689683") * theta)
   malformed <- list(
-    with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- exact_parse; owner }),
-    with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- quote(0.5 * theta); owner }),
+    parser_label(paste(sprintf("%.17g", 0.378968694689683), "* theta")),
     with_owner(long, function(owner){ owner$points$mu_x$spec$label <- "0.5 * theta"; owner }),
+    with_owner(long, function(owner){ owner$points$mu_x$spec$label <- "(0.123456789012346) * theta"; owner }),
+    with_owner(long, function(owner){ owner$points$mu_x$spec$label <- "0.123456789012346 / theta"; owner }),
+    with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- quote(theta * 0.123456789012346); owner }),
+    with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- quote(0.123456789012346 + theta); owner }),
+    with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- quote(system("forbidden")); owner }),
     with_owner(exact, function(owner){ owner$points$mu_x$spec$parsed <- legacy_parse; owner }),
     with_owner(exact, function(owner){ owner$points$mu_x$spec$label <- "0.123456789012346 * theta"; owner }),
     with_owner(exact, function(owner){ owner$version <- 3L; owner }),
     with_owner(long, function(owner){ owner$version <- 1; owner })
   )
   expect_identical(vapply(malformed, .point_replay_owner_reason, character(1)), rep("malformed_point_owner", length(malformed)))
+})
+
+test_that("owners of 0.5.0 fits validate whatever the number formatting options of the writer and the reader", {
+  theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
+  # 0x1.b96254da9fe8p+42 is written '7.58292122278363e+12' in scientific and
+  # '7582921222783.62' in fixed notation
+  location <- as.expression(bquote(.(0x1.b96254da9fe8p+42) / 1e13 * theta))
+  fresh <- .point_replay_carrier(location, cbind(theta = theta))
+  legacy <- function(scipen) withr::with_options(list(scipen = scipen), .point_replay_version_1(fresh))
+  label <- function(carrier) attr(carrier, "formula_design")$mu$point_expression_owner$points$mu_x$spec$label
+  written <- list(scientific = legacy(-9), fixed = legacy(999), default = legacy(0))
+  expect_identical(vapply(written, label, character(1)), c(
+    scientific = "7.58292122278363e+12/1e+13 * theta",
+    fixed = "7582921222783.62/10000000000000 * theta",
+    default = "7582921222783.62/1e+13 * theta"))
+  expected <- lapply(written, function(carrier) .point_replay_jags_value(label(carrier), list(theta = theta)))
+  .BayesTools_private$content_memo <- NULL
+  withr::defer(.BayesTools_private$content_memo <- NULL)
+  for(options in list(list(scipen = 999, OutDec = ",", digits = 3, keep.source = FALSE),
+                      list(scipen = -9, OutDec = ".", digits = 22, keep.source = TRUE))){
+    withr::with_options(options, {
+      for(name in names(written)){
+        # a cold memo: the owner is validated under the options of the reader
+        .BayesTools_private$content_memo <- NULL
+        expect_identical(.point_replay_coefficient(written[[name]]), expected[[name]])
+        fit <- .point_replay_fit(written[[name]])
+        .BayesTools_private$content_memo <- NULL
+        expect_identical(unname(JAGS_evaluate_deterministic(fit, cbind(theta = theta), nodes = "mu_x")[, "mu_x"]),
+          expected[[name]])
+      }
+    })
+  }
 })
 
 test_that("a design rebuilt for fitted draws keeps the generation of the owner it carries", {

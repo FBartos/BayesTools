@@ -350,7 +350,7 @@
 # (.bt_formula_expression_tokens()), so that R evaluates a fitted term with
 # the constants the fit used; otherwise the doubles of R's parser (the
 # location of an expression point prior as the version-1 owners of fits saved
-# by BayesTools 0.5.0 store it, .bt_formula_point_parse()).
+# by BayesTools 0.5.0 store it, .bt_formula_point_label()).
 .bt_parse_formula_expression <- function(expression_body, jags_constants = TRUE){
 
   expression_label <- .bt_formula_expression_label(expression_body)
