@@ -1349,3 +1349,106 @@ test_that("a cumulative weightfunction ensemble plots the rounded reference atom
   plots <- plot_posterior(mixed, "omega", individual = TRUE, show_figures = 1L, plot_type = "ggplot")
   expect_s3_class(plots[[1L]], "ggplot")
 })
+
+test_that("a model without prior probability asks nothing of the formula state of a mixture", {
+
+  skip_if_not_installed("rjags")
+  # a formula fit (with and without a slope scaled by sigma), a fit of a model
+  # without the formula, and a second formula fit
+  set.seed(3)
+  frame <- data.frame(x = stats::rnorm(40))
+  data  <- list(y = 0.4 + 0.3 * frame$x + stats::rnorm(40, 0, 0.7), N = 40L)
+  unit  <- prior("normal", list(0, 1))
+  scaled_unit <- unit
+  attr(scaled_unit, "multiply_by") <- "sigma"
+  sigma <- prior("lognormal", list(0, 1))
+  formula_fit <- function(slope, seed){
+    JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], pow(sigma, -2)) } }", data = data,
+             prior_list = list(sigma = sigma), formula_list = list(mu = ~ x), formula_data_list = list(mu = frame),
+             formula_prior_list = list(mu = list(intercept = unit, x = slope)),
+             formula_scale_list = list(mu = list(x = TRUE)),
+             chains = 1, adapt = 100, burnin = 100, sample = 200, seed = seed, silent = TRUE)
+  }
+  plain <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(0, pow(sigma, -2)) } }", data = data,
+                    prior_list = list(sigma = sigma), chains = 1, adapt = 100, burnin = 100, sample = 200,
+                    seed = 1, silent = TRUE)
+  entry <- function(fit, logml, weight) list(fit = fit, marglik = bridgesampling_object(logml), prior_weights = weight)
+  parameters <- c("mu_intercept", "mu_x", "sigma")
+  null <- list(mu_intercept = c(FALSE, TRUE), mu_x = c(FALSE, TRUE), sigma = c(FALSE, FALSE))
+  mix <- function(models, policy){
+    suppressWarnings(mix_posteriors(models, parameters, null, seed = 1, n_samples = 100, on_failure = policy))
+  }
+  # the numbers of an output, without the priors of its models
+  numbers <- function(x){
+    if(is.data.frame(x)) return(lapply(x[vapply(x, is.numeric, logical(1))], as.numeric))
+    if(is.numeric(x)) return(as.numeric(x))
+    if(is.list(x)) return(lapply(unclass(x)[!vapply(x, is.null, logical(1))], numbers))
+    NULL
+  }
+  downstream <- function(models, policy, mixed, formula_scale){
+    plot_data <- function(parameter){
+      plot <- plot_posterior(mixed, parameter, plot_type = "ggplot", prior = TRUE, n_samples = 500)
+      lapply(seq_along(plot$layers), function(i) ggplot2::layer_data(plot, i))
+    }
+    list(
+      inference = suppressWarnings(ensemble_inference(models, parameters, null, on_failure = policy)),
+      table     = as.data.frame(ensemble_estimates_table(mixed, parameters)),
+      original  = as.data.frame(ensemble_estimates_table(mixed, parameters, transform_scaled = TRUE,
+                                                         formula_scale = formula_scale)),
+      plot_x    = plot_data("mu_x"),
+      plot_intercept = plot_data("mu_intercept"),
+      marginal  = if(policy == "error") marginal_inference(models, "mu_x", c("mu_intercept", "mu_x"),
+        null[c("mu_intercept", "mu_x")], ~ x, n_samples = 100, seed = 1, silent = TRUE)
+    )
+  }
+
+  for(scaled in c(FALSE, TRUE)){
+    first  <- formula_fit(if(scaled) scaled_unit else unit, 1)
+    second <- formula_fit(if(scaled) scaled_unit else unit, 2)
+    first_draws <- as.matrix(first$mcmc)
+    # weight zero (marginal likelihood finite or missing) under every policy,
+    # and a failed model that 'drop' removes
+    cases <- list(list(logml = -50, weight = 0, policies = c("error", "drop", "zero")),
+                  list(logml = NA_real_, weight = 0, policies = c("error", "drop", "zero")),
+                  list(logml = NA_real_, weight = 1, policies = "drop"))
+    for(case in cases){
+      for(policy in case$policies){
+        info <- paste("scaled:", scaled, "logml:", case$logml, "weight:", case$weight, "policy:", policy)
+        models <- list(entry(first, -50, 1), entry(plain, case$logml, case$weight))
+        reference_models <- list(entry(first, -50, 1), entry(second, case$logml, case$weight))
+        mixed <- mix(models, policy)
+        reference <- mix(reference_models, policy)
+        for(parameter in c("mu_intercept", "mu_x")){
+          expect_true(all(as.numeric(mixed[[parameter]]) %in% first_draws[, parameter]), info = info)
+        }
+        state <- .bt_formula_state_get(mixed)
+        expect_null(.bt_formula_state_validate(state))
+        expect_true(isTRUE(state$models[[2L]]$inactive), info = info)
+        expect_identical(state$model, rep(1L, 100L))
+        expect_identical(numbers(mixed), numbers(reference), info = info)
+        if(case$weight == 0 && is.finite(case$logml) || policy == "drop" && case$weight == 1){
+          expect_identical(numbers(downstream(models, policy, mixed, attr(first, "formula_scale"))),
+                           numbers(downstream(reference_models, policy, reference, attr(first, "formula_scale"))),
+                           info = info)
+        }
+      }
+    }
+    # a model without the formula that keeps prior probability (fine, or
+    # failed under 'zero') is still refused
+    for(case in list(list(logml = -50, policies = c("error", "drop", "zero")), list(logml = NA_real_, policies = "zero"))){
+      for(policy in case$policies){
+        condition <- tryCatch(mix(list(entry(first, -50, 1), entry(plain, case$logml, 1)), policy), error = identity)
+        expect_s3_class(condition, "BayesTools_formula_transform_unavailable")
+        expect_identical(condition$reason, "missing_multiplier_state")
+      }
+    }
+  }
+
+  # an inactive record has no prior or posterior probability and no rows
+  first <- formula_fit(unit, 1)
+  state <- .bt_formula_state_get(mix(list(entry(first, -50, 1), entry(plain, -50, 0)), "error"))
+  malformed <- state
+  malformed$model[[1L]] <- 2L
+  expect_match(.bt_formula_state_validate(malformed), "inactive formula model")
+  expect_error(.bt_formula_fitted_rows(~ x, frame, state$models[[2L]], "mu"), "has no rows", fixed = TRUE)
+})

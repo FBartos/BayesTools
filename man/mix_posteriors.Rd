@@ -97,6 +97,13 @@ every such model mixes although a dropped model or a model with prior
 weight zero has another prior on it, while a failed model that
 \code{on_failure = "zero"} keeps in the prior model space counts.
 
+The formula coefficients of a mixture likewise ask nothing of a model
+without prior probability after \code{on_failure} (prior weight zero, or
+dropped), which may lack the formula. A model without the formula that
+keeps prior probability is refused with
+\code{BayesTools_formula_transform_unavailable} (reason
+\code{"missing_multiplier_state"}).
+
 With \code{on_failure = "drop"} or \code{"zero"}, one warning is emitted
 for the model list, and every mixed parameter carries the
 \code{marglik_failure} attribute that \code{\link[=ensemble_inference]{ensemble_inference()}} returns for

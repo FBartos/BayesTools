@@ -771,6 +771,10 @@
       return("formula model declarations are incomplete")
     }
     rows <- value$model == model
+    if(isTRUE(record$inactive) && (any(rows) || is.finite(prior_logs[[model]]) ||
+                                   value$posterior_model_probabilities[[model]] != 0)){
+      return("an inactive formula model must have no prior or posterior probability and no rows")
+    }
     if(any(rows) && (!all(record$required %in% colnames(value$values)) ||
                     any(!is.finite(value$values[rows, record$required, drop = FALSE])))){
       return("required own-model formula states must be finite and present")
