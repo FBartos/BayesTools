@@ -51,6 +51,7 @@
 - A non-finite constant (`Inf`, `NA`, `NaN`) in an `expression()` prior parameter stops before the model is fitted instead of being read as a node of that name
 - Prior densities of allocated random-effect SDs and variances (one share or two), `multiply_by` products, and `prior_ordered()` levels when the scale or total prior is truncated
 - Prior densities, stored and plotted densities, point hypotheses, and region probabilities next to the end of the support of random-effect SDs and variances allocated from a point scale prior
+- `mix_posteriors()` mixes formula coefficients when a model without the formula has prior weight zero or is removed by `on_failure = "drop"`
 
 # version 0.5.0
 ### Breaking changes

@@ -1484,8 +1484,10 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
 
   if(!is.null(formula_state)){
     original <- isTRUE(.bt_meta_get(samples, "transform_scaled"))
-    weights <- .bt_formula_fitted_rows(formula, data, formula_state$models[[1L]], formula_parameter, original)
-    common <- all(vapply(formula_state$models, function(record){
+    # (the models without prior probability have no rows)
+    records <- formula_state$models[!.bt_formula_state_inactive(formula_state)]
+    weights <- .bt_formula_fitted_rows(formula, data, records[[1L]], formula_parameter, original)
+    common <- all(vapply(records, function(record){
       identical(.bt_formula_fitted_rows(formula, data, record, formula_parameter, original), weights)
     }, logical(1)))
     ordered <- if(common) .bt_ordered_formula_projections(samples, weights, source_transforms,
