@@ -23,7 +23,7 @@ materialized as columns in data before they are referenced by a formula."><meta 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9031</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9032</span>
       </span>
     </div>
 
@@ -89,7 +89,7 @@ materialized as columns in <code>data</code> before they are referenced by a for
 <span>  monitor <span class="op">=</span> <span class="fu">random_monitor</span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  new_levels <span class="op">=</span> <span class="fu">random_new_levels</span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  allocation <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  parameterization <span class="op">=</span> <span class="st">"noncentered"</span></span>
+<span>  parameterization <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">random_block</span><span class="op">(</span></span>
@@ -188,7 +188,16 @@ allocation across named random-effect blocks.</p></dd>
 top-level value is inherited by blocks without an explicit
 <code>random_block()</code> override; a top-level <code>"mean_centered"</code> compiles the
 blocks that cannot be mean-centered noncentered, while a block's own
-<code>"mean_centered"</code> is refused there (see the parameterization section).</p></dd>
+<code>"mean_centered"</code> is refused there (see the parameterization section).
+The top-level default <code>NULL</code> declares no parameterization: the blocks
+are compiled noncentered, as under <code>"noncentered"</code>, unless a sampler
+policy of <code><a href="JAGS_fit.html">JAGS_fit()</a></code> (<code>sampler_policy</code>) fills it, which an explicit
+value prevents. A rebuild against a fitted design (<code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code>
+with formula inputs, <code><a href="JAGS_formula_draws.html">JAGS_formula_draws()</a></code> on draws that carry the
+design) reads <code>NULL</code> from that design: <code>"mean_centered"</code> when one of its
+blocks took its parameterization from the top-level default,
+<code>"noncentered"</code> otherwise. In <code>random_block()</code>, <code>NULL</code> inherits the
+top-level value.</p></dd>
 
 
 <dt id="arg-terms">terms<a class="anchor" aria-label="anchor" href="#arg-terms"></a></dt>
@@ -721,7 +730,10 @@ likelihood curvature. The resolved choice, reason, and tuning thresholds are
 stored in fitted random-effect metadata; those thresholds are computational
 tuning defaults, not statistical assumptions. The choice does not change the
 SD, allocation, or correlation priors. Block-specific values supplied through <code>random_block()</code>
-override the top-level default. Explicit <code>"centered"</code> compilation requires
+override the top-level value. A top-level value that is not supplied
+(<code>NULL</code>) means <code>"noncentered"</code> unless the <code>sampler_policy</code> of
+<code><a href="JAGS_fit.html">JAGS_fit()</a></code> fills it or a rebuild reads it from a fitted design (see the
+<code>parameterization</code> argument). Explicit <code>"centered"</code> compilation requires
 strictly positive backend-owned SD coordinates and therefore rejects
 point-mass-at-zero scales, inclusion-gated variance allocations, and external
 or row-indexed SD sources. A centered CAR block additionally requires one

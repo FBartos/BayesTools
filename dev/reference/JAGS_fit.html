@@ -18,7 +18,7 @@ a model and samples it using rjags."><meta name="robots" content="noindex"><!-- 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9031</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9032</span>
       </span>
     </div>
 
@@ -107,6 +107,7 @@ a model and samples it using <span class="pkg">rjags</span>.</p>
 <span>  sampler_joint <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  sampler_probabilities <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  sampler_nested_weights <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  sampler_policy <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -694,6 +695,52 @@ and mixtures whose private weight nodes are explicitly used or monitored
 keep their ordinary parameterization. The <code>nested_weights</code> entry in
 <code>attr(fit, "sampler_declarations")</code> records the two branch indices when
 sharing was used or the reason it was declined. Defaults to <code>FALSE</code>.</p></dd>
+
+
+<dt id="arg-sampler-policy">sampler_policy<a class="anchor" aria-label="anchor" href="#arg-sampler-policy"></a></dt>
+<dd><p>the sampler policy of the fit: <code>NULL</code> (the
+default), <code>"default"</code>, or <code>"jags"</code>; any other value stops with
+an error of class <code>BayesTools_sampler_policy_error</code> (also
+<code>BayesTools_sampler_declaration_error</code>). With <code>NULL</code> the fit is
+the fit without a policy. <code>"default"</code> applies the current rule set of
+BayesTools, which chooses samplers and sampled parameterizations from the
+prior types and the model structure. A rule fills only what the caller
+left undeclared: an explicit <code>random_block(parameterization = )</code>, an
+explicit top-level <code>prior_random(parameterization = )</code>,
+<code>sampler_blocks</code>, <code>sampler_gates</code> and <code>sampler_joint</code> take
+precedence. The rule set of <code>"default"</code> may gain rules between
+versions of BayesTools, so a seeded fit under it is reproducible within a
+version; a fit records what applied. In this version the rule set is
+empty, and a fit under <code>"default"</code> equals the fit without a policy
+except for its record. <code>"jags"</code> is the way back to the stock samplers
+of JAGS: no sampler of the BayesTools JAGS module and no policy
+parameterization. The <code>sampler_gates</code>, <code>sampler_blocks</code>,
+<code>sampler_joint</code>, <code>sampler_probabilities</code> and
+<code>sampler_nested_weights</code> are checked for type and syntax and then
+set aside: they are not used, so their references to model nodes are not
+checked and their functions are not called. Those that were set are
+named in the record, without a warning. A model syntax that uses the
+sampler marker distributions of the module (<code>dbt_gate</code>,
+<code>dbt_block</code>) or calls its sampler tag functions
+(<code>bt_finite_tag</code>, <code>bt_finite_witness_tag</code>) is refused with a
+<code>BayesTools_sampler_policy_error</code>; its other distributions stay
+available. Parameterizations declared in
+<code><a href="prior_random.html">prior_random()</a></code> and <code><a href="prior_random.html">random_block()</a></code> are part of the model and stay. A
+fit under a policy stores its record in
+<code>attr(fit, "sampler_policy")</code>: a list of the <code>name</code> of the
+policy, the <code>rules</code> that applied, the <code>choices</code> the rules made
+(a data frame with one row per choice, with its <code>rule</code>, the formula
+<code>parameter</code>, the <code>target</code> block or parameter, the chosen
+<code>value</code>, the value it <code>replaced</code>, and the <code>reason</code>; no rows
+when no rule made a choice) and the sampler arguments that <code>"jags"</code>
+<code>ignored</code>. Nothing that extends or rebuilds a fit applies a rule:
+<code>JAGS_extend()</code> keeps the record with the compiled model, and the
+formula rebuilds of <code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code> and <code><a href="JAGS_formula_draws.html">JAGS_formula_draws()</a></code>
+read the parameterizations from the fitted formula designs (see
+<code>parameterization</code> in <code><a href="prior_random.html">prior_random()</a></code>). A record that is malformed
+or does not match the fitted designs stops <code>JAGS_extend()</code> and the
+formula rebuild of <code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code> with an error of class
+<code>BayesTools_refit_required</code>.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
