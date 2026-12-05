@@ -695,6 +695,12 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   )
   formula_design[[parameter]]$formula_scale <- completed_scale
   formula_scale_info[[parameter]] <- completed_scale
+  # a rebuilt design keeps the record of the nodes that the fitted formula
+  # references (JAGS_fit(), .bt_formula_record_referenced_nodes())
+  if(!is.null(rebuild) && !is.null(carried_design$referenced_nodes)){
+    formula_design[[parameter]]$referenced_nodes <- carried_design$referenced_nodes
+    .bt_formula_design_referenced_nodes(formula_design[[parameter]])
+  }
 
   out <- coda::mcmc(draws)
   attr(out, "prior_list") <- owning_priors

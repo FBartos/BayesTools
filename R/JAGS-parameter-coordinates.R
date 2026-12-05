@@ -168,15 +168,62 @@
   })
   out <- do.call(rbind, unname(maps))
   rownames(out) <- NULL
+  # only a name repeated in the maps needs its row decided
+  if(anyDuplicated(out$jags_name)){
+    reference <- unlist(lapply(formula_design, function(design){
+      design$name_map$jags_name %in% .bt_formula_design_referenced_nodes(design)
+    }), use.names = FALSE)
+    out <- out[.bt_formula_name_map_node_rows(out$jags_name, reference), , drop = FALSE]
+    rownames(out) <- NULL
+  }
   class(out) <- c("BayesTools_formula_name_map", "data.frame")
   attr(out, "schema_version") <- .bt_formula_name_map_version
-  if(anyDuplicated(out$jags_name)){
-    .bt_stop_refit_required(
-      "Formula name maps contain a duplicate JAGS base name. Refit the model after resolving the generated-name collision."
-    )
-  }
   .bt_validate_formula_name_map(out)
   out
+}
+
+# The nodes a formula design references, as JAGS_fit() recorded them
+# (.bt_formula_record_referenced_nodes()): none for a design without the
+# record (saved by an earlier build, or compiled by JAGS_formula() outside a
+# fit), and a record that is not a subset of the names of its own map asks for
+# a refit.
+.bt_formula_design_referenced_nodes <- function(design){
+
+  referenced <- design$referenced_nodes
+  if(is.null(referenced)){
+    return(character())
+  }
+  if(!is.character(referenced) || !all(referenced %in% design$name_map$jags_name)){
+    .bt_stop_refit_required(
+      "The record of the nodes that the formula for '", design$parameter, "' references is malformed. ",
+      "Refit the model with this version of BayesTools."
+    )
+  }
+  referenced
+}
+
+# The rows of the bound name maps of several formulas ('name' their JAGS
+# names, 'reference' the rows of nodes their formula references) that the
+# combined map keeps, for a name repeated in the maps: the one row of the
+# formula that owns the node, without the references of the others; none for
+# a node that the formulas only reference, a model parameter, which has no
+# row, as a model parameter that no formula references. Two owners of one
+# name are a generated-name collision. A name that is not repeated keeps its
+# row, also when it is a reference.
+.bt_formula_name_map_node_rows <- function(name, reference){
+
+  keep <- rep(TRUE, length(name))
+  for(repeated in unique(name[duplicated(name)])){
+    rows   <- which(name == repeated)
+    owners <- rows[!reference[rows]]
+    if(length(owners) > 1L){
+      .bt_stop_refit_required(
+        "Formula name maps contain a duplicate JAGS base name. Refit the model after resolving the generated-name collision."
+      )
+    }
+    keep[setdiff(rows, owners)] <- FALSE
+  }
+  keep
 }
 
 .bt_parameter_coordinates_random_family <- function(random_term){

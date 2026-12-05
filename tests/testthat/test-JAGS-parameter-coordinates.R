@@ -1095,3 +1095,546 @@ test_that("saved fits and standalone catalogs require the current parameter-map 
     for(read in readers) expect_error(read(saved), "Saved version: 25.", fixed = TRUE, class = "BayesTools_refit_required")
   }
 })
+
+# Nodes that the name maps of several formulas list. Each formula is compiled
+# alone, so its map also lists the nodes it only references (the external
+# random-effect SD sources of its blocks); JAGS_fit() records them in each
+# design ('referenced_nodes'), and the combined map of the fit
+# (.bt_parameter_coordinates_name_map()) reads the record for a repeated name.
+
+.shared_nodes_unit     <- prior("normal", list(0, 1))
+.shared_nodes_positive <- prior("normal", list(0, 1), list(0, Inf))
+.shared_nodes_block    <- function(source, shape = "scalar"){
+  random_block(sd_source = random_sd_source(source, shape = shape, positive = TRUE))
+}
+.shared_nodes_frame <- local({
+  set.seed(11)
+  frame <- data.frame(x = stats::rnorm(32), z = stats::rnorm(32), g = factor(rep(1:8, 4)),
+                      h = factor(rep(1:4, each = 8)), k = factor(rep(1:2, each = 16)), m = factor(rep(1:2, 16)))
+  frame$w   <- stats::rnorm(32)
+  frame$x_z <- frame$x
+  frame$z_w <- frame$z
+  frame
+})
+.shared_nodes_data <- local({
+  set.seed(12)
+  frame <- .shared_nodes_frame
+  list(y1 = 0.3 + 0.4 * frame$x + stats::rnorm(8, 0, 0.6)[as.integer(frame$g)] + stats::rnorm(32, 0, 0.7),
+       y2 = 0.5 + stats::rnorm(4, 0, 0.6)[as.integer(frame$h)] + stats::rnorm(32, 0, 0.7),
+       y3 = stats::rnorm(32), N = 32L)
+})
+# each formula's outcome: y1 ~ N(mu, s), y2 ~ N(aux or mu_x, s), y3 ~ N(third, s)
+.shared_nodes_outcome <- c(mu = "y1", aux = "y2", mu_x = "y2", third = "y3")
+
+.shared_nodes_fit <- function(formula_list, formula_prior_list, random = NULL, prior_list = NULL, s = "0.7",
+                              lines = NULL, ...){
+  outcome <- .shared_nodes_outcome[names(formula_list)]
+  JAGS_fit(paste0("model{ for(i in 1:N){ ", paste(lines, collapse = "\n"), "\n",
+                  paste0(outcome, "[i] ~ dnorm(", names(formula_list), "[i], pow(", s, ", -2))", collapse = "\n"), " } }"),
+           data = .shared_nodes_data[c(unique(outcome), "N")], prior_list = prior_list, formula_list = formula_list,
+           formula_data_list = lapply(formula_list, function(formula) .shared_nodes_frame),
+           formula_prior_list = formula_prior_list[names(formula_list)], formula_random_prior_list = random,
+           chains = 2, adapt = 100, burnin = 100, sample = 100, seed = 1, silent = TRUE, ...)
+}
+
+# The models of the tests below, fitted once per formula order.
+.shared_nodes_models <- local({
+
+  unit     <- .shared_nodes_unit
+  positive <- .shared_nodes_positive
+  block    <- .shared_nodes_block
+  ridge    <- function(terms) prior_regularized("ridge", positive, terms = terms)
+  specs <- list(
+    # the model parameter 'tau' as the SD of the blocks of 'mu' and 'aux';
+    # 'third' references nothing
+    shared = list(formula_list = list(mu = ~ 1 + x + (1 | g), aux = ~ 1 + (1 | h), third = ~ 1),
+                  random = list(mu = prior_random(g = block("tau")), aux = prior_random(h = block("tau"))),
+                  formula_prior_list = list(mu = list(intercept = unit, x = unit), aux = list(intercept = unit),
+                                            third = list(intercept = unit)),
+                  prior_list = list(tau = positive, sigma = positive), s = "sigma"),
+    # 'tau' referenced by 'mu' alone
+    single = list(formula_list = list(mu = ~ 1 + x + (1 | g), third = ~ 1),
+                  random = list(mu = prior_random(g = block("tau"))),
+                  formula_prior_list = list(mu = list(intercept = unit, x = unit), third = list(intercept = unit)),
+                  prior_list = list(tau = positive)),
+    # the model parameters 'tau' and 'tau_b' as the SDs of a block of 'mu' and
+    # of 'aux': no name is repeated
+    disjoint = list(formula_list = list(mu = ~ 1 + x + (1 | g), aux = ~ 1 + (1 | h)),
+                    random = list(mu = prior_random(g = block("tau")), aux = prior_random(h = block("tau_b"))),
+                    formula_prior_list = list(mu = list(intercept = unit, x = unit), aux = list(intercept = unit)),
+                    prior_list = list(tau = positive, tau_b = positive)),
+    # the coefficient 'aux_intercept' of 'aux' as the SD of the block of 'mu'
+    coefficient = list(formula_list = list(mu = ~ 1 + x + (1 | g), aux = ~ 1),
+                       random = list(mu = prior_random(g = block("aux_intercept"))),
+                       formula_prior_list = list(mu = list(intercept = unit, x = unit), aux = list(intercept = positive))),
+    # the coefficient 'mu_x_z_w' of 'mu_x' begins with the name of the fixed
+    # term 'mu_x_z' of 'mu', whose block it is the SD of
+    nested = list(formula_list = list(mu = ~ x_z + (1 | g), mu_x = ~ z_w),
+                  random = list(mu = prior_random(g = block("mu_x_z_w"))),
+                  formula_prior_list = list(mu = list(intercept = unit, x_z = unit), mu_x = list(intercept = unit, z_w = positive))),
+    # the global scale 'mu_x_g_global' that the ridge group 'x_g' of 'mu'
+    # defines as the SD of the block of 'aux' ('ridge') and also of the block
+    # of 'mu' ('ridge_own')
+    ridge = list(formula_list = list(mu = ~ z, aux = ~ 1 + (1 | h)),
+                 random = list(aux = prior_random(h = block("mu_x_g_global"))),
+                 formula_prior_list = list(mu = list(intercept = unit, x_g = ridge("z")), aux = list(intercept = unit))),
+    ridge_own = list(formula_list = list(mu = ~ z + (1 | g), aux = ~ 1 + (1 | h)),
+                     random = list(mu = prior_random(g = block("mu_x_g_global")), aux = prior_random(h = block("mu_x_g_global"))),
+                     formula_prior_list = list(mu = list(intercept = unit, x_g = ridge("z")), aux = list(intercept = unit))),
+    # 'mu_x' defines 'mu_x_g_global' too, in the ridge group 'g'
+    ridge_other = list(formula_list = list(mu_x = ~ w),
+                       formula_prior_list = list(mu_x = list(intercept = unit, g = ridge("w"))))
+  )
+  cache <- new.env(parent = emptyenv())
+  function(name, order = NULL){
+    spec <- specs[[name]]
+    if(is.null(order)) order <- names(spec$formula_list)
+    key <- paste(name, paste(order, collapse = "/"))
+    if(is.null(cache[[key]])){
+      spec$formula_list <- spec$formula_list[order]
+      cache[[key]] <- do.call(.shared_nodes_fit, spec)
+    }
+    cache[[key]]
+  }
+})
+
+.shared_nodes_row <- function(map, name) as.list(map[map$jags_name == name, c("kind", "formula_parameter", "term")])
+
+# the linear predictor 'mu' (one row) as the row-shaped SD source of its own
+# marginalized block ('own') and as the scalar SD source of the block of 'aux'
+.shared_nodes_output_fit <- function(own, order){
+
+  formulas <- list(mu = if(own) ~ 1 + (1 | g) else ~ 1, aux = ~ 1 + (1 | h))
+  random   <- c(if(own) list(mu = prior_random(g = .shared_nodes_block("mu", shape = "row"))),
+                list(aux = prior_random(h = .shared_nodes_block("mu"))))
+  JAGS_fit("model{
+    y_mu ~ dnorm(mu[1], 1 / (1 + pow(mu[1], 2)))
+    for(i in 1:N){ y_aux[i] ~ dnorm(aux[i], 1) }
+  }", data = list(y_mu = 0.4, y_aux = c(-0.8, 0.2, 0.5, 1, 0.6, 1.1), N = 6L),
+  formula_list = formulas[order],
+  formula_data_list = list(mu = data.frame(g = factor(1L)), aux = data.frame(h = factor(rep(1:3, each = 2L)))),
+  formula_prior_list = list(mu = list(intercept = .shared_nodes_positive), aux = list(intercept = .shared_nodes_unit)),
+  formula_random_prior_list = random,
+  formula_random_effects_compile_list = if(own) list(mu = random_effects_compile(marginalized = "g")),
+  add_parameters = "mu", chains = 2, adapt = 100, burnin = 100, sample = 100, seed = 41, silent = TRUE)
+}
+
+test_that("JAGS_fit() records the nodes of each formula's map that it references, the SD sources it declares", {
+
+  skip_if_not_installed("rjags")
+  # every kind of external SD source: the root of an SD-component allocation
+  # and its columns ('tau'), a block ('tau_b'), a row-shaped block source
+  # ('taurow', a node of the model syntax), and a coefficient of the formula
+  # as the source of its own block ('mu_x')
+  allocation <- random_variance_allocation(name = "root", terms = "g", sd_source = random_sd_source("tau", positive = TRUE),
+                                           weights = prior("dirichlet", list(alpha = c(2, 2))), target = "sd_component")
+  fit <- .shared_nodes_fit(
+    list(mu = ~ x + (1 + x || g) + (1 | h) + (1 | k) + (1 | m), aux = ~ 1),
+    list(mu = list(intercept = .shared_nodes_unit, x = .shared_nodes_positive), aux = list(intercept = .shared_nodes_unit)),
+    random = list(mu = prior_random(allocation, h = .shared_nodes_block("tau_b"), k = .shared_nodes_block("taurow", shape = "row"),
+                                    m = .shared_nodes_block("mu_x"))),
+    prior_list = list(tau = .shared_nodes_positive, tau_b = .shared_nodes_positive),
+    lines = "taurow[i] <- 0.5 + 0.01 * i")
+  designs <- attr(fit, "formula_design")
+  expect_setequal(.bt_random_external_sd_source_names(list(designs$mu$random_effects, designs$mu$random_allocations)),
+                  c("tau", "tau_b", "taurow", "mu_x"))
+  # the map of 'mu' lists 'tau_b' (the source of a block) and 'mu_x' (its own
+  # coefficient); it references 'tau_b' only
+  expect_true(all(c("tau_b", "mu_x") %in% designs$mu$name_map$jags_name))
+  expect_identical(lapply(designs, `[[`, "referenced_nodes"), list(mu = "tau_b", aux = character()))
+})
+
+test_that("a node of a formula's map that the formula neither defines nor declares as a source is an internal error", {
+
+  skip_if_not_installed("rjags")
+  defined_names <- .bt_formula_defined_names
+  local_mocked_bindings(.bt_formula_defined_names = function(...){
+    out <- defined_names(...)
+    out$mu <- setdiff(out$mu, "mu_intercept")
+    out
+  }, .package = "BayesTools")
+  expect_error(.shared_nodes_fit(list(mu = ~ 1 + x + (1 | g), aux = ~ 1),
+                                 list(mu = list(intercept = .shared_nodes_unit, x = .shared_nodes_unit),
+                                      aux = list(intercept = .shared_nodes_positive)),
+                                 random = list(mu = prior_random(g = .shared_nodes_block("aux_intercept")))),
+               "Internal error: the name map of the formula for 'mu' lists the node 'mu_intercept', which the formula neither defines nor declares as a random-effect SD source.",
+               fixed = TRUE)
+})
+
+test_that("JAGS_extend(), saved fits, and draws rebuilt from a fit keep the record of the referenced nodes", {
+
+  skip_if_not_installed("rjags")
+  fit     <- .shared_nodes_models("shared")
+  records <- list(mu = "tau", aux = "tau", third = character())
+  expect_identical(lapply(attr(fit, "formula_design"), `[[`, "referenced_nodes"), records)
+  extended <- JAGS_extend(fit, autofit_control = list(sample_extend = 50, max_extend = 1, max_Rhat = 10,
+    min_ESS = 1, max_error = 1, max_SD_error = 1, max_time = list(time = 5, unit = "mins")), silent = TRUE)
+  expect_identical(lapply(attr(extended, "formula_design"), `[[`, "referenced_nodes"), records)
+  path <- tempfile(fileext = ".rds")
+  on.exit(unlink(path), add = TRUE)
+  saveRDS(fit, path)
+  restored <- readRDS(path)
+  expect_identical(lapply(attr(restored, "formula_design"), `[[`, "referenced_nodes"), records)
+  expect_identical(parameter_coordinates(restored), parameter_coordinates(fit))
+  # the design of 'mu' rebuilt from stored draws keeps its record
+  draws <- as.matrix(coda::as.mcmc.list(fit))
+  attr(draws, "formula_design") <- attr(fit, "formula_design")
+  attr(draws, "prior_list")     <- attr(fit, "prior_list")
+  rebuilt <- JAGS_formula_draws(draws, ~ 1 + x + (1 | g), "mu", .shared_nodes_frame,
+                                list(intercept = .shared_nodes_unit, x = .shared_nodes_unit),
+                                prior_random = prior_random(g = .shared_nodes_block("tau")))
+  expect_identical(attr(rebuilt, "formula_design")$mu$referenced_nodes, "tau")
+  expect_identical(.bt_parameter_coordinates_name_map(attr(rebuilt, "formula_design")),
+                   .bt_parameter_coordinates_name_map(attr(fit, "formula_design")))
+})
+
+test_that("a malformed record of the referenced nodes asks for a refit", {
+
+  skip_if_not_installed("rjags")
+  designs <- attr(.shared_nodes_models("shared"), "formula_design")
+  for(record in list(c("tau", "sigma"), 1, NA_character_, list("tau"))){
+    malformed <- designs
+    malformed$mu$referenced_nodes <- record
+    expect_error(.bt_parameter_coordinates_name_map(malformed),
+                 "The record of the nodes that the formula for 'mu' references is malformed. Refit the model with this version of BayesTools.",
+                 fixed = TRUE, class = "BayesTools_refit_required")
+  }
+})
+
+test_that("a name repeated in the maps of designs without the record is a generated-name collision", {
+
+  skip_if_not_installed("rjags")
+  collision <- function(designs){
+    for(order in list(names(designs), rev(names(designs)))){
+      expect_error(.bt_parameter_coordinates_name_map(designs[order]), "Formula name maps contain a duplicate JAGS base name",
+                   class = "BayesTools_refit_required")
+    }
+  }
+  # designs saved by an earlier build
+  unrecorded <- lapply(attr(.shared_nodes_models("shared"), "formula_design"), function(design){
+    design$referenced_nodes <- NULL
+    design
+  })
+  collision(unrecorded)
+  # designs compiled by JAGS_formula() outside a fit
+  compiled <- list(
+    mu  = JAGS_formula(~ 1 + x + (1 | g), "mu", .shared_nodes_frame, list(intercept = .shared_nodes_unit, x = .shared_nodes_unit),
+                       prior_random = prior_random(g = .shared_nodes_block("aux_intercept")))$formula_design,
+    aux = JAGS_formula(~ 1, "aux", .shared_nodes_frame, list(intercept = .shared_nodes_positive))$formula_design)
+  expect_null(compiled$mu$referenced_nodes)
+  collision(compiled)
+})
+
+test_that("without a repeated name, the combined map is the bound maps and reads no record", {
+
+  skip_if_not_installed("rjags")
+  designs <- attr(.shared_nodes_models("disjoint"), "formula_design")
+  # both designs declare a source, and the map of 'mu' lists it
+  expect_identical(lapply(designs, `[[`, "referenced_nodes"), list(mu = "tau", aux = "tau_b"))
+  reads <- 0L
+  local_mocked_bindings(.bt_formula_design_referenced_nodes = function(design){
+    reads <<- reads + 1L
+    design$referenced_nodes
+  }, .package = "BayesTools")
+  for(order in list(c("mu", "aux"), c("aux", "mu"))){
+    bound <- do.call(rbind, unname(lapply(designs[order], `[[`, "name_map")))
+    rownames(bound) <- NULL
+    class(bound) <- c("BayesTools_formula_name_map", "data.frame")
+    attr(bound, "schema_version") <- .bt_formula_name_map_version
+    expect_identical(.bt_parameter_coordinates_name_map(designs[order]), bound)
+  }
+  expect_identical(reads, 0L)
+})
+
+test_that("a node in the name maps of several formulas is the row of the formula that defines it", {
+
+  skip_if_not_installed("rjags")
+  combined <- function(fit) .bt_parameter_coordinates_name_map(attr(fit, "formula_design"))
+  for(order in list(c("mu", "aux"), c("aux", "mu"))){
+    info <- paste(order, collapse = "/")
+    # a coefficient of another formula
+    map <- combined(.shared_nodes_models("coefficient", order))
+    expect_identical(sum(map$jags_name == "aux_intercept"), 1L, info = info)
+    expect_identical(.shared_nodes_row(map, "aux_intercept"), list(kind = "fixed", formula_parameter = "aux", term = "intercept"), info = info)
+    # a global scale that the prior syntax of 'mu' defines, also when 'mu' uses
+    # it as the SD of its own block
+    for(name in c("ridge", "ridge_own")){
+      map <- combined(.shared_nodes_models(name, order))
+      expect_identical(sum(map$jags_name == "mu_x_g_global"), 1L, info = paste(name, info))
+      expect_identical(.shared_nodes_row(map, "mu_x_g_global"), list(kind = "generated", formula_parameter = "mu", term = ""),
+                       info = paste(name, info))
+    }
+    # the linear predictor of 'mu', also as the row-shaped source of its own block
+    for(own in c(FALSE, TRUE)){
+      map <- combined(.shared_nodes_output_fit(own, order))
+      expect_identical(sum(map$jags_name == "mu"), 1L, info = paste(own, info))
+      expect_identical(.shared_nodes_row(map, "mu"), list(kind = "formula_output", formula_parameter = "mu", term = ""),
+                       info = paste(own, info))
+    }
+  }
+  # a coefficient that the map of the referencing formula classifies by its
+  # prefix as an auxiliary of its own fixed term
+  for(order in list(c("mu", "mu_x"), c("mu_x", "mu"))){
+    fit <- .shared_nodes_models("nested", order)
+    expect_identical(JAGS_formula_name_map(fit, "mu")$kind[JAGS_formula_name_map(fit, "mu")$jags_name == "mu_x_z_w"], "fixed_auxiliary")
+    expect_identical(.shared_nodes_row(combined(fit), "mu_x_z_w"), list(kind = "fixed", formula_parameter = "mu_x", term = "z_w"))
+  }
+})
+
+test_that("two formulas that each define a node in their name maps are a generated-name collision", {
+
+  skip_if_not_installed("rjags")
+  # 'mu' and 'mu_x' of two fits each define 'mu_x_g_global' (their records
+  # name no reference to it), whether or not 'mu' also uses it as the SD source
+  # of its own block
+  other <- attr(.shared_nodes_models("ridge_other"), "formula_design")$mu_x
+  expect_identical(other$referenced_nodes, character())
+  for(name in c("ridge", "ridge_own")){
+    mu <- attr(.shared_nodes_models(name), "formula_design")$mu
+    expect_identical(mu$referenced_nodes, character())
+    for(designs in list(list(mu = mu, mu_x = other), list(mu_x = other, mu = mu))){
+      expect_error(.bt_parameter_coordinates_name_map(designs), "Formula name maps contain a duplicate JAGS base name",
+                   class = "BayesTools_refit_required")
+    }
+  }
+})
+
+test_that("a model parameter that several formulas reference has no row in the combined name map", {
+
+  skip_if_not_installed("rjags")
+  for(order in list(c("mu", "aux", "third"), c("aux", "mu", "third"), c("third", "aux", "mu"))){
+    map <- .bt_parameter_coordinates_name_map(attr(.shared_nodes_models("shared", order), "formula_design"))
+    expect_identical(sum(map$jags_name == "tau"), 0L, info = paste(order, collapse = "/"))
+  }
+  # referenced by one formula: that formula's row, as before
+  map <- .bt_parameter_coordinates_name_map(attr(.shared_nodes_models("single"), "formula_design"))
+  expect_identical(.shared_nodes_row(map, "tau"), list(kind = "generated", formula_parameter = "mu", term = ""))
+})
+
+test_that("a coefficient of another formula and a model parameter of two formulas are random-effect SD sources", {
+
+  skip_if_not_installed("rjags")
+  frame <- .shared_nodes_frame
+  outcome <- function(expr) tryCatch({ force(expr); "ok" }, error = function(e) class(e)[[1L]])
+  models <- list(
+    coefficient     = list(fit = .shared_nodes_models("coefficient"), source = "aux_intercept", second = "aux", owner = "(aux) intercept"),
+    shared          = list(fit = .shared_nodes_models("shared", c("mu", "aux", "third")), source = "tau", second = "aux"),
+    shared_reversed = list(fit = .shared_nodes_models("shared", c("aux", "mu", "third")), source = "tau", second = "aux"),
+    nested          = list(fit = .shared_nodes_models("nested", c("mu", "mu_x")), source = "mu_x_z_w", second = "mu_x", owner = "(mu_x) z_w"),
+    nested_reversed = list(fit = .shared_nodes_models("nested", c("mu_x", "mu")), source = "mu_x_z_w", second = "mu_x", owner = "(mu_x) z_w"))
+
+  for(name in names(models)){
+    model  <- models[[name]]$fit
+    source <- models[[name]]$source
+    second <- models[[name]]$second
+    expect_s3_class(model, "BayesTools_fit")
+    # each node once in the coordinate table and the catalog; the coefficient
+    # of another formula with its owner's label
+    coordinates <- parameter_coordinates(model)
+    expect_identical(anyDuplicated(coordinates$coordinate_name), 0L)
+    expect_identical(sum(coordinates$coordinate_name == source), 1L)
+    catalog <- parameter_catalog(model)
+    quantities <- catalog$quantities
+    expect_identical(anyDuplicated(quantities$canonical_name), 0L)
+    if(!is.null(models[[name]]$owner)){
+      expect_identical(quantities$display_label[quantities$canonical_name == source], models[[name]]$owner, info = name)
+      expect_identical(quantities$formula_parameter[quantities$canonical_name == source], second, info = name)
+      expect_true(models[[name]]$owner %in% rownames(runjags_estimates_table(model)))
+    }else{
+      # a model parameter of two formulas is a model parameter, as 'sigma' that
+      # no formula references: the same namespace, label and selector answers
+      # in either formula order
+      columns <- c("namespace", "formula_parameter", "display_label")
+      tau   <- quantities[quantities$canonical_name == "tau", columns]
+      sigma <- quantities[quantities$canonical_name == "sigma", columns]
+      expect_identical(unlist(tau, use.names = FALSE), c("model", "", "tau"), info = name)
+      expect_identical(unlist(sigma, use.names = FALSE), c("model", "", "sigma"), info = name)
+      expect_identical(coordinates$formula_parameter[coordinates$coordinate_name == "tau"], "")
+      expect_identical(utils::tail(rownames(runjags_estimates_table(model)), 2L), c("tau", "sigma"))
+      for(namespace in list(NULL, "model", "mu", "aux")){
+        answers <- vapply(c("tau", "sigma"), function(parameter) c(
+          resolve = outcome(parameter_catalog_resolve(catalog, parameter, namespace = namespace)),
+          BF      = outcome(hypothesis_BF(model, paste(parameter, "> 0.4"), namespace = namespace, seed = 1))
+        ), character(2))
+        info <- paste(name, if(is.null(namespace)) "NULL" else namespace)
+        expect_identical(answers[, "tau"], answers[, "sigma"], info = info)
+        expect_identical(unname(answers[, "tau"] == "ok"), rep(is.null(namespace) || namespace == "model", 2L), info = info)
+      }
+    }
+    # each formula keeps its own map, with the source as a reference row
+    # (classified by its name's prefix in the nested model)
+    reference <- JAGS_formula_name_map(model, "mu")
+    expect_identical(reference$kind[reference$jags_name == source],
+                     if(grepl("nested", name)) "fixed_auxiliary" else "generated")
+
+    # the conditional linear predictors read the SD source of the other formula
+    draws <- as.matrix(model$mcmc)
+    z_g   <- draws[, paste0("mu__xREx__g_xRE_Zx[", seq_len(8L), ",1]")]
+    slope <- if(grepl("nested", name)) "mu_x_z" else "mu_x"
+    mu    <- draws[, "mu_intercept"] + outer(draws[, slope], frame$x) + draws[, source] * z_g[, as.integer(frame$g)]
+    expect_lt(max(abs(JAGS_evaluate_formula(model, parameter = "mu", formula_target = "conditional") - t(mu))), 1e-12)
+    other <- if(grepl("nested", name)){
+      draws[, "mu_x_intercept"] + outer(draws[, "mu_x_z_w"], frame$z)
+    }else{
+      matrix(draws[, "aux_intercept"], nrow(draws), 32L)
+    }
+    if(source == "tau"){
+      z_h   <- draws[, paste0("aux__xREx__h_xRE_Zx[", seq_len(4L), ",1]")]
+      other <- other + draws[, "tau"] * z_h[, as.integer(frame$h)]
+    }
+    expect_lt(max(abs(JAGS_evaluate_formula(model, parameter = second, formula_target = if(source == "tau") "conditional") -
+                      t(other))), 1e-12)
+    # predictions of both formulas; the marginal covariance of the random
+    # intercepts is the square of the source, draw by draw
+    expect_lt(max(abs(JAGS_predict_formula(model, "mu", formula_target = "conditional")$value - t(mu))), 1e-12)
+    expect_lt(max(abs(JAGS_predict_formula(model, second, formula_target = "conditional")$value - t(other))), 1e-12)
+    for(parameter in c("mu", if(source == "tau") second)){
+      predicted <- JAGS_predict_formula(model, parameter, formula_target = "marginal")
+      expect_true(all(is.finite(predicted$value)))
+      expect_lt(max(abs(as.numeric(predicted$vcov$samples[, 1L, 1L]) - as.numeric(draws[, source]^2))), 1e-12)
+    }
+
+    # continued sampling keeps the maps and the coordinates
+    extended <- JAGS_extend(model, autofit_control = list(sample_extend = 50, max_extend = 1, max_Rhat = 10,
+      min_ESS = 1, max_error = 1, max_SD_error = 1, max_time = list(time = 5, unit = "mins")), silent = TRUE)
+    expect_identical(JAGS_formula_name_map(extended), JAGS_formula_name_map(model))
+    expect_identical(parameter_coordinates(extended), parameter_coordinates(model))
+  }
+  # the catalog row of the shared model parameter does not depend on the order
+  rows <- lapply(models[c("shared", "shared_reversed")], function(model){
+    quantities <- parameter_catalog(model$fit)$quantities
+    quantities[quantities$canonical_name == "tau", c("quantity_id", "namespace", "formula_parameter", "display_label")]
+  })
+  expect_identical(unlist(rows$shared), unlist(rows$shared_reversed))
+})
+
+test_that("a node a formula's prior syntax defines is its own, also as the SD source of its own block", {
+
+  skip_if_not_installed("rjags")
+  node <- function(model){
+    coordinates <- parameter_coordinates(model)
+    quantities  <- parameter_catalog(model)$quantities
+    coordinate  <- coordinates[coordinates$coordinate_name == "mu_x_g_global", ]
+    quantity    <- quantities[quantities$canonical_name == "mu_x_g_global", ]
+    rownames(coordinate) <- NULL
+    rownames(quantity)   <- NULL
+    list(coordinate = coordinate, quantity = quantity)
+  }
+  for(order in list(c("mu", "aux"), c("aux", "mu"))){
+    control <- node(.shared_nodes_models("ridge", order))
+    expect_identical(unlist(control$coordinate[c("formula_parameter", "display_label", "convergence_role")], use.names = FALSE),
+                     c("mu", "(mu) x_g_global", "auxiliary"))
+    model <- .shared_nodes_models("ridge_own", order)
+    expect_s3_class(model, "BayesTools_fit")
+    # the coordinate (owner, label, convergence role) and the catalog row
+    # (none: the node is internal) of the control
+    expect_identical(node(model), control, info = paste(order, collapse = "/"))
+  }
+})
+
+test_that("a formula's linear predictor as the SD source of another formula is its formula's node", {
+
+  skip_if_not_installed("rjags")
+  for(order in list(c("mu", "aux"), c("aux", "mu"))){
+    for(own in c(FALSE, TRUE)){
+      info  <- paste(own, paste(order, collapse = "/"))
+      model <- .shared_nodes_output_fit(own, order)
+      coordinates <- parameter_coordinates(model)
+      expect_identical(coordinates$formula_parameter[coordinates$coordinate_name == "mu"], "mu", info = info)
+      catalog <- parameter_catalog(model)
+      expect_identical(catalog$quantities$namespace[catalog$quantities$canonical_name == "mu"], "mu", info = info)
+      expect_s3_class(parameter_catalog_resolve(catalog, "mu", namespace = "mu"), "BayesTools_parameter_selection")
+    }
+  }
+})
+
+test_that("priors of two formulas that share an ordered allocation are refused before sampling", {
+
+  skip_if_not_installed("rjags")
+  levels <- c("lo", "mid", "hi")
+  frames <- list(aux = data.frame(o = ordered(rep(levels, 2), levels = levels)),
+                 mu  = data.frame(o = ordered(levels[1:2], levels = levels), g = factor(1:2)))
+  priors <- list(intercept = .shared_nodes_unit, o = prior_ordered(.shared_nodes_unit, id = "share"))
+  # the shared allocation, also as the row-shaped SD source of a block of 'mu'
+  random <- prior_random(g = .shared_nodes_block("prior_par_eta_ordered_alloc_share_o", shape = "row"))
+  calls <- 0L
+  local_mocked_bindings(.bt_rjags_run = function(...){
+    calls <<- calls + 1L
+    stop("the backend was called")
+  }, .package = "BayesTools")
+  for(source in c(FALSE, TRUE)){
+    for(order in list(c("aux", "mu"), c("mu", "aux"))){
+      formulas <- list(aux = ~ o, mu = if(source) ~ o + (1 | g) else ~ o)
+      expect_error(JAGS_fit("model{
+        for(i in 1:6){ y_aux[i] ~ dnorm(aux[i], 1) }
+        for(i in 1:2){ y_mu[i] ~ dnorm(mu[i], 1) }
+      }", data = list(y_aux = c(-0.2, 0.3, 0.1, -0.4, 0.4, 0.6), y_mu = c(0.2, 0.8)),
+      formula_list = formulas[order], formula_data_list = frames, formula_prior_list = list(aux = priors, mu = priors),
+      formula_random_prior_list = if(source) list(mu = random),
+      chains = 2, adapt = 100, burnin = 100, sample = 100, seed = 41, silent = TRUE),
+      paste0("The ordered allocation of the factor 'o' with the 'id' \"share\" is shared by the priors of the formulas for '",
+             paste(order, collapse = "' and '"), "', which is unavailable. Give the prior_ordered() of each formula its own 'id'."),
+      fixed = TRUE, class = "BayesTools_ordered_unavailable")
+    }
+  }
+  expect_identical(calls, 0L)
+})
+
+test_that("an ordered allocation shared within a formula, with the model's priors, or fixed, is no refusal", {
+
+  skip_if_not_installed("rjags")
+  levels <- c("lo", "mid", "hi")
+  set.seed(3)
+  frame <- data.frame(o = ordered(rep(levels, 4), levels = levels), x = stats::rnorm(12))
+  y     <- stats::rnorm(12)
+  share <- prior_ordered(.shared_nodes_unit, id = "share")
+  allocation <- "prior_par_eta_ordered_alloc_share_o"
+  fit <- function(syntax, formula_list, formula_prior_list, prior_list = NULL, data = list(y = y)){
+    JAGS_fit(syntax, data = data, prior_list = prior_list, formula_list = formula_list,
+             formula_data_list = lapply(formula_list, function(formula) frame), formula_prior_list = formula_prior_list,
+             chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 1, silent = TRUE)
+  }
+  # two entries of one formula on one ordered factor: one allocation
+  within <- fit("model{ for(i in 1:12){ y[i] ~ dnorm(mu[i], 1) } }", list(mu = ~ o * x),
+                list(mu = list(intercept = .shared_nodes_unit, o = share, x = .shared_nodes_unit, "o:x" = share)))
+  expect_identical(sum(JAGS_formula_name_map(within, "mu")$jags_name == allocation), 1L)
+  expect_identical(sum(.bt_parameter_coordinates_base(parameter_coordinates(within)$coordinate_name) == allocation), 2L)
+  # a formula and an entry of the model's 'prior_list' (the ordered prior of
+  # another formula compiled alone)
+  model_prior <- JAGS_formula(~ o, "nu", frame, list(intercept = .shared_nodes_unit, o = share))$prior_list["nu_o"]
+  with_model <- fit("model{ for(i in 1:12){ y[i] ~ dnorm(mu[i] + nu_o[1], 1) } }", list(mu = ~ o),
+                    list(mu = list(intercept = .shared_nodes_unit, o = share)), prior_list = model_prior)
+  expect_identical(sum(JAGS_formula_name_map(with_model, "mu")$jags_name == allocation), 1L)
+  expect_identical(sum(.bt_parameter_coordinates_base(parameter_coordinates(with_model)$coordinate_name) == allocation), 2L)
+  # a fixed allocation of two formulas emits no node
+  fixed <- prior_ordered(.shared_nodes_unit, allocation = c(0.3, 0.7), id = "share")
+  two <- fit("model{ for(i in 1:12){ y[i] ~ dnorm(mu[i], 1)\n y2[i] ~ dnorm(aux[i], 1) } }", list(mu = ~ o, aux = ~ o),
+             list(mu = list(intercept = .shared_nodes_unit, o = fixed), aux = list(intercept = .shared_nodes_unit, o = fixed)),
+             data = list(y = y, y2 = rev(y)))
+  expect_s3_class(two, "BayesTools_fit")
+  expect_false(any(grepl("ordered_alloc", parameter_coordinates(two)$coordinate_name, fixed = TRUE)))
+})
+
+test_that("an internal node of a formula as the SD source of several formulas is refused before sampling", {
+
+  skip_if_not_installed("rjags")
+  calls <- 0L
+  local_mocked_bindings(.bt_rjags_run = function(...){
+    calls <<- calls + 1L
+    stop("the backend was called")
+  }, .package = "BayesTools")
+  # 'N_mu', the number of rows of the data of 'mu', is data that the formula
+  # defines and does not list in its name map
+  formulas <- list(mu = ~ 1 + x, aux = ~ 1 + (1 | g), third = ~ 1 + (1 | h))
+  for(order in list(c("mu", "aux", "third"), c("third", "aux", "mu"))){
+    expect_error(.shared_nodes_fit(formulas[order],
+      list(mu = list(intercept = .shared_nodes_unit, x = .shared_nodes_unit), aux = list(intercept = .shared_nodes_unit),
+           third = list(intercept = .shared_nodes_unit)),
+      random = list(aux = prior_random(g = .shared_nodes_block("N_mu")), third = prior_random(h = .shared_nodes_block("N_mu")))),
+      paste0("The random-effect SD source 'N_mu' of the formulas for '", paste(setdiff(order, "mu"), collapse = "' and '"),
+             "' is an internal node of the formula for 'mu', which is unavailable as a source of several formulas. ",
+             "Use a parameter of 'prior_list', or a coefficient of a formula, as the source."),
+      fixed = TRUE, class = "BayesTools_random_sd_source_unavailable")
+  }
+  expect_identical(calls, 0L)
+})
