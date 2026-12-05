@@ -1485,9 +1485,11 @@ for a refit. A name that is not repeated keeps its row, also a single
 reference, in its formula's namespace. `JAGS_extend()` and saved fits keep the
 designs, and `JAGS_formula_draws()` carries the record to a rebuilt design.
 `JAGS_fit()` builds the combined map before sampling and refuses there, as
-input errors: a node that several formulas use as a source and that a formula
-defines without listing it in its map (an internal node, such as its data
-size `N_<parameter>`; `BayesTools_random_sd_source_unavailable`), and priors of
+input errors: a node that the maps of several formulas list as a reference
+(a scalar block source; a row-shaped source and an allocation root are not
+listed and are not affected) and that a formula defines without listing it in
+its map (an internal node, such as its data size `N_<parameter>`;
+`BayesTools_random_sd_source_unavailable`), and priors of
 two formulas that share a Dirichlet ordered allocation (`prior_ordered(id = )`
 on one factor; `BayesTools_ordered_unavailable`), which the fit emits once
 while each formula's coefficient densities read its own prior list. Entries

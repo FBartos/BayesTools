@@ -27,9 +27,10 @@
 #' be a parameter of `prior_list` that the blocks of several formulas share, or
 #' a node of another formula, such as its coefficient. An internal node of a
 #' formula that the fit does not report, such as the number of its data rows,
-#' as the source of the blocks of several formulas is refused before sampling
-#' with an error of class `BayesTools_random_sd_source_unavailable` (also
-#' `BayesTools_random_effects_error`).
+#' as the scalar source of the blocks of several formulas is refused before
+#' sampling with an error of class `BayesTools_random_sd_source_unavailable`
+#' (also `BayesTools_random_effects_error`); a row-shaped source is not
+#' affected.
 #' @param formula_random_effects_compile_list optional named list of
 #' `random_effects_compile()` objects controlling which formula random-effect
 #' blocks are sampled and which are compiled as marginalized structural blocks.
@@ -1771,9 +1772,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # .bt_formula_generated_nodes()), the names that the prior syntax of each
 # entry of the user's 'prior_list' ('user_priors') defines (the entry's own
 # name excluded), and the names of the random-effect splits of R-squared
-# budgets that no emitted syntax defines. The formula parameters and the names of their prior-list entries
-# (the coefficients) are no internal roots: the user reads them by contract,
-# and JAGS decides their definitions. The names are the left-hand sides of the
+# budgets that no emitted syntax defines. The formula parameters and the names
+# of their prior-list entries (the coefficients) are no internal roots: the
+# user reads them by contract, and JAGS decides their definitions. The names
+# are the left-hand sides of the
 # emitted syntax (.bt_jags_syntax_defined_names()), so a new generator needs
 # no registration.
 .bt_generated_node_roots <- function(formula_output = NULL, prior_syntax = NULL, user_priors = character(),
@@ -1894,8 +1896,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # model ('defined', .bt_formula_defined_names()), absent when there are none
 # (a design without the record references nothing, so the design of a formula
 # without references is the design that JAGS_formula_draws() compiles for it,
-# as before). Each formula is compiled
-# alone, so its map also lists the nodes it only references, as rows whose
+# as before). Each formula is compiled alone, so its map also lists the nodes it only references, as rows whose
 # shape does not tell them from its own; the combined name map of the fit
 # reads the record (.bt_parameter_coordinates_name_map()). The only nodes a
 # map references are the external random-effect SD sources its design
@@ -1915,7 +1916,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
            "', which the formula neither defines nor declares as a random-effect SD source.", call. = FALSE)
     }
     if(length(referenced) > 0L){
-      formula_design[[parameter]]$referenced_nodes <- referenced
+      formula_design[[parameter]][["referenced_nodes"]] <- referenced
     }
   }
   formula_design
@@ -1929,17 +1930,17 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # node and the formula that defines it.
 .bt_check_formula_internal_sources <- function(formula_design, defined){
 
-  referenced <- unlist(lapply(formula_design, function(design) design$referenced_nodes), use.names = FALSE)
+  referenced <- unlist(lapply(formula_design, function(design) design[["referenced_nodes"]]), use.names = FALSE)
   shared <- unique(referenced[duplicated(referenced)])
   listed <- unlist(lapply(formula_design, function(design){
-    setdiff(design$name_map$jags_name, design$referenced_nodes)
+    setdiff(design$name_map$jags_name, design[["referenced_nodes"]])
   }), use.names = FALSE)
   for(node in setdiff(shared, listed)){
     owners <- names(defined)[vapply(defined, function(names) node %in% names, logical(1))]
     if(length(owners) == 0L){
       next
     }
-    users <- names(formula_design)[vapply(formula_design, function(design) node %in% design$referenced_nodes, logical(1))]
+    users <- names(formula_design)[vapply(formula_design, function(design) node %in% design[["referenced_nodes"]], logical(1))]
     stop(errorCondition(
       paste0("The random-effect SD source '", node, "' of the formulas for '", paste(users, collapse = "' and '"),
              "' is an internal node of the formula for '", owners[[1L]], "', which is unavailable as a source ",

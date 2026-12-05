@@ -189,11 +189,12 @@
 # a refit.
 .bt_formula_design_referenced_nodes <- function(design){
 
-  referenced <- design$referenced_nodes
+  # by its exact name: '$' would also read a field whose name it begins
+  referenced <- design[["referenced_nodes"]]
   if(is.null(referenced)){
     return(character())
   }
-  if(!is.character(referenced) || !all(referenced %in% design$name_map$jags_name)){
+  if(!is.character(referenced) || !is.null(dim(referenced)) || !all(referenced %in% design$name_map$jags_name)){
     .bt_stop_refit_required(
       "The record of the nodes that the formula for '", design$parameter, "' references is malformed. ",
       "Refit the model with this version of BayesTools."

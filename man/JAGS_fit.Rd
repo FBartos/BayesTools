@@ -350,9 +350,10 @@ contains random effects. The SD source of a block (\code{random_sd_source()}) ma
 be a parameter of \code{prior_list} that the blocks of several formulas share, or
 a node of another formula, such as its coefficient. An internal node of a
 formula that the fit does not report, such as the number of its data rows,
-as the source of the blocks of several formulas is refused before sampling
-with an error of class \code{BayesTools_random_sd_source_unavailable} (also
-\code{BayesTools_random_effects_error}).}
+as the scalar source of the blocks of several formulas is refused before
+sampling with an error of class \code{BayesTools_random_sd_source_unavailable}
+(also \code{BayesTools_random_effects_error}); a row-shaped source is not
+affected.}
 
 \item{formula_random_effects_compile_list}{optional named list of
 \code{random_effects_compile()} objects controlling which formula random-effect
