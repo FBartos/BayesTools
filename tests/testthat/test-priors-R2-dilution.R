@@ -1331,6 +1331,14 @@ test_that("structurally zero term priors are neither inclusion owners nor compul
   }
   # a nonzero slab with an interior inclusion probability owns inclusion
   expect_identical(.bt_R2_dilution_prior_role(prior_spike_and_slab(normal, prior_inclusion = prior("spike", list(0.5)))), "owner")
+  # an inclusion prior that allows one state, a point or a Bernoulli at 0 or 1
+  for(state in c(0, 1)){
+    for(inclusion in list(prior("spike", list(state)), prior("bernoulli", list(state)))){
+      expect_identical(.bt_R2_dilution_prior_role(prior_spike_and_slab(normal, prior_inclusion = inclusion)),
+                       if(state == 0) "zero" else .bt_R2_dilution_prior_role(normal))
+    }
+  }
+  expect_identical(.bt_R2_dilution_prior_role(prior_spike_and_slab(normal, prior_inclusion = prior("bernoulli", list(0.5)))), "owner")
 })
 
 test_that("rare slab inclusion is drawn directly, and generated constants join the fit-wide clash check", {
@@ -1449,6 +1457,27 @@ test_that("a generated constant that the model syntax defines or reads is refuse
   bound <- .dil_bind(~ x1 + x2, R2_oracle_pair(40, 0.5, seed = 173), .dil_budget())
   expect_invisible(.bt_R2_dilution_check_fit_names(list(mu = bound), list(z = 1),
                                                    "model{ # mu_R2_gate_slab2\n z ~ dnorm(0, 1) }"))
+})
+
+test_that("a generated constant named like a name of the user carries the class of the generated-node check", {
+
+  cases <- list(
+    list(args = list(data = list(mu_R2_gate_slab2 = c(0.1, 0.9))), name = "mu_R2_gate_slab2", source = "data"),
+    list(args = list(prior_list = list(`mu_R2_gate_slab2[1]` = prior("beta", list(2, 2)))),
+         name = "mu_R2_gate_slab2[1]", source = "prior_list"),
+    list(args = list(syntax = "model{ mu_R2_gate_slab2 <- c(0.3, 0.7) }"), name = "mu_R2_gate_slab2", source = "syntax")
+  )
+  for(case in cases){
+    condition <- tryCatch(do.call(.dil_names_fit, case$args), error = identity)
+    expect_s3_class(condition, "BayesTools_R2_invalid")
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_identical(condition[c("name", "source", "owner")], list(name = case$name, source = case$source,
+      owner = "the diluted R-squared budget 'R2' of the formula 'mu' (its constants)"))
+  }
+  # the output of another formula is no name of the user
+  condition <- tryCatch(.dil_names_fit(second = list(name = "mu_R2_gate_slab2", formula = ~ 1)), error = identity)
+  expect_s3_class(condition, "BayesTools_R2_invalid")
+  expect_false(inherits(condition, "BayesTools_generated_node_name"))
 })
 
 test_that("a generated constant that an indexed 'prior_list' entry names is refused", {

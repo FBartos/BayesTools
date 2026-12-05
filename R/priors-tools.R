@@ -348,11 +348,19 @@
   }
   is.prior(prior) && .is_prior_expression(prior)
 }
-.prior_expression_to_character <- function(prior){
+# The JAGS text of the expression-valued parameters of a prior, with their
+# numeric constants written as JAGS reads them back (.bt_jags_expression_text()).
+# A non-finite constant has no JAGS text and stops before the prior is
+# written (.bt_check_expression_constants()); 'jags = FALSE' writes the text
+# for printing.
+.prior_expression_to_character <- function(prior, jags = TRUE){
   prior[["parameters"]] <- lapply(prior[["parameters"]], function(x){
     if(is.expression(x)){
       return(vapply(as.list(x), function(expr){
-        .clean_from_expression(paste(deparse(expr, width.cutoff = 500L), collapse = ""))
+        if(jags){
+          .bt_check_expression_constants(expr)
+        }
+        .clean_from_expression(.bt_jags_expression_text(expr, width.cutoff = 500L, collapse = ""))
       }, character(1)))
     }else{
       return(x)
@@ -566,13 +574,7 @@ is.prior.regularized_term <- function(x){
   }
 
   if(is.prior.spike_and_slab(prior)){
-    inclusion_prior <- .get_spike_and_slab_inclusion(prior)
-    inclusion_fixed_one <- is.prior.point(inclusion_prior) &&
-      is.numeric(inclusion_prior$parameters[["location"]]) &&
-      length(inclusion_prior$parameters[["location"]]) == 1L &&
-      is.finite(inclusion_prior$parameters[["location"]]) &&
-      inclusion_prior$parameters[["location"]] == 1
-    if(!inclusion_fixed_one){
+    if(!identical(.get_spike_and_slab_inclusion_state(prior), 1)){
       fail(paste0(name, " spike component"))
     }
     .validate_strictly_positive_prior(

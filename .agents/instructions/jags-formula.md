@@ -53,6 +53,43 @@ others rather than patched only at the first failing consumer.
   `R/JAGS-bridge-posterior*.R`.
 - Generated deterministic nodes: `R/JAGS-deterministic-nodes*.R`.
 
+The names of the internal nodes that BayesTools generates for a fit are
+reserved (`.bt_check_generated_node_names()`, `R/JAGS-fit.R`): a
+`prior_list` entry, a `data` entry, or a left-hand side of the model syntax
+whose base name is an internal root stops with
+`BayesTools_generated_node_name` before JAGS is called, whatever its
+subscript, loop, or value, also in a statement that would not run
+(maintainer decision, 2026-12-04); every other definition is left to JAGS,
+which reports a redefinition itself. The internal roots
+(`.bt_generated_node_roots()`) are the left-hand base names
+(`.bt_jags_syntax_graph()`) of the emitted syntax of each formula and of the
+prior syntax of each entry (its own name excluded), the formula data, and the
+R-squared random splits that no syntax defines (not the marginal R-squared,
+a catalog quantity and no JAGS node), minus the formula parameters and the
+names of their prior-list entries (the coefficients), which the user reads by
+contract; a new generator needs no registration. A `data` entry identical to
+the formula data of its name is the same data, except for the constants of a
+diluted R-squared budget (`<parameter>_<budget>_gate_slab<k>`), which keep
+their own stricter check (`.bt_R2_dilution_check_fit_names()`): a `data`
+entry of that name is refused also when identical, and so is model syntax
+that only reads the name. One definition of a formula
+parameter is refused with the same class
+(`.bt_check_formula_parameter_priors()`): a `prior_list` entry of exactly the
+parameter's name whose prior writes a node of that name (a scalar declaration
+of the formula's vector, which ends the R process in JAGS; an indexed entry
+and `prior_none()` stay with JAGS). The model `data` is checked
+against the formula data before the two are merged; the rest after the
+fit-local sampler binding (`.bt_nested_weights_bind()`, which clears a stored
+plan) against the prior syntax that the fit emits once
+(`.JAGS_prior_list_syntax()`).
+`add_parameters` entries only monitor and may name generated nodes. The
+specific checks that run first keep their messages and conditions, every
+class included (formula coefficients vs `prior_list`, a `simpleError`;
+R-squared names; sampler markers), and add `BayesTools_generated_node_name`
+with its fields when a clash that the message reports involves a name of the
+user (the fields describe the first such clash); the backend anchor keeps its
+own error.
+
 Ordinary scalar and vector bridge parameter extraction checks required monitor
 names before reading a posterior row and uses `BayesTools_missing_monitored_columns`
 (parent `BayesTools_marglik_input`) for absent coordinates. Preserve row-value
@@ -994,7 +1031,24 @@ covariance parameters.
 Replayable data-array expressions pair multiple indices pointwise as JAGS does;
 only scalar indices repeat to a common nonzero length. Coordinates must be
 finite positive integers within their declared array dimensions. One-index
-parameter reconstruction retains its existing vector rules. A coefficient
+parameter reconstruction retains its existing vector rules. A supplied
+formula matches the `expression()` terms of a fitted design, in order, when
+the formatter's text of each is the fitted text or has the same tokens, its
+numeric constants read as JAGS reads them (`.JAGS_read_number()`, not R's
+parser, which does not round long digit strings correctly) and compared with
+`identical()`, so `scipen`, `OutDec`, and `digits` at fitting or at replay do
+not matter; a matched term is evaluated with the fitted text, whose constants
+R also takes as JAGS read them. Only a design without the `expression_rendering`
+record (saved before the constants were written exactly) also matches the
+`deparse()` rendering of a supplied term by the same comparison, and is
+evaluated with its stored term (see the numeric constants in
+[priors](priors.md)). Bridge sampling and
+`JAGS_formula_draws()` on draws that carry a design apply the same rule
+(`.bt_formula_expression_terms_match()`), refuse other terms with the same
+input-mismatch error (`.bt_stop_formula_input_mismatch()`, no condition class:
+the caller supplies the fitted formula; `BayesTools_refit_required` is for fits
+that themselves need refitting), and the draws keep the fitted text and its
+record. A coefficient
 transform request for an absent formula parameter, including scalar and weighted
 prior-density requests, raises `BayesTools_formula_transform_unavailable` with
 reason `missing_formula_design` after fit-contract validation.
@@ -2047,6 +2101,14 @@ Keep the parser's two random-effect families separate:
   exactly one discrete column. Discrete indices accept factor, character,
   numeric/integer, or logical values. CAR accepts exactly one finite
   numeric/integer coordinate or an ordered factor with numeric level labels.
+  CAR design columns are named `<time>_<coordinate>` with `p` for the decimal
+  point (always `.`, whatever `options(OutDec)`), `m` for a minus sign; a
+  stored block is compared with a rebuilt one by its time coordinates
+  (`.bt_random_effect_comparable_column_names()`, and the columns of the
+  contrast matrix of an ordered-factor time with
+  `.bt_random_effect_comparable_contrast_matrices()`; values and level rows
+  are compared as they are), so a fit saved while another decimal mark was
+  set predicts, bridge samples, and rebuilds its draws.
 
 Do not treat `hcs()` as an alias for `us()`: HCS has one common pairwise
 correlation and level-specific SDs, whereas US estimates an unrestricted

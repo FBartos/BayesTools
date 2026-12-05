@@ -212,6 +212,13 @@
   # TRUE for a formula without an intercept (written without one, with the
   # structural zero intercept prior), whose intercept column is the structural
   # zero; absent otherwise and in designs saved before it was recorded
+  # "exact" for expression() terms written by .bt_jags_expression_text(),
+  # whose numeric constants are the doubles they hold; a design saved before
+  # this record stored the deparse() text of its terms (15 significant
+  # digits), the text its fit used (.bt_formula_design_exact_expressions())
+  if(length(expressions) > 0L){
+    out$expression_rendering <- "exact"
+  }
   if(isTRUE(no_intercept)){
     out$no_intercept <- TRUE
   }
@@ -550,6 +557,13 @@ JAGS_formula_design <- function(fit, parameter = NULL){
 #' of their variables (codes, factor levels and contrasts, including the
 #' contrasts recorded for logical predictors), up to the order of the terms;
 #' otherwise they stop with an error of class \code{BayesTools_refit_required}.
+#' The \code{expression()} terms of \code{formula} must be those that bridge
+#' sampling would match (see [JAGS_bridgesampling()]: the same terms, in order,
+#' with the same numeric constants whatever their notation), which are kept as
+#' the fit wrote them; other terms stop with the error of
+#' [JAGS_bridgesampling()] for supplied formula inputs that do not match the
+#' fitted design ("supplied formula-related inputs do not fully match the
+#' fitted formula design"): supply the formula the draws were fitted with.
 #' A \code{random_effects_compile} that samples a block the carried design
 #' marginalized, or the reverse, stops with the error that
 #' [JAGS_bridgesampling()] gives for differing random-effect compile
@@ -623,11 +637,14 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # contrasts of its logical predictors, and the parameterizations the
   # top-level mean-centering default gave its blocks), without the notice of a first
   # compilation, and keep their coefficients only if the rebuilt design has
-  # the carried columns and their coding (.bt_formula_rebuilt_design_check();
-  # the standardization and the grouping levels come from the caller).
-  # An undeclared top-level random-effect parameterization is read from the
-  # carried design (.bt_formula_design_undeclared_parameterization()); a
-  # first compilation takes "noncentered".
+  # the carried columns, their coding, and their expression() terms
+  # (.bt_formula_rebuilt_design_check(); the standardization and the grouping
+  # levels come from the caller). The expression() terms are then those the
+  # draws were fitted with (a fit saved before wrote the rounded text of the
+  # supplied terms). An undeclared top-level random-effect parameterization
+  # is read from the carried design
+  # (.bt_formula_design_undeclared_parameterization()); a first compilation
+  # takes "noncentered".
   carried_design <- if(is.list(formula_design)) formula_design[[parameter]]
   compile <- identity
   rebuild <- NULL
@@ -650,7 +667,11 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     undeclared_parameterization = undeclared_parameterization
   ))
   if(!is.null(rebuild)){
-    .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()")
+    .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
+    if(length(carried_design$transformed_terms) > 0L){
+      output$formula_design$transformed_terms    <- carried_design$transformed_terms
+      output$formula_design$expression_rendering <- carried_design$expression_rendering
+    }
   }
   formula_design <- if(is.list(formula_design)) formula_design else list()
   formula_design[[parameter]] <- .bt_formula_expression_finalize_design(

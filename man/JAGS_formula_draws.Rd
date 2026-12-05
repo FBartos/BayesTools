@@ -31,6 +31,13 @@ and random-effect designs have the carried column names and the same coding
 of their variables (codes, factor levels and contrasts, including the
 contrasts recorded for logical predictors), up to the order of the terms;
 otherwise they stop with an error of class \code{BayesTools_refit_required}.
+The \code{expression()} terms of \code{formula} must be those that bridge
+sampling would match (see \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}: the same terms, in order,
+with the same numeric constants whatever their notation), which are kept as
+the fit wrote them; other terms stop with the error of
+\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} for supplied formula inputs that do not match the
+fitted design ("supplied formula-related inputs do not fully match the
+fitted formula design"): supply the formula the draws were fitted with.
 A \code{random_effects_compile} that samples a block the carried design
 marginalized, or the reverse, stops with the error that
 \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} gives for differing random-effect compile

@@ -504,7 +504,25 @@
 #' \code{BayesTools_numeric_locale} in a session whose numeric locale does not
 #' use a point as the decimal mark (R's default is the \code{"C"} locale):
 #' JAGS would read the numeric constants of the model only up to the decimal
-#' point.
+#' point. The names of the internal nodes that the fit generates (the
+#' random-effect, allocation, and R-squared budget nodes and the data of a
+#' formula, and the auxiliary nodes of a prior such as \code{<name>_indicator}
+#' or \code{prior_par_z_<name>}) are reserved: a \code{prior_list} or
+#' \code{data} entry, or a node that \code{model_syntax} defines, of such a
+#' name, with any index and in any statement, stops before JAGS is called with
+#' an error of class \code{BayesTools_generated_node_name} (parent class
+#' \code{BayesTools_node_name_clash}) whose fields \code{name}, \code{source},
+#' and \code{owner} name it and what generates it; a \code{data} entry
+#' identical to the data that a formula generates under that name is the same
+#' data, except for the constants of a diluted R-squared budget (such as
+#' \code{mu_R2_gate_slab2}), whose name a \code{data} entry may not take even
+#' when identical and \code{model_syntax} may not even read. A
+#' \code{prior_list} entry named exactly like a formula parameter
+#' whose prior defines a node of that name stops with the same class. Other
+#' definitions, also of a formula parameter or its coefficients, are left to
+#' JAGS. The errors of the checks of formula coefficient,
+#' R-squared, and sampler marker names that catch such a name first have this
+#' class too.
 #' @param ... additional hidden arguments
 #'
 #' @details Each chain starts from initial values drawn from the priors (see
@@ -935,6 +953,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     }
   }
 
+  # the names of the user, which must not be nodes that the fit generates
+  user_names <- list(model_syntax = model_syntax, data = data, prior_list = prior_list)
+
   ### add formulas
   if(!is.null(formula_list)){
 
@@ -976,6 +997,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       formula_prior_output,
       prior_list
     ))
+    # a 'data' entry of the user must not be data a formula generates (the
+    # other names are checked against the fitted model below)
+    .bt_check_generated_node_names(.bt_formula_generated_data(formula_output), .bt_user_node_names(data = data))
     expression_parameter_names <- c(
       JAGS_to_monitor(combined_prior_list),
       add_parameters,
@@ -1072,6 +1096,21 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     sampler_nested_weights, data = data
   )
   prior_list <- nested_weights$prior_list
+  # No name of the user may be an internal node that the formulas or the
+  # priors of the fit generate: the priors are emitted once, after the
+  # fit-local sampler binding, and the names of each entry are read from that
+  # emission. (An empty 'add_parameters' name is refused before the priors are
+  # emitted, as before; the other checks of 'add_parameters' follow the name
+  # check.)
+  .bt_validate_jags_add_parameters(add_parameters, prior_list = NULL)
+  prior_syntax <- .JAGS_prior_list_syntax(prior_list)
+  .bt_check_generated_node_names(
+    .bt_generated_node_roots(if(!is.null(formula_list)) formula_output, prior_syntax, names(user_names$prior_list)),
+    .bt_user_node_names(user_names$model_syntax, user_names$data, user_names$prior_list)
+  )
+  if(!is.null(formula_list)){
+    .bt_check_formula_parameter_priors(names(formula_output), prior_syntax, names(user_names$prior_list))
+  }
   .bt_validate_jags_add_parameters(add_parameters, prior_list)
 
   backend_monitor <- .bt_add_backend_anchor(
@@ -1091,7 +1130,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   }
 
   # the model text with the prior relations, before the sampler markers
-  prior_model_text <- JAGS_add_priors(syntax = model_syntax, prior_list = prior_list)
+  prior_model_text <- .JAGS_add_priors_emitted(model_syntax, prior_syntax)
   .bt_check_improper_random_sd_sources(formula_design_info, prior_list, prior_model_text)
   # "jags" refuses sampler markers that the caller wrote into the model syntax
   if(identical(policy$name, "jags")){
@@ -1598,7 +1637,9 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # marginal R-squared, a parameter of the fit; .bt_R2_random_generated_names())
 # also must not be the root of an indexed 'prior_list' entry, and the marginal
 # R-squared not that of an 'add_parameters' entry; their clashes stop with
-# BayesTools_R2_invalid.
+# BayesTools_R2_invalid. A clash of a name of the user (a 'prior_list' or
+# 'add_parameters' entry) with a generated name also carries the class of the
+# generated-node check (.bt_generated_node_name_stop()).
 .bt_check_formula_node_clashes <- function(formula_output, prior_list = NULL, add_parameters = NULL){
 
   generated_names <- lapply(formula_output, .bt_R2_random_generated_names)
@@ -1615,11 +1656,13 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       # of the formula
       constants <- .bt_R2_dilution_constant_names(formula_output[[parameter]][["prior_list"]])
       out <- data.frame(
-        node  = c(nodes, constants),
-        owner = c(paste0("formula parameter '", parameter, "' (term '", terms, "')"),
-                  if(length(constants) > 0L) paste0("formula parameter '", parameter,
-                    "' (the constants of the diluted R-squared budget '", names(constants), "')")),
-        R2    = rep(FALSE, length(nodes) + length(constants)),
+        node   = c(nodes, constants),
+        owner  = c(paste0("formula parameter '", parameter, "' (term '", terms, "')"),
+                   if(length(constants) > 0L) paste0("formula parameter '", parameter,
+                     "' (the constants of the diluted R-squared budget '", names(constants), "')")),
+        R2     = rep(FALSE, length(nodes) + length(constants)),
+        source = NA_character_,
+        label  = c(nodes, constants),
         stringsAsFactors = FALSE
       )
       generated <- generated_names[[parameter]]
@@ -1630,12 +1673,15 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       out$owner[!is.na(listed)] <- generated$owner[generated$listed][listed[!is.na(listed)]]
       out$R2[!is.na(listed)] <- TRUE
       rbind(out, data.frame(node = generated$node[!generated$listed], owner = generated$owner[!generated$listed],
-                            R2 = TRUE, stringsAsFactors = FALSE))
+                            R2 = TRUE, source = NA_character_, label = generated$node[!generated$listed],
+                            stringsAsFactors = FALSE))
     }),
     list(data.frame(
-      node  = as.character(names(prior_list)),
-      owner = rep("'prior_list'", length(prior_list)),
-      R2    = rep(FALSE, length(prior_list)),
+      node   = as.character(names(prior_list)),
+      owner  = rep("'prior_list'", length(prior_list)),
+      R2     = rep(FALSE, length(prior_list)),
+      source = rep("prior_list", length(prior_list)),
+      label  = as.character(names(prior_list)),
       stringsAsFactors = FALSE
     ))
   ))
@@ -1648,10 +1694,12 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     monitored <- unique(trimws(.bt_jags_parameter_base(as.character(add_parameters))))
     monitored <- monitored[monitored %in% catalog]
     owners <- rbind(owners, data.frame(
-      node  = c(roots[indexed], monitored),
-      owner = c(sprintf("the 'prior_list' entry '%s'", entries[indexed]),
-                rep("'add_parameters'", length(monitored))),
-      R2    = rep(FALSE, sum(indexed) + length(monitored)),
+      node   = c(roots[indexed], monitored),
+      owner  = c(sprintf("the 'prior_list' entry '%s'", entries[indexed]),
+                 rep("'add_parameters'", length(monitored))),
+      R2     = rep(FALSE, sum(indexed) + length(monitored)),
+      source = c(rep("prior_list", sum(indexed)), rep("add_parameters", length(monitored))),
+      label  = c(entries[indexed], monitored),
       stringsAsFactors = FALSE
     ))
   }
@@ -1659,13 +1707,33 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   if(length(clashes) == 0L){
     return(invisible(TRUE))
   }
+  # the error of the 'reported' clashes of the message: when one of them is a
+  # clash of a name of the user with a generated name, the first such clash
+  # gives the fields of the generated-node condition, which keeps the classes
+  # of this check (BayesTools_R2_invalid for R-squared names, simpleError
+  # otherwise)
+  clash_stop <- function(message, reported, R2 = FALSE){
+    for(node in reported){
+      rows <- owners[owners$node == node, , drop = FALSE]
+      if(any(!is.na(rows$source)) && any(is.na(rows$source))){
+        user <- which(!is.na(rows$source))[[1L]]
+        .bt_generated_node_name_stop(message, name = rows$label[[user]], source = rows$source[[user]],
+          owner = rows$owner[[which(is.na(rows$source))[[1L]]]],
+          class = if(R2) c("BayesTools_R2_invalid", "BayesTools_R2_condition"), parent = if(!R2) "simpleError")
+      }
+    }
+    if(R2){
+      .bt_R2_stop(message)
+    }
+    stop(message, call. = FALSE)
+  }
   R2_clashes <- clashes[clashes %in% R2_nodes]
   if(length(R2_clashes) > 0L){
     message <- paste0(paste(vapply(R2_clashes, function(node){
       paste0(paste(owners$owner[owners$node == node], collapse = " and "), " use the same name '", node, "'")
     }, character(1)), collapse = "; "), ". Rename the R-squared budget entry, a formula parameter or predictor, ",
     "or the other parameter so that the names differ.")
-    .bt_R2_stop(paste0(toupper(substr(message, 1L, 1L)), substring(message, 2L)))
+    clash_stop(paste0(toupper(substr(message, 1L, 1L)), substring(message, 2L)), R2_clashes, R2 = TRUE)
   }
   messages <- vapply(clashes, function(node){
     node_owners <- owners$owner[owners$node == node]
@@ -1674,11 +1742,207 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       " define the same JAGS node '", node, "'"
     )
   }, character(1))
-  stop(
+  clash_stop(paste0(
     paste(messages, collapse = "; "),
-    ". Rename a formula parameter or predictor so that the node names differ.",
-    call. = FALSE
+    ". Rename a formula parameter or predictor so that the node names differ."
+  ), clashes)
+}
+
+# The internal roots of a fit: the base names of the nodes that BayesTools
+# generates for it, which no name of the user may define
+# (.bt_check_generated_node_names()), with what generates each ('owner'). They
+# are the names that the syntax of each formula defines, its generated data
+# ('data' TRUE, 'value' the data), the names that the prior syntax of each
+# entry of the fitted prior list defines ('prior_syntax', whose 'pieces' are
+# the syntax of each entry, .JAGS_prior_list_syntax(); the entry's own name
+# excluded; 'user_priors' the names of the user's 'prior_list'), and the names
+# of the random-effect splits of R-squared budgets
+# (.bt_R2_random_generated_names()) that no emitted syntax defines, except the
+# marginal R-squared, a quantity of the parameter catalog and no JAGS node.
+# The formula parameters and the names of their prior-list entries (the
+# coefficients) are no internal roots: the user reads them by contract, and
+# JAGS decides their definitions. The names are the left-hand sides of the
+# emitted syntax (.bt_jags_syntax_defined_names()), so a new generator needs
+# no registration.
+.bt_generated_node_roots <- function(formula_output = NULL, prior_syntax = NULL, user_priors = character()){
+
+  rows <- .bt_formula_generated_data(NULL)
+  add <- function(node, owner, data = FALSE, value = vector("list", length(node))){
+    keep <- nzchar(node)
+    rows$node  <<- c(rows$node, node[keep])
+    rows$owner <<- c(rows$owner, rep(owner, sum(keep)))
+    rows$data  <<- c(rows$data, rep(data, sum(keep)))
+    rows$value <<- c(rows$value, unname(value[keep]))
+  }
+  add_prior <- function(name, owner){
+    defined <- .bt_jags_syntax_defined_names(prior_syntax[["pieces"]][[name]])
+    add(setdiff(defined, trimws(.bt_jags_parameter_base(name))), owner)
+  }
+
+  R2_names <- list()
+  for(parameter in names(formula_output)){
+    output <- formula_output[[parameter]]
+    owner  <- paste0("the formula for '", parameter, "'")
+    add(.bt_jags_syntax_defined_names(output[["formula_syntax"]]), owner)
+    add(names(output[["data"]]), paste0(owner, " (its data)"), data = TRUE, value = output[["data"]])
+    for(name in intersect(names(output[["prior_list"]]), names(prior_syntax[["pieces"]]))){
+      add_prior(name, paste0("the prior of '", name, "' in ", owner))
+    }
+    generated <- .bt_R2_random_generated_names(output)
+    if(!is.null(generated)){
+      R2_names[[length(R2_names) + 1L]] <- generated[!generated$catalog, , drop = FALSE]
+    }
+  }
+  for(name in intersect(user_priors, names(prior_syntax[["pieces"]]))){
+    add_prior(name, paste0("the prior of the 'prior_list' entry '", name, "'"))
+  }
+  for(generated in R2_names){
+    for(i in which(!generated$node %in% rows$node)){
+      add(generated$node[[i]], generated$owner[[i]])
+    }
+  }
+
+  # the names that the user chose or reads by contract
+  contract <- c(names(formula_output), unlist(lapply(formula_output, function(output){
+    trimws(.bt_jags_parameter_base(names(output[["prior_list"]])))
+  }), use.names = FALSE))
+  internal <- !rows$node %in% contract
+  lapply(rows, function(column) column[internal])
+}
+
+# The generated data of the formulas, as .bt_generated_node_roots() lists
+# them, for the check of the model 'data' before the data are merged.
+.bt_formula_generated_data <- function(formula_output){
+
+  rows <- list(node = character(), owner = character(), data = logical(), value = list())
+  for(parameter in names(formula_output)){
+    data <- formula_output[[parameter]][["data"]]
+    rows$node  <- c(rows$node, names(data))
+    rows$owner <- c(rows$owner, rep(paste0("the formula for '", parameter, "' (its data)"), length(data)))
+    rows$data  <- c(rows$data, rep(TRUE, length(data)))
+    rows$value <- c(rows$value, unname(data))
+  }
+
+  rows
+}
+
+# The names of the user ('source', 'label' the name as the user wrote it):
+# the base name of each 'prior_list' entry, each name of the model 'data'
+# ('value' the entry), and the base name of each left-hand side of
+# 'model_syntax' (.bt_jags_syntax_defined_names(), any relation in any block
+# or loop; a syntax that cannot be read is left to JAGS, which reports it).
+.bt_user_node_names <- function(model_syntax = NULL, data = NULL, prior_list = NULL){
+
+  priors     <- as.character(names(prior_list))
+  data_names <- as.character(names(data))
+  syntax     <- if(!is.null(model_syntax)){
+    tryCatch(.bt_jags_syntax_defined_names(model_syntax), error = function(e) character())
+  }
+
+  list(
+    node   = c(trimws(.bt_jags_parameter_base(priors)), data_names, syntax),
+    label  = c(priors, data_names, syntax),
+    source = rep(c("prior_list", "data", "syntax"), c(length(priors), length(data_names), length(syntax))),
+    value  = c(vector("list", length(priors)), lapply(seq_along(data_names), function(i) data[[i]]),
+               vector("list", length(syntax)))
   )
+}
+
+# The names that a JAGS syntax defines: the base name of the left-hand side
+# of each relation ('~', '<-', or '='), in the model or a data block and in
+# any loop (.bt_jags_syntax_graph()).
+.bt_jags_syntax_defined_names <- function(syntax){
+
+  graph <- .bt_jags_syntax_graph(syntax)
+  unique(c(graph$stochastic, names(graph$deterministic), graph$data))
+}
+
+# The names of the internal nodes that BayesTools generates for a fit are
+# reserved: a name of the user ('user', .bt_user_node_names(): a 'prior_list'
+# entry, a 'data' entry, or a left-hand side of the model syntax) that is an
+# internal root ('generated', .bt_generated_node_roots()) stops before JAGS
+# compiles the model, whatever its subscript, loop, or value. JAGS would
+# otherwise redefine the node, fail to compile, end the R process, or silently
+# observe a sampled node at the data. A data entry identical to the data a
+# formula generates under that name is the same data. Every other definition
+# is left to JAGS. 'add_parameters' entries only monitor nodes and may name
+# generated ones.
+.bt_check_generated_node_names <- function(generated, user){
+
+  if(length(generated$node) == 0L || length(user$node) == 0L){
+    return(invisible(TRUE))
+  }
+  subject <- c(
+    prior_list = "The 'prior_list' entry",
+    data       = "The model 'data' entry",
+    syntax     = "The node of the model syntax"
+  )
+  remedy <- c(
+    prior_list = "Rename the 'prior_list' entry.",
+    data       = "Rename the 'data' entry.",
+    syntax     = "Rename the node in the model syntax."
+  )
+  for(source in names(subject)){
+    for(u in which(user$source == source)){
+      rows <- which(generated$node == user$node[[u]])
+      if(identical(source, "data")){
+        # the same data as the formula generates
+        same <- vapply(rows, function(row){
+          generated$data[[row]] && identical(user$value[[u]], generated$value[[row]])
+        }, logical(1))
+        rows <- rows[!same]
+      }
+      if(length(rows) > 0L){
+        name  <- user$label[[u]]
+        owner <- generated$owner[[rows[[1L]]]]
+        .bt_generated_node_name_stop(
+          paste0(subject[[source]], " '", name, "' is named like a node that ", owner, " generates. ",
+                 remedy[[source]]),
+          name = name, source = source, owner = owner
+        )
+      }
+    }
+  }
+
+  invisible(TRUE)
+}
+
+# A formula parameter is the vector of nodes that its formula defines. A
+# 'prior_list' entry of exactly that name whose prior writes a node of the
+# name declares the whole vector again as a scalar, which no model can hold
+# and which ends the R process in JAGS instead of an error: it stops here.
+# Every other definition of a formula parameter stays with JAGS (an indexed
+# entry, an entry that writes no node of its name such as prior_none(), the
+# model syntax, the data).
+.bt_check_formula_parameter_priors <- function(parameters, prior_syntax, user_priors){
+
+  for(name in intersect(intersect(user_priors, parameters), names(prior_syntax[["pieces"]]))){
+    if(name %in% .bt_jags_syntax_defined_names(prior_syntax[["pieces"]][[name]])){
+      owner <- paste0("the formula for '", name, "'")
+      .bt_generated_node_name_stop(
+        paste0("The 'prior_list' entry '", name, "' is named like the parameter that ", owner,
+               " defines. Rename the 'prior_list' entry."),
+        name = name, source = "prior_list", owner = owner
+      )
+    }
+  }
+
+  invisible(TRUE)
+}
+
+# The condition of a name of the user that is a node the fit generates: its
+# 'name', the 'source' of the name ("prior_list", "data", "syntax", or
+# "add_parameters"), and the 'owner' that generates the node; 'class' adds the
+# classes of the check that caught the collision, and 'parent' the classes
+# between BayesTools_node_name_clash and "error" (a check whose condition was
+# a simpleError keeps that class).
+.bt_generated_node_name_stop <- function(message, name, source, owner, class = NULL, parent = NULL){
+
+  stop(structure(
+    class = unique(c(class, "BayesTools_generated_node_name", "BayesTools_node_name_clash", parent, "error",
+                     "condition")),
+    list(message = message, call = NULL, name = name, source = source, owner = owner)
+  ))
 }
 
 # The parameter name without its index: "tau[1]" is a coordinate of "tau".

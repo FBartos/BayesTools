@@ -64,9 +64,11 @@
     all(grepl(paste0("\\A", .bt_sampler_node_pattern, "\\z"), value, perl = TRUE))
 }
 
+# 'sources' are the names of the model by source (.bt_sampler_name_stop()),
+# for the condition of a declared name that one of them already uses.
 .bt_sampler_joint_markers <- function(joint, existing, jags_modules, retired = character(),
                                       model_nodes = existing, ordinary_blocks = FALSE,
-                                      model_calls = character()){
+                                      model_calls = character(), sources = list()){
 
   fail <- function(...){
     .bt_sampler_declaration_stop("The 'sampler_joint' function returned an invalid declaration: ", ..., ".")
@@ -101,7 +103,11 @@
     collision <- names %in% existing |
       vapply(names, function(name) any(startsWith(name, reserved)), logical(1))
     if(any(collision)){
-      fail("name '", names[which(collision)[1L]], "' is already used or reserved")
+      name <- names[which(collision)[1L]]
+      .bt_sampler_name_stop(paste0("The 'sampler_joint' function returned an invalid declaration: name '", name,
+                                   "' is already used or reserved."),
+                            name, sources,
+                            owner = "the markers of 'sampler_joint'")
     }
   }
   check_fresh(marked)
@@ -165,7 +171,7 @@
   }
   lines <- vapply(markers, function(marker){
     args <- vapply(marker$arguments, function(value){
-      if(is.numeric(value)) value <- trimws(formatC(value, digits = 17L, format = "g", decimal.mark = "."))
+      if(is.numeric(value)) value <- .JAGS_prior_number(value)
       if(length(value) == 1L) value else paste0("c(", paste(value, collapse = ", "), ")")
     }, character(1))
     if(!is.null(marker$tag)){
@@ -214,8 +220,16 @@
   if(is.null(joint) && !length(sampler_probabilities)){
     return(legacy)
   }
-  existing <- unique(c(.bt_sampler_tokens(legacy$model), names(legacy$data),
-    names(prior_list), trimws(.bt_jags_parameter_base(trimws(model_names)))))
+  # the names of the model by source, for the condition of a sampler node
+  # name that one of them uses (a monitored name that the model also writes is
+  # a node of the syntax)
+  sources <- list(
+    data           = names(legacy$data),
+    prior_list     = names(prior_list),
+    syntax         = .bt_sampler_tokens(legacy$model),
+    add_parameters = trimws(.bt_jags_parameter_base(trimws(model_names)))
+  )
+  existing <- unique(c(sources$syntax, sources$data, sources$prior_list, sources$add_parameters))
   graph <- .bt_jags_syntax_graph(legacy$model)
   model_nodes <- unique(c(graph$stochastic, names(graph$deterministic), graph$data, names(legacy$data)))
   if(!is.null(joint)){
@@ -224,7 +238,7 @@
     retired <- if(!is.null(nested)) .bt_nested_weights_retired(bias, nested)
     package_markers <- .bt_sampler_joint_markers(joint, existing, jags_modules, retired,
       model_nodes = model_nodes, ordinary_blocks = NROW(legacy$declarations$blocks) > 0L,
-      model_calls = graph$calls)
+      model_calls = graph$calls, sources = sources)
     legacy$model <- .bt_sampler_insert_markers(legacy$model, package_markers$lines)
     if(length(package_markers$data)){
       legacy$data <- c(legacy$data, package_markers$data)
@@ -241,7 +255,8 @@
     }
     reserved <- existing[startsWith(existing, .bt_sampler_finite_prefix)]
     if(length(reserved)){
-      .bt_sampler_declaration_stop("The model uses reserved BayesTools sampler node name '", reserved[[1L]], "'.")
+      .bt_sampler_name_stop(paste0("The model uses reserved BayesTools sampler node name '", reserved[[1L]], "'."),
+                            reserved[[1L]], sources, owner = "the markers of 'sampler_probabilities'")
     }
     unknown <- setdiff(.bt_jags_parameter_base(sampler_probabilities), model_nodes)
     if(length(unknown)){

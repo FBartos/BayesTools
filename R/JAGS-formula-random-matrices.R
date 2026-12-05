@@ -674,10 +674,13 @@
   sort(x)
 }
 
+# The column-name suffixes of CAR time coordinates, written with the '.'
+# decimal mark whatever options(OutDec), so that a block has the same names in
+# every session.
 .bt_random_effect_car_time_suffix <- function(x){
 
   labels <- vapply(x, function(value){
-    format(value, scientific = FALSE, trim = TRUE, digits = 17)
+    format(value, scientific = FALSE, trim = TRUE, digits = 17, decimal.mark = ".")
   }, character(1))
   labels <- gsub("-", "m", labels, fixed = TRUE)
   labels <- gsub(".", "p", labels, fixed = TRUE)
@@ -691,4 +694,40 @@
     )
   }
   paste0("_", labels)
+}
+
+# The design column names of a random-effect block ('names': its stored
+# column_names, raw_column_names, or model-matrix column names) as a stored
+# and a rebuilt design are compared. A CAR block names its columns by its
+# time coordinates, and a block fitted while options(OutDec) was another mark
+# than '.' stored other names for the same coordinates ('time_0_5' for
+# 'time_0p5'); its columns are therefore matched by the stored coordinates.
+.bt_random_effect_comparable_column_names <- function(random_term, names = random_term$column_names){
+
+  car <- random_term$car
+  if(is.null(car) || !is.character(car$time_variable) || length(car$time_variable) != 1L ||
+     !is.numeric(car$time_values) || length(car$time_values) != length(names)){
+    return(names)
+  }
+
+  paste0(car$time_variable, .bt_random_effect_car_time_suffix(car$time_values))
+}
+
+# The concrete contrast matrices of a random-effect block as a stored and a
+# rebuilt design are compared: the columns of the matrices of a CAR block are
+# its design columns, named by .bt_random_effect_comparable_column_names()
+# (their values and level rows are compared as they are).
+.bt_random_effect_comparable_contrast_matrices <- function(random_term){
+
+  matrices <- random_term$contrast_matrices
+  if(is.null(random_term$car) || !is.list(matrices)){
+    return(matrices)
+  }
+
+  lapply(matrices, function(contrast){
+    if(is.matrix(contrast) && !is.null(colnames(contrast))){
+      colnames(contrast) <- .bt_random_effect_comparable_column_names(random_term, colnames(contrast))
+    }
+    contrast
+  })
 }
