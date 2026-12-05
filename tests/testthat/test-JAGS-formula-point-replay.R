@@ -290,15 +290,20 @@ test_that("owners of fits saved by BayesTools 0.5.0 replay their deparse() text 
 
 test_that("owners of 0.5.0 fits validate whatever the number formatting options of the writer and the reader", {
   theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
-  # 0x1.b96254da9fe8p+42 is written '7.58292122278363e+12' in scientific and
-  # '7582921222783.62' in fixed notation
+  # 0x1.b96254da9fe8p+42 is written '7.58292122278363e+12' or
+  # '7.58292122278362e+12' in scientific and '7582921222783.62' in fixed
+  # notation
   location <- as.expression(bquote(.(0x1.b96254da9fe8p+42) / 1e13 * theta))
   fresh <- .point_replay_carrier(location, cbind(theta = theta))
   legacy <- function(scipen) withr::with_options(list(scipen = scipen), .point_replay_version_1(fresh))
   label <- function(carrier) attr(carrier, "formula_design")$mu$point_expression_owner$points$mu_x$spec$label
   written <- list(scientific = legacy(-9), fixed = legacy(999), default = legacy(0))
-  expect_identical(vapply(written, label, character(1)), c(
-    scientific = "7.58292122278363e+12/1e+13 * theta",
+  labels <- vapply(written, label, character(1))
+  # (the double is 7582921222783.625, a tie in the fifteenth digit of the
+  # scientific text, which the number formatter of the platform decides: '3'
+  # on Windows, '2' on Linux and macOS)
+  expect_true(labels[["scientific"]] %in% c("7.58292122278363e+12/1e+13 * theta", "7.58292122278362e+12/1e+13 * theta"))
+  expect_identical(labels[c("fixed", "default")], c(
     fixed = "7582921222783.62/10000000000000 * theta",
     default = "7582921222783.62/1e+13 * theta"))
   expected <- lapply(written, function(carrier) .point_replay_jags_value(label(carrier), list(theta = theta)))
@@ -324,10 +329,10 @@ test_that("owners of 0.5.0 fits validate whatever the number formatting options 
   # '6.3438772766509e+11' without one: an owner written by either validates
   # on this machine and replays its own text; five units away does not
   other <- as.expression(bquote(.(0x1.2768e90a622ddp+39) / 1e12 * theta))
-  relabel <- function(constant){
-    carrier <- .point_replay_version_1(.point_replay_carrier(other, cbind(theta = theta)))
+  relabel <- function(constant, location = other, divisor = "1e+12"){
+    carrier <- .point_replay_version_1(.point_replay_carrier(location, cbind(theta = theta)))
     design <- attr(carrier, "formula_design")
-    label <- paste0(constant, "/1e+12 * theta")
+    label <- paste0(constant, "/", divisor, " * theta")
     design$mu$point_expression_owner$points$mu_x$spec$label <- label
     design$mu$point_expression_owner$points$mu_x$spec$parsed <- parse(text = label)[[1L]]
     attr(carrier, "formula_design") <- design
@@ -340,6 +345,14 @@ test_that("owners of 0.5.0 fits validate whatever the number formatting options 
   }
   .BayesTools_private$content_memo <- NULL
   expect_identical(.point_replay_owner_reason(relabel("6.34387727665095e+11")), "malformed_point_owner")
+
+  # the tie of the first constant: an owner written on either platform
+  # validates on this one and replays its own text
+  for(constant in c("7.58292122278363e+12", "7.58292122278362e+12")){
+    .BayesTools_private$content_memo <- NULL
+    expect_identical(.point_replay_coefficient(relabel(constant, location, "1e+13")),
+      .point_replay_jags_value(paste0(constant, "/1e+13 * theta"), list(theta = theta)))
+  }
 })
 
 test_that("a point replay computes with integer and logical owned data as JAGS doubles", {
