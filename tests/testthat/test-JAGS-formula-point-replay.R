@@ -262,13 +262,18 @@ test_that("owners of fits saved by BayesTools 0.5.0 replay their deparse() text 
     other_doubles <- with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- parsed; owner })
     expect_identical(.point_replay_coefficient(other_doubles), .JAGS_read_number("0.123456789012346") * theta)
   }
-  # the 17-digit text of the double R reads from a 15-digit label
+  # a label is replayed as stored when its constants are within the precision
+  # of a 15-digit text of the location's (which of those texts the fit wrote
+  # is not checked): the 17-digit text of the double R reads from the label
   parser_label <- function(label) with_owner(.point_replay_version_1(carrier(parser)),
     function(owner){ owner$points$mu_x$spec$label <- label; owner })
   expect_identical(.point_replay_coefficient(parser_label("0.378968694689683 * theta")),
     .JAGS_read_number("0.378968694689683") * theta)
+  digits17 <- sprintf("%.17g", 0.378968694689683)
+  expect_identical(.point_replay_coefficient(parser_label(paste(digits17, "* theta"))),
+    .JAGS_read_number(digits17) * theta)
   malformed <- list(
-    parser_label(paste(sprintf("%.17g", 0.378968694689683), "* theta")),
+    parser_label("0.378968694689688 * theta"),
     with_owner(long, function(owner){ owner$points$mu_x$spec$label <- "0.5 * theta"; owner }),
     with_owner(long, function(owner){ owner$points$mu_x$spec$label <- "(0.123456789012346) * theta"; owner }),
     with_owner(long, function(owner){ owner$points$mu_x$spec$label <- "0.123456789012346 / theta"; owner }),
@@ -313,6 +318,28 @@ test_that("owners of 0.5.0 fits validate whatever the number formatting options 
       }
     })
   }
+
+  # R's number formatter writes the fifteenth digit of 0x1.2768e90a622ddp+39
+  # as '6.34387727665089e+11' with an extended long double and as
+  # '6.3438772766509e+11' without one: an owner written by either validates
+  # on this machine and replays its own text; five units away does not
+  other <- as.expression(bquote(.(0x1.2768e90a622ddp+39) / 1e12 * theta))
+  relabel <- function(constant){
+    carrier <- .point_replay_version_1(.point_replay_carrier(other, cbind(theta = theta)))
+    design <- attr(carrier, "formula_design")
+    label <- paste0(constant, "/1e+12 * theta")
+    design$mu$point_expression_owner$points$mu_x$spec$label <- label
+    design$mu$point_expression_owner$points$mu_x$spec$parsed <- parse(text = label)[[1L]]
+    attr(carrier, "formula_design") <- design
+    carrier
+  }
+  for(constant in c("6.34387727665089e+11", "6.3438772766509e+11")){
+    .BayesTools_private$content_memo <- NULL
+    expect_identical(.point_replay_coefficient(relabel(constant)),
+      .point_replay_jags_value(paste0(constant, "/1e+12 * theta"), list(theta = theta)))
+  }
+  .BayesTools_private$content_memo <- NULL
+  expect_identical(.point_replay_owner_reason(relabel("6.34387727665095e+11")), "malformed_point_owner")
 })
 
 test_that("a point replay computes with integer and logical owned data as JAGS doubles", {
@@ -372,30 +399,33 @@ test_that("an owner whose data and parameters overlap is contradictory", {
   expect_identical(reason(as_parameter)$reason, "contradictory_point_owner")
 })
 
-test_that("the text of a prior expression unwraps a nested expression() call, not a text", {
+test_that("an expression point takes its parents from the text written into JAGS", {
   theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
-  # 'expression(' inside the text is kept
+  # the writer removes a nested 'expression(' from the text, as BayesTools
+  # 0.5.0 did, so the text can name other symbols than the declared call:
+  # the owner follows the text
   location <- expression(aexpression(2) * theta)
-  expect_identical(.point_replay_jags_text(location), "aexpression(2) * theta")
-  expect_identical(.prior_expression_to_character(prior("point", list(location = location)), jags = FALSE)$parameters$location,
-    "aexpression(2) * theta")
-  monitored <- .point_replay_carrier(location, cbind(theta = theta, mu_x = 2 * theta), model_data = list(a2 = 2))
-  expect_identical(attr(monitored, "formula_design")$mu$point_expression_owner$points$mu_x$reason, "unsupported_point_expression")
-  expect_identical(.point_replay_coefficient(monitored), 2 * theta)
+  expect_identical(.point_replay_jags_text(location), "a2 * theta")
   replayed <- .point_replay_carrier(location, cbind(theta = theta), model_data = list(a2 = 2))
-  condition <- tryCatch(.point_replay_coefficient(replayed), error = identity)
-  expect_s3_class(condition, "BayesTools_formula_point_unavailable")
-  expect_identical(condition$reason, "unsupported_point_expression")
-  # the nested expression(expression(...)) that BayesTools 0.5.0 accepted
+  owner <- attr(replayed, "formula_design")$mu$point_expression_owner
+  expect_null(owner$points$mu_x$reason)
+  expect_identical(names(owner$data), "a2")
+  expect_identical(owner$points$mu_x$parameter_dependencies, "theta")
+  expect_identical(.point_replay_coefficient(replayed), 2 * theta)
+  monitored <- .point_replay_carrier(location, cbind(theta = theta, mu_x = 3 * theta), model_data = list(a2 = 2))
+  expect_identical(.point_replay_coefficient(monitored), 3 * theta)
+  # the nested forms that BayesTools 0.5.0 fitted keep the model they had
   nested <- expression(expression(0.5 * theta))
   expect_identical(.point_replay_jags_text(nested), "0.5 * theta")
   expect_identical(.point_replay_coefficient(.point_replay_carrier(nested, cbind(theta = theta))), 0.5 * theta)
-  # ... also inside a call, once or several times, and next to an index
   inside <- expression(abs(expression(theta)) * 0.5)
   expect_identical(.point_replay_jags_text(inside), "abs(theta) * 0.5")
   expect_identical(.point_replay_coefficient(.point_replay_carrier(inside, cbind(theta = theta))), abs(theta) * 0.5)
-  expect_identical(.point_replay_jags_text(expression(expression(theta) + expression(2 * theta))), "theta + 2 * theta")
-  expect_identical(.point_replay_jags_text(expression(expression(w[1, 2]) * theta)), "w[1, 2] * theta")
+  infix <- expression(2 * expression(theta + b))
+  expect_identical(.point_replay_jags_text(infix), "2 * theta + b")
+  expect_identical(.point_replay_coefficient(.point_replay_carrier(infix, cbind(theta = theta), model_data = list(b = 2))),
+    2 * theta + 2)
+  expect_identical(.point_replay_jags_text(expression(max(theta, expression(NULL)))), "max(theta, NULL)")
   # an ordinary prior expression, written and printed
   normal <- prior("normal", list(mean = expression(theta), sd = 1))
   expect_identical(.prior_expression_to_character(normal)$parameters$mean, "theta")

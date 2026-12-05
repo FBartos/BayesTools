@@ -732,13 +732,19 @@ never from the AST, whose meaning the text can differ from. An owner of
 version 2 stores that call (the exact text of `.bt_jags_expression_text()`),
 validated independently of `OutDec`, `scipen` and `digits`. A version-1
 owner (BayesTools 0.5.0, whose fit wrote the `deparse()` text, 15 significant
-digits) validates its label as a `deparse()` text of the location (each
-constant in fixed or scientific notation, whichever `scipen` the writer had)
+digits) validates its label as a `deparse()` text of the location (the
+tokens of the location, each constant within the precision of a
+15-significant-digit text: the writer's `scipen` chose its notation, and R's
+formatter can write the last digit differently by notation and platform)
 and its stored call by structure, with the constants JAGS reads from the
 label in place of R's doubles, so neither the reader's options nor the
-platform's parser enter; it replays the label with the constants JAGS read
-from it; unreleased builds between #159 and
-version 2 replay as version 1. A design rebuilt for fitted draws
+platform's parser or formatter refuse a genuine owner; which text within
+that precision the fit wrote is not checked. It replays the stored label
+with the constants JAGS read from it; unreleased builds between #159 and
+version 2 replay as version 1. The parents of a point are the symbols of
+the replayed text (the writer removes a nested `expression(...)` from the
+text, as BayesTools 0.5.0 did, so the text can name other symbols than the
+declared call). A design rebuilt for fitted draws
 (`JAGS_formula_draws()`) keeps the generation of the owner it carries: a
 version-1 owner keeps the fitted label of a location it holds and writes the
 `deparse()` text for another. Supported replay
@@ -754,8 +760,9 @@ derived in map schema 10, and their new declared parents are compiled at
 the actual owner. Full public bridge prior-expression refusal remains:
 `JAGS_bridgesampling()` refuses any prior with a parameter expression
 (also a mixture or spike-and-slab component) after its checks of the fit,
-the `prior_list` names, `add_parameters` and `add_bounds`, whose errors it
-does not replace, and before any prior density or callback evaluation, with
+the `prior_list` names, `add_parameters` and `add_bounds` and its refusal of
+discrete priors, whose errors it does not replace, and before any prior
+density or callback evaluation, with
 class `BayesTools_marglik_prior_expression`
 (parent `BayesTools_marglik_input`), naming the declared priors and their
 formula parameter in the field `parameters`.

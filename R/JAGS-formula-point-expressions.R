@@ -112,6 +112,9 @@
       reason <- "unresolved_point_parent"
       detail <- paste0("undeclared parent ", paste(spec$unresolved_dependencies, collapse = ", "))
     }
+    # the parents are those of the text R replays, which the removal of a
+    # nested expression() can change (.bt_prior_expression_text())
+    if(!is.null(spec)) dependencies <- spec$dependencies
     points[[name]] <- list(location = original, spec = spec, reason = reason, detail = detail,
       parameter_dependencies = intersect(dependencies, parameters))
     needed_data <- union(needed_data, intersect(dependencies, names(data)))
@@ -317,13 +320,12 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
         .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay declaration is malformed")
       }
       if(!is.null(point$spec)){
-        # the stored spec is the location's in the owner's generation; the
-        # symbols and dependencies are those of the call R replays
+        # the stored spec is the location's in the owner's generation
+        # (.bt_formula_point_checked_call()); the dependencies are those of
+        # the call R replays
         validated <- tryCatch(.bt_formula_point_checked_call(point, owner$version),
                               error = identity)
-        if(is.null(validated) || inherits(validated, "error") ||
-           !identical(.bt_formula_expression_symbols(validated),
-             .bt_formula_expression_symbols(point$location))){
+        if(is.null(validated) || inherits(validated, "error")){
           .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay AST disagrees with its location declaration")
         }
         dependencies <- setdiff(.bt_formula_expression_symbols(validated), "i")
@@ -368,8 +370,7 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
 # label on the machine that wrote it, has the structure of the replay call:
 # with its numeric constants replaced by the doubles JAGS reads from the
 # label it is that call. R's doubles are not compared: R's parser does not
-# round long digit strings alike on all platforms. Neither check depends on
-# the options of the reading session.
+# round long digit strings alike on all platforms.
 .bt_formula_point_checked_call <- function(point, version){
 
   spec <- point$spec
@@ -393,33 +394,31 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
 }
 
 # Whether 'label' is a deparse() text of the expression point 'location', as
-# BayesTools 0.5.0 wrote the label of a version-1 owner under any
-# options(scipen): it has the tokens of the deparse() texts of the location in
-# scientific (scipen = -9, the smallest value R accepts) and in fixed notation
-# (scipen = 999), the text of each token that is not a numeric constant, and
-# the text of each numeric constant in one of the two notations. deparse()
-# ignores options(OutDec) and options(digits), so nothing else of the reading
-# session enters.
+# BayesTools 0.5.0 wrote the label of a version-1 owner: it has the tokens of
+# the deparse() text of the location, the text of each token that is not a
+# numeric constant, and numeric constants that are 15-significant-digit texts
+# of the constants of the location. The session that wrote the label chose
+# the notation of each constant (options(scipen)), and R's number formatter
+# can write the last of the 15 digits differently in the two notations and on
+# platforms with another long double. So the constants are compared as JAGS
+# reads them, within two units of the fifteenth digit (each text is within
+# one of the double); which of the texts within that precision the fit wrote
+# is not checked, the replay reads the stored one. A constant JAGS reads as
+# no number (2L) keeps its text. The options of the reading session change
+# the texts compared here within that precision only.
 .bt_formula_point_label_written <- function(label, location){
 
-  written <- function(scipen){
-    old <- options(scipen = scipen)
-    on.exit(options(old))
-    .bt_formula_expression_label(location)
-  }
   stored <- .bt_formula_expression_tokens(label)
-  scientific <- .bt_formula_expression_tokens(written(-9L))
-  fixed <- .bt_formula_expression_tokens(written(999L))
-  if(is.null(stored) || is.null(scientific) || is.null(fixed) ||
-     !identical(stored$token, scientific$token) || !identical(stored$token, fixed$token)){
+  written <- .bt_formula_expression_tokens(.bt_formula_expression_label(location))
+  if(is.null(stored) || is.null(written) || !identical(stored$token, written$token)){
     return(FALSE)
   }
-  numeric <- stored$token == "NUM_CONST"
+  read <- !is.na(stored$value) & !is.na(written$value)
+  # (one unit of the fifteenth significant digit of each constant; 0 for 0)
+  unit <- 10^(floor(log10(abs(written$value[read]))) - 14)
 
-  identical(stored$text[!numeric], scientific$text[!numeric]) &&
-    identical(stored$text[!numeric], fixed$text[!numeric]) &&
-    all(stored$text[numeric] == scientific$text[numeric] |
-          stored$text[numeric] == fixed$text[numeric])
+  identical(stored$text[!read], written$text[!read]) &&
+    all(abs(stored$value[read] - written$value[read]) <= 2 * unit)
 }
 
 # The spec R replays a point from: R evaluates the text the fit wrote into the

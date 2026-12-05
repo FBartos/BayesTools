@@ -367,8 +367,9 @@
 #' component of a mixture or spike-and-slab prior) have no prior density that
 #' R evaluates, so bridge sampling is unavailable for them: after the checks
 #' of `fit`, of the names in `prior_list`, and of `add_parameters` and
-#' `add_bounds`, and before any prior density or `log_posterior` is evaluated,
-#' the call stops with an error of class
+#' `add_bounds`, and after the refusal of discrete priors, and before any
+#' prior density or `log_posterior` is evaluated, the call stops with an
+#' error of class
 #' `BayesTools_marglik_prior_expression` (parent `BayesTools_marglik_input`).
 #' Its field `parameters` holds the names of those priors as declared, named
 #' by the formula parameter for the priors of a formula (an empty name for
