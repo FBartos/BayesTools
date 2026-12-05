@@ -369,9 +369,10 @@
   return(prior)
 }
 # The text of one element 'expr' of an expression-valued prior parameter that
-# .prior_expression_to_character() writes (into the JAGS model), whatever
-# options(OutDec, scipen, digits): R replays an expression point location
-# from it (.bt_formula_point_parse()).
+# .prior_expression_to_character() writes (into the JAGS model). options(scipen)
+# can change the text of a constant ('1234.5' or '1.2345e+03'), not the double
+# JAGS reads from it, whatever options(OutDec, scipen, digits). R replays an
+# expression point location from this text (.bt_formula_point_parse()).
 .bt_prior_expression_text <- function(expr){
 
   .clean_from_expression(.bt_jags_expression_text(expr, width.cutoff = 500L, collapse = ""))
