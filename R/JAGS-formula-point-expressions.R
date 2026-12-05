@@ -304,6 +304,13 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
     }
   }
   .bt_validate_once("formula_point_owner", owner, function(){
+    # the owned data and the declared parameters stay disjoint, as the
+    # finalizer declares them
+    declared <- c(names(owner$prior_list), owner$extra_parents)
+    both <- intersect(names(owner$data), declared)
+    if(length(both)){
+      .bt_formula_point_stop(both[[1L]], "contradictory_point_owner", "a parent is declared as both data and a parameter")
+    }
     for(point_name in names(owner$points)){
       point <- owner$points[[point_name]]
       if(!is.list(point) || !is.character(point$parameter_dependencies)){
@@ -324,6 +331,10 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
            !setequal(point$parameter_dependencies, point$spec$parameter_dependencies) ||
            any(!point$spec$data_dependencies %in% names(owner$data))){
           .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay dependency declaration is malformed")
+        }
+        if(any(point$spec$parameter_dependencies %in% names(owner$data)) ||
+           any(point$spec$data_dependencies %in% declared)){
+          .bt_formula_point_stop(point_name, "contradictory_point_owner", "a parent is declared as both data and a parameter")
         }
       }else if(!identical(point$reason, "unsupported_point_expression")){
         .bt_formula_point_stop(point_name, "malformed_point_owner", "an unavailable replay declaration lacks its syntax reason")

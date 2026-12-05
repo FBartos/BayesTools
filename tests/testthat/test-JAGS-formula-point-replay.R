@@ -338,6 +338,40 @@ test_that("a point replay computes with integer and logical owned data as JAGS d
   expect_identical(.point_replay_coefficient(carrier(expression(A[3, 2] * theta), list(A = matrix(1:6 > 3, 3, 2)))), theta)
 })
 
+test_that("an owner whose data and parameters overlap is contradictory", {
+  theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
+  edit_point <- function(carrier, edit){
+    design <- attr(carrier, "formula_design")
+    design$mu$point_expression_owner <- edit(design$mu$point_expression_owner)
+    attr(carrier, "formula_design") <- design
+    carrier
+  }
+  reason <- function(carrier) tryCatch(.point_replay_coefficient(carrier), error = identity)
+  # the declared parameter 'theta' moved to owned data with a value
+  moved <- edit_point(.point_replay_carrier(expression(2 * theta), cbind(theta = theta)), function(owner){
+    point <- owner$points$mu_x
+    point$parameter_dependencies <- point$spec$parameter_dependencies <- character()
+    point$spec$data_dependencies <- "theta"
+    owner$points$mu_x <- point
+    owner$data$theta <- 5
+    owner
+  })
+  condition <- reason(moved)
+  expect_s3_class(condition, "BayesTools_formula_point_unavailable")
+  expect_identical(condition$reason, "contradictory_point_owner")
+  expect_identical(conditionMessage(condition),
+    "Expression point 'theta' is unavailable: a parent is declared as both data and a parameter.")
+  # a genuine owner with data and parameter parents, and its spec naming the
+  # owned data as a parameter
+  genuine <- .point_replay_carrier(expression(model_x[2] * theta), cbind(theta = theta), model_data = list(model_x = c(3, 5)))
+  expect_identical(.point_replay_coefficient(genuine), 5 * theta)
+  as_parameter <- edit_point(genuine, function(owner){
+    owner$points$mu_x$parameter_dependencies <- owner$points$mu_x$spec$parameter_dependencies <- c("model_x", "theta")
+    owner
+  })
+  expect_identical(reason(as_parameter)$reason, "contradictory_point_owner")
+})
+
 test_that("the text of a prior expression unwraps a nested expression() call, not a text", {
   theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
   # 'expression(' inside the text is kept
