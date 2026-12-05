@@ -33,7 +33,13 @@ skip_if_not_test_profile("unit")
 
 test_that("random-effect parameterization validates public values", {
 
-  expect_identical(prior_random()$parameterization, "noncentered")
+  # the top-level default declares no parameterization: "noncentered"
+  # without a sampler policy (test-JAGS-sampler-policy.R)
+  expect_null(prior_random()$parameterization)
+  expect_identical(
+    prior_random(parameterization = "noncentered")$parameterization,
+    "noncentered"
+  )
   expect_identical(
     prior_random(parameterization = "centered")$parameterization,
     "centered"
@@ -48,10 +54,7 @@ test_that("random-effect parameterization validates public values", {
     "centered"
   )
 
-  expect_error(
-    prior_random(parameterization = NULL),
-    "parameterization"
-  )
+  expect_null(prior_random(parameterization = NULL)$parameterization)
   expect_error(
     prior_random(parameterization = "adaptive"),
     "parameterization"

@@ -41,6 +41,7 @@ JAGS_fit(
   sampler_joint = NULL,
   sampler_probabilities = NULL,
   sampler_nested_weights = FALSE,
+  sampler_policy = NULL,
   ...
 )
 
@@ -536,6 +537,50 @@ and mixtures whose private weight nodes are explicitly used or monitored
 keep their ordinary parameterization. The \code{nested_weights} entry in
 \code{attr(fit, "sampler_declarations")} records the two branch indices when
 sharing was used or the reason it was declined. Defaults to \code{FALSE}.}
+
+\item{sampler_policy}{the sampler policy of the fit: \code{NULL} (the
+default), \code{"default"}, or \code{"jags"}; any other value stops with
+an error of class \code{BayesTools_sampler_policy_error} (also
+\code{BayesTools_sampler_declaration_error}). With \code{NULL} the fit is
+the fit without a policy. \code{"default"} applies the current rule set of
+BayesTools, which chooses samplers and sampled parameterizations from the
+prior types and the model structure. A rule fills only what the caller
+left undeclared: an explicit \code{random_block(parameterization = )}, an
+explicit top-level \code{prior_random(parameterization = )},
+\code{sampler_blocks}, \code{sampler_gates} and \code{sampler_joint} take
+precedence. The rule set of \code{"default"} may gain rules between
+versions of BayesTools, so a seeded fit under it is reproducible within a
+version; a fit records what applied. In this version the rule set is
+empty, and a fit under \code{"default"} equals the fit without a policy
+except for its record. \code{"jags"} is the way back to the stock samplers
+of JAGS: no sampler of the BayesTools JAGS module and no policy
+parameterization. The \code{sampler_gates}, \code{sampler_blocks},
+\code{sampler_joint}, \code{sampler_probabilities} and
+\code{sampler_nested_weights} are checked for type and syntax and then
+set aside: they are not used, so their references to model nodes are not
+checked and their functions are not called. Those that were set are
+named in the record, without a warning. A model syntax that uses the
+sampler marker distributions of the module (\code{dbt_gate},
+\code{dbt_block}) or calls its sampler tag functions
+(\code{bt_finite_tag}, \code{bt_finite_witness_tag}) is refused with a
+\code{BayesTools_sampler_policy_error}; its other distributions stay
+available. Parameterizations declared in
+\code{\link[=prior_random]{prior_random()}} and \code{\link[=random_block]{random_block()}} are part of the model and stay. A
+fit under a policy stores its record in
+\code{attr(fit, "sampler_policy")}: a list of the \code{name} of the
+policy, the \code{rules} that applied, the \code{choices} the rules made
+(a data frame with one row per choice, with its \code{rule}, the formula
+\code{parameter}, the \code{target} block or parameter, the chosen
+\code{value}, the value it \code{replaced}, and the \code{reason}; no rows
+when no rule made a choice) and the sampler arguments that \code{"jags"}
+\code{ignored}. Nothing that extends or rebuilds a fit applies a rule:
+\code{JAGS_extend()} keeps the record with the compiled model, and the
+formula rebuilds of \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} and \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}}
+read the parameterizations from the fitted formula designs (see
+\code{parameterization} in \code{\link[=prior_random]{prior_random()}}). A record that is malformed
+or does not match the fitted designs stops \code{JAGS_extend()} and the
+formula rebuild of \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} with an error of class
+\code{BayesTools_refit_required}.}
 
 \item{...}{additional hidden arguments}
 

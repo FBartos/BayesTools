@@ -83,6 +83,9 @@
   if(!isTRUE(rebuildability$rebuildable)){
     .bt_stop_formula_input_mismatch(rebuildability$detail)
   }
+  # a malformed sampler policy record, or one that the fitted designs do not
+  # carry out, asks for a refit, not for other inputs
+  .bt_sampler_policy_fit_record(fit, fitted_formula_design)
 
   rebuilt_context <- tryCatch(.bt_JAGS_bridge_rebuild_formula_context(
     fit = fit,
@@ -203,6 +206,13 @@
                   inherits(formula, c("formula", "BayesTools_random_effects"))){
       .bt_formula_rebuild_state(formula, fitted_design, "JAGS_bridgesampling()")
     }
+    # an undeclared top-level random-effect parameterization is read from the
+    # fitted design (never from the rules of a sampler policy)
+    undeclared_parameterization <- if(!is.null(rebuild)){
+      .bt_formula_design_undeclared_parameterization(fitted_design)
+    }else{
+      "noncentered"
+    }
     formula_output[[parameter]] <- .bt_without_formula_notice(.bt_JAGS_formula_compile(
       formula       = formula,
       parameter     = parameter,
@@ -211,7 +221,8 @@
       formula_scale = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
       prior_random  = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
       random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
-      rebuild       = rebuild
+      rebuild       = rebuild,
+      undeclared_parameterization = undeclared_parameterization
     ))
     priors <- attr(fit, "prior_list", exact = TRUE)
     # the external totals of R-squared budgets keep the priors of the fit

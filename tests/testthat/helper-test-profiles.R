@@ -87,6 +87,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-fit-settings",
     "JAGS-sampler-declarations",
     "JAGS-sampler-plan",
+    "JAGS-sampler-policy",
     "JAGS-nested-weights",
     "JAGS-formula-coefficient-density",
     "JAGS-formula-coefficient-arithmetic",
@@ -247,6 +248,7 @@ bayestools_test_profile_contexts <- list(
     "certification-regularized-priors",
     "certification-R2-budget-priors",
     "certification-R2-dilution",
+    "certification-sampler-policy",
     "certification-savage-dickey-ordinates",
     "certification-scaled-priors",
     "certification-simplex-priors"

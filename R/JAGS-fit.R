@@ -355,6 +355,49 @@
 #'   keep their ordinary parameterization. The `nested_weights` entry in
 #'   `attr(fit, "sampler_declarations")` records the two branch indices when
 #'   sharing was used or the reason it was declined. Defaults to `FALSE`.
+#' @param sampler_policy the sampler policy of the fit: \code{NULL} (the
+#'   default), \code{"default"}, or \code{"jags"}; any other value stops with
+#'   an error of class \code{BayesTools_sampler_policy_error} (also
+#'   \code{BayesTools_sampler_declaration_error}). With \code{NULL} the fit is
+#'   the fit without a policy. \code{"default"} applies the current rule set of
+#'   BayesTools, which chooses samplers and sampled parameterizations from the
+#'   prior types and the model structure. A rule fills only what the caller
+#'   left undeclared: an explicit \code{random_block(parameterization = )}, an
+#'   explicit top-level \code{prior_random(parameterization = )},
+#'   \code{sampler_blocks}, \code{sampler_gates} and \code{sampler_joint} take
+#'   precedence. The rule set of \code{"default"} may gain rules between
+#'   versions of BayesTools, so a seeded fit under it is reproducible within a
+#'   version; a fit records what applied. In this version the rule set is
+#'   empty, and a fit under \code{"default"} equals the fit without a policy
+#'   except for its record. \code{"jags"} is the way back to the stock samplers
+#'   of JAGS: no sampler of the BayesTools JAGS module and no policy
+#'   parameterization. The \code{sampler_gates}, \code{sampler_blocks},
+#'   \code{sampler_joint}, \code{sampler_probabilities} and
+#'   \code{sampler_nested_weights} are checked for type and syntax and then
+#'   set aside: they are not used, so their references to model nodes are not
+#'   checked and their functions are not called. Those that were set are
+#'   named in the record, without a warning. A model syntax that uses the
+#'   sampler marker distributions of the module (\code{dbt_gate},
+#'   \code{dbt_block}) or calls its sampler tag functions
+#'   (\code{bt_finite_tag}, \code{bt_finite_witness_tag}) is refused with a
+#'   \code{BayesTools_sampler_policy_error}; its other distributions stay
+#'   available. Parameterizations declared in
+#'   [prior_random()] and [random_block()] are part of the model and stay. A
+#'   fit under a policy stores its record in
+#'   \code{attr(fit, "sampler_policy")}: a list of the \code{name} of the
+#'   policy, the \code{rules} that applied, the \code{choices} the rules made
+#'   (a data frame with one row per choice, with its \code{rule}, the formula
+#'   \code{parameter}, the \code{target} block or parameter, the chosen
+#'   \code{value}, the value it \code{replaced}, and the \code{reason}; no rows
+#'   when no rule made a choice) and the sampler arguments that \code{"jags"}
+#'   \code{ignored}. Nothing that extends or rebuilds a fit applies a rule:
+#'   \code{JAGS_extend()} keeps the record with the compiled model, and the
+#'   formula rebuilds of [JAGS_bridgesampling()] and [JAGS_formula_draws()]
+#'   read the parameterizations from the fitted formula designs (see
+#'   \code{parameterization} in [prior_random()]). A record that is malformed
+#'   or does not match the fitted designs stops \code{JAGS_extend()} and the
+#'   formula rebuild of [JAGS_bridgesampling()] with an error of class
+#'   \code{BayesTools_refit_required}.
 #' @param add_parameters vector of additional parameter names that should be
 #' monitored but were not specified in the \code{prior_list}. Automatic fitting
 #' checks their convergence like that of the other parameters. Fully observed
@@ -810,7 +853,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
                      formula_random_prior_list = NULL, formula_random_effects_compile_list = NULL,
                      jags_modules = NULL, runtime_setup = NULL, runtime_cache = NULL, worker_output = NULL,
                      sampler_gates = FALSE, sampler_blocks = NULL, runtime_report = NULL,
-                     sampler_joint = NULL, sampler_probabilities = NULL, sampler_nested_weights = FALSE, ...){
+                     sampler_joint = NULL, sampler_probabilities = NULL, sampler_nested_weights = FALSE,
+                     sampler_policy = NULL, ...){
 
   .bt_check_numeric_locale()
   # A seeded fit leaves the caller's random-number state as it found it.
@@ -852,6 +896,23 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   .bt_check_sampler_declaration_arguments(sampler_gates, sampler_blocks)
   sampler_probabilities <- .bt_sampler_check_plan_arguments(sampler_joint, sampler_probabilities)
   check_bool(sampler_nested_weights, "sampler_nested_weights", allow_NA = FALSE)
+  sampler_policy <- .bt_check_sampler_policy(sampler_policy)
+  # The sampler policy (R/JAGS-sampler-policy.R): NULL changes nothing; "jags"
+  # sets aside the sampler arguments (recorded as ignored), which are checked
+  # above for type and syntax only: they are not used, so their references to
+  # model nodes are not checked and their functions are not called; the rules
+  # of "default" fill only what the caller left undeclared, here the
+  # top-level parameterization of a prior_random() that declares none.
+  policy <- .bt_sampler_policy_plan(sampler_policy, sampler_gates, sampler_blocks, sampler_joint,
+                                    sampler_probabilities, sampler_nested_weights)
+  if(identical(policy$name, "jags")){
+    sampler_gates          <- FALSE
+    sampler_blocks         <- NULL
+    sampler_joint          <- NULL
+    sampler_probabilities  <- character()
+    sampler_nested_weights <- FALSE
+  }
+  undeclared_parameterization <- .bt_sampler_policy_parameterization(policy$rules)
   check_list(formula_list, "formula_list", allow_NULL = TRUE)
   check_list(formula_data_list, "formula_data_list", allow_NULL = is.null(formula_list))
   check_list(formula_prior_list, "formula_prior_list", allow_NULL = is.null(formula_list))
@@ -914,7 +975,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         formula_scale  = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
         prior_random   = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
         random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
-        model_prior_list = c(prior_list, .bt_formula_declared_priors(formula_prior_list, parameter))), fit_call)
+        model_prior_list = c(prior_list, .bt_formula_declared_priors(formula_prior_list, parameter)),
+        undeclared_parameterization = undeclared_parameterization), fit_call)
     }
 
     # the external totals of R-squared budgets are SD parameters of the model:
@@ -1070,6 +1132,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   # the model text with the prior relations, before the sampler markers
   prior_model_text <- .JAGS_add_priors_emitted(model_syntax, prior_syntax)
   .bt_check_improper_random_sd_sources(formula_design_info, prior_list, prior_model_text)
+  # "jags" refuses sampler markers that the caller wrote into the model syntax
+  if(identical(policy$name, "jags")){
+    .bt_sampler_policy_check_markers(prior_model_text)
+  }
 
   # Sampler declarations: marker nodes in the final model text and their data.
   # The markers are known only here, so the module requirement is added before
@@ -1437,6 +1503,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       sampler_declarations$declarations$gates, prior_list, fit)
   }
   attr(fit, "sampler_declarations") <- sampler_declarations$declarations
+  if(!is.null(policy)){
+    attr(fit, "sampler_policy") <- .bt_sampler_policy_record(
+      policy, .bt_sampler_policy_choices(policy, formula_random_prior_list, formula_design_info))
+  }
   if(!inherits(fit, "error")){
     attr(fit, "adaptation") <- adaptation
     fit <- .bt_append_fit_warnings(fit, c(restart_warnings, adaptation_warnings, burnin_warnings))
@@ -1995,6 +2065,10 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
   backend_anchor     <- attr(fit, "backend_anchor", exact = TRUE)
   sampler_declarations <- attr(fit, "sampler_declarations", exact = TRUE)
   formula_design     <- attr(fit, "formula_design", exact = TRUE)
+  # the sampler policy is the fit's: its compiled model already holds the
+  # choices it records, and the extension keeps the record (checked against
+  # the fitted designs, never executed)
+  sampler_policy     <- .bt_sampler_policy_fit_record(fit, .bt_JAGS_bridge_formula_design_list(formula_design))
 
   coordinates <- .bt_require_fit_contract(fit)
   .bt_R2_validate_fitted_owners(fit)
@@ -2208,6 +2282,7 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
       sampler_declarations$gates, prior_list, fit)
   }
   attr(fit, "sampler_declarations") <- sampler_declarations
+  attr(fit, "sampler_policy") <- sampler_policy
   if(!is.null(formula_scale)){
     attr(fit, "formula_scale") <- formula_scale
   }

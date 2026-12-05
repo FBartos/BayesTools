@@ -349,7 +349,10 @@
 #' stored in fitted random-effect metadata; those thresholds are computational
 #' tuning defaults, not statistical assumptions. The choice does not change the
 #' SD, allocation, or correlation priors. Block-specific values supplied through `random_block()`
-#' override the top-level default. Explicit `"centered"` compilation requires
+#' override the top-level value. A top-level value that is not supplied
+#' (`NULL`) means `"noncentered"` unless the `sampler_policy` of
+#' [JAGS_fit()] fills it or a rebuild reads it from a fitted design (see the
+#' `parameterization` argument). Explicit `"centered"` compilation requires
 #' strictly positive backend-owned SD coordinates and therefore rejects
 #' point-mass-at-zero scales, inclusion-gated variance allocations, and external
 #' or row-indexed SD sources. A centered CAR block additionally requires one
@@ -476,6 +479,15 @@
 #'   `random_block()` override; a top-level `"mean_centered"` compiles the
 #'   blocks that cannot be mean-centered noncentered, while a block's own
 #'   `"mean_centered"` is refused there (see the parameterization section).
+#'   The top-level default `NULL` declares no parameterization: the blocks
+#'   are compiled noncentered, as under `"noncentered"`, unless a sampler
+#'   policy of [JAGS_fit()] (`sampler_policy`) fills it, which an explicit
+#'   value prevents. A rebuild against a fitted design ([JAGS_bridgesampling()]
+#'   with formula inputs, [JAGS_formula_draws()] on draws that carry the
+#'   design) reads `NULL` from that design: `"mean_centered"` when one of its
+#'   blocks took its parameterization from the top-level default,
+#'   `"noncentered"` otherwise. In `random_block()`, `NULL` inherits the
+#'   top-level value.
 #' @param allocation optional `random_variance_allocation()` specification, or
 #'   a list of such specifications, defining aggregate-SD plus Dirichlet variance
 #'   allocation across named random-effect blocks.
@@ -570,7 +582,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL,
                          monitor = random_monitor(),
                          new_levels = random_new_levels(),
                          allocation = NULL,
-                         parameterization = "noncentered"){
+                         parameterization = NULL){
 
   blocks <- list(...)
   dot_allocations <- vapply(blocks, inherits, logical(1), what = "random_variance_allocation")
@@ -599,7 +611,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL,
 
   .bt_check_random_monitor(monitor)
   .bt_check_random_new_levels(new_levels)
-  .bt_check_random_parameterization(parameterization)
+  .bt_check_random_parameterization(parameterization, allow_NULL = TRUE)
   .bt_check_random_allocation(allocation)
 
   out <- list(
@@ -1107,7 +1119,9 @@ is.prior_random <- function(x){
     stop("'prior_random' must be created with prior_random().", call. = FALSE)
   }
   .bt_refuse_random_improper(x, "prior_random")
-  .bt_check_random_parameterization(x$parameterization)
+  # an undeclared top-level parameterization (NULL) is resolved by the
+  # compiler (.bt_prior_random_resolve())
+  .bt_check_random_parameterization(x$parameterization, allow_NULL = TRUE)
   .bt_check_random_prior_blocks(x$blocks)
 
   invisible(TRUE)
@@ -2214,7 +2228,9 @@ is.prior_random <- function(x){
   )
   .bt_check_random_block_terms(block$terms)
   .bt_check_random_new_levels(block$new_levels, allow_NULL = TRUE)
-  .bt_check_random_parameterization(block$parameterization)
+  # NULL: inherited from a top-level prior_random() that declares none,
+  # which means "noncentered" without a sampler policy
+  .bt_check_random_parameterization(block$parameterization, allow_NULL = TRUE)
 
   invisible(TRUE)
 }

@@ -641,14 +641,19 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # (.bt_formula_rebuilt_design_check(); the standardization and the grouping
   # levels come from the caller). The expression() terms are then those the
   # draws were fitted with (a fit saved before wrote the rounded text of the
-  # supplied terms).
+  # supplied terms). An undeclared top-level random-effect parameterization
+  # is read from the carried design
+  # (.bt_formula_design_undeclared_parameterization()); a first compilation
+  # takes "noncentered".
   carried_design <- if(is.list(formula_design)) formula_design[[parameter]]
   compile <- identity
   rebuild <- NULL
+  undeclared_parameterization <- "noncentered"
   if(inherits(carried_design, "BayesTools_formula_design") &&
      inherits(formula, c("formula", "BayesTools_random_effects"))){
     rebuild <- .bt_formula_rebuild_state(formula, carried_design, "JAGS_formula_draws()")
     compile <- .bt_without_formula_notice
+    undeclared_parameterization <- .bt_formula_design_undeclared_parameterization(carried_design)
   }
   output <- compile(.bt_JAGS_formula_compile(
     formula = formula,
@@ -658,7 +663,8 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     formula_scale = formula_scale,
     prior_random = prior_random,
     random_effects_compile = random_effects_compile,
-    rebuild = rebuild
+    rebuild = rebuild,
+    undeclared_parameterization = undeclared_parameterization
   ))
   if(!is.null(rebuild)){
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)

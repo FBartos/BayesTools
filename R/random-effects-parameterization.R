@@ -556,6 +556,26 @@
   list(resolved = resolved, reason = reason)
 }
 
+# The top-level parameterization that a prior_random() declaring none
+# (NULL) takes in a rebuild against the fitted design 'design' (the formula
+# rebuild of JAGS_bridgesampling(), JAGS_formula_draws() on draws that carry
+# a design): "mean_centered" when a block of the design, sampled or
+# marginalized, took its parameterization from the top-level default
+# (parameterization_origin = "default"; a marginalized block records the
+# request too, and the bridge compares it), whose fitted resolutions and
+# reasons the sampled blocks then replay (.bt_formula_rebuild_state()), and
+# "noncentered" otherwise. The fitted design is the only source: no rule of
+# a sampler policy is executed.
+.bt_formula_design_undeclared_parameterization <- function(design){
+
+  blocks <- .bt_formula_design_random_effects(design)
+  default <- vapply(blocks, function(random_term){
+    identical(random_term$parameterization_origin, "default")
+  }, logical(1))
+
+  if(any(default)) "mean_centered" else "noncentered"
+}
+
 # Structures and covariances whose group effects a mean-centered block cannot
 # sample around a location: CAR blocks (their centered form is a Markov
 # chain of conditionals) and known between-group covariance. The reason, or
