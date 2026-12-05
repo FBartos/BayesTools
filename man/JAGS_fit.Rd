@@ -553,7 +553,25 @@ Fitting and extending stop with an error of class
 \code{BayesTools_numeric_locale} in a session whose numeric locale does not
 use a point as the decimal mark (R's default is the \code{"C"} locale):
 JAGS would read the numeric constants of the model only up to the decimal
-point.}
+point. The names of the internal nodes that the fit generates (the
+random-effect, allocation, and R-squared budget nodes and the data of a
+formula, and the auxiliary nodes of a prior such as \code{<name>_indicator}
+or \code{prior_par_z_<name>}) are reserved: a \code{prior_list} or
+\code{data} entry, or a node that \code{model_syntax} defines, of such a
+name, with any index and in any statement, stops before JAGS is called with
+an error of class \code{BayesTools_generated_node_name} (parent class
+\code{BayesTools_node_name_clash}) whose fields \code{name}, \code{source},
+and \code{owner} name it and what generates it; a \code{data} entry
+identical to the data that a formula generates under that name is the same
+data, except for the constants of a diluted R-squared budget (such as
+\code{mu_R2_gate_slab2}), whose name a \code{data} entry may not take even
+when identical and \code{model_syntax} may not even read. A
+\code{prior_list} entry named exactly like a formula parameter
+whose prior defines a node of that name stops with the same class. Other
+definitions, also of a formula parameter or its coefficients, are left to
+JAGS. The errors of the checks of formula coefficient,
+R-squared, and sampler marker names that catch such a name first have this
+class too.}
 }
 \value{
 A successful fit is a \code{BayesTools_fit}. It contains the sampled

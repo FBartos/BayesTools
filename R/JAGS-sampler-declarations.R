@@ -134,22 +134,43 @@
 }
 
 # Marker node names are reserved: no data, prior, monitored parameter, or node
-# of the model may use them.
+# of the model may use them. The error also carries the class of the
+# generated-node check (.bt_generated_node_name_stop()).
 .bt_sampler_check_reserved_names <- function(model_text, data, prior_list, add_parameters){
 
   prefixes <- c(.bt_sampler_gate_prefix, .bt_sampler_block_prefix)
-  names <- unique(c(
-    names(data), names(prior_list), add_parameters,
-    .bt_sampler_tokens(model_text)
-  ))
+  sources <- list(
+    data           = names(data),
+    prior_list     = names(prior_list),
+    add_parameters = add_parameters,
+    syntax         = .bt_sampler_tokens(model_text)
+  )
+  names <- unique(unlist(sources, use.names = FALSE))
   reserved <- names[vapply(names, function(name) any(startsWith(name, prefixes)), logical(1))]
   if(length(reserved) > 0L){
-    .bt_sampler_declaration_stop(
-      "The model uses reserved BayesTools sampler node name '", reserved[1L], "'."
+    .bt_sampler_name_stop(
+      paste0("The model uses reserved BayesTools sampler node name '", reserved[1L], "'."),
+      reserved[1L], sources, owner = "the sampler declarations"
     )
   }
 
   invisible(TRUE)
+}
+
+# A sampler node name that a name of the model also uses stops with the
+# sampler declaration error and the class and fields of the generated-node
+# check (.bt_generated_node_name_stop()): the 'name', its source (the first
+# of the named 'sources', each the names of the model from one source, that
+# has it), and the 'owner' of the sampler node. A name that no source has
+# stops with the sampler declaration error alone.
+.bt_sampler_name_stop <- function(message, name, sources, owner){
+
+  found <- names(sources)[vapply(sources, function(names) name %in% names, logical(1))]
+  if(length(found) == 0L){
+    .bt_sampler_declaration_stop(message)
+  }
+  .bt_generated_node_name_stop(message, name = name, source = found[[1L]], owner = owner,
+                               class = "BayesTools_sampler_declaration_error")
 }
 
 # The JAGS identifiers of a syntax, comments excluded.

@@ -377,7 +377,31 @@ same double, otherwise the shortest of 16 and 17 significant digits), checked
 with the C library's `strtod()` that JAGS uses (`.JAGS_read_number()`), not
 `as.numeric()`, which can differ in the last bit on Apple silicon, so that
 the draws of an atom equal its declared location exactly; the ordered paths
-write 17-digit literals. JAGS cannot bound `dunif`: a truncated uniform prior is
+write 17-digit literals. The numeric constants of every R expression written
+into JAGS code (expression-valued prior parameters, formula `expression()`
+terms) and the numeric arguments of sampler markers go through the same
+formatter (`.bt_jags_expression_text()`): an integer literal such as `2L` is a
+JAGS number, a negative constant is written negated, and `OutDec` has no
+effect. A formula design written by this version records that rendering
+(`expression_rendering = "exact"` when it has `expression()` terms; no schema
+change), and a supplied formula matches its terms only by the formatter's
+text or a text of the same tokens whose constants JAGS reads as the same
+doubles (the notation of `scipen` differs, the value does not;
+`.bt_formula_expression_terms_equal()`). A design without the record was saved
+before: it stored the `deparse()` text of its terms (15 significant digits) and
+was fitted with those constants, so for it a supplied term whose `deparse()`
+rendering is the stored term by that comparison also matches in bridge
+sampling and `JAGS_formula_draws()`, and
+the evaluator and the draws then use the stored term
+(`.bt_formula_expression_terms_match()`,
+`.bt_formula_expression_fitted_terms()`). A non-finite constant (`Inf`,
+`NA`, `NaN`, also an element of a vector constant such as the `c(1, Inf)` of
+a constructed call) of an expression-valued prior parameter has no JAGS text (JAGS
+would read the word as a node, which data can define) and stops before the
+prior is written with `BayesTools_expression_nonfinite_constant` (parent
+`BayesTools_expression_invalid`, `.bt_check_expression_constants()`), as
+the formula-expression validator refuses it; a symbol of that name stays a
+node. JAGS cannot bound `dunif`: a truncated uniform prior is
 emitted as the uniform on the intersection of its range and truncation, without
 `T()`. `phack_backend_constants()` refuses cut points whose null moments double
 precision cannot resolve (an a priori relative rounding error above 1e-4).
@@ -1334,6 +1358,15 @@ representable values, or a quadrature that resolves no value) is raised when
 the grid is first built, on its first read, as for every deferred grid;
 ordinates, heights and region probabilities of such inputs keep their own
 route checks (maintainer decision, 2026-11-03).
+
+An inclusion prior that allows one state, a point or a Bernoulli with
+probability exactly 0 (only the spike) or 1 (only the slab), is read as that
+state by every reader that decides on states rather than on the inclusion
+probability (`.get_spike_and_slab_inclusion_state()`: support and atoms,
+convergence roles, R-squared dilution roles, positivity checks), so a
+Bernoulli and a point inclusion at 0 or 1 give the same model. Readers of the
+probability itself use `mean()` of the inclusion prior, which is 0 or 1 for
+both.
 
 An expression-valued inclusion hyperparameter leaves the spike-and-slab weight
 unavailable; the monitored indicator still supplies observed states and

@@ -330,7 +330,9 @@ JAGS_fit_contract_schema <- function(){
   invisible(TRUE)
 }
 
-# The error of every message that asks to refit the model: class
+# The error of every message that asks to refit the model (a fit or its stored
+# metadata that need refitting, not supplied inputs that differ from the fitted
+# ones, .bt_stop_formula_input_mismatch()): class
 # BayesTools_refit_required, preceded by the child classes in 'class' (e.g.
 # BayesTools_refit_monitoring, for posterior samples that lack coordinates the
 # request needs because of the fit's monitoring or sampling settings). The

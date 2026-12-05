@@ -58,7 +58,12 @@
 #'   and plot methods show one beta marginal per simplex coordinate.}
 #' }
 #' @param parameters list of appropriate parameters for a given
-#' \code{distribution}.
+#' \code{distribution}. A parameter given as an \code{expression()} of model
+#' nodes is written into the JAGS model (JAGS only); its numeric constants must
+#' be finite: a constant \code{Inf}, \code{NA}, or \code{NaN} stops when the
+#' prior is written into JAGS with an error of class
+#' \code{BayesTools_expression_nonfinite_constant} (parent class
+#' \code{BayesTools_expression_invalid}).
 #' @param truncation list with two elements, \code{lower} and
 #' \code{upper}, that define the lower and upper truncation of the
 #' distribution. Defaults to \code{list(lower = -Inf, upper = Inf)}.
@@ -652,6 +657,28 @@ prior_spike_and_slab <- function(prior_parameter,
   }
 
   return(attr(spike_and_slab_prior, "inclusion_prior"))
+}
+
+# The single state that the inclusion prior of a spike-and-slab prior allows:
+# 1 (only the slab) for a point at 1 or a Bernoulli with probability 1, 0
+# (only the spike) for a point at 0 or a Bernoulli with probability 0, and
+# NULL when both states can occur or an expression decides.
+.get_spike_and_slab_inclusion_state <- function(spike_and_slab_prior){
+
+  inclusion <- .get_spike_and_slab_inclusion(spike_and_slab_prior)
+  if(!is.prior(inclusion) || .is_prior_expression(inclusion)){
+    return(NULL)
+  }
+  value <- if(is.prior.point(inclusion)){
+    inclusion$parameters[["location"]]
+  }else if(identical(inclusion[["distribution"]], "bernoulli")){
+    inclusion$parameters[["probability"]]
+  }
+  if(!is.numeric(value) || length(value) != 1L || is.na(value) || !value %in% c(0, 1)){
+    return(NULL)
+  }
+
+  as.numeric(value)
 }
 
 #' @title Creates a mixture of prior distributions

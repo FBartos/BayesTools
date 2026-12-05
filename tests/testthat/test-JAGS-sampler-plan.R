@@ -46,6 +46,72 @@ test_that("JAGS_fit binds package sampler declarations before creating the backe
   expect_identical(declarations$joint$markers[[1L]]$name, "Package_joint_marker")
 })
 
+test_that("numeric marker arguments are written as JAGS constants that read back exactly", {
+
+  skip_if_not_installed("rjags")
+  backend <- NULL
+  testthat::local_mocked_bindings(
+    .JAGS_load_modules = function(...) invisible(TRUE),
+    .bt_rjags_fit = function(...){
+      backend <<- list(...)
+      simpleError("Captured the backend input")
+    },
+    .package = "BayesTools"
+  )
+  # the doubles of these texts as JAGS reads them: R's parser reads '-1.5e-300'
+  # as a neighbouring double where its long double is double (Apple silicon)
+  values <- .JAGS_read_number(c("0.12345678901234566", "-1.5e-300", "0.1"))
+  withr::local_options(OutDec = ",")
+  JAGS_fit(
+    "model { y ~ dnorm(mu, 1) }", data = list(y = 0.5), prior_list = list(mu = prior("normal", list(0, 1))),
+    sampler_joint = function(prior_list, formula_design, data){
+      list(markers = list(list(name = "Package_joint_marker", distribution = "dpackage_marker",
+        arguments = list("mu", values, 2L))))
+    },
+    jags_modules = "Package", seed = 1L
+  )
+  written <- regmatches(backend$model, regexpr("dpackage_marker\\(mu, c\\([^)]*\\), [^)]*\\)", backend$model))
+  expect_identical(written, "dpackage_marker(mu, c(0.12345678901234566, -1.5e-300, 0.1), 2)")
+})
+
+# A name of the user that a sampler-plan marker uses (a finite indicator or
+# readout of 'sampler_probabilities', a marker of 'sampler_joint') stops with
+# the declaration error, its message, and the class and fields of the
+# generated-node check.
+test_that("sampler-plan markers named like a name of the user carry the generated-node class", {
+
+  skip_if_not_installed("rjags")
+  testthat::local_mocked_bindings(
+    .JAGS_load_modules = function(...) invisible(TRUE),
+    .bt_rjags_fit = function(...) stop("mocked backend", call. = FALSE),
+    .package = "BayesTools"
+  )
+  fit <- function(syntax = "model{ y ~ dnorm(theta, 1) }", data = list(y = 0), ...){
+    tryCatch(JAGS_fit(syntax, data = data, prior_list = list(theta = prior("normal", list(0, 1))),
+                      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE, ...),
+             error = identity)
+  }
+  refused <- function(condition, message, name, source, owner){
+    expect_identical(class(condition), c("BayesTools_sampler_declaration_error", "BayesTools_generated_node_name",
+                                         "BayesTools_node_name_clash", "error", "condition"))
+    expect_identical(conditionMessage(condition), message)
+    expect_identical(condition[c("name", "source", "owner")], list(name = name, source = source, owner = owner))
+  }
+  refused(fit("model{ BayesTools_finite_1 <- 2\n y ~ dnorm(theta, 1) }", sampler_probabilities = "theta"),
+          "The model uses reserved BayesTools sampler node name 'BayesTools_finite_1'.",
+          "BayesTools_finite_1", "syntax", "the markers of 'sampler_probabilities'")
+  refused(fit(data = list(y = 0, BayesTools_finite_readout_1 = 2), sampler_probabilities = "theta"),
+          "The model uses reserved BayesTools sampler node name 'BayesTools_finite_readout_1'.",
+          "BayesTools_finite_readout_1", "data", "the markers of 'sampler_probabilities'")
+  refused(fit("model{ package_terminal <- 2\n y ~ dnorm(theta, 1) }", jags_modules = "bt",
+              sampler_joint = function(...){
+                list(markers = list(list(name = "package_terminal", tag = "bt_dummy_tag", arguments = list("theta"))))
+              }),
+          paste0("The 'sampler_joint' function returned an invalid declaration: name 'package_terminal' is already ",
+                 "used or reserved."),
+          "package_terminal", "syntax", "the markers of 'sampler_joint'")
+})
+
 test_that("package markers leave the scientific gate scan intact", {
 
   priors <- list(bias = prior_mixture(

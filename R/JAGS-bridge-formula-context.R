@@ -81,7 +81,7 @@
     )
   })
   if(!isTRUE(rebuildability$rebuildable)){
-    .bt_JAGS_bridge_stop_formula_mismatch(rebuildability$detail)
+    .bt_stop_formula_input_mismatch(rebuildability$detail)
   }
 
   rebuilt_context <- tryCatch(.bt_JAGS_bridge_rebuild_formula_context(
@@ -102,16 +102,17 @@
     stop(rebuilt_context)
   }
   if(inherits(rebuilt_context, "error")){
-    .bt_JAGS_bridge_stop_formula_mismatch(
+    .bt_stop_formula_input_mismatch(
       paste0("formula inputs could not be rebuilt: ", conditionMessage(rebuilt_context))
     )
   }
   mismatches <- .bt_JAGS_bridge_formula_design_mismatches(
     fitted_formula_design = fitted_formula_design,
-    rebuilt_formula_design = rebuilt_context$formula_design_list
+    rebuilt_formula_design = rebuilt_context$formula_design_list,
+    formula_list = formula_list
   )
   if(length(mismatches) > 0L){
-    .bt_JAGS_bridge_stop_formula_mismatch(mismatches)
+    .bt_stop_formula_input_mismatch(mismatches)
   }
 
   fitted_context
@@ -434,14 +435,19 @@
   prior_list[!vapply(prior_list, function(x) length(x) == 0L, logical(1))]
 }
 
-.bt_JAGS_bridge_stop_formula_mismatch <- function(mismatches){
+# The error of supplied formula inputs that do not give the fitted formula
+# design ('mismatches', the first one reported), of JAGS_bridgesampling() and
+# of JAGS_formula_draws() on draws that carry a design ('context'): the caller
+# supplies the inputs the model was fitted with; the fit itself needs no
+# refitting (not BayesTools_refit_required).
+.bt_stop_formula_input_mismatch <- function(mismatches, context = "JAGS_bridgesampling()"){
 
   if(length(mismatches) == 0L){
     mismatches <- "unknown formula-design mismatch"
   }
 
   stop(
-    "JAGS_bridgesampling() supplied formula-related inputs do not fully match ",
+    context, " supplied formula-related inputs do not fully match ",
     "the fitted formula design. First mismatch: ",
     mismatches[[1L]],
     if(length(mismatches) > 1L) paste0(" Additional mismatches: ", length(mismatches) - 1L, ".") else "",
@@ -450,7 +456,8 @@
 }
 
 .bt_JAGS_bridge_formula_design_mismatches <- function(fitted_formula_design,
-                                                      rebuilt_formula_design){
+                                                      rebuilt_formula_design,
+                                                      formula_list = NULL){
 
   fitted_formula_design <- .bt_JAGS_bridge_formula_design_list(fitted_formula_design)
   rebuilt_formula_design <- .bt_JAGS_bridge_formula_design_list(rebuilt_formula_design)
@@ -476,7 +483,8 @@
       .bt_JAGS_bridge_formula_design_parameter_mismatches(
         parameter = parameter,
         fitted = fitted,
-        rebuilt = rebuilt
+        rebuilt = rebuilt,
+        formula = formula_list[[parameter]]
       )
     )
   }
@@ -486,7 +494,8 @@
 
 .bt_JAGS_bridge_formula_design_parameter_mismatches <- function(parameter,
                                                                fitted,
-                                                               rebuilt){
+                                                               rebuilt,
+                                                               formula = NULL){
 
   mismatches <- character()
   if(!inherits(fitted, "BayesTools_formula_design") ||
@@ -534,7 +543,9 @@
       "original formula source data differ for parameter '", parameter, "'"
     ))
   }
-  if(!identical(fitted$transformed_terms, rebuilt$transformed_terms)){
+  # (the terms of a fit saved before the constants were written exactly
+  # match in the text that fit wrote; the fit is evaluated with its terms)
+  if(!.bt_formula_expression_terms_match(fitted, rebuilt$transformed_terms, formula)){
     mismatches <- c(mismatches, paste0(
       "literal expression() terms differ for parameter '", parameter, "'"
     ))

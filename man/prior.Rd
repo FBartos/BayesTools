@@ -71,7 +71,12 @@ and plot methods show one beta marginal per simplex coordinate.}
 }}
 
 \item{parameters}{list of appropriate parameters for a given
-\code{distribution}.}
+\code{distribution}. A parameter given as an \code{expression()} of model
+nodes is written into the JAGS model (JAGS only); its numeric constants must
+be finite: a constant \code{Inf}, \code{NA}, or \code{NaN} stops when the
+prior is written into JAGS with an error of class
+\code{BayesTools_expression_nonfinite_constant} (parent class
+\code{BayesTools_expression_invalid}).}
 
 \item{truncation}{list with two elements, \code{lower} and
 \code{upper}, that define the lower and upper truncation of the

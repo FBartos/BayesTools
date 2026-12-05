@@ -324,6 +324,29 @@ test_that("only prior-supported one-state indicators are structural", {
   expect_identical(.convergence_states(zero_result)[["theta_variable"]], "not_requested")
 })
 
+test_that("a Bernoulli inclusion of probability 0 or 1 fixes the roles as a point inclusion does", {
+
+  roles_of <- function(inclusion, draws){
+    priors <- list(theta = prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = inclusion))
+    .convergence_roles(.mock_convergence_fit(draws(), draws(), priors, model_syntax = JAGS_add_priors("model{}", priors)))
+  }
+  for(state in c(0, 1)){
+    draws <- function(){
+      cbind(theta = if(state == 0) 0 else stats::rnorm(200), theta_indicator = state, theta_inclusion = state,
+            theta_variable = stats::rnorm(200))
+    }
+    expect_identical(roles_of(prior("bernoulli", list(state)), draws), roles_of(prior("point", list(state)), draws))
+  }
+  # an interior probability keeps both states: the Bernoulli inclusion is sampled
+  draws <- function(){
+    cbind(theta = stats::rnorm(200), theta_indicator = 1, theta_inclusion = 1, theta_variable = stats::rnorm(200))
+  }
+  expect_identical(roles_of(prior("bernoulli", list(0.5)), draws)[c("theta_indicator", "theta_inclusion")],
+                   c(theta_indicator = "indicator", theta_inclusion = "auxiliary"))
+  expect_identical(roles_of(prior("point", list(0.5)), draws)[c("theta_indicator", "theta_inclusion")],
+                   c(theta_indicator = "indicator", theta_inclusion = "structural"))
+})
+
 test_that("sampled constants are not assessable but point priors are structural", {
 
   constant_chain <- matrix(

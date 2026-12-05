@@ -84,8 +84,9 @@
     overlap <- intersect(dependencies, intersect(names(data), parameters))
     if(length(overlap)) .bt_formula_point_stop(name, "contradictory_point_owner",
       "a parent is declared as both data and a parameter")
+    # (R's parse of the location, which the owners of saved fits hold)
     spec <- tryCatch(.bt_formula_expression_specs(list(label), names(data), parameters,
-      allow_unresolved = TRUE)[[1L]], error = identity)
+      allow_unresolved = TRUE, jags_constants = FALSE)[[1L]], error = identity)
     reason <- detail <- NULL
     if(inherits(spec, "error")){
       reason <- "unsupported_point_expression"
@@ -267,7 +268,8 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
         .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay declaration is malformed")
       }
       if(!is.null(point$spec)){
-        validated <- tryCatch(.bt_parse_formula_expression(point$location), error = identity)
+        validated <- tryCatch(.bt_parse_formula_expression(point$location, jags_constants = FALSE),
+                              error = identity)
         if(inherits(validated, "error") || !identical(validated, point$spec$parsed) ||
            !identical(.bt_formula_expression_symbols(validated),
              .bt_formula_expression_symbols(point$location))){

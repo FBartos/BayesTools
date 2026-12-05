@@ -97,8 +97,7 @@
     return(if(total %in% c("zero", "owner")) total else "compulsory")
   }
   if(is.prior.spike_and_slab(prior)){
-    inclusion <- .get_spike_and_slab_inclusion(prior)
-    p <- if(is.prior.point(inclusion) && !.is_prior_expression(inclusion)) inclusion$parameters[["location"]]
+    p <- .get_spike_and_slab_inclusion_state(prior)
     if(isTRUE(p == 0)){
       return("zero")
     }
@@ -857,7 +856,9 @@
 # them, or fails at compilation. (.bt_R2_dilution_jags_data() checks the
 # formula's own data and prior names, and .bt_check_formula_node_clashes()
 # the coefficient nodes of the formulas and the unindexed 'prior_list'
-# names.)
+# names.) A clash with a name of the user (the model 'data', a 'prior_list'
+# entry, the model syntax) also carries the class of the generated-node check
+# (.bt_generated_node_name_stop()).
 .bt_R2_dilution_check_fit_names <- function(formula_output, data, model_syntax, prior_list = NULL){
 
   syntax_names <- unique(.bt_sampler_tokens(model_syntax))
@@ -870,20 +871,31 @@
       name <- constants[[i]]
       data_owner <- others[vapply(others, function(other) name %in% names(formula_output[[other]][["data"]]), logical(1))]
       prior_owner <- prior_names[prior_roots == name]
+      user <- NULL
       collision <- if(name %in% others){
         paste0("is the output of the formula '", name, "'")
       }else if(length(data_owner) > 0L){
         paste0("the data of the formula '", data_owner[[1L]], "' already use")
       }else if(name %in% names(data)){
+        user <- list(name = name, source = "data")
         "the model 'data' already use"
       }else if(length(prior_owner) > 0L){
+        user <- list(name = prior_owner[[1L]], source = "prior_list")
         paste0("the 'prior_list' entry '", prior_owner[[1L]], "' already defines")
       }else if(name %in% syntax_names){
+        user <- list(name = name, source = "syntax")
         "the model syntax already defines or reads"
       }
       if(!is.null(collision)){
-        .bt_R2_stop(paste0("The constants of the diluted R-squared budget '", names(constants)[[i]], "' of the formula '",
-          parameter, "' would be named '", name, "', which ", collision, "; rename the budget."))
+        message <- paste0("The constants of the diluted R-squared budget '", names(constants)[[i]], "' of the formula '",
+          parameter, "' would be named '", name, "', which ", collision, "; rename the budget.")
+        if(is.null(user)){
+          .bt_R2_stop(message)
+        }
+        .bt_generated_node_name_stop(message, name = user$name, source = user$source,
+          owner = paste0("the diluted R-squared budget '", names(constants)[[i]], "' of the formula '", parameter,
+                         "' (its constants)"),
+          class = c("BayesTools_R2_invalid", "BayesTools_R2_condition"))
       }
     }
   }
