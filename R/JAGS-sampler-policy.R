@@ -52,8 +52,11 @@
 # and RoBMA's scenarios (the maintainer's decision P5 of 2026-12-04).
 .bt_sampler_policy_rules <- function(policy){
 
+  # MEASUREMENT CANDIDATE, not for merging: rule 1 is in "default" so that
+  # consumer branches passing sampler_policy = "default" can be compared with
+  # their development builds on MetaCentrum (decision P5)
   switch(policy,
-    default = character(),
+    default = "mean_centered",
     jags    = character()
   )
 }
