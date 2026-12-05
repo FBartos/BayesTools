@@ -251,6 +251,7 @@ bayestools_test_profile_contexts <- list(
     "certification-sampler-policy",
     "certification-savage-dickey-ordinates",
     "certification-scaled-priors",
+    "certification-shared-formula-nodes",
     "certification-simplex-priors"
   )
 )

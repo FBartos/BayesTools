@@ -34,7 +34,10 @@ first level a non-zero allocation share.}
 
 \item{id}{optional allocation-sharing id. Sharing uses the id and factor
 together. For terms with multiple ordered factors, use a named character
-vector; partial named maps may be reused across terms.}
+vector; partial named maps may be reused across terms. In \code{\link[=JAGS_fit]{JAGS_fit()}}, the
+priors of two formulas cannot share a Dirichlet allocation (an error of class
+\code{BayesTools_ordered_unavailable} before sampling); the terms of one
+formula, or a formula and the model's \code{prior_list}, can.}
 
 \item{prior_weights}{prior odds associated with a given distribution.
 The value is passed into the model fitting function, which creates models

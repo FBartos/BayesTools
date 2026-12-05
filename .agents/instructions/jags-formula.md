@@ -1463,6 +1463,51 @@ version differs, report the saved and supported versions with
 `BayesTools_refit_required`. Refit the model and regenerate derived catalogs,
 selections and cached results from that fit.
 
+Each formula is compiled alone, so its name map (saved with its design) also
+lists the nodes it only references: the external random-effect SD sources its
+blocks declare (a model parameter, or a node of another formula). The row's
+shape does not tell a reference from an owned node, and what a formula defines
+is a property of the whole emitted model. `JAGS_fit()` therefore records, once
+the prior syntax of the fit exists, the names of each formula's own map that
+the formula does not define in the fitted model in the design field
+`referenced_nodes` (`.bt_formula_record_referenced_nodes()`; absent when there
+are none, so that the design of a formula without references stays the
+design `JAGS_formula_draws()` compiles for it). A formula
+defines the nodes it generates (`.bt_formula_generated_nodes()`, also read by
+the reserved-name check: the left-hand sides of its formula syntax, its
+generated data, the left-hand sides of the piece of the fit's prior syntax of
+each of its prior-list entries, and the non-catalog names of its R²
+random-effect splits), its parameter, and the base names of its prior-list
+entries. Every recorded name must be an external SD source the design
+declares; any other is an internal error, so that a new generator fails
+instead of being read as a reference. The per-formula maps, their validator
+and their schema version are unchanged. The combined map of a fit
+(`.bt_parameter_coordinates_name_map()`, read by the coordinate table, the
+catalog and its labels, and the convergence roles) binds the maps unchanged
+when no name is repeated, without reading the records. For a repeated name, a
+row is a reference when its design's record lists it: one other row is the
+node's row (its owner's label and namespace); none makes the node a model
+parameter, without a row, with the namespace (`model`), label and selector
+answers of a model parameter that no formula references, in any formula
+order; two or more are a generated-name collision
+(`BayesTools_refit_required`). A design without the record (saved by an
+earlier build, or compiled by `JAGS_formula()` outside a fit) references
+nothing; a record that is not a character subset of its own map's names asks
+for a refit. A name that is not repeated keeps its row, also a single
+reference, in its formula's namespace. `JAGS_extend()` and saved fits keep the
+designs, and `JAGS_formula_draws()` carries the record to a rebuilt design.
+`JAGS_fit()` builds the combined map before sampling and refuses there, as
+input errors: a node that the maps of several formulas list as a reference
+(a scalar block source; a row-shaped source and an allocation root are not
+listed and are not affected) and that a formula defines without listing it in
+its map (an internal node, such as its data size `N_<parameter>`;
+`BayesTools_random_sd_source_unavailable`), and priors of
+two formulas that share a Dirichlet ordered allocation (`prior_ordered(id = )`
+on one factor; `BayesTools_ordered_unavailable`), which the fit emits once
+while each formula's coefficient densities read its own prior list. Entries
+of one formula, a formula and the model's `prior_list`, and fixed allocations
+may share an allocation.
+
 An R² budget owns its total, term shares, realized inclusion events, rate and
 coefficient members. Closed terms have undefined shares even while another
 term is open. Conditions and share summaries consume the same effective-open

@@ -89,6 +89,10 @@ bayestools_certification_cases <- function() {
       description = "Bayes factors of coefficient priors scaled by the residual SD against exact two-dimensional integrals.",
       native      = TRUE
     ),
+    `shared-formula-nodes` = list(
+      description = "Formulas sharing a random-effect SD source (a coefficient of another formula, a model parameter of two formulas): posteriors against hand-written JAGS models and quadrature, and bridge-sampling marginal likelihoods against exact integrals.",
+      native      = TRUE
+    ),
     `simplex-priors` = list(
       description = "Bridge-sampling log marginal likelihoods with Dirichlet priors against closed forms.",
       native      = TRUE

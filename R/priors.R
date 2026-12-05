@@ -425,7 +425,10 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
 #' first level a non-zero allocation share.
 #' @param id optional allocation-sharing id. Sharing uses the id and factor
 #' together. For terms with multiple ordered factors, use a named character
-#' vector; partial named maps may be reused across terms.
+#' vector; partial named maps may be reused across terms. In [JAGS_fit()], the
+#' priors of two formulas cannot share a Dirichlet allocation (an error of class
+#' \code{BayesTools_ordered_unavailable} before sampling); the terms of one
+#' formula, or a formula and the model's \code{prior_list}, can.
 #' @inheritParams prior
 #'
 #' @details Spike-and-slab or mixture behavior belongs on \code{total}; e.g.,
