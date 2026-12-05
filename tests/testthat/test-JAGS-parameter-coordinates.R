@@ -1294,6 +1294,26 @@ test_that("JAGS_extend(), saved fits, and draws rebuilt from a fit keep the reco
                                 list(intercept = .shared_nodes_unit, x = .shared_nodes_unit),
                                 prior_random = prior_random(g = .shared_nodes_block("tau")))
   expect_identical(attr(rebuilt, "formula_design")$mu$referenced_nodes, "tau")
+  # the carried record is read by its exact name, and checked
+  rebuild_with <- function(change){
+    carried <- draws
+    designs <- attr(fit, "formula_design")
+    designs$mu[["referenced_nodes"]] <- NULL
+    attr(carried, "formula_design") <- change(designs)
+    JAGS_formula_draws(carried, ~ 1 + x + (1 | g), "mu", .shared_nodes_frame,
+                       list(intercept = .shared_nodes_unit, x = .shared_nodes_unit),
+                       prior_random = prior_random(g = .shared_nodes_block("tau")))
+  }
+  annotated <- rebuild_with(function(designs){
+    designs$mu[["referenced_nodes_annotation"]] <- "tau"
+    designs
+  })
+  expect_null(attr(annotated, "formula_design")$mu[["referenced_nodes"]])
+  expect_error(rebuild_with(function(designs){
+    designs$mu[["referenced_nodes"]] <- matrix("tau")
+    designs
+  }), "The record of the nodes that the formula for 'mu' references is malformed.", fixed = TRUE,
+  class = "BayesTools_refit_required")
   expect_identical(.bt_parameter_coordinates_name_map(attr(rebuilt, "formula_design")),
                    .bt_parameter_coordinates_name_map(attr(fit, "formula_design")))
 })
@@ -1401,30 +1421,43 @@ test_that("a node in the name maps of several formulas is the row of the formula
   }
 })
 
-test_that("two formulas that each define a node in their name maps are a generated-name collision", {
+# Designs compiled outside a fit (JAGS_fit() refuses two definitions of one
+# regularization node earlier): 'mu' and 'mu_x' each define 'mu_x_g_global'
+# in a ridge group (they reference nothing), 'mu' also using it as the SD
+# source of its own block with 'own'; 'aux' references it, with the record
+# that a fit writes.
+.shared_nodes_ridge_compiled <- function(own){
 
-  skip_if_not_installed("rjags")
-  # 'mu' and 'mu_x' each define 'mu_x_g_global' in a ridge group (they
-  # reference nothing), whether or not 'mu' also uses it as the SD source of
-  # its own block; 'aux' references it, with the record that a fit writes.
-  # The designs are compiled outside a fit: JAGS_fit() refuses two definitions
-  # of one regularization node earlier.
   unit  <- .shared_nodes_unit
   ridge <- function(terms) prior_regularized("ridge", .shared_nodes_positive, terms = terms)
-  block <- prior_random(g = .shared_nodes_block("mu_x_g_global"))
   aux   <- JAGS_formula(~ 1 + (1 | h), "aux", .shared_nodes_frame, list(intercept = unit),
                         prior_random = prior_random(h = .shared_nodes_block("mu_x_g_global")))$formula_design
   aux[["referenced_nodes"]] <- "mu_x_g_global"
-  other <- JAGS_formula(~ w, "mu_x", .shared_nodes_frame, list(intercept = unit, g = ridge("w")))$formula_design
+  list(
+    mu   = JAGS_formula(if(own) ~ z + (1 | g) else ~ z, "mu", .shared_nodes_frame, list(intercept = unit, x_g = ridge("z")),
+                        prior_random = if(own) prior_random(g = .shared_nodes_block("mu_x_g_global")))$formula_design,
+    aux  = aux,
+    mu_x = JAGS_formula(~ w, "mu_x", .shared_nodes_frame, list(intercept = unit, g = ridge("w")))$formula_design
+  )
+}
+
+test_that("a node that one compiled formula defines and another references is the row of the formula that defines it", {
+
+  skip_if_not_installed("rjags")
   for(own in c(FALSE, TRUE)){
-    mu <- JAGS_formula(if(own) ~ z + (1 | g) else ~ z, "mu", .shared_nodes_frame, list(intercept = unit, x_g = ridge("z")),
-                       prior_random = if(own) block)$formula_design
-    # one definition and its reference: the row of the formula that defines it
+    designs <- .shared_nodes_ridge_compiled(own)
     for(order in list(c("mu", "aux"), c("aux", "mu"))){
-      map <- .bt_parameter_coordinates_name_map(list(mu = mu, aux = aux)[order])
+      map <- .bt_parameter_coordinates_name_map(designs[order])
       expect_identical(map$formula_parameter[map$jags_name == "mu_x_g_global"], "mu", info = paste(own, paste(order, collapse = "/")))
     }
-    designs <- list(mu = mu, aux = aux, mu_x = other)
+  }
+})
+
+test_that("two formulas that each define a node in their name maps are a generated-name collision", {
+
+  skip_if_not_installed("rjags")
+  for(own in c(FALSE, TRUE)){
+    designs <- .shared_nodes_ridge_compiled(own)
     for(order in list(c("mu", "aux", "mu_x"), c("mu_x", "aux", "mu"), c("aux", "mu_x", "mu"))){
       expect_error(.bt_parameter_coordinates_name_map(designs[order]), "Formula name maps contain a duplicate JAGS base name",
                    class = "BayesTools_refit_required")
