@@ -942,10 +942,14 @@ test_that("the levels of an ordered term are reflected at the bounds of its tota
     expect_equal(level, 1, tolerance = 0.08, info = value)
     expect_equal(level, total, tolerance = 1e-6, info = value)
   }
-  # the inner levels have no exact bound and are tested as before
-  for(value in c(.5, 1)){
+  # the inner levels have no exact bound and are tested as before, except at
+  # the value 1: the image of the total's bound 1 lies at the share's end 1
+  # there, where the level's density kinks and the side of the bound is not
+  # resolved in double arithmetic, so its ordinate is refused
+  for(value in c(.5, 1.25)){
     expect_equal(.ordered_hypothesis_bf(fit, paste0("f[mid] = ", value))$BF, 1, tolerance = 0.08, info = value)
   }
+  expect_error(.ordered_hypothesis_bf(fit, "f[mid] = 1"), class = "BayesTools_inexact_ordinate")
 
   # within the inclusion event of a spike-and-slab total, and without it: the
   # level of each component is reflected at the bounds of its total's component
@@ -957,8 +961,9 @@ test_that("the levels of an ordered term are reflected at the bounds of its tota
     expect_equal(level, .ordered_hypothesis_bf(fit, paste0("f{total} = ", value), conditional = conditional)$BF,
                  tolerance = 1e-6, info = paste(conditional, value))
   }
-  # the inner levels have a hull support and are tested as before
-  for(conditional in c(TRUE, FALSE)) for(value in c(.5, 1, 1.5)){
+  # the inner levels have a hull support and are tested as before (away from
+  # the image 1 of the bound of the total's slab)
+  for(conditional in c(TRUE, FALSE)) for(value in c(.5, 1.25, 1.5)){
     expect_equal(.ordered_hypothesis_bf(fit, paste0("f[mid] = ", value), conditional = conditional)$BF, 1,
                  tolerance = 0.08, info = paste(conditional, value))
   }
@@ -1124,7 +1129,9 @@ test_that("ensembles identify the components of a level by model and by the comp
   # the inner level has a hull support and keeps the pooled estimate
   inner <- BayesTools:::.posterior_components_get(marginal[["mid"]])
   expect_false(all(vapply(inner$supports, function(support) isTRUE(support$exact), logical(1))))
-  for(value in c(.5, 1, 1.5)) expect_equal(bf(marginal, "mid", value), 1, tolerance = 0.08, info = value)
+  # (away from the image 1 of the bound of the totals, where its ordinate is
+  # refused)
+  for(value in c(.5, 1.25, 1.5)) expect_equal(bf(marginal, "mid", value), 1, tolerance = 0.08, info = value)
 
   # ensembles without a mixture total are keyed by model only
   marginal <- .ordered_hypothesis_ensemble(list(simple, prior("uniform", list(1.5, 3))), n)
