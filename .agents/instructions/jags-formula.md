@@ -744,7 +744,12 @@ its dependent formula without claiming the coefficient was recomputed.
 Affected missing owners require refitting. These additive owners leave
 unaffected formula/map schemas unchanged: expression points were already
 derived in map schema 10, and their new declared parents are compiled at
-the actual owner. Full public bridge prior-expression refusal remains.
+the actual owner. Full public bridge prior-expression refusal remains:
+`JAGS_bridgesampling()` refuses any prior with a parameter expression
+(also a mixture or spike-and-slab component) at its input checks, before the
+posterior is processed, with class `BayesTools_marglik_prior_expression`
+(parent `BayesTools_marglik_input`), naming the declared priors and their
+formula parameter in the field `parameters`.
 
 Bridge fixed and random reconstruction use one explicit natural state:
 retained scalar constants, decoded ordinary/formula-prior values, genuine

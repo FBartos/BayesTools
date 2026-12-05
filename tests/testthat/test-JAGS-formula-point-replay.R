@@ -276,3 +276,25 @@ test_that("point owners validate and replay alike under other number formatting 
   expect_identical(JAGS_evaluate_deterministic(fit, cbind(theta = theta), nodes = "mu_x"), expected_node)
   expect_true(length(.BayesTools_private$content_memo$formula_point_owner) > 0L)
 })
+
+test_that("bridge sampling names the expression points of the formulas and the model before any evaluation", {
+  never <- function(parameters, data) stop("The callback was evaluated.")
+  condition <- tryCatch(JAGS_bridgesampling(.point_replay_fit(.point_replay_carrier()), never), error = identity)
+  expect_identical(class(condition), c("BayesTools_marglik_prior_expression", "BayesTools_marglik_input", "error", "condition"))
+  expect_identical(condition$parameters, c(mu = "x"))
+  expect_identical(conditionMessage(condition),
+    "Bridge sampling is unavailable for priors with parameter expressions: 'x' of formula 'mu'.")
+  # an expression-point multiplier of the model priors and a formula point
+  scaled <- prior("normal", list(0, 1))
+  attr(scaled, "multiply_by") <- "sigma"
+  draws <- cbind(mu_intercept = c(.1, .2), mu_x = c(.5, -.5), theta = c(1, 3))
+  attr(draws, "prior_list") <- list(theta = prior("normal", list(0, 1)),
+    sigma = prior("point", list(location = expression(2 * theta))))
+  carrier <- JAGS_formula_draws(draws, ~ 1 + x + z, "mu", data.frame(x = c(-2, -1, 1, 2), z = c(1, 0, 1, 0)),
+    list(intercept = prior("normal", list(0, 1)), x = scaled, z = prior("point", list(location = expression(theta / 2)))))
+  condition <- tryCatch(JAGS_bridgesampling(.point_replay_fit(carrier), never), error = identity)
+  expect_s3_class(condition, "BayesTools_marglik_prior_expression")
+  expect_identical(condition$parameters, stats::setNames(c("sigma", "z"), c("", "mu")))
+  expect_identical(conditionMessage(condition),
+    "Bridge sampling is unavailable for priors with parameter expressions: 'sigma', 'z' of formula 'mu'.")
+})

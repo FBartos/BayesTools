@@ -1244,6 +1244,50 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
   ))
 }
 
+# The refusal of JAGS_bridgesampling() for priors with parameter expressions,
+# which only JAGS evaluates (.bt_prior_has_expression(): also a component of a
+# mixture or spike-and-slab prior, or the total of an ordered prior), raised
+# before the posterior is processed. 'prior_list' holds the model priors by
+# their declared names; 'formula_prior_list', by formula parameter, the
+# formula priors by their nodes ('<parameter>_<term>'). The field 'parameters'
+# holds the declared names, named by the formula parameter of a formula prior
+# and "" otherwise. (Random-effect priors cannot have parameter expressions:
+# the formula compiler refuses them.)
+.bt_JAGS_bridge_check_no_prior_expressions <- function(prior_list, formula_prior_list){
+
+  offending <- function(priors){
+    if(!is.list(priors) || is.prior(priors) || is.null(names(priors))){
+      return(character())
+    }
+    names(priors)[vapply(priors, function(prior){
+      is.prior(prior) && .bt_prior_has_expression(prior)
+    }, logical(1))]
+  }
+  declared <- offending(prior_list)
+  formula <- rep("", length(declared))
+  for(parameter in names(formula_prior_list)){
+    terms <- offending(formula_prior_list[[parameter]])
+    prefixed <- startsWith(terms, paste0(parameter, "_"))
+    terms[prefixed] <- substring(terms[prefixed], nchar(parameter) + 2L)
+    declared <- c(declared, terms)
+    formula <- c(formula, rep(parameter, length(terms)))
+  }
+  if(length(declared) == 0L){
+    return(invisible(TRUE))
+  }
+
+  labels <- paste0("'", declared, "'", ifelse(nzchar(formula), paste0(" of formula '", formula, "'"), ""))
+  stop(structure(
+    list(
+      message = paste0("Bridge sampling is unavailable for priors with parameter expressions: ",
+                       paste(labels, collapse = ", "), "."),
+      call = NULL,
+      parameters = stats::setNames(declared, formula)
+    ),
+    class = c("BayesTools_marglik_prior_expression", "BayesTools_marglik_input", "error", "condition")
+  ))
+}
+
 # Marginal-likelihood inputs ('samples' of the bridge evaluators and of
 # JAGS_marglik_parameters(), JAGS_marglik_priors() and their formula
 # versions) that lack monitored coordinates the evaluators read. Callers match

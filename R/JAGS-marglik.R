@@ -362,6 +362,16 @@
 #' tail when available, otherwise `character(0)`; they do not identify uniquely
 #' faulty or deterministic nodes.
 #'
+#' Priors with parameters given as expressions (such as the point prior of a
+#' formula coefficient whose location is an `expression()`, also as a
+#' component of a mixture or spike-and-slab prior) have no prior density that
+#' R evaluates, so bridge sampling is unavailable for them: the call stops
+#' before the posterior is processed with an error of class
+#' `BayesTools_marglik_prior_expression` (parent `BayesTools_marglik_input`).
+#' Its field `parameters` holds the names of those priors as declared, named
+#' by the formula parameter for the priors of a formula (an empty name for
+#' the priors of `prior_list`).
+#'
 #' Condition classes: a non-finite repetition under `nonfinite = "error"`, and
 #' the absence of any finite repetition under `"drop"`, stop with an error of
 #' class `BayesTools_marglik_repetition_failure` (fields `repetitions`, the
@@ -504,6 +514,7 @@ JAGS_bridgesampling <- function(fit, log_posterior, data = NULL, prior_list = NU
   if(is.null(prior_list)){
     prior_list <- list()
   }
+  .bt_JAGS_bridge_check_no_prior_expressions(prior_list, formula_prior_list)
 
   # extract the posterior distribution
   posterior <- .fit_to_posterior(fit)
