@@ -1505,13 +1505,14 @@
   }
 
   if(is.prior.spike_and_slab(prior)){
-    # A point inclusion fixes the indicator at 0 or 1. At 0 the effective
+    # An inclusion prior that allows one state (a point or a Bernoulli at 0
+    # or 1) fixes the inclusion and the indicator. At 0 the effective
     # coordinate is the spike, a constant zero; at 1 it is the slab. The latent
     # slab draw keeps the role of its slab prior; when the gate can be closed
     # and the draw is not constant, it names its gated parameter, and
     # .bt_convergence_role_gated_slabs() makes it auxiliary if the compiled
     # model reads it only through that gate.
-    inclusion <- .bt_convergence_point_value(.get_spike_and_slab_inclusion(prior))
+    inclusion <- .get_spike_and_slab_inclusion_state(prior)
     variable <- .bt_convergence_role_prior(
       paste0(parameter, "_variable"),
       .get_spike_and_slab_variable(prior)
@@ -1528,9 +1529,14 @@
         paste0(parameter, "_indicator"),
         if(!is.null(inclusion) && inclusion %in% c(0, 1)) "structural" else "indicator"
       ),
+      # a point inclusion (at any probability) is a constant node
       declare(
         paste0(parameter, "_inclusion"),
-        if(is.null(inclusion)) "auxiliary" else "structural"
+        if(is.null(inclusion) && is.null(.bt_convergence_point_value(.get_spike_and_slab_inclusion(prior)))){
+          "auxiliary"
+        }else{
+          "structural"
+        }
       ),
       variable
     ))

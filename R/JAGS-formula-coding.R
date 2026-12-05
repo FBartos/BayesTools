@@ -477,12 +477,18 @@
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
 # and every random-effect block (matched by name) keeps its columns, in order,
-# their coding, and the multipliers of their SDs. Otherwise they refuse with
-# BayesTools_refit_required.
+# their coding, and the multipliers of their SDs; otherwise they refuse with
+# BayesTools_refit_required. The expression() terms of the supplied 'formula'
+# must be the stored ones by the rule of bridge sampling
+# (.bt_formula_expression_terms_match(): the same text or tokens with the same
+# constants as JAGS reads them, or for a design saved before the record of the rendering, the
+# deparse() text the fit used); other terms are a supplied formula that is not
+# the fitted one, refused as bridge sampling refuses it
+# (.bt_stop_formula_input_mismatch()).
 # Only the designs are compared: the standardization of the predictors and the
 # levels of the grouping factors come from the supplied inputs, which must be
 # those the draws were fitted with.
-.bt_formula_rebuilt_design_check <- function(stored, rebuilt, context){
+.bt_formula_rebuilt_design_check <- function(stored, rebuilt, context, formula = NULL){
 
   by_name <- function(x){
     if(is.null(names(x))) x else x[order(names(x), method = "radix")]
@@ -510,9 +516,11 @@
   }
   same_block <- function(x, y){
     identical(x$block_name, y$block_name) &&
-      identical(x$raw_column_names, y$raw_column_names) &&
+      identical(.bt_random_effect_comparable_column_names(x, x$raw_column_names),
+                .bt_random_effect_comparable_column_names(y, y$raw_column_names)) &&
       identical(by_name(x$contrasts), by_name(y$contrasts)) &&
-      identical(by_name(x$contrast_matrices), by_name(y$contrast_matrices))
+      identical(by_name(.bt_random_effect_comparable_contrast_matrices(x)),
+                by_name(.bt_random_effect_comparable_contrast_matrices(y)))
   }
   stored_random <- blocks(stored)
   rebuilt_random <- blocks(rebuilt)
@@ -546,6 +554,12 @@
         stored$parameter, "'."
       )
     }
+  }
+  if(!.bt_formula_expression_terms_match(stored, rebuilt$transformed_terms, formula)){
+    .bt_stop_formula_input_mismatch(
+      paste0("literal expression() terms differ for parameter '", stored$parameter, "'"),
+      context = context
+    )
   }
 
   invisible(TRUE)

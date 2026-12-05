@@ -42,6 +42,11 @@
 - A random-effect block that cannot be converted to the original scale is named in the condition (fields `blocks` and `terms`) and its message
 - The lines under a `hypothesis_BF()` table (inclusion event, defined draws, density-backend warnings) name the tested quantity as the statement writes it
 - A warning that applies to several rows of a printed table is printed once
+- The column names of `car()` random-effect blocks are written with a decimal point whatever `options(OutDec)`, and fits saved under another decimal mark predict and bridge sample
+- Numeric constants of `expression()` priors and formula expressions are written to the model as the doubles they hold, with integer literals (`2L`) as numbers and a decimal point whatever `options(OutDec)`
+- A spike-and-slab prior whose inclusion prior is a Bernoulli with probability 0 or 1 is read as the spike or the slab alone, as a point inclusion is; an external R-squared total with a Bernoulli inclusion of probability 1 is no longer refused
+- `JAGS_fit()` refuses a `prior_list` or `data` entry or a node of the model syntax named like an internal node that its formulas or priors generate
+- A non-finite constant (`Inf`, `NA`, `NaN`) in an `expression()` prior parameter stops before the model is fitted instead of being read as a node of that name
 
 # version 0.5.0
 ### Breaking changes

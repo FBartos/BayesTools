@@ -20,10 +20,10 @@
   }
   return(formula)
 }
-.extract_expressions    <- function(formula){
+.extract_expressions    <- function(formula, legacy = FALSE){
   # extract all expressions from the formula
 
-  return(.bt_extract_expression_bodies(.bt_formula_rhs(formula)))
+  return(.bt_extract_expression_bodies(.bt_formula_rhs(formula), legacy = legacy))
 }
 .clean_from_expression  <- function(x){
   # expression to character
@@ -132,17 +132,143 @@
 
   FALSE
 }
-.bt_extract_expression_bodies <- function(x){
+# The texts of the expression() terms of a formula: written into the linear
+# predictor and evaluated in R, with their numeric constants as JAGS reads them
+# back (deparse()'s default width); with 'legacy', as fits saved before these
+# constants were written exactly wrote them (deparse(), 15 significant digits).
+.bt_extract_expression_bodies <- function(x, legacy = FALSE){
   if(.bt_is_expression_call(x)){
     return(lapply(as.list(x)[-1], function(expression_body){
-      paste0(deparse(expression_body), collapse = " ")
+      if(legacy){
+        return(paste0(deparse(expression_body), collapse = " "))
+      }
+      .bt_jags_expression_text(expression_body, width.cutoff = 60L, collapse = " ")
     }))
   }
   if(is.call(x) || is.pairlist(x)){
-    return(unlist(lapply(as.list(x)[-1], .bt_extract_expression_bodies), recursive = FALSE))
+    return(unlist(lapply(as.list(x)[-1], .bt_extract_expression_bodies, legacy = legacy), recursive = FALSE))
   }
 
   list()
+}
+# Whether a fitted formula design records that its expression() terms are
+# written exactly (.bt_jags_expression_text(), the 'expression_rendering' of
+# .JAGS_formula_design_object()). A design without the record was saved
+# before: its fit used the deparse() text of its terms (15 significant
+# digits), which supplied terms may match (.bt_formula_expression_terms_match()).
+.bt_formula_design_exact_expressions <- function(design){
+
+  identical(design$expression_rendering, "exact")
+}
+# The text of an expression() term as R parses it ('parsed', an expression
+# vector) and its terminal tokens in order: their parser 'token' types, their
+# 'text', and the 'value' JAGS reads from each numeric constant
+# (.JAGS_read_number(), the C library's strtod()); NA for the other tokens and
+# for a constant JAGS reads as no number (such as 2L or TRUE). R's parser does
+# not round long digit strings correctly, so its doubles can differ from the
+# ones JAGS reads from the same text. NULL for a text that does not parse.
+.bt_formula_expression_tokens <- function(text){
+
+  parsed <- tryCatch(parse(text = text, keep.source = TRUE), error = function(e) NULL)
+  if(is.null(parsed)){
+    return(NULL)
+  }
+  tokens <- utils::getParseData(parsed, includeText = TRUE)
+  if(is.null(tokens)){
+    return(list(parsed = parsed, token = character(), text = character(), value = numeric()))
+  }
+  tokens <- tokens[tokens$terminal, , drop = FALSE]
+  tokens <- tokens[order(tokens$line1, tokens$col1), , drop = FALSE]
+  value <- rep.int(NA_real_, nrow(tokens))
+  numeric <- tokens$token == "NUM_CONST"
+  value[numeric] <- .JAGS_read_number(tokens$text[numeric])
+
+  list(parsed = parsed, token = tokens$token, text = tokens$text, value = value)
+}
+# Whether two texts of an expression() term are the same term: the same text,
+# or the same sequence of tokens (.bt_formula_expression_tokens()) with the
+# same doubles as JAGS reads them from the numeric constants (identical()) and
+# the same text of every other token. The text of a constant depends on
+# options(scipen) ('1e-08' or '0.00000001'), its value does not. A text that
+# does not parse is only the same as an identical text.
+.bt_formula_expression_terms_equal <- function(x, y){
+
+  x <- paste(x, collapse = " ")
+  y <- paste(y, collapse = " ")
+  if(identical(x, y)){
+    return(TRUE)
+  }
+  x <- .bt_formula_expression_tokens(x)
+  y <- .bt_formula_expression_tokens(y)
+  if(is.null(x) || is.null(y) || !identical(x$token, y$token)){
+    return(FALSE)
+  }
+  read <- !is.na(x$value) & !is.na(y$value)
+
+  identical(x$value[read], y$value[read]) && identical(x$text[!read], y$text[!read])
+}
+# The legacy texts (.bt_extract_expression_bodies()) of the expression() terms
+# of a supplied 'formula' that may match the terms of a 'fitted_design': only
+# for a design saved before it recorded the exact rendering
+# (.bt_formula_design_exact_expressions()), NULL otherwise.
+.bt_formula_expression_legacy_terms <- function(formula, fitted_design){
+
+  if(.bt_formula_design_exact_expressions(fitted_design) || !inherits(formula, "formula")){
+    return(NULL)
+  }
+
+  .extract_expressions(formula, legacy = TRUE)
+}
+# The expression() terms of a supplied 'formula' as the 'fitted_design' wrote
+# them: a supplied term that is a fitted term (.bt_formula_expression_terms_equal())
+# is the fitted text. For a design saved before it recorded the exact
+# rendering, a supplied term whose legacy text is a fitted term is also that
+# fitted term, which the fit used (fitted with the constants of that text).
+# Other terms keep their text.
+.bt_formula_expression_fitted_terms <- function(formula, fitted_design){
+
+  supplied <- .extract_expressions(formula)
+  legacy <- .bt_formula_expression_legacy_terms(formula, fitted_design)
+  fitted_terms <- fitted_design$transformed_terms
+  fitted_term <- function(term){
+    Find(function(fitted) .bt_formula_expression_terms_equal(fitted, term), fitted_terms)
+  }
+  for(k in seq_along(supplied)){
+    fitted <- fitted_term(supplied[[k]])
+    if(is.null(fitted) && !is.null(legacy)){
+      fitted <- fitted_term(legacy[[k]])
+    }
+    if(!is.null(fitted)){
+      supplied[[k]] <- paste(fitted, collapse = " ")
+    }
+  }
+
+  supplied
+}
+# Whether the expression() terms of a design rebuilt from a supplied
+# 'formula' ('rebuilt', the text of the formatter) are the terms of a
+# 'fitted_design', in order (.bt_formula_expression_terms_equal(), whatever
+# the options that wrote either text); for a design saved before it recorded
+# the exact rendering, also the fitted term as the legacy rendering writes
+# the supplied term (.bt_formula_expression_legacy_terms()).
+.bt_formula_expression_terms_match <- function(fitted_design, rebuilt, formula){
+
+  fitted <- fitted_design$transformed_terms
+  if(identical(fitted, rebuilt)){
+    return(TRUE)
+  }
+  if(length(fitted) != length(rebuilt)){
+    return(FALSE)
+  }
+  legacy <- .bt_formula_expression_legacy_terms(formula, fitted_design)
+  if(!is.null(legacy) && length(legacy) != length(fitted)){
+    return(FALSE)
+  }
+
+  all(vapply(seq_along(fitted), function(k){
+    .bt_formula_expression_terms_equal(fitted[[k]], rebuilt[[k]]) ||
+      (!is.null(legacy) && .bt_formula_expression_terms_equal(fitted[[k]], legacy[[k]]))
+  }, logical(1)))
 }
 .bt_formula_expression_label <- function(expression_body){
 
@@ -218,21 +344,79 @@
   }
   invisible(TRUE)
 }
-.bt_parse_formula_expression <- function(expression_body){
+# The R call of an expression() term (its text, or an R expression as
+# deparse() writes it), validated for replay. With 'jags_constants', its
+# numeric constants are the doubles JAGS reads from the text
+# (.bt_formula_expression_tokens()), so that R evaluates a fitted term with
+# the constants the fit used; otherwise the doubles of R's parser (the
+# location of an expression point prior, whose saved calls are compared with
+# this parse).
+.bt_parse_formula_expression <- function(expression_body, jags_constants = TRUE){
 
   expression_label <- .bt_formula_expression_label(expression_body)
-  parsed <- tryCatch(
-    parse(text = expression_label),
-    error = function(e) e
-  )
-  if(inherits(parsed, "error") || length(parsed) != 1L){
+  tokens <- if(jags_constants){
+    .bt_formula_expression_tokens(expression_label)
+  }else{
+    list(parsed = tryCatch(parse(text = expression_label), error = function(e) NULL))
+  }
+  parsed <- tokens$parsed
+  if(is.null(parsed) || length(parsed) != 1L){
     .bt_formula_expression_stop(expression_label, "invalid expression syntax")
   }
   .bt_validate_formula_expression_node(
     parsed[[1L]],
     expression_label
   )
-  parsed[[1L]]
+  if(!jags_constants){
+    return(parsed[[1L]])
+  }
+  .bt_formula_expression_jags_constants(parsed[[1L]], tokens$value[tokens$token == "NUM_CONST"])
+}
+# A valid expression() term (.bt_validate_formula_expression_node()) with its
+# numeric constants replaced by 'values', the doubles JAGS reads from the
+# numeric constants of its text in order (.bt_formula_expression_tokens()).
+# The calls of a valid term keep their arguments in the order of the text, so
+# the n-th constant of the call is the n-th of the text. A constant JAGS reads
+# as no number (NA: an integer such as 2L, which BayesTools writes into JAGS as
+# 2) keeps R's value.
+.bt_formula_expression_jags_constants <- function(parsed, values){
+
+  n <- 0L
+  replace <- function(node){
+    if(is.numeric(node)){
+      n <<- n + 1L
+      return(if(n <= length(values) && !is.na(values[[n]])) values[[n]] else node)
+    }
+    if(is.call(node)){
+      for(k in seq_along(node)[-1L]){
+        node[[k]] <- replace(node[[k]])
+      }
+    }
+    node
+  }
+  parsed <- replace(parsed)
+  if(n != length(values)){
+    stop("Internal error: the expression() term has ", n, " numeric constants, its text ",
+         length(values), ".", call. = FALSE)
+  }
+
+  parsed
+}
+# The expression() specs a fitted design stores
+# (.bt_formula_expression_specs()), with the numeric constants of their terms
+# as JAGS read them from the fitted text (their 'label'): a design saved
+# before the specs carried them holds the doubles of R's parser. Other values
+# are returned as they are.
+.bt_formula_expression_fitted_specs <- function(specs){
+
+  if(length(specs) == 0L || !.bt_formula_expression_specs_valid(specs)){
+    return(specs)
+  }
+
+  lapply(specs, function(spec){
+    spec$parsed <- .bt_parse_formula_expression(spec$label)
+    spec
+  })
 }
 .bt_formula_expression_symbols <- function(node){
 
@@ -278,11 +462,12 @@
 }
 .bt_formula_expression_specs <- function(expressions, data_names = character(),
                                          parameter_names = character(),
-                                         allow_unresolved = FALSE){
+                                         allow_unresolved = FALSE,
+                                         jags_constants = TRUE){
 
   lapply(expressions, function(expression_body){
     label <- .bt_formula_expression_label(expression_body)
-    parsed <- .bt_parse_formula_expression(label)
+    parsed <- .bt_parse_formula_expression(label, jags_constants = jags_constants)
     dependencies <- setdiff(.bt_formula_expression_symbols(parsed), "i")
     overlap <- intersect(
       dependencies,
@@ -893,7 +1078,7 @@
                                                  replay_fitted_formula){
 
   if(isTRUE(replay_fitted_formula)){
-    terms <- fitted_design$expression_specs
+    terms <- .bt_formula_expression_fitted_specs(fitted_design$expression_specs)
     if(is.null(terms)){
       terms <- fitted_design$transformed_terms
     }
@@ -905,7 +1090,9 @@
   if(is.null(formula)){
     return(list())
   }
-  .extract_expressions(formula)
+  # a supplied term of a fit saved before the constants were written exactly
+  # is evaluated with the constants the fit used
+  .bt_formula_expression_fitted_terms(formula, fitted_design)
 }
 
 .bt_remove_expression_terms <- function(x){

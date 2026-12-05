@@ -459,7 +459,7 @@
   })
   has_multiplier <- vapply(terms, function(term) !is.null(term$multiply_by), logical(1))
 
-  expressions <- design$expression_specs
+  expressions <- .bt_formula_expression_fitted_specs(design$expression_specs)
   if(is.null(expressions)){
     expressions <- design$transformed_terms
   }

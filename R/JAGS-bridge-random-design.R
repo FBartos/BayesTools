@@ -224,8 +224,10 @@
       block = block
     )
   }
-  if(!identical(fitted$column_names, rebuilt$column_names) ||
-     !identical(fitted$raw_column_names, rebuilt$raw_column_names)){
+  # (a CAR block's columns are matched by their time coordinates)
+  comparable <- function(random_term, names) .bt_random_effect_comparable_column_names(random_term, names)
+  if(!identical(comparable(fitted, fitted$column_names), comparable(rebuilt, rebuilt$column_names)) ||
+     !identical(comparable(fitted, fitted$raw_column_names), comparable(rebuilt, rebuilt$raw_column_names))){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       "random-effect design column names differ",
@@ -234,8 +236,8 @@
   }
   if(!identical(fitted$contrast_owner, rebuilt$contrast_owner) ||
      !identical(
-       fitted$contrast_matrices,
-       rebuilt$contrast_matrices
+       .bt_random_effect_comparable_contrast_matrices(fitted),
+       .bt_random_effect_comparable_contrast_matrices(rebuilt)
      )){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
@@ -244,7 +246,7 @@
     )
   }
   if(!identical(dim(fitted$model_matrix), dim(rebuilt$model_matrix)) ||
-     !identical(colnames(fitted$model_matrix), colnames(rebuilt$model_matrix))){
+     !identical(comparable(fitted, colnames(fitted$model_matrix)), comparable(rebuilt, colnames(rebuilt$model_matrix)))){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       "random-effect model matrix shape or columns differ",

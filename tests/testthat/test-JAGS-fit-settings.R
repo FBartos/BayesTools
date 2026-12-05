@@ -2919,3 +2919,586 @@ test_that("the settings are refused when the last draw would be numbered beyond 
   # a single setting beyond the integer range is named by its own check
   expect_error(settings(limit + 1, 50, 100, 1), "The 'adapt' must be equal or lower than 2147483647.", fixed = TRUE)
 })
+
+# The names of the internal nodes that a fit generates are reserved: a name of
+# the user (a 'prior_list' entry, a 'data' entry, or a node the model syntax
+# defines) that is an internal root stops with a classed error before JAGS is
+# called (.bt_check_generated_node_names()).
+test_that("a name of the user that is an internal node the fit generates stops before JAGS is called", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(12), f = factor(rep(c("a", "b", "c"), 4L)),
+                     o = ordered(rep(c("lo", "mid", "hi"), 4L), levels = c("lo", "mid", "hi")),
+                     g = factor(rep(letters[1:4], each = 3L)))
+  normal   <- prior("normal", list(0, 1))
+  positive <- prior("normal", list(0, 1), list(0, Inf))
+  syntax   <- "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }"
+  fit <- function(prior_list = list(), model_data = list(), model_syntax = syntax, formula = ~ 1 + x + (1 + x | g),
+                  formula_priors = list(intercept = normal, x = normal), random = prior_random(sd = positive)){
+    captured <<- NULL
+    JAGS_fit(model_syntax = model_syntax, data = c(list(y = rep(0, 12L)), model_data),
+      prior_list = c(list(sigma = positive), prior_list),
+      formula_list = list(mu = formula), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = formula_priors),
+      formula_random_prior_list = if(!is.null(random)) list(mu = random),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE)
+  }
+  refused <- function(message, ...){
+    condition <- tryCatch(fit(...), error = identity)
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_s3_class(condition, "BayesTools_node_name_clash")
+    expect_identical(conditionMessage(condition), message)
+    expect_null(captured)
+  }
+
+  # the random-effect compiler: the effective SDs, latent effects, and
+  # coefficients of a block
+  refused(paste0("The 'prior_list' entry 'mu__xREx__g_xRE_STDx' is named like a node that the formula for 'mu' ",
+                 "generates. Rename the 'prior_list' entry."),
+          prior_list = list(mu__xREx__g_xRE_STDx = positive))
+  refused(paste0("The model 'data' entry 'mu__xREx__g_xRE_Zx' is named like a node that the formula for 'mu' ",
+                 "generates. Rename the 'data' entry."),
+          model_data = list(mu__xREx__g_xRE_Zx = matrix(0, 4, 2)))
+  refused(paste0("The node of the model syntax 'mu__xREx__g_xRE_COEFx' is named like a node that the formula for 'mu' ",
+                 "generates. Rename the node in the model syntax."),
+          model_syntax = sub("}$", " mu__xREx__g_xRE_COEFx[1, 1] <- 0 }", syntax))
+  # the data of the formula compiler
+  refused(paste0("The 'prior_list' entry 'mu_data_x' is named like a node that the formula for 'mu' (its data) ",
+                 "generates. Rename the 'prior_list' entry."),
+          prior_list = list(mu_data_x = normal))
+  refused(paste0("The model 'data' entry 'N_mu' is named like a node that the formula for 'mu' (its data) ",
+                 "generates. Rename the 'data' entry."),
+          model_data = list(N_mu = 13))
+  # R-squared budgets: the Gamma coordinates of the allocation and the
+  # direction coordinates of a coefficient
+  budget <- list(intercept = normal, R2 = prior_R2())
+  refused(paste0("The 'prior_list' entry 'prior_par_eta_mu_R2_allocation' is named like a node that the prior of ",
+                 "'mu_R2_allocation' in the formula for 'mu' generates. Rename the 'prior_list' entry."),
+          prior_list = list(prior_par_eta_mu_R2_allocation = normal), formula = ~ x + f, formula_priors = budget,
+          random = NULL)
+  refused(paste0("The model 'data' entry 'prior_par_z_mu_x' is named like a node that the prior of 'mu_x' in the ",
+                 "formula for 'mu' generates. Rename the 'data' entry."),
+          model_data = list(prior_par_z_mu_x = 0), formula = ~ x + f, formula_priors = budget, random = NULL)
+  # (also indexed, or in a loop that does not run)
+  refused(paste0("The node of the model syntax 'prior_par_eta_mu_R2_allocation' is named like a node that the prior ",
+                 "of 'mu_R2_allocation' in the formula for 'mu' generates. Rename the node in the model syntax."),
+          model_syntax = sub("}$", " prior_par_eta_mu_R2_allocation[1] <- 1 }", syntax), formula = ~ x + f,
+          formula_priors = budget, random = NULL)
+  refused(paste0("The node of the model syntax 'prior_par_z_mu_x' is named like a node that the prior of 'mu_x' in ",
+                 "the formula for 'mu' generates. Rename the node in the model syntax."),
+          model_syntax = sub("}$", " for(j in 4:3){ prior_par_z_mu_x[j] ~ dnorm(0, 1) } }", syntax),
+          formula = ~ x + f, formula_priors = budget, random = NULL)
+  # a random-effect variance allocation, an ordered prior, a regularized group
+  allocation <- prior_random(allocation = random_variance_allocation("split", "g", target = "sd_component",
+    scale = "mean_variance", sd = positive))
+  refused(paste0("The 'prior_list' entry 'prior_par_eta_mu__xRE_ALLOCx_split__weight' is named like a node that the ",
+                 "prior of 'mu__xRE_ALLOCx_split__weight' in the formula for 'mu' generates. Rename the 'prior_list' entry."),
+          prior_list = list(prior_par_eta_mu__xRE_ALLOCx_split__weight = normal), formula = ~ 1 + x + diag(1 + x | g),
+          random = allocation)
+  refused(paste0("The node of the model syntax 'mu_o_ordered_total' is named like a node that the prior of 'mu_o' in ",
+                 "the formula for 'mu' generates. Rename the node in the model syntax."),
+          model_syntax = sub("}$", " mu_o_ordered_total <- 0 }", syntax), formula = ~ x + o,
+          formula_priors = list(intercept = normal, x = normal, o = prior_ordered(normal)), random = NULL)
+  refused(paste0("The model 'data' entry 'mu_x_local_1' is named like a node that the prior of 'mu_x' in the formula ",
+                 "for 'mu' generates. Rename the 'data' entry."),
+          model_data = list(mu_x_local_1 = 1), formula = ~ x + f, random = NULL,
+          formula_priors = list(intercept = normal, h = prior_regularized("horseshoe", scale = positive)))
+
+  # the auxiliary nodes of a spike-and-slab prior of 'prior_list'
+  spike <- function(prior_list = list(), model_data = list(), model_syntax = "model{ y ~ dnorm(beta, 1) }"){
+    captured <<- NULL
+    tryCatch(JAGS_fit(model_syntax, data = c(list(y = 0.3), model_data),
+      prior_list = c(list(beta = prior_spike_and_slab(normal)), prior_list),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  }
+  for(condition in list(spike(prior_list = list(beta_indicator = normal)), spike(model_data = list(beta_inclusion = 0.5)),
+                        spike(model_syntax = "model{ beta_variable <- 0\n y ~ dnorm(beta, 1) }"))){
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_match(conditionMessage(condition),
+                 "is named like a node that the prior of the 'prior_list' entry 'beta' generates", fixed = TRUE)
+    expect_null(captured)
+  }
+})
+
+test_that("names that only share a prefix with a generated node are not refused", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(12), g = factor(rep(letters[1:4], each = 3L)))
+  normal   <- prior("normal", list(0, 1))
+  positive <- prior("normal", list(0, 1), list(0, Inf))
+  formula_priors <- list(intercept = normal, x = normal)
+  generated_N <- JAGS_formula(~ 1 + x + (1 + x | g), "mu", data, formula_priors,
+                              prior_random = prior_random(sd = positive))$data$N_mu
+  # nodes of another block, and of budgets, allocations, ordered, regularized,
+  # and spike-and-slab priors that this model does not have
+  others <- c("mu__xREx__h_xRE_STDx", "mu_xRE_STDx", "mu__xREx__g_xRE_STDx2", "prior_par_z_mu_x",
+              "prior_par_eta_mu_R2_allocation", "mu_x_local_1", "mu_o_ordered_total", "sigma_indicator")
+  JAGS_fit(
+    model_syntax = "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) }\n mu_xRE_COEFx <- 0 }",
+    data = list(y = rep(0, 12L), N_mu = generated_N, mu__xREx__g_xRE_Zx_data = 1),
+    prior_list = c(list(sigma = positive), stats::setNames(rep(list(normal), length(others)), others)),
+    formula_list = list(mu = ~ 1 + x + (1 + x | g)), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = formula_priors), formula_random_prior_list = list(mu = prior_random(sd = positive)),
+    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE)
+  # the model reached the backend with these names (the same data as the
+  # formula generates is the same data)
+  expect_false(is.null(captured))
+  expect_true(all(others %in% captured$monitor))
+})
+
+test_that("a prior named like the effective SDs of a block stops instead of ending the R process", {
+
+  skip_if_not_installed("rjags")
+  # the backend ended the R process with an access violation for this model,
+  # so it runs in a new R session with the BayesTools code under test; an
+  # entry for one coordinate of the SDs ('<stem>_xRE_STDx[1]', which the
+  # formula defines as an array) is refused as well
+  host_path <- normalizePath(getNamespaceInfo(asNamespace("BayesTools"), "path"), winslash = "/", mustWork = TRUE)
+  if(file.exists(file.path(host_path, "Meta", "package.rds"))){
+    load_line <- paste0("suppressMessages(library(BayesTools, lib.loc = ", deparse(dirname(host_path)), "))")
+  }else{
+    skip_if_not_installed("pkgload")
+    load_line <- paste0("suppressMessages(pkgload::load_all(", deparse(host_path), ", quiet = TRUE))")
+  }
+  for(name in c("mu__xREx__g_xRE_STDx", "mu__xREx__g_xRE_STDx[1]")){
+    script_file <- tempfile(fileext = ".R")
+    on.exit(unlink(script_file), add = TRUE)
+    writeLines(c(
+      paste0(".libPaths(", paste(deparse(.libPaths()), collapse = ""), ")"),
+      load_line,
+      "set.seed(1)",
+      "data <- data.frame(x = stats::rnorm(20), g = factor(rep(letters[1:4], each = 5L)))",
+      "condition <- tryCatch(JAGS_fit(",
+      "  model_syntax = 'model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }', data = list(y = stats::rnorm(20)),",
+      paste0("  prior_list = stats::setNames(list(prior('normal', list(0, 1), list(0, Inf))), '", name, "'),"),
+      "  formula_list = list(mu = ~ 1 + x + random(1 + x | g, name = 'g', covariance = 'diag')),",
+      "  formula_data_list = list(mu = data),",
+      "  formula_prior_list = list(mu = list(intercept = prior('normal', list(0, 1)), x = prior('normal', list(0, 1)))),",
+      "  formula_random_prior_list = list(mu = prior_random(g = random_block(sd = prior('normal', list(0, 1), list(0, Inf))))),",
+      "  chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)",
+      "writeLines(paste('CLASS:', paste(class(condition), collapse = ' ')))",
+      "writeLines(paste('MESSAGE:', conditionMessage(condition)))"
+    ), script_file)
+    rscript <- file.path(R.home("bin"), if(.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+    output <- suppressWarnings(system2(rscript, c("--vanilla", shQuote(script_file)), stdout = TRUE, stderr = TRUE))
+    # the session ends normally, with the classed error
+    expect_null(attr(output, "status"), info = paste(utils::tail(output, 5L), collapse = " "))
+    expect_true(any(grepl("^CLASS: BayesTools_generated_node_name BayesTools_node_name_clash error condition", output)),
+                info = paste(utils::tail(output, 5L), collapse = " "))
+    expect_true(any(grepl(paste0("'", name, "' is named like a node that the formula for 'mu' generates"),
+                          output, fixed = TRUE)))
+  }
+})
+
+# Every internal root of the eight random-effect structures, of a mixture
+# prior, of a selection model (a weight function), and of a diluted R-squared
+# budget is refused as a 'prior_list' entry, a 'data' entry, and a node of the
+# model syntax written whole, indexed, and in a loop that does not run. The
+# expected roots are read by a reader of this test, not by the syntax reader
+# of the check (.bt_jags_syntax_graph()): the names that the model text
+# reaching the backend defines and the data names reaching it, but those of
+# the user (the model syntax, 'y', the 'prior_list' entries), the formula
+# parameter, and its coefficients. The check's inventory
+# (.bt_generated_node_roots()) must be exactly these roots.
+test_that("every internal root of random effects, a mixture, a selection model, and diluted R-squared is reserved", {
+
+  captured  <- NULL
+  inventory <- NULL
+  generated_node_roots <- .bt_generated_node_roots
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .bt_generated_node_roots = function(...){
+      inventory <<- generated_node_roots(...)
+      inventory
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  set.seed(17)
+  data <- data.frame(g = factor(rep(1:6, each = 3L)), x = stats::rnorm(18), z = stats::rnorm(18),
+                     f = factor(rep(c("a", "b", "c"), 6L)), time = rep(c(-1, 0.2, 1.4), 6L))
+  y <- stats::rnorm(18)
+  normal <- prior("normal", list(0, 1))
+  random <- prior_random(sd = prior("normal", list(0, 1), list(0, Inf)))
+  model <- function(formula, formula_priors = list(intercept = normal), random = NULL, prior_list = NULL,
+                    syntax = "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }"){
+    list(formula = formula, formula_priors = formula_priors, random = random, prior_list = prior_list, syntax = syntax)
+  }
+  fit <- function(model, model_syntax = model$syntax, model_data = list(), prior_list = NULL){
+    captured <<- NULL
+    tryCatch(do.call(JAGS_fit, c(list(model_syntax = model_syntax, data = c(list(y = y), model_data),
+      prior_list = c(model$prior_list, prior_list),
+      formula_list = list(mu = model$formula), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = model$formula_priors)),
+      if(!is.null(model$random)) list(formula_random_prior_list = list(mu = model$random)),
+      list(chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE))), error = identity)
+  }
+  # the base names on the left of the '~', '<-', and '=' relations that open
+  # a statement (after a ';', a brace, or a line break), comments removed
+  defined_roots <- function(code){
+    code <- gsub("#[^\r\n]*", "", code, perl = TRUE)
+    pattern <- "(?:^|[;{}\n])\\s*([[:alpha:]][[:alnum:]_.]*)(?:\\[[^\\]\r\n]*\\])?\\s*(?:<-|~|=(?!=))"
+    relations <- regmatches(code, gregexpr(pattern, code, perl = TRUE))[[1L]]
+    unique(sub(pattern, "\\1", relations, perl = TRUE))
+  }
+  forms <- list(us = ~ us(1 + x | g), diag = ~ diag(1 + x | g), id = ~ id(1 + x | g), cs = ~ cs(f | g),
+                hcs = ~ hcs(f | g), ar1 = ~ ar1(f | g), har = ~ har(f | g), car = ~ car(time | g))
+  models <- c(lapply(forms, model, random = random), list(
+    mixture = model(~ x, list(intercept = normal, x = prior_mixture(list(normal, prior("point", list(0)))))),
+    selection = model(~ 1, prior_list = list(bias = prior_weightfunction("one-sided", c(0.05, 0.5),
+                                                                          wf_cumulative(rep(1, 3)))),
+                      syntax = "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + omega[2], 1) } }"),
+    diluted_R2 = model(~ x + z, list(intercept = normal, R2 = prior_R2(inclusion = prior("beta", list(1, 1)),
+                                       model = R2_model(sigma = "sigma"), dilution = 0.3)),
+                       prior_list = list(sigma = prior("lognormal", list(0, 1))))
+  ))
+
+  counts   <- integer()
+  failures <- character()
+  for(model_name in names(models)){
+    current <- models[[model_name]]
+    inventory <- NULL
+    expect_identical(conditionMessage(fit(current)), "mocked backend", info = model_name)
+    output <- JAGS_formula(current$formula, "mu", data, current$formula_priors, prior_random = current$random)
+    own    <- c("mu", sub("\\[.*$", "", names(output$prior_list)), names(current$prior_list))
+    roots  <- setdiff(union(setdiff(defined_roots(captured$model), defined_roots(current$syntax)),
+                            setdiff(names(captured$data), "y")), own)
+    expect_setequal(unique(inventory$node), roots)
+    counts[[model_name]] <- length(roots)
+    for(root in roots){
+      in_syntax <- function(statement) sub("model{", paste0("model{ ", statement, " "), current$syntax, fixed = TRUE)
+      cases <- list(
+        list(source = "prior_list", prior_list = stats::setNames(list(normal), root)),
+        list(source = "prior_list", prior_list = stats::setNames(list(normal), paste0(root, "[1]"))),
+        list(source = "data", model_data = stats::setNames(list(7), root)),
+        list(source = "syntax", model_syntax = in_syntax(paste0(root, " <- 7;"))),
+        list(source = "syntax", model_syntax = in_syntax(paste0(root, "[2, 1] <- 7;"))),
+        list(source = "syntax", model_syntax = in_syntax(paste0("for(h in 4:3){ ", root, "[h] ~ dnorm(0, 1) }")))
+      )
+      for(case in cases){
+        condition <- do.call(fit, c(list(model = current), case[-1L]))
+        if(!inherits(condition, "BayesTools_generated_node_name") || !is.null(captured) ||
+           !identical(sub("\\[.*$", "", condition$name), root) || !identical(condition$source, case$source)){
+          failures <- c(failures, paste(model_name, root, case$source, conditionMessage(condition)))
+        }
+      }
+    }
+  }
+  expect_identical(counts, c(us = 13L, diag = 7L, id = 7L, cs = 11L, hcs = 11L, ar1 = 9L, har = 9L, car = 11L,
+                             mixture = 5L, selection = 5L, diluted_R2 = 14L))
+  expect_identical(failures, character())
+})
+
+# Every name that is no internal root is left to JAGS, as before the check:
+# the formula parameter and its coefficients, in any statement, loop, or
+# subscript, as a 'prior_list' entry that writes no node of its name, or as
+# 'data'. Data identical to the data a formula generates under that name is
+# the same data; other data of that name is refused.
+test_that("the formula parameters, their coefficients, and other names are left to JAGS", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  normal <- prior("normal", list(0, 1))
+  fit <- function(statement = "", prior_list = NULL, data = list(), rows = 3L, likelihood = "dnorm(mu[i], 1)",
+                  data_block = ""){
+    captured <<- NULL
+    tryCatch(JAGS_fit(
+      model_syntax = paste0(data_block, " model{ ", statement, "\n for(i in 1:N_mu){ y[i] ~ ", likelihood, " } }"),
+      data = c(list(y = c(0.1, 0.4, 0.2)[seq_len(rows)]), data), prior_list = prior_list,
+      formula_list = list(mu = ~ 1), formula_data_list = list(mu = data.frame(row = seq_len(rows))),
+      formula_prior_list = list(mu = list(intercept = normal)),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  }
+  reached <- function(...){
+    condition <- fit(...)
+    expect_identical(conditionMessage(condition), "mocked backend")
+    expect_false(is.null(captured))
+  }
+
+  # the model syntax, in loops that run or not, also whole or indexed
+  reached("for(i in 4:3){ mu <- 7 }")
+  reached("for(i in 1:2){ for(j in (i + 1):i){ mu <- 7 } }")
+  reached("for(i in 1:K){ mu <- 7 }", data = list(K = 0L))
+  reached("for(i in 1:K){ mu <- 7 }", data_block = "data{ K <- 0 }")
+  reached("for(i in 1:(K + 1 - 1)){ mu <- 7 }", data = list(K = structure(1, class = "bt_test_count")))
+  reached("for(i in 4:3){ mu_intercept[i] <- 7 }")
+  reached("mu <- 7")
+  reached("mu[4] ~ dnorm(0, 1)")
+  reached("for(k in 2:4){ mu[k] <- 0 }")
+  reached("mu_intercept <- 7")
+  # 'prior_list' entries
+  reached(prior_list = list(mu = prior_none()))
+  reached(prior_list = list(`mu[2]` = prior_none()))
+  reached(prior_list = list(mu = prior_PET("normal", list(0, 1))), likelihood = "dnorm(mu[i] + PET, 1)")
+  reached(prior_list = list(mu = prior_PEESE("normal", list(0, 1))), likelihood = "dnorm(mu[i] + PEESE, 1)")
+  reached(prior_list = list(`mu[2]` = normal))
+  # an entry of exactly the parameter's name that writes a node of that name
+  # declares the formula's vector as a scalar, which ends the R process in
+  # JAGS: it is refused
+  for(entry in list(normal, prior("point", list(1)), prior_spike_and_slab(normal),
+                    prior_mixture(list(normal, prior("point", list(0)))))){
+    condition <- fit(prior_list = list(mu = entry))
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_identical(condition[c("name", "source", "owner")],
+                     list(name = "mu", source = "prior_list", owner = "the formula for 'mu'"))
+    expect_null(captured)
+  }
+  # 'data' entries
+  reached(data = list(mu = NA_real_), rows = 1L)
+  reached(data = list(mu_intercept = NA_real_))
+  reached(data = list(mu = NULL))
+  reached(data = list(mu_intercept = NULL))
+  reached(data = list(mu = list()))
+  reached(data = list(mu = c(NA, 5, NA, 77)))
+  reached(data = list(mu_intercept = 1))
+
+  # the data a formula generates
+  reached(data = list(N_mu = 3L))
+  for(value in list(4L, 3, NA_real_, NULL)){
+    condition <- fit(data = list(N_mu = value))
+    expect_s3_class(condition, "BayesTools_generated_node_name")
+    expect_identical(condition[c("name", "source", "owner")],
+                     list(name = "N_mu", source = "data", owner = "the formula for 'mu' (its data)"))
+    expect_null(captured)
+  }
+
+  # the names of the user are the base names of the left-hand sides in every
+  # block and loop, of link functions too
+  user <- .bt_user_node_names(
+    "data{ n <- 3; for(i in 1:n){ w[i] <- 1 } } model{ for(i in 4:3){ a[i, 1] <- 0 }; logit(p[2]) <- 0; x ~ dnorm(0, 1) }",
+    data = list(K = 1), prior_list = list(`b[2]` = normal))
+  expect_identical(user$node[user$source != "syntax"], c("b", "K"))
+  expect_identical(user$label[user$source != "syntax"], c("b[2]", "K"))
+  expect_setequal(user$node[user$source == "syntax"], c("n", "w", "a", "p", "x"))
+})
+
+# The constants of a diluted R-squared budget keep their own, stricter check
+# (.bt_R2_dilution_check_fit_names()): a 'data' entry of their name is refused
+# also when it is identical to the constants, and so is model syntax that
+# only reads the name.
+test_that("the constants of a diluted R-squared budget are refused as data and in the model syntax", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  set.seed(19)
+  data <- data.frame(x = stats::rnorm(18), z = stats::rnorm(18))
+  y <- stats::rnorm(18)
+  formula_priors <- list(intercept = prior("normal", list(0, 1)),
+    R2 = prior_R2(inclusion = prior("beta", list(1, 1)), model = R2_model(sigma = "sigma"), dilution = 0.3))
+  syntax <- "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }"
+  fit <- function(model_syntax = syntax, model_data = list()){
+    captured <<- NULL
+    tryCatch(JAGS_fit(model_syntax, data = c(list(y = y), model_data),
+      prior_list = list(sigma = prior("lognormal", list(0, 1))),
+      formula_list = list(mu = ~ x + z), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = formula_priors),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  }
+  constants <- JAGS_formula(~ x + z, "mu", data, formula_priors)$data["mu_R2_gate_slab2"]
+  expect_length(constants[[1L]], 2L)
+  expect_identical(conditionMessage(fit()), "mocked backend")
+
+  cases <- list(
+    identical = list(source = "data", collision = "the model 'data' already use", model_data = constants),
+    read = list(source = "syntax", collision = "the model syntax already defines or reads",
+                model_syntax = sub("}$", " prior_read <- sum(mu_R2_gate_slab2[]) }", syntax)),
+    different = list(source = "data", collision = "the model 'data' already use",
+                     model_data = list(mu_R2_gate_slab2 = constants[[1L]] / 2))
+  )
+  for(case_name in names(cases)){
+    case <- cases[[case_name]]
+    condition <- do.call(fit, case[setdiff(names(case), c("source", "collision"))])
+    expect_identical(class(condition), c("BayesTools_R2_invalid", "BayesTools_R2_condition",
+      "BayesTools_generated_node_name", "BayesTools_node_name_clash", "error", "condition"), info = case_name)
+    expect_identical(conditionMessage(condition), paste0(
+      "The constants of the diluted R-squared budget 'R2' of the formula 'mu' would be named 'mu_R2_gate_slab2', ",
+      "which ", case$collision, "; rename the budget."), info = case_name)
+    expect_identical(condition[c("name", "source", "owner")],
+                     list(name = "mu_R2_gate_slab2", source = case$source,
+                          owner = "the diluted R-squared budget 'R2' of the formula 'mu' (its constants)"),
+                     info = case_name)
+    expect_null(captured, info = case_name)
+  }
+})
+
+# JAGS decides the definitions of a formula parameter beside the rows of the
+# formula: other coordinates fit, and a redefinition of a row is a JAGS error.
+test_that("JAGS decides the definitions of a formula parameter beside its rows", {
+
+  skip_if_not_installed("rjags")
+  normal <- prior("normal", list(0, 1))
+  fit <- function(model_syntax, data = list(), prior_list = NULL, add_parameters = NULL){
+    JAGS_fit(model_syntax = model_syntax,
+      data = c(list(y = c(0.1, 0.4, 0.2)), if(grepl("y0", model_syntax, fixed = TRUE)) list(y0 = 0.3), data),
+      prior_list = prior_list, add_parameters = add_parameters,
+      formula_list = list(mu = ~ 1), formula_data_list = list(mu = data.frame(row = 1:3)),
+      formula_prior_list = list(mu = list(intercept = normal)),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE)
+  }
+  likelihood <- "for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) }"
+  diagonal   <- paste0("model{ for(i in 1:2){ mu[M[i, i]] <- 7 }\n ", likelihood, " }")
+  draws <- function(fit) as.matrix(coda::as.mcmc.list(fit))
+
+  # mu[4] in the model syntax, as a 'prior_list' entry, or observed in a 'data'
+  # array (rjags does not use the initial value that BayesTools gives an
+  # indexed entry, as before), and the disjoint diagonal (19, 20)
+  syntax_fit <- fit(paste0("model{ mu[4] = 77; y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), add_parameters = "mu[4]")
+  expect_true(all(draws(syntax_fit)[, "mu[4]"] == 77))
+  prior_fit <- withCallingHandlers(
+    fit(paste0("model{ y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), prior_list = list(`mu[4]` = normal)),
+    warning = function(w){
+      if(grepl("Unused initial value for \"mu[4]\"", conditionMessage(w), fixed = TRUE)){
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
+  expect_true("mu[4]" %in% colnames(draws(prior_fit)))
+  data_fit <- fit(paste0("model{ y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), data = list(mu = c(NA, NA, NA, 77)))
+  expect_s3_class(data_fit, "BayesTools_fit")
+  diagonal_fit <- fit(diagonal, data = list(M = matrix(c(19, 1, 1, 20), 2)), add_parameters = "mu[19]")
+  expect_true(all(draws(diagonal_fit)[, "mu[19]"] == 7))
+
+  # a row of the formula
+  jags_error <- function(expr, message){
+    condition <- tryCatch(expr, error = identity)
+    expect_false(inherits(condition, "BayesTools_generated_node_name"))
+    expect_match(conditionMessage(condition), message, fixed = TRUE)
+  }
+  jags_error(fit(paste0("model{ mu[3] = 77; ", likelihood, " }")), "Attempt to redefine node mu[3]")
+  jags_error(fit(paste0("model{ mu <- 77; y0 ~ dnorm(mu, 1); ", likelihood, " }")), "Attempt to redefine node mu[1]")
+  jags_error(fit(paste0("model{ for(k in 2:4){ mu[k] <- 0 }\n ", likelihood, " }")), "Attempt to redefine node mu[2]")
+  jags_error(fit(paste0("model{ y0 ~ dnorm(mu[2], 1); ", likelihood, " }"), prior_list = list(`mu[2]` = normal)),
+             "Attempt to redefine node mu[2]")
+  jags_error(fit(paste0("model{ y0 ~ dnorm(mu[4], 1); ", likelihood, " }"), data = list(mu = c(NA, 5, NA, 77))),
+             "mu[2] is a logical node and cannot be observed")
+  jags_error(fit(diagonal, data = list(M = matrix(c(1, 19, 19, 2), 2))), "Attempt to redefine node mu[1]")
+})
+
+# The checks that run before the generated-node check and catch a name of the
+# user that is a generated node carry its class and fields too, with their own
+# messages and classes; 'add_parameters' may still monitor generated nodes.
+test_that("the earlier checks of a user name that is a generated node carry the generated-node class", {
+
+  captured <- NULL
+  testthat::local_mocked_bindings(
+    .bt_rjags_fit = function(...){
+      captured <<- list(...)
+      stop("mocked backend", call. = FALSE)
+    },
+    .package = "BayesTools"
+  )
+  testthat::local_mocked_bindings(
+    .JAGS_require_packages = function(...) invisible(NULL),
+    .JAGS_load_modules = function(...) invisible(NULL),
+    .package = "BayesTools"
+  )
+  normal <- prior("normal", list(0, 1))
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(12), g = factor(rep(letters[1:4], each = 3L)))
+  fit <- function(prior_list = list(), add_parameters = NULL){
+    captured <<- NULL
+    JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = rep(0, 12L)),
+      prior_list = prior_list, add_parameters = add_parameters,
+      formula_list = list(mu = ~ 1 + x + (1 + x | g)), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = normal, x = normal)),
+      formula_random_prior_list = list(mu = prior_random(sd = prior("normal", list(0, 1), list(0, Inf)))),
+      chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE)
+  }
+
+  # the check of the formula coefficients
+  condition <- tryCatch(fit(prior_list = list(mu_intercept = normal)), error = identity)
+  expect_s3_class(condition, "BayesTools_generated_node_name")
+  expect_s3_class(condition, "BayesTools_node_name_clash")
+  expect_identical(conditionMessage(condition), paste0(
+    "formula parameter 'mu' (term 'intercept') and 'prior_list' define the same JAGS node 'mu_intercept'. ",
+    "Rename a formula parameter or predictor so that the node names differ."))
+  expect_identical(condition[c("name", "source", "owner")],
+                   list(name = "mu_intercept", source = "prior_list", owner = "formula parameter 'mu' (term 'intercept')"))
+  # (the condition of the check was a simpleError, and still is one)
+  expect_identical(class(condition), c("BayesTools_generated_node_name", "BayesTools_node_name_clash", "simpleError",
+                                       "error", "condition"))
+  expect_null(captured)
+  # with an R-squared name and a coefficient, the message reports the
+  # R-squared clash, and the fields describe it
+  condition <- tryCatch(JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }",
+    data = list(y = rep(0, 12L), sigma = 1), prior_list = list(mu_intercept = normal, mu_R2_fixed_share_x = normal),
+    formula_list = list(mu = ~ x + (1 + x | g)), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = normal, R2 = prior_R2(random = R2_random()))),
+    formula_random_prior_list = list(mu = prior_random()),
+    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  expect_identical(class(condition), c("BayesTools_R2_invalid", "BayesTools_R2_condition", "BayesTools_generated_node_name",
+                                       "BayesTools_node_name_clash", "error", "condition"))
+  expect_match(conditionMessage(condition), "and 'prior_list' use the same name 'mu_R2_fixed_share_x'", fixed = TRUE)
+  expect_identical(condition[c("name", "source", "owner")],
+                   list(name = "mu_R2_fixed_share_x", source = "prior_list",
+                        owner = "the R-squared budget 'R2' of formula parameter 'mu' (the fixed share of 'x')"))
+  expect_null(captured)
+  # two formulas that generate the same node are no name of the user
+  two <- data.frame(b_x = stats::rnorm(5), x = stats::rnorm(5))
+  condition <- tryCatch(JAGS_fit("model{ }", formula_list = list(a = ~ b_x, a_b = ~ x),
+    formula_data_list = list(a = two, a_b = two),
+    formula_prior_list = list(a = list(intercept = normal, b_x = normal), a_b = list(intercept = normal, x = normal)),
+    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1, silent = TRUE), error = identity)
+  expect_match(conditionMessage(condition), "define the same JAGS node 'a_b_x'", fixed = TRUE)
+  expect_false(inherits(condition, "BayesTools_generated_node_name"))
+
+  # monitoring generated nodes stays valid
+  # (the mocked backend fails, and JAGS_fit() returns)
+  fit(add_parameters = c("mu__xREx__g_xRE_STDx", "mu__xREx__g_xRE_COEFx"))
+  expect_true(all(c("mu__xREx__g_xRE_STDx", "mu__xREx__g_xRE_COEFx") %in% captured$monitor))
+})

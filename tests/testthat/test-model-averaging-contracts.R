@@ -631,6 +631,25 @@ test_that("posterior support uses declared posterior logs and fixed inclusion bo
   expect_identical(supports[[2L]]$bounds, c(-20, 20))
 })
 
+test_that("a Bernoulli inclusion of probability 0 or 1 gives the support of the one state it allows", {
+
+  slab <- prior("uniform", list(1, 2))
+  for(probability in c(0, 1, 0.5)){
+    bernoulli <- prior_spike_and_slab(slab, prior("bernoulli", list(probability)))
+    point     <- prior_spike_and_slab(slab, prior("point", list(probability)))
+    support <- .posterior_support_from_prior(bernoulli)
+    linear  <- .posterior_support_group_linear(list(prior = bernoulli, weights = 1))
+    expected <- if(probability == 0) c(0, 0) else if(probability == 1) c(1, 2) else c(0, 2)
+    expect_identical(support$bounds, expected)
+    expect_identical(linear$bounds, expected)
+    # an atom at zero only where the spike can occur
+    expect_identical(length(support$points) > 0L, probability < 1)
+    expect_identical(length(linear$points) > 0L, probability < 1)
+    expect_identical(support, .posterior_support_from_prior(point))
+    expect_identical(linear, .posterior_support_group_linear(list(prior = point, weights = 1)))
+  }
+})
+
 test_that("weightfunction null locations are exactly one", {
   wf <- prior_weightfunction("one-sided", .05, wf_fixed(c(1, .5)))
   expect_error(weightfunctions_mapping(list(wf, prior("point", list(1 - 1e-9)))))

@@ -44,6 +44,21 @@ test_that("nested coordinates require an opt-in and a unique guarded pair", {
   )
 })
 
+# A prior list stored by a fit with nested weights carries their plan; a refit
+# without nested weights clears it before the names of the model are checked,
+# so the coordinates of the plan are no generated nodes of the refit.
+test_that("a stored nested plan reserves no names in a refit without nested weights", {
+
+  skip_if_not_installed("rjags")
+  stored <- .bt_nested_weights_bind(nested_weight_priors(), "model{}", NULL, TRUE)$prior_list
+  expect_identical(.bt_nested_weights_plan(stored$bias)$nodes[["a"]], "BayesTools_nested_a")
+  syntax <- "model{ BayesTools_nested_a = 1\n y ~ dnorm(omega[3] * BayesTools_nested_a, 1) }"
+  fit <- JAGS_fit(syntax, data = list(y = 0.1), prior_list = stored,
+                  chains = 1, adapt = 500, burnin = 100, sample = 100, seed = 1, silent = TRUE)
+  expect_s3_class(fit, "BayesTools_fit")
+  expect_null(.bt_nested_weights_plan(attr(fit, "prior_list")$bias))
+})
+
 test_that("nested initial values preserve active physical weights and the label", {
 
   priors <- nested_weight_priors()

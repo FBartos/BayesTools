@@ -1204,13 +1204,14 @@
   attr(model_matrix, "contrasts") <- random_term$contrasts
   colnames(model_matrix) <- gsub(":", "__xXx__", colnames(model_matrix))
 
-  if(!identical(colnames(model_matrix), random_term$column_names)){
+  if(!identical(colnames(model_matrix), .bt_random_effect_comparable_column_names(random_term))){
     stop(
       "Random-effect design columns for block '", random_term$block_name,
       "' do not match the fitted formula.",
       call. = FALSE
     )
   }
+  colnames(model_matrix) <- random_term$column_names
 
   grouping_observations <- .bt_random_group_observations(
     random_term,

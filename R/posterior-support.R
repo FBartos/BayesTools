@@ -651,16 +651,15 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
                                   type = "points"))
   }
   if(is.prior.spike_and_slab(prior)){
-    inclusion <- .get_spike_and_slab_inclusion(prior)
-    if(is.prior.point(inclusion)){
-      probability <- inclusion$parameters[["location"]]
-      if(is.numeric(probability) && length(probability) == 1L && isTRUE(probability == 0)){
-        spike <- which(attr(prior, "components", exact = TRUE) == "null")
-        return(.posterior_support_from_prior(prior[[spike]], source))
-      }
-      if(is.numeric(probability) && length(probability) == 1L && isTRUE(probability == 1)){
-        return(.posterior_support_from_prior(.get_spike_and_slab_variable(prior), source))
-      }
+    # an inclusion prior that allows one state (a point or a Bernoulli at 0
+    # or 1) gives the support of that state alone
+    state <- .get_spike_and_slab_inclusion_state(prior)
+    if(identical(state, 0)){
+      spike <- which(attr(prior, "components", exact = TRUE) == "null")
+      return(.posterior_support_from_prior(prior[[spike]], source))
+    }
+    if(identical(state, 1)){
+      return(.posterior_support_from_prior(.get_spike_and_slab_variable(prior), source))
     }
     variable_support <- .posterior_support_from_prior(
       .get_spike_and_slab_variable(prior),
@@ -1007,20 +1006,18 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
                                   type = "points"))
   }
   if(is.prior.spike_and_slab(prior)){
-    inclusion <- .get_spike_and_slab_inclusion(prior)
-    if(is.prior.point(inclusion)){
-      probability <- inclusion$parameters[["location"]]
-      if(is.numeric(probability) && length(probability) == 1L && isTRUE(probability == 0)){
-        spike <- which(attr(prior, "components", exact = TRUE) == "null")
-        spike_group <- group
-        spike_group$prior <- prior[[spike]]
-        return(.posterior_support_group_linear(spike_group, source = source))
-      }
-      if(is.numeric(probability) && length(probability) == 1L && isTRUE(probability == 1)){
-        variable_group <- group
-        variable_group$prior <- .get_spike_and_slab_variable(prior)
-        return(.posterior_support_group_linear(variable_group, source = source))
-      }
+    # (as .posterior_support_from_prior())
+    state <- .get_spike_and_slab_inclusion_state(prior)
+    if(identical(state, 0)){
+      spike <- which(attr(prior, "components", exact = TRUE) == "null")
+      spike_group <- group
+      spike_group$prior <- prior[[spike]]
+      return(.posterior_support_group_linear(spike_group, source = source))
+    }
+    if(identical(state, 1)){
+      variable_group <- group
+      variable_group$prior <- .get_spike_and_slab_variable(prior)
+      return(.posterior_support_group_linear(variable_group, source = source))
     }
     variable_group <- group
     variable_group$prior <- .get_spike_and_slab_variable(prior)
