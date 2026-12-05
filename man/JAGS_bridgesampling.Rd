@@ -287,8 +287,9 @@ faulty or deterministic nodes.
 Priors with parameters given as expressions (such as the point prior of a
 formula coefficient whose location is an \code{expression()}, also as a
 component of a mixture or spike-and-slab prior) have no prior density that
-R evaluates, so bridge sampling is unavailable for them: after the other
-input checks, and before any prior density or \code{log_posterior} is evaluated,
+R evaluates, so bridge sampling is unavailable for them: after the checks
+of \code{fit}, of the names in \code{prior_list}, and of \code{add_parameters} and
+\code{add_bounds}, and before any prior density or \code{log_posterior} is evaluated,
 the call stops with an error of class
 \code{BayesTools_marglik_prior_expression} (parent \code{BayesTools_marglik_input}).
 Its field \code{parameters} holds the names of those priors as declared, named

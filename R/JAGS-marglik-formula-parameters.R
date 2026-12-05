@@ -1247,8 +1247,9 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
 # The refusal of JAGS_bridgesampling() for priors with parameter expressions,
 # which only JAGS evaluates (.bt_prior_has_expression(): also a component of a
 # mixture or spike-and-slab prior, or the total of an ordered prior), raised
-# after the other input checks and before any prior density or the callback is
-# evaluated. 'prior_list' holds the model priors by
+# after the checks of the fit, of the prior_list names, and of add_parameters
+# and add_bounds, and before any prior density or the callback is evaluated
+# (JAGS_bridgesampling()). 'prior_list' holds the model priors by
 # their declared names; 'formula_prior_list', by formula parameter, the
 # formula priors by their nodes ('<parameter>_<term>'). The field 'parameters'
 # holds the declared names, named by the formula parameter of a formula prior

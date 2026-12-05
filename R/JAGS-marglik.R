@@ -365,8 +365,9 @@
 #' Priors with parameters given as expressions (such as the point prior of a
 #' formula coefficient whose location is an `expression()`, also as a
 #' component of a mixture or spike-and-slab prior) have no prior density that
-#' R evaluates, so bridge sampling is unavailable for them: after the other
-#' input checks, and before any prior density or `log_posterior` is evaluated,
+#' R evaluates, so bridge sampling is unavailable for them: after the checks
+#' of `fit`, of the names in `prior_list`, and of `add_parameters` and
+#' `add_bounds`, and before any prior density or `log_posterior` is evaluated,
 #' the call stops with an error of class
 #' `BayesTools_marglik_prior_expression` (parent `BayesTools_marglik_input`).
 #' Its field `parameters` holds the names of those priors as declared, named
@@ -556,10 +557,10 @@ JAGS_bridgesampling <- function(fit, log_posterior, data = NULL, prior_list = NU
       "target. Supply 'prior_list', or a BayesTools fit that stores its priors."
     ))
   }
-  # priors with parameter expressions are refused after the other input checks
-  # (those of JAGS_bridgesampling_posterior() that precede its evaluation of
-  # the priors run first) and before any prior density or 'log_posterior' is
-  # evaluated
+  # priors with parameter expressions are refused after the checks of 'fit'
+  # and 'add_parameters' above and the add_bounds and prior_list name checks
+  # of JAGS_bridgesampling_posterior(), called here first, and before any
+  # prior density or 'log_posterior' is evaluated
   if(length(add_parameters) > 0L){
     .bt_JAGS_bridge_validate_add_bounds(add_parameters, add_bounds)
   }
