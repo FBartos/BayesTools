@@ -18,7 +18,7 @@ a model and samples it using rjags."><meta name="robots" content="noindex"><!-- 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9029</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9030</span>
       </span>
     </div>
 
@@ -715,7 +715,25 @@ Fitting and extending stop with an error of class
 <code>BayesTools_numeric_locale</code> in a session whose numeric locale does not
 use a point as the decimal mark (R's default is the <code>"C"</code> locale):
 JAGS would read the numeric constants of the model only up to the decimal
-point.</p></dd>
+point. The names of the internal nodes that the fit generates (the
+random-effect, allocation, and R-squared budget nodes and the data of a
+formula, and the auxiliary nodes of a prior such as <code>&lt;name&gt;_indicator</code>
+or <code>prior_par_z_&lt;name&gt;</code>) are reserved: a <code>prior_list</code> or
+<code>data</code> entry, or a node that <code>model_syntax</code> defines, of such a
+name, with any index and in any statement, stops before JAGS is called with
+an error of class <code>BayesTools_generated_node_name</code> (parent class
+<code>BayesTools_node_name_clash</code>) whose fields <code>name</code>, <code>source</code>,
+and <code>owner</code> name it and what generates it; a <code>data</code> entry
+identical to the data that a formula generates under that name is the same
+data, except for the constants of a diluted R-squared budget (such as
+<code>mu_R2_gate_slab2</code>), whose name a <code>data</code> entry may not take even
+when identical and <code>model_syntax</code> may not even read. A
+<code>prior_list</code> entry named exactly like a formula parameter
+whose prior defines a node of that name stops with the same class. Other
+definitions, also of a formula parameter or its coefficients, are left to
+JAGS. The errors of the checks of formula coefficient,
+R-squared, and sampler marker names that catch such a name first have this
+class too.</p></dd>
 
 </dl></div>
     <div id="value">

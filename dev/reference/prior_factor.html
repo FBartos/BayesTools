@@ -19,7 +19,7 @@ systems might vary due to differences in JAGS numerical precision.)"><meta name=
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9029</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9030</span>
       </span>
     </div>
 
@@ -172,7 +172,12 @@ and plot methods show one beta marginal per simplex coordinate.</p></dd>
 
 <dt id="arg-parameters">parameters<a class="anchor" aria-label="anchor" href="#arg-parameters"></a></dt>
 <dd><p>list of appropriate parameters for a given
-<code>distribution</code>.</p></dd>
+<code>distribution</code>. A parameter given as an <code><a href="https://rdrr.io/r/base/expression.html" class="external-link">expression()</a></code> of model
+nodes is written into the JAGS model (JAGS only); its numeric constants must
+be finite: a constant <code>Inf</code>, <code>NA</code>, or <code>NaN</code> stops when the
+prior is written into JAGS with an error of class
+<code>BayesTools_expression_nonfinite_constant</code> (parent class
+<code>BayesTools_expression_invalid</code>).</p></dd>
 
 
 <dt id="arg-truncation">truncation<a class="anchor" aria-label="anchor" href="#arg-truncation"></a></dt>

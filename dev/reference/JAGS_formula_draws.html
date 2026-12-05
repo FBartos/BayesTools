@@ -27,7 +27,7 @@ standardization of data."><meta name="robots" content="noindex"><!-- mathjax -->
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9029</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9030</span>
       </span>
     </div>
 
@@ -121,6 +121,13 @@ and random-effect designs have the carried column names and the same coding
 of their variables (codes, factor levels and contrasts, including the
 contrasts recorded for logical predictors), up to the order of the terms;
 otherwise they stop with an error of class <code>BayesTools_refit_required</code>.
+The <code><a href="https://rdrr.io/r/base/expression.html" class="external-link">expression()</a></code> terms of <code>formula</code> must be those that bridge
+sampling would match (see <code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code>: the same terms, in order,
+with the same numeric constants whatever their notation), which are kept as
+the fit wrote them; other terms stop with the error of
+<code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code> for supplied formula inputs that do not match the
+fitted design ("supplied formula-related inputs do not fully match the
+fitted formula design"): supply the formula the draws were fitted with.
 A <code>random_effects_compile</code> that samples a block the carried design
 marginalized, or the reverse, stops with the error that
 <code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code> gives for differing random-effect compile
