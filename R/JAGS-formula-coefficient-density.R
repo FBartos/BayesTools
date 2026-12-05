@@ -1739,6 +1739,22 @@ JAGS_formula_prior_density <- function(
   state
 }
 
+# The record of a model without effective prior probability (prior weight
+# zero, or removed by on_failure = "drop") in the formula state of a mixture:
+# it has no prior or posterior mass, so it declares nothing and owns no rows
+# (.bt_formula_state_validate()); readers that visit every model skip it.
+.bt_formula_state_inactive_record <- function(prior_probability, prior_log_probability){
+
+  list(prior_list = list(), formula_scale = list(), required = character(),
+    prior_probability = prior_probability, prior_log_probability = prior_log_probability,
+    inactive = TRUE)
+}
+
+.bt_formula_state_inactive <- function(state){
+
+  vapply(state$models, function(record) isTRUE(record$inactive), logical(1))
+}
+
 # The fitted primitives that the replay of an ordered term reads
 # (.bt_dnode_ordered_coefficients()): its totals with their sources and its
 # allocations; none where its fitted metadata are invalid, which its replay
@@ -1830,6 +1846,7 @@ JAGS_formula_prior_density <- function(
 
   if(isTRUE(record$absent)) return(matrix(0, nrow(data), length(record$zero_coordinates),
     dimnames = list(NULL, record$zero_coordinates)))
+  if(isTRUE(record$inactive)) stop("Internal error: a formula model without prior probability has no rows.", call. = FALSE)
   scale <- record$formula_scale[[prefix]]
   spec <- attr(scale, "unscale_design", exact = TRUE)
   .bt_formula_unscale_design_spec_check(spec, prefix)
@@ -2121,6 +2138,8 @@ JAGS_formula_prior_density <- function(
   continuous_rows <- rep(NA, length(component_index))
   for(model in seq_along(state$models)){
     record <- state$models[[model]]
+    # (a model without prior probability contributes no law, atom or support)
+    if(isTRUE(record$inactive)) next
     output_transform <- NULL
     if(is.null(coefficient)){
       weights <- .bt_formula_fitted_rows(formula, data, record, prefix, original)
@@ -2504,7 +2523,7 @@ JAGS_formula_prior_density <- function(
     marginal <- .posterior_components_set(marginal,
       .posterior_components_new(component_index, component_supports, do.call(rbind, component_keys)))
   }
-  common <- row_weights[[1L]]
+  common <- row_weights[[which(!.bt_formula_state_inactive(state))[[1L]]]]
   logged <- names(source_transforms)[source_transforms == "log"]
   if(length(logged) && any(common[, intersect(logged, colnames(common)), drop = FALSE] != 0)){
     marginal <- .bt_meta_set(marginal, "joint_prior_transformation", "log_intercept")

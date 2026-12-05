@@ -31,6 +31,16 @@
 #' weight zero has another prior on it, while a failed model that
 #' \code{on_failure = "zero"} keeps in the prior model space counts.
 #'
+#' The formula parameters of a mixture (the formula coefficients and the
+#' random-effect SDs a formula owns) likewise ask nothing of a model without
+#' prior probability after \code{on_failure} (prior weight zero, or dropped)
+#' for every requested formula parameter, which may lack the formula. When a
+#' formula coefficient is requested, a model without the formula that keeps
+#' prior probability for any requested formula parameter is refused with
+#' \code{BayesTools_formula_transform_unavailable} (reason
+#' \code{"missing_multiplier_state"}); a mixture of random-effect SDs alone
+#' accepts such a model.
+#'
 #' With \code{on_failure = "drop"} or \code{"zero"}, one warning is emitted
 #' for the model list, and every mixed parameter carries the
 #' \code{marglik_failure} attribute that [ensemble_inference()] returns for
@@ -338,9 +348,25 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     reference <- out[[formula_owners[[1L]]]]
     model_index <- .bt_draws_model_component(reference)
     row_index <- .bt_meta_get(reference, "draw_index")
+    state_inference <- inference[[formula_owners[[1L]]]]
+    state_prior_logs <- attr(state_inference, "log_prior_probs", exact = TRUE)
+    # A model without effective prior probability (prior weight zero, or
+    # removed by on_failure = "drop") for every formula owner of the state has
+    # no prior or posterior mass: the state asks nothing of its fit and keeps
+    # its model index. A model that keeps prior probability for any owner
+    # (with conditional = TRUE, the owners' probabilities differ) is not.
+    inactive <- Reduce(`&`, lapply(formula_owners, function(owner){
+      !is.finite(attr(inference[[owner]], "log_prior_probs", exact = TRUE))
+    }))
     records <- vector("list", length(fits))
     blocks <- vector("list", length(fits))
     for(model in seq_along(fits)){
+      if(inactive[[model]]){
+        records[[model]] <- .bt_formula_state_inactive_record(
+          state_inference$prior_probs[[model]], state_prior_logs[[model]])
+        blocks[[model]] <- matrix(numeric(), 0L, 0L, dimnames = list(NULL, character()))
+        next
+      }
       declared_priors <- lapply(formula_owners, function(owner) attr(out[[owner]], "prior_list", exact = TRUE)[[model]])
       names(declared_priors) <- formula_owners
       all_zero <- all(vapply(declared_priors, .posterior_atoms_is_zero_point, logical(1)))
@@ -349,8 +375,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
           .posterior_atoms_coefficient_columns(out[[owner]], owner)
         }), use.names = FALSE))
         records[[model]] <- list(prior_list = declared_priors, formula_scale = list(), required = character(),
-          prior_probability = inference[[formula_owners[[1L]]]]$prior_probs[[model]],
-          prior_log_probability = attr(inference[[formula_owners[[1L]]]], "log_prior_probs", exact = TRUE)[[model]],
+          prior_probability = state_inference$prior_probs[[model]],
+          prior_log_probability = state_prior_logs[[model]],
           condition_event = NULL, absent = TRUE, zero_coordinates = zero_columns,
           gate_plan = list(components = matrix(rep(1L, length(formula_owners)), nrow = 1L,
             dimnames = list(NULL, formula_owners)), probabilities = 1, index = 1L,
@@ -388,8 +414,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
           .posterior_atoms_coefficient_columns(out[[owner]], owner)
         }), use.names = FALSE))
       }
-      records[[model]]$prior_probability <- inference[[formula_owners[[1L]]]]$prior_probs[[model]]
-      records[[model]]$prior_log_probability <- attr(inference[[formula_owners[[1L]]]], "log_prior_probs", exact = TRUE)[[model]]
+      records[[model]]$prior_probability <- state_inference$prior_probs[[model]]
+      records[[model]]$prior_log_probability <- state_prior_logs[[model]]
       requested <- which(model_index == model)
       block_rows <- match(row_index[requested], original_rows)
       if(anyNA(block_rows)) stop("Formula mixture draw rows do not belong to their eligible model population.", call. = FALSE)
@@ -401,9 +427,9 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       for(model in seq_along(blocks)) values[model_index == model, colnames(blocks[[model]])] <- blocks[[model]]
       state <- list(schema_version = 2L, models = records, model = as.integer(model_index),
         draw_index = as.integer(row_index), values = values,
-        posterior_model_probabilities = as.numeric(inference[[formula_owners[[1L]]]]$post_probs),
-        posterior_log_model_probabilities = attr(inference[[formula_owners[[1L]]]], "log_post_probs", exact = TRUE))
-      attr(state, "model_probability_declaration") <- attr(inference[[formula_owners[[1L]]]], "model_probability_declaration", exact = TRUE)
+        posterior_model_probabilities = as.numeric(state_inference$post_probs),
+        posterior_log_model_probabilities = attr(state_inference, "log_post_probs", exact = TRUE))
+      attr(state, "model_probability_declaration") <- attr(state_inference, "model_probability_declaration", exact = TRUE)
       out <- .bt_formula_state_attach(out, state)
     }
   }

@@ -88,7 +88,14 @@ from the statement as a string.
   statement with more than two parts becomes `"<h> vs unconstrained"` per
   hypothesis and, with
   `include_pairwise = TRUE`, `"<h_i> vs <h_j>"` per pair in the order written;
-  other statements of the request pass through unchanged. The engine runs once
+  other statements of the request pass through unchanged. Each generated
+  statement keeps its hypotheses (`parts` of the expansion), and the parser
+  reads the catalog aliases within each of them, as the split read them,
+  never across the separator the expansion wrote (`.hypothesis_parse()`,
+  `.bt_hypothesis_quote_statement_aliases(parts = )`, also in
+  `.hypothesis_multiway_side()`); the fitted-model entry point evaluates the
+  generated statements as so parsed (`.hypothesis_model_evaluate()`) without
+  reading their text again. The engine runs once
   on all of them with every display column, and the rows are mapped back by
   the `row_statement` attribute of its table.
 - The value of a hypothesis is its Bayes factor against the unconstrained

@@ -1259,9 +1259,21 @@ design from the formula state of the mixed posteriors (`as_mixed_posteriors()`;
 `mix_posteriors()` attaches a state whenever a requested parameter is a fixed
 coefficient or a random-effect SD of a fitted formula, and none for a mixture
 of SDs alone that includes a model without a fitted formula design), one design
-per model of a mixture. Samples without it unscale a block exactly name-paired
-as before, and refuse the SDs of any other block (a scaled column without its
-lower-order partners, or two scaled columns that share one term name, as the
+per model of a mixture. A model without effective prior probability for
+every formula owner of the state (prior weight zero, or removed by
+`on_failure = "drop"`; decided from the prior probabilities of the mixture,
+which differ by owner with `conditional = TRUE`, not from the fit) has an
+inactive record (`.bt_formula_state_inactive_record()`): it declares nothing,
+owns no rows and keeps its model index, and the state does not read its fit
+(which `mix_posteriors()` validates at entry, as every fit); the readers that
+visit every model (`.bt_formula_contribution_metadata()`, the formula rows of
+`marginal_posterior()`) skip it. A model without the formula that keeps
+prior probability for any owner is refused
+(`BayesTools_formula_transform_unavailable`, reason
+`missing_multiplier_state`). Samples without it unscale a block
+exactly name-paired as before, and refuse the SDs of any other block (a
+scaled column without its lower-order partners, or two scaled columns that
+share one term name, as the
 indicator columns of a logical predictor's interaction with a scaled slope) with
 `BayesTools_formula_transform_unavailable`, reason
 `random_effect_design_unavailable`, not with the values of the pairing.
