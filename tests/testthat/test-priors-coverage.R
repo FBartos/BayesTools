@@ -2365,10 +2365,16 @@ test_that("the numeric constants of expression priors and formula expressions ar
   # beyond 15 significant digits, an integer literal, exponent forms, and a
   # negative constant (which deparse() writes as '-2^2', the negated square)
   hard <- 0.12345678901234566
+  # the doubles of the exponent forms as JAGS reads their texts: R's parser
+  # reads them as neighbouring doubles where its long double is double (Apple
+  # silicon)
+  tiny <- .JAGS_read_number("1.5e-300")
+  huge <- .JAGS_read_number("2.5e+300")
   priors <- list(
     tau   = prior("normal", list(0, 1), list(0, Inf)),
-    beta  = prior("normal", list(mean = expression(0.12345678901234566 * tau - 1.5e-300), sd = expression(2L * tau))),
-    gamma = prior("point", list(location = as.expression(bquote(.(-2)^2 * tau + 2.5e+300))))
+    beta  = prior("normal", list(mean = as.expression(bquote(0.12345678901234566 * tau - .(tiny))),
+                                 sd = expression(2L * tau))),
+    gamma = prior("point", list(location = as.expression(bquote(.(-2)^2 * tau + .(huge)))))
   )
   data <- data.frame(x = c(1, 2, 3))
   formula <- stats::as.formula(bquote(~ 1 + expression(0.12345678901234566 * x[i]) + expression(2L * x[i]) +

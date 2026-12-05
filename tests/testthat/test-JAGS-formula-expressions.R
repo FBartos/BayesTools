@@ -414,17 +414,27 @@ test_that("expression constants JAGS reads as one double are one term whatever t
   expect_identical(.JAGS_read_number(c("2.26505219750106e+23", "226505219750106016784802")), c(value, value))
   expect_true(.bt_formula_expression_terms_equal("1e-23 * 2.26505219750106e+23 * x[i]",
                                                  "0.00000000000000000000001 * 226505219750106016784802 * x[i]"))
-  formula <- eval(bquote(~ 1 + expression(1e-23 * .(value) * x[i])))
+  # the double of the text '1e-23', which R's parser reads as a neighbouring
+  # double where its long double is double (Apple silicon)
+  small <- .JAGS_read_number("1e-23")
+  # the digits of the fixed notation beyond the 17th differ between R's
+  # Windows build and the C libraries that print the exact expansion
+  fixed_texts <- paste0("0.00000000000000000000001 * ", c("226505219750106016784802", "226505219750106016776192"),
+                        " * x[i]")
+  formula <- eval(bquote(~ 1 + expression(.(small) * .(value) * x[i])))
   fit <- withr::with_options(list(scipen = -9), tools$fit(formula))
   expect_identical(attr(fit, "formula_design")$mu$transformed_terms, list("1e-23 * 2.26505219750106e+23 * x[i]"))
-  expect_identical(attr(fit, "formula_design")$mu$expression_specs[[1L]]$parsed, bquote(1e-23 * .(value) * x[i]))
+  expect_identical(attr(fit, "formula_design")$mu$expression_specs[[1L]]$parsed, bquote(.(small) * .(value) * x[i]))
   stored_prediction <- evaluate(fit)
   stored_logml <- bridge(fit, formula)
   expect_true(is.finite(stored_logml))
   for(scipen in c(-9, 100)){
     withr::with_options(list(scipen = scipen), {
-      expect_identical(.extract_expressions(formula)[[1L]], if(scipen < 0) "1e-23 * 2.26505219750106e+23 * x[i]" else
-        "0.00000000000000000000001 * 226505219750106016784802 * x[i]")
+      if(scipen < 0){
+        expect_identical(.extract_expressions(formula)[[1L]], "1e-23 * 2.26505219750106e+23 * x[i]")
+      }else{
+        expect_true(.extract_expressions(formula)[[1L]] %in% fixed_texts, info = .extract_expressions(formula)[[1L]])
+      }
       kept <- carrier(fit, formula)
       expect_s3_class(kept, "mcmc")
       if(inherits(kept, "mcmc")) expect_identical(evaluate(kept), stored_prediction)

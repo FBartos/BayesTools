@@ -58,7 +58,9 @@ test_that("numeric marker arguments are written as JAGS constants that read back
     },
     .package = "BayesTools"
   )
-  values <- c(0.12345678901234566, -1.5e-300, 0.1)
+  # the doubles of these texts as JAGS reads them: R's parser reads '-1.5e-300'
+  # as a neighbouring double where its long double is double (Apple silicon)
+  values <- .JAGS_read_number(c("0.12345678901234566", "-1.5e-300", "0.1"))
   withr::local_options(OutDec = ",")
   JAGS_fit(
     "model { y ~ dnorm(mu, 1) }", data = list(y = 0.5), prior_list = list(mu = prior("normal", list(0, 1))),
@@ -70,7 +72,6 @@ test_that("numeric marker arguments are written as JAGS constants that read back
   )
   written <- regmatches(backend$model, regexpr("dpackage_marker\\(mu, c\\([^)]*\\), [^)]*\\)", backend$model))
   expect_identical(written, "dpackage_marker(mu, c(0.12345678901234566, -1.5e-300, 0.1), 2)")
-  expect_identical(.JAGS_read_number(c("0.12345678901234566", "-1.5e-300", "0.1")), values)
 })
 
 # A name of the user that a sampler-plan marker uses (a finite indicator or
