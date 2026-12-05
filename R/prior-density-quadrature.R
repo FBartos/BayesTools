@@ -39,6 +39,213 @@
   }, logical(1))
 }
 
+# The logarithm of an upper bound of the density of a simple continuous prior
+# on [lower, upper] intersected with its support (-Inf for an empty
+# intersection, Inf where the density is infinite at an end of it), NA where
+# none is established (a family that is not listed, a density or normalizing
+# mass that cannot be evaluated, or a closed form that is not finite). The
+# listed families are monotone on either side of their modes, whose heights
+# are closed forms (.prior_density_mode_form()), so the density is never
+# evaluated at a rounded mode: lognormal(0.1, 1e-18) has its mode at
+# exp(0.1 - 1e-36), whose double lies far outside the peak, and the density
+# there, e^-2367, stood for the supremum e^40.4 on [1.1, 1.11]. A mode is
+# inside the interval when it is in its family's stable coordinate (the value;
+# its logarithm for the lognormal; its distance from the location for the
+# moment families) within 4 eps of the magnitudes of the coordinates, which
+# covers their rounding, and then contributes its height divided by the
+# truncation's normalizing mass; otherwise the larger value at the ends of the
+# interval bounds the density there. The normal and the lognormal are exactly
+# their mode's height less (d / sd)^2 / 2 at a distance d from the mode in
+# that coordinate, so their bound takes the distance of the interval from the
+# mode less that rounding, standardized before it is squared (d^2 and sd^2
+# under- or overflow separately: normal(0, 1e-162) on [2e-162, 3e-162] and
+# normal(0, 5e153) on [1.4e154, 1.5e154] were bounded by -Inf). A height is a
+# sum of terms that can cancel (Gamma(1e14, 1e14): terms of 3e15 for a height
+# of 15.2, computed 14.5), so it is raised by 8 eps times the sum of the
+# magnitudes of its terms (and of the subtracted (d / sd)^2 / 2), which bounds
+# the rounding of its evaluation: the bound is never below the truth, and a
+# cancellation larger than the height leaves a bound too large to use
+# (lognormal(0, 1e90) on [0.5, 2]: 1.8e165 for the log density -207). The
+# bound is raised by a relative 1e-8 for the rounding of the density at the
+# ends, as .prior_ordered_product_density_supremum() does for the bounds of a
+# total.
+.prior_density_interval_log_supremum <- function(prior, lower, upper){
+
+  lower <- max(lower, prior$truncation$lower)
+  upper <- min(upper, prior$truncation$upper)
+  if(is.na(lower) || is.na(upper) || lower > upper){
+    return(-Inf)
+  }
+  form <- .prior_density_mode_form(prior)
+  if(is.null(form)){
+    return(NA_real_)
+  }
+  log_normalizer <- tryCatch(
+    suppressWarnings(if(.is_prior_default_range(prior)) 0 else .prior_simple_log_C(prior)),
+    error = function(e) NA_real_
+  )
+  if(is.na(log_normalizer)){
+    return(NA_real_)
+  }
+  eps <- .Machine$double.eps
+  ends <- form$coordinate(c(lower, upper))
+  magnitude <- max(abs(c(form$at, ends[is.finite(ends)])), 0)
+  distance <- pmax(ends[1L] - form$at, form$at - ends[2L], 0)
+  distance <- pmax(distance - 4 * eps * magnitude, 0)
+  if(isTRUE(form$gaussian)){
+    excess <- (distance / form$sd)^2 / 2
+    bound <- form$height - excess + 8 * eps * (form$magnitude + excess)
+    if(!all(is.finite(c(excess, bound)))){
+      return(NA_real_)
+    }
+    return(bound - log_normalizer + log1p(1e-8))
+  }
+  points <- c(lower, upper)
+  # a density vanishes at an infinite end of the support of these families
+  points <- points[is.finite(points)]
+  log_density <- if(length(points) > 0L){
+    tryCatch(suppressWarnings(.prior_simple_lpdf(prior, points)), error = function(e) rep(NA_real_, length(points)))
+  }else{
+    numeric()
+  }
+  heights <- form$height[distance == 0] + 8 * eps * form$magnitude[distance == 0]
+  if(anyNA(log_density) || !all(is.finite(heights))){
+    return(NA_real_)
+  }
+  max(c(heights - log_normalizer, log_density, -Inf)) + log1p(1e-8)
+}
+
+# The modes of the density of a simple continuous prior in a stable
+# coordinate ('coordinate' maps values to it, 'at' the modes there) with their
+# log heights before truncation ('height', the sum of the terms of its closed
+# form, and 'magnitude', the sum of the terms' magnitudes, which bounds the
+# cancellation of that sum: 8 eps times it covers the rounding of each term
+# and of the sum; a term c (log(q) - 1) or c log(q) counts c (|log(q)| + 1)),
+# and 'gaussian' with 'sd' where the log density is exactly
+# height - ((c - at) / sd)^2 / 2; none (empty 'at') for a monotone density:
+# the normal, t and laplace at the location, the lognormal at
+# meanlog - sdlog^2 of log(x), gamma (shape - 1) / rate for a shape above 1,
+# inverse gamma scale / (shape + 1), Beta (alpha - 1) / (alpha + beta - 2) for
+# both shapes above 1 (monotone or U-shaped otherwise), the moment density
+# d^(2 n) exp(-d^2 / (2 tau)) at the distance d = sqrt(2 n tau) from the
+# location on either side, the inverse-moment density
+# d^(-nu - 1) exp(-(tau / d^2)^n) at d = (2 n tau^n / (nu + 1))^(1 / (2 n));
+# the exponential and uniform densities are monotone. NULL for another
+# family.
+.prior_density_mode_form <- function(prior){
+
+  p <- prior$parameters
+  none <- list(coordinate = identity, at = numeric(), height = numeric(), magnitude = numeric())
+  mode <- function(coordinate, at, terms, magnitudes = abs(terms), ...){
+    list(coordinate = coordinate, at = at, height = rep(sum(terms), length(at)),
+         magnitude = rep(sum(magnitudes), length(at)), ...)
+  }
+  switch(
+    prior$distribution,
+    "normal"    = mode(identity, p$mean, c(-log(p$sd), -log(2 * pi) / 2), gaussian = TRUE, sd = p$sd),
+    "lognormal" = mode(log, p$meanlog - p$sdlog^2,
+                       c(p$sdlog^2 / 2, -p$meanlog, -log(p$sdlog), -log(2 * pi) / 2),
+                       gaussian = TRUE, sd = p$sdlog),
+    "t"         = mode(identity, p$location,
+                       c(lgamma((p$df + 1) / 2), -lgamma(p$df / 2), -log(p$df * pi) / 2, -log(p$scale))),
+    "laplace"   = mode(identity, p$location, -log(2 * p$scale)),
+    "gamma"     = if(p$shape > 1){
+      log_mode <- log(p$shape - 1)
+      mode(identity, (p$shape - 1) / p$rate,
+           c(log(p$rate), (p$shape - 1) * (log_mode - 1), -lgamma(p$shape)),
+           c(abs(log(p$rate)), (p$shape - 1) * (abs(log_mode) + 1), abs(lgamma(p$shape))))
+    }else none,
+    "invgamma"  = {
+      log_mode <- log(p$shape + 1)
+      mode(identity, p$scale / (p$shape + 1),
+           c((p$shape + 1) * (log_mode - 1), -log(p$scale), -lgamma(p$shape)),
+           c((p$shape + 1) * (abs(log_mode) + 1), abs(log(p$scale)), abs(lgamma(p$shape))))
+    },
+    "beta"      = if(p$alpha > 1 && p$beta > 1){
+      total <- p$alpha + p$beta - 2
+      log_q <- log(c(p$alpha - 1, p$beta - 1) / total)
+      mode(identity, (p$alpha - 1) / total,
+           c((p$alpha - 1) * log_q[1L], (p$beta - 1) * log_q[2L], -lbeta(p$alpha, p$beta)),
+           c(c(p$alpha - 1, p$beta - 1) * (abs(log_q) + 1), abs(lbeta(p$alpha, p$beta))))
+    }else none,
+    "exp"       = none,
+    "uniform"   = none,
+    "moment"    = {
+      n <- p$order
+      mode(function(x) x - p$location, c(-1, 1) * sqrt(2 * n * p$tau),
+           c(n * log(2 * n), -n, -lgamma(2 * n + 1), n * log(2), lgamma(n + 1), -log(2 * pi * p$tau) / 2))
+    },
+    "invmoment" = {
+      n <- p$order
+      parts <- c(log(2 * n), n * log(p$tau), -log(p$df + 1))
+      log_d <- sum(parts) / (2 * n)
+      mode(function(x) x - p$location, c(-1, 1) * exp(log_d),
+           c(log(n), p$df / 2 * log(p$tau), -lgamma(p$df / (2 * n)), -(p$df + 1) * log_d, -(p$df + 1) / (2 * n)),
+           c(abs(log(n)), abs(p$df / 2 * log(p$tau)), abs(lgamma(p$df / (2 * n))),
+             (p$df + 1) * sum(abs(parts)) / (2 * n), (p$df + 1) / (2 * n)))
+    },
+    NULL
+  )
+}
+
+# The position of the values 'x' against a critical value of a density (an
+# end of its support, the image of a truncation bound of a scale prior) when
+# ordinary double arithmetic knows their difference only to within 'margin'
+# (the rounding of the map that computed one of them): -1 clearly below
+# (x < critical - margin), 1 clearly above, and 0 within the margin, where
+# the side of the exact critical value, or the density next to it, is not
+# resolved and the value is refused. The rounding of x - critical is
+# monotone, so a difference within a double margin is never rounded out of
+# it.
+.prior_density_critical_position <- function(x, critical, margin){
+
+  difference <- x - critical
+  out <- sign(difference)
+  out[!is.na(difference) & abs(difference) <= margin] <- 0
+  out
+}
+
+# The logarithm of an upper bound of P(lower < X < upper) for a simple
+# continuous prior X (with its truncation), -Inf for an empty interval and NA
+# where none is established. It is the smaller of two bounds: the interval mass
+# from the prior's tail probabilities (.prior_simple_log_interval_mass(), which
+# takes the difference within the smaller tail), raised by a relative 1e-8 and
+# by 1e-13 of that tail for the cancellation and the rounding of the two tail
+# probabilities (a difference of two tails cannot resolve an interval of a few
+# units in the last place), and the width of the interval times the density's
+# supremum on it (.prior_density_interval_log_supremum()), which resolves such
+# an interval where the density is finite.
+.prior_log_interval_probability_bound <- function(prior, lower, upper){
+
+  lower <- max(lower, prior$truncation$lower)
+  upper <- min(upper, prior$truncation$upper)
+  if(is.na(lower) || is.na(upper)){
+    return(NA_real_)
+  }
+  if(lower >= upper){
+    return(-Inf)
+  }
+  from_tails <- tryCatch(suppressWarnings({
+    log_normalizer <- if(.is_prior_default_range(prior)) 0 else .prior_simple_log_C(prior)
+    log_mass <- .prior_simple_log_interval_mass(prior, lower, upper)
+    log_tail <- min(
+      .prior_simple_base_p(prior, upper, log.p = TRUE),
+      .prior_simple_base_p(prior, lower, lower.tail = FALSE, log.p = TRUE)
+    )
+    .prior_normal_logaddexp(log_mass + log1p(1e-8), log(1e-13) + log_tail) - log_normalizer
+  }), error = function(e) NA_real_)
+  if(isTRUE(is.nan(from_tails))){
+    from_tails <- NA_real_
+  }
+  from_density <- if(is.finite(upper - lower)){
+    log(upper - lower) + .prior_density_interval_log_supremum(prior, lower, upper)
+  }else{
+    NA_real_
+  }
+  out <- suppressWarnings(min(c(from_tails, from_density), na.rm = TRUE))
+  if(!is.finite(out) && out != -Inf) NA_real_ else min(out, 0)
+}
+
 # Smallest exponent p of an infinite density at a finite bound (a density
 # ~ distance^(p - 1) there: the shape of a gamma density at 0, of a beta
 # density at either bound, .prior_density_bound_exponent()) that is not a

@@ -391,6 +391,11 @@
     .prior_numerical_signal("region hull", "scale product", "full precision", 1L,
       "The offset absorbs the support of the product term", error = TRUE)
   }
+  # an endpoint whose image of a bound of the factor is within its band of an
+  # end of the multiplier's support is refused before the hull certifies a
+  # probability of 0 or 1 (.prior_scale_product_check_images())
+  endpoints <- as.vector(region$intervals)
+  .prior_scale_product_check_images(spec, (endpoints[is.finite(endpoints)] - spec$offset) / spec$scale)
   outside <- .prior_region_hull_probability(region, hull)
   if(!is.null(outside)){
     return(.prior_region_result(outside))

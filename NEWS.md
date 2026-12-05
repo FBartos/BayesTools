@@ -49,6 +49,8 @@
 - A spike-and-slab prior whose inclusion prior is a Bernoulli with probability 0 or 1 is read as the spike or the slab alone, as a point inclusion is; an external R-squared total with a Bernoulli inclusion of probability 1 is no longer refused
 - `JAGS_fit()` refuses a `prior_list` or `data` entry or a node of the model syntax named like an internal node that its formulas or priors generate
 - A non-finite constant (`Inf`, `NA`, `NaN`) in an `expression()` prior parameter stops before the model is fitted instead of being read as a node of that name
+- Prior densities of allocated random-effect SDs and variances (one share or two), `multiply_by` products, and `prior_ordered()` levels when the scale or total prior is truncated
+- Prior densities, stored and plotted densities, point hypotheses, and region probabilities next to the end of the support of random-effect SDs and variances allocated from a point scale prior
 
 # version 0.5.0
 ### Breaking changes
