@@ -315,6 +315,30 @@ test_that("owners of 0.5.0 fits validate whatever the number formatting options 
   }
 })
 
+test_that("the text of a prior expression unwraps a nested expression() call, not a text", {
+  theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
+  # 'expression(' inside the text is kept
+  location <- expression(aexpression(2) * theta)
+  expect_identical(.point_replay_jags_text(location), "aexpression(2) * theta")
+  expect_identical(.prior_expression_to_character(prior("point", list(location = location)), jags = FALSE)$parameters$location,
+    "aexpression(2) * theta")
+  monitored <- .point_replay_carrier(location, cbind(theta = theta, mu_x = 2 * theta), model_data = list(a2 = 2))
+  expect_identical(attr(monitored, "formula_design")$mu$point_expression_owner$points$mu_x$reason, "unsupported_point_expression")
+  expect_identical(.point_replay_coefficient(monitored), 2 * theta)
+  replayed <- .point_replay_carrier(location, cbind(theta = theta), model_data = list(a2 = 2))
+  condition <- tryCatch(.point_replay_coefficient(replayed), error = identity)
+  expect_s3_class(condition, "BayesTools_formula_point_unavailable")
+  expect_identical(condition$reason, "unsupported_point_expression")
+  # the nested expression(expression(...)) that BayesTools 0.5.0 accepted
+  nested <- expression(expression(0.5 * theta))
+  expect_identical(.point_replay_jags_text(nested), "0.5 * theta")
+  expect_identical(.point_replay_coefficient(.point_replay_carrier(nested, cbind(theta = theta))), 0.5 * theta)
+  # an ordinary prior expression, written and printed
+  normal <- prior("normal", list(mean = expression(theta), sd = 1))
+  expect_identical(.prior_expression_to_character(normal)$parameters$mean, "theta")
+  expect_identical(.prior_expression_to_character(normal, jags = FALSE)$parameters$mean, "theta")
+})
+
 test_that("a design rebuilt for fitted draws keeps the generation of the owner it carries", {
   theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
   x <- c(-2, -1, 1, 2)
