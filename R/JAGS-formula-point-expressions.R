@@ -79,14 +79,15 @@
       .bt_formula_point_stop(name, "malformed_point_declaration", "the location must contain one expression")
     }
     original <- location[[1L]]
-    label <- .bt_formula_expression_label(original)
     dependencies <- setdiff(.bt_formula_expression_symbols(original), "i")
     overlap <- intersect(dependencies, intersect(names(data), parameters))
     if(length(overlap)) .bt_formula_point_stop(name, "contradictory_point_owner",
       "a parent is declared as both data and a parameter")
-    # (R's parse of the location, which the owners of saved fits hold)
-    spec <- tryCatch(.bt_formula_expression_specs(list(label), names(data), parameters,
-      allow_unresolved = TRUE, jags_constants = FALSE)[[1L]], error = identity)
+    # the text written into the JAGS model for the location, with its
+    # constants as JAGS reads them (the 'label' and 'parsed' of version 2)
+    spec <- tryCatch(.bt_formula_expression_specs(list(.bt_prior_expression_text(original)),
+      names(data), parameters, allow_unresolved = TRUE, jags_constants = TRUE)[[1L]],
+      error = identity)
     reason <- detail <- NULL
     if(inherits(spec, "error")){
       reason <- "unsupported_point_expression"
@@ -116,7 +117,7 @@
       .bt_formula_point_stop(name, "malformed_point_data", "owned data must be finite numeric or logical values")
     }
   }
-  design$point_expression_owner <- list(version = 1L, targets = targets,
+  design$point_expression_owner <- list(version = 2L, targets = targets,
     points = points, prior_list = prior_list[intersect(retained, names(prior_list))],
     data = data, extra_parents = setdiff(retained, names(prior_list)))
   design
@@ -149,8 +150,10 @@
 #' \code{JAGS_formula_point_finalize()} retains, for each fixed coefficient with
 #' an \code{expression()} point prior and for each \code{expression()} point
 #' prior named by a \code{multiply_by} attribute of the design, the expression,
-#' the parent priors it reads, and the data it reads, in the
-#' \code{point_expression_owner} element of the design. A design without such a
+#' the text the model writes for it into JAGS, the parent priors it reads, and
+#' the data it reads, in the \code{point_expression_owner} element of the
+#' design. When a fit did not monitor such a coefficient, R evaluates that text
+#' with the numeric constants JAGS reads from it. A design without such a
 #' coefficient or multiplier is returned unchanged.
 #' Malformed or contradictory declarations stop with an error of class
 #' \code{BayesTools_formula_point_unavailable} (also
@@ -244,7 +247,7 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
   if(is.null(owner)){
     .bt_stop_refit_required("Expression-point formula declarations are missing. Refit the model with this version of BayesTools.")
   }
-  if(!is.list(owner) || !identical(owner$version, 1L) ||
+  if(!is.list(owner) || !(identical(owner$version, 1L) || identical(owner$version, 2L)) ||
      !identical(names(owner), c("version", "targets", "points", "prior_list", "data", "extra_parents")) ||
      !is.character(owner$targets) || !is.list(owner$points) ||
      !is.list(owner$prior_list) || !is.list(owner$data) ||
@@ -268,9 +271,16 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
         .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay declaration is malformed")
       }
       if(!is.null(point$spec)){
-        validated <- tryCatch(.bt_parse_formula_expression(point$location, jags_constants = FALSE),
+        # the stored call is the location's in the owner's generation, and its
+        # label (which a version-1 replay reads) parses to that call
+        validated <- tryCatch(.bt_formula_point_parse(point$location, owner$version),
                               error = identity)
+        labelled <- if(is.character(point$spec$label) && length(point$spec$label) == 1L){
+          tryCatch(.bt_parse_formula_expression(point$spec$label,
+            jags_constants = identical(owner$version, 2L)), error = identity)
+        }
         if(inherits(validated, "error") || !identical(validated, point$spec$parsed) ||
+           !identical(labelled, point$spec$parsed) ||
            !identical(.bt_formula_expression_symbols(validated),
              .bt_formula_expression_symbols(point$location))){
           .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay AST disagrees with its location declaration")
@@ -293,6 +303,35 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
     }
   })
   owner
+}
+
+# The call of an expression point 'location' that an owner of 'version' stores
+# in the 'parsed' of its spec. Version 2: the text written into the JAGS model
+# for the location (.bt_prior_expression_text()), with its numeric constants as
+# JAGS reads them (.bt_parse_formula_expression()). Version 1 (BayesTools
+# 0.5.0): R's parse of the deparse() label of the location.
+.bt_formula_point_parse <- function(location, version){
+
+  if(identical(version, 2L)){
+    return(.bt_parse_formula_expression(.bt_prior_expression_text(location), jags_constants = TRUE))
+  }
+  .bt_parse_formula_expression(location, jags_constants = FALSE)
+}
+
+# The spec R replays a point from: R evaluates the text the fit wrote into the
+# JAGS model for the location, with the numeric constants JAGS read from it. A
+# version-2 owner stores that call. The fit of a version-1 owner (BayesTools
+# 0.5.0) wrote the deparse() text of the location (15 significant digits), its
+# stored label, whose call with the constants JAGS read from it is derived
+# here; the stored object is not rewritten. Fits of the unreleased builds
+# between #159 and version 2 wrote the exact text but hold a version-1 owner:
+# they replay as version 1 (unreleased builds are not a compatibility target).
+.bt_formula_point_replay_spec <- function(owner, spec){
+
+  if(identical(owner$version, 1L)){
+    spec$parsed <- .bt_parse_formula_expression(spec$label, jags_constants = TRUE)
+  }
+  spec
 }
 
 .bt_formula_point_values <- function(name, prior, design = NULL, samples = NULL,
@@ -358,7 +397,7 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
     }
     replay <- function(){
       if(!is.null(point$reason)) .bt_formula_point_stop(parameter, point$reason, point$detail)
-      spec <- point$spec
+      spec <- .bt_formula_point_replay_spec(owner, point$spec)
       parents <- lapply(spec$parameter_dependencies, function(parent){
         resolve(parent, c(path, parameter), prefer_replay)
       })

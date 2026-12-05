@@ -360,13 +360,21 @@
         if(jags){
           .bt_check_expression_constants(expr)
         }
-        .clean_from_expression(.bt_jags_expression_text(expr, width.cutoff = 500L, collapse = ""))
+        .bt_prior_expression_text(expr)
       }, character(1)))
     }else{
       return(x)
     }
   })
   return(prior)
+}
+# The text of one element 'expr' of an expression-valued prior parameter that
+# .prior_expression_to_character() writes (into the JAGS model), whatever
+# options(OutDec, scipen, digits): R replays an expression point location
+# from it (.bt_formula_point_parse()).
+.bt_prior_expression_text <- function(expr){
+
+  .clean_from_expression(.bt_jags_expression_text(expr, width.cutoff = 500L, collapse = ""))
 }
 
 #' @title Reports whether x is a prior object

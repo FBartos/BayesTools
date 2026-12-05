@@ -725,7 +725,16 @@ requires only its own predictors and checks raw column identities.
 
 Expression-valued scalar point coefficients retain a compact private owner
 from the actual full prior declarations and needed model data. Its original
-AST and array dimensions are independent of prediction rows. Supported replay
+AST and array dimensions are independent of prediction rows. R replays a
+location from the text written into the JAGS model for it, with the numeric
+constants as JAGS read them from that text (as for `expression()` terms),
+never from the AST, whose meaning the text can differ from. An owner of
+version 2 stores that call (the exact text of `.bt_jags_expression_text()`),
+validated independently of `OutDec`, `scipen` and `digits`. A version-1
+owner (BayesTools 0.5.0, whose fit wrote the `deparse()` text, 15 significant
+digits) still validates against R's parse of that label and replays the label
+with the constants JAGS read from it; unreleased builds between #159 and
+version 2 replay as version 1. Supported replay
 uses the bounded expression grammar in scalar mode, with no loop `i`, through
 the registered `point_expression` family; missing parents, syntax, scalar,
 index, cycle and owner failures remain distinct typed unavailability.

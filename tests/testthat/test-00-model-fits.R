@@ -2570,6 +2570,19 @@ test_that("Deterministic-node parity models fit correctly", {
     expression_priors = TRUE, add_parameters = TRUE, assertion_only = TRUE,
     note = "Scalar expression point coefficient of a scaled predictor for original-scale estimates and prior laws."
   )$registry_entry
+  # Expression points whose constants deparse() writes with 15 significant
+  # digits ('0.123456789012346', '(1 - 1) * 1e+16'): R replays an unmonitored
+  # coefficient from the text the fit wrote, with the constants JAGS read.
+  model_registry[["fit_dnode_point_expression_exact"]] <<- save_fit(
+    dnode_fit(~ x + z,
+      prior_list = list(intercept = prior("normal", list(0, 1)),
+        x = prior("point", list(location = expression(0.1234567890123456789 * theta))),
+        z = prior("point", list(location = expression((1.0000000000000002 - 1) * 1e16 * theta)))),
+      extra_prior = list(theta = prior("normal", list(0, 1))), seed = 17L),
+    "fit_dnode_point_expression_exact", simple_priors = TRUE, formulas = TRUE,
+    expression_priors = TRUE, assertion_only = TRUE,
+    note = "Expression point coefficients with constants beyond 15 significant digits for the exact replay of unmonitored coefficients."
+  )$registry_entry
   attr(x_prior, "multiply_by") <- "b_scale"
   model_registry[["fit_dnode_linear_predictor"]] <<- save_fit(
     dnode_fit(

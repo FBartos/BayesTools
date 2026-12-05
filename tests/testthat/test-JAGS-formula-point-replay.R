@@ -18,6 +18,46 @@ skip_if_not_test_profile("unit")
   .bt_attach_fit_contract(fit)
 }
 
+# The value of a JAGS text for the parents in 'envir': R evaluates the text with
+# each numeric constant replaced by the hexadecimal literal of the double JAGS
+# reads from it (.JAGS_read_number()), which R's parser reads exactly.
+.point_replay_jags_value <- function(text, envir){
+  constants <- gregexpr("[0-9]+(\\.[0-9]*)?(e[-+]?[0-9]+)?", text)
+  regmatches(text, constants) <- list(sprintf("%a", .JAGS_read_number(regmatches(text, constants)[[1L]])))
+  eval(parse(text = text)[[1L]], envir)
+}
+
+# The text BayesTools writes into the JAGS model for a point location.
+.point_replay_jags_text <- function(location){
+  .prior_expression_to_character(prior("point", list(location = location)))$parameters$location
+}
+
+# A carrier whose owner is stored as BayesTools 0.5.0 stored it (version 1):
+# the spec of each point holds the deparse() label of its location and R's
+# parse of that label.
+.point_replay_version_1 <- function(carrier){
+  design <- attr(carrier, "formula_design")
+  owner <- design$mu$point_expression_owner
+  owner$version <- 1L
+  for(name in names(owner$points)){
+    if(is.null(owner$points[[name]]$spec)) next
+    label <- paste(deparse(owner$points[[name]]$location), collapse = " ")
+    owner$points[[name]]$spec$label <- label
+    owner$points[[name]]$spec$parsed <- parse(text = label)[[1L]]
+  }
+  design$mu$point_expression_owner <- owner
+  attr(carrier, "formula_design") <- design
+  carrier
+}
+
+.point_replay_coefficient <- function(carrier){
+  as.vector(JAGS_predict_formula(carrier, "mu", data = data.frame(x = 1), formula_target = "fixed")$value)
+}
+
+.point_replay_owner_reason <- function(carrier){
+  tryCatch(JAGS_evaluate_formula(carrier, parameter = "mu"), error = identity)$reason
+}
+
 test_that("point coefficients prefer valid monitors and replay declared parents when absent", {
   monitored <- .point_replay_carrier()
   expect_equal(unname(JAGS_evaluate_formula(monitored, parameter = "mu")), outer(c(-2, -1, 1, 2), c(.5, 1.5)))
@@ -141,4 +181,98 @@ test_that("an expression-point multiplier is retained in the owner and replayed 
   design$mu$point_expression_owner <- NULL
   attr(carrier, "formula_design") <- design
   expect_error(JAGS_evaluate_formula(carrier, parameter = "mu"), class = "BayesTools_refit_required")
+})
+
+test_that("an expression point replays the text written into JAGS with the constants JAGS reads", {
+  theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
+  envir <- list(theta = theta)
+  # the declared constants are the doubles JAGS reads from the written text
+  exact <- list(
+    list(location = expression(0.1234567890123456789 * theta), value = 0.1234567890123456789 * theta),
+    list(location = expression((1.0000000000000002 - 1) * 1e16 * theta), value = (1.0000000000000002 - 1) * 1e16 * theta),
+    list(location = expression(2L * theta), value = 2 * theta),
+    list(location = expression(-0.1234567890123456789 * theta), value = -0.1234567890123456789 * theta)
+  )
+  # constructed calls: a negative and a 17-digit constant, and a negative base
+  # whose deparse() text ('-2^2') means another value than the call
+  constructed <- list(
+    as.expression(bquote(.(-0.1234567890123456789) * theta)),
+    as.expression(bquote(.(0.1 + 0.2) * theta)),
+    as.expression(call("*", call("^", -2, 2), quote(theta)))
+  )
+  cases <- c(exact, lapply(constructed, function(location) list(location = location, value = NULL)))
+  for(case in cases){
+    text <- .point_replay_jags_text(case$location)
+    expected <- .point_replay_jags_value(text, envir)
+    if(!is.null(case$value)) expect_identical(expected, case$value)
+    replayed <- .point_replay_carrier(case$location, cbind(theta = theta))
+    owner <- attr(replayed, "formula_design")$mu$point_expression_owner
+    expect_identical(owner$version, 2L)
+    expect_identical(owner$points$mu_x$spec$label, text)
+    expect_identical(.point_replay_coefficient(replayed), expected)
+    monitored <- .point_replay_carrier(case$location, cbind(theta = theta, mu_x = expected))
+    expect_identical(JAGS_evaluate_formula(replayed, parameter = "mu"), JAGS_evaluate_formula(monitored, parameter = "mu"))
+    # the point_expression deterministic node of a fit replays the same values
+    fit <- .point_replay_fit(monitored)
+    expect_identical(unname(JAGS_evaluate_deterministic(fit, cbind(theta = theta), nodes = "mu_x")[, "mu_x"]), expected)
+  }
+  expect_identical(.point_replay_jags_text(constructed[[3L]]), "(-2)^2 * theta")
+  expect_identical(.point_replay_coefficient(.point_replay_carrier(constructed[[3L]], cbind(theta = theta))), 4 * theta)
+})
+
+test_that("owners of fits saved by BayesTools 0.5.0 replay their deparse() text as JAGS read it", {
+  theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
+  carrier <- function(location) .point_replay_carrier(location, cbind(theta = theta))
+  long <- .point_replay_version_1(carrier(expression(0.1234567890123456789 * theta)))
+  expect_identical(attr(long, "formula_design")$mu$point_expression_owner$points$mu_x$spec$label, "0.123456789012346 * theta")
+  expect_identical(.point_replay_coefficient(long), .JAGS_read_number("0.123456789012346") * theta)
+  fit <- .point_replay_fit(long)
+  expect_identical(unname(JAGS_evaluate_deterministic(fit, cbind(theta = theta), nodes = "mu_x")[, "mu_x"]),
+    .JAGS_read_number("0.123456789012346") * theta)
+  # the 0.5.0 fits used the texts '(1 - 1) * 1e+16 * theta' and '-2^2 * theta'
+  cancellation <- .point_replay_version_1(carrier(expression((1.0000000000000002 - 1) * 1e16 * theta)))
+  expect_identical(.point_replay_coefficient(cancellation), 0 * theta)
+  power <- .point_replay_version_1(carrier(as.expression(call("*", call("^", -2, 2), quote(theta)))))
+  expect_identical(.point_replay_coefficient(power), -4 * theta)
+
+  # a stored call or label that is not the parse of the owner's generation, or
+  # another version, is malformed
+  with_owner <- function(x, edit){
+    design <- attr(x, "formula_design")
+    design$mu$point_expression_owner <- edit(design$mu$point_expression_owner)
+    attr(x, "formula_design") <- design
+    x
+  }
+  exact <- carrier(expression(0.1234567890123456789 * theta))
+  exact_parse <- attr(exact, "formula_design")$mu$point_expression_owner$points$mu_x$spec$parsed
+  legacy_parse <- attr(long, "formula_design")$mu$point_expression_owner$points$mu_x$spec$parsed
+  expect_false(identical(exact_parse, legacy_parse))
+  malformed <- list(
+    with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- exact_parse; owner }),
+    with_owner(long, function(owner){ owner$points$mu_x$spec$parsed <- quote(0.5 * theta); owner }),
+    with_owner(long, function(owner){ owner$points$mu_x$spec$label <- "0.5 * theta"; owner }),
+    with_owner(exact, function(owner){ owner$points$mu_x$spec$parsed <- legacy_parse; owner }),
+    with_owner(exact, function(owner){ owner$points$mu_x$spec$label <- "0.123456789012346 * theta"; owner }),
+    with_owner(exact, function(owner){ owner$version <- 3L; owner }),
+    with_owner(long, function(owner){ owner$version <- 1; owner })
+  )
+  expect_identical(vapply(malformed, .point_replay_owner_reason, character(1)), rep("malformed_point_owner", length(malformed)))
+})
+
+test_that("point owners validate and replay alike under other number formatting options", {
+  theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
+  carrier <- .point_replay_carrier(expression(0.1234567890123456789 * theta + 1234.5 * 1e-8), cbind(theta = theta))
+  fit <- .point_replay_fit(.point_replay_carrier(expression(0.1234567890123456789 * theta + 1234.5 * 1e-8),
+    cbind(theta = theta, mu_x = 0)))
+  expected <- JAGS_evaluate_formula(carrier, parameter = "mu")
+  expected_node <- JAGS_evaluate_deterministic(fit, cbind(theta = theta), nodes = "mu_x")
+  expect_identical(.point_replay_coefficient(carrier), 0.1234567890123456789 * theta + 1234.5 * 1e-8)
+  # the owners built under the default options are validated again
+  .BayesTools_private$content_memo <- NULL
+  withr::defer(.BayesTools_private$content_memo <- NULL)
+  withr::local_options(OutDec = ",", scipen = -5, digits = 3)
+  expect_false(identical(.point_replay_jags_text(expression(1234.5 * theta)), "1234.5 * theta"))
+  expect_identical(JAGS_evaluate_formula(carrier, parameter = "mu"), expected)
+  expect_identical(JAGS_evaluate_deterministic(fit, cbind(theta = theta), nodes = "mu_x"), expected_node)
+  expect_true(length(.BayesTools_private$content_memo$formula_point_owner) > 0L)
 })
