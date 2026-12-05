@@ -771,8 +771,9 @@
       return("formula model declarations are incomplete")
     }
     rows <- value$model == model
+    # (log probabilities: a positive posterior probability may underflow)
     if(isTRUE(record$inactive) && (any(rows) || is.finite(prior_logs[[model]]) ||
-                                   value$posterior_model_probabilities[[model]] != 0)){
+                                   is.finite(value$posterior_log_model_probabilities[[model]]))){
       return("an inactive formula model must have no prior or posterior probability and no rows")
     }
     if(any(rows) && (!all(record$required %in% colnames(value$values)) ||

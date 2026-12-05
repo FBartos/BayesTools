@@ -31,12 +31,15 @@
 #' weight zero has another prior on it, while a failed model that
 #' \code{on_failure = "zero"} keeps in the prior model space counts.
 #'
-#' The formula coefficients of a mixture likewise ask nothing of a model
-#' without prior probability after \code{on_failure} (prior weight zero, or
-#' dropped), which may lack the formula. A model without the formula that
-#' keeps prior probability is refused with
+#' The formula parameters of a mixture (the formula coefficients and the
+#' random-effect SDs a formula owns) likewise ask nothing of a model without
+#' prior probability after \code{on_failure} (prior weight zero, or dropped)
+#' for every requested formula parameter, which may lack the formula. When a
+#' formula coefficient is requested, a model without the formula that keeps
+#' prior probability for any requested formula parameter is refused with
 #' \code{BayesTools_formula_transform_unavailable} (reason
-#' \code{"missing_multiplier_state"}).
+#' \code{"missing_multiplier_state"}); a mixture of random-effect SDs alone
+#' accepts such a model.
 #'
 #' With \code{on_failure = "drop"} or \code{"zero"}, one warning is emitted
 #' for the model list, and every mixed parameter carries the
@@ -347,13 +350,18 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     row_index <- .bt_meta_get(reference, "draw_index")
     state_inference <- inference[[formula_owners[[1L]]]]
     state_prior_logs <- attr(state_inference, "log_prior_probs", exact = TRUE)
+    # A model without effective prior probability (prior weight zero, or
+    # removed by on_failure = "drop") for every formula owner of the state has
+    # no prior or posterior mass: the state asks nothing of its fit and keeps
+    # its model index. A model that keeps prior probability for any owner
+    # (with conditional = TRUE, the owners' probabilities differ) is not.
+    inactive <- Reduce(`&`, lapply(formula_owners, function(owner){
+      !is.finite(attr(inference[[owner]], "log_prior_probs", exact = TRUE))
+    }))
     records <- vector("list", length(fits))
     blocks <- vector("list", length(fits))
     for(model in seq_along(fits)){
-      # A model without effective prior probability (prior weight zero, or
-      # removed by on_failure = "drop") has no prior or posterior mass: the
-      # state asks nothing of its fit and keeps its model index.
-      if(!is.finite(state_prior_logs[[model]])){
+      if(inactive[[model]]){
         records[[model]] <- .bt_formula_state_inactive_record(
           state_inference$prior_probs[[model]], state_prior_logs[[model]])
         blocks[[model]] <- matrix(numeric(), 0L, 0L, dimnames = list(NULL, character()))
