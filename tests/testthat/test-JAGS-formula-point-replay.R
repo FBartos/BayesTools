@@ -234,6 +234,14 @@ test_that("owners of fits saved by BayesTools 0.5.0 replay their deparse() text 
   expect_identical(.point_replay_coefficient(cancellation), 0 * theta)
   power <- .point_replay_version_1(carrier(as.expression(call("*", call("^", -2, 2), quote(theta)))))
   expect_identical(.point_replay_coefficient(power), -4 * theta)
+  # a 15-digit text that R's parser reads as another double than JAGS on
+  # Windows x86-64 (0.37896869468968297, JAGS 0.37896869468968303): the
+  # version-1 replay uses the double of the fit, the version-2 one the
+  # declared double, which the fit now writes exactly
+  parser <- expression(0.378968694689683 * theta)
+  expect_identical(.point_replay_coefficient(.point_replay_version_1(carrier(parser))),
+    .JAGS_read_number("0.378968694689683") * theta)
+  expect_identical(.point_replay_coefficient(carrier(parser)), 0.378968694689683 * theta)
 
   # a stored call or label that is not the parse of the owner's generation, or
   # another version, is malformed
