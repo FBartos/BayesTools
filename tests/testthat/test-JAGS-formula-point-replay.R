@@ -390,6 +390,12 @@ test_that("the text of a prior expression unwraps a nested expression() call, no
   nested <- expression(expression(0.5 * theta))
   expect_identical(.point_replay_jags_text(nested), "0.5 * theta")
   expect_identical(.point_replay_coefficient(.point_replay_carrier(nested, cbind(theta = theta))), 0.5 * theta)
+  # ... also inside a call, once or several times, and next to an index
+  inside <- expression(abs(expression(theta)) * 0.5)
+  expect_identical(.point_replay_jags_text(inside), "abs(theta) * 0.5")
+  expect_identical(.point_replay_coefficient(.point_replay_carrier(inside, cbind(theta = theta))), abs(theta) * 0.5)
+  expect_identical(.point_replay_jags_text(expression(expression(theta) + expression(2 * theta))), "theta + 2 * theta")
+  expect_identical(.point_replay_jags_text(expression(expression(w[1, 2]) * theta)), "w[1, 2] * theta")
   # an ordinary prior expression, written and printed
   normal <- prior("normal", list(mean = expression(theta), sd = 1))
   expect_identical(.prior_expression_to_character(normal)$parameters$mean, "theta")

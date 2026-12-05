@@ -372,16 +372,30 @@
 # .prior_expression_to_character() writes (into the JAGS model). options(scipen)
 # can change the text of a constant ('1234.5' or '1.2345e+03'), not the double
 # JAGS reads from it, whatever options(OutDec, scipen, digits). R replays an
-# expression point location from this text (.bt_formula_point_parse()). An
-# 'expr' that is itself a call of expression() with one argument (the nested
-# expression(expression(...)) that BayesTools 0.5.0 accepted) writes that
-# argument; any other call is written as it is.
+# expression point location from this text (.bt_formula_point_parse()). A
+# call of expression() with one argument inside 'expr' (the nested
+# expression(expression(...)) and abs(expression(...)) that BayesTools 0.5.0
+# accepted) writes that argument; any other call is written as it is, also
+# one whose name ends in 'expression'.
 .bt_prior_expression_text <- function(expr){
 
-  if(is.call(expr) && identical(expr[[1L]], quote(expression)) && length(expr) == 2L){
-    expr <- expr[[2L]]
+  unwrap <- function(node){
+    if(!is.call(node)){
+      return(node)
+    }
+    if(identical(node[[1L]], quote(expression)) && length(node) == 2L){
+      return(unwrap(node[[2L]]))
+    }
+    # (an empty or NULL argument is kept as it is: assigning NULL would drop it)
+    for(k in seq_along(node)[-1L]){
+      if(!identical(node[[k]], quote(expr = )) && !is.null(node[[k]])){
+        node[[k]] <- unwrap(node[[k]])
+      }
+    }
+    node
   }
-  .bt_jags_expression_text(expr, width.cutoff = 500L, collapse = "")
+
+  .bt_jags_expression_text(unwrap(expr), width.cutoff = 500L, collapse = "")
 }
 
 #' @title Reports whether x is a prior object
