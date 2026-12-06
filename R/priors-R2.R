@@ -1853,7 +1853,7 @@ is.R2_budget <- function(x){
     # or excludes is the empty configuration of the budget (its units are
     # drawn and never open, its realized total is zero): bound below
     empty_remove <- .bt_R2_removes(budget) && is.null(budget$source) && length(budget$terms) > 0L
-    if(length(budget_terms) == 0L && length(random_labels) == 0L && !empty_remove){
+    if(length(budget_terms) == 0L && length(random_labels) == 0L){
       # the named concentrations of a split are checked also without units
       if(!is.null(budget$random)){
         .bt_R2_random_unit_alpha(budget, random_labels)
@@ -1861,7 +1861,9 @@ is.R2_budget <- function(x){
       if(.bt_R2_budget_dilution(budget) > 0){
         .bt_R2_dilution_bind(budget, NULL)
       }
-      next
+      if(!empty_remove){
+        next
+      }
     }
     if(any(c(budget$name, paste0(budget$name, "_allocation")) %in% names(prior_list))){
       .bt_R2_stop(paste0("The R-squared budget name '", budget$name, "' clashes with a formula term; ",
