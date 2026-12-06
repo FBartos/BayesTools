@@ -4697,3 +4697,39 @@ test_that("SD components of mixed-contrast random interactions are level cells o
     c("intercept", "g")
   )
 })
+
+test_that("random-effect blocks refuse a predictor named 'intercept' as fixed-effect terms do", {
+
+  df <- data.frame(
+    id = factor(rep(1:5, each = 4)),
+    g = factor(rep(c("a", "b"), 10)),
+    intercept = seq(-1, 1, length.out = 20),
+    x = seq(1, 2, length.out = 20)
+  )
+  priors <- list(intercept = prior("normal", list(0, 1)))
+  random_priors <- prior_random(sd = prior("normal", list(0, 1), truncation = list(0, Inf)))
+  fixed <- tryCatch(
+    JAGS_formula(~ intercept, "mu", df, list(intercept = prior("normal", list(0, 1)),
+      "__default_continuous" = prior("normal", list(0, 1)))),
+    error = identity
+  )
+  for(formula in list(
+    ~ 1 + diag(0 + g:intercept | id),
+    ~ 1 + (0 + intercept | id),
+    ~ 1 + (1 + intercept || id),
+    ~ 1 + us(1 + x + intercept | id)
+  )){
+    condition <- tryCatch(
+      suppressMessages(JAGS_formula(formula, "mu", df, priors, prior_random = random_priors)),
+      error = identity
+    )
+    expect_identical(class(condition), class(fixed), info = deparse(formula))
+    expect_identical(conditionMessage(condition), conditionMessage(fixed), info = deparse(formula))
+  }
+  expect_identical(conditionMessage(fixed), "The predictor name 'intercept' is reserved for the formula intercept.")
+  expect_identical(class(fixed), c("simpleError", "error", "condition"))
+
+  # other predictors and the block's own intercept compile as before
+  result <- JAGS_formula(~ 1 + (1 + x || id), "mu", df, priors, prior_random = random_priors)
+  expect_match(result$formula_syntax, "mu__xREx__id", fixed = TRUE)
+})

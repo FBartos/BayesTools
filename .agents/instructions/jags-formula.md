@@ -2177,7 +2177,10 @@ Keep the parser's two random-effect families separate:
   their formula meaning, while factor bases come from stored contrast metadata;
   `random_block(contrasts = ...)` is the explicit block-level override.
   The left side supports continuous slopes, factor slopes, and interactions;
-  `1`, `0`, and `-1` control its intercept. `id()` shares one SD across
+  `1`, `0`, and `-1` control its intercept. A predictor named `intercept` is
+  refused in a block as in the fixed-effect terms, with the same message
+  (an unclassed error; `.JAGS_random_effect_formula()`): its coefficient and SD
+  would be named as the block's intercept. `id()` shares one SD across
   independent columns, `diag()` has one SD per independent column, and `us()`
   has one SD per column plus an unstructured correlation matrix. Reuse existing
   fixed-factor contrasts by default when available. Their terms follow the

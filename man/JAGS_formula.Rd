@@ -430,7 +430,8 @@ unique: an automatic name that equals another block name is refused.
 
 Categorical predictor and grouping levels must not contain BayesTools'
 reserved internal tokens, such as \code{__xXx__}.
-The predictor name \code{intercept} is reserved for the formula intercept.
+The predictor name \code{intercept} is reserved for the formula intercept,
+in fixed-effect terms and in random-effect blocks alike.
 }
 \section{Conditions}{
 

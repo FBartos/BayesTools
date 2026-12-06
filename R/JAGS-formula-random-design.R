@@ -327,6 +327,14 @@
   predictors       <- as.character(attr(formula_terms, "variables"))[-1]
   if(any(!predictors %in% colnames(data)))
     stop(paste0("The ", paste0("'", predictors[!predictors %in% colnames(data)], "'", collapse = ", ")," predictor variable is missing in the data set."))
+  # as for the fixed-effect terms (JAGS_formula()): a block's coefficient of a
+  # predictor 'intercept' would be named and summarized as its intercept
+  if("intercept" %in% predictors){
+    stop(
+      "The predictor name 'intercept' is reserved for the formula intercept.",
+      call. = FALSE
+    )
+  }
   predictors_type  <- sapply(predictors, function(predictor){
     if(is.factor(data[[predictor]]) | is.character(data[[predictor]])){
       return("factor")
