@@ -725,7 +725,34 @@ requires only its own predictors and checks raw column identities.
 
 Expression-valued scalar point coefficients retain a compact private owner
 from the actual full prior declarations and needed model data. Its original
-AST and array dimensions are independent of prediction rows. Supported replay
+AST and array dimensions are independent of prediction rows. R replays a
+location from the text written into the JAGS model for it, with the numeric
+constants as JAGS read them from that text (as for `expression()` terms),
+never from R's reading of the AST's constants. The writer removes a nested
+`expression(...)` from the text, as BayesTools 0.5.0 did
+(`.bt_prior_expression_text()`), so the model of such a location can be
+another expression than the declared call, with other names and parents; it
+keeps the model it had and has no replay (`unsupported_point_expression`, as
+in 0.5.0), whatever `scipen`. An owner of
+version 2 stores the call of the written text (`.bt_prior_expression_text()`),
+validated independently of `OutDec`, `scipen` and `digits`. A version-1
+owner (BayesTools 0.5.0, whose fit wrote the `deparse()` text, 15 significant
+digits) validates its label as a `deparse()` text of the location (the
+tokens of the location, each constant within two units of the fifteenth
+significant digit of the declared constant, at most 2e-14 of it, in the
+decade of the largest power of ten whose double is at most the constant: the
+writer's `scipen` chose its
+notation, and R's formatter can write the last digit differently by notation
+and platform) and its stored call by structure, with the constants JAGS reads
+from the label in place of R's doubles, so neither the reader's options nor
+the platform's parser or formatter refuse a genuine owner; which text within
+that precision the fit wrote is not checked. It replays the stored label
+with the constants JAGS read from it; unreleased builds between #159 and
+version 2 replay as version 1. The parents of a point are the symbols of
+its location. A design rebuilt for fitted draws
+(`JAGS_formula_draws()`) keeps the generation of the owner it carries: a
+version-1 owner keeps the fitted label of a location it holds and writes the
+`deparse()` text for another. Supported replay
 uses the bounded expression grammar in scalar mode, with no loop `i`, through
 the registered `point_expression` family; missing parents, syntax, scalar,
 index, cycle and owner failures remain distinct typed unavailability.
@@ -735,7 +762,15 @@ its dependent formula without claiming the coefficient was recomputed.
 Affected missing owners require refitting. These additive owners leave
 unaffected formula/map schemas unchanged: expression points were already
 derived in map schema 10, and their new declared parents are compiled at
-the actual owner. Full public bridge prior-expression refusal remains.
+the actual owner. Full public bridge prior-expression refusal remains:
+`JAGS_bridgesampling()` refuses any prior with a parameter expression
+(also a mixture or spike-and-slab component) after its checks of the fit,
+the `prior_list` names, `add_parameters` and `add_bounds` and its refusal of
+discrete priors, whose errors it does not replace, and before any prior
+density or callback evaluation, with
+class `BayesTools_marglik_prior_expression`
+(parent `BayesTools_marglik_input`), naming the declared priors and their
+formula parameter in the field `parameters`.
 
 Bridge fixed and random reconstruction use one explicit natural state:
 retained scalar constants, decoded ordinary/formula-prior values, genuine
