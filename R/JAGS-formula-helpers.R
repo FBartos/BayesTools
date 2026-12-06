@@ -1380,40 +1380,103 @@
   bound
 }
 
-# The 'multiply_by' multiplier of a fixed-effect term prior is a number, a
-# JAGS node reference (a name, or an indexed element such as "tau[2]", which
-# the R consumers read by its coordinate name; the pattern of random-effect SD
+# The 'multiply_by' multiplier of a fixed-effect term prior is a number (also
+# written as the text of one finite decimal number, such as "2" or "-1.5e0",
+# which is that number: .bt_formula_multiplier_number()), a JAGS node
+# reference (a name, or an indexed element such as "tau[2]", which the R
+# consumers read by its coordinate name; the pattern of random-effect SD
 # multipliers, .bt_random_sd_prior_multiply_by()), or any other text, an
-# expression such as "sigma + 1". The model holds an expression in
-# parentheses ('(sigma + 1) * mu_x * mu_data_x[i]';
+# expression of model parameters such as "sigma + 1". The model holds an
+# expression in parentheses ('(sigma + 1) * mu_x * mu_data_x[i]';
 # .bt_dnode_linear_predictor_multiplier_syntax()); the R consumers that would
 # evaluate it (prediction, bridge sampling, original-scale conversions, prior
 # laws, hypothesis tests, mixed posteriors) refuse it instead
 # (.bt_formula_multiplier_expression_stop()), and none reads it as a node name.
+# An expression without a model parameter ("1 + 1") is refused when the
+# formula is compiled (.bt_formula_multiplier_check()).
 .bt_formula_multiplier_node_pattern <- "^[A-Za-z][A-Za-z0-9._]*(\\[[1-9][0-9]*(,[1-9][0-9]*)*\\])?$"
+.bt_formula_multiplier_number_pattern <- "^[[:space:]]*[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?[[:space:]]*$"
+
+# The number of a multiplier written as the text of one finite decimal number,
+# read as JAGS reads the text (.JAGS_read_number()); NULL for any other value.
+.bt_formula_multiplier_number <- function(multiply_by){
+
+  if(!is.character(multiply_by) || length(multiply_by) != 1L || is.na(multiply_by) ||
+     !grepl(.bt_formula_multiplier_number_pattern, multiply_by)){
+    return(NULL)
+  }
+  value <- .JAGS_read_number(trimws(multiply_by))
+  if(is.finite(value)) value
+}
+
+# A fixed-term multiplier with the text of a number replaced by that number,
+# so that it has the meaning of the number wherever it is read: JAGS_formula()
+# stores it so (.bt_formula_multiplier_normalize_priors()), and the readers
+# of stored multipliers apply it as well.
+.bt_formula_multiplier_value <- function(multiply_by){
+
+  number <- .bt_formula_multiplier_number(multiply_by)
+  if(is.null(number)) multiply_by else number
+}
+
+.bt_formula_multiplier_normalize_priors <- function(prior_list, model_terms){
+
+  for(model_term in intersect(model_terms, names(prior_list))){
+    number <- .bt_formula_multiplier_number(attr(prior_list[[model_term]], "multiply_by", exact = TRUE))
+    if(!is.null(number)){
+      attr(prior_list[[model_term]], "multiply_by") <- number
+    }
+  }
+
+  prior_list
+}
 
 .bt_formula_multiplier_is_expression <- function(multiply_by){
 
   is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
-    !grepl(.bt_formula_multiplier_node_pattern, multiply_by)
+    !grepl(.bt_formula_multiplier_node_pattern, multiply_by) &&
+    is.null(.bt_formula_multiplier_number(multiply_by))
 }
 
 # Refuses an invalid fixed-term multiplier when the formula is compiled: one
 # finite number, or one text that is a node reference or parses as one
 # expression (a text such as "sigma) * (2" would not be multiplied as a whole
-# in the model even in parentheses).
+# in the model even in parentheses) of at least one model parameter. An
+# expression without one ("1 + 1", "exp(0)") is a constant whose value is
+# given as the number: as an expression it would be an uncertain multiplier
+# where the multiplier's role matters (the R-squared dilution,
+# .bt_R2_dilution_prior_role()), and the R consumers would refuse it.
 .bt_formula_multiplier_check <- function(multiply_by, model_term){
 
   if(is.null(multiply_by)){
     return(invisible(NULL))
   }
+  parsed <- NULL
   valid <- if(is.numeric(multiply_by)){
     length(multiply_by) == 1L && is.null(dim(multiply_by)) && is.finite(multiply_by)
   }else if(is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
            nzchar(trimws(multiply_by))){
-    !.bt_formula_multiplier_is_expression(multiply_by) ||
-      !inherits(tryCatch(str2lang(multiply_by), error = identity), "error")
+    if(.bt_formula_multiplier_is_expression(multiply_by)){
+      parsed <- tryCatch(str2lang(multiply_by), error = identity)
+      !inherits(parsed, "error")
+    }else TRUE
   }else FALSE
+  if(valid && !is.null(parsed) && length(all.vars(parsed)) == 0L){
+    stop(structure(
+      list(
+        message = paste0(
+          "The 'multiply_by' attribute of the prior of the formula term '", model_term,
+          "' is the expression '", multiply_by, "', which has no model parameter. ",
+          "Give its value as one number instead."
+        ),
+        call = NULL,
+        term = model_term,
+        expression = multiply_by
+      ),
+      class = c("BayesTools_formula_multiplier_invalid", "BayesTools_formula_multiplier",
+                "error", "condition")
+    ))
+  }
   if(!valid){
     stop(structure(
       list(

@@ -236,9 +236,20 @@ only formula-term coefficients.
 A fixed-term `multiply_by` is one finite number (written by
 `.JAGS_prior_number()`), one JAGS node reference (a name or an indexed element
 such as `tau[2]`, the pattern of random-effect SD multipliers, written as it
-is), or one other text that parses as an R expression; anything else is
-refused when the formula is compiled with
-`BayesTools_formula_multiplier_invalid` (`.bt_formula_multiplier_check()`).
+is), or one other text that parses as an R expression with at least one model
+parameter (`all.vars()`); anything else is refused when the formula is
+compiled with `BayesTools_formula_multiplier_invalid`
+(`.bt_formula_multiplier_check()`), an expression without a parameter
+(`"1 + 1"`, `"exp(0)"`) with the remedy to give its value as a number. The
+text of one finite decimal number (`"2"`, `" -1.5e0 "`;
+`.bt_formula_multiplier_number()`, read as JAGS reads it) is that number:
+`JAGS_formula()` stores the number in the compiled prior before anything reads
+it (`.bt_formula_multiplier_normalize_priors()`), so its model text, its
+R-squared dilution role (`.bt_R2_dilution_prior_role()`: a known offset, not
+an uncertain direction) and every R consumer are those of the number, and the
+readers of stored multipliers (bridge and prediction evaluators, the
+predictor basis, the dilution role, the prior-density and contribution
+readers) read such a text as the number (`.bt_formula_multiplier_value()`).
 An expression is written in parentheses, `(sigma + 1) * mu_x * mu_data_x[i]`
 (`.bt_dnode_linear_predictor_multiplier_syntax()`), also in the mean-centring
 re-emissions of the term; numbers and node references keep the text they had

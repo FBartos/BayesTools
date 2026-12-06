@@ -57,6 +57,16 @@ test_that("numeric and node multipliers of fixed terms keep their model text", {
       "for(i in 1:N_mu){\n  mu[i] = mu_intercept + ", case[[2L]], " * mu_x * mu_data_x[i] + ",
       case[[2L]], " * inprod(mu_f, mu_data_f[i,])\n}\n"), info = deparse(case[[1L]]))
   }
+  # the text of one finite number is that number: the model text of the
+  # number, and the compiled priors hold the number
+  for(case in list(list("2", 2), list(" 0.1 ", 0.1), list("-1.5e0", -1.5), list("+3", 3), list(".5", 0.5),
+                   list("0", 0))){
+    compiled <- JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(case[[1L]]))
+    expect_identical(compiled$formula_syntax,
+                     JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(case[[2L]]))$formula_syntax, info = case[[1L]])
+    expect_identical(attr(compiled$prior_list$mu_x, "multiply_by"), case[[2L]], info = case[[1L]])
+    expect_identical(attr(compiled$prior_list$mu_f, "multiply_by"), case[[2L]], info = case[[1L]])
+  }
 })
 
 test_that("an expression multiplier multiplies the whole fixed term", {
@@ -107,6 +117,14 @@ test_that("multipliers that are neither a number, a node, nor an expression are 
     expect_identical(condition$term, "x", info = info)
     expect_match(conditionMessage(condition), "prior of the formula term 'x' must be one finite number", fixed = TRUE,
       info = info)
+  }
+  # an expression without a model parameter is a constant: give its value
+  for(multiplier in c("1 + 1", "1 - 1", "(2)", "2L", "1e400", "exp(0)")){
+    condition <- expect_error(JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(multiplier)),
+      class = "BayesTools_formula_multiplier_invalid", info = multiplier)
+    expect_identical(condition$expression, multiplier, info = multiplier)
+    expect_match(conditionMessage(condition), "which has no model parameter. Give its value as one number instead.",
+      fixed = TRUE, info = multiplier)
   }
 })
 

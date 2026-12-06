@@ -73,10 +73,11 @@
 #' whose message names a prior that compiles. A plain point prior at another
 #' value is refused on a factor term.
 #' The prior of a fixed-effect formula term can carry a \code{"multiply_by"}
-#' attribute (a number, the name of another parameter, or an expression of
-#' model parameters such as \code{"sigma + 1"}) that multiplies the term's
-#' contribution to the linear predictor; an expression is written to the model
-#' in parentheses, \code{(sigma + 1) * mu_x * x[i]}. Only the JAGS model
+#' attribute (a number, also given as the text of one number such as
+#' \code{"2"}, which is that number; the name of another parameter; or an
+#' expression of model parameters such as \code{"sigma + 1"}) that multiplies
+#' the term's contribution to the linear predictor; an expression is written to
+#' the model in parentheses, \code{(sigma + 1) * mu_x * x[i]}. Only the JAGS model
 #' evaluates an expression: the R functions that need the multiplier's value
 #' (formula evaluation and prediction, bridge sampling, the original scale of
 #' standardized predictors, prior laws of effective coefficients, hypothesis
@@ -85,8 +86,10 @@
 #' \code{BayesTools_formula_multiplier}; fields \code{parameter}, \code{term},
 #' and \code{expression}); define the expression as a node of the model and name
 #' that node instead. A multiplier that is neither one finite number nor one
-#' such text is refused with class \code{BayesTools_formula_multiplier_invalid}
-#' (same parent; field \code{term}). The intercept prior cannot be
+#' such text, or an expression without a model parameter such as
+#' \code{"1 + 1"} (give its value as a number), is refused with class
+#' \code{BayesTools_formula_multiplier_invalid} (same parent; field
+#' \code{term}, and \code{expression} for an expression). The intercept prior cannot be
 #' scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
 #' or spike-and-slab prior, set the attribute on that prior itself; a component
 #' carrying one is an error. The same attribute \code{m} on a random-effect SD
@@ -897,6 +900,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   if(log_intercept){
     .bt_validate_formula_log_intercept_prior(prior_list)
   }
+  # a multiplier written as the text of a number is that number, in the model
+  # text and for every reader of the compiled priors
+  prior_list <- .bt_formula_multiplier_normalize_priors(prior_list, model_terms)
   .bt_validate_formula_term_priors(
     prior_list = prior_list,
     model_terms = model_terms,

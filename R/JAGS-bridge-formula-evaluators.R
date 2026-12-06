@@ -244,7 +244,7 @@
 .bt_JAGS_bridge_compile_prior_multiply_by <- function(prior_object, parameter = NA_character_,
                                                       owner = NA_character_){
 
-  multiply_by <- attr(prior_object, "multiply_by")
+  multiply_by <- .bt_formula_multiplier_value(attr(prior_object, "multiply_by"))
   if(is.null(multiply_by)){
     return(function(prior_list_parameters) 1)
   }

@@ -408,7 +408,7 @@ JAGS_formula_predictor_basis <- function(fit, directions,
     # The fitted predictor never scales the intercept (JAGS_formula() rejects
     # an intercept 'multiply_by').
     multiply_by <- if(!identical(map_row$term, "intercept")){
-      attr(prior, "multiply_by", exact = TRUE)
+      .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
     }
     multiplier <- NA_character_
     multiplier_value <- 1
@@ -479,7 +479,7 @@ JAGS_formula_predictor_basis <- function(fit, directions,
   prior_list <- design$prior_list
   prior_list[[paste0(design$parameter, "_intercept")]] <- NULL
   dependencies <- lapply(prior_list, function(prior){
-    multiply_by <- attr(prior, "multiply_by", exact = TRUE)
+    multiply_by <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
     # the nodes an expression reads, which the R evaluators refuse
     # (.bt_formula_multiplier_expression_stop()), never the text as a name
     if(.bt_formula_multiplier_is_expression(multiply_by)){

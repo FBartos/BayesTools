@@ -176,6 +176,40 @@ test_that("the compulsory design: covariates, ungated terms, intercepts and poin
   expect_lt(.dil_max_abs(exp(scaled$log_slab), centered$slab), 1e-12)
 })
 
+test_that("a point coefficient's multiplier written as a number is that number, and a constant expression is refused", {
+
+  d <- R2_oracle_pair(70, 0.5, seed = 31, means = c(1, 2))
+  d$w <- 0.7 * d$x2 + stats::rnorm(70)
+  bind <- function(multiplier){
+    coefficient <- prior("spike", list(1))
+    attr(coefficient, "multiply_by") <- multiplier
+    .dil_bind(~ x1 + x2 + w, d, .dil_budget(terms = c("x1", "x2")),
+              priors = list(intercept = prior("normal", list(0, 1)), w = coefficient))
+  }
+  # the text of a number gives the dilution probabilities of the number (a
+  # known offset, or a closed term), and the compiled prior holds the number
+  for(case in list(list(2, "2"), list(0, " 0 "), list(-1.5, "-1.5e0"))){
+    number <- bind(case[[1L]])
+    text <- bind(case[[2L]])
+    expect_identical(.dil_table(text), .dil_table(number), info = case[[2L]])
+    expect_identical(.dil_table(text)$geometry$compulsory_terms, character(), info = case[[2L]])
+    expect_identical(attr(text$prior_list$mu_w, "multiply_by"), case[[1L]], info = case[[2L]])
+    expect_identical(text$formula_syntax, number$formula_syntax, info = case[[2L]])
+  }
+  # an expression of a model parameter keeps the coefficient uncertain
+  expect_identical(.dil_table(bind("2 * sigma"))$geometry$compulsory_terms, "w")
+  # an expression without one is a constant whose value is given as the number
+  for(constant in c("1 + 1", "1 - 1", "exp(0)")){
+    condition <- expect_error(bind(constant), class = "BayesTools_formula_multiplier_invalid", info = constant)
+    expect_s3_class(condition, "BayesTools_formula_multiplier")
+    expect_identical(condition$term, "w", info = constant)
+    expect_identical(condition$expression, constant, info = constant)
+    expect_identical(conditionMessage(condition), paste0(
+      "The 'multiply_by' attribute of the prior of the formula term 'w' is the expression '", constant,
+      "', which has no model parameter. Give its value as one number instead."), info = constant)
+  }
+})
+
 test_that("an ungated term of a spiked budget is selected in every slab configuration", {
 
   # one fair gate x1 and an ungated u with residual correlation 0.9:

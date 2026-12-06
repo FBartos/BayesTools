@@ -86,7 +86,9 @@
 # closes the term, nonzero components keep it present.
 .bt_R2_dilution_prior_role <- function(prior){
 
-  multiplier <- attr(prior, "multiply_by", exact = TRUE)
+  # (a multiplier written as the text of a number is that number; one written
+  # as an expression references a model parameter, .bt_formula_multiplier_check())
+  multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
   if(.bt_R2_is_exclusion_prior(prior) || (is.numeric(multiplier) && length(multiplier) > 0L && all(multiplier == 0))){
     # (a literal zero multiplier makes any prior contribute zero)
     return("zero")
