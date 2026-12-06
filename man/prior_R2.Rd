@@ -272,6 +272,16 @@ convergence diagnostics show whether the chains move between them.
 Dilution is currently available only for a budget that is the only
 inclusion owner of its formula (no other gated or spiked budget, no term
 prior with a point mass at zero) and in formulas without random effects.
+A term whose prior has a character \code{"multiply_by"} attribute enters
+by the law of its multiplier: a constant (a point prior, or an observed
+number of the model data of \code{JAGS_fit()}) as that number, a parameter
+or an expression that is zero with probability zero as an uncertain
+direction, and one that can be zero as another inclusion owner. A
+multiplier whose law is not established (a node that is neither a
+declared parameter nor model data, an operation such as \code{max()}, or
+in \code{JAGS_formula()} alone, which knows neither the model data nor the
+priors of the fit, a node that the formula does not declare) is refused
+with \code{BayesTools_R2_unavailable}.
 
 Dilution acts between terms, not within one. The columns of one term (the
 contrasts of a factor, the columns of an interaction) do not penalize one

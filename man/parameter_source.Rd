@@ -82,11 +82,15 @@ parameter of \code{prior_list} or a coefficient of a formula, an element of a
 vector, factor or ordered prior, or a node that a prior generates, such as
 the slab \code{tau_variable} of a spike and slab, the component
 \code{tau_component_2} of a mixture, the total \code{eta_f_ordered_total} of an
-ordered prior, or the global or local scale of a regularized prior) must
-have support in \eqn{[0, \infty)} for every component
+ordered prior, the global or local scale of a regularized prior, a node of
+an R-squared budget such as \code{eta_R2_gate}, the scale \code{prior_par_s_tau} of a
+multivariate t prior, or the publication weights \code{omega} of a selection
+prior) must have support in \eqn{[0, \infty)} for every component
 it reaches under that prior; a coordinate of an ordered prior has the
-support of its total times its shares. A prior that admits negative
-values, such as an untruncated normal, or whose support cannot be
+support of its total times its shares, and a node that a prior generates
+has, by coordinate, the support that the prior writes. A prior that admits
+negative values, such as an untruncated normal or the Normal latent
+coordinates of a multivariate t prior, or whose support cannot be
 established, such as a point at an expression, is refused before sampling
 with an error of class \code{BayesTools_random_sd_source_support} (also
 \code{BayesTools_random_effects_error}; fields \code{source}, \code{owner} and \code{prior}).

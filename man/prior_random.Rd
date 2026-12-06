@@ -653,10 +653,16 @@ at zero), or the component that a node a prior generates has (the slab
 \code{tau_variable} of a spike and slab, the component \code{tau_component_2} of a
 mixture, the total \code{eta_f_ordered_total} of an ordered prior, a global or
 local scale of a regularized prior; the Gamma variables of a Dirichlet law
-are positive). Its zero mass
-is decided from that declared prior only. It certainly has no mass at zero
-when it is a continuous prior with numeric parameters (truncated or not),
-an element of a continuous vector, factor or Dirichlet prior, a point at
+are positive), or the law that the prior writes for a node it generates,
+by coordinate (the gates, inclusion indicators, allocations and totals of
+an R-squared budget, such as \code{eta_R2_gate}; the scale \code{prior_par_s_tau},
+mean and precision coordinates of a multivariate prior, where an
+off-diagonal precision is the constant zero; the publication weights
+\code{omega} and the p-hacking severity \code{alpha} of a selection prior). Its zero
+mass is decided from that declared prior only. It certainly has no mass at
+zero when it is a continuous prior family with numeric truncation
+(whatever its parameters, numbers or expressions), an element of a
+continuous vector, factor or Dirichlet prior, a point at
 nonzero numbers, a discrete prior whose states exclude zero, a mixture or
 spike and slab whose every reachable component is such a prior, or a
 coordinate of an ordered prior whose total has no mass at zero and whose
@@ -670,9 +676,10 @@ positive weight) and spike-and-slab priors (the spike and the slab that the
 inclusion can select), any component is a point at zero, a point whose
 location is an expression (which JAGS evaluates and is not evaluated
 here), or a Bernoulli prior with zero in its support. Anything else is not
-established, such as a prior with expression parameters, with its own
-\code{multiply_by} (a point at 0.8 multiplied by another parameter), or a node
-of a weight function. An explicit
+established, such as a discrete prior with expression parameters, a prior
+with its own \code{multiply_by} (a point at 0.8 multiplied by another
+parameter), or a generated node whose law the prior does not fix (a local
+weight of an opt-in nested weight function). An explicit
 request is refused before JAGS when the declared prior has mass at zero or
 its zero mass is not established (class
 \code{BayesTools_random_effects_mean_centered_unavailable}; fields \code{block},
