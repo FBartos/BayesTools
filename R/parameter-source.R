@@ -324,16 +324,22 @@ parameter_source <- function(name, shape = c("scalar", "row"),
 #'   strictly positive, at every row for a row-shaped source. A log-link
 #'   SD can make this declaration. The default allows a zero SD.
 #'
-#' @details A source with a prior in the prior list of [JAGS_fit()] (a
-#' parameter of `prior_list`, or a coefficient of another formula) must have
-#' a prior whose every component has support in \eqn{[0, \infty)}: a prior
-#' that admits negative values, such as an untruncated normal, is refused
-#' before sampling with an error of class
-#' `BayesTools_random_sd_source_support` (also
-#' `BayesTools_random_effects_error`; fields `source` and `prior`). Truncate
-#' such a prior at zero. A source without a prior there (a node defined in
-#' the model syntax, or a row-shaped source) is not checked; its values must
-#' be nonnegative, and `positive` declares whether they can be zero.
+#' @details A source whose node a declared prior of [JAGS_fit()] owns (a
+#' parameter of `prior_list` or a coefficient of a formula, an element of a
+#' vector, factor or ordered prior, or a node that a prior generates, such as
+#' the slab `tau_variable` of a spike and slab, the component
+#' `tau_component_2` of a mixture, or the total `eta_f_ordered_total` of an
+#' ordered prior) must have support in \eqn{[0, \infty)} for every component
+#' it reaches under that prior; a coordinate of an ordered prior has the
+#' support of its total times its shares. A prior that admits negative
+#' values, such as an untruncated normal, or whose support cannot be
+#' established, such as a point at an expression, is refused before sampling
+#' with an error of class `BayesTools_random_sd_source_support` (also
+#' `BayesTools_random_effects_error`; fields `source`, `owner` and `prior`).
+#' Truncate such a prior at zero. A source that no declared prior owns (a
+#' node defined in the model syntax, the output of a formula) is not checked;
+#' its values must be nonnegative, and `positive` declares whether they can
+#' be zero.
 #'
 #' @return A list-like `random_sd_source` object.
 #' @export

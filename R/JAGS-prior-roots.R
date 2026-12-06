@@ -121,3 +121,126 @@
   }
   roots
 }
+
+# The declared prior that owns the node 'node' of a model (a name or an
+# indexed element such as "tau[2]") among the priors of 'prior_list', named by
+# the nodes they declare as the fit combines them (formula priors under their
+# compiled names, "<formula>_<term>"). The node is the parameter of an entry,
+# an element of the vector, factor or ordered parameter of an entry, or a node
+# that the prior of an entry generates (.bt_prior_generated_node()). Returns
+# list(owner = <the name of the entry>, prior = <the prior whose law the node
+# has: the entry, a spike-and-slab slab or inclusion prior, a mixture
+# component, or the total of an ordered prior; NULL when the law of a
+# generated node is not a declared prior>, kind = "prior", "spike_indicator"
+# (the 0/1 indicator of a spike-and-slab prior 'prior'), "mixture_indicator"
+# (the 1..K indicator of a mixture prior 'prior') or "generated" (another
+# generated node), coordinate = <the element index, or NULL>), or NULL for a
+# node that no declared prior owns (a node of the caller's model text, the
+# output of a formula). A prior_none() entry writes no node of its name (in
+# JAGS_fit()'s 'prior_list' the node, if any, is the caller's), so it owns
+# none; a formula term's prior_none() is compiled to a point at zero.
+.bt_prior_node_owner <- function(node, prior_list){
+
+  if(!is.character(node) || length(node) != 1L || length(prior_list) == 0L){
+    return(NULL)
+  }
+  node <- trimws(node)
+  base <- .bt_jags_parameter_base(node)
+  index <- if(!identical(base, node)) suppressWarnings(as.integer(sub("^[^[]*\\[[[:space:]]*([0-9]+)[[:space:]]*\\][[:space:]]*$", "\\1", node)))
+  coordinate <- if(length(index) == 1L && !is.na(index) && index >= 1L) index
+  owned <- function(owner, prior, kind = "prior"){
+    list(owner = owner, prior = prior, kind = kind, coordinate = coordinate)
+  }
+  declares <- function(prior) is.prior(prior) && !is.prior.none(prior)
+  if(declares(prior_list[[node]])){
+    coordinate <- NULL
+    return(owned(node, prior_list[[node]]))
+  }
+  if(declares(prior_list[[base]])){
+    return(owned(base, prior_list[[base]]))
+  }
+  owners <- names(prior_list)[vapply(prior_list, declares, logical(1))]
+  for(owner in owners[startsWith(base, paste0(owners, "_"))]){
+    generated <- .bt_prior_generated_node(prior_list[[owner]], owner, base)
+    if(!is.null(generated)){
+      return(owned(owner, generated$prior, generated$kind))
+    }
+  }
+  # any other node that a prior of the list emits (a Dirichlet allocation of
+  # an ordered prior, the parameters of a multivariate prior, the nodes of a
+  # weight function)
+  for(owner in owners){
+    roots <- .bt_prior_emitted_roots(prior_list[[owner]], owner)
+    if(is.prior.ordered(prior_list[[owner]])){
+      roots <- c(roots, .bt_ordered_generated_roots(prior_list[[owner]], owner))
+    }
+    if(base %in% names(roots)){
+      return(owned(owner, NULL, "generated"))
+    }
+  }
+
+  NULL
+}
+
+# The law of the node 'base' that the prior 'prior' of the parameter
+# 'parameter' generates (the slab "<parameter>_variable", the inclusion prior
+# "<parameter>_inclusion" and the indicator "<parameter>_indicator" of a
+# spike-and-slab prior; the components "<parameter>_component_<k>" and the
+# indicator of a mixture prior; the total "<parameter>_ordered_total" of an
+# ordered prior), recursively, as list(prior = , kind = ) of
+# .bt_prior_node_owner(); NULL when 'prior' generates no such node.
+.bt_prior_generated_node <- function(prior, parameter, base){
+
+  nested <- function(sub_prior, sub_parameter){
+    if(identical(base, sub_parameter)){
+      return(list(prior = sub_prior, kind = "prior"))
+    }
+    if(startsWith(base, paste0(sub_parameter, "_"))) .bt_prior_generated_node(sub_prior, sub_parameter, base)
+  }
+  if(is.prior.ordered(prior)){
+    return(nested(prior$total, .prior_ordered_total_name(parameter)))
+  }
+  if(is.prior.spike_and_slab(prior)){
+    if(identical(base, paste0(parameter, "_indicator"))){
+      return(list(prior = prior, kind = "spike_indicator"))
+    }
+    found <- nested(.get_spike_and_slab_variable(prior), paste0(parameter, "_variable"))
+    if(is.null(found)){
+      found <- nested(.get_spike_and_slab_inclusion(prior), paste0(parameter, "_inclusion"))
+    }
+    return(found)
+  }
+  if(is.prior.mixture(prior)){
+    if(identical(base, paste0(parameter, "_indicator"))){
+      return(list(prior = prior, kind = "mixture_indicator"))
+    }
+    for(k in seq_along(prior)){
+      found <- nested(prior[[k]], paste0(parameter, "_component_", k))
+      if(!is.null(found)){
+        return(found)
+      }
+    }
+  }
+
+  NULL
+}
+
+# The nodes an ordered prior of the parameter 'parameter' generates besides
+# its coefficients: those of its total (.bt_ordered_total_emitted_roots()) and
+# its Dirichlet allocations; none before its metadata is bound.
+.bt_ordered_generated_roots <- function(prior, parameter){
+
+  metadata <- attr(prior, "ordered_metadata", exact = TRUE)
+  if(is.null(metadata)){
+    return(list())
+  }
+  roots <- .bt_ordered_total_emitted_roots(prior, parameter)
+  for(record in metadata$allocations){
+    if(identical(record$spec$type, "dirichlet")){
+      roots[[record$node]] <- as.integer(record$dim)
+      roots[[.JAGS_prior_dirichlet_eta_name(record$node)]] <- as.integer(record$dim)
+    }
+  }
+
+  roots
+}

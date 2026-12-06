@@ -77,14 +77,20 @@ A \code{values} function without \code{inputs} stops with an error of class
 \code{BayesTools_missing_source_inputs} (also \code{BayesTools_parameter_source}),
 also when a source object without declared inputs is used.
 
-A source with a prior in the prior list of \code{\link[=JAGS_fit]{JAGS_fit()}} (a
-parameter of \code{prior_list}, or a coefficient of another formula) must have
-a prior whose every component has support in \eqn{[0, \infty)}: a prior
-that admits negative values, such as an untruncated normal, is refused
-before sampling with an error of class
-\code{BayesTools_random_sd_source_support} (also
-\code{BayesTools_random_effects_error}; fields \code{source} and \code{prior}). Truncate
-such a prior at zero. A source without a prior there (a node defined in
-the model syntax, or a row-shaped source) is not checked; its values must
-be nonnegative, and \code{positive} declares whether they can be zero.
+A source whose node a declared prior of \code{\link[=JAGS_fit]{JAGS_fit()}} owns (a
+parameter of \code{prior_list} or a coefficient of a formula, an element of a
+vector, factor or ordered prior, or a node that a prior generates, such as
+the slab \code{tau_variable} of a spike and slab, the component
+\code{tau_component_2} of a mixture, or the total \code{eta_f_ordered_total} of an
+ordered prior) must have support in \eqn{[0, \infty)} for every component
+it reaches under that prior; a coordinate of an ordered prior has the
+support of its total times its shares. A prior that admits negative
+values, such as an untruncated normal, or whose support cannot be
+established, such as a point at an expression, is refused before sampling
+with an error of class \code{BayesTools_random_sd_source_support} (also
+\code{BayesTools_random_effects_error}; fields \code{source}, \code{owner} and \code{prior}).
+Truncate such a prior at zero. A source that no declared prior owns (a
+node defined in the model syntax, the output of a formula) is not checked;
+its values must be nonnegative, and \code{positive} declares whether they can
+be zero.
 }

@@ -794,29 +794,61 @@
 }
 
 # Whether an external SD source is declared strictly positive: by
-# random_sd_source(positive = TRUE), or, for a scalar source, by a prior in the
-# model's prior list whose support excludes zero.
+# random_sd_source(positive = TRUE), or, for a scalar source, by the declared
+# prior that owns its node in the model's prior list (.bt_prior_node_owner(),
+# .bt_prior_node_support()) when that support excludes zero.
 .random_sd_external_source_positive <- function(source, prior_list = NULL){
 
   isTRUE(source$positive) ||
-    (identical(source$shape, "scalar") && is.prior(prior_list[[source$name]]) &&
-       .posterior_support_excludes_value(.posterior_support_from_prior(prior_list[[source$name]]), 0))
+    (identical(source$shape, "scalar") &&
+       .posterior_support_excludes_value(.bt_prior_node_support(.bt_prior_node_owner(source$name, prior_list)), 0))
+}
+
+# The declared support of a node from the prior that owns it ('owner', of
+# .bt_prior_node_owner()): the support of that prior (an element stands for
+# the marginal of its vector or factor prior), of the coordinate of an ordered
+# prior (.posterior_support_ordered_coordinates(), all coordinates for the
+# whole node), or the states of an indicator; NULL for no owner or when it
+# cannot be established (a generated node whose law is not a declared prior, a
+# point at an expression).
+.bt_prior_node_support <- function(owner){
+
+  if(is.null(owner)){
+    return(NULL)
+  }
+  switch(
+    owner$kind,
+    prior = if(is.prior.ordered(owner$prior)){
+      .posterior_support_ordered_coordinates(owner$prior, owner$coordinate)
+    }else{
+      .posterior_support_from_prior(owner$prior)
+    },
+    spike_indicator = .posterior_support_new(c(0, 1), points = c(0, 1), type = "points"),
+    mixture_indicator = .posterior_support_new(c(1, length(owner$prior)), points = seq_along(owner$prior),
+                                               type = "points"),
+    NULL
+  )
 }
 
 # Refuses, before sampling (JAGS_fit()), an external SD source
 # (random_sd_source() of a block, or the 'sd_source' of a variance allocation)
-# whose declared prior admits negative values: the support of the prior under
-# the source's node name in the combined prior list of the fit (a parameter
-# of 'prior_list', or a coefficient of another formula) must lie in [0, Inf)
-# for every component the prior reaches (mixture components of positive weight; the spike and the slab of
-# a spike-and-slab prior that its inclusion can select;
-# .posterior_support_from_prior(), from the declared prior and never from
-# draws). A support that cannot be established (a point at an expression) is
-# refused as well. A source without a declared prior (a node of the model
-# text, a row-shaped source) is not decided here: random_sd_source(positive
-# = ) declares whether it can be zero, and its draws are checked against
-# [0, Inf) where its SDs are summarized (.random_sd_external_source_positive()).
-# A source with a nonnegative prior compiles as before.
+# whose node a declared prior owns and whose support under that prior is not
+# established to lie in [0, Inf). The owner is the prior in the combined prior
+# list of the fit (a parameter of 'prior_list', or a coefficient of a formula)
+# whose parameter, element or generated node the source names
+# (.bt_prior_node_owner(): the slab "<name>_variable" of a spike-and-slab
+# prior, the component "<name>_component_<k>" of a mixture, the total
+# "<name>_ordered_total" or a coordinate of an ordered prior), and the support
+# is that of the component the node has (.bt_prior_node_support(), from the
+# declared prior and never from draws, over every component it reaches). A
+# support that admits negative values is refused as such, and one that cannot
+# be established (a point at an expression, a generated node without a
+# declared law) as unestablished. A node that no declared prior owns (a node
+# of the caller's model text, the output of a formula) is not decided here:
+# random_sd_source(positive = ) declares whether it can be zero, and its draws
+# are checked against [0, Inf) where its SDs are summarized
+# (.random_sd_external_source_positive()). A source with a nonnegative prior
+# compiles as before.
 .bt_check_random_sd_source_support <- function(formula_design, prior_list){
 
   if(length(formula_design) == 0L || length(prior_list) == 0L){
@@ -826,26 +858,34 @@
     .bt_random_external_sd_source_names(list(design[["random_effects"]], design[["random_allocations"]]))
   }), use.names = FALSE)))
   for(source in sources){
-    prior <- prior_list[[source]]
-    if(!is.prior(prior)){
+    owner <- .bt_prior_node_owner(source, prior_list)
+    if(is.null(owner)){
       next
     }
-    support <- .posterior_support_from_prior(prior)
+    support <- .bt_prior_node_support(owner)
     if(!is.null(support) && isTRUE(support$bounds[[1L]] >= 0)){
       next
     }
+    law <- if(identical(owner$kind, "prior")) owner$prior else prior_list[[owner$owner]]
     # (the text of a mixture spans several lines)
-    prior_text <- trimws(gsub("\\s*\n\\s*", " ", paste(print(prior, silent = TRUE), collapse = "\n")))
+    prior_text <- trimws(gsub("\\s*\n\\s*", " ", paste(print(law, silent = TRUE), collapse = "\n")))
     stop(errorCondition(
       paste0(
-        "The random-effect SD source '", source, "' has the prior ", prior_text, ", ",
-        if(is.null(support)) "whose support cannot be established as nonnegative" else
-          "which admits negative values", ", so the random effects would be fitted with negative SDs. ",
-        "Give '", source, "' a prior whose every component has support in [0, Inf), such as the ",
-        "same prior truncated at zero ('truncation = list(0, Inf)')."
+        "The random-effect SD source '", source, "'",
+        if(!identical(owner$owner, source)) paste0(", a node of the prior of '", owner$owner, "',"),
+        " has the prior ", prior_text, ", ",
+        if(is.null(support)){
+          paste0("whose support cannot be established as nonnegative. Give '", owner$owner,
+                 "' a prior whose every component has a numeric support in [0, Inf).")
+        }else{
+          paste0("which admits negative values, so the random effects would be fitted with negative SDs. ",
+                 "Give '", owner$owner, "' a prior whose every component has support in [0, Inf), such as the ",
+                 "same prior truncated at zero ('truncation = list(0, Inf)').")
+        }
       ),
       class = c("BayesTools_random_sd_source_support", "BayesTools_random_effects_error"),
       source = source,
+      owner = owner$owner,
       prior = prior_text,
       call = NULL
     ))

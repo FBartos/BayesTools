@@ -30,9 +30,10 @@
 #' as the scalar source of the blocks of several formulas is refused before
 #' sampling with an error of class `BayesTools_random_sd_source_unavailable`
 #' (also `BayesTools_random_effects_error`); a row-shaped source is not
-#' affected. A source whose prior admits negative values is refused before
-#' sampling with class `BayesTools_random_sd_source_support` (see
-#' [random_sd_source()]).
+#' affected. A source whose declared prior, or the component of it that a
+#' generated node has, admits negative values or has a support that cannot
+#' be established is refused before sampling with class
+#' `BayesTools_random_sd_source_support` (see [random_sd_source()]).
 #' @param formula_random_effects_compile_list optional named list of
 #' `random_effects_compile()` objects controlling which formula random-effect
 #' blocks are sampled and which are compiled as marginalized structural blocks.
@@ -969,13 +970,19 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   if(!is.null(formula_list)){
 
     # obtain settings for each formula (JAGS_formula(), whose random-effect
-    # blocks also see the priors of the model's parameters and those the
-    # other formulas declare: whether a named SD multiplier or the external
-    # total of an R-squared budget can be zero decides their
-    # parameterization)
+    # blocks also see the priors of the model's parameters and those of the
+    # other formulas: whether a named SD multiplier or the external total of
+    # an R-squared budget can be zero decides their parameterization). A
+    # formula is compiled after the formulas whose coefficients its blocks
+    # name as SD multipliers (.bt_formula_compile_order()), so that it reads
+    # their compiled priors; a formula not yet compiled (in a cycle) gives its
+    # declarations (.bt_formula_declared_priors()).
     formula_output <- list()
     fit_call <- sys.call()
-    for(parameter in names(formula_list)){
+    for(parameter in .bt_formula_compile_order(names(formula_list), formula_random_prior_list)){
+      compiled_priors <- do.call(c, unname(lapply(formula_output, function(output) output[["prior_list"]])))
+      declared_priors <- .bt_formula_declared_priors(
+        formula_prior_list[setdiff(names(formula_prior_list), names(formula_output))], parameter)
       formula_output[[parameter]] <- .bt_JAGS_formula_report_call(.bt_JAGS_formula_compile(
         formula        = formula_list[[parameter]],
         parameter      = parameter,
@@ -984,9 +991,10 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         formula_scale  = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
         prior_random   = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
         random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
-        model_prior_list = c(prior_list, .bt_formula_declared_priors(formula_prior_list, parameter)),
+        model_prior_list = c(prior_list, compiled_priors, declared_priors),
         undeclared_parameterization = undeclared_parameterization), fit_call)
     }
+    formula_output <- formula_output[names(formula_list)]
 
     # the external totals of R-squared budgets are SD parameters of the model:
     # checked against 'prior_list', whose priors their records keep

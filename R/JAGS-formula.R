@@ -614,10 +614,12 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 # BayesTools 0.5.0 or earlier, and the contrasts the stored design recorded
 # for its logical predictors, and the parameterizations the top-level
 # mean-centering default gave its blocks, which are replayed. 'model_prior_list'
-# (internal) holds the priors of the model's parameters outside the formula,
-# the 'prior_list' of JAGS_fit(): they tell the random-effect blocks of a new
-# compilation whether a named SD multiplier or the external total of an
-# R-squared budget can be zero (see .JAGS_random_effect_formula()).
+# (internal) holds the declared priors of the model outside the formula under
+# their node names (the 'prior_list' of JAGS_fit() and the compiled priors of
+# its other formulas); with the compiled priors of the formula's own terms
+# they tell the random-effect blocks of a new compilation whether a named SD
+# multiplier or the external total of an R-squared budget can be zero (see
+# .JAGS_random_effect_formula()).
 # 'undeclared_parameterization' (internal) is the top-level parameterization
 # of a 'prior_random' that declares none: "noncentered", or what the rules of
 # a sampler policy fill (R/JAGS-sampler-policy.R).
@@ -1337,6 +1339,14 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
   compiled_random_effects <- parsed_random_effects
   mean_centering <- list()
+  # the blocks also read the compiled priors of this formula's terms under
+  # their node names ("<parameter>_<term>"), which own the SD multipliers that
+  # name them (.bt_random_effect_sd_multiplier_support())
+  own_priors <- Filter(is.prior, prior_list)
+  if(length(own_priors) > 0L){
+    names(own_priors) <- paste0(parameter, "_", names(own_priors))
+    model_prior_list <- c(model_prior_list, own_priors)
+  }
   compile_random_block <- function(random_i, mean_centering_fallback = NULL){
     random_effect_data <- random_effect_scaled_data
     random_structure <- .bt_random_effect_structure(parsed_random_effects[[random_i]])

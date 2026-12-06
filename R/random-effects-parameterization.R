@@ -331,49 +331,62 @@
 }
 
 # The named 'multiply_by' multipliers of a block's SDs ('sd_multiply_by', one
-# entry per column), split by what the prior of each among the priors of the
-# model's parameters ('model_prior_list', which JAGS_fit() gives the formula
-# compiler; .bt_random_effect_multiplier_prior()) says about zero
-# (.bt_random_effect_multiplier_zero_mass()): list(zero = <the multipliers
-# whose prior puts positive probability on zero, so that the effective SDs of
-# the block can be exactly zero>, unknown = <those for which this is not
-# established, also those without a prior: JAGS_formula() alone has none>,
-# expression = <those of 'zero' whose only such atoms are points at an
-# expression, which can be zero>).
+# entry per column), split by what the declared prior that owns each among
+# the priors of the model ('model_prior_list': those of JAGS_fit()'s
+# 'prior_list', the compiled priors of the other formulas and of the block's
+# own formula; .bt_prior_node_owner()) says about zero
+# (.bt_random_effect_node_zero_mass()): list(zero = <the multipliers whose
+# prior puts positive probability on zero, so that the effective SDs of the
+# block can be exactly zero>, unknown = <those for which this is not
+# established>, undeclared = <those of 'unknown' that no declared prior owns:
+# a node of the caller's model text, or any node outside the formula in
+# JAGS_formula() alone>, expression = <those of 'zero' whose only such atoms
+# are points at an expression, which can be zero>).
 .bt_random_effect_sd_multiplier_support <- function(sd_multiply_by, model_prior_list){
 
   multipliers <- unique(unlist(Filter(is.character, sd_multiply_by), use.names = FALSE))
-  priors <- lapply(multipliers, .bt_random_effect_multiplier_prior, model_prior_list = model_prior_list)
-  zero_mass <- vapply(priors, .bt_random_effect_multiplier_zero_mass, logical(1))
-  expression <- vapply(priors, function(prior){
-    identical(.bt_random_effect_multiplier_zero_atom(prior), "expression")
+  owners <- lapply(multipliers, .bt_prior_node_owner, prior_list = model_prior_list)
+  zero_mass <- vapply(owners, .bt_random_effect_node_zero_mass, logical(1))
+  undeclared <- vapply(owners, is.null, logical(1))
+  expression <- vapply(owners, function(owner){
+    identical(owner$kind, "prior") && identical(.bt_random_effect_multiplier_zero_atom(owner$prior), "expression")
   }, logical(1))
 
   list(zero = multipliers[zero_mass %in% TRUE], unknown = multipliers[is.na(zero_mass)],
-       expression = multipliers[zero_mass %in% TRUE & expression])
+       undeclared = multipliers[undeclared], expression = multipliers[zero_mass %in% TRUE & expression])
 }
 
-# The prior of the SD multiplier 'multiplier' among 'model_prior_list': the
-# prior under its exact node name ("tau", "tau[2]"), or, for an element of a
-# vector or factor parameter ("tau[2]" of a vector prior "tau"), the prior of
-# that parameter, which stands for the marginal of the element
-# (.bt_random_effect_multiplier_zero_atom()); NULL otherwise.
-.bt_random_effect_multiplier_prior <- function(multiplier, model_prior_list){
+# Whether the node of an SD multiplier, owned by the declared prior 'owner'
+# (.bt_prior_node_owner()), puts positive probability on zero: from the law of
+# the node (.bt_random_effect_multiplier_zero_mass(), for the coordinate of an
+# ordered prior .bt_random_effect_ordered_zero_mass()), the 0/1 indicator of a
+# spike-and-slab prior (zero unless its inclusion is certainly one), the 1..K
+# indicator of a mixture (never zero); NA for a node without an owner or a
+# generated node whose law is not a declared prior.
+.bt_random_effect_node_zero_mass <- function(owner){
 
-  prior <- model_prior_list[[multiplier]]
-  if(!is.null(prior) || !grepl("[", multiplier, fixed = TRUE)){
-    return(prior)
+  if(is.null(owner)){
+    return(NA)
   }
-  prior <- model_prior_list[[.bt_jags_parameter_base(multiplier)]]
-  if(is.prior.vector(prior) || .bt_prior_is_factor_family(prior)) prior
+  switch(
+    owner$kind,
+    prior = .bt_random_effect_multiplier_zero_mass(owner$prior, owner$coordinate),
+    spike_indicator = !identical(.get_spike_and_slab_inclusion_state(owner$prior), 1),
+    mixture_indicator = FALSE,
+    NA
+  )
 }
 
 # The priors that the formulas of 'formula_prior_list' other than 'parameter'
 # declare, named by the nodes their compilation gives them
 # ("<formula>_<term>", the names of the 'prior_list' of their
-# .bt_JAGS_formula_compile() outputs), so that the random-effect blocks of
-# 'parameter' read the priors of SD multipliers that other formulas own (such
-# as the intercept 'eta_intercept' of a formula for 'eta').
+# .bt_JAGS_formula_compile() outputs) and with prior_none() as the point at
+# zero that compilation makes of it (.JAGS_formula_canonicalize_none_prior()),
+# so that the random-effect blocks of 'parameter' read the priors of SD
+# multipliers that other formulas own (such as the intercept 'eta_intercept'
+# of a formula for 'eta') before those formulas are compiled. An ordered
+# prior has no bound metadata here, so the zero mass of its coordinates is
+# not established.
 .bt_formula_declared_priors <- function(formula_prior_list, parameter){
 
   priors <- list()
@@ -382,6 +395,9 @@
     if(!is.list(declared) || is.prior(declared) || is.null(names(declared))){
       next
     }
+    declared <- lapply(declared, function(prior){
+      if(is.prior(prior)) .JAGS_formula_canonicalize_none_prior(prior) else prior
+    })
     names(declared) <- paste0(other, "_", gsub(":", "__xXx__", names(declared)))
     priors <- c(priors, declared)
   }
@@ -389,32 +405,78 @@
   priors
 }
 
+# The order in which JAGS_fit() compiles the formulas 'parameters': a formula
+# whose prior_random() ('formula_random_prior_list') names a coefficient of
+# another formula as a 'multiply_by' multiplier ("<other>_<term>",
+# .bt_prior_random_multiplier_names()) follows that formula, so that its
+# blocks read the compiled prior; otherwise, and in a cycle, the given order.
+.bt_formula_compile_order <- function(parameters, formula_random_prior_list){
+
+  references <- lapply(parameters, function(parameter){
+    nodes <- .bt_jags_parameter_base(trimws(.bt_prior_random_multiplier_names(formula_random_prior_list[[parameter]])))
+    others <- setdiff(parameters, parameter)
+    others[vapply(others, function(other) any(startsWith(nodes, paste0(other, "_"))), logical(1))]
+  })
+  names(references) <- parameters
+  order <- character()
+  while(length(order) < length(parameters)){
+    remaining <- setdiff(parameters, order)
+    ready <- remaining[vapply(remaining, function(parameter) all(references[[parameter]] %in% order), logical(1))]
+    order <- c(order, if(length(ready) > 0L) ready[[1L]] else remaining[[1L]])
+  }
+
+  order
+}
+
+# The character 'multiply_by' attributes anywhere in 'x' (a prior_random()
+# object: block, allocation and top-level SD priors and their components).
+.bt_prior_random_multiplier_names <- function(x, depth = 0L){
+
+  if(depth > 50L){
+    return(character())
+  }
+  multiply_by <- attr(x, "multiply_by", exact = TRUE)
+  nested <- if(is.list(x)) unlist(lapply(unclass(x), .bt_prior_random_multiplier_names, depth = depth + 1L),
+                                   use.names = FALSE)
+  unique(c(if(is.character(multiply_by)) multiply_by, nested))
+}
+
 # Whether the prior of an SD multiplier puts positive probability on zero,
 # decided only from closed lists of priors whose JAGS law is known; anything
 # not on a list is not established (NA):
 # - FALSE (certainly no mass at zero): a continuous prior with numeric
-#   parameters (.bt_random_effect_continuous_prior()); a point at a nonzero
-#   number; an untruncated Bernoulli with probability 1; a spike and slab
-#   whose slab is on this list and whose inclusion is certainly one (a point
-#   at 1, or an untruncated Bernoulli with probability 1).
-# - TRUE (certainly positive mass at zero): a point at 0; an untruncated
-#   Bernoulli with a probability below 1; a spike and slab whose spike is a
-#   point at 0 and whose inclusion is a point below 1, an untruncated
-#   Bernoulli with a probability below 1, or a continuous prior.
+#   parameters (.bt_random_effect_continuous_prior()), also an element of a
+#   continuous vector or factor prior (.bt_random_effect_continuous_element_prior())
+#   and a Jeffreys prior; a point (also of a vector or factor) at nonzero
+#   numbers; a discrete prior with numeric parameters whose states exclude
+#   zero, such as an untruncated Bernoulli with probability 1; a mixture or
+#   spike-and-slab prior whose every component that it reaches is on this
+#   list.
+# - TRUE (certainly positive mass at zero): a point at 0 and prior_none() (a
+#   component, or a formula term before its compilation makes it a point at
+#   zero); a discrete prior with zero among its states, such as an
+#   untruncated Bernoulli with a probability below 1; a spike and slab whose
+#   spike is a point at 0 and whose inclusion is a point below 1, an
+#   untruncated Bernoulli with a probability below 1, or a continuous prior;
+#   a mixture or spike-and-slab prior that reaches a component on this list.
 # - TRUE also when the prior is otherwise not listed but can reach a
 #   component that may be exactly zero (.bt_random_effect_multiplier_zero_atom():
 #   a point at zero or at an expression, or a Bernoulli prior with zero in
 #   its support, among the components of mixtures and spike-and-slab
 #   priors and of the vector or factor prior of an element).
-# - NA: everything else, such as no prior, prior_none(), continuous mixtures,
-#   other expression parameters, continuous vector, factor, and ordered
-#   priors, and a prior with its own multiplier.
+# - an ordered prior decides the coordinate 'coordinate' from its total and
+#   its shares (.bt_random_effect_ordered_zero_mass()).
+# - NA: everything else, such as a prior with expression parameters, a
+#   weight function, and a prior with its own multiplier.
 # A location expression is not evaluated here: JAGS evaluates the emitted
 # text, whose value can differ from R's (a constant that cancels to exactly
 # zero in JAGS can be nonzero in R), so a point at an expression counts as one
 # that can be zero.
-.bt_random_effect_multiplier_zero_mass <- function(prior){
+.bt_random_effect_multiplier_zero_mass <- function(prior, coordinate = NULL){
 
+  if(is.prior.ordered(prior)){
+    return(.bt_random_effect_ordered_zero_mass(prior, coordinate))
+  }
   listed <- .bt_random_effect_multiplier_zero_mass_listed(prior)
   if(is.na(listed) && !identical(.bt_random_effect_multiplier_zero_atom(prior), "none")){
     return(TRUE)
@@ -429,7 +491,11 @@
   if(is.null(prior) || !is.null(attr(prior, "multiply_by", exact = TRUE))){
     return(NA)
   }
-  if(.bt_random_effect_continuous_prior(prior)){
+  if(is.prior.none(prior)){
+    return(TRUE)
+  }
+  if(.bt_random_effect_continuous_prior(prior) || .bt_random_effect_continuous_element_prior(prior) ||
+     (is.prior.improper(prior) && identical(prior$distribution, "jeffreys"))){
     return(FALSE)
   }
   point <- .bt_random_effect_point_location(prior)
@@ -439,6 +505,22 @@
   probability <- .bt_random_effect_bernoulli_probability(prior)
   if(!is.null(probability)){
     return(probability < 1)
+  }
+  # a point of a vector or factor prior at numeric locations, and a discrete
+  # prior with numeric parameters, by whether zero is among their values
+  # (.posterior_support_from_prior(): the states a truncation keeps)
+  if(is.prior.point(prior) && !is.prior.mixture(prior)){
+    location <- prior$parameters[["location"]]
+    if(is.numeric(location) && length(location) > 0L && !anyNA(location)){
+      return(any(location == 0))
+    }
+  }
+  if(is.prior.discrete(prior) && all(vapply(prior$parameters, is.numeric, logical(1))) &&
+     all(vapply(prior$truncation, is.numeric, logical(1)))){
+    support <- .posterior_support_from_prior(prior)
+    if(!is.null(support) && length(support$points) > 0L){
+      return(0 %in% support$points)
+    }
   }
   if(is.prior.spike_and_slab(prior) && inherits(prior, "prior.simple_spike_and_slab")){
     components <- attr(prior, "components")
@@ -467,6 +549,110 @@
     if(is.numeric(spike_location) && isTRUE(spike_location == 0)){
       return(TRUE)
     }
+  }
+  # any other mixture or spike-and-slab prior (of a factor or vector term)
+  # through the components it reaches (.bt_random_effect_reached_components())
+  if(is.prior.mixture(prior)){
+    reached <- .bt_random_effect_reached_components(prior)
+    if(is.null(reached)){
+      return(NA)
+    }
+    components <- vapply(reached, .bt_random_effect_multiplier_zero_mass, logical(1))
+    if(any(components %in% TRUE)){
+      return(TRUE)
+    }
+    if(length(components) > 0L && all(components %in% FALSE)){
+      return(FALSE)
+    }
+  }
+
+  NA
+}
+
+# The components that the mixture or spike-and-slab prior 'prior' reaches
+# with positive prior probability (mixture components of positive weight; the
+# spike and the slab that its inclusion can select); NULL when the inclusion
+# of a spike-and-slab prior carries its own multiplier.
+.bt_random_effect_reached_components <- function(prior){
+
+  if(is.prior.spike_and_slab(prior)){
+    if(!is.null(attr(.get_spike_and_slab_inclusion(prior), "multiply_by", exact = TRUE))){
+      return(NULL)
+    }
+    state <- .get_spike_and_slab_inclusion_state(prior)
+    components <- attr(prior, "components", exact = TRUE)
+    reachable <- c(if(!identical(state, 1)) which(components == "null"),
+                   if(!identical(state, 0)) which(components == "alternative"))
+    return(unclass(prior)[reachable])
+  }
+
+  unclass(prior)[.posterior_support_positive_prior_indices(prior)]
+}
+
+# Whether 'prior' is a vector or factor prior of a continuous law with
+# numeric parameters and truncation, whose every element is continuous: a
+# factor prior of a continuous family (treatment or independent contrasts), a
+# multivariate normal, t or Cauchy prior, or a Dirichlet prior (its elements
+# are positive with probability one).
+.bt_random_effect_continuous_element_prior <- function(prior){
+
+  (is.prior.vector(prior) || is.prior.factor(prior)) &&
+    !is.prior.mixture(prior) && !is.prior.point(prior) && !is.prior.ordered(prior) &&
+    isTRUE(prior$distribution %in% c(.bt_random_effect_continuous_families, "mnormal", "mt", "mcauchy", "dirichlet")) &&
+    is.null(attr(prior, "multiply_by", exact = TRUE)) &&
+    # (the dimension 'K' of a factor prior is set when its levels are known)
+    all(vapply(prior$parameters[setdiff(names(prior$parameters), "K")], is.numeric, logical(1))) &&
+    all(vapply(prior$truncation, is.numeric, logical(1)))
+}
+
+# Whether the coordinate 'coordinate' of an ordered prior (every coordinate
+# when NULL) puts positive probability on zero. A coordinate is the total of
+# its slice times one share per ordered factor
+# (.prior_ordered_coefficient_expression()): TRUE when the total has mass at
+# zero (.bt_random_effect_multiplier_zero_mass(), as a spike-and-slab total)
+# or a fixed share is zero; FALSE when the total certainly has none and every
+# share is a positive fixed weight or an element of a Dirichlet allocation
+# with numeric concentrations (positive with probability one); NA otherwise,
+# also without bound metadata (the prior of a formula term before it is
+# compiled). Several coordinates are TRUE when one is, FALSE when all are.
+.bt_random_effect_ordered_zero_mass <- function(prior, coordinate = NULL){
+
+  metadata <- attr(prior, "ordered_metadata", exact = TRUE)
+  if(is.null(metadata) || !is.null(attr(prior, "multiply_by", exact = TRUE))){
+    return(NA)
+  }
+  coordinates <- if(is.null(coordinate)) seq_len(metadata$coefficient_dim) else coordinate
+  if(length(coordinates) == 0L || any(coordinates > metadata$coefficient_dim)){
+    return(NA)
+  }
+  total <- .bt_random_effect_multiplier_zero_mass(prior$total)
+  values <- vapply(coordinates, function(k){
+    slice <- metadata$slice_index[[k]]
+    shares <- vapply(metadata$ordered_terms, function(factor_term){
+      allocation <- .prior_ordered_allocation_for_coefficient(metadata, factor_term, slice)
+      if(identical(allocation$spec$type, "fixed")){
+        weight <- allocation$spec$weights[[metadata$coefficient_grid[[factor_term]][[k]]]]
+        return(isTRUE(weight == 0))
+      }
+      if(identical(allocation$spec$type, "dirichlet") && is.numeric(allocation$spec$alpha) &&
+         all(allocation$spec$alpha > 0)){
+        return(FALSE)
+      }
+      NA
+    }, logical(1))
+    if(isTRUE(total) || any(shares %in% TRUE)){
+      TRUE
+    }else if(isFALSE(total) && all(shares %in% FALSE)){
+      FALSE
+    }else{
+      NA
+    }
+  }, logical(1))
+  if(any(values %in% TRUE)){
+    return(TRUE)
+  }
+  if(all(values %in% FALSE)){
+    return(FALSE)
   }
 
   NA
@@ -592,18 +778,26 @@
 }
 
 # An explicit mean-centering request on a block whose SD multipliers
-# 'multipliers' have a zero atom (.bt_random_effect_sd_multiplier_support()).
-.bt_random_effect_zero_sd_multipliers_stop <- function(block_name, multipliers, expression = character()){
+# 'multipliers' have a zero atom, or whose declared priors do not establish
+# whether they have one ('unknown'; .bt_random_effect_sd_multiplier_support()):
+# refused before JAGS, with the reason recorded in the condition ('reason').
+.bt_random_effect_zero_sd_multipliers_stop <- function(block_name, multipliers, expression = character(),
+                                                      unknown = character()){
 
+  reason <- paste(c(
+    if(length(multipliers) > 0L) .bt_random_effect_zero_sd_multipliers_reason(multipliers, expression = expression),
+    if(length(unknown) > 0L) .bt_random_effect_zero_sd_multipliers_reason(unknown, unknown = TRUE)
+  ), collapse = "; and ")
   stop(errorCondition(
     paste0(
       "Mean-centered parameterization is unavailable for random-effect block '", block_name, "': ",
-      .bt_random_effect_zero_sd_multipliers_reason(multipliers, expression = expression), ". Set 'parameterization' to ",
-      "'noncentered' for this block, or use a multiplier whose prior has no point mass at zero."
+      reason, ". Set 'parameterization' to 'noncentered' for this block, or use a multiplier whose ",
+      "prior has no point mass at zero."
     ),
     class = c("BayesTools_random_effects_mean_centered_unavailable", "BayesTools_random_effects_error"),
     block = block_name,
-    source = multipliers,
+    source = c(multipliers, unknown),
+    reason = reason,
     call = NULL
   ))
 }

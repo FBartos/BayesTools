@@ -5,7 +5,8 @@ skip_if_not_test_profile("unit")
 # parameters in parentheses, so that it multiplies the whole term. The R
 # functions that would have to evaluate the expression refuse it with a
 # condition naming the formula, the term, and the expression; those that do
-# not use the multiplier are unchanged.
+# not use the multiplier are unchanged. The fitted model's evaluation of the
+# expression is certified in test-certification-fit-assertions.R.
 
 .mx_data <- function(){
   data.frame(x = c(-1, 0.5, 2, 1, -0.3), f = factor(c("a", "b", "c", "a", "b")))
@@ -83,27 +84,6 @@ test_that("an expression multiplier multiplies the whole fixed term", {
   expect_identical(dependencies$coordinate_name, "sigma")
   expect_identical(dependencies$formula_parameter, "mu")
   expect_identical(dependencies$dependency_type, "multiplier")
-})
-
-test_that("the fitted model multiplies the term by the value of the expression", {
-
-  skip_if_not_installed("rjags")
-  data <- data.frame(x = c(-1, 0.5, 2, 1, -0.3, 0.8))
-  slope <- prior("normal", list(0, 1))
-  attr(slope, "multiply_by") <- "sigma + 1"
-  fit <- JAGS_fit(
-    "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
-    data = list(y = c(0.2, 0.9, 1.8, 1.1, 0.1, 1.0)),
-    prior_list = list(sigma = prior("normal", list(0, 1), truncation = list(0, Inf))),
-    formula_list = list(mu = ~ 1 + x), formula_data_list = list(mu = data),
-    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), x = slope)),
-    add_parameters = "mu",
-    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 1, silent = TRUE)
-  expect_match(attr(fit, "model_syntax"), "mu_intercept + (sigma + 1) * mu_x * mu_data_x[i]", fixed = TRUE)
-  draws <- as.matrix(coda::as.mcmc.list(fit))
-  expected <- draws[, "mu_intercept"] + outer((draws[, "sigma"] + 1) * draws[, "mu_x"], data$x)
-  expect_lt(max(abs(draws[, paste0("mu[", seq_len(nrow(data)), "]")] - expected)), 1e-10)
-  .mx_expect_refusal(JAGS_evaluate_formula(fit, parameter = "mu", data = data), "evaluate a fitted model")
 })
 
 test_that("multipliers that are neither a number, a node, nor an expression are refused", {

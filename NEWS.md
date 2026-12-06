@@ -60,8 +60,8 @@
 - A `multiply_by` expression on a fixed-term prior multiplies the whole term in the model (refit models that used one); functions that would evaluate it in R refuse it
 - A fixed-term `multiply_by` given as the text of a number (`"2"`) is that number, and an expression without a model parameter (`"1 + 1"`) is refused
 - A `multiply_by` on a prior nested in a term's prior (a mixture component, the slab or inclusion prior of a spike-and-slab prior, the total or allocation of an ordered prior) is refused instead of being ignored
-- `JAGS_fit()` refuses a random-effect SD source (`random_sd_source()`) whose prior admits negative values instead of reporting negative SDs
-- A mean-centered block whose SD multiplier's prior has a mixture, spike-and-slab, or vector component that is a point at zero or at an expression, or a Bernoulli with zero in its support, is compiled noncentered under the default and refused when requested explicitly
+- `JAGS_fit()` refuses a random-effect SD source (`random_sd_source()`) whose declared prior admits negative values or has a support that cannot be established, also for a node that a prior generates (a slab, a mixture component, an ordered total), instead of reporting negative SDs; an ordered prior with a nonnegative total is accepted
+- A block whose SD multiplier's declared prior (also a coefficient of the same or another formula, an ordered coefficient, or a node a prior generates) can be exactly zero, or whose zero mass cannot be established, is compiled noncentered under the mean-centering default and refused when mean-centering is requested explicitly
 
 # version 0.5.0
 ### Breaking changes

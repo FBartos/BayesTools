@@ -1395,19 +1395,30 @@ scalar source. Samples without the block's fitted design or without the draws
 that relate its column SDs refuse with `random_effect_design_unavailable` or
 `random_effect_sd_unavailable`, naming the block.
 
-A source with a prior under its node name in the combined prior list of
-`JAGS_fit()` (a parameter of `prior_list`, or a coefficient of another
-formula) must have support in [0, Inf) for every component that prior reaches
-(mixture components of positive weight, and the spike and the slab that the
-inclusion can select; `.posterior_support_from_prior()`, never draws); a prior
-that admits negative values, or whose support cannot be established (a point
-at an expression), is refused before sampling with
+A source is decided by the declared prior that owns its node in the
+combined prior list of `JAGS_fit()` (`.bt_prior_node_owner()`): the entry of
+that name (a parameter of `prior_list`, or a compiled formula coefficient),
+the entry of its base name for an element, or the prior that generates it,
+which resolves the node to its component (the slab `<name>_variable` and the
+inclusion prior `<name>_inclusion` of a spike and slab, the component
+`<name>_component_<k>` of a mixture, the total `<name>_ordered_total` of an
+ordered prior, recursively; the 0/1 and 1..K indicators; any other emitted
+root, `.bt_prior_emitted_roots()`, is owned with no declared law). The
+support of that component (`.bt_prior_node_support()`: the declared prior's
+`.posterior_support_from_prior()` over every component it reaches, never
+draws; for a coordinate of an ordered prior, or every coordinate of a whole
+node, the support of its total times its shares,
+`.posterior_support_ordered_coordinates()`) must lie in [0, Inf). A support
+that admits negative values is refused before sampling as such, and one
+that cannot be established (a point at an expression, a generated node
+without a declared law) as unestablished, with
 `BayesTools_random_sd_source_support` (`BayesTools_random_effects_error`;
-fields `source`, `prior`; `.bt_check_random_sd_source_support()`, after the
-improper-prior check). A nonnegative source compiles the same model text. A
-source without such a prior (a node of the model syntax, a row-shaped source)
-is not decided there: `random_sd_source(positive = )` declares whether it can
-be zero, and its draws are checked against [0, Inf) where its SDs are
+fields `source`, `owner`, `prior`; `.bt_check_random_sd_source_support()`,
+after the improper-prior check). A nonnegative source compiles the same model
+text. A source that no declared prior owns (a node of the model syntax, the
+output of a formula; a `prior_none()` entry writes no node of its name) is
+not decided there: `random_sd_source(positive = )` declares whether it can be
+zero, and its draws are checked against [0, Inf) where its SDs are
 summarized.
 
 The source factor cancels only where it is positive. A source declared
@@ -2360,47 +2371,62 @@ repeat a warning its first compilation raised (same message) and shows any
 other. Its record
 keeps `requested = "mean_centered"` with `resolved = "noncentered"` and the
 reason; a marginalized block resolves to `"marginalized"`. The SDs can also
-be zero through the priors of model parameters that `JAGS_fit()` holds: a
-named `multiply_by` multiplier whose prior puts positive probability on zero,
-or a budget's external total with a point prior at zero. `JAGS_fit()` hands
-those priors, with the priors the other formulas declare under their node
-names (`<formula>_<term>`, `.bt_formula_declared_priors()`), to the compiler
-(`model_prior_list` of `.bt_JAGS_formula_compile()`); a multiplier's prior is
-the prior under its exact node name (`tau`, `tau[1]`) there, or, for an
-element `tau[2]` of a vector or factor prior on `tau`, that prior
-(`.bt_random_effect_multiplier_prior()`). Its zero mass is decided by
+be zero through the priors of model parameters: a named `multiply_by`
+multiplier whose prior puts positive probability on zero, or a budget's
+external total with a point prior at zero. The compiler reads them from
+`model_prior_list` of `.bt_JAGS_formula_compile()`, to which it adds the
+compiled priors of the formula's own terms under their node names
+(`<formula>_<term>`); `JAGS_fit()` hands it its `prior_list` and the compiled
+priors of its other formulas, compiling a formula after those whose
+coefficients its blocks name as multipliers (`.bt_formula_compile_order()`;
+in a cycle, a formula not yet compiled gives its declarations with
+`prior_none()` as a point at zero, `.bt_formula_declared_priors()`, whose
+ordered priors have no coordinates yet). A multiplier's prior is the
+declared prior that owns its node (`.bt_prior_node_owner()`, as for SD
+sources above: an entry, an element of a vector, factor or ordered prior, a
+generated node's component or indicator). Its zero mass is decided by
+`.bt_random_effect_node_zero_mass()` and
 `.bt_random_effect_multiplier_zero_mass()` from the declared prior only.
-Certainly none: a continuous `prior()` family with numeric
-parameters (truncated or not), a point at a nonzero number, an untruncated
-`Bernoulli(1)`, a spike and
-slab whose slab is on this list and whose inclusion is a point at 1 or an
-untruncated `Bernoulli(1)`. Certainly positive: a point at numeric 0, an
-untruncated Bernoulli with a numeric probability below 1, a spike and slab
-whose spike is a point at 0 and whose inclusion is a point below 1, such a
-Bernoulli, or a continuous prior. Positive as well, by the maintainer's
-decision: any other prior that, after unwrapping mixtures (components of
-positive weight, `.posterior_support_positive_prior_indices()`) and
-spike-and-slab priors (the spike and the slab that the inclusion can select,
+Certainly none: a continuous `prior()` family with numeric parameters
+(truncated or not), an element of a continuous vector, factor or Dirichlet
+prior, a Jeffreys prior, a point at nonzero numbers, a discrete prior with
+numeric parameters whose states exclude zero, a spike and slab or mixture
+whose every reachable component is on this list, a mixture indicator, a
+coordinate of an ordered prior whose total is on this list and whose shares
+are positive fixed weights or Dirichlet elements with numeric
+concentrations (`.bt_random_effect_ordered_zero_mass()`). Certainly
+positive: a point at numeric 0 (also a `prior_none()` component or
+undeclared-yet term), a discrete prior with zero among its states, a spike
+and slab whose spike is a point at 0 and whose inclusion can exclude the
+slab, a spike-and-slab indicator unless its inclusion is certainly one, a
+coordinate of an ordered prior whose total has mass at zero or whose fixed
+share is zero, and a mixture or spike and slab reaching a component on this
+list. Positive as well, by the maintainer's decision: any other prior that,
+after unwrapping mixtures (components of positive weight,
+`.posterior_support_positive_prior_indices()`) and spike-and-slab priors
+(the spike and the slab that the inclusion can select,
 `.get_spike_and_slab_inclusion_state()`), and as the marginal of a vector or
 factor element, reaches a point at zero, a point whose location is an
 expression (reported as "an atom at an expression, which can be zero"), or a
 Bernoulli prior with zero in its truncated support
 (`.bt_random_effect_multiplier_zero_atom()`; a mixture whose point at zero has
-a prior weight that underflows counts). Continuous priors without an atom keep
-their classification. Positive
-mass makes the default fall back and an explicit request stop before JAGS
-(`BayesTools_random_effects_mean_centered_unavailable`;
-`BayesTools_R2_random_unavailable` for a budget's zero total); no mass
-mean-centers; refits resolve alike and `JAGS_extend()` keeps the stored
-design. Everything else is not established (no prior under the exact name,
-as for `JAGS_formula()` alone, `prior_none()`, mixtures and vector or factor
-elements none of whose components can be zero, other expression parameters,
-a truncated Bernoulli without zero, another prior with its own
-`multiply_by`). A point location that is an expression is never evaluated in
-R: JAGS evaluates the emitted text, and a constant that cancels can be
-nonzero in R and exactly 0 in JAGS. Not established: the default falls back with
-that reason, and an explicit request proceeds as before the check, so that
-its SDs cannot be zero is the caller's responsibility.
+a prior weight that underflows counts). Everything else owned by a declared
+prior is not established (a prior with expression parameters, a weight
+function, a prior with its own `multiply_by`, a generated node without a
+declared law, an ordered prior without bound metadata). Positive mass or a
+declared prior that does not establish it makes the default fall back and an
+explicit request stop before JAGS
+(`BayesTools_random_effects_mean_centered_unavailable`, fields `block`,
+`source`, `reason`; `BayesTools_R2_random_unavailable` for a budget's zero
+total); no mass mean-centers; refits resolve alike and `JAGS_extend()` keeps
+the stored design. Only a multiplier that no declared prior owns (a node of
+the model syntax, any node outside the formula for `JAGS_formula()` alone; a
+`prior_none()` entry of `prior_list` writes no node of its name) is not
+decided: the default falls back with the "could not be established" reason,
+and an explicit request proceeds as before the check, so that its SDs cannot
+be zero is the caller's responsibility. A point location that is an
+expression is never evaluated in R: JAGS evaluates the emitted text, and a
+constant that cancels can be nonzero in R and exactly 0 in JAGS.
 The default's choice is made once, where there is no fitted design
 (`JAGS_fit()`, a bare `JAGS_formula()`). A rebuild against a fitted design
 (the draw carrier of `JAGS_formula_draws()`, conditional and marginal

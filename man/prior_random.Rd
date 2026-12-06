@@ -644,36 +644,42 @@ effects need not have Normal priors; multipliers and a compiled
 absorb nothing and a rank-deficient block design are rejected. This mode requires the
 positive-SD contract above and excludes known between-group covariance
 and CAR structures. The contract extends to what multiplies the SDs. The
-prior of a \code{multiply_by} parameter is the prior under its exact node name
-(such as \code{tau} or \code{tau[1]}) in the \code{prior_list} of \code{\link[=JAGS_fit]{JAGS_fit()}} or among
-the priors its other formulas declare (such as \code{eta_intercept}). It
-certainly has no mass at zero when it is a continuous prior with numeric
-parameters (truncated or not), a point at a nonzero number, an
-untruncated Bernoulli with probability 1, or a spike and slab whose slab
-is such a prior and whose inclusion is a point at 1 or an untruncated
-Bernoulli with probability 1. It certainly has positive mass at zero when
-it is a point at 0, an untruncated Bernoulli with a probability below 1,
-or a spike and slab whose inclusion is a point below 1, such a Bernoulli,
-or a continuous prior. It can also be exactly zero when, after unwrapping
-mixtures (their components of positive weight) and spike-and-slab priors
-(the spike and the slab that the inclusion can select), and for a
-coordinate such as \code{tau[2]} of a vector or factor prior on \code{tau}, any
-component is a point at zero, a point whose location is an expression
-(which JAGS evaluates and is not evaluated here), or a Bernoulli prior
-with zero in its support. An explicit request is then refused (class
-\code{BayesTools_random_effects_mean_centered_unavailable}). A continuous SD or
+prior of a \code{multiply_by} parameter is the declared prior that owns its
+node in \code{\link[=JAGS_fit]{JAGS_fit()}}: a prior of \code{prior_list} (also for a coordinate such
+as \code{tau[2]} of a vector, factor or ordered prior on \code{tau}), the compiled
+prior of a coefficient of any of its formulas, the block's own formula
+included (such as \code{eta_intercept} or \code{mu_x}; \code{prior_none()} there is a point
+at zero), or the component that a node a prior generates has (the slab
+\code{tau_variable} of a spike and slab, the component \code{tau_component_2} of a
+mixture, the total \code{eta_f_ordered_total} of an ordered prior). Its zero mass
+is decided from that declared prior only. It certainly has no mass at zero
+when it is a continuous prior with numeric parameters (truncated or not),
+an element of a continuous vector, factor or Dirichlet prior, a point at
+nonzero numbers, a discrete prior whose states exclude zero, a mixture or
+spike and slab whose every reachable component is such a prior, or a
+coordinate of an ordered prior whose total has no mass at zero and whose
+shares are positive fixed weights or Dirichlet elements. It certainly has
+positive mass at zero when it is a point at 0, a discrete prior with zero
+among its states, a spike and slab whose inclusion can exclude the slab, a
+coordinate of an ordered prior whose total has mass at zero or whose fixed
+share is zero, or when, after unwrapping mixtures (their components of
+positive weight) and spike-and-slab priors (the spike and the slab that the
+inclusion can select), any component is a point at zero, a point whose
+location is an expression (which JAGS evaluates and is not evaluated
+here), or a Bernoulli prior with zero in its support. Anything else is not
+established, such as a prior with expression parameters, or with its own
+\code{multiply_by} (a point at 0.8 multiplied by another parameter). An explicit
+request is refused before JAGS when the declared prior has mass at zero or
+its zero mass is not established (class
+\code{BayesTools_random_effects_mean_centered_unavailable}; fields \code{block},
+\code{source} and \code{reason}). Only a multiplier that no declared prior owns (a
+node of the model syntax, or any node outside the formula for
+\code{\link[=JAGS_formula]{JAGS_formula()}} alone) is not decided: an explicit request proceeds, and
+that its SDs cannot be zero is the caller's responsibility. A continuous SD or
 multiplier prior can still draw values that JAGS represents as exactly
 zero, or so close to zero that their precision is infinite (such as a
 Gamma with a very small shape), and a mean-centered block with such SDs
 cannot start: the error of \code{\link[=JAGS_fit]{JAGS_fit()}} names the block (field \code{block}).
-Anything else is
-not established (no prior under that name, as for \code{\link[=JAGS_formula]{JAGS_formula()}} alone,
-\code{prior_none()}, mixtures and coordinates of vector or factor priors none
-of whose components can be zero, other expression parameters, a truncated
-Bernoulli without zero in its support, and any other prior that has its
-own \code{multiply_by}, such as a point at 0.8 multiplied by another
-parameter): an explicit request
-proceeds, and that its SDs cannot be zero is the caller's responsibility.
 The external total of a
 \code{\link[=prior_R2]{prior_R2()}} budget that owns the SDs and whose prior is a point at zero is
 refused (class \code{BayesTools_R2_random_unavailable}). The top-level default
@@ -694,8 +700,8 @@ automatic block names remain available: it mean-centers the sampled blocks
 without their own \code{parameterization} that can be mean-centered and
 compiles the others noncentered (a marginalized block stays marginalized),
 including the blocks whose SDs or SD multipliers can be zero and those with
-a \code{multiply_by} parameter that is not established to be nonzero (see
-above).
+a \code{multiply_by} parameter that is not established to be nonzero, also one
+that no declared prior owns (see above).
 Blocks are translated coarser groupings first (a block before the blocks
 nested in it), then in formula order. Once the SDs and structure of each
 block are checked, the first block in this order that has nothing left to
