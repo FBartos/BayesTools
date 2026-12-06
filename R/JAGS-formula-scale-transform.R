@@ -564,7 +564,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   needed <- column_names
   for(prefix in names(formula_scale)){
     scale <- formula_scale[[prefix]]
-    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(scale)
     if(is.null(spec)) next
     transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
     requested <- intersect(column_names, transform$target_names)

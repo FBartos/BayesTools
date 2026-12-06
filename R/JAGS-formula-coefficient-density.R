@@ -622,7 +622,7 @@ JAGS_formula_prior_density <- function(
   }
   source_metadata <- source_metadata[match(source_names, source_metadata$source),
                                      , drop = FALSE]
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   if(!is.null(spec)) .bt_formula_unscale_design_spec_check(spec, parameter)
   sources <- data.frame(
     source = source_names,
@@ -632,7 +632,7 @@ JAGS_formula_prior_density <- function(
     stringsAsFactors = FALSE
   )
   basis_matrix <- matrix
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   multipliers <- stats::setNames(lapply(source_names, function(source){
     declaration <- spec$multipliers[[source]]
     if(is.null(declaration)) list(type = "constant", value = 1) else declaration
@@ -727,7 +727,7 @@ JAGS_formula_prior_density <- function(
       isTRUE(attr(formula_scale, "log_intercept")))) && intercept %in% source_names){
     source_transforms[[intercept]] <- "log"
   }
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   if(!is.null(spec)) .bt_formula_unscale_design_spec_check(spec, parameter)
   multipliers <- stats::setNames(lapply(source_names, function(source){
     declaration <- spec$multipliers[[source]]
@@ -805,7 +805,7 @@ JAGS_formula_prior_density <- function(
 .bt_formula_unscale_intercept_map <- function(source_names, formula_scale, prefix,
                                               build = .build_unscale_matrix){
 
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   spec$no_intercept <- NULL
   attr(formula_scale, "unscale_design") <- spec
   tryCatch(build(source_names, formula_scale, prefix),
@@ -1657,7 +1657,7 @@ JAGS_formula_prior_density <- function(
   for(prefix in names(selected)){
     scale <- scales[[prefix]]
     .bt_formula_scale_finalized_check(scale, prefix, require_owner = TRUE)
-    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(scale)
     columns <- names(spec$multipliers)
     selected_columns <- unique(unlist(lapply(intersect(owners, names(selected[[prefix]]$prior_list)), function(owner){
       .prior_linear_prior_columns(owner, priors[[owner]])
@@ -1877,7 +1877,7 @@ JAGS_formula_prior_density <- function(
     dimnames = list(NULL, record$zero_coordinates)))
   if(isTRUE(record$inactive)) stop("Internal error: a formula model without prior probability has no rows.", call. = FALSE)
   scale <- record$formula_scale[[prefix]]
-  spec <- attr(scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(scale)
   .bt_formula_unscale_design_spec_check(spec, prefix)
   fitted_data <- data
   for(variable in if(original) intersect(spec$continuous, names(fitted_data)) else character()){
@@ -1954,7 +1954,7 @@ JAGS_formula_prior_density <- function(
     }
     weights <- .bt_formula_fitted_rows(formula, data, record, prefix, original)
     scale <- record$formula_scale[[prefix]]
-    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(scale)
     values <- .bt_formula_materialize_state(state$values[rows, , drop = FALSE], .bt_formula_state_constants(scale))
     for(column in colnames(weights)[colSums(weights != 0) > 0]){
       constant <- .bt_formula_multiplier_constant(spec$multipliers[[column]], .bt_formula_state_constants(scale))
@@ -1992,7 +1992,7 @@ JAGS_formula_prior_density <- function(
     return(context)
   }
   scale <- record$formula_scale[[prefix]]
-  spec <- attr(scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(scale)
   if(is.null(active_columns)) active_columns <- names(spec$multipliers)
   for(column in intersect(active_columns, names(spec$multipliers))){
     declaration <- spec$multipliers[[column]]
@@ -2186,7 +2186,7 @@ JAGS_formula_prior_density <- function(
       transform <- NULL
     }else{
       scale <- record$formula_scale[[prefix]]
-      spec <- attr(scale, "unscale_design", exact = TRUE)
+      spec <- .bt_formula_unscale_spec(scale)
       transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix,
         log_intercept = isTRUE(attr(scale, "log_intercept", exact = TRUE)))
       recipe <- transform$prior_recipes[[coefficient]]
@@ -2274,7 +2274,7 @@ JAGS_formula_prior_density <- function(
     # fitted coefficients themselves, which the multiplier does not scale
     R2_multiplier_state <- function(owner, priors){
       if(!identical(recipe_type, "contribution_affine")) return("nonzero")
-      multiplier <- attr(record$prior_list[[owner]], "multiply_by", exact = TRUE)
+      multiplier <- .bt_formula_multiplier_value(attr(record$prior_list[[owner]], "multiply_by", exact = TRUE))
       if(is.null(multiplier)) return("nonzero")
       if(is.numeric(multiplier)) return(if(all(multiplier != 0)) "nonzero" else "zero")
       prior <- priors[[multiplier]]
@@ -2301,7 +2301,7 @@ JAGS_formula_prior_density <- function(
     dependent_owner <- function(owner){
       prior <- record$prior_list[[owner]]
       if(has_expression(prior)) return(TRUE)
-      multiplier <- attr(prior, "multiply_by", exact = TRUE)
+      multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
       if(is.null(multiplier) || is.numeric(multiplier)) return(FALSE)
       multiplier %in% coefficient_owners || !multiplier %in% names(record$prior_list) ||
         has_expression(record$prior_list[[multiplier]])

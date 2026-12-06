@@ -114,7 +114,7 @@
   for(param_name in names(formula_scale)){
     param_scale <- formula_scale[[param_name]]
     if(is.list(param_scale) && length(param_scale) == 0L){
-      spec <- attr(param_scale, "unscale_design", exact = TRUE)
+      spec <- .bt_formula_unscale_spec(param_scale)
       if(!is.null(spec)) .bt_formula_unscale_design_spec_check(spec, param_name)
       next
     }
@@ -376,7 +376,7 @@
 # stops.
 .bt_formula_scale_require_design <- function(formula_scale, prefix){
 
-  design_spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  design_spec <- .bt_formula_unscale_spec(formula_scale)
   if(is.null(design_spec)){
     .bt_formula_transform_stop(
       paste0(
@@ -655,7 +655,9 @@
   for(owner in intersect(names(design$prior_list), paste0(design$parameter, "_", design$model_terms))){
     prior <- design$prior_list[[owner]]
     columns <- .prior_linear_prior_columns(owner, prior)
-    multiplier <- attr(prior, "multiply_by", exact = TRUE)
+    # (the text of a number, as a design saved before multipliers were
+    # normalized stores it, is that number)
+    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
     if(identical(owner, paste0(design$parameter, "_intercept")) || is.null(multiplier)){
       multiplier <- 1
     }
@@ -670,6 +672,34 @@
     for(column in columns) out[[column]] <- declaration
   }
   out
+}
+
+# A stored multiplier declaration of the unscale specification: a "state"
+# declaration whose name is the text of a number (which a fit saved before
+# fixed-term multipliers were normalized stores for multiply_by = "2") is
+# the constant of that number, as the compiler now declares it.
+.bt_formula_multiplier_declaration <- function(declaration){
+
+  if(is.list(declaration) && identical(declaration$type, "state")){
+    number <- .bt_formula_multiplier_number(declaration$name)
+    if(!is.null(number)){
+      return(list(type = "constant", value = number))
+    }
+  }
+  declaration
+}
+
+# The unscale specification stored with 'formula_scale' (its attribute
+# "unscale_design"), with its multiplier declarations read as the compiler
+# declares them (.bt_formula_multiplier_declaration()); NULL when none is
+# stored. Every reader of the stored multipliers takes the specification here.
+.bt_formula_unscale_spec <- function(formula_scale){
+
+  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  if(is.list(spec) && is.list(spec$multipliers)){
+    spec$multipliers[] <- lapply(spec$multipliers, .bt_formula_multiplier_declaration)
+  }
+  spec
 }
 
 .bt_formula_multiplier_valid <- function(x){
@@ -689,7 +719,7 @@
                                        owner_scope = "fit"){
 
   if(is.null(formula_scale)) return(NULL)
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   if(is.null(spec) && !is.null(design)) spec <- .bt_formula_unscale_design_spec(design)
   if(is.null(spec)){
     if(length(formula_scale) == 0L) return(formula_scale)
@@ -776,7 +806,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 .bt_formula_scale_finalized_check <- function(formula_scale, prefix, require_owner = FALSE){
 
   if(!require_owner && (is.null(formula_scale) || length(formula_scale) == 0L)) return(invisible(TRUE))
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   .bt_formula_unscale_design_spec_check(spec, prefix)
   if(!isTRUE(spec$complete) || !identical(spec$owner_scope, "fit")){
     .bt_stop_refit_required("Fitted formula declarations are incomplete. Refit the model with this version of BayesTools.")
@@ -786,7 +816,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 
 .bt_formula_state_constants <- function(formula_scale){
 
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   points <- attr(formula_scale, "point_terms", exact = TRUE)
   out <- c(spec$state_constants, points)
   if(is.null(out)) out <- stats::setNames(numeric(), character())
@@ -1000,7 +1030,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
 # (.bt_formula_unscale_model_matrix()).
 .bt_formula_scale_with_logical_contrasts <- function(formula_scale, design){
 
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   if(!is.list(spec) || !is.null(spec$logical_contrasts) ||
      !inherits(design, "BayesTools_formula_design")){
     return(formula_scale)
@@ -1789,7 +1819,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   }
 
   if(length(fixed_cols) > 0){
-    spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(formula_scale)
     source_names <- union(names(spec$multipliers), fixed_cols)
     transform <- .bt_formula_coefficient_transform(
       source_names = source_names,

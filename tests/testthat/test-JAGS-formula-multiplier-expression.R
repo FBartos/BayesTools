@@ -233,3 +233,100 @@ test_that("the readers of a multiplier refuse an expression whatever holds its t
                                                                  samples)[, "mu_x"], c(4, 8))
   expect_invisible(BayesTools:::.bt_formula_require_multiplier_laws(list(prior_list = list(mu_x = number)), weights))
 })
+
+# A fit saved before fixed-term multipliers were normalized stores the text
+# "2" (the compiled priors, the design, and the multiplier declarations of the
+# unscale specification as the "state" "2"); every reader takes it as the
+# number 2.
+.mx_stored_text <- function(compiled){
+  text <- function(prior_list){
+    for(owner in c("mu_x", "mu_f")) attr(prior_list[[owner]], "multiply_by") <- "2"
+    prior_list
+  }
+  state <- function(formula_scale){
+    spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+    if(is.list(spec)){
+      for(column in names(spec$multipliers)){
+        if(identical(spec$multipliers[[column]], list(type = "constant", value = 2))){
+          spec$multipliers[[column]] <- list(type = "state", name = "2")
+        }
+      }
+      attr(formula_scale, "unscale_design") <- spec
+    }
+    formula_scale
+  }
+  compiled$prior_list <- text(compiled$prior_list)
+  compiled$formula_design$prior_list <- text(compiled$formula_design$prior_list)
+  compiled$formula_scale <- state(compiled$formula_scale)
+  compiled$formula_design$formula_scale <- state(compiled$formula_design$formula_scale)
+  compiled
+}
+
+test_that("the factor reader takes a multiplier stored as a number text as the number", {
+
+  # the marginal-posterior factor reader: the number, never a column of the
+  # draws named like it
+  priors <- list(mu_x = prior("normal", list(0, 1)))
+  attr(priors$mu_x, "multiply_by") <- "2"
+  posterior <- cbind(mu_x = c(1, 2, 3), `2` = c(19, 19, 19))
+  for(draws in list(posterior, posterior[, "mu_x", drop = FALSE])){
+    expect_identical(BayesTools:::.get_parameter_scaling_factor_matrix("mu_x", priors, draws, nrow = 2L, ncol = 3L),
+                     matrix(2, 2L, 3L), info = paste(colnames(draws), collapse = ","))
+  }
+  numeric_priors <- priors
+  attr(numeric_priors$mu_x, "multiply_by") <- 2
+  expect_identical(BayesTools:::.get_parameter_scaling_factor_matrix("mu_x", numeric_priors, posterior, 2L, 3L),
+                   matrix(2, 2L, 3L))
+
+})
+
+test_that("the density route applies a multiplier stored as a number text once", {
+
+  # the law of 2 X + S
+  # (X standard normal, S a Gamma-scaled point) has the additive SD 2
+  route <- function(multiplier){
+    x <- prior("normal", list(0, 1))
+    attr(x, "multiply_by") <- multiplier
+    a <- prior("point", list(1))
+    attr(a, "multiply_by") <- "s"
+    BayesTools:::.prior_density_route_linear(list(x = x, a = a, s = prior("gamma", list(2, 2))), c(x = 1, a = 1),
+                                             source_transforms = NULL, n_grid = 256L)
+  }
+  expect_identical(route("2")$type, "conditional_normal")
+  expect_identical(route("2")$spec$additive_sd, 2)
+  expect_identical(route("2"), route(2))
+
+})
+
+test_that("a fit that stores a number text as its multiplier gives the results of the number", {
+
+  # the results of a whole fit that stores the text agree with those of the
+  # number
+  fit_of <- function(compiled){
+    stored_priors <- c(compiled$prior_list, list(sigma = prior("normal", list(0, 1), truncation = list(0, Inf))))
+    set.seed(1)
+    n <- 20L
+    draws <- cbind(mu_intercept = stats::rnorm(n), mu_x = stats::rnorm(n), `mu_f[1]` = stats::rnorm(n),
+                   `mu_f[2]` = stats::rnorm(n), sigma = stats::rgamma(n, 2), `2` = rep(19, n))
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), stored_priors, list(mu = compiled$formula_design),
+                                list(mu = compiled$formula_scale))
+  }
+  compiled <- JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(2), formula_scale = list(x = TRUE))
+  number <- fit_of(compiled)
+  stored <- fit_of(.mx_stored_text(compiled))
+  expect_identical(attr(attr(stored, "prior_list")$mu_x, "multiply_by"), "2")
+  expect_identical(JAGS_formula_coefficient_transform(stored, "mu"), JAGS_formula_coefficient_transform(number, "mu"))
+  expect_identical(transform_scale_samples(stored), transform_scale_samples(number))
+  expect_identical(JAGS_estimates_table(stored, transform_scaled = TRUE), JAGS_estimates_table(number, transform_scaled = TRUE))
+  stored_density <- JAGS_formula_prior_density(stored, "mu", target = "mu_x")
+  number_density <- JAGS_formula_prior_density(number, "mu", target = "mu_x")
+  expect_identical(stored_density$x, number_density$x)
+  expect_identical(stored_density$y, number_density$y)
+  expect_identical(JAGS_evaluate_formula(stored, parameter = "mu", data = .mx_data()[1:2, ]),
+                   JAGS_evaluate_formula(number, parameter = "mu", data = .mx_data()[1:2, ]))
+  # (the stored unscale declarations of the multiplier)
+  expect_identical(BayesTools:::.bt_formula_multiplier_declaration(list(type = "state", name = "2")),
+                   list(type = "constant", value = 2))
+  expect_identical(BayesTools:::.bt_formula_multiplier_declaration(list(type = "state", name = "sigma")),
+                   list(type = "state", name = "sigma"))
+})

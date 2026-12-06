@@ -1041,7 +1041,7 @@
 
   prefix <- prior$parameter
   scale <- formula_scale[[prefix]]
-  spec <- if(!is.null(scale)) attr(scale, "unscale_design", exact = TRUE)
+  spec <- if(!is.null(scale)) .bt_formula_unscale_spec(scale)
   if(is.null(spec)){
     return(1)
   }

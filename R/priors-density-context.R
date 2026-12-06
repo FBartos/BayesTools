@@ -75,7 +75,7 @@
   transforms <- list()
   if(!is.null(formula_scale) && length(formula_scale) > 0){
     for(param_name in names(formula_scale)){
-      spec <- attr(formula_scale[[param_name]], "unscale_design", exact = TRUE)
+      spec <- .bt_formula_unscale_spec(formula_scale[[param_name]])
       affected_cols <- if(is.null(spec)) column_names[
         .formula_scale_matches_prefix(column_names, param_name)
       ] else intersect(names(spec$multipliers), column_names)
@@ -998,7 +998,7 @@
   # a numeric 'multiply_by' scale is folded into the weights, and a zero one
   # makes a row the point 0, which nonzero standardized weights do not show
   if(any(vapply(context$prior_list, function(prior){
-    multiplier <- attr(prior, "multiply_by", exact = TRUE)
+    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
     !is.null(multiplier) && !is.character(multiplier)
   }, logical(1)))){
     return(FALSE)
