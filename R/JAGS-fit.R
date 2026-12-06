@@ -992,6 +992,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         prior_random   = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
         random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
         model_prior_list = c(prior_list, compiled_priors, declared_priors),
+        # (a character multiplier of a formula term is a parameter or data)
+        multiplier_data = if(is.null(data)) list() else data,
         undeclared_parameterization = undeclared_parameterization), fit_call)
     }
     formula_output <- formula_output[names(formula_list)]

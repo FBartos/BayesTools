@@ -196,8 +196,15 @@ test_that("a point coefficient's multiplier written as a number is that number, 
     expect_identical(attr(text$prior_list$mu_w, "multiply_by"), case[[1L]], info = case[[2L]])
     expect_identical(text$formula_syntax, number$formula_syntax, info = case[[2L]])
   }
-  # an expression of a model parameter keeps the coefficient uncertain
-  expect_identical(.dil_table(bind("2 * sigma"))$geometry$compulsory_terms, "w")
+  # JAGS_formula() alone does not know the law of a node its formula does not
+  # declare (the role of a term with such a multiplier is decided by
+  # JAGS_fit(): the next blocks)
+  expect_error(bind("2 * sigma"), paste0(
+    "Dilution of the R-squared budget 'R2' needs to know whether the term 'w' can be exactly zero, but its ",
+    "multiplier '2 * sigma' ('multiply_by') is an expression of 'sigma', which is not declared by this formula, ",
+    "and JAGS_formula() alone does not know the model data and priors of the fit. Give the multiplier as one ",
+    "number, as a parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0."),
+    fixed = TRUE, class = "BayesTools_R2_unavailable")
   # an expression without one is a constant whose value is given as the number
   for(constant in c("1 + 1", "1 - 1", "exp(0)")){
     condition <- expect_error(bind(constant), class = "BayesTools_formula_multiplier_invalid", info = constant)
@@ -207,6 +214,121 @@ test_that("a point coefficient's multiplier written as a number is that number, 
     expect_identical(conditionMessage(condition), paste0(
       "The 'multiply_by' attribute of the prior of the formula term 'w' is the expression '", constant,
       "', which has no model parameter. Give its value as one number instead."), info = constant)
+  }
+})
+
+# JAGS_fit() of a formula 'mu' with a budget over x and z (fixed inclusion
+# 0.5, dilution 2) and the point coefficient 1 of q multiplied by
+# 'multiplier', with the model data 'data' and the priors 'prior_list' of the
+# fit; returns the condition when it fails
+.dil_multiplier_fit <- function(multiplier, data = list(), prior_list = NULL){
+  set.seed(28)
+  d <- data.frame(x = stats::rnorm(80))
+  d$z <- d$x + stats::rnorm(80, sd = 0.6)
+  d$q <- d$x - d$z + stats::rnorm(80, sd = 0.35)
+  coefficient <- prior("spike", list(1))
+  attr(coefficient, "multiply_by") <- multiplier
+  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
+                     dilution = 2)
+  tryCatch(JAGS_fit(
+    "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = c(list(y = rep(0, 80)), data),
+    prior_list = prior_list, formula_list = list(mu = ~ x + z + q), formula_data_list = list(mu = d),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget, q = coefficient)),
+    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854, silent = TRUE), error = identity)
+}
+# the dilution table of a fit without its record of the multiplier laws
+.dil_fit_table <- function(fit){
+  table <- attr(fit, "prior_list")$mu_R2$gates$dilution
+  table[setdiff(names(table), "multipliers")]
+}
+.dil_multiplier_message <- function(multiplier, reason){
+  paste0("Dilution of the R-squared budget 'R2' needs to know whether the term 'q' can be exactly zero, but its ",
+         "multiplier '", multiplier, "' ('multiply_by') is ", reason, ". Give the multiplier as one number, as a ",
+         "parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0.")
+}
+
+test_that("a multiplier that is model data of JAGS_fit() is its observed number, and an expression of data only is refused", {
+
+  # (at 4c80dce2 the datum k = 2 was a parameter of uncertain direction: the
+  # both-open probability was 0.002739035 instead of 0.02553253)
+  number <- .dil_multiplier_fit(2)
+  expect_s3_class(number, "BayesTools_fit")
+  expect_identical(.dil_fit_table(number)$geometry$compulsory_terms, character())
+  expect_lt(abs(exp(.dil_fit_table(number)$log_slab[[4L]]) - 0.02553253), 1e-8)
+  for(case in list(list(multiplier = "2", data = list()),
+                   list(multiplier = "k", data = list(k = 2)),
+                   list(multiplier = "k", data = list(k = 2L)),
+                   list(multiplier = "k[2]", data = list(k = c(5, 2))),
+                   list(multiplier = "k[1,2]", data = list(k = matrix(c(5, 7, 2, 3), 2L))))){
+    fit <- .dil_multiplier_fit(case$multiplier, case$data)
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit), .dil_fit_table(number), info = case$multiplier)
+  }
+  # the fit records the law of a node, which a rebuild of its design replays
+  data_fit <- .dil_multiplier_fit("k", list(k = 2))
+  expect_identical(attr(data_fit, "prior_list")$mu_R2$gates$dilution$multipliers, list(k = list(law = "constant", value = 2)))
+  # a zero datum closes the term, as the number 0 does
+  expect_identical(.dil_fit_table(.dil_multiplier_fit("k", list(k = 0))), .dil_fit_table(.dil_multiplier_fit(0)))
+
+  # an expression of data only is a constant whose value is given as the number
+  for(case in list(list(multiplier = "k + 1", data = list(k = 1)), list(multiplier = "exp(k)", data = list(k = log(2))))){
+    condition <- .dil_multiplier_fit(case$multiplier, case$data)
+    expect_s3_class(condition, "BayesTools_formula_multiplier_invalid")
+    expect_identical(conditionMessage(condition), paste0(
+      "The 'multiply_by' attribute of the prior of the formula term 'q' is the expression '", case$multiplier,
+      "', which has no model parameter ('k' is model data). Give its value as one number instead."),
+      info = case$multiplier)
+  }
+  # a datum that is not one observed number (a missing value is a parameter)
+  for(case in list(list(multiplier = "k", data = list(k = NA_real_)), list(multiplier = "k", data = list(k = c(1, 2))),
+                   list(multiplier = "k[3]", data = list(k = c(1, 2))))){
+    condition <- .dil_multiplier_fit(case$multiplier, case$data)
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_identical(conditionMessage(condition),
+                     .dil_multiplier_message(case$multiplier, "model data that is not one observed number"),
+                     info = case$multiplier)
+  }
+})
+
+test_that("a multiplier node has the law of its declared prior, and one neither declared nor data refuses dilution", {
+
+  number <- .dil_fit_table(.dil_multiplier_fit(2))
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  # a node that is neither a declared parameter nor model data (at 4c80dce2 a
+  # parameter of uncertain direction)
+  condition <- .dil_multiplier_fit("m")
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition),
+                   .dil_multiplier_message("m", "neither a parameter with a declared prior nor model data"))
+  # a point is its constant
+  expect_identical(.dil_fit_table(.dil_multiplier_fit("s", prior_list = list(s = prior("point", list(2))))), number)
+  # a parameter, and an expression, that is zero with probability zero keeps
+  # the point coefficient uncertain: the term is compulsory
+  for(multiplier in c("s", "2 * s", "s^2", "exp(s - 3)", "1 / s", "s - 1", "sqrt(s) + 0.5", "pow(s, 3)")){
+    fit <- .dil_multiplier_fit(multiplier, prior_list = list(s = half))
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = multiplier)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[multiplier]], list(law = "uncertain"),
+                     info = multiplier)
+  }
+  # an expression whose value can be zero, or whose law is not established
+  for(multiplier in c("max(0, s - 1)", "s - s", "s * k")){
+    condition <- .dil_multiplier_fit(multiplier, prior_list = list(s = half))
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_identical(conditionMessage(condition), .dil_multiplier_message(multiplier, if(multiplier == "s * k"){
+      "an expression of 'k', which is neither a parameter with a declared prior nor model data"
+    }else "an expression whose value the laws of its nodes do not establish to be nonzero or to be zero"),
+    info = multiplier)
+  }
+  # a multiplier that is zero with positive probability is another inclusion owner
+  spike <- prior_spike_and_slab(half, prior_inclusion = prior("spike", list(0.5)))
+  for(multiplier in c("s", "2 * s")){
+    condition <- .dil_multiplier_fit(multiplier, prior_list = list(s = spike))
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_identical(conditionMessage(condition), paste0(
+      "Dilution of the R-squared budget 'R2' is not yet available in a formula with another inclusion owner: the ",
+      "multiplier '", multiplier, "' of the term 'q', which can be zero, can also exclude terms. Set 'dilution' = 0, ",
+      "or remove the other inclusion."), info = multiplier)
   }
 })
 

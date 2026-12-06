@@ -240,7 +240,9 @@ is), or one other text that parses as an R expression with at least one model
 parameter (`all.vars()`); anything else is refused when the formula is
 compiled with `BayesTools_formula_multiplier_invalid`
 (`.bt_formula_multiplier_check()`), an expression without a parameter
-(`"1 + 1"`, `"exp(0)"`) with the remedy to give its value as a number. The
+(`"1 + 1"`, `"exp(0)"`) and, in `JAGS_fit()`, an expression of model data
+only (`"k + 1"` with the datum `k`) with the remedy to give its value as a
+number. The
 text of one finite decimal number (`"2"`, `" -1.5e0 "`;
 `.bt_formula_multiplier_number()`, read as JAGS reads it) is that number:
 `JAGS_formula()` stores the number in the compiled prior before anything reads
@@ -1724,6 +1726,32 @@ inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
 terms, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and
 conditionals the sampler cannot represent.
+
+The dilution role of a term with a character `multiply_by` combines the role
+of its coefficient with the law of the multiplier
+(`.bt_R2_dilution_multiplier_law()`): a constant keeps the role, a
+multiplier that is zero with probability zero makes a constant coefficient
+an uncertain direction (compulsory), one that is zero with positive
+probability makes the term another inclusion owner (refused), and zero
+closes it. The law is decided from declared structure only: a node has the
+law of the declared prior of the fit that owns it or of the node that prior
+generates (`.bt_prior_node_owner()`; one point is its constant), a node of
+the model data of `JAGS_fit()` is its observed number, and an expression has
+the law its operations establish from those of its nodes
+(`.bt_R2_multiplier_state()`: rules that hold whatever the dependence of the
+operands; a product is zero exactly when a factor is, a quotient has its
+numerator's zero mass and needs a nonzero denominator, a sum is nonzero when
+its bounds exclude zero or when it shifts an atom-free continuous prior by a
+constant, `exp()` is positive, `sqrt()`, `abs()` and constant powers keep
+their operand's zero). A multiplier whose law is not established refuses the
+diluted budget with `BayesTools_R2_unavailable`, naming the multiplier and
+why (a node neither declared nor data, a datum that is not one observed
+number, an undecided prior, another operation such as `max()`), and in
+`JAGS_formula()` alone, which knows neither the model data nor the priors of
+the fit, so does a node that its formula does not declare. The table records
+the laws (`multipliers`), which a rebuild of the fitted design replays
+(`.bt_formula_rebuild_state()`); a design saved before they were recorded
+keeps the earlier role (any character multiplier an uncertain direction).
 
 For a log-intercept formula, `exp(intercept)` aliases the fitted coefficient
 quantity; selection alone does not unscale it. Downstream display scale, such

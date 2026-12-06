@@ -626,7 +626,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 .bt_JAGS_formula_compile <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                                      prior_random = NULL, random_effects_compile = NULL,
                                      rebuild = NULL, model_prior_list = NULL,
-                                     undeclared_parameterization = "noncentered"){
+                                     undeclared_parameterization = "noncentered",
+                                     multiplier_data = NULL){
 
   formula_input <- formula
   # the coding mode of the fixed-effect terms and random-coefficient blocks:
@@ -911,7 +912,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   .bt_validate_formula_term_priors(
     prior_list = prior_list,
     model_terms = model_terms,
-    model_terms_type = model_terms_type
+    model_terms_type = model_terms_type,
+    data_names = names(multiplier_data)
   )
   # R coding rejects contrast priors that R's codes apply to level indicators;
   # ordered priors keep the outcome of BayesTools 0.5.0 in both modes
@@ -1297,7 +1299,15 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       formula       = formula,
       data          = data,
       coding        = coding,
-      factor_codes  = factor_codes
+      factor_codes  = factor_codes,
+      # the laws of the character multipliers of a formula with a diluted
+      # budget: the priors of the fit and of this formula's terms, and the
+      # model data (unknown to JAGS_formula() alone); a rebuild replays the
+      # fitted laws
+      multiplier_context = .bt_R2_dilution_multiplier_context(
+        prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
+                                                         paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
+        data = multiplier_data, rebuild = rebuild)
     )
     R2_random_split <- attr(prior_list, "R2_random_split", exact = TRUE)
     attr(prior_list, "R2_random_split") <- NULL

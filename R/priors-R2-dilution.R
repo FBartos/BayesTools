@@ -82,20 +82,54 @@
 # (present in every configuration with an uncertain coefficient) or "owner"
 # (structurally zero with a probability strictly between 0 and 1: another
 # inclusion owner). Presence follows the structural components: an all-zero
-# point, a literal zero multiplier or a spike-and-slab whose slab is zero
-# closes the term, nonzero components keep it present.
-.bt_R2_dilution_prior_role <- function(prior){
+# point, a zero multiplier or a spike-and-slab whose slab is zero closes the
+# term, nonzero components keep it present. The role of the coefficient is
+# combined with the law of its multiplier (.bt_R2_dilution_multiplier_law(),
+# in the compilation context 'context'): a number or a constant node keeps
+# it, an uncertain nonzero multiplier makes a constant coefficient
+# compulsory, a multiplier that can be zero makes the term an inclusion
+# owner. A multiplier whose law is not established leaves the role
+# "undecided" (with the attributes 'multiplier' and 'reason'), which the
+# design refuses (.bt_R2_dilution_design()). Without a context (the roles of
+# nested priors) a character multiplier keeps the role of earlier versions.
+.bt_R2_dilution_prior_role <- function(prior, context = NULL){
 
-  # (a multiplier written as the text of a number is that number; one written
-  # as an expression references a model parameter, .bt_formula_multiplier_check())
+  # (a multiplier written as the text of a number is that number)
   multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
-  if(.bt_R2_is_exclusion_prior(prior) || (is.numeric(multiplier) && length(multiplier) > 0L && all(multiplier == 0))){
-    # (a literal zero multiplier makes any prior contribute zero)
+  law <- if(is.null(multiplier)){
+    list(law = "none")
+  }else if(is.numeric(multiplier)){
+    list(law = if(length(multiplier) > 0L && all(multiplier == 0)) "zero" else "constant")
+  }else if(is.null(context)){
+    list(law = "legacy")
+  }else{
+    .bt_R2_dilution_multiplier_law(multiplier, context)
+  }
+  if(identical(law$law, "zero") || .bt_R2_is_exclusion_prior(prior)){
+    return("zero")
+  }
+  attr(prior, "multiply_by") <- NULL
+  role <- .bt_R2_dilution_coefficient_role(prior)
+  switch(
+    law$law,
+    uncertain = ,
+    legacy    = if(identical(role, "constant")) "compulsory" else role,
+    owner     = if(identical(role, "zero")) "zero" else "owner",
+    undecided = if(identical(role, "zero")) "zero" else
+      structure("undecided", multiplier = multiplier, reason = law$reason),
+    role
+  )
+}
+
+# The role of the coefficient of a prior without a multiplier (.bt_R2_dilution_prior_role()).
+.bt_R2_dilution_coefficient_role <- function(prior){
+
+  if(.bt_R2_is_exclusion_prior(prior)){
     return("zero")
   }
   if(is.prior.ordered(prior)){
     # the total of an ordered factor carries its structural zero
-    total <- .bt_R2_dilution_prior_role(prior$total)
+    total <- .bt_R2_dilution_coefficient_role(prior$total)
     return(if(total %in% c("zero", "owner")) total else "compulsory")
   }
   if(is.prior.spike_and_slab(prior)){
@@ -103,9 +137,7 @@
     if(isTRUE(p == 0)){
       return("zero")
     }
-    slab <- .get_spike_and_slab_variable(prior)
-    attr(slab, "multiply_by") <- multiplier
-    slab <- .bt_R2_dilution_prior_role(slab)
+    slab <- .bt_R2_dilution_coefficient_role(.get_spike_and_slab_variable(prior))
     # a structurally zero slab is zero in either state
     return(if(isTRUE(p == 1) || identical(slab, "zero")) slab else "owner")
   }
@@ -119,12 +151,319 @@
     return(if(any(zero)) "owner" else "compulsory")
   }
   if(is.prior.point(prior)){
-    # an expression or a stochastic multiplier makes the coefficient uncertain
-    # (a numeric zero multiplier returned "zero" above)
-    return(if(.is_prior_expression(prior) || (!is.null(multiplier) && !is.numeric(multiplier))) "compulsory" else "constant")
+    # an expression location makes the coefficient uncertain
+    return(if(.is_prior_expression(prior)) "compulsory" else "constant")
   }
 
   "compulsory"
+}
+
+# The law of the character multiplier 'multiplier' of a formula term in the
+# compilation context 'context' (.bt_R2_dilution_multiplier_context()), which
+# decides the role of the term (.bt_R2_dilution_prior_role()):
+# list(law = "zero", "constant", "uncertain" (zero with probability zero),
+# "owner" (zero with positive probability), "undecided" or "legacy", value =
+# <the constant>, reason = <why it is undecided>), from the law of its value
+# (.bt_R2_multiplier_state()). A node that a declared prior of the fit owns
+# has the law of that prior or of the node it generates; a node that is an
+# observed scalar of the model data is that number; an expression has the law
+# that its operations establish from those of its nodes. Undecided: a node
+# that is neither declared nor data, a datum that is not one observed number
+# (a missing value is a parameter in JAGS), a node whose prior does not
+# establish whether it can be zero, an expression whose law is not
+# established (as "max(0, sigma - 1)"), and in JAGS_formula() alone, which
+# knows neither the model data nor the priors of the fit, a node that its
+# formula does not declare. A rebuild of a fitted design replays the laws its
+# dilution tables recorded ('stored'); a rebuild of a design saved before they
+# were recorded keeps the role of the earlier versions ("legacy").
+.bt_R2_dilution_multiplier_law <- function(multiplier, context){
+
+  if(isTRUE(context$legacy)){
+    return(list(law = "legacy"))
+  }
+  if(!is.null(context$stored)){
+    stored <- context$stored[[multiplier]]
+    return(if(!is.null(stored)) stored else list(law = "undecided", reason = "not a multiplier of the fitted model"))
+  }
+  node <- !.bt_formula_multiplier_is_expression(multiplier)
+  state <- if(node){
+    .bt_R2_multiplier_node_state(trimws(multiplier), context)
+  }else{
+    .bt_R2_multiplier_state(str2lang(multiplier), context)
+  }
+  if(!is.null(state$value)){
+    return(if(state$value == 0) list(law = "zero", value = 0) else list(law = "constant", value = state$value))
+  }
+  if(isFALSE(state$zero)){
+    return(list(law = "uncertain"))
+  }
+  if(isTRUE(state$zero)){
+    return(list(law = "owner"))
+  }
+  reason <- if(node){
+    state$undecided[[1L]]
+  }else if(length(state$undecided) > 0L){
+    paste0("an expression of ", paste0("'", names(state$undecided), "', which is ", state$undecided,
+                                      collapse = ", and of "))
+  }else{
+    "an expression whose value the laws of its nodes do not establish to be nonzero or to be zero"
+  }
+
+  list(law = "undecided", reason = reason)
+}
+
+# The law of the value of the parsed multiplier expression 'expr' in the
+# compilation context 'context', as list(value = <the number when it is
+# constant>, bounds = <a closed interval that holds every value>, zero =
+# <whether it is zero with positive probability: TRUE, FALSE, or NA when not
+# established>, atomless = <TRUE when it has no point mass at any value>,
+# undecided = <why the law of a node is not established, named by the node>).
+# Numbers and nodes have the laws of .bt_R2_multiplier_node_state(); the
+# operations combine them by rules that hold whatever the dependence between
+# their operands: a product is zero exactly when a factor is, a quotient has
+# the zero mass of its numerator (its denominator must not be zero), a sum is
+# not zero when its bounds exclude zero or when it adds a nonzero constant to
+# an atom-free value, exp() is positive, and sqrt(), abs() and powers with a
+# constant exponent are zero exactly where their operand is. Any other
+# operation, and one outside the domain where these rules hold, is not
+# established.
+.bt_R2_multiplier_state <- function(expr, context){
+
+  unknown <- function(undecided = character()){
+    list(value = NULL, bounds = c(-Inf, Inf), zero = NA, atomless = NA, undecided = undecided)
+  }
+  if(is.numeric(expr) && length(expr) == 1L){
+    return(.bt_R2_multiplier_constant(expr))
+  }
+  if(is.symbol(expr) || (is.call(expr) && identical(expr[[1L]], as.name("[")))){
+    return(.bt_R2_multiplier_node_state(gsub("[[:space:]]", "", paste(deparse(expr), collapse = "")), context))
+  }
+  if(!is.call(expr) || !is.symbol(expr[[1L]])){
+    return(unknown())
+  }
+  operation <- as.character(expr[[1L]])
+  args <- lapply(as.list(expr)[-1L], .bt_R2_multiplier_state, context = context)
+  undecided <- unlist(lapply(args, `[[`, "undecided"))
+  undecided <- undecided[!duplicated(names(undecided))]
+  arity <- c("(" = 1L, "exp" = 1L, "sqrt" = 1L, "abs" = 1L, "*" = 2L, "/" = 2L, "^" = 2L, "pow" = 2L,
+             "+" = 2L, "-" = 2L)
+  if(operation %in% c("+", "-") && length(args) == 1L){
+    arity[[operation]] <- 1L
+  }
+  if(!operation %in% names(arity) || length(args) != arity[[operation]]){
+    return(unknown(undecided))
+  }
+  if(operation == "pow"){
+    operation <- "^"
+  }
+  values <- lapply(args, `[[`, "value")
+  if(operation != "(" && !any(vapply(values, is.null, logical(1)))){
+    # (an operation of constants is their constant)
+    return(.bt_R2_multiplier_constant(do.call(operation, values)))
+  }
+  a <- args[[1L]]
+  b <- if(length(args) == 2L) args[[2L]]
+  state <- switch(
+    operation,
+    "(" = a,
+    "+" = if(is.null(b)) a else .bt_R2_multiplier_sum(a, b),
+    "-" = if(is.null(b)) .bt_R2_multiplier_negate(a) else .bt_R2_multiplier_sum(a, .bt_R2_multiplier_negate(b)),
+    "*" = .bt_R2_multiplier_product(a, b),
+    "/" = if(isFALSE(b$zero)) .bt_R2_multiplier_product(a, .bt_R2_multiplier_reciprocal(b)),
+    "exp" = list(value = NULL, bounds = exp(a$bounds), zero = FALSE, atomless = a$atomless),
+    "sqrt" = if(a$bounds[[1L]] >= 0) list(value = NULL, bounds = sqrt(a$bounds), zero = a$zero, atomless = a$atomless),
+    "abs" = list(value = NULL, zero = a$zero, atomless = a$atomless,
+                 bounds = if(a$bounds[[1L]] <= 0 && a$bounds[[2L]] >= 0) c(0, max(abs(a$bounds))) else sort(abs(a$bounds))),
+    "^" = .bt_R2_multiplier_power(a, b)
+  )
+  if(is.null(state)){
+    return(unknown(undecided))
+  }
+  state$undecided <- undecided
+
+  state
+}
+
+# The law of the number 'value' (.bt_R2_multiplier_state()); one that is not
+# finite is not established.
+.bt_R2_multiplier_constant <- function(value){
+
+  if(length(value) == 1L && is.finite(value)){
+    list(value = as.numeric(value), bounds = c(value, value), zero = value == 0, atomless = FALSE,
+         undecided = character())
+  }else{
+    list(value = NULL, bounds = c(-Inf, Inf), zero = NA, atomless = NA, undecided = character())
+  }
+}
+
+# The law of the node 'node' of a multiplier (.bt_R2_multiplier_state()): of
+# the declared prior of the fit that owns it or of the node that prior
+# generates (.bt_prior_node_owner(); atom-free when it is a continuous scalar
+# prior, .bt_random_effect_continuous_prior()), or the observed number of the
+# model data; undecided otherwise, with why.
+.bt_R2_multiplier_node_state <- function(node, context){
+
+  undecided <- function(reason){
+    list(value = NULL, bounds = c(-Inf, Inf), zero = NA, atomless = NA, undecided = stats::setNames(reason, node))
+  }
+  owner <- .bt_prior_node_owner(node, context$prior_list)
+  if(!is.null(owner)){
+    support <- .bt_prior_node_support(owner)
+    if(!is.null(support) && identical(support$type, "points") && length(support$points) == 1L){
+      return(.bt_R2_multiplier_constant(support$points))
+    }
+    zero <- .bt_random_effect_node_zero_mass(owner)
+    if(is.na(zero)){
+      return(undecided("a node whose prior does not establish whether it can be zero"))
+    }
+    atomless <- identical(owner$kind, "prior") && .bt_random_effect_continuous_prior(owner$prior)
+    return(list(value = NULL, bounds = if(is.null(support)) c(-Inf, Inf) else support$bounds, zero = zero,
+                atomless = if(atomless) TRUE else NA, undecided = character()))
+  }
+  if(is.null(context$data)){
+    return(undecided(paste0("not declared by this formula, and JAGS_formula() alone does not know the model ",
+                            "data and priors of the fit")))
+  }
+  base <- .bt_jags_parameter_base(node)
+  if(!base %in% names(context$data)){
+    return(undecided("neither a parameter with a declared prior nor model data"))
+  }
+  value <- .bt_jags_data_element(context$data[[base]], .bt_jags_node_index(node))
+  if(is.null(value)){
+    return(undecided("model data that is not one observed number"))
+  }
+
+  .bt_R2_multiplier_constant(value)
+}
+
+.bt_R2_multiplier_negate <- function(a){
+
+  a$value <- if(!is.null(a$value)) -a$value
+  a$bounds <- rev(-a$bounds)
+  a
+}
+
+.bt_R2_multiplier_sum <- function(a, b){
+
+  bounds <- a$bounds + b$bounds
+  bounds[is.nan(bounds)] <- c(-Inf, Inf)[is.nan(bounds)]
+  excludes_zero <- bounds[[1L]] > 0 || bounds[[2L]] < 0
+  # (a constant shifts the other term: zero where it is, atom-free when it is)
+  shifted <- if(!is.null(a$value)) list(constant = a$value, other = b) else
+    if(!is.null(b$value)) list(constant = b$value, other = a)
+  zero <- if(excludes_zero){
+    FALSE
+  }else if(!is.null(shifted) && shifted$constant == 0){
+    shifted$other$zero
+  }else if(!is.null(shifted) && isTRUE(shifted$other$atomless)){
+    FALSE
+  }else NA
+
+  list(value = NULL, bounds = bounds, zero = zero, atomless = if(!is.null(shifted)) shifted$other$atomless else NA)
+}
+
+.bt_R2_multiplier_product <- function(a, b){
+
+  if(isTRUE(a$value == 0) || isTRUE(b$value == 0)){
+    return(.bt_R2_multiplier_constant(0))
+  }
+  ends <- c(a$bounds[[1L]] * b$bounds, a$bounds[[2L]] * b$bounds)
+  ends[is.nan(ends)] <- 0
+  zero <- if(isTRUE(a$zero) || isTRUE(b$zero)) TRUE else if(isFALSE(a$zero) && isFALSE(b$zero)) FALSE else NA
+  # (a nonzero constant factor keeps the other factor atom-free)
+  atomless <- if(!is.null(a$value)) b$atomless else if(!is.null(b$value)) a$atomless else NA
+
+  list(value = NULL, bounds = range(ends), zero = zero, atomless = atomless)
+}
+
+# The reciprocal of a value that is zero with probability zero.
+.bt_R2_multiplier_reciprocal <- function(a){
+
+  list(value = if(!is.null(a$value)) 1 / a$value, zero = FALSE, atomless = a$atomless,
+       bounds = if(a$bounds[[1L]] > 0 || a$bounds[[2L]] < 0) sort(1 / a$bounds) else c(-Inf, Inf))
+}
+
+# A power with a constant exponent, or of a positive constant; NULL outside
+# the domain where its law is established (a negative base with a fractional
+# exponent, a negative exponent of a value that can be zero).
+.bt_R2_multiplier_power <- function(a, b){
+
+  if(is.null(b$value)){
+    # (a positive constant to an uncertain power is positive)
+    return(if(!is.null(a$value) && a$value > 0){
+      list(value = NULL, bounds = sort(a$value^b$bounds), zero = FALSE, atomless = if(a$value != 1) b$atomless else NA)
+    })
+  }
+  p <- b$value
+  if(p == 0){
+    return(.bt_R2_multiplier_constant(1))
+  }
+  integer <- p == round(p)
+  if((!integer && a$bounds[[1L]] < 0) || (p < 0 && !isFALSE(a$zero))){
+    return(NULL)
+  }
+  around_zero <- a$bounds[[1L]] < 0 && a$bounds[[2L]] > 0
+  ends <- a$bounds^p
+  bounds <- if(around_zero && p > 0 && p %% 2 == 0){
+    c(0, max(ends))
+  }else if(around_zero && p < 0){
+    if(p %% 2 == 0) c(0, Inf) else c(-Inf, Inf)
+  }else sort(ends)
+
+  list(value = NULL, bounds = bounds, zero = if(p > 0) a$zero else FALSE, atomless = a$atomless)
+}
+
+# The observed number at the index 'index' (.bt_jags_node_index(); NULL for
+# the whole datum) of the model datum 'datum'; NULL when it is not one
+# finite number (a missing value, an unread index, an index outside it).
+.bt_jags_data_element <- function(datum, index){
+
+  if(!is.numeric(datum) && !is.logical(datum)){
+    return(NULL)
+  }
+  dims <- if(is.null(dim(datum))) length(datum) else dim(datum)
+  value <- if(is.null(index)){
+    if(length(datum) == 1L) datum[[1L]]
+  }else if(!anyNA(index) && (length(index) == length(dims) || (length(index) == 1L && length(datum) == 1L)) &&
+           all(index <= dims[seq_along(index)])){
+    datum[matrix(index, nrow = 1L)]
+  }
+  value <- as.numeric(value)
+  if(length(value) == 1L && is.finite(value)) value
+}
+
+# The compilation context of the multiplier laws of a formula: the priors of
+# the fit that can own a multiplier node ('prior_list'), the model data
+# ('data', NULL when unknown: JAGS_formula() alone), and for a rebuild of a
+# fitted design the laws recorded at the fit ('stored', or 'legacy' when the
+# design recorded none).
+.bt_R2_dilution_multiplier_context <- function(prior_list, data, rebuild = NULL){
+
+  if(!is.null(rebuild)){
+    stored <- rebuild$R2_dilution_multipliers
+    return(list(stored = stored, legacy = is.null(stored)))
+  }
+
+  list(prior_list = prior_list, data = data)
+}
+
+# The multiplier laws that the dilution tables of the bound prior list
+# 'prior_list' (of a fitted design) recorded, as one list named by
+# multiplier; NULL when a table recorded none (a design saved before they
+# were recorded) or there is no diluted budget.
+.bt_R2_dilution_recorded_multipliers <- function(prior_list){
+
+  tables <- lapply(Filter(is.prior.R2_budget, prior_list), function(core) core$gates$dilution)
+  tables <- Filter(Negate(is.null), tables)
+  if(length(tables) == 0L || !all(vapply(tables, function(table) "multipliers" %in% names(table), logical(1)))){
+    return(NULL)
+  }
+  recorded <- list()
+  for(table in tables){
+    recorded[names(table$multipliers)] <- table$multipliers
+  }
+
+  recorded
 }
 
 # Whether the budget 'budget' owns inclusion events in a formula where it
@@ -137,9 +476,12 @@
 # The design of the dilution of 'budget' (with the gate structure 'gates' and
 # the retained terms 'budget_terms'): the compulsory columns, the gated blocks
 # (in gate order) and the always-open blocks of a spiked budget, as column
-# indices of the model matrix. Refuses another inclusion owner of the formula.
+# indices of the model matrix. Refuses another inclusion owner of the formula
+# and a term whose multiplier has no established law in the compilation
+# context 'context' (.bt_R2_dilution_prior_role()); 'multipliers' records the
+# laws of the character multipliers that decided a role.
 .bt_R2_dilution_design <- function(budget, gates, budget_terms, prior_list, budgets,
-                                   terms_indexes, model_terms){
+                                   terms_indexes, model_terms, context = NULL){
 
   spiked <- !is.null(gates$spike)
   label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
@@ -148,6 +490,7 @@
   always_open <- character()
   intercept <- FALSE
   owners <- character()
+  multipliers <- list()
   for(term in model_terms){
     prior <- prior_list[[term]]
     if(identical(term, "intercept")){
@@ -175,9 +518,23 @@
       }
       next
     }
-    role <- .bt_R2_dilution_prior_role(prior)
+    role <- .bt_R2_dilution_prior_role(prior, context)
+    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+    if(identical(as.vector(role), "undecided")){
+      .bt_R2_unavailable(paste0(
+        "Dilution of the R-squared budget '", budget$name, "' needs to know whether the term '", label(term),
+        "' can be exactly zero, but its multiplier '", attr(role, "multiplier"), "' ('multiply_by') is ",
+        attr(role, "reason"), ". Give the multiplier as one number, as a parameter with a declared prior, or as ",
+        "model data of JAGS_fit(); or set 'dilution' = 0."))
+    }
+    law <- NULL
+    if(is.character(multiplier) && !is.null(context) && !isTRUE(context$legacy)){
+      law <- multipliers[[multiplier]] <- .bt_R2_dilution_multiplier_law(multiplier, context)
+    }
     if(identical(role, "owner")){
-      owners <- c(owners, paste0("the prior of the term '", label(term), "'"))
+      owners <- c(owners, if(identical(law$law, "owner")){
+        paste0("the multiplier '", multiplier, "' of the term '", label(term), "', which can be zero,")
+      }else paste0("the prior of the term '", label(term), "'"))
     }else if(identical(role, "compulsory")){
       compulsory <- c(compulsory, term)
     }
@@ -195,7 +552,8 @@
     intercept          = intercept,
     compulsory_columns = c(if(intercept) which(terms_indexes == 0), unlist(lapply(compulsory, columns_of), use.names = FALSE)),
     blocks             = lapply(stats::setNames(c(gates$gated, always_open), c(gates$gated, always_open)), columns_of),
-    always_open        = always_open
+    always_open        = always_open,
+    multipliers        = if(!is.null(context) && !isTRUE(context$legacy)) multipliers
   )
 }
 
@@ -783,7 +1141,7 @@
 # configuration table (gates$dilution). Called by .bt_R2_bind_formula() for a
 # budget with a positive exponent.
 .bt_R2_dilution_bind <- function(budget, gates, budget_terms, prior_list, budgets, parameter,
-                                 model_matrix, terms_indexes, model_terms){
+                                 model_matrix, terms_indexes, model_terms, multiplier_context = NULL){
 
   omega <- .bt_R2_budget_dilution(budget)
   if(is.null(gates) || gates$K == 0L){
@@ -791,7 +1149,8 @@
       " but no gated term in this formula, so there is nothing to dilute. Give the budget 'inclusion' gates ",
       "or set 'dilution' = 0."))
   }
-  design <- .bt_R2_dilution_design(budget, gates, budget_terms, prior_list, budgets, terms_indexes, model_terms)
+  design <- .bt_R2_dilution_design(budget, gates, budget_terms, prior_list, budgets, terms_indexes, model_terms,
+                                   multiplier_context)
   if(gates$K > .bt_R2_dilution_max_gates){
     .bt_R2_unavailable(paste0("Dilution of the R-squared budget '", budget$name, "' is unavailable for ", gates$K,
       " gated terms: its exact configuration table supports at most ", .bt_R2_dilution_max_gates,
@@ -801,6 +1160,11 @@
   attr(X, "assign") <- NULL
   attr(X, "contrasts") <- NULL
   table <- .bt_R2_dilution_table(budget, gates, design, X, omega)
+  # (the laws of the character multipliers, which a rebuild of the fitted
+  # design replays: .bt_R2_dilution_multiplier_context())
+  if(!is.null(design$multipliers)){
+    table$multipliers <- design$multipliers
+  }
   if(gates$K > 1L){
     table$data_names[-1L] <- paste0(parameter, "_", budget$name, "_gate_slab", seq_len(gates$K)[-1L])
   }

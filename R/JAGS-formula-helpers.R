@@ -1447,8 +1447,10 @@
 # expression without one ("1 + 1", "exp(0)") is a constant whose value is
 # given as the number: as an expression it would be an uncertain multiplier
 # where the multiplier's role matters (the R-squared dilution,
-# .bt_R2_dilution_prior_role()), and the R consumers would refuse it.
-.bt_formula_multiplier_check <- function(multiply_by, model_term){
+# .bt_R2_dilution_prior_role()), and the R consumers would refuse it. So is
+# an expression of model data only ('data_names', the names of the model data
+# of JAGS_fit(); "k + 1" with the datum k).
+.bt_formula_multiplier_check <- function(multiply_by, model_term, data_names = NULL){
 
   if(is.null(multiply_by)){
     return(invisible(NULL))
@@ -1463,12 +1465,15 @@
       !inherits(parsed, "error")
     }else TRUE
   }else FALSE
-  if(valid && !is.null(parsed) && length(all.vars(parsed)) == 0L){
+  data_only <- valid && !is.null(parsed) && length(all.vars(parsed)) > 0L && all(all.vars(parsed) %in% data_names)
+  if(valid && !is.null(parsed) && (length(all.vars(parsed)) == 0L || data_only)){
     stop(structure(
       list(
         message = paste0(
           "The 'multiply_by' attribute of the prior of the formula term '", model_term,
-          "' is the expression '", multiply_by, "', which has no model parameter. ",
+          "' is the expression '", multiply_by, "', which has no model parameter",
+          if(data_only) paste0(" (", paste0("'", all.vars(parsed), "'", collapse = ", "),
+                               if(length(all.vars(parsed)) == 1L) " is" else " are", " model data)"), ". ",
           "Give its value as one number instead."
         ),
         call = NULL,
@@ -1650,7 +1655,7 @@
 }
 
 .bt_validate_formula_term_priors <- function(prior_list, model_terms,
-                                             model_terms_type){
+                                             model_terms_type, data_names = NULL){
 
   # The linear predictor enters the intercept unscaled; a 'multiply_by'
   # multiplier applies only to the coefficients of formula terms, as an
@@ -1673,7 +1678,7 @@
     if(length(placements) > 0L){
       .bt_formula_multiplier_placement_stop(model_term, placements[[1L]])
     }
-    .bt_formula_multiplier_check(attr(prior_list[[model_term]], "multiply_by", exact = TRUE), model_term)
+    .bt_formula_multiplier_check(attr(prior_list[[model_term]], "multiply_by", exact = TRUE), model_term, data_names)
   }
 
   for(model_term in model_terms){
