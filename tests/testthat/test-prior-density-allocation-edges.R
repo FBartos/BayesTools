@@ -170,3 +170,100 @@ test_that("an ordinate at the exact image of a truncation bound of the scale pri
   expect_identical(ordinate$behavior, "unknown")
   expect_match(ordinate$reason, "are both infinite or not classified", fixed = TRUE)
 })
+
+test_that("plotted densities infinite at a bound hold the probability of their first segments", {
+
+  # Gamma(2, 2) scale, Beta(0.5, 0.5) shares and a gate open with probability
+  # 0.3: the SD with two shares (a log singularity at 0) and three, and the
+  # variance with one, two and three shares (v^(-1/2) times powers of
+  # log(1 / v)). Over the first two spacings of the plotted values, the area
+  # under the drawn line is the probability of the region within 5% (each
+  # segment as well where the structural route gives exact probabilities; the
+  # lattice of three shares against 2e6 Monte Carlo draws). Plotted with a
+  # straight segment from the value next to zero to the first equally spaced
+  # value, it overstated that probability 1.3 to 23 times.
+  share <- .prior_allocation_share(.5, .5, 1, 1)
+  build <- function(n_shares, square){
+    .bt_parameter_prior_density_multiplier_measure(
+      source_prior = prior("gamma", list(2, 2)),
+      law = list(zero = .7, terms = list(list(weight = .3, shares = rep(list(share), n_shares)))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = square, what = "test")
+  }
+  set.seed(1)
+  n <- 2e6
+  draws <- stats::rgamma(n, 2, 2) * sqrt(stats::rbeta(n, .5, .5) * stats::rbeta(n, .5, .5) * stats::rbeta(n, .5, .5))
+  cases <- list(sd_2 = c(2, 1), sd_3 = c(3, 1), var_1 = c(1, 2), var_2 = c(2, 2), var_3 = c(3, 2))
+  for(name in names(cases)){
+    n_shares <- cases[[name]][[1L]]
+    power <- cases[[name]][[2L]]
+    density <- build(n_shares, power == 2)
+    curve <- .prior_linear_density_to_plot_data(density)$density
+    x <- curve$x
+    y <- curve$y
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation", exact = TRUE))
+    structural <- !is.null(route) && !identical(route$type, "unknown")
+    expect_identical(structural, n_shares < 3L, info = name)
+    expect_identical(attr(density, "singular_bounds", exact = TRUE),
+                     if(!structural) list(lower = 0, upper = numeric()), info = name)
+    probability <- function(lower, upper){
+      if(structural){
+        return(.prior_density_route_region(route, list(
+          intervals = .prior_region_intervals(lower, upper), indicator = function(v) v > lower & v < upper
+        ))$probability)
+      }
+      .3 * mean(draws^power > lower & draws^power < upper)
+    }
+    k <- max(which(x <= x[1L] + 2 * stats::median(diff(x))))
+    area <- (y[-1L] + y[-length(y)]) / 2 * diff(x)
+    expect_lt(abs(sum(area[seq_len(k - 1L)]) / probability(x[1L], x[k]) - 1), .05, label = name)
+    if(structural){
+      ratios <- vapply(seq_len(k - 1L), function(i) area[[i]] / probability(x[i], x[i + 1L]), numeric(1))
+      expect_lt(max(abs(ratios - 1)), .05, label = name)
+    }
+  }
+})
+
+test_that("plotted allocation densities finite at their bounds keep their plotted values", {
+
+  # No value is added next to a bound of a density finite there, and the plot
+  # data are those of 48862e58 (BayesTools 0.5.0.9035) bit for bit: hashes of
+  # the hexadecimal values recorded there (on Windows, whose arithmetic they
+  # were recorded with).
+  share <- .prior_allocation_share
+  gamma <- prior("gamma", list(2, 2))
+  lattice <- function(shares, square, zero = 0){
+    .bt_parameter_prior_density_multiplier_measure(
+      source_prior = gamma, law = list(zero = zero, terms = list(list(weight = 1 - zero, shares = shares))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = square, what = "test")
+  }
+  two <- .prior_allocation_share_product(c(2, 3), c(2, 1), 2, 1)
+  cases <- list(
+    sd_one_22      = list(function() .prior_allocation_product_density(gamma, list(share(2, 2, 2, 1))), "15ca2303"),
+    var_one_22     = list(function() .prior_allocation_product_density(gamma, list(share(2, 2, 2, 1)), square = TRUE), "1c999201"),
+    sd_one_hh      = list(function() .prior_allocation_product_density(gamma, list(share(.5, .5, 1, 1))), "39b889c9"),
+    sd_gated_11    = list(function() .prior_allocation_product_density(gamma, list(.prior_allocation_point(0, .3), share(1, 1, 1, .7))), "07ba678b"),
+    sd_two_finite  = list(function() .prior_allocation_product_density(gamma, list(two)), "07aad342"),
+    var_two_finite = list(function() .prior_allocation_product_density(gamma, list(two), square = TRUE), "06521dfc"),
+    sd_halfnormal  = list(function() .prior_allocation_product_density(prior("normal", list(0, 1), list(0, Inf)), list(share(1, 2, 2, 1))), "08f17f37"),
+    sd_uniform_23  = list(function() .prior_allocation_product_density(prior("uniform", list(1, 2)), list(share(2, 3, 1, 1))), "40a3a162"),
+    sd_three_22    = list(function() lattice(rep(list(share(2, 2, 1, 1)), 3), FALSE), "4abb19d7"),
+    var_three_22   = list(function() lattice(rep(list(share(2, 2, 1, 1)), 3), TRUE, zero = .3), "57c023bc")
+  )
+  windows <- identical(.Platform$OS.type, "windows")
+  for(name in names(cases)){
+    density <- cases[[name]][[1L]]()
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation", exact = TRUE))
+    structural <- !is.null(route) && !identical(route$type, "unknown")
+    expect_null(attr(density, "singular_bounds", exact = TRUE), info = name)
+    raw <- seq(0, 10, length.out = 200L)
+    expect_identical(.prior_linear_density_singular_edge_values(route, density, structural, raw), numeric(),
+                     info = name)
+    plot_data <- .prior_linear_density_to_plot_data(density)
+    if(windows){
+      values <- unlist(lapply(plot_data, function(part){
+        c(part$x, part$y, attr(part, "x_range"), attr(part, "y_range"))
+      }))
+      expect_identical(.prior_density_ordinate_numeric_hash(values), cases[[name]][[2L]], info = name)
+    }
+  }
+})

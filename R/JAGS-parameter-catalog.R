@@ -252,7 +252,11 @@
 #' the grid. Its exact continuous ordinate is unavailable:
 #' [prior_density_ordinate()] returns `unknown` (not exact) with the plotting
 #' grid's approximate height as `log_density`, while its atom probabilities
-#' are exact.
+#' are exact. Plotted curves of these densities add values spaced
+#' geometrically away from a support bound at which the density is infinite
+#' (e.g. a variance at 0), so that the area under the drawn line next to the
+#' bound holds its probability; curves of densities finite at their bounds
+#' are unchanged.
 #' Allocated SDs are the scale
 #' prior T times an independent multiplier of the fitted model. T is the
 #' `sd` prior of the allocation or, for an external scalar
@@ -2545,6 +2549,7 @@ parameter_prior_density.BayesTools_fit <- function(
   b <- if(isTRUE(square)) 2 else 1
   a <- b * log(scale)
   density <- NULL
+  singular <- FALSE
   present <- !vapply(lattices, is.null, logical(1))
   if(continuous_mass > 0 && any(present)){
     lattices <- lattices[present]
@@ -2561,8 +2566,13 @@ parameter_prior_density.BayesTools_fit <- function(
     # display grids of allocation products (.prior_allocation_product_density())
     limits[1L] <- max(limits[1L], 1e-3 * (limits[2L] - limits[1L]) / (size - 1L))
     x <- seq(limits[1L], limits[2L], length.out = size)
-    if(x[2L] > 4 * x[1L]){
-      x <- sort(unique(c(exp(seq(log(x[1L]), log(x[2L]), length.out = 64L)), x)))
+    # a density infinite at zero resolves its rise up to the fourth value, so
+    # that the plotted values next to zero (.prior_linear_density_singular_edge_values())
+    # interpolate log-spaced values rather than a chord of the singularity
+    singular <- .bt_parameter_prior_density_share_product_singular_zero(leaves, terms[present], square)
+    top <- x[if(singular) min(4L, size) else 2L]
+    if(top > 4 * x[1L]){
+      x <- sort(unique(c(exp(seq(log(x[1L]), log(top), length.out = 64L)), x)))
     }
     # x f(x) of each term: the cell mass over its physical width times x,
     # interpolated linearly in z
@@ -2585,7 +2595,41 @@ parameter_prior_density.BayesTools_fit <- function(
     "(the scale prior times three or more independent allocation shares) has no ",
     "structural route; its numerical product grid is used only for plotting."
   )
+  if(singular){
+    attr(dist, "singular_bounds") <- list(lower = 0, upper = numeric())
+  }
   dist
+}
+
+# Whether the plotting density of the lattice 'terms' is infinite at zero.
+# The SD X = T sqrt(prod S_i) of a term behaves at zero as x^(r - 1)
+# log(1 / x)^(j - 1) (.prior_beta_product_scale_zero()), with r the smallest
+# of the exponent d of a continuous leaf of T
+# (.prior_beta_product_factor_exponent(); a positive point leaf has none) and
+# 2 alpha_i of its shares, and j the multiplicity of r; it is infinite when
+# r < 1, or r = 1 and j > 1, and its square, the variance, when r < 2, or
+# r = 2 and j > 1. A leaf whose exponent is unknown (NA) declares nothing.
+.bt_parameter_prior_density_share_product_singular_zero <- function(leaves, terms, square){
+
+  limit <- if(isTRUE(square)) 2 else 1
+  for(term in terms){
+    shares <- 2 * unlist(lapply(term$shares, `[[`, "alpha"), use.names = FALSE)
+    for(leaf in leaves){
+      if(leaf$weight <= 0 || (!is.null(leaf$point) && (leaf$point <= 0 || length(shares) == 0L))){
+        next
+      }
+      d <- if(is.null(leaf$point)) .prior_beta_product_factor_exponent(leaf$prior) else Inf
+      exponents <- c(d, shares)
+      if(anyNA(exponents)){
+        next
+      }
+      r <- min(exponents)
+      if(r < limit || (r == limit && sum(exponents == r) > 1L)){
+        return(TRUE)
+      }
+    }
+  }
+  FALSE
 }
 
 # The multiplier of the own components of an allocation's total: the scale

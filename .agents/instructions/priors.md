@@ -1275,8 +1275,20 @@ support, so the point as far inside would repeat it and is added only where
 the density at the bound is numerically unavailable) and the parabola vertex
 at each interior local maximum.
 An infinite boundary density is omitted without adding a nearby interior
-point or a zero-height edge; finite displayed heights come from the regular
-display grid, while structural ordinates retain the infinite limit.
+point (closer than the plotted values already are) or a zero-height edge, and
+structural ordinates retain the infinite limit. Next to such a bound (a bound
+of the structural route whose batched route density is infinite there, with
+no per-value ordinate, or one that a grid without a route declares in its
+`singular_bounds` attribute) the plotted values step away from it by the
+factor 1.5, from the nearest plotted value inside the support up to two
+spacings (`.prior_linear_density_singular_edge_values()`). Every drawn
+segment there then spans a ratio of at most 1.5 of distances from the bound,
+whose trapezoid is within 2.8% of the integral of a density d^(g - 1),
+0 < g <= 1; a straight segment from the value next to the bound to the first
+equally spaced value overstated its probability up to 23 times (Gamma(2, 2)
+scale, Beta(0.5, 0.5) shares, a 0.3 gate). The mass between the bound and
+the first plotted value stays undrawn. Densities finite at their bounds get
+no such value, and their plotted values stay bit for bit.
 Every plotted curve (closed forms, quadrature leaves, and the interpolated
 numerical grid, whose bounds are those of the exact support hull of its
 provenance) leaves a finite support bound of the continuous density by the
@@ -1579,7 +1591,12 @@ are convolved by the padded FFT, and X = exp(a + b Z) (b = 1 for the SD, 2 for
 the variance, built from the lattice directly) has at a cell centre the cell
 mass over the cell's physical width, interpolated in z onto equally spaced
 display values from 1e-3 spacings above 0 (plus 64 log-spaced values below the
-second where the lower quantile lies far below it); the heights are not
+second where the lower quantile lies far below it, below the fourth where the
+density is infinite at 0, which the grid declares as `singular_bounds` for the
+plotted curve: x^(r - 1) log(1 / x)^(j - 1) with r the smallest of the
+exponent of T and 2 alpha_i of the shares and j its multiplicity, infinite
+for the SD when r < 1 or r = 1 < j, for the variance when r < 2 or
+r = 2 and j > 1); the heights are not
 renormalized, and the continuous mass and the atoms come from the declared
 weights (a purely atomic term, a point T without shares, enters the atoms and
 not the lattice). Its ordinates are `unknown` with the reason recorded

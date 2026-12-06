@@ -356,7 +356,11 @@ their cell widths (per unit of the continuous mass), not renormalized over
 the grid. Its exact continuous ordinate is unavailable:
 \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
 grid's approximate height as \code{log_density}, while its atom probabilities
-are exact.
+are exact. Plotted curves of these densities add values spaced
+geometrically away from a support bound at which the density is infinite
+(e.g. a variance at 0), so that the area under the drawn line next to the
+bound holds its probability; curves of densities finite at their bounds
+are unchanged.
 Allocated SDs are the scale
 prior T times an independent multiplier of the fitted model. T is the
 \code{sd} prior of the allocation or, for an external scalar

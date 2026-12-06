@@ -5521,6 +5521,14 @@
         points, extra, transformation, transformation_arguments, transformed_x_range
       )
     }
+    # log-spaced values next to a bound with an infinite density (none for a
+    # density finite at its bounds, whose plotted values stay as they were)
+    singular <- .prior_linear_density_singular_edge_values(route, dist, structural, points$raw)
+    if(length(singular) > 0L){
+      points <- .prior_linear_density_add_display_values(
+        points, singular, transformation, transformation_arguments, transformed_x_range
+      )
+    }
 
     # a support bound with a positive density inside it repeats its value with
     # density 0 on its outer side (the vertical edge of density.prior()); a
@@ -5673,7 +5681,9 @@
 # inside it would repeat the value at the bound and is added only where the
 # density at the bound is numerically unavailable. An infinite density stays
 # off the plotted grid without an extra nearby point whose arbitrary height
-# would dominate the display scale.
+# would dominate the display scale; the values between the nearest plotted
+# value and the regular grid are those of
+# .prior_linear_density_singular_edge_values().
 .prior_linear_density_display_values <- function(route, dist, raw){
 
   raw <- raw[is.finite(raw)]
@@ -5695,6 +5705,69 @@
   values <- c(special$points, atoms, bounds,
               special$lower - delta, special$upper + delta, inside[undrawn])
   unique(values[is.finite(values) & values >= limits[1L] & values <= limits[2L]])
+}
+
+# Raw values to plot next to each finite support bound at which the continuous
+# density is infinite: a bound of the structural route at which the batched
+# route density is infinite (no per-value ordinate is evaluated), or a bound
+# that a density without a route declares in its 'singular_bounds' attribute
+# (list(lower, upper)), within one spacing of the range of the raw plotting
+# values 'raw'. From the distance 'start' of the nearest plotted value inside
+# the support, the values step away from the bound by the factor 1.5 up to two
+# spacings, so that every drawn segment over the first two spacings spans a
+# ratio of at most 1.5 of distances from the bound: the trapezoid over
+# [d, 1.5 d] of a density proportional to d^(g - 1) is within 2.8% of its
+# integral for every 0 < g <= 1 (1% for g = 1/2), where the straight segment
+# from the value next to the bound to the first equally spaced value
+# overstated the probability of that segment up to 23 times. No value comes
+# closer to the bound than the plotted values already are (whose height would
+# then dominate the vertical axis), so the mass between the bound and 'start'
+# stays undrawn. Empty without such a bound, so that densities finite at their
+# bounds keep their plotted values.
+.prior_linear_density_singular_edge_values <- function(route, dist, structural, raw){
+
+  raw <- sort(unique(raw[is.finite(raw)]))
+  if(length(raw) < 2L){
+    return(numeric())
+  }
+  limits  <- range(raw)
+  spacing <- stats::median(diff(raw))
+  bounds  <- if(structural){
+    .prior_density_route_display_points(route)[c("lower", "upper")]
+  }else{
+    attr(dist, "singular_bounds", exact = TRUE)
+  }
+  near <- function(values){
+    values <- unique(values)
+    values[is.finite(values) & values >= limits[1L] - spacing & values <= limits[2L] + spacing]
+  }
+  bounds <- list(lower = near(bounds$lower), upper = near(bounds$upper))
+  if(structural && length(c(bounds$lower, bounds$upper)) > 0L){
+    # the batched route density at the bounds (also infinite at the top of a
+    # point scale times a share singular at 1, whose ordinate is refused there)
+    infinite <- function(values){
+      if(length(values) == 0L) return(values)
+      density <- tryCatch(suppressWarnings(.prior_density_route_density(route, values)),
+                          error = function(e) rep(NA_real_, length(values)))
+      values[!is.na(density) & density == Inf]
+    }
+    bounds <- list(lower = infinite(bounds$lower), upper = infinite(bounds$upper))
+  }
+  ratio <- 1.5
+  values <- numeric()
+  for(side in c(1, -1)){
+    for(bound in if(side > 0) bounds$lower else bounds$upper){
+      distance <- side * (raw - bound)
+      distance <- distance[distance > 0]
+      if(length(distance) == 0L || min(distance) >= 2 * spacing){
+        next
+      }
+      start <- min(distance)
+      steps <- start * ratio^seq_len(floor(log(2 * spacing / start) / log(ratio)))
+      values <- c(values, bound + side * steps)
+    }
+  }
+  values[values >= limits[1L] & values <= limits[2L]]
 }
 
 # Finite support bounds of the continuous density at which a plotted curve
