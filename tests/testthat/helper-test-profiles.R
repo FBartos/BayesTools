@@ -103,6 +103,8 @@ bayestools_test_profile_contexts <- list(
     "JAGS-formula-random-evaluation",
     "JAGS-formula-random-scaling",
     "JAGS-formula-random-multiplier",
+    "JAGS-formula-multiplier-expression",
+    "JAGS-random-sd-source-support",
     "JAGS-formula-powers",
     "JAGS-formula-prediction-targets",
     "JAGS-formula-predictor-basis",
