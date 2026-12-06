@@ -237,7 +237,12 @@
   )
 }
 
-.bt_JAGS_bridge_compile_prior_multiply_by <- function(prior_object){
+# The evaluator of a fixed term's multiplier from the natural state. An
+# expression (.bt_formula_multiplier_is_expression()) is refused when it would
+# be evaluated, naming the term ('parameter', 'owner'); the plan itself is also
+# built where nothing evaluates it.
+.bt_JAGS_bridge_compile_prior_multiply_by <- function(prior_object, parameter = NA_character_,
+                                                      owner = NA_character_){
 
   multiply_by <- attr(prior_object, "multiply_by")
   if(is.null(multiply_by)){
@@ -246,6 +251,14 @@
   if(is.numeric(multiply_by)){
     force(multiply_by)
     return(function(prior_list_parameters) multiply_by)
+  }
+  if(.bt_formula_multiplier_is_expression(multiply_by)){
+    force(parameter)
+    force(owner)
+    return(function(prior_list_parameters){
+      .bt_formula_multiplier_expression_stop(parameter, owner, multiply_by,
+        "The evaluation of the formula's fixed terms")
+    })
   }
 
   force(multiply_by)

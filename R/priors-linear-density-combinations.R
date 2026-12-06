@@ -1251,6 +1251,10 @@
     if(!is.character(multiply_by) || length(multiply_by) != 1L){
       stop("'multiply_by' must be either a scalar numeric value or a scalar parameter name.", call. = FALSE)
     }
+    # (a name of this list, such as an internal '.ordered_share', is a node)
+    if(.bt_formula_multiplier_is_expression(multiply_by) && is.null(prior_list[[multiply_by]])){
+      .bt_formula_multiplier_expression_stop(NA_character_, parameter, multiply_by, "The prior density")
+    }
 
     if(is.null(product_groups[[multiply_by]])){
       product_groups[[multiply_by]] <- list(

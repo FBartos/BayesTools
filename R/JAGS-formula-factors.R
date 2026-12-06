@@ -1,6 +1,13 @@
-.get_parameter_scaling_factor_matrix <- function(term, prior_list, posterior, nrow, ncol){
+# The per-draw multipliers of the formula term node 'term' (such as 'mu_x') of
+# formula 'parameter'; an expression multiplier is refused.
+.get_parameter_scaling_factor_matrix <- function(term, prior_list, posterior, nrow, ncol,
+                                                 parameter = NA_character_){
 
   if(!is.null(attr(prior_list[[term]], "multiply_by"))){
+    if(.bt_formula_multiplier_is_expression(attr(prior_list[[term]], "multiply_by"))){
+      .bt_formula_multiplier_expression_stop(parameter, term, attr(prior_list[[term]], "multiply_by"),
+        "The marginal posterior")
+    }
     if(is.numeric(attr(prior_list[[term]], "multiply_by"))){
       temp_multiply_by <- matrix(attr(prior_list[[term]], "multiply_by"), nrow = nrow, ncol = ncol)
     }else{

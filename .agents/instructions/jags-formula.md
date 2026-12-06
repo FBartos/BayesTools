@@ -233,6 +233,32 @@ finite indicators must exactly index that declaration before inactive zeros
 are constructed. Missing or inconsistent fitted declarations require refitting. Intercept priors cannot carry `multiply_by`; it scales
 only formula-term coefficients.
 
+A fixed-term `multiply_by` is one finite number (written by
+`.JAGS_prior_number()`), one JAGS node reference (a name or an indexed element
+such as `tau[2]`, the pattern of random-effect SD multipliers, written as it
+is), or one other text that parses as an R expression; anything else is
+refused when the formula is compiled with
+`BayesTools_formula_multiplier_invalid` (`.bt_formula_multiplier_check()`).
+An expression is written in parentheses, `(sigma + 1) * mu_x * mu_data_x[i]`
+(`.bt_dnode_linear_predictor_multiplier_syntax()`), also in the mean-centring
+re-emissions of the term; numbers and node references keep the text they had
+before. Only the JAGS model evaluates an expression. The fit-time
+declarations keep it as a `state` named by the expression, its nodes are
+formula dependencies (`.bt_formula_predictor_multiplier_dependencies()`), and
+every R consumer that needs the multiplier's value refuses it with
+`BayesTools_formula_multiplier_expression` (fields `parameter`, `term`,
+`expression`; `.bt_formula_multiplier_expression_stop()`): formula evaluation
+and prediction, the predictor basis, `JAGS_bridgesampling()` (before
+sampling), the effective-coefficient prior laws, marginal posteriors, the
+coefficient state of `as_mixed_posteriors()`, `mix_posteriors()`, and the
+hypothesis engine, and, with standardized predictors, the original-scale
+transform and everything built on it. The original-scale refusal is
+formula-wide, also for a coefficient whose original value does not read the
+multiplier. Results that do not use the multiplier (fitted-scale summaries and
+catalog quantities, coefficient prior densities) are unchanged. A saved fit
+from before stores the unparenthesized text it was fitted with; its R
+consumers refuse it in the same way.
+
 Seeding belongs to the same contract. Initial values are drawn after
 `set.seed(seed)`; each chain's `.RNG.seed` comes from `.JAGS_chain_seeds()`
 (`sample.int(.Machine$integer.max, chains)` after `set.seed(seed)`, so a
@@ -2085,7 +2111,7 @@ A `multiply_by` multiplier `m` on a random-effect SD prior (a positive
 number, written by `.JAGS_prior_number()`, or one scalar JAGS node reference,
 a name or an indexed element such as `tau[2]`, validated by
 `.bt_random_sd_prior_multiply_by()`; an expression is refused before any
-syntax is emitted, while fixed terms still emit theirs verbatim) states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
+syntax is emitted, while fixed terms accept one, see below) states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
 declared prior, coordinates, monitors, labels, and summaries, and the
 compiler writes the block's effective SD vector
 `<stem>_xRE_STDx[j] = m * <sd>` (`.bt_random_effect_sd_assignment_syntax()`),

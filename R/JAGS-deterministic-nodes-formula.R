@@ -15,8 +15,9 @@
 #                    'p__xREx__<block>_xRE_MEANx[...]' read through the block
 #                    design for a mean-centered block, which absorbs fixed terms
 #                    and a linked parent block; see JAGS-formula-random-mean.R),
-# where m is the term prior's 'multiply_by' (a number or a parameter; the
-# intercept prior cannot carry one, see .bt_validate_formula_term_priors()).
+# where m is the term prior's 'multiply_by' (a number, a node reference, or an
+# expression in parentheses; the intercept prior cannot carry one, see
+# .bt_validate_formula_term_priors()).
 # JAGS_formula() writes this syntax from the node of the fitted design
 # (.bt_dnode_linear_predictor()), and the data columns under the node's data
 # names. The fixed terms are evaluated from one term specification per
@@ -57,12 +58,21 @@
   term$name
 }
 
-# The multiplier of a fixed term as a JAGS factor: a parameter name as it is, a
+# The multiplier of a fixed term as a JAGS factor: a node reference as it is, a
 # number as a JAGS constant (.JAGS_prior_number(): with a decimal point
-# whatever options(OutDec), and digits that read back as the declared double).
+# whatever options(OutDec), and digits that read back as the declared double),
+# and an expression in parentheses, so that it multiplies the term as a whole
+# ('(sigma + 1) * mu_x * mu_data_x[i]'; .bt_formula_multiplier_is_expression()).
 .bt_dnode_linear_predictor_multiplier_syntax <- function(term){
 
-  if(!is.null(term$multiply_by)) paste0(.JAGS_prior_number(term$multiply_by), " * ")
+  if(is.null(term$multiply_by)){
+    return(NULL)
+  }
+  if(.bt_formula_multiplier_is_expression(term$multiply_by)){
+    return(paste0("(", term$multiply_by, ") * "))
+  }
+
+  paste0(.JAGS_prior_number(term$multiply_by), " * ")
 }
 
 # JAGS syntax of one fixed term.
@@ -455,7 +465,7 @@
     if(is.null(term$multiply_by)){
       return(NULL)
     }
-    .bt_JAGS_bridge_compile_prior_multiply_by(term$prior)
+    .bt_JAGS_bridge_compile_prior_multiply_by(term$prior, term$parameter, term$name)
   })
   has_multiplier <- vapply(terms, function(term) !is.null(term$multiply_by), logical(1))
 

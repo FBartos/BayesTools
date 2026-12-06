@@ -610,6 +610,9 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
       samples[, columns] <- 0
       next
     }
+    if(.bt_formula_multiplier_is_expression(multiplier) && !multiplier %in% colnames(fitted)){
+      .bt_formula_multiplier_expression_stop(NA_character_, owner, multiplier, "The formula contribution")
+    }
     if(is.character(multiplier)){
       if(!multiplier %in% colnames(fitted)) .bt_formula_transform_stop(
         "Fresh formula contribution state is unavailable.", reason = "missing_multiplier_state", state = multiplier)

@@ -1379,6 +1379,118 @@
 
   bound
 }
+
+# The 'multiply_by' multiplier of a fixed-effect term prior is a number, a
+# JAGS node reference (a name, or an indexed element such as "tau[2]", which
+# the R consumers read by its coordinate name; the pattern of random-effect SD
+# multipliers, .bt_random_sd_prior_multiply_by()), or any other text, an
+# expression such as "sigma + 1". The model holds an expression in
+# parentheses ('(sigma + 1) * mu_x * mu_data_x[i]';
+# .bt_dnode_linear_predictor_multiplier_syntax()); the R consumers that would
+# evaluate it (prediction, bridge sampling, original-scale conversions, prior
+# laws, hypothesis tests, mixed posteriors) refuse it instead
+# (.bt_formula_multiplier_expression_stop()), and none reads it as a node name.
+.bt_formula_multiplier_node_pattern <- "^[A-Za-z][A-Za-z0-9._]*(\\[[1-9][0-9]*(,[1-9][0-9]*)*\\])?$"
+
+.bt_formula_multiplier_is_expression <- function(multiply_by){
+
+  is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+    !grepl(.bt_formula_multiplier_node_pattern, multiply_by)
+}
+
+# Refuses an invalid fixed-term multiplier when the formula is compiled: one
+# finite number, or one text that is a node reference or parses as one
+# expression (a text such as "sigma) * (2" would not be multiplied as a whole
+# in the model even in parentheses).
+.bt_formula_multiplier_check <- function(multiply_by, model_term){
+
+  if(is.null(multiply_by)){
+    return(invisible(NULL))
+  }
+  valid <- if(is.numeric(multiply_by)){
+    length(multiply_by) == 1L && is.null(dim(multiply_by)) && is.finite(multiply_by)
+  }else if(is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+           nzchar(trimws(multiply_by))){
+    !.bt_formula_multiplier_is_expression(multiply_by) ||
+      !inherits(tryCatch(str2lang(multiply_by), error = identity), "error")
+  }else FALSE
+  if(!valid){
+    stop(structure(
+      list(
+        message = paste0(
+          "The 'multiply_by' attribute of the prior of the formula term '", model_term,
+          "' must be one finite number, the name of a model parameter, or one ",
+          "expression of model parameters."
+        ),
+        call = NULL,
+        term = model_term
+      ),
+      class = c("BayesTools_formula_multiplier_invalid", "BayesTools_formula_multiplier",
+                "error", "condition")
+    ))
+  }
+
+  invisible(multiply_by)
+}
+
+# The refusal of an R consumer of a fixed-term multiplier that is an
+# expression: 'parameter' is the formula parameter, 'owner' the term's prior
+# node ('mu_x', 'mu_x__xXx__f') or its term ('x', 'x:f'), 'multiply_by' the
+# expression, and 'consumer' names what is unavailable. A caller that knows
+# only the prior node passes 'parameter = NA', and the message names the prior.
+.bt_formula_multiplier_expression_stop <- function(parameter, owner, multiply_by,
+                                                   consumer = "This result"){
+
+  term <- owner
+  known_parameter <- is.character(parameter) && length(parameter) == 1L && !is.na(parameter)
+  if(known_parameter && startsWith(owner, paste0(parameter, "_"))){
+    term <- format_parameter_names(owner, formula_parameters = parameter, formula_prefix = FALSE)
+  }
+  where <- if(known_parameter){
+    paste0("the term '", term, "' of formula '", parameter, "'")
+  }else{
+    paste0("the formula prior '", owner, "'")
+  }
+  stop(structure(
+    list(
+      message = paste0(
+        consumer, " is unavailable for ", where,
+        ": its 'multiply_by' multiplier '", multiply_by, "' is an expression, which only ",
+        "the JAGS model evaluates. Name a model parameter or a monitored node in ",
+        "'multiply_by' instead (such as a node defined as 'm <- ", multiply_by, "')."
+      ),
+      call = NULL,
+      parameter = parameter,
+      term = term,
+      expression = multiply_by
+    ),
+    class = c("BayesTools_formula_multiplier_expression", "BayesTools_formula_multiplier",
+              "error", "condition")
+  ))
+}
+
+# Refuses the first fixed-effect term of a formula prior list ('prior_list',
+# by node '<parameter>_<term>') whose multiplier is an expression; the
+# intercept and priors of other parameters are skipped.
+.bt_formula_multiplier_expressions_refuse <- function(prior_list, parameter,
+                                                      consumer = "This result"){
+
+  if(!is.list(prior_list) || is.null(names(prior_list))){
+    return(invisible(TRUE))
+  }
+  for(owner in names(prior_list)){
+    if(identical(owner, paste0(parameter, "_intercept")) || !startsWith(owner, paste0(parameter, "_"))){
+      next
+    }
+    multiply_by <- attr(prior_list[[owner]], "multiply_by", exact = TRUE)
+    if(.bt_formula_multiplier_is_expression(multiply_by)){
+      .bt_formula_multiplier_expression_stop(parameter, owner, multiply_by, consumer)
+    }
+  }
+
+  invisible(TRUE)
+}
+
 .bt_validate_formula_term_priors <- function(prior_list, model_terms,
                                              model_terms_type){
 
@@ -1411,6 +1523,7 @@
         call. = FALSE
       )
     }
+    .bt_formula_multiplier_check(attr(prior_list[[model_term]], "multiply_by", exact = TRUE), model_term)
   }
 
   for(model_term in model_terms){

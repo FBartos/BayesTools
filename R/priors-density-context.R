@@ -40,6 +40,10 @@
     if(!length(columns)) next
     if(is.prior.point(prior) && is.numeric(prior$parameters$location) && isTRUE(prior$parameters$location == 0)) next
     multiplier <- attr(prior, "multiply_by", exact = TRUE)
+    if(.bt_formula_multiplier_is_expression(multiplier) && is.null(context$prior_list[[multiplier]])){
+      .bt_formula_multiplier_expression_stop(if(is.null(parameter)) NA_character_ else parameter,
+        owner, multiplier, "The prior density")
+    }
     if(is.character(multiplier) && is.null(context$prior_list[[multiplier]])) .bt_formula_density_stop(
       "A compiled formula multiplier has no supplied prior law.",
       parameter = parameter, reason = "missing_multiplier_law", state = multiplier)

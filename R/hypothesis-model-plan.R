@@ -1069,6 +1069,9 @@ JAGS_formula_coefficient_route <- function(fit, parameter, target,
     if(!length(columns)) next
     multiplier <- attr(priors[[owner]], "multiply_by", exact = TRUE)
     if(is.null(multiplier)) next
+    if(.bt_formula_multiplier_is_expression(multiplier) && is.null(priors[[multiplier]])){
+      .bt_formula_multiplier_expression_stop(NA_character_, owner, multiplier, provider[["ordinate_label"]])
+    }
     if(!is.numeric(multiplier) || length(multiplier) != 1L || !is.finite(multiplier)){
       .hypothesis_model_stop_stochastic_weights(paste0(
         provider[["ordinate_label"]],

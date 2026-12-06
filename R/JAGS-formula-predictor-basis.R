@@ -423,6 +423,10 @@ JAGS_formula_predictor_basis <- function(fit, directions,
          is.na(multiply_by) || !nzchar(multiply_by)){
         stop("Formula 'multiply_by' metadata are malformed.", call. = FALSE)
       }
+      if(.bt_formula_multiplier_is_expression(multiply_by)){
+        .bt_formula_multiplier_expression_stop(design$parameter, map_row$jags_name,
+          multiply_by, "The formula predictor basis")
+      }
       multiplier <- JAGS_parameter_names(multiply_by)
       if(length(multiplier) != 1L){
         stop("Formula 'multiply_by' metadata must resolve to one coordinate.",
@@ -476,6 +480,11 @@ JAGS_formula_predictor_basis <- function(fit, directions,
   prior_list[[paste0(design$parameter, "_intercept")]] <- NULL
   dependencies <- lapply(prior_list, function(prior){
     multiply_by <- attr(prior, "multiply_by", exact = TRUE)
+    # the nodes an expression reads, which the R evaluators refuse
+    # (.bt_formula_multiplier_expression_stop()), never the text as a name
+    if(.bt_formula_multiplier_is_expression(multiply_by)){
+      return(tryCatch(all.vars(str2lang(multiply_by)), error = function(condition) character()))
+    }
     if(is.character(multiply_by) && length(multiply_by) == 1L &&
        !is.na(multiply_by) && nzchar(multiply_by)){
       return(JAGS_parameter_names(multiply_by))
