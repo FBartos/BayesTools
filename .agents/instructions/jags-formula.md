@@ -2525,6 +2525,22 @@ known group covariance are the exception: the kernel intends its declared
 levels, which keep their fitted coefficients. Multi-variable groupings contain
 only observed tuples.
 
+`JAGS_formula_group_effects()` returns the coefficients prediction multiplies
+by a block's design, from `.bt_random_effect_group_coefficient_draws()`: the
+monitored coefficients, else the latent effects with the effective SDs and
+Cholesky factors of `.bt_random_effect_latent_coefficient_inputs()`, combined
+by the column helpers that the contribution code uses too, so a coefficient
+rule changes in one place. It keeps the groups prediction treats as fitted
+(not `.bt_random_effect_prediction_unobserved_groups()`). The original scale
+applies the block's exact map `b_o = A b_s`
+(`.bt_formula_unscale_design_transform()`, as the SD summaries); the
+name-paired fallback of `.random_sd_unscale_matrix()` is not exact for
+effects, so a block it would serve is refused (`original_scale_not_representable`).
+Structured blocks (decision D5) and row-indexed SD sources are refused with
+`BayesTools_group_effects_unavailable` (parent
+`BayesTools_prediction_unavailable`; reason `structured_block` or
+`row_indexed_sd_source`, block, structure).
+
 Grouping identity uses tagged exact numeric keys (17 significant digits with
 a '.' decimal mark and equivalent signed zeros) or tagged UTF8 character keys.
 Display labels remain ordinary labels, disambiguated with '[<key>]' only when

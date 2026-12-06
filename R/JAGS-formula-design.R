@@ -689,6 +689,278 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
   random_terms[[match(block, block_names)]]
 }
 
+#' @title Group-level effects of a random-effect block
+#'
+#' @description Returns the posterior draws of the group-level effects
+#' (the random effects) of one random-effect block of a formula parameter
+#' fitted by [JAGS_fit()], for every fitted group: the coefficients that
+#' prediction ([JAGS_evaluate_formula()], [JAGS_predict_formula()]) multiplies
+#' by the design of the block ([JAGS_formula_design_matrix()]).
+#'
+#' @param fit a fitted object returned by [JAGS_fit()] with a formula for
+#' \code{parameter}, or posterior draws carrying its formula design
+#' ([JAGS_formula_draws()]).
+#' @param parameter name of the formula parameter.
+#' @param block name of a random-effect block of the formula (see
+#' [JAGS_formula()] for the names of the blocks).
+#' @param scale scale of the continuous predictors that the fit standardized
+#' (\code{formula_scale_list} of [JAGS_fit()]): \code{"original"} for the
+#' effects that multiply the design of the predictors as they are in the data,
+#' as \code{lme4::ranef()} reports them, or \code{"fitted"} for the effects that
+#' multiply the design of the standardized predictors. The two are equal for a
+#' block without a standardized predictor.
+#'
+#' @details The effects are in the units of the linear predictor: they include
+#' the SD multipliers (\code{multiply_by}) and the variance allocation of the
+#' block, as prediction does. They are the monitored coefficients of the block,
+#' or else its latent effects times their SDs (and the Cholesky factor of their
+#' correlation); see [random_monitor()]. On the original scale, the effects of
+#' a group are the fitted-scale ones transformed by the map of the block's
+#' coefficients to the original predictor scale, so that the original-scale
+#' design times them equals the fitted-scale design times the fitted-scale
+#' effects (the effect of the intercept column is the deviation of the group at
+#' zero of the original predictors).
+#'
+#' The fitted groups are the levels of the grouping factor with fitting rows,
+#' and all declared levels of a block with a known group covariance. Declared
+#' levels without fitting rows, which prediction treats as new levels, are left
+#' out.
+#'
+#' The effects are unavailable, with a condition of class
+#' \code{BayesTools_group_effects_unavailable} (parent
+#' \code{BayesTools_prediction_unavailable}) and the fields \code{reason},
+#' \code{block} and \code{structure}, for a block with a structured covariance
+#' (\code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()};
+#' reason \code{"structured_block"}) and for a block whose SDs differ by row
+#' (a row-indexed SD source; reason \code{"row_indexed_sd_source"}); use the
+#' contributions of [JAGS_predict_formula()] with \code{blocks} and
+#' \code{components = TRUE} for them. A fit whose draws hold neither the
+#' coefficients nor the latent effects of the block, or that marginalized the
+#' block, stops with class \code{BayesTools_refit_monitoring}. A block whose
+#' design has no original-scale representation in its own columns, or whose
+#' terms are linearly dependent, has no original-scale effects: it stops with
+#' class \code{BayesTools_formula_transform_unavailable} and reason
+#' \code{"original_scale_not_representable"} or
+#' \code{"original_scale_not_identified"}.
+#'
+#' @return An array of groups by coefficients by posterior draws, with the
+#' labels of the fitted groups and the names of the block's columns (as
+#' [JAGS_formula_design_matrix()] names them) as its first two dimnames.
+#'
+#' @examples
+#' \donttest{
+#' # a linear mixed model with a standardized slope
+#' set.seed(1)
+#' data <- data.frame(
+#'   x = rnorm(60, 10, 2),
+#'   g = factor(rep(1:6, each = 10))
+#' )
+#' data$y <- 1 + 0.3 * data$x + rnorm(6)[data$g] + rnorm(60)
+#' fit <- JAGS_fit(
+#'   model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+#'   data = list(y = data$y, N = nrow(data)),
+#'   prior_list = list(sigma = prior("invgamma", list(1, 1))),
+#'   formula_list = list(mu = ~ x + (1 + x | g)),
+#'   formula_data_list = list(mu = data),
+#'   formula_prior_list = list(mu = list(
+#'     intercept = prior("normal", list(0, 10)),
+#'     x         = prior("normal", list(0, 1))
+#'   )),
+#'   formula_random_prior_list = list(mu = prior_random(
+#'     sd = prior("normal", list(0, 1), list(0, Inf))
+#'   )),
+#'   formula_scale_list = list(mu = list(x = TRUE)),
+#'   chains = 2, adapt = 500, burnin = 500, sample = 1000
+#' )
+#'
+#' # groups x coefficients x draws, on the scale of x
+#' effects <- JAGS_formula_group_effects(fit, parameter = "mu", block = "g")
+#' dim(effects)
+#' apply(effects, c(1, 2), mean)
+#' }
+#'
+#' @seealso [JAGS_formula_design_matrix()] [JAGS_predict_formula()]
+#' @export
+JAGS_formula_group_effects <- function(fit, parameter, block,
+                                       scale = c("original", "fitted")){
+
+  check_char(parameter, "parameter", allow_NA = FALSE)
+  .bt_check_jags_node_name(parameter, "parameter")
+  check_char(block, "block", allow_NA = FALSE)
+  scale <- match.arg(scale)
+  fitted_design <- .bt_JAGS_evaluate_formula_design(
+    fit, parameter, context = "JAGS_formula_group_effects()")
+  random_term <- .bt_formula_design_random_block(fitted_design, block)
+  .bt_formula_group_effects_check_block(random_term)
+  prior_list <- .bt_JAGS_evaluate_formula_resolve_inputs(
+    fit = fit,
+    formula = NULL,
+    parameter = parameter,
+    data = NULL,
+    prior_list = NULL,
+    fitted_design = fitted_design
+  )$prior_list
+
+  # the coefficients prediction forms for the block (draws x groups per column)
+  posterior <- as.matrix(.fit_to_posterior(fit))
+  .bt_JAGS_evaluate_formula_validate_posterior_names(posterior)
+  posterior <- .bt_random_effect_materialize_sd_multipliers(
+    posterior, fitted_design, prior_list, list(random_term))
+  coefficients <- .bt_random_effect_group_coefficient_draws(
+    random_term = random_term,
+    posterior = posterior,
+    prior_list = prior_list
+  )
+  if(is.null(coefficients)){
+    .bt_stop_refit_required(
+      "The group-level effects of random-effect block '", block,
+      "' cannot be reconstructed from the posterior samples. Refit with ",
+      "random_monitor(latent = TRUE) or random_monitor(coefficients = TRUE) ",
+      "for that random-effect block.",
+      class = "BayesTools_refit_monitoring"
+    )
+  }
+  if(identical(scale, "original")){
+    coefficients <- .bt_formula_group_effects_unscale(
+      coefficients, random_term, fitted_design, parameter)
+  }
+
+  groups <- setdiff(
+    seq_along(random_term$group_levels),
+    .bt_random_effect_prediction_unobserved_groups(random_term)
+  )
+  effects <- array(
+    NA_real_,
+    dim = c(length(groups), length(coefficients), nrow(posterior)),
+    dimnames = list(
+      as.character(random_term$group_labels[groups]),
+      random_term$raw_column_names,
+      NULL
+    )
+  )
+  for(column in seq_along(coefficients)){
+    effects[, column, ] <- t(coefficients[[column]][, groups, drop = FALSE])
+  }
+
+  effects
+}
+
+# Refuses blocks whose effects are not one coefficient vector per group:
+# structured covariances (decision D5: refused until a consumer needs them),
+# row-indexed SD sources (the SDs differ by row), and marginalized blocks.
+.bt_formula_group_effects_check_block <- function(random_term){
+
+  block <- random_term$block_name
+  structure <- .bt_random_effect_structure(
+    random_term,
+    context = "Random-effect prediction metadata"
+  )
+  alternative <- paste0(
+    " Use JAGS_predict_formula() with 'blocks = \"", block,
+    "\"' and 'components = TRUE' for the contributions of the block."
+  )
+  unavailable <- function(message, reason){
+    stop(errorCondition(
+      message = paste0(message, alternative),
+      call = NULL,
+      class = c("BayesTools_group_effects_unavailable", "BayesTools_prediction_unavailable"),
+      reason = reason,
+      block = block,
+      structure = structure
+    ))
+  }
+  if(structure %in% c("cs", "hcs", "ar1", "car", "har")){
+    unavailable(paste0(
+      "Group-level effects of random-effect block '", block, "' are ",
+      "unavailable: blocks with a structured covariance ('", structure,
+      "') are not supported."
+    ), reason = "structured_block")
+  }
+  if(.bt_random_effect_has_row_indexed_external_sd(random_term)){
+    unavailable(paste0(
+      "Group-level effects of random-effect block '", block, "' are ",
+      "unavailable: its SDs come from the row-indexed source '",
+      .bt_random_effect_external_sd_source_label(random_term),
+      "' and differ by row."
+    ), reason = "row_indexed_sd_source")
+  }
+  if(identical(.bt_random_effect_term_compile_mode(random_term), "marginalized")){
+    .bt_stop_refit_required(
+      "Group-level effects of random-effect block '", block, "' are ",
+      "unavailable: the block was compiled as marginalized, so the fit has no ",
+      "group-level effects. Refit with the block sampled.",
+      class = "BayesTools_refit_monitoring"
+    )
+  }
+
+  invisible(random_term)
+}
+
+# The original-scale coefficients b_o = A b_s of each group, with A the map of
+# the block's coefficients to the original predictor scale
+# (.bt_formula_unscale_design_transform(), X_s = X_o A), which the original
+# scale summaries of the block's SDs use too. A block without a standardized
+# predictor keeps its coefficients. The refusals of the map keep their class
+# and fields.
+.bt_formula_group_effects_unscale <- function(coefficients, random_term,
+                                              fitted_design, parameter){
+
+  formula_scale <- fitted_design$formula_scale
+  scaled <- if(is.list(formula_scale) && length(formula_scale) > 0L){
+    .formula_scale_strip_prefix(names(formula_scale), parameter)
+  }else{
+    character()
+  }
+  if(!any(all.vars(random_term$term_formula) %in% scaled)){
+    return(coefficients)
+  }
+
+  spec <- .bt_random_effect_unscale_design_spec(random_term, fitted_design$source_data)
+  if(is.null(spec)){
+    .bt_stop_refit_required(
+      "Random-effect design metadata for block '", random_term$block_name,
+      "' lack the design of its original-scale map. Refit the model with ",
+      "this version of BayesTools."
+    )
+  }
+  A <- tryCatch(
+    .bt_formula_unscale_design_transform(spec, formula_scale, parameter)$matrix,
+    BayesTools_formula_transform_unavailable = function(condition){
+      if(identical(condition$reason, "original_scale_not_representable")){
+        condition$message <- paste0(
+          "Group-level effects of random-effect block '", random_term$block_name,
+          "' of formula parameter '", parameter, "' are unavailable on the ",
+          "original predictor scale: its columns cannot represent the ",
+          "original-scale effects. Use 'scale = \"fitted\"'."
+        )
+      }else if(identical(condition$reason, "original_scale_not_identified")){
+        condition$message <- paste0(
+          "Group-level effects of random-effect block '", random_term$block_name,
+          "' of formula parameter '", parameter, "' are unavailable on the ",
+          "original predictor scale: its terms are linearly dependent, so the ",
+          "original-scale effects are not uniquely determined. Use ",
+          "'scale = \"fitted\"'."
+        )
+      }
+      stop(condition)
+    }
+  )
+  if(!identical(dim(A), rep(length(coefficients), 2L))){
+    .bt_stop_refit_required(
+      "Random-effect design metadata for block '", random_term$block_name,
+      "' disagree with its columns. Refit the model with this version of BayesTools."
+    )
+  }
+
+  lapply(seq_len(nrow(A)), function(j){
+    original <- matrix(0, nrow = nrow(coefficients[[j]]), ncol = ncol(coefficients[[j]]))
+    for(k in which(A[j, ] != 0)){
+      original <- original + A[j, k] * coefficients[[k]]
+    }
+    original
+  })
+}
+
 #' @title Formula designs for draws without a fit
 #'
 #' @description Builds the formula design of a formula parameter exactly as
