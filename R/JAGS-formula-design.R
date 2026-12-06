@@ -672,6 +672,10 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
       output$formula_design$transformed_terms    <- carried_design$transformed_terms
       output$formula_design$expression_rendering <- carried_design$expression_rendering
     }
+    # the expression points keep the generation of the carried owner and, for
+    # a fit saved by BayesTools 0.5.0, the text it wrote for them
+    # (.bt_formula_point_finalize())
+    output$formula_design$point_expression_owner <- carried_design$point_expression_owner
   }
   formula_design <- if(is.list(formula_design)) formula_design else list()
   formula_design[[parameter]] <- .bt_formula_expression_finalize_design(
@@ -695,6 +699,12 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   )
   formula_design[[parameter]]$formula_scale <- completed_scale
   formula_scale_info[[parameter]] <- completed_scale
+  # a rebuilt design keeps the record of the nodes that the fitted formula
+  # references (JAGS_fit(), .bt_formula_record_referenced_nodes())
+  if(!is.null(rebuild) && !is.null(carried_design[["referenced_nodes"]])){
+    formula_design[[parameter]][["referenced_nodes"]] <- carried_design[["referenced_nodes"]]
+    .bt_formula_design_referenced_nodes(formula_design[[parameter]])
+  }
 
   out <- coda::mcmc(draws)
   attr(out, "prior_list") <- owning_priors

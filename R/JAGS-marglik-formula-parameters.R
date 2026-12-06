@@ -1244,6 +1244,55 @@ JAGS_marglik_parameters_formula      <- function(samples, formula_list, formula_
   ))
 }
 
+# The refusal of JAGS_bridgesampling() for priors with parameter expressions,
+# which only JAGS evaluates (.bt_prior_has_expression(): also a component of a
+# mixture or spike-and-slab prior, or the total of an ordered prior), raised
+# after the checks of the fit, of the prior_list names, and of add_parameters
+# and add_bounds, and before any prior density or the callback is evaluated
+# (JAGS_bridgesampling()). 'prior_list' holds the model priors by
+# their declared names; 'formula_prior_list', by formula parameter, the
+# formula priors by their nodes ('<parameter>_<term>'). The field 'parameters'
+# holds the declared names, named by the formula parameter of a formula prior
+# and "" otherwise. (Random-effect priors cannot have parameter expressions:
+# the formula compiler refuses them.)
+.bt_JAGS_bridge_check_no_prior_expressions <- function(prior_list, formula_prior_list){
+
+  offending <- function(priors){
+    if(!is.list(priors) || is.prior(priors) || is.null(names(priors))){
+      return(character())
+    }
+    names(priors)[vapply(priors, function(prior){
+      is.prior(prior) && .bt_prior_has_expression(prior)
+    }, logical(1))]
+  }
+  declared <- offending(prior_list)
+  formula <- rep("", length(declared))
+  for(parameter in names(formula_prior_list)){
+    terms <- offending(formula_prior_list[[parameter]])
+    if(length(terms) > 0L){
+      # the terms as formula_prior_list declares them ('a:b' for the node
+      # 'mu_a__xXx__b')
+      terms <- format_parameter_names(terms, formula_parameters = parameter, formula_prefix = FALSE)
+    }
+    declared <- c(declared, terms)
+    formula <- c(formula, rep(parameter, length(terms)))
+  }
+  if(length(declared) == 0L){
+    return(invisible(TRUE))
+  }
+
+  labels <- paste0("'", declared, "'", ifelse(nzchar(formula), paste0(" of formula '", formula, "'"), ""))
+  stop(structure(
+    list(
+      message = paste0("Bridge sampling is unavailable for priors with parameter expressions: ",
+                       paste(labels, collapse = ", "), "."),
+      call = NULL,
+      parameters = stats::setNames(declared, formula)
+    ),
+    class = c("BayesTools_marglik_prior_expression", "BayesTools_marglik_input", "error", "condition")
+  ))
+}
+
 # Marginal-likelihood inputs ('samples' of the bridge evaluators and of
 # JAGS_marglik_parameters(), JAGS_marglik_priors() and their formula
 # versions) that lack monitored coordinates the evaluators read. Callers match

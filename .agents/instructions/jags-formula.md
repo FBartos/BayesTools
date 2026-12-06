@@ -725,7 +725,34 @@ requires only its own predictors and checks raw column identities.
 
 Expression-valued scalar point coefficients retain a compact private owner
 from the actual full prior declarations and needed model data. Its original
-AST and array dimensions are independent of prediction rows. Supported replay
+AST and array dimensions are independent of prediction rows. R replays a
+location from the text written into the JAGS model for it, with the numeric
+constants as JAGS read them from that text (as for `expression()` terms),
+never from R's reading of the AST's constants. The writer removes a nested
+`expression(...)` from the text, as BayesTools 0.5.0 did
+(`.bt_prior_expression_text()`), so the model of such a location can be
+another expression than the declared call, with other names and parents; it
+keeps the model it had and has no replay (`unsupported_point_expression`, as
+in 0.5.0), whatever `scipen`. An owner of
+version 2 stores the call of the written text (`.bt_prior_expression_text()`),
+validated independently of `OutDec`, `scipen` and `digits`. A version-1
+owner (BayesTools 0.5.0, whose fit wrote the `deparse()` text, 15 significant
+digits) validates its label as a `deparse()` text of the location (the
+tokens of the location, each constant within two units of the fifteenth
+significant digit of the declared constant, at most 2e-14 of it, in the
+decade of the largest power of ten whose double is at most the constant: the
+writer's `scipen` chose its
+notation, and R's formatter can write the last digit differently by notation
+and platform) and its stored call by structure, with the constants JAGS reads
+from the label in place of R's doubles, so neither the reader's options nor
+the platform's parser or formatter refuse a genuine owner; which text within
+that precision the fit wrote is not checked. It replays the stored label
+with the constants JAGS read from it; unreleased builds between #159 and
+version 2 replay as version 1. The parents of a point are the symbols of
+its location. A design rebuilt for fitted draws
+(`JAGS_formula_draws()`) keeps the generation of the owner it carries: a
+version-1 owner keeps the fitted label of a location it holds and writes the
+`deparse()` text for another. Supported replay
 uses the bounded expression grammar in scalar mode, with no loop `i`, through
 the registered `point_expression` family; missing parents, syntax, scalar,
 index, cycle and owner failures remain distinct typed unavailability.
@@ -735,7 +762,15 @@ its dependent formula without claiming the coefficient was recomputed.
 Affected missing owners require refitting. These additive owners leave
 unaffected formula/map schemas unchanged: expression points were already
 derived in map schema 10, and their new declared parents are compiled at
-the actual owner. Full public bridge prior-expression refusal remains.
+the actual owner. Full public bridge prior-expression refusal remains:
+`JAGS_bridgesampling()` refuses any prior with a parameter expression
+(also a mixture or spike-and-slab component) after its checks of the fit,
+the `prior_list` names, `add_parameters` and `add_bounds` and its refusal of
+discrete priors, whose errors it does not replace, and before any prior
+density or callback evaluation, with
+class `BayesTools_marglik_prior_expression`
+(parent `BayesTools_marglik_input`), naming the declared priors and their
+formula parameter in the field `parameters`.
 
 Bridge fixed and random reconstruction use one explicit natural state:
 retained scalar constants, decoded ordinary/formula-prior values, genuine
@@ -1259,9 +1294,21 @@ design from the formula state of the mixed posteriors (`as_mixed_posteriors()`;
 `mix_posteriors()` attaches a state whenever a requested parameter is a fixed
 coefficient or a random-effect SD of a fitted formula, and none for a mixture
 of SDs alone that includes a model without a fitted formula design), one design
-per model of a mixture. Samples without it unscale a block exactly name-paired
-as before, and refuse the SDs of any other block (a scaled column without its
-lower-order partners, or two scaled columns that share one term name, as the
+per model of a mixture. A model without effective prior probability for
+every formula owner of the state (prior weight zero, or removed by
+`on_failure = "drop"`; decided from the prior probabilities of the mixture,
+which differ by owner with `conditional = TRUE`, not from the fit) has an
+inactive record (`.bt_formula_state_inactive_record()`): it declares nothing,
+owns no rows and keeps its model index, and the state does not read its fit
+(which `mix_posteriors()` validates at entry, as every fit); the readers that
+visit every model (`.bt_formula_contribution_metadata()`, the formula rows of
+`marginal_posterior()`) skip it. A model without the formula that keeps
+prior probability for any owner is refused
+(`BayesTools_formula_transform_unavailable`, reason
+`missing_multiplier_state`). Samples without it unscale a block
+exactly name-paired as before, and refuse the SDs of any other block (a
+scaled column without its lower-order partners, or two scaled columns that
+share one term name, as the
 indicator columns of a logical predictor's interaction with a scaled slope) with
 `BayesTools_formula_transform_unavailable`, reason
 `random_effect_design_unavailable`, not with the values of the pairing.
@@ -1450,6 +1497,51 @@ Fit and map accessors require the current parameter-map schema. When a saved
 version differs, report the saved and supported versions with
 `BayesTools_refit_required`. Refit the model and regenerate derived catalogs,
 selections and cached results from that fit.
+
+Each formula is compiled alone, so its name map (saved with its design) also
+lists the nodes it only references: the external random-effect SD sources its
+blocks declare (a model parameter, or a node of another formula). The row's
+shape does not tell a reference from an owned node, and what a formula defines
+is a property of the whole emitted model. `JAGS_fit()` therefore records, once
+the prior syntax of the fit exists, the names of each formula's own map that
+the formula does not define in the fitted model in the design field
+`referenced_nodes` (`.bt_formula_record_referenced_nodes()`; absent when there
+are none, so that the design of a formula without references stays the
+design `JAGS_formula_draws()` compiles for it). A formula
+defines the nodes it generates (`.bt_formula_generated_nodes()`, also read by
+the reserved-name check: the left-hand sides of its formula syntax, its
+generated data, the left-hand sides of the piece of the fit's prior syntax of
+each of its prior-list entries, and the non-catalog names of its R²
+random-effect splits), its parameter, and the base names of its prior-list
+entries. Every recorded name must be an external SD source the design
+declares; any other is an internal error, so that a new generator fails
+instead of being read as a reference. The per-formula maps, their validator
+and their schema version are unchanged. The combined map of a fit
+(`.bt_parameter_coordinates_name_map()`, read by the coordinate table, the
+catalog and its labels, and the convergence roles) binds the maps unchanged
+when no name is repeated, without reading the records. For a repeated name, a
+row is a reference when its design's record lists it: one other row is the
+node's row (its owner's label and namespace); none makes the node a model
+parameter, without a row, with the namespace (`model`), label and selector
+answers of a model parameter that no formula references, in any formula
+order; two or more are a generated-name collision
+(`BayesTools_refit_required`). A design without the record (saved by an
+earlier build, or compiled by `JAGS_formula()` outside a fit) references
+nothing; a record that is not a character subset of its own map's names asks
+for a refit. A name that is not repeated keeps its row, also a single
+reference, in its formula's namespace. `JAGS_extend()` and saved fits keep the
+designs, and `JAGS_formula_draws()` carries the record to a rebuilt design.
+`JAGS_fit()` builds the combined map before sampling and refuses there, as
+input errors: a node that the maps of several formulas list as a reference
+(a scalar block source; a row-shaped source and an allocation root are not
+listed and are not affected) and that a formula defines without listing it in
+its map (an internal node, such as its data size `N_<parameter>`;
+`BayesTools_random_sd_source_unavailable`), and priors of
+two formulas that share a Dirichlet ordered allocation (`prior_ordered(id = )`
+on one factor; `BayesTools_ordered_unavailable`), which the fit emits once
+while each formula's coefficient densities read its own prior list. Entries
+of one formula, a formula and the model's `prior_list`, and fixed allocations
+may share an allocation.
 
 An R² budget owns its total, term shares, realized inclusion events, rate and
 coefficient members. Closed terms have undefined shares even while another

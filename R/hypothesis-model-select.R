@@ -771,17 +771,19 @@
 # aliases include every rendered table label, level cell and contrast
 # coefficient selector. A contrast-coefficient selector of a level coordinate
 # (e.g. 'g{1}' of a treatment factor), which BayesTools refuses naming the
-# level form, is a statement to restate on that level.
-.hypothesis_model_ast <- function(hypothesis, catalog = NULL) {
+# level form, is a statement to restate on that level. 'parts' as in
+# .hypothesis_parse().
+.hypothesis_model_ast <- function(hypothesis, catalog = NULL, parts = NULL) {
 
   if (inherits(hypothesis, "BayesTools_hypothesis_ast")) {
     return(hypothesis)
   }
   return(tryCatch(
-    hypothesis_parse(
+    .hypothesis_parse(
       hypothesis     = hypothesis,
       catalog        = catalog,
-      simplify_names = !is.null(catalog)
+      simplify_names = !is.null(catalog),
+      parts          = parts
     ),
     BayesTools_selector_unavailable = .hypothesis_model_stop_statement_condition
   ))

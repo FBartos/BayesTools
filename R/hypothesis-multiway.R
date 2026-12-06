@@ -98,7 +98,7 @@
   }
   statement <- paste(part, "vs unconstrained")
   tryCatch({
-    quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases)
+    quoted <- .bt_hypothesis_quote_statement_aliases(statement, aliases, parts = c(part, "unconstrained"))
     .bt_hypothesis_ast_statement_from_spec(
       .hypothesis_parse_statement_spec(quoted$text, statement, quoted$mask)
     )[["left"]][["type"]]
@@ -127,30 +127,35 @@
 # hypotheses, the positions of their "h vs unconstrained" statements
 # ('values'), the pairs, and the positions of the pairs' statements
 # ('pairwise', on request). NULL for a request without such a statement.
-# 'aliases' as in .hypothesis_multiway_split().
+# 'parts' gives for each statement the hypotheses it was written from (NULL
+# for a statement of the request): the parser reads the catalog aliases within
+# each of them, as the split read them, never across the separator written
+# here (.hypothesis_parse()). 'aliases' as in .hypothesis_multiway_split().
 .hypothesis_multiway_expand <- function(hypothesis, include_pairwise = FALSE, aliases = NULL) {
 
   if (!is.character(hypothesis) || length(hypothesis) == 0L || anyNA(hypothesis)) {
     return(NULL)
   }
-  parts   <- .hypothesis_multiway_split(hypothesis, aliases)
-  n_parts <- lengths(parts)
+  split   <- .hypothesis_multiway_split(hypothesis, aliases)
+  n_parts <- lengths(split)
   if (!any(n_parts > 2L)) {
     return(NULL)
   }
 
   statements <- character()
+  parts      <- list()
   layout     <- vector("list", length(hypothesis))
   for (i in seq_along(hypothesis)) {
     if (n_parts[[i]] <= 2L) {
       statements  <- c(statements, hypothesis[[i]])
+      parts       <- c(parts, list(NULL))
       layout[[i]] <- list(type = "single", statement = length(statements))
       next
     }
     # (the kinds of the parts by which the reading was chosen; a part that the
     # parser does not read is refused by the parser of the caller)
-    sides      <- attr(parts[[i]], "sides")
-    hypotheses <- as.vector(parts[[i]])
+    sides      <- attr(split[[i]], "sides")
+    hypotheses <- as.vector(split[[i]])
     if (any(sides == "empty")) {
       .hypothesis_multiway_stop(paste0(
         "A hypothesis of the statement '", hypothesis[[i]], "' is empty."
@@ -168,11 +173,13 @@
     }
     values     <- length(statements) + seq_along(hypotheses)
     statements <- c(statements, paste(hypotheses, "vs unconstrained"))
+    parts      <- c(parts, lapply(hypotheses, function(h) c(h, "unconstrained")))
     pairs      <- utils::combn(length(hypotheses), 2L)
     pairwise   <- NULL
     if (include_pairwise) {
       pairwise   <- length(statements) + seq_len(ncol(pairs))
       statements <- c(statements, paste(hypotheses[pairs[1L, ]], "vs", hypotheses[pairs[2L, ]]))
+      parts      <- c(parts, lapply(seq_len(ncol(pairs)), function(k) hypotheses[pairs[, k]]))
     }
     layout[[i]] <- list(
       type = "multiway", statement = hypothesis[[i]], hypotheses = hypotheses,
@@ -180,7 +187,7 @@
     )
   }
 
-  list(statements = statements, layout = layout)
+  list(statements = statements, parts = parts, layout = layout)
 }
 
 

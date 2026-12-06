@@ -407,3 +407,49 @@ test_that("a statement is split as written when its parts are hypotheses, and wi
     }
   }
 })
+
+test_that("the generated statements read a catalog alias within each hypothesis, never across their separator", {
+
+  # an alias of the intercept that spans the separator of a generated pair
+  # ('intercept = 0 vs intercept > 0') or of a generated 'h vs unconstrained'
+  fit      <- .hypothesis_conditional_test_fit()
+  catalog  <- parameter_catalog(fit)
+  provider <- hypothesis_provider(fit)
+  aliased  <- function(name){
+    alias <- catalog$aliases[catalog$aliases$alias == "(mu) intercept", , drop = FALSE][1L, , drop = FALSE]
+    alias$alias       <- name
+    alias$label_parts <- I(list(NULL))
+    extended <- parameter_catalog_extend(catalog, catalog$quantities[FALSE, , drop = FALSE], alias, "test")
+    metadata <- provider$metadata()
+    metadata$catalog <- extended
+    model_provider <- provider
+    model_provider$metadata <- function() metadata
+    registerS3method("hypothesis_provider", "bt_hypothesis_alias_pairs", function(object, ...) model_provider,
+                     envir = asNamespace("BayesTools"))
+    list(catalog = extended, model = structure(list(), class = "bt_hypothesis_alias_pairs"))
+  }
+  parts     <- c("intercept < 0", "intercept = 0", "intercept > 0")
+  statement <- paste(parts, collapse = " vs ")
+  plain     <- hypothesis_BF(fit, statement, include_pairwise = TRUE, seed = 1)
+  pairs     <- utils::combn(3L, 2L)
+  # each pair as an ordinary two-sided statement on the catalog without the alias
+  ordinary  <- vapply(seq_len(ncol(pairs)), function(k){
+    attr(hypothesis_BF(fit, paste(parts[pairs[1L, k]], "vs", parts[pairs[2L, k]]), seed = 1), "raw_log_BF")
+  }, numeric(1))
+  expect_identical(attr(attr(plain, "pairwise"), "raw_log_BF"), ordinary)
+
+  for(name in c("intercept = 0 vs intercept", "0 vs unconstrained")){
+    setup  <- aliased(name)
+    result <- hypothesis_BF_model(setup$model, statement, include_pairwise = TRUE, seed = 1)
+    expect_identical(attr(result, "raw_log_BF"), attr(plain, "raw_log_BF"), info = name)
+    expect_identical(result$Alternative, parts, info = name)
+    pairwise <- attr(result, "pairwise")
+    expect_identical(attr(pairwise, "raw_log_BF"), ordinary, info = name)
+    expect_identical(pairwise$Alternative, parts[pairs[1L, ]], info = name)
+    expect_identical(pairwise$Null, parts[pairs[2L, ]], info = name)
+    expect_identical(rownames(pairwise), rownames(attr(plain, "pairwise")), info = name)
+    # the parsed tree of the statement reads the hypotheses alike
+    expect_identical(hypothesis_render(hypothesis_parse(statement, catalog = setup$catalog)),
+                     hypothesis_render(hypothesis_parse(statement, catalog = catalog)), info = name)
+  }
+})

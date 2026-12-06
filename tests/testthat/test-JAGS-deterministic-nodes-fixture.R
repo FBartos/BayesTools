@@ -662,3 +662,25 @@ test_that("every coordinate a random block samples is a dependency of its formul
                dependency_type = "random_sd_source", stringsAsFactors = FALSE)
   )
 })
+
+test_that("unmonitored expression point coefficients replay the constants of the fitted text exactly", {
+  fit <- .dnode_cached_fit("fit_dnode_point_expression_exact")
+  design <- attr(fit, "formula_design")$mu
+  expect_identical(design$point_expression_owner$version, 2L)
+  posterior <- as.matrix(.fit_to_posterior(fit))
+  coefficients <- c("mu_x", "mu_z")
+  reduced <- posterior[, setdiff(colnames(posterior), coefficients), drop = FALSE]
+  rebuilt <- JAGS_evaluate_deterministic(fit, reduced, nodes = coefficients)
+  expect_identical(max(abs(rebuilt[, coefficients] - posterior[, coefficients])), 0)
+  # the formula draws without the coefficient columns replay them as well
+  carrier <- function(draws){
+    attr(draws, "prior_list") <- list(theta = prior("normal", list(0, 1)))
+    JAGS_formula_draws(draws, ~ x + z, "mu", design$source_data, list(
+      intercept = prior("normal", list(0, 1)),
+      x = prior("point", list(location = expression(0.1234567890123456789 * theta))),
+      z = prior("point", list(location = expression((1.0000000000000002 - 1) * 1e16 * theta)))))
+  }
+  replayed <- JAGS_evaluate_formula(carrier(reduced), parameter = "mu")
+  monitored <- JAGS_evaluate_formula(carrier(posterior), parameter = "mu")
+  expect_identical(max(abs(replayed - monitored)), 0)
+})

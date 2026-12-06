@@ -23,7 +23,14 @@
 #' be standardized. Defaults to \code{NULL} (no standardization).
 #' @param formula_random_prior_list optional named list of `prior_random()`
 #' objects for random effects in `formula_list`. Required for any formula that
-#' contains random effects.
+#' contains random effects. The SD source of a block (`random_sd_source()`) may
+#' be a parameter of `prior_list` that the blocks of several formulas share, or
+#' a node of another formula, such as its coefficient. An internal node of a
+#' formula that the fit does not report, such as the number of its data rows,
+#' as the scalar source of the blocks of several formulas is refused before
+#' sampling with an error of class `BayesTools_random_sd_source_unavailable`
+#' (also `BayesTools_random_effects_error`); a row-shaped source is not
+#' affected.
 #' @param formula_random_effects_compile_list optional named list of
 #' `random_effects_compile()` objects controlling which formula random-effect
 #' blocks are sampled and which are compiled as marginalized structural blocks.
@@ -1103,13 +1110,23 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   # emitted, as before; the other checks of 'add_parameters' follow the name
   # check.)
   .bt_validate_jags_add_parameters(add_parameters, prior_list = NULL)
-  prior_syntax <- .JAGS_prior_list_syntax(prior_list)
+  prior_syntax  <- .JAGS_prior_list_syntax(prior_list)
+  formula_nodes <- .bt_formula_generated_nodes(if(!is.null(formula_list)) formula_output, prior_syntax)
   .bt_check_generated_node_names(
-    .bt_generated_node_roots(if(!is.null(formula_list)) formula_output, prior_syntax, names(user_names$prior_list)),
+    .bt_generated_node_roots(if(!is.null(formula_list)) formula_output, prior_syntax, names(user_names$prior_list),
+                             formula_nodes),
     .bt_user_node_names(user_names$model_syntax, user_names$data, user_names$prior_list)
   )
   if(!is.null(formula_list)){
     .bt_check_formula_parameter_priors(names(formula_output), prior_syntax, names(user_names$prior_list))
+    # the nodes each formula references, recorded in its design; the combined
+    # name map of the fit is built here once, so that a model it refuses is
+    # refused before sampling
+    .bt_check_formula_shared_allocations(formula_output)
+    formula_defined_names <- .bt_formula_defined_names(formula_output, formula_nodes)
+    formula_design_info <- .bt_formula_record_referenced_nodes(formula_design_info, formula_defined_names)
+    .bt_check_formula_internal_sources(formula_design_info, formula_defined_names)
+    .bt_parameter_coordinates_name_map(formula_design_info)
   }
   .bt_validate_jags_add_parameters(add_parameters, prior_list)
 
@@ -1751,55 +1768,35 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
 # The internal roots of a fit: the base names of the nodes that BayesTools
 # generates for it, which no name of the user may define
 # (.bt_check_generated_node_names()), with what generates each ('owner'). They
-# are the names that the syntax of each formula defines, its generated data
-# ('data' TRUE, 'value' the data), the names that the prior syntax of each
-# entry of the fitted prior list defines ('prior_syntax', whose 'pieces' are
-# the syntax of each entry, .JAGS_prior_list_syntax(); the entry's own name
-# excluded; 'user_priors' the names of the user's 'prior_list'), and the names
-# of the random-effect splits of R-squared budgets
-# (.bt_R2_random_generated_names()) that no emitted syntax defines, except the
-# marginal R-squared, a quantity of the parameter catalog and no JAGS node.
-# The formula parameters and the names of their prior-list entries (the
-# coefficients) are no internal roots: the user reads them by contract, and
-# JAGS decides their definitions. The names are the left-hand sides of the
+# are the nodes each formula generates ('formula_nodes',
+# .bt_formula_generated_nodes()), the names that the prior syntax of each
+# entry of the user's 'prior_list' ('user_priors') defines (the entry's own
+# name excluded), and the names of the random-effect splits of R-squared
+# budgets that no emitted syntax defines. The formula parameters and the names
+# of their prior-list entries (the coefficients) are no internal roots: the
+# user reads them by contract, and JAGS decides their definitions. The names
+# are the left-hand sides of the
 # emitted syntax (.bt_jags_syntax_defined_names()), so a new generator needs
 # no registration.
-.bt_generated_node_roots <- function(formula_output = NULL, prior_syntax = NULL, user_priors = character()){
+.bt_generated_node_roots <- function(formula_output = NULL, prior_syntax = NULL, user_priors = character(),
+                                     formula_nodes = .bt_formula_generated_nodes(formula_output, prior_syntax)){
 
   rows <- .bt_formula_generated_data(NULL)
-  add <- function(node, owner, data = FALSE, value = vector("list", length(node))){
-    keep <- nzchar(node)
-    rows$node  <<- c(rows$node, node[keep])
-    rows$owner <<- c(rows$owner, rep(owner, sum(keep)))
-    rows$data  <<- c(rows$data, rep(data, sum(keep)))
-    rows$value <<- c(rows$value, unname(value[keep]))
-  }
-  add_prior <- function(name, owner){
-    defined <- .bt_jags_syntax_defined_names(prior_syntax[["pieces"]][[name]])
-    add(setdiff(defined, trimws(.bt_jags_parameter_base(name))), owner)
+  add <- function(nodes, keep = rep(TRUE, length(nodes$node))){
+    rows$node  <<- c(rows$node, nodes$node[keep])
+    rows$owner <<- c(rows$owner, nodes$owner[keep])
+    rows$data  <<- c(rows$data, nodes$data[keep])
+    rows$value <<- c(rows$value, nodes$value[keep])
   }
 
-  R2_names <- list()
-  for(parameter in names(formula_output)){
-    output <- formula_output[[parameter]]
-    owner  <- paste0("the formula for '", parameter, "'")
-    add(.bt_jags_syntax_defined_names(output[["formula_syntax"]]), owner)
-    add(names(output[["data"]]), paste0(owner, " (its data)"), data = TRUE, value = output[["data"]])
-    for(name in intersect(names(output[["prior_list"]]), names(prior_syntax[["pieces"]]))){
-      add_prior(name, paste0("the prior of '", name, "' in ", owner))
-    }
-    generated <- .bt_R2_random_generated_names(output)
-    if(!is.null(generated)){
-      R2_names[[length(R2_names) + 1L]] <- generated[!generated$catalog, , drop = FALSE]
-    }
+  for(nodes in formula_nodes){
+    add(nodes, !nodes$R2)
   }
   for(name in intersect(user_priors, names(prior_syntax[["pieces"]]))){
-    add_prior(name, paste0("the prior of the 'prior_list' entry '", name, "'"))
+    add(.bt_prior_piece_nodes(prior_syntax, name, paste0("the prior of the 'prior_list' entry '", name, "'")))
   }
-  for(generated in R2_names){
-    for(i in which(!generated$node %in% rows$node)){
-      add(generated$node[[i]], generated$owner[[i]])
-    }
+  for(nodes in formula_nodes){
+    add(nodes, nodes$R2 & !nodes$node %in% rows$node)
   }
 
   # the names that the user chose or reads by contract
@@ -1808,6 +1805,187 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   }), use.names = FALSE))
   internal <- !rows$node %in% contract
   lapply(rows, function(column) column[internal])
+}
+
+# The nodes that each formula of a fit generates in the fitted model, by
+# formula parameter ('owner' what generates each, 'data' TRUE with 'value' the
+# data for its generated data): the left-hand sides of its formula syntax, its
+# generated data, the left-hand sides of the piece of the model-wide prior
+# syntax ('prior_syntax', .JAGS_prior_list_syntax(), whose 'pieces' are the
+# syntax of each entry) of each entry of its prior list (the entry's own name
+# excluded), and ('R2' TRUE) the names of the random-effect splits of its
+# R-squared budgets (.bt_R2_random_generated_names()) except the marginal
+# R-squared, a quantity of the parameter catalog and no JAGS node. A shared
+# ordered allocation is in the piece of the first entry that declares it
+# only. The reserved names of the fit (.bt_generated_node_roots()) and the
+# nodes each formula defines (.bt_formula_defined_names()) read this list.
+.bt_formula_generated_nodes <- function(formula_output, prior_syntax){
+
+  out <- lapply(names(formula_output), function(parameter){
+    output <- formula_output[[parameter]]
+    owner  <- paste0("the formula for '", parameter, "'")
+    data   <- output[["data"]]
+    nodes  <- c(
+      list(.bt_generated_nodes(.bt_jags_syntax_defined_names(output[["formula_syntax"]]), owner),
+           .bt_generated_nodes(names(data), paste0(owner, " (its data)"), data = TRUE, value = data)),
+      lapply(intersect(names(output[["prior_list"]]), names(prior_syntax[["pieces"]])), function(name){
+        .bt_prior_piece_nodes(prior_syntax, name, paste0("the prior of '", name, "' in ", owner))
+      })
+    )
+    R2 <- .bt_R2_random_generated_names(output)
+    if(!is.null(R2)){
+      R2 <- R2[!R2$catalog, , drop = FALSE]
+      nodes[[length(nodes) + 1L]] <- .bt_generated_nodes(R2$node, R2$owner, R2 = TRUE)
+    }
+    .bt_generated_nodes_bind(nodes)
+  })
+  stats::setNames(out, names(formula_output))
+}
+
+# Generated-node rows (.bt_formula_generated_nodes()), without empty names.
+.bt_generated_nodes <- function(node, owner, data = FALSE, value = vector("list", length(node)), R2 = FALSE){
+
+  node <- as.character(node)
+  keep <- nzchar(node)
+  list(
+    node  = node[keep],
+    owner = rep_len(as.character(owner), length(node))[keep],
+    data  = rep(data, sum(keep)),
+    value = unname(as.list(value))[keep],
+    R2    = rep(R2, sum(keep))
+  )
+}
+
+.bt_generated_nodes_bind <- function(nodes){
+
+  out <- .bt_generated_nodes(character(), character())
+  for(part in nodes){
+    for(column in names(out)){
+      out[[column]] <- c(out[[column]], part[[column]])
+    }
+  }
+  out
+}
+
+# The nodes that the piece of the prior syntax of the entry 'name' defines,
+# the entry's own name excluded.
+.bt_prior_piece_nodes <- function(prior_syntax, name, owner){
+
+  defined <- .bt_jags_syntax_defined_names(prior_syntax[["pieces"]][[name]])
+  .bt_generated_nodes(setdiff(defined, trimws(.bt_jags_parameter_base(name))), owner)
+}
+
+# The nodes each formula of a fit defines in the fitted model, by formula
+# parameter: the nodes it generates ('formula_nodes',
+# .bt_formula_generated_nodes()), its parameter (the linear predictor), and
+# the base names of the entries of its prior list (its coefficients, among
+# others). A node of its name map outside this set is a node it references
+# (.bt_formula_record_referenced_nodes()).
+.bt_formula_defined_names <- function(formula_output, formula_nodes){
+
+  out <- lapply(names(formula_output), function(parameter){
+    unique(c(parameter, trimws(.bt_jags_parameter_base(names(formula_output[[parameter]][["prior_list"]]))),
+             formula_nodes[[parameter]]$node))
+  })
+  stats::setNames(out, names(formula_output))
+}
+
+# The record of the nodes each formula references (JAGS_fit(), once the prior
+# syntax of the fit exists): the field 'referenced_nodes' of each design, the
+# names of its own name map that the formula does not define in the fitted
+# model ('defined', .bt_formula_defined_names()), absent when there are none
+# (a design without the record references nothing, so the design of a formula
+# without references is the design that JAGS_formula_draws() compiles for it,
+# as before). Each formula is compiled alone, so its map also lists the nodes it only references, as rows whose
+# shape does not tell them from its own; the combined name map of the fit
+# reads the record (.bt_parameter_coordinates_name_map()). The only nodes a
+# map references are the external random-effect SD sources its design
+# declares (a model parameter, or a node of another formula); another name
+# would come from a generator that the definitions miss, an internal error
+# rather than a reference.
+.bt_formula_record_referenced_nodes <- function(formula_design, defined){
+
+  for(parameter in names(formula_design)){
+    design     <- formula_design[[parameter]]
+    referenced <- setdiff(design$name_map$jags_name, defined[[parameter]])
+    sources    <- trimws(.bt_jags_parameter_base(.bt_random_external_sd_source_names(
+      list(design[["random_effects"]], design[["random_allocations"]]))))
+    unexpected <- setdiff(referenced, sources)
+    if(length(unexpected) > 0L){
+      stop("Internal error: the name map of the formula for '", parameter, "' lists the node '", unexpected[[1L]],
+           "', which the formula neither defines nor declares as a random-effect SD source.", call. = FALSE)
+    }
+    if(length(referenced) > 0L){
+      formula_design[[parameter]][["referenced_nodes"]] <- referenced
+    }
+  }
+  formula_design
+}
+
+# A node that several formulas reference and none lists as its own node is a
+# model parameter in the combined name map of the fit, without a row. A node
+# that a formula defines without listing it in its map (an internal node,
+# such as a scale that a prior emits without monitoring it) is not one: as
+# the SD source of the blocks of several formulas it is refused, with the
+# node and the formula that defines it.
+.bt_check_formula_internal_sources <- function(formula_design, defined){
+
+  referenced <- unlist(lapply(formula_design, function(design) design[["referenced_nodes"]]), use.names = FALSE)
+  shared <- unique(referenced[duplicated(referenced)])
+  listed <- unlist(lapply(formula_design, function(design){
+    setdiff(design$name_map$jags_name, design[["referenced_nodes"]])
+  }), use.names = FALSE)
+  for(node in setdiff(shared, listed)){
+    owners <- names(defined)[vapply(defined, function(names) node %in% names, logical(1))]
+    if(length(owners) == 0L){
+      next
+    }
+    users <- names(formula_design)[vapply(formula_design, function(design) node %in% design[["referenced_nodes"]], logical(1))]
+    stop(errorCondition(
+      paste0("The random-effect SD source '", node, "' of the formulas for '", paste(users, collapse = "' and '"),
+             "' is an internal node of the formula for '", owners[[1L]], "', which is unavailable as a source ",
+             "of several formulas. Use a parameter of 'prior_list', or a coefficient of a formula, as the source."),
+      class = c("BayesTools_random_sd_source_unavailable", "BayesTools_random_effects_error"),
+      source = node,
+      formula = owners[[1L]],
+      call = NULL
+    ))
+  }
+  invisible(TRUE)
+}
+
+# Priors of two formulas that share an ordered allocation (prior_ordered()
+# with one 'id' on one ordered factor, the keys the formulas declare) are
+# unavailable when the allocation is a Dirichlet node: the prior syntax of the
+# fit emits it once, in the piece of the first formula, and the coefficient
+# densities of each formula read its own prior list. A fixed allocation emits
+# no node. Entries of one formula, or a formula and the model's 'prior_list',
+# may share one allocation.
+.bt_check_formula_shared_allocations <- function(formula_output){
+
+  owners  <- list()
+  records <- list()
+  for(parameter in names(formula_output)){
+    for(prior in formula_output[[parameter]][["prior_list"]]){
+      if(!is.prior.ordered(prior) || is.prior.mixture(prior) || is.null(attr(prior, "ordered_metadata", exact = TRUE))){
+        next
+      }
+      for(record in .prior_ordered_metadata(prior)$allocations){
+        if(identical(record$spec$type, "dirichlet")){
+          owners[[record$key]]  <- unique(c(owners[[record$key]], parameter))
+          records[[record$key]] <- record
+        }
+      }
+    }
+  }
+  for(key in names(owners)[lengths(owners) > 1L]){
+    .bt_ordered_stop(paste0(
+      "The ordered allocation of the factor '", records[[key]]$factor, "' with the 'id' \"", records[[key]]$id,
+      "\" is shared by the priors of the formulas for '", paste(owners[[key]], collapse = "' and '"),
+      "', which is unavailable. Give the prior_ordered() of each formula its own 'id'."
+    ), "BayesTools_ordered_unavailable")
+  }
+  invisible(TRUE)
 }
 
 # The generated data of the formulas, as .bt_generated_node_roots() lists

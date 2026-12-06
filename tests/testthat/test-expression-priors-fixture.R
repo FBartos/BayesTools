@@ -15,6 +15,7 @@ skip_if_not_test_profile("fixture")
 # MODELS/FIXTURES:
 #   - fit_dnode_point_expression (expression point coefficient, formula mu = ~ x)
 #   - fit_dnode_point_expression_scaled (the same point on a scaled formula)
+#   - fit_dnode_point_expression_exact (two expression points, mu = ~ x + z)
 #   - fit_expression_simple, fit_expression_mixture, fit_expression_spike_slab
 #     (simple expression priors) from test-00-model-fits.R
 #
@@ -250,4 +251,26 @@ test_that("the estimates of a scaled expression point are reported on both scale
   model <- list(fit = fit, inference = list(m_number = 1L, marglik = 0, prior_prob = 1, post_prob = 1, inclusion_BF = 1))
   expect_match(paste(utils::capture.output(print(model_summary_table(model))), collapse = "\n"),
     "(mu) x ~ Spike(2 * theta)", fixed = TRUE)
+})
+
+test_that("bridge sampling names the priors with parameter expressions of fitted models", {
+
+  never <- function(parameters, data) stop("The callback was evaluated.")
+  cases <- list(
+    list(fit = "fit_dnode_point_expression", parameters = c(mu = "x"), labels = "'x' of formula 'mu'"),
+    list(fit = "fit_dnode_point_expression_exact", parameters = c(mu = "x", mu = "z"),
+      labels = "'x' of formula 'mu', 'z' of formula 'mu'"),
+    list(fit = "fit_expression_simple", parameters = stats::setNames("x", ""), labels = "'x'"),
+    list(fit = "fit_expression_mixture", parameters = stats::setNames("x", ""), labels = "'x'"),
+    list(fit = "fit_expression_spike_slab", parameters = stats::setNames("x", ""), labels = "'x'")
+  )
+  for(case in cases){
+    fit <- .expression_fit(case$fit)
+    condition <- tryCatch(JAGS_bridgesampling(fit, never, data = list()), error = identity)
+    expect_identical(class(condition),
+      c("BayesTools_marglik_prior_expression", "BayesTools_marglik_input", "error", "condition"), info = case$fit)
+    expect_identical(condition$parameters, case$parameters, info = case$fit)
+    expect_identical(conditionMessage(condition), paste0(
+      "Bridge sampling is unavailable for priors with parameter expressions: ", case$labels, "."), info = case$fit)
+  }
 })

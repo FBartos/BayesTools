@@ -360,13 +360,36 @@
         if(jags){
           .bt_check_expression_constants(expr)
         }
-        .clean_from_expression(.bt_jags_expression_text(expr, width.cutoff = 500L, collapse = ""))
+        .bt_prior_expression_text(expr)
       }, character(1)))
     }else{
       return(x)
     }
   })
   return(prior)
+}
+# The text of one element 'expr' of an expression-valued prior parameter that
+# .prior_expression_to_character() writes (into the JAGS model). options(scipen)
+# can change the text of a constant ('1234.5' or '1.2345e+03'), not the double
+# JAGS reads from it, whatever options(OutDec, scipen, digits). R replays an
+# expression point location from this text (.bt_formula_point_parse()). A
+# nested 'expression(...)' is removed from the text as BayesTools 0.5.0
+# removed it (.clean_from_expression(): from the text, not from the call, so
+# '2 * expression(theta + b)' is written '2 * theta + b'), which keeps every
+# declaration that fitted before as the model it was.
+.bt_prior_expression_text <- function(expr){
+
+  .clean_from_expression(.bt_jags_expression_text(expr, width.cutoff = 500L, collapse = ""))
+}
+# Whether that removal changed the text of 'expr': the JAGS model then holds
+# another expression than the call 'expr' (other operands, or other names:
+# 'aexpression(2)' is written 'a2'), so an expression point location has no R
+# replay (.bt_formula_point_finalize()). No number text contains
+# 'expression(', so options(scipen) does not enter.
+.bt_prior_expression_text_changed <- function(expr){
+
+  text <- .bt_jags_expression_text(expr, width.cutoff = 500L, collapse = "")
+  !identical(.clean_from_expression(text), text)
 }
 
 #' @title Reports whether x is a prior object
