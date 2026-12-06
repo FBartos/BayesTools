@@ -361,7 +361,11 @@ is.prior.R2_budget <- function(x){
 # (no unit open) and 0 otherwise, for a safe denominator 'x + guard'. JAGS
 # equals(x, 0) compares with a tolerance and is also 1 for small positive x
 # (below about 1e-15), which gamma coordinates of small concentrations reach
-# often; step(-x) compares exactly.
+# often; step(-x) compares exactly. The guard covers an exactly zero sum: no
+# unit open, or the sampled Gamma coordinates of a very small concentration
+# underflowing to zero (as under "redistribute" since 0.5.0); a positive
+# subnormal sum stays the denominator. Coordinates supplied to JAGS as data
+# are constants that JAGS folds, merging values closer than about 3.6e-15.
 .bt_R2_zero_guard_syntax <- function(x){
   paste0("step(-", x, ")")
 }
@@ -479,7 +483,11 @@ is.prior.R2_budget <- function(x){
   }
   lines <- c(lines, paste0(nodes$variable, " ~ dbeta(", num(core$a), ", ", num(core$b), ")"),
              paste0(nodes$full, " <- ", nodes$variable, if(!is.null(core$gates$spike)) paste0(" * ", nodes$indicator)))
-  total <- if(core$n_units > 1L){
+  total <- if(!any(open_terms)){
+    # the empty configuration: every term of the budget absent from the
+    # formula (the total is drawn and not used)
+    paste0("0 * ", nodes$variable)
+  }else if(core$n_units > 1L){
     paste0(nodes$variable, " * ", open_eta, " / ((1 - ", nodes$variable, ") * ", all_eta, " + ", nodes$variable,
            " * ", open_eta, " + ", .bt_R2_zero_guard_syntax(open_eta), ")")
   }else{
@@ -699,6 +707,27 @@ is.prior.R2_budget <- function(x){
   }, numeric(n))
 }
 
+# The open flag of the unit 'u' as a JAGS expression (the twin of
+# .bt_R2_unit_open_values()).
+.bt_R2_unit_open_emit <- function(gating, u){
+
+  gate <- gating$unit_gate[[u]]
+  if(is.na(gate)){
+    return("0")
+  }
+  factors <- c(gating$indicator, if(gate > 0L) gating$gate_names[[gate]])
+  if(length(factors) == 0L) "1" else paste(factors, collapse = " * ")
+}
+
+# Whether a bound term (or the spec of its coefficient node) is the single
+# unit of a core under "remove": its coefficients read the full-model total
+# times its open flag (a budget of several units reads the allocation, which
+# carries the open flags).
+.bt_R2_single_unit_gated <- function(x){
+
+  isTRUE(x$n_units == 1L) && identical(x$gating$gate_action, "remove")
+}
+
 .bt_R2_gated_unavailable <- function(what){
   .bt_R2_unavailable(paste0(
     what, " is unavailable for an R-squared budget with inclusion gates or a spike-and-slab total: ",
@@ -906,12 +935,19 @@ is.prior.R2_budget <- function(x){
 .bt_R2_core_full_law <- function(core, conditional = FALSE){
 
   slab <- prior("beta", list(alpha = core$a, beta = core$b))
-  off <- if(is.null(core$gates$spike)) 0 else .bt_R2_core_states(core, concentrations = FALSE)$off
-  if(conditional || off <= 0){
+  if(conditional || is.null(core$gates$spike)){
+    return(slab)
+  }
+  # the weights of the spike (off) and of the slab (the open and the empty
+  # configurations) are carried separately: a slab probability below the
+  # rounding of 1 - off keeps its mass
+  states <- .bt_R2_core_states(core, concentrations = FALSE)
+  on <- sum(states$prob) + states$empty
+  if(states$off <= 0){
     return(slab)
   }
 
-  .bt_R2_mixture(list(prior("spike", list(0)), slab), c(off, 1 - off), c(TRUE, FALSE))
+  .bt_R2_mixture(list(prior("spike", list(0)), slab), c(states$off, on), c(TRUE, FALSE))
 }
 
 # The core of a bound prior list whose full-model total is the coordinate
@@ -972,6 +1008,11 @@ is.prior.R2_budget <- function(x){
 # open configurations; with 'conditional', the law given the budget is on.
 .bt_R2_core_total_law <- function(core, conditional = FALSE){
 
+  # (the empty configuration under "remove": zero, also given the budget is
+  # on)
+  if(.bt_R2_removes(core) && all(.bt_R2_core_unit_absent(core))){
+    return(prior("spike", list(0)))
+  }
   components <- .bt_R2_core_total_components(core)
   betas <- .bt_R2_beta_components(components$shapes, components$weights)
   if(conditional || components$atom <= 0){
@@ -986,15 +1027,20 @@ is.prior.R2_budget <- function(x){
 # it is open: the mixture over the open configurations that contain it of the
 # Beta marginal of its concentration, an atom at one when it is the only open
 # term.
-.bt_R2_core_share_law <- function(core, term){
+.bt_R2_core_share_law <- function(core, term, conditional = FALSE){
 
   # under "remove" the share is the open term's share of the full-model
   # allocation: an atom at zero where the term is closed and its Beta
-  # marginal under the full-model concentrations where it is open
+  # marginal under the full-model concentrations where it is open (the
+  # Gamma coordinates are independent of the gates), which alone is its law
+  # given the term's inclusion ('conditional')
   if(.bt_R2_removes(core)){
-    found <- .bt_R2_core_term_inclusion(core, term)
     slab <- prior("beta", list(alpha = .bt_R2_core_term_alpha(core, term),
                                beta = sum(core$unit_alpha[core$unit_term != term])))
+    if(isTRUE(conditional)){
+      return(slab)
+    }
+    found <- .bt_R2_core_term_inclusion(core, term)
     return(.bt_R2_mixture(list(prior("spike", list(0)), slab), c(found$closed, found$open), c(TRUE, FALSE)))
   }
   states <- .bt_R2_core_term_states(core, term)$open
@@ -1535,12 +1581,14 @@ is.prior.R2_budget <- function(x){
     return(slab)
   }
   slab$gated_slab <- TRUE
-  atom <- .bt_R2_term_states(slab)$atom
-  if(atom <= 0 || isTRUE(conditional)){
+  # the closed (atom) and open weights are carried separately: an open
+  # probability below the rounding of 1 - atom keeps its mass
+  states <- .bt_R2_term_states(slab)
+  if(states$atom <= 0 || isTRUE(conditional)){
     return(slab)
   }
 
-  .bt_R2_mixture(list(prior("spike", list(0)), slab), c(atom, 1 - atom), c(TRUE, FALSE))
+  .bt_R2_mixture(list(prior("spike", list(0)), slab), c(states$atom, sum(states$weights)), c(TRUE, FALSE))
 }
 
 # The bound R2 term (prior-list name) whose coefficients include all the
@@ -1667,12 +1715,17 @@ is.prior.R2_budget <- function(x){
 
 .bt_R2_core_total_components <- function(core){
 
+  # the empty configuration under "remove" (every term of the budget absent
+  # from the formula): the realized total is zero
+  if(.bt_R2_removes(core) && all(.bt_R2_core_unit_absent(core))){
+    return(list(atom = 1, shapes = matrix(numeric(), 0L, 2L), weights = numeric()))
+  }
   # under "remove" the realized total r S / (1 - r + r S) has the law of the
   # slab total only when the open share S is zero or one
   if(.bt_R2_removes(core) && !.bt_R2_core_share_binary(core)){
     .bt_R2_unavailable(paste0(
       "The prior distribution of the realized R-squared '", core$name, "{total}' is unavailable under ",
-      "gate_action = \"remove\" when some terms of the budget can be closed or are absent: it mixes the full-model ",
+      "gate_action = 'remove' when some terms of the budget can be closed or are absent: it mixes the full-model ",
       "total with the open share of the allocation. Use prior draws, or the full-model R-squared '", core$name,
       "{full}'."), class = "BayesTools_R2_density_unavailable")
   }

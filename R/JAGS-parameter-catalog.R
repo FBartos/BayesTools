@@ -884,7 +884,7 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }else if(is.null(model_samples)){
     .bt_parameter_draw_dependencies(object, .bt_parameter_draw_present_dependencies(object, key))
   }else{
-    if(key$type %in% c("R2_share", "R2_open", "R2_marginal") && is.matrix(model_samples) && is.numeric(model_samples)){
+    if(key$type %in% c("R2_share", "R2_open", "R2_marginal", "R2_full") && is.matrix(model_samples) && is.numeric(model_samples)){
       .bt_R2_require_columns(model_samples, key$dependencies)
     }
     .bt_parameter_draw_supplied_dependencies(
@@ -916,6 +916,9 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       .bt_parameter_draw_R2_marginal(object, key, model_samples)
     }else if(identical(key$type, "R2_open")){
       .bt_parameter_draw_R2_open(object, key, model_samples)
+    }else if(identical(key$type, "R2_full")){
+      # the full-model R-squared of a budget without a core: its total
+      model_samples[, key$dependencies]
     }else{
       .bt_parameter_draw_random_summary(
         fit = object,
@@ -1008,8 +1011,15 @@ parameter_prior_density.BayesTools_fit <- function(
          call. = FALSE)
   }
   key <- quantity$extraction_key[[1L]]
+  # the full-model R-squared of a budget without a core has the law of its
+  # total
+  if(identical(key$type, "R2_full")){
+    quantity <- .bt_R2_full_alias_total_quantity(quantity)
+    selection$quantities <- quantity
+    key <- quantity$extraction_key[[1L]]
+  }
   if(identical(key$type, "R2_share")){
-    return(.bt_parameter_prior_density_R2_share(object, quantity, key, n_grid, tail_prob))
+    return(.bt_parameter_prior_density_R2_share(object, quantity, key, n_grid, tail_prob, conditional))
   }
   if(identical(key$type, "R2_marginal")){
     # a structural zero (a split without fixed-effect terms) is a point at zero
@@ -5866,6 +5876,11 @@ parameter_transform_jacobian <- function(values, transform){
     return(.posterior_support_point(quantity$fixed_value, source = "catalog"))
   }
   key <- quantity$extraction_key[[1L]]
+  # the full-model R-squared of a budget without a core has the support of
+  # its total
+  if(identical(key$type, "R2_full")){
+    return(.bt_parameter_catalog_quantity_support(object, .bt_R2_full_alias_total_quantity(quantity)))
+  }
   # the supports of the quantities of R-squared budgets are structural (no
   # configuration of a gated budget is enumerated)
   R2_support <- .bt_R2_quantity_support(object, key)
@@ -6384,6 +6399,9 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(identical(key$type, "R2_open")){
     return(.bt_parameter_catalog_valid_R2_open_key(key))
+  }
+  if(identical(key$type, "R2_full")){
+    return(.bt_parameter_catalog_valid_R2_full_key(key))
   }
   if(identical(key$type, "ordered_allocation")){
     return(

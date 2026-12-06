@@ -22,7 +22,9 @@
     }else{
       edge("quantity", total, "allocation", allocation, "budget_total")
       scale <- record$sigma
-      if(is.numeric(scale)){
+      if(is.null(scale)){
+        # (a budget without terms of the formula scales no coefficient)
+      }else if(is.numeric(scale)){
         edge("constant", sprintf("%.17g", scale), "allocation", allocation, "residual_sd")
       }else{
         source <- .bt_relationship_source(quantities, scale)

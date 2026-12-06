@@ -101,17 +101,20 @@
 #' \code{hypothesis_BF()} tests (e.g., \code{"R2{total} > 0.1"} or
 #' \code{"R2[share: f] > 0.5"}), with the Beta prior of the total in the model
 #' and the Beta marginal of the share under the allocation. The total is the
-#' realized conditional R-squared of the model; a budget under
-#' \code{gate_action = "remove"} whose models can lack some of its terms also
-#' has the declared R-squared of the full candidate model, \eqn{r}, as the
-#' quantity \code{<name>{full}} (the node \code{<parameter>_<name>_full}; see
-#' the section on gates below). The name
+#' realized conditional R-squared of the model. Under
+#' \code{gate_action = "remove"} a budget also has the declared R-squared of
+#' the full candidate model, \eqn{r}, as the quantity \code{<name>{full}}: the
+#' node \code{<parameter>_<name>_full} when its models can lack some of its
+#' terms (see the section on gates below), and the total itself for a budget
+#' without gates, a spike or absent terms. The name
 #' must be a valid JAGS node name that contains no \code{"intercept"}, does
 #' not end in a suffix of the nodes that BayesTools generates
 #' (\code{"_ordered"}, \code{"_indicator"}, \code{"_inclusion"},
 #' \code{"_variable"}, \code{"_allocation"}, \code{"_gate"}, \code{"_open"},
-#' \code{"_rate"}, \code{"_rate_u"}, \code{"_full"}), and neither it nor the
-#' names of its nodes is a term label.
+#' \code{"_rate"}, \code{"_rate_u"}), and neither it nor the
+#' names of its nodes is a term label (with the node
+#' \code{<parameter>_<name>_full} where the budget has it, which neither a term
+#' nor another budget may name).
 #' Several budgets are several entries (for example, a
 #' budget for compulsory covariates and a separate budget for the tested
 #' terms, whose R-squared is then the incremental partial R-squared of the
@@ -175,8 +178,11 @@
 #'   \item \code{"laplace"}: \eqn{\beta_j \sim
 #'   \textrm{Laplace}(0, \sqrt{W \phi_j / (2 G_{t,jj})})}.
 #' }
-#' When the term blocks are mutually orthogonal, the realized R-squared of the
-#' budget equals \eqn{r} for every draw under \code{"exact"}. With correlated
+#' When the term blocks are mutually orthogonal, the R-squared of the fitted
+#' contributions of the budget equals \code{<name>{total}} for every draw under
+#' \code{"exact"}: the total \eqn{r} of the model under \code{"redistribute"},
+#' and under \code{"remove"} \eqn{r} when every unit of the budget is open and
+#' \eqn{r S / (1 - r + r S)} otherwise. With correlated
 #' terms, the signal variance of the whole budget differs from \eqn{W} by the
 #' cross products of the terms' contributions. Under \code{"redistribute"} a
 #' model with a single retained unit has \eqn{\phi = 1}; under either action
@@ -227,7 +233,16 @@
 #' \eqn{W \phi_t} of the full model and the shares of the closed terms are not
 #' allocated: \eqn{r} is Beta(a, b) in every configuration, the allocation is
 #' \eqn{\textrm{open}_u \eta_u / \sum_v \eta_v} with the sum over all units,
-#' and \code{<name>{total}} is the realized R-squared above. Under
+#' and \code{<name>{total}} is the realized R-squared above. Its prior law
+#' (for the prior methods of the total entry, \code{parameter_prior_density()}
+#' and region hypotheses) is given when the open share \eqn{S} is zero or one
+#' in every configuration: no unit can close, or the whole budget opens and
+#' closes together (a spike-and-slab total without gates and without absent
+#' terms); it is unavailable otherwise
+#' (\code{BayesTools_R2_density_unavailable}), where its draws and summaries
+#' remain and \code{<name>{full}} has its law. A budget whose terms the
+#' formula all lacks or excludes is the empty configuration: its total and
+#' shares are drawn and not used, and \code{<name>{total}} is zero. Under
 #' \code{"redistribute"} the allocation is redistributed over the open terms,
 #' the total is
 #' Beta(a, b) (\code{"common"}), Beta(\eqn{A_S}, b) (\code{"linked"}, sampled
@@ -254,7 +269,8 @@
 #' \code{mcdf()}, \code{mquant()}, \code{mean()}, \code{var()},
 #' \code{plot()}) include the atom at zero of a closed term (\code{mpdf()}
 #' is the density of the continuous part), and those of the total entry the
-#' atom at zero of the budget null. These prior laws sum over the gate
+#' atom at zero of the budget null (under \code{"remove"} where the total has
+#' a law, see above). These prior laws sum over the gate
 #' configurations through their open concentrations, exactly and without a
 #' limit on the number of gated terms (the configurations are aggregated into
 #' at most 65536 distinct states, which few distinct concentrations keep
@@ -269,10 +285,13 @@
 #' \code{as_mixed_posteriors(conditional = ...)}, use their exact joint prior
 #' law. The point mass at zero of a gated coefficient or a total is the
 #' exclusion of its term or the null of the budget, tested by the inclusion
-#' Bayes factors of \code{runjags_inference_table()} (or, for a total, the
-#' region hypothesis \code{"<name>\{total\} > 0"}); the atom at one of a share
-#' (its term is the only open term) is tested by region hypotheses such as
-#' \code{"<name>[share: x] >= 1"}.
+#' Bayes factors of \code{runjags_inference_table()} (or, for a total under
+#' \code{"redistribute"} or with a law under \code{"remove"}, the region
+#' hypothesis \code{"<name>\{total\} > 0"}). Under \code{"redistribute"} a
+#' share has an atom at one (its term is the only open term), tested by region
+#' hypotheses such as \code{"<name>[share: x] >= 1"}; under \code{"remove"} a
+#' share has its Beta margin of the full model given its term open, and no
+#' atom at one unless the term is the only unit of the budget.
 #' Bridge sampling of a gated or spiked budget is unavailable (the
 #' fit is itself the model average) and stops with
 #' \code{BayesTools_R2_gated_unavailable}; a budget without gates or a spike
@@ -518,7 +537,21 @@
 #' \code{BayesTools_R2_unavailable}; those of an external total with
 #' \code{BayesTools_R2_source_invalid} (also \code{BayesTools_R2_invalid}) and
 #' \code{BayesTools_R2_source_unavailable} (also
-#' \code{BayesTools_R2_unavailable}). All inherit
+#' \code{BayesTools_R2_unavailable}). Under \code{gate_action = "remove"}, a
+#' non-default \code{convention} or \code{concentration} of \code{R2_model()}
+#' where a model with fewer units can occur (gates, a spike-and-slab total, or
+#' a term that the formula lacks or excludes) stops with
+#' \code{BayesTools_R2_gate_action_conflict} (also
+#' \code{BayesTools_R2_invalid}): use the defaults
+#' (\code{convention = "common"}, \code{concentration = "inherited"}) or
+#' \code{gate_action = "redistribute"}. Under R coding
+#' (\code{attr(formula, "coding") <- "R"}), a retained term whose design
+#' columns differ from its columns in the full candidate model, because a term
+#' that the formula lacks codes its factors, stops with
+#' \code{BayesTools_R2_coding_conflict} (also \code{BayesTools_R2_invalid}):
+#' use the default declared coding or \code{gate_action = "redistribute"}. A
+#' candidate design that cannot be built (such as an absent factor with one
+#' level) stops with \code{BayesTools_R2_invalid}. All inherit
 #' \code{BayesTools_R2_condition}. A constant name that a coefficient of
 #' another formula or the model's \code{prior_list} uses stops
 #' \code{JAGS_fit()} with its error for clashing node names. Linear
@@ -1160,16 +1193,16 @@ print.R2_dirichlet <- function(x, ...){
     return(invisible(TRUE))
   }
   arguments <- c(
-    if(!identical(model$convention, "common")) paste0("convention = \"", model$convention, "\""),
-    if(!identical(model$concentration, "inherited")) paste0("concentration = \"", model$concentration, "\""))
+    if(!identical(model$convention, "common")) paste0("convention = '", model$convention, "'"),
+    if(!identical(model$concentration, "inherited")) paste0("concentration = '", model$concentration, "'"))
   if(length(arguments) == 0L){
     return(invisible(TRUE))
   }
   .bt_R2_stop(paste0(
     "R2_model(", paste(arguments, collapse = ", "), ") derives the prior of a model with fewer terms, but ",
-    "gate_action = \"remove\" keeps the prior of the full model in every model, and ", reason,
-    if(!is.null(name)) paste0(" (budget '", name, "')"), ". Use R2_model(convention = \"common\", ",
-    "concentration = \"inherited\") (the defaults) or prior_R2(gate_action = \"redistribute\")."),
+    "gate_action = 'remove' keeps the prior of the full model in every model, and ", reason,
+    if(!is.null(name)) paste0(" (budget '", name, "')"), ". Use R2_model(convention = 'common', ",
+    "concentration = 'inherited') (the defaults) or prior_R2(gate_action = 'redistribute')."),
     class = c("BayesTools_R2_gate_action_conflict", "BayesTools_R2_invalid"))
 }
 
@@ -1369,7 +1402,32 @@ is.R2_budget <- function(x){
 # Suffixes of the nodes generated for budgets and other priors, which a budget
 # name cannot end in.
 .bt_R2_generated_suffixes <- c("_ordered", "_indicator", "_inclusion", "_variable", "_allocation",
-                               "_gate", "_open", "_rate", "_rate_u", "_full")
+                               "_gate", "_open", "_rate", "_rate_u")
+
+# The full-model total node <name>_full that a core under gate_action =
+# "remove" emits is checked where it is emitted (.bt_R2_check_full_node()):
+# a name that clashes with it is reserved only for such a budget.
+.bt_R2_full_suffix <- "_full"
+
+# The node <name>_full of the budget 'budget' (emitted by its core under
+# "remove") must not name a formula term ('model_terms', the term keys of the
+# budgets 'budgets') or another budget of the formula.
+.bt_R2_check_full_node <- function(budget, budgets, model_terms){
+
+  full <- paste0(budget$name, .bt_R2_full_suffix)
+  term_names <- c(.bt_R2_term_key(model_terms), unlist(lapply(budgets, function(other) .bt_R2_term_key(other$terms))))
+  budget_names <- vapply(budgets, `[[`, character(1), "name")
+  if(.bt_R2_term_key(full) %in% term_names){
+    .bt_R2_stop(paste0("The nodes of the R-squared budget '", budget$name, "' would be named like the formula term '",
+      full, "' (the full-model R-squared under gate_action = 'remove'); rename the budget."))
+  }
+  if(full %in% budget_names){
+    .bt_R2_stop(paste0("The nodes of the R-squared budget '", budget$name, "' would be named like the R-squared budget '",
+      full, "' (the full-model R-squared under gate_action = 'remove'); rename one of the budgets."))
+  }
+
+  invisible(TRUE)
+}
 
 # The entries of a formula prior list that are R-squared budgets.
 .bt_R2_budget_entries <- function(prior_list){
@@ -1560,7 +1618,7 @@ is.R2_budget <- function(x){
 # formula terms keep their fitted codes ('factor_codes'). Under R coding the
 # full candidate formula is coded as stats::model.matrix() codes it.
 .bt_R2_declared_dimensions <- function(budget, formula, data, coding = "R",
-                                       factor_codes = NULL, why = NULL){
+                                       factor_codes = NULL, why = NULL, alternative = NULL){
 
   declared <- budget$terms
   formula_labels <- attr(stats::terms(formula), "term.labels")
@@ -1572,26 +1630,111 @@ is.R2_budget <- function(x){
     .bt_R2_stop(paste0("The R-squared budget '", budget$name, "' ",
       if(is.null(why)) paste0("uses the '", budget$convention, "' convention with a kernel law") else why,
       ", which needs the dimensions of all its terms; the data lack ",
-      paste0("'", setdiff(variables, colnames(data)), "'", collapse = ", "), "."))
+      paste0("'", setdiff(variables, colnames(data)), "'", collapse = ", "), ".",
+      if(!is.null(alternative)) paste0(" Supply these variables in 'data', or ", alternative, ".")))
   }
   full_formula <- stats::reformulate(full_labels)
-  model_frame <- stats::model.frame(full_formula, data = data, na.action = stats::na.pass)
-  codes <- NULL
-  if(identical(coding, "declared")){
-    codes <- .bt_formula_declared_codes(attr(stats::terms(full_formula), "factors"))
-    if(is.matrix(codes) && is.matrix(factor_codes)){
-      fitted_terms <- intersect(colnames(codes), colnames(factor_codes))
-      fitted_rows <- intersect(rownames(codes), rownames(factor_codes))
-      codes[fitted_rows, fitted_terms] <- factor_codes[fitted_rows, fitted_terms]
+  model_matrix <- .bt_R2_candidate_design(budget, full_formula, data, why, alternative = alternative, build = function(){
+    model_frame <- stats::model.frame(full_formula, data = data, na.action = stats::na.pass)
+    codes <- NULL
+    if(identical(coding, "declared")){
+      codes <- .bt_formula_declared_codes(attr(stats::terms(full_formula), "factors"))
+      if(is.matrix(codes) && is.matrix(factor_codes)){
+        fitted_terms <- intersect(colnames(codes), colnames(factor_codes))
+        fitted_rows <- intersect(rownames(codes), rownames(factor_codes))
+        codes[fitted_rows, fitted_terms] <- factor_codes[fitted_rows, fitted_terms]
+      }
     }
-  }
-  # the package resolves its own contrast functions (namespace-only callers)
-  model_matrix <- .bt_coded_model_matrix(model_frame, codes)
+    # the package resolves its own contrast functions (namespace-only callers)
+    .bt_coded_model_matrix(model_frame, codes)
+  }, terms = declared[.bt_R2_term_key(declared) %in% missing])
   assign <- attr(model_matrix, "assign")
   full_keys <- .bt_R2_term_key(attr(stats::terms(full_formula), "term.labels"))
   vapply(.bt_R2_term_key(declared), function(key){
     sum(assign == match(key, full_keys))
   }, numeric(1))
+}
+
+# A design of a candidate model of a budget, built by 'build' (the formula
+# 'candidate' on 'data'): a failure of stats::model.frame() or
+# stats::model.matrix() (e.g., a factor with one level) is the classed
+# refusal of the budget, naming the terms 'terms' whose designs cannot be
+# built on their own (or all of them), with the remedy 'alternative' to
+# supplying such data.
+.bt_R2_candidate_design <- function(budget, candidate, data, why, build, terms, alternative = NULL){
+
+  tryCatch(build(), error = function(e){
+    if(inherits(e, "BayesTools_R2_condition")){
+      stop(e)
+    }
+    failing <- terms[vapply(terms, function(term){
+      inherits(tryCatch(stats::model.matrix(stats::reformulate(term),
+                                            stats::model.frame(stats::reformulate(term), data = data, na.action = stats::na.pass)),
+                        error = identity), "error")
+    }, logical(1))]
+    if(length(failing) == 0L){
+      failing <- terms
+    }
+    .bt_R2_stop(paste0("The R-squared budget '", budget$name, "' ",
+      if(is.null(why)) "needs the design columns of its terms" else why,
+      ", but the design of the candidate model ", paste(deparse(candidate, width.cutoff = 500L), collapse = " "),
+      " cannot be built for the term", if(length(failing) > 1L) "s", " ",
+      paste0("'", failing, "'", collapse = ", "), " (", conditionMessage(e), "). Supply data in which ",
+      if(length(failing) > 1L) "these terms have" else "this term has",
+      " a design (e.g., a factor with at least two levels)", if(!is.null(alternative)) paste0(", or ", alternative), "."))
+  })
+}
+
+# Under R coding stats::model.matrix() codes a factor of a term by contrasts
+# when the term without that factor is in the formula, and by level
+# indicators otherwise: the columns of a term depend on its margins in the
+# formula. Under "remove" a retained term keeps the prior of the full
+# candidate model, which is undefined when its columns in this formula differ
+# from those in the full candidate model (the formula and the absent terms
+# 'absent' of the budget). Each retained term ('declared', the declared
+# labels) is compared on the designs of the term with its margins in either
+# formula. Declared coding gives a term the same columns in every formula.
+.bt_R2_check_retained_designs <- function(budget, declared, absent, formula, data, coding){
+
+  if(identical(coding, "declared") || length(absent) == 0L){
+    return(invisible(TRUE))
+  }
+  formula_labels <- attr(stats::terms(formula), "term.labels")
+  full_labels <- c(formula_labels, absent)
+  variables_of <- function(label) unique(trimws(strsplit(label, ":", fixed = TRUE)[[1L]]))
+  for(term in declared){
+    variables <- variables_of(term)
+    margins <- function(labels){
+      labels[vapply(labels, function(label){
+        candidate <- variables_of(label)
+        length(candidate) < length(variables) && all(candidate %in% variables)
+      }, logical(1))]
+    }
+    columns <- function(labels){
+      reduced <- stats::reformulate(c(margins(labels), term))
+      X <- .bt_R2_candidate_design(budget, reduced, data, NULL, function(){
+        .bt_coded_model_matrix(stats::model.frame(reduced, data = data, na.action = stats::na.pass), NULL)
+      }, terms = term, alternative = "use prior_R2(gate_action = 'redistribute')")
+      keys <- .bt_R2_term_key(attr(stats::terms(reduced), "term.labels"))
+      X[, attr(X, "assign") == match(.bt_R2_term_key(term), keys), drop = FALSE]
+    }
+    here <- columns(formula_labels)
+    full <- columns(full_labels)
+    if(!identical(dim(here), dim(full)) || !identical(colnames(here), colnames(full)) ||
+       !identical(unname(unclass(here)), unname(unclass(full)))){
+      .bt_R2_stop(paste0(
+        "The R-squared budget '", budget$name, "' under gate_action = 'remove' keeps the prior of the full candidate ",
+        "model for its term '", term, "', but under R coding the term has ", ncol(here), " design column",
+        if(ncol(here) != 1L) "s", " in this formula and ", ncol(full), " in the full candidate model",
+        if(ncol(here) == ncol(full)) " (with different columns)", ", because R codes its factors by the terms ",
+        "present (", paste0("'", absent, "'", collapse = ", "), " absent here). Declare the coding so that the ",
+        "term has the same columns in every candidate formula (attr(formula, 'coding') <- 'declared', the ",
+        "default), or use prior_R2(gate_action = 'redistribute')."),
+        class = c("BayesTools_R2_coding_conflict", "BayesTools_R2_invalid"))
+    }
+  }
+
+  invisible(TRUE)
 }
 
 # The declared terms of a budget that a formula neither retains ('declared',
@@ -1614,9 +1757,9 @@ is.R2_budget <- function(x){
                    paste0("'", absent, "'", collapse = ", "))
   if(!is.null(budget$random)){
     .bt_R2_unavailable(paste0(
-      "The R-squared budget '", budget$name, "' with 'random' under gate_action = \"remove\" is unavailable when ",
+      "The R-squared budget '", budget$name, "' with 'random' under gate_action = 'remove' is unavailable when ",
       reason, " (as a term without random slopes): the shares of absent terms are not yet allocated in a ",
-      "random-effect split. Use prior_R2(gate_action = \"redistribute\") or include the term in the formula."),
+      "random-effect split. Use prior_R2(gate_action = 'redistribute') or include the term in the formula."),
       class = "BayesTools_R2_random_unavailable")
   }
   .bt_R2_check_gate_action_model("remove", budget, reason, budget$name)
@@ -1624,8 +1767,9 @@ is.R2_budget <- function(x){
   alpha <- unname(budget$alpha[position])
   if(!identical(budget$law, "exact")){
     dims <- .bt_R2_declared_dimensions(budget, formula, data, coding, factor_codes, why = paste0(
-      "keeps the shares of the terms that ", reason, " under gate_action = \"remove\" with a kernel law ",
-      "(use gate_action = \"redistribute\" or supply the variables)"))
+      "keeps the share", if(length(absent) > 1L) "s", " of ", paste0("'", absent, "'", collapse = ", "),
+      ", which this formula lacks or excludes, under gate_action = 'remove' with a kernel law"),
+      alternative = "use prior_R2(gate_action = 'redistribute')")
     alpha <- alpha * unname(dims[position])
   }
 
@@ -1705,7 +1849,11 @@ is.R2_budget <- function(x){
 
     budget_terms <- r2_terms[vapply(prior_list[r2_terms], function(prior) identical(prior$budget$name, budget$name), logical(1))]
     random_labels <- .bt_R2_random_unit_labels(budget$random_tree)
-    if(length(budget_terms) == 0L && length(random_labels) == 0L){
+    # under "remove" a budget with a total whose terms this formula all lacks
+    # or excludes is the empty configuration of the budget (its units are
+    # drawn and never open, its realized total is zero): bound below
+    empty_remove <- .bt_R2_removes(budget) && is.null(budget$source) && length(budget$terms) > 0L
+    if(length(budget_terms) == 0L && length(random_labels) == 0L && !empty_remove){
       # the named concentrations of a split are checked also without units
       if(!is.null(budget$random)){
         .bt_R2_random_unit_alpha(budget, random_labels)
@@ -1726,6 +1874,9 @@ is.R2_budget <- function(x){
     absent <- if(.bt_R2_removes(budget)) .bt_R2_absent_terms(budget, declared, random_labels) else character()
     if(length(absent) > 0L){
       absent_units <- .bt_R2_absent_units(budget, absent, formula, data, coding, factor_codes)
+      # (under R coding a retained term must keep its columns of the full
+      # candidate model)
+      .bt_R2_check_retained_designs(budget, unname(declared), absent, formula, data, coding)
     }
     # total concentration of the full candidate model
     if(identical(budget$law, "exact") || identical(budget$concentration, "fixed_total")){
@@ -1807,6 +1958,10 @@ is.R2_budget <- function(x){
     if(is.null(gates) && length(absent) > 0L && is.null(budget$source)){
       gates <- .bt_R2_gate_structure_none()
     }
+    # the core of such a budget under "remove" emits the node <name>_full
+    if(!is.null(gates) && .bt_R2_removes(budget)){
+      .bt_R2_check_full_node(budget, budgets, model_terms)
+    }
 
     if(is.null(gates)){
       # a budget with an external total has no total entry
@@ -1814,6 +1969,11 @@ is.R2_budget <- function(x){
       if(is.null(budget$source)){
         total_prior <- prior("beta", list(alpha = shapes$a, beta = shapes$b))
         attr(total_prior, "R2_budget") <- list(name = budget$name, role = "total", law = budget$law)
+        # (the action of a budget without terms of the formula, read by its
+        # catalog record: the total is then also its full-model R-squared)
+        if(.bt_R2_removes(budget)){
+          attr(total_prior, "R2_budget")$gate_action <- "remove"
+        }
         prior_list[[budget$name]] <- total_prior
       }
       if(n_units > 1L){
@@ -1910,9 +2070,10 @@ is.R2_budget <- function(x){
       this_prior$gating <- gating
       # the core of a gated budget, for the marginal methods of the term
       this_prior$core <- if(!is.null(gating)) prior_list[[budget$name]]
-      # under "remove" a term of several units has the signal variance
-      # W phi_u of the full model, W from the full-model total
-      if(identical(gating$gate_action, "remove") && n_units > 1L){
+      # under "remove" a term has the signal variance W phi_u of the full
+      # model, W from the full-model total (and a single unit W times its
+      # open flag), so that its coefficients read only primitive coordinates
+      if(identical(gating$gate_action, "remove")){
         this_prior$variance_source <- .bt_R2_variance_source(.bt_R2_core_nodes(this_prior$core)$variable)
       }
       # the fixed share of a term with random children (absent otherwise, so
@@ -2027,7 +2188,7 @@ is.R2_budget <- function(x){
     dependencies = c(
       .bt_R2_variance_source_dependencies(.bt_R2_term_variance_source(prior)),
       if(prior$n_units > 1L) .bt_R2_allocation_eta_coordinates(prior),
-      if(prior$n_units > 1L) c(prior$gating$gate_names, prior$gating$indicator),
+      if(prior$n_units > 1L || .bt_R2_single_unit_gated(prior)) c(prior$gating$gate_names, prior$gating$indicator),
       prior$fixed_share_name,
       .bt_R2_direction_coordinates(prior, parameter_name)
     ),
@@ -2066,6 +2227,9 @@ is.R2_budget <- function(x){
   share <- function(unit){
     out <- if(spec$n_units > 1L){
       paste0(variance, " * ", spec$allocation_name, "[", unit, "]")
+    }else if(.bt_R2_single_unit_gated(spec)){
+      # under "remove" the full-model total times the open flag of the unit
+      paste0(variance, " * ", .bt_R2_unit_open_emit(spec$gating, 1L))
     }else{
       variance
     }
@@ -2135,6 +2299,10 @@ is.R2_budget <- function(x){
       }
     }
     allocation <- (eta / eta_sum)[, spec$units, drop = FALSE]
+  }else if(.bt_R2_single_unit_gated(spec)){
+    # under "remove" the open flag of the single unit (the full-model total
+    # is the variance source)
+    allocation <- matrix(.bt_R2_unit_open_values(spec$gating, lookup, lookup$n), nrow = lookup$n, ncol = 1L)
   }else{
     allocation <- matrix(1, nrow = lookup$n, ncol = 1L)
   }

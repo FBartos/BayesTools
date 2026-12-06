@@ -43,7 +43,10 @@
       anchors[[match(total_name, anchor_keys)]]
     }
     split <- budget_attribute$random
-    if(length(terms) == 0L && is.null(split)){
+    # (a core without terms: the empty configuration of a budget under
+    # "remove", every term absent from the formula)
+    core <- if(is.prior.R2_budget(prior_list[[total_name]])) prior_list[[total_name]]
+    if(length(terms) == 0L && is.null(split) && is.null(core)){
       next
     }
     if(length(terms) > 0L){
@@ -66,7 +69,15 @@
       law <- budget_attribute$law
       source <- if(is.null(budget_attribute$source)) .bt_R2_variance_source(total_name) else budget_attribute$source
       sigma <- split$sigma
+      # a core without terms scales no coefficient (no residual SD)
+      if(!is.null(core) && is.null(split)){
+        allocation_name <- core$allocation_name
+        n_units <- core$n_units
+      }
     }
+    # (a budget, its bound terms or its total entry without the field
+    # redistributes)
+    gate_action <- .bt_R2_gate_action(if(length(terms) > 0L) prior_list[[terms[[1L]]]]$budget else budget_attribute)
     record <- list(
       core              = if(is.prior.R2_budget(prior_list[[total_name]])) prior_list[[total_name]],
       name              = name,
@@ -89,6 +100,12 @@
       sigma             = sigma,
       source            = source
     )
+    # under gate_action = "remove" a budget without a core (no gates, no
+    # spike, every term in the formula) has every unit open in every draw:
+    # its full-model R-squared is its total, a catalog alias without a node
+    if(is.null(record$core) && !.bt_R2_record_external(record) && identical(gate_action, "remove")){
+      record$full_alias <- .bt_R2_full_alias_name(total_name)
+    }
     if(!is.null(split)){
       record$random <- split
       random_units <- Filter(function(unit) !identical(unit$kind, "term"), split$records)
@@ -106,6 +123,37 @@
 # Whether the total of a budget record is an external SD (R/priors-R2-source.R).
 .bt_R2_record_external <- function(record){
   identical(record$source$kind, "parameter")
+}
+
+# The catalog name of the full-model R-squared of a budget whose total is
+# that R-squared (a budget under "remove" without a core): no JAGS node name,
+# so that it reserves no name of the model (a core emits the node
+# <total>_full instead).
+.bt_R2_full_alias_name <- function(total_name){
+  paste0(total_name, "{full}")
+}
+
+.bt_R2_full_alias_label_parts <- function(record){
+
+  .bt_label_parts(
+    components        = paste0(record$name, "{full}"),
+    formula_parameter = record$parameter,
+    selector          = record$full_alias
+  )
+}
+
+.bt_parameter_catalog_valid_R2_full_key <- function(key){
+
+  is.character(key$dependencies) && length(key$dependencies) == 1L && !is.na(key$dependencies) &&
+    is.character(key$total) && identical(key$total, key$dependencies)
+}
+
+# The catalog quantity of the total that an alias {full} key reads (its
+# draws, law and support).
+.bt_R2_full_alias_total_quantity <- function(quantity){
+
+  quantity$extraction_key[[1L]] <- list(type = "coordinate", dependencies = quantity$extraction_key[[1L]]$dependencies)
+  quantity
 }
 
 # The quantity ID of the total of a budget record, the parent of its
@@ -391,6 +439,34 @@
       )
     }
   }
+  # the full-model R-squared of a budget under "remove" without a core: an
+  # alias of its total (its draws and its law)
+  for(record in records){
+    if(is.null(record$full_alias)){
+      next
+    }
+    source <- match(record$total_name, coordinates$coordinate_name)
+    rows[[length(rows) + 1L]] <- .bt_parameter_catalog_quantity(
+      canonical_name    = record$full_alias,
+      namespace         = record$parameter,
+      role              = "parameter",
+      formula_parameter = record$parameter,
+      owner_type        = "r2_budget",
+      owner_name        = record$name,
+      quantity          = "full",
+      parent_quantity_id = .bt_R2_record_total_id(record),
+      label_parts       = .bt_R2_full_alias_label_parts(record),
+      fitted_scale      = "fitted_original",
+      display_scale     = "fitted_original",
+      status            = if(is.na(source) || coordinates$monitor_status[source] == "unavailable") "unavailable" else "derived",
+      source_type       = "identity",
+      extraction_key    = list(
+        type         = "R2_full",
+        dependencies = record$total_name,
+        total        = record$total_name
+      )
+    )
+  }
   # the inclusion of every gated term: its gate (times the budget indicator
   # of a spike-and-slab total)
   for(record in records){
@@ -514,12 +590,14 @@
 
 # The prior law of a share: the Beta marginal of its units under the
 # Dirichlet allocation of the model, or for a gated budget the mixture over
-# the open configurations that contain the term (given that it is open).
-.bt_R2_share_prior_law <- function(found){
+# the open configurations that contain the term (given that it is open);
+# under gate_action = "remove" with an atom at zero where the term is closed,
+# without it given the term's inclusion ('conditional').
+.bt_R2_share_prior_law <- function(found, conditional = FALSE){
 
   record <- found$record
   if(!is.null(record$core)){
-    return(.bt_R2_core_share_law(record$core, found$term$key))
+    return(.bt_R2_core_share_law(record$core, found$term$key, conditional = conditional))
   }
   alpha <- found$alpha
   # the complement is summed directly (no cancellation in sum(alpha) - share)
@@ -577,16 +655,18 @@
 }
 
 # The prior density of a share: the Beta marginal of its units under the
-# Dirichlet allocation of the model.
-.bt_parameter_prior_density_R2_share <- function(object, quantity, key, n_grid, tail_prob){
+# Dirichlet allocation of the model ('conditional': given the term's
+# inclusion).
+.bt_parameter_prior_density_R2_share <- function(object, quantity, key, n_grid, tail_prob, conditional = FALSE){
 
   prior_list <- attr(object, "prior_list", exact = TRUE)
   found <- .bt_R2_share_record(prior_list, key)
-  source <- .bt_R2_share_prior_law(found)
+  source <- .bt_R2_share_prior_law(found, conditional = conditional)
   out <- .bt_parameter_prior_density_scalar(source, n_grid = n_grid, tail_prob = tail_prob)
   if(!is.null(out)){
-    attr(out, "parameter_prior_density") <- list(
-      quantity_id = quantity$quantity_id, source = "fitted_parameter_map"
+    attr(out, "parameter_prior_density") <- c(
+      list(quantity_id = quantity$quantity_id, source = "fitted_parameter_map"),
+      if(isTRUE(conditional)) list(conditional = "inclusion")
     )
   }
 
@@ -749,7 +829,7 @@
       }
     }
     total_present <- if(external) !is.na(anchor_position) else record$total_name %in% colnames(model_samples)
-    show_shares <- !raw && total_present &&
+    show_shares <- !raw && total_present && length(.bt_R2_share_units(record)) >= 1L &&
       (length(.bt_R2_share_units(record)) >= 2L || .bt_R2_record_has_absent(record))
     show_split <- !raw && total_present && !is.null(record$random)
     term_columns <- lapply(names(record$terms), function(term){
@@ -802,6 +882,14 @@
       full_values <- model_samples[, nodes$full, drop = FALSE]
       model_samples <- model_samples[, colnames(model_samples) != nodes$full, drop = FALSE]
       model_samples <- insert(model_samples, full_values, match(record$total_name, colnames(model_samples)) + 1L)
+    }
+    # the alias {full} of a budget under "remove" without a core: its total
+    if(!raw && total_present && !is.null(record$full_alias)){
+      full_values <- model_samples[, record$total_name, drop = FALSE]
+      colnames(full_values) <- record$full_alias
+      model_samples <- insert(model_samples, full_values, match(record$total_name, colnames(model_samples)) + 1L)
+      created[[record$full_alias]] <- .bt_R2_full_alias_label_parts(record)
+      full_present <- TRUE
     }
 
     # Conditional summaries: a gated term on the draws where it is open, a
