@@ -2309,6 +2309,41 @@ test_that("the literal of a numeric constant is the shortest text that parses ba
                    c(0x1.f5c0331eeff83p+0, 0x1.d6f34547e6b75p+26, 0x1.56e1fc2f8f359p-997, 0.25, NA, NA))
 })
 
+test_that("17-digit model constants read back as the doubles they hold", {
+
+  # CAR distances, mean-centering weights, allocation bounds and LKJ shapes
+  # (.bt_JAGS_numeric_literal()) and the constants of ordered and regularized
+  # priors (.prior_ordered_format_number()) keep their 17-digit text where it
+  # reads back, and are otherwise written as .JAGS_prior_number() writes them;
+  # these values gave a 17-digit text one unit in the last place off
+  failed <- c(0x1.13b6b947be211p+365, 0x1.68b8b0d8708e2p+494, 0x1.d6775b726e588p+404,
+              0x1.7f2508bb4f0d3p+368, 0x1.dd2b68a2606c7p+526, 0x1.6fb809616a117p+147)
+  ordinary <- c(0.5, 1/3, 0.1, 0.1 + 0.2, 2, sqrt(2), 1e-5, 123456.789, 1e10 / 3, -0.25, 0, exp(-10))
+  old_text <- function(x) format(x, digits = 17, scientific = FALSE, trim = TRUE, decimal.mark = ".")
+  for(writer in list(.bt_JAGS_numeric_literal, .prior_ordered_format_number)){
+    for(x in c(failed, ordinary)){
+      text <- writer(x)
+      expect_identical(.JAGS_read_number(text), x, info = sprintf("%a", x))
+      if(identical(.JAGS_read_number(old_text(x)), x)){
+        expect_identical(text, old_text(x), info = sprintf("%a", x))
+      }else{
+        expect_identical(text, .JAGS_prior_number(x), info = sprintf("%a", x))
+      }
+    }
+  }
+  # the texts of values that read back are unchanged
+  expect_identical(vapply(ordinary, .bt_JAGS_numeric_literal, character(1)), vapply(ordinary, old_text, character(1)))
+  expect_identical(.bt_JAGS_numeric_literal(0.1), "0.10000000000000001")
+
+  # in the model text: a CAR correlation and the location of an ordered total
+  car <- .bt_JAGS_car_correlation_expression("rho", failed[[1L]])
+  expect_identical(.JAGS_read_number(sub("^exp\\(([^ ]+) \\* log\\(rho\\)\\)$", "\\1", car)), failed[[1L]])
+  total <- .JAGS_prior.simple(prior("normal", list(failed[[6L]], 1)), "total", numeric_literals = TRUE)
+  location <- sub("^.*dnorm\\(([^,]+),.*$", "\\1", gsub("\n", " ", total))
+  expect_identical(.JAGS_read_number(location), failed[[6L]])
+  expect_error(.bt_JAGS_numeric_literal(Inf), "JAGS numeric literal must be finite.", fixed = TRUE)
+})
+
 test_that("numeric constants are written with a decimal point under options(OutDec)", {
 
   numbers <- c(0.5, 1/3, 0.1, 1e5, 1e-5, 100, 0.1 + 0.2, 123456.789)

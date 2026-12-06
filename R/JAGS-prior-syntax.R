@@ -745,6 +745,19 @@ JAGS_add_priors           <- function(syntax, prior_list){
   }, character(1), USE.NAMES = FALSE)
 }
 
+# The text 'text' of a finite numeric constant 'value' written with fixed
+# digits (17 significant digits, the text of the CAR, mean-centering,
+# allocation, LKJ and ordered emitters), checked as .JAGS_prior_number()
+# checks its own: kept where JAGS reads it back as the same double, so that
+# the model text of such values does not change, and otherwise replaced by the
+# text of .JAGS_prior_number(). format() with 17 digits does not always give
+# a text that reads back (about one value in 10,000 above 1e40 is one unit in
+# the last place off).
+.JAGS_checked_number_text <- function(text, value){
+
+  if(identical(.JAGS_read_number(text), as.double(value))) text else .JAGS_prior_number(value)
+}
+
 # The text of an R expression (a call, symbol, or constant) that BayesTools
 # writes into JAGS code: each finite numeric constant is written by
 # .JAGS_prior_number() (digits that read back as the same double, the '.'

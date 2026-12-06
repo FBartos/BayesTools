@@ -56,6 +56,7 @@
 - `mix_posteriors()` mixes formula coefficients when a model without the formula has prior weight zero or is removed by `on_failure = "drop"`
 - `JAGS_fit()` accepts a random-effect SD source that is a node of another formula or a parameter shared by the random effects of several formulas
 - A random-effect block refuses a predictor named `intercept`, as fixed-effect terms do
+- CAR distances, mean-centering weights and the constants of `prior_ordered()` priors are written to the model as the doubles they hold
 
 # version 0.5.0
 ### Breaking changes
