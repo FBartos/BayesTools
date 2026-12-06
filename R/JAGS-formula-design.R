@@ -562,8 +562,9 @@ JAGS_formula_design <- function(fit, parameter = NULL){
 #' gives them (such as \code{"f1:x"}). The fixed-effect design keeps the
 #' intercept column also for a formula without an intercept, as the fitted
 #' design does (its coefficient is a point at zero), and has no columns for
-#' \code{expression()} terms. The design of a block does not depend on its
-#' grouping factor, which \code{data} need not contain. A structured block
+#' \code{expression()} terms. The design of a block depends only on the
+#' predictors of its own terms: \code{data} need not contain its grouping
+#' factor or the other predictors of the formula. A structured block
 #' (\code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}) has the
 #' index design of its structure, which does not depend on \code{scale}.
 #'
@@ -650,10 +651,15 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
     random_term <- .bt_formula_design_random_block(fitted_design, block)
     # the index of a structured block is its own, without a scale
     if(!.bt_random_effect_structure(random_term) %in% c("cs", "hcs", "ar1", "car", "har")){
+      # only the predictors of the block's own terms are scaled and
+      # validated: a predictor of the formula that the block does not use
+      # need not be in 'data', nor have its fitted type
+      block_predictors <- intersect(all.vars(random_term$term_formula), colnames(data))
       data <- .bt_apply_formula_scale_to_data(
         fitted_design   = fitted_design,
-        data            = data,
-        predictors_type = fitted_design$predictor_types,
+        data            = data[block_predictors],
+        predictors_type = fitted_design$predictor_types[
+          names(fitted_design$predictor_types) %in% block_predictors],
         standardize     = standardize
       )
     }

@@ -262,3 +262,82 @@ test_that("the design refuses data as prediction does", {
   expect_error(JAGS_formula_design_matrix(fit, "sigma"), "sigma", fixed = TRUE)
   expect_error(JAGS_formula_design_matrix(fit, c("mu", "mu")), "parameter", fixed = TRUE)
 })
+
+test_that("a block design needs only the predictors of its own terms", {
+
+  formula_result <- design_matrix_compile()
+  fit <- design_matrix_fit(formula_result)
+  data <- design_matrix_data()
+
+  # 'site' uses no predictor and 'g_1' only h: the standardized x and the
+  # factor f of the formula may be absent or of another type
+  for(scale in c("fitted", "original")){
+    for(block in c("site", "g_1")){
+      reference <- JAGS_formula_design_matrix(fit, "mu", data = data, block = block, scale = scale)
+      absent <- data[, "h", drop = FALSE]
+      wrong_type <- transform(absent, x = "custom annotation", f = 1)
+      expect_identical(
+        JAGS_formula_design_matrix(fit, "mu", data = absent, block = block, scale = scale),
+        reference, info = paste(block, scale)
+      )
+      expect_identical(
+        JAGS_formula_design_matrix(fit, "mu", data = wrong_type, block = block, scale = scale),
+        reference, info = paste(block, scale)
+      )
+    }
+    # a predictor the block uses is still required, with prediction's errors
+    expect_identical(
+      design_matrix_error(JAGS_formula_design_matrix(fit, "mu", data = data[, c("f", "h")], block = "g", scale = scale)),
+      "The 'x' predictor needed for random-effect prediction is missing in the data."
+    )
+    expect_identical(
+      design_matrix_error(JAGS_formula_design_matrix(fit, "mu", data = transform(data, x = "custom annotation"),
+                                                     block = "g", scale = scale)),
+      "The predictor 'x' was standardized in the fitted model and must be numeric in 'data'."
+    )
+  }
+  expect_identical(
+    design_matrix_error(JAGS_predict_formula(fit, "mu", data = transform(data, x = "custom annotation"),
+                                             prior_list = formula_result$prior_list,
+                                             formula_target = "conditional", blocks = "g")),
+    "The predictor 'x' was standardized in the fitted model and must be numeric in 'data'."
+  )
+})
+
+test_that("prediction reports invalid data before an invalid prior", {
+
+  formula_result <- design_matrix_compile()
+  fit <- design_matrix_fit(formula_result)
+  prior_list <- formula_result$prior_list
+  valid <- data.frame(x = c(1, 2), f = c("a", "b"), h = c("u", "v"))
+  evaluate_error <- function(data, prior_list){
+    design_matrix_error(JAGS_evaluate_formula(
+      fit, parameter = "mu", data = data, prior_list = prior_list, formula_target = "fixed"
+    ))
+  }
+
+  # a missing predictor before a missing prior
+  without_x_prior <- prior_list[names(prior_list) != "mu_x"]
+  expect_identical(
+    evaluate_error(valid[, c("f", "h")], without_x_prior),
+    "The 'x' predictor variable is missing in the data."
+  )
+  expect_identical(
+    evaluate_error(valid, without_x_prior),
+    "The prior distribution for the 'x' term is missing in the prior_list."
+  )
+
+  # a level the fit did not have before an unsupported prior of a continuous
+  # predictor
+  discrete_x <- prior_list
+  discrete_x$mu_x <- prior("bernoulli", list(0.35))
+  attr(discrete_x$mu_x, "parameter") <- "mu"
+  expect_identical(
+    evaluate_error(transform(valid, f = c("a", "z")), discrete_x),
+    "Levels specified in the 'f' factor variable do not match the levels used for model specification."
+  )
+  expect_identical(
+    evaluate_error(valid, discrete_x),
+    "Unsupported prior distribution defined for 'x' continuous variable. See '?prior' for details."
+  )
+})

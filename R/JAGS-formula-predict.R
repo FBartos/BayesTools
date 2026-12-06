@@ -290,8 +290,10 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
   predictors       <- as.character(attr(formula_terms, "variables"))[-1]
   model_terms      <- c(if(has_intercept) "intercept", attr(formula_terms, "term.labels"))
 
-  # check that all terms have a prior distribution (the data are checked with
-  # the design matrix below)
+  # check that all predictors have data and prior distribution (the design
+  # steps run in prediction's order of checks: the data's predictors, the
+  # priors, the factor levels, the continuous priors, then the design)
+  .bt_formula_design_check_predictors(predictors, data)
   missing_terms <- model_terms[!model_terms %in% names(prior_list_formula)]
   if(length(missing_terms) > 0L)
     stop(paste0("The prior distribution for the ", paste0("'", missing_terms, "'", collapse = ", ")," term is missing in the prior_list."), call. = FALSE)
@@ -317,6 +319,9 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
     fitted_design = fitted_design
   )
 
+  # check that passed data correspond to the fitted factors (levels etc...) and set the proper contrasts
+  data <- .bt_formula_design_code_factors(fitted_design, predictors_type, data)
+
   # check the prior of each continuous predictor
   for(continuous in names(predictors_type[predictors_type == "continuous"])){
 
@@ -329,10 +334,11 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
   }
 
   # get the design matrix
-  model_matrix <- .bt_formula_fixed_design_matrix(
-    fitted_design  = fitted_design,
-    selected_terms = selected_terms,
-    data           = data
+  model_matrix <- .bt_formula_coded_design_matrix(
+    fitted_design   = fitted_design,
+    selected_terms  = selected_terms,
+    data            = data,
+    predictors_type = predictors_type
   )
 
   ### evaluate the design matrix on the samples -> output[data, posterior]
@@ -450,21 +456,43 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
 # columns in the fitted order: its factors take the fitted levels and
 # contrasts (levels outside them and missing values are refused), its
 # continuous predictors the fitted standardization ('standardize' FALSE keeps
-# their original scale), and its terms the fitted codes. Prediction and
-# JAGS_formula_design_matrix() build their fixed designs here.
+# their original scale), and its terms the fitted codes.
+# JAGS_formula_design_matrix() builds its fixed design here; prediction runs
+# the same three steps with its prior checks between them, in its order of
+# checks.
 .bt_formula_fixed_design_matrix <- function(fitted_design, selected_terms, data,
                                             standardize = TRUE){
 
-  formula_terms <- selected_terms$terms
-  predictors    <- as.character(attr(formula_terms, "variables"))[-1]
-  if(!all(predictors %in% colnames(data)))
-    stop(paste0("The ", paste0("'", predictors[!predictors %in% colnames(data)], "'", collapse = ", ")," predictor variable is missing in the data."), call. = FALSE)
+  predictors <- as.character(attr(selected_terms$terms, "variables"))[-1]
+  .bt_formula_design_check_predictors(predictors, data)
   predictors_type <- .bt_JAGS_evaluate_predictor_types(
     predictors = predictors,
     fitted_design = fitted_design
   )
+  data <- .bt_formula_design_code_factors(fitted_design, predictors_type, data)
 
-  # check that passed data correspond to the fitted factors (levels etc...) and set the proper contrasts
+  .bt_formula_coded_design_matrix(
+    fitted_design   = fitted_design,
+    selected_terms  = selected_terms,
+    data            = data,
+    predictors_type = predictors_type,
+    standardize     = standardize
+  )
+}
+
+# 'data' holds every predictor of the fixed-effect design.
+.bt_formula_design_check_predictors <- function(predictors, data){
+
+  if(!all(predictors %in% colnames(data)))
+    stop(paste0("The ", paste0("'", predictors[!predictors %in% colnames(data)], "'", collapse = ", ")," predictor variable is missing in the data."), call. = FALSE)
+
+  invisible(data)
+}
+
+# The factors of 'data' with the fitted levels and contrasts (levels outside
+# them are refused).
+.bt_formula_design_code_factors <- function(fitted_design, predictors_type, data){
+
   for(factor in names(predictors_type[predictors_type == "factor"])){
 
     factor_metadata <- .bt_JAGS_evaluate_factor_metadata(
@@ -494,6 +522,18 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
     }
     attr(data[[factor]], "contrasts") <- factor_metadata$contrast
   }
+
+  data
+}
+
+# The design of the selected terms for 'data' whose factors are coded
+# (.bt_formula_design_code_factors()): the continuous predictors take the
+# fitted standardization, the terms their fitted codes, and the columns the
+# fitted order; missing values are refused.
+.bt_formula_coded_design_matrix <- function(fitted_design, selected_terms, data,
+                                            predictors_type, standardize = TRUE){
+
+  formula_terms <- selected_terms$terms
   if(any(predictors_type == "continuous")){
     data <- .bt_apply_formula_scale_to_data(
       fitted_design = fitted_design,

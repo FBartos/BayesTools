@@ -54,8 +54,9 @@ coefficients of the fit and have the names that \code{stats::model.matrix()}
 gives them (such as \code{"f1:x"}). The fixed-effect design keeps the
 intercept column also for a formula without an intercept, as the fitted
 design does (its coefficient is a point at zero), and has no columns for
-\code{expression()} terms. The design of a block does not depend on its
-grouping factor, which \code{data} need not contain. A structured block
+\code{expression()} terms. The design of a block depends only on the
+predictors of its own terms: \code{data} need not contain its grouping
+factor or the other predictors of the formula. A structured block
 (\code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}) has the
 index design of its structure, which does not depend on \code{scale}.
 
