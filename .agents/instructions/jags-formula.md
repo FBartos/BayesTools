@@ -770,7 +770,11 @@ discrete priors, whose errors it does not replace, and before any prior
 density or callback evaluation, with
 class `BayesTools_marglik_prior_expression`
 (parent `BayesTools_marglik_input`), naming the declared priors and their
-formula parameter in the field `parameters`.
+formula parameter in the field `parameters`. `JAGS_bridgesampling_posterior()`
+called directly gives the same condition, naming its `prior_list` entries
+(with an empty formula parameter), after its checks of the types and shapes of
+`posterior`, `prior_list`, `add_parameters` and `add_bounds` and before its
+refusals of spike-and-slab and mixture priors.
 
 Bridge fixed and random reconstruction use one explicit natural state:
 retained scalar constants, decoded ordinary/formula-prior values, genuine
