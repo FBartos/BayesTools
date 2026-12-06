@@ -200,3 +200,54 @@ test_that("functions that would evaluate an expression multiplier refuse it", {
     expect_no_error(scaled[[consumer]](scaled_control))
   }
 })
+
+test_that("the readers of a multiplier refuse an expression whatever holds its text as a name", {
+
+  expression_prior <- prior("normal", list(0, 1))
+  attr(expression_prior, "multiply_by") <- "sigma + 1"
+  priors <- list(mu_x = expression_prior, sigma = prior("point", list(2)))
+  # a prior, and a column of the draws, named like the expression
+  alias <- c(priors, list(`sigma + 1` = prior("point", list(5))))
+  samples <- cbind(mu_x = c(2, 4), sigma = c(2, 2), `sigma + 1` = c(12, 12))
+  weights <- c(mu_x = 1)
+  expect_refusal <- function(expr, info){
+    condition <- expect_error(expr, class = "BayesTools_formula_multiplier_expression", info = info)
+    expect_identical(condition$expression, "sigma + 1", info = info)
+  }
+  contribution_context <- function(prior_list){
+    list(linear_weight_space = "formula_contribution", prior_list = prior_list, column_names = "mu_x")
+  }
+  for(prior_list in list(priors, alias)){
+    info <- if(length(prior_list) == 3L) "with an alias" else "without an alias"
+    expect_refusal(BayesTools:::.prior_linear_split_multiply_groups(prior_list, weights), paste("split", info))
+    expect_refusal(BayesTools:::.bt_formula_require_multiplier_laws(list(prior_list = prior_list), weights, "mu"),
+                   paste("context", info))
+    expect_refusal(BayesTools:::.bt_formula_sample_contributions(contribution_context(prior_list), samples),
+                   paste("samples", info))
+    # the collectors of the sources of a combination do not read it as a name
+    expect_identical(BayesTools:::.prior_linear_expression_sources(prior_list, weights), character())
+  }
+
+  # the Beta share of an ordered level is an internal scale, read through the
+  # marker of its prior; the same name without the marker is an expression
+  share <- BayesTools:::.prior_ordered_share_terms(prior("gamma", list(2, 2)),
+    list(type = "beta", alpha = c(2, 3), scale = 1), ".ordered_total", ".ordered_share")
+  groups <- BayesTools:::.prior_linear_split_multiply_groups(share$prior_list, c(.ordered_total = 1))
+  expect_identical(names(groups$product_groups), ".ordered_share")
+  expect_identical(names(groups$product_groups$.ordered_share$prior_list), ".ordered_total")
+  unmarked <- share$prior_list
+  attr(unmarked$.ordered_share, "ordered_allocation") <- NULL
+  condition <- expect_error(BayesTools:::.prior_linear_split_multiply_groups(unmarked, c(.ordered_total = 1)),
+                            class = "BayesTools_formula_multiplier_expression")
+  expect_identical(condition$expression, ".ordered_share")
+
+  # a multiplier written as the text of a number is that number in each reader
+  number <- prior("normal", list(0, 1))
+  attr(number, "multiply_by") <- "2"
+  split <- BayesTools:::.prior_linear_split_multiply_groups(list(mu_x = number), weights)
+  expect_identical(split$additive_weights, c(mu_x = 2))
+  expect_identical(split$product_groups, list())
+  expect_identical(BayesTools:::.bt_formula_sample_contributions(contribution_context(list(mu_x = number)),
+                                                                 samples)[, "mu_x"], c(4, 8))
+  expect_invisible(BayesTools:::.bt_formula_require_multiplier_laws(list(prior_list = list(mu_x = number)), weights))
+})

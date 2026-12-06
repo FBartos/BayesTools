@@ -1496,6 +1496,33 @@
   invisible(multiply_by)
 }
 
+# An internal scale of the prior-density algebra (the Beta share of an
+# ordered level, named '.ordered_share' by .prior_ordered_share_terms()) is
+# a 'multiply_by' name whose prior in the same list carries the marker
+# 'ordered_allocation' that only that constructor sets. It is recognised by
+# that marker alone: a text that is not a node reference is an expression,
+# whatever the list or the draws hold under that name.
+.bt_prior_internal_scale <- function(multiply_by, prior_list){
+
+  is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+    is.list(prior_list) && isTRUE(attr(prior_list[[multiply_by]], "ordered_allocation", exact = TRUE))
+}
+
+# The name that a 'multiply_by' multiplier reads from 'prior_list': a node
+# reference, or an internal scale of the list (.bt_prior_internal_scale());
+# NULL for a number (also written as text) and for an expression, which is
+# never read as a name (the readers of the multiplier refuse it).
+.bt_prior_multiplier_node <- function(multiply_by, prior_list){
+
+  if(.bt_prior_internal_scale(multiply_by, prior_list)){
+    return(multiply_by)
+  }
+  if(is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+     grepl(.bt_formula_multiplier_node_pattern, multiply_by)){
+    multiply_by
+  }
+}
+
 # The refusal of an R consumer of a fixed-term multiplier that is an
 # expression: 'parameter' is the formula parameter, 'owner' the term's prior
 # node ('mu_x', 'mu_x__xXx__f') or its term ('x', 'x:f'), 'multiply_by' the

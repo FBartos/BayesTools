@@ -265,7 +265,15 @@ coefficient state of `as_mixed_posteriors()`, `mix_posteriors()`, and the
 hypothesis engine, and, with standardized predictors, the original-scale
 transform and everything built on it. The original-scale refusal is
 formula-wide, also for a coefficient whose original value does not read the
-multiplier. Results that do not use the multiplier (fitted-scale summaries and
+multiplier. The readers of a multiplier (the prior-density split and context,
+the formula-contribution draws, the hypothesis engine's linear weights, and
+the collectors of the sources of a combination) decide by the classifier
+alone: a text that is neither a node reference nor a number is an expression,
+also where a prior of the list or a column of the draws has that text as its
+name. The internal Beta share of an ordered level (`.ordered_share`,
+`.prior_ordered_share_terms()`) is a name of its own list recognised by the
+marker of its prior (`ordered_allocation`; `.bt_prior_internal_scale()`,
+`.bt_prior_multiplier_node()`). Results that do not use the multiplier (fitted-scale summaries and
 catalog quantities, coefficient prior densities) are unchanged. A saved fit
 from before stores the unparenthesized text it was fitted with; its R
 consumers refuse it in the same way.
@@ -810,8 +818,9 @@ class `BayesTools_marglik_prior_expression`
 formula parameter in the field `parameters`. `JAGS_bridgesampling_posterior()`
 called directly gives the same condition, naming its `prior_list` entries
 (with an empty formula parameter), after its checks of the types and shapes of
-`posterior`, `prior_list`, `add_parameters` and `add_bounds` and before its
-refusals of spike-and-slab and mixture priors.
+`posterior`, `prior_list` (also its names: fully named, without duplicates,
+`.check_prior_list_unique_names()`), `add_parameters` and `add_bounds` and
+before its refusals of spike-and-slab and mixture priors.
 
 Bridge fixed and random reconstruction use one explicit natural state:
 retained scalar constants, decoded ordinary/formula-prior values, genuine

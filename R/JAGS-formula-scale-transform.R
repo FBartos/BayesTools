@@ -604,13 +604,14 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     if(!is.prior(prior)) next
     columns <- intersect(.prior_linear_prior_columns(owner, prior), context$column_names)
     if(!length(columns)) next
-    multiplier <- attr(prior, "multiply_by", exact = TRUE)
+    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
     if(is.null(multiplier)) next
     if(is.prior.point(prior) && is.numeric(prior$parameters$location) && isTRUE(prior$parameters$location == 0)){
       samples[, columns] <- 0
       next
     }
-    if(.bt_formula_multiplier_is_expression(multiplier) && !multiplier %in% colnames(fitted)){
+    # (an expression, also where the draws have a column of its text)
+    if(.bt_formula_multiplier_is_expression(multiplier)){
       .bt_formula_multiplier_expression_stop(NA_character_, owner, multiplier, "The formula contribution")
     }
     if(is.character(multiplier)){
