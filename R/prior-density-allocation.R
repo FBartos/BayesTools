@@ -450,22 +450,27 @@
 
 # The stored grid of the continuous part of an allocation product: the
 # equally spaced values 'x' and their route densities 'y' (finite) on the
-# spacing 'dx' of the display grid. The values are those of the earlier
-# display grid, which resampled the knots onto seq(min(x), max(x), by = dx)
-# (the plotted range is the range of the stored values, so plots keep it),
-# and each holds the route density there, the batched quadrature that plotted
-# curves evaluate (the ordinate itself where its integrand is singular),
-# without the rescaling by the grid's rectangle sum that made the heights of a
-# density infinite at zero 0.12 to 0.86 of the exact ones. A value at which
-# the density is infinite, or whose ordinate is refused without a display
-# estimate, is left out, as the plotted curve leaves it out; a refused
-# ordinate with a display estimate stores that estimate, the plotted value.
-.prior_allocation_stored_grid <- function(route, x, y, dx){
+# spacing 'dx' of the display grid, with 'certified' (per value, from the
+# route density's certificates, .prior_density_route_certified()). The values
+# are those of the earlier display grid, which resampled the knots onto
+# seq(min(x), max(x), by = dx) (the plotted range is the range of the stored
+# values, so plots keep it), and each holds the route density there, the
+# batched quadrature that plotted curves evaluate (the ordinate itself where
+# its integrand is singular), without the rescaling by the grid's rectangle
+# sum that made the heights of a density infinite at zero 0.12 to 0.86 of the
+# exact ones. 'certified' marks the values that meet the acceptance criterion
+# of the exact ordinate (a relative error estimate of at most 1e-4); the
+# others are display estimates. A value at which the density is infinite, or
+# whose ordinate is refused without a display estimate, is left out, as the
+# plotted curve leaves it out; a refused ordinate with a display estimate
+# stores that estimate, the plotted value, which is not certified.
+.prior_allocation_stored_grid <- function(route, x, y, certified, dx){
 
   x_min <- min(x)
   x_max <- max(x)
   if(!is.finite(dx) || dx <= 0 || x_min == x_max){
-    return(list(x = x_min, y = y[which.min(x)]))
+    first <- which.min(x)
+    return(list(x = x_min, y = y[first], certified = certified[first]))
   }
   grid <- seq(x_min, x_max, by = dx)
   if(length(grid) < 2L){
@@ -473,20 +478,24 @@
   }
   known <- match(grid, x)
   values <- y[known]
+  marks <- certified[known]
   missing_values <- is.na(known)
   if(any(missing_values)){
-    values[missing_values] <- .prior_density_route_density(route, grid[missing_values])
+    evaluated <- .prior_density_route_density(route, grid[missing_values], certify = TRUE)
+    values[missing_values] <- as.numeric(evaluated)
+    marks[missing_values] <- attr(evaluated, "certified")
   }
   kept <- is.finite(values)
-  list(x = grid[kept], y = values[kept])
+  list(x = grid[kept], y = values[kept], certified = marks[kept])
 }
 
 # The prior density of T M ('prior_linear_density' with the atoms of the point
 # products and the route density of the continuous part on at most 256 values
 # of its numerical range, .prior_allocation_stored_grid(): y * mass are the
-# heights of the route at the stored x, while ordinates, heights and
-# probabilities read the route itself). 'multipliers' are point and share
-# components (.prior_allocation_point(), .prior_allocation_share()) with
+# densities of the route at the stored x, without rescaling, and 'certified'
+# marks those that meet the acceptance criterion of the exact ordinate, while
+# ordinates, heights and probabilities read the route itself). 'multipliers'
+# are point and share components (.prior_allocation_point(), .prior_allocation_share()) with
 # probabilities summing to one. NULL when the scale prior has a leaf without
 # a structural density.
 .prior_allocation_product_density <- function(source_prior, multipliers,
@@ -548,13 +557,17 @@
     for(end in ends){
       x[x <= end & end - x <= 16 * .Machine$double.eps * end] <- end
     }
-    y <- .prior_density_route_density(route, x)
+    y <- .prior_density_route_density(route, x, certify = TRUE)
+    certified <- attr(y, "certified")
+    y <- as.numeric(y)
     y[x %in% ends] <- Inf
     if(!is.finite(y[1L])){
       # an infinite density at the lower bound (e.g. a variance at zero):
       # the grid starts just above it, so the plotted range keeps the bound
       x[1L] <- x[1L] + dx * 1e-3
-      y[1L] <- .prior_density_route_density(route, x[1L])
+      first <- .prior_density_route_density(route, x[1L], certify = TRUE)
+      y[1L] <- as.numeric(first)
+      certified[1L] <- attr(first, "certified")
     }
     # the knots whose values the plotted curve drops (an infinite density, or
     # a refused ordinate without a display estimate) leave the grid
@@ -572,7 +585,7 @@
         ". Increase 'n_grid'."
       ), call. = FALSE)
     }
-    density <- .prior_allocation_stored_grid(route, x[finite], y[finite], dx)
+    density <- .prior_allocation_stored_grid(route, x[finite], y[finite], certified[finite], dx)
     density$y <- density$y / continuous_mass
     density$mass <- continuous_mass
   }

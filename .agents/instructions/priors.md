@@ -1055,7 +1055,30 @@ corner (s^2 for a variance, s times a power of two); a value that reaches
 the corner as an adjacent double of a transformed end or through the rounded
 inverse map (the variance 1 + 2^-52 has the SD 1) is refused with a
 numerical condition, and exp(2 log(4)), one unit in the last place below 16,
-is not the end of the variance of SDs that end at 4. A piece narrower than 4096 units of the resolution of its ends (a
+is not the end of the variance of SDs that end at 4.
+The leaf's limit is not the ordinate of the complete law, whose mixture
+components (gate configurations, point multipliers) and transformation can
+jump at the same image (`.prior_density_route_corner_ordinate()`). The
+corners of a route are taken in its own units: the scale-product corners,
+the images m q of a scale bound q under a positive point multiplier m
+(scalar leaves marked `bound_images`), a + b c of an affine map and the
+declared square of the SD's image for a variance (q^2 k, not the rounded
+square of q sqrt(k)); each is exact only where error-free products and sums
+(TwoProduct, TwoSum) certify the double as the image. At a value that is the
+double of an exact corner, the one-sided limits of the complete law
+(`.prior_density_route_one_sided()`) give the ordinate: their common value
+where they agree to 1e-4, the limit from inside where no piece of the law
+extends to one side, and otherwise a refusal with a numerical condition that
+names the jump and its two limits (the selected SD of two gates under
+`"redistribute"` with T ~ U(1, 2) jumps from 0.25 to 0.5 at 1). A double of
+an inexact corner (the SD sqrt(3) of q = 1, k = 3) is refused, as is every
+value within the band of an inexact corner (16 eps of the corner and an
+affine offset; for the logarithmic maps also of its log and location); a
+value beyond an exact corner that ends a leaf's hull is an exact zero, since
+the leaf's inverse map would otherwise count the adjacent double as the end
+(point multipliers 1 and 0.5 of a U(1, 2) scale, with probabilities 0.4 and
+0.2, give the density 0.4 on [0.5, 2], and the doubles next to 1 read 0.8).
+A piece narrower than 4096 units of the resolution of its ends (a
 protected image a few units from its neighbour or from the share's end 1) is
 not integrated but bounded like a band (by the multiplier's probability of
 it in regions); a total that is zero only because its mass lies in such
@@ -1485,9 +1508,21 @@ its density is the `allocation_product` measure
 refused when fewer than half of its values resolve within the budget
 `n_grid`, holds the route density at its values, y * mass, the batched
 quadrature that plotted curves evaluate (the ordinate itself where the
-integrand is singular), within 1e-10 of the exact ordinates; it is not
-rescaled by its rectangle sum, which on the linear grid made the heights of
-densities infinite at zero 0.12 to 0.86 of the exact ones. A value at which
+integrand is singular); it is not rescaled by its rectangle sum, which on the
+linear grid made the heights of densities infinite at zero 0.12 to 0.86 of
+the exact ones. The logical `certified`, aligned with x, marks the values
+that meet the acceptance criterion of an exact ordinate, a relative error
+estimate of at most 1e-4 (`.prior_density_route_certified()`): a batched
+scale-product value whose relative quadrature error plus kernel error plus
+location error is within it, without a margin refusal and away from the
+bands of corners, hull ends and 0; elsewhere (corners, hull ends, values not
+batched, closed-form leaves) an exact per-value ordinate that the stored
+value matches within 1e-4; a mixture where every component is certified and
+a transformation where its source is. The other values are display
+estimates, and the lattice grids of three or more shares certify none (a
+Gamma(7, 20) scale on [0.13, 0.41] times a two-share variance stored
+8.0243011240292e-8 at x = 0.50393255924863, within 5e-12 of the
+reference, where the ordinate is 1.9e-8 off). A value at which
 the density is infinite, or whose ordinate is refused without a display
 estimate, leaves the grid, as it leaves the plotted curve; a refused ordinate
 with a display estimate stores that estimate. The values are those of the

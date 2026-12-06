@@ -2124,11 +2124,17 @@
 # 'batch_singular' also for leaves with a singular integrand), and routes
 # without a structural representation by linear interpolation of their own
 # numerical grid, the only grid use. Non-finite and unavailable values are
-# NA; a value where the density is infinite is Inf.
-.prior_density_route_density <- function(route, x, batch_singular = FALSE){
+# NA; a value where the density is infinite is Inf. With 'certify', the
+# values carry the attribute 'certified': whether each meets the acceptance
+# criterion of the route's exact ordinate there
+# (.prior_density_route_certified()).
+.prior_density_route_density <- function(route, x, batch_singular = FALSE, certify = FALSE){
 
   if(length(x) == 0L){
-    return(numeric())
+    return(if(certify) structure(numeric(), certified = logical()) else numeric())
+  }
+  if(certify){
+    return(.prior_density_route_certified(route, x, batch_singular))
   }
   switch(
     route$type,
@@ -2176,6 +2182,135 @@
   )
 }
 
+# The route density at 'x' (the values of .prior_density_route_density()) with
+# the attribute 'certified': whether each value meets the acceptance
+# criterion of the route's exact ordinate at it, a relative error estimate of
+# at most 1e-4 (.prior_linear_density_refinement_tolerance()) after the
+# error terms and refusals the ordinate adds. A batched quadrature value adds
+# them (.prior_density_route_batch_certified()); a value taken from the
+# ordinate (special values, values the batch did not accept) is certified
+# when that ordinate is exact; a closed-form leaf (a scalar prior, a point
+# scale times shares) is certified where its ordinate is exact and has the
+# value (.prior_density_route_value_certified()). A mixture is certified
+# where all its components are, and a transformation where its source is at
+# the inverse image; at the values next to their candidate corners (images
+# of truncation bounds, where the ordinate takes the one-sided limits or
+# refuses) and, for a transformation, next to the image of its source's
+# support hull and at 0 (where its ordinate takes the limit at the end), the
+# ordinate itself decides. Other leaves are not certified.
+.prior_density_route_certified <- function(route, x, batch_singular = FALSE){
+
+  values <- switch(
+    route$type,
+    "mixture" = {
+      positive <- route$weights > 0
+      weights <- route$weights[positive] / sum(route$weights[positive])
+      out <- numeric(length(x))
+      certified <- rep(TRUE, length(x))
+      for(i in seq_along(weights)){
+        part <- .prior_density_route_certified(route$components[positive][[i]], x, batch_singular)
+        out <- out + weights[[i]] * as.numeric(part)
+        certified <- certified & attr(part, "certified")
+      }
+      structure(out, certified = certified)
+    },
+    "transform" = .prior_density_route_transform_density(route, x, batch_singular, certify = TRUE),
+    "conditional_normal" = ,
+    "scale_product" = ,
+    "convolution" = .prior_density_route_quadrature_density(route, x, batch_singular, certify = TRUE),
+    {
+      out <- .prior_density_route_density(route, x, batch_singular)
+      certified <- if(identical(route$type, "atom")){
+        rep(TRUE, length(x))
+      }else if(route$type %in% c("scalar", "beta_product_power")){
+        vapply(seq_along(x), function(i) .prior_density_route_value_certified(route, x[i], out[i]), logical(1))
+      }else{
+        rep(FALSE, length(x))
+      }
+      structure(out, certified = certified)
+    }
+  )
+  if(route$type %in% c("mixture", "transform")){
+    attr(values, "certified") <- .prior_density_route_corner_certified(route, x, values, attr(values, "certified"))
+  }
+  values
+}
+
+# Whether the value 'height' at 'value' is the route's exact ordinate there
+# (.prior_density_ordinate_certifies()).
+.prior_density_route_value_certified <- function(route, value, height){
+
+  .prior_density_ordinate_certifies(.prior_density_route_ordinate(route, value), height)
+}
+
+# Whether 'height' is the continuous density of the exact 'ordinate': its
+# continuous part has a value that agrees with 'height' to the relative
+# tolerance of exact ordinates (1e-4), or both are zero.
+.prior_density_ordinate_certifies <- function(ordinate, height){
+
+  public <- .prior_density_ordinate_height_value(ordinate)
+  if(!is.finite(height) || is.na(public) || !isTRUE(ordinate$exact)){
+    return(FALSE)
+  }
+  if(public == 0 || height == 0){
+    return(public == height)
+  }
+  is.finite(public) && abs(height / public - 1) <= .prior_linear_density_refinement_tolerance()$relative
+}
+
+# The certificates of a mixture or transformation at the values next to its
+# candidate corners (and, for a transformation, next to the image of its
+# source's support hull and at 0), from its ordinate there
+# (.prior_density_route_value_certified()); 'certified' elsewhere.
+.prior_density_route_corner_certified <- function(route, x, values, certified){
+
+  corners <- .prior_density_route_corners(route)
+  points <- corners$value[!is.na(corners$value)]
+  if(identical(route$type, "transform")){
+    points <- c(points, .prior_density_route_hull(route), 0)
+  }
+  points <- unique(points[is.finite(points)])
+  if(length(points) == 0L){
+    return(certified)
+  }
+  band <- .prior_density_route_corner_band(route, points)
+  near <- which(vapply(x, function(value) any(abs(value - points) <= band), logical(1)))
+  for(i in near){
+    certified[i] <- .prior_density_route_value_certified(route, x[i], values[i])
+  }
+  certified
+}
+
+# The certificates of batched quadrature values 'values' at 'x' accepted at
+# the batch's relative tolerance 'batch_relative': a scale product's value is
+# certified when that tolerance, the relative error of its kernel and the
+# bound of its location error (which refuses an image of a bound of the
+# factor within its band of an end of the multiplier's support) add up to at
+# most the ordinates' 1e-4 of the value, as its ordinate adds them
+# (.prior_scale_product_quadrature_ordinate()); at a corner its ordinate
+# decides. Values of other quadrature leaves are not certified.
+.prior_density_route_batch_certified <- function(route, x, values, batch_relative){
+
+  if(!identical(route$type, "scale_product") || length(x) == 0L){
+    return(rep(FALSE, length(x)))
+  }
+  spec <- route$spec
+  setup <- .prior_scale_product_breakpoint_setup(spec)
+  corners <- .prior_scale_product_corners(spec)$value
+  relative <- .prior_linear_density_refinement_tolerance()$relative
+  kernel <- .prior_scale_product_kernel_error(spec)
+  vapply(seq_along(x), function(i){
+    if(x[i] %in% corners){
+      return(.prior_density_route_value_certified(route, x[i], values[i]))
+    }
+    distance <- (x[i] - spec$offset) / spec$scale
+    location <- tryCatch(.prior_scale_product_location_error(spec, distance, setup),
+                         BayesTools_numerical_condition = function(condition) Inf)
+    is.finite(values[i]) && values[i] > 0 && is.finite(location) &&
+      (batch_relative + kernel) * values[i] + location <= relative * values[i]
+  }, logical(1))
+}
+
 # Density of a quadrature leaf (conditional-normal mixture, scale product or
 # two-term convolution) at the values 'x'. Values outside a bounded support hull
 # are zero; the leaf's special values (offsets, support bounds and meeting
@@ -2193,7 +2328,7 @@
 # .prior_density_strong_singularity(), where that error estimate is not
 # reliable); the display grids of route products use it
 # (.prior_linear_density_route_product()).
-.prior_density_route_quadrature_density <- function(route, x, batch_singular = FALSE){
+.prior_density_route_quadrature_density <- function(route, x, batch_singular = FALSE, certify = FALSE){
 
   if(identical(route$type, "truncated_normal_convolution")){
     # the closed form needs no quadrature
@@ -2208,8 +2343,8 @@
   zero <- if(is.null(plan$zero)) rep(FALSE, length(x)) else plan$zero
   out <- rep(NA_real_, length(x))
   out[zero] <- 0
+  tolerance <- .prior_density_quadrature_tolerance()
   if(!is.null(plan$integrand)){
-    tolerance <- .prior_density_quadrature_tolerance()
     if(!isTRUE(plan$batch)){
       tolerance$relative <- .prior_linear_density_refinement_tolerance()$relative
     }
@@ -2223,9 +2358,10 @@
     )
     out[!zero & !plan$special] <- batched
   }
+  accepted <- which(!zero & !is.na(out))
   ordinate <- which(!zero & (plan$special | is.na(out)))
-  out[ordinate] <- vapply(x[ordinate], function(value){
-    result <- .prior_density_route_ordinate(route, value)
+  results <- lapply(x[ordinate], .prior_density_route_ordinate, route = route)
+  out[ordinate] <- vapply(results, function(result){
     height <- .prior_density_ordinate_height_value(result)
     if(is.na(height) && is.null(result$provenance$inverse_moment)){
       # display only: a quadrature that converged but misses the relative
@@ -2240,6 +2376,16 @@
     }
     height
   }, numeric(1))
+  if(certify){
+    certified <- rep(FALSE, length(x))
+    accepted <- setdiff(accepted, ordinate)
+    certified[accepted] <- .prior_density_route_batch_certified(route, x[accepted], out[accepted], tolerance$relative)
+    certified[ordinate] <- vapply(seq_along(ordinate), function(i){
+      .prior_density_ordinate_certifies(results[[i]], out[ordinate[i]])
+    }, logical(1))
+    certified[zero] <- vapply(x[zero], .prior_density_route_value_certified, logical(1), route = route, height = 0)
+    attr(out, "certified") <- certified
+  }
   out
 }
 
@@ -2445,16 +2591,19 @@
 
 # Density of a named monotone output transformation y = g(s) at 'x':
 # f_s(g^-1(y)) / |g'(g^-1(y))|, zero outside the transformation's image.
-.prior_density_route_transform_density <- function(route, x, batch_singular = FALSE){
+.prior_density_route_transform_density <- function(route, x, batch_singular = FALSE, certify = FALSE){
 
+  certified <- rep(FALSE, length(x))
   arguments <- .prior_density_ordinate_transform_arguments(
     route$transformation, route$arguments
   )
   if(!is.character(route$transformation) || is.null(arguments)){
-    return(rep(NA_real_, length(x)))
+    out <- rep(NA_real_, length(x))
+    return(if(certify) structure(out, certified = certified) else out)
   }
   if(route$transformation %in% c("lin", "exp_lin") && arguments$b == 0){
-    return(rep(0, length(x)))
+    out <- rep(0, length(x))
+    return(if(certify) structure(out, certified = !certified) else out)
   }
   source <- suppressWarnings(.density.prior_transformation_inv_grid(
     x, route$transformation, arguments
@@ -2462,7 +2611,11 @@
   out <- rep(0, length(x))
   inside <- is.finite(source)
   if(any(inside)){
-    source_density <- .prior_density_route_density(route$source, source[inside], batch_singular)
+    source_density <- .prior_density_route_density(route$source, source[inside], batch_singular, certify)
+    if(certify){
+      certified[inside] <- attr(source_density, "certified")
+      source_density <- as.numeric(source_density)
+    }
     out[inside] <- .density.prior_transformation_y(
       x[inside], source_density, route$transformation, arguments
     )
@@ -2473,6 +2626,9 @@
     out[x == 0] <- .prior_density_ordinate_height_value(
       .prior_density_route_ordinate(route, 0)
     )
+  }
+  if(certify){
+    attr(out, "certified") <- certified
   }
   out
 }

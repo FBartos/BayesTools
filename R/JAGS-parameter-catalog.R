@@ -238,10 +238,12 @@
 #' (`density$x`, `density$y` and `density$mass`) is a display representation
 #' normalized to the continuous mass, not a table of heights: read heights with
 #' [prior_density_ordinate()]. An allocated SD, total or variance whose terms
-#' have at most two independent allocation shares stores the heights of its
-#' structural route instead: `density$y * density$mass` is the density at
-#' `density$x`, equal to the exact ordinate where that is exact, without a
-#' rescaling over the grid. Values at which the density is infinite (e.g. a
+#' have at most two independent allocation shares stores instead the density
+#' of its structural route at the grid values, without rescaling:
+#' `density$y * density$mass` is the density at `density$x`, and the logical
+#' `density$certified` marks the values at which it meets the acceptance
+#' criterion of an exact ordinate (a relative error estimate of at most 1e-4);
+#' the other values are display estimates. Values at which the density is infinite (e.g. a
 #' variance at 0, where the grid starts just above 0) are left out of the
 #' grid, as are values whose ordinate is refused without a display estimate;
 #' a refused ordinate with a display estimate stores that estimate, as plotted
@@ -249,7 +251,7 @@
 #' variance with a term of three or more independent allocation shares: its
 #' stored grid is a plotting grid whose heights are lattice cell masses over
 #' their cell widths (per unit of the continuous mass), not renormalized over
-#' the grid. Its exact continuous ordinate is unavailable:
+#' the grid, none of them certified. Its exact continuous ordinate is unavailable:
 #' [prior_density_ordinate()] returns `unknown` (not exact) with the plotting
 #' grid's approximate height as `log_density`, while its atom probabilities
 #' are exact. Plotted curves of these densities add values spaced
@@ -295,12 +297,21 @@
 #' levels; products of two shares (after the exact reduction of
 #' Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)) are exact as well, through
 #' the density of the logarithm of the product of the two shares. With a
-#' truncated scale prior, the ordinate at a value that is exactly the image of
-#' a truncation bound at an end of the shares' support (e.g. the SDs 1 and 2
-#' and the variances 1 and 4 of a `U(1, 2)` scale times the square root of one
-#' share) is the one-sided limit of the density from inside the support; the
-#' values next to such an image, on whose side double precision cannot
-#' decide, are refused. Products of
+#' truncated scale prior, the density can jump at the image of a truncation
+#' bound q, in the units of the quantity: q times an end of a share's support
+#' or a point multiplier (q sqrt(k) for an SD, q^2 k for a variance). At a
+#' value that is exactly such an image in double precision (e.g. the SDs 1
+#' and 2 and the variances 1 and 4 of a `U(1, 2)` scale times the square root
+#' of one share), the ordinate is the limit of the density of the complete law
+#' (all its gate configurations and mixture components) where both one-sided
+#' limits agree, and the limit from inside at an end of its support; where the
+#' density jumps inside the support, the ordinate is refused with a reason
+#' that names the jump. An image that is not a double (e.g. `sqrt(3)` for
+#' q = 1 and k = 3), and the values next to an image, on whose side double
+#' precision cannot decide, are refused as well. Each refused ordinate records
+#' a condition of classes `BayesTools_numerical_unavailable` and
+#' `BayesTools_numerical_condition` (`provenance$numerical_condition`), and a
+#' point hypothesis there stops with `BayesTools_inexact_ordinate`. Products of
 #' three or more shares are densities without such provenance, returned for
 #' plotting only (heights, region probabilities and point hypotheses are
 #' unavailable, and their ordinates name the reason); their atoms stay exact.
@@ -2587,7 +2598,10 @@ parameter_prior_density.BayesTools_fit <- function(
       height <- height + weights[i] * stats::approx(nodes[[i]], cell, xout = (log(x) - a) / b,
                                                     yleft = 0, yright = 0)$y
     }
-    density <- list(x = x, y = height / x / continuous_mass, mass = continuous_mass)
+    # display estimates only (the law has no exact ordinates): no value is
+    # certified (.prior_allocation_stored_grid())
+    density <- list(x = x, y = height / x / continuous_mass, mass = continuous_mass,
+                    certified = rep(FALSE, length(x)))
   }
   dist <- list(
     density = density,

@@ -3774,6 +3774,9 @@ test_that("nonsingular point-scale displays are the route density on the whole g
     positive <- exact > 0
     expect_lt(max(abs(grid$y[positive] * grid$mass / exact[positive] - 1)), 1e-12, label = info)
     expect_true(all(grid$y[!positive] == 0), label = info)
+    # the grid covers the probability of its interval (in place of the
+    # earlier check of the rectangle normalization's constant)
+    expect_stored_grid_coverage(density, info)
   }
 
   # a posterior plot with the prior overlays the density of the point-scale

@@ -342,10 +342,12 @@ correlations on the refined numerical grid). Its stored grid
 (\code{density$x}, \code{density$y} and \code{density$mass}) is a display representation
 normalized to the continuous mass, not a table of heights: read heights with
 \code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. An allocated SD, total or variance whose terms
-have at most two independent allocation shares stores the heights of its
-structural route instead: \code{density$y * density$mass} is the density at
-\code{density$x}, equal to the exact ordinate where that is exact, without a
-rescaling over the grid. Values at which the density is infinite (e.g. a
+have at most two independent allocation shares stores instead the density
+of its structural route at the grid values, without rescaling:
+\code{density$y * density$mass} is the density at \code{density$x}, and the logical
+\code{density$certified} marks the values at which it meets the acceptance
+criterion of an exact ordinate (a relative error estimate of at most 1e-4);
+the other values are display estimates. Values at which the density is infinite (e.g. a
 variance at 0, where the grid starts just above 0) are left out of the
 grid, as are values whose ordinate is refused without a display estimate;
 a refused ordinate with a display estimate stores that estimate, as plotted
@@ -353,7 +355,7 @@ curves draw it. The exception is an allocated SD, total or
 variance with a term of three or more independent allocation shares: its
 stored grid is a plotting grid whose heights are lattice cell masses over
 their cell widths (per unit of the continuous mass), not renormalized over
-the grid. Its exact continuous ordinate is unavailable:
+the grid, none of them certified. Its exact continuous ordinate is unavailable:
 \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
 grid's approximate height as \code{log_density}, while its atom probabilities
 are exact. Plotted curves of these densities add values spaced
@@ -399,12 +401,21 @@ of nested allocations multiply the scale prior by the shares of their
 levels; products of two shares (after the exact reduction of
 Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)) are exact as well, through
 the density of the logarithm of the product of the two shares. With a
-truncated scale prior, the ordinate at a value that is exactly the image of
-a truncation bound at an end of the shares' support (e.g. the SDs 1 and 2
-and the variances 1 and 4 of a \code{U(1, 2)} scale times the square root of one
-share) is the one-sided limit of the density from inside the support; the
-values next to such an image, on whose side double precision cannot
-decide, are refused. Products of
+truncated scale prior, the density can jump at the image of a truncation
+bound q, in the units of the quantity: q times an end of a share's support
+or a point multiplier (q sqrt(k) for an SD, q^2 k for a variance). At a
+value that is exactly such an image in double precision (e.g. the SDs 1
+and 2 and the variances 1 and 4 of a \code{U(1, 2)} scale times the square root
+of one share), the ordinate is the limit of the density of the complete law
+(all its gate configurations and mixture components) where both one-sided
+limits agree, and the limit from inside at an end of its support; where the
+density jumps inside the support, the ordinate is refused with a reason
+that names the jump. An image that is not a double (e.g. \code{sqrt(3)} for
+q = 1 and k = 3), and the values next to an image, on whose side double
+precision cannot decide, are refused as well. Each refused ordinate records
+a condition of classes \code{BayesTools_numerical_unavailable} and
+\code{BayesTools_numerical_condition} (\code{provenance$numerical_condition}), and a
+point hypothesis there stops with \code{BayesTools_inexact_ordinate}. Products of
 three or more shares are densities without such provenance, returned for
 plotting only (heights, region probabilities and point hypotheses are
 unavailable, and their ordinates name the reason); their atoms stay exact.

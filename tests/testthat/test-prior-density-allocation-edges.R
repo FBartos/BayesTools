@@ -1,15 +1,22 @@
 skip_if_not_test_profile("unit")
 
-test_that("the stored grid of an allocation product holds its exact ordinates", {
+test_that("the stored grid of an allocation product holds its route densities and marks the certified ones", {
 
   # The continuous part of an allocated SD or variance is stored on its
-  # display grid with y * mass the route density at each stored x, which is
-  # the public ordinate wherever that is exact (an infinite ordinate leaves
-  # the grid; a refused one stores the plotted display estimate). Before, the
+  # display grid with y * mass the route density at each stored x, without a
+  # rescaling, and 'certified' marks the values that meet the acceptance
+  # criterion of the public exact ordinate (a relative error estimate of at
+  # most 1e-4, .prior_linear_density_refinement_tolerance()): there the
+  # public ordinate is exact and agrees with the stored value to that
+  # tolerance. The other values are display estimates (an infinite ordinate
+  # leaves the grid; a refused one stores the plotted estimate). Before, the
   # grid was rescaled by its rectangle sum on the linear grid, so where the
   # density is infinite at zero the stored heights were 0.86 (two-share SD,
   # Dirichlet(0.5, 0.5) twice) and 0.69, 0.38 and 0.12 (one-share variances,
-  # Beta(5, 5), Beta(1, 1), Beta(0.5, 0.5)) of the exact ones.
+  # Beta(5, 5), Beta(1, 1), Beta(0.5, 0.5)) of the exact ones; and the grid
+  # did not say which values were certified.
+  tolerance <- .prior_linear_density_refinement_tolerance()$relative
+  expect_identical(tolerance, 1e-4)
   gamma <- prior("gamma", list(2, 2))
   multipliers <- list(
     one_55 = .prior_allocation_share(5, 5, 2, 1),
@@ -28,26 +35,57 @@ test_that("the stored grid of an allocation product holds its exact ordinates", 
     expect_null(attr(density, "grid_normalization"), info = info)
     x <- density$density$x
     height <- density$density$y * density$density$mass
+    certified <- density$density$certified
+    expect_true(is.logical(certified) && length(certified) == length(x) && !anyNA(certified), info = info)
     expect_true(all(is.finite(height)), info = info)
-    # every value of one-share grids, a spread of values (the first ones
-    # among them) of two-share grids, whose ordinates take 0.15 s each
-    checked <- if(startsWith(name, "one")) seq_along(x) else
+    expect_gt(sum(certified), length(x) - 3L, label = info)
+    expect_stored_grid_coverage(density, info)
+    # every value of one-share grids and of one two-share grid (the
+    # certified ones), a spread of values (the first ones among them) of the
+    # other two-share grids, whose ordinates take 0.15 s each
+    checked <- if(startsWith(name, "one") || identical(info, "two_15 FALSE 0")) seq_along(x) else
       sort(unique(c(1:3, round(seq(1, length(x), length.out = 8)))))
-    exact <- 0L
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
     for(i in checked){
       ordinate <- prior_density_ordinate(density, x[i])
-      if(isTRUE(ordinate$exact) && is.finite(ordinate$log_density)){
-        exact <- exact + 1L
-        expect_lt(abs(height[i] / exp(ordinate$log_density) - 1), 1e-10, label = paste(info, x[i]))
-      }else if(isTRUE(ordinate$exact)){
-        expect_identical(height[i], exp(ordinate$log_density), label = paste(info, x[i]))
+      if(certified[i]){
+        label <- paste(info, x[i])
+        expect_true(ordinate$exact, label = label)
+        if(identical(ordinate$log_density, -Inf)){
+          expect_identical(height[i], 0, label = label)
+        }else{
+          expect_lt(abs(height[i] / exp(ordinate$log_density) - 1), tolerance, label = label)
+        }
       }else{
-        route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
         expect_identical(height[i], .prior_density_route_density(route, x[i]), label = paste(info, x[i]))
       }
     }
-    expect_gt(exact, length(checked) - 2L, label = info)
   }
+})
+
+test_that("a stored grid value certified at the reviewer's upper-tail knot is right to the tolerance", {
+
+  # Gamma(7, 20) truncated to [0.13, 0.41] times sqrt(3 S_1 S_2), shares
+  # Beta(1.025, 2.2) and Beta(20, 0.15), squared: at its last stored value
+  # 0.50393255924863423 the stored height and the public exact ordinate
+  # differed by 1.8e-8 relative, both within the tolerance 1e-4 of exact
+  # ordinates of the value 8.0243011240700258e-8 of a 65-digit integration
+  # (mpmath; the reviewer's high-precision.py,
+  # .work/tmp/alloc-edges/review1). The stored value is certified, and both
+  # agree with it to the tolerance.
+  reference <- 8.0243011240700258e-8
+  density <- .prior_allocation_product_density(
+    prior("gamma", list(7, 20), list(.13, .41)),
+    list(.prior_allocation_share_product(c(1.025, 20), c(2.2, .15), 3, 1)), square = TRUE, tail_prob = .001)
+  knot <- which(density$density$x == 0.50393255924863423)
+  expect_length(knot, 1L)
+  expect_true(density$density$certified[knot])
+  stored <- density$density$y[knot] * density$density$mass
+  expect_lt(abs(stored / reference - 1), 1e-4)
+  ordinate <- prior_density_ordinate(density, density$density$x[knot])
+  expect_true(ordinate$exact)
+  expect_lt(abs(exp(ordinate$log_density) / reference - 1), 1e-4)
+  expect_lt(abs(stored / exp(ordinate$log_density) - 1), 1e-4)
 })
 
 # The doubles one unit in the last place below and above a positive normal x.
