@@ -1399,13 +1399,15 @@
 
 # The number of a multiplier written as the text of one finite decimal number,
 # read as JAGS reads the text (.JAGS_read_number()); NULL for any other value.
+# The surrounding whitespace that the pattern admits is the whitespace that is
+# trimmed (also vertical tabs and form feeds, at either end).
 .bt_formula_multiplier_number <- function(multiply_by){
 
   if(!is.character(multiply_by) || length(multiply_by) != 1L || is.na(multiply_by) ||
      !grepl(.bt_formula_multiplier_number_pattern, multiply_by)){
     return(NULL)
   }
-  value <- .JAGS_read_number(trimws(multiply_by))
+  value <- .JAGS_read_number(trimws(multiply_by, whitespace = "[[:space:]]"))
   if(is.finite(value)) value
 }
 

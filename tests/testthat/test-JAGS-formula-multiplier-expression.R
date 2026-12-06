@@ -60,8 +60,10 @@ test_that("numeric and node multipliers of fixed terms keep their model text", {
   }
   # the text of one finite number is that number: the model text of the
   # number, and the compiled priors hold the number
+  # (any whitespace of the number pattern, at either end)
   for(case in list(list("2", 2), list(" 0.1 ", 0.1), list("-1.5e0", -1.5), list("+3", 3), list(".5", 0.5),
-                   list("0", 0))){
+                   list("0", 0), list("\v2", 2), list("2\v", 2), list("\f2", 2), list("2\f", 2),
+                   list("\t2\r\n", 2), list("\f\v 2 \v\f", 2))){
     compiled <- JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(case[[1L]]))
     expect_identical(compiled$formula_syntax,
                      JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(case[[2L]]))$formula_syntax, info = case[[1L]])
