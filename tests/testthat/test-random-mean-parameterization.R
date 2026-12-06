@@ -1715,3 +1715,107 @@ test_that("the zero mass of an SD multiplier is decided from the compiled prior 
     expect_identical(refusal$source, spec$multiplier, info = case)
   }
 })
+
+test_that("the nodes of an R-squared budget have the laws of their emitter as SD multipliers and SD sources", {
+
+  skip_if_not_installed("rjags")
+  set.seed(8)
+  data <- data.frame(x = stats::rnorm(12), w = stats::rnorm(12), z = stats::rnorm(12))
+  unit <- prior("normal", list(0, 1))
+  half <- prior("point", list(0.5))
+  law_of <- function(budget, formula, nodes){
+    compiled <- JAGS_formula(formula, "eta", data, list(intercept = unit, R2 = budget))
+    t(vapply(nodes, function(node){
+      owner <- BayesTools:::.bt_prior_node_owner(node, compiled$prior_list)
+      support <- BayesTools:::.bt_prior_node_support(owner)
+      c(kind = owner$kind, zero = format(BayesTools:::.bt_random_effect_node_zero_mass(owner)),
+        lower = format(support$bounds[[1L]]), points = paste(support$points, collapse = ","))
+    }, character(4)))
+  }
+  expect_law <- function(laws, node, zero, lower = "0", points = ""){
+    expect_identical(laws[node, ], c(kind = "law", zero = zero, lower = lower, points = points), label = node)
+  }
+
+  # one gated term of two, no spike: the gate and its open flag are 0/1, the
+  # allocation of the gated term can be zero and that of the ungated one not,
+  # the total of a budget with an always-open term never is
+  laws <- law_of(prior_R2(terms = c("x", "w"), inclusion = list(x = half), model = R2_model(sigma = 1)), ~ x + w,
+                 c("eta_R2_gate", "eta_R2_open", "eta_R2", "eta_R2_variable", "eta_R2_allocation[1]",
+                   "eta_R2_allocation[2]", "prior_par_eta_eta_R2_allocation[2]"))
+  expect_law(laws, "eta_R2_gate", "TRUE", points = "0,1")
+  expect_law(laws, "eta_R2_open", "TRUE", points = "0,1")
+  expect_law(laws, "eta_R2", "FALSE")
+  expect_law(laws, "eta_R2_variable", "FALSE")
+  expect_law(laws, "eta_R2_allocation[1]", "TRUE")
+  expect_law(laws, "eta_R2_allocation[2]", "FALSE")
+  expect_law(laws, "prior_par_eta_eta_R2_allocation[2]", "FALSE")
+
+  # every term gated under a shared rate, linked: the empty configuration
+  # closes the budget, so the total, the linked slab variable and the
+  # indicator can be zero; the rate, its uniform and H are continuous; a
+  # coordinate outside the node is not established
+  laws <- law_of(prior_R2(inclusion = prior("beta", list(1, 1)), total = prior("beta", list(3, 1)),
+                          model = R2_model(sigma = 1, convention = "linked")), ~ x + w + z,
+                 c("eta_R2_gate[3]", "eta_R2", "eta_R2_variable", "eta_R2_indicator", "eta_R2_rate",
+                   "eta_R2_rate_u", "prior_par_H_eta_R2"))
+  expect_law(laws, "eta_R2_gate[3]", "TRUE", points = "0,1")
+  expect_law(laws, "eta_R2", "TRUE")
+  expect_law(laws, "eta_R2_variable", "TRUE")
+  expect_law(laws, "eta_R2_indicator", "TRUE", points = "0,1")
+  expect_law(laws, "eta_R2_rate", "FALSE")
+  expect_law(laws, "eta_R2_rate_u", "FALSE")
+  expect_law(laws, "prior_par_H_eta_R2", "FALSE")
+  compiled <- JAGS_formula(~ x + w + z, "eta", data, list(intercept = unit, R2 = prior_R2(
+    inclusion = prior("beta", list(1, 1)), total = prior("beta", list(3, 1)), model = R2_model(sigma = 1, convention = "linked"))))
+  expect_identical(BayesTools:::.bt_random_effect_node_zero_mass(
+    BayesTools:::.bt_prior_node_owner("eta_R2_gate[4]", compiled$prior_list)), NA)
+
+  # a spike and slab total over one gated term: the gate is truncated to the
+  # nonempty configuration (always 1), but the spike closes the open flag,
+  # the indicator and the total; the same with a diluted budget
+  spike <- prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = half)
+  for(dilution in list(NULL, 1)){
+    budget <- if(is.null(dilution)) prior_R2(terms = "x", inclusion = half, total = spike, model = R2_model(sigma = 1)) else
+      prior_R2(terms = "x", inclusion = half, total = spike, dilution = dilution, model = R2_model(sigma = 1))
+    laws <- law_of(budget, ~ x, c("eta_R2_gate", "eta_R2_open", "eta_R2_indicator", "eta_R2", "eta_R2_variable"))
+    expect_law(laws, "eta_R2_gate", "FALSE", lower = "1", points = "1")
+    expect_law(laws, "eta_R2_open", "TRUE", points = "0,1")
+    expect_law(laws, "eta_R2_indicator", "TRUE", points = "0,1")
+    expect_law(laws, "eta_R2", "TRUE")
+    expect_law(laws, "eta_R2_variable", "FALSE")
+  }
+
+  # in a fit: a gate as an SD multiplier is refused under an explicit
+  # mean-centering request and compiled noncentered under the default, whose
+  # SDs keep their zeros; a Gamma coordinate of the allocation is
+  # mean-centered; a gate is accepted as an SD source
+  data$g <- factor(rep(1:4, each = 3))
+  data$y <- c(0.1, 0.5, 0.2, 0.3, 1, 1.2, 0.7, 1.6, 0.4, 0.9, 1.1, 0.3)
+  budget <- prior_R2(terms = "x", inclusion = half, model = R2_model(sigma = 1))
+  fit <- function(random){
+    suppressWarnings(JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + eta[i], 1) } }", data = list(y = data$y),
+      formula_list = list(mu = ~ 1 + (1 | g), eta = ~ x), formula_data_list = list(mu = data, eta = data),
+      formula_prior_list = list(mu = list(intercept = unit), eta = list(intercept = unit, R2 = budget)),
+      formula_random_prior_list = list(mu = random),
+      chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854, silent = TRUE))
+  }
+  multiplied <- function(node, parameterization = NULL, default = NULL){
+    sd <- prior("normal", list(0, 1), list(0, Inf))
+    attr(sd, "multiply_by") <- node
+    prior_random(parameterization = default, g = random_block(sd = sd, parameterization = parameterization))
+  }
+  refusal <- tryCatch(fit(multiplied("eta_R2_gate", "mean_centered")), error = identity)
+  expect_s3_class(refusal, "BayesTools_random_effects_mean_centered_unavailable")
+  expect_identical(refusal$source, "eta_R2_gate")
+  fallback <- fit(multiplied("eta_R2_gate", default = "mean_centered"))
+  block <- JAGS_formula_design(fallback)$mu$random_effects[[1L]]
+  expect_identical(c(block$parameterization_resolved, block$parameterization_reason), c("noncentered", paste0(
+    "mean centering unavailable: the prior of its SD multiplier 'eta_R2_gate' ('multiply_by') has an atom at ",
+    "zero, so its SDs can be exactly zero")))
+  draws <- suppressWarnings(as.matrix(coda::as.mcmc.list(fallback)))
+  expect_gt(sum(draws[, "eta_R2_gate"] == 0), 0L)
+  centered <- fit(multiplied("prior_par_eta_eta_R2_allocation", "mean_centered"))
+  expect_identical(JAGS_formula_design(centered)$mu$random_effects[[1L]]$parameterization_resolved, "mean_centered")
+  sourced <- fit(prior_random(g = random_block(sd_source = random_sd_source("eta_R2_gate"))))
+  expect_s3_class(sourced, "BayesTools_fit")
+})

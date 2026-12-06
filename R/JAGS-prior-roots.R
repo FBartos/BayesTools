@@ -135,7 +135,11 @@
 # (the 0/1 indicator of a spike-and-slab prior 'prior'), "mixture_indicator"
 # (the 1..K indicator of a mixture prior 'prior'), "positive" (a generated
 # node that is positive with probability one: the Gamma variables and
-# allocations of a Dirichlet law) or "generated" (another generated node, such
+# allocations of a Dirichlet law), "law" (a generated node whose law the
+# emitter of its prior determines, such as the gates and allocations of an
+# R-squared budget: 'law' = list(zero = <whether the coordinate can be exactly
+# zero: TRUE, FALSE or NA>, support = <its support, or NULL>), of
+# .bt_node_coordinate_law()) or "generated" (another generated node, such
 # as the nodes of a weight function), coordinate = <the element index, or NULL>), or NULL for a
 # node that no declared prior owns (a node of the caller's model text, the
 # output of a formula). A prior_none() entry writes no node of its name (in
@@ -148,26 +152,28 @@
   }
   node <- trimws(node)
   base <- .bt_jags_parameter_base(node)
-  index <- if(!identical(base, node)) suppressWarnings(as.integer(sub("^[^[]*\\[[[:space:]]*([0-9]+)[[:space:]]*\\][[:space:]]*$", "\\1", node)))
-  coordinate <- if(length(index) == 1L && !is.na(index) && index >= 1L) index
-  owned <- function(owner, prior, kind = "prior"){
-    list(owner = owner, prior = prior, kind = kind, coordinate = coordinate)
+  index <- .bt_jags_node_index(node)
+  coordinate <- if(length(index) == 1L && !is.na(index)) index
+  owned <- function(owner, prior, kind = "prior", law = NULL){
+    list(owner = owner, prior = prior, kind = kind, coordinate = coordinate, law = law)
   }
+  # (the core of an R-squared budget is the entry of its realized total, a
+  # node with its own law among those of the core)
   declares <- function(prior) is.prior(prior) && !is.prior.none(prior)
-  if(declares(prior_list[[node]])){
+  if(declares(prior_list[[node]]) && !is.prior.R2_budget(prior_list[[node]])){
     coordinate <- NULL
     return(owned(node, prior_list[[node]]))
   }
-  if(declares(prior_list[[base]])){
+  if(declares(prior_list[[base]]) && !is.prior.R2_budget(prior_list[[base]])){
     return(owned(base, prior_list[[base]]))
   }
   owners <- names(prior_list)[vapply(prior_list, declares, logical(1))]
   # (the owners whose name prefixes the node first; the primitives of a
   # regularized prior have names of their group)
   for(owner in unique(c(owners[startsWith(base, paste0(owners, "_"))], owners))){
-    generated <- .bt_prior_generated_node(prior_list[[owner]], owner, base)
+    generated <- .bt_prior_generated_node(prior_list[[owner]], owner, base, index)
     if(!is.null(generated)){
-      return(owned(owner, generated$prior, generated$kind))
+      return(owned(owner, generated$prior, generated$kind, generated$law))
     }
   }
   # any other node that a prior of the list emits (a Dirichlet allocation of
@@ -197,21 +203,28 @@
 # .bt_prior_node_owner(); the Gamma variables of a Dirichlet prior and the
 # Dirichlet allocations of an ordered prior (with their Gamma variables) are
 # of kind "positive" (positive with probability one, for numeric positive
-# concentrations; "generated" otherwise). NULL when 'prior' generates no such
-# node.
-.bt_prior_generated_node <- function(prior, parameter, base){
+# concentrations; "generated" otherwise). The nodes of the core of an
+# R-squared budget (.bt_R2_core_nodes(), its realized total among them) are of
+# kind "law", with the law of the coordinate 'index' (.bt_jags_node_index())
+# that the core emits (.bt_R2_core_node_laws()). NULL when 'prior' generates
+# no such node.
+.bt_prior_generated_node <- function(prior, parameter, base, index = NULL){
 
   nested <- function(sub_prior, sub_parameter){
     if(identical(base, sub_parameter)){
       return(list(prior = sub_prior, kind = "prior"))
     }
     if(startsWith(base, paste0(sub_parameter, "_")) || is.prior.regularized_term(sub_prior)){
-      .bt_prior_generated_node(sub_prior, sub_parameter, base)
+      .bt_prior_generated_node(sub_prior, sub_parameter, base, index)
     }
   }
   dirichlet <- function(alpha){
     positive <- is.numeric(alpha) && length(alpha) > 0L && !anyNA(alpha) && all(alpha > 0)
     list(prior = NULL, kind = if(positive) "positive" else "generated")
+  }
+  if(is.prior.R2_budget(prior)){
+    law <- .bt_R2_core_node_laws(prior)[[base]]
+    return(if(!is.null(law)) list(prior = NULL, kind = "law", law = .bt_node_coordinate_law(law, index)))
   }
   if(is.prior.regularized_term(prior)){
     primitives <- .bt_regularized_primitives(prior)
@@ -283,4 +296,49 @@
   }
 
   roots
+}
+
+# The index of the node 'node' ("tau[2]" gives 2, "prec[1, 2]" gives c(1, 2)):
+# NULL for a node without an index, NA for an index that is not a list of
+# positive integers (a range or an expression).
+.bt_jags_node_index <- function(node){
+
+  inner <- regmatches(node, regexec("^[^[]*\\[(.*)\\][[:space:]]*$", node))[[1L]]
+  if(length(inner) != 2L){
+    return(NULL)
+  }
+  parts <- trimws(strsplit(inner[[2L]], ",", fixed = TRUE)[[1L]])
+  if(length(parts) == 0L || !all(grepl("^[0-9]+$", parts))){
+    return(NA_integer_)
+  }
+  index <- as.integer(parts)
+  if(anyNA(index) || any(index < 1L)) NA_integer_ else index
+}
+
+# The law of the coordinate 'index' (.bt_jags_node_index()) of a generated
+# node whose coordinates have the laws 'law' = list(dim = <the dimensions of
+# the node>, zero = <by coordinate in column-major order, whether it can be
+# exactly zero: TRUE, FALSE or NA>, support = <the support of each
+# coordinate, NULL where it is not established>), as list(zero = , support =
+# ): for the whole node (no index) the union of its coordinates; not
+# established (NA, NULL) for an index that is not read or lies outside the
+# node.
+.bt_node_coordinate_law <- function(law, index = NULL){
+
+  dim <- law$dim
+  select <- if(is.null(index)){
+    seq_along(law$zero)
+  }else if(anyNA(index) || length(index) != length(dim) || any(index > dim)){
+    integer()
+  }else{
+    1L + sum((index - 1L) * cumprod(c(1L, dim[-length(dim)])))
+  }
+  if(length(select) == 0L){
+    return(list(zero = NA, support = NULL))
+  }
+  zero <- law$zero[select]
+  supports <- law$support[select]
+
+  list(zero = if(any(zero %in% TRUE)) TRUE else if(anyNA(zero)) NA else FALSE,
+       support = if(any(vapply(supports, is.null, logical(1)))) NULL else .posterior_support_union(supports))
 }

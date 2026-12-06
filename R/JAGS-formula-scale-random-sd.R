@@ -808,9 +808,10 @@
 # .bt_prior_node_owner()): the support of that prior (an element stands for
 # the marginal of its vector or factor prior), of the coordinate of an ordered
 # prior (.posterior_support_ordered_coordinates(), all coordinates for the
-# whole node), or the states of an indicator; NULL for no owner or when it
-# cannot be established (a generated node whose law is not a declared prior, a
-# point at an expression).
+# whole node), the states of an indicator, or the support that the emitter
+# gives a generated node (kind "law"); NULL for no owner or when it cannot be
+# established (a generated node without such a law, a point at an
+# expression).
 .bt_prior_node_support <- function(owner){
 
   if(is.null(owner)){
@@ -827,6 +828,7 @@
     mixture_indicator = .posterior_support_new(c(1, length(owner$prior)), points = seq_along(owner$prior),
                                                type = "points"),
     positive = .posterior_support_new(c(0, Inf)),
+    law = owner$law$support,
     NULL
   )
 }

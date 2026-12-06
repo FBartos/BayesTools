@@ -362,8 +362,9 @@
 # ordered prior .bt_random_effect_ordered_zero_mass()), the 0/1 indicator of a
 # spike-and-slab prior (zero unless its inclusion is certainly one), the 1..K
 # indicator of a mixture (never zero), a node positive with probability one
-# (never zero); NA for a node without an owner or a generated node whose law
-# is not a declared prior (a node of a weight function).
+# (never zero), a generated node with the law its emitter gives it (kind
+# "law", such as a gate of an R-squared budget); NA for a node without an
+# owner or a generated node whose law is not established.
 .bt_random_effect_node_zero_mass <- function(owner){
 
   if(is.null(owner)){
@@ -375,6 +376,7 @@
     spike_indicator = !identical(.get_spike_and_slab_inclusion_state(owner$prior), 1),
     mixture_indicator = FALSE,
     positive = FALSE,
+    law = owner$law$zero,
     NA
   )
 }

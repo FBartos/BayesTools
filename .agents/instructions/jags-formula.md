@@ -1407,7 +1407,8 @@ prior with the laws of `.bt_regularized_primitives()` (the global scale owned
 by the term that emits it), recursively; the 0/1 and 1..K indicators; the
 Gamma variables of a Dirichlet prior and the Dirichlet allocations of an
 ordered prior with their Gamma variables, positive for positive numeric
-concentrations; any other emitted root, `.bt_prior_emitted_roots()`, such as
+concentrations; the nodes of the core of an R-squared budget, with the laws
+of `.bt_R2_core_node_laws()`; any other emitted root, `.bt_prior_emitted_roots()`, such as
 a node of a weight function, is owned with no declared law). The
 support of that component (`.bt_prior_node_support()`: the declared prior's
 `.posterior_support_from_prior()` over every component it reaches, never
@@ -2392,8 +2393,9 @@ sources above: an entry, an element of a vector, factor or ordered prior, a
 generated node's component or indicator). Its zero mass is decided by
 `.bt_random_effect_node_zero_mass()` and
 `.bt_random_effect_multiplier_zero_mass()` from the declared prior only.
-Certainly none: a continuous `prior()` family with numeric parameters
-(truncated or not), an element of a continuous vector, factor or Dirichlet
+Certainly none: a continuous `prior()` family (also PET and PEESE) with
+numeric truncation, whatever its parameters (numbers or expressions: no
+value of them gives a continuous law an atom), an element of a continuous vector, factor or Dirichlet
 prior, a Jeffreys prior, a point at nonzero numbers, a discrete prior with
 numeric parameters whose states exclude zero, a spike and slab or mixture
 whose every reachable component is on this list, a mixture indicator, a
@@ -2404,7 +2406,17 @@ coefficient (decided by the global scale of its group, which its
 constructor requires to be a positive number or a continuous prior on
 positive values), and a generated node that is positive with probability one
 (the Gamma variables of a Dirichlet law and the Dirichlet allocations of an
-ordered prior). Certainly
+ordered prior). The nodes of the core of a gated or spiked R-squared budget
+(`.bt_R2_core_nodes()`, its realized total among them) have the laws its
+emitter gives them by coordinate (`.bt_R2_core_node_laws()`, kind `"law"`
+with `.bt_node_coordinate_law()`): a gate can be zero unless a spike
+truncates a single gate, an open flag also when the spike can close the
+budget, the indicator, the realized total and a linked slab variable when no
+unit can be open, an allocation when its unit can be closed (for a diluted
+budget, from the rows of its table with positive probability); the Gamma
+coordinates, H, the Beta slab variable, the spike's Beta inclusion and the
+shared rate never; their supports are {0, 1} (or {1}), [0, 1] or
+[0, Inf), so they all pass the SD-source check. Certainly
 positive: a point at numeric 0 (also a `prior_none()` component or
 undeclared-yet term), a discrete prior with zero among its states, a spike
 and slab whose spike is a point at 0 and whose inclusion can exclude the
@@ -2421,7 +2433,7 @@ expression (reported as "an atom at an expression, which can be zero"), or a
 Bernoulli prior with zero in its truncated support
 (`.bt_random_effect_multiplier_zero_atom()`; a mixture whose point at zero has
 a prior weight that underflows counts). Everything else owned by a declared
-prior is not established (a prior with expression parameters, a weight
+prior is not established (a discrete prior with expression parameters, a weight
 function, a prior with its own `multiply_by`, a generated node without a
 declared law such as a node of a weight function, an ordered prior without
 bound metadata). Positive mass or a
