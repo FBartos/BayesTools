@@ -322,6 +322,100 @@
 
   return(runjags_summary)
 }
+
+#' @title Summarize posterior draws as the estimates tables do
+#'
+#' @description Summarizes the columns of a matrix of posterior draws with the
+#' estimates and MCMC diagnostics that [runjags_estimates_table()] reports: the
+#' mean, SD and quantiles of the pooled draws, coda's time-series MCMC error and
+#' its ratio to the SD, the effective sample size
+#' (\code{coda::effectiveSize()}), and the univariate potential scale reduction
+#' factor R-hat (\code{coda::gelman.diag()}). It summarizes quantities derived
+#' from the draws of a fit by the rules of the tables.
+#'
+#' @param draws numeric matrix of posterior draws with one named column per
+#' quantity. Its rows are \code{n_chains} chains of equal length (at least two
+#' draws each), stacked chain by chain.
+#' @param n_chains number of chains stacked in \code{draws}.
+#' @param probs quantiles of the posterior draws to report.
+#' @param indicator whether a column holds the draws of an inclusion indicator:
+#' one logical for all columns or one per column of \code{draws}. The mean of
+#' an indicator is its posterior inclusion probability; its SD and quantiles
+#' are \code{NA}, as in the tables.
+#'
+#' @details The rules are those of the tables. Chains that visit the same
+#' values equally often, such as the indicators of a term that every chain
+#' includes in the same share of its draws, have an R-hat of 1. A constant
+#' column has an MCMC error of 0, an ESS of 0, and no MCMC error ratio or R-hat
+#' (\code{NA}). A column with missing values is summarized over its defined
+#' draws and has no MCMC diagnostics. With one chain, R-hat is \code{NA}.
+#'
+#' @return A table of class \code{BayesTools_table}, as returned by
+#' [runjags_estimates_table()], with one row per column of \code{draws}, named
+#' by the column, and the columns \code{Mean}, \code{SD}, one per value of
+#' \code{probs}, \code{MCMC_error}, \code{MCMC_SD_error}, \code{ESS}, and
+#' \code{R_hat}. \code{as.data.frame()} returns the values at full precision.
+#'
+#' @examples
+#' set.seed(1)
+#' draws <- cbind(
+#'   theta = rnorm(2000),
+#'   theta_indicator = rep(c(0, 1, 0, 1), each = 500)
+#' )
+#' JAGS_summarize_draws(draws, n_chains = 2, indicator = c(FALSE, TRUE))
+#'
+#' @seealso [runjags_estimates_table()]
+#' @export
+JAGS_summarize_draws <- function(draws, n_chains, probs = c(0.025, 0.5, 0.975),
+                                 indicator = FALSE){
+
+  if(!is.matrix(draws) || !is.numeric(draws)){
+    stop("'draws' must be a numeric matrix.", call. = FALSE)
+  }
+  if(ncol(draws) == 0L){
+    stop("'draws' must have at least one column.", call. = FALSE)
+  }
+  column_names <- colnames(draws)
+  if(is.null(column_names) || anyNA(column_names) || any(!nzchar(column_names))){
+    stop("'draws' must have a non-empty name for every column.", call. = FALSE)
+  }
+  if(any(is.infinite(draws))){
+    stop("'draws' must not contain infinite values.", call. = FALSE)
+  }
+  check_int(n_chains, "n_chains", lower = 1, allow_NA = FALSE)
+  if(nrow(draws) %% n_chains != 0L || nrow(draws) %/% n_chains < 2L){
+    stop(
+      "'draws' must stack 'n_chains' chains of equal length with at least two ",
+      "draws each; it has ", nrow(draws), " rows for ", n_chains, " chains.",
+      call. = FALSE
+    )
+  }
+  check_real(probs, "probs", lower = 0, upper = 1, check_length = 0, allow_NA = FALSE)
+  check_bool(indicator, "indicator", check_length = 0, allow_NA = FALSE)
+  if(!length(indicator) %in% c(1L, ncol(draws))){
+    stop(
+      "'indicator' must be one logical or one logical per column of 'draws'.",
+      call. = FALSE
+    )
+  }
+
+  summary <- .runjags_summary_fast(
+    model_samples = draws,
+    n_samples     = nrow(draws) %/% n_chains,
+    n_chains      = n_chains,
+    conditional   = FALSE,
+    probs         = probs,
+    inclusion     = rep_len(indicator, ncol(draws))
+  )
+
+  # the attributes the estimates table prints with
+  class(summary)              <- c("BayesTools_table", "BayesTools_runjags_summary", class(summary))
+  attr(summary, "type")       <- c(rep("estimate", 2L + length(probs)), .JAGS_estimates_diagnostic_columns())
+  attr(summary, "parameters") <- column_names
+  attr(summary, "rownames")   <- TRUE
+
+  summary
+}
 # Quantities whose draws can be undefined (NA) declare why through their
 # 'undefined_draws' metadata (see parameter_draws() and the catalog's
 # 'definedness'): "correlation" for an original-scale random-effect

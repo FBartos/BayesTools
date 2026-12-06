@@ -330,6 +330,15 @@ chain whose `draws * thin` sampling iterations fit rjags' signed-integer
 `n.iter`; sizes stay whole doubles until these caps apply. The fixed step
 keeps `fail_fast` and its size.
 
+The estimates and MCMC diagnostics of an estimates table come from
+`.runjags_summary_fast()` (coda's time-series MCMC error, `effectiveSize()`,
+univariate `gelman.diag()`, R-hat 1 for equal state occupancy
+(`.bt_equal_state_occupancy()`), blank SD and quantiles of inclusion rows, no
+diagnostics for columns with undefined draws). `JAGS_summarize_draws()` exports
+it for draws a consumer derives (chains stacked chain by chain, `indicator` for
+inclusion rows) and returns a table of the same class and columns, so its rows
+print as the table's rows for the same draws; it adds no rule of its own.
+
 `adapt`, `burnin` and `sample` of `JAGS_fit()`, and the `adapt` of
 `JAGS_extend()`, count draws at the fit's `thin` (a breaking change after
 0.4.0, where `adapt` and `burnin` counted iterations): the backend runs
