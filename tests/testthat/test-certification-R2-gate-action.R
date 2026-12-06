@@ -58,6 +58,7 @@ R2_gate_action_cert_configurations <- function(action){
   }
 
   logml <- se_logml <- numeric(nrow(configurations))
+  empty_bound <- NA
   for(k in seq_len(nrow(configurations))){
     priors <- list(intercept = prior("normal", list(0, 5)), R2 = budget())
     for(term in terms[!configurations[k, ]]) priors[[term]] <- prior("spike", list(0))
@@ -70,6 +71,9 @@ R2_gate_action_cert_configurations <- function(action){
       formula_data_list = list(mu = data), formula_prior_list = list(mu = priors), repetitions = 3, seed = 100 + k)
     logml[k] <- marglik$logml
     se_logml[k] <- max(stats::median(marglik$repetitions$mcse), stats::sd(marglik$repetitions$logml) / sqrt(3))
+    # the model without terms: is the budget bound (its total and shares
+    # drawn and unused)?
+    if(k == 1L) empty_bound <- "mu_R2" %in% names(attr(fit, "prior_list"))
   }
   log_posterior <- log_prior + logml
   expected <- exp(log_posterior - max(log_posterior))
@@ -82,7 +86,7 @@ R2_gate_action_cert_configurations <- function(action){
   })
   se_expected <- apply(simulated, 1L, stats::sd)
 
-  list(observed = observed, expected = expected, logml = logml,
+  list(observed = observed, expected = expected, logml = logml, se_logml = se_logml, empty_bound = empty_bound,
        z = (observed - expected) / sqrt(se_observed^2 + se_expected^2))
 }
 
@@ -92,9 +96,19 @@ test_that("a gated fit and bridge-sampled single models agree on all configurati
   for(action in names(results)){
     expect_lt(max(abs(results[[action]]$z)), 4, label = paste0("largest standardized difference (", action, ")"))
   }
-  # the actions agree on the full model and the model without terms (the last
-  # and first configurations), which compile to the same models under both,
-  # and differ where some but not all terms are closed
-  expect_identical(results$remove$logml[c(1, 8)], results$redistribute$logml[c(1, 8)])
+  # the actions agree on the full model (the last configuration), which
+  # compiles to the same model under both, and differ where some but not all
+  # terms are closed
+  expect_identical(results$remove$logml[8], results$redistribute$logml[8])
   expect_gt(max(abs(results$remove$logml[2:7] - results$redistribute$logml[2:7])), 0.1)
+  # the model without terms (the first configuration): "remove" binds the
+  # budget as its empty configuration (the total and the shares drawn and
+  # unused, proper, integrating to one), "redistribute" drops it; the
+  # marginal likelihoods agree within their errors
+  expect_true(results$remove$empty_bound)
+  expect_false(results$redistribute$empty_bound)
+  expect_false(identical(results$remove$logml[1], results$redistribute$logml[1]))
+  expect_lt(abs(results$remove$logml[1] - results$redistribute$logml[1]) /
+              sqrt(results$remove$se_logml[1]^2 + results$redistribute$se_logml[1]^2), 4,
+            label = "standardized difference of the log marginal likelihoods of the model without terms")
 })
