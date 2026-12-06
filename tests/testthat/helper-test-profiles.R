@@ -93,6 +93,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-formula-coefficient-arithmetic",
     "JAGS-formula-contrasts",
     "JAGS-formula-default-priors",
+    "JAGS-formula-design-matrix",
     "JAGS-formula-fixed-design",
     "JAGS-formula-fixed-evaluation",
     "JAGS-formula-expressions",

@@ -24,6 +24,7 @@
 - `JAGS_fit()` gains `sampler_policy`: `"default"` applies BayesTools' rules for what a call leaves undeclared, `"jags"` uses only JAGS' own samplers
 - `prior_random(parameterization = )` defaults to `NULL` (no declaration, sampled as `"noncentered"`)
 - `JAGS_summarize_draws()` summarizes a matrix of posterior draws with the estimates and MCMC diagnostics of the estimates tables
+- `JAGS_formula_design_matrix()` returns the design matrix of the fixed-effect terms or of a random-effect block of a fitted formula for given data, on the fitted or the original scale of standardized predictors
 
 ### Fixes
 - The latent slab variable of a spike-and-slab prior whose gate can close is not part of the default convergence checks when the model uses it only through the gate (refit saved models)

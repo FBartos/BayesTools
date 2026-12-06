@@ -1108,6 +1108,18 @@ Never infer an unscaling map from sampled values or parameter-name
 coincidences; tests build `formula_scale` through `JAGS_formula()` (see
 `formula_scale_for_test()`).
 
+`JAGS_formula_design_matrix()` returns the design prediction multiplies by the
+coefficients: the fixed part from `.bt_formula_fixed_design_matrix()`, which
+`JAGS_evaluate_formula()` uses, and a block from
+`.bt_random_effect_prediction_design()`, which block prediction uses, so the
+fitted levels, contrasts, codes, column order and errors stay those of
+prediction. Its columns carry R's names (`raw_column_names`) in coefficient
+order; the other block fields of the stored design stay private.
+`scale = "original"` only skips the standardization
+(`.bt_apply_formula_scale_to_data(standardize = FALSE)`), so `X_s = X_o A`
+with `A` of `.bt_formula_unscale_design_transform()`; the index design of a
+structured block has no scale. Change a design rule in these helpers only.
+
 Formula-design 7, unscale-design 2 and coefficient-transform 4 require refitting
 older formats. One private finalizer completes current compiler specs from
 actual full priors and owned scalar data for fit/draws-only producers, writing

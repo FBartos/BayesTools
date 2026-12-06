@@ -529,6 +529,166 @@ JAGS_formula_design <- function(fit, parameter = NULL){
   return(formula_design[[parameter]])
 }
 
+#' @title Design matrix of a fitted formula for given data
+#'
+#' @description Builds the design matrix of the fixed-effect terms, or of one
+#' random-effect block, of a formula parameter fitted by [JAGS_fit()] for given
+#' data, with the coding the fit used: the fitted levels and contrasts of the
+#' factors, the codes of the terms (see [JAGS_formula()]), and the
+#' standardization of the predictors. It is the design that prediction
+#' ([JAGS_evaluate_formula()], [JAGS_predict_formula()]) multiplies by the
+#' coefficients.
+#'
+#' @param fit a fitted object returned by [JAGS_fit()] with a formula for
+#' \code{parameter}, or posterior draws carrying its formula design
+#' ([JAGS_formula_draws()]).
+#' @param parameter name of the formula parameter.
+#' @param data data.frame containing the predictors of the terms. If
+#' \code{NULL}, the fitted data are used.
+#' @param block optional name of a random-effect block of the formula (see
+#' [JAGS_formula()] for the names of the blocks). If \code{NULL}, the design of
+#' the fixed-effect terms is returned.
+#' @param scale scale of the continuous predictors that the fit standardized
+#' (\code{formula_scale_list} of [JAGS_fit()]): \code{"fitted"} for the
+#' standardized predictors, whose design the fitted coefficients multiply, or
+#' \code{"original"} for the predictors as they are in \code{data}, whose design
+#' original-scale coefficients multiply.
+#'
+#' @details The levels, contrasts, and codes come from the fit, never from
+#' \code{data}. A factor in \code{data} may lack some fitted levels; a level
+#' that the fit did not have, a missing predictor, and missing predictor values
+#' stop with the errors of prediction. The columns are in the order of the
+#' coefficients of the fit and have the names that \code{stats::model.matrix()}
+#' gives them (such as \code{"f1:x"}). The fixed-effect design keeps the
+#' intercept column also for a formula without an intercept, as the fitted
+#' design does (its coefficient is a point at zero), and has no columns for
+#' \code{expression()} terms. The design of a block does not depend on its
+#' grouping factor, which \code{data} need not contain. A structured block
+#' (\code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}) has the
+#' index design of its structure, which does not depend on \code{scale}.
+#'
+#' With \code{data = NULL} and \code{scale = "fitted"}, the result is the model
+#' matrix the fit used.
+#'
+#' @return A numeric matrix with one row per row of \code{data}, named as the
+#' rows of \code{data}, and one named column per coefficient.
+#'
+#' @examples
+#' \donttest{
+#' # a linear mixed model with a standardized slope
+#' set.seed(1)
+#' data <- data.frame(
+#'   x = rnorm(60, 10, 2),
+#'   f = factor(rep(c("a", "b", "c"), 20)),
+#'   g = factor(rep(1:6, each = 10))
+#' )
+#' data$y <- 1 + 0.3 * data$x + rnorm(6)[data$g] + rnorm(60)
+#' fit <- JAGS_fit(
+#'   model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+#'   data = list(y = data$y, N = nrow(data)),
+#'   prior_list = list(sigma = prior("invgamma", list(1, 1))),
+#'   formula_list = list(mu = ~ x + f + (1 + x | g)),
+#'   formula_data_list = list(mu = data),
+#'   formula_prior_list = list(mu = list(
+#'     intercept = prior("normal", list(0, 10)),
+#'     x         = prior("normal", list(0, 1)),
+#'     f         = prior_factor("mnormal", list(0, 1), contrast = "meandif")
+#'   )),
+#'   formula_random_prior_list = list(mu = prior_random(
+#'     sd = prior("normal", list(0, 1), list(0, Inf))
+#'   )),
+#'   formula_scale_list = list(mu = list(x = TRUE)),
+#'   chains = 2, adapt = 500, burnin = 500, sample = 1000
+#' )
+#'
+#' # the fixed-effect design of new data (the fitted levels of f)
+#' new_data <- data.frame(x = c(8, 12), f = c("a", "c"))
+#' JAGS_formula_design_matrix(fit, parameter = "mu", data = new_data)
+#'
+#' # the design of the random-effect block on the scale of x
+#' JAGS_formula_design_matrix(fit, parameter = "mu", data = new_data,
+#'                            block = "g", scale = "original")
+#' }
+#'
+#' @seealso [JAGS_formula_design()] [JAGS_predict_formula()]
+#' @export
+JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL,
+                                       scale = c("fitted", "original")){
+
+  check_char(parameter, "parameter", allow_NA = FALSE)
+  .bt_check_jags_node_name(parameter, "parameter")
+  check_char(block, "block", allow_NULL = TRUE, allow_NA = FALSE)
+  scale <- match.arg(scale)
+  fitted_design <- .bt_JAGS_evaluate_formula_design(
+    fit, parameter, context = "JAGS_formula_design_matrix()")
+  if(is.null(data)){
+    data <- fitted_design$source_data
+  }
+  if(!is.data.frame(data)){
+    stop("'data' must be a data.frame", call. = FALSE)
+  }
+  standardize <- identical(scale, "fitted")
+
+  if(is.null(block)){
+    # the fixed-effect terms of the fitted formula, with the intercept column
+    # that the fitted design keeps
+    formula <- fitted_design$formula
+    environment(formula) <- baseenv()
+    formula <- .remove_random_effects(.remove_response(.remove_expressions(formula)))
+    if(attr(stats::terms(formula), "intercept") == 0){
+      formula <- formula_add_intercept(formula)
+    }
+    selected_terms <- .bt_formula_selected_terms(formula, fitted_design)
+    model_matrix <- .bt_formula_fixed_design_matrix(
+      fitted_design  = fitted_design,
+      selected_terms = selected_terms,
+      data           = data,
+      standardize    = standardize
+    )
+    column_names <- selected_terms$raw_column_names
+  }else{
+    random_term <- .bt_formula_design_random_block(fitted_design, block)
+    # the index of a structured block is its own, without a scale
+    if(!.bt_random_effect_structure(random_term) %in% c("cs", "hcs", "ar1", "car", "har")){
+      data <- .bt_apply_formula_scale_to_data(
+        fitted_design   = fitted_design,
+        data            = data,
+        predictors_type = fitted_design$predictor_types,
+        standardize     = standardize
+      )
+    }
+    model_matrix <- .bt_random_effect_prediction_design(random_term, data)
+    column_names <- random_term$raw_column_names
+  }
+
+  matrix(
+    as.numeric(model_matrix),
+    nrow     = nrow(model_matrix),
+    ncol     = ncol(model_matrix),
+    dimnames = list(rownames(model_matrix), column_names)
+  )
+}
+
+# The random-effect block 'block' of a fitted formula design.
+.bt_formula_design_random_block <- function(fitted_design, block){
+
+  random_terms <- .bt_formula_design_random_effects(fitted_design)
+  block_names <- vapply(random_terms, `[[`, character(1), "block_name")
+  if(!block %in% block_names){
+    stop(
+      "The formula of parameter '", fitted_design$parameter, "' has no ",
+      "random-effect block '", block, "'",
+      if(length(block_names) > 0L) paste0(
+        "; its blocks are ", paste0("'", block_names, "'", collapse = ", ")
+      ),
+      ".",
+      call. = FALSE
+    )
+  }
+
+  random_terms[[match(block, block_names)]]
+}
+
 #' @title Formula designs for draws without a fit
 #'
 #' @description Builds the formula design of a formula parameter exactly as

@@ -1,7 +1,9 @@
 # Standardizes the continuous predictors of 'data' as the fitted formula
-# design standardized them (its stored means and SDs).
+# design standardized them (its stored means and SDs). With 'standardize'
+# FALSE (the original-scale design of JAGS_formula_design_matrix()) they keep
+# their values, a logical one as a number, as standardizing would make it.
 .bt_apply_formula_scale_to_data <- function(fitted_design, data,
-                                            predictors_type){
+                                            predictors_type, standardize = TRUE){
 
   parameter <- fitted_design$parameter
   param_scale <- fitted_design$formula_scale
@@ -30,7 +32,11 @@
           call. = FALSE
         )
       }
-      data[[continuous]] <- (data[[continuous]] - scale_info$mean) / scale_info$sd
+      if(standardize){
+        data[[continuous]] <- (data[[continuous]] - scale_info$mean) / scale_info$sd
+      }else if(is.logical(data[[continuous]])){
+        storage.mode(data[[continuous]]) <- "double"
+      }
     }
   }
 
@@ -1071,6 +1077,147 @@
                                               allow_new_groups = FALSE,
                                               context = "JAGS_evaluate_formula()"){
 
+  model_matrix <- .bt_random_effect_prediction_design(
+    random_term = random_term,
+    data = data,
+    allow_new_groups = allow_new_groups
+  )
+
+  grouping_observations <- .bt_random_group_observations(
+    random_term,
+    group_data
+  )
+  if(nrow(grouping_observations$tuple_values) != nrow(model_matrix)){
+    stop(
+      "Random-effect grouping data for block '", random_term$block_name,
+      "' must have one value per prediction row.",
+      call. = FALSE
+    )
+  }
+  if(is.null(random_term$group_components) ||
+     is.null(random_term$group_tuple_keys) ||
+     is.null(random_term$group_tuple_index)){
+    .bt_stop_refit_required(
+      "Random-effect prediction metadata for block '", random_term$block_name,
+      "' is missing the fitted grouping tuple map. Refit the model with this ",
+      "version of BayesTools."
+    )
+  }
+  if(!identical(
+    unname(grouping_observations$component_names),
+    unname(random_term$group_components)
+  )){
+    stop(
+      "Random-effect grouping components for block '", random_term$block_name,
+      "' do not match the fitted formula.",
+      call. = FALSE
+    )
+  }
+  if(!is.null(random_term$group_component_levels)){
+    for(component_name in names(random_term$group_component_levels)){
+      .bt_validate_categorical_level_names(
+        random_term$group_component_levels[[component_name]],
+        component_name,
+        context = "Fitted random-effect grouping metadata"
+      )
+    }
+  }
+
+  group_levels <- random_term$group_levels
+  group_tuple_keys <- random_term$group_tuple_keys
+  group_tuple_index <- random_term$group_tuple_index
+  grouping_observations$tuple_keys <- .bt_random_group_prediction_tuple_keys(
+    random_term, grouping_observations
+  )
+  # Declared levels without fitting rows are predicted as new levels: their
+  # fitted slots are left out of the prediction map and they are appended as
+  # new groups, so every consumer applies the new-level policy to them.
+  unobserved_groups <- .bt_random_effect_prediction_unobserved_groups(
+    random_term
+  )
+  unobserved_keys <- group_tuple_keys[unobserved_groups]
+  group_tuple_index <- group_tuple_index[
+    !group_tuple_index %in% unobserved_groups
+  ]
+  group_map <- unname(group_tuple_index[grouping_observations$tuple_keys])
+  if(any(is.na(group_map))){
+    new_keys <- unique(grouping_observations$tuple_keys[is.na(group_map)])
+    new_rows <- match(new_keys, grouping_observations$tuple_keys)
+    new_groups <- grouping_observations$display_labels[new_rows]
+    if(.bt_random_effect_has_known_group_covariance(random_term)){
+      stop(
+        "New random-effect level(s) for block '", random_term$block_name,
+        "' are not supported with known group covariance: ",
+        paste(new_groups, collapse = ", "),
+        ".",
+        call. = FALSE
+      )
+    }
+    if(isTRUE(allow_new_groups)){
+      new_groups <- .bt_random_group_unique_labels(
+        new_groups,
+        new_keys,
+        existing = group_levels[
+          !seq_along(group_levels) %in% unobserved_groups
+        ]
+      )
+      group_levels <- c(group_levels, new_groups)
+      new_indices <- seq.int(
+        length(group_tuple_keys) + 1L,
+        length(group_tuple_keys) + length(new_keys)
+      )
+      group_tuple_keys <- c(group_tuple_keys, new_keys)
+      group_tuple_index <- c(
+        group_tuple_index,
+        stats::setNames(new_indices, new_keys)
+      )
+      group_map <- unname(
+        group_tuple_index[grouping_observations$tuple_keys]
+      )
+      return(list(
+        model_matrix = model_matrix,
+        group_map = group_map,
+        group_levels = group_levels,
+        group_tuple_keys = group_tuple_keys,
+        group_tuple_index = group_tuple_index
+      ))
+    }
+    unobserved_new <- new_groups[new_keys %in% unobserved_keys]
+    stop(
+      "New random-effect level(s) for block '", random_term$block_name,
+      "' are not supported by ", context, ": ",
+      paste(new_groups, collapse = ", "),
+      ".",
+      if(length(unobserved_new) > 0L) paste0(
+        " Declared grouping level(s) ",
+        paste(unobserved_new, collapse = ", "),
+        " have no rows in the fitting data and are predicted as new levels."
+      ),
+      " Use 'new_levels = \"zero\"' or 'new_levels = \"sample\"' to predict them.",
+      call. = FALSE
+    )
+  }
+
+  list(
+    model_matrix = model_matrix,
+    group_map = group_map,
+    group_levels = group_levels,
+    group_tuple_keys = group_tuple_keys,
+    group_tuple_index = group_tuple_index
+  )
+}
+
+# The design of a random-effect block for 'data', as the fit built it: the
+# fitted levels and concrete contrasts of its factors (levels outside them and
+# missing values are refused), the stored codes of its terms, and its fitted
+# columns, named by its 'column_names'. 'data' holds the block's predictors as
+# the block uses them (standardized where the fit standardized them; the index
+# of a structured block as it is). 'allow_new_groups' sizes the memory check
+# for prediction that adds a group per row. Prediction and
+# JAGS_formula_design_matrix() build their block designs here.
+.bt_random_effect_prediction_design <- function(random_term, data,
+                                                allow_new_groups = FALSE){
+
   prediction_data <- data
   random_structure <- .bt_random_effect_structure(
     random_term,
@@ -1213,128 +1360,7 @@
   }
   colnames(model_matrix) <- random_term$column_names
 
-  grouping_observations <- .bt_random_group_observations(
-    random_term,
-    group_data
-  )
-  if(nrow(grouping_observations$tuple_values) != nrow(model_matrix)){
-    stop(
-      "Random-effect grouping data for block '", random_term$block_name,
-      "' must have one value per prediction row.",
-      call. = FALSE
-    )
-  }
-  if(is.null(random_term$group_components) ||
-     is.null(random_term$group_tuple_keys) ||
-     is.null(random_term$group_tuple_index)){
-    .bt_stop_refit_required(
-      "Random-effect prediction metadata for block '", random_term$block_name,
-      "' is missing the fitted grouping tuple map. Refit the model with this ",
-      "version of BayesTools."
-    )
-  }
-  if(!identical(
-    unname(grouping_observations$component_names),
-    unname(random_term$group_components)
-  )){
-    stop(
-      "Random-effect grouping components for block '", random_term$block_name,
-      "' do not match the fitted formula.",
-      call. = FALSE
-    )
-  }
-  if(!is.null(random_term$group_component_levels)){
-    for(component_name in names(random_term$group_component_levels)){
-      .bt_validate_categorical_level_names(
-        random_term$group_component_levels[[component_name]],
-        component_name,
-        context = "Fitted random-effect grouping metadata"
-      )
-    }
-  }
-
-  group_levels <- random_term$group_levels
-  group_tuple_keys <- random_term$group_tuple_keys
-  group_tuple_index <- random_term$group_tuple_index
-  grouping_observations$tuple_keys <- .bt_random_group_prediction_tuple_keys(
-    random_term, grouping_observations
-  )
-  # Declared levels without fitting rows are predicted as new levels: their
-  # fitted slots are left out of the prediction map and they are appended as
-  # new groups, so every consumer applies the new-level policy to them.
-  unobserved_groups <- .bt_random_effect_prediction_unobserved_groups(
-    random_term
-  )
-  unobserved_keys <- group_tuple_keys[unobserved_groups]
-  group_tuple_index <- group_tuple_index[
-    !group_tuple_index %in% unobserved_groups
-  ]
-  group_map <- unname(group_tuple_index[grouping_observations$tuple_keys])
-  if(any(is.na(group_map))){
-    new_keys <- unique(grouping_observations$tuple_keys[is.na(group_map)])
-    new_rows <- match(new_keys, grouping_observations$tuple_keys)
-    new_groups <- grouping_observations$display_labels[new_rows]
-    if(.bt_random_effect_has_known_group_covariance(random_term)){
-      stop(
-        "New random-effect level(s) for block '", random_term$block_name,
-        "' are not supported with known group covariance: ",
-        paste(new_groups, collapse = ", "),
-        ".",
-        call. = FALSE
-      )
-    }
-    if(isTRUE(allow_new_groups)){
-      new_groups <- .bt_random_group_unique_labels(
-        new_groups,
-        new_keys,
-        existing = group_levels[
-          !seq_along(group_levels) %in% unobserved_groups
-        ]
-      )
-      group_levels <- c(group_levels, new_groups)
-      new_indices <- seq.int(
-        length(group_tuple_keys) + 1L,
-        length(group_tuple_keys) + length(new_keys)
-      )
-      group_tuple_keys <- c(group_tuple_keys, new_keys)
-      group_tuple_index <- c(
-        group_tuple_index,
-        stats::setNames(new_indices, new_keys)
-      )
-      group_map <- unname(
-        group_tuple_index[grouping_observations$tuple_keys]
-      )
-      return(list(
-        model_matrix = model_matrix,
-        group_map = group_map,
-        group_levels = group_levels,
-        group_tuple_keys = group_tuple_keys,
-        group_tuple_index = group_tuple_index
-      ))
-    }
-    unobserved_new <- new_groups[new_keys %in% unobserved_keys]
-    stop(
-      "New random-effect level(s) for block '", random_term$block_name,
-      "' are not supported by ", context, ": ",
-      paste(new_groups, collapse = ", "),
-      ".",
-      if(length(unobserved_new) > 0L) paste0(
-        " Declared grouping level(s) ",
-        paste(unobserved_new, collapse = ", "),
-        " have no rows in the fitting data and are predicted as new levels."
-      ),
-      " Use 'new_levels = \"zero\"' or 'new_levels = \"sample\"' to predict them.",
-      call. = FALSE
-    )
-  }
-
-  list(
-    model_matrix = model_matrix,
-    group_map = group_map,
-    group_levels = group_levels,
-    group_tuple_keys = group_tuple_keys,
-    group_tuple_index = group_tuple_index
-  )
+  model_matrix
 }
 
 # Fitted group indices of declared grouping levels without fitting rows. Their
