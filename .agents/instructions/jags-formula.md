@@ -1365,6 +1365,21 @@ scalar source. Samples without the block's fitted design or without the draws
 that relate its column SDs refuse with `random_effect_design_unavailable` or
 `random_effect_sd_unavailable`, naming the block.
 
+A source with a prior under its node name in the combined prior list of
+`JAGS_fit()` (a parameter of `prior_list`, or a coefficient of another
+formula) must have support in [0, Inf) for every component that prior reaches
+(mixture components of positive weight, and the spike and the slab that the
+inclusion can select; `.posterior_support_from_prior()`, never draws); a prior
+that admits negative values, or whose support cannot be established (a point
+at an expression), is refused before sampling with
+`BayesTools_random_sd_source_support` (`BayesTools_random_effects_error`;
+fields `source`, `prior`; `.bt_check_random_sd_source_support()`, after the
+improper-prior check). A nonnegative source compiles the same model text. A
+source without such a prior (a node of the model syntax, a row-shaped source)
+is not decided there: `random_sd_source(positive = )` declares whether it can
+be zero, and its draws are checked against [0, Inf) where its SDs are
+summarized.
+
 The source factor cancels only where it is positive. A source declared
 strictly positive (`random_sd_source(positive = TRUE)`, or a scalar source
 whose prior in the prior list has a support that excludes zero;

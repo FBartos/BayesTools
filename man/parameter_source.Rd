@@ -76,4 +76,15 @@ fitted mapping) suffice.
 A \code{values} function without \code{inputs} stops with an error of class
 \code{BayesTools_missing_source_inputs} (also \code{BayesTools_parameter_source}),
 also when a source object without declared inputs is used.
+
+A source with a prior in the prior list of \code{\link[=JAGS_fit]{JAGS_fit()}} (a
+parameter of \code{prior_list}, or a coefficient of another formula) must have
+a prior whose every component has support in \eqn{[0, \infty)}: a prior
+that admits negative values, such as an untruncated normal, is refused
+before sampling with an error of class
+\code{BayesTools_random_sd_source_support} (also
+\code{BayesTools_random_effects_error}; fields \code{source} and \code{prior}). Truncate
+such a prior at zero. A source without a prior there (a node defined in
+the model syntax, or a row-shaped source) is not checked; its values must
+be nonnegative, and \code{positive} declares whether they can be zero.
 }

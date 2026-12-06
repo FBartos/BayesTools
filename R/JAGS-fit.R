@@ -30,7 +30,9 @@
 #' as the scalar source of the blocks of several formulas is refused before
 #' sampling with an error of class `BayesTools_random_sd_source_unavailable`
 #' (also `BayesTools_random_effects_error`); a row-shaped source is not
-#' affected.
+#' affected. A source whose prior admits negative values is refused before
+#' sampling with class `BayesTools_random_sd_source_support` (see
+#' [random_sd_source()]).
 #' @param formula_random_effects_compile_list optional named list of
 #' `random_effects_compile()` objects controlling which formula random-effect
 #' blocks are sampled and which are compiled as marginalized structural blocks.
@@ -1149,6 +1151,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   # the model text with the prior relations, before the sampler markers
   prior_model_text <- .JAGS_add_priors_emitted(model_syntax, prior_syntax)
   .bt_check_improper_random_sd_sources(formula_design_info, prior_list, prior_model_text)
+  .bt_check_random_sd_source_support(formula_design_info, prior_list)
   # "jags" refuses sampler markers that the caller wrote into the model syntax
   if(identical(policy$name, "jags")){
     .bt_sampler_policy_check_markers(prior_model_text)

@@ -803,6 +803,57 @@
        .posterior_support_excludes_value(.posterior_support_from_prior(prior_list[[source$name]]), 0))
 }
 
+# Refuses, before sampling (JAGS_fit()), an external SD source
+# (random_sd_source() of a block, or the 'sd_source' of a variance allocation)
+# whose declared prior admits negative values: the support of the prior under
+# the source's node name in the combined prior list of the fit (a parameter
+# of 'prior_list', or a coefficient of another formula) must lie in [0, Inf)
+# for every component the prior reaches (mixture components of positive weight; the spike and the slab of
+# a spike-and-slab prior that its inclusion can select;
+# .posterior_support_from_prior(), from the declared prior and never from
+# draws). A support that cannot be established (a point at an expression) is
+# refused as well. A source without a declared prior (a node of the model
+# text, a row-shaped source) is not decided here: random_sd_source(positive
+# = ) declares whether it can be zero, and its draws are checked against
+# [0, Inf) where its SDs are summarized (.random_sd_external_source_positive()).
+# A source with a nonnegative prior compiles as before.
+.bt_check_random_sd_source_support <- function(formula_design, prior_list){
+
+  if(length(formula_design) == 0L || length(prior_list) == 0L){
+    return(invisible(TRUE))
+  }
+  sources <- unique(trimws(unlist(lapply(formula_design, function(design){
+    .bt_random_external_sd_source_names(list(design[["random_effects"]], design[["random_allocations"]]))
+  }), use.names = FALSE)))
+  for(source in sources){
+    prior <- prior_list[[source]]
+    if(!is.prior(prior)){
+      next
+    }
+    support <- .posterior_support_from_prior(prior)
+    if(!is.null(support) && isTRUE(support$bounds[[1L]] >= 0)){
+      next
+    }
+    # (the text of a mixture spans several lines)
+    prior_text <- trimws(gsub("\\s*\n\\s*", " ", paste(print(prior, silent = TRUE), collapse = "\n")))
+    stop(errorCondition(
+      paste0(
+        "The random-effect SD source '", source, "' has the prior ", prior_text, ", ",
+        if(is.null(support)) "whose support cannot be established as nonnegative" else
+          "which admits negative values", ", so the random effects would be fitted with negative SDs. ",
+        "Give '", source, "' a prior whose every component has support in [0, Inf), such as the ",
+        "same prior truncated at zero ('truncation = list(0, Inf)')."
+      ),
+      class = c("BayesTools_random_sd_source_support", "BayesTools_random_effects_error"),
+      source = source,
+      prior = prior_text,
+      call = NULL
+    ))
+  }
+
+  invisible(TRUE)
+}
+
 # The number of fitted rows of a block: those of its design matrix, which the
 # design view of a block with an external SD source records
 # (.bt_formula_design_random_unscale_view()); NULL when neither is known.

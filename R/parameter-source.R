@@ -324,6 +324,17 @@ parameter_source <- function(name, shape = c("scalar", "row"),
 #'   strictly positive, at every row for a row-shaped source. A log-link
 #'   SD can make this declaration. The default allows a zero SD.
 #'
+#' @details A source with a prior in the prior list of [JAGS_fit()] (a
+#' parameter of `prior_list`, or a coefficient of another formula) must have
+#' a prior whose every component has support in \eqn{[0, \infty)}: a prior
+#' that admits negative values, such as an untruncated normal, is refused
+#' before sampling with an error of class
+#' `BayesTools_random_sd_source_support` (also
+#' `BayesTools_random_effects_error`; fields `source` and `prior`). Truncate
+#' such a prior at zero. A source without a prior there (a node defined in
+#' the model syntax, or a row-shaped source) is not checked; its values must
+#' be nonnegative, and `positive` declares whether they can be zero.
+#'
 #' @return A list-like `random_sd_source` object.
 #' @export
 random_sd_source <- function(source, shape = c("scalar", "row"), positive = FALSE){

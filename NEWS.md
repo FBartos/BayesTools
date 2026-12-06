@@ -58,6 +58,7 @@
 - A random-effect block refuses a predictor named `intercept`, as fixed-effect terms do
 - CAR distances, mean-centering weights and the constants of `prior_ordered()` priors are written to the model as the doubles they hold
 - A `multiply_by` expression on a fixed-term prior multiplies the whole term in the model (refit models that used one); functions that would evaluate it in R refuse it
+- `JAGS_fit()` refuses a random-effect SD source (`random_sd_source()`) whose prior admits negative values instead of reporting negative SDs
 
 # version 0.5.0
 ### Breaking changes
