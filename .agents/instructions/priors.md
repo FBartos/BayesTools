@@ -1438,17 +1438,26 @@ independent multiplier M of the fitted model (shares w ~ Dirichlet(a) over
 all K components of the allocation, not renormalized over active ones for
 the default `gate_action = "remove"`; see below for `"redistribute"`), and
 its density is the `allocation_product` measure
-(`R/prior-density-allocation.R`; its stored grid of at most 256 values is a
-display representation normalized to the continuous mass, refused when fewer
-than half of its values resolve within the budget `n_grid`; heights come from
-the route; where the range of a point scale t times shares, t sqrt(k) or its
-square, stops at or short of the leaf's end `top` (for one share and for two)
-and the density is infinite there, the last value is that end and leaves the
-grid (a value next to the end, (sqrt(3))^2 one unit in the last place below
-3, took a height of about 1e13 that the normalization turned into 1e-12 of
-every other height), as does an interior value at or up to 16 units of eps
-below the singular end of another leaf (a mixture of point scales 0.6 and 1
-hits 0.6 sqrt(3)): M is
+(`R/prior-density-allocation.R`; its stored grid of at most 256 values,
+refused when fewer than half of its values resolve within the budget
+`n_grid`, holds the route density at its values, y * mass, the batched
+quadrature that plotted curves evaluate (the ordinate itself where the
+integrand is singular), within 1e-10 of the exact ordinates; it is not
+rescaled by its rectangle sum, which on the linear grid made the heights of
+densities infinite at zero 0.12 to 0.86 of the exact ones. A value at which
+the density is infinite, or whose ordinate is refused without a display
+estimate, leaves the grid, as it leaves the plotted curve; a refused ordinate
+with a display estimate stores that estimate. The values are those of the
+earlier display grid (seq(min, max, by = spacing) of the knots that
+resolved), so plotted ranges are unchanged; heights and probabilities come
+from the route; where the range of a point scale t times shares, t sqrt(k) or
+its square, stops at or short of the leaf's end `top` (for one share and for
+two) and the density is infinite there, the last value is that end and leaves
+the grid (a value next to the end, (sqrt(3))^2 one unit in the last place
+below 3, took a height of about 1e13 that the earlier rescaling turned into
+1e-12 of every other height), as does an interior value at or up to 16 units
+of eps below the singular end of another leaf (a mixture of point scales 0.6
+and 1 hits 0.6 sqrt(3)): M is
 a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
 with every component active or a gate-only chain) and mapped shares

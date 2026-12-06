@@ -235,7 +235,15 @@
 #' correlations on the refined numerical grid). Its stored grid
 #' (`density$x`, `density$y` and `density$mass`) is a display representation
 #' normalized to the continuous mass, not a table of heights: read heights with
-#' [prior_density_ordinate()]. The exception is an allocated SD, total or
+#' [prior_density_ordinate()]. An allocated SD, total or variance whose terms
+#' have at most two independent allocation shares stores the heights of its
+#' structural route instead: `density$y * density$mass` is the density at
+#' `density$x`, equal to the exact ordinate where that is exact, without a
+#' rescaling over the grid. Values at which the density is infinite (e.g. a
+#' variance at 0, where the grid starts just above 0) are left out of the
+#' grid, as are values whose ordinate is refused without a display estimate;
+#' a refused ordinate with a display estimate stores that estimate, as plotted
+#' curves draw it. The exception is an allocated SD, total or
 #' variance with a term of three or more independent allocation shares: its
 #' stored grid is a plotting grid whose heights are lattice cell masses over
 #' their cell widths (per unit of the continuous mass), not renormalized over

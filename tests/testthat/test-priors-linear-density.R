@@ -3762,8 +3762,8 @@ test_that("nonsingular point-scale displays are the route density on the whole g
 
   # Without a singular end (at 0 or at the upper end) the stored grid of a
   # point scale 1 times one share Beta(1, b) or two shares Beta(1, b) x
-  # Beta(1.5, b) is the route density at every knot up to the constant of its
-  # rectangle normalization, including the knots next to both ends.
+  # Beta(1.5, b) is the route density at every knot (y * mass, without a
+  # rescaling), including the knots next to both ends.
   for(k in c(3, .37, 2)) for(b in c(1, 2)) for(two in c(FALSE, TRUE)) for(square in c(TRUE, FALSE)){
     info <- paste(k, b, two, square)
     multiplier <- if(two) .prior_allocation_share_product(c(1, 1.5), c(b, b), k, 1) else .prior_allocation_share(1, b, k, 1)
@@ -3772,10 +3772,8 @@ test_that("nonsingular point-scale displays are the route density on the whole g
     grid <- density$density
     exact <- .prior_density_route_density(route, grid$x)
     positive <- exact > 0
-    ratio <- grid$y[positive] / exact[positive]
-    expect_lt(max(ratio) / min(ratio) - 1, 1e-12, label = info)
+    expect_lt(max(abs(grid$y[positive] * grid$mass / exact[positive] - 1)), 1e-12, label = info)
     expect_true(all(grid$y[!positive] == 0), label = info)
-    expect_true(all(ratio * grid$mass > .5 & ratio * grid$mass < 2), label = info)
   }
 
   # a posterior plot with the prior overlays the density of the point-scale
@@ -4614,7 +4612,9 @@ test_that("display densities of two-share laws singular at a product of one are 
   # ordinates, whose rules need more than 16 evaluations); one-share laws keep
   # their earlier results at small budgets: for Gamma(2, 2) times the square
   # root of an arcsine share at 16 to 64, origin/development (ed857748) gives a
-  # curve of one knot at 0 of height 1 and continuous mass 1, without atoms
+  # curve of one knot at 0 and continuous mass 1, without atoms; the knot now
+  # holds the exact density there (the rectangle sum of the earlier grid made
+  # its height 1)
   expect_error(
     .prior_allocation_product_density(prior("beta", list(.5, .5)),
                                       list(.prior_allocation_share_product(c(1, 2), c(1, 1), 1, 1)), n_grid = 16L),
@@ -4624,8 +4624,11 @@ test_that("display densities of two-share laws singular at a product of one are 
     small <- .prior_allocation_product_density(prior("gamma", list(2, 2)), list(.prior_allocation_share(.5, .5, 1, 1)),
                                                n_grid = n_grid)
     expect_s3_class(small, "prior_linear_density")
-    expect_identical(small$density, list(x = 0, y = 1, mass = 1), info = n_grid)
-    expect_identical(nrow(small$points), 0L, info = n_grid)
+    expect_identical(small$density[c("x", "mass")], list(x = 0, mass = 1), info = as.character(n_grid))
+    ordinate <- prior_density_ordinate(small, 0)
+    expect_true(ordinate$exact, info = as.character(n_grid))
+    expect_lt(abs(small$density$y / exp(ordinate$log_density) - 1), 1e-10, label = n_grid)
+    expect_identical(nrow(small$points), 0L, info = as.character(n_grid))
   }
 })
 

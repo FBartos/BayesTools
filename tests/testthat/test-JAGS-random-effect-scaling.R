@@ -5235,10 +5235,10 @@ test_that("nested allocation SDs of two levels have exact plotted densities and 
   # curve is now evaluated on the structural route: at the plotted values it
   # meets the direct integral within 1e-6 (the batched quadrature accepts a
   # relative error of 1e-8 and the kernel 1e-6; densities below 7 here), and
-  # an ordinate within 1e-4 relative. The stored display grid is the route
-  # density rescaled by its captured (Riemann) mass, within 1e-3 relative: a
-  # grid whose density is infinite at 0 starts 1e-3 of a step above it and is
-  # interpolated linearly.
+  # an ordinate within 1e-4 relative. The stored display grid holds the same
+  # route density at its values (y * mass, without a rescaling by the grid's
+  # Riemann mass), so it meets the integral within 1e-6 relative as well; a
+  # grid whose density is infinite at 0 starts 1e-3 of a step above it.
   cases <- list(list(c(1.5, 2.5), c(1, 2)), list(c(.5, .5), c(.5, .5)), list(c(1, 1), c(1, 1)), list(c(5, 5), c(5, 5)))
   for(case in cases){
     setup <- alloc_scale_nested_example(case[[1L]], case[[2L]])
@@ -5253,10 +5253,9 @@ test_that("nested allocation SDs of two levels have exact plotted densities and 
       expected <- alloc_scale_nested_reference(plotted$x[check], shapes$a, shapes$b, c(1, 2))
       expect_lt(max(abs(plotted$y[check] - expected)), 1e-6, label = info)
       grid <- density$density
-      captured <- attr(density, "grid_normalization")$captured_numerical_mass
-      check <- unique(round(seq(2, length(grid$x), length.out = 6)))
+      check <- unique(round(seq(1, length(grid$x), length.out = 6)))
       expected <- alloc_scale_nested_reference(grid$x[check], shapes$a, shapes$b, c(1, 2))
-      expect_lt(max(abs(grid$y[check] * captured / grid$mass - expected) / expected), 1e-3, label = info)
+      expect_lt(max(abs(grid$y[check] * grid$mass - expected) / expected), 1e-6, label = info)
       ordinate <- prior_density_ordinate(density, .3)
       expect_true(ordinate$exact, info = info)
       expect_lt(abs(ordinate$log_density - log(alloc_scale_nested_reference(.3, shapes$a, shapes$b, c(1, 2)))), 1e-4,

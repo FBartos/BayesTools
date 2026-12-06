@@ -55,6 +55,7 @@
 - Prior densities, stored and plotted densities, point hypotheses, and region probabilities next to the end of the support of random-effect SDs and variances allocated from a point scale prior
 - `mix_posteriors()` mixes formula coefficients when a model without the formula has prior weight zero or is removed by `on_failure = "drop"`
 - `JAGS_fit()` accepts a random-effect SD source that is a node of another formula or a parameter shared by the random effects of several formulas
+- The stored density grid (`density$y`) of prior densities of allocated random-effect SDs and variances holds their exact heights instead of heights rescaled by the grid's rectangle sum
 
 # version 0.5.0
 ### Breaking changes
