@@ -846,6 +846,36 @@ test_that("the top-level mean-centering default follows the support of the prior
   }
 })
 
+test_that("an SD multiplier with a continuous prior is atom-free whatever values its parameters take", {
+
+  skip_if_not_installed("rjags")
+  # Gamma(2, rate) with a declared rate, a Gamma with an expression shape, a
+  # truncated Cauchy and a PET prior: no continuous law has an atom at zero,
+  # so g is mean-centered under both request styles, which fit the same model
+  rate <- list(rate = prior("point", list(2)))
+  continuous <- list(
+    expression_rate  = c(list(tau = prior("gamma", list(shape = 2, rate = expression(rate)))), rate),
+    expression_shape = c(list(tau = prior("gamma", list(shape = expression(rate + 1), rate = 2))), rate),
+    cauchy           = list(tau = prior("cauchy", list(0, 1), list(0, Inf))),
+    pet              = list(tau = prior_PET("normal", list(0, 1))))
+  for(case in names(continuous)){
+    default <- .mean_multiplier_fit(continuous[[case]])
+    explicit <- .mean_multiplier_fit(continuous[[case]], "mean_centered")
+    expect_identical(.mean_multiplier_resolution(default),
+                     c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason),
+                     label = case)
+    expect_identical(.mean_multiplier_resolution(explicit)[["resolved"]], "mean_centered", label = case)
+    expect_identical(attr(default, "model_syntax"), attr(explicit, "model_syntax"), label = case)
+  }
+
+  # a point whose location is an expression can still be zero, and a
+  # Bernoulli prior with an expression probability can put mass on zero
+  for(tau in list(prior("point", list(expression(rate - 2))), prior("bernoulli", list(expression(rate / 4))))){
+    expect_error(.mean_multiplier_fit(c(list(tau = tau), rate), "mean_centered"),
+                 class = "BayesTools_random_effects_mean_centered_unavailable")
+  }
+})
+
 test_that("an SD multiplier that no declared prior owns falls back under the default and proceeds under an explicit request", {
 
   skip_if_not_installed("rjags")

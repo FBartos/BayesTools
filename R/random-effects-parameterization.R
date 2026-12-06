@@ -446,8 +446,8 @@
 # Whether the prior of an SD multiplier puts positive probability on zero,
 # decided only from closed lists of priors whose JAGS law is known; anything
 # not on a list is not established (NA):
-# - FALSE (certainly no mass at zero): a continuous prior with numeric
-#   parameters (.bt_random_effect_continuous_prior()), also an element of a
+# - FALSE (certainly no mass at zero): a continuous prior, with number or
+#   expression parameters (.bt_random_effect_continuous_prior()), also an element of a
 #   continuous vector or factor prior (.bt_random_effect_continuous_element_prior())
 #   and a Jeffreys prior; a point (also of a vector or factor) at nonzero
 #   numbers; a discrete prior with numeric parameters whose states exclude
@@ -469,8 +469,8 @@
 # - an ordered prior decides the coordinate 'coordinate' from its total and
 #   its shares (.bt_random_effect_ordered_zero_mass()), and a regularized
 #   coefficient by the global scale of its group.
-# - NA: everything else, such as a prior with expression parameters, a
-#   weight function, and a prior with its own multiplier.
+# - NA: everything else, such as a discrete prior with expression
+#   parameters, a weight function, and a prior with its own multiplier.
 # A location expression is not evaluated here: JAGS evaluates the emitted
 # text, whose value can differ from R's (a constant that cancels to exactly
 # zero in JAGS can be nonzero in R), so a point at an expression counts as one
@@ -604,18 +604,17 @@
 }
 
 # Whether 'prior' is a vector or factor prior of a continuous law with
-# numeric parameters and truncation, whose every element is continuous: a
-# factor prior of a continuous family (treatment or independent contrasts), a
-# multivariate normal, t or Cauchy prior, or a Dirichlet prior (its elements
-# are positive with probability one).
+# numeric truncation, whose every element is continuous: a factor prior of a
+# continuous family (treatment or independent contrasts), a multivariate
+# normal, t or Cauchy prior, or a Dirichlet prior (its elements are positive
+# with probability one). As for scalar priors
+# (.bt_random_effect_continuous_prior()), parameters may be expressions.
 .bt_random_effect_continuous_element_prior <- function(prior){
 
   (is.prior.vector(prior) || is.prior.factor(prior)) &&
     !is.prior.mixture(prior) && !is.prior.point(prior) && !is.prior.ordered(prior) &&
     isTRUE(prior$distribution %in% c(.bt_random_effect_continuous_families, "mnormal", "mt", "mcauchy", "dirichlet")) &&
     is.null(attr(prior, "multiply_by", exact = TRUE)) &&
-    # (the dimension 'K' of a factor prior is set when its levels are known)
-    all(vapply(prior$parameters[setdiff(names(prior$parameters), "K")], is.numeric, logical(1))) &&
     all(vapply(prior$truncation, is.numeric, logical(1)))
 }
 
@@ -726,13 +725,16 @@
 )
 
 # Whether 'prior' is a scalar prior() of a continuous family with numeric
-# parameters and truncation (no other prior class, such as PET or factor).
+# truncation, also a PET or PEESE prior (no other prior class, such as a
+# factor prior). Its parameters may be numbers or expressions: a law of a
+# continuous family has no point mass at any value of its parameters, so
+# whether it is atom-free is decided by the family and the truncation alone.
 .bt_random_effect_continuous_prior <- function(prior){
 
-  identical(class(prior), c("prior", "prior.simple")) &&
+  is.prior(prior) && identical(class(prior)[1:2], c("prior", "prior.simple")) &&
+    all(class(prior)[-(1:2)] %in% c("prior.PET", "prior.PEESE")) &&
     isTRUE(prior$distribution %in% .bt_random_effect_continuous_families) &&
     is.null(attr(prior, "multiply_by", exact = TRUE)) &&
-    all(vapply(prior$parameters, is.numeric, logical(1))) &&
     all(vapply(prior$truncation, is.numeric, logical(1)))
 }
 
