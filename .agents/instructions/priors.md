@@ -1299,21 +1299,34 @@ the density at the bound is numerically unavailable) and the parabola vertex
 at each interior local maximum.
 An infinite boundary density is omitted without adding a nearby interior
 point (closer than the plotted values already are) or a zero-height edge, and
-structural ordinates retain the infinite limit. Next to such a bound (a bound
-of the structural route whose batched route density is infinite there, with
-no per-value ordinate, or one that a grid without a route declares in its
-`singular_bounds` attribute) the plotted values step away from it by the
-factor 1.5, from the nearest plotted value inside the support up to two
-spacings (`.prior_linear_density_singular_edge_values()`); a grid without a
-route, which the plot interpolates linearly, resolves the rise with its own
-log-spaced values (below). Every drawn
+structural ordinates retain the infinite limit. Next to such a bound the
+plotted values step away from it by the factor 1.5 in displayed distance,
+from the nearest plotted value inside the support up to two displayed
+spacings (`.prior_linear_density_singular_edge_values()`). The bound is a
+bound of the complete law's support (one that no other piece of the law
+covers from outside, `.prior_density_route_support_intervals()`; a pole of a
+mixture component inside another component's support gets no values) at
+which the displayed density, after the Jacobian of the plot's
+transformation, is infinite: the batched route density, with no per-value
+ordinate, where the Jacobian at the bound is finite and nonzero, and the
+limit of the transformed route at the bound's image where it is not
+(`exp_lin` at a source bound 0: the square root of Beta(0.5, 1) is uniform
+and gets no values). A grid without a route declares its bounds in its
+`singular_bounds` attribute, used where the Jacobian is regular; it
+resolves the rise with its own log-spaced values (below), which the plot
+interpolates linearly. Every drawn
 segment there then spans a ratio of at most 1.5 of distances from the bound,
 whose trapezoid is within 2.8% of the integral of a density d^(g - 1),
 0 < g <= 1; a straight segment from the value next to the bound to the first
 equally spaced value overstated its probability up to 23 times (Gamma(2, 2)
 scale, Beta(0.5, 0.5) shares, a 0.3 gate). The mass between the bound and
-the first plotted value stays undrawn. Densities finite at their bounds get
-no such value, and their plotted values stay bit for bit.
+the first plotted value stays undrawn. Densities finite at their displayed
+bounds get no such value, and their plot data are those of 48862e58 bit for
+bit, except where the corner rule resolves a bound's density that was
+unavailable there: `U(1, 2) sqrt(U(0, 1))` on [0, 2] with 64 values has the
+limit 0 at 2, no longer the value 1e-6 inside it, and so 62 equally spaced
+values instead of 61 (the parabola vertex at the peak 1 then falls one unit
+in the last place below that corner and is refused with a curve warning).
 Every plotted curve (closed forms, quadrature leaves, and the interpolated
 numerical grid, whose bounds are those of the exact support hull of its
 provenance) leaves a finite support bound of the continuous density by the

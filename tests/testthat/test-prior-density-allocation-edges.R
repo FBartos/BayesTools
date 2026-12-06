@@ -511,3 +511,116 @@ test_that("plotted allocation densities finite at their bounds keep their plotte
     }
   }
 })
+
+test_that("plotted densities finite at their displayed bounds keep the plot data of 48862e58", {
+
+  # The singular edge is decided on the displayed density at the bounds of
+  # the complete law: a square root of Beta(0.5, 1), uniform on the displayed
+  # scale, gets no values although the source density is infinite at 0, and
+  # the non-allocation priors of the plot path keep their plot data bit for
+  # bit (hashes of the values recorded on 48862e58, on Windows).
+  lin <- function(p) .prior_linear_combination_density(list(x = p), c(x = 1))
+  plot_data <- function(density, ...) .prior_linear_density_to_plot_data(density, ...)
+  sqrt_display <- list(transformation = "exp_lin", transformation_arguments = list(a = 0, b = .5),
+                       transformation_settings = TRUE)
+  beta_h1 <- lin(prior("beta", list(.5, 1)))
+  halfnormal <- lin(prior("normal", list(0, 1), list(0, Inf)))
+  gamma <- lin(prior("gamma", list(2, 2)))
+  route <- .prior_density_route_from_adaptive(attr(beta_h1, "adaptive_evaluation", exact = TRUE))
+  raw <- seq(1e-8, 1, length.out = 64L)^2
+  expect_gt(length(.prior_linear_density_singular_edge_values(route, beta_h1, TRUE, raw)), 0L)
+  expect_identical(.prior_linear_density_singular_edge_values(route, beta_h1, TRUE, raw, "exp_lin",
+                                                              list(a = 0, b = .5)), numeric())
+  cases <- list(
+    sqrt_beta         = list(function() do.call(plot_data, c(list(beta_h1, n_points = 64L, x_range = c(1e-4, 1)),
+                                                             sqrt_display)), "5f249bf1"),
+    sqrt_gamma        = list(function() do.call(plot_data, c(list(gamma, n_points = 64L, x_range = c(0, 2)),
+                                                             sqrt_display)), "6549273c"),
+    exp_gamma         = list(function() plot_data(gamma, transformation = "exp", transformation_settings = TRUE),
+                             "7a045ae1"),
+    tanh_normal       = list(function() plot_data(lin(prior("normal", list(0, 1))), transformation = "tanh",
+                                                  transformation_settings = TRUE), "67e153ca"),
+    truncated         = list(function() plot_data(halfnormal), "0c4409b7"),
+    truncated_range   = list(function() plot_data(halfnormal, n_points = 64L, x_range = c(-1, 3)), "4fa72b02"),
+    mixture           = list(function() plot_data(lin(prior_mixture(list(prior("normal", list(0, 1)),
+                                                                         prior("normal", list(3, .5)))))),
+                             "2ddf5e26"),
+    mixture_truncated = list(function() plot_data(lin(prior_mixture(list(prior("normal", list(0, 1), list(0, Inf)),
+                                                                         prior("gamma", list(3, 2)))))),
+                             "4074e569"),
+    spike_and_slab    = list(function() plot_data(lin(prior_spike_and_slab(prior("normal", list(0, 1))))),
+                             "126c62ad"),
+    spike_and_slab_tr = list(function() plot_data(lin(prior_spike_and_slab(prior("normal", list(0, 1), list(0, Inf))))),
+                             "14d6e570"),
+    two_terms         = list(function() plot_data(.prior_linear_combination_density(
+      list(a = prior("normal", list(0, 1), list(0, Inf)), b = prior("gamma", list(2, 2))), c(a = 1, b = 1))),
+      "5d9084e7"),
+    allocation_u12    = list(function() plot_data(.prior_allocation_product_density(
+      prior("uniform", list(1, 2)), list(.prior_allocation_share(1, 1, 1, 1)))), "7eee4688")
+  )
+  windows <- identical(.Platform$OS.type, "windows")
+  for(name in names(cases)){
+    data <- cases[[name]][[1L]]()
+    expect_true(length(data$density$x) > 1L, info = name)
+    if(windows){
+      values <- unlist(lapply(data, function(part){
+        c(part$x, part$y, attr(part, "x_range"), attr(part, "y_range"))
+      }))
+      expect_identical(.prior_density_ordinate_numeric_hash(values), cases[[name]][[2L]], info = name)
+    }
+  }
+})
+
+test_that("plotted values next to an infinite density are added only at bounds of the complete law", {
+
+  # Point scales 0.6 and 1 times a Beta(1, 0.3) share (k = 3) have poles at
+  # 0.6 sqrt(3), inside the support of the second component, and at sqrt(3),
+  # the end of the support: only the end gets values (1.71677 and 1.72186 in
+  # the default plot, which 48862e58 did not draw). The finite-ended U(1, 2) times sqrt(U(0, 1)) gets none; its plot
+  # on [0, 2] with 64 points has 62 values instead of the 61 of 48862e58
+  # because the density at the corner 2, unavailable there, is now its limit
+  # 0, so the value 1e-6 inside the bound is no longer added and the equally
+  # spaced grid takes one value more (with the same heights). That grid misses
+  # the peak 1, so the vertex of its parabola is added, one unit in the last
+  # place below the corner 1, where the value is refused: the curve leaves it
+  # out with a warning (48862e58 warned of the end 2 instead).
+  mixture <- .prior_allocation_product_density(
+    prior_mixture(list(prior("point", list(.6)), prior("point", list(1)))),
+    list(.prior_allocation_share(1, .3, 3, .8), .prior_allocation_point(2, .2))
+  )
+  route <- .prior_density_route_from_adaptive(attr(mixture, "adaptive_evaluation", exact = TRUE))
+  raw <- seq(0, 1.8, length.out = 200L)
+  spacing <- raw[2L] - raw[1L]
+  values <- .prior_linear_density_singular_edge_values(route, mixture, TRUE, raw)
+  expect_gt(length(values), 0L)
+  expect_true(all(values < sqrt(3) & values > sqrt(3) - 2 * spacing))
+  pieces <- .prior_density_route_support_intervals(route)
+  expect_true(any(pieces[, 1L] <= .6 * sqrt(3) & pieces[, 2L] > .6 * sqrt(3)))
+
+  uniform <- .prior_allocation_product_density(prior("uniform", list(1, 2)), list(.prior_allocation_share(1, 1, 1, 1)))
+  uniform_route <- .prior_density_route_from_adaptive(attr(uniform, "adaptive_evaluation", exact = TRUE))
+  expect_identical(.prior_linear_density_singular_edge_values(uniform_route, uniform, TRUE,
+                                                              seq(0, 2, length.out = 64L)), numeric())
+  expect_identical(.prior_density_route_density(uniform_route, 2), 0)
+  windows <- identical(.Platform$OS.type, "windows")
+  hash <- function(data) .prior_density_ordinate_numeric_hash(unlist(lapply(data, function(part){
+    c(part$x, part$y, attr(part, "x_range"), attr(part, "y_range"))
+  })))
+  if(windows){
+    expect_identical(hash(.prior_linear_density_to_plot_data(mixture)), "18ae9316")
+  }
+  unresolved <- NULL
+  uniform_plot <- withCallingHandlers(
+    .prior_linear_density_to_plot_data(uniform, n_points = 64, x_range = c(0, 2)),
+    BayesTools_prior_curve_unavailable = function(condition){
+      unresolved <<- condition$unresolved_values
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true(all(abs(unresolved - 1) <= 4 * .Machine$double.eps))
+  if(windows){
+    expect_length(uniform_plot$density$x, 62L)
+    expect_identical(unresolved, 1 - 2^-53)
+    expect_identical(hash(uniform_plot), "3f06ffb7")
+  }
+})

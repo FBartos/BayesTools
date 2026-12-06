@@ -1944,6 +1944,40 @@
     if(length(points$upper) > 0L) max(points$upper) else Inf)
 }
 
+# The support hulls of the continuous pieces of a route, one row (lower,
+# upper) per leaf: the components of mixtures with positive weight, mapped
+# through transformations (.prior_density_route_hull()); atoms have none. A
+# lower bound of a piece that another piece covers from below (an upper bound
+# covered from above) lies inside the support of the complete law.
+.prior_density_route_support_intervals <- function(route){
+
+  intervals <- switch(
+    route$type,
+    "atom" = matrix(numeric(), 0L, 2L),
+    "mixture" = do.call(rbind, c(list(matrix(numeric(), 0L, 2L)), lapply(
+      route$components[route$weights > 0], .prior_density_route_support_intervals
+    ))),
+    "transform" = {
+      source <- .prior_density_route_support_intervals(route$source)
+      arguments <- if(is.character(route$transformation) && length(route$transformation) == 1L){
+        .prior_density_ordinate_transform_arguments(route$transformation, route$arguments)
+      }
+      if(nrow(source) == 0L){
+        source
+      }else if(is.null(arguments)){
+        matrix(c(-Inf, Inf), nrow(source), 2L, byrow = TRUE)
+      }else{
+        mapped <- suppressWarnings(.density.prior_transformation_x(c(source), route$transformation, arguments))
+        mapped[is.na(mapped)] <- rep(c(-Inf, Inf), each = nrow(source))[is.na(mapped)]
+        mapped <- matrix(mapped, ncol = 2L)
+        cbind(pmin(mapped[, 1L], mapped[, 2L]), pmax(mapped[, 1L], mapped[, 2L]))
+      }
+    },
+    matrix(.prior_density_route_hull(route), 1L, 2L)
+  )
+  intervals
+}
+
 # Whether the values 'x' are representable at full double precision: finite
 # and not subnormal (|x| >= .Machine$double.xmin; zero is excluded as well).
 # Below .Machine$double.xmin a result is rounded to a multiple of the smallest

@@ -359,10 +359,10 @@ the grid, none of them certified. Its exact continuous ordinate is unavailable:
 \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
 grid's approximate height as \code{log_density}, while its atom probabilities
 are exact. Plotted curves of these densities add values spaced
-geometrically away from a support bound at which the density is infinite
-(e.g. a variance at 0), so that the area under the drawn line next to the
-bound holds its probability; curves of densities finite at their bounds
-are unchanged.
+geometrically away from a bound of their support at which the displayed
+density is infinite (e.g. a variance at 0), so that the area under the
+drawn line next to the bound holds its probability; curves of densities
+finite at their displayed bounds get no such values.
 Allocated SDs are the scale
 prior T times an independent multiplier of the fitted model. T is the
 \code{sd} prior of the allocation or, for an external scalar

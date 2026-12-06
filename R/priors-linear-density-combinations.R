@@ -5585,9 +5585,12 @@
         points, extra, transformation, transformation_arguments, transformed_x_range
       )
     }
-    # log-spaced values next to a bound with an infinite density (none for a
-    # density finite at its bounds, whose plotted values stay as they were)
-    singular <- .prior_linear_density_singular_edge_values(route, dist, structural, points$raw)
+    # log-spaced values next to a bound with an infinite displayed density
+    # (none for a density finite at its displayed bounds, whose plotted values
+    # stay as they were)
+    singular <- .prior_linear_density_singular_edge_values(
+      route, dist, structural, points$raw, transformation, transformation_arguments
+    )
     if(length(singular) > 0L){
       points <- .prior_linear_density_add_display_values(
         points, singular, transformation, transformation_arguments, transformed_x_range
@@ -5771,32 +5774,47 @@
   unique(values[is.finite(values) & values >= limits[1L] & values <= limits[2L]])
 }
 
-# Raw values to plot next to each finite support bound at which the continuous
-# density is infinite: a bound of the structural route at which the batched
-# route density is infinite (no per-value ordinate is evaluated), or a bound
-# that a density without a route declares in its 'singular_bounds' attribute
-# (list(lower, upper)), within one spacing of the range of the raw plotting
-# values 'raw'. From the distance 'start' of the nearest plotted value inside
-# the support, the values step away from the bound by the factor 1.5 up to two
-# spacings (a grid without a route resolves its rise with its own log-spaced
-# values, between which these are interpolated), so that every drawn segment
-# over the first two spacings spans a ratio of at most 1.5 of distances from
-# the bound: the trapezoid over
-# [d, 1.5 d] of a density proportional to d^(g - 1) is within 2.8% of its
-# integral for every 0 < g <= 1 (1% for g = 1/2), where the straight segment
-# from the value next to the bound to the first equally spaced value
-# overstated the probability of that segment up to 23 times. No value comes
-# closer to the bound than the plotted values already are (whose height would
-# then dominate the vertical axis), so the mass between the bound and 'start'
-# stays undrawn. Empty without such a bound, so that densities finite at their
-# bounds keep their plotted values.
-.prior_linear_density_singular_edge_values <- function(route, dist, structural, raw){
+# Raw values to plot next to each finite support bound of the complete law at
+# which the displayed density (after the Jacobian of the plot's
+# 'transformation') is infinite. The bounds are those of the structural route
+# that no other piece of the law covers from outside
+# (.prior_density_route_support_intervals(); a pole of a mixture component
+# inside another component's support is not one), or those that a density
+# without a route declares in its 'singular_bounds' attribute (list(lower,
+# upper)), within one spacing of the range of the raw plotting values 'raw'.
+# The displayed density at a bound is infinite where the batched route density
+# is (no per-value ordinate is evaluated) and the Jacobian there is finite and
+# nonzero; where the Jacobian is not (exp_lin at a source bound 0), it is the
+# limit of the transformed route at the bound's image, so that the uniform
+# square root of a Beta(0.5, 1) variable gets no values, and a density
+# without a route gets none. From the displayed distance 'start' of the
+# nearest plotted value inside the support, the values step away from the
+# bound's image by the factor 1.5 up to two displayed spacings (a grid
+# without a route resolves its rise with its own log-spaced values, between
+# which these are interpolated), so that every drawn segment over the first
+# two spacings spans a ratio of at most 1.5 of distances from the bound: the
+# trapezoid over [d, 1.5 d] of a density proportional to d^(g - 1) is within
+# 2.8% of its integral for every 0 < g <= 1 (1% for g = 1/2), where the
+# straight segment from the value next to the bound to the first equally
+# spaced value overstated the probability of that segment up to 23 times. No
+# value comes closer to the bound than the plotted values already are (whose
+# height would then dominate the vertical axis), so the mass between the
+# bound and 'start' stays undrawn. Empty without such a bound, so that
+# densities finite at their displayed bounds keep their plotted values.
+.prior_linear_density_singular_edge_values <- function(route, dist, structural, raw,
+                                                        transformation = NULL,
+                                                        transformation_arguments = NULL){
 
   raw <- sort(unique(raw[is.finite(raw)]))
   if(length(raw) < 2L){
     return(numeric())
   }
   limits  <- range(raw)
+  display <- function(values){
+    if(is.null(transformation)) return(values)
+    suppressWarnings(.density.prior_transformation_x(values, transformation, transformation_arguments))
+  }
+  shown   <- display(raw)
   spacing <- stats::median(diff(raw))
   bounds  <- if(structural){
     .prior_density_route_display_points(route)[c("lower", "upper")]
@@ -5809,31 +5827,96 @@
   }
   bounds <- list(lower = near(bounds$lower), upper = near(bounds$upper))
   if(structural && length(c(bounds$lower, bounds$upper)) > 0L){
-    # the batched route density at the bounds (also infinite at the top of a
-    # point scale times a share singular at 1, whose ordinate is refused there)
-    infinite <- function(values){
-      if(length(values) == 0L) return(values)
-      density <- tryCatch(suppressWarnings(.prior_density_route_density(route, values)),
-                          error = function(e) rep(NA_real_, length(values)))
-      values[!is.na(density) & density == Inf]
-    }
-    bounds <- list(lower = infinite(bounds$lower), upper = infinite(bounds$upper))
+    # bounds of the complete law: no piece covers a lower bound from below or
+    # an upper bound from above
+    pieces <- .prior_density_route_support_intervals(route)
+    bounds$lower <- bounds$lower[!vapply(bounds$lower, function(bound){
+      any(pieces[, 1L] < bound & pieces[, 2L] >= bound)
+    }, logical(1))]
+    bounds$upper <- bounds$upper[!vapply(bounds$upper, function(bound){
+      any(pieces[, 1L] <= bound & pieces[, 2L] > bound)
+    }, logical(1))]
+    bounds <- list(lower = .prior_linear_density_singular_bounds(route, bounds$lower, transformation,
+                                                                 transformation_arguments),
+                   upper = .prior_linear_density_singular_bounds(route, bounds$upper, transformation,
+                                                                 transformation_arguments))
+  }else if(!is.null(transformation)){
+    # a declared bound with a regular Jacobian is singular on the displayed
+    # scale as well; the displayed limit elsewhere is not known
+    regular <- function(values) values[.prior_linear_density_regular_jacobian(values, transformation,
+                                                                             transformation_arguments)]
+    bounds <- list(lower = regular(bounds$lower), upper = regular(bounds$upper))
   }
   ratio <- 1.5
   values <- numeric()
   for(side in c(1, -1)){
     for(bound in if(side > 0) bounds$lower else bounds$upper){
-      distance <- side * (raw - bound)
-      distance <- distance[distance > 0]
-      if(length(distance) == 0L || min(distance) >= 2 * spacing){
+      inside <- side * (raw - bound) > 0
+      image <- display(bound)
+      distance <- abs(shown[inside] - image)
+      distance <- distance[is.finite(distance)]
+      displayed_spacing <- stats::median(abs(diff(shown[is.finite(shown)])))
+      if(length(distance) == 0L || !is.finite(image) || min(distance) >= 2 * displayed_spacing){
         next
       }
       start <- min(distance)
-      steps <- start * ratio^seq_len(floor(log(2 * spacing / start) / log(ratio)))
-      values <- c(values, bound + side * steps)
+      steps <- start * ratio^seq_len(floor(log(2 * displayed_spacing / start) / log(ratio)))
+      direction <- sign(shown[inside][which.min(abs(shown[inside] - image))] - image)
+      steps <- image + direction * steps
+      values <- c(values, if(is.null(transformation)) steps else suppressWarnings(
+        .density.prior_transformation_inv_x(steps, transformation, transformation_arguments)
+      ))
     }
   }
-  values[values >= limits[1L] & values <= limits[2L]]
+  values[is.finite(values) & values >= limits[1L] & values <= limits[2L]]
+}
+
+# The candidate support 'bounds' (raw values) of a structural route at which
+# the displayed density is infinite: the batched route density at the bound
+# (also infinite at the top of a point scale times a share singular at 1,
+# whose ordinate is refused there) where the plot's transformation has a
+# finite nonzero Jacobian there, and otherwise the density of the
+# transformed route at the bound's image, the structural limit of its
+# ordinate (.prior_density_route_transform_density()).
+.prior_linear_density_singular_bounds <- function(route, bounds, transformation, transformation_arguments){
+
+  if(length(bounds) == 0L){
+    return(bounds)
+  }
+  density <- function(route, values){
+    tryCatch(suppressWarnings(.prior_density_route_density(route, values)),
+             error = function(e) rep(NA_real_, length(values)))
+  }
+  infinite <- density(route, bounds)
+  infinite <- !is.na(infinite) & infinite == Inf
+  if(is.null(transformation)){
+    return(bounds[infinite])
+  }
+  regular <- .prior_linear_density_regular_jacobian(bounds, transformation, transformation_arguments)
+  singular <- regular & infinite
+  degenerate <- !regular
+  if(any(degenerate) && is.character(transformation) && length(transformation) == 1L){
+    transformed <- list(type = "transform", source = route, transformation = transformation,
+                        arguments = transformation_arguments)
+    images <- suppressWarnings(.density.prior_transformation_x(bounds[degenerate], transformation,
+                                                               transformation_arguments))
+    limit <- rep(NA_real_, length(images))
+    limit[is.finite(images)] <- density(transformed, images[is.finite(images)])
+    singular[degenerate] <- !is.na(limit) & limit == Inf
+  }
+  bounds[singular]
+}
+
+# Whether the Jacobian of the plot's transformation is finite and nonzero at
+# the raw values.
+.prior_linear_density_regular_jacobian <- function(values, transformation, transformation_arguments){
+
+  jacobian <- tryCatch(suppressWarnings(do.call(
+    .density.prior_transformation_functions(transformation)$jac,
+    c(list(x = values), transformation_arguments)
+  )), error = function(e) rep(NA_real_, length(values)))
+  if(length(jacobian) == 1L) jacobian <- rep(jacobian, length(values))
+  !is.na(jacobian) & is.finite(jacobian) & jacobian != 0
 }
 
 # Finite support bounds of the continuous density at which a plotted curve
