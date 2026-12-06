@@ -146,7 +146,8 @@ test_that("a never-open term reports its local refusal without hiding the budget
   data <- data.frame(x = seq_len(8), z = rep(c(-1, 1), 4))
   info <- JAGS_formula(~ x + z, "mu", data, list(
     intercept = prior("normal", list(0, 1)),
-    Signal = prior_R2(inclusion = list(x = prior("spike", list(0.5))), model = R2_model(sigma = 1))
+    Signal = prior_R2(inclusion = list(x = prior("spike", list(0.5))), gate_action = "redistribute",
+                      model = R2_model(sigma = 1))
   ))
   samples <- .generate_prior_sample_matrix(info$prior_list, 200L)
   closed <- samples[samples[, "mu_Signal_open"] == 0, , drop = FALSE]

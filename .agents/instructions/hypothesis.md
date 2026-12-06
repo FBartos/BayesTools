@@ -267,7 +267,9 @@ keeps the selected quantity's prior law. Its provider entry uses the source
 unavailable for a kernel
 projection or gated configuration produces a target-local
 `BayesTools_R2_density_unavailable` refusal in both the plan and the
-eligibility table. Other quantities of the fit retain their own eligibility.
+eligibility table. Under `gate_action = "remove"` this covers the realized
+`{total}` whenever a unit can close; `{full}` has the Beta law of the total
+with the atom of the spike. Other quantities of the fit retain their own eligibility.
 
 The levels of one factor term that a budget owns (catalog levels of one
 term, formula parameter, and budget; an interaction term is one factor) are

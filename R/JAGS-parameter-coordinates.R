@@ -1491,6 +1491,7 @@
     }
     return(rbind(
       declare(nodes$total, "sampled"),
+      declare(nodes$full, "sampled", exact = TRUE),
       declare(nodes$gates, gate_role, exact = TRUE),
       declare(nodes$indicator, "indicator", exact = TRUE),
       declare(c(nodes$open, nodes$allocation), "derived", exact = TRUE),

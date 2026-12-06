@@ -4,10 +4,13 @@
 - An independent prior on an interaction codes all its factors by level also when they have main effects (`~ g * h`)
 - `hypothesis_BF()` on a fitted model tests each quantity within its inclusion event by default (`conditional = TRUE`) and names the event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about tests on the full ensemble is removed
 - The conditional marginal means of `as_marginal_inference()` with the rule `"OR"` equal the averaged ones for levels with a contributing parameter that has no null component
+- `prior_R2()` budgets whose models can lack some terms (inclusion gates, a spike-and-slab total, terms a formula lacks or excludes) keep the prior of the full model in every model by default (`gate_action = "remove"`)
 
 ### Features
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
+- `prior_R2()` gains `gate_action`: `"redistribute"` divides the shares of the terms a model lacks among its terms, as before
+- `R2{full}` summarizes the R-squared of the full model of a `prior_R2()` budget under `gate_action = "remove"`
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 - `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
 - `prior_R2(total = parameter_source("tau"))` allocates the square of an SD parameter of the model that has its own prior, such as the total heterogeneity of a meta-analysis, in place of an R-squared

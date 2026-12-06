@@ -13,10 +13,13 @@ skip_if_not_test_profile("unit")
                       formula_scale = NULL){
   JAGS_formula(formula, "mu", data, c(priors, list(R2 = budget)), formula_scale = formula_scale)
 }
+# The budgets of these tests are those of the redistributing model of
+# BayesTools 0.5.0 (gate_action = "redistribute"); dilution changes only the
+# law of the gates, which test-priors-R2-gate-action.R checks under "remove".
 .dil_budget <- function(inclusion = prior("spike", list(0.5)), dilution = 1, total = prior("beta", list(1.5, 2)),
                         terms = NULL, allocation = R2_dirichlet(), ...){
   prior_R2(terms = terms, total = total, allocation = allocation, inclusion = inclusion,
-           model = R2_model(sigma = 1, ...), dilution = dilution)
+           gate_action = "redistribute", model = R2_model(sigma = 1, ...), dilution = dilution)
 }
 .dil_spike <- function(p = 0.5, slab = prior("beta", list(1.5, 2))){
   prior_spike_and_slab(slab, prior_inclusion = prior("spike", list(p)))

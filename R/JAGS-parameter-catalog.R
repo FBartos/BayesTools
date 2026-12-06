@@ -6323,10 +6323,11 @@ parameter_transform_jacobian <- function(values, transform){
 .bt_parameter_catalog_quantity_definedness <- function(object, quantity){
 
   key <- quantity$extraction_key[[1L]]
-  # the share of a gated term is undefined where the term is closed
+  # the share of a gated term is undefined where the term is closed (under
+  # gate_action = "remove" it is zero there)
   if(identical(key$type, "R2_share")){
     prior <- attr(object, "prior_list", exact = TRUE)[[key$term]]
-    if(.bt_R2_term_is_gated(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
+    if(.bt_R2_term_is_gated(prior) && !.bt_R2_removes(prior$core) && !is.null(.bt_R2_term_open_column(prior)) &&
        .bt_R2_term_can_close(prior)){
       return("term_included")
     }

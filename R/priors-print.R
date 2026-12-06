@@ -176,7 +176,9 @@ print.selection_model <- function(x, ...){
   }else{
     "1 of 1"
   }
-  gated <- if(!is.null(x$core)) paste0(", included with probability ",
+  # (under "remove" a term that no gate or spike closes is always included)
+  closable <- !is.null(x$core) && !(.bt_R2_removes(x$core) && !.bt_R2_core_term_can_close(x$core, x$term))
+  gated <- if(closable) paste0(", included with probability ",
     round_value(.bt_R2_gate_marginals(x$core$gates, x$core$terms)$open[[x$term]]))
   if(short_name){
     return(paste0("R2 ", law, "(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), "; ", share, ")",
@@ -198,11 +200,15 @@ print.selection_model <- function(x, ...){
   slab <- paste0("Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), ")")
   # the exponent of a diluted gate law
   dilution <- if(!is.null(x$gates$dilution)) paste0("dilution ", format(x$gates$dilution$omega))
+  # under "remove" every model keeps the prior of the full model
+  removes <- .bt_R2_removes(x)
   if(short_name){
-    return(paste0("R2 gated(", round_value(null), "; ", slab, if(!is.null(dilution)) paste0("; ", dilution), ")"))
+    return(paste0("R2 gated(", round_value(null), "; ", slab, if(!is.null(dilution)) paste0("; ", dilution),
+                  if(removes) "; remove", ")"))
   }
   paste0("R2 gated budget '", x$name, "': R2 = 0 with probability ", round_value(null),
-    ", R2 ~ ", slab, " in the full model", if(!is.null(dilution)) paste0(", ", dilution))
+    ", R2 ~ ", slab, " in the full model", if(!is.null(dilution)) paste0(", ", dilution),
+    if(removes) ", the shares of closed and absent terms removed")
 }
 
 .print.prior.ordered        <- function(x, short_name, parameter_names, plot, digits_estimates, silent, inline = FALSE){

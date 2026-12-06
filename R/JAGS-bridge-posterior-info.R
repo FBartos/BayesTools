@@ -67,7 +67,8 @@
 
     }else if(is.prior.R2_budget(prior_list[[i]])){
 
-      .bt_R2_gated_unavailable("Bridge sampling")
+      # (gated and spiked budgets are unavailable, R/JAGS-R2.R)
+      add_parameter <- .JAGS_bridgesampling_posterior_info.R2_budget(prior_list[[i]])
 
     }else if(is.prior.ordered(prior_list[[i]])){
 
@@ -120,7 +121,7 @@
 .JAGS_bridgesampling_posterior_info.R2             <- function(prior, parameter_name){
 
   .bt_R2_require_bound(prior, parameter_name)
-  if(!is.null(prior$gating)){
+  if(!is.null(prior$gating) && !.bt_R2_core_bridgeable(prior$core)){
     .bt_R2_gated_unavailable("Bridge sampling")
   }
   parameter <- .bt_R2_direction_coordinates(prior, parameter_name)

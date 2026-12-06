@@ -152,3 +152,109 @@
     .bt_R2_direction_name(parameter_name),
     .bt_R2_direction_coordinates(prior, parameter_name))
 }
+
+# ---------------------------------------------------------------------------
+# Bridge sampling of the core of a budget under gate_action = "remove" without
+# gates and spike (a formula that lacks or excludes some terms of the budget;
+# a single model). Its coordinates are the full-model total r ~ Beta(a, b) and
+# the Gamma coordinates of all allocation units (those of the absent terms
+# included); its parameters are the realized total r S / (1 - r + r S), with S
+# the summed share of the units of the formula, and the full-model total r.
+# The core of a gated or spiked budget averages over models and stays
+# unavailable.
+.bt_R2_core_bridgeable <- function(core){
+
+  .bt_R2_removes(core) && core$gates$K == 0L && is.null(core$gates$spike) && is.null(core$gates$dilution)
+}
+
+.bt_R2_core_bridge_coordinates <- function(core, what = "Bridge sampling"){
+
+  if(!.bt_R2_core_bridgeable(core)){
+    .bt_R2_gated_unavailable(what)
+  }
+  nodes <- .bt_R2_core_nodes(core)
+  c(nodes$variable, nodes$eta)
+}
+
+.JAGS_bridgesampling_posterior_info.R2_budget <- function(core){
+
+  parameter <- .bt_R2_core_bridge_coordinates(core)
+  attr(parameter, "lb") <- stats::setNames(c(0, rep(0, core$n_units)), parameter)
+  attr(parameter, "ub") <- stats::setNames(c(1, rep(Inf, core$n_units)), parameter)
+  parameter
+}
+
+# The log prior density of the core coordinates on the draws 'samples' (a
+# matrix with one row per draw).
+.bt_R2_core_log_prior_rows <- function(core){
+
+  coordinates <- .bt_R2_core_bridge_coordinates(core)
+  a <- core$a
+  b <- core$b
+  alpha <- core$unit_alpha
+  function(samples){
+    if(!all(coordinates %in% colnames(samples)))
+      .bt_JAGS_marglik_missing_columns("'samples' does not contain all monitored R-squared budget coordinates.")
+    r <- samples[, coordinates[[1L]]]
+    eta <- samples[, coordinates[-1L], drop = FALSE]
+    stats::dbeta(r, a, b, log = TRUE) +
+      rowSums(stats::dgamma(eta, shape = matrix(alpha, nrow(eta), length(alpha), byrow = TRUE), rate = 1, log = TRUE))
+  }
+}
+
+# The realized total and the full-model total of the core on the draws
+# 'samples' (a matrix).
+.bt_R2_core_bridge_values <- function(core){
+
+  coordinates <- .bt_R2_core_bridge_coordinates(core)
+  nodes <- .bt_R2_core_nodes(core)
+  present <- !.bt_R2_core_unit_absent(core)
+  function(samples){
+    if(!all(coordinates %in% colnames(samples)))
+      .bt_JAGS_marglik_missing_columns("'samples' does not contain all monitored R-squared budget coordinates.")
+    r <- samples[, coordinates[[1L]]]
+    eta <- samples[, coordinates[-1L], drop = FALSE]
+    S <- rowSums(eta[, present, drop = FALSE]) / rowSums(eta)
+    stats::setNames(list(r * S / (1 - r + r * S), r), c(nodes$total, nodes$full))
+  }
+}
+
+# One draw as a one-row matrix (the scalar marginal-likelihood routes pass a
+# named list or vector).
+.bt_R2_core_row <- function(samples, coordinates){
+
+  if(!all(coordinates %in% names(samples)))
+    .bt_JAGS_marglik_missing_columns("'samples' does not contain all monitored R-squared budget coordinates.")
+  matrix(as.numeric(unlist(samples[coordinates], use.names = FALSE)), nrow = 1L, dimnames = list(NULL, coordinates))
+}
+
+.JAGS_marglik_priors.R2_budget <- function(samples, core){
+
+  coordinates <- .bt_R2_core_bridge_coordinates(core, "The marginal likelihood")
+  .bt_R2_core_log_prior_rows(core)(.bt_R2_core_row(samples, coordinates))
+}
+
+.JAGS_marglik_parameters.R2_budget <- function(samples, core){
+
+  coordinates <- .bt_R2_core_bridge_coordinates(core, "The marginal likelihood")
+  .bt_R2_core_bridge_values(core)(.bt_R2_core_row(samples, coordinates))
+}
+
+.bt_JAGS_bridge_compile_R2_budget_evaluator <- function(core){
+
+  force(core)
+  coordinates <- .bt_R2_core_bridge_coordinates(core)
+  log_prior <- .bt_R2_core_log_prior_rows(core)
+  values <- .bt_R2_core_bridge_values(core)
+  list(
+    log_prior = function(samples) log_prior(.bt_R2_core_row(samples, coordinates)),
+    parameters = function(samples) values(.bt_R2_core_row(samples, coordinates))
+  )
+}
+
+.bt_JAGS_bridge_owned_R2_budget_names <- function(core){
+
+  nodes <- .bt_R2_core_nodes(core)
+  c(nodes$total, nodes$full, nodes$variable, nodes$eta, sub("\\[.*$", "", nodes$eta[[1L]]),
+    nodes$allocation, if(core$n_units > 1L) core$allocation_name)
+}

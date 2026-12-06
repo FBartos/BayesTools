@@ -277,10 +277,27 @@
     term_gate       = stats::setNames(match(budget_terms, gates$gated, nomatch = 0L), budget_terms),
     shapes          = shapes
   )
+  # "remove" is recorded only when it removes: a core without the field (also
+  # in a fit saved before the option) redistributes
+  if(.bt_R2_removes(budget)){
+    core$gate_action <- "remove"
+  }
   class(core) <- c("prior", "prior.R2_budget")
   attr(core, "R2_budget") <- list(name = budget$name, role = "total", law = budget$law, gated = TRUE)
 
   core
+}
+
+# The gate structure of a budget without gates and spike whose formula lacks
+# some of its terms under "remove" (see .bt_R2_gate_structure()).
+.bt_R2_gate_structure_none <- function(){
+
+  list(gated = character(), K = 0L, law = NULL, spike = NULL, all_gated = FALSE, truncated = FALSE, p_trunc = NULL)
+}
+
+# The units of a core whose terms the formula lacks ("remove"): never open.
+.bt_R2_core_unit_absent <- function(core){
+  !core$unit_term %in% core$terms
 }
 
 is.prior.R2_budget <- function(x){
@@ -305,7 +322,9 @@ is.prior.R2_budget <- function(x){
       if(core$n_units > 1L) core$allocation_name else paste0(total_name, "_allocation")), core$n_units),
     H          = if(identical(core$convention, "linked")) paste0("prior_par_H_", total_name),
     rate       = if(.bt_R2_core_has_rate(core)) paste0(total_name, "_rate"),
-    rate_u     = if(.bt_R2_core_has_rate(core)) paste0(total_name, "_rate_u")
+    rate_u     = if(.bt_R2_core_has_rate(core)) paste0(total_name, "_rate_u"),
+    # the R-squared of the full model under "remove" (zero under the spike)
+    full       = if(.bt_R2_removes(core)) paste0(total_name, "_full")
   )
 }
 
@@ -324,7 +343,11 @@ is.prior.R2_budget <- function(x){
 # Open flag of every unit as a JAGS expression ("1" for an always open unit).
 .bt_R2_core_unit_open_syntax <- function(core, nodes){
 
+  absent <- .bt_R2_core_unit_absent(core)
   vapply(seq_len(core$n_units), function(u){
+    if(absent[[u]]){
+      return("0")
+    }
     gate <- core$term_gate[[core$unit_term[[u]]]]
     factors <- c(
       if(!is.null(core$gates$spike)) nodes$indicator,
@@ -402,6 +425,9 @@ is.prior.R2_budget <- function(x){
     lines <- c(lines, paste0(nodes$eta[[u]], " ~ dgamma(", shape, ", 1)"))
   }
   open_eta <- paste0("(", paste0(open, " * ", nodes$eta, collapse = " + "), ")")
+  if(.bt_R2_removes(core)){
+    return(paste0(c(lines, .bt_R2_core_remove_syntax(core, nodes, open, any_open)), "\n", collapse = ""))
+  }
   if(core$n_units > 1L){
     for(u in seq_len(core$n_units)){
       lines <- c(lines, paste0(nodes$allocation[[u]], " <- ", open[[u]], " * ", nodes$eta[[u]], " / (",
@@ -427,10 +453,46 @@ is.prior.R2_budget <- function(x){
   paste0(paste0(lines, "\n", collapse = ""))
 }
 
+# The allocation, the full-model total and the realized total of a core under
+# "remove" (common convention, inherited concentrations): the shares of the
+# open units of the full-model allocation, open_u eta_u / sum_v eta_v; the
+# full-model total r ~ Beta(a, b) and its value with the spike, and the
+# realized R-squared r S / (1 - r + r S) of the summed open share S (for one
+# unit, r times its open flag), written as r E_open / ((1 - r) E + r E_open)
+# with E the sum of the Gamma coordinates (the guard keeps the denominator
+# positive where nothing is open, and the total is then zero).
+.bt_R2_core_remove_syntax <- function(core, nodes, open, any_open){
+
+  num <- .JAGS_prior_number
+  lines <- character()
+  all_eta <- paste0("(", paste0(nodes$eta, collapse = " + "), ")")
+  open_terms <- open != "0"
+  open_eta <- paste0("(", paste0(open[open_terms], " * ", nodes$eta[open_terms], collapse = " + "), ")")
+  if(core$n_units > 1L){
+    for(u in seq_len(core$n_units)){
+      lines <- c(lines, paste0(nodes$allocation[[u]], " <- ", if(open_terms[[u]]){
+        paste0(open[[u]], " * ", nodes$eta[[u]], " / (", all_eta, " + ", .bt_R2_zero_guard_syntax(all_eta), ")")
+      }else{
+        "0"
+      }))
+    }
+  }
+  lines <- c(lines, paste0(nodes$variable, " ~ dbeta(", num(core$a), ", ", num(core$b), ")"),
+             paste0(nodes$full, " <- ", nodes$variable, if(!is.null(core$gates$spike)) paste0(" * ", nodes$indicator)))
+  total <- if(core$n_units > 1L){
+    paste0(nodes$variable, " * ", open_eta, " / ((1 - ", nodes$variable, ") * ", all_eta, " + ", nodes$variable,
+           " * ", open_eta, " + ", .bt_R2_zero_guard_syntax(open_eta), ")")
+  }else{
+    paste0(nodes$variable, " * ", any_open)
+  }
+
+  c(lines, paste0(nodes$total, " <- ", total))
+}
+
 .bt_R2_core_monitor <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
-  c(nodes$total, nodes$indicator, nodes$inclusion, nodes$rate,
+  c(nodes$total, nodes$full, nodes$indicator, nodes$inclusion, nodes$rate,
     if(core$gates$K > 0L) paste0(core$total_name, c("_gate", "_open")),
     if(core$n_units > 1L) core$allocation_name,
     sub("\\[.*$", "", nodes$eta[[1L]]), nodes$H,
@@ -518,7 +580,10 @@ is.prior.R2_budget <- function(x){
     indicator * (if(gate > 0L) g[, gate] else 1)
   }, numeric(n))
   open_term <- matrix(open_term, nrow = n, dimnames = list(NULL, core$terms))
-  open <- open_term[, core$unit_term, drop = FALSE]
+  # (the units of a term that the formula lacks are never open)
+  open <- matrix(0, n, core$n_units)
+  present <- !.bt_R2_core_unit_absent(core)
+  open[, present] <- open_term[, core$unit_term[present], drop = FALSE]
   open_alpha <- as.vector(open %*% core$unit_alpha)
   any_open <- as.numeric(rowSums(open) > 0)
 
@@ -544,6 +609,15 @@ is.prior.R2_budget <- function(x){
 
   columns <- list()
   columns[[nodes$total]] <- variable * any_open
+  if(.bt_R2_removes(core)){
+    # the realized R-squared r S / (1 - r + r S) of the open share S of the
+    # full-model allocation, and the full-model total
+    all_eta <- rowSums(eta)
+    if(core$n_units > 1L){
+      columns[[nodes$total]] <- variable * open_eta / ((1 - variable) * all_eta + variable * open_eta + (open_eta == 0))
+    }
+    columns[[nodes$full]] <- variable * (if(!is.null(gates$spike)) indicator else 1)
+  }
   if(!is.null(nodes$indicator)){
     columns[[nodes$indicator]] <- if(is.null(gates$spike)) any_open else indicator
   }
@@ -557,7 +631,11 @@ is.prior.R2_budget <- function(x){
     columns[[nodes$rate]] <- stats::rbeta(n, gates$law$a + s, gates$law$b + (gates$K - s))
   }
   if(core$n_units > 1L){
-    allocation <- open * eta / (open_eta + (open_eta == 0))
+    allocation <- if(.bt_R2_removes(core)){
+      open * eta / (all_eta + (all_eta == 0))
+    }else{
+      open * eta / (open_eta + (open_eta == 0))
+    }
     for(u in seq_len(core$n_units)){
       columns[[nodes$allocation[[u]]]] <- allocation[, u]
     }
@@ -615,6 +693,8 @@ is.prior.R2_budget <- function(x){
   indicator <- if(!is.null(gating$indicator)) .bt_deterministic_lookup_value(lookup, gating$indicator) else rep(1, n)
   vapply(seq_along(gating$unit_gate), function(u){
     gate <- gating$unit_gate[[u]]
+    # (NA: a unit of a term that the formula lacks, never open)
+    if(is.na(gate)) return(rep(0, n))
     indicator * (if(gate > 0L) .bt_deterministic_lookup_value(lookup, gating$gate_names[[gate]]) else 1)
   }, numeric(n))
 }
@@ -802,6 +882,60 @@ is.prior.R2_budget <- function(x){
   list(open = open, closed = closed)
 }
 
+# The probabilities that the term 'term' (a core term name) is open and
+# closed, from the gate law of the core (and its condition pattern) without
+# the concentrations of the configurations.
+.bt_R2_core_term_inclusion <- function(core, term){
+
+  gated <- core$term_gate[[term]] > 0L
+  open <- .bt_R2_core_states(core, fixed = if(gated) stats::setNames(TRUE, term), concentrations = FALSE)
+  closed <- if(gated){
+    states <- .bt_R2_core_states(core, fixed = stats::setNames(FALSE, term), concentrations = FALSE)
+    states$off + states$empty + sum(states$prob)
+  }else{
+    open$off
+  }
+
+  list(open = sum(open$prob), closed = closed)
+}
+
+# The prior law of the full-model total of a core under "remove" (the node
+# <total>_full, the catalog quantity <name>{full}): Beta(a, b), with an atom
+# at zero where the spike of a spike-and-slab total is selected (given the
+# condition pattern of the core); with 'conditional', given the slab.
+.bt_R2_core_full_law <- function(core, conditional = FALSE){
+
+  slab <- prior("beta", list(alpha = core$a, beta = core$b))
+  off <- if(is.null(core$gates$spike)) 0 else .bt_R2_core_states(core, concentrations = FALSE)$off
+  if(conditional || off <= 0){
+    return(slab)
+  }
+
+  .bt_R2_mixture(list(prior("spike", list(0)), slab), c(off, 1 - off), c(TRUE, FALSE))
+}
+
+# The core of a bound prior list whose full-model total is the coordinate
+# 'coordinate' (NULL otherwise).
+.bt_R2_full_core <- function(prior_list, coordinate){
+
+  if(length(coordinate) != 1L){
+    return(NULL)
+  }
+  for(core in prior_list[vapply(prior_list, is.prior.R2_budget, logical(1))]){
+    if(identical(.bt_R2_core_nodes(core)$full, coordinate)) return(core)
+  }
+  NULL
+}
+
+# Whether the summed open share of a core is always zero or one (every unit
+# of the formula opens and closes together: no gate of a second term and no
+# absent unit), so that its realized total is its slab total times the
+# budget being on.
+.bt_R2_core_share_binary <- function(core){
+
+  !any(.bt_R2_core_unit_absent(core)) && (core$gates$K == 0L || length(core$terms) == 1L)
+}
+
 # A finite mixture of priors from components with weights (NULL components
 # are dropped); a single component is returned as it is.
 .bt_R2_mixture <- function(components, weights, is_null){
@@ -854,6 +988,15 @@ is.prior.R2_budget <- function(x){
 # term.
 .bt_R2_core_share_law <- function(core, term){
 
+  # under "remove" the share is the open term's share of the full-model
+  # allocation: an atom at zero where the term is closed and its Beta
+  # marginal under the full-model concentrations where it is open
+  if(.bt_R2_removes(core)){
+    found <- .bt_R2_core_term_inclusion(core, term)
+    slab <- prior("beta", list(alpha = .bt_R2_core_term_alpha(core, term),
+                               beta = sum(core$unit_alpha[core$unit_term != term])))
+    return(.bt_R2_mixture(list(prior("spike", list(0)), slab), c(found$closed, found$open), c(TRUE, FALSE)))
+  }
   states <- .bt_R2_core_term_states(core, term)$open
   alpha <- .bt_R2_core_term_alpha(core, term)
   # 'A' is the raw concentration of the other open terms (no cancellation)
@@ -971,6 +1114,13 @@ is.prior.R2_budget <- function(x){
 .bt_R2_term_states <- function(prior){
 
   core <- prior$core
+  # under "remove" an open term has the coefficient law of the full model in
+  # every configuration (Beta(a, b), all units with their concentrations)
+  if(.bt_R2_removes(core)){
+    found <- .bt_R2_core_term_inclusion(core, prior$term)
+    return(list(atom = found$closed, a = core$a, b = core$b, A = sum(core$unit_alpha), rescale = 1,
+                units = min(2L, core$n_units), weights = found$open))
+  }
   states <- .bt_R2_core_term_states(core, prior$term)
   open <- states$open
   shapes <- .bt_R2_core_state_shapes(core, open$A + .bt_R2_core_term_alpha(core, prior$term))
@@ -1272,6 +1422,12 @@ is.prior.R2_budget <- function(x){
     if(is.null(record$core)){
       return(NULL)
     }
+    if(.bt_R2_removes(record$core)){
+      # under "remove": zero where the term is closed, else in (0, 1)
+      close <- .bt_R2_core_term_can_close(record$core, record$terms[[key$term]]$key)
+      return(if(close) .posterior_support_new(c(0, 1), points = 0, source = "catalog", type = "mixed") else
+        .posterior_support_from_prior(continuous, source = "catalog"))
+    }
     support <- .bt_R2_core_share_support(record$core, record$terms[[key$term]]$key)
     return(.posterior_support_from_prior(if(support$alone && support$shared){
       .bt_R2_mixture(list(prior("spike", list(1)), continuous), c(0.5, 0.5), c(FALSE, FALSE))
@@ -1299,6 +1455,15 @@ is.prior.R2_budget <- function(x){
     }
     if(!is.null(.bt_R2_rate_core(prior_list, key$dependencies))){
       return(.posterior_support_from_prior(continuous, source = "catalog"))
+    }
+    core <- .bt_R2_full_core(prior_list, key$dependencies)
+    if(!is.null(core)){
+      null <- !is.null(core$gates$spike) && .bt_R2_core_full_law_has_atom(core)
+      return(.posterior_support_from_prior(if(null){
+        .bt_R2_mixture(list(prior("spike", list(0)), continuous), c(0.5, 0.5), c(TRUE, FALSE))
+      }else{
+        continuous
+      }, source = "catalog"))
     }
   }
   owner <- .bt_R2_gated_term_owner(prior_list, key$dependencies)
@@ -1329,15 +1494,30 @@ is.prior.R2_budget <- function(x){
 # (always without a pattern); gate law only.
 .bt_R2_term_can_close <- function(prior){
 
-  core <- prior$core
+  .bt_R2_core_term_can_close(prior$core, prior$term)
+}
+
+.bt_R2_core_term_can_close <- function(core, term){
+
+  # (an always open term of a core under "remove" has no gate and no spike)
+  if(core$term_gate[[term]] == 0L && is.null(core$gates$spike)){
+    return(FALSE)
+  }
   if(is.null(core$pattern)){
     return(TRUE)
   }
-  if(core$term_gate[[prior$term]] == 0L){
+  if(core$term_gate[[term]] == 0L){
     return(.bt_R2_core_states(core, concentrations = FALSE)$off > 0)
   }
-  states <- .bt_R2_core_states(core, fixed = stats::setNames(FALSE, prior$term), concentrations = FALSE)
+  states <- .bt_R2_core_states(core, fixed = stats::setNames(FALSE, term), concentrations = FALSE)
   states$off + states$empty + sum(states$prob) > 0
+}
+
+# Whether the spike of a core under "remove" can be selected under its
+# condition pattern (the atom at zero of its full-model total).
+.bt_R2_core_full_law_has_atom <- function(core){
+
+  is.null(core$pattern) || .bt_R2_core_states(core, concentrations = FALSE)$off > 0
 }
 
 # The prior law of a coefficient of a gated term: the atom at zero of the
@@ -1442,6 +1622,16 @@ is.prior.R2_budget <- function(x){
     if(is.null(record$core)){
       return(NULL)
     }
+    if(.bt_R2_removes(record$core)){
+      # under "remove" the share is zero where its term is closed, the atom of
+      # the open flag of the term (as for its coefficients)
+      term_key <- record$terms[[key$term]]$key
+      column <- .bt_R2_core_open_column(record$core, term_key)
+      if(is.null(column)){
+        return(NULL)
+      }
+      return(point_plan(key$term, column, .bt_R2_gate_marginals(record$core$gates, record$core$terms)$open[[term_key]]))
+    }
     return(list(kind = "R2_share", record = record, term = key$term, chain_gates = character(),
                 event_gates = character(), event_rule = "AND"))
   }
@@ -1477,6 +1667,15 @@ is.prior.R2_budget <- function(x){
 
 .bt_R2_core_total_components <- function(core){
 
+  # under "remove" the realized total r S / (1 - r + r S) has the law of the
+  # slab total only when the open share S is zero or one
+  if(.bt_R2_removes(core) && !.bt_R2_core_share_binary(core)){
+    .bt_R2_unavailable(paste0(
+      "The prior distribution of the realized R-squared '", core$name, "{total}' is unavailable under ",
+      "gate_action = \"remove\" when some terms of the budget can be closed or are absent: it mixes the full-model ",
+      "total with the open share of the allocation. Use prior draws, or the full-model R-squared '", core$name,
+      "{full}'."), class = "BayesTools_R2_density_unavailable")
+  }
   states <- .bt_R2_core_states(core)
   shapes <- .bt_R2_core_state_shapes(core, states$A)
   betas <- .bt_R2_beta_components(cbind(shapes$a, shapes$b), states$prob)

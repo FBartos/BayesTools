@@ -208,6 +208,14 @@
   # total; a shared Beta rate of its gates is its inclusion rate
   for(record in records){
     nodes <- if(!is.null(record$core)) .bt_R2_core_nodes(record$core)
+    # the R-squared of the full model under "remove"
+    if(!is.null(nodes$full)){
+      parts[[nodes$full]] <- .bt_label_parts(
+        components        = paste0(record$name, "{full}"),
+        formula_parameter = record$parameter,
+        selector          = nodes$full
+      )
+    }
     if(!is.null(nodes$indicator)){
       parts[[nodes$indicator]] <- .bt_label_parts(
         components        = paste0(record$name, "{total} (inclusion)"),
@@ -280,6 +288,9 @@
     .bt_R2_unavailable(paste0("The Gamma weights of R-squared budget '",
       record$name, "' must be finite and nonnegative on every supplied draw."))
   }
+  if(!is.null(record$core) && .bt_R2_removes(record$core)){
+    return(.bt_R2_share_values_remove(record, eta, terms, open))
+  }
   if(!is.null(record$core)){
     term_keys <- vapply(record$terms, `[[`, character(1), "key")
     eta <- eta * open[, match(record$core$unit_term, term_keys), drop = FALSE]
@@ -305,6 +316,34 @@
   shares
 }
 
+# The shares of a core under "remove": the summed Gamma draws of the units of
+# an open term over the sum of all Gamma draws (the units of the terms that
+# the formula lacks included), zero where the term is closed.
+.bt_R2_share_values_remove <- function(record, eta, terms, open){
+
+  total <- rowSums(eta)
+  if(any(!is.finite(total) | total <= 0)){
+    .bt_R2_unavailable(paste0("The allocation units of R-squared budget '",
+      record$name, "' require a positive finite sum of Gamma weights."))
+  }
+  units <- .bt_R2_share_units(record)
+  shares <- vapply(terms, function(term){
+    included <- if(term %in% colnames(open)) open[, term] else rep(1, nrow(eta))
+    included * rowSums(eta[, units[[term]]$units, drop = FALSE]) / total
+  }, numeric(nrow(eta)))
+  shares <- matrix(shares, nrow = nrow(eta))
+  colnames(shares) <- vapply(units[terms], function(term) .bt_R2_share_name(record, term), character(1))
+  shares
+}
+
+# Whether a budget record has allocation units of terms that its formula
+# lacks ("remove"): the retained terms then share less than the budget, and
+# also a single retained term has a share quantity.
+.bt_R2_record_has_absent <- function(record){
+
+  record$n_units > length(unlist(lapply(.bt_R2_share_units(record), `[[`, "units"), use.names = FALSE))
+}
+
 # The catalog quantities of the shares of the budgets in 'prior_list'.
 .bt_R2_share_quantities <- function(coordinates, prior_list){
 
@@ -314,7 +353,7 @@
     # the weights of the random children of a unit and the marginal
     # R-squared of a random-effect split (R/priors-R2-random.R)
     rows <- c(rows, .bt_R2_random_quantities(record, coordinates, prior_list))
-    if(length(.bt_R2_share_units(record)) < 2L){
+    if(length(.bt_R2_share_units(record)) < 2L && !.bt_R2_record_has_absent(record)){
       next
     }
     dependencies <- c(record$gamma_coordinates, .bt_R2_record_gating(record))
@@ -435,7 +474,7 @@
       next
     }
     nodes <- if(!is.null(record$core)) .bt_R2_core_nodes(record$core)
-    public_nodes <- c(total = record$total_name, budget_inclusion = nodes$indicator,
+    public_nodes <- c(total = record$total_name, full = nodes$full, budget_inclusion = nodes$indicator,
                       inclusion_rate = nodes$rate)
     rows <- match(unname(public_nodes), quantities$canonical_name)
     if(anyNA(rows) || !all(formula_rows[rows])){
@@ -562,7 +601,7 @@
 .bt_R2_quantity_rows <- function(quantities, prior_list){
 
   owned <- quantities$provider == "BayesTools" & quantities$owner_type == "r2_budget"
-  selected <- owned & (quantities$quantity %in% c("total", "share", "inclusion_rate", "fixed_share", "weight") |
+  selected <- owned & (quantities$quantity %in% c("total", "full", "share", "inclusion_rate", "fixed_share", "weight") |
                          (quantities$quantity == "marginal" & quantities$status == "structural"))
   for(i in which(owned & quantities$quantity == "coefficient")){
     key <- quantities$extraction_key[[i]]
@@ -710,7 +749,8 @@
       }
     }
     total_present <- if(external) !is.na(anchor_position) else record$total_name %in% colnames(model_samples)
-    show_shares <- !raw && total_present && length(.bt_R2_share_units(record)) >= 2L
+    show_shares <- !raw && total_present &&
+      (length(.bt_R2_share_units(record)) >= 2L || .bt_R2_record_has_absent(record))
     show_split <- !raw && total_present && !is.null(record$random)
     term_columns <- lapply(names(record$terms), function(term){
       intersect(.bt_R2_coefficient_names(prior_list[[term]], term), colnames(model_samples))
@@ -726,10 +766,17 @@
     open_columns <- .bt_R2_record_open_columns(record)
     need_total_event <- total_present && .bt_R2_record_has_null(record) &&
       (conditional || !remove_inclusion)
+    # the R-squared of the full model under "remove" follows its total; with
+    # a spike it is zero where the spike is selected
+    full_present <- !raw && total_present && !is.null(nodes$full) && nodes$full %in% colnames(model_samples)
+    if(!raw && !total_present && !is.null(nodes$full)){
+      model_samples <- model_samples[, colnames(model_samples) != nodes$full, drop = FALSE]
+    }
+    need_spike_event <- full_present && conditional && !is.null(core$gates$spike)
     sources <- unique(c(
       if(show_shares) record$gamma_coordinates,
       if(show_split) .bt_R2_random_split_sources(record, prior_list),
-      if(need_total_event) nodes$indicator,
+      if(need_total_event || need_spike_event) nodes$indicator,
       unlist(open_columns[needed_terms], use.names = FALSE)
     ))
     # Materialization honors the current draw view and gives its typed
@@ -748,8 +795,13 @@
       raw_model_samples <- cbind(raw_model_samples, as.matrix(.bt_parameter_draw_dependencies(fit, missing)))
     }
     open <- .bt_R2_record_open(record, raw_model_samples, needed_terms, open_columns)
-    if(need_total_event){
+    if(need_total_event || need_spike_event){
       budget_open <- .bt_R2_event_draws(raw_model_samples, nodes$indicator)
+    }
+    if(full_present){
+      full_values <- model_samples[, nodes$full, drop = FALSE]
+      model_samples <- model_samples[, colnames(model_samples) != nodes$full, drop = FALSE]
+      model_samples <- insert(model_samples, full_values, match(record$total_name, colnames(model_samples)) + 1L)
     }
 
     # Conditional summaries: a gated term on the draws where it is open, a
@@ -769,15 +821,30 @@
         model_samples[budget_open == 0, record$total_name] <- NA_real_
         warnings <- c(warnings, .runjags_conditional_warning(record$total_name, sum(budget_open)))
       }
+      if(need_spike_event){
+        model_samples[budget_open == 0, nodes$full] <- NA_real_
+        warnings <- c(warnings, .runjags_conditional_warning(nodes$full, sum(budget_open)))
+      }
     }
 
     # the shares after the total (or in place of the backend columns of an
     # external total)
     total_position <- function(){
-      if(external) anchor_position - 1L else match(record$total_name, colnames(model_samples))
+      if(external) anchor_position - 1L else match(record$total_name, colnames(model_samples)) + full_present
     }
     if(show_shares){
       shares <- .bt_R2_share_values(record, raw_model_samples, open = open)
+      # under "remove" a conditional share is summarized where its term is open
+      if(conditional && !is.null(core) && .bt_R2_removes(core)){
+        for(term in intersect(names(record$terms), colnames(open))){
+          if(is.null(open_columns[[term]])){
+            next
+          }
+          share_name <- .bt_R2_share_name(record, record$terms[[term]])
+          shares[open[, term] == 0, share_name] <- NA_real_
+          warnings <- c(warnings, .runjags_conditional_warning(share_name, sum(open[, term] == 1)))
+        }
+      }
       model_samples <- insert(model_samples, shares, total_position() + 1L)
       for(term in .bt_R2_share_units(record)){
         created[[.bt_R2_share_name(record, term)]] <- .bt_R2_share_label_parts(record, term)
@@ -912,6 +979,10 @@
   if(!is.null(core)){
     return(.bt_R2_core_rate_law(core))
   }
+  core <- .bt_R2_full_core(prior_list, key$dependencies)
+  if(!is.null(core)){
+    return(.bt_R2_core_full_law(core, conditional = conditional))
+  }
 
   .bt_R2_gated_coefficient_law(prior_list, key, conditional)
 }
@@ -944,6 +1015,15 @@
   prior_list <- attr(fit, "prior_list", exact = TRUE)
   core <- .bt_R2_gated_total_core(prior_list, key$dependencies)
   indicator <- if(!is.null(core)) .bt_R2_core_nodes(core)$indicator
+  owner <- key$dependencies
+  # the R-squared of the full model under "remove": zero where the spike is
+  # selected
+  full_core <- .bt_R2_full_core(prior_list, key$dependencies)
+  if(!is.null(full_core) && !is.null(full_core$gates$spike)){
+    core <- full_core
+    indicator <- .bt_R2_core_nodes(core)$indicator
+    owner <- core$total_name
+  }
   if(is.null(indicator)){
     return(NULL)
   }
@@ -954,7 +1034,7 @@
   list(
     kind        = "point",
     origin      = "prior",
-    owner       = key$dependencies,
+    owner       = owner,
     prior       = plan_prior,
     locations   = vapply(attr(plan_prior, "components"), function(component) if(component == "null") 0 else NA_real_, numeric(1)),
     prior_probabilities = .bt_prior_component_probabilities(plan_prior),

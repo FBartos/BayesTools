@@ -1544,8 +1544,12 @@ of one formula, a formula and the model's `prior_list`, and fixed allocations
 may share an allocation.
 
 An R² budget owns its total, term shares, realized inclusion events, rate and
-coefficient members. Closed terms have undefined shares even while another
-term is open. Conditions and share summaries consume the same effective-open
+coefficient members, and under `gate_action = "remove"` the full-model total
+`<name>{full}` (`<budget>_full`, listed after `{total}`). Under
+`"redistribute"` closed terms have undefined shares even while another term
+is open; under `"remove"` a closed or absent term's share is zero (always
+defined), and the shares are listed also when the formula retains a single
+term of several. Conditions and share summaries consume the same effective-open
 sources as the catalog. A partial draw view needs every source used by the
 requested result. Use `parameter_plot_samples()` for a selected scalar's
 posterior plot input. The residual SD multiplies predictor contributions,

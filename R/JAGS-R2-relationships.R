@@ -35,6 +35,13 @@
     edge("coordinate", .bt_R2_record_gating(record), "allocation", allocation, "active_set")
     edge("coordinate", nodes$variable, "quantity", total, "slab_total")
     edge("coordinate", nodes$indicator, "quantity", total, "budget_gate")
+    # the R-squared of the full model under "remove": the slab total, zero
+    # where the spike is selected
+    full <- id("full")
+    edge("coordinate", nodes$variable, "quantity", full, "slab_total")
+    if(!is.null(record$core$gates$spike)){
+      edge("coordinate", nodes$indicator, "quantity", full, "budget_gate")
+    }
     budget_event <- id("budget_inclusion")
     if(length(budget_event)){
       # Without a spike, the budget indicator is the OR of its primitive gates.

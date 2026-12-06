@@ -83,6 +83,29 @@ rows carry log probabilities: a row has mass when its log probability is
 finite, and conditionals over joint rows are normalized in log space.
 Structural gates are those whose positive-mass rows never vary.
 
+`prior_R2(gate_action = )` decides what a model without some units of the
+budget (closed gates, the selected spike, terms that the formula lacks or
+excludes) does with their shares. `"remove"` (the default; stored on the
+core as `gate_action`, absent for `"redistribute"`, so a budget without the
+field is read as `"redistribute"` through `.bt_R2_gate_action()`) keeps the
+full-model prior in every model: every unit has a Gamma coordinate,
+`allocation[u] = open[u] eta[u] / sum(eta)` over all units, the coefficients
+read `W` of the full-model total `<budget>_variable` through a variance-source
+record, `<budget>_full` is `r` (times the spike indicator) and the realized
+total `<budget>` is `r S / (1 - r + r S)`. An absent term is a unit that is
+never open (`.bt_R2_absent_units()`; a kernel unit carries `d alpha`), so a
+budget without gates whose formula lacks a term is a core without gates.
+`"redistribute"` is the model of BayesTools 0.5.0 and compiles to the same
+text; a budget whose units are all present and ungated compiles to the same
+text under either action. Under `"remove"` the linked and conditioning
+conventions and `fixed_total` are refused at construction when gates or a
+spike can close a unit and at binding when a term is absent
+(`BayesTools_R2_gate_action_conflict`); a random split with an absent term is
+`BayesTools_R2_random_unavailable`. The laws of an open coefficient and share
+are the full-model laws with the atom `1 - P(open)` of
+`.bt_R2_core_term_inclusion()`; `{full}` is the Beta total with the spike's
+atom; the realized total has a law only when no unit can close.
+
 An R² budget with `random = R2_random()` (`R/priors-R2-random.R`, stage 1:
 single models) owns the random-effect SDs of its formula. Before
 `.bt_R2_bind_formula()` freezes the units, `.bt_R2_random_tree()` resolves

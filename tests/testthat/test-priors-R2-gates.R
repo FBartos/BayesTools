@@ -642,6 +642,9 @@ test_that("gate shapes keep tiny rates and conditioned supports drop impossible 
 
 test_that("gate probabilities stay exact for tiny probabilities and huge rate shapes", {
 
+  # the total laws of the redistributing model (under "remove" the realized
+  # total of a budget whose terms can close has no law)
+
   set.seed(3)
   data <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20))
   bind <- function(budget, formula = ~ x + z){
@@ -650,13 +653,13 @@ test_that("gate probabilities stay exact for tiny probabilities and huge rate sh
   # two gates with probability p under a spike-and-slab total with weight 1/2:
   # each term is open with probability p / (1 - (1 - p)^2) / 2 -> 1/4
   for(p in c(1e-16, 2^-54, 1e-20)){
-    core <- bind(prior_R2(total = .R2_spike(0.5), inclusion = prior("spike", list(p))))
+    core <- bind(prior_R2(gate_action = "redistribute", total = .R2_spike(0.5), inclusion = prior("spike", list(p))))
     marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
     expect_equal(unname(marginals$open), c(1, 1) / (4 - 2 * p), tolerance = 1e-14)
     expect_equal(mcdf(core, c(0, 1)), c(0.5, 1))
   }
   # a shared rate concentrated at 1/2: one gate open with probability 1/2
-  core <- bind(prior_R2(total = .R2_spike(0.5), inclusion = prior("beta", list(1e16, 1e16))), ~ x)
+  core <- bind(prior_R2(gate_action = "redistribute", total = .R2_spike(0.5), inclusion = prior("beta", list(1e16, 1e16))), ~ x)
   expect_equal(.bt_R2_gate_configuration_probability(utils::modifyList(core$gates, list(truncated = FALSE)),
     matrix(FALSE, 1, 1)), 0.5)
   # a shared rate near zero, Beta(1, 1e20): each singleton of two gates has
@@ -664,7 +667,7 @@ test_that("gate probabilities stay exact for tiny probabilities and huge rate sh
   gates <- list(K = 2L, law = list(type = "shared", a = 1, b = 1e20), truncated = FALSE)
   singleton <- .bt_R2_gate_configuration_probability(gates, matrix(c(TRUE, FALSE), 1L))
   expect_equal(singleton / 1e-20, 1, tolerance = 1e-12)
-  core <- bind(prior_R2(total = .R2_spike(0.5), inclusion = prior("beta", list(1, 1e20))))
+  core <- bind(prior_R2(gate_action = "redistribute", total = .R2_spike(0.5), inclusion = prior("beta", list(1, 1e20))))
   expect_equal(unname(.bt_R2_gate_marginals(core$gates, core$terms)$open), c(0.25, 0.25), tolerance = 1e-12)
   rate <- .bt_R2_core_rate_law(core)
   expect_true(all(is.finite(vapply(rate, function(component) component$prior_weights, numeric(1)))))
@@ -680,12 +683,14 @@ test_that("gate probabilities stay exact for tiny probabilities and huge rate sh
 
 test_that("gated totals and coefficients keep their quantiles near zero and their variance", {
 
+  # the total and coefficient laws of the redistributing model
+
   data <- data.frame(x = rep(c(-1, 1), 8), z = rep(c(-1, -1, 1, 1), 4))
   bind <- function(budget, formula = ~ x){
     JAGS_formula(formula, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))$prior_list
   }
   # one gate with probability 1/2 and a Beta(0.01, 1) total: F(r) = 1/2 + r^0.01 / 2
-  priors <- bind(prior_R2(total = prior("beta", list(0.01, 1)), inclusion = prior("spike", list(0.5)),
+  priors <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(0.01, 1)), inclusion = prior("spike", list(0.5)),
     model = R2_model(sigma = 1)))
   expect_equal(log(mquant(priors$mu_R2, 0.75)), -100 * log(2), tolerance = 1e-10)
   # the coefficient (unit design variance): P(X <= q) = 3/4 + q^0.02 / 4 for small q > 0
@@ -694,20 +699,20 @@ test_that("gated totals and coefficients keep their quantiles near zero and thei
   expect_equal(mcdf(priors$mu_x, q), 0.8, tolerance = 1e-10)
   expect_equal(log(-mquant(priors$mu_x, 0.2)), 50 * log(0.2), tolerance = 1e-8)
   # a gated term beside an ungated term leaves the total a Beta(1e9, 2)
-  priors <- bind(prior_R2(total = prior("beta", list(1e9, 2)), inclusion = list(z = prior("spike", list(0.5)))), ~ x + z)
+  priors <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(1e9, 2)), inclusion = list(z = prior("spike", list(0.5)))), ~ x + z)
   expect_gt(var(priors$mu_R2), 0)
-  concentrated <- bind(prior_R2(total = prior("beta", list(1e105, 1e105)),
+  concentrated <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(1e105, 1e105)),
     inclusion = list(z = prior("spike", list(0.5)))), ~ x + z)
   expect_equal(var(concentrated$mu_R2) / (0.25 / (2e105 + 1)), 1, tolerance = 1e-10)
   # three gated terms beside an ungated one: the merged states keep one Beta
   # component whatever the rounding of its weight
   three <- JAGS_formula(~ x + z1 + z2 + z3, "mu", data.frame(x = rep(c(-1, 1), 8), z1 = rep(c(-1, -1, 1, 1), 4),
       z2 = rep(c(1, -1, -1, 1), 4), z3 = rep(c(-1, -1, -1, -1, 1, 1, 1, 1), 2)),
-    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(total = prior("beta", list(1e105, 1e105)),
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(gate_action = "redistribute", total = prior("beta", list(1e105, 1e105)),
       inclusion = list(z1 = prior("spike", list(0.1)), z2 = prior("spike", list(0.1)), z3 = prior("spike", list(0.1))))))$prior_list
   expect_equal(var(three$mu_R2) / (0.25 / (2e105 + 1)), 1, tolerance = 1e-10)
   # subnormal shapes keep the variance of the Beta total (1/4 up to 2e-310)
-  subnormal <- bind(prior_R2(total = prior("beta", list(1e-310, 1e-310)),
+  subnormal <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(1e-310, 1e-310)),
     inclusion = list(z = prior("spike", list(0.5)))), ~ x + z)
   expect_equal(var(subnormal$mu_R2), 0.25)
   # shapes whose sum is not a double are refused
@@ -716,14 +721,14 @@ test_that("gated totals and coefficients keep their quantiles near zero and thei
   expect_equal(.bt_R2_log_fraction(c(1, 1e300, 1e-300), c(1, 1e300, 1)), c(log(0.5), log(0.5), log(1e-300) - log1p(1e-300)))
   # a quantile in the subnormal range: 0.5 Beta(0.01, 1) + 0.5 Beta(0.02, 1)
   # at 0.00032, i.e. t + t^2 = 2 p with t = r^0.01
-  linked <- bind(prior_R2(total = prior("beta", list(0.02, 1)), allocation = R2_dirichlet(0.01),
+  linked <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(0.02, 1)), allocation = R2_dirichlet(0.01),
     inclusion = list(z = prior("spike", list(0.5))), model = R2_model(convention = "linked")), ~ x + z)
   # (a subnormal double has about four significant digits there)
   t <- (-1 + sqrt(1 + 8 * 0.00032)) / 2
   expect_equal(log(mquant(linked$mu_R2, 0.00032)), 100 * log(t), tolerance = 1e-5)
   # a quantile next to one: 0.75 Beta(1, 0.02) + 0.25 Beta(4, 0.02) at 0.52
   # is about 1 - 0.655 2^-53, whose nearest double is 1 - 2^-53
-  upper <- bind(prior_R2(total = prior("beta", list(4, 0.02)), allocation = R2_dirichlet(c(x = 1, z = 3)),
+  upper <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(4, 0.02)), allocation = R2_dirichlet(c(x = 1, z = 3)),
     inclusion = list(z = prior("spike", list(0.25))), model = R2_model(convention = "linked")), ~ x + z)
   expect_identical(mquant(upper$mu_R2, 0.52), 1 - 2^-53)
   # (and at 0.525 about 1 - 0.388 2^-53, whose nearest double is 1)
@@ -734,22 +739,22 @@ test_that("gated totals and coefficients keep their quantiles near zero and thei
   # a complement root below the double range: 0.25 Beta(5, 0.02) + 0.75
   # Beta(1, 4.02) at 1 - 1e-8 has log(1 - q) of about -854, so the nearest
   # double is 1 (not a refusal)
-  conditioned <- bind(prior_R2(total = prior("beta", list(5, 0.02)), allocation = R2_dirichlet(c(x = 1, z = 4)),
+  conditioned <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(5, 0.02)), allocation = R2_dirichlet(c(x = 1, z = 4)),
     inclusion = list(z = prior("spike", list(0.25))), model = R2_model(convention = "conditioning")), ~ x + z)
   expect_identical(mquant(conditioned$mu_R2, c(1 - 1e-8, 1 - 1e-12)), c(1, 1))
   # a continuous part of 1e-20 keeps the upper end of the total
-  tiny <- bind(prior_R2(inclusion = prior("spike", list(1e-20))))
+  tiny <- bind(prior_R2(gate_action = "redistribute", inclusion = prior("spike", list(1e-20))))
   expect_identical(mquant(tiny$mu_R2, 1), 1)
   expect_equal(var(priors$mu_R2) / (1e9 * 2 / ((1e9 + 2)^2 * (1e9 + 3))), 1, tolerance = 1e-8)
   # a coefficient scale of 1e20 (design values of 1e-20): Beta(1, 1) total,
   # P(X <= q) = 3/4 + (q^2 / (1 + q^2)) / 4 for q > 0 with unit sigma
   huge <- JAGS_formula(~ x, "mu", data.frame(x = rep(c(-1e-20, 1e-20), 8)),
-    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5)),
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(gate_action = "redistribute", inclusion = prior("spike", list(0.5)),
       model = R2_model(sigma = 1))))$prior_list
   expect_equal(mquant(huge$mu_x, 0.8), 1e20 * sqrt(0.2 / 0.8), tolerance = 1e-8)
   # one gate with probability 1/4 and a Beta(2, 3) total (mean 0.4, variance
   # 0.04): 0.25 * 0.04 + 0.25 * 0.75 * 0.4^2
-  expect_equal(var(bind(prior_R2(total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.25))))$mu_R2),
+  expect_equal(var(bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.25))))$mu_R2),
     0.25 * 0.04 + 0.25 * 0.75 * 0.4^2, tolerance = 1e-12)
 })
 
@@ -979,7 +984,7 @@ test_that("prior overlays and prior-list plots keep the atom of a gated factor t
 
   data <- .R2_gate_data()
   info <- JAGS_formula(~ x + f, "mu", data, list(intercept = prior("normal", list(0, 1)),
-    Signal = prior_R2(inclusion = prior("point", list(0.6)),
+    Signal = prior_R2(inclusion = prior("point", list(0.6)), gate_action = "redistribute",
       model = R2_model(law = "exact", sigma = 1, contrast = "orthonormal"))))
   priors <- info$prior_list
   prior <- priors$mu_f
@@ -992,6 +997,8 @@ test_that("prior overlays and prior-list plots keep the atom of a gated factor t
   }
 
   # a list of the term plots as the term itself: its continuous part and the atom
+  # (the redistributing model: the list takes its window from the range of the
+  # term and the plot from its components, which pretty() rounds alike here)
   standalone <- plot(prior, plot_type = "ggplot", n_points = 40L)
   listed <- plot_prior_list(list(prior), plot_type = "ggplot", n_points = 40L)
   expect_equal(ggplot2::ggplot_build(listed)$data, ggplot2::ggplot_build(standalone)$data)
