@@ -1819,3 +1819,33 @@ test_that("the nodes of an R-squared budget have the laws of their emitter as SD
   sourced <- fit(prior_random(g = random_block(sd_source = random_sd_source("eta_R2_gate"))))
   expect_s3_class(sourced, "BayesTools_fit")
 })
+
+test_that("an SD multiplier that a prior generates with a known law is decided by its coordinate", {
+
+  skip_if_not_installed("rjags")
+  multivariate <- list(tau = prior("mt", list(0, 1, 5, 3)), beta = prior("mnormal", list(1, 2, 3)))
+  weights <- list(w = prior_weightfunction("one-sided", c(.05, .1, .2), wf_cumulative(c(2, 2, 2, 2))))
+  # the Gamma scale and the Normal latent coordinates of a t prior, the
+  # positive mean and precision of a normal prior, a cumulative weight and
+  # the p-hacking severity have no atom at zero: mean-centered under both
+  # request styles, which fit the same model
+  atom_free <- list(
+    list(multivariate, "prior_par_s_tau"), list(multivariate, "prior_par_z_tau[1]"),
+    list(multivariate, "prior_par1_beta[2]"), list(multivariate, "prior_par2_beta[1,1]"),
+    list(weights, "omega[2]"), list(list(bias = prior_phacking(form = "linear")), "alpha"))
+  for(case in atom_free){
+    default <- .mean_multiplier_fit(case[[1L]], multiplier = case[[2L]])
+    explicit <- .mean_multiplier_fit(case[[1L]], "mean_centered", multiplier = case[[2L]])
+    expect_identical(.mean_multiplier_resolution(default),
+                     c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason),
+                     label = case[[2L]])
+    expect_identical(attr(default, "model_syntax"), attr(explicit, "model_syntax"), label = case[[2L]])
+  }
+  # an off-diagonal precision is the constant zero (JAGS failed to start the
+  # mean-centered block before this was decided): refused under an explicit
+  # request, noncentered under the default
+  refusal <- tryCatch(.mean_multiplier_fit(multivariate, "mean_centered", multiplier = "prior_par2_beta[1,2]"),
+                      error = identity)
+  expect_s3_class(refusal, "BayesTools_random_effects_mean_centered_unavailable")
+  expect_identical(refusal$source, "prior_par2_beta[1,2]")
+})

@@ -195,3 +195,83 @@ test_that("nonnegative external SD sources and nodes without a declared prior ar
   expect_invisible(check("tau", list(tau = prior_none())))
   expect_error(check("tau", list(tau = prior("normal", list(0, 1)))), class = "BayesTools_random_sd_source_support")
 })
+
+test_that("generated nodes whose emitter fixes their law are decided by coordinate", {
+
+  check <- function(name, priors, shape = "scalar"){
+    design <- list(mu = list(random_effects = list(list(sd_binding = list(source = random_sd_source(name, shape = shape))))))
+    BayesTools:::.bt_check_random_sd_source_support(design, priors)
+  }
+  law <- function(node, priors){
+    owner <- BayesTools:::.bt_prior_node_owner(node, priors)
+    support <- BayesTools:::.bt_prior_node_support(owner)
+    list(kind = owner$kind, zero = BayesTools:::.bt_random_effect_node_zero_mass(owner),
+         bounds = support$bounds, points = support$points)
+  }
+  # a multivariate t prior: the Gamma scale is positive and continuous, the
+  # mean vector is zero, the Normal latent coordinates are real valued; a
+  # multivariate normal prior: its mean (here 1) and precision 1 / sd^2 on
+  # the diagonal (here 1 / 4), zero off the diagonal
+  multivariate <- list(tau = prior("mt", list(0, 1, 5, 3)), beta = prior("mnormal", list(1, 2, 3)))
+  expect_identical(law("prior_par_s_tau", multivariate)[1:3], list(kind = "law", zero = FALSE, bounds = c(0, Inf)))
+  expect_identical(law("prior_par1_tau[2]", multivariate)[2:4], list(zero = TRUE, bounds = c(0, 0), points = 0))
+  expect_identical(law("prior_par_z_tau[1]", multivariate)[2:3], list(zero = FALSE, bounds = c(-Inf, Inf)))
+  expect_identical(law("prior_par1_beta[3]", multivariate)[2:4], list(zero = FALSE, bounds = c(1, 1), points = 1))
+  expect_identical(law("prior_par2_beta[2,2]", multivariate)[2:4], list(zero = FALSE, bounds = c(0.25, 0.25), points = 0.25))
+  expect_identical(law("prior_par2_beta[1, 2]", multivariate)[2:4], list(zero = TRUE, bounds = c(0, 0), points = 0))
+  # a coordinate outside the node is not established
+  expect_identical(law("prior_par2_beta[4,1]", multivariate)$zero, NA)
+  for(node in c("prior_par_s_tau", "prior_par1_tau", "prior_par1_beta", "prior_par2_beta")){
+    expect_invisible(check(node, multivariate, if(node == "prior_par_s_tau") "scalar" else "row"), label = node)
+  }
+  latent <- tryCatch(check("prior_par_z_tau", multivariate, "row"), error = identity)
+  expect_s3_class(latent, "BayesTools_random_sd_source_support")
+  expect_match(conditionMessage(latent), "which admits negative values", fixed = TRUE)
+  # a scale that is an expression: the precision is a point at an expression
+  expression_scale <- list(beta = prior("mnormal", list(0, expression(s), 2)), s = prior("gamma", list(2, 2)))
+  expect_identical(law("prior_par2_beta[1,1]", expression_scale)[c("zero", "bounds")], list(zero = TRUE, bounds = NULL))
+  expect_match(conditionMessage(tryCatch(check("prior_par2_beta", expression_scale, "row"), error = identity)),
+               "whose support cannot be established", fixed = TRUE)
+
+  # the publication weights: the reference bin is 1, the other bins of
+  # cumulative weights are Beta marginals; the Gamma and standardized
+  # auxiliaries are positive; fixed weights are their constants
+  cumulative <- list(w = prior_weightfunction("one-sided", c(.05, .1, .2), wf_cumulative(c(2, 2, 2, 2))))
+  expect_identical(law("omega[1]", cumulative)[2:4], list(zero = FALSE, bounds = c(1, 1), points = 1))
+  expect_identical(law("omega[3]", cumulative)[2:3], list(zero = FALSE, bounds = c(0, 1)))
+  for(node in c("omega", "eta", "std_eta")){
+    expect_identical(law(node, cumulative)$zero, FALSE, label = node)
+    expect_invisible(check(node, cumulative, "row"), label = node)
+  }
+  fixed <- list(w = prior_weightfunction("one-sided", c(.05, .5), wf_fixed(c(1, .5, 0))))
+  expect_identical(law("omega[3]", fixed)[2:4], list(zero = TRUE, bounds = c(0, 0), points = 0))
+  logarithmic <- list(w = prior_weightfunction("one-sided", c(.05, .1),
+                                               wf_independent(prior("normal", list(0, 1)), scale = "log_omega")))
+  expect_identical(law("omega[2]", logarithmic)[2:3], list(zero = FALSE, bounds = c(0, Inf)))
+  expect_identical(law("log_omega[2]", logarithmic)[2:3], list(zero = FALSE, bounds = c(-Inf, Inf)))
+
+  # the p-hacking severity has the law of its prior, the null masses that law
+  # times their constants; a publication-bias mixture composes them from its
+  # branches, so a branch without p-hacking makes them zero
+  phacking <- list(bias = prior_phacking(form = "linear"))
+  alpha <- law("alpha", phacking)
+  expect_identical(alpha[c("kind", "zero", "bounds")], list(kind = "law", zero = FALSE, bounds = c(0, 1)))
+  expect_identical(law("pi_null", phacking)$zero, FALSE)
+  expect_invisible(check("alpha", phacking))
+  mixture <- list(bias = prior_mixture(list(prior_none(prior_weights = 1), prior_PET("normal", list(0, 1), prior_weights = 1),
+                                            prior_phacking(form = "linear", prior_weights = 1)),
+                                       is_null = c(TRUE, FALSE, FALSE)))
+  expect_identical(law("alpha", mixture)[c("zero", "points")], list(zero = TRUE, points = 0))
+  expect_identical(law("alpha_component_3", mixture)$zero, FALSE)
+  expect_identical(law("PET_1", mixture)$zero, FALSE)
+  expect_identical(law("PET", mixture)[c("zero", "points")], list(zero = TRUE, points = 0))
+  expect_identical(law("bias_indicator", mixture)[c("zero", "points")], list(zero = FALSE, points = c(1, 2, 3)))
+  for(node in c("alpha", "PET", "PET_1", "bias_indicator", "omega")){
+    expect_invisible(check(node, mixture, if(node == "omega") "row" else "scalar"), label = node)
+  }
+
+  # a PET prior writes the node 'PET' under any entry name
+  aux <- list(aux = prior_PET("normal", list(0, 1)))
+  expect_identical(law("PET", aux)[c("kind", "zero", "bounds")], list(kind = "prior", zero = FALSE, bounds = c(0, Inf)))
+  expect_invisible(check("PET", aux))
+})

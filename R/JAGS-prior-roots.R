@@ -214,7 +214,10 @@
     if(identical(base, sub_parameter)){
       return(list(prior = sub_prior, kind = "prior"))
     }
-    if(startsWith(base, paste0(sub_parameter, "_")) || is.prior.regularized_term(sub_prior)){
+    # (the auxiliaries of a vector prior end with its name, such as
+    # "prior_par1_<name>")
+    if(startsWith(base, paste0(sub_parameter, "_")) || endsWith(base, paste0("_", sub_parameter)) ||
+       is.prior.regularized_term(sub_prior)){
       .bt_prior_generated_node(sub_prior, sub_parameter, base, index)
     }
   }
@@ -225,6 +228,16 @@
   if(is.prior.R2_budget(prior)){
     law <- .bt_R2_core_node_laws(prior)[[base]]
     return(if(!is.null(law)) list(prior = NULL, kind = "law", law = .bt_node_coordinate_law(law, index)))
+  }
+  # the nodes whose law the emitter of a multivariate or selection prior
+  # fixes (.bt_prior_generated_laws()), and the node "PET" or "PEESE" that a
+  # PET or PEESE prior writes under any entry name
+  law <- .bt_prior_generated_laws(prior, parameter)[[base]]
+  if(!is.null(law)){
+    return(list(prior = NULL, kind = "law", law = .bt_node_coordinate_law(law, index)))
+  }
+  if((is.prior.PET(prior) && identical(base, "PET")) || (is.prior.PEESE(prior) && identical(base, "PEESE"))){
+    return(list(prior = prior, kind = "prior"))
   }
   if(is.prior.regularized_term(prior)){
     primitives <- .bt_regularized_primitives(prior)

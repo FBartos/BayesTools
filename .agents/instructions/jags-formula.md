@@ -1408,8 +1408,17 @@ by the term that emits it), recursively; the 0/1 and 1..K indicators; the
 Gamma variables of a Dirichlet prior and the Dirichlet allocations of an
 ordered prior with their Gamma variables, positive for positive numeric
 concentrations; the nodes of the core of an R-squared budget, with the laws
-of `.bt_R2_core_node_laws()`; any other emitted root, `.bt_prior_emitted_roots()`, such as
-a node of a weight function, is owned with no declared law). The
+of `.bt_R2_core_node_laws()`; the nodes whose law the emitter of a
+multivariate or selection prior fixes, by coordinate
+(`.bt_prior_generated_laws()`: the mean, precision, Gamma scale and Normal
+latent coordinates of a multivariate normal or t prior; the publication
+weights and their Beta, Gamma and log-scale auxiliaries; the p-hacking
+severity, null masses and constants; the PET and PEESE terms and the branch
+indicator of a publication-bias mixture, composed over the branches of
+positive weight); the node `PET` or `PEESE` of such a prior under any entry
+name; any other emitted root, `.bt_prior_emitted_roots()`, such as the
+local weights of an opt-in nested layout or the unwritten first coordinate
+of log-scale weights, is owned with no established law). The
 support of that component (`.bt_prior_node_support()`: the declared prior's
 `.posterior_support_from_prior()` over every component it reaches, never
 draws; for a coordinate of an ordered prior, or every coordinate of a whole
@@ -2434,9 +2443,15 @@ Bernoulli prior with zero in its truncated support
 (`.bt_random_effect_multiplier_zero_atom()`; a mixture whose point at zero has
 a prior weight that underflows counts). Everything else owned by a declared
 prior is not established (a discrete prior with expression parameters, a weight
-function, a prior with its own `multiply_by`, a generated node without a
-declared law such as a node of a weight function, an ordered prior without
-bound metadata). Positive mass or a
+function as a parameter, a prior with its own `multiply_by`, a generated
+node without an established law such as a local weight of an opt-in nested
+layout, an ordered prior without bound metadata). A generated node with the
+law its emitter fixes (the nodes of an R-squared core, a multivariate prior
+or a selection prior, as for SD sources above) is decided by its coordinate:
+a constant by its value (a point at an expression can be zero), a declared
+prior by the rules above, a continuous coordinate never, and a coordinate
+composed over mixture branches when one of the branches of positive weight
+can be zero. Positive mass or a
 declared prior that does not establish it makes the default fall back and an
 explicit request stop before JAGS
 (`BayesTools_random_effects_mean_centered_unavailable`, fields `block`,
