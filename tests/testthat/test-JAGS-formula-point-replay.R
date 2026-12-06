@@ -353,6 +353,30 @@ test_that("owners of 0.5.0 fits validate whatever the number formatting options 
     expect_identical(.point_replay_coefficient(relabel(constant, location, "1e+13")),
       .point_replay_jags_value(paste0(constant, "/1e+13 * theta"), list(theta = theta)))
   }
+
+  # the constants of a label are compared with the declared constants, not
+  # with a text of them the reading session renders: more than two units of
+  # the fifteenth digit away is refused under any options(scipen) of the
+  # reader, also for a constant just below a power of ten (whose 15-digit
+  # text is the power of ten) and for one whose 15-digit scientific text
+  # overflows
+  below <- as.expression(bquote(.(9999999999999998) / 1e16 * theta))
+  largest <- as.expression(bquote(.(.Machine$double.xmax) / 1e308 * theta))
+  for(scipen in c(-9, 0, 999)){
+    withr::with_options(list(scipen = scipen), {
+      refused <- list(
+        relabel("7582921222783.646", location, "1e+13"),
+        relabel("1.00000000000001e+16", below, "1e+16"),
+        relabel("1", largest, "1e+308"))
+      for(carrier in refused){
+        .BayesTools_private$content_memo <- NULL
+        expect_identical(.point_replay_owner_reason(carrier), "malformed_point_owner")
+      }
+      .BayesTools_private$content_memo <- NULL
+      expect_identical(.point_replay_coefficient(relabel("1e+16", below, "1e+16")),
+        .point_replay_jags_value("1e+16/1e+16 * theta", list(theta = theta)))
+    })
+  }
 })
 
 test_that("a point replay computes with integer and logical owned data as JAGS doubles", {
@@ -412,33 +436,48 @@ test_that("an owner whose data and parameters overlap is contradictory", {
   expect_identical(reason(as_parameter)$reason, "contradictory_point_owner")
 })
 
-test_that("an expression point takes its parents from the text written into JAGS", {
+test_that("a location whose written text loses a nested expression() has no replay", {
   theta <- c(-1.3, 0.25, 2.1220703125, 7.77)
   # the writer removes a nested 'expression(' from the text, as BayesTools
-  # 0.5.0 did, so the text can name other symbols than the declared call:
-  # the owner follows the text
-  location <- expression(aexpression(2) * theta)
-  expect_identical(.point_replay_jags_text(location), "a2 * theta")
-  replayed <- .point_replay_carrier(location, cbind(theta = theta), model_data = list(a2 = 2))
-  owner <- attr(replayed, "formula_design")$mu$point_expression_owner
-  expect_null(owner$points$mu_x$reason)
-  expect_identical(names(owner$data), "a2")
-  expect_identical(owner$points$mu_x$parameter_dependencies, "theta")
-  expect_identical(.point_replay_coefficient(replayed), 2 * theta)
-  monitored <- .point_replay_carrier(location, cbind(theta = theta, mu_x = 3 * theta), model_data = list(a2 = 2))
-  expect_identical(.point_replay_coefficient(monitored), 3 * theta)
-  # the nested forms that BayesTools 0.5.0 fitted keep the model they had
-  nested <- expression(expression(0.5 * theta))
-  expect_identical(.point_replay_jags_text(nested), "0.5 * theta")
-  expect_identical(.point_replay_coefficient(.point_replay_carrier(nested, cbind(theta = theta))), 0.5 * theta)
-  inside <- expression(abs(expression(theta)) * 0.5)
-  expect_identical(.point_replay_jags_text(inside), "abs(theta) * 0.5")
-  expect_identical(.point_replay_coefficient(.point_replay_carrier(inside, cbind(theta = theta))), abs(theta) * 0.5)
-  infix <- expression(2 * expression(theta + b))
-  expect_identical(.point_replay_jags_text(infix), "2 * theta + b")
-  expect_identical(.point_replay_coefficient(.point_replay_carrier(infix, cbind(theta = theta), model_data = list(b = 2))),
-    2 * theta + 2)
+  # 0.5.0 did, so the JAGS model can hold another expression than the declared
+  # call (other names, other operands, other parents). The model stays the one
+  # it was; R does not replay the location (BayesTools 0.5.0 did not either)
+  # and reads its monitored coefficient
+  unavailable <- function(location, text, model_data = NULL){
+    expect_identical(.point_replay_jags_text(location), text)
+    carrier <- .point_replay_carrier(location, cbind(theta = theta), model_data = model_data)
+    owner <- attr(carrier, "formula_design")$mu$point_expression_owner
+    expect_null(owner$points$mu_x$spec)
+    expect_identical(owner$points$mu_x$reason, "unsupported_point_expression")
+    expect_identical(.point_replay_owner_reason(carrier), "unsupported_point_expression")
+    monitored <- .point_replay_carrier(location, cbind(theta = theta, mu_x = 3 * theta), model_data = model_data)
+    expect_identical(.point_replay_coefficient(monitored), 3 * theta)
+  }
+  unavailable(expression(aexpression(2) * theta), "a2 * theta", list(a2 = 2))
+  unavailable(expression(aexpression(b)[1] * theta), "ab[1] * theta", list(ab = c(7, 8, 9)))
+  unavailable(expression(expression(0.5 * theta)), "0.5 * theta")
+  unavailable(expression(abs(expression(theta)) * 0.5), "abs(theta) * 0.5")
+  unavailable(expression(2 * expression(theta + b)), "2 * theta + b", list(b = 2))
+  # the written name depends on options(scipen) ('a10000' or 'a1e+04', which
+  # JAGS reads as 'a1e + 4'); the rule does not
+  for(scipen in c(-9, 999)){
+    withr::with_options(list(scipen = scipen), {
+      .BayesTools_private$content_memo <- NULL
+      unavailable(expression(aexpression(10000) * theta),
+        if(scipen < 0) "a1e+04 * theta" else "a10000 * theta", list(a10000 = 2, a1e = 20))
+    })
+  }
+  .BayesTools_private$content_memo <- NULL
   expect_identical(.point_replay_jags_text(expression(max(theta, expression(NULL)))), "max(theta, NULL)")
+  # a stored spec for such a location is no spec of the location
+  tampered <- .point_replay_carrier(expression(aexpression(2) * theta), cbind(theta = theta), model_data = list(a2 = 2))
+  design <- attr(tampered, "formula_design")
+  plain <- attr(.point_replay_carrier(expression(a2 * theta), cbind(theta = theta), model_data = list(a2 = 2)),
+    "formula_design")$mu$point_expression_owner
+  design$mu$point_expression_owner$points$mu_x[c("spec", "reason", "detail")] <- plain$points$mu_x[c("spec", "reason", "detail")]
+  design$mu$point_expression_owner$data <- plain$data
+  attr(tampered, "formula_design") <- design
+  expect_identical(.point_replay_owner_reason(tampered), "malformed_point_owner")
   # an ordinary prior expression, written and printed
   normal <- prior("normal", list(mean = expression(theta), sd = 1))
   expect_identical(.prior_expression_to_character(normal)$parameters$mean, "theta")

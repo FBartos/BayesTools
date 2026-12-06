@@ -95,8 +95,14 @@
       "a parent is declared as both data and a parameter")
     # the text of the location in the model of the owner's generation
     # ('label'), as R's parse of it in version 1 and with its constants as
-    # JAGS reads them in version 2 ('parsed')
-    spec <- tryCatch(.bt_formula_expression_specs(
+    # JAGS reads them in version 2 ('parsed'). A location whose written text
+    # lost a nested 'expression(' (.bt_prior_expression_text_changed()) is
+    # another expression in the JAGS model than the call declared here, with
+    # other parents: it has no replay, as in BayesTools 0.5.0, where the
+    # declared call was no replayable expression.
+    spec <- if(.bt_prior_expression_text_changed(original)){
+      simpleError("the text written into the JAGS model drops the nested 'expression(' of the location")
+    }else tryCatch(.bt_formula_expression_specs(
       list(.bt_formula_point_label(original, version, carried_points[[name]])),
       names(data), parameters, allow_unresolved = TRUE,
       jags_constants = identical(version, 2L))[[1L]], error = identity)
@@ -112,9 +118,6 @@
       reason <- "unresolved_point_parent"
       detail <- paste0("undeclared parent ", paste(spec$unresolved_dependencies, collapse = ", "))
     }
-    # the parents are those of the text R replays, which the removal of a
-    # nested expression() can change (.bt_prior_expression_text())
-    if(!is.null(spec)) dependencies <- spec$dependencies
     points[[name]] <- list(location = original, spec = spec, reason = reason, detail = detail,
       parameter_dependencies = intersect(dependencies, parameters))
     needed_data <- union(needed_data, intersect(dependencies, names(data)))
@@ -321,11 +324,15 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
       }
       if(!is.null(point$spec)){
         # the stored spec is the location's in the owner's generation
-        # (.bt_formula_point_checked_call()); the dependencies are those of
-        # the call R replays
+        # (.bt_formula_point_checked_call()); the symbols and dependencies
+        # are those of the call R replays, which names the symbols of the
+        # location (a location whose written text names others has no spec)
         validated <- tryCatch(.bt_formula_point_checked_call(point, owner$version),
                               error = identity)
-        if(is.null(validated) || inherits(validated, "error")){
+        if(is.null(validated) || inherits(validated, "error") ||
+           .bt_prior_expression_text_changed(point$location) ||
+           !identical(.bt_formula_expression_symbols(validated),
+             .bt_formula_expression_symbols(point$location))){
           .bt_formula_point_stop(point_name, "malformed_point_owner", "the replay AST disagrees with its location declaration")
         }
         dependencies <- setdiff(.bt_formula_expression_symbols(validated), "i")
@@ -400,25 +407,39 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
 # of the constants of the location. The session that wrote the label chose
 # the notation of each constant (options(scipen)), and R's number formatter
 # can write the last of the 15 digits differently in the two notations and on
-# platforms with another long double. So the constants are compared as JAGS
-# reads them, within two units of the fifteenth digit (each text is within
-# one of the double); which of the texts within that precision the fit wrote
-# is not checked, the replay reads the stored one. A constant JAGS reads as
-# no number (2L) keeps its text. The options of the reading session change
-# the texts compared here within that precision only.
+# platforms with another long double. So each constant, as JAGS reads it from
+# the label, is compared with the constant of the location (the double JAGS
+# reads from its exact text, .bt_prior_expression_text(), which has the same
+# constants in the same order and which no option of the reading session
+# changes), within two units of the fifteenth significant digit of that
+# constant (a 15-digit text is within one); which of the texts within that
+# precision the fit wrote is not checked, the replay reads the stored one. A
+# constant JAGS reads as no number (2L) keeps its text.
 .bt_formula_point_label_written <- function(label, location){
 
   stored <- .bt_formula_expression_tokens(label)
   written <- .bt_formula_expression_tokens(.bt_formula_expression_label(location))
-  if(is.null(stored) || is.null(written) || !identical(stored$token, written$token)){
+  exact <- .bt_formula_expression_tokens(.bt_prior_expression_text(location))
+  if(is.null(stored) || is.null(written) || is.null(exact) || !identical(stored$token, written$token)){
     return(FALSE)
   }
-  read <- !is.na(stored$value) & !is.na(written$value)
-  # (one unit of the fifteenth significant digit of each constant; 0 for 0)
-  unit <- 10^(floor(log10(abs(written$value[read]))) - 14)
+  constant <- stored$token == "NUM_CONST"
+  declared <- rep.int(NA_real_, length(constant))
+  if(sum(constant) != sum(exact$token == "NUM_CONST")){
+    return(FALSE)
+  }
+  declared[constant] <- exact$value[exact$token == "NUM_CONST"]
+  read <- !is.na(stored$value) & !is.na(declared)
+  magnitude <- abs(declared[read])
+  # the decade of each constant (log10() rounds a constant just below a power
+  # of ten up to it) and one unit of its fifteenth significant digit (0 for 0,
+  # and for subnormal constants, whose 15-digit texts are exact)
+  decade <- floor(log10(magnitude))
+  decade <- decade - (10^decade > magnitude)
+  unit <- 10^(decade - 14)
 
   identical(stored$text[!read], written$text[!read]) &&
-    all(abs(stored$value[read] - written$value[read]) <= 2 * unit)
+    isTRUE(all(abs(stored$value[read] - declared[read]) <= 2 * unit))
 }
 
 # The spec R replays a point from: R evaluates the text the fit wrote into the
