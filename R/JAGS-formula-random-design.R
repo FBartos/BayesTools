@@ -328,8 +328,10 @@
   if(any(!predictors %in% colnames(data)))
     stop(paste0("The ", paste0("'", predictors[!predictors %in% colnames(data)], "'", collapse = ", ")," predictor variable is missing in the data set."))
   # as for the fixed-effect terms (JAGS_formula()): a block's coefficient of a
-  # predictor 'intercept' would be named and summarized as its intercept
-  if("intercept" %in% predictors){
+  # predictor 'intercept' would be named and summarized as its intercept (also
+  # an index variable of a structured block, which the normalized formula
+  # replaces by one combined index when it has several, cs(t + intercept | id))
+  if("intercept" %in% c(predictors, random_term$structured_index$variables)){
     stop(
       "The predictor name 'intercept' is reserved for the formula intercept.",
       call. = FALSE
