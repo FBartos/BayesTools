@@ -64,7 +64,9 @@
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_coefficient_transform.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_coordinate_dependencies.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_design.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_design_matrix.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_draws.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_group_effects.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_point_finalize.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_predictor_basis.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_formula_random_marginal_covariance.html</loc></url>
@@ -79,6 +81,7 @@
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_predict_formula.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_runtime_cluster.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_sampler_sources.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_summarize_draws.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/JAGS_to_monitor.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/kitchen_rolls.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/lines.prior.html</loc></url>

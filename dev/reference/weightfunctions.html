@@ -18,7 +18,7 @@ marginal quantile function and random generation for weight functions."><meta na
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9035</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9036</span>
       </span>
     </div>
 
@@ -203,45 +203,45 @@ draws of the random generation signal
     <h2>Examples</h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># draw samples from a two-sided weight function</span></span></span>
 <span class="r-in"><span><span class="fu">rtwo.sided</span><span class="op">(</span><span class="fl">10</span>, alpha <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>       [,1]       [,2]</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [1,]    1 0.38158741</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [2,]    1 0.65898459</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [3,]    1 0.26455932</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [4,]    1 0.57377765</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [5,]    1 0.94413481</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [6,]    1 0.58500214</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [7,]    1 0.08396359</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [8,]    1 0.91470460</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [9,]    1 0.62069994</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [10,]    1 0.81284209</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>       [,1]      [,2]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [1,]    1 0.1215999</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [2,]    1 0.1654812</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [3,]    1 0.6579929</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [4,]    1 0.5341091</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [5,]    1 0.7257653</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [6,]    1 0.8453628</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [7,]    1 0.1396296</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [8,]    1 0.8228128</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [9,]    1 0.1523496</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [10,]    1 0.6535734</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># draw samples from a monotone one-sided weight function</span></span></span>
 <span class="r-in"><span><span class="fu">rone.sided</span><span class="op">(</span><span class="fl">10</span>, alpha <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>       [,1]      [,2]      [,3]</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [1,]    1 0.9608803 0.8769134</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [2,]    1 0.9759831 0.6407324</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [3,]    1 0.2634984 0.2171226</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [4,]    1 0.7707671 0.1587757</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [5,]    1 0.5712306 0.4731679</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [6,]    1 0.4843504 0.4602232</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [7,]    1 0.8653360 0.8201653</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [8,]    1 0.8242785 0.1804111</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [9,]    1 0.6590175 0.5818302</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [10,]    1 0.4794643 0.1021826</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [1,]    1 0.9946863 0.6149065</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [2,]    1 0.9117543 0.1448985</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [3,]    1 0.9476072 0.3695918</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [4,]    1 0.8394549 0.2809123</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [5,]    1 0.8748341 0.1230764</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [6,]    1 0.7404031 0.2106974</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [7,]    1 0.9294402 0.5662368</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [8,]    1 0.6533887 0.2271925</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [9,]    1 0.9063656 0.6468434</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [10,]    1 0.8124446 0.2763499</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># draw samples from a non-monotone one-sided weight function</span></span></span>
 <span class="r-in"><span><span class="fu">rone.sided</span><span class="op">(</span><span class="fl">10</span>, alpha1 <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span>, alpha2 <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>       [,1]       [,2]      [,3]</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [1,]    1 0.90100116 0.9731780</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [2,]    1 0.10270708 0.4825053</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [3,]    1 0.82844974 0.8380465</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [4,]    1 0.29140310 0.4802061</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [5,]    1 0.72345174 0.9878073</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [6,]    1 0.03404128 0.8208037</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [7,]    1 0.90546006 0.9595856</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [8,]    1 0.89529970 0.9757184</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [9,]    1 0.21524578 0.9436983</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [10,]    1 0.91385254 0.9820721</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>       [,1]      [,2]      [,3]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [1,]    1 0.8445028 0.9647356</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [2,]    1 0.5758630 0.9907332</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [3,]    1 0.5938888 0.6147948</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [4,]    1 0.8195177 0.9803907</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [5,]    1 0.2869512 0.4084766</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [6,]    1 0.1545229 0.4587868</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [7,]    1 0.9839733 0.9933752</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [8,]    1 0.1895509 0.8420359</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [9,]    1 0.9365718 0.9673967</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [10,]    1 0.7338964 0.7512582</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>
