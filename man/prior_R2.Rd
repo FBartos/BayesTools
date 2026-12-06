@@ -108,17 +108,20 @@ quantities of \code{\link[=parameter_catalog]{parameter_catalog()}} that the est
 \code{hypothesis_BF()} tests (e.g., \code{"R2{total} > 0.1"} or
 \code{"R2[share: f] > 0.5"}), with the Beta prior of the total in the model
 and the Beta marginal of the share under the allocation. The total is the
-realized conditional R-squared of the model; a budget under
-\code{gate_action = "remove"} whose models can lack some of its terms also
-has the declared R-squared of the full candidate model, \eqn{r}, as the
-quantity \code{<name>{full}} (the node \code{<parameter>_<name>_full}; see
-the section on gates below). The name
+realized conditional R-squared of the model. Under
+\code{gate_action = "remove"} a budget also has the declared R-squared of
+the full candidate model, \eqn{r}, as the quantity \code{<name>{full}}: the
+node \code{<parameter>_<name>_full} when its models can lack some of its
+terms (see the section on gates below), and the total itself for a budget
+without gates, a spike or absent terms. The name
 must be a valid JAGS node name that contains no \code{"intercept"}, does
 not end in a suffix of the nodes that BayesTools generates
 (\code{"_ordered"}, \code{"_indicator"}, \code{"_inclusion"},
 \code{"_variable"}, \code{"_allocation"}, \code{"_gate"}, \code{"_open"},
-\code{"_rate"}, \code{"_rate_u"}, \code{"_full"}), and neither it nor the
-names of its nodes is a term label.
+\code{"_rate"}, \code{"_rate_u"}), and neither it nor the
+names of its nodes is a term label (with the node
+\code{<parameter>_<name>_full} where the budget has it, which neither a term
+nor another budget may name).
 Several budgets are several entries (for example, a
 budget for compulsory covariates and a separate budget for the tested
 terms, whose R-squared is then the incremental partial R-squared of the
@@ -182,8 +185,11 @@ not depend on the contrast;
 \item \code{"laplace"}: \eqn{\beta_j \sim
   \textrm{Laplace}(0, \sqrt{W \phi_j / (2 G_{t,jj})})}.
 }
-When the term blocks are mutually orthogonal, the realized R-squared of the
-budget equals \eqn{r} for every draw under \code{"exact"}. With correlated
+When the term blocks are mutually orthogonal, the R-squared of the fitted
+contributions of the budget equals \code{<name>{total}} for every draw under
+\code{"exact"}: the total \eqn{r} of the model under \code{"redistribute"},
+and under \code{"remove"} \eqn{r} when every unit of the budget is open and
+\eqn{r S / (1 - r + r S)} otherwise. With correlated
 terms, the signal variance of the whole budget differs from \eqn{W} by the
 cross products of the terms' contributions. Under \code{"redistribute"} a
 model with a single retained unit has \eqn{\phi = 1}; under either action
@@ -234,7 +240,16 @@ its coded coefficients). Under \code{"remove"} an open term keeps
 \eqn{W \phi_t} of the full model and the shares of the closed terms are not
 allocated: \eqn{r} is Beta(a, b) in every configuration, the allocation is
 \eqn{\textrm{open}_u \eta_u / \sum_v \eta_v} with the sum over all units,
-and \code{<name>{total}} is the realized R-squared above. Under
+and \code{<name>{total}} is the realized R-squared above. Its prior law
+(for the prior methods of the total entry, \code{parameter_prior_density()}
+and region hypotheses) is given when the open share \eqn{S} is zero or one
+in every configuration: no unit can close, or the whole budget opens and
+closes together (a spike-and-slab total without gates and without absent
+terms); it is unavailable otherwise
+(\code{BayesTools_R2_density_unavailable}), where its draws and summaries
+remain and \code{<name>{full}} has its law. A budget whose terms the
+formula all lacks or excludes is the empty configuration: its total and
+shares are drawn and not used, and \code{<name>{total}} is zero. Under
 \code{"redistribute"} the allocation is redistributed over the open terms,
 the total is
 Beta(a, b) (\code{"common"}), Beta(\eqn{A_S}, b) (\code{"linked"}, sampled
@@ -261,7 +276,8 @@ the null. The prior methods of the term priors (\code{rng()},
 \code{mcdf()}, \code{mquant()}, \code{mean()}, \code{var()},
 \code{plot()}) include the atom at zero of a closed term (\code{mpdf()}
 is the density of the continuous part), and those of the total entry the
-atom at zero of the budget null. These prior laws sum over the gate
+atom at zero of the budget null (under \code{"remove"} where the total has
+a law, see above). These prior laws sum over the gate
 configurations through their open concentrations, exactly and without a
 limit on the number of gated terms (the configurations are aggregated into
 at most 65536 distinct states, which few distinct concentrations keep
@@ -276,10 +292,13 @@ events over several terms (and the total) of one gated budget, as in
 \code{as_mixed_posteriors(conditional = ...)}, use their exact joint prior
 law. The point mass at zero of a gated coefficient or a total is the
 exclusion of its term or the null of the budget, tested by the inclusion
-Bayes factors of \code{runjags_inference_table()} (or, for a total, the
-region hypothesis \code{"<name>\{total\} > 0"}); the atom at one of a share
-(its term is the only open term) is tested by region hypotheses such as
-\code{"<name>[share: x] >= 1"}.
+Bayes factors of \code{runjags_inference_table()} (or, for a total under
+\code{"redistribute"} or with a law under \code{"remove"}, the region
+hypothesis \code{"<name>\{total\} > 0"}). Under \code{"redistribute"} a
+share has an atom at one (its term is the only open term), tested by region
+hypotheses such as \code{"<name>[share: x] >= 1"}; under \code{"remove"} a
+share has its Beta margin of the full model given its term open, and no
+atom at one unless the term is the only unit of the budget.
 Bridge sampling of a gated or spiked budget is unavailable (the
 fit is itself the model average) and stops with
 \code{BayesTools_R2_gated_unavailable}; a budget without gates or a spike
@@ -528,7 +547,21 @@ random-effect split (see the section on random effects) with
 \code{BayesTools_R2_unavailable}; those of an external total with
 \code{BayesTools_R2_source_invalid} (also \code{BayesTools_R2_invalid}) and
 \code{BayesTools_R2_source_unavailable} (also
-\code{BayesTools_R2_unavailable}). All inherit
+\code{BayesTools_R2_unavailable}). Under \code{gate_action = "remove"}, a
+non-default \code{convention} or \code{concentration} of \code{R2_model()}
+where a model with fewer units can occur (gates, a spike-and-slab total, or
+a term that the formula lacks or excludes) stops with
+\code{BayesTools_R2_gate_action_conflict} (also
+\code{BayesTools_R2_invalid}): use the defaults
+(\code{convention = "common"}, \code{concentration = "inherited"}) or
+\code{gate_action = "redistribute"}. Under R coding
+(\code{attr(formula, "coding") <- "R"}), a retained term whose design
+columns differ from its columns in the full candidate model, because a term
+that the formula lacks codes its factors, stops with
+\code{BayesTools_R2_coding_conflict} (also \code{BayesTools_R2_invalid}):
+use the default declared coding or \code{gate_action = "redistribute"}. A
+candidate design that cannot be built (such as an absent factor with one
+level) stops with \code{BayesTools_R2_invalid}. All inherit
 \code{BayesTools_R2_condition}. A constant name that a coefficient of
 another formula or the model's \code{prior_list} uses stops
 \code{JAGS_fit()} with its error for clashing node names. Linear

@@ -92,9 +92,22 @@ full-model prior in every model: every unit has a Gamma coordinate,
 `allocation[u] = open[u] eta[u] / sum(eta)` over all units, the coefficients
 read `W` of the full-model total `<budget>_variable` through a variance-source
 record, `<budget>_full` is `r` (times the spike indicator) and the realized
-total `<budget>` is `r S / (1 - r + r S)`. An absent term is a unit that is
+total `<budget>` is `r S / (1 - r + r S)`. A coefficient of a single gated
+unit reads `<budget>_variable` and its open flag, not the realized total, so
+a replay from the primitive coordinates (gates, indicator, variable, Gamma
+coordinates) is exact. An absent term is a unit that is
 never open (`.bt_R2_absent_units()`; a kernel unit carries `d alpha`), so a
-budget without gates whose formula lacks a term is a core without gates.
+budget without gates whose formula lacks a term is a core without gates; a
+budget whose terms the formula all lacks or excludes is bound as the empty
+configuration (total `0 * <budget>_variable`, every allocation 0), whose
+bridge-sampled marginal likelihood is that of the model without the budget.
+Under R coding a retained term whose columns differ from its columns in the
+full candidate formula (its margins absent) is refused
+(`.bt_R2_check_retained_designs()`, `BayesTools_R2_coding_conflict`), and a
+candidate design that cannot be built is `BayesTools_R2_invalid`
+(`.bt_R2_candidate_design()`). The node `<budget>_full` is reserved only where
+a core emits it (`.bt_R2_check_full_node()`); a budget without a core has
+`{full}` as a catalog alias of its total (extraction key `R2_full`).
 `"redistribute"` is the model of BayesTools 0.5.0 and compiles to the same
 text; a budget whose units are all present and ungated compiles to the same
 text under either action. Under `"remove"` the linked and conditioning
@@ -104,7 +117,11 @@ spike can close a unit and at binding when a term is absent
 `BayesTools_R2_random_unavailable`. The laws of an open coefficient and share
 are the full-model laws with the atom `1 - P(open)` of
 `.bt_R2_core_term_inclusion()`; `{full}` is the Beta total with the spike's
-atom; the realized total has a law only when no unit can close.
+atom; their laws given the inclusion event (`conditional = TRUE`) drop the
+atom; the open and closed weights are carried separately, so a tiny slab
+keeps its relative tail. The realized total has a law only when the open
+share is 0 or 1 in every configuration (no unit can close, or the whole
+budget opens and closes together; zero for the empty configuration).
 
 An R² budget with `random = R2_random()` (`R/priors-R2-random.R`, stage 1:
 single models) owns the random-effect SDs of its formula. Before

@@ -268,8 +268,11 @@ unavailable for a kernel
 projection or gated configuration produces a target-local
 `BayesTools_R2_density_unavailable` refusal in both the plan and the
 eligibility table. Under `gate_action = "remove"` this covers the realized
-`{total}` whenever a unit can close; `{full}` has the Beta law of the total
-with the atom of the spike. Other quantities of the fit retain their own eligibility.
+`{total}` unless its open share is 0 or 1 in every configuration; `{full}` has
+the Beta law of the total with the atom of the spike. With
+`conditional = TRUE` a share, `{full}` and a coefficient take their laws
+within their inclusion events (the full-model Beta margin, the Beta total and
+the full-model coefficient, without the atom). Other quantities of the fit retain their own eligibility.
 
 The levels of one factor term that a budget owns (catalog levels of one
 term, formula parameter, and budget; an interaction term is one factor) are

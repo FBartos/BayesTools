@@ -1545,7 +1545,8 @@ may share an allocation.
 
 An R² budget owns its total, term shares, realized inclusion events, rate and
 coefficient members, and under `gate_action = "remove"` the full-model total
-`<name>{full}` (`<budget>_full`, listed after `{total}`). Under
+`<name>{full}` (`<budget>_full`, listed after `{total}`; for a budget without
+gates, a spike or absent terms an alias of `{total}` without a node). Under
 `"redistribute"` closed terms have undefined shares even while another term
 is open; under `"remove"` a closed or absent term's share is zero (always
 defined), and the shares are listed also when the formula retains a single
