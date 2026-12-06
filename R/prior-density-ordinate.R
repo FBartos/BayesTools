@@ -2661,49 +2661,23 @@ prior_density_has_provenance <- function(x){
 }
 
 # The transformed ordinate of a source ordinate (.prior_density_ordinate_wrap()).
-# A source ordinate at the exact image of a truncation bound of a scale prior
-# (.prior_scale_product_corner_ordinate(), whose provenance's
-# 'bound_image_limit' is the source value s) is the one-sided limit there,
-# which the transformed density takes only at the correctly rounded image of
-# s: s^2 for the square (exp_lin with a = 0 and b = 2, a variance) and s
-# times a power of two for a linear map without offset. Another value, which
-# reached the corner as an adjacent double or through the rounded inverse map
-# (the variance 1 + 2^-52 has the SD 1), is refused as the source refuses the
-# values next to the corner, and so is every value of a transformation whose
-# image of s is rounded more than once: exp(2 log(4)) is one unit in the last
-# place below 16, the end of the variance of SDs that end at 4.
+# A transformation takes the limit at an image of a truncation bound of a
+# scale prior only at its own exact image of that corner, before it inverts
+# the value (.prior_density_route_corner_ordinate(), in the units of the
+# quantity: q^2 k for a variance). A source ordinate at a corner (whose
+# provenance's 'bound_image_limit' is the source value) reached through the
+# rounded inverse map is therefore a value next to the image or the double of
+# an image that no double is (the variance 1 + 2^-52 has the SD 1, the
+# variance 11.999999999999998 the double of the SD 2 sqrt(3) of the variance
+# 12), and is refused as the source refuses the values next to its corners.
 .prior_density_ordinate_bound_image_transform <- function(source, value, log_jacobian, provenance,
                                                            transformation, arguments){
 
-  limit <- source$provenance$bound_image_limit
-  if(is.null(limit)){
+  if(is.null(source$provenance$bound_image_limit)){
     return(.prior_density_ordinate_wrap(source, value, log_jacobian, "named_transform", provenance))
   }
-  power_of_two <- function(b) is.finite(b) && b != 0 && log2(abs(b)) == round(log2(abs(b)))
-  image <- if(identical(transformation, "exp_lin") && arguments$a == 0 && arguments$b == 2){
-    limit * limit
-  }else if(identical(transformation, "lin") && arguments$a == 0 && power_of_two(arguments$b)){
-    arguments$b * limit
-  }else{
-    NA_real_
-  }
   provenance$source <- source$provenance
-  if(!isTRUE(image == value) || !is.finite(image) || !.prior_density_full_precision(image)){
-    condition <- tryCatch(
-      .prior_numerical_signal("bound image", "named transform", "full precision", 1L, paste0(
-        "The image of a truncation bound of the scale prior is the inverse transformation of the ",
-        "requested value only after rounding, which leaves the side of the density's jump open"
-      ), error = TRUE),
-      BayesTools_numerical_condition = function(condition) condition
-    )
-    provenance$numerical_condition <- condition
-    return(.prior_density_ordinate_imprecise(
-      value, paste0("The transformed ordinate (", condition$reason, ")"), "named_transform", provenance
-    ))
-  }
-  out <- .prior_density_ordinate_wrap(source, value, log_jacobian, "named_transform", provenance)
-  out$provenance$bound_image_limit <- value
-  out
+  .prior_density_corner_refusal(value, "named_transform", provenance, "rounded")
 }
 
 .prior_density_ordinate_from_adaptive <- function(adaptive, value){

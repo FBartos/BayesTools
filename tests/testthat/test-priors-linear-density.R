@@ -4021,26 +4021,19 @@ test_that("a point scale times shares refuses values within the margin of its en
   # below the share's end, and U[0.9, 1] times sqrt(1e20 S_1 S_2) at the SD
   # 10000000000.000002, whose log image of the bound 1 lies 4.4e-16 above the
   # end 0 of the law, where a certificate had admitted a flat integrand that
-  # the rounded factor argument kept positive (the reviewer's cert.R). The SD
-  # sqrt(3) itself, the corner 1 * sqrt(3 * 1) as the support's corners are
-  # computed, is the one-sided limit there (refused before): f(x) =
-  # int_1^Inf e^(1 - t) f_W(x / t) / t dt, W = sqrt(3 S), by integrate()
+  # the rounded factor argument kept positive (the reviewer's cert.R). The
+  # corner 1 * sqrt(3 * 1) is irrational: no double is the image, so the
+  # double sqrt(3) nearest to it is refused as well, as are the doubles next
+  # to it.
   for(b in c(.5, 2)){
     density <- .prior_allocation_product_density(prior("exp", list(1), list(1, Inf)),
                                                  list(.prior_allocation_share(1, b, 3, 1)), n_grid = 1024)
-    # the doubles next to sqrt(3) (spacing 2^-52 in [1, 2))
-    for(x in sqrt(3) + c(-1, 1) * 2^-52){
+    # sqrt(3) and the doubles next to it (spacing 2^-52 in [1, 2))
+    for(x in sqrt(3) + c(-1, 0, 1) * 2^-52){
       ordinate <- prior_density_ordinate(density, x)
       expect_false(ordinate$exact, label = paste(b, x))
       expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE, label = paste(b, x))
     }
-    x <- sqrt(3)
-    integrand <- function(t) exp(1 - t) * (2 * (x / t) / 3) * stats::dbeta((x / t)^2 / 3, 1, b) / t
-    reference <- stats::integrate(integrand, 1, 2, rel.tol = 1e-13)$value +
-      stats::integrate(integrand, 2, Inf, rel.tol = 1e-13)$value
-    ordinate <- prior_density_ordinate(density, x)
-    expect_true(ordinate$exact, label = b)
-    expect_lt(abs(exp(ordinate$log_density) / reference - 1), 1e-10, label = b)
   }
   density <- .prior_allocation_product_density(prior("uniform", list(.9, 1)),
                                                list(.prior_allocation_share_product(c(.25, .75), c(.3, .3), 1e20, 1)),
@@ -4434,7 +4427,9 @@ test_that("two-share allocated SDs end their hull at 2 sqrt(k) and check bound i
   # ordinate or a region endpoint whose image of the bound 2 lies within its
   # band of the end 0 of the law is refused before the hull certifies
   # anything, on the SD and, after inversion, on the variance; values clearly
-  # above the end are zero.
+  # above the end are zero, as is the variance above its end 4 k, the image of
+  # the bound 2 in the variance's units, which is a double here (an ordinate;
+  # a region with that endpoint is still refused).
   region <- function(route, lower){
     .prior_density_route_region(route, list(intervals = .prior_region_intervals(lower, Inf),
                                             contains = function(v) v > lower))
@@ -4454,9 +4449,14 @@ test_that("two-share allocated SDs end their hull at 2 sqrt(k) and check bound i
     if(square) rounded <- rounded^2
     for(x in c((rounded + end) / 2, end * (1 + 2^-50))){
       ordinate <- prior_density_ordinate(density, x)
-      expect_false(ordinate$exact, label = paste(info, x))
-      expect_match(prior_ordinate_status(density, x)$reason, "image of a truncation bound of the scale prior",
-                   fixed = TRUE, label = paste(info, x))
+      if(square && x > end){
+        expect_true(ordinate$exact, label = paste(info, x))
+        expect_identical(ordinate$log_density, -Inf, label = paste(info, x))
+      }else{
+        expect_false(ordinate$exact, label = paste(info, x))
+        expect_match(prior_ordinate_status(density, x)$reason, "image of a truncation bound of the scale prior",
+                     fixed = TRUE, label = paste(info, x))
+      }
       expect_error(region(route, x), class = "BayesTools_numerical_condition", label = paste(info, x))
     }
     above <- end * (1 + 1e-9)

@@ -285,10 +285,13 @@
 
   if(identical(multiplier$type, "point")){
     weights <- c(source = multiplier$location)
-    return(transformed(
-      .prior_density_route_linear(list(source = leaf$prior), weights, NULL, n_grid),
-      .prior_linear_combination_support_hull(list(source = leaf$prior), weights)
-    ))
+    route <- .prior_density_route_linear(list(source = leaf$prior), weights, NULL, n_grid)
+    if(identical(route$type, "scalar")){
+      # its bounds q m are images of the scale prior's truncation bounds, where
+      # the complete law can jump (.prior_density_route_corners())
+      route$bound_images <- TRUE
+    }
+    return(transformed(route, .prior_linear_combination_support_hull(list(source = leaf$prior), weights)))
   }
 
   spec <- .prior_scale_product_spec(

@@ -1347,7 +1347,8 @@
       provenance  = route$provenance
     ),
     "scalar" = {
-      scalar <- .prior_density_ordinate_prior_affine(
+      scalar <- if(isTRUE(route$bound_images)) .prior_density_route_corner_neighbourhood(route, value)
+      if(is.null(scalar)) scalar <- .prior_density_ordinate_prior_affine(
         prior            = route$prior,
         value            = value,
         offset           = route$offset,
@@ -1392,16 +1393,29 @@
       reason      = route$reason,
       provenance  = route$provenance
     ),
-    "mixture" = .prior_density_route_mixture_ordinate(route, value),
-    "transform" = .prior_density_ordinate_named_transform(
-      classifier        = function(source_value){
-        .prior_density_route_ordinate(route$source, source_value)
-      },
-      source_provenance = .prior_density_route_provenance(route$source),
-      transformation    = route$transformation,
-      arguments         = route$arguments,
-      value             = value
-    )
+    "mixture" = {
+      corner <- .prior_density_route_corner_ordinate(route, value)
+      if(is.null(corner)) .prior_density_route_mixture_ordinate(route, value) else corner
+    },
+    "transform" = {
+      corner <- .prior_density_route_corner_ordinate(route, value)
+      if(is.null(corner)){
+        corner <- .prior_density_route_corner_neighbourhood(route, value)
+      }
+      if(is.null(corner)){
+        .prior_density_ordinate_named_transform(
+          classifier        = function(source_value){
+            .prior_density_route_ordinate(route$source, source_value)
+          },
+          source_provenance = .prior_density_route_provenance(route$source),
+          transformation    = route$transformation,
+          arguments         = route$arguments,
+          value             = value
+        )
+      }else{
+        corner
+      }
+    }
   )
   if(!is.null(route$context)){
     result$provenance$context <- route$context
@@ -1448,6 +1462,486 @@
     combined$provenance$continuous_behavior <- continuous_behavior
   }
   combined
+}
+
+# ---- corners: images of truncation bounds ---------------------------------------
+
+# The density of a product with a truncated scale prior has pieces that start
+# or end at the images of the scale prior's bounds q: the corners q m(e) at
+# the ends e of a multiplier's support (.prior_scale_product_corners()) and,
+# in an allocation product, the bounds q m of the scale prior times a positive
+# point multiplier m (the scalar leaves marked 'bound_images',
+# .prior_allocation_leaf_route()). At such an image the complete law (after
+# mixing and transformation) can jump: the selected SD of an allocation with
+# two gates under 'redistribute' has the piece T, T ~ U(1, 2), which starts
+# at 1, and the piece T sqrt(S), continuous there, so its density has the
+# left limit 0.25 and the right limit 0.5 at 1. The ordinate of a route at a
+# value that is the double of an image (.prior_density_route_corners(), in the
+# route's own units after its transformations) is therefore classified from
+# the one-sided limits of the complete law there
+# (.prior_density_route_one_sided()): their common value where they agree to
+# the tolerance of exact ordinates, the limit from inside where the value is
+# an end of the support of the complete law, and otherwise a refusal with a
+# numerical condition that names the jump
+# (.prior_density_route_corner_rule()). A value that is only the rounded
+# double of an image no double is (an irrational q sqrt(k), or a square that
+# needs rounding) is refused, as are the doubles next to the images (by the
+# bands of the scale products, .prior_scale_product_location_error(), and by
+# transformations that reach an image only through their rounded inverse,
+# .prior_density_ordinate_bound_image_transform()).
+
+# Whether the rounded product x * y (sum x + y) of two doubles is the exact
+# real product (sum): the error-free transformations TwoProduct (Dekker's
+# splitting; Ogita, Rump and Oishi, 2005) and TwoSum (Knuth), exact in R's
+# arithmetic, which rounds every operation on its own (no fused multiply-add).
+# Products with an operand or result of magnitude outside [2^-900, 2^990]
+# (where the splitting overflows or its partial products leave the normal
+# range) are not certified; a zero operand gives an exact zero.
+.prior_exact_product <- function(x, y){
+
+  product <- x * y
+  if(!is.finite(product)){
+    return(list(value = product, exact = FALSE))
+  }
+  if(x == 0 || y == 0){
+    return(list(value = product, exact = TRUE))
+  }
+  magnitudes <- abs(c(x, y, product))
+  if(any(magnitudes < 2^-900 | magnitudes > 2^990)){
+    return(list(value = product, exact = FALSE))
+  }
+  split <- function(a){
+    scaled <- 134217729 * a
+    high <- scaled - (scaled - a)
+    c(high, a - high)
+  }
+  a <- split(x)
+  b <- split(y)
+  error <- a[2L] * b[2L] - (((product - a[1L] * b[1L]) - a[2L] * b[1L]) - a[1L] * b[2L])
+  list(value = product, exact = error == 0)
+}
+
+.prior_exact_sum <- function(x, y){
+
+  total <- x + y
+  if(!is.finite(total)){
+    return(list(value = total, exact = FALSE))
+  }
+  shift <- total - x
+  error <- (x - (total - shift)) + (y - shift)
+  list(value = total, exact = error == 0)
+}
+
+# The candidate corners of a route in its output units: a data frame with the
+# double 'value' of each image, whether it is the image itself ('exact'), its
+# square from the declared quantities ('square', 'square_exact'; offset zero
+# only) and its value in the units of the transformation's source ('origin';
+# the value itself for a leaf).
+.prior_density_route_corners <- function(route){
+
+  empty <- data.frame(value = numeric(), exact = logical(), square = numeric(),
+                      square_exact = logical(), origin = numeric())
+  corners <- switch(
+    route$type,
+    "scale_product" = {
+      corners <- .prior_scale_product_corners(route$spec)
+      data.frame(value = corners$value, exact = corners$exact, square = corners$square,
+                 square_exact = corners$square_exact, origin = corners$value)
+    },
+    "scalar" = if(isTRUE(route$bound_images)) .prior_density_route_scalar_corners(route) else empty,
+    "mixture" = do.call(rbind, c(list(empty), lapply(route$components[route$weights > 0],
+                                                     .prior_density_route_corners))),
+    "transform" = .prior_density_route_transform_corners(route),
+    empty
+  )
+  rownames(corners) <- NULL
+  corners
+}
+
+# The images offset + scale * q of the finite nonzero truncation bounds q of a
+# scalar leaf's prior (a continuous scale prior times a positive point
+# multiplier of an allocation), with their squares (scale q)^2.
+.prior_density_route_scalar_corners <- function(route){
+
+  bounds <- unlist(.prior_density_route_prior_bounds(route$prior), use.names = FALSE)
+  bounds <- unique(bounds[is.finite(bounds) & bounds != 0])
+  if(!is.null(route$source_transform) || length(bounds) == 0L){
+    return(data.frame(value = numeric(), exact = logical(), square = numeric(),
+                      square_exact = logical(), origin = numeric()))
+  }
+  rows <- lapply(bounds, function(bound){
+    scaled <- .prior_exact_product(route$scale, bound)
+    value <- .prior_exact_sum(route$offset, scaled$value)
+    square <- .prior_exact_product(scaled$value, scaled$value)
+    data.frame(
+      value        = value$value,
+      exact        = scaled$exact && value$exact && .prior_density_full_precision(value$value),
+      square       = if(route$offset == 0) square$value else NA_real_,
+      square_exact = route$offset == 0 && scaled$exact && square$exact &&
+        .prior_density_full_precision(square$value),
+      origin       = value$value
+    )
+  })
+  do.call(rbind, rows)
+}
+
+# The corners of the source of a transformation in the transformation's
+# units: a + b c for 'lin' (exact when c is and the operations need no
+# rounding; its square b^2 c^2 for a = 0), the declared square of c for the
+# square 'exp_lin' with a = 0 and b = 2 (a variance: q^2 k, not the rounded
+# square of the SD's double), c itself for 'exp_lin' with a = 0 and b = 1,
+# and otherwise the rounded image, which is never exact.
+.prior_density_route_transform_corners <- function(route){
+
+  source <- .prior_density_route_corners(route$source)
+  arguments <- if(is.character(route$transformation) && length(route$transformation) == 1L){
+    .prior_density_ordinate_transform_arguments(route$transformation, route$arguments)
+  }
+  if(nrow(source) == 0L){
+    return(source)
+  }
+  out <- source
+  out$origin <- source$value
+  out$square <- NA_real_
+  out$square_exact <- FALSE
+  if(is.null(arguments)){
+    out$value <- NA_real_
+    out$exact <- FALSE
+    return(out)
+  }
+  transformation <- route$transformation
+  if(identical(transformation, "lin")){
+    for(i in seq_len(nrow(source))){
+      scaled <- .prior_exact_product(arguments$b, source$value[i])
+      value <- .prior_exact_sum(arguments$a, scaled$value)
+      out$value[i] <- value$value
+      out$exact[i] <- source$exact[i] && scaled$exact && value$exact &&
+        .prior_density_full_precision(value$value)
+      if(arguments$a == 0){
+        factor <- .prior_exact_product(arguments$b, arguments$b)
+        square <- .prior_exact_product(factor$value, source$square[i])
+        out$square[i] <- square$value
+        out$square_exact[i] <- isTRUE(source$square_exact[i]) && factor$exact && square$exact &&
+          .prior_density_full_precision(square$value)
+      }
+    }
+    return(out)
+  }
+  if(identical(transformation, "exp_lin") && arguments$a == 0 && arguments$b == 2){
+    out$value <- source$square
+    out$exact <- source$square_exact
+    return(out)
+  }
+  if(identical(transformation, "exp_lin") && arguments$a == 0 && arguments$b == 1){
+    out$square <- source$square
+    out$square_exact <- source$square_exact
+    return(out)
+  }
+  out$value <- suppressWarnings(.density.prior_transformation_x(source$value, transformation, arguments))
+  out$exact <- FALSE
+  out
+}
+
+# The refusal of an ordinate at an image of a truncation bound with a
+# numerical condition: 'inexact', the double of an image that no double is;
+# 'rounded', a value whose inverse transformation reaches an image of the
+# source only after rounding; 'jump', different one-sided limits ('limits',
+# their heights) inside the support of the complete law.
+.prior_density_corner_refusal <- function(value, method, provenance, cause, limits = NULL){
+
+  reason <- switch(
+    cause,
+    "inexact" = paste0(
+      "The requested value is the double nearest to the image of a truncation bound of the scale prior, ",
+      "which is not itself a double, so the side of the density's jump there is open"
+    ),
+    "rounded" = paste0(
+      "The image of a truncation bound of the scale prior is the inverse transformation of the ",
+      "requested value only after rounding, which leaves the side of the density's jump open"
+    ),
+    "jump" = paste0(
+      "The prior density jumps at the requested value, the image of a truncation bound of the scale prior ",
+      "inside its support, from the one-sided limit ", format(signif(limits[1L], 6L)), " below to ",
+      format(signif(limits[2L], 6L)), " above, so it has no single value there"
+    )
+  )
+  condition <- tryCatch(
+    .prior_numerical_signal("bound image", "allocation product", "full precision", 1L, reason, error = TRUE),
+    BayesTools_numerical_condition = function(condition) condition
+  )
+  provenance$numerical_condition <- condition
+  if(identical(cause, "jump")){
+    return(.prior_density_ordinate_result(
+      value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
+      method = method, reason = paste0(reason, "."), provenance = provenance
+    ))
+  }
+  .prior_density_ordinate_imprecise(value, paste0("The ordinate at an image of a truncation bound (", reason, ")"),
+                                    method, provenance)
+}
+
+# The ordinate of a mixture or transformation route at a value that is the
+# double of one of its candidate corners (.prior_density_route_corners()),
+# NULL at other values: refused where an image there is not exact, and
+# otherwise classified from the one-sided limits of the route there.
+.prior_density_route_corner_ordinate <- function(route, value){
+
+  if(!is.numeric(value) || length(value) != 1L || !is.finite(value)){
+    return(NULL)
+  }
+  corners <- .prior_density_route_corners(route)
+  matched <- !is.na(corners$value) & corners$value == value
+  if(!any(matched)){
+    return(NULL)
+  }
+  method <- if(identical(route$type, "transform")) "named_transform" else "finite_mixture"
+  provenance <- list(kind = "bound_image", structural_regularity = "bound_image_limit")
+  if(!all(corners$exact[matched])){
+    return(.prior_density_corner_refusal(value, method, provenance, "inexact"))
+  }
+  .prior_density_route_corner_rule(.prior_density_route_one_sided(route, value), value, method)
+}
+
+# The ordinate of a scalar leaf with bound images or of a transformation at a
+# value next to one of its candidate corners, NULL elsewhere (and at the
+# corners themselves). Within the band of a corner
+# (.prior_density_route_corner_band()) the side of a corner that no double is
+# open, and the value is refused; a value beyond an exact corner that is an
+# end of the route's support hull is outside the support, where the density
+# is zero. Otherwise the ordinate takes the inverse map, which keeps the side
+# of the value outside the bands; it would count a double next to an end as
+# that end (.prior_density_ordinate_endpoint_matches()), which is right only
+# inside the support: the point multipliers 1 (probability 0.4) and 0.5
+# (0.2) of a U(1, 2) scale give the density 0.4 on [0.5, 2], continuous at
+# 1, and the doubles next to 1 were 0.8.
+.prior_density_route_corner_neighbourhood <- function(route, value){
+
+  if(!is.numeric(value) || length(value) != 1L || !is.finite(value)){
+    return(NULL)
+  }
+  corners <- .prior_density_route_corners(route)
+  corners <- corners[!is.na(corners$value) & corners$value != value, , drop = FALSE]
+  if(nrow(corners) == 0L){
+    return(NULL)
+  }
+  near <- abs(value - corners$value) <= .prior_density_route_corner_band(route, corners$value)
+  if(!any(near)){
+    return(NULL)
+  }
+  method <- if(identical(route$type, "transform")) "named_transform" else "scalar_affine"
+  provenance <- list(kind = "bound_image", structural_regularity = "bound_image_neighbourhood")
+  if(!all(corners$exact[near])){
+    return(.prior_density_corner_refusal(value, method, provenance, "inexact"))
+  }
+  hull <- .prior_density_route_hull(route)
+  band <- .prior_density_route_corner_band(route, corners$value[near])
+  lower <- abs(corners$value[near] - hull[1L]) <= band & value < corners$value[near]
+  upper <- abs(corners$value[near] - hull[2L]) <= band & value > corners$value[near]
+  if(!any(lower | upper)){
+    return(NULL)
+  }
+  .prior_density_ordinate_result(
+    value = value, behavior = "zero", log_density = -Inf, exact = TRUE, method = method,
+    reason = "The requested value is outside the prior support.", provenance = provenance
+  )
+}
+
+# The half-width of the band around a corner within which the inverse map of a
+# value can round to the other side of the corner: 16 units of eps of the
+# corner and of the offset of an affine map, and for the logarithmic maps
+# ('exp', 'exp_lin', 'tanh') also of the logarithm of the corner and the
+# location a, which the inverse map adds in log units.
+.prior_density_route_corner_band <- function(route, corner){
+
+  eps <- .Machine$double.eps
+  if(identical(route$type, "scalar")){
+    return(16 * eps * (abs(corner) + abs(route$offset)))
+  }
+  arguments <- if(is.character(route$transformation) && length(route$transformation) == 1L){
+    .prior_density_ordinate_transform_arguments(route$transformation, route$arguments)
+  }
+  location <- if(is.null(arguments$a)) 0 else abs(arguments$a)
+  if(identical(route$transformation, "lin")){
+    return(16 * eps * (abs(corner) + location))
+  }
+  logarithm <- ifelse(corner == 0, 0, abs(log(abs(corner))))
+  16 * eps * abs(corner) * (1 + logarithm + location)
+}
+
+# The ordinate at a corner from the one-sided limits of the complete law
+# (.prior_density_route_one_sided()): the common limit where both agree to the
+# relative tolerance of exact ordinates (1e-4,
+# .prior_linear_density_refinement_tolerance(); a zero and an infinite limit
+# agree only with their kind), the limit from inside at an end of the support
+# (no piece of the law extends below, or above, the value), and otherwise a
+# refusal that names the jump. A side that is not exact refuses with its own
+# cause. The result carries the value as 'bound_image_limit', so that a
+# transformation that reaches it through a rounded inverse refuses
+# (.prior_density_ordinate_bound_image_transform()); atoms at the value keep
+# their point mass.
+.prior_density_route_corner_rule <- function(limits, value, method){
+
+  left <- limits$left
+  right <- limits$right
+  behavior <- function(side) .prior_density_ordinate_continuous_behavior(side)
+  agree <- identical(behavior(left), behavior(right)) && (
+    behavior(left) %in% c("zero", "infinite") ||
+      (identical(behavior(left), "regular") && is.finite(left$log_density) && is.finite(right$log_density) &&
+         abs(expm1(left$log_density - right$log_density)) <= .prior_linear_density_refinement_tolerance()$relative)
+  )
+  chosen <- if(!left$exact) left else if(!right$exact) right else
+    if(agree || !limits$below) right else if(!limits$above) left else NULL
+  provenance <- if(is.null(chosen)) list() else chosen$provenance
+  provenance$structural_regularity <- "bound_image_limit"
+  provenance$bound_image_limit <- value
+  provenance$one_sided <- list(
+    below = limits$below, above = limits$above,
+    left  = list(behavior = behavior(left), log_density = left$log_density, exact = left$exact),
+    right = list(behavior = behavior(right), log_density = right$log_density, exact = right$exact)
+  )
+  continuous <- if(is.null(chosen)){
+    .prior_density_corner_refusal(value, method, provenance, "jump",
+                                  limits = exp(c(left$log_density, right$log_density)))
+  }else{
+    .prior_density_ordinate_result(
+      value = value, behavior = behavior(chosen), log_density = chosen$log_density,
+      exact = chosen$exact, method = method, reason = chosen$reason, provenance = provenance
+    )
+  }
+  if(limits$point_mass > 0){
+    return(.prior_density_ordinate_result(
+      value = value, behavior = "point_mass", log_density = continuous$log_density,
+      point_mass = limits$point_mass, exact = TRUE, method = method,
+      provenance = continuous$provenance, continuous_behavior = continuous$behavior
+    ))
+  }
+  continuous
+}
+
+# The one-sided limits of the continuous density of a route at 'value' and
+# whether a piece of its support extends below and above it: 'left', 'right'
+# (ordinate results), 'below', 'above' and the 'point_mass' of atoms at the
+# value. A leaf contributes its ordinate on each side where its support hull
+# extends and 0 on a side beyond its hull (its ordinate at an end of the hull
+# is the limit from inside: a scalar density at its bound, the corner limit of
+# a scale product); a mixture mixes the sides of its components; a
+# transformation at one of its exact corners takes the sides of its source at
+# the corner's double ('forced', so that a scale product takes the limit at a
+# corner whose own double is inexact, the SD 2 sqrt(3) of the variance 12) and
+# applies its Jacobian, swapping the sides of a decreasing map. A transformed
+# value that is the double of two corners of the source with different images
+# leaves one of them unresolved and is refused.
+.prior_density_route_one_sided <- function(route, value, forced = FALSE){
+
+  zero_side <- function(provenance = list()){
+    .prior_density_ordinate_result(value = value, behavior = "zero", log_density = -Inf, exact = TRUE,
+                                   method = "finite_mixture", provenance = provenance)
+  }
+  if(identical(route$type, "atom")){
+    mass <- sum(route$probability[route$locations == value])
+    return(list(left = zero_side(), right = zero_side(), below = FALSE, above = FALSE,
+                point_mass = if(is.finite(mass)) mass else 0))
+  }
+  if(identical(route$type, "mixture")){
+    positive <- route$weights > 0
+    weights <- route$weights[positive] / sum(route$weights[positive])
+    parts <- lapply(route$components[positive], .prior_density_route_one_sided, value = value, forced = forced)
+    side <- function(name){
+      .prior_density_ordinate_combine(lapply(parts, `[[`, name), weights, value)
+    }
+    return(list(
+      left       = side("left"),
+      right      = side("right"),
+      below      = any(vapply(parts, `[[`, logical(1), "below")),
+      above      = any(vapply(parts, `[[`, logical(1), "above")),
+      point_mass = sum(weights * vapply(parts, `[[`, numeric(1), "point_mass"))
+    ))
+  }
+  if(identical(route$type, "transform")){
+    corners <- .prior_density_route_corners(route)
+    matched <- !is.na(corners$value) & corners$value == value & corners$exact
+    if(any(matched)){
+      return(.prior_density_route_transform_one_sided(route, value, corners, matched))
+    }
+  }
+  ordinate <- if(identical(route$type, "scale_product")){
+    .prior_numerical_ordinate(.prior_scale_product_ordinate(route$spec, value, route$n_grid, forced = forced),
+                              value, "scale_mixture", .prior_density_route_provenance(route))
+  }else{
+    .prior_density_route_ordinate(route, value)
+  }
+  hull <- .prior_density_route_hull(route)
+  zero <- zero_side(ordinate$provenance)
+  list(
+    left       = if(value > hull[1L]) ordinate else zero,
+    right      = if(value < hull[2L]) ordinate else zero,
+    below      = hull[1L] < value,
+    above      = hull[2L] > value,
+    point_mass = 0
+  )
+}
+
+# The one-sided limits of a transformation at its exact corner 'value' (the
+# rows 'matched' of its candidate 'corners'): the sides of the source at the
+# corner's double in the source's units, with the Jacobian of the map there.
+.prior_density_route_transform_one_sided <- function(route, value, corners, matched){
+
+  origin <- unique(corners$origin[matched])
+  siblings <- !is.na(corners$origin) & corners$origin %in% origin
+  arguments <- .prior_density_ordinate_transform_arguments(route$transformation, route$arguments)
+  provenance <- list(kind = "named_transform", transformation = route$transformation, arguments = arguments)
+  if(length(origin) != 1L || !all(corners$exact[siblings] & corners$value[siblings] == value)){
+    refusal <- .prior_density_corner_refusal(value, "named_transform", provenance, "rounded")
+    return(list(left = refusal, right = refusal, below = TRUE, above = TRUE, point_mass = 0))
+  }
+  source <- .prior_density_route_one_sided(route$source, origin, forced = TRUE)
+  log_jacobian <- switch(
+    route$transformation,
+    "lin"     = log(abs(arguments$b)),
+    "exp"     = log(value),
+    "tanh"    = log1p(-value^2),
+    "exp_lin" = log(abs(arguments$b)) + arguments$a + (arguments$b - 1) * log(origin)
+  )
+  decreasing <- route$transformation %in% c("lin", "exp_lin") && arguments$b < 0
+  map <- function(side){
+    .prior_density_ordinate_wrap(side, value, log_jacobian, "named_transform", c(provenance, list(source = side$provenance)))
+  }
+  list(
+    left       = map(if(decreasing) source$right else source$left),
+    right      = map(if(decreasing) source$left else source$right),
+    below      = if(decreasing) source$above else source$below,
+    above      = if(decreasing) source$below else source$above,
+    point_mass = source$point_mass
+  )
+}
+
+# The support hull of a route's continuous density (sorted; -Inf and Inf
+# where unbounded or unknown): of a scale product and a point-scale power
+# leaf from their specifications, of a transformation as the image of its
+# source's hull, and otherwise the outermost bounds of its display points.
+.prior_density_route_hull <- function(route){
+
+  if(identical(route$type, "scale_product")){
+    return(.prior_scale_product_hull(route$spec))
+  }
+  if(identical(route$type, "beta_product_power")){
+    return(.prior_beta_product_power_hull(route$spec))
+  }
+  if(identical(route$type, "transform")){
+    arguments <- if(is.character(route$transformation) && length(route$transformation) == 1L){
+      .prior_density_ordinate_transform_arguments(route$transformation, route$arguments)
+    }
+    source <- .prior_density_route_hull(route$source)
+    if(is.null(arguments)){
+      return(c(-Inf, Inf))
+    }
+    mapped <- suppressWarnings(.density.prior_transformation_x(source, route$transformation, arguments))
+    mapped[is.na(mapped)] <- c(-Inf, Inf)[is.na(mapped)]
+    return(sort(mapped))
+  }
+  points <- .prior_density_route_display_points(route)
+  c(if(length(points$lower) > 0L) min(points$lower) else -Inf,
+    if(length(points$upper) > 0L) max(points$upper) else Inf)
 }
 
 # Whether the values 'x' are representable at full double precision: finite

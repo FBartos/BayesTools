@@ -3542,8 +3542,14 @@
 # factor's density where it varies near zero (for a gamma(2, 4) factor and a
 # lognormal multiplier, by 1.4e-4 relative at 1e-320 and 7e-2 at 4.9e-324).
 # Such a value has no ordinate value, whichever route reaches the leaf
-# (products, ordered levels, allocations, transformations, log images).
-.prior_scale_product_ordinate <- function(spec, value, n_grid){
+# (products, ordered levels, allocations, transformations, log images). A
+# value that is the double of a corner of the support which no double is
+# (.prior_scale_product_corners(): the SD sqrt(3) of a U(1, 2) scale times
+# sqrt(3 S)) is refused with a numerical condition, as are the doubles next
+# to the corners, unless 'forced': a transformation whose image of the corner
+# is exact (the variance 3 of that SD) takes the limit at the corner through
+# its double (.prior_density_route_one_sided()).
+.prior_scale_product_ordinate <- function(spec, value, n_grid, forced = FALSE){
 
   provenance <- .prior_scale_product_provenance(spec)
   hull <- .prior_scale_product_hull(spec)
@@ -3572,6 +3578,9 @@
   corners <- .prior_scale_product_corners(spec)
   corners <- corners[corners$value == value, , drop = FALSE]
   if(nrow(corners) > 0L){
+    if(!forced && !all(corners$exact)){
+      return(.prior_density_corner_refusal(value, "scale_mixture", provenance, "inexact"))
+    }
     return(.prior_scale_product_corner_ordinate(spec, value, corners, n_grid, provenance))
   }
   if(value == hull[1L] || value == hull[2L]){
@@ -3642,6 +3651,17 @@
 # integrand runs up to the end e (the image of the lower bound 1 of a U(1, 2)
 # scale at the end 1 of a share, the SD 1 of T sqrt(S)); otherwise the support
 # lies on one side of the corner near it (an end of the hull, the SD 2).
+# 'exact' certifies that the double 'value' is the corner itself
+# (.prior_exact_product(), .prior_exact_sum()): m(e) = sqrt(k) of the
+# square-root maps is exact only where k is the square of a double, and q m(e)
+# only where the product needs no rounding, so the SD sqrt(3) of a U(1, 2)
+# scale times sqrt(3 S) is irrational and no double is that corner. 'square'
+# is the corner's square (w q)^2 m(e)^2 from the declared quantities (offset 0
+# only), m(e)^2 = k e for the square-root maps (k at the end of a share or of
+# the law of log(S_1 S_2)) and e^2 for the identity, with 'square_exact' its
+# certificate: the variance corners 3 and 12 of that SD are exact, while the
+# squares of the doubles sqrt(3) and 2 sqrt(3) round to one unit in the last
+# place below them.
 .prior_scale_product_corners <- function(spec){
 
   factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
@@ -3657,7 +3677,49 @@
   inward <- function(side) ifelse(side == 1L, 1, -1)
   corners$crossing <- sign(corners$mapped) * inward(corners$bound_side) !=
     sign(corners$bound) * inward(corners$end_side)
+  certified <- lapply(seq_len(nrow(corners)), function(i){
+    .prior_scale_product_corner_certificate(spec, corners$bound[i], corners$end[i], corners$mapped[i])
+  })
+  corners$exact <- vapply(certified, `[[`, logical(1), "exact")
+  corners$square <- vapply(certified, `[[`, numeric(1), "square")
+  corners$square_exact <- vapply(certified, `[[`, logical(1), "square_exact")
   corners
+}
+
+# The certificates of one corner c + w (q m(e)) of a scale product
+# (.prior_scale_product_corners()): whether its double is the corner, and its
+# square from the declared quantities with its certificate.
+.prior_scale_product_corner_certificate <- function(spec, bound, end, mapped){
+
+  root_square <- if(is.null(spec$map)){
+    .prior_exact_product(end, end)
+  }else if(identical(spec$map$type, "sqrt")){
+    .prior_exact_product(spec$map$scale, end)
+  }else{
+    list(value = spec$map$scale, exact = TRUE)
+  }
+  root_exact <- if(is.null(spec$map)){
+    TRUE
+  }else{
+    check <- .prior_exact_product(mapped, mapped)
+    root_square$exact && check$exact && check$value == root_square$value
+  }
+  product <- .prior_exact_product(bound, mapped)
+  scaled <- .prior_exact_product(spec$scale, product$value)
+  value <- .prior_exact_sum(spec$offset, scaled$value)
+  exact <- root_exact && product$exact && scaled$exact && value$exact &&
+    .prior_density_full_precision(value$value)
+  square <- NA_real_
+  square_exact <- FALSE
+  if(spec$offset == 0){
+    factor <- .prior_exact_product(spec$scale, bound)
+    factor_square <- .prior_exact_product(factor$value, factor$value)
+    full <- .prior_exact_product(factor_square$value, root_square$value)
+    square <- full$value
+    square_exact <- factor$exact && factor_square$exact && root_square$exact && full$exact &&
+      .prior_density_full_precision(square)
+  }
+  list(exact = exact, square = square, square_exact = square_exact)
 }
 
 # The one-sided limits from inside the support of the factor's density at its
@@ -3710,11 +3772,13 @@
 # sit at the end e, which the quadrature does not treat as singular. Other
 # cases (both densities infinite or unclassified, a value at corners of both
 # kinds or at an interior corner of the first kind, which positive scales and
-# shares do not have) are not classified. Every value next to a corner keeps
-# its refusal: the corner is matched exactly, and transformations of the value
-# take the limit only at the transformed corner itself
-# (.prior_density_ordinate_bound_image_transform()), which the provenance's
-# 'bound_image_limit' (the value) marks.
+# shares do not have) are not classified. This is the limit of one leaf; where
+# the leaf is part of a mixture or transformation, the route classifies the
+# complete law from its one-sided limits (.prior_density_route_corner_rule()).
+# Every value next to a corner keeps its refusal: the corner is matched
+# exactly, and a transformation that reaches the corner only through its
+# rounded inverse refuses (.prior_density_ordinate_bound_image_transform()),
+# which the provenance's 'bound_image_limit' (the value) marks.
 .prior_scale_product_corner_ordinate <- function(spec, value, corners, n_grid, provenance){
 
   provenance$structural_regularity <- "scale_mixture_bound_image_limit"

@@ -69,7 +69,20 @@ test_that("an ordinate at the exact image of a truncation bound of the scale pri
   # Since #160 these ordinates were refused (the image of the bound 1 within
   # its rounding of the share's end; the limit at an end of the support not
   # classified). The doubles next to them stay refused: the side of the jump
-  # of the integrand at the image is not resolved there.
+  # of the integrand at the image is not resolved there. The double beyond
+  # the end 4 of the variance's support (16 below), an image that is a
+  # double, is outside the support: its density is an exact zero.
+  expect_neighbour <- function(density, neighbour, outside, label){
+    ordinate <- prior_density_ordinate(density, neighbour)
+    if(outside){
+      expect_true(ordinate$exact, label = label)
+      expect_identical(ordinate$log_density, -Inf, label = label)
+    }else{
+      expect_false(ordinate$exact, label = label)
+      expect_match(prior_ordinate_status(density, neighbour)$reason, "image of a truncation bound of the scale prior",
+                   fixed = TRUE, label = label)
+    }
+  }
   reference <- function(x, a, b){
     if(x >= 2) return(0)
     beta(a - .5, b) / beta(a, b) * (stats::pbeta(min(1, x^2), a - .5, b) - stats::pbeta(x^2 / 4, a - .5, b))
@@ -90,10 +103,7 @@ test_that("an ordinate at the exact image of a truncation bound of the scale pri
         expect_lt(abs(exp(ordinate$log_density) / expected - 1), 1e-10, label = label)
       }
       for(neighbour in adjacent_doubles(x)){
-        ordinate <- prior_density_ordinate(density, neighbour)
-        expect_false(ordinate$exact, label = paste(label, neighbour))
-        expect_match(prior_ordinate_status(density, neighbour)$reason, "image of a truncation bound of the scale prior",
-                     fixed = TRUE, label = paste(label, neighbour))
+        expect_neighbour(density, neighbour, square && sd == 2 && neighbour > x, paste(label, neighbour))
       }
     }
   }
@@ -140,7 +150,7 @@ test_that("an ordinate at the exact image of a truncation bound of the scale pri
           expect_lt(abs(exp(ordinate$log_density) / expected - 1), 1e-10, label = label)
         }
         for(neighbour in adjacent_doubles(x)){
-          expect_false(prior_density_ordinate(density, neighbour)$exact, label = paste(label, neighbour))
+          expect_neighbour(density, neighbour, square && sd == 4 && neighbour > x, paste(label, neighbour))
         }
       }
     }
@@ -169,6 +179,202 @@ test_that("an ordinate at the exact image of a truncation bound of the scale pri
   expect_false(ordinate$exact)
   expect_identical(ordinate$behavior, "unknown")
   expect_match(ordinate$reason, "are both infinite or not classified", fixed = TRUE)
+})
+
+# The density of T sqrt(S), T ~ U(1, 2), S ~ Beta(a, b), from its closed form
+# (as in the test above), and of T sqrt(k S) and its square from it.
+uniform_share_sd <- function(x, a, b){
+  if(x <= 0 || x >= 2) return(0)
+  beta(a - .5, b) / beta(a, b) *
+    (stats::pbeta(min(1, x^2), a - .5, b) - stats::pbeta(x^2 / 4, a - .5, b))
+}
+uniform_share_density <- function(x, a, b, k, square){
+  if(square) uniform_share_sd(sqrt(x / k), a, b) / (2 * sqrt(k * x)) else uniform_share_sd(x / sqrt(k), a, b) / sqrt(k)
+}
+
+# The reason of an ordinate ("" for a regular exact one, whose reason is NULL).
+reason_of <- function(ordinate) if(is.null(ordinate$reason)) "" else ordinate$reason
+
+# An ordinate that is exact must be the reference: within 1e-10 relative,
+# or zero where the reference is.
+expect_exact_ordinate_right <- function(ordinate, reference, label){
+  if(!isTRUE(ordinate$exact)) return(invisible())
+  if(reference == 0){
+    expect_identical(ordinate$log_density, -Inf, label = label)
+  }else{
+    expect_lt(abs(exp(ordinate$log_density) / reference - 1), 1e-10, label = label)
+  }
+}
+
+test_that("the images of the scale prior's bounds are taken in the units of the quantity", {
+
+  # T ~ U(q, 2 q) times sqrt(k S), S ~ Beta(2, 3): the SD corners are q sqrt(k)
+  # and 2 q sqrt(k), the variance corners q^2 k and 4 q^2 k, each the image
+  # of a bound of T at the end 1 of S (the lower one inside the support, the
+  # upper one its end). An image that is a double is exact; an image that no
+  # double is (sqrt(3), 1.1^2) refuses its nearest double and the doubles
+  # next to it. Before, the variance corner was the rounded square of the SD
+  # corner: for k = 3 the exact variance corners 3 and 12 were refused and
+  # the doubles below them were taken as corners (an exact zero at
+  # 11.999999999999998, inside the support).
+  for(case in list(c(q = 1, k = 3), c(q = 1, k = 2.25), c(q = 1.1, k = 1))){
+    q <- case[["q"]]
+    k <- case[["k"]]
+    scale <- prior("uniform", list(q, 2 * q))
+    for(square in c(FALSE, TRUE)){
+      density <- .prior_allocation_product_density(scale, list(.prior_allocation_share(2, 3, k, 1)), square = square)
+      reference <- function(x) uniform_share_density(x / if(square) q^2 else q, 2, 3, k, square) / if(square) q^2 else q
+      corners <- if(square) c(q^2 * k, 4 * q^2 * k) else c(q * sqrt(k), 2 * q * sqrt(k))
+      exact_image <- if(square) q == 1 else k == 2.25 || k == 1
+      for(corner in corners){
+        label <- paste("q", q, "k", k, "square", square, "corner", corner)
+        values <- c(adjacent_doubles(corner)[1L], corner, adjacent_doubles(corner)[2L])
+        ordinates <- lapply(values, function(x) prior_density_ordinate(density, x))
+        if(exact_image){
+          expect_true(ordinates[[2L]]$exact, label = label)
+        }else{
+          for(i in 1:3){
+            expect_false(ordinates[[i]]$exact, label = paste(label, values[i]))
+            expect_match(reason_of(ordinates[[i]]), "image of a truncation bound of the scale prior", fixed = TRUE,
+                         label = paste(label, values[i]))
+          }
+        }
+        for(i in 1:3){
+          expect_exact_ordinate_right(ordinates[[i]], reference(values[i]), paste(label, values[i]))
+        }
+      }
+    }
+  }
+})
+
+test_that("an image of a truncation bound is classified from both sides of the complete law", {
+
+  # T ~ U(1, 2) with the multipliers 0 (probability 0.5), 1 (0.25) and
+  # sqrt(S), S ~ U(0, 1) (0.25): the SD has the piece T, which starts at 1,
+  # and T sqrt(S), continuous at 1 with the density
+  # int_1^2 2 / t^2 dt = 1 there, so its density has the left limit 0.25 and
+  # the right limit 0.5 at 1 and the limit 0.25 from inside at the end 2; the
+  # variance halves them at 1 and has 0.25 / 4 at 4. A jump inside the
+  # support has no ordinate: it is refused with a numerical condition that
+  # names it. Before, the squared law under posterior_transform() lost the
+  # check of its mixture's components and was exact 0.25 at
+  # 0.99999999999999989, where the density is 0.125.
+  scale <- prior("uniform", list(1, 2))
+  multipliers <- list(.prior_allocation_point(0, .5), .prior_allocation_point(1, .25),
+                      .prior_allocation_share(1, 1, 1, .25))
+  sd_density <- .prior_allocation_product_density(scale, multipliers)
+  draws <- structure(seq(.02, 1.98, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- sd_density
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, 2))
+  squared <- posterior_transform(draws, "exp_lin", list(a = 0, b = 2))
+  tripled <- posterior_transform(draws, "lin", list(a = 0, b = 3))
+  laws <- list(
+    sd         = list(density = sd_density, jump = 1, end = 2, limits = c(.25, .5, .25)),
+    variance   = list(density = .prior_allocation_product_density(scale, multipliers, square = TRUE),
+                      jump = 1, end = 4, limits = c(.125, .25, .0625)),
+    transform2 = list(density = posterior_metadata(squared, "prior_density"), jump = 1, end = 4,
+                      limits = c(.125, .25, .0625)),
+    transform3 = list(density = posterior_metadata(tripled, "prior_density"), jump = 3, end = 6,
+                      limits = c(.25, .5, .25) / 3)
+  )
+  for(name in names(laws)){
+    law <- laws[[name]]
+    below <- adjacent_doubles(law$jump)[1L]
+    above <- adjacent_doubles(law$jump)[2L]
+    ordinate <- prior_density_ordinate(law$density, law$jump)
+    expect_false(ordinate$exact, label = name)
+    expect_identical(ordinate$behavior, "unknown", label = name)
+    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_condition")
+    expect_match(reason_of(ordinate), paste0("jumps at the requested value.*limit ", format(signif(law$limits[1L], 6L)),
+                                         " below to ", format(signif(law$limits[2L], 6L)), " above"), label = name)
+    expect_identical(prior_ordinate_status(law$density, law$jump)$condition, "BayesTools_inexact_ordinate")
+    expect_exact_ordinate_right(prior_density_ordinate(law$density, below), law$limits[1L], paste(name, below))
+    expect_exact_ordinate_right(prior_density_ordinate(law$density, above), law$limits[2L], paste(name, above))
+    end <- prior_density_ordinate(law$density, law$end)
+    expect_true(end$exact, label = name)
+    expect_exact_ordinate_right(end, law$limits[3L], paste(name, law$end))
+    expect_exact_ordinate_right(prior_density_ordinate(law$density, adjacent_doubles(law$end)[2L]), 0, name)
+  }
+  for(hypothesis in c("x = 0.99999999999999989", "x = 1", "x = 1.0000000000000002")){
+    expect_error(hypothesis_BF(squared, hypothesis = hypothesis, parameter = "x"), class = "BayesTools_inexact_ordinate")
+  }
+  point <- hypothesis_BF(squared, hypothesis = "x = 4", parameter = "x", include_densities = TRUE)
+  expect_lt(abs(point$prior_density / .0625 - 1), 1e-10)
+
+  # two pieces whose jumps cancel: the point multipliers 1 (0.4) and 0.5 (0.2)
+  # give the density 0.4 on [0.5, 2] (the variance 0.2 at 1); the doubles
+  # next to 1 counted the piece that ends there (0.8 and 0.4)
+  cancelling <- list(.prior_allocation_point(0, .4), .prior_allocation_point(1, .4), .prior_allocation_point(.5, .2))
+  for(square in c(FALSE, TRUE)){
+    density <- .prior_allocation_product_density(scale, cancelling, square = square)
+    for(x in c(adjacent_doubles(1)[1L], 1, adjacent_doubles(1)[2L])){
+      ordinate <- prior_density_ordinate(density, x)
+      expect_true(ordinate$exact, label = paste(square, x))
+      expect_exact_ordinate_right(ordinate, if(square) .2 else .4, paste(square, x))
+    }
+  }
+})
+
+test_that("the catalog laws of two gates are classified at the images of the scale prior's bounds", {
+
+  # Two gated terms with Dirichlet(1, 1) weights and a U(1, 2) scale T. Under
+  # "redistribute" the selected SD is 0 (both gates of the term closed: 0.5),
+  # T (only its gate open: 0.25) and T sqrt(S) (both open: 0.25), so the
+  # density has the limits 0.25 below and 0.5 above 1 (a jump: refused) and
+  # 0.25 from inside at the end 2; under "remove" it is 0.5 T sqrt(S),
+  # continuous at 1 with 0.5 there. The variance has half of these at 1 and
+  # 1/4 at 4. Before, the redistributed law was exact 0.5 at 1.
+  data <- data.frame(study = factor(c("a", "a", "b", "b")), esid = factor(1:4))
+  law_of <- function(action, name){
+    scale <- prior("uniform", list(1, 2))
+    allocation <- random_variance_allocation(
+      name = "split", terms = c(study = "study", esid = "esid"), sd = scale,
+      weights = prior("dirichlet", list(alpha = c(1, 1))),
+      inclusion = list(study = prior("spike", list(.5)), esid = prior("spike", list(.5))), gate_action = action)
+    formula <- JAGS_formula(~ 1 + random(1 | study, name = "study", covariance = "diag") +
+                              random(1 | esid, name = "esid", covariance = "diag"),
+                            parameter = "mu", data = data, prior_list = list(intercept = prior("normal", list(0, 1))),
+                            prior_random = prior_random(allocation = list(allocation)))
+    design <- formula$formula_design
+    split <- design$random_allocations$split
+    gate_names <- .bt_random_effect_summary_allocation_gate_names(split)
+    set.seed(1)
+    n <- 400L
+    weight <- stats::runif(n)
+    samples <- cbind(0, weight, 1 - weight, matrix(stats::rbinom(n * length(gate_names), 1, .5), nrow = n),
+                     stats::runif(n, 1, 2))
+    colnames(samples) <- c("mu_intercept", paste0(split$weight_name, "[", 1:2, "]"), gate_names, split$source$name)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), formula$prior_list,
+                                       formula_design = list(mu = design))
+    selected <- parameter_catalog_resolve(parameter_catalog(fit), name, "mu")
+    list(density = parameter_prior_density(fit, selected),
+         draws = as.numeric(parameter_draws(fit, selected)[[1L]][, 1L]))
+  }
+  point_hypothesis <- function(law, value, upper){
+    draws <- structure(law$draws, class = c("marginal_posterior.simple", "marginal_posterior"))
+    posterior_metadata(draws, "prior_density") <- law$density
+    posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+    posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, upper))
+    hypothesis_BF(draws, hypothesis = paste("x =", value), parameter = "x", include_densities = TRUE)
+  }
+  for(square in c(FALSE, TRUE)){
+    name <- if(square) "study: var(intercept)" else "study: sd(intercept)"
+    end <- if(square) 4 else 2
+    factor <- if(square) .5 else 1
+    redistributed <- law_of("redistribute", name)
+    ordinate <- prior_density_ordinate(redistributed$density, 1)
+    expect_false(ordinate$exact, label = name)
+    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_condition")
+    expect_match(reason_of(ordinate), paste0("jumps at the requested value.*limit ", .25 * factor,
+                                         " below to ", .5 * factor, " above"), label = name)
+    expect_error(point_hypothesis(redistributed, 1, end), class = "BayesTools_inexact_ordinate")
+    inward <- point_hypothesis(redistributed, end, end)
+    expect_lt(abs(inward$prior_density / (.25 / if(square) 4 else 1) - 1), 1e-10, label = name)
+    removed <- law_of("remove", name)
+    common <- point_hypothesis(removed, 1, end)
+    expect_lt(abs(common$prior_density / (.5 * factor) - 1), 1e-10, label = name)
+  }
 })
 
 test_that("plotted densities infinite at a bound hold the probability of their first segments", {
