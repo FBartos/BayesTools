@@ -740,14 +740,22 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
 #' reason \code{"structured_block"}) and for a block whose SDs differ by row
 #' (a row-indexed SD source; reason \code{"row_indexed_sd_source"}); use the
 #' contributions of [JAGS_predict_formula()] with \code{blocks} and
-#' \code{components = TRUE} for them. A fit whose draws hold neither the
+#' \code{components = TRUE} for them. Draws in which the effects are undefined
+#' (\code{NA}, such as supplied draws with a missing coefficient, latent effect
+#' or SD of the block) stop with the same class and reason
+#' \code{"undefined_draws"}. A fit whose draws hold neither the
 #' coefficients nor the latent effects of the block, or that marginalized the
 #' block, stops with class \code{BayesTools_refit_monitoring}. A block whose
 #' design has no original-scale representation in its own columns, or whose
-#' terms are linearly dependent, has no original-scale effects: it stops with
-#' class \code{BayesTools_formula_transform_unavailable} and reason
+#' map to the original predictor scale is not uniquely determined, has no
+#' original-scale effects: it stops with class
+#' \code{BayesTools_formula_transform_unavailable} and reason
 #' \code{"original_scale_not_representable"} or
-#' \code{"original_scale_not_identified"}.
+#' \code{"original_scale_not_identified"}. The same class with reason
+#' \code{"nonfinite_transform"} refuses original-scale effects that the map
+#' takes outside the range of double precision (a nonzero effect that would
+#' underflow to zero or an effect that would overflow); the fitted-scale
+#' effects (\code{scale = "fitted"}) remain available.
 #'
 #' @return An array of groups by coefficients by posterior draws, with the
 #' labels of the fitted groups and the names of the block's columns (as
@@ -826,15 +834,33 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
       class = "BayesTools_refit_monitoring"
     )
   }
+  groups <- setdiff(
+    seq_along(random_term$group_levels),
+    .bt_random_effect_prediction_unobserved_groups(random_term)
+  )
+  coefficients <- lapply(coefficients, function(column) column[, groups, drop = FALSE])
+
+  # undefined draws (hand-supplied draws with a missing coefficient, latent
+  # effect or SD) are refused, never returned or replaced by zero
+  undefined <- Reduce(`|`, lapply(coefficients, function(column) rowSums(is.na(column)) > 0L))
+  if(any(undefined)){
+    .bt_stop_group_effects_unavailable(
+      paste0(
+        "Group-level effects of random-effect block '", block, "' are ",
+        "unavailable: they are undefined (NA) in ", sum(undefined), " of ",
+        length(undefined), " posterior draws, whose values of the block's ",
+        "coefficients, latent effects or SDs are missing."
+      ),
+      reason = "undefined_draws",
+      random_term = random_term
+    )
+  }
+
   if(identical(scale, "original")){
     coefficients <- .bt_formula_group_effects_unscale(
       coefficients, random_term, fitted_design, parameter)
   }
 
-  groups <- setdiff(
-    seq_along(random_term$group_levels),
-    .bt_random_effect_prediction_unobserved_groups(random_term)
-  )
   effects <- array(
     NA_real_,
     dim = c(length(groups), length(coefficients), nrow(posterior)),
@@ -845,10 +871,27 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
     )
   )
   for(column in seq_along(coefficients)){
-    effects[, column, ] <- t(coefficients[[column]][, groups, drop = FALSE])
+    effects[, column, ] <- t(coefficients[[column]])
   }
 
   effects
+}
+
+# Stops with the condition of the group effects of a block that are
+# unavailable (class BayesTools_group_effects_unavailable).
+.bt_stop_group_effects_unavailable <- function(message, reason, random_term){
+
+  stop(errorCondition(
+    message = message,
+    call = NULL,
+    class = c("BayesTools_group_effects_unavailable", "BayesTools_prediction_unavailable"),
+    reason = reason,
+    block = random_term$block_name,
+    structure = .bt_random_effect_structure(
+      random_term,
+      context = "Random-effect prediction metadata"
+    )
+  ))
 }
 
 # Refuses blocks whose effects are not one coefficient vector per group:
@@ -866,14 +909,7 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
     "\"' and 'components = TRUE' for the contributions of the block."
   )
   unavailable <- function(message, reason){
-    stop(errorCondition(
-      message = paste0(message, alternative),
-      call = NULL,
-      class = c("BayesTools_group_effects_unavailable", "BayesTools_prediction_unavailable"),
-      reason = reason,
-      block = block,
-      structure = structure
-    ))
+    .bt_stop_group_effects_unavailable(paste0(message, alternative), reason, random_term)
   }
   if(structure %in% c("cs", "hcs", "ar1", "car", "har")){
     unavailable(paste0(
@@ -943,9 +979,8 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
         condition$message <- paste0(
           "Group-level effects of random-effect block '", random_term$block_name,
           "' of formula parameter '", parameter, "' are unavailable on the ",
-          "original predictor scale: its terms are linearly dependent, so the ",
-          "original-scale effects are not uniquely determined. Use ",
-          "'scale = \"fitted\"'."
+          "original predictor scale: the map of its effects to the original ",
+          "predictor scale is not uniquely determined. Use 'scale = \"fitted\"'."
         )
       }
       stop(condition)
@@ -958,10 +993,39 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
     )
   }
 
+  # The map is applied with checked arithmetic: a nonzero product that
+  # underflows to zero, or a product or sum that overflows, is a limit of
+  # double precision, refused (reason "nonfinite_transform" of the checked
+  # product) instead of being returned as a zero or an infinity. Exact zero
+  # coefficients (a closed gate) give exact zero products. No extended
+  # precision is attempted: the fitted-scale effects remain available.
+  not_representable <- paste0(
+    "Group-level effects of random-effect block '", random_term$block_name,
+    "' of formula parameter '", parameter, "' are unavailable on the ",
+    "original predictor scale: the map to the original scale takes an effect ",
+    "outside the range of double precision. Use 'scale = \"fitted\"'."
+  )
+  column_names <- random_term$raw_column_names
   lapply(seq_len(nrow(A)), function(j){
     original <- matrix(0, nrow = nrow(coefficients[[j]]), ncol = ncol(coefficients[[j]]))
     for(k in which(A[j, ] != 0)){
-      original <- original + A[j, k] * coefficients[[k]]
+      original <- original + tryCatch(
+        .bt_formula_checked_product(
+          A[j, k], coefficients[[k]], parameter = parameter,
+          target = column_names[j], source = column_names[k], transform = TRUE
+        ),
+        BayesTools_formula_transform_unavailable = function(condition){
+          condition$message <- not_representable
+          stop(condition)
+        }
+      )
+    }
+    if(any(!is.finite(original))){
+      .bt_formula_transform_stop(
+        not_representable,
+        parameter = parameter, target = column_names[j],
+        source = column_names[A[j, ] != 0], reason = "nonfinite_transform"
+      )
     }
     original
   })

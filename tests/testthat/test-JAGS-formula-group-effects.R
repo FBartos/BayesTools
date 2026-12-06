@@ -235,3 +235,113 @@ test_that("group effects refuse blocks without one coefficient vector per group"
   expect_error(JAGS_formula_group_effects(fit, "mu", block = "g", scale = "standardized"),
                "'arg' should be one of")
 })
+
+# a block (1 + x || g) with monitored coefficients 'values' (draws x 4: the
+# intercepts of groups a and b, then their slopes) and the standardized x of
+# 'x_values'
+group_effects_monitored_draws <- function(x_values, values){
+  data <- data.frame(x = rep(x_values, 2), g = factor(rep(c("a", "b"), each = length(x_values))))
+  posterior <- cbind(
+    mu_intercept = 0, mu_x = 0,
+    "mu__xREx__g_xRE_COEFx[1,1]" = values[, 1], "mu__xREx__g_xRE_COEFx[2,1]" = values[, 2],
+    "mu__xREx__g_xRE_COEFx[1,2]" = values[, 3], "mu__xREx__g_xRE_COEFx[2,2]" = values[, 4]
+  )
+  JAGS_formula_draws(
+    posterior, ~ x + (1 + x || g), "mu", data,
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))),
+    formula_scale = list(x = TRUE),
+    prior_random = prior_random(sd = group_effects_sd_prior())
+  )
+}
+
+test_that("original-scale group effects outside double precision are refused", {
+
+  message <- paste0(
+    "Group-level effects of random-effect block 'g' of formula parameter 'mu' are ",
+    "unavailable on the original predictor scale: the map to the original scale ",
+    "takes an effect outside the range of double precision. Use 'scale = \"fitted\"'."
+  )
+  # x has SD 0.0179 and the slopes 1e307 overflow when divided by it; x has SD
+  # 8.9e99 and the slopes 1e-245 underflow to zero when divided by it
+  cases <- list(
+    overflow  = list(x = c(-0.02, 0, 0.02), slope = 1e307),
+    underflow = list(x = c(-1e100, 0, 1e100), slope = 1e-245)
+  )
+  for(case in names(cases)){
+    slope <- cases[[case]]$slope
+    draws <- group_effects_monitored_draws(cases[[case]]$x, cbind(0, 0, c(slope, slope), c(-slope, -slope)))
+    fitted <- JAGS_formula_group_effects(draws, "mu", block = "g", scale = "fitted")
+    expect_identical(fitted[, "x", 1], c(a = slope, b = -slope), info = case)
+    # prediction on the fitted scale stays finite and nonzero
+    contribution <- JAGS_predict_formula(draws, "mu", formula_target = "conditional", blocks = "g",
+                                         components = TRUE)$random
+    expect_true(all(is.finite(contribution)), info = case)
+    expect_true(any(contribution != 0), info = case)
+    condition <- tryCatch(JAGS_formula_group_effects(draws, "mu", block = "g"), error = function(e) e)
+    expect_s3_class(condition, "BayesTools_formula_transform_unavailable")
+    expect_identical(condition$reason, "nonfinite_transform", info = case)
+    expect_identical(conditionMessage(condition), message, info = case)
+  }
+
+  # finite products whose sum overflows: the intercept 1e308 minus the slope
+  # -5e307 times mean / SD of x (2 / 0.894)
+  draws <- group_effects_monitored_draws(c(1, 2, 3), cbind(1e308, 1e308, -5e307, -5e307))
+  expect_true(all(is.finite(JAGS_predict_formula(draws, "mu", formula_target = "conditional",
+                                                 blocks = "g", components = TRUE)$random)))
+  condition <- tryCatch(JAGS_formula_group_effects(draws, "mu", block = "g"), error = function(e) e)
+  expect_s3_class(condition, "BayesTools_formula_transform_unavailable")
+  expect_identical(condition$reason, "nonfinite_transform")
+  expect_identical(conditionMessage(condition), message)
+
+  # exact zero coefficients (a closed gate) stay exact zeros at the same
+  # scale, while the open draw is representable
+  draws <- group_effects_monitored_draws(c(-1e100, 0, 1e100), cbind(0, 0, c(0, 1), c(0, -1)))
+  original <- JAGS_formula_group_effects(draws, "mu", block = "g")
+  expect_identical(original[, , 1], matrix(0, 2, 2, dimnames = dimnames(original)[1:2]))
+  expect_identical(unname(original[, "x", 2] != 0), c(TRUE, TRUE))
+  expect_true(all(is.finite(original)))
+})
+
+test_that("exact zero group effects of a closed gate stay exact zeros on both scales", {
+
+  formula_result <- group_effects_compile()
+  draws <- group_effects_draws(formula_result)
+  posterior <- draws$posterior
+  # the SDs of 'g' are 0 in the second draw
+  posterior[2L, draws$sd_names] <- 0
+  fit <- group_effects_fit(formula_result, posterior)
+  for(scale in c("fitted", "original")){
+    effects <- JAGS_formula_group_effects(fit, "mu", block = "g", scale = scale)
+    expect_identical(c(effects[, , 2L]), numeric(6L), info = scale)
+    expect_true(all(effects[, , c(1L, 3L)] != 0), info = scale)
+  }
+})
+
+test_that("group effects that are undefined in some draws are refused", {
+
+  data <- data.frame(g = factor(rep(c("a", "b"), 3)))
+  for(source in c("COEF", "Z")){
+    # the first draw lacks the coefficient (or the latent effect, with an SD
+    # of zero) of group a
+    nodes <- sprintf("mu__xREx__g_xRE_%sx[%d,1]", source, 1:2)
+    posterior <- cbind(
+      mu_intercept = c(1, 2), "mu__xREx__g_intercept" = c(0, 1),
+      matrix(c(NA, 1, 2, 3), nrow = 2, dimnames = list(NULL, nodes))
+    )
+    draws <- JAGS_formula_draws(posterior, ~ 1 + (1 || g), "mu", data,
+                                list(intercept = prior("normal", list(0, 1))),
+                                prior_random = prior_random(sd = group_effects_sd_prior()))
+    condition <- tryCatch(JAGS_formula_group_effects(draws, "mu", block = "g", scale = "fitted"),
+                          error = function(e) e)
+    expect_s3_class(condition, c("BayesTools_group_effects_unavailable", "BayesTools_prediction_unavailable"))
+    expect_identical(condition$reason, "undefined_draws", info = source)
+    expect_identical(condition$block, "g", info = source)
+    expect_identical(
+      conditionMessage(condition),
+      paste0("Group-level effects of random-effect block 'g' are unavailable: they are ",
+             "undefined (NA) in 1 of 2 posterior draws, whose values of the block's ",
+             "coefficients, latent effects or SDs are missing."),
+      info = source
+    )
+  }
+})

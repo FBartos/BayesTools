@@ -65,14 +65,22 @@ The effects are unavailable, with a condition of class
 reason \code{"structured_block"}) and for a block whose SDs differ by row
 (a row-indexed SD source; reason \code{"row_indexed_sd_source"}); use the
 contributions of \code{\link[=JAGS_predict_formula]{JAGS_predict_formula()}} with \code{blocks} and
-\code{components = TRUE} for them. A fit whose draws hold neither the
+\code{components = TRUE} for them. Draws in which the effects are undefined
+(\code{NA}, such as supplied draws with a missing coefficient, latent effect
+or SD of the block) stop with the same class and reason
+\code{"undefined_draws"}. A fit whose draws hold neither the
 coefficients nor the latent effects of the block, or that marginalized the
 block, stops with class \code{BayesTools_refit_monitoring}. A block whose
 design has no original-scale representation in its own columns, or whose
-terms are linearly dependent, has no original-scale effects: it stops with
-class \code{BayesTools_formula_transform_unavailable} and reason
+map to the original predictor scale is not uniquely determined, has no
+original-scale effects: it stops with class
+\code{BayesTools_formula_transform_unavailable} and reason
 \code{"original_scale_not_representable"} or
-\code{"original_scale_not_identified"}.
+\code{"original_scale_not_identified"}. The same class with reason
+\code{"nonfinite_transform"} refuses original-scale effects that the map
+takes outside the range of double precision (a nonzero effect that would
+underflow to zero or an effect that would overflow); the fitted-scale
+effects (\code{scale = "fitted"}) remain available.
 }
 \examples{
 \donttest{

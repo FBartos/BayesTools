@@ -2542,11 +2542,21 @@ rule changes in one place. It keeps the groups prediction treats as fitted
 applies the block's exact map `b_o = A b_s`
 (`.bt_formula_unscale_design_transform()`, as the SD summaries); the
 name-paired fallback of `.random_sd_unscale_matrix()` is not exact for
-effects, so a block it would serve is refused (`original_scale_not_representable`).
-Structured blocks (decision D5) and row-indexed SD sources are refused with
+effects, so a block it would serve is refused (`original_scale_not_representable`),
+as is a block whose map is not uniquely determined
+(`original_scale_not_identified`; a rank-deficient block with a determined map
+returns effects). The map is applied with `.bt_formula_checked_product()`: an
+effect it takes outside double precision (a nonzero product underflowing to
+zero, an overflowing product or sum) is refused with
+`BayesTools_formula_transform_unavailable` (`nonfinite_transform`) and the
+remedy `scale = "fitted"`, while exact zeros (closed gates) stay exact zeros; no
+extended precision is attempted. Structured blocks (decision D5), row-indexed
+SD sources and effects that are undefined (`NA`) in some draws are refused with
 `BayesTools_group_effects_unavailable` (parent
-`BayesTools_prediction_unavailable`; reason `structured_block` or
-`row_indexed_sd_source`, block, structure).
+`BayesTools_prediction_unavailable`; reason `structured_block`,
+`row_indexed_sd_source` or `undefined_draws`, block, structure); the accessor
+checks the reconstructed effects, the shared reconstruction and prediction
+keep their values.
 
 Grouping identity uses tagged exact numeric keys (17 significant digits with
 a '.' decimal mark and equivalent signed zeros) or tagged UTF8 character keys.
