@@ -18,12 +18,13 @@ draws each), stacked chain by chain.}
 
 \item{n_chains}{number of chains stacked in \code{draws}.}
 
-\item{probs}{quantiles of the posterior draws to report.}
+\item{probs}{quantiles of the posterior draws to report: distinct
+probabilities whose column labels (\code{as.character(probs)}) differ.}
 
-\item{indicator}{whether a column holds the draws of an inclusion indicator:
-one logical for all columns or one per column of \code{draws}. The mean of
-an indicator is its posterior inclusion probability; its SD and quantiles
-are \code{NA}, as in the tables.}
+\item{indicator}{whether a column holds the draws of an inclusion indicator
+(only 0 and 1, or \code{NA}): one logical for all columns or one per column
+of \code{draws}. The mean of an indicator is its posterior inclusion
+probability; its SD and quantiles are \code{NA}, as in the tables.}
 }
 \value{
 A table of class \code{BayesTools_table}, as returned by

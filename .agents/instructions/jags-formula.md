@@ -337,7 +337,10 @@ univariate `gelman.diag()`, R-hat 1 for equal state occupancy
 diagnostics for columns with undefined draws). `JAGS_summarize_draws()` exports
 it for draws a consumer derives (chains stacked chain by chain, `indicator` for
 inclusion rows) and returns a table of the same class and columns, so its rows
-print as the table's rows for the same draws; it adds no rule of its own.
+print as the table's rows for the same draws; it adds no rule of its own. Its
+input checks keep that rule well defined: `indicator` columns hold only 0, 1 or
+`NA`, and `probs` neither repeats a probability nor gives two probabilities the
+same column label (`as.character()`).
 
 `adapt`, `burnin` and `sample` of `JAGS_fit()`, and the `adapt` of
 `JAGS_extend()`, count draws at the fit's `thin` (a breaking change after

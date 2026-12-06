@@ -81,9 +81,17 @@ test_that("JAGS_summarize_draws() follows the rules of the tables for chains, qu
   expect_equal(unlist(one["mu", c("0.1", "0.9")], use.names = FALSE),
                unname(stats::quantile(draws[, "mu"], c(0.1, 0.9))), tolerance = 1e-12)
 
-  # an indicator flag for all columns
-  all_indicators <- JAGS_summarize_draws(draws, n_chains = 2, indicator = TRUE)
+  # an indicator flag for all columns of indicators
+  indicators <- summarize_draws_fixture()$draws[, c("beta_indicator", "beta_indicator")]
+  colnames(indicators) <- c("first", "second")
+  indicators[, "second"] <- 1 - indicators[, "second"]
+  all_indicators <- JAGS_summarize_draws(indicators, n_chains = 2, indicator = TRUE)
   expect_true(all(is.na(all_indicators[, c("SD", "0.025", "0.5", "0.975")])))
+  expect_identical(all_indicators$Mean, c(0.25, 0.75))
+  expect_identical(
+    as.matrix(as.data.frame(all_indicators)),
+    as.matrix(as.data.frame(JAGS_summarize_draws(indicators, n_chains = 2, indicator = c(TRUE, TRUE))))
+  )
 
   # a column that is undefined in some draws is summarized over its defined
   # draws, without MCMC diagnostics
@@ -114,4 +122,24 @@ test_that("JAGS_summarize_draws() refuses malformed input", {
   expect_error(JAGS_summarize_draws(draws, 2, indicator = c(TRUE, FALSE)),
                "'indicator' must be one logical or one logical per column of 'draws'.", fixed = TRUE)
   expect_error(JAGS_summarize_draws(draws, 2, probs = 1.5), "The 'probs' must be equal or lower than 1.", fixed = TRUE)
+
+  # indicator columns hold 0 and 1 (missing values are allowed)
+  expect_error(JAGS_summarize_draws(draws, 2, indicator = TRUE),
+               "The indicator columns 'mu', 'beta', 'gamma' of 'draws' must hold only 0 and 1 (or NA).", fixed = TRUE)
+  expect_error(JAGS_summarize_draws(draws, 2, indicator = c(FALSE, TRUE, TRUE, FALSE)),
+               "The indicator column 'beta' of 'draws' must hold only 0 and 1 (or NA).", fixed = TRUE)
+  flags <- cbind(flag = c(2, 3, 2, 3, 3, 2, 3, 2), theta = seq_len(8))
+  expect_error(JAGS_summarize_draws(flags, 2, indicator = c(TRUE, FALSE)),
+               "The indicator column 'flag' of 'draws' must hold only 0 and 1 (or NA).", fixed = TRUE)
+  undefined_indicator <- draws[, "beta_indicator", drop = FALSE]
+  undefined_indicator[1:10, ] <- NA
+  expect_identical(JAGS_summarize_draws(undefined_indicator, 2, indicator = TRUE)[1L, "Mean"],
+                   mean(undefined_indicator, na.rm = TRUE))
+
+  # each probability is reported once, under its own label
+  expect_error(JAGS_summarize_draws(draws, 2, probs = c(0.5, 0.5)),
+               "'probs' must not repeat a probability; it repeats 0.5.", fixed = TRUE)
+  expect_error(JAGS_summarize_draws(draws, 2, probs = c(0.5, 0.5 + .Machine$double.eps / 2)),
+               "'probs' must have distinct column labels; the probabilities 0.50000000000000000, 0.50000000000000011 are all labelled '0.5'.",
+               fixed = TRUE)
 })

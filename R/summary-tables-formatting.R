@@ -337,11 +337,12 @@
 #' quantity. Its rows are \code{n_chains} chains of equal length (at least two
 #' draws each), stacked chain by chain.
 #' @param n_chains number of chains stacked in \code{draws}.
-#' @param probs quantiles of the posterior draws to report.
-#' @param indicator whether a column holds the draws of an inclusion indicator:
-#' one logical for all columns or one per column of \code{draws}. The mean of
-#' an indicator is its posterior inclusion probability; its SD and quantiles
-#' are \code{NA}, as in the tables.
+#' @param probs quantiles of the posterior draws to report: distinct
+#' probabilities whose column labels (\code{as.character(probs)}) differ.
+#' @param indicator whether a column holds the draws of an inclusion indicator
+#' (only 0 and 1, or \code{NA}): one logical for all columns or one per column
+#' of \code{draws}. The mean of an indicator is its posterior inclusion
+#' probability; its SD and quantiles are \code{NA}, as in the tables.
 #'
 #' @details The rules are those of the tables. Chains that visit the same
 #' values equally often, such as the indicators of a term that every chain
@@ -391,10 +392,42 @@ JAGS_summarize_draws <- function(draws, n_chains, probs = c(0.025, 0.5, 0.975),
     )
   }
   check_real(probs, "probs", lower = 0, upper = 1, check_length = 0, allow_NA = FALSE)
+  # each quantile is a column labelled by as.character() of its probability
+  probs_labels <- as.character(probs)
+  if(anyDuplicated(probs)){
+    stop(
+      "'probs' must not repeat a probability; it repeats ",
+      paste0(unique(probs_labels[duplicated(probs)]), collapse = ", "), ".",
+      call. = FALSE
+    )
+  }
+  if(anyDuplicated(probs_labels)){
+    colliding <- probs_labels %in% probs_labels[duplicated(probs_labels)]
+    stop(
+      "'probs' must have distinct column labels; the probabilities ",
+      paste0(format(probs[colliding], digits = 17L), collapse = ", "),
+      " are all labelled ",
+      paste0("'", unique(probs_labels[colliding]), "'", collapse = ", "), ".",
+      call. = FALSE
+    )
+  }
   check_bool(indicator, "indicator", check_length = 0, allow_NA = FALSE)
   if(!length(indicator) %in% c(1L, ncol(draws))){
     stop(
       "'indicator' must be one logical or one logical per column of 'draws'.",
+      call. = FALSE
+    )
+  }
+  indicator <- rep_len(indicator, ncol(draws))
+  not_binary <- vapply(seq_len(ncol(draws)), function(column){
+    values <- draws[, column]
+    indicator[column] && any(!is.na(values) & values != 0 & values != 1)
+  }, logical(1))
+  if(any(not_binary)){
+    stop(
+      "The indicator column", if(sum(not_binary) > 1L) "s", " ",
+      paste0("'", column_names[not_binary], "'", collapse = ", "),
+      " of 'draws' must hold only 0 and 1 (or NA).",
       call. = FALSE
     )
   }
@@ -405,7 +438,7 @@ JAGS_summarize_draws <- function(draws, n_chains, probs = c(0.025, 0.5, 0.975),
     n_chains      = n_chains,
     conditional   = FALSE,
     probs         = probs,
-    inclusion     = rep_len(indicator, ncol(draws))
+    inclusion     = indicator
   )
 
   # the attributes the estimates table prints with
