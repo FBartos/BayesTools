@@ -622,12 +622,17 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 # .JAGS_random_effect_formula()).
 # 'undeclared_parameterization' (internal) is the top-level parameterization
 # of a 'prior_random' that declares none: "noncentered", or what the rules of
-# a sampler policy fill (R/JAGS-sampler-policy.R).
+# a sampler policy fill (R/JAGS-sampler-policy.R). 'multiplier_data'
+# (internal) is the model data of JAGS_fit(), which decides the laws of the
+# multipliers of a diluted R-squared budget. With 'fixed_only' (internal) the
+# compilation stops before the random-effect blocks and returns the bound
+# priors of the formula's terms under their node names ("<parameter>_<term>"),
+# which JAGS_fit() binds for every formula before any block is resolved.
 .bt_JAGS_formula_compile <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                                      prior_random = NULL, random_effects_compile = NULL,
                                      rebuild = NULL, model_prior_list = NULL,
                                      undeclared_parameterization = "noncentered",
-                                     multiplier_data = NULL){
+                                     multiplier_data = NULL, fixed_only = FALSE){
 
   formula_input <- formula
   # the coding mode of the fixed-effect terms and random-coefficient blocks:
@@ -1314,6 +1319,10 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     # the conditional gate probabilities of diluted budgets reach JAGS as
     # formula data, like the design columns
     JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
+  }
+  if(fixed_only){
+    fixed_priors <- Filter(is.prior, prior_list)
+    return(stats::setNames(fixed_priors, paste0(parameter, "_", names(fixed_priors))))
   }
 
   # compile the random effects

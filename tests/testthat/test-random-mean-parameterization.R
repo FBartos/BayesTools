@@ -1716,6 +1716,70 @@ test_that("the zero mass of an SD multiplier is decided from the compiled prior 
   }
 })
 
+test_that("formulas whose blocks name each other's coefficients decide alike in either order", {
+
+  skip_if_not_installed("rjags")
+  data <- data.frame(x = seq_len(8), g = factor(rep(1:4, each = 2)), f = ordered(rep(letters[1:4], 2)),
+                     y = c(0.1, 0.5, 0.2, 0.3, 1, 1.2, 0.7, 1.6))
+  unit <- prior("normal", list(0, 1))
+  ordered_prior <- prior_ordered(prior("gamma", list(2, 2)), c(0.2, 0.3, 0.5))
+  scaled <- function(prior, multiplier){
+    attr(prior, "multiply_by") <- multiplier
+    prior
+  }
+  random <- function(multiplier, parameterization){
+    sd <- scaled(prior("normal", list(0, 1), list(0, Inf)), multiplier)
+    if(identical(parameterization, "default")){
+      prior_random(parameterization = "mean_centered", g = random_block(sd = sd))
+    }else{
+      prior_random(g = random_block(sd = sd, parameterization = parameterization))
+    }
+  }
+  # the random intercepts of 'mu' and 'eta' are scaled by the first ordered
+  # coefficient of the other formula
+  fit <- function(order, parameterization){
+    JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + eta[i], 1) } }", data = list(y = data$y),
+             formula_list = list(mu = ~ f + (1 | g), eta = ~ f + (1 | g))[order],
+             formula_data_list = list(mu = data, eta = data)[order],
+             formula_prior_list = list(mu = list(intercept = unit, f = ordered_prior),
+                                       eta = list(intercept = unit, f = ordered_prior))[order],
+             formula_random_prior_list = list(mu = random("eta_f[1]", parameterization),
+                                              eta = random("mu_f[1]", parameterization))[order],
+             chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854, silent = TRUE)
+  }
+  resolutions <- function(fit){
+    lapply(JAGS_formula_design(fit)[c("mu", "eta")], function(design){
+      unlist(design$random_effects[[1L]][c("parameterization_resolved", "parameterization_reason")])
+    })
+  }
+  lines <- function(fit) sort(strsplit(attr(fit, "model_syntax"), "\n", fixed = TRUE)[[1L]])
+  # (at 4c80dce2 the formula compiled first read the declared ordered prior
+  # of the other, without its bound metadata: the default compiled its block
+  # noncentered, and an explicit request was refused, in either order)
+  for(parameterization in c("mean_centered", "default", "noncentered")){
+    forward <- fit(c("mu", "eta"), parameterization)
+    backward <- fit(c("eta", "mu"), parameterization)
+    expect_identical(names(JAGS_formula_design(forward)), c("mu", "eta"))
+    expect_identical(names(JAGS_formula_design(backward)), c("eta", "mu"))
+    expect_identical(resolutions(backward), resolutions(forward), info = parameterization)
+    expect_identical(unname(vapply(resolutions(forward), `[[`, character(1), "parameterization_resolved")),
+                     rep(if(parameterization == "noncentered") "noncentered" else "mean_centered", 2L),
+                     info = parameterization)
+    # the model text has the sections of the formulas in the given order
+    expect_identical(lines(backward), lines(forward), info = parameterization)
+  }
+
+  # the fixed-term priors of a formula are bound after those of the formulas
+  # its term multipliers name; the formulas of a cycle in one wave, whatever
+  # their order
+  references <- BayesTools:::.bt_formula_fixed_references(c("a", "b", "c"), list(
+    a = list(x = scaled(unit, "2 * b_x")), b = list(x = scaled(unit, "a_x")), c = list(x = scaled(unit, "a_x[1]"))))
+  expect_identical(references, list(a = "b", b = "a", c = "a"))
+  expect_identical(BayesTools:::.bt_formula_fixed_waves(references), list(c("a", "b"), "c"))
+  expect_identical(BayesTools:::.bt_formula_fixed_waves(references[c("c", "b", "a")]), list(c("b", "a"), "c"))
+  expect_identical(BayesTools:::.bt_formula_fixed_waves(list(a = character(), b = "a")), list("a", "b"))
+})
+
 test_that("the nodes of an R-squared budget have the laws of their emitter as SD multipliers and SD sources", {
 
   skip_if_not_installed("rjags")

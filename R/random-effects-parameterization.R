@@ -432,6 +432,59 @@
   order
 }
 
+# The other formulas of 'parameters' whose nodes the fixed-term priors of
+# each formula name in a 'multiply_by' multiplier (a node "<other>_<term>",
+# also inside an expression), which can decide the dilution role of the term
+# (.bt_R2_dilution_multiplier_law()).
+.bt_formula_fixed_references <- function(parameters, formula_prior_list){
+
+  references <- lapply(parameters, function(parameter){
+    multipliers <- .bt_prior_random_multiplier_names(formula_prior_list[[parameter]])
+    nodes <- as.character(unlist(lapply(multipliers, function(multiplier){
+      parsed <- tryCatch(str2lang(multiplier), error = function(condition) NULL)
+      if(is.null(parsed)) character() else all.vars(parsed)
+    }), use.names = FALSE))
+    others <- setdiff(parameters, parameter)
+    others[vapply(others, function(other) any(startsWith(nodes, paste0(other, "_"))), logical(1))]
+  })
+
+  stats::setNames(references, parameters)
+}
+
+# The waves in which JAGS_fit() binds the fixed-term priors of the formulas
+# (.bt_JAGS_formula_compile() with 'fixed_only'), given the references
+# 'references' of .bt_formula_fixed_references(): a formula is bound after
+# the formulas it references, so that it reads their bound priors; the
+# formulas on a cycle of references are bound in one wave and read each
+# other's declarations. The waves follow from the references alone, so the
+# bound priors do not depend on the order of the formulas.
+.bt_formula_fixed_waves <- function(references){
+
+  parameters <- names(references)
+  waves <- list()
+  bound <- character()
+  while(length(bound) < length(parameters)){
+    remaining <- setdiff(parameters, bound)
+    ready <- remaining[vapply(remaining, function(parameter) all(references[[parameter]] %in% bound), logical(1))]
+    if(length(ready) == 0L){
+      reached <- function(parameter){
+        seen <- character()
+        frontier <- intersect(references[[parameter]], remaining)
+        while(length(frontier) > 0L){
+          seen <- union(seen, frontier)
+          frontier <- setdiff(intersect(unlist(references[frontier], use.names = FALSE), remaining), seen)
+        }
+        seen
+      }
+      ready <- remaining[vapply(remaining, function(parameter) parameter %in% reached(parameter), logical(1))]
+    }
+    waves <- c(waves, list(ready))
+    bound <- c(bound, ready)
+  }
+
+  waves
+}
+
 # The character 'multiply_by' attributes anywhere in 'x' (a prior_random()
 # object: block, allocation and top-level SD priors and their components).
 .bt_prior_random_multiplier_names <- function(x, depth = 0L){

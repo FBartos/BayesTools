@@ -2419,12 +2419,22 @@ multiplier whose prior puts positive probability on zero, or a budget's
 external total with a point prior at zero. The compiler reads them from
 `model_prior_list` of `.bt_JAGS_formula_compile()`, to which it adds the
 compiled priors of the formula's own terms under their node names
-(`<formula>_<term>`); `JAGS_fit()` hands it its `prior_list` and the compiled
-priors of its other formulas, compiling a formula after those whose
-coefficients its blocks name as multipliers (`.bt_formula_compile_order()`;
-in a cycle, a formula not yet compiled gives its declarations with
-`prior_none()` as a point at zero, `.bt_formula_declared_priors()`, whose
-ordered priors have no coordinates yet). A multiplier's prior is the
+(`<formula>_<term>`); `JAGS_fit()` hands it its `prior_list` and the priors
+of its other formulas. Before any block is resolved, `JAGS_fit()` binds the
+fixed-term priors of every formula (`.bt_JAGS_formula_compile()` with
+`fixed_only`: ordered metadata, R-squared budgets), so that a block reads the
+bound priors of a formula compiled after it and neither the order of
+`formula_list` nor a cycle of formulas whose blocks name each other's
+coefficients changes a decision (the result and the model text keep the
+order of `formula_list`). A formula's fixed terms are bound after those of
+the formulas its term multipliers name (`.bt_formula_fixed_waves()`, which
+can decide a dilution role); formulas on a cycle of such references are
+bound in one wave from each other's declarations (with `prior_none()` as a
+point at zero, `.bt_formula_declared_priors()`). The blocks then compile in
+`.bt_formula_compile_order()` (after the formulas whose coefficients they
+name), reading the compiled priors of the formulas before them and the
+bound fixed-term priors of the others. The warnings and messages of the
+binding are raised by the compilation. A multiplier's prior is the
 declared prior that owns its node (`.bt_prior_node_owner()`, as for SD
 sources above: an entry, an element of a vector, factor or ordered prior, a
 generated node's component or indicator). Its zero mass is decided by
