@@ -982,7 +982,8 @@ resolve is refused with a numerical condition that names the cause, not
 computed (R2): (a) a value within the margin of a critical value, a singular
 or bounded end of the support or the image of a truncation bound of the scale
 prior, where the density jumps, kinks or diverges, and a region with an
-endpoint there; (b) a region whose distinct endpoints coincide after a
+endpoint there (a value that is exactly a corner of the support takes its
+one-sided limit, below); (b) a region whose distinct endpoints coincide after a
 transform; (c) a piece too narrow to integrate whose contribution has no
 valid bound; (d) a positive region probability below
 .Machine$double.xmin / 1e-4, or one computed as zero, where the rounding of
@@ -1020,8 +1021,8 @@ margins (the image bands and the refusals above), not by that field.
 An image clearly beyond an end of the multiplier's support is no jump inside
 it and is neither protected nor banded; an image within its band of an end
 refuses the ordinate and a region with an endpoint whose image it is (the
-image of the bound 1 of an exponential scale on [1, Inf) times sqrt(3 S) at
-the SD sqrt(3), one unit in the last place below the share's end, and the
+image of the bound 1 of an exponential scale on [1, Inf) times sqrt(3 S) next
+to the SD sqrt(3), one unit in the last place below the share's end, and the
 log image 4.4e-16 above the end 0 of the law of two shares with U[0.9, 1] and
 k = 1e20, where the integrand's rounded argument kept a flat piece
 positive). The images are checked before the support hull certifies
@@ -1030,7 +1031,31 @@ image of a bound in double arithmetic and next to which a value can lie on
 either side of the exact end; the two-share map ends at the physical sqrt(k)
 (not exp(log(k) / 2), a few units in the last place below it, which put the
 hull's end of T ~ U(1, 2) with k = 2^300 below values of the support, whose
-ordinates and upper tails were certified zero). A piece narrower than 4096 units of the resolution of its ends (a
+ordinates and upper tails were certified zero). A value that equals, in
+double arithmetic, a corner of the support c + w (q m(e)), with a finite
+nonzero truncation bound q of the scale prior and an end e of the
+multiplier's support with a finite nonzero m(e), computed as the hull's ends
+are (the SD 1 and 2 of T sqrt(S) with T ~ U(1, 2); sqrt(3) for exp(1) on
+[1, Inf) times sqrt(3 S)), takes the one-sided limit of the density from
+inside the support (`.prior_scale_product_corner_ordinate()`). Near a corner
+the integrand behaves as (e - s)^(a - 1) (t - q)^(b - 1) with t - q of the
+order of e - s, so the limit is established where one of the two densities
+is finite there (a or b at least 1): at an end of the hull it is 0, and at a
+corner where the curve L m(s) = d enters the support (the image of a lower
+bound at the upper end of a share) the density is continuous and the limit
+is the quadrature at the corner's distance q m(e) with the image of q fixed
+at e (q leaves the protected images and the location error, and a factor
+argument that rounds outside q by at most 16 eps, or the logarithmic width
+of the law's images, is q). Where both densities are infinite or
+unclassified, where the scale prior's density is infinite at q of an
+entering corner, or at a value that is several corners of different kinds,
+the ordinate stays unknown. Every value next to a corner keeps its refusal.
+A transformation takes the limit only at the correctly rounded image of the
+corner (s^2 for a variance, s times a power of two); a value that reaches
+the corner as an adjacent double of a transformed end or through the rounded
+inverse map (the variance 1 + 2^-52 has the SD 1) is refused with a
+numerical condition, and exp(2 log(4)), one unit in the last place below 16,
+is not the end of the variance of SDs that end at 4. A piece narrower than 4096 units of the resolution of its ends (a
 protected image a few units from its neighbour or from the share's end 1) is
 not integrated but bounded like a band (by the multiplier's probability of
 it in regions); a total that is zero only because its mass lies in such

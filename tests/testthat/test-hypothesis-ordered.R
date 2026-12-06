@@ -942,14 +942,15 @@ test_that("the levels of an ordered term are reflected at the bounds of its tota
     expect_equal(level, 1, tolerance = 0.08, info = value)
     expect_equal(level, total, tolerance = 1e-6, info = value)
   }
-  # the inner levels have no exact bound and are tested as before, except at
-  # the value 1: the image of the total's bound 1 lies at the share's end 1
-  # there, where the level's density kinks and the side of the bound is not
-  # resolved in double arithmetic, so its ordinate is refused
-  for(value in c(.5, 1.25)){
+  # the inner levels have no exact bound and are tested as before; at the
+  # value 1 the image of the total's bound 1 lies at the share's end 1, where
+  # the level's density kinks: the value is exactly that image, whose
+  # one-sided limit is its ordinate, while the doubles next to it, on whose
+  # side of the bound double arithmetic cannot decide, are refused
+  for(value in c(.5, 1, 1.25)){
     expect_equal(.ordered_hypothesis_bf(fit, paste0("f[mid] = ", value))$BF, 1, tolerance = 0.08, info = value)
   }
-  expect_error(.ordered_hypothesis_bf(fit, "f[mid] = 1"), class = "BayesTools_inexact_ordinate")
+  expect_error(.ordered_hypothesis_bf(fit, "f[mid] = 1.0000000000000002"), class = "BayesTools_inexact_ordinate")
 
   # within the inclusion event of a spike-and-slab total, and without it: the
   # level of each component is reflected at the bounds of its total's component

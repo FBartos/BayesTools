@@ -2946,11 +2946,14 @@
 
 # The integrand in a part shared by all distances (the mapped multiplier, its
 # log density and the log Jacobian) and a part combining it with the distance
-# (as .prior_conditional_normal_integrand_parts()).
-.prior_scale_product_integrand_parts <- function(spec){
+# (as .prior_conditional_normal_integrand_parts()). 'limits' are the factor's
+# bounds whose images are the multiplier's ends at the one distance of an
+# exact corner (.prior_scale_product_corner_ordinate(),
+# .prior_scale_product_limit_arguments()).
+.prior_scale_product_integrand_parts <- function(spec, limits = NULL){
 
   if(.prior_beta_product_is(spec$multiplier)){
-    return(.prior_scale_product_law_integrand_parts(spec))
+    return(.prior_scale_product_law_integrand_parts(spec, limits))
   }
   factor_lpdf <- .prior_simple_lpdf_evaluator(spec$factor, purpose = "natural_integral")
   multiplier_lpdf <- .prior_simple_lpdf_evaluator(spec$multiplier, purpose = "natural_integral")
@@ -2963,6 +2966,7 @@
       argument[lost] <- sign(distance[lost]) * sign(shared$mapped[lost]) *
         exp(log(abs(distance[lost])) - log(abs(shared$mapped[lost])))
     }
+    argument <- .prior_scale_product_limit_arguments(argument, limits)
     if(any(active & (!is.finite(argument) | (distance != 0 & !.prior_density_full_precision(argument))))){
       .prior_numerical_signal("scale-product kernel", "declared", "full precision",
         which(active & (!is.finite(argument) | (distance != 0 & !.prior_density_full_precision(argument)))),
@@ -3028,7 +3032,7 @@
 # representable start of the scan) every node is evaluated, and an argument
 # that is not a normal double or whose log density lost its range stops the
 # quadrature, as for a Beta share.
-.prior_scale_product_law_integrand_parts <- function(spec){
+.prior_scale_product_law_integrand_parts <- function(spec, limits = NULL){
 
   factor_lpdf <- .prior_simple_lpdf_evaluator(spec$factor, purpose = "natural_integral")
   log_scale <- log(abs(spec$scale))
@@ -3045,7 +3049,7 @@
     active <- shared$log_density > -Inf & distance != 0
     log_argument <- log(abs(distance)) - shared$log_mapped
     beyond <- active & log_argument > cap_of(distance, "log_argument")
-    argument <- sign(distance) * exp(log_argument)
+    argument <- .prior_scale_product_limit_arguments(sign(distance) * exp(log_argument), limits)
     inside <- active & !beyond
     if(any(inside & !.prior_density_full_precision(argument))){
       .prior_numerical_signal("scale-product kernel", "declared", "full precision",
@@ -3079,6 +3083,34 @@
     log_value = evaluate,
     omitted = omitted
   )
+}
+
+# The factor arguments t = d / m(s) at the distance d of an exact corner, the
+# image q m(e) of a truncation bound q of the factor at an end e of the
+# multiplier's support where the curve L m(s) = d passes into the support
+# (.prior_scale_product_corner_ordinate()): at the corner itself every s of
+# the multiplier's support has t on the inner side of q, and t reaches q only
+# at s = e, so an argument that its rounding (and the rounding of the corner
+# d) puts outside q by at most the relative band 'limits$band' is q itself,
+# where the factor's density is its one-sided limit from inside the support.
+# 'limits' has the bound, its side (-1 lower, 1 upper) and the band; NULL
+# leaves the arguments as they are.
+.prior_scale_product_limit_arguments <- function(argument, limits){
+
+  if(is.null(limits)){
+    return(argument)
+  }
+  for(i in seq_len(nrow(limits))){
+    bound <- limits$bound[i]
+    band <- limits$band[i] * abs(bound)
+    near <- if(limits$side[i] < 0){
+      !is.na(argument) & argument < bound & argument >= bound - band
+    }else{
+      !is.na(argument) & argument > bound & argument <= bound + band
+    }
+    argument[near] <- bound
+  }
+  argument
 }
 
 # The cap of the factor argument of a scale product over the law of log(S_1
@@ -3537,6 +3569,11 @@
   if(value == spec$offset){
     return(.prior_scale_product_offset_ordinate(spec, value, n_grid, provenance))
   }
+  corners <- .prior_scale_product_corners(spec)
+  corners <- corners[corners$value == value, , drop = FALSE]
+  if(nrow(corners) > 0L){
+    return(.prior_scale_product_corner_ordinate(spec, value, corners, n_grid, provenance))
+  }
   if(value == hull[1L] || value == hull[2L]){
     return(.prior_density_ordinate_result(
       value       = value,
@@ -3557,13 +3594,22 @@
     ))
   }
   distance <- (value - spec$offset) / spec$scale
-  integrand <- .prior_scale_product_integrand(spec)
-  parts <- .prior_scale_product_integrand_parts(spec)
-  setup <- .prior_scale_product_breakpoint_setup(spec)
+  .prior_scale_product_quadrature_ordinate(
+    spec, value, distance, n_grid, .prior_scale_product_breakpoint_setup(spec),
+    .prior_scale_product_integrand_parts(spec), provenance
+  )
+}
+
+# The scale-product ordinate at 'value' from the quadrature over the
+# multiplier at the standardized distance 'distance', with the break-point
+# 'setup' and the integrand 'parts'; a numerical condition refuses it.
+.prior_scale_product_quadrature_ordinate <- function(spec, value, distance, n_grid, setup, parts,
+                                                     provenance){
+
   integral <- tryCatch({
     location_error <- .prior_scale_product_location_error(spec, distance, setup)
     .prior_conditional_normal_quadrature(
-      function(multiplier) integrand(multiplier, distance),
+      function(multiplier) parts$value(parts$shared(multiplier), distance),
       .prior_scale_product_breakpoints(spec, distance, setup), n_grid,
       zero_message = "zero ordinate for a structurally positive density",
       kind = "scale_mixture",
@@ -3583,6 +3629,157 @@
     ))
   }
   .prior_density_quadrature_ordinate(value, integral, "scale_mixture", provenance)
+}
+
+# The corners of the support of c + w L m(s): the values c + w (q m(e)),
+# computed as .prior_scale_product_term_range() computes the ends of the
+# hull, of the finite nonzero truncation bounds q of the factor L and the ends
+# e of the multiplier's support with a finite nonzero m(e), at which the image
+# s_q = m^-1(d / q) of q is the end e. With the map increasing, the product
+# moves by sign(m(e)) and by sign(q) as L and s move from q and e into the
+# support; where these directions differ ('crossing') the curve L m(s) = d
+# passes into the support, the density is continuous at the corner and its
+# integrand runs up to the end e (the image of the lower bound 1 of a U(1, 2)
+# scale at the end 1 of a share, the SD 1 of T sqrt(S)); otherwise the support
+# lies on one side of the corner near it (an end of the hull, the SD 2).
+.prior_scale_product_corners <- function(spec){
+
+  factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
+  mapped <- .prior_scale_product_map(spec, spec$bounds)
+  corners <- expand.grid(bound_side = 1:2, end_side = 1:2)
+  corners$bound <- factor_bounds[corners$bound_side]
+  corners$end <- spec$bounds[corners$end_side]
+  corners$mapped <- mapped[corners$end_side]
+  corners <- corners[is.finite(corners$bound) & corners$bound != 0 &
+                       is.finite(corners$mapped) & corners$mapped != 0, , drop = FALSE]
+  corners$product <- corners$bound * corners$mapped
+  corners$value <- spec$offset + spec$scale * corners$product
+  inward <- function(side) ifelse(side == 1L, 1, -1)
+  corners$crossing <- sign(corners$mapped) * inward(corners$bound_side) !=
+    sign(corners$bound) * inward(corners$end_side)
+  corners
+}
+
+# The one-sided limits from inside the support of the factor's density at its
+# bound q and of the multiplier's density at its end e (the maps are smooth
+# and increasing there, so the density of s classifies m(s)): the law of
+# U = log(S_1 S_2) behaves as (-u)^(b_1 + b_2 - 1) at u = 0
+# (.prior_beta_product_breakpoint_setup()).
+.prior_scale_product_corner_behaviors <- function(spec, bound, end){
+
+  factor <- .prior_density_ordinate_continuous_behavior(.prior_density_ordinate_primitive(spec$factor, bound))
+  multiplier <- if(.prior_beta_product_is(spec$multiplier)){
+    power <- sum(spec$multiplier$beta) - 1
+    if(power > 0) "zero" else if(power < 0) "infinite" else "regular"
+  }else{
+    .prior_density_ordinate_continuous_behavior(.prior_density_ordinate_primitive(spec$multiplier, end))
+  }
+  c(factor = factor, multiplier = multiplier)
+}
+
+# The relative band of the rounding of the factor argument d / m(s) next to
+# the bound q at the distance d of a corner (.prior_scale_product_limit_arguments()):
+# d = q m(e) and m(s) are each two roundings, the division one, so 16 units of
+# eps cover a direct map; the law of log(S_1 S_2) places the argument by
+# exp(log(d) - (log(k) + u) / 2), whose logarithms round by eps times their
+# magnitudes (.prior_scale_product_image_width()).
+.prior_scale_product_corner_band <- function(spec, distance, bound){
+
+  eps <- .Machine$double.eps
+  if(!is.null(spec$map) && identical(spec$map$type, "sqrt_exp")){
+    return(8 * eps * (1 + abs(log(abs(distance))) + abs(log(abs(bound))) + abs(log(spec$map$scale))))
+  }
+  rep(16 * eps, length(bound))
+}
+
+# The ordinate at a value that equals, in double arithmetic, a corner of the
+# support (.prior_scale_product_corners()): the one-sided limit of the density
+# from inside the support. Near a corner (q, e) the integrand over s behaves
+# as (e - s)^(a - 1) (t - q)^(b - 1) with the powers a and b of the
+# multiplier's and the factor's densities there, and t - q of the order of
+# e - s, so the limit is established where one of them is finite (a or b at
+# least 1). At an end of the hull the support shrinks to the corner and the
+# limit is zero (the probability next to the corner falls as its width to the
+# power a + b - 1 > 0, and so does the density). At a crossing corner the
+# integrand runs up to e, and the limit is the quadrature at the corner's
+# distance q m(e) with the image of q fixed at e: q leaves the protected
+# images and the location error (the image within its band of e left the side
+# of the jump open, .prior_scale_product_location_error()), and the factor
+# arguments that round outside q are q (.prior_scale_product_limit_arguments());
+# the factor's density must be finite at q, since its singularity there would
+# sit at the end e, which the quadrature does not treat as singular. Other
+# cases (both densities infinite or unclassified, a value at corners of both
+# kinds or at an interior corner of the first kind, which positive scales and
+# shares do not have) are not classified. Every value next to a corner keeps
+# its refusal: the corner is matched exactly, and transformations of the value
+# take the limit only at the transformed corner itself
+# (.prior_density_ordinate_bound_image_transform()), which the provenance's
+# 'bound_image_limit' (the value) marks.
+.prior_scale_product_corner_ordinate <- function(spec, value, corners, n_grid, provenance){
+
+  provenance$structural_regularity <- "scale_mixture_bound_image_limit"
+  provenance$bound_image_limit <- value
+  unknown <- function(reason){
+    .prior_density_ordinate_result(
+      value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
+      method = "unsupported_provenance", reason = reason, provenance = provenance
+    )
+  }
+  behaviors <- vapply(seq_len(nrow(corners)), function(i){
+    .prior_scale_product_corner_behaviors(spec, corners$bound[i], corners$end[i])
+  }, character(2))
+  finite <- matrix(behaviors %in% c("regular", "zero"), nrow = 2L)
+  if(!all(finite[1L, ] | finite[2L, ])){
+    return(unknown(paste0(
+      "The limit at the image of a truncation bound of the scale prior, where the densities of the ",
+      "scale prior and of the multiplier are both infinite or not classified, is not structurally classified."
+    )))
+  }
+  if(!any(corners$crossing)){
+    hull <- .prior_scale_product_hull(spec)
+    if(value != hull[1L] && value != hull[2L]){
+      return(unknown("The limit at an interior image of a truncation bound of the scale prior is not structurally classified."))
+    }
+    return(.prior_density_ordinate_result(
+      value       = value,
+      behavior    = "zero",
+      log_density = -Inf,
+      exact       = TRUE,
+      method      = "scale_mixture",
+      reason      = paste0(
+        "The one-sided limit of the density from inside the support at the image of a truncation ",
+        "bound of the scale prior, an end of the support, is zero."
+      ),
+      provenance  = provenance
+    ))
+  }
+  if(!all(corners$crossing) || length(unique(corners$product)) > 1L){
+    return(unknown("The limit at several images of truncation bounds of the scale prior is not structurally classified."))
+  }
+  if(!all(finite[1L, ])){
+    return(unknown(paste0(
+      "The limit at the image of a truncation bound of the scale prior at which its density is ",
+      "infinite is not structurally classified."
+    )))
+  }
+  if(!.prior_density_affine_full_precision(value, spec$offset, spec$scale)){
+    return(.prior_density_ordinate_imprecise(
+      value, "The distance of the requested value from the product's offset",
+      "scale_mixture", provenance
+    ))
+  }
+  distance <- corners$product[1L]
+  limits <- data.frame(
+    bound = corners$bound,
+    side  = ifelse(corners$bound_side == 1L, -1, 1),
+    band  = .prior_scale_product_corner_band(spec, distance, corners$bound)
+  )
+  setup <- .prior_scale_product_breakpoint_setup(spec)
+  setup$targets <- setup$targets[!setup$targets %in% corners$bound]
+  setup$bounds <- setup$bounds[!setup$bounds %in% corners$bound]
+  .prior_scale_product_quadrature_ordinate(
+    spec, value, distance, n_grid, setup, .prior_scale_product_integrand_parts(spec, limits), provenance
+  )
 }
 
 # The offset c of c + w * L * s: with f_L and f_s the declared densities at

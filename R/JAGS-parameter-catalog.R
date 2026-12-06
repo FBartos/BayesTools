@@ -288,7 +288,13 @@
 #' of nested allocations multiply the scale prior by the shares of their
 #' levels; products of two shares (after the exact reduction of
 #' Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)) are exact as well, through
-#' the density of the logarithm of the product of the two shares. Products of
+#' the density of the logarithm of the product of the two shares. With a
+#' truncated scale prior, the ordinate at a value that is exactly the image of
+#' a truncation bound at an end of the shares' support (e.g. the SDs 1 and 2
+#' and the variances 1 and 4 of a `U(1, 2)` scale times the square root of one
+#' share) is the one-sided limit of the density from inside the support; the
+#' values next to such an image, on whose side double precision cannot
+#' decide, are refused. Products of
 #' three or more shares are densities without such provenance, returned for
 #' plotting only (heights, region probabilities and point hypotheses are
 #' unavailable, and their ordinates name the reason); their atoms stay exact.

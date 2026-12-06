@@ -4016,18 +4016,31 @@ test_that("a point scale times shares refuses values within the margin of its en
   }
 
   # the image of a bound of a scale prior within its rounding of the share's
-  # end: exp(1) on [1, Inf) times sqrt(3 S) at the SD sqrt(3), whose image
-  # 0.99999999999999989 of the bound 1 lies one unit in the last place below
-  # the share's end, and U[0.9, 1] times sqrt(1e20 S_1 S_2) at the SD
+  # end: exp(1) on [1, Inf) times sqrt(3 S) next to the SD sqrt(3), whose
+  # image 0.99999999999999989 of the bound 1 lies one unit in the last place
+  # below the share's end, and U[0.9, 1] times sqrt(1e20 S_1 S_2) at the SD
   # 10000000000.000002, whose log image of the bound 1 lies 4.4e-16 above the
   # end 0 of the law, where a certificate had admitted a flat integrand that
-  # the rounded factor argument kept positive (the reviewer's cert.R)
+  # the rounded factor argument kept positive (the reviewer's cert.R). The SD
+  # sqrt(3) itself, the corner 1 * sqrt(3 * 1) as the support's corners are
+  # computed, is the one-sided limit there (refused before): f(x) =
+  # int_1^Inf e^(1 - t) f_W(x / t) / t dt, W = sqrt(3 S), by integrate()
   for(b in c(.5, 2)){
     density <- .prior_allocation_product_density(prior("exp", list(1), list(1, Inf)),
                                                  list(.prior_allocation_share(1, b, 3, 1)), n_grid = 1024)
-    ordinate <- prior_density_ordinate(density, sqrt(3))
-    expect_false(ordinate$exact, label = b)
-    expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE, label = b)
+    # the doubles next to sqrt(3) (spacing 2^-52 in [1, 2))
+    for(x in sqrt(3) + c(-1, 1) * 2^-52){
+      ordinate <- prior_density_ordinate(density, x)
+      expect_false(ordinate$exact, label = paste(b, x))
+      expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE, label = paste(b, x))
+    }
+    x <- sqrt(3)
+    integrand <- function(t) exp(1 - t) * (2 * (x / t) / 3) * stats::dbeta((x / t)^2 / 3, 1, b) / t
+    reference <- stats::integrate(integrand, 1, 2, rel.tol = 1e-13)$value +
+      stats::integrate(integrand, 2, Inf, rel.tol = 1e-13)$value
+    ordinate <- prior_density_ordinate(density, x)
+    expect_true(ordinate$exact, label = b)
+    expect_lt(abs(exp(ordinate$log_density) / reference - 1), 1e-10, label = b)
   }
   density <- .prior_allocation_product_density(prior("uniform", list(.9, 1)),
                                                list(.prior_allocation_share_product(c(.25, .75), c(.3, .3), 1e20, 1)),
