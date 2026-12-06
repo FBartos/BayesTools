@@ -340,7 +340,7 @@ test_that("group effects that are undefined in some draws are refused", {
       conditionMessage(condition),
       paste0("Group-level effects of random-effect block 'g' are unavailable: they are ",
              "undefined (NA) in 1 of 2 posterior draws, whose values of the block's ",
-             "coefficients, latent effects or SDs are missing."),
+             "coefficients or latent effects are missing."),
       info = source
     )
   }
