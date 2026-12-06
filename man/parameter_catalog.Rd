@@ -320,8 +320,10 @@ coordinates under the fitted prior, whose \code{multiply_by} scales enter only
 the linear predictor; structural levels are point masses at their fixed
 value), one-to-one transformations, Dirichlet allocation marginals, and
 allocation-derived component SDs. Variance proportions are conditional on
-an active allocation. They describe the relative gated weights and hence
-can remain defined at a zero external scale. A shared parent inclusion gate cancels from
+an active allocation. They describe the relative gated weights, so their
+prior law is the same under every accepted scale prior, owned or external,
+including a point at zero (whose SDs, variances and totals are the point 0).
+A shared parent inclusion gate cancels from
 that conditional law, leaving the Dirichlet marginal
 \code{Beta(alpha_i, sum(alpha) - alpha_i)}. Independently gated components keep the mixed measure
 over the realized active set: atoms at 0 and 1, and a Beta mixture over

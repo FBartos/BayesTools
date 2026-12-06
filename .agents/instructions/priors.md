@@ -1458,7 +1458,11 @@ transformation (affine as `lin`, `tanh`, square root and square of a
 nonnegative source as `exp_lin`, a bounded logit as a recorded custom map on
 the refined grid) and a gated variance proportion as one mixture prior of its
 atoms and Beta components (with a model-averaged, mixture scale prior as
-well). An allocated random-effect SD is its scale prior T times an
+well). The proportion is a function of the weights and gates alone, so its
+law is the same under every accepted scale prior, a point at zero included
+(whose SDs, variances and totals are the point 0); a source without an
+accepted scale prior (`.bt_allocation_scale_prior()`) keeps no law.
+An allocated random-effect SD is its scale prior T times an
 independent multiplier M of the fitted model (shares w ~ Dirichlet(a) over
 all K components of the allocation, not renormalized over active ones for
 the default `gate_action = "remove"`; see below for `"redistribute"`), and

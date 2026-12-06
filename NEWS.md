@@ -57,6 +57,7 @@
 - `JAGS_fit()` accepts a random-effect SD source that is a node of another formula or a parameter shared by the random effects of several formulas
 - The stored density grid (`density$y`) of prior densities of allocated random-effect SDs and variances holds their exact heights instead of heights rescaled by the grid's rectangle sum
 - Prior density ordinates and point hypotheses of allocated random-effect SDs and variances, and of ordered factor levels, exactly at the image of a truncation bound of their scale or total prior (e.g. 1 and 2 under a `U(1, 2)` scale) use the one-sided limit of the density instead of being refused
+- `parameter_prior_density()` returns the prior of the variance proportions of a gated allocation whose scale prior is a point at zero
 
 # version 0.5.0
 ### Breaking changes

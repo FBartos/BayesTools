@@ -216,8 +216,10 @@
 #' the linear predictor; structural levels are point masses at their fixed
 #' value), one-to-one transformations, Dirichlet allocation marginals, and
 #' allocation-derived component SDs. Variance proportions are conditional on
-#' an active allocation. They describe the relative gated weights and hence
-#' can remain defined at a zero external scale. A shared parent inclusion gate cancels from
+#' an active allocation. They describe the relative gated weights, so their
+#' prior law is the same under every accepted scale prior, owned or external,
+#' including a point at zero (whose SDs, variances and totals are the point 0).
+#' A shared parent inclusion gate cancels from
 #' that conditional law, leaving the Dirichlet marginal
 #' `Beta(alpha_i, sum(alpha) - alpha_i)`. Independently gated components keep the mixed measure
 #' over the realized active set: atoms at 0 and 1, and a Beta mixture over
@@ -1628,34 +1630,6 @@ parameter_prior_density.BayesTools_fit <- function(
   20L
 }
 
-# Prior probability that a scalar scale prior, or a finite mixture of such
-# priors (e.g. a model-averaged scale), is positive.
-.bt_parameter_prior_density_positive_probability <- function(prior_object){
-
-  if(is.null(prior_object) || !is.prior(prior_object)){
-    return(NA_real_)
-  }
-  if(is.prior.mixture(prior_object) || is.prior.spike_and_slab(prior_object)){
-    weights <- .prior_density_ordinate_mixture_weights(prior_object)
-    if(is.null(weights)){
-      return(NA_real_)
-    }
-    components <- vapply(seq_along(weights), function(i){
-      .bt_parameter_prior_density_positive_probability(prior_object[[i]])
-    }, numeric(1))
-    return(sum(weights * components))
-  }
-  if(!is.prior.simple(prior_object)){
-    return(NA_real_)
-  }
-  probability <- tryCatch(ccdf(prior_object, 0), error = function(e) NA_real_)
-  if(!is.numeric(probability) || length(probability) != 1L ||
-     !is.finite(probability)){
-    return(NA_real_)
-  }
-  as.numeric(probability)
-}
-
 # Prior inclusion probability of the allocation gate 'indicator_name'.
 .bt_parameter_prior_density_gate_probability <- function(prior_list,
                                                          indicator_name){
@@ -1744,13 +1718,13 @@ parameter_prior_density.BayesTools_fit <- function(
     allocation, source_prior, prior_list, index, n_grid, tail_prob,
     conditional = FALSE, atoms_only = FALSE){
 
-  positive_scale <- .bt_parameter_prior_density_positive_probability(
-    .bt_allocation_scale_prior(allocation$source, prior_list)
-  )
-  if(!is.finite(positive_scale) || positive_scale <= 0){
+  # The proportion is a function of the weights and gates alone (its draws
+  # never read the scale), so its law is the same under every accepted scale
+  # prior, a point at zero included; a source without an accepted scale prior
+  # keeps no prior law.
+  if(is.null(.bt_allocation_scale_prior(allocation$source, prior_list))){
     return(NULL)
   }
-
   parent_probability <- .bt_parameter_prior_density_allocation_parent_gate_probability(
     allocation,
     prior_list
