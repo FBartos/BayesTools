@@ -1581,20 +1581,83 @@
   invisible(TRUE)
 }
 
+# The places nested in the prior of a formula term that carry a 'multiply_by'
+# attribute, each as list(placement = <text>, multiply_by = <value>): the
+# components of a mixture prior, the spike, the slab and the inclusion prior
+# of a spike-and-slab prior, and the total and the allocation priors of an
+# ordered prior, recursively ("the slab of component 2 of the mixture prior").
+.bt_formula_nested_multiplier_placements <- function(prior){
+
+  if(!is.prior(prior)){
+    return(list())
+  }
+  parts <- if(is.prior.ordered(prior)){
+    allocations <- .bt_prior_ordered_allocation_priors(prior$allocation)
+    c(list(`the total of the ordered prior` = prior$total),
+      stats::setNames(allocations, rep("the allocation prior of the ordered prior", length(allocations))))
+  }else if(is.prior.spike_and_slab(prior)){
+    components <- attr(prior, "components", exact = TRUE)
+    c(stats::setNames(unclass(prior), ifelse(components == "null", "the spike of the spike-and-slab prior",
+                                             "the slab of the spike-and-slab prior")),
+      list(`the inclusion prior of the spike-and-slab prior` = .get_spike_and_slab_inclusion(prior)))
+  }else if(is.prior.mixture(prior)){
+    stats::setNames(unclass(prior), paste0("component ", seq_along(prior), " of the mixture prior"))
+  }
+  placements <- list()
+  for(k in seq_along(parts)){
+    part <- parts[[k]]
+    if(!is.prior(part)){
+      next
+    }
+    multiply_by <- attr(part, "multiply_by", exact = TRUE)
+    if(!is.null(multiply_by)){
+      placements[[length(placements) + 1L]] <- list(placement = names(parts)[[k]], multiply_by = multiply_by)
+    }
+    for(nested in .bt_formula_nested_multiplier_placements(part)){
+      nested$placement <- paste(nested$placement, "of", names(parts)[[k]])
+      placements[[length(placements) + 1L]] <- nested
+    }
+  }
+
+  placements
+}
+
+# The refusal of a 'multiply_by' attribute on a prior nested in the prior of
+# the formula term 'model_term' ('nested', of
+# .bt_formula_nested_multiplier_placements()): numbers, names and expressions
+# alike, since the model applies only the multiplier of the whole term.
+.bt_formula_multiplier_placement_stop <- function(model_term, nested){
+
+  value <- if(is.numeric(nested$multiply_by)) .JAGS_prior_number(nested$multiply_by[[1L]]) else
+    paste0("'", nested$multiply_by[[1L]], "'")
+  stop(structure(
+    list(
+      message = paste0(
+        "The 'multiply_by' attribute ", value, " on ", nested$placement, " of the formula term '",
+        model_term, "' is not supported: a multiplier applies only to the prior of a whole term. ",
+        "Set 'multiply_by' on the prior of '", model_term, "' itself."
+      ),
+      call = NULL,
+      term = model_term,
+      placement = nested$placement,
+      multiply_by = nested$multiply_by
+    ),
+    class = c("BayesTools_formula_multiplier_placement", "BayesTools_formula_multiplier",
+              "error", "condition")
+  ))
+}
+
 .bt_validate_formula_term_priors <- function(prior_list, model_terms,
                                              model_terms_type){
 
   # The linear predictor enters the intercept unscaled; a 'multiply_by'
   # multiplier applies only to the coefficients of formula terms, as an
-  # attribute of the prior of a whole term: the components of a mixture or
-  # spike-and-slab prior do not carry their own (it would be ignored).
-  component_multiply_by <- function(this_prior){
-    is.prior.mixture(this_prior) && any(vapply(seq_along(this_prior), function(i){
-      !is.null(attr(this_prior[[i]], "multiply_by", exact = TRUE))
-    }, logical(1)))
-  }
+  # attribute of the prior of a whole term: a prior nested in it (a component
+  # of a mixture, the spike, slab or inclusion prior of a spike-and-slab
+  # prior, the total or an allocation prior of an ordered prior) does not
+  # carry its own, which the model would not apply.
   if(!is.null(attr(prior_list[["intercept"]], "multiply_by", exact = TRUE)) ||
-     component_multiply_by(prior_list[["intercept"]])){
+     length(.bt_formula_nested_multiplier_placements(prior_list[["intercept"]])) > 0L){
     stop(
       "The intercept prior 'prior_list[[\"intercept\"]]' has a 'multiply_by' ",
       "attribute, but intercept priors cannot be scaled. Remove 'multiply_by' ",
@@ -1604,14 +1667,9 @@
     )
   }
   for(model_term in model_terms){
-    if(component_multiply_by(prior_list[[model_term]])){
-      stop(
-        "A component of the mixture prior 'prior_list[[\"", model_term, "\"]]' ",
-        "has a 'multiply_by' attribute, which applies only to the prior of a ",
-        "whole term. Set 'multiply_by' on the mixture or spike-and-slab prior ",
-        "instead of on its components.",
-        call. = FALSE
-      )
+    placements <- .bt_formula_nested_multiplier_placements(prior_list[[model_term]])
+    if(length(placements) > 0L){
+      .bt_formula_multiplier_placement_stop(model_term, placements[[1L]])
     }
     .bt_formula_multiplier_check(attr(prior_list[[model_term]], "multiply_by", exact = TRUE), model_term)
   }

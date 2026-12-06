@@ -278,6 +278,16 @@ catalog quantities, coefficient prior densities) are unchanged. A saved fit
 from before stores the unparenthesized text it was fitted with; its R
 consumers refuse it in the same way.
 
+The multiplier of a term is the attribute of its whole prior, also of a whole
+mixture, spike-and-slab or ordered prior. A `multiply_by` on a prior nested in
+it (a mixture component, the spike, slab or inclusion prior of a
+spike-and-slab prior, the total or an allocation prior of an ordered prior,
+recursively) is not applied by the model and is refused when the formula is
+compiled with `BayesTools_formula_multiplier_placement`
+(`BayesTools_formula_multiplier`; fields `term`, `placement`, `multiply_by`;
+`.bt_formula_nested_multiplier_placements()`), numbers, names and expressions
+alike. On the intercept prior any nested multiplier is the intercept error.
+
 Seeding belongs to the same contract. Initial values are drawn after
 `set.seed(seed)`; each chain's `.RNG.seed` comes from `.JAGS_chain_seeds()`
 (`sample.int(.Machine$integer.max, chains)` after `set.seed(seed)`, so a

@@ -90,9 +90,12 @@
 #' \code{"1 + 1"} (give its value as a number), is refused with class
 #' \code{BayesTools_formula_multiplier_invalid} (same parent; field
 #' \code{term}, and \code{expression} for an expression). The intercept prior cannot be
-#' scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
-#' or spike-and-slab prior, set the attribute on that prior itself; a component
-#' carrying one is an error. The same attribute \code{m} on a random-effect SD
+#' scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture,
+#' spike-and-slab or ordered prior, set the attribute on that prior itself; a
+#' prior nested in it (a mixture component, the slab, spike or inclusion prior,
+#' the total or the allocation of an ordered prior) carrying one is refused with
+#' class \code{BayesTools_formula_multiplier_placement} (same parent; fields
+#' \code{term} and \code{placement}). The same attribute \code{m} on a random-effect SD
 #' prior states the SD in units of the multiplier: the random effects have the
 #' SD \code{m * sd}, and the SD parameter keeps its declared prior (see
 #' [prior_random()]).
