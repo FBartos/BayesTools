@@ -1651,6 +1651,19 @@ test_that("the zero mass of an SD multiplier is decided from the compiled prior 
   expect_identical(compile_own(gamma), c(requested = "mean_centered", resolved = "mean_centered",
                                          reason = .mean_default_reason))
 
+  # nodes that a prior generates are decided by their laws: the global and
+  # local scales and the coefficients of a regularized prior (continuous
+  # given a continuous positive scale), the Gamma variables of a Dirichlet
+  # prior
+  support <- function(multipliers, prior_list){
+    BayesTools:::.bt_random_effect_sd_multiplier_support(as.list(multipliers), prior_list)[c("zero", "unknown")]
+  }
+  decided <- list(zero = character(), unknown = character())
+  horseshoe <- BayesTools:::.bt_JAGS_formula_compile(~ x + rep, "mu", data,
+    list(intercept = unit, x_g = prior_regularized("horseshoe", sd, terms = c("x", "rep"))))
+  expect_identical(support(c("mu_x_g_global", "mu_x_local_1", "mu_x", "mu_rep"), horseshoe$prior_list), decided)
+  expect_identical(support("prior_par_eta_p", list(p = prior("dirichlet", list(alpha = c(1, 2, 3))))), decided)
+
   # through JAGS_fit(), which compiles 'eta' first although it is listed
   # second: an explicit request is refused before JAGS (these were sampled:
   # the spike-and-slab total lost the zero draws of the multiplier, and the

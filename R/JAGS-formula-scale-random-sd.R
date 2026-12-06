@@ -826,6 +826,7 @@
     spike_indicator = .posterior_support_new(c(0, 1), points = c(0, 1), type = "points"),
     mixture_indicator = .posterior_support_new(c(1, length(owner$prior)), points = seq_along(owner$prior),
                                                type = "points"),
+    positive = .posterior_support_new(c(0, Inf)),
     NULL
   )
 }

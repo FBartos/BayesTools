@@ -361,8 +361,9 @@
 # the node (.bt_random_effect_multiplier_zero_mass(), for the coordinate of an
 # ordered prior .bt_random_effect_ordered_zero_mass()), the 0/1 indicator of a
 # spike-and-slab prior (zero unless its inclusion is certainly one), the 1..K
-# indicator of a mixture (never zero); NA for a node without an owner or a
-# generated node whose law is not a declared prior.
+# indicator of a mixture (never zero), a node positive with probability one
+# (never zero); NA for a node without an owner or a generated node whose law
+# is not a declared prior (a node of a weight function).
 .bt_random_effect_node_zero_mass <- function(owner){
 
   if(is.null(owner)){
@@ -373,6 +374,7 @@
     prior = .bt_random_effect_multiplier_zero_mass(owner$prior, owner$coordinate),
     spike_indicator = !identical(.get_spike_and_slab_inclusion_state(owner$prior), 1),
     mixture_indicator = FALSE,
+    positive = FALSE,
     NA
   )
 }
@@ -465,7 +467,8 @@
 #   its support, among the components of mixtures and spike-and-slab
 #   priors and of the vector or factor prior of an element).
 # - an ordered prior decides the coordinate 'coordinate' from its total and
-#   its shares (.bt_random_effect_ordered_zero_mass()).
+#   its shares (.bt_random_effect_ordered_zero_mass()), and a regularized
+#   coefficient by the global scale of its group.
 # - NA: everything else, such as a prior with expression parameters, a
 #   weight function, and a prior with its own multiplier.
 # A location expression is not evaluated here: JAGS evaluates the emitted
@@ -564,6 +567,17 @@
     if(length(components) > 0L && all(components %in% FALSE)){
       return(FALSE)
     }
+  }
+  # a regularized coefficient is a continuous kernel times positive local,
+  # slab and variance scales, its positive multiplier, and the global scale of
+  # its group (.bt_regularized_primitives()): it can be zero exactly when that
+  # scale can
+  if(is.prior.regularized_term(prior)){
+    scale <- prior$regularization$scale
+    if(is.numeric(scale)){
+      return(any(scale == 0))
+    }
+    return(.bt_random_effect_multiplier_zero_mass(scale))
   }
 
   NA

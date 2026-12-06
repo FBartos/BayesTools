@@ -133,8 +133,10 @@
 # component, or the total of an ordered prior; NULL when the law of a
 # generated node is not a declared prior>, kind = "prior", "spike_indicator"
 # (the 0/1 indicator of a spike-and-slab prior 'prior'), "mixture_indicator"
-# (the 1..K indicator of a mixture prior 'prior') or "generated" (another
-# generated node), coordinate = <the element index, or NULL>), or NULL for a
+# (the 1..K indicator of a mixture prior 'prior'), "positive" (a generated
+# node that is positive with probability one: the Gamma variables and
+# allocations of a Dirichlet law) or "generated" (another generated node, such
+# as the nodes of a weight function), coordinate = <the element index, or NULL>), or NULL for a
 # node that no declared prior owns (a node of the caller's model text, the
 # output of a formula). A prior_none() entry writes no node of its name (in
 # JAGS_fit()'s 'prior_list' the node, if any, is the caller's), so it owns
@@ -160,7 +162,9 @@
     return(owned(base, prior_list[[base]]))
   }
   owners <- names(prior_list)[vapply(prior_list, declares, logical(1))]
-  for(owner in owners[startsWith(base, paste0(owners, "_"))]){
+  # (the owners whose name prefixes the node first; the primitives of a
+  # regularized prior have names of their group)
+  for(owner in unique(c(owners[startsWith(base, paste0(owners, "_"))], owners))){
     generated <- .bt_prior_generated_node(prior_list[[owner]], owner, base)
     if(!is.null(generated)){
       return(owned(owner, generated$prior, generated$kind))
@@ -187,18 +191,54 @@
 # "<parameter>_inclusion" and the indicator "<parameter>_indicator" of a
 # spike-and-slab prior; the components "<parameter>_component_<k>" and the
 # indicator of a mixture prior; the total "<parameter>_ordered_total" of an
-# ordered prior), recursively, as list(prior = , kind = ) of
-# .bt_prior_node_owner(); NULL when 'prior' generates no such node.
+# ordered prior; the global, local, slab and variance scales of a regularized
+# prior that its term emits, .bt_regularized_primitives(), each with its
+# declared law), recursively, as list(prior = , kind = ) of
+# .bt_prior_node_owner(); the Gamma variables of a Dirichlet prior and the
+# Dirichlet allocations of an ordered prior (with their Gamma variables) are
+# of kind "positive" (positive with probability one, for numeric positive
+# concentrations; "generated" otherwise). NULL when 'prior' generates no such
+# node.
 .bt_prior_generated_node <- function(prior, parameter, base){
 
   nested <- function(sub_prior, sub_parameter){
     if(identical(base, sub_parameter)){
       return(list(prior = sub_prior, kind = "prior"))
     }
-    if(startsWith(base, paste0(sub_parameter, "_"))) .bt_prior_generated_node(sub_prior, sub_parameter, base)
+    if(startsWith(base, paste0(sub_parameter, "_")) || is.prior.regularized_term(sub_prior)){
+      .bt_prior_generated_node(sub_prior, sub_parameter, base)
+    }
+  }
+  dirichlet <- function(alpha){
+    positive <- is.numeric(alpha) && length(alpha) > 0L && !anyNA(alpha) && all(alpha > 0)
+    list(prior = NULL, kind = if(positive) "positive" else "generated")
+  }
+  if(is.prior.regularized_term(prior)){
+    primitives <- .bt_regularized_primitives(prior)
+    for(name in names(primitives)){
+      found <- nested(primitives[[name]], name)
+      if(!is.null(found)){
+        return(found)
+      }
+    }
+    return(NULL)
   }
   if(is.prior.ordered(prior)){
-    return(nested(prior$total, .prior_ordered_total_name(parameter)))
+    found <- nested(prior$total, .prior_ordered_total_name(parameter))
+    if(!is.null(found)){
+      return(found)
+    }
+    for(record in attr(prior, "ordered_metadata", exact = TRUE)$allocations){
+      if(identical(record$spec$type, "dirichlet") &&
+         base %in% c(record$node, .JAGS_prior_dirichlet_eta_name(record$node))){
+        return(dirichlet(record$spec$alpha))
+      }
+    }
+    return(NULL)
+  }
+  if((is.prior.vector(prior) || is.prior.factor(prior)) && !is.prior.mixture(prior) &&
+     identical(prior$distribution, "dirichlet") && identical(base, .JAGS_prior_dirichlet_eta_name(parameter))){
+    return(dirichlet(prior$parameters[["alpha"]]))
   }
   if(is.prior.spike_and_slab(prior)){
     if(identical(base, paste0(parameter, "_indicator"))){

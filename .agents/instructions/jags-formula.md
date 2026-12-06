@@ -1402,8 +1402,13 @@ the entry of its base name for an element, or the prior that generates it,
 which resolves the node to its component (the slab `<name>_variable` and the
 inclusion prior `<name>_inclusion` of a spike and slab, the component
 `<name>_component_<k>` of a mixture, the total `<name>_ordered_total` of an
-ordered prior, recursively; the 0/1 and 1..K indicators; any other emitted
-root, `.bt_prior_emitted_roots()`, is owned with no declared law). The
+ordered prior, the global, local, slab and variance scales of a regularized
+prior with the laws of `.bt_regularized_primitives()` (the global scale owned
+by the term that emits it), recursively; the 0/1 and 1..K indicators; the
+Gamma variables of a Dirichlet prior and the Dirichlet allocations of an
+ordered prior with their Gamma variables, positive for positive numeric
+concentrations; any other emitted root, `.bt_prior_emitted_roots()`, such as
+a node of a weight function, is owned with no declared law). The
 support of that component (`.bt_prior_node_support()`: the declared prior's
 `.posterior_support_from_prior()` over every component it reaches, never
 draws; for a coordinate of an ordered prior, or every coordinate of a whole
@@ -2394,7 +2399,12 @@ numeric parameters whose states exclude zero, a spike and slab or mixture
 whose every reachable component is on this list, a mixture indicator, a
 coordinate of an ordered prior whose total is on this list and whose shares
 are positive fixed weights or Dirichlet elements with numeric
-concentrations (`.bt_random_effect_ordered_zero_mass()`). Certainly
+concentrations (`.bt_random_effect_ordered_zero_mass()`), a regularized
+coefficient (decided by the global scale of its group, which its
+constructor requires to be a positive number or a continuous prior on
+positive values), and a generated node that is positive with probability one
+(the Gamma variables of a Dirichlet law and the Dirichlet allocations of an
+ordered prior). Certainly
 positive: a point at numeric 0 (also a `prior_none()` component or
 undeclared-yet term), a discrete prior with zero among its states, a spike
 and slab whose spike is a point at 0 and whose inclusion can exclude the
@@ -2413,7 +2423,8 @@ Bernoulli prior with zero in its truncated support
 a prior weight that underflows counts). Everything else owned by a declared
 prior is not established (a prior with expression parameters, a weight
 function, a prior with its own `multiply_by`, a generated node without a
-declared law, an ordered prior without bound metadata). Positive mass or a
+declared law such as a node of a weight function, an ordered prior without
+bound metadata). Positive mass or a
 declared prior that does not establish it makes the default fall back and an
 explicit request stop before JAGS
 (`BayesTools_random_effects_mean_centered_unavailable`, fields `block`,

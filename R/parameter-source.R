@@ -328,8 +328,9 @@ parameter_source <- function(name, shape = c("scalar", "row"),
 #' parameter of `prior_list` or a coefficient of a formula, an element of a
 #' vector, factor or ordered prior, or a node that a prior generates, such as
 #' the slab `tau_variable` of a spike and slab, the component
-#' `tau_component_2` of a mixture, or the total `eta_f_ordered_total` of an
-#' ordered prior) must have support in \eqn{[0, \infty)} for every component
+#' `tau_component_2` of a mixture, the total `eta_f_ordered_total` of an
+#' ordered prior, or the global or local scale of a regularized prior) must
+#' have support in \eqn{[0, \infty)} for every component
 #' it reaches under that prior; a coordinate of an ordered prior has the
 #' support of its total times its shares. A prior that admits negative
 #' values, such as an untruncated normal, or whose support cannot be

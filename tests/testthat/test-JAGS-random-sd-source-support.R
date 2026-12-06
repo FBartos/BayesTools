@@ -167,6 +167,28 @@ test_that("nonnegative external SD sources and nodes without a declared prior ar
     ordered <- prior_factor_levels(prior_ordered(gamma, allocation), paste0("l", 1:25))
     expect_invisible(check("tau", list(tau = ordered), "row"))
   }
+  # the scales that a regularized prior generates have their declared laws:
+  # the global scale of the group (owned by one term), the half-Cauchy local
+  # scales; its coefficients admit negative values
+  positive <- prior("normal", list(0, 1), list(0, Inf))
+  for(family in c("ridge", "horseshoe")){
+    mu <- BayesTools:::.bt_JAGS_formula_compile(~ z + w, "mu", data.frame(z = 1:6, w = c(2, 1, 4, 3, 6, 5)),
+                                                list(intercept = prior("normal", list(0, 1)),
+                                                     x_g = prior_regularized(family, positive, terms = c("z", "w"))))
+    expect_invisible(check("mu_x_g_global", mu$prior_list), label = family)
+    if(family == "horseshoe"){
+      expect_invisible(check("mu_z_local_1", mu$prior_list))
+    }
+    expect_error(check("mu_z", mu$prior_list), class = "BayesTools_random_sd_source_support", label = family)
+  }
+  # the Gamma variables of a Dirichlet prior and the Dirichlet allocations of
+  # an ordered prior are positive
+  expect_invisible(check("prior_par_eta_p", list(p = prior("dirichlet", list(alpha = c(1, 2, 3))))))
+  ordered <- BayesTools:::.complete_factor_metadata_prior_list(list(
+    tau = prior_factor_levels(prior_ordered(gamma, prior("dirichlet", list(alpha = rep(1, 3)))), letters[1:4])))
+  allocation <- attr(ordered$tau, "ordered_metadata")$allocations[[1L]]$node
+  expect_invisible(check(allocation, ordered))
+  expect_invisible(check(paste0("prior_par_eta_", allocation), ordered))
   # a node without a declared prior is not decided here (a node of the model
   # text; a prior_none() entry writes no node of its name)
   expect_invisible(check("tau", list(log_tau = prior("normal", list(0, 1)))))
