@@ -739,7 +739,9 @@ validated independently of `OutDec`, `scipen` and `digits`. A version-1
 owner (BayesTools 0.5.0, whose fit wrote the `deparse()` text, 15 significant
 digits) validates its label as a `deparse()` text of the location (the
 tokens of the location, each constant within two units of the fifteenth
-significant digit of the declared constant: the writer's `scipen` chose its
+significant digit of the declared constant, at most 2e-14 of it, in the
+decade of the largest power of ten whose double is at most the constant: the
+writer's `scipen` chose its
 notation, and R's formatter can write the last digit differently by notation
 and platform) and its stored call by structure, with the constants JAGS reads
 from the label in place of R's doubles, so neither the reader's options nor

@@ -92,7 +92,10 @@ prior named by a \code{multiply_by} attribute of the design, the expression,
 the text the model writes for it into JAGS, the parent priors it reads, and
 the data it reads, in the \code{point_expression_owner} element of the
 design. When a fit did not monitor such a coefficient, R evaluates that text
-with the numeric constants JAGS reads from it. A \code{design} that already
+with the numeric constants JAGS reads from it. An expression that nests
+\code{expression()} is an exception: the text written into JAGS drops the
+nested call, so R does not evaluate the expression and only a monitored
+coefficient is available. A \code{design} that already
 carries the owner of a fit saved by BayesTools 0.5.0, whose model has the
 \code{deparse()} text of the expressions (15 significant digits), gets an
 owner of that generation, which keeps the carried text of an expression it

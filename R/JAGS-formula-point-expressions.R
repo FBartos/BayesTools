@@ -194,7 +194,10 @@
 #' the text the model writes for it into JAGS, the parent priors it reads, and
 #' the data it reads, in the \code{point_expression_owner} element of the
 #' design. When a fit did not monitor such a coefficient, R evaluates that text
-#' with the numeric constants JAGS reads from it. A \code{design} that already
+#' with the numeric constants JAGS reads from it. An expression that nests
+#' \code{expression()} is an exception: the text written into JAGS drops the
+#' nested call, so R does not evaluate the expression and only a monitored
+#' coefficient is available. A \code{design} that already
 #' carries the owner of a fit saved by BayesTools 0.5.0, whose model has the
 #' \code{deparse()} text of the expressions (15 significant digits), gets an
 #' owner of that generation, which keeps the carried text of an expression it
@@ -412,9 +415,10 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
 # reads from its exact text, .bt_prior_expression_text(), which has the same
 # constants in the same order and which no option of the reading session
 # changes), within two units of the fifteenth significant digit of that
-# constant (a 15-digit text is within one); which of the texts within that
-# precision the fit wrote is not checked, the replay reads the stored one. A
-# constant JAGS reads as no number (2L) keeps its text.
+# constant (a 15-digit text is within one), which is at most 2e-14 of the
+# constant; which of the texts within that precision the fit wrote is not
+# checked, the replay reads the stored one. A constant JAGS reads as no number
+# (2L) keeps its text.
 .bt_formula_point_label_written <- function(label, location){
 
   stored <- .bt_formula_expression_tokens(label)
@@ -431,9 +435,12 @@ JAGS_formula_point_finalize <- function(design, prior_list, formula_data,
   declared[constant] <- exact$value[exact$token == "NUM_CONST"]
   read <- !is.na(stored$value) & !is.na(declared)
   magnitude <- abs(declared[read])
-  # the decade of each constant (log10() rounds a constant just below a power
-  # of ten up to it) and one unit of its fifteenth significant digit (0 for 0,
-  # and for subnormal constants, whose 15-digit texts are exact)
+  # the decade of each constant, the largest power of ten whose double is at
+  # most the constant (log10() rounds a constant just below a power of ten up
+  # to it; the double nearest a power of ten counts in that decade also when
+  # it lies below the decimal power), and one unit of its fifteenth
+  # significant digit (0 for 0 and where the unit underflows: the smallest
+  # subnormal constants are compared exactly)
   decade <- floor(log10(magnitude))
   decade <- decade - (10^decade > magnitude)
   unit <- 10^(decade - 14)
