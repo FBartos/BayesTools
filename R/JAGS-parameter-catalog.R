@@ -2566,13 +2566,18 @@ parameter_prior_density.BayesTools_fit <- function(
     # display grids of allocation products (.prior_allocation_product_density())
     limits[1L] <- max(limits[1L], 1e-3 * (limits[2L] - limits[1L]) / (size - 1L))
     x <- seq(limits[1L], limits[2L], length.out = size)
-    # a density infinite at zero resolves its rise up to the fourth value, so
-    # that the plotted values next to zero (.prior_linear_density_singular_edge_values())
-    # interpolate log-spaced values rather than a chord of the singularity
+    # a density infinite at zero resolves its rise up to the 64th value with
+    # log-spaced values at ratios of at most 1.02, so that the plotted curve,
+    # interpolated linearly between the values, is within 1e-4 relative of
+    # the density there (a chord of x^(g - 1) over [x, r x] errs by about
+    # (r - 1)^2 / 8 |(g - 1) (g - 2)|), and 6e-5 between the equally spaced
+    # values beyond (equally spaced values from the second missed it by 1e-3
+    # ten spacings from zero)
     singular <- .bt_parameter_prior_density_share_product_singular_zero(leaves, terms[present], square)
-    top <- x[if(singular) min(4L, size) else 2L]
+    top <- x[if(singular) min(64L, size) else 2L]
     if(top > 4 * x[1L]){
-      x <- sort(unique(c(exp(seq(log(x[1L]), log(top), length.out = 64L)), x)))
+      n_log <- if(singular) max(64L, ceiling(log(top / x[1L]) / log(1.02)) + 1L) else 64L
+      x <- sort(unique(c(exp(seq(log(x[1L]), log(top), length.out = n_log)), x)))
     }
     # x f(x) of each term: the cell mass over its physical width times x,
     # interpolated linearly in z

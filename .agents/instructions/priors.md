@@ -1281,7 +1281,9 @@ of the structural route whose batched route density is infinite there, with
 no per-value ordinate, or one that a grid without a route declares in its
 `singular_bounds` attribute) the plotted values step away from it by the
 factor 1.5, from the nearest plotted value inside the support up to two
-spacings (`.prior_linear_density_singular_edge_values()`). Every drawn
+spacings (`.prior_linear_density_singular_edge_values()`); a grid without a
+route, which the plot interpolates linearly, resolves the rise with its own
+log-spaced values (below). Every drawn
 segment there then spans a ratio of at most 1.5 of distances from the bound,
 whose trapezoid is within 2.8% of the integral of a density d^(g - 1),
 0 < g <= 1; a straight segment from the value next to the bound to the first
@@ -1591,9 +1593,12 @@ are convolved by the padded FFT, and X = exp(a + b Z) (b = 1 for the SD, 2 for
 the variance, built from the lattice directly) has at a cell centre the cell
 mass over the cell's physical width, interpolated in z onto equally spaced
 display values from 1e-3 spacings above 0 (plus 64 log-spaced values below the
-second where the lower quantile lies far below it, below the fourth where the
-density is infinite at 0, which the grid declares as `singular_bounds` for the
-plotted curve: x^(r - 1) log(1 / x)^(j - 1) with r the smallest of the
+second where the lower quantile lies far below it; where the density is
+infinite at 0, log-spaced values at ratios of at most 1.02 below the 64th, so
+that the linear interpolation of the plotted curve is within 1e-4 relative
+of the density near 0, where equally spaced values from the second missed it
+by 1e-3 ten spacings from 0; the grid declares that bound as
+`singular_bounds` for the plotted curve: x^(r - 1) log(1 / x)^(j - 1) with r the smallest of the
 exponent of T and 2 alpha_i of the shares and j its multiplicity, infinite
 for the SD when r < 1 or r = 1 < j, for the variance when r < 2 or
 r = 2 and j > 1); the heights are not

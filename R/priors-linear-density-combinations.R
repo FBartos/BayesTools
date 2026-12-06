@@ -5714,8 +5714,10 @@
 # (list(lower, upper)), within one spacing of the range of the raw plotting
 # values 'raw'. From the distance 'start' of the nearest plotted value inside
 # the support, the values step away from the bound by the factor 1.5 up to two
-# spacings, so that every drawn segment over the first two spacings spans a
-# ratio of at most 1.5 of distances from the bound: the trapezoid over
+# spacings (a grid without a route resolves its rise with its own log-spaced
+# values, between which these are interpolated), so that every drawn segment
+# over the first two spacings spans a ratio of at most 1.5 of distances from
+# the bound: the trapezoid over
 # [d, 1.5 d] of a density proportional to d^(g - 1) is within 2.8% of its
 # integral for every 0 < g <= 1 (1% for g = 1/2), where the straight segment
 # from the value next to the bound to the first equally spaced value
