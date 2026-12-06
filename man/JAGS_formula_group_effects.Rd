@@ -66,8 +66,8 @@ reason \code{"structured_block"}) and for a block whose SDs differ by row
 (a row-indexed SD source; reason \code{"row_indexed_sd_source"}); use the
 contributions of \code{\link[=JAGS_predict_formula]{JAGS_predict_formula()}} with \code{blocks} and
 \code{components = TRUE} for them. Draws in which the effects are undefined
-(\code{NA}, such as supplied draws with a missing coefficient, latent effect
-or SD of the block) stop with the same class and reason
+(\code{NA}, such as supplied draws with a missing coefficient or latent
+effect of the block) stop with the same class and reason
 \code{"undefined_draws"}. A fit whose draws hold neither the
 coefficients nor the latent effects of the block, or that marginalized the
 block, stops with class \code{BayesTools_refit_monitoring}. A block whose

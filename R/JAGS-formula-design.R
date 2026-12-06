@@ -653,11 +653,14 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
     if(!.bt_random_effect_structure(random_term) %in% c("cs", "hcs", "ar1", "car", "har")){
       # only the predictors of the block's own terms are scaled and
       # validated: a predictor of the formula that the block does not use
-      # need not be in 'data', nor have its fitted type
+      # need not be in 'data', nor have its fitted type. The columns are taken
+      # from a plain data frame: a one-argument subset of a data.table selects
+      # rows and would drop every row of a block without predictors
       block_predictors <- intersect(all.vars(random_term$term_formula), colnames(data))
+      block_data <- as.data.frame(data)[, block_predictors, drop = FALSE]
       data <- .bt_apply_formula_scale_to_data(
         fitted_design   = fitted_design,
-        data            = data[block_predictors],
+        data            = block_data,
         predictors_type = fitted_design$predictor_types[
           names(fitted_design$predictor_types) %in% block_predictors],
         standardize     = standardize
@@ -741,8 +744,8 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
 #' (a row-indexed SD source; reason \code{"row_indexed_sd_source"}); use the
 #' contributions of [JAGS_predict_formula()] with \code{blocks} and
 #' \code{components = TRUE} for them. Draws in which the effects are undefined
-#' (\code{NA}, such as supplied draws with a missing coefficient, latent effect
-#' or SD of the block) stop with the same class and reason
+#' (\code{NA}, such as supplied draws with a missing coefficient or latent
+#' effect of the block) stop with the same class and reason
 #' \code{"undefined_draws"}. A fit whose draws hold neither the
 #' coefficients nor the latent effects of the block, or that marginalized the
 #' block, stops with class \code{BayesTools_refit_monitoring}. A block whose
@@ -841,7 +844,7 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
   coefficients <- lapply(coefficients, function(column) column[, groups, drop = FALSE])
 
   # undefined draws (hand-supplied draws with a missing coefficient, latent
-  # effect or SD) are refused, never returned or replaced by zero
+  # effect) are refused, never returned or replaced by zero
   undefined <- Reduce(`|`, lapply(coefficients, function(column) rowSums(is.na(column)) > 0L))
   if(any(undefined)){
     .bt_stop_group_effects_unavailable(
@@ -849,7 +852,7 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
         "Group-level effects of random-effect block '", block, "' are ",
         "unavailable: they are undefined (NA) in ", sum(undefined), " of ",
         length(undefined), " posterior draws, whose values of the block's ",
-        "coefficients, latent effects or SDs are missing."
+        "coefficients or latent effects are missing."
       ),
       reason = "undefined_draws",
       random_term = random_term

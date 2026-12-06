@@ -265,6 +265,14 @@ test_that("the design refuses data as prediction does", {
 
 test_that("a block design needs only the predictors of its own terms", {
 
+  # x[i] of this class selects rows, as data.table does
+  registerS3method("[", "bt_test_row_first", function(x, i, j, ..., drop = FALSE){
+    plain <- structure(x, class = "data.frame")
+    out <- if(nargs() == 2L) plain[i, , drop = FALSE] else plain[i, j, drop = drop]
+    if(is.data.frame(out)) class(out) <- class(x)
+    out
+  })
+
   formula_result <- design_matrix_compile()
   fit <- design_matrix_fit(formula_result)
   data <- design_matrix_data()
@@ -283,6 +291,16 @@ test_that("a block design needs only the predictors of its own terms", {
       expect_identical(
         JAGS_formula_design_matrix(fit, "mu", data = wrong_type, block = block, scale = scale),
         reference, info = paste(block, scale)
+      )
+    }
+    # a data frame whose one-argument subset selects rows (as a data.table's)
+    # keeps its rows for a block without predictors
+    row_first <- structure(data, class = c("bt_test_row_first", "data.frame"))
+    for(block in c("site", "g_1")){
+      expect_identical(
+        JAGS_formula_design_matrix(fit, "mu", data = row_first, block = block, scale = scale),
+        JAGS_formula_design_matrix(fit, "mu", data = data, block = block, scale = scale),
+        info = paste(block, scale)
       )
     }
     # a predictor the block uses is still required, with prediction's errors

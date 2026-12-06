@@ -32,12 +32,13 @@ skip_if_missing_fits(c(group_effects_fixture_fits, "fit_dnode_ar1", "fit_dnode_r
 
 # The effects and contributions of these fits are of order 1 (below 50 in
 # absolute value), in the units of the linear predictor; an absolute error of
-# 1e-12 is a few thousand ulps there. Exact zeros are compared exactly.
+# 1e-12 is a few thousand ulps there. Exact zeros are compared exactly where
+# a monitored gate closes the block (below), not wherever a contribution
+# happens to be zero (a slope at the mean of its predictor).
 
 test_that("group effects times the block design are the block contributions of fitted models", {
 
   differences <- c()
-  nonzero_at_zero <- c()
   for(name in group_effects_fixture_fits){
     fit <- readRDS(file.path(temp_fits_dir, paste0(name, ".RDS")))
     for(random_term in attr(fit, "formula_design")$mu$random_effects){
@@ -59,17 +60,11 @@ test_that("group effects times the block design are the block contributions of f
           reconstructed <- reconstructed + design[, column] * effects[rows, column, ]
         }
         differences[paste(name, block, scale)] <- max(abs(reconstructed - contribution))
-        # where a closed gate makes the contribution an exact zero
-        zero <- contribution == 0
-        if(any(reconstructed[zero] != 0)){
-          nonzero_at_zero <- c(nonzero_at_zero, paste(name, block, scale))
-        }
       }
     }
   }
   expect_gt(length(differences), 40L)
   expect_identical(names(differences)[differences > 1e-12], character())
-  expect_identical(nonzero_at_zero, c())
 })
 
 # The effects of a block from its monitored nodes, as the model syntax combines
