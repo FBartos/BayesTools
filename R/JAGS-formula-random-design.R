@@ -897,7 +897,8 @@
   }
   if(mean_centering_default && is.null(mean_centering_fallback)){
     if(length(sd_multipliers$zero) > 0L){
-      mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$zero)
+      mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$zero,
+                                                                              expression = sd_multipliers$expression)
     }else if(length(sd_multipliers$unknown) > 0L){
       mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$unknown,
                                                                               unknown = TRUE)
@@ -924,7 +925,7 @@
   }
   parameterization$origin <- parameterization_origin
   if(identical(parameterization$resolved, "mean_centered") && length(sd_multipliers$zero) > 0L){
-    .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, sd_multipliers$zero)
+    .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, sd_multipliers$zero, sd_multipliers$expression)
   }
   dense_status <- .bt_random_effect_dense_complexity_status(
     structure = random_structure,

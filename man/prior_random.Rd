@@ -654,7 +654,13 @@ is such a prior and whose inclusion is a point at 1 or an untruncated
 Bernoulli with probability 1. It certainly has positive mass at zero when
 it is a point at 0, an untruncated Bernoulli with a probability below 1,
 or a spike and slab whose inclusion is a point below 1, such a Bernoulli,
-or a continuous prior; an explicit request is then refused (class
+or a continuous prior. It can also be exactly zero when, after unwrapping
+mixtures (their components of positive weight) and spike-and-slab priors
+(the spike and the slab that the inclusion can select), and for a
+coordinate such as \code{tau[2]} of a vector or factor prior on \code{tau}, any
+component is a point at zero, a point whose location is an expression
+(which JAGS evaluates and is not evaluated here), or a Bernoulli prior
+with zero in its support. An explicit request is then refused (class
 \code{BayesTools_random_effects_mean_centered_unavailable}). A continuous SD or
 multiplier prior can still draw values that JAGS represents as exactly
 zero, or so close to zero that their precision is infinite (such as a
@@ -662,11 +668,10 @@ Gamma with a very small shape), and a mean-centered block with such SDs
 cannot start: the error of \code{\link[=JAGS_fit]{JAGS_fit()}} names the block (field \code{block}).
 Anything else is
 not established (no prior under that name, as for \code{\link[=JAGS_formula]{JAGS_formula()}} alone,
-\code{prior_none()}, mixtures, a point or spike whose location is an
-expression, such as \code{expression(0.8)}, which JAGS evaluates and is not
-evaluated here, other expression parameters, truncated discrete
-priors, a coordinate of a vector or factor prior, and any prior that has
-its own \code{multiply_by}, such as a point at 0.8 multiplied by another
+\code{prior_none()}, mixtures and coordinates of vector or factor priors none
+of whose components can be zero, other expression parameters, a truncated
+Bernoulli without zero in its support, and any other prior that has its
+own \code{multiply_by}, such as a point at 0.8 multiplied by another
 parameter): an explicit request
 proceeds, and that its SDs cannot be zero is the caller's responsibility.
 The external total of a

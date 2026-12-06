@@ -2334,28 +2334,39 @@ or a budget's external total with a point prior at zero. `JAGS_fit()` hands
 those priors, with the priors the other formulas declare under their node
 names (`<formula>_<term>`, `.bt_formula_declared_priors()`), to the compiler
 (`model_prior_list` of `.bt_JAGS_formula_compile()`); a multiplier's prior is
-the prior under its exact node name (`tau`, `tau[1]`) there. Its zero mass
-is decided by `.bt_random_effect_multiplier_zero_mass()` from two closed
-lists only. Certainly none: a continuous `prior()` family with numeric
+the prior under its exact node name (`tau`, `tau[1]`) there, or, for an
+element `tau[2]` of a vector or factor prior on `tau`, that prior
+(`.bt_random_effect_multiplier_prior()`). Its zero mass is decided by
+`.bt_random_effect_multiplier_zero_mass()` from the declared prior only.
+Certainly none: a continuous `prior()` family with numeric
 parameters (truncated or not), a point at a nonzero number, an untruncated
 `Bernoulli(1)`, a spike and
 slab whose slab is on this list and whose inclusion is a point at 1 or an
 untruncated `Bernoulli(1)`. Certainly positive: a point at numeric 0, an
 untruncated Bernoulli with a numeric probability below 1, a spike and slab
 whose spike is a point at 0 and whose inclusion is a point below 1, such a
-Bernoulli, or a continuous prior. A false "positive" refuses a model that
-fits, so that list stays this short; do not extend either list. Positive
+Bernoulli, or a continuous prior. Positive as well, by the maintainer's
+decision: any other prior that, after unwrapping mixtures (components of
+positive weight, `.posterior_support_positive_prior_indices()`) and
+spike-and-slab priors (the spike and the slab that the inclusion can select,
+`.get_spike_and_slab_inclusion_state()`), and as the marginal of a vector or
+factor element, reaches a point at zero, a point whose location is an
+expression (reported as "an atom at an expression, which can be zero"), or a
+Bernoulli prior with zero in its truncated support
+(`.bt_random_effect_multiplier_zero_atom()`; a mixture whose point at zero has
+a prior weight that underflows counts). Continuous priors without an atom keep
+their classification. Positive
 mass makes the default fall back and an explicit request stop before JAGS
 (`BayesTools_random_effects_mean_centered_unavailable`;
 `BayesTools_R2_random_unavailable` for a budget's zero total); no mass
 mean-centers; refits resolve alike and `JAGS_extend()` keeps the stored
 design. Everything else is not established (no prior under the exact name,
-as for `JAGS_formula()` alone, `prior_none()`, mixtures, a point or spike
-whose location is an expression (never evaluated in R: JAGS evaluates the
-emitted text, and a constant that cancels can be nonzero in R and exactly 0
-in JAGS), other expression parameters, truncated discrete priors,
-coordinates of vector or factor
-priors, a prior with its own `multiply_by`): the default falls back with
+as for `JAGS_formula()` alone, `prior_none()`, mixtures and vector or factor
+elements none of whose components can be zero, other expression parameters,
+a truncated Bernoulli without zero, another prior with its own
+`multiply_by`). A point location that is an expression is never evaluated in
+R: JAGS evaluates the emitted text, and a constant that cancels can be
+nonzero in R and exactly 0 in JAGS. Not established: the default falls back with
 that reason, and an explicit request proceeds as before the check, so that
 its SDs cannot be zero is the caller's responsibility.
 The default's choice is made once, where there is no fitted design
