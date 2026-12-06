@@ -2111,7 +2111,7 @@ A `multiply_by` multiplier `m` on a random-effect SD prior (a positive
 number, written by `.JAGS_prior_number()`, or one scalar JAGS node reference,
 a name or an indexed element such as `tau[2]`, validated by
 `.bt_random_sd_prior_multiply_by()`; an expression is refused before any
-syntax is emitted, while fixed terms accept one, see below) states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
+syntax is emitted, while fixed terms accept one: see the fixed-term `multiply_by` paragraph above) states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
 declared prior, coordinates, monitors, labels, and summaries, and the
 compiler writes the block's effective SD vector
 `<stem>_xRE_STDx[j] = m * <sd>` (`.bt_random_effect_sd_assignment_syntax()`),
