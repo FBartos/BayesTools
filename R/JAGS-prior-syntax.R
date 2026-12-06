@@ -753,6 +753,12 @@ JAGS_add_priors           <- function(syntax, prior_list){
 # text of .JAGS_prior_number(). format() with 17 digits does not always give
 # a text that reads back (about one value in 10,000 above 1e40 is one unit in
 # the last place off).
+# The text reads back as the declared double; the value JAGS samples can still
+# differ, which no text can prevent: JAGS folds constant expressions, a
+# literal with a minus sign included, and merges two folded constants of one
+# model that differ by less than about 16 machine epsilons in absolute value
+# (-1 and -1.000000000000001, or -1e-15 and -2e-15, become one value). Plain
+# positive literals are not merged, and the absolute change is below 3.6e-15.
 .JAGS_checked_number_text <- function(text, value){
 
   if(identical(.JAGS_read_number(text), as.double(value))) text else .JAGS_prior_number(value)
