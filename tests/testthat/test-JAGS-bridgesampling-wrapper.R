@@ -702,6 +702,25 @@ test_that("JAGS_bridgesampling_posterior refuses priors with parameter expressio
     expect_identical(class(condition), c("simpleError", "error", "condition"))
     expect_identical(conditionMessage(condition), input_error$message)
   }
+  # and so do the checks of the names of 'prior_list', with the error of a
+  # prior list without expressions
+  name_errors <- list(
+    empty = list(prior_list = stats::setNames(cases[[1L]]$prior_list, c("", "x_sigma")),
+                 message = "The 'prior_list' argument must be a fully named list."),
+    missing = list(prior_list = unname(cases[[1L]]$prior_list),
+                   message = "The 'prior_list' argument must be a fully named list."),
+    duplicated = list(prior_list = list(x = expression_normal, x = sigma),
+                      message = "The 'prior_list' argument must not contain duplicate names ('x').")
+  )
+  for(case in names(name_errors)){
+    condition <- tryCatch(JAGS_bridgesampling_posterior(posterior, name_errors[[case]]$prior_list), error = identity)
+    control <- tryCatch(JAGS_bridgesampling_posterior(posterior, lapply(name_errors[[case]]$prior_list, function(p){
+      sigma
+    })), error = identity)
+    expect_identical(class(condition), c("simpleError", "error", "condition"), info = case)
+    expect_identical(conditionMessage(condition), name_errors[[case]]$message, info = case)
+    expect_identical(conditionMessage(control), conditionMessage(condition), info = case)
+  }
 
   # priors without expressions are prepared as before
   prepared <- JAGS_bridgesampling_posterior(posterior, list(x = prior("normal", list(0, 1)), x_sigma = sigma))
