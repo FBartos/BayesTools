@@ -171,8 +171,13 @@ test_that("functions that would evaluate an expression multiplier refuse it", {
   selection <- parameter_catalog_resolve(parameter_catalog(fit), alias = "mu_x")
   expect_identical(parameter_draws(fit, selection), parameter_draws(control, selection))
   # (the record of the multiplier declarations differs by the name only)
-  expect_equal(JAGS_formula_prior_density(fit, "mu", target = "mu_x"),
-    JAGS_formula_prior_density(control, "mu", target = "mu_x"), ignore_attr = "formula_coefficient_transform")
+  # (exactly: the density does not read the multiplier)
+  without_record <- function(density){
+    attr(density, "formula_coefficient_transform") <- NULL
+    density
+  }
+  expect_identical(without_record(JAGS_formula_prior_density(fit, "mu", target = "mu_x")),
+                   without_record(JAGS_formula_prior_density(control, "mu", target = "mu_x")))
   # and the controls give the refused results
   for(consumer in c("evaluate", "hypothesis", "mixed_original")){
     expect_no_error(common[[consumer]](control))

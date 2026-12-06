@@ -7283,7 +7283,12 @@ test_that("nonnegative external SD sources fit with the model text of 0.5.0.9035
   ordered <- prior_factor_levels(prior_ordered(gamma, rep(1 / 24, 24)), paste0("l", 1:25))
   fit <- .cert_sd_source_fit(list(tau = ordered), block("tau", "row"))
   draws <- as.matrix(coda::as.mcmc.list(fit))
-  expect_true(all(draws[, grepl("^tau\\[", colnames(draws))] >= 0))
+  # (every coordinate tau[1] to tau[24] is monitored, none other, and none
+  # is negative)
+  coordinates <- paste0("tau[", 1:24, "]")
+  expect_true(all(coordinates %in% colnames(draws)))
+  expect_identical(sum(grepl("^tau\\[", colnames(draws))), 24L)
+  expect_true(all(draws[, coordinates] >= 0))
 })
 
 test_that("an external SD source without a declared prior fits with its positivity declaration", {
