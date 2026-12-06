@@ -5255,7 +5255,10 @@ test_that("nested allocation SDs of two levels have exact plotted densities and 
       grid <- density$density
       check <- unique(round(seq(1, length(grid$x), length.out = 6)))
       expected <- alloc_scale_nested_reference(grid$x[check], shapes$a, shapes$b, c(1, 2))
-      expect_lt(max(abs(grid$y[check] * grid$mass - expected) / expected), 1e-6, label = info)
+      # the first value is 0 where the density vanishes there, and holds 0
+      zero <- expected == 0
+      expect_identical(grid$y[check][zero], expected[zero], info = info)
+      expect_lt(max(abs(grid$y[check][!zero] * grid$mass - expected[!zero]) / expected[!zero]), 1e-6, label = info)
       ordinate <- prior_density_ordinate(density, .3)
       expect_true(ordinate$exact, info = info)
       expect_lt(abs(ordinate$log_density - log(alloc_scale_nested_reference(.3, shapes$a, shapes$b, c(1, 2)))), 1e-4,
