@@ -749,6 +749,13 @@
   a <- args[[1L]]
   b <- if(length(args) == 2L) args[[2L]]
   iv <- .bt_iv_apply(operation, lapply(args, `[[`, "iv"))
+  if(identical(operation, "/") && isFALSE(b$zero) && (b$iv$lo >= 0 || b$iv$hi <= 0) &&
+     b$iv$lo <= 0 && b$iv$hi >= 0 && !isTRUE(a$iv$nan)){
+    # (a denominator of one sign that is nonzero with probability one, its
+    # support reaching zero: the quotient has the sign of the numerator
+    # times that sign, unbounded)
+    iv <- .bt_R2_real_quotient_signs(a$iv, b$iv)
+  }
   if(isTRUE(iv$nan)){
     return(.bt_R2_real_unknown())
   }
@@ -871,6 +878,18 @@
   }
 
   state
+}
+
+# An enclosure of the real quotients a / b of a numerator in the enclosure 'a'
+# and a nonzero denominator of one sign in the enclosure 'b', which reaches
+# zero: the half-line (or the line) of the signs of the quotient.
+.bt_R2_real_quotient_signs <- function(a, b){
+
+  positive <- b$lo >= 0
+  if(a$lo >= 0) return(if(positive) .bt_iv(0, Inf) else .bt_iv(-Inf, 0))
+  if(a$hi <= 0) return(if(positive) .bt_iv(-Inf, 0) else .bt_iv(0, Inf))
+
+  .bt_iv(-Inf, Inf)
 }
 
 # The real state of a ^ b: a ^ 0 = 1 and 1 ^ b = 1 for an established finite
@@ -1091,10 +1110,59 @@
       }
     }
   }
+  scaled <- .bt_R2_expression_scale_law(prior, dep, node)
+  if(!is.null(scaled)){
+    return(scaled)
+  }
 
   .bt_R2_node_undecided(if(.bt_prior_has_expression(prior)){
     "a node whose prior has expression parameters, so its law is not established"
   }else "a node whose prior does not establish its law")
+}
+
+# The law of the node 'node' with a scalar normal or t prior centred at zero,
+# on its natural range or truncated at zero, whose scale is an expression of
+# other nodes (a hierarchical scale) and whose degrees of freedom are a
+# number: given the precision 1 / pow(scale, 2) that the prior syntax writes
+# (.JAGS_prior.simple()), JAGS draws 1 / sqrt(precision) times a standard
+# normal or t variable (with the same truncation) drawn independently of
+# everything else, whose draw carries the rounding of the sampler
+# (.bt_R2_leaf_iv(); relative, as the product is). The nodes of the scale are
+# resolved with the expression (.bt_R2_resolve()). NULL for any other prior:
+# with another centre or truncation the law is not a multiple of a fixed
+# law, and with another centre the rounding of the sampler applies to a sum
+# that this law does not widen.
+.bt_R2_expression_scale_law <- function(prior, dep, node){
+
+  owner <- if(is.na(dep)) node else dep
+  truncation <- unlist(prior$truncation[c("lower", "upper")])
+  if(!is.prior.simple(prior) || is.prior.mixture(prior) || !.is_prior_expression(prior) ||
+     !isTRUE(prior$distribution %in% c("normal", "t")) || length(truncation) != 2L ||
+     !(identical(truncation, c(lower = -Inf, upper = Inf)) || identical(truncation, c(lower = 0, upper = Inf)) ||
+       identical(truncation, c(lower = -Inf, upper = 0))) ||
+     length(owner) != 1L || is.na(owner)){
+    return(NULL)
+  }
+  t_prior <- identical(prior$distribution, "t")
+  parameters <- tryCatch(.prior_expression_to_character(prior)$parameters, error = function(e) NULL)
+  scale <- parameters[[if(t_prior) "scale" else "sd"]]
+  location <- parameters[[if(t_prior) "location" else "mean"]]
+  df <- if(t_prior) parameters[["df"]] else 1
+  centred <- is.numeric(location) && length(location) == 1L && isTRUE(location == 0)
+  if(!is.character(scale) || length(scale) != 1L || !centred || !is.numeric(df) || length(df) != 1L ||
+     !is.finite(df) || df <= 0){
+    return(NULL)
+  }
+  precision <- tryCatch(.bt_R2_multiplier_parse(.JAGS_parameter_to_precision(scale)), error = function(e) NULL)
+  if(is.null(precision)){
+    return(NULL)
+  }
+  standard <- prior(prior$distribution, if(t_prior) list(0, 1, df) else list(0, 1),
+                    truncation = as.list(unname(truncation)))
+  z <- .bt_R2_leaf(standard, dep = paste0(owner, ":z"),
+                   name = if(!is.null(node)) paste0("the standardized draw of ", node))
+
+  .bt_R2_node_law(list(.bt_R2_component(call("*", call("/", 1, call("sqrt", precision)), quote(z)), list(z = z))))
 }
 
 # The law of a generated node from its coordinate law 'law'

@@ -717,6 +717,58 @@ test_that("the coefficient of a compulsory intercept is guarded", {
   expect_s3_class(fit(prior("spike", list(1e-320))), "BayesTools_fit")
 })
 
+test_that("a coefficient or multiplier whose prior has an expression scale is that scale times a standard draw", {
+
+  # (the guard needs the law of the coefficient: a prior with an expression
+  # parameter has the law of its scale times a standard draw where that is
+  # exact; at 24b7cc67 such a multiplier depended on undetermined priors, and
+  # the coefficient was not guarded)
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  for(coefficient in list(prior("normal", list(0, expression(tau))), prior("normal", list(0, expression(2 * tau))),
+                          prior("t", list(0, expression(tau), 3)),
+                          prior("normal", list(0, expression(tau)), list(0, Inf)))){
+    fit <- .dil_multiplier_fit(NULL, prior_list = list(tau = half), coefficient = coefficient)
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
+  }
+  fit <- .dil_multiplier_fit("2", prior_list = list(tau = half), coefficient = prior("normal", list(0, expression(tau))))
+  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
+  fit <- .dil_multiplier_fit("s", prior_list = list(tau = half, s = prior("normal", list(0, expression(tau)))))
+  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
+  expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[["s"]],
+                   list(law = "uncertain", deps = c("tau", "s:z")))
+  # the law: 1 / sqrt(precision) times an independent standard draw
+  law <- .bt_R2_prior_node_law(prior("normal", list(0, expression(tau)), list(0, Inf)), NA_character_, node = "b")
+  expect_identical(law$kind, "law")
+  expect_identical(deparse(law$components[[1L]]$expr), "1/sqrt(1/pow(tau, 2)) * z")
+  z <- law$components[[1L]]$leaves$z
+  expect_identical(z$dep, "b:z")
+  expect_identical(z$prior, prior("normal", list(0, 1), list(0, Inf)))
+  # (another centre or truncation is not a multiple of a fixed law)
+  for(declared in list(prior("normal", list(1, expression(tau))), prior("normal", list(0, expression(tau)), list(1, Inf)))){
+    expect_identical(.bt_R2_prior_node_law(declared, NA_character_, node = "b")$kind, "undecided")
+  }
+  condition <- .dil_multiplier_fit(NULL, prior_list = list(tau = half), coefficient = prior("normal", list(1, expression(tau))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), paste0(
+    "but the law of its coefficient's prior is not established in double precision (prior has expression ",
+    "parameters, so its law is not established)"), fixed = TRUE)
+  # a scale whose precision overflows (at 24b7cc67 q was compulsory; at
+  # 14e9cbfb the fit failed in JAGS)
+  condition <- .dil_multiplier_fit(NULL, prior_list = list(tau = prior("uniform", list(1e-200, 2e-200))),
+                                   coefficient = prior("normal", list(0, expression(tau))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), "with the factor 'sqrt(1/pow(tau, 2))' taking values in [", fixed = TRUE)
+  # the real quotient by a nonzero denominator of one sign whose support
+  # reaches zero has the sign of the numerator (unbounded otherwise, so that
+  # its square root is undefined)
+  leaves <- list(t = .bt_R2_leaf(prior = half, dep = "t", name = "t"))
+  state <- .bt_R2_real_state(quote(1 / sqrt(1 / pow(t, 2))), leaves)
+  expect_false(state$zero)
+  expect_identical(state$iv[c("lo", "hi")], list(lo = 0, hi = Inf))
+  expect_identical(.bt_R2_real_quotient_signs(.bt_iv(-2, -1), .bt_iv(0, 3))[c("lo", "hi")], list(lo = -Inf, hi = 0))
+  expect_identical(.bt_R2_real_quotient_signs(.bt_iv(-2, 1), .bt_iv(-3, 0))[c("lo", "hi")], list(lo = -Inf, hi = Inf))
+})
+
 test_that("the interval arithmetic of the guard: double steps, undefined corners, abs() and powers", {
 
   # the double next to the smallest normal, in both directions (at 24b7cc67
