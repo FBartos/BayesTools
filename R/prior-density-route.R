@@ -2150,8 +2150,10 @@
       method = method, reason = paste0(reason, "."), provenance = provenance
     ))
   }
+  # the side of the image is open, so the value's behaviour is not
+  # established ("unknown", as .prior_density_ordinate_imprecise() describes)
   .prior_density_ordinate_imprecise(value, paste0("The ordinate at an image of a truncation bound (", reason, ")"),
-                                    method, provenance)
+                                    method, provenance, behavior = "unknown")
 }
 
 # The ordinate of a mixture or transformation route at a value that is the
