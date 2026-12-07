@@ -13,9 +13,12 @@ skip_if_not_installed("bridgesampling")
 # indicator over 4 x 20000 draws; the bridge probabilities' errors propagate
 # the larger of the median bridge MCSE and the spread of 3 repetitions of
 # each log marginal likelihood (3 x 6000 draws per single fit) by simulation.
-# In development the largest standardized differences were 1.60 ("remove",
-# x + f) and 1.39 ("redistribute", none), with errors of the probabilities
-# up to 0.003 (gated) and 0.002 (bridge).
+# The test asserts that every standardized difference of the eight
+# probabilities is below 4 under each action, that the actions give the
+# same log marginal likelihood for the full model and differ by more than
+# 0.1 for some partial configuration, and that the model without terms binds
+# the empty configuration under "remove" only, with log marginal likelihoods
+# of the two actions within 4 standard errors.
 
 R2_gate_action_cert_data <- local({
   set.seed(20261206)
