@@ -21,7 +21,11 @@ A status of \code{"eligible"} identifies an emitted scalar stochastic node
 of a supported prior. A status of \code{"empty"} identifies a supported prior
 with no such nodes, and \code{"declined"} identifies a prior that cannot
 join a block. In those two cases \code{node} is missing and \code{reason} explains
-the status.
+the status. A \code{"declined"} row with a \code{node} identifies a node of a
+supported prior that the factor slice sampler cannot serve; it keeps its
+sampler. A bound R-squared term resolves to the Gamma allocation
+coordinates of its units and its direction coordinates, and an R-squared
+budget to its stochastic total node.
 }
 \description{
 Resolve prior sources for JAGS sampler declarations

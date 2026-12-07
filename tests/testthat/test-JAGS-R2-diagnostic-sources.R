@@ -91,21 +91,28 @@ test_that("R2 convergence and block declarations distinguish values, gates and a
   ordinary <- compile(~ x + f, prior_R2(model = R2_model(sigma = 1)))
   allocation <- .bt_convergence_role_prior("mu_Signal_allocation", ordinary$prior_list$mu_Signal_allocation)
   expect_identical(allocation$role, "derived")
+  # A bound term resolves to the Gamma allocation coordinates of its units and
+  # its direction coordinates, a gated budget to its slab total; the gates,
+  # the spike indicator and its inclusion rate keep their samplers.
   targets <- c("mu_x", "mu_f", "mu_Signal")
   sources <- JAGS_sampler_sources(priors, targets)
-  expect_identical(sources$prior, targets)
-  expect_identical(sources$node, rep(NA_character_, 3L))
-  expect_identical(sources$status, rep("declined", 3L))
-  expect_identical(sources$reason, c(rep("its bound R-squared coefficient is deterministic", 2L),
-                                    "its realized R-squared budget total is deterministic"))
-  for (i in seq_along(targets)) {
-    expect_error(.bt_sampler_block_declarations(list(targets[[i]]), priors),
-                 sources$reason[[i]], fixed = TRUE,
-                 class = "BayesTools_sampler_declaration_error")
-  }
+  expected <- c(
+    "prior_par_eta_mu_Signal_allocation[1]", "prior_par_z_mu_x",
+    "prior_par_eta_mu_Signal_allocation[2]", paste0("prior_par_z_mu_f[", 1:3, "]"),
+    "mu_Signal_variable"
+  )
+  expect_identical(sources$prior, rep(targets, c(2L, 4L, 1L)))
+  expect_identical(sources$node, expected)
+  expect_true(all(sources$status == "eligible"))
+  expect_identical(nodes$variable, "mu_Signal_variable")
+  expect_identical(nodes$eta, expected[c(1L, 3L)])
+  blocks <- .bt_sampler_block_declarations(list(targets), priors)
+  expect_identical(blocks$declared$node, expected)
+  expect_identical(nrow(blocks$declined), 0L)
+  expect_false(any(c(nodes$gates, nodes$indicator, nodes$inclusion, nodes$rate_u) %in% blocks$declared$node))
   ordinary_sources <- JAGS_sampler_sources(ordinary$prior_list, c("mu_x", "mu_Signal"))
-  expect_identical(ordinary_sources$node, c(NA_character_, "mu_Signal"))
-  expect_identical(ordinary_sources$status, c("declined", "eligible"))
+  expect_identical(ordinary_sources$node, c("prior_par_eta_mu_Signal_allocation[1]", "prior_par_z_mu_x", "mu_Signal"))
+  expect_identical(ordinary_sources$status, rep("eligible", 3L))
 })
 
 test_that("an unavailable kernel factor projection only refuses hypotheses about that level", {
