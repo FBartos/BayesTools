@@ -1806,10 +1806,20 @@ with `s ~ N(1e5, 1)` and a `Gamma(0.01, 1)` multiplier or coefficient are
 refused, while `exp(s)` with `s ~ U(-3, -2)` and `prior_par_s_tau - 1`
 pass. Generated nodes carry the exact laws their emitter fixes (allocation
 pieces Gamma, allocations Beta, `exp(log_omega)` weights, the precision
-diagonal `1 / pow(scale, 2)` from its scale's law), a centred normal or t
-prior with an expression scale is that scale times a standard draw, and a
-generated zero flag is FALSE only when its double is zero with probability
-at most `.bt_R2_tau`. The numbers of an expression
+diagonal `1 / pow(scale, 2)` from its scale's law), and a generated zero
+flag is FALSE only when its double is zero with probability at most
+`.bt_R2_tau`. A node whose prior has expression parameters
+(`.bt_R2_conditional_law()`: normal, t and Cauchy with any location and an
+expression scale, centred ones also truncated at zero; gamma and
+exponential with a numeric shape and an expression rate; lognormal) has its
+family's law given the doubles of its parameters, bounded as
+`P(x in A) <= P(theta outside B) + sup over theta in B of P(x in A | theta)`
+with `B` a parameter box whose exclusion mass the parameters' declared laws
+bound and the supremum at its worst corner: `2 m f_0(0) / s` for the ball
+`|x| < m` of a location-scale family whatever the location, `pgamma(m,
+shape, rate)` increasing in the rate, and the normal law of the logarithm
+for a lognormal; `normal(1, tau)` and `normal(m, tau)` pass, other families
+and truncations with expression parameters are refused where they count. The numbers of an expression
 are read as JAGS reads them (`.JAGS_read_number()`). The law is decided
 from declared structure only: a node has the law of the declared prior of
 the fit that owns it or of the node that prior generates

@@ -763,47 +763,82 @@ test_that("the coefficient of a compulsory intercept is guarded", {
   expect_s3_class(fit(prior("spike", list(1e-320))), "BayesTools_fit")
 })
 
-test_that("a coefficient or multiplier whose prior has an expression scale is that scale times a standard draw", {
+test_that("a coefficient or multiplier whose prior has expression parameters has its family's law given them", {
 
-  # (the guard needs the law of the coefficient: a prior with an expression
-  # parameter has the law of its scale times a standard draw where that is
-  # exact; at 24b7cc67 such a multiplier depended on undetermined priors, and
-  # the coefficient was not guarded)
+  # (the guard bounds the law of such a node given a box of its parameters:
+  # at 8193b36e only a normal or t prior centred at zero had a law, so
+  # another location and a gamma rate were refused; 14e9cbfb fitted them)
   half <- prior("normal", list(0, 1), list(0, Inf))
+  normal <- prior("normal", list(0, 1))
   for(coefficient in list(prior("normal", list(0, expression(tau))), prior("normal", list(0, expression(2 * tau))),
                           prior("t", list(0, expression(tau), 3)),
-                          prior("normal", list(0, expression(tau)), list(0, Inf)))){
-    fit <- .dil_multiplier_fit(NULL, prior_list = list(tau = half), coefficient = coefficient)
-    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
+                          prior("normal", list(0, expression(tau)), list(0, Inf)),
+                          prior("normal", list(1, expression(tau))),
+                          prior("normal", list(expression(m), expression(tau))),
+                          prior("cauchy", list(expression(m), expression(tau))))){
+    fit <- .dil_multiplier_fit(NULL, prior_list = list(tau = half, m = normal), coefficient = coefficient)
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = print(coefficient, silent = TRUE))
   }
   fit <- .dil_multiplier_fit("2", prior_list = list(tau = half), coefficient = prior("normal", list(0, expression(tau))))
   expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
-  fit <- .dil_multiplier_fit("s", prior_list = list(tau = half, s = prior("normal", list(0, expression(tau)))))
-  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
-  expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[["s"]],
-                   list(law = "uncertain", deps = c("tau", "s:z")))
-  # the law: 1 / sqrt(precision) times an independent standard draw
-  law <- .bt_R2_prior_node_law(prior("normal", list(0, expression(tau)), list(0, Inf)), NA_character_, node = "b")
-  expect_identical(law$kind, "law")
-  expect_identical(deparse(law$components[[1L]]$expr), "1/sqrt(1/pow(tau, 2)) * z")
-  z <- law$components[[1L]]$leaves$z
-  expect_identical(z$dep, "b:z")
-  expect_identical(z$prior, prior("normal", list(0, 1), list(0, Inf)))
-  # (another centre or truncation is not a multiple of a fixed law)
-  for(declared in list(prior("normal", list(1, expression(tau))), prior("normal", list(0, expression(tau)), list(1, Inf)))){
-    expect_identical(.bt_R2_prior_node_law(declared, NA_character_, node = "b")$kind, "undecided")
+  rate <- prior("gamma", list(2, 2))
+  for(case in list(list(multiplier = "s", s = prior("normal", list(0, expression(tau))), deps = c("s", "tau")),
+                   list(multiplier = "s", s = prior("gamma", list(2, expression(r))), deps = c("s", "r")),
+                   list(multiplier = "s", s = prior("exp", list(expression(r))), deps = c("s", "r")),
+                   list(multiplier = "s", s = prior("lognormal", list(expression(m), expression(tau))),
+                        deps = c("s", "m", "tau")))){
+    fit <- .dil_multiplier_fit(case$multiplier, prior_list = list(tau = half, m = normal, r = rate, s = case$s))
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = case$s$distribution)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[["s"]],
+                     list(law = "uncertain", deps = case$deps), info = case$s$distribution)
   }
-  condition <- .dil_multiplier_fit(NULL, prior_list = list(tau = half), coefficient = prior("normal", list(1, expression(tau))))
+  # the law: a conditional leaf of the family JAGS draws from, with the
+  # location and the precision that the prior syntax writes
+  law <- .bt_R2_prior_node_law(prior("normal", list(1, expression(tau))), NA_character_, node = "b")
+  expect_identical(law$kind, "law")
+  expect_identical(law$components[[1L]]$expr, quote(x))
+  leaf <- law$components[[1L]]$leaves$x
+  expect_identical(leaf$dep, "b")
+  expect_identical(leaf$conditional[c("family", "standard", "truncation")],
+                   list(family = "location_scale", standard = "normal", truncation = c(-Inf, Inf)))
+  expect_identical(leaf$conditional$parameters, list(location = 1, precision = quote(1/pow(tau, 2))))
+  # other families and truncations with expression parameters stay refused
+  for(declared in list(prior("normal", list(0, expression(tau)), list(1, Inf)),
+                       prior("normal", list(1, expression(tau)), list(0, Inf)),
+                       prior("beta", list(expression(a), 2)), prior("gamma", list(expression(a), 2)),
+                       prior("invgamma", list(2, expression(b))), prior("laplace", list(0, expression(b))))){
+    expect_identical(.bt_R2_prior_node_law(declared, NA_character_, node = "b")$kind, "undecided",
+                     info = declared$distribution)
+  }
+  condition <- .dil_multiplier_fit(NULL, prior_list = list(a = rate), coefficient = prior("beta", list(expression(a), 2)))
   expect_s3_class(condition, "BayesTools_R2_unavailable")
   expect_match(conditionMessage(condition), paste0(
     "but the law of its coefficient's prior is not established in double precision (prior has expression ",
     "parameters, so its law is not established)"), fixed = TRUE)
-  # a scale whose precision overflows (at 24b7cc67 q was compulsory; at
-  # 14e9cbfb the fit failed in JAGS)
+  # a scale whose precision overflows on its whole support (at 24b7cc67 q was
+  # compulsory; at 14e9cbfb the fit failed in JAGS)
   condition <- .dil_multiplier_fit(NULL, prior_list = list(tau = prior("uniform", list(1e-200, 2e-200))),
                                    coefficient = prior("normal", list(0, expression(tau))))
   expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), "with the factor 'sqrt(1/pow(tau, 2))' taking values in [", fixed = TRUE)
+  expect_match(conditionMessage(condition), paste0(
+    "but the law of its coefficient's prior is not established in double precision (prior's parameters ",
+    "('1/pow(tau, 2)') are not finite positive doubles on any box of their nodes)"), fixed = TRUE)
+
+  # the conditional bounds against exact probabilities at the worst corner
+  # of a parameter box: a normal ball |x| < m is at most 2 m dnorm(0) / s1
+  # whatever the location, a lower tail is largest at the smallest location,
+  # and a gamma lower tail at the largest rate
+  location_scale <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(-Inf, Inf))
+  row <- list(level = 0, tail = 0, ranges = list(location = c(-1, 2), precision = c(1 / 9, 4)))
+  m <- 1e-6
+  expect_lt(abs(.bt_R2_conditional_mass(location_scale, row, -m, m) / (2 * stats::pnorm(m / 0.5) - 1) - 1), 1e-8)
+  expect_lt(abs(.bt_R2_conditional_mass(location_scale, row, -Inf, -40) / stats::pnorm((-40 + 1) / 3) - 1), 1e-8)
+  gamma_law <- list(family = "gamma", shape = 2, truncation = c(0, Inf))
+  row <- list(level = 0, tail = 0, ranges = list(rate = c(0.5, 4)))
+  expect_lt(abs(.bt_R2_conditional_mass(gamma_law, row, 0, 1e-3) / stats::pgamma(1e-3, 2, rate = 4) - 1), 1e-8)
+  expect_lt(abs(.bt_R2_conditional_mass(gamma_law, row, 50, Inf) /
+                  stats::pgamma(50, 2, rate = 0.5, lower.tail = FALSE) - 1), 1e-8)
+
   # the real quotient by a nonzero denominator of one sign whose support
   # reaches zero has the sign of the numerator (unbounded otherwise, so that
   # its square root is undefined)

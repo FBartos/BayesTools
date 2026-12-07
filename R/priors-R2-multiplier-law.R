@@ -85,6 +85,24 @@
 # s - t with t ~ N(1e5, 1) stay above .bt_R2_tau. Anything else, such as a
 # sum of operands that share a node and can have opposite signs, is not
 # certified and is refused where its role counts.
+#
+# Conditional laws. JAGS draws a node whose declared prior has expression
+# parameters from its family given the doubles of those parameters
+# (.bt_R2_conditional_law(): normal, t and Cauchy priors with any location
+# and an expression scale, the centred ones also truncated at zero; gamma
+# and exponential priors with a numeric shape and an expression rate;
+# lognormal priors). Its law is bounded conditionally on the parameters:
+# P(x in A) <= P(theta outside B) + sup over theta in B of P(x in A | theta),
+# with B a box of parameter values whose exclusion mass is bounded from boxes
+# of the parameters' leaves (tiers a and b, a union over the parameters,
+# .bt_R2_conditional_rows()) and the supremum at the worst corner of B
+# (.bt_R2_conditional_mass()): for a location-scale family P(|x| < m | mu,
+# s) <= 2 m f_0(0) / s whatever the location, and its tails are largest at
+# an extreme location and an end of the scales; pgamma(m, shape, rate)
+# increases in the rate; a lognormal law is its normal law on the log scale.
+# The node is one double that JAGS stores (widened as any draw), not a sum,
+# so its location needs no sum tier. Other families and truncations with
+# expression parameters are refused where their law counts.
 
 # The prior probability, per coefficient, at or below which a difference
 # between the double-precision value of a coefficient and its real role is
@@ -441,14 +459,26 @@
 # Leaves: the nodes of a resolved expression (.bt_R2_resolve()) with a
 # scalar law. A leaf is list(prior = <a scalar continuous prior with numeric
 # parameters>, or points = <its finite support>, or opaque = <a law known
-# only by list(zero, bounds, continuous)>, dep = <the independently drawn
-# prior it depends on, NA when not established>, ulps = <extra widening of
-# its double>, extra = <a bound on the probability that its double departs
-# from its law beyond that widening, as when the Gamma variables of a ratio
-# underflow>, name = <its node>).
+# only by list(zero, bounds, continuous)>, or conditional = <a family law
+# whose parameters are expressions of other nodes, .bt_R2_conditional_law()>,
+# dep = <the independently drawn prior it depends on, NA when not
+# established; for a conditional law its own draw, its parameters adding
+# theirs>, ulps = <extra widening of its double>, extra = <a bound on the
+# probability that its double departs from its law beyond that widening, as
+# when the Gamma variables of a ratio underflow>, name = <its node>).
 
-.bt_R2_leaf <- function(prior = NULL, points = NULL, opaque = NULL, dep, ulps = 0L, extra = 0, name = NULL){
-  list(prior = prior, points = points, opaque = opaque, dep = dep, ulps = ulps, extra = extra, name = name)
+.bt_R2_leaf <- function(prior = NULL, points = NULL, opaque = NULL, dep, ulps = 0L, extra = 0, name = NULL,
+                        conditional = NULL){
+  list(prior = prior, points = points, opaque = opaque, conditional = conditional, dep = dep, ulps = ulps,
+       extra = extra, name = name)
+}
+
+# The independently drawn priors that the leaf 'leaf' depends on (with the
+# parameters of a conditional law); NA when not established.
+.bt_R2_leaf_deps <- function(leaf){
+
+  deps <- c(leaf$dep, leaf$conditional$param_deps)
+  if(length(deps) == 0L || anyNA(deps)) NA_character_ else unique(deps)
 }
 
 # The natural support of a continuous family (its truncation applies on top).
@@ -476,6 +506,11 @@
   if(!is.null(leaf$opaque)){
     return(leaf$opaque$bounds)
   }
+  if(!is.null(leaf$conditional)){
+    natural <- if(identical(leaf$conditional$family, "location_scale")) c(-Inf, Inf) else c(0, Inf)
+    truncation <- leaf$conditional$truncation
+    return(c(max(natural[[1L]], truncation[[1L]]), min(natural[[2L]], truncation[[2L]])))
+  }
   natural <- .bt_R2_family_support(leaf$prior)
   c(max(natural[[1L]], leaf$prior$truncation[["lower"]]), min(natural[[2L]], leaf$prior$truncation[["upper"]]))
 }
@@ -492,7 +527,7 @@
   ulps <- .bt_R2_ulps_draw + leaf$ulps
   lo <- .bt_iv_end(box[[1L]], FALSE, ulps, FALSE)
   hi <- .bt_iv_end(box[[2L]], FALSE, ulps, TRUE)
-  if(!is.null(leaf$prior) || !is.null(leaf$points)){
+  if(!is.null(leaf$prior) || !is.null(leaf$points) || !is.null(leaf$conditional)){
     support <- .bt_R2_leaf_support(leaf)
     if(leaf$ulps == 0L){
       lo <- max(lo, support[[1L]])
@@ -523,6 +558,13 @@
   }
   if(!is.null(leaf$opaque)){
     return(NULL)
+  }
+  if(!is.null(leaf$conditional)){
+    # (a member of the conditional law: its family has a positive density on
+    # the inside of the support whatever its parameters, so each box inside
+    # has positive probability)
+    member <- .bt_R2_conditional_member(leaf$conditional)
+    return(if(!is.null(member)) .bt_R2_leaf_probe_boxes(.bt_R2_leaf(member, dep = leaf$dep), m))
   }
   support <- .bt_R2_leaf_support(leaf)
   centers <- (seq_len(m) - 0.5) / m
@@ -577,10 +619,22 @@
 # of 64 eps of the tail probabilities) and the width times the largest
 # density (sharp for narrow boxes, where the difference cancels). A point of
 # a finite support or an opaque law inside the box counts with probability 1.
-.bt_R2_law_mass <- function(leaf, x1, x2){
+# A conditional law is bounded given the parameter box of its row 'row'
+# (.bt_R2_conditional_mass()), or else by the smallest over its rows of the
+# row's exclusion mass plus that bound.
+.bt_R2_law_mass <- function(leaf, x1, x2, row = NULL){
 
   if(!is.null(leaf$points)){
     return(if(any(leaf$points >= x1 & leaf$points <= x2)) 1 else 0)
+  }
+  if(!is.null(leaf$conditional)){
+    if(!is.null(row)){
+      return(min(1, .bt_R2_conditional_mass(leaf$conditional, row, x1, x2)))
+    }
+    masses <- vapply(leaf$conditional$rows, function(row){
+      row$tail + .bt_R2_conditional_mass(leaf$conditional, row, x1, x2)
+    }, numeric(1))
+    return(min(1, masses))
   }
   support <- .bt_R2_leaf_support(leaf)
   a <- max(x1, support[[1L]])
@@ -613,27 +667,222 @@
 }
 
 # ---------------------------------------------------------------------------
+# Conditional laws: a node whose declared prior has expression parameters is
+# drawn by JAGS from its family given the doubles of those parameters. Its
+# law is bounded conditionally on the parameters: P(x in A) <= P(theta
+# outside B) + sup over theta in B of P(x in A | theta), with B a box of
+# parameter values (a row, .bt_R2_conditional_rows()) whose exclusion mass is
+# bounded per parameter expression (the boxes of its leaves, a union bound
+# over the parameters), and the supremum at the worst corner of B for
+# families whose probabilities are monotone in each parameter
+# (.bt_R2_conditional_mass()).
+
+# The tail levels of the parameter boxes of a conditional law.
+.bt_R2_conditional_levels <- c(0, 1e-100, 1e-50, 1e-30, 1e-20, 1e-16, 1e-15, 1e-14, 1e-13, 1e-12, 1e-10, 1e-6,
+                               1e-3, 0.1, 0.5)
+
+# The scale range c(s1, s2) that the precision range 'precision' of a row
+# gives (1 / sqrt(precision), rounded outwards).
+.bt_R2_conditional_scales <- function(precision){
+  c(1 / sqrt(precision[[2L]]) * (1 - 2^-40), 1 / sqrt(precision[[1L]]) * (1 + 2^-40))
+}
+
+# An upper bound on sup over the parameters of the row 'row' of P(x in [x1,
+# x2] | parameters) for the conditional law 'law' (its rows' exclusion mass
+# not included). A location-scale family (normal, t; Cauchy is t with one
+# degree of freedom) with location mu in [l1, l2] and scale s in [s1, s2]:
+# P(x <= b) = F((b - mu) / s) is largest at l1 and an end of the scales,
+# P(x >= a) at l2 and an end of the scales, and P(a <= x <= b) <= (b - a)
+# f_0(0) / s1 whatever the location (the bound 2 m f_0(0) / s1 of the ball
+# |x| < m); a centred law truncated at zero has twice the mass of the
+# untruncated law on the truncated side. A gamma law with a numeric shape k and
+# rate r in [r1, r2]: P(x <= b) = pgamma(b, k, r) increases in r (largest at
+# r2), P(x >= a) is largest at r1, and for k >= 1 the density is at most r2
+# times the largest density of rate 1. A lognormal law is its normal law on
+# the logarithms of the ends. The result is the smallest of these bounds,
+# with a relative allowance for the rounding of its arithmetic.
+.bt_R2_conditional_mass <- function(law, row, x1, x2){
+
+  support <- .bt_R2_leaf_support(list(conditional = law))
+  a <- max(x1, support[[1L]])
+  b <- min(x2, support[[2L]])
+  if(!(a < b)){
+    return(0)
+  }
+  # (a location-scale family on [a, b] with the location range 'location'
+  # and the scale range 'scales')
+  location_scale <- function(a, b, location, scales, standard, df){
+    p <- function(z, lower) if(identical(standard, "t")) stats::pt(z, df, lower.tail = lower) else
+      stats::pnorm(z, lower.tail = lower)
+    f0 <- if(identical(standard, "t")) stats::dt(0, df) else stats::dnorm(0)
+    lower_tail <- if(is.finite(b)) max(p((b - location[[1L]]) / scales, TRUE)) else 1
+    upper_tail <- if(is.finite(a)) max(p((a - location[[2L]]) / scales, FALSE)) else 1
+    min(1, lower_tail, upper_tail, (b - a) * f0 / scales[[1L]])
+  }
+  ranges <- row$ranges
+  mass <- tryCatch(suppressWarnings(switch(
+    law$family,
+    location_scale = {
+      scales <- .bt_R2_conditional_scales(ranges$precision)
+      if(support[[1L]] == 0 || support[[2L]] == 0){
+        2 * location_scale(a, b, c(0, 0), scales, law$standard, law$df)
+      }else location_scale(a, b, ranges$location, scales, law$standard, law$df)
+    },
+    lognormal = {
+      scales <- .bt_R2_conditional_scales(ranges$precision)
+      location_scale(if(a > 0) log(a) * (1 + sign(log(a)) * 2^-40) else -Inf,
+                     if(is.finite(b)) log(b) * (1 - sign(log(b)) * 2^-40) else Inf,
+                     ranges$location, scales, "normal", Inf)
+    },
+    gamma = {
+      k <- law$shape
+      rates <- ranges$rate * c(1 - 2^-40, 1 + 2^-40)
+      lower_tail <- if(is.finite(b)) stats::pgamma(b, k, rate = rates[[2L]]) else 1
+      upper_tail <- if(a > 0) stats::pgamma(a, k, rate = rates[[1L]], lower.tail = FALSE) else 1
+      width <- if(k >= 1) (b - a) * stats::dgamma(k - 1, k, rate = 1) * rates[[2L]] else 1
+      min(1, lower_tail, upper_tail, width)
+    }
+  )), error = function(e) NA_real_)
+  if(length(mass) != 1L || is.na(mass)){
+    return(1)
+  }
+
+  min(1, mass * (1 + 1e-9))
+}
+
+# The box of the conditional leaf 'leaf' at the tail level 'p'
+# (.bt_R2_leaf_box()): from the row of the largest level up to 'p', the
+# quantiles p / 2 and 1 - p / 2 of the family at the worst corners of its
+# parameter box, the tail being the row's exclusion mass plus the
+# conditional bound outside the box (.bt_R2_conditional_mass()).
+.bt_R2_conditional_box <- function(leaf, p){
+
+  law <- leaf$conditional
+  support <- .bt_R2_leaf_support(leaf)
+  rows <- Filter(function(row) row$level <= p, law$rows)
+  if(p <= 0 || length(rows) == 0L){
+    return(list(box = support, tail = 0))
+  }
+  row <- rows[[which.max(vapply(rows, `[[`, numeric(1), "level"))]]
+  ranges <- row$ranges
+  q <- function(probability){
+    if(identical(law$standard, "t")) stats::qt(probability, law$df, lower.tail = FALSE) else
+      stats::qnorm(probability, lower.tail = FALSE)
+  }
+  box <- tryCatch(suppressWarnings(switch(
+    law$family,
+    location_scale = {
+      s2 <- .bt_R2_conditional_scales(ranges$precision)[[2L]]
+      if(support[[1L]] == 0) c(0, q(p / 4) * s2) else if(support[[2L]] == 0) c(-q(p / 4) * s2, 0) else
+        c(ranges$location[[1L]] - q(p / 2) * s2, ranges$location[[2L]] + q(p / 2) * s2)
+    },
+    lognormal = {
+      s2 <- .bt_R2_conditional_scales(ranges$precision)[[2L]]
+      exp(c(ranges$location[[1L]] - stats::qnorm(p / 2, lower.tail = FALSE) * s2,
+            ranges$location[[2L]] + stats::qnorm(p / 2, lower.tail = FALSE) * s2))
+    },
+    gamma = c(stats::qgamma(p / 2, law$shape, rate = ranges$rate[[2L]]),
+              stats::qgamma(p / 2, law$shape, rate = ranges$rate[[1L]], lower.tail = FALSE))
+  )), error = function(e) c(NA_real_, NA_real_))
+  if(length(box) != 2L || anyNA(box)){
+    return(list(box = support, tail = 0))
+  }
+  box <- c(max(support[[1L]], box[[1L]]), min(support[[2L]], box[[2L]]))
+  if(!(box[[1L]] <= box[[2L]])){
+    return(list(box = support, tail = 0))
+  }
+  tail <- row$tail + .bt_R2_conditional_mass(law, row, -Inf, box[[1L]]) + .bt_R2_conditional_mass(law, row, box[[2L]], Inf)
+
+  list(box = box, tail = min(1, tail))
+}
+
+# A member of the conditional law 'law': its family at the middle of the
+# parameter box of its narrowest row, as a numeric prior; NULL without rows.
+.bt_R2_conditional_member <- function(law){
+
+  if(length(law$rows) == 0L){
+    return(NULL)
+  }
+  row <- law$rows[[which.max(vapply(law$rows, `[[`, numeric(1), "level"))]]
+  middle <- function(range) range[[1L]] / 2 + range[[2L]] / 2
+  ranges <- row$ranges
+  truncation <- as.list(law$truncation)
+  tryCatch(switch(
+    law$family,
+    location_scale = {
+      scale <- 1 / sqrt(middle(ranges$precision))
+      location <- if(law$truncation[[1L]] == 0 || law$truncation[[2L]] == 0) 0 else middle(ranges$location)
+      if(identical(law$standard, "t")) prior("t", list(location, scale, law$df), truncation = truncation) else
+        prior("normal", list(location, scale), truncation = truncation)
+    },
+    lognormal = prior("lognormal", list(middle(ranges$location), 1 / sqrt(middle(ranges$precision)))),
+    gamma = prior("gamma", list(law$shape, middle(ranges$rate)))
+  ), error = function(e) NULL)
+}
+
+# The parameter boxes of the conditional law 'law' with resolved parameters
+# (each list(expr, leaves)): per level of .bt_R2_conditional_levels, the
+# boxes of the leaves of each parameter at that level (.bt_R2_leaf_box()) and
+# the enclosures of the parameters' doubles over them, list(level, tail = <the
+# exclusion mass of the leaves' boxes and their 'extra'>, ranges = <named by
+# parameter>); a level whose enclosure of a parameter is undefined, not
+# finite or has a non-finite intermediate, or of a precision or rate not
+# positive, is left out.
+.bt_R2_conditional_rows <- function(law){
+
+  rows <- list()
+  for(level in .bt_R2_conditional_levels){
+    tail <- 0
+    ranges <- list()
+    for(name in names(law$parameters)){
+      parameter <- law$parameters[[name]]
+      names <- .bt_R2_expression_leaves(parameter$expr, parameter$leaves)
+      boxes <- lapply(parameter$leaves[names], .bt_R2_leaf_box, p = level / max(1L, length(names)))
+      tail <- tail + sum(vapply(boxes, `[[`, numeric(1), "tail")) +
+        sum(vapply(parameter$leaves[names], `[[`, numeric(1), "extra"))
+      evaluated <- .bt_R2_evaluate(parameter$expr, lapply(boxes, `[[`, "box"), parameter$leaves[names])
+      iv <- evaluated$iv
+      if(evaluated$infinite || isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) ||
+         (name %in% c("precision", "rate") && !(iv$lo > 0))){
+        ranges <- NULL
+        break
+      }
+      ranges[[name]] <- c(iv$lo, iv$hi)
+    }
+    if(!is.null(ranges)){
+      rows[[length(rows) + 1L]] <- list(level = level, tail = min(1, tail), ranges = ranges)
+    }
+  }
+
+  rows
+}
+
+# ---------------------------------------------------------------------------
 # Evaluation of a resolved expression (numbers, leaf symbols and operations)
 # over a box of its leaves: the enclosure of its value, whether an
 # intermediate (any subexpression but the expression itself, leaves
 # included) is bad, and whether one surely is on the whole box (its
 # enclosure lies within the subnormal band or beyond the largest double, or
-# it is a constant).
+# it is a constant); 'infinite': whether an intermediate can be undefined or
+# not finite.
 .bt_R2_evaluate <- function(expr, box, leaves){
 
   flags <- new.env(parent = emptyenv())
   flags$bad <- FALSE
   flags$surely <- FALSE
+  flags$infinite <- FALSE
   N <- .bt_R2_normal_min
   check <- function(iv, constant){
     if(isTRUE(iv$nan)){
       flags$bad <- TRUE
+      flags$infinite <- TRUE
       if(constant) flags$surely <- TRUE
       return(invisible())
     }
     zero <- iv$exact && iv$lo == 0 && iv$hi == 0
     band <- !zero && iv$lo < N && iv$hi > -N
     over <- !is.finite(iv$lo) || !is.finite(iv$hi)
+    if(over) flags$infinite <- TRUE
     if(band || over){
       flags$bad <- TRUE
       if(constant || (band && abs(iv$lo) < N && abs(iv$hi) < N) || iv$lo == Inf || iv$hi == -Inf){
@@ -666,7 +915,7 @@
     if(root$constant) flags$surely <- TRUE
   }
 
-  list(iv = root$iv, bad = flags$bad, surely = flags$surely, constant = root$constant)
+  list(iv = root$iv, bad = flags$bad, surely = flags$surely, constant = root$constant, infinite = flags$infinite)
 }
 
 # The leaf symbols of a resolved expression.
@@ -738,6 +987,15 @@
     zero <- leaf$opaque$zero
     return(list(zero = zero, constant = if(continuous && isFALSE(zero)) FALSE else NA, value = NULL, iv = iv,
                 atomless = continuous, deps = leaf$dep, known = TRUE))
+  }
+  if(!is.null(leaf$conditional)){
+    # (continuous given each value of its parameters, whose precision or
+    # rate is positive and finite with probability one)
+    if(!isTRUE(leaf$conditional$resolved)){
+      return(.bt_R2_real_unknown())
+    }
+    return(list(zero = FALSE, constant = FALSE, value = NULL, iv = iv, atomless = TRUE,
+                deps = .bt_R2_leaf_deps(leaf), known = TRUE))
   }
 
   list(zero = FALSE, constant = FALSE, value = NULL, iv = iv, atomless = TRUE, deps = leaf$dep, known = TRUE)
@@ -1133,9 +1391,9 @@
       }
     }
   }
-  scaled <- .bt_R2_expression_scale_law(prior, dep, node)
-  if(!is.null(scaled)){
-    return(scaled)
+  conditional <- .bt_R2_conditional_law(prior, dep, node)
+  if(!is.null(conditional)){
+    return(conditional)
   }
 
   .bt_R2_node_undecided(if(.bt_prior_has_expression(prior)){
@@ -1143,49 +1401,123 @@
   }else "a node whose prior does not establish its law")
 }
 
-# The law of the node 'node' with a scalar normal or t prior centred at zero,
-# on its natural range or truncated at zero, whose scale is an expression of
-# other nodes (a hierarchical scale) and whose degrees of freedom are a
-# number: given the precision 1 / pow(scale, 2) that the prior syntax writes
-# (.JAGS_prior.simple()), JAGS draws 1 / sqrt(precision) times a standard
-# normal or t variable (with the same truncation) drawn independently of
-# everything else, whose draw carries the rounding of the sampler
-# (.bt_R2_leaf_iv(); relative, as the product is). The nodes of the scale are
-# resolved with the expression (.bt_R2_resolve()). NULL for any other prior:
-# with another centre or truncation the law is not a multiple of a fixed
-# law, and with another centre the rounding of the sampler applies to a sum
-# that this law does not widen.
-.bt_R2_expression_scale_law <- function(prior, dep, node){
+# The law of the node 'node' whose scalar continuous prior 'prior' has
+# expression parameters (the node drawn independently of the other priors
+# but 'dep' and its parameters' nodes): a conditional leaf (.bt_R2_leaf())
+# with the family that JAGS draws it from given the doubles of its
+# parameters, written as the prior syntax writes them (.JAGS_prior.simple()):
+# a normal or t prior (Cauchy is t with one degree of freedom) by its
+# location and its precision 1 / pow(scale, 2), the degrees of freedom a
+# number, on its natural range or, centred at zero, truncated at zero; a
+# lognormal prior by its location and the precision of its log scale; a gamma
+# prior by its numeric shape and its rate, an exponential prior by its rate
+# (shape 1); the last two on their natural range. The parameters are resolved
+# with the expression (.bt_R2_conditional_resolve()). NULL for any other
+# prior, family or truncation.
+.bt_R2_conditional_law <- function(prior, dep, node){
 
-  owner <- if(is.na(dep)) node else dep
-  truncation <- unlist(prior$truncation[c("lower", "upper")])
-  if(!is.prior.simple(prior) || is.prior.mixture(prior) || !.is_prior_expression(prior) ||
-     !isTRUE(prior$distribution %in% c("normal", "t")) || length(truncation) != 2L ||
-     !(identical(truncation, c(lower = -Inf, upper = Inf)) || identical(truncation, c(lower = 0, upper = Inf)) ||
-       identical(truncation, c(lower = -Inf, upper = 0))) ||
+  owner <- if(length(dep) == 1L && !is.na(dep)) dep else node
+  if(!is.prior.simple(prior) || is.prior.mixture(prior) || is.prior.point(prior) || !.is_prior_expression(prior) ||
      length(owner) != 1L || is.na(owner)){
     return(NULL)
   }
-  t_prior <- identical(prior$distribution, "t")
   parameters <- tryCatch(.prior_expression_to_character(prior)$parameters, error = function(e) NULL)
-  scale <- parameters[[if(t_prior) "scale" else "sd"]]
-  location <- parameters[[if(t_prior) "location" else "mean"]]
-  df <- if(t_prior) parameters[["df"]] else 1
-  centred <- is.numeric(location) && length(location) == 1L && isTRUE(location == 0)
-  if(!is.character(scale) || length(scale) != 1L || !centred || !is.numeric(df) || length(df) != 1L ||
-     !is.finite(df) || df <= 0){
+  truncation <- c(prior$truncation[["lower"]], prior$truncation[["upper"]])
+  if(is.null(parameters) || !is.numeric(truncation) || length(truncation) != 2L || anyNA(truncation)){
     return(NULL)
   }
-  precision <- tryCatch(.bt_R2_multiplier_parse(.JAGS_parameter_to_precision(scale)), error = function(e) NULL)
-  if(is.null(precision)){
+  # (a number, or the expression as JAGS reads it)
+  read <- function(value){
+    if(is.numeric(value)) return(if(length(value) == 1L && is.finite(value)) value)
+    if(is.character(value) && length(value) == 1L) tryCatch(.bt_R2_multiplier_parse(value), error = function(e) NULL)
+  }
+  number <- function(value) is.numeric(value) && length(value) == 1L && is.finite(value)
+  precision <- function(scale) read(tryCatch(.JAGS_parameter_to_precision(scale), error = function(e) NULL))
+  default <- isTRUE(.is_prior_default_range(prior))
+  family <- prior$distribution
+  law <- switch(
+    family,
+    normal = ,
+    t = {
+      t_prior <- identical(family, "t")
+      location <- parameters[[if(t_prior) "location" else "mean"]]
+      df <- if(t_prior) parameters[["df"]] else Inf
+      at_zero <- isTRUE(all(truncation == c(0, Inf))) || isTRUE(all(truncation == c(-Inf, 0)))
+      if((number(df) || (!t_prior && identical(df, Inf))) && df > 0 &&
+         (default || (at_zero && isTRUE(location == 0)))){
+        list(family = "location_scale", standard = if(t_prior) "t" else "normal", df = df,
+             parameters = list(location = read(location), precision = precision(parameters[[if(t_prior) "scale" else "sd"]])))
+      }
+    },
+    lognormal = if(default){
+      list(family = "lognormal", standard = "normal", df = Inf,
+           parameters = list(location = read(parameters[["meanlog"]]), precision = precision(parameters[["sdlog"]])))
+    },
+    gamma = ,
+    exp = {
+      shape <- if(identical(family, "exp")) 1 else parameters[["shape"]]
+      if(default && number(shape) && shape > 0){
+        list(family = "gamma", shape = shape, parameters = list(rate = read(parameters[["rate"]])))
+      }
+    },
+    NULL
+  )
+  if(is.null(law) || any(vapply(law$parameters, is.null, logical(1)))){
     return(NULL)
   }
-  standard <- prior(prior$distribution, if(t_prior) list(0, 1, df) else list(0, 1),
-                    truncation = as.list(unname(truncation)))
-  z <- .bt_R2_leaf(standard, dep = paste0(owner, ":z"),
-                   name = if(!is.null(node)) paste0("the standardized draw of ", node))
+  law$truncation <- truncation
+  law$resolved <- FALSE
 
-  .bt_R2_node_law(list(.bt_R2_component(call("*", call("/", 1, call("sqrt", precision)), quote(z)), list(z = z))))
+  .bt_R2_leaf_law(.bt_R2_leaf(conditional = law, dep = owner, name = node))
+}
+
+# The conditional leaf 'leaf' (.bt_R2_conditional_law()) with its parameters
+# resolved in the compilation context 'context' (.bt_R2_resolve(), one
+# branch each, below the depth 'depth'), their dependencies ('param_deps')
+# and parameter boxes ('rows', .bt_R2_conditional_rows()); or why its law is
+# not established: a parameter whose law is not, a precision or rate that is
+# not established to be positive with probability one, or parameters that are
+# not finite (positive) doubles on any box of their nodes.
+.bt_R2_conditional_resolve <- function(leaf, context, depth){
+
+  law <- leaf$conditional
+  text <- function(expr) gsub("`", "", paste(deparse(expr), collapse = " "), fixed = TRUE)
+  written <- vapply(Filter(Negate(is.numeric), law$parameters), text, character(1))
+  parameters <- list()
+  for(name in names(law$parameters)){
+    value <- law$parameters[[name]]
+    if(is.numeric(value)){
+      parameters[[name]] <- list(expr = value, leaves = list())
+      next
+    }
+    nested <- .bt_R2_resolve(value, context, depth + 1L)
+    if(!is.null(nested$undecided)){
+      return(paste0("a node whose prior's parameter '", text(value), "' is an expression of ",
+                    paste0("'", names(nested$undecided), "', which is ", nested$undecided, collapse = ", and of ")))
+    }
+    if(length(nested$assignments) != 1L){
+      return(paste0("a node whose prior's parameter '", text(value), "' has several branches"))
+    }
+    parameters[[name]] <- nested$assignments[[1L]]
+  }
+  states <- lapply(parameters, function(parameter) .bt_R2_real_state(parameter$expr, parameter$leaves))
+  positive <- intersect(names(states), c("precision", "rate"))
+  if(!all(vapply(states, function(state) isTRUE(state$known), logical(1))) ||
+     !all(vapply(states[positive], function(state) isFALSE(state$zero) && state$iv$lo >= 0, logical(1)))){
+    return("a node whose prior's parameters are not established to be valid")
+  }
+  law$parameters <- parameters
+  law$param_deps <- Reduce(function(x, state) if(anyNA(x) || anyNA(state$deps)) NA_character_ else
+    union(x, state$deps), states, character())
+  law$rows <- .bt_R2_conditional_rows(law)
+  law$resolved <- TRUE
+  if(length(law$rows) == 0L){
+    return(paste0("a node whose prior's parameters (", paste0("'", written, "'", collapse = ", "), ") are not finite",
+                  if(length(positive) > 0L) " positive", " doubles on any box of their nodes"))
+  }
+  leaf$conditional <- law
+
+  leaf
 }
 
 # The law of a generated node from its coordinate law 'law'
@@ -1349,6 +1681,22 @@
         }
         component <- nested$assignments[[1L]]
       }
+      # (the parameters of a conditional law are resolved in turn)
+      for(name in names(component$leaves)){
+        leaf <- component$leaves[[name]]
+        if(!is.null(leaf$conditional) && !isTRUE(leaf$conditional$resolved)){
+          leaf <- if(depth > 4L) "a node whose law is not established" else
+            .bt_R2_conditional_resolve(leaf, context, depth)
+          if(is.character(leaf)){
+            failed[[names(laws)[[i]]]] <- leaf
+            break
+          }
+          component$leaves[[name]] <- leaf
+        }
+      }
+      if(names(laws)[[i]] %in% names(failed)){
+        next
+      }
       # (the leaves of each component get names of their own, and a label in
       # messages: the node itself, or the variable of the node it is part of)
       renames <- list()
@@ -1467,14 +1815,16 @@
 # TRUE when one is zero with positive probability in the reals, FALSE when
 # for each the probability that its double is zero, subnormal or not finite
 # is at most .bt_R2_tau (.bt_R2_guard_expression()), NA otherwise (also for a
-# component of nodes of the model, which needs the compilation context).
+# component of nodes of the model or a conditional law, which need the
+# compilation context).
 .bt_R2_components_zero <- function(components){
 
   if(is.null(components) || length(components) == 0L){
     return(NA)
   }
   flags <- vapply(components, function(component){
-    if(length(setdiff(all.vars(component$expr), names(component$leaves))) > 0L){
+    if(length(setdiff(all.vars(component$expr), names(component$leaves))) > 0L ||
+       any(vapply(component$leaves, function(leaf) !is.null(leaf$conditional), logical(1)))){
       return(NA)
     }
     state <- .bt_R2_real_state(component$expr, component$leaves)
@@ -1583,7 +1933,10 @@
 # and then counts with its probability. The search stops once the count
 # exceeds 'budget', once the count and the unchecked boxes together are at
 # most 'budget', or after 'max_boxes' checks (the unchecked boxes counted).
-.bt_R2_guard_bnb <- function(factor, name, leaf, threshold, denominator, budget, max_boxes = 1500L){
+# A conditional leaf is searched given the parameter box of each of its rows
+# ('row': the probabilities given those parameters), its exclusion mass
+# added.
+.bt_R2_guard_bnb <- function(factor, name, leaf, threshold, denominator, budget, max_boxes = 1500L, row = NULL){
 
   leaves <- stats::setNames(list(leaf), name)
   check <- function(box) .bt_R2_guard_check(factor, stats::setNames(list(box), name), leaves, threshold, denominator)
@@ -1591,9 +1944,20 @@
     bad <- vapply(unique(leaf$points), function(point) check(c(point, point))$bad, logical(1))
     return(if(any(bad)) 1 else 0)
   }
+  if(!is.null(leaf$conditional) && is.null(row)){
+    # (given the parameter box of each row with its exclusion mass, the
+    # smallest bound over the rows)
+    best <- 1
+    for(row in Filter(function(row) row$tail <= budget, leaf$conditional$rows)){
+      best <- min(best, row$tail + .bt_R2_guard_bnb(factor, name, leaf, threshold, denominator, budget - row$tail,
+                                                    max_boxes, row = row))
+      if(best <= budget / 4) break
+    }
+    return(best)
+  }
   support <- .bt_R2_leaf_support(leaf)
   boxes <- list(support)
-  masses <- .bt_R2_law_mass(leaf, support[[1L]], support[[2L]])
+  masses <- .bt_R2_law_mass(leaf, support[[1L]], support[[2L]], row)
   bad <- 0
   evaluations <- 0L
   repeat{
@@ -1616,7 +1980,7 @@
       next
     }
     for(child in list(c(box[[1L]], split), c(split, box[[2L]]))){
-      child_mass <- .bt_R2_law_mass(leaf, child[[1L]], child[[2L]])
+      child_mass <- .bt_R2_law_mass(leaf, child[[1L]], child[[2L]], row)
       if(child_mass > 0){
         boxes[[length(boxes) + 1L]] <- child
         masses <- c(masses, child_mass)
@@ -1665,9 +2029,13 @@
 # support, the tail bounded from that law (.bt_R2_law_mass(), so that an
 # inaccurate quantile costs sharpness, not soundness); the support with tail
 # 0 at level 0, for a finite support or an opaque law, and where the
-# quantiles are not established.
+# quantiles are not established; for a conditional law
+# .bt_R2_conditional_box().
 .bt_R2_leaf_box <- function(leaf, p){
 
+  if(!is.null(leaf$conditional)){
+    return(.bt_R2_conditional_box(leaf, p))
+  }
   support <- .bt_R2_leaf_support(leaf)
   whole <- list(box = support, tail = 0)
   if(p <= 0 || is.null(leaf$prior)){
@@ -1692,10 +2060,11 @@
 
   deps <- character()
   for(leaf in leaves[.bt_R2_expression_leaves(expr, leaves)]){
-    if(length(leaf$dep) == 0L || anyNA(leaf$dep)){
+    leaf_deps <- .bt_R2_leaf_deps(leaf)
+    if(anyNA(leaf_deps)){
       return(NA_character_)
     }
-    deps <- union(deps, leaf$dep)
+    deps <- union(deps, leaf_deps)
   }
 
   deps
@@ -2171,6 +2540,11 @@
     expr <- if(is.null(m)) quote(.bt_coefficient) else call("*", if(is.numeric(m)) m else call("(", m),
                                                              quote(.bt_coefficient))
     resolved <- .bt_R2_resolve(expr, context)
+    if(".bt_coefficient" %in% names(resolved$undecided)){
+      # (the parameters of the coefficient's prior)
+      return(list(reason = paste0("the law of its coefficient's prior is not established in double precision (",
+                                  sub("^a node whose ", "", resolved$undecided[[".bt_coefficient"]]), ")")))
+    }
     if(!is.null(resolved$undecided)){
       return(list(reason = paste0(quantity, " is an expression of ", paste0(
         "'", names(resolved$undecided), "', which is ", resolved$undecided, collapse = ", and of "))))
