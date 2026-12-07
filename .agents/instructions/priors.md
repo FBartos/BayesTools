@@ -1035,9 +1035,11 @@ ordinates and upper tails were certified zero). A value that equals, in
 double arithmetic, a corner of the support c + w (q m(e)), with a finite
 nonzero truncation bound q of the scale prior and an end e of the
 multiplier's support with a finite nonzero m(e), computed as the hull's ends
-are (the SD 1 and 2 of T sqrt(S) with T ~ U(1, 2); sqrt(3) for exp(1) on
-[1, Inf) times sqrt(3 S)), takes the one-sided limit of the density from
-inside the support (`.prior_scale_product_corner_ordinate()`). Near a corner
+are (the SD 1 and 2 of T sqrt(S) with T ~ U(1, 2)), takes the one-sided
+limit of the density from inside the support
+(`.prior_scale_product_corner_ordinate()`) where the complete law admits the
+corner (below; not the SD sqrt(3) of exp(1) on [1, Inf) times sqrt(3 S),
+whose corner is irrational and refused). Near a corner
 the integrand behaves as (e - s)^(a - 1) (t - q)^(b - 1) with t - q of the
 order of e - s, so the limit is established where one of the two densities
 is finite there (a or b at least 1): at an end of the hull it is 0, and at a
