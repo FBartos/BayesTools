@@ -205,39 +205,65 @@ test_that("a point coefficient's multiplier written as a number is that number, 
     "and JAGS_formula() alone does not know the model data and priors of the fit. Give the multiplier as one ",
     "number, as a parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0."),
     fixed = TRUE, class = "BayesTools_R2_unavailable")
-  # an expression without one is a constant whose value is given as the number
-  for(constant in c("1 + 1", "1 - 1", "exp(0)")){
-    condition <- expect_error(bind(constant), class = "BayesTools_formula_multiplier_invalid", info = constant)
-    expect_s3_class(condition, "BayesTools_formula_multiplier")
-    expect_identical(condition$term, "w", info = constant)
-    expect_identical(condition$expression, constant, info = constant)
-    expect_identical(conditionMessage(condition), paste0(
-      "The 'multiply_by' attribute of the prior of the formula term 'w' is the expression '", constant,
-      "', which has no model parameter. Give its value as one number instead."), info = constant)
+  # an expression of numbers is the constant the model computes: a known
+  # offset, or a closed term when it is exactly zero (be444773 refused them as
+  # expressions without a model parameter)
+  without_record <- function(table) table[setdiff(names(table), "multipliers")]
+  for(case in list(list("1 + 1", 2, "constant"), list("1 - 1", 0, "zero"), list("exp(0)", 1, "constant"))){
+    expression <- .dil_table(bind(case[[1L]]))
+    expect_identical(without_record(expression), without_record(.dil_table(bind(case[[2L]]))), info = case[[1L]])
+    expect_identical(expression$multipliers, stats::setNames(list(list(law = case[[3L]], value = case[[2L]])), case[[1L]]),
+                     info = case[[1L]])
   }
 })
 
+test_that("the numbers of a multiplier expression are the doubles JAGS reads", {
+
+  d <- R2_oracle_pair(70, 0.5, seed = 31, means = c(1, 2))
+  d$w <- 0.7 * d$x2 + stats::rnorm(70)
+  law <- function(multiplier){
+    coefficient <- prior("spike", list(1))
+    attr(coefficient, "multiply_by") <- multiplier
+    output <- .dil_bind(~ x1 + x2 + w, d, .dil_budget(terms = c("x1", "x2")),
+                        priors = list(intercept = prior("normal", list(0, 1)), w = coefficient))
+    .dil_table(output)$multipliers[[multiplier]]
+  }
+  expect_identical(law("0.25 * 4"), list(law = "constant", value = 1))
+  # the classifier reads each number token with the JAGS reader, here one that
+  # reads "0.25" as 0 (R's parser and JAGS's strtod may round a long decimal
+  # differently; be444773 read the tokens with R's parser)
+  read_number <- .JAGS_read_number
+  local_mocked_bindings(.JAGS_read_number = function(text){
+    ifelse(text == "0.25", 0, read_number(text))
+  })
+  expect_identical(law("0.25 * 4"), list(law = "zero", value = 0))
+})
+
 # JAGS_fit() of a formula 'mu' with a budget over x and z (fixed inclusion
-# 0.5, dilution 2) and the point coefficient 1 of q multiplied by
-# 'multiplier', with the model data 'data' and the priors 'prior_list' of the
-# fit; returns the condition when it fails
-.dil_multiplier_fit <- function(multiplier, data = list(), prior_list = NULL){
+# 0.5, dilution 2) and the coefficient 'coefficient' of q (the point 1)
+# multiplied by 'multiplier', with the model data 'data', the priors
+# 'prior_list' of the fit and the model text 'model_syntax' (which declares
+# the unobserved element k[1] of a partly observed datum k when 'partly');
+# returns the condition when it fails
+.dil_multiplier_fit <- function(multiplier, data = list(), prior_list = NULL, coefficient = prior("spike", list(1)),
+                                partly = FALSE){
+  model_syntax <- paste0("model{ ", if(partly) "k[1] ~ dnorm(0, 1); ", "for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }")
   set.seed(28)
   d <- data.frame(x = stats::rnorm(80))
   d$z <- d$x + stats::rnorm(80, sd = 0.6)
   d$q <- d$x - d$z + stats::rnorm(80, sd = 0.35)
-  coefficient <- prior("spike", list(1))
   attr(coefficient, "multiply_by") <- multiplier
   budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
                      dilution = 2)
   tryCatch(JAGS_fit(
-    "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = c(list(y = rep(0, 80)), data),
+    model_syntax, data = c(list(y = rep(0, 80)), data),
     prior_list = prior_list, formula_list = list(mu = ~ x + z + q), formula_data_list = list(mu = d),
     formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget, q = coefficient)),
     chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854, silent = TRUE), error = identity)
 }
 # the dilution table of a fit without its record of the multiplier laws
 .dil_fit_table <- function(fit){
+  expect_s3_class(fit, "BayesTools_fit")
   table <- attr(fit, "prior_list")$mu_R2$gates$dilution
   table[setdiff(names(table), "multipliers")]
 }
@@ -247,7 +273,7 @@ test_that("a point coefficient's multiplier written as a number is that number, 
          "parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0.")
 }
 
-test_that("a multiplier that is model data of JAGS_fit() is its observed number, and an expression of data only is refused", {
+test_that("a multiplier that is model data of JAGS_fit() is its observed number, and an expression of data a constant", {
 
   # (at 4c80dce2 the datum k = 2 was a parameter of uncertain direction: the
   # both-open probability was 0.002739035 instead of 0.02553253)
@@ -259,8 +285,9 @@ test_that("a multiplier that is model data of JAGS_fit() is its observed number,
                    list(multiplier = "k", data = list(k = 2)),
                    list(multiplier = "k", data = list(k = 2L)),
                    list(multiplier = "k[2]", data = list(k = c(5, 2))),
+                   list(multiplier = "k[2]", data = list(k = c(NA, 1)), partly = TRUE),
                    list(multiplier = "k[1,2]", data = list(k = matrix(c(5, 7, 2, 3), 2L))))){
-    fit <- .dil_multiplier_fit(case$multiplier, case$data)
+    fit <- .dil_multiplier_fit(case$multiplier, case$data, partly = isTRUE(case$partly))
     expect_s3_class(fit, "BayesTools_fit")
     expect_identical(.dil_fit_table(fit), .dil_fit_table(number), info = case$multiplier)
   }
@@ -270,19 +297,29 @@ test_that("a multiplier that is model data of JAGS_fit() is its observed number,
   # a zero datum closes the term, as the number 0 does
   expect_identical(.dil_fit_table(.dil_multiplier_fit("k", list(k = 0))), .dil_fit_table(.dil_multiplier_fit(0)))
 
-  # an expression of data only is a constant whose value is given as the number
-  for(case in list(list(multiplier = "k + 1", data = list(k = 1)), list(multiplier = "exp(k)", data = list(k = log(2))))){
-    condition <- .dil_multiplier_fit(case$multiplier, case$data)
-    expect_s3_class(condition, "BayesTools_formula_multiplier_invalid")
-    expect_identical(conditionMessage(condition), paste0(
-      "The 'multiply_by' attribute of the prior of the formula term 'q' is the expression '", case$multiplier,
-      "', which has no model parameter ('k' is model data). Give its value as one number instead."),
-      info = case$multiplier)
+  # an expression of data and numbers is the constant the model computes (be444773
+  # refused it as an expression without a model parameter)
+  for(case in list(list(multiplier = "k + 1", data = list(k = 1)), list(multiplier = "exp(k)", data = list(k = log(2))),
+                   list(multiplier = "exp(k[2]) * 2", data = list(k = c(NA, 0)), partly = TRUE))){
+    fit <- .dil_multiplier_fit(case$multiplier, case$data, partly = isTRUE(case$partly))
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit), .dil_fit_table(number), info = case$multiplier)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[case$multiplier]],
+                     list(law = "constant", value = 2), info = case$multiplier)
   }
-  # a datum that is not one observed number (a missing value is a parameter)
+  # a constant that may be zero in the arithmetic of the model (exp(1e-17) is
+  # 1 in R, and within a unit in the last place of 1 in another library)
+  condition <- .dil_multiplier_fit("exp(k) - 1", list(k = 1e-17))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), .dil_multiplier_message("exp(k) - 1", paste0(
+    "a constant whose value in the double-precision arithmetic of the model is not established to be nonzero or ",
+    "to be zero")))
+  # a datum that is not one observed number (a missing value is a parameter,
+  # also an unobserved element of a partly observed datum)
   for(case in list(list(multiplier = "k", data = list(k = NA_real_)), list(multiplier = "k", data = list(k = c(1, 2))),
-                   list(multiplier = "k[3]", data = list(k = c(1, 2))))){
-    condition <- .dil_multiplier_fit(case$multiplier, case$data)
+                   list(multiplier = "k[3]", data = list(k = c(1, 2))),
+                   list(multiplier = "k[1]", data = list(k = c(NA, 1)), partly = TRUE))){
+    condition <- .dil_multiplier_fit(case$multiplier, case$data, partly = isTRUE(case$partly))
     expect_s3_class(condition, "BayesTools_R2_unavailable")
     expect_identical(conditionMessage(condition),
                      .dil_multiplier_message(case$multiplier, "model data that is not one observed number"),
@@ -308,11 +345,12 @@ test_that("a multiplier node has the law of its declared prior, and one neither 
     fit <- .dil_multiplier_fit(multiplier, prior_list = list(s = half))
     expect_s3_class(fit, "BayesTools_fit")
     expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = multiplier)
-    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[multiplier]], list(law = "uncertain"),
-                     info = multiplier)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[multiplier]],
+                     list(law = "uncertain", deps = "s"), info = multiplier)
   }
   # an expression whose value can be zero, or whose law is not established
-  for(multiplier in c("max(0, s - 1)", "s - s", "s * k")){
+  # (the operands of 's - 2 * s' share the node s)
+  for(multiplier in c("max(0, s - 1)", "s - 2 * s", "s * k")){
     condition <- .dil_multiplier_fit(multiplier, prior_list = list(s = half))
     expect_s3_class(condition, "BayesTools_R2_unavailable")
     expect_identical(conditionMessage(condition), .dil_multiplier_message(multiplier, if(multiplier == "s * k"){
@@ -330,6 +368,139 @@ test_that("a multiplier node has the law of its declared prior, and one neither 
       "multiplier '", multiplier, "' of the term 'q', which can be zero, can also exclude terms. Set 'dilution' = 0, ",
       "or remove the other inclusion."), info = multiplier)
   }
+})
+
+test_that("whether a multiplier is constant is decided apart from whether it can be zero", {
+
+  # (at be444773 's / s' and '1 ^ s' were uncertain multipliers of the point
+  # coefficient, which made q compulsory: a both-open probability of
+  # 0.002739035 instead of the 0.02553253 of the number 1, which JAGS computes)
+  number <- .dil_fit_table(.dil_multiplier_fit(1))
+  expect_lt(abs(exp(number$log_slab[[4L]]) - 0.02553253), 1e-8)
+  gamma <- list(s = prior("gamma", list(2, 2)))
+  for(multiplier in c("1 ^ s", "s ^ 0", "pow(1, s)", "s / s", "0 * s + 1", "(s - s) + 1")){
+    fit <- .dil_multiplier_fit(multiplier, prior_list = gamma)
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit), number, info = multiplier)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[multiplier]],
+                     list(law = "constant", value = 1), info = multiplier)
+  }
+  # a nonzero multiplier whose constancy is not established (its operands
+  # share the node s) leaves a point coefficient between an offset and a
+  # varying coefficient, which change the design
+  condition <- .dil_multiplier_fit("s / (2 * s)", prior_list = gamma)
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), paste0(
+    "Dilution of the R-squared budget 'R2' needs to know whether the term 'q' is a constant offset, but its ",
+    "multiplier 's / (2 * s)' ('multiply_by') is an expression whose value the laws of its nodes establish to be ",
+    "nonzero but not to be constant or to vary. Give the multiplier as one number, as a parameter with a declared ",
+    "prior, or as model data of JAGS_fit(); or set 'dilution' = 0."))
+  # times an independent atom-free coefficient it is compulsory
+  normal <- prior("normal", list(0, 1))
+  fit <- .dil_multiplier_fit("s / (2 * s)", prior_list = gamma, coefficient = normal)
+  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
+  # a multiplier of the coefficient's own node: with '1 / mu_q' the
+  # coefficient of q is the constant 1
+  condition <- .dil_multiplier_fit("1 / mu_q", coefficient = normal)
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), paste0(
+    "Dilution of the R-squared budget 'R2' needs to know whether the term 'q' has a coefficient that varies, but ",
+    "its multiplier '1 / mu_q' ('multiply_by') is an expression that shares a node with the prior of the term's ",
+    "coefficient, or whose dependence on that prior is not established. Give the multiplier as one number, as a ",
+    "parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0."))
+  # products of independent priors, and powers of an atom-free node, vary
+  for(multiplier in c("2 * s", "s * t", "s * s", "s^2", "abs(s)")){
+    fit <- .dil_multiplier_fit(multiplier, prior_list = list(s = normal, t = normal))
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = multiplier)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[multiplier]]$law, "uncertain",
+                     info = multiplier)
+  }
+})
+
+test_that("zero and nonzero are claims about the doubles that the model computes", {
+
+  normal <- prior("normal", list(0, 1))
+  zero <- .dil_fit_table(.dil_multiplier_fit(0, coefficient = normal))
+  # (at be444773 both were nonzero multipliers of a compulsory q, while JAGS
+  # computes exactly 0 on every draw: exp() underflows below -746, and
+  # 1e16 + s rounds to 1e16 for s in (0.1, 0.5))
+  for(case in list(list(multiplier = "exp(s)", s = prior("uniform", list(-1000, -900))),
+                   list(multiplier = "(1e16 + s) - 1e16", s = prior("uniform", list(0.1, 0.5))),
+                   list(multiplier = "abs(s - s)", s = normal))){
+    fit <- .dil_multiplier_fit(case$multiplier, prior_list = list(s = case$s), coefficient = normal)
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit), zero, info = case$multiplier)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[case$multiplier]],
+                     list(law = "zero", value = 0), info = case$multiplier)
+  }
+  # an enclosure end that underflows, and a difference of a node that holds
+  # too few doubles (s - 1e5 is exactly 0 with probability about 6e-12 per
+  # draw), leave zero unresolved
+  for(case in list(list(multiplier = "exp(s)", s = prior("uniform", list(-750, -700))),
+                   list(multiplier = "s - 1e5", s = prior("normal", list(1e5, 1))))){
+    condition <- .dil_multiplier_fit(case$multiplier, prior_list = list(s = case$s), coefficient = normal)
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_identical(conditionMessage(condition), .dil_multiplier_message(case$multiplier,
+      "an expression whose value the laws of its nodes do not establish to be nonzero or to be zero"),
+      info = case$multiplier)
+  }
+  # a node of a law that the arithmetic of the model may round to zero
+  condition <- .dil_multiplier_fit("s", prior_list = list(s = prior("gamma", list(0.01, 1))), coefficient = normal)
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), .dil_multiplier_message("s", paste0(
+    "a node whose prior puts probability on values that the double-precision arithmetic of the model may round ",
+    "to zero")))
+})
+
+test_that("outside a diluted budget an expression of model data or numbers multiplies the term", {
+
+  # (as in development 14e9cbfb; be444773 refused 'exp(k)', 'k + 1' and
+  # 'exp(0)' as expressions without a model parameter, and 'exp(k[1])' of a
+  # partly observed k as an expression of data)
+  d <- data.frame(x = c(-1.5, -0.5, 0.25, 1, 2))
+  fit <- function(multiplier, data, model_syntax = "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }",
+                  monitor = NULL){
+    coefficient <- prior("spike", list(1))
+    attr(coefficient, "multiply_by") <- multiplier
+    JAGS_fit(model_syntax, data = c(list(y = rep(0, 5)), data), formula_list = list(mu = ~ x),
+             formula_data_list = list(mu = d),
+             formula_prior_list = list(mu = list(intercept = prior("spike", list(0)), x = coefficient)),
+             add_parameters = c("mu", monitor), chains = 1, adapt = 100, burnin = 100, sample = 100,
+             seed = 1, silent = TRUE)
+  }
+  for(case in list(list(multiplier = "exp(k)", value = 2, data = list(k = log(2))),
+                   list(multiplier = "k + 1", value = log(2) + 1, data = list(k = log(2))),
+                   list(multiplier = "exp(0)", value = 1, data = list()))){
+    draws <- as.matrix(coda::as.mcmc.list(fit(case$multiplier, case$data)))
+    ratio <- draws[, paste0("mu[", 1:5, "]")] / matrix(d$x, nrow(draws), 5L, byrow = TRUE)
+    expect_lt(max(abs(ratio - case$value)), 1e-12, label = case$multiplier)
+  }
+  draws <- as.matrix(coda::as.mcmc.list(fit("exp(k[1])", list(k = c(NA, 1)),
+    "model{ k[1] ~ dnorm(0, 1)\n for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", monitor = "k")))
+  ratio <- draws[, paste0("mu[", 1:5, "]")] / matrix(d$x, nrow(draws), 5L, byrow = TRUE)
+  expect_lt(max(abs(ratio - exp(draws[, "k[1]"]))), 1e-12 * max(exp(draws[, "k[1]"])))
+  expect_gt(stats::sd(draws[, "k[1]"]), 0)
+})
+
+test_that("generated nodes keep the law and the bounds that their emitter gives them", {
+
+  # the Gamma(df/2, df/2) scale of a multivariate t prior is atom-free
+  # (be444773 refused 'prior_par_s_tau - 1')
+  tau <- list(tau = prior("mt", list(0, 1, 5, 3)))
+  for(multiplier in c("prior_par_s_tau", "prior_par_s_tau - 1")){
+    fit <- .dil_multiplier_fit(multiplier, prior_list = tau)
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = multiplier)
+  }
+  # the weight exp(X) of a log-scale weight X ~ Uniform(-3, -2) lies in
+  # [exp(-3), exp(-2)], so log(omega[2] - 0.04) is defined and negative
+  # (be444773 gave the weight the support (0, Inf))
+  weights <- list(bias = prior_weightfunction("one-sided", 0.05,
+                                               wf_independent(prior("uniform", list(-3, -2)), "log_omega")))
+  fit <- .dil_multiplier_fit("log(omega[2] - 0.04)", prior_list = weights)
+  expect_s3_class(fit, "BayesTools_fit")
+  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
 })
 
 test_that("an ungated term of a spiked budget is selected in every slab configuration", {

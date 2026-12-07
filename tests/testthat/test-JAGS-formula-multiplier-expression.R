@@ -103,13 +103,28 @@ test_that("multipliers that are neither a number, a node, nor an expression are 
     expect_match(conditionMessage(condition), "prior of the formula term 'x' must be one finite number", fixed = TRUE,
       info = info)
   }
-  # an expression without a model parameter is a constant: give its value
-  for(multiplier in c("1 + 1", "1 - 1", "(2)", "2L", "1e400", "exp(0)")){
+  # an expression whose numbers JAGS does not read as finite numbers (an R
+  # integer suffix, an overflow, a hexadecimal number, a string or a logical
+  # value)
+  for(multiplier in c("2L", "1e400", "sigma * 1e400", "0x10", "sigma + 'a'", "TRUE * sigma")){
     condition <- expect_error(JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(multiplier)),
       class = "BayesTools_formula_multiplier_invalid", info = multiplier)
-    expect_identical(condition$expression, multiplier, info = multiplier)
-    expect_match(conditionMessage(condition), "which has no model parameter. Give its value as one number instead.",
-      fixed = TRUE, info = multiplier)
+    expect_identical(condition$term, "x", info = multiplier)
+    expect_identical(conditionMessage(condition), paste0(
+      "The 'multiply_by' attribute of the prior of the formula term 'x' must be one finite number, the name of a ",
+      "model parameter, or one expression of model parameters, model data and finite numbers."), info = multiplier)
+  }
+})
+
+test_that("an expression of numbers or model data multiplies the term as written outside a diluted budget", {
+
+  # (as in development 14e9cbfb; be444773 refused them as expressions without a
+  # model parameter)
+  for(multiplier in c("1 + 1", "1 - 1", "(2)", "exp(0)", "exp(k)", "k + 1")){
+    compiled <- JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(multiplier))
+    expect_identical(compiled$formula_syntax, paste0(
+      "for(i in 1:N_mu){\n  mu[i] = mu_intercept + (", multiplier, ") * mu_x * mu_data_x[i] + (",
+      multiplier, ") * inprod(mu_f, mu_data_f[i,])\n}\n"), info = multiplier)
   }
 })
 

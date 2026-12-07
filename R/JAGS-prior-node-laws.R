@@ -12,9 +12,13 @@
 # (a point), a declared prior, a continuous family, or a composition of these
 # (a sum selected by the branch indicator, a product with a constant). A
 # coordinate law is list(zero = <whether it can be exactly zero: TRUE, FALSE
-# or NA>, support = <its support, NULL where it is not established>); a node
-# law (.bt_node_coordinate_law()) collects the laws of its coordinates in
-# column-major order with its dimensions. As for the priors themselves
+# or NA>, support = <its support, NULL where it is not established>,
+# continuous = <TRUE when it has no point mass>, prior = <a scalar prior with
+# its law, when it has one>, transform = <"exp" or a number that scales the
+# law of 'prior'>), the last three read by the R-squared dilution
+# (.bt_R2_multiplier_owner_law()); a node law (.bt_node_coordinate_law())
+# collects the laws of its coordinates in column-major order with its
+# dimensions. As for the priors themselves
 # (.bt_random_effect_multiplier_zero_mass()), a point at an expression can be
 # zero and has no established support, since JAGS evaluates its text.
 
@@ -29,12 +33,45 @@
 
 # A coordinate whose law is the declared prior 'prior'.
 .bt_law_prior <- function(prior){
-  list(zero = .bt_random_effect_multiplier_zero_mass(prior), support = .posterior_support_from_prior(prior))
+
+  continuous <- .bt_random_effect_continuous_prior(prior)
+  list(zero = .bt_random_effect_multiplier_zero_mass(prior), support = .posterior_support_from_prior(prior),
+       continuous = continuous, prior = if(continuous) prior)
 }
 
-# A coordinate of a continuous law on 'bounds' (no point mass).
-.bt_law_continuous <- function(bounds){
-  list(zero = FALSE, support = .posterior_support_new(bounds))
+# A coordinate of a continuous law on 'bounds' (no point mass): the law of the
+# scalar prior 'declared' when it is given.
+.bt_law_continuous <- function(bounds, declared = NULL){
+  list(zero = FALSE, support = .posterior_support_new(bounds), continuous = TRUE, prior = declared)
+}
+
+# The scalar prior of the family 'distribution' with the parameters
+# 'parameters', or NULL when they are not finite numbers or the family
+# refuses them.
+.bt_law_family <- function(distribution, parameters){
+
+  numeric <- vapply(parameters, function(x) is.numeric(x) && length(x) == 1L && is.finite(x), logical(1))
+  if(!all(numeric)){
+    return(NULL)
+  }
+  tryCatch(prior(distribution, parameters), error = function(e) NULL)
+}
+
+# The coordinate exp(X) of X with the declared prior 'declared' (a weight on
+# the log scale): positive, on the exponentials of the bounds of its support.
+.bt_law_exp_prior <- function(declared){
+
+  support <- .posterior_support_from_prior(declared)
+  continuous <- .bt_random_effect_continuous_prior(declared)
+  list(zero = FALSE, support = if(!is.null(support)) .posterior_support_new(exp(support$bounds)),
+       continuous = continuous, prior = if(continuous) declared, transform = if(continuous) "exp")
+}
+
+# The diagonal 1 / pow(scale, 2) of a precision matrix whose scale is a JAGS
+# expression: positive on its domain (a model whose precision is not positive
+# and finite does not run), with a law that is not established.
+.bt_law_positive_expression <- function(){
+  list(zero = FALSE, support = .posterior_support_new(c(0, Inf)), continuous = FALSE)
 }
 
 # A coordinate that is not established.
@@ -59,7 +96,10 @@
   if(factor == 0){
     return(.bt_law_point(0))
   }
-  list(zero = law$zero, support = if(!is.null(law$support)) .posterior_support_scale(law$support, factor))
+  scaled <- !is.null(law$prior) && !identical(law$transform, "exp")
+  list(zero = law$zero, support = if(!is.null(law$support)) .posterior_support_scale(law$support, factor),
+       continuous = isTRUE(law$continuous), prior = if(scaled) law$prior,
+       transform = if(scaled) factor * if(is.numeric(law$transform)) law$transform else 1)
 }
 
 # A node law (.bt_node_coordinate_law()) of the coordinate laws 'laws' and the
@@ -68,7 +108,8 @@
 
   list(dim = as.integer(dim),
        zero = vapply(laws, function(law) as.logical(law$zero), logical(1)),
-       support = lapply(laws, `[[`, "support"))
+       support = lapply(laws, `[[`, "support"),
+       coordinates = laws)
 }
 
 # The laws of the nodes that the prior 'prior' of the parameter 'parameter'
@@ -114,8 +155,11 @@
   laws[[paste0("prior_par1_", parameter)]] <- .bt_law_node(rep(list(.bt_law_point(mean)), K))
   laws[[paste0("prior_par2_", parameter)]] <- .bt_law_node(precision_laws, c(K, K))
   if(t_prior){
-    laws[[paste0("prior_par_s_", parameter)]] <- .bt_law_node(list(.bt_law_continuous(c(0, Inf))))
-    laws[[paste0("prior_par_z_", parameter)]] <- .bt_law_node(rep(list(.bt_law_continuous(c(-Inf, Inf))), K))
+    df <- prior$parameters[["df"]]
+    scale_law <- if(is.numeric(df)) .bt_law_family("gamma", list(shape = df / 2, rate = df / 2))
+    latent_law <- if(is.numeric(scale)) .bt_law_family("normal", list(mean = 0, sd = scale))
+    laws[[paste0("prior_par_s_", parameter)]] <- .bt_law_node(list(.bt_law_continuous(c(0, Inf), scale_law)))
+    laws[[paste0("prior_par_z_", parameter)]] <- .bt_law_node(rep(list(.bt_law_continuous(c(-Inf, Inf), latent_law)), K))
   }
 
   laws
@@ -124,14 +168,15 @@
 # The law of the local weight of bin j of the weight function 'selection'
 # (.weightfunction_marginal_components()): a constant, a Beta marginal of
 # cumulative weights, a declared prior on the omega scale, or the exponential
-# of a declared prior on the log scale (positive).
+# of a declared prior on the log scale (positive, on the exponentials of its
+# bounds).
 .bt_selection_local_law <- function(component){
 
   switch(
     component$type,
     point = .bt_law_point(component$location),
-    beta  = .bt_law_continuous(c(0, 1)),
-    prior = if(identical(component$scale, "omega")) .bt_law_prior(component$prior) else .bt_law_continuous(c(0, Inf))
+    beta  = .bt_law_continuous(c(0, 1), .bt_law_family("beta", list(alpha = component$alpha, beta = component$beta))),
+    prior = if(identical(component$scale, "omega")) .bt_law_prior(component$prior) else .bt_law_exp_prior(component$prior)
   )
 }
 
@@ -183,11 +228,18 @@
         put(nodes$omega_local, local)
         if(is.null(nested) || !k %in% c(nested$coarse, nested$fine)){
           if(identical(selection$weights$type, "cumulative")){
+            alpha <- selection$weights$alpha
             if(J == 2L){
-              put(nodes$omega_ratio, list(.bt_law_continuous(c(0, 1))))
+              ratio <- tryCatch(.weightfunction_alpha_marginal(alpha, 2L), error = function(e) NULL)
+              put(nodes$omega_ratio, list(.bt_law_continuous(c(0, 1), .bt_law_family(
+                "beta", list(alpha = ratio$alpha, beta = ratio$beta)))))
             }else{
-              put(nodes$eta, rep(list(.bt_law_continuous(c(0, Inf))), J))
-              put(nodes$std_eta, rep(list(.bt_law_continuous(c(0, 1))), J))
+              put(nodes$eta, lapply(seq_len(J), function(j){
+                .bt_law_continuous(c(0, Inf), .bt_law_family("gamma", list(shape = alpha[[j]], rate = 1)))
+              }))
+              put(nodes$std_eta, lapply(seq_len(J), function(j){
+                .bt_law_continuous(c(0, 1), .bt_law_family("beta", list(alpha = alpha[[j]], beta = sum(alpha) - alpha[[j]])))
+              }))
             }
           }else if(identical(selection$weights$type, "independent") &&
                    identical(selection$weights$scale, "log_omega") && J > 1L){

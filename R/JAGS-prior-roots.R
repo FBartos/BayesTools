@@ -332,10 +332,12 @@
 # node whose coordinates have the laws 'law' = list(dim = <the dimensions of
 # the node>, zero = <by coordinate in column-major order, whether it can be
 # exactly zero: TRUE, FALSE or NA>, support = <the support of each
-# coordinate, NULL where it is not established>), as list(zero = , support =
-# ): for the whole node (no index) the union of its coordinates; not
-# established (NA, NULL) for an index that is not read or lies outside the
-# node.
+# coordinate, NULL where it is not established>, coordinates = <the
+# coordinate laws, .bt_law_node()>), as list(zero = , support = ,
+# continuous = , prior = , transform = ): for one coordinate its law, for the
+# whole node (no index) the union of its coordinates (continuous when all
+# are); not established (NA, NULL) for an index that is not read or lies
+# outside the node.
 .bt_node_coordinate_law <- function(law, index = NULL){
 
   dim <- law$dim
@@ -351,7 +353,12 @@
   }
   zero <- law$zero[select]
   supports <- law$support[select]
+  coordinates <- law$coordinates[select]
+  continuous <- length(coordinates) == length(select) &&
+    all(vapply(coordinates, function(coordinate) isTRUE(coordinate$continuous), logical(1)))
+  single <- if(length(select) == 1L && length(coordinates) == 1L) coordinates[[1L]]
 
   list(zero = if(any(zero %in% TRUE)) TRUE else if(anyNA(zero)) NA else FALSE,
-       support = if(any(vapply(supports, is.null, logical(1)))) NULL else .posterior_support_union(supports))
+       support = if(any(vapply(supports, is.null, logical(1)))) NULL else .posterior_support_union(supports),
+       continuous = continuous, prior = single$prior, transform = single$transform)
 }

@@ -917,8 +917,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   .bt_validate_formula_term_priors(
     prior_list = prior_list,
     model_terms = model_terms,
-    model_terms_type = model_terms_type,
-    data_names = names(multiplier_data)
+    model_terms_type = model_terms_type
   )
   # R coding rejects contrast priors that R's codes apply to level indicators;
   # ordered priors keep the outcome of BayesTools 0.5.0 in both modes
@@ -1312,7 +1311,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       multiplier_context = .bt_R2_dilution_multiplier_context(
         prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
                                                          paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
-        data = multiplier_data, rebuild = rebuild)
+        data = multiplier_data, rebuild = rebuild, parameter = parameter)
     )
     R2_random_split <- attr(prior_list, "R2_random_split", exact = TRUE)
     attr(prior_list, "R2_random_split") <- NULL

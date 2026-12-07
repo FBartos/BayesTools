@@ -236,13 +236,15 @@ only formula-term coefficients.
 A fixed-term `multiply_by` is one finite number (written by
 `.JAGS_prior_number()`), one JAGS node reference (a name or an indexed element
 such as `tau[2]`, the pattern of random-effect SD multipliers, written as it
-is), or one other text that parses as an R expression with at least one model
-parameter (`all.vars()`); anything else is refused when the formula is
-compiled with `BayesTools_formula_multiplier_invalid`
-(`.bt_formula_multiplier_check()`), an expression without a parameter
-(`"1 + 1"`, `"exp(0)"`) and, in `JAGS_fit()`, an expression of model data
-only (`"k + 1"` with the datum `k`) with the remedy to give its value as a
-number. The
+is), or one other text that parses as one R expression of model parameters,
+model data and numbers that JAGS reads as finite numbers
+(`.bt_formula_multiplier_expression_valid()`: no strings, logical values,
+integer suffixes such as `"2L"`, or overflowing numbers such as `"1e400"`);
+anything else is refused when the formula is compiled with
+`BayesTools_formula_multiplier_invalid` (`.bt_formula_multiplier_check()`).
+An expression of numbers or data only (`"exp(0)"`, `"k + 1"`) multiplies the
+term as any expression does; only a diluted budget decides its role from its
+value (below). The
 text of one finite decimal number (`"2"`, `" -1.5e0 "`;
 `.bt_formula_multiplier_number()`, read as JAGS reads it) is that number:
 `JAGS_formula()` stores the number in the compiled prior before anything reads
@@ -1757,29 +1759,55 @@ conditionals the sampler cannot represent.
 
 The dilution role of a term with a character `multiply_by` combines the role
 of its coefficient with the law of the multiplier
-(`.bt_R2_dilution_multiplier_law()`): a constant keeps the role, a
-multiplier that is zero with probability zero makes a constant coefficient
-an uncertain direction (compulsory), one that is zero with positive
-probability makes the term another inclusion owner (refused), and zero
-closes it. The law is decided from declared structure only: a node has the
-law of the declared prior of the fit that owns it or of the node that prior
-generates (`.bt_prior_node_owner()`; one point is its constant), a node of
-the model data of `JAGS_fit()` is its observed number, and an expression has
-the law its operations establish from those of its nodes
-(`.bt_R2_multiplier_state()`: rules that hold whatever the dependence of the
-operands; a product is zero exactly when a factor is, a quotient has its
-numerator's zero mass and needs a nonzero denominator, a sum is nonzero when
-its bounds exclude zero or when it shifts an atom-free continuous prior by a
-constant, `exp()` is positive, `sqrt()`, `abs()` and constant powers keep
-their operand's zero). A multiplier whose law is not established refuses the
-diluted budget with `BayesTools_R2_unavailable`, naming the multiplier and
-why (a node neither declared nor data, a datum that is not one observed
-number, an undecided prior, another operation such as `max()`), and in
+(`.bt_R2_dilution_multiplier_law()`, `R/priors-R2-multiplier-law.R`): zero
+closes the term, a nonzero constant keeps the role (a known offset), a
+multiplier that is nonzero on every draw and not constant makes a constant
+coefficient an uncertain direction (compulsory), and one that is zero with
+positive probability makes the term another inclusion owner (refused). A
+varying coefficient stays compulsory under a nonzero multiplier only when
+the two are independent (disjoint declared priors; with `"1 / mu_q"` the
+coefficient of `q` is 1). Constancy is decided apart from zero: a
+nonzero multiplier whose constancy is not established (`"s / (2 * s)"`)
+refuses a point coefficient, whose role it would decide. Every claim is
+about the doubles the model computes: a monotone operation is evaluated at
+the ends of the enclosures of its operands, in emitted order, with the ends
+of `exp()`, `log()` and powers widened by a unit in the last place; `[0, 0]`
+is the constant zero (`exp(s)` with `s ~ U(-1000, -900)`,
+`(1e16 + s) - 1e16` with `s ~ U(0.1, 0.5)`), an enclosure that excludes zero
+is nonzero, one point is a constant, and an underflow or overflow at an end
+leaves its claim unknown (`exp(s)` with `s ~ U(-750, -700)`). Enclosures of
+continuous nodes end at the quantiles of tail probability `2^-64`
+(`.bt_R2_multiplier_tail`). A law is atom-free at working precision when
+its inner interval (the quartiles of a node) spans more than `2^40`
+doubles at its magnitude (`.bt_R2_multiplier_spread`: no double then holds
+more than about `4.5e-13` of the central half, below the `1e-12` accuracy of
+the dilution tables), so a sum with a constant that leaves fewer doubles
+(`s - 1e5` with `s ~ N(1e5, 1)`) is not. Constancy follows from atom-free
+or independent operands (disjoint sets of declared priors), with the
+identities `1 ^ x = 1` and `0 * x = 0` for finite `x`, `x ^ 0 = 1`, and
+identical operands (`s - s` is 0, `s / s` is 1, `s * s` is `s^2`); shared
+or undetermined dependence leaves it unknown. The numbers of an expression
+are read as JAGS reads them (`.JAGS_read_number()`). The law is decided
+from declared structure only: a node has the law of the declared prior of
+the fit that owns it or of the node that prior generates
+(`.bt_prior_node_owner()`; one point is its constant; generated nodes carry
+the scalar law and the transformed bounds their emitter gives them), an
+observed element of the model data of `JAGS_fit()` (or of
+`JAGS_formula_draws()`'s `model_data`) is its number (with `k = c(NA, 1)`,
+`k[2]` is 1 and `k[1]` a parameter without a declared law), and data and
+number expressions are constants. A multiplier whose law is not
+established refuses the diluted budget with `BayesTools_R2_unavailable`,
+naming the multiplier and why (a node neither declared nor data, a datum
+that is not one observed number, an undecided prior, a constant whose
+enclosure touches zero, another operation such as `max()`), and in
 `JAGS_formula()` alone, which knows neither the model data nor the priors of
-the fit, so does a node that its formula does not declare. The table records
-the laws (`multipliers`), which a rebuild of the fitted design replays
-(`.bt_formula_rebuild_state()`); a design saved before they were recorded
-keeps the earlier role (any character multiplier an uncertain direction).
+the fit, so does a node that its formula does not declare. `JAGS_fit()`
+binds a formula after the formulas whose declared priors own or generate a
+node of its multipliers (`.bt_formula_fixed_references()`). The table
+records the laws (`multipliers`), which a rebuild of the fitted design
+replays (`.bt_formula_rebuild_state()`); a design saved before they were
+recorded keeps the earlier role (any character multiplier an uncertain
+direction).
 
 For a log-intercept formula, `exp(intercept)` aliases the fitted coefficient
 quantity; selection alone does not unscale it. Downstream display scale, such
