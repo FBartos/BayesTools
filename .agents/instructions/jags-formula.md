@@ -1788,9 +1788,19 @@ arithmetic widens `+ - * /` and `sqrt()` by one unit in the last place where
 inexact and the library functions (`exp()`, `log()`, `pow()`, `ilogit()`)
 and each draw by four; an expression is certified on its whole support
 (tier a), by branch and bound over the declared law of its single leaf
-(tier b), or as a product or quotient of such factors by a union bound (a
-sum of two operands of one sign by its operands). Anything else (`s + t`
-with normal `s` and `t`) is refused where its role counts. So `exp(s)` with
+(tier b), as a product or quotient of such factors by a union bound (a
+sum of two operands of one sign by its operands), or, for a factor of
+several leaves, through its operands (tier c, `.bt_R2_guard_boxed()`): each
+operand's own bound plus, on boxes of the leaves whose exclusion mass the
+declared laws bound, the probability of a bad result of good operands.
+For a sum or difference of operands with disjoint declared priors that
+result is bad only when `|a + b| < m' + e_a + e_b` (`m'` the threshold two
+doubles up, `e_a` and `e_b` the propagated widening of the operands on the
+boxes), so its probability is at most the boxes' exclusion mass plus
+`2 (m' + e_a + e_b)` times the density bound of either operand: `s + t` and
+`s - t` with independent normals pass (about `1e-14`), while operands drawn
+near `1e5` (known to about `6e-11`) do not. Anything else (a sum of operands
+that share a node) is refused where its role counts. So `exp(s)` with
 `s ~ U(-1000, -900)`, `(1e16 + s) - 1e16` with `s ~ U(0.1, 0.5)`, `s - 1e5`
 with `s ~ N(1e5, 1)` and a `Gamma(0.01, 1)` multiplier or coefficient are
 refused, while `exp(s)` with `s ~ U(-3, -2)` and `prior_par_s_tau - 1`

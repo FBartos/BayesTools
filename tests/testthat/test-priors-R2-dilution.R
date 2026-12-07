@@ -538,6 +538,52 @@ test_that("a role that counts holds for the coefficient in the doubles that the 
   expect_identical(.dil_fit_table(.dil_multiplier_fit(NULL, coefficient = normal))$geometry$compulsory_terms, "q")
 })
 
+test_that("a sum or difference of independent operands is certified by the small-ball bound of its operands", {
+
+  # (at 8193b36e both were refused: a sum of two nodes that can have
+  # opposite signs had no certification; 14e9cbfb fitted them)
+  normal <- prior("normal", list(0, 1))
+  for(multiplier in c("s + t", "s - t")){
+    fit <- .dil_multiplier_fit(multiplier, prior_list = list(s = normal, t = normal))
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = multiplier)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[multiplier]],
+                     list(law = "uncertain", deps = c("s", "t")), info = multiplier)
+  }
+  # the bound against the exact small-ball probability of the sum of two
+  # independent standard normals, 2 pnorm(m / sqrt(2)) - 1 (about 2 m
+  # dnorm(0) / sqrt(2)): the bound is 2 (m + e) dnorm(0) plus the
+  # exclusion mass of the boxes, sqrt(2) times the exact value
+  leaf <- function(law, dep) .bt_R2_leaf(prior = law, dep = dep, name = dep)
+  leaves <- list(s = leaf(normal, "s"), t = leaf(normal, "t"))
+  for(m in c(1e-3, 1e-6)){
+    exact <- 2 * stats::pnorm(m / sqrt(2)) - 1
+    for(expr in list(quote(s + t), quote(s - t))){
+      bound <- .bt_R2_guard_expression(expr, leaves, log2(m))$mass
+      expect_gte(bound, exact)
+      expect_lt(abs(bound / exact - sqrt(2)), 1e-6)
+    }
+  }
+  # at the normal threshold the bound is the exclusion mass and the rounding
+  # term, about 1e-14, also within other operations and as a denominator
+  for(expr in list(quote(s + t), quote(2 * (s - t)), quote(exp(s + t)), quote(1 / (s + t)), quote(abs(s - t)),
+                   quote((s + t)^2), quote((s + t) + 1))){
+    expect_lt(.bt_R2_guard_expression(expr, leaves)$mass, 1e-13, label = deparse(expr))
+  }
+  # the error of the doubles: the widening of the draws (4 units) and of the
+  # rounded sum (1 unit) at the magnitudes of the box
+  error <- .bt_R2_abs_error(quote(s + t), list(s = c(-1, 1), t = c(-2, 2)), leaves)
+  ulp <- function(M) 2^-52 * M
+  expect_lt(abs(error$E - (4 * ulp(1 + 2^-50) + 4 * ulp(2 + 2^-49) + ulp(error$iv$hi))), 1e-25)
+  # operands that are not independent, or whose draws are known only to
+  # about 6e-11 near 1e5 (exact zero with probability about 1e-10), stay
+  # refused (the multiplier s - 1e5 above as well)
+  expect_identical(.bt_R2_guard_expression(quote(s * t + s), leaves)$mass, 1)
+  far <- prior("normal", list(1e5, 1))
+  far_leaves <- list(s = leaf(far, "s"), t = leaf(far, "t"))
+  expect_gt(.bt_R2_guard_expression(quote(s - t), far_leaves)$mass, 1e-11)
+  .dil_expect_guard(.dil_multiplier_fit("s - t", prior_list = list(s = far, t = far)), "s - t", "s - t")
+})
+
 test_that("outside a diluted budget an expression of model data or numbers multiplies the term", {
 
   # (as in development 14e9cbfb; be444773 refused 'exp(k)', 'k + 1' and

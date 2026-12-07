@@ -41,7 +41,7 @@
 # unless it is an exact zero in the reals as well), is infinite (overflow)
 # or undefined.
 #
-# Certification (.bt_R2_guard_expression()) has two tiers. (a) An expression
+# Certification (.bt_R2_guard_expression()) has three tiers. (a) An expression
 # whose enclosure over the whole support of its leaves has no bad
 # intermediate and stays away from zero holds on every draw. (b) An
 # expression of one leaf is certified by branch and bound over the support of
@@ -65,8 +65,26 @@
 # with a bad intermediate), so its bad probability is at most the bad
 # probability of one operand at the threshold plus that of the other as a
 # normal double, the smaller of the two such sums (.bt_R2_guard_sum()).
-# Anything else, such as a sum of two nodes that can have opposite signs, is
-# not certified and is refused where its role counts.
+# (c) A factor of several leaves is bounded through its operands
+# (.bt_R2_guard_boxed()): the bound of each operand (as an intermediate,
+# recursively) plus, on boxes of the leaves at a tail level whose exclusion
+# mass comes from their declared laws (.bt_R2_leaf_box()), the probability of
+# a bad result of good operands, which is none where interval arithmetic
+# excludes it. For a sum or difference of operands a and b that depend on
+# disjoint sets of independently declared priors, the rounded sum is zero or
+# subnormal exactly when |a_d + b_d| < 2^-1022 (such sums of doubles are
+# exact) and below a threshold m only when |a_d + b_d| < m' (m two doubles
+# up), and |a_d + b_d| >= |a + b| - e_a - e_b with e_a and e_b the errors of
+# the operands' doubles on the boxes (.bt_R2_abs_error(): the widening above,
+# propagated); so the bad probability is at most P(a leaf leaves its box) +
+# 2 (m' + e_a + e_b) sup f, with sup f the bound on the density of either
+# operand (.bt_R2_density_bound()), and the boxes minimize it. Two
+# independent standard normals give about 1e-14 (the exact small-ball
+# probability of their sum is 1 / sqrt(2) of the bound); the draw of
+# s ~ N(1e5, 1) is known only to its widening of about 6e-11, so s - 1e5 and
+# s - t with t ~ N(1e5, 1) stay above .bt_R2_tau. Anything else, such as a
+# sum of operands that share a node and can have opposite signs, is not
+# certified and is refused where its role counts.
 
 # The prior probability, per coefficient, at or below which a difference
 # between the double-precision value of a coefficient and its real role is
@@ -1627,10 +1645,360 @@
     return(1)
   }
   if(length(names) != 1L){
-    return(if(denominator) 1 else .bt_R2_guard_sum(factor, factor_leaves, threshold))
+    # (the bounds of the operands include the probability 'extra' of their leaves)
+    mass <- .bt_R2_guard_boxed(factor, factor_leaves, threshold, denominator)
+    if(!denominator) mass <- min(mass, .bt_R2_guard_sum(factor, factor_leaves, threshold))
+    return(min(1, mass))
   }
 
   min(1, extra + .bt_R2_guard_bnb(factor, names, factor_leaves[[1L]], threshold, denominator, budget))
+}
+
+# The tail levels of the boxes of the leaves (.bt_R2_leaf_box()) that a
+# bound of several leaves tries, for all its leaves together (each leaf gets
+# its share); 0 is the whole support.
+.bt_R2_box_levels <- c(1e-13, 1e-14, 1e-15, 1e-16, 1e-18, 1e-20, 1e-25, 1e-30, 1e-50, 1e-100, 0)
+
+# The box of the leaf 'leaf' at the tail level 'p': list(box = c(lo, hi),
+# tail = <an upper bound on the probability that the leaf is drawn outside
+# it>): the quantiles p / 2 and 1 - p / 2 of its declared law within its
+# support, the tail bounded from that law (.bt_R2_law_mass(), so that an
+# inaccurate quantile costs sharpness, not soundness); the support with tail
+# 0 at level 0, for a finite support or an opaque law, and where the
+# quantiles are not established.
+.bt_R2_leaf_box <- function(leaf, p){
+
+  support <- .bt_R2_leaf_support(leaf)
+  whole <- list(box = support, tail = 0)
+  if(p <= 0 || is.null(leaf$prior)){
+    return(whole)
+  }
+  q <- tryCatch(suppressWarnings(.prior_simple_quant(leaf$prior, c(p / 2, 1 - p / 2))),
+                error = function(e) c(NA_real_, NA_real_))
+  if(length(q) != 2L || anyNA(q)){
+    return(whole)
+  }
+  box <- c(max(support[[1L]], q[[1L]]), min(support[[2L]], q[[2L]]))
+  if(!(box[[1L]] <= box[[2L]])){
+    return(whole)
+  }
+
+  list(box = box, tail = .bt_R2_law_mass(leaf, -Inf, box[[1L]]) + .bt_R2_law_mass(leaf, box[[2L]], Inf))
+}
+
+# The independently drawn priors that the resolved expression 'expr' (of the
+# leaves 'leaves') depends on; NA when not established.
+.bt_R2_expression_deps <- function(expr, leaves){
+
+  deps <- character()
+  for(leaf in leaves[.bt_R2_expression_leaves(expr, leaves)]){
+    if(length(leaf$dep) == 0L || anyNA(leaf$dep)){
+      return(NA_character_)
+    }
+    deps <- union(deps, leaf$dep)
+  }
+
+  deps
+}
+
+# Whether the resolved expressions 'a' and 'b' depend on disjoint sets of
+# independently drawn priors (a constant depends on none).
+.bt_R2_independent_operands <- function(a, b, leaves){
+
+  deps_a <- .bt_R2_expression_deps(a, leaves)
+  deps_b <- .bt_R2_expression_deps(b, leaves)
+  !anyNA(deps_a) && !anyNA(deps_b) && length(intersect(deps_a, deps_b)) == 0L
+}
+
+# An upper bound on the density of the real value of the resolved expression
+# 'expr' (of the leaves 'leaves'); Inf when not established. A leaf with a
+# declared continuous prior has the largest density of its law
+# (.bt_R2_law_density_sup()); a sign, parentheses and the addition of a
+# constant keep it; a constant factor c divides it by |c| and a constant
+# divisor multiplies it by |c| (the extreme magnitudes of their enclosures);
+# abs() at most doubles it; and a sum or difference of independent operands
+# has at most the smaller of their bounds (its density is an average of
+# shifted densities of either operand).
+.bt_R2_density_bound <- function(expr, leaves){
+
+  if(is.symbol(expr)){
+    leaf <- leaves[[as.character(expr)]]
+    if(is.null(leaf$prior)){
+      return(Inf)
+    }
+    support <- .bt_R2_leaf_support(leaf)
+    density <- tryCatch(suppressWarnings({
+      log_C <- if(.is_prior_default_range(leaf$prior)) 0 else .prior_simple_log_C(leaf$prior)
+      .bt_R2_law_density_sup(leaf$prior, support[[1L]], support[[2L]], log_C)
+    }), error = function(e) Inf)
+    return(if(length(density) == 1L && !is.na(density)) density * (1 + 2^-40) else Inf)
+  }
+  operation <- .bt_R2_operation(expr)
+  if(is.null(operation) || length(.bt_R2_expression_leaves(expr, leaves)) == 0L){
+    return(Inf)
+  }
+  a <- expr[[2L]]
+  b <- if(length(expr) == 3L) expr[[3L]]
+  constant <- function(e) length(.bt_R2_expression_leaves(e, leaves)) == 0L
+  # (the smallest and the largest magnitude of a constant, NA when it is not
+  # finite and nonzero)
+  magnitudes <- function(e){
+    iv <- .bt_R2_evaluate(e, list(), list())$iv
+    if(isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) || (iv$lo <= 0 && iv$hi >= 0)) return(c(NA, NA))
+    range(abs(c(iv$lo, iv$hi)))
+  }
+  bound <- switch(
+    operation,
+    "(" = .bt_R2_density_bound(a, leaves),
+    "abs" = 2 * .bt_R2_density_bound(a, leaves),
+    "+" = ,
+    "-" = {
+      if(is.null(b)){
+        .bt_R2_density_bound(a, leaves)
+      }else if(constant(a)){
+        .bt_R2_density_bound(b, leaves)
+      }else if(constant(b)){
+        .bt_R2_density_bound(a, leaves)
+      }else if(.bt_R2_independent_operands(a, b, leaves)){
+        min(.bt_R2_density_bound(a, leaves), .bt_R2_density_bound(b, leaves))
+      }else Inf
+    },
+    "*" = {
+      if(constant(a)){
+        .bt_R2_density_bound(b, leaves) / magnitudes(a)[[1L]]
+      }else if(constant(b)){
+        .bt_R2_density_bound(a, leaves) / magnitudes(b)[[1L]]
+      }else Inf
+    },
+    "/" = if(constant(b)) .bt_R2_density_bound(a, leaves) * magnitudes(b)[[2L]] else Inf,
+    Inf
+  )
+
+  if(is.na(bound)) Inf else bound * (1 + 2^-40)
+}
+
+# The error of the double of the resolved expression 'expr' (of the leaves
+# 'leaves') on the box 'box' of its leaves: list(E = <an upper bound on
+# |double - real value| over the box, Inf when not established>, iv = <its
+# enclosure>). With ulp(M) = max(2^-52 M, 2^-1074) the spacing of the doubles
+# up to the magnitude M of an enclosure: a leaf is drawn within its widening
+# (.bt_R2_leaf_iv()), a correctly rounded operation adds ulp(M) and a library
+# function (exp, log, pow, ilogit) 4 ulp(M) of its result, and the errors of
+# the operands propagate by the mean value theorem over their enclosures
+# (which hold both the real values and the doubles): e_a + e_b for a sum,
+# e_a |b| + |a| e_b for a product, e_a / |b| + |a| e_b / |b|^2 for a quotient,
+# the derivative's largest magnitude times e_a for exp(), log(), sqrt(),
+# ilogit() and powers with a constant exponent (sqrt(e_a) and e_a^p by
+# Hoelder for a square root or a power 0 < p < 1 of an operand that reaches
+# zero). Underflowed intermediates are covered: their error is at most
+# 2^-1074 per operation.
+.bt_R2_abs_error <- function(expr, box, leaves){
+
+  ulp <- function(M) max(2^-52 * M, 2^-1074)
+  fail <- list(E = Inf, iv = .bt_iv_nan())
+  finite <- function(iv) !isTRUE(iv$nan) && is.finite(iv$lo) && is.finite(iv$hi)
+  magnitude <- function(iv) max(abs(c(iv$lo, iv$hi)))
+  # (the smallest magnitude of an enclosure)
+  low <- function(iv) if(iv$lo > 0) iv$lo else if(iv$hi < 0) -iv$hi else 0
+  if(is.numeric(expr)){
+    return(list(E = 0, iv = .bt_iv_constant(expr)))
+  }
+  if(is.symbol(expr)){
+    leaf <- leaves[[as.character(expr)]]
+    iv <- .bt_R2_leaf_iv(leaf, box[[as.character(expr)]])
+    if(!finite(iv)){
+      return(fail)
+    }
+    return(list(E = (.bt_R2_ulps_draw + leaf$ulps) * ulp(magnitude(iv)), iv = iv))
+  }
+  operation <- .bt_R2_operation(expr)
+  if(is.null(operation)){
+    return(fail)
+  }
+  args <- lapply(as.list(expr)[-1L], .bt_R2_abs_error, box = box, leaves = leaves)
+  if(!all(is.finite(vapply(args, `[[`, numeric(1), "E")))){
+    return(fail)
+  }
+  iv <- .bt_iv_apply(operation, lapply(args, `[[`, "iv"))
+  if(!finite(iv)){
+    return(fail)
+  }
+  M <- magnitude(iv)
+  a <- args[[1L]]
+  b <- if(length(args) == 2L) args[[2L]]
+  power <- function(){
+    if(!isTRUE(b$iv$exact) || b$iv$lo != b$iv$hi){
+      return(Inf)
+    }
+    p <- b$iv$lo
+    if(p == 0){
+      return(0)
+    }
+    if(p == 1){
+      return(a$E)
+    }
+    d <- if(p >= 1){
+      p * magnitude(a$iv)^(p - 1) * a$E
+    }else if(p > 0){
+      min(if(low(a$iv) > 0) p * low(a$iv)^(p - 1) * a$E else Inf, if(a$iv$lo >= 0) a$E^p else Inf)
+    }else if(low(a$iv) > 0) -p * low(a$iv)^(p - 1) * a$E else Inf
+    d + .bt_R2_ulps_library * ulp(M)
+  }
+  E <- switch(
+    operation,
+    "(" = ,
+    "abs" = a$E,
+    "+" = ,
+    "-" = if(is.null(b)) a$E else a$E + b$E + .bt_R2_ulps_basic * ulp(M),
+    "*" = a$E * magnitude(b$iv) + magnitude(a$iv) * b$E + .bt_R2_ulps_basic * ulp(M),
+    "/" = if(low(b$iv) > 0){
+      a$E / low(b$iv) + magnitude(a$iv) * b$E / low(b$iv)^2 + .bt_R2_ulps_basic * ulp(M)
+    }else Inf,
+    "sqrt" = min(sqrt(a$E), if(a$iv$lo > 0) a$E / (2 * sqrt(a$iv$lo)) else Inf) + .bt_R2_ulps_basic * ulp(M),
+    # (exp(hi) of the operand is at most the upper end of the enclosure)
+    "exp" = M * a$E + .bt_R2_ulps_library * ulp(M),
+    "log" = if(a$iv$lo > 0) a$E / a$iv$lo + .bt_R2_ulps_library * ulp(M) else Inf,
+    "ilogit" = a$E / 4 + .bt_R2_ulps_library * ulp(M),
+    "^" = ,
+    "pow" = power(),
+    Inf
+  )
+  if(!is.finite(E)){
+    return(fail)
+  }
+
+  list(E = E * (1 + 2^-40), iv = iv)
+}
+
+# The parts of the enclosure 'iv' at least 'limit' in magnitude (a list of
+# up to two enclosures); an exact zero is kept whole.
+.bt_iv_outside <- function(iv, limit){
+
+  if(.bt_iv_is_zero(iv) || iv$lo >= limit || iv$hi <= -limit){
+    return(list(iv))
+  }
+  parts <- list()
+  if(iv$lo <= -limit) parts[[length(parts) + 1L]] <- .bt_iv(iv$lo, min(iv$hi, -limit))
+  if(iv$hi >= limit) parts[[length(parts) + 1L]] <- .bt_iv(max(iv$lo, limit), iv$hi)
+
+  parts
+}
+
+# Whether the enclosure 'iv' of a factor is bad with the threshold
+# 'threshold' (.bt_R2_guard_check(), without its intermediates).
+.bt_R2_root_bad <- function(iv, threshold, denominator){
+
+  if(isTRUE(iv$nan)){
+    return(TRUE)
+  }
+  if(denominator){
+    low <- .bt_R2_normal_min
+    return((iv$lo < low && iv$hi > -low) || !is.finite(iv$lo) || !is.finite(iv$hi) || iv$hi > threshold ||
+             iv$lo < -threshold)
+  }
+
+  iv$lo < threshold && iv$hi > -threshold
+}
+
+# An upper bound on the probability that the factor 'factor' of several
+# leaves is bad with the threshold 'threshold' (.bt_R2_guard_check()), by
+# its operation and operands (tier c of the header of this file): a sign,
+# parentheses or abs() leave the factor's magnitude to their operand; else
+# the probability that an operand is bad (its double below the smallest
+# normal, or below the magnitude whose image under a square root or a
+# positive power reaches the threshold, or with a bad intermediate,
+# .bt_R2_guard_expression()) plus, for the boxes of the leaves at one of the
+# levels .bt_R2_box_levels (.bt_R2_leaf_box(), the smallest bound over the
+# levels), the probability that a leaf leaves its box and that of a bad
+# result of good operands in their boxes: none when the operation of the good
+# parts of their enclosures is not bad, and for a sum or difference of
+# independent operands a and b, whose double is bad only when |a + b| < m' +
+# e_a + e_b (m' the threshold, or the smallest normal for a denominator, two
+# doubles up; e_a and e_b the errors of the operands' doubles in the boxes,
+# .bt_R2_abs_error()), at most 2 (m' + e_a + e_b) times the bound on the
+# density of either operand (.bt_R2_density_bound()). 1 otherwise.
+.bt_R2_guard_boxed <- function(factor, leaves, threshold, denominator){
+
+  operation <- .bt_R2_operation(factor)
+  if(is.null(operation)){
+    return(1)
+  }
+  operands <- as.list(factor)[-1L]
+  if(operation %in% c("(", "abs") || (operation %in% c("+", "-") && length(operands) == 1L)){
+    return(.bt_R2_guard_factor(operands[[1L]], leaves, threshold, denominator, .bt_R2_tau))
+  }
+  N <- .bt_R2_normal_min
+  # (the magnitude below which an operand counts as bad)
+  limits <- rep(N, length(operands))
+  if(!denominator){
+    exponent <- if(identical(operation, "sqrt")) 2 else if(operation %in% c("^", "pow") &&
+                                                            is.numeric(operands[[2L]]) && operands[[2L]] > 0){
+      1 / operands[[2L]]
+    }
+    if(!is.null(exponent)) limits[[1L]] <- max(N, threshold^exponent * (1 + 2^-40))
+  }
+  operand_mass <- 0
+  operand_leaves <- lapply(operands, .bt_R2_expression_leaves, leaves = leaves)
+  for(i in seq_along(operands)){
+    if(length(operand_leaves[[i]]) == 0L){
+      evaluated <- .bt_R2_evaluate(operands[[i]], list(), list())
+      iv <- evaluated$iv
+      if(evaluated$bad || isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) ||
+         !(.bt_iv_is_zero(iv) || iv$lo >= limits[[i]] || iv$hi <= -limits[[i]])){
+        return(1)
+      }
+    }else{
+      operand_mass <- operand_mass + .bt_R2_guard_expression(operands[[i]], leaves, log2(limits[[i]]))$mass
+    }
+  }
+  if(operand_mass >= 1){
+    return(1)
+  }
+  names <- .bt_R2_expression_leaves(factor, leaves)
+  independent_sum <- operation %in% c("+", "-") && length(operands) == 2L &&
+    .bt_R2_independent_operands(operands[[1L]], operands[[2L]], leaves)
+  density <- if(independent_sum){
+    min(.bt_R2_density_bound(operands[[1L]], leaves), .bt_R2_density_bound(operands[[2L]], leaves))
+  }else Inf
+  best <- Inf
+  for(level in .bt_R2_box_levels){
+    boxes <- lapply(leaves[names], .bt_R2_leaf_box, p = level / length(names))
+    mass <- sum(vapply(boxes, `[[`, numeric(1), "tail"))
+    if(mass >= best){
+      next
+    }
+    box <- lapply(boxes, `[[`, "box")
+    ivs <- lapply(seq_along(operands), function(i){
+      .bt_R2_evaluate(operands[[i]], box[operand_leaves[[i]]], leaves[operand_leaves[[i]]])$iv
+    })
+    if(any(vapply(ivs, function(iv) isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi), logical(1)))){
+      next
+    }
+    parts <- lapply(seq_along(ivs), function(i) .bt_iv_outside(ivs[[i]], limits[[i]]))
+    if(any(lengths(parts) == 0L)){
+      next
+    }
+    choices <- as.matrix(expand.grid(lapply(parts, seq_along)))
+    results <- lapply(seq_len(nrow(choices)), function(r){
+      .bt_iv_apply(operation, lapply(seq_along(parts), function(i) parts[[i]][[choices[r, i]]]))
+    })
+    if(any(vapply(results, .bt_R2_root_bad, logical(1), threshold = threshold, denominator = denominator))){
+      # (a sum of independent operands near zero, its other ends good)
+      if(!independent_sum || !is.finite(density) || any(vapply(results, function(iv){
+        isTRUE(iv$nan) || (denominator && !(is.finite(iv$lo) && is.finite(iv$hi) && max(abs(c(iv$lo, iv$hi))) <= threshold))
+      }, logical(1)))){
+        next
+      }
+      errors <- vapply(seq_along(operands), function(i){
+        .bt_R2_abs_error(operands[[i]], box[operand_leaves[[i]]], leaves[operand_leaves[[i]]])$E
+      }, numeric(1))
+      radius <- .bt_double_steps(if(denominator) N else threshold, 2L, TRUE) + sum(errors)
+      mass <- mass + 2 * radius * density * (1 + 2^-40)
+    }
+    best <- min(best, mass)
+  }
+
+  min(1, operand_mass + best)
 }
 
 # An upper bound on the probability that the sum 'factor' of two operands
