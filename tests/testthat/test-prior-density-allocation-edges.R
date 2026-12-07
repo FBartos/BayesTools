@@ -996,3 +996,63 @@ test_that("a pole that coincides with a jump is refused with a classed condition
                fixed = TRUE)
   expect_exact_value(law, 1 + 2^-52, right)
 })
+
+test_that("lattice grids stay inside their support, reach their tail and hold their heights at finite ends", {
+
+  # Three shares (a lattice law, display heights without certificates). The
+  # SD of sqrt(42 S_1 S_2 S_3) (k = 2, 3, 7; shares Beta(2, 1/3)) ends at
+  # sqrt(42), no double: the last knot is at most 6.4807406984078595, the
+  # largest double whose exact square is at most 42 (exact rationals,
+  # .work/tmp/alloc-edges/fix2/probes/clip-reference.py); ddc59a00 ended at
+  # the next double, whose square exceeds 42.
+  share <- .prior_allocation_share
+  tail_prob <- .prior_linear_density_tail_prob()
+  lattice <- function(shares, square, source = prior("point", list(1))){
+    .bt_parameter_prior_density_multiplier_measure(
+      source_prior = source, law = list(zero = 0, terms = list(list(weight = 1, shares = shares))),
+      n_grid = 1024L, tail_prob = tail_prob, square = square, what = "test")
+  }
+  clipped <- lattice(list(share(2, 1 / 3, 2, 1), share(2, 1 / 3, 3, 1), share(2, 1 / 3, 7, 1)), FALSE)
+  expect_lte(max(clipped$density$x), 6.4807406984078595)
+  expect_lt(max(lattice(list(share(2, 1 / 3, 2, 1), share(2, 1 / 3, 3, 1), share(2, 1 / 3, 7, 1)), TRUE)$density$x), 42)
+
+  # Three Beta(2, b) shares (k = 1) are singular at the end 1 for b = 0.2 and
+  # 0.01: the probability above the last knot is at most tail_prob, bounded
+  # above by prod P(S_i > y) (y the last knot's variance; the product exceeds
+  # y only if every share does), or the last knot is the largest double below
+  # 1. With b = 0.01 ddc59a00 left at least 84.9% above its last knot (the
+  # reviewer's nested allocation).
+  for(b in c(.2, .01)) for(square in c(FALSE, TRUE)){
+    label <- paste(b, square)
+    last <- max(lattice(rep(list(share(2, b, 1, 1)), 3L), square)$density$x)
+    expect_lt(last, 1, label = label)
+    above <- stats::pbeta(if(square) last else last^2, 2, b, lower.tail = FALSE)^3
+    expect_true(last == 1 - 2^-53 || above <= tail_prob, label = paste(label, last, above))
+  }
+
+  # Heights next to the finite end 1 with G = sum(b) below, at and above 1,
+  # within the display accuracy 1e-2 relative of the reviewer's independent
+  # log-deficit convolution (mpmath, review2/probes-sol/lattice-reference.py,
+  # at the reviewer's coordinates), read as plots read them (linear
+  # interpolation of the stored values); ddc59a00 was 21% low at
+  # 0.99908326744027409 for G = 1. No positive height at or beyond the end.
+  cases <- list(
+    below = list(a = c(2, 2, 2), b = c(.2, .2, .2), sd = c(0.99503322108455583, 11.229433429894, 0.99899852129561439, 21.511831378493),
+                 variance = c(0.99503248936580557, 7.4674905152827, 0.9989983737551732, 14.214448870807)),
+    equal = list(a = c(2, 2, 2), b = c(.25, .25, .5), sd = c(0.99541633720137068, 3.3758962821772, 0.99908326744027409, 3.4055116292779),
+                 variance = c(0.99513131317044612, 1.7007520026806, 0.99902626263408922, 1.7053263736613)),
+    above = list(a = c(2, 3, 5), b = c(.4, .6, .7), sd = c(0.99485519563937475, 0.60649482352823, 0.99931264274179044, 0.15184744842835),
+                 variance = c(0.99475087561242881, 0.19260131013477, 0.99862575794358144, 0.075975946832673))
+  )
+  for(name in names(cases)) for(square in c(FALSE, TRUE)){
+    case <- cases[[name]]
+    grid <- lattice(Map(function(a, b) share(a, b, 1, 1), case$a, case$b), square)$density
+    height <- grid$y * grid$mass
+    expect_true(all(grid$x[height > 0] < 1), label = paste(name, square))
+    points <- matrix(if(square) case$variance else case$sd, ncol = 2L, byrow = TRUE)
+    for(i in seq_len(nrow(points))){
+      read <- stats::approx(grid$x, height, xout = points[i, 1L])$y
+      expect_lt(abs(read / points[i, 2L] - 1), 1e-2, label = paste(name, square, points[i, 1L]))
+    }
+  }
+})
