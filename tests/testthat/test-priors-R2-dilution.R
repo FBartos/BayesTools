@@ -1149,6 +1149,37 @@ test_that("exact duplicates get zero mass, a zero mean and a share of one; near 
   }
 })
 
+test_that("an allocation has the points and the interval of the configurations that can occur", {
+
+  # identical columns: the diluted slab never opens both, so each allocation
+  # is exactly 0 (its term closed) or 1 (its term the only open one); at
+  # be444773 both had the support [0, 1] without points
+  set.seed(91)
+  d <- data.frame(x = stats::rnorm(60))
+  d$xd <- d$x
+  support <- function(node, priors){
+    support <- .bt_prior_node_support(.bt_prior_node_owner(node, priors))
+    support[c("bounds", "points", "type")]
+  }
+  bind <- function(inclusion, dilution){
+    JAGS_formula(~ x + xd, "mu", d, list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(
+      terms = c("x", "xd"), inclusion = inclusion, model = R2_model(sigma = 1), dilution = dilution)))$prior_list
+  }
+  diluted <- bind(prior("spike", list(0.5)), 1)
+  for(node in c("mu_R2_allocation[1]", "mu_R2_allocation[2]")){
+    expect_identical(support(node, diluted), list(bounds = c(0, 1), points = c(0, 1), type = "points"), info = node)
+  }
+  # without dilution every configuration occurs: 0, 1 and the open interval
+  # with the other term
+  undiluted <- bind(prior("spike", list(0.5)), 0)
+  expect_identical(support("mu_R2_allocation[1]", undiluted), list(bounds = c(0, 1), points = c(0, 1), type = "mixed"))
+  # an ungated term is never closed, and alone when the gated one is closed;
+  # the gated one is never alone
+  partly <- bind(list(x = prior("spike", list(0.5))), 0)
+  expect_identical(support("mu_R2_allocation[1]", partly), list(bounds = c(0, 1), points = 0, type = "mixed"))
+  expect_identical(support("mu_R2_allocation[2]", partly), list(bounds = c(0, 1), points = 1, type = "mixed"))
+})
+
 test_that("the geometry is scale-safe and centers to working precision", {
 
   normal <- prior("normal", list(0, 1))

@@ -318,9 +318,11 @@ is.prior.R2_budget <- function(x){
 # indicator (of a spike, or that some gate is open) when the spike can close
 # the budget or the empty configuration is possible. The realized total (and
 # the linked slab variable, a ratio of the open coordinates) is zero exactly
-# when no unit is open, and an allocation when its unit is closed; a diluted
-# budget decides these from the rows of its configuration table that have
-# positive probability (.bt_R2_dilution_joint_rows()). The Gamma coordinates,
+# when no unit is open, and an allocation when its unit is closed; an
+# allocation is exactly 1 when its unit is the only open unit (eta / eta) and
+# lies in the open interval (0, 1) when another unit is open with it. A
+# diluted budget decides these from the rows of its configuration table that
+# have positive probability (.bt_R2_dilution_joint_rows()). The Gamma coordinates,
 # the linked H, the Beta slab variable, the Beta inclusion of a spike and the
 # shared inclusion rate (and its uniform) are continuous and never zero.
 .bt_R2_core_node_laws <- function(core){
@@ -336,6 +338,11 @@ is.prior.R2_budget <- function(x){
     gate_zero <- vapply(seq_len(gates$K), function(t) can_be_zero(rows$G[, t]), logical(1))
     open_zero <- vapply(seq_len(gates$K), function(t) can_be_zero(rows$B * rows$G[, t]), logical(1))
     unit_zero <- vapply(core$unit_term, function(term) can_be_zero(rows$open[, term]), logical(1))
+    open_units <- rowSums(rows$open[, core$unit_term, drop = FALSE])
+    unit_one <- vapply(core$unit_term, function(term) any(possible & rows$open[, term] == 1 & open_units == 1),
+                       logical(1))
+    unit_inside <- vapply(core$unit_term, function(term) any(possible & rows$open[, term] == 1 & open_units > 1),
+                          logical(1))
     budget_zero <- can_be_zero(rowSums(rows$open))
     indicator_zero <- if(spiked) can_be_zero(rows$B) else budget_zero
   }else{
@@ -344,6 +351,15 @@ is.prior.R2_budget <- function(x){
     gate_zero <- rep(!(gates$truncated && gates$K == 1L), gates$K)
     open_zero <- spiked | gate_zero
     unit_zero <- vapply(unit_gate, function(gate) spiked || (gate > 0L && gate_zero[[gate]]), logical(1))
+    # (a unit is the only open one when every other unit has another gate and
+    # its own gate configuration, the empty one for an ungated unit, is
+    # possible; all gates open is possible, so with two units or more each
+    # shares the open configuration with another)
+    unit_one <- vapply(seq_along(unit_gate), function(u){
+      others <- unit_gate[-u]
+      all(others > 0L & others != unit_gate[[u]]) && (unit_gate[[u]] > 0L || !gates$truncated)
+    }, logical(1))
+    unit_inside <- rep(length(unit_gate) > 1L, length(unit_gate))
     budget_zero <- spiked || (gates$K > 0L && gates$all_gated)
     indicator_zero <- budget_zero
   }
@@ -351,6 +367,13 @@ is.prior.R2_budget <- function(x){
                                                   type = "points")
   unit <- .posterior_support_new(c(0, 1))
   positive <- .posterior_support_new(c(0, Inf))
+  allocation_support <- function(zero, one, inside){
+    points <- c(if(zero) 0, if(one) 1)
+    if(!inside){
+      return(.posterior_support_new(range(points), points = points, type = "points"))
+    }
+    .posterior_support_new(c(0, 1), points = points, type = if(length(points) > 0L) "mixed" else "interval")
+  }
   law <- function(node, zero, support){
     if(length(node) == 0L){
       return(NULL)
@@ -364,7 +387,9 @@ is.prior.R2_budget <- function(x){
     inclusion  = law(nodes$inclusion, FALSE, list(unit)),
     total      = law(nodes$total, budget_zero, list(unit)),
     variable   = law(nodes$variable, identical(core$convention, "linked") && budget_zero, list(unit)),
-    allocation = law(nodes$allocation, unit_zero, rep(list(unit), core$n_units)),
+    allocation = law(nodes$allocation, unit_zero, lapply(seq_len(core$n_units), function(u){
+      allocation_support(unit_zero[[u]], unit_one[[u]], unit_inside[[u]])
+    })),
     eta        = law(nodes$eta, rep(FALSE, core$n_units), rep(list(positive), core$n_units)),
     H          = law(nodes$H, FALSE, list(positive)),
     rate       = law(nodes$rate, FALSE, list(unit)),

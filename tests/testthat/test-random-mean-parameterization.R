@@ -1810,7 +1810,9 @@ test_that("the nodes of an R-squared budget have the laws of their emitter as SD
 
   # one gated term of two, no spike: the gate and its open flag are 0/1, the
   # allocation of the gated term can be zero and that of the ungated one not,
-  # the total of a budget with an always-open term never is
+  # the total of a budget with an always-open term never is; the allocation
+  # of the gated term is 0 or in (0, 1), that of the ungated one 1 (alone
+  # open) or in (0, 1)
   laws <- law_of(prior_R2(terms = c("x", "w"), inclusion = list(x = half), model = R2_model(sigma = 1)), ~ x + w,
                  c("eta_R2_gate", "eta_R2_open", "eta_R2", "eta_R2_variable", "eta_R2_allocation[1]",
                    "eta_R2_allocation[2]", "prior_par_eta_eta_R2_allocation[2]"))
@@ -1818,8 +1820,8 @@ test_that("the nodes of an R-squared budget have the laws of their emitter as SD
   expect_law(laws, "eta_R2_open", "TRUE", points = "0,1")
   expect_law(laws, "eta_R2", "FALSE")
   expect_law(laws, "eta_R2_variable", "FALSE")
-  expect_law(laws, "eta_R2_allocation[1]", "TRUE")
-  expect_law(laws, "eta_R2_allocation[2]", "FALSE")
+  expect_law(laws, "eta_R2_allocation[1]", "TRUE", points = "0")
+  expect_law(laws, "eta_R2_allocation[2]", "FALSE", points = "1")
   expect_law(laws, "prior_par_eta_eta_R2_allocation[2]", "FALSE")
 
   # every term gated under a shared rate, linked: the empty configuration
