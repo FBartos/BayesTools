@@ -567,7 +567,7 @@ test_that("a formula whose multiplier names a node another formula generates bin
   priors <- list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget, q = coefficient),
                  eta = list(intercept = prior("normal", list(0, 1)),
                             f = prior_factor("mt", list(0, 1, 5), contrast = "meandif")))
-  tables <- lapply(list(c("mu", "eta"), c("eta", "mu")), function(order){
+  tables <- function(priors) lapply(list(c("mu", "eta"), c("eta", "mu")), function(order){
     fit <- JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + eta[i], 1) } }", data = list(y = rep(0, 80)),
                     formula_list = formulas[order], formula_data_list = list(mu = d, eta = d)[order],
                     formula_prior_list = priors[order], chains = 1, adapt = 100, burnin = 100, sample = 100,
@@ -575,9 +575,20 @@ test_that("a formula whose multiplier names a node another formula generates bin
     expect_s3_class(fit, "BayesTools_fit")
     attr(fit, "prior_list")$mu_R2$gates$dilution
   })
-  expect_identical(tables[[1L]], tables[[2L]])
-  expect_identical(tables[[1L]]$geometry$compulsory_terms, "q")
+  explicit <- tables(priors)
+  expect_identical(explicit[[1L]], explicit[[2L]])
+  expect_identical(explicit[[1L]]$geometry$compulsory_terms, "q")
   expect_identical(.bt_formula_fixed_references(c("mu", "eta"), priors), list(mu = "eta", eta = character()))
+  # the factor prior given as the default of factor terms (at 24b7cc67 the
+  # order mu, eta was refused: the reference was found from the prior keys
+  # before the defaults resolved)
+  defaults <- priors
+  names(defaults$eta)[names(defaults$eta) == "f"] <- "__default_factor"
+  implicit <- tables(defaults)
+  expect_identical(implicit[[1L]], explicit[[1L]])
+  expect_identical(implicit[[2L]], explicit[[1L]])
+  expect_identical(.bt_formula_fixed_references(c("mu", "eta"), defaults, formulas, list(mu = d, eta = d)),
+                   list(mu = "eta", eta = character()))
 })
 
 test_that("JAGS_formula_draws() decides the multiplier laws of a first compilation from the model data", {

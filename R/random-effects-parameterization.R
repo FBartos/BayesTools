@@ -390,8 +390,11 @@
 # multipliers that other formulas own (such as the intercept 'eta_intercept'
 # of a formula for 'eta') before those formulas are compiled. An ordered
 # prior has no bound metadata here, so the zero mass of its coordinates is
-# not established.
-.bt_formula_declared_priors <- function(formula_prior_list, parameter){
+# not established. With the formulas 'formula_list' and their data
+# 'formula_data_list', the term defaults "__default_factor" and
+# "__default_continuous" name the fixed terms they fill
+# (.bt_formula_fixed_term_types()), as compilation resolves them.
+.bt_formula_declared_priors <- function(formula_prior_list, parameter, formula_list = NULL, formula_data_list = NULL){
 
   priors <- list()
   for(other in setdiff(names(formula_prior_list), parameter)){
@@ -399,6 +402,7 @@
     if(!is.list(declared) || is.prior(declared) || is.null(names(declared))){
       next
     }
+    declared <- .bt_formula_fill_default_priors(declared, formula_list[[other]], formula_data_list[[other]])
     declared <- lapply(declared, function(prior){
       if(is.prior(prior)) .JAGS_formula_canonicalize_none_prior(prior) else prior
     })
@@ -407,6 +411,58 @@
   }
 
   priors
+}
+
+# The declared fixed-term priors 'declared' of a formula with the term
+# defaults "__default_factor" and "__default_continuous" replaced by the
+# terms of the formula 'formula' on the data 'data' that they fill (the terms
+# without a prior of their own, by type, .bt_formula_fixed_term_types()), as
+# compilation fills them (.JAGS_formula_resolve_default_prior()); the
+# defaults stay when the terms are not established.
+.bt_formula_fill_default_priors <- function(declared, formula, data){
+
+  defaults <- c(factor = "__default_factor", continuous = "__default_continuous")
+  if(!any(defaults %in% names(declared)) || is.null(formula) || !is.data.frame(data)){
+    return(declared)
+  }
+  types <- .bt_formula_fixed_term_types(formula, data)
+  if(is.null(types)){
+    return(declared)
+  }
+  for(type in names(defaults)){
+    default <- declared[[defaults[[type]]]]
+    terms <- setdiff(names(types)[types == type], names(declared))
+    if(is.null(default) || length(terms) == 0L){
+      next
+    }
+    resolved <- tryCatch(.JAGS_formula_resolve_default_prior(default, defaults[[type]]), error = function(e) NULL)
+    if(is.null(resolved)){
+      next
+    }
+    declared[terms] <- rep(list(resolved), length(terms))
+    declared[[defaults[[type]]]] <- NULL
+  }
+
+  declared
+}
+
+# The types ("factor" or "continuous") of the fixed terms of the formula
+# 'formula' on the data 'data', named by the prior-list names of the terms,
+# as compilation derives them (a term with a factor or character variable is
+# a factor term); NULL when they are not established before compilation.
+.bt_formula_fixed_term_types <- function(formula, data){
+
+  tryCatch({
+    formula <- .remove_random_effects(.remove_expressions(.remove_response(.bt_formula_random_formula(formula))))
+    labels <- attr(stats::terms(formula), "term.labels")
+    types <- vapply(labels, function(label){
+      variables <- strsplit(label, ":", fixed = TRUE)[[1L]]
+      factor <- vapply(variables, function(variable) is.factor(data[[variable]]) || is.character(data[[variable]]),
+                       logical(1))
+      if(any(factor)) "factor" else "continuous"
+    }, character(1))
+    stats::setNames(types, gsub(":", "__xXx__", labels, fixed = TRUE))
+  }, error = function(e) NULL)
 }
 
 # The order in which JAGS_fit() compiles the formulas 'parameters': a formula
@@ -438,8 +494,10 @@
 # (.bt_R2_dilution_multiplier_law()): a node "<other>_<term>", or a node that
 # the declared priors of the other formula generate (.bt_prior_node_owner(),
 # such as the Gamma scale 'prior_par_s_<other>_<term>' of a multivariate t
-# prior).
-.bt_formula_fixed_references <- function(parameters, formula_prior_list){
+# prior, also of a term prior that a default fills, read from the formulas
+# 'formula_list' and their data 'formula_data_list').
+.bt_formula_fixed_references <- function(parameters, formula_prior_list, formula_list = NULL,
+                                         formula_data_list = NULL){
 
   references <- lapply(parameters, function(parameter){
     multipliers <- .bt_prior_random_multiplier_names(formula_prior_list[[parameter]])
@@ -452,7 +510,7 @@
       if(any(startsWith(nodes, paste0(other, "_")))){
         return(TRUE)
       }
-      declared <- .bt_formula_declared_priors(formula_prior_list[other], parameter)
+      declared <- .bt_formula_declared_priors(formula_prior_list[other], parameter, formula_list, formula_data_list)
       length(declared) > 0L &&
         any(vapply(nodes, function(node) !is.null(.bt_prior_node_owner(node, declared)), logical(1)))
     }, logical(1))]

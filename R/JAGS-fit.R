@@ -999,7 +999,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     # .bt_formula_declared_priors()). The warnings and messages of this
     # binding are those of the compilation below, which raises them.
     fixed_priors <- list()
-    fixed_references <- .bt_formula_fixed_references(names(formula_list), formula_prior_list)
+    fixed_references <- .bt_formula_fixed_references(names(formula_list), formula_prior_list, formula_list,
+                                                       formula_data_list)
     if(length(formula_list) > 1L && (any(lengths(fixed_references) > 0L) ||
                                      any(vapply(formula_list, function(formula){
                                        (is.language(formula) || inherits(formula, "BayesTools_random_effects")) &&
@@ -1009,7 +1010,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         bound <- fixed_priors
         for(parameter in wave){
           declared_priors <- .bt_formula_declared_priors(
-            formula_prior_list[setdiff(names(formula_prior_list), names(bound))], parameter)
+            formula_prior_list[setdiff(names(formula_prior_list), names(bound))], parameter, formula_list,
+            formula_data_list)
           fixed_priors[[parameter]] <- suppressWarnings(suppressMessages(compile_formula(
             parameter, c(prior_list, do.call(c, unname(bound)), declared_priors), fixed_only = TRUE)))
         }
@@ -1027,7 +1029,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
       other_priors <- if(length(fixed_priors) > 0L){
         do.call(c, unname(fixed_priors[uncompiled]))
       }else{
-        .bt_formula_declared_priors(formula_prior_list[setdiff(names(formula_prior_list), names(formula_output))], parameter)
+        .bt_formula_declared_priors(formula_prior_list[setdiff(names(formula_prior_list), names(formula_output))], parameter,
+                                    formula_list, formula_data_list)
       }
       formula_output[[parameter]] <- compile_formula(parameter, c(prior_list, compiled_priors, other_priors))
     }
