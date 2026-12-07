@@ -72,13 +72,15 @@ test_that("a stored grid value certified at the reviewer's upper-tail knot is ri
   # ordinates of the value 8.0243011240700258e-8 of a 65-digit integration
   # (mpmath; the reviewer's high-precision.py,
   # .work/tmp/alloc-edges/review1). The stored value is certified, and both
-  # agree with it to the tolerance.
+  # agree with it to the tolerance. The grid's last value is rounded
+  # differently on macOS arm64; the density's logarithmic slope there is about
+  # 6.4e3, so a shift of 1e-10 moves the reference by at most 1e-6 relative.
   reference <- 8.0243011240700258e-8
   density <- .prior_allocation_product_density(
     prior("gamma", list(7, 20), list(.13, .41)),
     list(.prior_allocation_share_product(c(1.025, 20), c(2.2, .15), 3, 1)), square = TRUE, tail_prob = .001)
-  knot <- which(density$density$x == 0.50393255924863423)
-  expect_length(knot, 1L)
+  knot <- length(density$density$x)
+  expect_lt(abs(density$density$x[knot] - 0.50393255924863423), 1e-10)
   expect_true(density$density$certified[knot])
   stored <- density$density$y[knot] * density$density$mass
   expect_lt(abs(stored / reference - 1), 1e-4)
@@ -682,8 +684,10 @@ test_that("plotted values next to an infinite density are added only at bounds o
   uniform_plot <- expect_no_warning(.prior_linear_density_to_plot_data(uniform, n_points = 64, x_range = c(0, 2)))
   curve <- uniform_plot$density
   expect_lt(max(abs(curve$y - pmax(0, pmin(curve$x, 2 - curve$x)))), 4 * .Machine$double.eps)
-  expect_identical(curve$y[curve$x == 1 - 2^-53], 1 - 2^-53)
   if(windows){
+    # the vertex follows from the last digits of the heights next to the peak,
+    # which are rounded differently on macOS arm64
+    expect_identical(curve$y[curve$x == 1 - 2^-53], 1 - 2^-53)
     expect_length(curve$x, 63L)
     expect_identical(hash(uniform_plot), "29a5c39a")
   }
