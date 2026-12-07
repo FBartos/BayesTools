@@ -2919,22 +2919,28 @@ prior_density_has_provenance <- function(x){
 # is added (.prior_density_closed_form_error(): three times, for the two
 # bounds and the served value). A source zero is exact where the bound shows
 # the density to be zero over the whole interval, and a source pole never
-# (the exact inverse need not be the pole). The ends are clipped to the
-# source's 'support' (lower, upper; NULL for none) when the computed inverse
-# lies inside it: there the exact inverse lies inside as well (next to the
-# image of a support end, the corner rules establish the side or refuse),
-# and at an end the bound takes the limit from inside. Inf where no bound
+# (the exact inverse need not be the pole). The exact inverse lies on the
+# side of the source's 'support' (lower, upper; NULL for none) that the
+# computed inverse lies on: next to the image of a support end the corner
+# rules establish the side or refuse. Inside, the ends are clipped to the
+# support, and at an end the bound takes the limit from inside; outside, a
+# zero source is exact (the density is zero beyond the support, a log
+# source's U(5, 9) 4 units in the last place beyond log(9) among them, where
+# the bound's rounding margins would straddle the end). Inf where no bound
 # is available or where the served value lies outside the bound (an
 # inconsistent bound certifies nothing).
 .prior_density_inverse_variation <- function(bound, source, source_value, delta,
                                              source_log_jacobian = function(s) 0, support = NULL){
 
   ends <- c(.prior_double_beyond(source_value, delta, -1), .prior_double_beyond(source_value, delta, 1))
-  if(is.numeric(support) && length(support) == 2L && !anyNA(support) &&
-     support[1L] <= source_value && source_value <= support[2L]){
-    ends <- pmin(pmax(ends, support[1L]), support[2L])
-  }
   behavior <- .prior_density_ordinate_continuous_behavior(source)
+  if(is.numeric(support) && length(support) == 2L && !anyNA(support)){
+    if(support[1L] <= source_value && source_value <= support[2L]){
+      ends <- pmin(pmax(ends, support[1L]), support[2L])
+    }else if(identical(behavior, "zero")){
+      return(0)
+    }
+  }
   if(identical(behavior, "infinite") || !is.function(bound)){
     return(Inf)
   }
