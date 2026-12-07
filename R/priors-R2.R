@@ -1861,6 +1861,12 @@ is.R2_budget <- function(x){
       if(.bt_R2_budget_dilution(budget) > 0){
         .bt_R2_dilution_bind(budget, NULL)
       }
+      # an external total under "remove" stays unbound (it defines no
+      # R-squared total, and no quantity reads its unused allocation), after
+      # the checks that refuse its settings when it retains a term
+      if(.bt_R2_removes(budget) && !is.null(budget$source) && length(budget$terms) > 0L){
+        .bt_R2_absent_units(budget, budget$terms, formula, data, coding, factor_codes)
+      }
       if(!empty_remove){
         next
       }

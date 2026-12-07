@@ -694,6 +694,22 @@ test_that("mix_posteriors() mixes the zero total of the empty configuration as a
   expect_equal(sum(.posterior_atoms_get(remove)$mass), 0.5, tolerance = 1e-15)
 })
 
+test_that("an external total whose terms the formula all lacks stays unbound after the declaration checks", {
+
+  extra <- list(x = prior("normal", list(0, 1)))
+  external <- function(...) prior_R2(c("f", "z"), total = parameter_source("tau"), ...)
+  # refused as with one term retained
+  fixed_total <- R2_model(concentration = "fixed_total")
+  expect_error(.R2_action_bind(external(model = fixed_total), formula = ~ x + z, extra = extra),
+               "this formula lacks or excludes its term 'f'", class = "BayesTools_R2_gate_action_conflict")
+  expect_error(.R2_action_bind(external(model = fixed_total), formula = ~ x, extra = extra),
+               "this formula lacks or excludes its terms 'f', 'z'", class = "BayesTools_R2_gate_action_conflict")
+  # otherwise unbound under both actions
+  expect_identical(names(.R2_action_bind(external(), formula = ~ x, extra = extra)), c("mu_intercept", "mu_x"))
+  expect_identical(names(.R2_action_bind(external(gate_action = "redistribute", model = fixed_total), formula = ~ x,
+                                         extra = extra)), c("mu_intercept", "mu_x"))
+})
+
 test_that("the node <budget>_full is reserved only where 'remove' emits it", {
 
   data <- .R2_action_fit_data()
