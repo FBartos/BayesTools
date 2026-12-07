@@ -5278,13 +5278,18 @@ test_that("a gated variance share keeps its prior law at a point-zero scale", {
 
   # var_prop is a function of the weights and gates alone, so at a point(0)
   # scale (owned, nested or independent, and external) its law is the law at
-  # point(1): ordinates, region probabilities and atoms are identical, and
-  # prior draws (w ~ Beta(2, 3), gates ~ Bernoulli(1/2), scale 0) agree within
-  # 4 MC SD. The SDs, variances and totals at a point(0) scale stay an atom
-  # at 0 of probability 1.
-  make_fit <- function(kind, location, n){
+  # point(1), under either gate action: ordinates, region probabilities and
+  # atoms are identical, and prior draws (w ~ Beta(2, 3), gates ~
+  # Bernoulli(1/2), scale 0) agree within 4 MC SD, both in the fraction of
+  # draws at which the share is defined (some gate of its split open, and the
+  # parent gate of a nested split: 0.75 for two gates, 0.375 with the parent
+  # gate, 0.5 for the parent gate alone) and in the law of the defined draws.
+  # The SDs, variances and totals at a point(0) scale stay an atom at 0 of
+  # probability 1.
+  make_fit <- function(kind, location, n, gate_action = "remove"){
     external <- identical(kind, "external")
     independent <- kind %in% c("independent", "external")
+    gated <- !identical(kind, "nested")
     scale_prior <- prior("point", list(location = location))
     split <- random_variance_allocation(
       name = "split", terms = c(study = "study", esid = "esid"),
@@ -5292,8 +5297,9 @@ test_that("a gated variance share keeps its prior law at a point-zero scale", {
       sd = if(independent && !external) scale_prior,
       sd_source = if(external) random_sd_source("tau"),
       weights = prior("dirichlet", list(alpha = c(2, 3))),
-      inclusion = if(independent) list(study = prior("spike", list(location = .5)),
-                                       esid = prior("spike", list(location = .5)))
+      inclusion = if(gated) list(study = prior("spike", list(location = .5)),
+                                 esid = prior("spike", list(location = .5))),
+      gate_action = gate_action
     )
     allocations <- if(independent) list(split) else list(
       random_variance_allocation(name = "root", terms = c(component = "both"), sd = scale_prior,
@@ -5337,12 +5343,17 @@ test_that("a gated variance share keeps its prior law at a point-zero scale", {
     )
   }
 
-  for(kind in c("nested", "independent", "external")){
-    zero <- make_fit(kind, 0, 20000L)
-    one <- make_fit(kind, 1, 2L)
+  defined_fraction <- c(nested = .5, nested_gated = .375, independent = .75, external = .75)
+  cases <- expand.grid(kind = names(defined_fraction), gate_action = c("remove", "redistribute"),
+                       stringsAsFactors = FALSE)
+  cases <- cases[cases$kind != "nested" | cases$gate_action == "remove", , drop = FALSE]
+  for(i in seq_len(nrow(cases))){
+    kind <- cases$kind[[i]]
+    zero <- make_fit(kind, 0, 20000L, cases$gate_action[[i]])
+    one <- make_fit(kind, 1, 2L, cases$gate_action[[i]])
     for(component in c("study", "esid")){
       alias <- paste0("split: var_prop(", component, ")")
-      info <- paste(kind, component)
+      info <- paste(kind, cases$gate_action[[i]], component)
       density <- parameter_prior_density(zero, select(zero, alias))
       expect_s3_class(density, "prior_linear_density")
       law <- laws(density)
@@ -5352,6 +5363,9 @@ test_that("a gated variance share keeps its prior law at a point-zero scale", {
                    tolerance = 1e-12, info = info)
 
       draws <- as.numeric(parameter_draws(zero, select(zero, alias))[[1L]][, 1L])
+      fraction <- defined_fraction[[kind]]
+      expect_lte(abs(mean(!is.na(draws)) - fraction), 4 * sqrt(fraction * (1 - fraction) / length(draws)),
+                 label = info)
       draws <- draws[!is.na(draws)]
       observed <- c(mean(draws == 0), mean(draws > 0 & draws <= .3),
                     mean(draws > .3 & draws <= .7), mean(draws == 1))

@@ -88,6 +88,50 @@ test_that("a stored grid value certified at the reviewer's upper-tail knot is ri
   expect_lt(abs(stored / exp(ordinate$log_density) - 1), 1e-4)
 })
 
+test_that("stored display estimates whose ordinates are refused are marked and agree with an independent value", {
+
+  # The reviewer's case (.work/tmp/alloc-edges/review1): the variance
+  # V = 3 T^2 S_1 S_2 of a Beta(2, 0.49) scale T with shares Beta(2, 1) and
+  # Beta(3, 1). Its public ordinates at the stored values are refused, and the
+  # stored heights are display estimates (2.0 min to build, as on 28aba7fb).
+  # The reference is independent of the package: P = S_1 S_2 has the density
+  # 6 p (1 - p), so f(v) = int_{sqrt(v/3)}^1 f_P(v / (3 t^2)) / (3 t^2) f_T(t) dt,
+  # integrated in u with 1 - t = (1 - sqrt(v/3)) u^(1/0.49), which removes the
+  # singularity of f_T at 1; it agrees with a 50-digit mpmath integration
+  # (.work/tmp/alloc-edges/fix1/item7/hp_beta049.py) to 1.1e-10 relative at
+  # the three values below. The display tolerance 1e-3 is a plotting
+  # resolution; the measured errors are 8.9e-12, 1.5e-9 and 3.3e-6.
+  reference <- function(v){
+    span <- 1 - sqrt(v / 3)
+    integrand <- function(u){
+      t <- 1 - span * u^(1 / .49)
+      p <- v / (3 * t^2)
+      6 * p * (1 - p) / (3 * t^2) * t * span^.49 / (.49 * beta(2, .49))
+    }
+    stats::integrate(integrand, 0, 1, rel.tol = 1e-12)$value
+  }
+  density <- .prior_allocation_product_density(
+    prior("beta", list(2, .49)),
+    list(.prior_allocation_share_product(c(2, 3), c(1, 1), 3, 1)), square = TRUE, tail_prob = .001)
+  grid <- density$density
+  expect_length(grid$certified, length(grid$x))
+  stored <- grid$y * grid$mass
+  positive <- which(grid$x > 0)
+  relative <- vapply(positive, function(i) stored[i] / reference(grid$x[i]) - 1, numeric(1))
+  expect_lt(max(abs(relative)), 1e-3)
+  expect_lt(max(c(0, abs(relative[grid$certified[positive]]))), 1e-4)
+
+  for(value in c(0.011764703970855141, 0.99999983752268695, 2.9999995125680607)){
+    knot <- which(grid$x == value)
+    expect_length(knot, 1L)
+    expect_false(grid$certified[knot], label = paste("certified at", value))
+    ordinate <- prior_density_ordinate(density, value)
+    expect_false(ordinate$exact, label = paste("exact at", value))
+    expect_true(is.na(ordinate$log_density), label = paste("log density at", value))
+    expect_true(is.character(ordinate$reason) && nzchar(ordinate$reason), label = paste("reason at", value))
+  }
+})
+
 # The doubles one unit in the last place below and above a positive normal x.
 adjacent_doubles <- function(x){
 
