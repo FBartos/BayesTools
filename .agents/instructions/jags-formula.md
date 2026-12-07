@@ -1765,8 +1765,14 @@ multiplier that is nonzero with probability one and not constant makes a
 constant coefficient an uncertain direction (compulsory), and one that is
 zero with positive probability makes the term another inclusion owner
 (refused). A varying coefficient stays compulsory under a nonzero
-multiplier only when the two are independent (disjoint declared priors;
-with `"1 / mu_q"` the coefficient of `q` is 1). Constancy is decided apart
+multiplier when the two are independent (disjoint declared priors), or when
+its prior is continuous given its parameters and the multiplier does not
+depend on the coefficient's node: given those parameters the product is
+continuous, so a `normal(0, tau)` coefficient times `"tau"` varies (the
+guard bounds the product by its factors' marginals and its variation by
+probe boxes of positive probability). The multiplier `"1 / mu_q"` of the
+coefficient's own node, or one whose dependence is not established, is
+refused (with it the coefficient of `q` is 1). Constancy is decided apart
 from zero: a nonzero multiplier whose constancy is not established
 (`"s / (2 * s)"`, `"s / s"`) refuses a point coefficient, whose role it
 would decide. Roles are properties of the real-valued model: a continuous

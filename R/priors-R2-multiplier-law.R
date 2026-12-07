@@ -13,7 +13,14 @@
 # and operands that share a node establish no more than their range does:
 # s / s and s - s are not folded, so their constancy is unknown. The
 # identities 1 ^ x = 1, x ^ 0 = 1 and 0 * x = 0 hold for every finite x and
-# are folded when x is established.
+# are folded when x is established. A coefficient whose prior is continuous
+# given its parameters has a continuous law given them, so its product with
+# a nonzero multiplier that does not depend on the coefficient's node varies
+# even when the multiplier shares a node with those parameters
+# (.bt_R2_dilution_prior_role(): normal(0, tau) times tau); the guard below
+# bounds that product by the marginals of its factors, and its variation in
+# double precision by probe boxes of positive probability
+# (.bt_R2_guard_varies()).
 #
 # Representability. JAGS evaluates the emitted coefficient in double
 # precision, where its role can differ from the role in the reals: an exact
@@ -2472,9 +2479,13 @@
 
 # Whether the value of the resolved expression 'expr' (of the leaves
 # 'leaves') is established to vary, in the reals and in double precision: two
-# choices of the probe boxes of its independent leaves
-# (.bt_R2_leaf_probe_boxes(), at most 64 choices) give disjoint enclosures,
-# each choice having positive probability.
+# choices of the probe boxes of its leaves (.bt_R2_leaf_probe_boxes(), at most
+# 64 choices) give disjoint enclosures, each choice having positive
+# probability: the leaves are distinct draws (their own priors 'dep'
+# differ), drawn independently or, for a conditional leaf, from a family
+# with a positive density on the inside of its support whatever its
+# parameters, so that a box of positive probability of the other leaves
+# keeps positive probability with it.
 .bt_R2_guard_varies <- function(expr, leaves){
 
   names <- .bt_R2_expression_leaves(expr, leaves)

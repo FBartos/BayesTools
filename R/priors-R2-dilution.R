@@ -93,7 +93,9 @@
 # constancy is not established decides nothing for a prior that is not a
 # point, but leaves a point coefficient between an offset and an uncertain
 # direction; a multiplier that is not constant keeps a varying prior varying
-# only when the two are independent (with the multiplier '1 / mu_q' the
+# when the two are independent, or when the prior is continuous given its
+# parameters and the multiplier does not depend on the coefficient's node
+# (normal(0, tau) times 'tau' varies; with the multiplier '1 / mu_q' the
 # coefficient of q is 1). Such a role is "undecided" (with the attributes
 # 'multiplier', 'reason' and 'question'), which the design refuses
 # (.bt_R2_dilution_design()). 'entry' is the node of the term's coefficient
@@ -124,9 +126,13 @@
     return("zero")
   }
   if(law$law %in% c("uncertain", "nonzero") && identical(role, "compulsory")){
-    # (the coefficient varies when the prior and the multiplier are independent)
+    # (the coefficient varies when the prior and the multiplier are
+    # independent, or when the prior is continuous given its parameters and
+    # the multiplier does not depend on the coefficient's node: given the
+    # parameters and the multiplier, nonzero, the product is continuous)
     term_deps <- .bt_R2_multiplier_entry_deps(entry, prior)
-    if(is.null(entry) || anyNA(term_deps) || anyNA(law$deps) || entry %in% law$deps){
+    if(is.null(entry) || anyNA(law$deps) || entry %in% law$deps ||
+       (anyNA(term_deps) && !.bt_random_effect_continuous_prior(prior))){
       return(undecided(paste0(
         "an expression that shares a node with the prior of the term's coefficient, or whose dependence on ",
         "that prior is not established"), question = "varies"))

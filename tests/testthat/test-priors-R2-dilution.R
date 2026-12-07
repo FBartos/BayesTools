@@ -850,6 +850,53 @@ test_that("a coefficient or multiplier whose prior has expression parameters has
   expect_identical(.bt_R2_real_quotient_signs(.bt_iv(-2, 1), .bt_iv(-3, 0))[c("lo", "hi")], list(lo = -Inf, hi = Inf))
 })
 
+test_that("a coefficient continuous given its prior's parameters varies under a multiplier that shares them", {
+
+  # (given tau, a normal(0, tau) coefficient is continuous, so its product
+  # with tau varies; at 8193b36e the shared node tau left that undecided and
+  # refused it, 14e9cbfb fitted it)
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  for(multiplier in c("tau", "1 / tau", "2 * tau")){
+    fit <- .dil_multiplier_fit(multiplier, prior_list = list(tau = half),
+                               coefficient = prior("normal", list(0, expression(tau))))
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = multiplier)
+    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[multiplier]],
+                     list(law = "uncertain", deps = "tau"), info = multiplier)
+  }
+  # the multiplier of the coefficient's own node stays refused, also with
+  # an expression prior, and so does a point coefficient (constant given
+  # its parameters: with '1 / tau' the coefficient of q is 1)
+  message <- paste0(
+    "Dilution of the R-squared budget 'R2' needs to know whether the term 'q' has a coefficient that varies, but ",
+    "its multiplier '", c("1 / mu_q", "1 / mu_q", "1 / tau"), "' ('multiply_by') is an expression that shares a ",
+    "node with the prior of the term's coefficient, or whose dependence on that prior is not established. Give the ",
+    "multiplier as one number, as a parameter with a declared prior, or as model data of JAGS_fit(); or set ",
+    "'dilution' = 0.")
+  cases <- list(list("1 / mu_q", prior("normal", list(0, expression(tau)))),
+                list("1 / mu_q", prior("gamma", list(2, expression(tau)))),
+                list("1 / tau", prior("point", list(expression(tau)))))
+  for(i in seq_along(cases)){
+    condition <- .dil_multiplier_fit(cases[[i]][[1L]], prior_list = list(tau = half), coefficient = cases[[i]][[2L]])
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_identical(conditionMessage(condition), message[[i]])
+  }
+  # the role alone: the coefficient's prior continuous given its parameters
+  # and the multiplier's dependence established without the coefficient
+  law <- list(law = "uncertain", deps = "tau")
+  context <- list(stored = list(tau = law))
+  scaled <- function(prior, multiplier){
+    attr(prior, "multiply_by") <- multiplier
+    prior
+  }
+  expect_identical(.bt_R2_dilution_prior_role(scaled(prior("normal", list(0, expression(tau))), "tau"), context,
+                                              "mu_q"), "compulsory")
+  expect_identical(attr(.bt_R2_dilution_prior_role(scaled(prior("point", list(expression(tau))), "tau"), context,
+                                                   "mu_q"), "question"), "varies")
+  context$stored$tau <- list(law = "uncertain", deps = NA_character_)
+  expect_identical(attr(.bt_R2_dilution_prior_role(scaled(prior("normal", list(0, expression(tau))), "tau"), context,
+                                                   "mu_q"), "question"), "varies")
+})
+
 test_that("the interval arithmetic of the guard: double steps, undefined corners, abs() and powers", {
 
   # the double next to the smallest normal, in both directions (at 24b7cc67
