@@ -1523,11 +1523,13 @@
 # is no double; 'irrational' marks the last kinds that stay irrational under
 # rational operations) or "uncertified" (no error-free proof is available:
 # a library function such as exp() or tanh(), or an operation on two
-# inexact numbers). A product, power or quotient with an exactly certified
-# number keeps "inexact": the odd part of a product of doubles is the
-# product of their odd parts, an irrational number times a nonzero rational
-# is irrational, and a quotient of an inexact dyadic number by a double is
-# no double.
+# inexact numbers). A product or power of an inexact dyadic number (a
+# product or sum of doubles) with a nonzero exact number keeps "inexact" (the
+# odd part of a product of dyadic numbers is the product of their odd parts),
+# and so does an irrational number times or over a nonzero exact number. A
+# quotient of two doubles that is no double ('nondyadic', such as 1 / 3) is
+# "inexact" itself, but any further operation on it is uncertified (1 / 3
+# times 3 is a double), as is a quotient with an inexact dyadic operand.
 
 # x 2^e computed in two steps, so that neither power of two over- or
 # underflows on its own: exact wherever the result is a normal double (Inf
@@ -1583,7 +1585,8 @@
 .prior_exact_combined_status <- function(x, y){
 
   statuses <- c(x$status, y$status)
-  if(any(statuses == "uncertified") || all(statuses == "inexact")){
+  if(any(statuses == "uncertified") || all(statuses == "inexact") ||
+     isTRUE(x$nondyadic) || isTRUE(y$nondyadic)){
     return("uncertified")
   }
   "inexact"
@@ -1666,7 +1669,7 @@
     q <- q * 2
     e <- e - 1
   }
-  list(status = if(exact) "exact" else "inexact", m = q, e = e, irrational = FALSE)
+  list(status = if(exact) "exact" else "inexact", m = q, e = e, irrational = FALSE, nondyadic = !exact)
 }
 
 # The square root of a nonnegative x: the rounded root of the mantissa (of 2m

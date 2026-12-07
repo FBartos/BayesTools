@@ -868,6 +868,21 @@ test_that("images of truncation bounds are certified by error-free arithmetic in
   exponential <- prior_density_ordinate(transformed_law(law, c(.5, 2), "exp", NULL), exp(2))
   expect_false(exponential$exact)
   expect_match(exponential$reason, "could not be certified", fixed = TRUE)
+
+  # the arithmetic's three outcomes: a quotient of doubles that is no double
+  # (1 / 3) is certified not to be one, but its product with 3 is the double 1,
+  # so a further operation on it is not certified; a product of an inexact
+  # dyadic number ((1 + 2^-27)^2) with a double stays certified inexact
+  number <- .prior_exact_number
+  third <- .prior_exact_divide(number(1), number(3))
+  expect_identical(.prior_exact_double(third)$status, "inexact")
+  expect_identical(.prior_exact_double(.prior_exact_multiply(third, number(3)))$status, "uncertified")
+  expect_identical(.prior_exact_double(.prior_exact_add(number(2 / 3), third))$status, "uncertified")
+  wide <- .prior_exact_multiply(number(1 + 2^-27), number(1 + 2^-27))
+  expect_identical(.prior_exact_double(wide)$status, "inexact")
+  expect_identical(.prior_exact_double(.prior_exact_multiply(wide, number(3)))$status, "inexact")
+  expect_identical(.prior_exact_double(.prior_exact_multiply(number(3), number(.5)))[c("value", "status")],
+                   list(value = 1.5, status = "exact"))
 })
 
 test_that("the neighbours of a certified exact image are served from their side", {
