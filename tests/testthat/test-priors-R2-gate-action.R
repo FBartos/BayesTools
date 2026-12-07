@@ -1002,6 +1002,47 @@ test_that("mix_posteriors() refuses the realized total of a partial or gated cor
   }
 })
 
+test_that("mix_posteriors() refuses the shares of a budget, catalog quantities, with a classed error; the allocation vector mixes as the backend allocation", {
+
+  partial <- c(x = 1, z = 0.5, f = 2, w = 1.5)
+  tau <- list(tau = prior("normal", list(0, 1), list(0, Inf)))
+  mix <- function(fit, parameter){
+    models <- rep(list(list(fit = fit, marglik = bridgesampling_object(0), prior_weights = 1)), 2L)
+    mix_posteriors(models, parameter, stats::setNames(list(c(FALSE, FALSE)), parameter), seed = 4L, n_samples = 100L)
+  }
+  for(gate_action in c("remove", "redistribute")){
+    budgets <- list(
+      ungated = prior_R2(gate_action = gate_action),
+      gated = prior_R2(gate_action = gate_action, inclusion = prior("spike", list(0.5))),
+      partial_source = prior_R2(terms = names(partial), allocation = R2_dirichlet(partial), total = parameter_source("tau"),
+                                gate_action = gate_action)
+    )
+    for(case in names(budgets)){
+      fit <- .R2_action_prior_fit(budgets[[case]], n = 200L, parameters = tau)$fit
+      for(name in c("R2[share: x]", "(mu) R2[share: x]", "mu_R2_allocation[x]")){
+        label <- paste(gate_action, case, name)
+        error <- tryCatch(mix(fit, name), error = identity)
+        expect_s3_class(error, c("BayesTools_R2_unavailable", "BayesTools_R2_condition"))
+        expect_match(conditionMessage(error), paste0("The posterior samples of '", name, "' cannot be mixed: it is the share ",
+                     "of the term 'x' in the realized R-squared of the budget 'R2' (the parameter catalog quantity"),
+                     fixed = TRUE, info = label)
+        expect_match(conditionMessage(error), "not a prior-list parameter, and mix_posteriors() mixes prior-list parameters",
+                     fixed = TRUE, info = label)
+        expect_match(conditionMessage(error), "The estimates tables (JAGS_estimates_table()) and parameter_mixed_posterior()",
+                     fixed = TRUE, info = label)
+      }
+    }
+    # the vector of a partial budget with an external total: the backend
+    # allocation over the units of the fit, the absent w included under "remove"
+    mixed <- mix(fit, "mu_R2_allocation")$mu_R2_allocation
+    expect_identical(ncol(mixed), if(gate_action == "remove") 4L else 3L)
+  }
+  # other names that no prior list holds keep the generic error
+  error <- tryCatch(mix(fit, "mu_R2_allocation[1]"), error = identity)
+  expect_false(inherits(error, "BayesTools_R2_condition"))
+  expect_identical(conditionMessage(error), "The parameter 'mu_R2_allocation[1]' is not available in any model prior list.")
+})
+
 test_that("an external total whose terms the formula all lacks stays unbound after the declaration checks", {
 
   extra <- list(x = prior("normal", list(0, 1)))

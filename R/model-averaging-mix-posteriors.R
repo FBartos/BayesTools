@@ -47,6 +47,18 @@
 #' stays declared, so that it mixes as zero when no model that takes part has
 #' the budget.
 #'
+#' The shares of a budget, \code{<name>[share: <term>]} (canonical name
+#' \code{"<parameter>_<name>_allocation[<term>]"}), are parameter catalog
+#' quantities, not prior-list parameters: \code{mix_posteriors()} refuses them
+#' with \code{BayesTools_R2_unavailable}. The estimates tables (such as
+#' [JAGS_estimates_table()]) and [parameter_mixed_posterior()] summarize a
+#' share averaged over the models of the budget within a fit. Where the prior
+#' lists hold the vector \code{"<parameter>_<name>_allocation"}, it mixes as
+#' the backend allocation over the allocation units of each fit (the
+#' coded coefficients for the kernel laws; under \code{gate_action = "remove"}
+#' including the allocation of the terms that the formula lacks), not as the
+#' shares.
+#'
 #' The formula parameters of a mixture (the formula coefficients and the
 #' random-effect SDs a formula owns) likewise ask nothing of a model without
 #' prior probability after \code{on_failure} (prior weight zero, or dropped)
@@ -202,6 +214,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       if(is.prior.R2_budget(entry) && .bt_R2_core_empty(entry)) prior("spike", list(location = 0)) else entry
     })
     if(all(sapply(temp_priors, is.null))){
+      .mix_posteriors_R2_share_unavailable(temp_parameter, fits)
       stop(
         "The parameter '", temp_parameter,
         "' is not available in any model prior list.",
@@ -695,6 +708,40 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   }
 
   .bt_R2_unavailable(paste0("The posterior samples of '", parameter, "' cannot be mixed: ", reason, "."))
+}
+
+# Refuses a requested name that no prior list holds but a fit's parameter
+# catalog resolves to the share of an R-squared budget term (its canonical
+# name '<parameter>_<name>_allocation[<term>]' or an alias such as
+# '<name>[share: <term>]'): a derived quantity of the fit, not a prior-list
+# parameter. Returns nothing for any other name.
+.mix_posteriors_R2_share_unavailable <- function(parameter, fits){
+
+  for(fit in fits){
+    if(!inherits(fit, "BayesTools_fit")){
+      next
+    }
+    catalog <- parameter_catalog(fit)
+    quantities <- catalog$quantities
+    shares <- !quantities$internal & quantities$owner_type %in% "r2_budget" & quantities$quantity %in% "share"
+    ids <- c(quantities$quantity_id[quantities$canonical_name == parameter],
+             catalog$aliases$quantity_id[catalog$aliases$alias == parameter])
+    share <- quantities[shares & quantities$quantity_id %in% ids, , drop = FALSE]
+    if(nrow(share) == 0L){
+      next
+    }
+    share <- share[1L, , drop = FALSE]
+    .bt_R2_unavailable(paste0(
+      "The posterior samples of '", parameter, "' cannot be mixed: it is the share of the term '", share$term,
+      "' in the realized R-squared of the budget '", share$owner_name, "' (the parameter catalog quantity '",
+      share$display_label, "'), not a prior-list parameter, and mix_posteriors() mixes prior-list parameters. ",
+      "The estimates tables (JAGS_estimates_table()) and parameter_mixed_posterior() average the share over the ",
+      "models of the budget within a fit. The prior-list vector '", share$formula_parameter, "_", share$owner_name,
+      "_allocation' is the backend allocation over the allocation units of a fit (under gate_action = 'remove' ",
+      "including the allocation of the terms its formula lacks), not the shares."
+    ))
+  }
+  invisible(NULL)
 }
 
 # A parameter with improper priors mixes only when every model carries the same

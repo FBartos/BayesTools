@@ -113,6 +113,18 @@ averaging) takes no part in the mixture and triggers no refusal; the total
 stays declared, so that it mixes as zero when no model that takes part has
 the budget.
 
+The shares of a budget, \code{<name>[share: <term>]} (canonical name
+\code{"<parameter>_<name>_allocation[<term>]"}), are parameter catalog
+quantities, not prior-list parameters: \code{mix_posteriors()} refuses them
+with \code{BayesTools_R2_unavailable}. The estimates tables (such as
+\code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}}) and \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} summarize a
+share averaged over the models of the budget within a fit. Where the prior
+lists hold the vector \code{"<parameter>_<name>_allocation"}, it mixes as
+the backend allocation over the allocation units of each fit (the
+coded coefficients for the kernel laws; under \code{gate_action = "remove"}
+including the allocation of the terms that the formula lacks), not as the
+shares.
+
 The formula parameters of a mixture (the formula coefficients and the
 random-effect SDs a formula owns) likewise ask nothing of a model without
 prior probability after \code{on_failure} (prior weight zero, or dropped)
