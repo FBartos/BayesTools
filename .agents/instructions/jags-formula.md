@@ -330,6 +330,18 @@ chain whose `draws * thin` sampling iterations fit rjags' signed-integer
 `n.iter`; sizes stay whole doubles until these caps apply. The fixed step
 keeps `fail_fast` and its size.
 
+The estimates and MCMC diagnostics of an estimates table come from
+`.runjags_summary_fast()` (coda's time-series MCMC error, `effectiveSize()`,
+univariate `gelman.diag()`, R-hat 1 for equal state occupancy
+(`.bt_equal_state_occupancy()`), blank SD and quantiles of inclusion rows, no
+diagnostics for columns with undefined draws). `JAGS_summarize_draws()` exports
+it for draws a consumer derives (chains stacked chain by chain, `indicator` for
+inclusion rows) and returns a table of the same class and columns, so its rows
+print as the table's rows for the same draws; it adds no rule of its own. Its
+input checks keep that rule well defined: `indicator` columns hold only 0, 1 or
+`NA`, and `probs` neither repeats a probability nor gives two probabilities the
+same column label (`as.character()`).
+
 `adapt`, `burnin` and `sample` of `JAGS_fit()`, and the `adapt` of
 `JAGS_extend()`, count draws at the fit's `thin` (a breaking change after
 0.4.0, where `adapt` and `burnin` counted iterations): the backend runs
@@ -1098,6 +1110,22 @@ intercept, random-effect SD structure) also for a passed `formula_scale`.
 Never infer an unscaling map from sampled values or parameter-name
 coincidences; tests build `formula_scale` through `JAGS_formula()` (see
 `formula_scale_for_test()`).
+
+`JAGS_formula_design_matrix()` returns the design prediction multiplies by the
+coefficients: the fixed part from `.bt_formula_fixed_design_matrix()`, whose
+steps (`.bt_formula_design_check_predictors()`,
+`.bt_formula_design_code_factors()`, `.bt_formula_coded_design_matrix()`)
+`JAGS_evaluate_formula()` runs with its prior checks between them, keeping its
+order of errors, and a block from `.bt_random_effect_prediction_design()`,
+which block prediction uses, so the fitted levels, contrasts, codes, column
+order and errors stay those of prediction. A block design scales and validates
+only the predictors of the block's own terms (the formula's other predictors
+need not be in the data). Its columns carry R's names (`raw_column_names`) in
+coefficient order; the other block fields of the stored design stay private.
+`scale = "original"` only skips the standardization
+(`.bt_apply_formula_scale_to_data(standardize = FALSE)`), so `X_s = X_o A`
+with `A` of `.bt_formula_unscale_design_transform()`; the index design of a
+structured block has no scale. Change a design rule in these helpers only.
 
 Formula-design 7, unscale-design 2 and coefficient-transform 4 require refitting
 older formats. One private finalizer completes current compiler specs from
@@ -2513,6 +2541,32 @@ unobserved level through `new_levels` exactly like a new level. Blocks with a
 known group covariance are the exception: the kernel intends its declared
 levels, which keep their fitted coefficients. Multi-variable groupings contain
 only observed tuples.
+
+`JAGS_formula_group_effects()` returns the coefficients prediction multiplies
+by a block's design, from `.bt_random_effect_group_coefficient_draws()`: the
+monitored coefficients, else the latent effects with the effective SDs and
+Cholesky factors of `.bt_random_effect_latent_coefficient_inputs()`, combined
+by the column helpers that the contribution code uses too, so a coefficient
+rule changes in one place. It keeps the groups prediction treats as fitted
+(not `.bt_random_effect_prediction_unobserved_groups()`). The original scale
+applies the block's exact map `b_o = A b_s`
+(`.bt_formula_unscale_design_transform()`, as the SD summaries); the
+name-paired fallback of `.random_sd_unscale_matrix()` is not exact for
+effects, so a block it would serve is refused (`original_scale_not_representable`),
+as is a block whose map is not uniquely determined
+(`original_scale_not_identified`; a rank-deficient block with a determined map
+returns effects). The map is applied with `.bt_formula_checked_product()`: an
+effect it takes outside double precision (a nonzero product underflowing to
+zero, an overflowing product or sum) is refused with
+`BayesTools_formula_transform_unavailable` (`nonfinite_transform`) and the
+remedy `scale = "fitted"`, while exact zeros (closed gates) stay exact zeros; no
+extended precision is attempted. Structured blocks (decision D5), row-indexed
+SD sources and effects that are undefined (`NA`) in some draws are refused with
+`BayesTools_group_effects_unavailable` (parent
+`BayesTools_prediction_unavailable`; reason `structured_block`,
+`row_indexed_sd_source` or `undefined_draws`, block, structure); the accessor
+checks the reconstructed effects, the shared reconstruction and prediction
+keep their values.
 
 Grouping identity uses tagged exact numeric keys (17 significant digits with
 a '.' decimal mark and equivalent signed zeros) or tagged UTF8 character keys.
