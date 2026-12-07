@@ -321,6 +321,92 @@ test_that("the share of a term is its share of the realized total under 'remove'
   }
 })
 
+test_that("fresh 'remove' fits of partial budgets, with an external total and with gated and ungated terms: the shares partition the realized total", {
+
+  skip_if_not_installed("rjags")
+  # x, z and f retained, the absent w holds the fourth allocation unit
+  alpha <- c(x = 1, z = 2, f = 3, w = 4)
+  retained <- c("x", "z", "f")
+  data <- .R2_action_fit_data()
+  fit <- function(budget, prior_list = list()){
+    JAGS_fit(
+      model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+      data = list(y = data$y, N = nrow(data)), prior_list = c(list(sigma = prior("invgamma", list(1, 1))), prior_list),
+      formula_list = list(mu = ~ x + z + f), formula_data_list = list(mu = data),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), R2 = budget)),
+      chains = 1, adapt = 100, burnin = 100, sample = 400, seed = 5, silent = TRUE)
+  }
+  # the signal variance of each retained term on each draw, from its
+  # coefficients (zero where the term is closed)
+  signals <- function(fit, draws){
+    prior_list <- attr(fit, "prior_list")
+    vapply(retained, function(term){
+      prior <- prior_list[[paste0("mu_", term)]]
+      beta <- draws[, .bt_R2_coefficient_names(prior, paste0("mu_", term)), drop = FALSE]
+      rowSums((beta %*% prior$metric) * beta)
+    }, numeric(nrow(draws)))
+  }
+  selection <- function(fit, label) parameter_catalog_resolve(parameter_catalog(fit), alias = label)
+  reader <- function(fit, label) as.numeric(as.matrix(parameter_draws(fit, selection(fit, label)))[, 1L])
+  shares <- function(fit) vapply(retained, function(term) reader(fit, paste0("(mu) R2[share: ", term, "]")), numeric(400L))
+  ordinate <- function(fit, term, q){
+    exp(prior_density_ordinate(parameter_prior_density(fit, selection(fit, paste0("(mu) R2[share: ", term, "]"))), q)$log_density)
+  }
+  q <- c(0.05, 0.3, 0.8)
+
+  # an external total: the variance tau^2 S of the retained units S, divided
+  # by the shares over the retained units only
+  external <- fit(prior_R2(terms = names(alpha), total = parameter_source("tau"), allocation = R2_dirichlet(alpha),
+                           gate_action = "remove"), list(tau = prior("normal", list(0, 1), list(0, Inf))))
+  draws <- as.matrix(coda::as.mcmc.list(external))
+  signal <- signals(external, draws)
+  realized <- rowSums(signal)
+  share <- shares(external)
+  allocation <- draws[, paste0("mu_R2_allocation[", 1:4, "]")]
+  expect_lt(max(abs(realized / (draws[, "tau"]^2 * rowSums(allocation[, 1:3])) - 1)), 1e-12)
+  expect_false(anyNA(share))
+  expect_lt(max(abs(share - signal / realized)), 1e-12)
+  expect_lt(max(abs(rowSums(realized * share) / realized - 1)), 1e-12)
+  # the absent unit holds a share of the backend allocation that no share uses
+  expect_true(all(allocation[, 4L] > 0))
+  # the prior law of a share: Beta(alpha_t, the other retained alpha)
+  for(term in retained){
+    expect_equal(vapply(q, ordinate, numeric(1), fit = external, term = term),
+                 stats::dbeta(q, alpha[[term]], sum(alpha[retained]) - alpha[[term]]), tolerance = 1e-12, info = term)
+  }
+
+  # x and f gated, z always open: the shares of the open terms partition the
+  # realized total, a closed term contributes zero
+  gated <- fit(prior_R2(terms = names(alpha), allocation = R2_dirichlet(alpha), gate_action = "remove",
+                        inclusion = list(x = prior("spike", list(0.4)), f = prior("spike", list(0.6)))))
+  draws <- as.matrix(coda::as.mcmc.list(gated))
+  signal <- signals(gated, draws)
+  share <- shares(gated)
+  total <- reader(gated, "(mu) R2{total}")
+  open <- cbind(x = draws[, "mu_R2_open[1]"], z = 1, f = draws[, "mu_R2_open[2]"]) == 1
+  expect_true(any(!open[, "x"]) && any(!open[, "f"]) && any(open[, "x"] & open[, "f"]))
+  expect_identical(is.na(share), !open)
+  expect_true(all(signal[!open] == 0))
+  expect_lt(max(abs(share - signal / rowSums(signal)), na.rm = TRUE), 1e-12)
+  expect_lt(max(abs(total - rowSums(signal) / (1 + rowSums(signal)))), 1e-12)
+  expect_lt(max(abs(rowSums(total * share, na.rm = TRUE) - total)), 1e-12)
+  # the prior law of a share given its term open, by enumeration of the gates
+  # (z alone carries an atom at one, which adds no density)
+  gate <- c(x = 0.4, f = 0.6)
+  configurations <- as.matrix(expand.grid(x = 0:1, f = 0:1))
+  for(term in retained){
+    weights <- apply(configurations, 1L, function(open) prod(ifelse(open == 1, gate, 1 - gate)))
+    term_open <- if(term == "z") rep(TRUE, 4L) else configurations[, term] == 1
+    others <- apply(configurations, 1L, function(open){
+      sum(alpha[c("x", "z", "f")] * c(open[["x"]], 1, open[["f"]])) - alpha[[term]]
+    })
+    expected <- vapply(q, function(value){
+      sum((weights * ifelse(others > 0, stats::dbeta(value, alpha[[term]], pmax(others, 1)), 0))[term_open]) / sum(weights[term_open])
+    }, numeric(1))
+    expect_equal(vapply(q, ordinate, numeric(1), fit = gated, term = term), expected, tolerance = 1e-12, info = term)
+  }
+})
+
 test_that("the share law under 'remove' is its law given the term open, against exact enumeration of the gate configurations", {
 
   alpha <- c(x = 1, z = 0.5, f = 2)
