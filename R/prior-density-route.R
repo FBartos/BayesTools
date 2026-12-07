@@ -1851,16 +1851,12 @@
 # product's power of two.
 .prior_exact_power_excess <- function(values, power){
 
-  if(length(values) == 0L || length(values) > 16L || any(!is.finite(values) | values <= 0)){
+  product <- .prior_exact_product_expansion(values)
+  if(is.null(product)){
     return(NULL)
   }
-  terms <- 1
-  scaling <- 0
-  for(value in values){
-    number <- .prior_exact_number(value)
-    terms <- .prior_exact_expansion_scale(terms, number$m)
-    scaling <- scaling + number$e
-  }
+  terms <- product$terms
+  scaling <- product$scaling
   force(power)
   function(y){
     if(!is.finite(y) || y <= 0){
@@ -1884,6 +1880,52 @@
     list(sign = sign(difference[length(difference)]),
          value = .prior_exact_ldexp(sum(difference), scaling))
   }
+}
+
+# The product of the positive doubles 'values' as the expansion 'terms' of the
+# product of their mantissas times 2^'scaling' (at most 16 values, so that no
+# term leaves the normal range); NULL otherwise.
+.prior_exact_product_expansion <- function(values){
+
+  if(length(values) == 0L || length(values) > 16L || any(!is.finite(values) | values <= 0)){
+    return(NULL)
+  }
+  terms <- 1
+  scaling <- 0
+  for(value in values){
+    number <- .prior_exact_number(value)
+    terms <- .prior_exact_expansion_scale(terms, number$m)
+    scaling <- scaling + number$e
+  }
+  list(terms = terms, scaling = scaling)
+}
+
+# The difference prod(x) - prod(y) of two products of positive doubles
+# (.prior_exact_product_expansion()): its exact 'sign' and its double 'value'
+# (within 2 eps relative). The expansion with the smaller power of two is
+# scaled up to the other's, so that none of its terms underflows. NULL when
+# an expansion is unavailable.
+.prior_exact_product_difference <- function(x, y){
+
+  if(is.null(x) || is.null(y)){
+    return(NULL)
+  }
+  shift <- y$scaling - x$scaling
+  if(abs(shift) > 512){
+    # the mantissa products lie in [2^-16, 1): the larger power decides
+    value <- .prior_exact_ldexp(sum(x$terms), x$scaling) - .prior_exact_ldexp(sum(y$terms), y$scaling)
+    return(list(sign = if(shift > 0) -1 else 1, value = value))
+  }
+  difference <- if(shift >= 0){
+    .prior_exact_expansion_sum(x$terms, -.prior_exact_ldexp(y$terms, shift))
+  }else{
+    .prior_exact_expansion_sum(.prior_exact_ldexp(x$terms, -shift), -y$terms)
+  }
+  if(length(difference) == 0L){
+    return(list(sign = 0, value = 0))
+  }
+  list(sign = sign(difference[length(difference)]),
+       value = .prior_exact_ldexp(sum(difference), min(x$scaling, y$scaling)))
 }
 
 # The neighbouring double of a positive normal double x in the 'direction'

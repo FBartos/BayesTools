@@ -262,7 +262,14 @@
 #' about 1e-2 relative of the density, also next to an end of the support).
 #' Its values stay inside the support (the last one at most the largest
 #' double inside it, decided by exact arithmetic also at an end that is no
-#' double, such as the SD end `sqrt(42)`) and reach up to where at most
+#' double, such as the SD end `sqrt(42)`, where the end's square is a product
+#' of at most 16 factors: the upper end of the scale prior and a constant
+#' multiplier of the quantity, each counted twice, and each share's k, so up
+#' to 12 shares; with
+#' more factors the last value can lie further below the end, 4276 doubles
+#' below the largest one inside it for 13 shares `Beta(2, 0.001)` with
+#' k = 2, and the probability above it is reported as below) and reach up
+#' to where at most
 #' `tail_prob` of the probability lies above them, or to the largest double
 #' below an end at which the density is infinite (e.g. a point scale times
 #' three shares whose second Beta parameters sum to less than 1). There the
@@ -2651,19 +2658,22 @@ parameter_prior_density.BayesTools_fit <- function(
     # resolve (three Beta(2, 0.01) shares leave 85% of their mass within
     # 1e-3 spacings of the end)
     end <- .bt_parameter_prior_density_share_product_end(leaves, terms[present], square, scale)
+    # the distance below the end (on the scale of the lattice) up to which
+    # the range rule establishes that at most the tail lies above (0 where no
+    # window resolves the rule; the quantile of the lattice where the first
+    # window qualifies): a last value farther from the end may leave more than
+    # the tail above it (see below)
+    planned <- NA_real_
     if(is.finite(end$bound)){
       upper <- .bt_parameter_prior_density_share_product_upper_limit(
-        end$pieces, end$log_end, continuous_mass * tail_prob / 2, 128 * h
+        end$pieces, continuous_mass * tail_prob / 2, 128 * h
       )
+      planned <- if(is.na(upper)) end$log_end - limits[2L] else upper
       if(!is.na(upper)){
         limits[2L] <- end$log_end - upper
       }
     }
     limits <- pmax(exp(a + b * limits), .Machine$double.xmin)
-    # the value the range rule asks for (the end itself where no window
-    # resolves the rule): a last value below it may leave more than the tail
-    # above it (see below)
-    planned <- limits[2L]
     limits[2L] <- min(limits[2L], end$last)
     # a lower end far below the spacing starts 1e-3 spacings above 0, as the
     # display grids of allocation products (.prior_allocation_product_density()),
@@ -2728,9 +2738,7 @@ parameter_prior_density.BayesTools_fit <- function(
       inside <- distance$value < window / 2
       near <- candidates[inside]
       if(length(near) > 0L){
-        fine <- .bt_parameter_prior_density_share_product_end_height(
-          end$pieces, end$log_end, distance$value[inside], window, distance$uncertainty[inside]
-        )
+        fine <- .bt_parameter_prior_density_share_product_end_height(end$pieces, x[near], window)
         height[near] <- fine$density / b
         # the fine heights carry their own rounding bounds (in 'resolved')
         roundoff[near] <- 0
@@ -2751,18 +2759,23 @@ parameter_prior_density.BayesTools_fit <- function(
       x <- x[-rounded]
       height <- height[-rounded]
     }
-    # a last value below the one the range rule asks for (the rule is not
-    # resolved inside the support, or the values next to it are left out)
-    # may leave more than the tail above it: the bounds of the probability
-    # above it are reported where they do not show that it is within the tail
-    # (three Beta(2, 0.01) shares of a point scale leave about 0.4 of the
-    # probability above the largest double below their end)
-    if(is.finite(end$bound) && length(x) > 0L && x[length(x)] < planned){
-      bounds <- .bt_parameter_prior_density_share_product_tail_bounds(
-        end$pieces, end$log_end, end$distance(x[length(x)])$value
-      )
-      if(bounds[["upper"]] > continuous_mass * tail_prob / 2){
-        upper_tail <- c(bounds, last = x[length(x)], allowed = continuous_mass * tail_prob / 2)
+    # a last value farther from the end than the distance the range rule
+    # establishes (the rule is not resolved inside the support, the values
+    # next to it are left out, or the conversion to the displayed scale
+    # rounds the planned value inward), compared in the distance with its
+    # uncertainty, may leave more than the tail above it: the bounds of the
+    # probability above it are reported where they do not show that it is
+    # within the tail (three Beta(2, 0.01) shares of a point scale leave
+    # about 0.4 of the probability above the largest double below their end;
+    # point scales 1000 and its successor 0.36 above a last value 2 doubles
+    # below 1000, whose planned value rounded to it)
+    if(is.finite(end$bound) && length(x) > 0L){
+      last_distance <- end$distance(x[length(x)])
+      if(is.na(planned) || last_distance$value + last_distance$uncertainty > planned){
+        bounds <- .bt_parameter_prior_density_share_product_tail_bounds(end$pieces, x[length(x)])
+        if(bounds[["upper"]] > continuous_mass * tail_prob / 2){
+          upper_tail <- c(bounds, last = x[length(x)], allowed = continuous_mass * tail_prob / 2)
+        }
       }
     }
     # display estimates only (the law has no exact ordinates): no value is
@@ -2878,24 +2891,24 @@ parameter_prior_density.BayesTools_fit <- function(
 # ~ v^(G - 1), the exponents of independent nonnegative deficits adding
 # without a logarithmic factor, and the maps to the SD and the variance are
 # regular at a positive end (three Beta(2, 0.2) shares of a point scale 1:
-# (1 - x)^(-0.4)). A piece whose exponent is unknown declares nothing. The
-# end E = s t sqrt(k_1 ... k_n) (s the 'scale'; its square Q for the
-# variance) is certified by error-free arithmetic (.prior_exact_form_value())
-# where it is a double; otherwise the double end is within 2 (n + 2) eps of
-# the exact one (n square roots and products, the scale and the square,
-# 'uncertainty'). 'last' is the largest double inside the support: the
-# largest x whose exact excess Q - x^2 (SD) or Q - x (variance) over the
-# product Q = s^2 t^2 k_1 ... k_n of doubles is positive
-# (.prior_exact_largest_below(), error-free squaring), so the SD end
-# sqrt(2) sqrt(3) sqrt(7) of shares with k = 2, 3, 7, which is irrational,
-# has the largest double whose exact square is below 42. 'distance' gives
-# the distances (E - x) / E of values x below the end on the scale of the
-# lattice, -log(1 - (E - x) / E) / b, with their 'uncertainty': from the
-# exact excess where E is no double (within (2 (n + 2) + 10) eps relative),
-# from the exact difference x - E otherwise. Where the excess is unavailable
-# (.prior_exact_power_excess()), 'last' lies 4 (n + 2) eps below the double
-# end and the distances carry its rounding. 'pieces' are all the pieces, for
-# the heights next to the end.
+# (1 - x)^(-0.4)). A piece whose exponent is unknown declares nothing. Each
+# piece carries its own end ('geometry',
+# .bt_parameter_prior_density_share_product_piece_end()), and the largest end
+# is chosen by comparing the exact products Q_i of the pieces' ends
+# (.prior_exact_product_difference(); the rounded ends where an expansion is
+# unavailable): two ends whose logarithms round to the same double (point
+# scales 100 and its successor) stay distinct. Each piece's 'offset' is a
+# lower bound of the distance of its end below the largest one on the scale
+# of the lattice, from the exact difference of the products (the rounded
+# logarithms, less their rounding, otherwise). 'last' is the largest double
+# inside the support: the largest x whose exact excess over the largest end
+# is positive (.prior_exact_largest_below(), error-free squaring), so the SD
+# end sqrt(2) sqrt(3) sqrt(7) of shares with k = 2, 3, 7, which is
+# irrational, has the largest double whose exact square is below 42. Where
+# the excess is unavailable (.prior_exact_power_excess(): more than 16
+# factors), 'last' lies 4 (n + 2) eps below the double end. 'distance' gives
+# the distances of values below the largest end, as each piece's own
+# distance does (see there).
 .bt_parameter_prior_density_share_product_end <- function(leaves, terms, square, scale){
 
   none <- list(bound = Inf, log_end = Inf, last = Inf, singular = FALSE, pieces = list(),
@@ -2905,35 +2918,87 @@ parameter_prior_density.BayesTools_fit <- function(
   if(length(tops) == 0L || anyNA(tops) || any(tops == Inf)){
     return(none)
   }
+  eps <- .Machine$double.eps
+  b <- if(isTRUE(square)) 2 else 1
   exponents <- vapply(pieces, `[[`, numeric(1), "exponent")
-  top <- max(tops)
-  at_end <- tops >= top * (1 - 8 * .Machine$double.eps)
+  geometry <- lapply(pieces, .bt_parameter_prior_density_share_product_piece_end,
+                     square = square, scale = scale)
+  products <- lapply(geometry, `[[`, "product")
+  exact_order <- !any(vapply(products, is.null, logical(1)))
+  largest <- which.max(tops)
+  if(exact_order){
+    for(i in seq_along(pieces)){
+      if(.prior_exact_product_difference(products[[i]], products[[largest]])$sign > 0){
+        largest <- i
+      }
+    }
+  }
+  end <- geometry[[largest]]
+  offsets <- vapply(seq_along(pieces), function(i){
+    if(i == largest){
+      return(0)
+    }
+    relative <- 2 * (end$uncertainty + geometry[[i]]$uncertainty) + 10 * eps
+    if(exact_order){
+      gap <- .prior_exact_product_difference(products[[largest]], products[[i]])$value
+      fraction <- if(isTRUE(square)) gap / end$bound else gap / (end$bound * (end$bound + geometry[[i]]$bound))
+      return(max(0, -log1p(-fraction) / b * (1 - relative)))
+    }
+    max(0, log(tops[largest]) - log(tops[i]) - relative - 4 * eps * max(abs(log(tops))))
+  }, numeric(1))
+  for(i in seq_along(pieces)){
+    pieces[[i]]$geometry <- geometry[[i]]
+    pieces[[i]]$offset <- offsets[i]
+  }
+  last <- .prior_exact_largest_below(end$bound, end$excess)
+  if(is.null(last)){
+    last <- if(end$exact) end$bound * (1 - eps / 2) else end$bound * (1 - 2 * end$uncertainty)
+  }
+  at_end <- offsets <= 8 * eps
+  list(
+    bound       = end$bound,
+    log_end     = log(tops[largest]),
+    last        = last,
+    uncertainty = end$uncertainty,
+    distance    = end$distance,
+    singular    = any(at_end & !is.na(exponents) & exponents < 1),
+    pieces      = pieces
+  )
+}
+
+# The end of one piece of the lattice law (.bt_parameter_prior_density_share_product_pieces())
+# on the displayed scale: E = s t sqrt(k_1 ... k_n) (s the 'scale', t the
+# piece's end before the shares; its square Q for the variance), 'bound' its
+# double, certified by error-free arithmetic (.prior_exact_form_value())
+# where it is a double ('exact'), and otherwise within the relative
+# 'uncertainty' 2 (n + 2) eps of it (n square roots and products, the scale
+# and the square); 'product' the exact product Q = s^2 t^2 k_1 ... k_n
+# (.prior_exact_product_expansion()) and 'excess' its excess over a value
+# (.prior_exact_power_excess(); both NULL for more than 16 factors).
+# 'distance' gives the distances (E - x) / E of values x below the end on the
+# scale of the lattice, -log(1 - (E - x) / E) / b (negative above it), with
+# their 'uncertainty': from the exact excess Q - x^2 (SD) or Q - x
+# (variance) where E is no double (within (2 (n + 2) + 10) eps relative, and
+# exactly 0 at the end), from the exact difference x - E where it is a double,
+# and from the rounded end (within its 'uncertainty') where the excess is
+# unavailable.
+.bt_parameter_prior_density_share_product_piece_end <- function(piece, square, scale){
+
+  eps <- .Machine$double.eps
   power <- if(isTRUE(square)) 2L else 1L
-  bound <- (scale * top)^power
-  piece <- pieces[[which.max(tops)]]
-  form <- .prior_exact_form(0, c(scale, piece$end, piece$scales),
-                            c(2L, 2L, rep(1L, length(piece$scales))) * power)
+  b <- if(isTRUE(square)) 2 else 1
+  n <- length(piece$scales)
+  form <- .prior_exact_form(0, c(scale, piece$end, piece$scales), c(2L, 2L, rep(1L, n)) * power)
   certified <- .prior_exact_form_value(form)
   exact <- identical(certified$status, "exact") && certified$value > 0
-  b <- if(isTRUE(square)) 2 else 1
-  if(exact){
-    bound <- certified$value
-    uncertainty <- 0
-  }else{
-    uncertainty <- 2 * (length(piece$scales) + 2) * .Machine$double.eps
-  }
-  # Q = s^2 t^2 k_1 ... k_n, the variance end and the square of the SD end
-  excess <- .prior_exact_power_excess(c(scale, scale, piece$end, piece$end, piece$scales),
-                                      if(isTRUE(square)) 1L else 2L)
-  last <- .prior_exact_largest_below(bound, excess)
-  if(is.null(last)){
-    excess <- NULL
-    last <- if(exact) bound * (1 - .Machine$double.eps / 2) else bound * (1 - 2 * uncertainty)
-  }
+  bound <- if(exact) certified$value else (scale * piece$top)^power
+  uncertainty <- if(exact) 0 else 2 * (n + 2) * eps
+  values <- c(scale, scale, piece$end, piece$end, piece$scales)
+  excess <- .prior_exact_power_excess(values, if(isTRUE(square)) 1L else 2L)
   distance <- function(x){
     if(exact || is.null(excess)){
       value <- -log1p((x - bound) / bound) / b
-      return(list(value = value, uncertainty = uncertainty / b + 4 * .Machine$double.eps * value))
+      return(list(value = value, uncertainty = uncertainty / b + 4 * eps * abs(value)))
     }
     gap <- vapply(x, function(v){
       out <- excess(v)
@@ -2944,55 +3009,55 @@ parameter_prior_density.BayesTools_fit <- function(
     fallback <- is.na(value)
     value[fallback] <- -log1p((x[fallback] - bound) / bound) / b
     list(value = value,
-         uncertainty = ifelse(fallback, uncertainty / b, 0) +
-           (2 * (length(piece$scales) + 2) + 10) * .Machine$double.eps * value)
+         uncertainty = ifelse(fallback, uncertainty / b, 0) + (2 * (n + 2) + 10) * eps * abs(value))
   }
-  list(
-    bound       = bound,
-    log_end     = log(top),
-    last        = last,
-    uncertainty = uncertainty,
-    distance    = distance,
-    singular = any(at_end & !is.na(exponents) & exponents < 1),
-    pieces   = pieces
-  )
+  list(bound = bound, exact = exact, uncertainty = uncertainty, excess = excess,
+       product = .prior_exact_product_expansion(values), distance = distance)
 }
 
-# Bounds of the probability (in the units of the pieces' weights) above a
-# value at the 'distance' d below the end 'log_end' (on the scale of the
-# lattice): a piece ending above it lies above it when its deficit sum is
-# below its own distance d_i, which every deficit below d_i / n allows (the
-# 'lower' bound, the product of the factors' probabilities below d_i / n)
-# and which needs every deficit below d_i (the 'upper' bound).
-.bt_parameter_prior_density_share_product_tail_bounds <- function(pieces, log_end, distance){
+# Bounds of the probability (in the units of the pieces' weights) above the
+# value 'x': a piece lies above x when its deficit sum is below the distance
+# d_i of x below the piece's own end (its 'geometry'), which every deficit
+# below d_i / n allows (the 'lower' bound, the product of the factors'
+# probabilities below d_i / n) and which needs every deficit below d_i (the
+# 'upper' bound); d_i enters with its uncertainty (the lower bound from its
+# smallest value, the upper from its largest), so that the bounds enclose the
+# probability also where a piece's end is no double.
+.bt_parameter_prior_density_share_product_tail_bounds <- function(pieces, x){
 
   lower <- upper <- 0
   for(piece in pieces){
-    deficit <- distance - (log_end - log(piece$top))
-    if(deficit <= 0){
+    distance <- piece$geometry$distance(x)
+    smallest <- distance$value - distance$uncertainty
+    largest <- distance$value + distance$uncertainty
+    if(largest <= 0){
       next
     }
     n <- length(piece$factors)
-    lower <- lower + piece$weight * prod(vapply(piece$factors, function(factor) factor(0, deficit / n), numeric(1)))
-    upper <- upper + piece$weight * prod(vapply(piece$factors, function(factor) factor(0, deficit), numeric(1)))
+    if(smallest > 0){
+      lower <- lower + piece$weight *
+        prod(vapply(piece$factors, function(factor) factor(0, smallest / n), numeric(1)))
+    }
+    upper <- upper + piece$weight * prod(vapply(piece$factors, function(factor) factor(0, largest), numeric(1)))
   }
   c(lower = lower, upper = upper)
 }
 
-# The distance below the upper end 'log_end' of the logarithm of the lattice
-# law (on the scale of the lattice) above which the law of the 'pieces' has
-# at most the probability 'tail' (in the units of the pieces' weights): the
-# largest edge d of the cells of the deficit lattices
+# The distance below the largest end of the support (on the scale of the
+# lattice) above which the law of the 'pieces' has at most the probability
+# 'tail' (in the units of the pieces' weights): the largest edge d of the
+# cells of the deficit lattices
 # (.bt_parameter_prior_density_share_product_deficit_masses()) at which the
 # masses of the cells below d, an upper bound of the probability within d
-# of each piece's end (a sum below d has its cells below d), sum to at most
+# of each piece's end (a sum below d has its cells below d; each piece's end
+# lies its 'offset', a lower bound, below the largest end), sum to at most
 # 'tail', searched in windows of 'window' / 16^l until d is at least 128
 # cells; NA where the whole first window qualifies (the quantiles of the
 # lattice place the range), and 0 where no window of 16 levels resolves it
 # (the last display value is then the last one below the end).
-.bt_parameter_prior_density_share_product_upper_limit <- function(pieces, log_end, tail, window){
+.bt_parameter_prior_density_share_product_upper_limit <- function(pieces, tail, window){
 
-  offsets <- log_end - vapply(pieces, function(piece) log(piece$top), numeric(1))
+  offsets <- vapply(pieces, `[[`, numeric(1), "offset")
   weights <- vapply(pieces, `[[`, numeric(1), "weight")
   level <- window
   for(depth in seq_len(16L)){
@@ -3024,26 +3089,27 @@ parameter_prior_density.BayesTools_fit <- function(
 }
 
 # The density f_Z of the logarithm Z of the lattice law (on the scale of the
-# lattice, x f(x) times the map's power b) at the 'distance' below its upper
-# end 'log_end' (within half the 'window'): the sum over the pieces that end
-# above a value of their weight times the density of their deficit sum at
-# the distance below their end
-# (.bt_parameter_prior_density_share_product_deficit_density()), with
-# 'resolved' FALSE where a piece's density is not resolved to 1e-2, also
-# within the 'uncertainty' of the distance (the rounding of an end that is
-# no double). A piece that ends below half the window under the end of the
-# support has no probability there.
-.bt_parameter_prior_density_share_product_end_height <- function(pieces, log_end, distance, window,
-                                                                 uncertainty){
+# lattice, x f(x) times the map's power b) at the values 'x' within half the
+# 'window' below the largest end: the sum over the pieces that end above a
+# value of their weight times the density of their deficit sum at the
+# distance of the value below their own end (their 'geometry'; .bt_parameter_prior_density_share_product_deficit_density()),
+# with 'resolved' FALSE where a piece's density is not resolved to 1e-2, also
+# within the uncertainty of that distance (the rounding of an end that is no
+# double), and where that uncertainty leaves open whether the value lies
+# below the piece's end.
+.bt_parameter_prior_density_share_product_end_height <- function(pieces, x, window){
 
-  density <- numeric(length(distance))
-  resolved <- rep(TRUE, length(distance))
+  density <- numeric(length(x))
+  resolved <- rep(TRUE, length(x))
   for(piece in pieces){
-    deficit <- distance - (log_end - log(piece$top))
+    distance <- piece$geometry$distance(x)
+    deficit <- distance$value
+    uncertainty <- distance$uncertainty
+    resolved[deficit + uncertainty > 0 & deficit - uncertainty <= 0 & uncertainty > 0] <- FALSE
     above <- deficit > 0
     if(any(above)){
       part <- .bt_parameter_prior_density_share_product_deficit_density(
-        piece$factors, deficit[above], window, rep_len(uncertainty, length(distance))[above]
+        piece$factors, deficit[above], window, uncertainty[above]
       )
       density[above] <- density[above] + piece$weight * part$density
       resolved[above] <- resolved[above] & part$resolved

@@ -366,7 +366,14 @@ the grid, none of them certified (no certificates: display heights, within
 about 1e-2 relative of the density, also next to an end of the support).
 Its values stay inside the support (the last one at most the largest
 double inside it, decided by exact arithmetic also at an end that is no
-double, such as the SD end \code{sqrt(42)}) and reach up to where at most
+double, such as the SD end \code{sqrt(42)}, where the end's square is a product
+of at most 16 factors: the upper end of the scale prior and a constant
+multiplier of the quantity, each counted twice, and each share's k, so up
+to 12 shares; with
+more factors the last value can lie further below the end, 4276 doubles
+below the largest one inside it for 13 shares \code{Beta(2, 0.001)} with
+k = 2, and the probability above it is reported as below) and reach up
+to where at most
 \code{tail_prob} of the probability lies above them, or to the largest double
 below an end at which the density is infinite (e.g. a point scale times
 three shares whose second Beta parameters sum to less than 1). There the

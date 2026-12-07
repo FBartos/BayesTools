@@ -1499,3 +1499,107 @@ test_that("a log-source ordinate whose rounded inverse reaches the pole of its d
   }
 })
 
+test_that("lattice pieces whose ends round to one logarithm keep their own distances", {
+
+  # Equal weights on the point scales 100 and its successor times three
+  # Beta(2, 0.01) shares (k = 1): the pieces end at 100 and 100 + 2^-46 in
+  # the SD, whose logarithms are one double. The last values are 100 and the
+  # largest double below the variance end (100 + 2^-46)^2, and the
+  # probability above them and their heights are, from the deficit kernels
+  # of the shares (.work/tmp/alloc-edges/review4/probes-sol/references.py,
+  # 'R19 100-sd' and '100-var'), 0.17592736688147 and 0.17061706924772,
+  # 3.7139363621797e11 and 5.0025453742649e9. 5e07addf measured both pieces
+  # from the end chosen by the rounded logarithm: it reported the tail
+  # [0.3406120, 0.3520251] and twice the variance height. Reported tail
+  # bounds enclose the probability, and heights meet the display accuracy
+  # of 1e-2.
+  share <- .prior_allocation_share
+  successor <- 100 + 2^-46
+  references <- list(
+    sd = list(last = 100, tail = 0.17592736688147030, height = 371393636217.96660),
+    variance = list(last = 0x1.3880000000001p+13, tail = 0.17061706924772067, height = 5002545374.2648486)
+  )
+  for(unit in names(references)){
+    reference <- references[[unit]]
+    law <- .bt_parameter_prior_density_multiplier_measure(
+      source_prior = prior_mixture(list(prior("point", list(100)), prior("point", list(successor)))),
+      law = list(zero = 0, terms = list(list(weight = 1, shares = rep(list(share(2, .01, 1, 1)), 3L)))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = unit == "variance", what = "test")
+    last <- max(law$density$x)
+    expect_identical(last, reference$last, label = sprintf("%s %a", unit, last))
+    bounds <- attr(law, "upper_tail_probability")
+    expect_false(is.null(bounds), label = paste(unit, "bounds missing"))
+    if(!is.null(bounds)){
+      expect_lte(bounds[["lower"]], reference$tail, label = paste(unit, "lower"))
+      expect_gte(bounds[["upper"]], reference$tail, label = paste(unit, "upper"))
+    }
+    height <- law$density$y[length(law$density$y)] * law$density$mass
+    expect_lt(abs(height / reference$height - 1), 1e-2, label = paste(unit, "height"))
+  }
+})
+
+test_that("a lattice range whose planned end rounds inward reports the tail above its last value", {
+
+  # Equal weights on the point scales 1000 and its successor times three
+  # Beta(2, 0.01) shares: about 35.9% of the probability lies above the last
+  # values (0.35903467905081 for the SD and 0.35924769988280 for the
+  # variance, .work/tmp/alloc-edges/review4/probes-sol/references.py,
+  # 'R19 1000-sd' and '1000-var'), where 5e07addf reported no bounds because
+  # the last value did not lie below the plan rounded to the support.
+  share <- .prior_allocation_share
+  successor <- 1000 + 2^-43
+  references <- list(sd = 0.35903467905080937, variance = 0.35924769988280250)
+  for(unit in names(references)){
+    law <- .bt_parameter_prior_density_multiplier_measure(
+      source_prior = prior_mixture(list(prior("point", list(1000)), prior("point", list(successor)))),
+      law = list(zero = 0, terms = list(list(weight = 1, shares = rep(list(share(2, .01, 1, 1)), 3L)))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = unit == "variance", what = "test")
+    bounds <- attr(law, "upper_tail_probability")
+    expect_false(is.null(bounds), label = paste(unit, "bounds missing"))
+    if(!is.null(bounds)){
+      expect_lte(bounds[["lower"]], references[[unit]], label = paste(unit, "lower"))
+      expect_gte(bounds[["upper"]], references[[unit]], label = paste(unit, "upper"))
+    }
+    expect_match(attr(law, "provenance_unavailable"), "lies above the last value", fixed = TRUE)
+  }
+})
+
+test_that("a lattice end of more than 16 factors reports the tail above its last value", {
+
+  # Thirteen Beta(2, 0.001) shares with k = 2 end at the SD sqrt(8192); the
+  # end has 17 factors, beyond the exact expansions, so the last value lies
+  # below the largest double inside the end (0x1.6a09e667f3bcc p+6, 4276
+  # doubles above it, .work/tmp/alloc-edges/review4/probes-sol/references.py,
+  # 'R19 17 factors') and most of the probability lies above it. The
+  # reported bounds enclose those of the closed-form share tails
+  # P(S > c) = (1 - c)^b (1 + b c), c = y^(1/13) for the lower and y for the
+  # upper bound, y = x^2 / 8192, widened by the rounding of the end (about
+  # 1.5e-4 here).
+  share <- .prior_allocation_share
+  b <- .001
+  law <- .bt_parameter_prior_density_multiplier_measure(
+    source_prior = prior("point", list(1)),
+    law = list(zero = 0, terms = list(list(weight = 1, shares = rep(list(share(2, b, 2, 1)), 13L)))),
+    n_grid = 128L, tail_prob = .prior_linear_density_tail_prob(), square = FALSE, what = "test")
+  last <- max(law$density$x)
+  expect_lt(last, 0x1.6a09e667f3bccp+6)
+  bounds <- attr(law, "upper_tail_probability")
+  expect_false(is.null(bounds))
+  # P(S > c) from the gap g = 1 - c, which is about 1e-12 here: 1 - y is
+  # taken from 8192 - x^2 (within 1e-4 of it) and 1 - y^(1/13) through
+  # expm1() and log1p(), so these values are within about 1e-6 (50-digit
+  # values of .work/tmp/alloc-edges/fix4/references-r27.py
+  # for the last value 0x1.6a09e667f2b18p+6: 0.68679384922856676 and
+  # 0.71008062145576129)
+  above <- function(g) g^b * (1 + b * (1 - g))
+  gap <- (8192 - last * last) / 8192
+  if(!is.null(bounds)){
+    lower <- above(-expm1(log1p(-gap) / 13))^13
+    upper <- above(gap)^13
+    expect_true(bounds[["lower"]] <= lower * (1 + 1e-5) && bounds[["lower"]] >= lower * (1 - 1e-3),
+                label = sprintf("lower %.17g against %.17g", bounds[["lower"]], lower))
+    expect_true(bounds[["upper"]] >= upper * (1 - 1e-5) && bounds[["upper"]] <= upper * (1 + 1e-3),
+                label = sprintf("upper %.17g against %.17g", bounds[["upper"]], upper))
+  }
+  expect_match(attr(law, "provenance_unavailable"), "lies above the last value", fixed = TRUE)
+})
