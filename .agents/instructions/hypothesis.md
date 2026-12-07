@@ -269,10 +269,13 @@ projection or gated configuration produces a target-local
 `BayesTools_R2_density_unavailable` refusal in both the plan and the
 eligibility table. Under `gate_action = "remove"` this covers the realized
 `{total}` unless its open share is 0 or 1 in every configuration; `{full}` has
-the Beta law of the total with the atom of the spike. With
-`conditional = TRUE` a share, `{full}` and a coefficient take their laws
-within their inclusion events (the full-model Beta margin, the Beta total and
-the full-model coefficient, without the atom). The event of `{full}` (and of
+the Beta law of the total with the atom of the spike. A share is the term's
+share of the realized total under either action, undefined where its term is
+closed (`definedness = "term_included"`), with its law given the term open
+(the mixture over the open configurations, an atom at one where the term can
+be the only open term; no atom at zero). With `conditional = TRUE` `{full}`
+and a coefficient take their laws within their inclusion events (the Beta
+total and the full-model coefficient, without the atom). The event of `{full}` (and of
 the realized `{total}`) is the budget's: its slab selected and at least one
 retained unit open (`.bt_R2_core_event_node()`, the budget indicator, also
 for a budget that closes without a spike); a budget with an always-open

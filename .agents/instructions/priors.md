@@ -114,9 +114,12 @@ text under either action. Under `"remove"` the linked and conditioning
 conventions and `fixed_total` are refused at construction when gates or a
 spike can close a unit and at binding when a term is absent
 (`BayesTools_R2_gate_action_conflict`); a random split with an absent term is
-`BayesTools_R2_random_unavailable`. The laws of an open coefficient and share
-are the full-model laws with the atom `1 - P(open)` of
-`.bt_R2_core_term_inclusion()`; `{full}` is the Beta total with the spike's
+`BayesTools_R2_random_unavailable`. The law of an open coefficient is the
+full-model law with the atom `1 - P(open)` of
+`.bt_R2_core_term_inclusion()`; a share is the term's share of the realized
+total under either action, with the law of `.bt_R2_core_share_law()` given
+the term open (the Gamma coordinates are independent of the gates, and
+`"remove"` keeps the inherited concentrations); `{full}` is the Beta total with the spike's
 atom; their laws given the inclusion event (`conditional = TRUE`) drop the
 atom; the open and closed weights are carried separately, so a tiny slab
 keeps its relative tail. The inclusion event of `{full}` and of the realized

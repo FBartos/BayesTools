@@ -31,10 +31,12 @@ skip_if_not_test_profile("unit")
   draws
 }
 # A fit whose draws are joint prior draws of a bound budget (no JAGS): the
-# public functions of a fit read its draws, its prior list and its design.
-.R2_action_prior_fit <- function(budget, formula = ~ x + z + f, extra = list(), n = 20000L, seed = 1L){
+# public functions of a fit read its draws, its prior list and its design
+# ('parameters': model parameters drawn along, such as an external total).
+.R2_action_prior_fit <- function(budget, formula = ~ x + z + f, extra = list(), n = 20000L, seed = 1L,
+                                 parameters = list()){
   info <- JAGS_formula(formula, "mu", .R2_action_fit_data(), c(list(intercept = prior("normal", list(0, 1)), R2 = budget), extra))
-  draws <- .generate_prior_sample_matrix(info$prior_list, n, seed = seed)
+  draws <- .generate_prior_sample_matrix(c(parameters, info$prior_list), n, seed = seed)
   list(draws = draws, prior_list = info$prior_list,
        fit = .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
                                          formula_design = list(mu = info$formula_design)))
@@ -42,6 +44,49 @@ skip_if_not_test_profile("unit")
 .R2_action_probabilities <- function(fit, hypothesis, conditional){
   table <- hypothesis_BF(fit, hypothesis, conditional = conditional, include_probabilities = TRUE)
   c(prior = table$prior_prob_alt, posterior = table$posterior_prob_alt)
+}
+# The realized shares of draws, from the allocation nodes and the open flags:
+# the allocation of a retained term over that of all retained terms where the
+# term is open, NA where it is closed. 'units': the allocation columns of each
+# retained term (an absent term's columns are left out); 'open': the open-flag
+# column of each term that can close (the others are always open).
+.R2_action_realized_shares <- function(draws, units, open){
+  column <- function(u) paste0("mu_R2_allocation[", u, "]")
+  retained <- rowSums(draws[, column(unlist(units)), drop = FALSE])
+  shares <- vapply(names(units), function(term){
+    value <- rowSums(draws[, column(units[[term]]), drop = FALSE]) / retained
+    flag <- if(is.null(open[[term]])) rep(1, nrow(draws)) else draws[, open[[term]]]
+    ifelse(flag == 1, value, NA_real_)
+  }, numeric(nrow(draws)))
+  matrix(shares, nrow = nrow(draws), dimnames = list(NULL, names(units)))
+}
+# The CDF at 'q' of the share of 'term' given that it is open, by enumeration
+# of the configurations of the gated terms 'gated': 'alpha', the
+# concentrations of the retained terms; 'weight', the unnormalized
+# probability of the open flags of the gated terms. A configuration gives
+# Beta(alpha_term, sum of the other open alpha), or one when the term is
+# alone.
+.R2_action_share_cdf <- function(q, term, alpha, gated, weight){
+  configurations <- as.matrix(expand.grid(rep(list(0:1), length(gated))))
+  cdf <- mass <- 0
+  for(i in seq_len(nrow(configurations))){
+    open <- stats::setNames(rep(1, length(alpha)), names(alpha))
+    open[gated] <- configurations[i, ]
+    w <- weight(configurations[i, ])
+    if(open[[term]] == 0 || w == 0){
+      next
+    }
+    others <- sum((alpha * open)[names(alpha) != term])
+    cdf <- cdf + w * (if(others == 0) as.numeric(q >= 1) else stats::pbeta(q, alpha[[term]], others))
+    mass <- mass + w
+  }
+  cdf / mass
+}
+# The CDF of a law of spikes and Beta components (a prior or a mixture).
+.R2_action_law_cdf <- function(law, q){
+  components <- if(is.prior.mixture(law)) lapply(seq_along(law), function(i) law[[i]]) else list(law)
+  weights <- vapply(components, function(component) component$prior_weights, numeric(1))
+  sum(weights / sum(weights) * vapply(components, mcdf, numeric(1), q = q))
 }
 
 test_that("prior_R2() stores, prints and validates gate_action; a budget without the field redistributes", {
@@ -174,11 +219,12 @@ test_that("prior draws and fitted draws hold W phi_u for open units, zero for cl
   draws <- as.matrix(coda::as.mcmc.list(fit))
   check(draws, attr(fit, "prior_list"))
 
-  # the catalog: {full} after {total}, shares of the full-model allocation
+  # the catalog: {full} after {total}, then the shares of the realized total,
+  # undefined where their terms are closed
   catalog <- parameter_catalog(fit)$quantities
   owned <- catalog[catalog$owner_type == "r2_budget", ]
   expect_identical(owned$quantity[match(c("mu_R2", "mu_R2_full"), owned$canonical_name)], c("total", "full"))
-  expect_identical(unique(owned$definedness[owned$quantity == "share"]), "always")
+  expect_identical(unique(owned$definedness[owned$quantity == "share"]), "term_included")
   estimates <- JAGS_estimates_table(fit)
   rows <- rownames(estimates)
   expect_identical(rows[match("(mu) R2{total}", rows) + 1L], "(mu) R2{full}")
@@ -186,9 +232,167 @@ test_that("prior draws and fitted draws hold W phi_u for open units, zero for cl
   # {full} follows its total in the display filters, as the shares do
   hidden <- rownames(JAGS_estimates_table(fit, remove_parameters = "mu_R2"))
   expect_false(any(c("(mu) R2{total}", "(mu) R2{full}", "(mu) R2[share: x]") %in% hidden))
-  share_z <- .bt_parameter_draw_R2_share(fit, owned$extraction_key[[match("mu_R2_allocation[z]", owned$canonical_name)]], draws)
-  expect_equal(share_z, unname(draws[, "mu_R2_allocation[2]"]), tolerance = 1e-14)
-  expect_true(any(share_z == 0))
+  realized <- .R2_action_realized_shares(draws, list(x = 1L, z = 2L, f = 3L),
+    list(x = "mu_R2_open[1]", z = "mu_R2_open[2]", f = "mu_R2_open[3]"))
+  for(term in c("x", "z", "f")){
+    name <- paste0("mu_R2_allocation[", term, "]")
+    share <- .bt_parameter_draw_R2_share(fit, owned$extraction_key[[match(name, owned$canonical_name)]], draws)
+    expect_identical(is.na(share), is.na(realized[, term]))
+    expect_lt(max(abs(share - realized[, term]), na.rm = TRUE), 1e-12)
+    expect_equal(estimates[paste0("(mu) R2[share: ", term, "]"), "Mean"], mean(realized[, term], na.rm = TRUE),
+                 tolerance = 1e-12)
+  }
+  # the shares of the open terms sum to one on every draw with an open term
+  open_any <- rowSums(!is.na(realized)) > 0
+  expect_true(any(open_any) && any(!open_any))
+  expect_lt(max(abs(rowSums(realized[open_any, ], na.rm = TRUE) - 1)), 1e-12)
+})
+
+test_that("the share of a term is its share of the realized total under 'remove': gated, partial and external totals", {
+
+  # each case: the budget, the formula, the allocation columns of the
+  # retained terms (the absent w holds the fourth), and the open flags of the
+  # terms that can close
+  partial <- c(x = 1, z = 0.5, f = 2, w = 1.5)
+  cases <- list(
+    ungated = list(prior_R2(), list(x = 1L, z = 2L, f = 3L), list()),
+    gated = list(prior_R2(inclusion = prior("beta", list(1, 1)), total = .R2_action_spike(0.7, prior("beta", list(2, 3)))),
+                 list(x = 1L, z = 2L, f = 3L), list(x = "mu_R2_open[1]", z = "mu_R2_open[2]", f = "mu_R2_open[3]")),
+    partial = list(prior_R2(terms = names(partial), allocation = R2_dirichlet(partial)), list(x = 1L, z = 2L, f = 3L), list()),
+    gated_partial = list(prior_R2(terms = names(partial), allocation = R2_dirichlet(partial),
+                                  inclusion = list(x = prior("spike", list(0.4)), f = prior("spike", list(0.6)))),
+                         list(x = 1L, z = 2L, f = 3L), list(x = "mu_R2_open[1]", f = "mu_R2_open[2]")),
+    ungated_source = list(prior_R2(total = parameter_source("tau")), list(x = 1L, z = 2L, f = 3L), list()),
+    partial_source = list(prior_R2(terms = names(partial), allocation = R2_dirichlet(partial), total = parameter_source("tau")),
+                          list(x = 1L, z = 2L, f = 3L), list())
+  )
+  for(case in names(cases)){
+    budget <- cases[[case]][[1L]]
+    stub <- .R2_action_prior_fit(budget, n = 4000L, parameters = list(tau = prior("normal", list(0, 1), list(0, Inf))))
+    allocation <- stub$draws[, grepl("^mu_R2_allocation\\[", colnames(stub$draws)), drop = FALSE]
+    expect_identical(ncol(allocation), if(grepl("partial", case)) 4L else 3L, info = case)
+    realized <- .R2_action_realized_shares(stub$draws, cases[[case]][[2L]], cases[[case]][[3L]])
+    catalog <- parameter_catalog(stub$fit)
+    estimates <- JAGS_estimates_table(stub$fit)
+    for(term in c("x", "z", "f")){
+      label <- paste0("(mu) R2[share: ", term, "]")
+      selection <- parameter_catalog_resolve(catalog, alias = label)
+      expect_identical(selection$quantities$definedness, if(term %in% names(cases[[case]][[3L]])) "term_included" else "always",
+                       info = paste(case, term))
+      share <- .bt_parameter_draw_R2_share(stub$fit, selection$quantities$extraction_key[[1L]], stub$draws)
+      expect_identical(is.na(share), is.na(realized[, term]), info = paste(case, term))
+      expect_lt(max(abs(share - realized[, term]), na.rm = TRUE), 1e-12)
+      expect_equal(estimates[label, "Mean"], mean(realized[, term], na.rm = TRUE), tolerance = 1e-12, info = paste(case, term))
+    }
+    open_any <- rowSums(!is.na(realized)) > 0
+    expect_lt(max(abs(rowSums(realized[open_any, , drop = FALSE], na.rm = TRUE) - 1)), 1e-12)
+  }
+
+  # a single retained term holds the whole realized total: no share quantity
+  for(total in list(prior("beta", list(1, 1)), parameter_source("tau"))){
+    stub <- .R2_action_prior_fit(prior_R2(terms = c("x", "w"), total = total), formula = ~ x, n = 200L,
+                                 parameters = list(tau = prior("normal", list(0, 1), list(0, Inf))))
+    quantities <- parameter_catalog(stub$fit)$quantities
+    expect_false(any(quantities$quantity == "share" & quantities$owner_type == "r2_budget"))
+    expect_false(any(grepl("share", rownames(JAGS_estimates_table(stub$fit)), fixed = TRUE)))
+  }
+})
+
+test_that("the share law under 'remove' is its law given the term open, against exact enumeration of the gate configurations", {
+
+  alpha <- c(x = 1, z = 0.5, f = 2)
+  fixed <- c(x = 0.3, z = 0.6, f = 0.45)
+  shared_weight <- function(open) beta(2 + sum(open), 3 + length(open) - sum(open))
+  # the dilution determinant D(G) of the centered design blocks (all terms
+  # gated, a free intercept)
+  data <- .R2_action_fit_data()
+  X <- scale(stats::model.matrix(~ x + z + f, data)[, -1L], center = TRUE, scale = FALSE)
+  Q <- cbind(qr.Q(qr(X[, 1L, drop = FALSE])), qr.Q(qr(X[, 2L, drop = FALSE])), qr.Q(qr(X[, 3:4])))
+  D <- function(open){
+    keep <- rep(open == 1, c(1L, 1L, 2L))
+    if(!any(keep)) 1 else det(crossprod(Q[, keep, drop = FALSE]))
+  }
+  cases <- list(
+    fixed = list(budget = prior_R2(allocation = R2_dirichlet(alpha), inclusion = lapply(fixed, function(p) prior("spike", list(p)))),
+                 alpha = alpha, gated = names(alpha), weight = function(open) prod(ifelse(open == 1, fixed, 1 - fixed))),
+    shared_spike = list(budget = prior_R2(allocation = R2_dirichlet(alpha), inclusion = prior("beta", list(2, 3)),
+                                          total = .R2_action_spike(0.7, prior("beta", list(2, 3)))),
+                        alpha = alpha, gated = names(alpha), weight = shared_weight),
+    # x gated, z ungated, f gated, w absent: no Beta component for w
+    partial = list(budget = prior_R2(terms = c("x", "z", "f", "w"), allocation = R2_dirichlet(c(alpha, w = 1.5)),
+                                     inclusion = list(x = prior("spike", list(0.4)), f = prior("spike", list(0.6)))),
+                   alpha = alpha, gated = c("x", "f"), weight = function(open) prod(ifelse(open == 1, c(0.4, 0.6), c(0.6, 0.4)))),
+    diluted = list(budget = prior_R2(allocation = R2_dirichlet(alpha), inclusion = prior("spike", list(0.45)), dilution = 1),
+                   alpha = alpha, gated = names(alpha), weight = function(open) prod(ifelse(open == 1, 0.45, 0.55)) * D(open))
+  )
+  q <- c(0.05, 0.3, 0.6, 0.9, 1 - 1e-9)
+  for(case in names(cases)){
+    spec <- cases[[case]]
+    stub <- .R2_action_prior_fit(spec$budget, n = 20000L)
+    core <- stub$prior_list$mu_R2
+    expect_true(.bt_R2_removes(core))
+    open_column <- function(term) paste0("mu_R2_open[", match(term, spec$gated), "]")
+    for(term in c("x", "z")){
+      expected <- vapply(q, .R2_action_share_cdf, numeric(1), term = term, alpha = spec$alpha, gated = spec$gated,
+                         weight = spec$weight)
+      law <- .bt_R2_core_share_law(core, term)
+      expect_lt(max(abs(vapply(q, .R2_action_law_cdf, numeric(1), law = law) - expected)), 1e-10)
+      # the public region probabilities, with and without conditioning
+      for(conditional in c(FALSE, TRUE)){
+        probabilities <- .R2_action_probabilities(stub$fit, paste0("R2[share: ", term, "] > 0.3"), conditional = conditional)
+        expect_equal(probabilities[["prior"]], 1 - expected[[2L]], tolerance = 1e-10, info = paste(case, term))
+      }
+      # the realized draws within Monte Carlo error
+      units <- list(x = 1L, z = 2L, f = 3L)
+      open <- stats::setNames(lapply(names(units), function(name) if(name %in% spec$gated) open_column(name)), names(units))
+      realized <- .R2_action_realized_shares(stub$draws, units, Filter(Negate(is.null), open))[, term]
+      realized <- realized[!is.na(realized)]
+      for(i in 2:3){
+        p <- expected[[i]]
+        expect_lt(abs(mean(realized <= q[[i]]) - p), 4 * sqrt(p * (1 - p) / length(realized)), label = paste(case, term, q[[i]]))
+      }
+    }
+  }
+})
+
+test_that("a 'remove' share has the support and hypotheses of its law given the term open", {
+
+  # every term gated: x can be the only open term (an atom at one)
+  gated <- .R2_action_prior_fit(prior_R2(inclusion = prior("spike", list(0.5))), n = 4000L)
+  realized <- .R2_action_realized_shares(gated$draws, list(x = 1L, z = 2L, f = 3L),
+    list(x = "mu_R2_open[1]", z = "mu_R2_open[2]", f = "mu_R2_open[3]"))[, "x"]
+  selection <- parameter_catalog_resolve(parameter_catalog(gated$fit), alias = "R2[share: x]")
+  mixed <- parameter_mixed_posterior(gated$fit, selection)
+  support <- posterior_metadata(mixed, "support")
+  expect_identical(support$type, "mixed")
+  expect_identical(support$points, 1)
+  expect_equal(posterior_metadata(mixed, "omitted_undefined_draws"), sum(is.na(realized)))
+  expect_equal(sort(as.numeric(mixed)), sort(realized[!is.na(realized)]), tolerance = 1e-12)
+  expect_false(any(as.numeric(mixed) == 0))
+  # the share is already defined only where its term is open: no further
+  # inclusion event, as under "redistribute"
+  expect_error(parameter_mixed_posterior(gated$fit, selection, conditional = TRUE),
+               "no inclusion gate", class = "BayesTools_no_inclusion_event")
+  # zero is a bound of the support; the atom at one is tested as a region
+  for(conditional in c(FALSE, TRUE)){
+    expect_error(hypothesis_BF(gated$fit, "R2[share: x] = 0", conditional = conditional),
+                 "is a bound of its support", fixed = TRUE)
+    expect_error(hypothesis_BF(gated$fit, "R2[share: x] = 1", conditional = conditional),
+                 "the region hypothesis '(mu) R2[share: x] >= 1'", fixed = TRUE, class = "BayesTools_point_mass_at_null")
+  }
+  # the atom at one: z and f closed given x open
+  atom <- .R2_action_probabilities(gated$fit, "R2[share: x] >= 1", conditional = FALSE)
+  expect_equal(atom[["prior"]], 0.25, tolerance = 1e-12)
+  expect_equal(atom[["posterior"]], mean(realized[!is.na(realized)] == 1), tolerance = 1e-12)
+
+  # a partial budget without gates: every retained term open, no atom
+  partial <- .R2_action_prior_fit(prior_R2(terms = c("x", "z", "f", "w")), n = 2000L)
+  selection <- parameter_catalog_resolve(parameter_catalog(partial$fit), alias = "R2[share: x]")
+  mixed <- parameter_mixed_posterior(partial$fit, selection)
+  expect_identical(posterior_metadata(mixed, "support")$type, "interval")
+  expect_length(posterior_metadata(mixed, "support")$points, 0L)
+  expect_identical(length(as.numeric(mixed)), 2000L)
+  expect_error(hypothesis_BF(partial$fit, "R2[share: x] = 1", conditional = FALSE), "is a bound of its support", fixed = TRUE)
 })
 
 test_that("the laws under 'remove' are the full-model laws with the atom of the inclusion", {
@@ -224,17 +428,24 @@ test_that("the laws under 'remove' are the full-model laws with the atom of the 
     expect_lt(abs(mean(x <= q) - mcdf(gated$mu_x, q)), 4 * se(mcdf(gated$mu_x, q)))
   }
 
-  # the share: atom at zero, Beta(alpha_x, A - alpha_x) of the full model
+  # the share given x open, its share of the realized total: the shared rate
+  # Beta(1, 1) gives the configurations {x}, {x, z}, {x, f}, {x, z, f} of the
+  # formula the weights 1/6, 1/6, 1/6, 1/2 (w is absent, never open)
   share <- .bt_R2_core_share_law(core, "x")
-  weights <- vapply(share, `[[`, numeric(1), "prior_weights")
-  expect_equal(weights / sum(weights), c(1 - inclusion, inclusion), tolerance = 1e-14)
-  expect_identical(unname(unlist(share[[2L]]$parameters)), c(1, 4))
-  share_draws <- draws[, "mu_R2_allocation[1]"]
-  expect_lt(abs(mean(share_draws == 0) - (1 - inclusion)), 4 * se(1 - inclusion))
+  realized <- .R2_action_realized_shares(draws, list(x = 1L, z = 2L, f = 3L),
+    list(x = "mu_R2_open[1]", z = "mu_R2_open[2]", f = "mu_R2_open[3]"))[, "x"]
+  realized <- realized[!is.na(realized)]
+  expect_lt(abs(length(realized) / nrow(draws) - inclusion), 4 * se(inclusion))
   for(q in c(0.05, 0.2, 0.5)){
-    p <- (1 - inclusion) + inclusion * stats::pbeta(q, 1, 4)
-    expect_lt(abs(mean(share_draws <= q) - p), 4 * se(p))
+    p <- (stats::pbeta(q, 1, 0.5) + stats::pbeta(q, 1, 2)) / 6 + stats::pbeta(q, 1, 2.5) / 2
+    expect_equal(.R2_action_law_cdf(share, q), p, tolerance = 1e-12)
+    expect_lt(abs(mean(realized <= q) - p), 4 * sqrt(p * (1 - p) / length(realized)))
   }
+  # the atom at one: x alone
+  parts <- lapply(seq_along(share), function(i) share[[i]])
+  weights <- vapply(parts, `[[`, numeric(1), "prior_weights")
+  at_one <- vapply(parts, function(part) is.prior.point(part) && part$parameters$location == 1, logical(1))
+  expect_equal(sum(weights[at_one]) / sum(weights), 1 / 6, tolerance = 1e-12)
 
   # {full}: Beta(2, 3) with the atom of the spike; the realized total has no
   # law when terms can close
@@ -325,7 +536,7 @@ test_that("non-default conventions and concentrations, and random splits with ab
                class = "BayesTools_R2_random_unavailable")
 })
 
-test_that("dilution tilts the same gate law under both actions; 'remove' keeps its shares", {
+test_that("dilution tilts the same gate law under both actions; 'remove' keeps its full-model allocation node", {
 
   set.seed(17)
   data <- data.frame(x = stats::rnorm(40), z = stats::rnorm(40))
@@ -339,15 +550,16 @@ test_that("dilution tilts the same gate law under both actions; 'remove' keeps i
   expect_identical(remove$gates$dilution, redistribute$gates$dilution)
   open <- .bt_R2_gate_marginals(remove$gates, remove$terms)$open
   expect_identical(open, .bt_R2_gate_marginals(redistribute$gates, redistribute$terms)$open)
-  # the share of w under "remove" is zero exactly where its tilted gate closes
+  # the allocation node of w under "remove" is zero exactly where its tilted
+  # gate closes
   found <- .bt_R2_core_term_inclusion(remove, "w")
   expect_equal(found$open, open[["w"]], tolerance = 1e-14)
   set.seed(18)
   draws <- .bt_R2_core_draws(remove, 20000)
-  share_w <- draws[, .bt_R2_core_nodes(remove)$allocation[[3L]]]
-  expect_lt(abs(mean(share_w == 0) - found$closed), 4 * sqrt(found$closed * (1 - found$closed) / 20000))
+  allocation_w <- draws[, .bt_R2_core_nodes(remove)$allocation[[3L]]]
+  expect_lt(abs(mean(allocation_w == 0) - found$closed), 4 * sqrt(found$closed * (1 - found$closed) / 20000))
   eta <- draws[, .bt_R2_core_nodes(remove)$eta, drop = FALSE]
-  expect_lt(max(abs(share_w - draws[, "mu_R2_gate[3]"] * eta[, 3L] / rowSums(eta))), 1e-14)
+  expect_lt(max(abs(allocation_w - draws[, "mu_R2_gate[3]"] * eta[, 3L] / rowSums(eta))), 1e-14)
 })
 
 test_that("bridge sampling of a single model without some terms follows 'remove'; a gated core stays unavailable", {
@@ -429,16 +641,21 @@ test_that("conditional statements under 'remove' use the full-model laws within 
   open <- draws[, "mu_R2_allocation[1]"] > 0
   expect_lt(abs(mean(open) - 0.4), 4 * sqrt(0.4 * 0.6 / nrow(draws)))
 
-  # the share of x given x open: the Beta(1, 2.5) margin of the full-model
-  # allocation, without the atom of the closed term
-  share <- draws[, "mu_R2_allocation[1]"]
-  conditional <- .R2_action_probabilities(remove$fit, "R2[share: x] > 0.25", conditional = TRUE)
-  expect_equal(conditional[["prior"]], stats::pbeta(0.25, 1, 2.5, lower.tail = FALSE), tolerance = 1e-10)
-  within_error(conditional[["prior"]], share[open] > 0.25)
-  expect_equal(conditional[["posterior"]], mean(share[open] > 0.25), tolerance = 1e-12)
-  # the model-averaged statement keeps the atom
-  averaged <- .R2_action_probabilities(remove$fit, "R2[share: x] > 0.25", conditional = FALSE)
-  expect_equal(averaged[["prior"]], 0.4 * stats::pbeta(0.25, 1, 2.5, lower.tail = FALSE), tolerance = 1e-10)
+  # the share of x given x open, its share of the realized total: z and f
+  # open independently with probability 1/2 given x open (x alone, with z,
+  # with f, with both); the share is undefined where x is closed, so the
+  # model-averaged statement is the same
+  share <- .R2_action_realized_shares(draws, list(x = 1L, z = 2L, f = 3L),
+    list(x = "mu_R2_open[1]", z = "mu_R2_open[2]", f = "mu_R2_open[3]"))[, "x"]
+  expect_identical(unname(!is.na(share)), unname(open))
+  expected <- (1 + stats::pbeta(0.25, 1, 0.5, lower.tail = FALSE) + stats::pbeta(0.25, 1, 2, lower.tail = FALSE) +
+                 stats::pbeta(0.25, 1, 2.5, lower.tail = FALSE)) / 4
+  for(conditional in c(TRUE, FALSE)){
+    probabilities <- .R2_action_probabilities(remove$fit, "R2[share: x] > 0.25", conditional = conditional)
+    expect_equal(probabilities[["prior"]], expected, tolerance = 1e-10)
+    expect_equal(probabilities[["posterior"]], mean(share[open] > 0.25), tolerance = 1e-12)
+  }
+  within_error(expected, share[open] > 0.25)
 
   # {full} given the budget included: the Beta(2, 3) total without the spike
   full <- draws[, "mu_R2_full"]

@@ -5,11 +5,14 @@
 # the prior density of its Beta prior in the model. Each retained term of a
 # budget that retains two or more terms has a derived share quantity,
 # `<parameter>_<name>_allocation[<term>]` displayed as `<name>[share: <term>]`:
-# the normalized gamma coordinates of the allocation summed over the term's
-# allocation units (its coded coefficients under the kernel laws), with the
-# support [0, 1] and the Beta marginal of the Dirichlet allocation. The
-# coordinates of the allocation are backend coordinates. A budget that retains
-# one term allocates it the whole budget and has no share quantities.
+# its share of the realized total under either gate_action, the gamma
+# coordinates of the allocation summed over the term's allocation units (its
+# coded coefficients under the kernel laws) over those of the open retained
+# units, undefined where the term is closed, with the support [0, 1] and the
+# Beta marginal of the Dirichlet allocation against the other open retained
+# units. The coordinates of the allocation are backend coordinates. A budget
+# that retains one term holds the whole realized total in it and has no share
+# quantities.
 
 # The budgets of a bound prior list: for every budget total, its name, the
 # formula parameter, the total and allocation nodes, the gamma coordinates of
@@ -327,8 +330,12 @@
   )
 }
 
-# Normalize the shared Gamma draws over the open allocation units. Tables and
-# deferred extraction use the same measure, including NA for a closed term.
+# Normalize the shared Gamma draws over the open retained allocation units:
+# the share of a term is its share of the realized total under either
+# gate_action. Tables and deferred extraction use the same measure, including
+# NA for a closed term. The units of terms that the formula lacks ("remove")
+# are never open: a core masks them with the closed units, and an external
+# total (no core) sums over the retained units only.
 .bt_R2_share_values <- function(record, samples, terms = names(.bt_R2_share_units(record)),
                                 open = .bt_R2_record_open(record, samples)){
 
@@ -338,12 +345,16 @@
     .bt_R2_unavailable(paste0("The Gamma weights of R-squared budget '",
       record$name, "' must be finite and nonnegative on every supplied draw."))
   }
-  if(!is.null(record$core) && .bt_R2_removes(record$core)){
-    return(.bt_R2_share_values_remove(record, eta, terms, open))
-  }
   if(!is.null(record$core)){
     term_keys <- vapply(record$terms, `[[`, character(1), "key")
-    eta <- eta * open[, match(record$core$unit_term, term_keys), drop = FALSE]
+    position <- match(record$core$unit_term, term_keys)
+    present <- !is.na(position)
+    mask <- matrix(0, nrow(eta), ncol(eta))
+    mask[, present] <- open[, names(record$terms)[position[present]], drop = FALSE]
+    eta <- eta * mask
+  }else{
+    absent <- setdiff(seq_len(ncol(eta)), unlist(lapply(.bt_R2_share_units(record), `[[`, "units"), use.names = FALSE))
+    eta[, absent] <- 0
   }
   total <- rowSums(eta)
   # the random units of a split are always open
@@ -366,34 +377,6 @@
   shares
 }
 
-# The shares of a core under "remove": the summed Gamma draws of the units of
-# an open term over the sum of all Gamma draws (the units of the terms that
-# the formula lacks included), zero where the term is closed.
-.bt_R2_share_values_remove <- function(record, eta, terms, open){
-
-  total <- rowSums(eta)
-  if(any(!is.finite(total) | total <= 0)){
-    .bt_R2_unavailable(paste0("The allocation units of R-squared budget '",
-      record$name, "' require a positive finite sum of Gamma weights."))
-  }
-  units <- .bt_R2_share_units(record)
-  shares <- vapply(terms, function(term){
-    included <- if(term %in% colnames(open)) open[, term] else rep(1, nrow(eta))
-    included * rowSums(eta[, units[[term]]$units, drop = FALSE]) / total
-  }, numeric(nrow(eta)))
-  shares <- matrix(shares, nrow = nrow(eta))
-  colnames(shares) <- vapply(units[terms], function(term) .bt_R2_share_name(record, term), character(1))
-  shares
-}
-
-# Whether a budget record has allocation units of terms that its formula
-# lacks ("remove"): the retained terms then share less than the budget, and
-# also a single retained term has a share quantity.
-.bt_R2_record_has_absent <- function(record){
-
-  record$n_units > length(unlist(lapply(.bt_R2_share_units(record), `[[`, "units"), use.names = FALSE))
-}
-
 # The catalog quantities of the shares of the budgets in 'prior_list'.
 .bt_R2_share_quantities <- function(coordinates, prior_list){
 
@@ -403,7 +386,8 @@
     # the weights of the random children of a unit and the marginal
     # R-squared of a random-effect split (R/priors-R2-random.R)
     rows <- c(rows, .bt_R2_random_quantities(record, coordinates, prior_list))
-    if(length(.bt_R2_share_units(record)) < 2L && !.bt_R2_record_has_absent(record)){
+    # (a single retained unit holds the whole realized total)
+    if(length(.bt_R2_share_units(record)) < 2L){
       next
     }
     dependencies <- c(record$gamma_coordinates, .bt_R2_record_gating(record))
@@ -593,20 +577,24 @@
        alpha = if(is.null(record$core)) prior_list[[record$allocation_name]]$parameters[["alpha"]])
 }
 
-# The prior law of a share: the Beta marginal of its units under the
-# Dirichlet allocation of the model, or for a gated budget the mixture over
-# the open configurations that contain the term (given that it is open);
-# under gate_action = "remove" with an atom at zero where the term is closed,
-# without it given the term's inclusion ('conditional').
+# The prior law of a share, its share of the realized total given that its
+# term is open (under either gate_action; the Gamma coordinates are
+# independent of the gates): the Beta marginal of its units against the other
+# retained units of the Dirichlet allocation (an external total under
+# "remove" keeps the units of absent terms in its allocation, which hold no
+# share), or for a core the mixture over the open configurations that contain
+# the term. 'conditional' changes nothing: the share is undefined where its
+# term is closed.
 .bt_R2_share_prior_law <- function(found, conditional = FALSE){
 
   record <- found$record
   if(!is.null(record$core)){
-    return(.bt_R2_core_share_law(record$core, found$term$key, conditional = conditional))
+    return(.bt_R2_core_share_law(record$core, found$term$key))
   }
   alpha <- found$alpha
+  others <- setdiff(unlist(lapply(.bt_R2_share_units(record), `[[`, "units"), use.names = FALSE), found$term$units)
   # the complement is summed directly (no cancellation in sum(alpha) - share)
-  prior("beta", list(alpha = sum(alpha[found$term$units]), beta = sum(alpha[-found$term$units])))
+  prior("beta", list(alpha = sum(alpha[found$term$units]), beta = sum(alpha[others])))
 }
 
 .bt_parameter_catalog_valid_R2_open_key <- function(key){
@@ -787,7 +775,8 @@
 # budgets come from the complete fitted prior list 'prior_list' and the
 # values from the unfiltered draws, so that the display filters act on the
 # quantities: the shares follow their total, and backend coordinates are never
-# shown). A share is undefined (NA) on the draws where its term is closed.
+# shown). A share is undefined (NA) on the draws where its term is closed
+# (under either gate_action).
 # Gated and spiked budgets show inclusion rows in the style of spike-and-slab
 # priors: '<term> (inclusion)' before every gated term and
 # '<name>{total} (inclusion)' before a total that can be zero; with
@@ -838,8 +827,7 @@
       }
     }
     total_present <- if(external) !is.na(anchor_position) else record$total_name %in% colnames(model_samples)
-    show_shares <- !raw && total_present && length(.bt_R2_share_units(record)) >= 1L &&
-      (length(.bt_R2_share_units(record)) >= 2L || .bt_R2_record_has_absent(record))
+    show_shares <- !raw && total_present && length(.bt_R2_share_units(record)) >= 2L
     show_split <- !raw && total_present && !is.null(record$random)
     term_columns <- lapply(names(record$terms), function(term){
       intersect(.bt_R2_coefficient_names(prior_list[[term]], term), colnames(model_samples))
@@ -943,17 +931,6 @@
     }
     if(show_shares){
       shares <- .bt_R2_share_values(record, raw_model_samples, open = open)
-      # under "remove" a conditional share is summarized where its term is open
-      if(conditional && !is.null(core) && .bt_R2_removes(core)){
-        for(term in intersect(names(record$terms), colnames(open))){
-          if(is.null(open_columns[[term]])){
-            next
-          }
-          share_name <- .bt_R2_share_name(record, record$terms[[term]])
-          shares[open[, term] == 0, share_name] <- NA_real_
-          warnings <- c(warnings, .runjags_conditional_warning(share_name, sum(open[, term] == 1)))
-        }
-      }
       model_samples <- insert(model_samples, shares, total_position() + 1L)
       for(term in .bt_R2_share_units(record)){
         created[[.bt_R2_share_name(record, term)]] <- .bt_R2_share_label_parts(record, term)

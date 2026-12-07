@@ -1058,25 +1058,14 @@ is.prior.R2_budget <- function(x){
 }
 
 # The prior law of the share of the term 'term' (a core term name) given that
-# it is open: the mixture over the open configurations that contain it of the
-# Beta marginal of its concentration, an atom at one when it is the only open
-# term.
-.bt_R2_core_share_law <- function(core, term, conditional = FALSE){
+# it is open, its share of the realized total: the mixture over the open
+# configurations that contain it of the Beta marginal of its concentration
+# against the other open retained terms, an atom at one when it is the only
+# open term. The same law under either gate_action: the Gamma coordinates are
+# independent of the gates, the units of absent terms are never open, and
+# "remove" keeps the inherited concentrations (rescale 1).
+.bt_R2_core_share_law <- function(core, term){
 
-  # under "remove" the share is the open term's share of the full-model
-  # allocation: an atom at zero where the term is closed and its Beta
-  # marginal under the full-model concentrations where it is open (the
-  # Gamma coordinates are independent of the gates), which alone is its law
-  # given the term's inclusion ('conditional')
-  if(.bt_R2_removes(core)){
-    slab <- prior("beta", list(alpha = .bt_R2_core_term_alpha(core, term),
-                               beta = sum(core$unit_alpha[core$unit_term != term])))
-    if(isTRUE(conditional)){
-      return(slab)
-    }
-    found <- .bt_R2_core_term_inclusion(core, term)
-    return(.bt_R2_mixture(list(prior("spike", list(0)), slab), c(found$closed, found$open), c(TRUE, FALSE)))
-  }
   states <- .bt_R2_core_term_states(core, term)$open
   alpha <- .bt_R2_core_term_alpha(core, term)
   # 'A' is the raw concentration of the other open terms (no cancellation)
@@ -1502,12 +1491,6 @@ is.prior.R2_budget <- function(x){
     if(is.null(record$core)){
       return(NULL)
     }
-    if(.bt_R2_removes(record$core)){
-      # under "remove": zero where the term is closed, else in (0, 1)
-      close <- .bt_R2_core_term_can_close(record$core, record$terms[[key$term]]$key)
-      return(if(close) .posterior_support_new(c(0, 1), points = 0, source = "catalog", type = "mixed") else
-        .posterior_support_from_prior(continuous, source = "catalog"))
-    }
     support <- .bt_R2_core_share_support(record$core, record$terms[[key$term]]$key)
     return(.posterior_support_from_prior(if(support$alone && support$shared){
       .bt_R2_mixture(list(prior("spike", list(1)), continuous), c(0.5, 0.5), c(FALSE, FALSE))
@@ -1707,16 +1690,6 @@ is.prior.R2_budget <- function(x){
     record <- .bt_R2_budget_records(prior_list)[[key$total]]
     if(is.null(record$core)){
       return(NULL)
-    }
-    if(.bt_R2_removes(record$core)){
-      # under "remove" the share is zero where its term is closed, the atom of
-      # the open flag of the term (as for its coefficients)
-      term_key <- record$terms[[key$term]]$key
-      column <- .bt_R2_core_open_column(record$core, term_key)
-      if(is.null(column)){
-        return(NULL)
-      }
-      return(point_plan(key$term, column, .bt_R2_gate_marginals(record$core$gates, record$core$terms)$open[[term_key]]))
     }
     return(list(kind = "R2_share", record = record, term = key$term, chain_gates = character(),
                 event_gates = character(), event_rule = "AND"))

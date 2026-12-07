@@ -65,7 +65,8 @@
 #'   fitted draws (the catalog `definedness`, e.g. variance proportions when
 #'   no allocation component is active), the reason; those draws are omitted,
 #'   and the prior density and atom masses are conditional on definedness.
-#'   For an R-squared term share the reason is `term_included` and
+#'   For an R-squared term share (its share of the realized total under
+#'   either `gate_action` of [prior_R2()]) the reason is `term_included` and
 #'   `omitted_undefined_draws` gives the number of closed draws.
 #'   For a within-block mean-variance share, `positive_block_variance` omits
 #'   draws where the block variance is zero. Its `omitted_undefined_draws`

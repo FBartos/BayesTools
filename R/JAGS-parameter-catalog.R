@@ -45,8 +45,9 @@
 #' Beta prior of the model), and each retained term of a budget that retains
 #' two or more terms has a derived share quantity
 #' `<parameter>_<name>_allocation[<term>]` displayed as `<name>[share: <term>]`
-#' (support \[0, 1\], the Beta marginal of the Dirichlet allocation summed over
-#' the term's allocation units); the allocation coordinates of a budget are
+#' (support \[0, 1\]): its share of the realized total under either
+#' `gate_action`, the Dirichlet allocation summed over the term's allocation
+#' units relative to the open retained units; the allocation coordinates of a budget are
 #' backend coordinates. For a budget with inclusion gates or a spike-and-slab
 #' total, the total has an atom at zero (the budget null) and the inclusion
 #' event of the budget indicator, displayed `<name>{total} (inclusion)`;
@@ -55,7 +56,7 @@
 #' inclusion probability. The earlier selector `<parameter>_<name>_gate[<term>]`
 #' remains an alias of that realized event. A share is undefined (`"term_included"`) on
 #' the draws where its term is closed, with the prior of the share given that
-#' the term is open. The scalar coefficients of a gated term have an atom at
+#' the term is open (under either `gate_action`). The scalar coefficients of a gated term have an atom at
 #' zero (the term closed) and are tested on these quantities; the levels and
 #' coded coefficients of an exact-law factor have a catalog prior law, including
 #' under gating. For the normal and Laplace kernels, a level that combines
@@ -6339,10 +6340,10 @@ parameter_transform_jacobian <- function(values, transform){
 
   key <- quantity$extraction_key[[1L]]
   # the share of a gated term is undefined where the term is closed (under
-  # gate_action = "remove" it is zero there)
+  # either gate_action)
   if(identical(key$type, "R2_share")){
     prior <- attr(object, "prior_list", exact = TRUE)[[key$term]]
-    if(.bt_R2_term_is_gated(prior) && !.bt_R2_removes(prior$core) && !is.null(.bt_R2_term_open_column(prior)) &&
+    if(.bt_R2_term_is_gated(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
        .bt_R2_term_can_close(prior)){
       return("term_included")
     }

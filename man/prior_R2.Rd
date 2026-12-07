@@ -149,7 +149,10 @@ keeps the prior of the full model: each of its units has the signal
 variance \eqn{W \phi_u}, the shares of the units it lacks are not
 allocated, and with \eqn{S} the summed share of its units its realized
 R-squared is \eqn{W S / (1 + W S) = r S / (1 - r + r S)}, which is
-\code{<name>{total}}; \code{<name>{full}} is \eqn{r}. The share of a term
+\code{<name>{total}}; \code{<name>{full}} is \eqn{r}. The share
+quantity \code{<name>[share: <term>]} of a retained term is its share of
+the realized total, \eqn{\phi_t / S}, as under \code{"redistribute"}
+(a budget that retains one term has none). The share of a term
 that the formula lacks is drawn (one extra Gamma coordinate of the
 allocation, aggregated over its coded coefficients for the kernels, which
 then need the data of all terms of the budget) and not used, so that a
@@ -248,24 +251,33 @@ closes together (a spike-and-slab total without gates and without absent
 terms); it is unavailable otherwise
 (\code{BayesTools_R2_density_unavailable}), where its draws and summaries
 remain and \code{<name>{full}} has its law. The inclusion event of the
-budget is its slab selected and at least one of its retained units open;
-given it (\code{conditional = TRUE} in summaries, hypotheses and
-\code{parameter_mixed_posterior()}), \code{<name>{full}} uses the draws
-within the event and has the declared Beta law (the slab of a
-spike-and-slab total), also when the budget closes without a spike (all
-its retained terms gated); a budget with a retained unit that is always
-open and without a spike is never closed, and its conditional
-\code{<name>{full}} is the model-averaged one. A budget whose terms the
-formula all lacks or excludes is the empty configuration: its total and
-shares are drawn and not used, and \code{<name>{total}} is the point zero
-(a fixed quantity). The budget is never on: it has no inclusion row in
-\code{runjags_inference_table()} and no inclusion event, so that
-\code{conditional = TRUE} for \code{<name>{total}} or \code{<name>{full}}
-stops with \code{BayesTools_no_inclusion_event} (the event has prior
-probability zero); unconditionally, \code{<name>{full}} keeps its declared
-law and draws (with the atom of the spike of a spike-and-slab total), and
-\code{\link[=mix_posteriors]{mix_posteriors()}} mixes the total as zero, as for a model without the
-budget. Under
+budget is its slab selected and at least one of its retained units open.
+Given it, \code{<name>{total}} and \code{<name>{full}} use the draws within
+the event, and \code{<name>{full}} has the declared Beta law (the slab of a
+spike-and-slab total), also when the budget closes without a spike (all its
+retained terms gated): \code{JAGS_estimates_table(conditional = TRUE)}
+summarizes these draws, and \code{hypothesis_BF()} (conditional by default)
+and \code{parameter_mixed_posterior(conditional = TRUE)} use them. A budget
+with a retained unit that is always open and without a spike is never
+closed and has no inclusion event: \code{JAGS_estimates_table(conditional =
+TRUE)} and \code{hypothesis_BF()} use all draws of \code{<name>{total}} and
+\code{<name>{full}} (the model-averaged quantities), while
+\code{parameter_mixed_posterior(conditional = TRUE)} stops with
+\code{BayesTools_no_inclusion_event} (the quantity has no inclusion gate;
+use \code{conditional = FALSE}). A budget whose terms the formula all lacks
+or excludes is the empty configuration: its total and shares are drawn and
+not used, and \code{<name>{total}} is the point zero (a fixed quantity).
+The budget is never on: it has no inclusion row in
+\code{runjags_inference_table()}, and its inclusion event has prior
+probability zero. Given that event,
+\code{JAGS_estimates_table(conditional = TRUE)} reports \code{NA} for
+\code{<name>{total}} and \code{<name>{full}} with a warning that no draw
+lies in it, while \code{hypothesis_BF(conditional = TRUE)} and
+\code{parameter_mixed_posterior(conditional = TRUE)} stop with
+\code{BayesTools_no_inclusion_event} (with \code{event_probability = 0});
+unconditionally, \code{<name>{full}} keeps its declared law and draws (with
+the atom of the spike of a spike-and-slab total), and \code{\link[=mix_posteriors]{mix_posteriors()}}
+mixes the total as zero, as for a model without the budget. Under
 \code{"redistribute"} the allocation is redistributed over the open terms,
 the total is
 Beta(a, b) (\code{"common"}), Beta(\eqn{A_S}, b) (\code{"linked"}, sampled
@@ -312,11 +324,11 @@ Bayes factors of \code{runjags_inference_table()} (or, for a total under
 \code{"redistribute"} or with a law under \code{"remove"}, the region
 hypothesis \code{"<name>\{total\} > 0"}); the zero total of the empty
 configuration is no exclusion that a Bayes factor tests, and has no
-inclusion row. Under \code{"redistribute"} a
-share has an atom at one (its term is the only open term), tested by region
-hypotheses such as \code{"<name>[share: x] >= 1"}; under \code{"remove"} a
-share has its Beta margin of the full model given its term open, and no
-atom at one unless the term is the only unit of the budget.
+inclusion row. Under either action a share is the term's share of the
+realized total, undefined where its term is closed, with its law given the
+term open: it has no atom at zero, and an atom at one where its term can be
+the only open term, tested by region hypotheses such as
+\code{"<name>[share: x] >= 1"}.
 Bridge sampling of a gated or spiked budget is unavailable (the
 fit is itself the model average) and stops with
 \code{BayesTools_R2_gated_unavailable}; a budget without gates or a spike
@@ -636,7 +648,8 @@ fit_model <- function(formula){
   list(fit = fit, marglik = marglik, prior_weights = 1)
 }
 
-# the same budget in both models: without f, x receives the whole budget
+# the same budget in both models: without f, x keeps its prior of the
+# model with f (gate_action = "remove") and all of the realized R-squared
 models <- models_inference(list(fit_model(~ x), fit_model(~ x + f)))
 inference <- ensemble_inference(models, parameters = "mu_f",
   is_null_list = list(mu_f = c(TRUE, FALSE)), conditional = FALSE)

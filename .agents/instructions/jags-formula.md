@@ -1579,11 +1579,14 @@ budget's inclusion event (`budget_inclusion`, the `budget_gate` edge of the
 total and the conditional columns of `{total}` and `{full}`) reads
 `.bt_R2_core_event_node()`; the empty configuration has none (no
 `budget_inclusion` quantity or inference row), and its indicator node, when a
-spike emits one, is a backend coordinate. Under
-`"redistribute"` closed terms have undefined shares even while another term
-is open; under `"remove"` a closed or absent term's share is zero (always
-defined), and the shares are listed also when the formula retains a single
-term of several. Conditions and share summaries consume the same effective-open
+spike emits one, is a backend coordinate. Under either action a share is
+the term's share of the realized total, the Gamma coordinates of its units
+over those of the open retained units (`.bt_R2_share_values()`; under
+`"remove"` the allocation nodes keep the full-model allocation, the units of
+absent terms are never open, and an external total sums over its retained
+units), undefined where the term is closed even while another term is open;
+a budget that retains a single term has no share quantity. Conditions and
+share summaries consume the same effective-open
 sources as the catalog. A partial draw view needs every source used by the
 requested result. Use `parameter_plot_samples()` for a selected scalar's
 posterior plot input. The residual SD multiplies predictor contributions,
