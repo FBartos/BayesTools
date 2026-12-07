@@ -926,14 +926,15 @@ prior_density_has_provenance <- function(x){
   }
   # a regular or unclassified mixture without a value keeps the observed
   # cause of its first such component without one (a rejected quadrature or
-  # a numerical condition of a leaf), not the generic reason of an
-  # unavailable ordinate
+  # a numerical condition of a leaf, which it carries as its own), not the
+  # generic reason of an unavailable ordinate
   reason <- NULL
   if(continuous_behavior %in% c("regular", "unknown") && !isTRUE(exact)){
     for(result in results){
       if(identical(result$behavior, continuous_behavior) && !isTRUE(result$exact) &&
          is.character(result$reason) && length(result$reason) == 1L && nzchar(result$reason)){
         reason <- result$reason
+        provenance$numerical_condition <- .prior_density_ordinate_find_condition(result$provenance)
         break
       }
     }
@@ -2667,13 +2668,23 @@ prior_density_has_provenance <- function(x){
 # quantity: q^2 k for a variance). A source ordinate at a corner (whose
 # provenance's 'bound_image_limit' is the source value) reached through the
 # rounded inverse map is therefore a value next to the image or the double of
-# an image that no double is (the variance 1 + 2^-52 has the SD 1, the
-# variance 11.999999999999998 the double of the SD 2 sqrt(3) of the variance
-# 12), and is refused as the source refuses the values next to its corners.
+# an image that no double is (the variance 11.999999999999998 the double of
+# the SD 2 sqrt(3) of the variance 12), and is refused as the source refuses
+# the values next to its corners, unless the source ordinate there is an exact
+# regular limit at a corner where the densities of its scale product are
+# finite ('smooth_corner', .prior_scale_product_corner_ordinate()): the route
+# has established that the value is inside the support
+# (.prior_density_route_corner_neighbourhood()), and the density moves by
+# O(eps) relative within the rounding (the variance 1 - 2^-53 of T sqrt(S),
+# T ~ U(1, 2), S ~ U(0, 1), whose SD rounds to the corner 1). A jump, a pole,
+# a zero limit or a singular density there (a Beta(1, 0.02) share: half of
+# its value within the rounding) keeps the refusal.
 .prior_density_ordinate_bound_image_transform <- function(source, value, log_jacobian, provenance,
                                                            transformation, arguments){
 
-  if(is.null(source$provenance$bound_image_limit)){
+  smooth <- isTRUE(source$exact) && identical(source$behavior, "regular") && is.finite(source$log_density) &&
+    isTRUE(source$provenance$smooth_corner)
+  if(is.null(source$provenance$bound_image_limit) || smooth){
     return(.prior_density_ordinate_wrap(source, value, log_jacobian, "named_transform", provenance))
   }
   provenance$source <- source$provenance

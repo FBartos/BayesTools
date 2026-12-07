@@ -154,7 +154,10 @@
 # end's rounding by |b_o| and adds a unit, and exp(a_o) and a product:
 # (|b_o| + 4) eps |top|. Where any of these intermediates or the end is
 # subnormal, zero or not finite, the end is not represented to that rounding,
-# and the leaf is refused with a numerical condition.
+# and the leaf is refused with a numerical condition. 'top_form' is the exact
+# form of the end, t sqrt(k) mapped by the output (.prior_exact_form()), which
+# certifies it where error-free arithmetic reaches it
+# (.prior_beta_product_power()).
 .prior_allocation_point_map <- function(point, scale, output){
 
   t <- abs(point)
@@ -183,7 +186,11 @@
       "in double arithmetic) or an intermediate of it is subnormal, zero or not finite"
     ), error = TRUE)
   }
-  list(a = map$a, b = map$b, top = top, top_rounding = rounding * top)
+  form <- .prior_exact_form(0, c(t, scale), c(2L, 1L))
+  if(!is.null(output)){
+    form <- .prior_exact_form_transform(form, "exp_lin", output)
+  }
+  list(a = map$a, b = map$b, top = top, top_rounding = rounding * top, top_form = form)
 }
 
 # The ends of the supports of the leaves of point scales times shares at which
@@ -342,7 +349,7 @@
 
   map <- .prior_allocation_point_map(point, scale, output)
   list(type = "beta_product_power",
-       spec = .prior_beta_product_power(law, map$a, map$b, map$top, map$top_rounding),
+       spec = .prior_beta_product_power(law, map$a, map$b, map$top, map$top_rounding, map$top_form),
        n_grid = n_grid)
 }
 

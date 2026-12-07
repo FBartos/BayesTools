@@ -310,3 +310,44 @@ test_that("two-term convolution regions integrate over the term without a 1/x^2 
     }
   }
 })
+
+# The whole grid of "stored display estimates whose ordinates are refused are
+# marked and agree with an independent value"
+# (test-prior-density-allocation-edges.R), whose unit test keeps the three
+# disputed values through the route's certification and storage helpers.
+test_that("stored grids of a variance with refused ordinates agree with an independent value (whole grid)", {
+
+  # V = 3 T^2 S_1 S_2, T ~ Beta(2, 0.49), shares Beta(2, 1) and Beta(3, 1)
+  # (2 min to build): every stored height within the plotting resolution 1e-3
+  # of the independent reference, the certified ones within the tolerance
+  # 1e-4 of exact ordinates. The reference does not call the package:
+  # P = S_1 S_2 has the density 6 p (1 - p), so
+  # f(v) = int_{sqrt(v/3)}^1 f_P(v / (3 t^2)) / (3 t^2) f_T(t) dt, integrated in
+  # u with 1 - t = (1 - sqrt(v/3)) u^(1/0.49), which removes the singularity of
+  # f_T at 1 (a 50-digit mpmath integration agrees to 1.1e-10 relative,
+  # .work/tmp/alloc-edges/fix1/item7/hp_beta049.py).
+  reference <- function(v){
+    span <- 1 - sqrt(v / 3)
+    integrand <- function(u){
+      t <- 1 - span * u^(1 / .49)
+      p <- v / (3 * t^2)
+      6 * p * (1 - p) / (3 * t^2) * t * span^.49 / (.49 * beta(2, .49))
+    }
+    stats::integrate(integrand, 0, 1, rel.tol = 1e-12)$value
+  }
+  density <- BayesTools:::.prior_allocation_product_density(
+    prior("beta", list(2, .49)),
+    list(BayesTools:::.prior_allocation_share_product(c(2, 3), c(1, 1), 3, 1)), square = TRUE, tail_prob = .001)
+  grid <- density$density
+  expect_length(grid$certified, length(grid$x))
+  stored <- grid$y * grid$mass
+  positive <- which(grid$x > 0)
+  relative <- vapply(positive, function(i) stored[i] / reference(grid$x[i]) - 1, numeric(1))
+  expect_lt(max(abs(relative)), 1e-3)
+  expect_lt(max(c(0, abs(relative[grid$certified[positive]]))), 1e-4)
+  for(value in c(0.011764703970855141, 0.99999983752268695, 2.9999995125680607)){
+    knot <- which(grid$x == value)
+    expect_length(knot, 1L)
+    expect_false(grid$certified[knot], label = paste("certified at", value))
+  }
+})

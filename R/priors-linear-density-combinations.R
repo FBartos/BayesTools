@@ -2672,8 +2672,12 @@
 # multiplier's support (.prior_scale_product_image_position()) is no jump
 # inside it and has no band; an image within its band of an end leaves the
 # side of the jump open, and the ordinate is refused with a numerical
-# condition.
-.prior_scale_product_location_error <- function(spec, distance, setup){
+# condition, unless the requested 'value' decides the side by its exact
+# comparison with an exact corner (.prior_scale_product_image_position(); the
+# vertex 1 - 2^-53 of a U(1, 2) scale times sqrt(S), S ~ U(0, 1), whose
+# density is the value itself); the band of such an image is counted as for
+# an image inside the support.
+.prior_scale_product_location_error <- function(spec, distance, setup, value = NULL){
 
   if(length(setup$bounds) == 0L){
     return(0)
@@ -2685,9 +2689,11 @@
     return(0)
   }
   width <- .prior_scale_product_image_width(spec, distance, bounds, images)
-  position <- .prior_scale_product_image_position(spec, images, width)
+  position <- .prior_scale_product_image_position(
+    spec, images, width, if(is.null(value)) NULL else rep(value, length(images)), bounds
+  )
   .prior_scale_product_image_refusal(position)
-  inside <- which(position == "inside")
+  inside <- which(position %in% c("inside", "resolved"))
   lower <- pmax(images - width, spec$bounds[1L])
   upper <- pmin(images + width, spec$bounds[2L])
   sum(vapply(inside, function(i){
@@ -2699,21 +2705,44 @@
 # multiplier's support, with the image's band 'width' as the margin
 # (.prior_density_critical_position()): "margin" within the band of an end,
 # where the side of the jump is open; otherwise "beyond" an end (the jump
-# lies outside the support) or "inside" (NA for NA images).
-.prior_scale_product_image_position <- function(spec, images, width){
+# lies outside the support) or "inside" (NA for NA images). With the
+# requested values 'value' and the factor bounds 'bounds' of the images, an
+# image within the band of an end e whose corner c = c_0 + w q m(e) is exact
+# (.prior_scale_product_corners()) is placed by the exact comparison of the
+# value with the corner: the exact image s* of the bound q has
+# m(s*) - m(e) = (value - c) / (w q), with the map increasing, so
+# sign(s* - e) = sign(value - c) sign(w) sign(q); such an image is
+# "resolved" (inside the support) or "beyond".
+.prior_scale_product_image_position <- function(spec, images, width, value = NULL, bounds = NULL){
 
   margin <- rep(FALSE, length(images))
   beyond <- rep(FALSE, length(images))
+  resolved <- rep(FALSE, length(images))
+  corners <- NULL
   for(side in c(-1, 1)){
     end <- spec$bounds[if(side > 0) 2L else 1L]
     if(!is.finite(end)){
       next
     }
     position <- side * .prior_density_critical_position(images, end, width)
+    open <- which(!is.na(position) & position == 0)
+    if(length(open) > 0L && !is.null(value)){
+      if(is.null(corners)){
+        corners <- .prior_scale_product_corners(spec)
+        corners <- corners[corners$exact, , drop = FALSE]
+      }
+      for(i in open){
+        corner <- corners$value[corners$bound == bounds[i] & corners$end == end]
+        if(length(corner) == 1L && value[i] != corner){
+          position[i] <- side * sign(value[i] - corner) * sign(spec$scale) * sign(bounds[i])
+          resolved[i] <- position[i] < 0
+        }
+      }
+    }
     margin <- margin | (!is.na(position) & position == 0)
     beyond <- beyond | (!is.na(position) & position > 0)
   }
-  out <- ifelse(margin, "margin", ifelse(beyond, "beyond", "inside"))
+  out <- ifelse(margin, "margin", ifelse(beyond, "beyond", ifelse(resolved, "resolved", "inside")))
   out[is.na(images)] <- NA_character_
   out
 }
@@ -2725,19 +2754,23 @@
 # (.prior_scale_product_image_refusal()). It runs before anything is
 # certified from the support hull, whose end is the image of a bound computed
 # in double arithmetic: next to it a value can lie on either side of the
-# exact end.
-.prior_scale_product_check_images <- function(spec, distance){
+# exact end, unless the requested values 'value' (aligned with 'distance')
+# decide it against an exact corner (.prior_scale_product_image_position()).
+.prior_scale_product_check_images <- function(spec, distance, value = NULL){
 
   bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
-  pairs <- expand.grid(distance = distance[is.finite(distance) & distance != 0],
-                       bound = bounds[is.finite(bounds) & bounds != 0])
+  keep <- which(is.finite(distance) & distance != 0)
+  pairs <- expand.grid(index = keep, bound = bounds[is.finite(bounds) & bounds != 0])
   if(nrow(pairs) == 0L){
     return(invisible(NULL))
   }
+  pairs$distance <- distance[pairs$index]
   images <- .prior_scale_product_map_inverse(spec, pairs$distance / pairs$bound)
   images[!is.finite(images)] <- NA_real_
   width <- .prior_scale_product_image_width(spec, pairs$distance, pairs$bound, images)
-  .prior_scale_product_image_refusal(.prior_scale_product_image_position(spec, images, width))
+  .prior_scale_product_image_refusal(.prior_scale_product_image_position(
+    spec, images, width, if(is.null(value)) NULL else value[pairs$index], pairs$bound
+  ))
 }
 
 # The numerical condition of images of the factor's bounds within their band
@@ -3554,7 +3587,7 @@
   provenance <- .prior_scale_product_provenance(spec)
   hull <- .prior_scale_product_hull(spec)
   if(value < hull[1L] || value > hull[2L]){
-    images <- tryCatch(.prior_scale_product_check_images(spec, (value - spec$offset) / spec$scale),
+    images <- tryCatch(.prior_scale_product_check_images(spec, (value - spec$offset) / spec$scale, value),
                        BayesTools_numerical_condition = function(condition) condition)
     if(inherits(images, "BayesTools_numerical_condition")){
       provenance$numerical_condition <- images
@@ -3616,7 +3649,7 @@
                                                      provenance){
 
   integral <- tryCatch({
-    location_error <- .prior_scale_product_location_error(spec, distance, setup)
+    location_error <- .prior_scale_product_location_error(spec, distance, setup, value)
     .prior_conditional_normal_quadrature(
       function(multiplier) parts$value(parts$shared(multiplier), distance),
       .prior_scale_product_breakpoints(spec, distance, setup), n_grid,
@@ -3651,17 +3684,13 @@
 # integrand runs up to the end e (the image of the lower bound 1 of a U(1, 2)
 # scale at the end 1 of a share, the SD 1 of T sqrt(S)); otherwise the support
 # lies on one side of the corner near it (an end of the hull, the SD 2).
-# 'exact' certifies that the double 'value' is the corner itself
-# (.prior_exact_product(), .prior_exact_sum()): m(e) = sqrt(k) of the
-# square-root maps is exact only where k is the square of a double, and q m(e)
-# only where the product needs no rounding, so the SD sqrt(3) of a U(1, 2)
-# scale times sqrt(3 S) is irrational and no double is that corner. 'square'
-# is the corner's square (w q)^2 m(e)^2 from the declared quantities (offset 0
-# only), m(e)^2 = k e for the square-root maps (k at the end of a share or of
-# the law of log(S_1 S_2)) and e^2 for the identity, with 'square_exact' its
-# certificate: the variance corners 3 and 12 of that SD are exact, while the
-# squares of the doubles sqrt(3) and 2 sqrt(3) round to one unit in the last
-# place below them.
+# 'form' is the corner's exact form (.prior_scale_product_corner_form()) and
+# 'status' its certificate (.prior_exact_form_value()): "exact" where the
+# double 'value' is the corner itself (then 'value' is the certified double),
+# "inexact" where no double is (the SD sqrt(3) of a U(1, 2) scale times
+# sqrt(3 S) is irrational), "uncertified" without an error-free proof (an
+# image through exp()), and "overflow" beyond the range; 'exact' marks the
+# first.
 .prior_scale_product_corners <- function(spec){
 
   factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
@@ -3677,49 +3706,54 @@
   inward <- function(side) ifelse(side == 1L, 1, -1)
   corners$crossing <- sign(corners$mapped) * inward(corners$bound_side) !=
     sign(corners$bound) * inward(corners$end_side)
-  certified <- lapply(seq_len(nrow(corners)), function(i){
-    .prior_scale_product_corner_certificate(spec, corners$bound[i], corners$end[i], corners$mapped[i])
+  forms <- lapply(seq_len(nrow(corners)), function(i){
+    .prior_scale_product_corner_form(spec, corners$bound[i], corners$end[i])
   })
-  corners$exact <- vapply(certified, `[[`, logical(1), "exact")
-  corners$square <- vapply(certified, `[[`, numeric(1), "square")
-  corners$square_exact <- vapply(certified, `[[`, logical(1), "square_exact")
+  certified <- lapply(forms, .prior_exact_form_value)
+  corners$status <- vapply(certified, `[[`, character(1), "status")
+  corners$exact <- corners$status == "exact"
+  corners$value[corners$exact] <- vapply(certified[corners$exact], `[[`, numeric(1), "value")
+  corners$form <- forms
   corners
 }
 
-# The certificates of one corner c + w (q m(e)) of a scale product
-# (.prior_scale_product_corners()): whether its double is the corner, and its
-# square from the declared quantities with its certificate.
-.prior_scale_product_corner_certificate <- function(spec, bound, end, mapped){
+# The exact form (.prior_exact_form()) of the corner c + w q m(e) of a scale
+# product: m(e) = e for the identity map, sqrt(k e) for the square-root map
+# and sqrt(k) at the end u = 0 of the law of log(S_1 S_2) (exp((log(k) + u) /
+# 2) elsewhere, which no error-free arithmetic reaches).
+.prior_scale_product_corner_form <- function(spec, bound, end){
 
-  root_square <- if(is.null(spec$map)){
-    .prior_exact_product(end, end)
+  root <- if(is.null(spec$map)){
+    list(base = end, halves = 2L)
   }else if(identical(spec$map$type, "sqrt")){
-    .prior_exact_product(spec$map$scale, end)
-  }else{
-    list(value = spec$map$scale, exact = TRUE)
+    list(base = c(spec$map$scale, end), halves = c(1L, 1L))
+  }else if(end == 0){
+    list(base = spec$map$scale, halves = 1L)
   }
-  root_exact <- if(is.null(spec$map)){
-    TRUE
-  }else{
-    check <- .prior_exact_product(mapped, mapped)
-    root_square$exact && check$exact && check$value == root_square$value
+  if(is.null(root)){
+    return(.prior_exact_form_uncertified())
   }
-  product <- .prior_exact_product(bound, mapped)
-  scaled <- .prior_exact_product(spec$scale, product$value)
-  value <- .prior_exact_sum(spec$offset, scaled$value)
-  exact <- root_exact && product$exact && scaled$exact && value$exact &&
-    .prior_density_full_precision(value$value)
-  square <- NA_real_
-  square_exact <- FALSE
-  if(spec$offset == 0){
-    factor <- .prior_exact_product(spec$scale, bound)
-    factor_square <- .prior_exact_product(factor$value, factor$value)
-    full <- .prior_exact_product(factor_square$value, root_square$value)
-    square <- full$value
-    square_exact <- factor$exact && factor_square$exact && root_square$exact && full$exact &&
-      .prior_density_full_precision(square)
+  .prior_exact_form(spec$offset, c(spec$scale, bound, root$base), c(2L, 2L, root$halves))
+}
+
+# The ends of the support hull of a scale product (.prior_scale_product_hull())
+# as corner records (.prior_density_route_support_ends()): a corner where the
+# end is one (with its certificate), and otherwise the double end (the offset,
+# or an infinite end).
+.prior_scale_product_support_ends <- function(spec){
+
+  hull <- .prior_scale_product_hull(spec)
+  corners <- .prior_scale_product_corners(spec)
+  computed <- spec$offset + spec$scale * corners$product
+  end <- function(value){
+    match <- which(computed == value | corners$value == value)
+    if(length(match) > 0L){
+      i <- match[order(corners$status[match] != "exact")][1L]
+      return(.prior_corner_records(corners$value[i], corners$status[i], form = corners$form[i]))
+    }
+    .prior_corner_records(value, "exact", form = list(.prior_exact_form(value)))
   }
-  list(exact = exact, square = square, square_exact = square_exact)
+  list(lower = end(hull[1L]), upper = end(hull[2L]))
 }
 
 # The one-sided limits from inside the support of the factor's density at its
@@ -3775,10 +3809,15 @@
 # shares do not have) are not classified. This is the limit of one leaf; where
 # the leaf is part of a mixture or transformation, the route classifies the
 # complete law from its one-sided limits (.prior_density_route_corner_rule()).
-# Every value next to a corner keeps its refusal: the corner is matched
-# exactly, and a transformation that reaches the corner only through its
-# rounded inverse refuses (.prior_density_ordinate_bound_image_transform()),
-# which the provenance's 'bound_image_limit' (the value) marks.
+# The corner is matched exactly (the values next to it are served from their
+# side, .prior_scale_product_image_position()); a transformation that reaches
+# it only through its rounded inverse uses the limit there only where both
+# densities are finite at the corner ('smooth_corner': the density then moves
+# by O(eps) relative within the rounding; with the multiplier's density
+# infinite as (e - s)^(b - 1), b < 1, it moves by O(eps^b), half of its value
+# for a Beta(1, 0.02) share) and refuses otherwise
+# (.prior_density_ordinate_bound_image_transform()), which the provenance's
+# 'bound_image_limit' (the value) marks.
 .prior_scale_product_corner_ordinate <- function(spec, value, corners, n_grid, provenance){
 
   provenance$structural_regularity <- "scale_mixture_bound_image_limit"
@@ -3833,6 +3872,7 @@
     ))
   }
   distance <- corners$product[1L]
+  provenance$smooth_corner <- all(finite)
   limits <- data.frame(
     bound = corners$bound,
     side  = ifelse(corners$bound_side == 1L, -1, 1),

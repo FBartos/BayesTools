@@ -725,9 +725,13 @@
 # (.prior_beta_product_power_kernel()): a Beta(1, 0.3) share's density 10
 # units in the last place below the end sqrt(0.37), computed from its double,
 # was 1.1% off ((-u)^-0.7), and a Beta(1e14, 1) share's 4 units below the end
-# 0.3 sqrt(1.5) 1.6% off (e^(1e14 u)).
+# 0.3 sqrt(1.5) 1.6% off (e^(1e14 u)). 'top_form' is the exact form of the end
+# (.prior_exact_form(), NULL when not declared): where it certifies 'top' as
+# the end itself, 'top_rounding' is 0, so the values next to it are on known
+# sides, and the ordinate at 'top' is the limit from inside the support.
 .prior_beta_product_power <- function(law, a, b, top = exp(a),
-                                      top_rounding = 4 * .Machine$double.eps * top * (1 + abs(a))){
+                                      top_rounding = 4 * .Machine$double.eps * top * (1 + abs(a)),
+                                      top_form = NULL){
 
   if(!(.prior_beta_product_is(law) || .prior_beta_share_is(law)) ||
      !is.numeric(a) || length(a) != 1L || !is.finite(a) ||
@@ -737,7 +741,17 @@
     stop("A Beta-product power needs a Beta-product law, a finite 'a', a positive 'b', a nonnegative 'top' and a nonnegative finite 'top_rounding'.",
          call. = FALSE)
   }
-  list(law = law, a = a, b = b, top = top, top_rounding = top_rounding)
+  top_exact <- FALSE
+  if(!is.null(top_form)){
+    certified <- .prior_exact_form_value(top_form)
+    top_exact <- identical(certified$status, "exact") && certified$value > 0
+    if(top_exact){
+      top <- certified$value
+      top_rounding <- 0
+    }
+  }
+  list(law = law, a = a, b = b, top = top, top_rounding = top_rounding, top_form = top_form,
+       top_exact = top_exact)
 }
 
 # The kernel h of the leaf's law (one share or a product of two) and its
@@ -913,6 +927,17 @@
   position <- .prior_beta_product_power_position(spec, value)
   if(position > 0){
     return(result("zero", -Inf, outside))
+  }
+  if(position == 0 && isTRUE(spec$top_exact) && value == spec$top){
+    # the certified end: the limit from inside the support, h at u = 0
+    provenance$structural_regularity <- "beta_product_power_end_limit"
+    log_h <- .prior_beta_power_log_h(spec$law, 0)
+    return(switch(
+      .prior_beta_product_power_end_behavior(spec),
+      "infinite" = result("infinite", Inf),
+      "zero"     = result("zero", -Inf),
+      result("regular", log_h - log(spec$b) - log(value))
+    ))
   }
   if(position == 0){
     return(.prior_beta_product_power_end_refusal(spec, value, provenance, open = TRUE))
