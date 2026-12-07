@@ -911,6 +911,52 @@ test_that("mix_posteriors() mixes the zero total of the empty configuration as a
   expect_equal(sum(.posterior_atoms_get(remove)$mass), 0.5, tolerance = 1e-15)
 })
 
+test_that("mix_posteriors() refuses the realized total of a partial or gated core with a classed error, unless its model is inactive", {
+
+  budget <- function(gate_action, ...) prior_R2(c("x", "z"), gate_action = gate_action, ...)
+  models <- function(fits, weights){
+    Map(function(fit, weight) list(fit = fit, marglik = bridgesampling_object(0), prior_weights = weight), fits, weights)
+  }
+  fits <- function(gate_action, ...){
+    list(partial  = .R2_action_prior_fit(budget(gate_action, ...), formula = ~ x, n = 1000L, seed = 1234L)$fit,
+         complete = .R2_action_prior_fit(budget(gate_action, ...), formula = ~ x + z, n = 1000L, seed = 1235L)$fit)
+  }
+  remove <- fits("remove")
+  # a model whose formula lacks z under "remove": the realized total has no
+  # prior distribution for the mixture
+  error <- tryCatch(mix_posteriors(models(remove, c(1, 1)), "mu_R2", list(mu_R2 = c(FALSE, FALSE)), seed = 4L, n_samples = 100L),
+                    error = identity)
+  expect_s3_class(error, c("BayesTools_R2_unavailable", "BayesTools_R2_condition"))
+  expect_match(conditionMessage(error), "The posterior samples of 'mu_R2' cannot be mixed: under gate_action = 'remove'", fixed = TRUE)
+  expect_match(conditionMessage(error), "Use prior_R2(gate_action = 'redistribute')", fixed = TRUE)
+  expect_match(conditionMessage(error), "or one fit with inclusion gates on these terms", fixed = TRUE)
+  # "redistribute" gives each model its Beta total
+  redistribute <- mix_posteriors(models(fits("redistribute"), c(1, 1)), "mu_R2", list(mu_R2 = c(FALSE, FALSE)),
+                                 seed = 4L, n_samples = 100L)$mu_R2
+  expect_setequal(unique(.bt_draws_component(redistribute)), 1:2)
+
+  # a partial model with neither prior nor posterior probability takes no
+  # part: prior weight zero, or masked by conditional averaging
+  complete_draws <- as.matrix(coda::as.mcmc.list(remove$complete))[, "mu_R2"]
+  zero <- mix_posteriors(models(remove, c(0, 1)), "mu_R2", list(mu_R2 = c(FALSE, FALSE)), seed = 4L, n_samples = 100L)$mu_R2
+  masked <- mix_posteriors(models(remove, c(1, 1)), "mu_R2", list(mu_R2 = c(TRUE, FALSE)), conditional = TRUE,
+                           seed = 4L, n_samples = 100L)$mu_R2
+  for(mixed in list(zero, masked)){
+    expect_true(all(.bt_draws_component(mixed) == 2L))
+    expect_true(all(as.vector(mixed) %in% complete_draws))
+    expect_equal(unname(.bt_meta_get(mixed, "model_probabilities")$prior$probabilities), c(0, 1), tolerance = 1e-15)
+    expect_equal(sum(.posterior_atoms_get(mixed)$mass), 0)
+  }
+
+  # a gated budget averages over its models within its fit, under either action
+  for(gate_action in c("remove", "redistribute")){
+    gated <- fits(gate_action, inclusion = prior("spike", list(0.5)))
+    expect_error(mix_posteriors(models(gated, c(1, 1)), "mu_R2", list(mu_R2 = c(FALSE, FALSE)), seed = 4L, n_samples = 100L),
+                 "has inclusion gates or a spike-and-slab total, so that one fit averages over its models", fixed = TRUE,
+                 class = "BayesTools_R2_unavailable")
+  }
+})
+
 test_that("an external total whose terms the formula all lacks stays unbound after the declaration checks", {
 
   extra <- list(x = prior("normal", list(0, 1)))

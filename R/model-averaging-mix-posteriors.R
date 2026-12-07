@@ -31,6 +31,20 @@
 #' weight zero has another prior on it, while a failed model that
 #' \code{on_failure = "zero"} keeps in the prior model space counts.
 #'
+#' The realized total of a [prior_R2()] budget (its node, such as
+#' \code{"mu_R2"}) mixes as a Beta total, as zero for a model without the
+#' budget or whose formula lacks all its terms (\code{gate_action =
+#' "remove"}). Two cases have no prior distribution of the realized total
+#' that a mixture can carry and are refused with
+#' \code{BayesTools_R2_unavailable} (a \code{BayesTools_R2_condition}): under
+#' \code{gate_action = "remove"} a model whose formula lacks some terms of a
+#' budget without inclusion gates or spike (use \code{gate_action =
+#' "redistribute"}, or one fit with inclusion gates on these terms), and a
+#' budget with inclusion gates or a spike-and-slab total under either action,
+#' whose fit averages over its models itself. A model with neither prior nor
+#' posterior probability (prior weight zero, or masked by conditional
+#' averaging) takes no part in the mixture and triggers no refusal.
+#'
 #' The formula parameters of a mixture (the formula coefficients and the
 #' random-effect SDs a formula owns) likewise ask nothing of a model without
 #' prior probability after \code{on_failure} (prior weight zero, or dropped)
@@ -185,6 +199,13 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     temp_priors <- lapply(temp_priors, function(entry){
       if(is.prior.R2_budget(entry) && .bt_R2_core_empty(entry)) prior("spike", list(location = 0)) else entry
     })
+    # the budget core of a model with neither prior nor posterior probability
+    # (prior weight zero, or masked by conditional averaging) takes no part in
+    # the mixture, as its draws do not: a model without the budget
+    inactive <- !is.finite(prior_pair$logs) & !is.finite(posterior_pair$logs)
+    for(i in which(inactive & vapply(temp_priors, is.prior.R2_budget, logical(1)))){
+      temp_priors[i] <- list(NULL)
+    }
 
     if(all(sapply(temp_priors, is.null))){
       stop(
@@ -298,6 +319,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
 
       out[[temp_parameter]] <- .mix_posteriors.simple(fits, temp_priors, temp_parameter, temp_inference$post_probs, common_sample_seed, n_samples, posterior_pair = posterior_pair)
 
+    }else if(any(vapply(temp_priors, is.prior.R2_budget, logical(1)))){
+      .mix_posteriors_R2_unavailable(temp_parameter, temp_priors)
     }else{
       stop("The posterior samples cannot be mixed: unsupported mixture of prior distributions.")
     }
@@ -643,6 +666,32 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   if(!all(vapply(fits, inherits, logical(1), what = c("BayesTools_fit", "stanfit", "null_model")))){
     stop("'fits' must contain BayesTools JAGS fits, Stan fits, or null models.", call. = FALSE)
   }
+}
+
+# Refuses mixing the realized total of R-squared budgets that an active model
+# binds as a core (R/priors-R2-gates.R): its realized R-squared has no prior
+# distribution that the mixture can carry. Under gate_action = "remove" a
+# model whose formula lacks some terms of a budget without gates or spike has
+# the total r S / (1 - r + r S) of the open share S; a budget with gates or a
+# spike-and-slab total averages over its models within its fit.
+.mix_posteriors_R2_unavailable <- function(parameter, priors){
+
+  cores <- Filter(is.prior.R2_budget, priors)
+  gated <- vapply(cores, function(core) core$gates$K > 0L || !is.null(core$gates$spike), logical(1))
+  budget <- cores[[1L]]$name
+  reason <- if(any(gated)){
+    paste0("the R-squared budget '", budget, "' has inclusion gates or a spike-and-slab total, so that one fit ",
+           "averages over its models and its realized R-squared has no prior distribution for a mixture across fits. ",
+           "Summarize that fit, or mix fits whose budgets have no gates or spike")
+  }else{
+    paste0("under gate_action = 'remove' the realized R-squared of the budget '", budget, "' in a model whose ",
+           "formula lacks some of its terms (the full-model total r times the open share S of the allocation, ",
+           "r S / (1 - r + r S)) has no prior distribution for the mixture. Use prior_R2(gate_action = ",
+           "'redistribute'), whose models have Beta totals, or one fit with inclusion gates on these terms, which ",
+           "averages over the models of the budget")
+  }
+
+  .bt_R2_unavailable(paste0("The posterior samples of '", parameter, "' cannot be mixed: ", reason, "."))
 }
 
 # A parameter with improper priors mixes only when every model carries the same

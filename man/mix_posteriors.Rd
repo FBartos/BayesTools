@@ -97,6 +97,20 @@ every such model mixes although a dropped model or a model with prior
 weight zero has another prior on it, while a failed model that
 \code{on_failure = "zero"} keeps in the prior model space counts.
 
+The realized total of a \code{\link[=prior_R2]{prior_R2()}} budget (its node, such as
+\code{"mu_R2"}) mixes as a Beta total, as zero for a model without the
+budget or whose formula lacks all its terms (\code{gate_action =
+"remove"}). Two cases have no prior distribution of the realized total
+that a mixture can carry and are refused with
+\code{BayesTools_R2_unavailable} (a \code{BayesTools_R2_condition}): under
+\code{gate_action = "remove"} a model whose formula lacks some terms of a
+budget without inclusion gates or spike (use \code{gate_action =
+"redistribute"}, or one fit with inclusion gates on these terms), and a
+budget with inclusion gates or a spike-and-slab total under either action,
+whose fit averages over its models itself. A model with neither prior nor
+posterior probability (prior weight zero, or masked by conditional
+averaging) takes no part in the mixture and triggers no refusal.
+
 The formula parameters of a mixture (the formula coefficients and the
 random-effect SDs a formula owns) likewise ask nothing of a model without
 prior probability after \code{on_failure} (prior weight zero, or dropped)

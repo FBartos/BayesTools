@@ -277,7 +277,14 @@ lies in it, while \code{hypothesis_BF(conditional = TRUE)} and
 \code{BayesTools_no_inclusion_event} (with \code{event_probability = 0});
 unconditionally, \code{<name>{full}} keeps its declared law and draws (with
 the atom of the spike of a spike-and-slab total), and \code{\link[=mix_posteriors]{mix_posteriors()}}
-mixes the total as zero, as for a model without the budget. Under
+mixes the total as zero, as for a model without the budget. Mixing the
+realized total (\code{"<parameter>_<name>"}) across fits with
+\code{\link[=mix_posteriors]{mix_posteriors()}} is refused with \code{BayesTools_R2_unavailable} when a
+model with prior or posterior probability binds a budget whose formula
+lacks some of its terms under \code{"remove"} without gates or spike (use
+\code{gate_action = "redistribute"}, or one fit with inclusion gates on
+these terms), or a budget with gates or a spike-and-slab total (its fit
+averages over the models of the budget itself). Under
 \code{"redistribute"} the allocation is redistributed over the open terms,
 the total is
 Beta(a, b) (\code{"common"}), Beta(\eqn{A_S}, b) (\code{"linked"}, sampled

@@ -134,8 +134,14 @@ configuration, whose total has point support, no inclusion row or
 `conditional = TRUE` on `{total}` or `{full}` is
 `BayesTools_no_inclusion_event`; its `{full}` keeps the declared law and the
 spike's atom). `mix_posteriors()` mixes the total of the empty configuration
-as a point at zero, as for a model without the budget; other "remove" cores
-in a mixture of the total are not mixed. A budget with an external total
+as a point at zero, as for a model without the budget. Any other core in a
+mixture of the total (a partial ungated budget under `"remove"`, a gated or
+spiked budget under either action) is refused with `BayesTools_R2_unavailable`
+(`.mix_posteriors_R2_unavailable()`, its message naming the remedies); the
+core of a model with neither prior nor posterior probability (prior weight
+zero, or masked by conditional averaging) is dropped before that check, as
+the model takes no part in the mixture. The scalar law of the realized total
+of a partial ungated `"remove"` model is a follow-up. A budget with an external total
 whose terms the formula all lacks or excludes stays unbound, after the split,
 dilution and absent-term checks (`.bt_R2_absent_units()`) that apply when it
 retains a term.
