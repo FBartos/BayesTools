@@ -179,6 +179,12 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     prior_pair <- .model_probability_inference_get(temp_inference, "prior")
     posterior_pair <- .model_probability_inference_get(temp_inference, "posterior")
     temp_priors       <- lapply(priors, function(p) p[[temp_parameter]])
+    # the realized total of the empty configuration of an R-squared budget
+    # (gate_action = "remove", the formula lacks every term) is zero in every
+    # draw: a point at zero, as for a model without the budget
+    temp_priors <- lapply(temp_priors, function(entry){
+      if(is.prior.R2_budget(entry) && .bt_R2_core_empty(entry)) prior("spike", list(location = 0)) else entry
+    })
 
     if(all(sapply(temp_priors, is.null))){
       stop(

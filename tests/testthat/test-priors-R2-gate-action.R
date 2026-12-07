@@ -663,6 +663,37 @@ test_that("the empty configuration: {total} is a point at zero, no inclusion row
   }
 })
 
+test_that("mix_posteriors() mixes the zero total of the empty configuration as a model without the budget", {
+
+  # a model that excludes both terms and the complete model, of equal
+  # probability: under "remove" the first has the empty configuration (its
+  # total is zero), under "redistribute" no budget
+  mix <- function(gate_action){
+    budget <- prior_R2(c("x", "z"), gate_action = gate_action)
+    excluded <- .R2_action_prior_fit(budget, formula = ~ x + z, n = 1000L, seed = 1234L,
+                                     extra = list(x = prior("spike", list(0)), z = prior("spike", list(0))))
+    complete <- .R2_action_prior_fit(budget, formula = ~ x + z, n = 1000L, seed = 1234L)
+    models <- list(list(fit = excluded$fit, marglik = bridgesampling_object(0), prior_weights = 1),
+                   list(fit = complete$fit, marglik = bridgesampling_object(0), prior_weights = 1))
+    mix_posteriors(models, "mu_R2", list(mu_R2 = c(FALSE, FALSE)), seed = 4L, n_samples = 100L)$mu_R2
+  }
+  remove <- mix("remove")
+  redistribute <- mix("redistribute")
+  component <- .bt_draws_component(remove)
+  # the draws of the first model are zeros, those of the second are not
+  expect_true(any(component == 1L) && any(component == 2L))
+  expect_identical(sum(remove == 0), sum(component == 1L))
+  expect_identical(as.vector(remove), as.vector(redistribute))
+  expect_identical(component, .bt_draws_component(redistribute))
+  # the declared model probabilities and the atom at zero
+  probabilities <- .bt_meta_get(remove, "model_probabilities")
+  expect_equal(probabilities$prior$probabilities, c(0.5, 0.5), tolerance = 1e-15)
+  expect_equal(probabilities$posterior$probabilities, c(0.5, 0.5), tolerance = 1e-15)
+  expect_identical(probabilities, .bt_meta_get(redistribute, "model_probabilities"))
+  expect_identical(.posterior_atoms_get(remove)$mass, .posterior_atoms_get(redistribute)$mass)
+  expect_equal(sum(.posterior_atoms_get(remove)$mass), 0.5, tolerance = 1e-15)
+})
+
 test_that("the node <budget>_full is reserved only where 'remove' emits it", {
 
   data <- .R2_action_fit_data()
