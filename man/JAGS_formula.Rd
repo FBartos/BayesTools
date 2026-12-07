@@ -89,7 +89,8 @@ value is refused on a factor term.
 The prior of a fixed-effect formula term can carry a \code{"multiply_by"}
 attribute (a number, also given as the text of one number such as
 \code{"2"}, which is that number; the name of another parameter; or an
-expression of model parameters such as \code{"sigma + 1"}) that multiplies
+expression of model parameters, model data and finite numbers such as
+\code{"sigma + 1"} or \code{"exp(k)"}) that multiplies
 the term's contribution to the linear predictor; an expression is written to
 the model in parentheses, \code{(sigma + 1) * mu_x * x[i]}. Only the JAGS model
 evaluates an expression: the R functions that need the multiplier's value
@@ -99,9 +100,9 @@ tests, and mixed posteriors) refuse it with class
 \code{BayesTools_formula_multiplier_expression} (parent
 \code{BayesTools_formula_multiplier}; fields \code{parameter}, \code{term},
 and \code{expression}); define the expression as a node of the model and name
-that node instead. A multiplier that is neither one finite number nor one
-such text, or an expression without a model parameter such as
-\code{"1 + 1"} (give its value as a number), is refused with class
+that node instead. A multiplier that is none of these (such as
+\code{"Inf + 1"}, or a token that JAGS does not read as a number) is
+refused with class
 \code{BayesTools_formula_multiplier_invalid} (same parent; field
 \code{term}, and \code{expression} for an expression). The intercept prior cannot be
 scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture,

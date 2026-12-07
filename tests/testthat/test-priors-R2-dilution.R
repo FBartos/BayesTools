@@ -176,7 +176,7 @@ test_that("the compulsory design: covariates, ungated terms, intercepts and poin
   expect_lt(.dil_max_abs(exp(scaled$log_slab), centered$slab), 1e-12)
 })
 
-test_that("a point coefficient's multiplier written as a number is that number, and a constant expression is refused", {
+test_that("a point coefficient's multiplier written as a number is that number, and a constant expression its constant", {
 
   d <- R2_oracle_pair(70, 0.5, seed = 31, means = c(1, 2))
   d$w <- 0.7 * d$x2 + stats::rnorm(70)
