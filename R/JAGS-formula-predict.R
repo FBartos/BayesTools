@@ -290,9 +290,10 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
   predictors       <- as.character(attr(formula_terms, "variables"))[-1]
   model_terms      <- c(if(has_intercept) "intercept", attr(formula_terms, "term.labels"))
 
-  # check that all predictors have data and prior distribution
-  if(!all(predictors %in% colnames(data)))
-    stop(paste0("The ", paste0("'", predictors[!predictors %in% colnames(data)], "'", collapse = ", ")," predictor variable is missing in the data."), call. = FALSE)
+  # check that all predictors have data and prior distribution (the design
+  # steps run in prediction's order of checks: the data's predictors, the
+  # priors, the factor levels, the continuous priors, then the design)
+  .bt_formula_design_check_predictors(predictors, data)
   missing_terms <- model_terms[!model_terms %in% names(prior_list_formula)]
   if(length(missing_terms) > 0L)
     stop(paste0("The prior distribution for the ", paste0("'", missing_terms, "'", collapse = ", ")," term is missing in the prior_list."), call. = FALSE)
@@ -318,89 +319,27 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
     fitted_design = fitted_design
   )
 
-  # check that passed data correspond to the specified priors (factor levels etc...) and set the proper contrasts
-  if(any(predictors_type == "factor")){
+  # check that passed data correspond to the fitted factors (levels etc...) and set the proper contrasts
+  data <- .bt_formula_design_code_factors(fitted_design, predictors_type, data)
 
-    # check the proper data input for each factor prior
-    for(factor in names(predictors_type[predictors_type == "factor"])){
+  # check the prior of each continuous predictor
+  for(continuous in names(predictors_type[predictors_type == "continuous"])){
 
-      factor_metadata <- .bt_JAGS_evaluate_factor_metadata(
-        predictor = factor,
-        fitted_design = fitted_design
-      )
-      .bt_validate_categorical_level_names(
-        factor_metadata$levels,
-        factor,
-        context = "Fitted factor metadata"
-      )
-      .bt_validate_categorical_values(
-        data[[factor]],
-        factor,
-        context = "Factor predictor"
-      )
-      observed_levels <- unique(as.character(data[[factor]]))
-      observed_levels <- observed_levels[!is.na(observed_levels)]
-      if(any(!observed_levels %in% factor_metadata$levels)){
-        stop(paste0("Levels specified in the '", factor, "' factor variable do not match the levels used for model specification."), call. = FALSE)
-      }
+    # select the corresponding prior in the variable
+    this_prior <- prior_list_formula[[continuous]]
 
-      data[[factor]] <- if(factor_metadata$ordered){
-        ordered(data[[factor]], levels = factor_metadata$levels)
-      }else{
-        factor(data[[factor]], levels = factor_metadata$levels)
-      }
-      attr(data[[factor]], "contrasts") <- factor_metadata$contrast
+    if(is.prior.factor(this_prior)|| is.prior.discrete(this_prior) || is.prior.PET(this_prior) || is.prior.PEESE(this_prior) || is.prior.weightfunction(this_prior)){
+      stop(paste0("Unsupported prior distribution defined for '", continuous, "' continuous variable. See '?prior' for details."), call. = FALSE)
     }
-  }
-  if(any(predictors_type == "continuous")){
-
-    # check the proper data input for each continuous prior
-    for(continuous in names(predictors_type[predictors_type == "continuous"])){
-
-      # select the corresponding prior in the variable
-      this_prior <- prior_list_formula[[continuous]]
-
-      if(is.prior.factor(this_prior)|| is.prior.discrete(this_prior) || is.prior.PET(this_prior) || is.prior.PEESE(this_prior) || is.prior.weightfunction(this_prior)){
-        stop(paste0("Unsupported prior distribution defined for '", continuous, "' continuous variable. See '?prior' for details."), call. = FALSE)
-      }
-    }
-
-    data <- .bt_apply_formula_scale_to_data(
-      fitted_design = fitted_design,
-      data = data,
-      predictors_type = predictors_type
-    )
   }
 
   # get the design matrix
-  model_frame  <- tryCatch(
-    stats::model.frame(formula, data = data, na.action = stats::na.pass),
-    error = function(e){
-      stop(conditionMessage(e), call. = FALSE)
-    }
+  model_matrix <- .bt_formula_coded_design_matrix(
+    fitted_design   = fitted_design,
+    selected_terms  = selected_terms,
+    data            = data,
+    predictors_type = predictors_type
   )
-  if(anyNA(model_frame)){
-    stop("Formula predictors contain missing values.", call. = FALSE)
-  }
-  attr(model_frame, "terms") <- formula_terms
-  # The frame carries the fitted terms' variable order; handing model.matrix()
-  # the raw data would rebuild it from the selected expression instead. The
-  # logical predictors keep the contrasts the fitted design recorded.
-  model_matrix <- .bt_coded_model_matrix(model_frame, selected_terms$codes, data = model_frame,
-                                         logical_contrasts = fitted_design$contrasts)
-  .bt_validate_model_matrix_finite(model_matrix, "Formula")
-  expected_columns <- selected_terms$raw_column_names
-  if(anyDuplicated(colnames(model_matrix)) || anyDuplicated(expected_columns) ||
-     length(expected_columns) != ncol(model_matrix) ||
-     !setequal(colnames(model_matrix), expected_columns)){
-    .bt_stop_refit_required("Selected formula columns disagree with their fitted design. Refit the model with this version of BayesTools.")
-  }
-  if(!identical(colnames(model_matrix), expected_columns)){
-    assignment <- attr(model_matrix, "assign")
-    permutation <- match(expected_columns, colnames(model_matrix))
-    model_matrix <- model_matrix[, permutation, drop = FALSE]
-    attr(model_matrix, "assign") <- assignment[permutation]
-  }
 
   ### evaluate the design matrix on the samples -> output[data, posterior]
   # The fixed part is the registered 'linear_predictor' node's fixed part.
@@ -514,6 +453,130 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
     return(list(value = output, fixed = output, random = random))
   }
   return(output)
+}
+
+# The fixed-effect design of the selected terms of a fitted formula
+# ('selected_terms', .bt_formula_selected_terms()) for 'data', with the
+# columns in the fitted order: its factors take the fitted levels and
+# contrasts (levels outside them and missing values are refused), its
+# continuous predictors the fitted standardization ('standardize' FALSE keeps
+# their original scale), and its terms the fitted codes.
+# JAGS_formula_design_matrix() builds its fixed design here; prediction runs
+# the same three steps with its prior checks between them, in its order of
+# checks.
+.bt_formula_fixed_design_matrix <- function(fitted_design, selected_terms, data,
+                                            standardize = TRUE){
+
+  predictors <- as.character(attr(selected_terms$terms, "variables"))[-1]
+  .bt_formula_design_check_predictors(predictors, data)
+  predictors_type <- .bt_JAGS_evaluate_predictor_types(
+    predictors = predictors,
+    fitted_design = fitted_design
+  )
+  data <- .bt_formula_design_code_factors(fitted_design, predictors_type, data)
+
+  .bt_formula_coded_design_matrix(
+    fitted_design   = fitted_design,
+    selected_terms  = selected_terms,
+    data            = data,
+    predictors_type = predictors_type,
+    standardize     = standardize
+  )
+}
+
+# 'data' holds every predictor of the fixed-effect design.
+.bt_formula_design_check_predictors <- function(predictors, data){
+
+  if(!all(predictors %in% colnames(data)))
+    stop(paste0("The ", paste0("'", predictors[!predictors %in% colnames(data)], "'", collapse = ", ")," predictor variable is missing in the data."), call. = FALSE)
+
+  invisible(data)
+}
+
+# The factors of 'data' with the fitted levels and contrasts (levels outside
+# them are refused).
+.bt_formula_design_code_factors <- function(fitted_design, predictors_type, data){
+
+  for(factor in names(predictors_type[predictors_type == "factor"])){
+
+    factor_metadata <- .bt_JAGS_evaluate_factor_metadata(
+      predictor = factor,
+      fitted_design = fitted_design
+    )
+    .bt_validate_categorical_level_names(
+      factor_metadata$levels,
+      factor,
+      context = "Fitted factor metadata"
+    )
+    .bt_validate_categorical_values(
+      data[[factor]],
+      factor,
+      context = "Factor predictor"
+    )
+    observed_levels <- unique(as.character(data[[factor]]))
+    observed_levels <- observed_levels[!is.na(observed_levels)]
+    if(any(!observed_levels %in% factor_metadata$levels)){
+      stop(paste0("Levels specified in the '", factor, "' factor variable do not match the levels used for model specification."), call. = FALSE)
+    }
+
+    data[[factor]] <- if(factor_metadata$ordered){
+      ordered(data[[factor]], levels = factor_metadata$levels)
+    }else{
+      factor(data[[factor]], levels = factor_metadata$levels)
+    }
+    attr(data[[factor]], "contrasts") <- factor_metadata$contrast
+  }
+
+  data
+}
+
+# The design of the selected terms for 'data' whose factors are coded
+# (.bt_formula_design_code_factors()): the continuous predictors take the
+# fitted standardization, the terms their fitted codes, and the columns the
+# fitted order; missing values are refused.
+.bt_formula_coded_design_matrix <- function(fitted_design, selected_terms, data,
+                                            predictors_type, standardize = TRUE){
+
+  formula_terms <- selected_terms$terms
+  if(any(predictors_type == "continuous")){
+    data <- .bt_apply_formula_scale_to_data(
+      fitted_design = fitted_design,
+      data = data,
+      predictors_type = predictors_type,
+      standardize = standardize
+    )
+  }
+
+  model_frame  <- tryCatch(
+    stats::model.frame(formula_terms, data = data, na.action = stats::na.pass),
+    error = function(e){
+      stop(conditionMessage(e), call. = FALSE)
+    }
+  )
+  if(anyNA(model_frame)){
+    stop("Formula predictors contain missing values.", call. = FALSE)
+  }
+  attr(model_frame, "terms") <- formula_terms
+  # The frame carries the fitted terms' variable order; handing model.matrix()
+  # the raw data would rebuild it from the selected expression instead. The
+  # logical predictors keep the contrasts the fitted design recorded.
+  model_matrix <- .bt_coded_model_matrix(model_frame, selected_terms$codes, data = model_frame,
+                                         logical_contrasts = fitted_design$contrasts)
+  .bt_validate_model_matrix_finite(model_matrix, "Formula")
+  expected_columns <- selected_terms$raw_column_names
+  if(anyDuplicated(colnames(model_matrix)) || anyDuplicated(expected_columns) ||
+     length(expected_columns) != ncol(model_matrix) ||
+     !setequal(colnames(model_matrix), expected_columns)){
+    .bt_stop_refit_required("Selected formula columns disagree with their fitted design. Refit the model with this version of BayesTools.")
+  }
+  if(!identical(colnames(model_matrix), expected_columns)){
+    assignment <- attr(model_matrix, "assign")
+    permutation <- match(expected_columns, colnames(model_matrix))
+    model_matrix <- model_matrix[, permutation, drop = FALSE]
+    attr(model_matrix, "assign") <- assignment[permutation]
+  }
+
+  model_matrix
 }
 
 .bt_JAGS_evaluate_predictor_types <- function(predictors, fitted_design){
