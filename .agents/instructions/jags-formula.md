@@ -1761,32 +1761,45 @@ The dilution role of a term with a character `multiply_by` combines the role
 of its coefficient with the law of the multiplier
 (`.bt_R2_dilution_multiplier_law()`, `R/priors-R2-multiplier-law.R`): zero
 closes the term, a nonzero constant keeps the role (a known offset), a
-multiplier that is nonzero on every draw and not constant makes a constant
-coefficient an uncertain direction (compulsory), and one that is zero with
-positive probability makes the term another inclusion owner (refused). A
-varying coefficient stays compulsory under a nonzero multiplier only when
-the two are independent (disjoint declared priors; with `"1 / mu_q"` the
-coefficient of `q` is 1). Constancy is decided apart from zero: a
-nonzero multiplier whose constancy is not established (`"s / (2 * s)"`)
-refuses a point coefficient, whose role it would decide. Every claim is
-about the doubles the model computes: a monotone operation is evaluated at
-the ends of the enclosures of its operands, in emitted order, with the ends
-of `exp()`, `log()` and powers widened by a unit in the last place; `[0, 0]`
-is the constant zero (`exp(s)` with `s ~ U(-1000, -900)`,
-`(1e16 + s) - 1e16` with `s ~ U(0.1, 0.5)`), an enclosure that excludes zero
-is nonzero, one point is a constant, and an underflow or overflow at an end
-leaves its claim unknown (`exp(s)` with `s ~ U(-750, -700)`). Enclosures of
-continuous nodes end at the quantiles of tail probability `2^-64`
-(`.bt_R2_multiplier_tail`). A law is atom-free at working precision when
-its inner interval (the quartiles of a node) spans more than `2^40`
-doubles at its magnitude (`.bt_R2_multiplier_spread`: no double then holds
-more than about `4.5e-13` of the central half, below the `1e-12` accuracy of
-the dilution tables), so a sum with a constant that leaves fewer doubles
-(`s - 1e5` with `s ~ N(1e5, 1)`) is not. Constancy follows from atom-free
-or independent operands (disjoint sets of declared priors), with the
-identities `1 ^ x = 1` and `0 * x = 0` for finite `x`, `x ^ 0 = 1`, and
-identical operands (`s - s` is 0, `s / s` is 1, `s * s` is `s^2`); shared
-or undetermined dependence leaves it unknown. The numbers of an expression
+multiplier that is nonzero with probability one and not constant makes a
+constant coefficient an uncertain direction (compulsory), and one that is
+zero with positive probability makes the term another inclusion owner
+(refused). A varying coefficient stays compulsory under a nonzero
+multiplier only when the two are independent (disjoint declared priors;
+with `"1 / mu_q"` the coefficient of `q` is 1). Constancy is decided apart
+from zero: a nonzero multiplier whose constancy is not established
+(`"s / (2 * s)"`, `"s / s"`) refuses a point coefficient, whose role it
+would decide. Roles are properties of the real-valued model: a continuous
+law has no point mass, operations on operands of disjoint sets of declared
+priors keep the claims of their operands, and operands that share a node
+establish no more than their range does (`s - s` and `s / s` are not
+folded); `1 ^ x = 1`, `x ^ 0 = 1` and `0 * x = 0` are folded for an
+established finite `x`.
+
+The coefficient of a term whose role counts (an offset or a compulsory
+direction, the intercept included: its prior's draw times its multiplier,
+also a numeric one or none) must keep that role in the doubles the model
+computes (`.bt_R2_dilution_coefficient_guard()`). The guard refuses with
+`BayesTools_R2_unavailable`, naming the factor and its range, when that
+double can be exactly zero, subnormal, not finite at an intermediate, or
+one value where the real value varies (`1e16 + s`), with prior probability
+above `.bt_R2_tau` = `1e-12` (its code comment gives the reason). Interval
+arithmetic widens `+ - * /` and `sqrt()` by one unit in the last place where
+inexact and the library functions (`exp()`, `log()`, `pow()`, `ilogit()`)
+and each draw by four; an expression is certified on its whole support
+(tier a), by branch and bound over the declared law of its single leaf
+(tier b), or as a product or quotient of such factors by a union bound (a
+sum of two operands of one sign by its operands). Anything else (`s + t`
+with normal `s` and `t`) is refused where its role counts. So `exp(s)` with
+`s ~ U(-1000, -900)`, `(1e16 + s) - 1e16` with `s ~ U(0.1, 0.5)`, `s - 1e5`
+with `s ~ N(1e5, 1)` and a `Gamma(0.01, 1)` multiplier or coefficient are
+refused, while `exp(s)` with `s ~ U(-3, -2)` and `prior_par_s_tau - 1`
+pass. Generated nodes carry the exact laws their emitter fixes (allocation
+pieces Gamma, allocations Beta, `exp(log_omega)` weights, the precision
+diagonal `1 / pow(scale, 2)` from its scale's law), a centred normal or t
+prior with an expression scale is that scale times a standard draw, and a
+generated zero flag is FALSE only when its double is zero with probability
+at most `.bt_R2_tau`. The numbers of an expression
 are read as JAGS reads them (`.JAGS_read_number()`). The law is decided
 from declared structure only: a node has the law of the declared prior of
 the fit that owns it or of the node that prior generates
