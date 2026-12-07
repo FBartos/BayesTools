@@ -253,14 +253,22 @@
 #' their cell widths (per unit of the continuous mass), not renormalized over
 #' the grid, none of them certified (no certificates: display heights, within
 #' about 1e-2 relative of the density, also next to an end of the support).
-#' Its values stay inside the support (the last one at a value certified
-#' inside it) and reach up to where at most `tail_prob` of the probability
-#' lies above them, or to the largest double below an end at which the
-#' density is infinite (e.g. a point scale times three shares whose second
-#' Beta parameters sum to less than 1); next to a finite end they are spaced
+#' Its values stay inside the support (the last one at most the largest
+#' double inside it, decided by exact arithmetic also at an end that is no
+#' double, such as the SD end `sqrt(42)`) and reach up to where at most
+#' `tail_prob` of the probability lies above them, or to the largest double
+#' below an end at which the density is infinite (e.g. a point scale times
+#' three shares whose second Beta parameters sum to less than 1). There the
+#' range cannot always meet `tail_prob`: with three shares `Beta(2, 0.01)`,
+#' about a third of the probability lies above the largest double below the
+#' end; the reason of the ordinate then gives bounds of the probability above
+#' the last value, as does its provenance (`upper_tail_probability`). Next
+#' to a finite end the values are spaced
 #' geometrically, with heights from a finer lattice of the distance to the
 #' end, and values whose height that lattice does not resolve to 1e-2 are
-#' left out (the reason of the ordinate says how many). Its exact continuous
+#' left out, as are values anywhere whose height lies within the rounding
+#' error of the lattice's convolutions beyond 1e-2 of it (the reason of the
+#' ordinate says how many). Its exact continuous
 #' ordinate is unavailable:
 #' [prior_density_ordinate()] returns `unknown` (not exact) with the plotting
 #' grid's approximate height as `log_density`, while its atom probabilities
@@ -2392,8 +2400,10 @@ parameter_prior_density.BayesTools_fit <- function(
 # the whole tails beyond them, so the masses sum to the term's probability.
 # The continuous part of T is its continuous leaves, and with shares also its
 # positive points (times a continuous share). Returns the lattice 'start' (the
-# centre of the first cell) and the cell 'mass' (NULL without a continuous
-# part).
+# centre of the first cell), the cell 'mass' and the bound 'roundoff' of the
+# absolute rounding error of every cell mass from the convolutions
+# (.bt_parameter_prior_density_convolution_roundoff()) (NULL without a
+# continuous part).
 .bt_parameter_prior_density_share_product_lattice <- function(leaves, shares, h, omitted){
 
   continuous <- Filter(function(leaf) is.null(leaf$point), leaves)
@@ -2439,11 +2449,33 @@ parameter_prior_density.BayesTools_fit <- function(
   }, shares, share_ranges))
   mass <- factors[[1L]]$mass
   start <- factors[[1L]]$start
+  roundoff <- 0
   for(term in factors[-1L]){
+    roundoff <- .bt_parameter_prior_density_convolution_roundoff(mass, term$mass, roundoff)
     mass <- as.numeric(.prior_linear_density_fft_convolve(mass, term$mass))
     start <- start + term$start
   }
-  list(start = start, mass = mass)
+  list(start = start, mass = mass, roundoff = roundoff)
+}
+
+# A bound of the absolute rounding error of every entry of the FFT
+# convolution of the vectors 'a' and 'b' (.prior_linear_density_fft_convolve(),
+# of length M, a power of two), where 'a' already carries the absolute error
+# 'error' in each entry: the propagated error |error| sum|b|, plus the error of
+# the FFTs, which is normwise and so the same for every entry, however small
+# the entry is: each transform of length M is within log2(M) eta of its exact
+# value in the 2-norm, eta < 4 eps (Higham, 2002, Accuracy and Stability of
+# Numerical Algorithms, Theorem 24.2), which with the pointwise product and
+# the |FFT| <= the 1-norm of a nonnegative vector gives an error in each
+# entry of the convolution of at most about (3 log2(M) eta + 3 eps)
+# (||a||_2 ||b||_1 + ||a||_1 ||b||_2); 32 log2(M) eps is used. A convolution's
+# small entries (a deep tail of the sum of four -log(S_i), S_i ~ Beta(10000, 1),
+# 1e-13 of its mode) can lie below this bound: their heights are left out.
+.bt_parameter_prior_density_convolution_roundoff <- function(a, b, error = 0){
+
+  size <- 2^ceiling(log2(length(a) + length(b) - 1L))
+  error * sum(abs(b)) + 32 * .Machine$double.eps * max(1, log2(size)) *
+    (sqrt(sum(a^2)) * sum(abs(b)) + sum(abs(a)) * sqrt(sum(b^2)))
 }
 
 # The width of the log range of one term of the lattice (see above), which
@@ -2588,6 +2620,8 @@ parameter_prior_density.BayesTools_fit <- function(
   density <- NULL
   singular <- FALSE
   unresolved <- 0L
+  below_roundoff <- 0L
+  upper_tail <- NULL
   end <- list(bound = Inf, singular = FALSE)
   present <- !vapply(lattices, is.null, logical(1))
   if(continuous_mass > 0 && any(present)){
@@ -2619,6 +2653,10 @@ parameter_prior_density.BayesTools_fit <- function(
       }
     }
     limits <- pmax(exp(a + b * limits), .Machine$double.xmin)
+    # the value the range rule asks for (the end itself where no window
+    # resolves the rule): a last value below it may leave more than the tail
+    # above it (see below)
+    planned <- limits[2L]
     limits[2L] <- min(limits[2L], end$last)
     # a lower end far below the spacing starts 1e-3 spacings above 0, as the
     # display grids of allocation products (.prior_allocation_product_density()),
@@ -2657,10 +2695,17 @@ parameter_prior_density.BayesTools_fit <- function(
     # x f(x) of each term: the cell mass over its physical width times x,
     # interpolated linearly in z
     height <- numeric(length(x))
+    # the bound of the heights' rounding error from the convolutions of the
+    # lattices that reach each value
+    # (.bt_parameter_prior_density_convolution_roundoff())
+    roundoff <- numeric(length(x))
     for(i in seq_along(lattices)){
       cell <- lattices[[i]]$mass / (2 * sinh(b * h / 2))
-      height <- height + weights[i] * stats::approx(nodes[[i]], cell, xout = (log(x) - a) / b,
+      z <- (log(x) - a) / b
+      height <- height + weights[i] * stats::approx(nodes[[i]], cell, xout = z,
                                                     yleft = 0, yright = 0)$y
+      reached <- z >= min(nodes[[i]]) & z <= max(nodes[[i]])
+      roundoff[reached] <- roundoff[reached] + weights[i] * lattices[[i]]$roundoff / (2 * sinh(b * h / 2))
     }
     # the cells do not resolve a finite upper end, where the last of them
     # straddles it: within 64 steps of the end the heights come from finer
@@ -2668,22 +2713,49 @@ parameter_prior_density.BayesTools_fit <- function(
     # (.bt_parameter_prior_density_share_product_end_height()), and values
     # whose height these do not resolve to 1e-2 are left out
     if(is.finite(end$bound)){
-      # the distance below the end on the scale of the lattice, from the
-      # exact difference x - bound next to the end
-      distance <- -log1p((x - end$bound) / end$bound) / b
+      # the distance below the end on the scale of the lattice, exact up to
+      # rounding next to the end (.bt_parameter_prior_density_share_product_end())
       window <- 128 * h
-      near <- which(distance < window / 2)
+      candidates <- which(-log1p((x - end$bound) / end$bound) / b < window)
+      distance <- end$distance(x[candidates])
+      inside <- distance$value < window / 2
+      near <- candidates[inside]
       if(length(near) > 0L){
         fine <- .bt_parameter_prior_density_share_product_end_height(
-          end$pieces, end$log_end, distance[near], window, end$uncertainty / b + 4 * .Machine$double.eps * distance[near]
+          end$pieces, end$log_end, distance$value[inside], window, distance$uncertainty[inside]
         )
         height[near] <- fine$density / b
+        # the fine heights carry their own rounding bounds (in 'resolved')
+        roundoff[near] <- 0
         dropped <- near[!fine$resolved]
         if(length(dropped) > 0L){
           unresolved <- length(dropped)
           x <- x[-dropped]
           height <- height[-dropped]
+          roundoff <- roundoff[-dropped]
         }
+      }
+    }
+    # a height within the convolutions' rounding error of zero (beyond 1e-2
+    # of it) is not resolved: its value is left out
+    rounded <- which(roundoff > 1e-2 * height)
+    if(length(rounded) > 0L){
+      below_roundoff <- length(rounded)
+      x <- x[-rounded]
+      height <- height[-rounded]
+    }
+    # a last value below the one the range rule asks for (the rule is not
+    # resolved inside the support, or the values next to it are left out)
+    # may leave more than the tail above it: the bounds of the probability
+    # above it are reported where they do not show that it is within the tail
+    # (three Beta(2, 0.01) shares of a point scale leave about 0.4 of the
+    # probability above the largest double below their end)
+    if(is.finite(end$bound) && length(x) > 0L && x[length(x)] < planned){
+      bounds <- .bt_parameter_prior_density_share_product_tail_bounds(
+        end$pieces, end$log_end, end$distance(x[length(x)])$value
+      )
+      if(bounds[["upper"]] > continuous_mass * tail_prob / 2){
+        upper_tail <- c(bounds, last = x[length(x)], allowed = continuous_mass * tail_prob / 2)
       }
     }
     # display estimates only (the law has no exact ordinates): no value is
@@ -2706,8 +2778,21 @@ parameter_prior_density.BayesTools_fit <- function(
       "; ", unresolved, " values next to the upper end of the support, where the lattice ",
       "does not resolve the density to 1e-2, are left out"
     ),
+    if(below_roundoff > 0L) paste0(
+      "; ", below_roundoff, " values whose heights lie within the rounding error of the lattice's ",
+      "convolutions (beyond 1e-2 of the height) are left out"
+    ),
+    if(!is.null(upper_tail)) paste0(
+      "; the values cannot reach the range that leaves at most ", format(signif(upper_tail[["allowed"]], 3L)),
+      " of the probability above them: between ", format(signif(upper_tail[["lower"]], 3L)), " and ",
+      format(signif(upper_tail[["upper"]], 3L)), " lies above the last value ",
+      format(upper_tail[["last"]], digits = 17L), " inside the support"
+    ),
     "."
   )
+  if(!is.null(upper_tail)){
+    attr(dist, "upper_tail_probability") <- upper_tail
+  }
   if(singular || end$singular){
     attr(dist, "singular_bounds") <- list(lower = if(singular) 0 else numeric(),
                                           upper = if(end$singular) end$bound else numeric())
@@ -2787,17 +2872,27 @@ parameter_prior_density.BayesTools_fit <- function(
 # without a logarithmic factor, and the maps to the SD and the variance are
 # regular at a positive end (three Beta(2, 0.2) shares of a point scale 1:
 # (1 - x)^(-0.4)). A piece whose exponent is unknown declares nothing. The
-# end t sqrt(k_1 ... k_n) (its square for the variance) is certified by
-# error-free arithmetic (.prior_exact_form_value()) where it is a double, and
-# 'last' is then the double below it; otherwise the double end is within
-# 2 (n + 2) eps of the exact one (n square roots and products, the scale and
-# the square) and 'last' lies 4 (n + 2) eps below it: the SD end
-# sqrt(2) sqrt(3) sqrt(7) of shares with k = 2, 3, 7 is irrational, and the
-# square of its double exceeds 42. 'pieces' are all the pieces, for the
-# heights next to the end.
+# end E = s t sqrt(k_1 ... k_n) (s the 'scale'; its square Q for the
+# variance) is certified by error-free arithmetic (.prior_exact_form_value())
+# where it is a double; otherwise the double end is within 2 (n + 2) eps of
+# the exact one (n square roots and products, the scale and the square,
+# 'uncertainty'). 'last' is the largest double inside the support: the
+# largest x whose exact excess Q - x^2 (SD) or Q - x (variance) over the
+# product Q = s^2 t^2 k_1 ... k_n of doubles is positive
+# (.prior_exact_largest_below(), error-free squaring), so the SD end
+# sqrt(2) sqrt(3) sqrt(7) of shares with k = 2, 3, 7, which is irrational,
+# has the largest double whose exact square is below 42. 'distance' gives
+# the distances (E - x) / E of values x below the end on the scale of the
+# lattice, -log(1 - (E - x) / E) / b, with their 'uncertainty': from the
+# exact excess where E is no double (within (2 (n + 2) + 10) eps relative),
+# from the exact difference x - E otherwise. Where the excess is unavailable
+# (.prior_exact_power_excess()), 'last' lies 4 (n + 2) eps below the double
+# end and the distances carry its rounding. 'pieces' are all the pieces, for
+# the heights next to the end.
 .bt_parameter_prior_density_share_product_end <- function(leaves, terms, square, scale){
 
-  none <- list(bound = Inf, log_end = Inf, last = Inf, singular = FALSE, pieces = list())
+  none <- list(bound = Inf, log_end = Inf, last = Inf, singular = FALSE, pieces = list(),
+               distance = NULL)
   pieces <- .bt_parameter_prior_density_share_product_pieces(leaves, terms)
   tops <- vapply(pieces, `[[`, numeric(1), "top")
   if(length(tops) == 0L || anyNA(tops) || any(tops == Inf)){
@@ -2812,22 +2907,69 @@ parameter_prior_density.BayesTools_fit <- function(
   form <- .prior_exact_form(0, c(scale, piece$end, piece$scales),
                             c(2L, 2L, rep(1L, length(piece$scales))) * power)
   certified <- .prior_exact_form_value(form)
-  if(identical(certified$status, "exact") && certified$value > 0){
+  exact <- identical(certified$status, "exact") && certified$value > 0
+  b <- if(isTRUE(square)) 2 else 1
+  if(exact){
     bound <- certified$value
-    last <- bound * (1 - .Machine$double.eps / 2)
     uncertainty <- 0
   }else{
     uncertainty <- 2 * (length(piece$scales) + 2) * .Machine$double.eps
-    last <- bound * (1 - 2 * uncertainty)
+  }
+  # Q = s^2 t^2 k_1 ... k_n, the variance end and the square of the SD end
+  excess <- .prior_exact_power_excess(c(scale, scale, piece$end, piece$end, piece$scales),
+                                      if(isTRUE(square)) 1L else 2L)
+  last <- .prior_exact_largest_below(bound, excess)
+  if(is.null(last)){
+    excess <- NULL
+    last <- if(exact) bound * (1 - .Machine$double.eps / 2) else bound * (1 - 2 * uncertainty)
+  }
+  distance <- function(x){
+    if(exact || is.null(excess)){
+      value <- -log1p((x - bound) / bound) / b
+      return(list(value = value, uncertainty = uncertainty / b + 4 * .Machine$double.eps * value))
+    }
+    gap <- vapply(x, function(v){
+      out <- excess(v)
+      if(is.null(out)) NA_real_ else out$value
+    }, numeric(1))
+    fraction <- if(isTRUE(square)) gap / bound else gap / (bound * (bound + x))
+    value <- -log1p(-fraction) / b
+    fallback <- is.na(value)
+    value[fallback] <- -log1p((x[fallback] - bound) / bound) / b
+    list(value = value,
+         uncertainty = ifelse(fallback, uncertainty / b, 0) +
+           (2 * (length(piece$scales) + 2) + 10) * .Machine$double.eps * value)
   }
   list(
     bound       = bound,
     log_end     = log(top),
     last        = last,
     uncertainty = uncertainty,
+    distance    = distance,
     singular = any(at_end & !is.na(exponents) & exponents < 1),
     pieces   = pieces
   )
+}
+
+# Bounds of the probability (in the units of the pieces' weights) above a
+# value at the 'distance' d below the end 'log_end' (on the scale of the
+# lattice): a piece ending above it lies above it when its deficit sum is
+# below its own distance d_i, which every deficit below d_i / n allows (the
+# 'lower' bound, the product of the factors' probabilities below d_i / n)
+# and which needs every deficit below d_i (the 'upper' bound).
+.bt_parameter_prior_density_share_product_tail_bounds <- function(pieces, log_end, distance){
+
+  lower <- upper <- 0
+  for(piece in pieces){
+    deficit <- distance - (log_end - log(piece$top))
+    if(deficit <= 0){
+      next
+    }
+    n <- length(piece$factors)
+    lower <- lower + piece$weight * prod(vapply(piece$factors, function(factor) factor(0, deficit / n), numeric(1)))
+    upper <- upper + piece$weight * prod(vapply(piece$factors, function(factor) factor(0, deficit), numeric(1)))
+  }
+  c(lower = lower, upper = upper)
 }
 
 # The distance below the upper end 'log_end' of the logarithm of the lattice
@@ -2855,9 +2997,11 @@ parameter_prior_density.BayesTools_fit <- function(
       mass <- .bt_parameter_prior_density_share_product_deficit_masses(pieces[[i]]$factors, level, cells)
       cumulative <- c(0, cumsum(pmax(mass, 0)))
       # the probability within d of the end: the piece's deficit below
-      # d - offset, at most the masses of the cells below it
+      # d - offset, at most the masses of the cells below it (none where
+      # d <= offset: the indices are clamped to [0, cells] before they
+      # subscript, as a piece that ends inside the window has negative ones)
       index <- ceiling((edges - offsets[i]) / width)
-      above <- above + weights[i] * ifelse(index <= 0, 0, cumulative[pmin(index, cells) + 1L])
+      above <- above + weights[i] * cumulative[pmin(pmax(index, 0), cells) + 1L]
     }
     admitted <- which(above <= tail)
     largest <- if(length(admitted) > 0L) max(admitted) else 1L
@@ -2905,18 +3049,21 @@ parameter_prior_density.BayesTools_fit <- function(
 # probabilities mass(lower, upper) of each in [lower, upper)) in 'cells'
 # cells of [0, window): the convolution of the factors' cell masses (the
 # cell J of the sum holds the sums of cells j_1 + ... + j_n = J, whose values
-# lie in [J, J + n) cells).
+# lie in [J, J + n) cells), with the attribute 'roundoff', a bound of the
+# absolute rounding error of every cell mass
+# (.bt_parameter_prior_density_convolution_roundoff()).
 .bt_parameter_prior_density_share_product_deficit_masses <- function(factors, window, cells){
 
   width <- window / cells
   edges <- width * (0:cells)
   mass <- 1
+  roundoff <- 0
   for(factor in factors){
-    mass <- .prior_linear_density_fft_convolve(
-      mass, pmax(factor(edges[-(cells + 1L)], edges[-1L]), 0)
-    )[seq_len(cells)]
+    cell_mass <- pmax(factor(edges[-(cells + 1L)], edges[-1L]), 0)
+    roundoff <- .bt_parameter_prior_density_convolution_roundoff(mass, cell_mass, roundoff)
+    mass <- .prior_linear_density_fft_convolve(mass, cell_mass)[seq_len(cells)]
   }
-  mass
+  structure(mass, roundoff = roundoff)
 }
 
 # The density of the sum of independent nonnegative deficits ('factors', the
@@ -2933,8 +3080,11 @@ parameter_prior_density.BayesTools_fit <- function(
 # cells, so the density's rise ~ v^(G - 1) next to the end is resolved at
 # every plotted value; the reading from 8192 cells is the value, and it is
 # resolved where the two readings differ by at most 1e-2 of it (the error of
-# the discretization falls with the cell width), and where the readings at
-# the ends of the 'uncertainty' of the value differ from it by at most 1e-2.
+# the discretization falls with the cell width), where the readings at the
+# ends of the 'uncertainty' of the value differ from it by at most 1e-2, and
+# where the bound of its rounding error from the convolutions (the cell
+# masses' 'roundoff' over the cell width; agreement between two resolutions
+# does not show it) is at most 1e-2 of it.
 # The windows stop after 16 levels (a distance of 1e-21 of the window).
 .bt_parameter_prior_density_share_product_deficit_density <- function(factors, v, window,
                                                                       uncertainty = 0){
@@ -2943,9 +3093,11 @@ parameter_prior_density.BayesTools_fit <- function(
   resolved <- rep(TRUE, length(v))
   open <- which(v > 0)
   level <- window
+  roundoff <- 0
   read <- function(cells, values){
     width <- level / cells
     mass <- .bt_parameter_prior_density_share_product_deficit_masses(factors, level, cells)
+    roundoff <<- attr(mass, "roundoff") / width
     centres <- width * (seq_len(cells) - 1 + length(factors) / 2)
     stats::approx(centres, pmax(mass, 0) / width, xout = values, rule = 2)$y
   }
@@ -2962,7 +3114,8 @@ parameter_prior_density.BayesTools_fit <- function(
       out[use] <- fine[seq_len(n)]
       spread <- pmax(abs(fine[n + seq_len(n)] - out[use]), abs(fine[2L * n + seq_len(n)] - out[use]))
       resolved[use] <- is.finite(out[use]) & v[use] - delta > 0 &
-        abs(coarse - out[use]) <= 1e-2 * out[use] & spread <= 1e-2 * out[use]
+        abs(coarse - out[use]) <= 1e-2 * out[use] & spread <= 1e-2 * out[use] &
+        roundoff <= 1e-2 * out[use]
       open <- setdiff(open, use)
     }
     level <- level / 16

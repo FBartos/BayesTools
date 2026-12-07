@@ -1206,6 +1206,72 @@ test_that("variance hypotheses that share a rounded SD keep their own prior dens
   }
 })
 
+# A fit of nested allocations: 'levels' allocations that descend (outside
+# groups o1, o2, ...) above a leaf allocation of the groups c (inside) and d,
+# each with Dirichlet(alpha, beta) weights, so that the SD of c is the
+# 'scale' times the square root of levels + 1 independent Beta(alpha, beta)
+# shares.
+nested_allocation_fit <- function(scale, alpha, beta, levels){
+  outside <- paste0("o", seq_len(levels))
+  groups <- c(outside, "c", "d")
+  data <- as.data.frame(setNames(rep(list(factor(c("g1", "g1", "g2", "g2"))), length(groups)), groups))
+  formula <- stats::as.formula(paste("~ 1 +", paste(sprintf('random(1 | %s, name = "%s", covariance = "diag")',
+                                                            groups, groups), collapse = " + ")))
+  weights <- prior("dirichlet", list(c(alpha, beta)))
+  allocations <- list()
+  for(i in seq_len(levels)){
+    allocations[[i]] <- random_variance_allocation(
+      name = paste0("level", i), terms = c(descend = paste0("group", i), outside = outside[i]),
+      sd = if(i == 1L) scale, parent = if(i > 1L) allocation_ref(paste0("level", i - 1L), "descend"),
+      weights = weights)
+  }
+  allocations[[levels + 1L]] <- random_variance_allocation(
+    name = "leaf", terms = c(inside = "c", outside = "d"),
+    parent = allocation_ref(paste0("level", levels), "descend"), weights = weights)
+  result <- JAGS_formula(formula, parameter = "mu", data = data,
+                         prior_list = list(intercept = prior("normal", list(0, 1))),
+                         prior_random = prior_random(allocation = allocations))
+  bound <- result$formula_design$random_allocations
+  columns <- c("mu_intercept", unlist(lapply(bound, function(allocation) paste0(allocation$weight_name, "[", 1:2, "]"))))
+  values <- matrix(rep(c(0, rep(c(.4, .6), length(bound))), each = 4L), nrow = 4L, dimnames = list(NULL, columns))
+  .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)), result$prior_list,
+                              formula_design = list(mu = result$formula_design))
+}
+
+test_that("lattice grids of a mixture of point scales whose pieces end apart are returned", {
+
+  # Equal weights on the point scales 1 and 1.02 (and 1 and 1 + 2^-29) times
+  # three Beta(2, 0.2) shares: the pieces end at 1 and 1.02, inside the
+  # deficit window of each other; 4b9c7b2a failed with 'only 0's may be mixed
+  # with negative subscripts'. Heights read as plots read them, against an
+  # independent quadrature of the density of S_1 S_2 S_3
+  # (.work/tmp/alloc-edges/fix3/references/r16-mixture-reference.py, which
+  # agrees with itself at 60 and 120 nodes to 2e-15).
+  references <- list(
+    separated = list(scale = 1.02,
+                     sd = rbind(c(.5, 0.31501042897846565), c(.9, 2.48825763400156), c(.98, 5.314890604440823),
+                                c(1.01, 4.144916185186437)),
+                     variance = rbind(c(.25, 0.31501042897846565), c(.81, 1.382365352223089),
+                                      c(.96, 2.7021785387167894), c(1.02, 2.0477486917516865))),
+    near = list(scale = 1 + 2^-29,
+                sd = rbind(c(.5, 0.3271865769957096), c(.9, 2.653132213417988), c(.98, 6.201464797634357)),
+                variance = rbind(c(.25, 0.3271865769957096), c(.81, 1.473962340787771), c(.96, 3.150267495849139)))
+  )
+  for(name in names(references)){
+    reference <- references[[name]]
+    fit <- nested_allocation_fit(prior_mixture(list(prior("point", list(1)), prior("point", list(reference$scale)))),
+                                 2, .2, 2L)
+    catalog <- parameter_catalog(fit)
+    for(unit in c("sd", "variance")){
+      query <- if(unit == "sd") "c: sd(intercept)" else "c: var(intercept)"
+      grid <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, query, "mu"), n_grid = 1024)$density
+      points <- reference[[unit]]
+      read <- stats::approx(grid$x, grid$y * grid$mass, xout = points[, 1L])$y
+      expect_lt(max(abs(read / points[, 2L] - 1)), 1e-2, label = paste(name, unit))
+    }
+  }
+})
+
 test_that("a large integer power of a quantity keeps its ordinary ordinates", {
 
   # X ~ U(1 - 2^-45, 1 + 2^-45) raised to 2^31: at 1 the density is
@@ -1224,4 +1290,62 @@ test_that("a large integer power of a quantity keeps its ordinary ordinates", {
   ordinate <- prior_density_ordinate(power, 1)
   expect_true(ordinate$exact)
   expect_lt(abs(exp(ordinate$log_density) / 8192 - 1), 1e-10)
+})
+
+test_that("lattice heights within the rounding error of their convolutions are left out", {
+
+  # A point scale 1 times four Beta(10000, 1) shares: -2 log(SD) and
+  # -log(variance) are Gamma(4, 10000) (closed form). 4b9c7b2a kept the SD
+  # height 4.96e-13 at 0.9976145835725061 against the density 6.56e-13 (24%
+  # low, below the FFT rounding of the lattice); every kept height is now
+  # within the display accuracy 1e-2, and the grid still covers the mode.
+  fit <- nested_allocation_fit(prior("point", list(1)), 10000, 1, 3L)
+  catalog <- parameter_catalog(fit)
+  for(power in c(2, 1)){
+    query <- if(power == 2) "c: sd(intercept)" else "c: var(intercept)"
+    law <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, query, "mu"), n_grid = 1024)
+    grid <- law$density
+    truth <- power * stats::dgamma(-power * log(grid$x), 4, rate = 10000) / grid$x
+    expect_lt(max(abs(grid$y * grid$mass / truth - 1)), 1e-2, label = query)
+    mode <- exp(-3 / 10000 / power)
+    expect_true(min(grid$x) < mode && mode < max(grid$x), label = query)
+    expect_match(attr(law, "provenance_unavailable"), "are left out", fixed = TRUE)
+  }
+})
+
+test_that("a lattice range ends at the largest double inside an irrational end and reports the tail above it", {
+
+  # Three Beta(2, 0.01) shares with k = 2, 3, 7 end at the SD sqrt(42), no
+  # double, and the variance 42. The last value is the largest double whose
+  # exact square is below 42, 0x1.9ec474a261263p+2, and the double below 42
+  # (exact rationals; 4b9c7b2a ended the SD 1610 doubles lower). Above them
+  # lies about a third of the probability, far more than the tail: at least
+  # P(S > y^(1/3))^3 and at most P(S > y)^3, y = x^2 / 42 or x / 42, with
+  # P(S > c) = (1 - c)^b (1 + b c) (closed form,
+  # .work/tmp/alloc-edges/fix3/references/r19-tail-reference.py, 50 digits),
+  # which the reason and the provenance report.
+  share <- .prior_allocation_share
+  references <- list(
+    sd = list(last = 0x1.9ec474a261263p+2, lower = 0.33839350761965321, upper = 0.34973223215152222),
+    variance = list(last = 0x1.4ffffffffffffp+5, lower = 0.33535185355091403, upper = 0.34658865982244385)
+  )
+  for(unit in names(references)){
+    reference <- references[[unit]]
+    law <- .bt_parameter_prior_density_multiplier_measure(
+      source_prior = prior("point", list(1)),
+      law = list(zero = 0, terms = list(list(weight = 1, shares = lapply(c(2, 3, 7), function(k) share(2, .01, k, 1))))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = unit == "variance", what = "test")
+    last <- max(law$density$x)
+    expect_identical(last, reference$last, label = sprintf("%s %a", unit, last))
+    bounds <- attr(law, "upper_tail_probability")
+    expect_false(is.null(bounds), label = paste(unit, "bounds missing"))
+    if(!is.null(bounds)){
+      expect_lt(abs(bounds[["lower"]] / reference$lower - 1), 1e-8, label = unit)
+      expect_lt(abs(bounds[["upper"]] / reference$upper - 1), 1e-8, label = unit)
+    }
+    expect_match(attr(law, "provenance_unavailable"), "lies above the last value", fixed = TRUE)
+    ordinate <- prior_density_ordinate(law, last)
+    expect_identical(ordinate$provenance$upper_tail_probability, bounds)
+    expect_match(ordinate$reason, "lies above the last value", fixed = TRUE)
+  }
 })

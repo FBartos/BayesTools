@@ -1716,12 +1716,18 @@ largest end of its pieces, a term with a leaf of T (a positive point, or the
 upper truncation or family end of a continuous leaf, times sqrt(k_i) of the
 shares; none where a leaf is unbounded), which the last cells passed by up
 to a step (a point scale 1 times three Beta(2, 0.2) shares had heights at
-1.0004855 for the SD and 1.0009713 for the variance). The end is certified
-by its exact form: where it is a double the last value is the largest
-double below it, and otherwise the last value lies 4 (n + 2) eps (relative,
-n factors) below the computed end, twice its rounding error (k = 2, 3, 7:
-the SD end sqrt(42) is no double, and the double above it squared exceeds
-42). Below the end the logarithm of a piece is its
+1.0004855 for the SD and 1.0009713 for the variance). The last value is
+the largest double inside the support, decided by exact expansion
+arithmetic (Shewchuk's expansions, `.prior_exact_power_excess()`,
+`.prior_exact_largest_below()`) on the product Q = s^2 t^2 k_1 ... k_n of
+doubles: x^2 < Q for the SD, x < Q for the variance (k = 2, 3, 7: the SD end
+sqrt(42) is no double, and the last value is the largest double whose
+square is below 42; the round-2 rule left it 1610 doubles lower), and the
+distances of values to an end that is no double come from the exact excess
+Q - x^2 (relative error within (2 (n + 2) + 10) eps). Where the expansion is
+unavailable (a factor that is not a positive double, more than 16 factors)
+the last value lies 4 (n + 2) eps (relative, n factors) below the computed
+end, twice its rounding error. Below the end the logarithm of a piece is its
 end minus the sum of its factors' independent nonnegative deficits, each
 with a density ~ v^(g - 1) (g = b_i of a share, the exponent of a continuous
 leaf at its end), so the density there is ~ (end - x)^(G - 1), G = sum of g,
@@ -1732,7 +1738,17 @@ the deficit below which at most half of `tail_prob` of the continuous
 probability lies, which is the probability above the last value, or the
 last double below a singular end (three Beta(2, 0.01) shares of a nested
 allocation left at least 84.9% above the coarse lattice's quantile 0.9976);
-a singular end is declared in `singular_bounds$upper`. Next to every finite
+a singular end is declared in `singular_bounds$upper`. Where the last value
+lies below the value the rule asks for (the rule is resolved nowhere inside
+the support, or the values next to it are left out), bounds of the
+probability above it are reported where they do not show it within the
+tail: a piece lies above a value at its distance d_i when its n deficits sum
+below d_i, which each below d_i / n allows and which needs each below d_i
+(`.bt_parameter_prior_density_share_product_tail_bounds()`); the reason
+states them and the law carries them as `upper_tail_probability` (lower,
+upper, the last value and the allowed tail), copied into the ordinate's
+provenance (three Beta(2, 0.01) shares with k = 2, 3, 7: between 0.338 and
+0.350 above the last SD value, so the range cannot meet `tail_prob`). Next to every finite
 end, within 64 steps, values are log-spaced from the 64th value from the end
 and their heights come from lattices of the deficits alone, 4096 and 8192
 cells of nested windows [0, w), w shrinking 16-fold, each exact for sums
@@ -1740,7 +1756,15 @@ below w since every deficit is nonnegative, read at 128 cells and more from
 0 (`.bt_parameter_prior_density_share_product_end_height()`); a height is
 kept where the two resolutions and the readings at the value plus and minus
 its coordinate uncertainty agree to 1e-2 relative, and its value is left out
-otherwise, which the reason of the ordinate counts. These display heights
+otherwise, which the reason of the ordinate counts. Agreement between
+resolutions does not bound the FFT rounding of small cells: every lattice
+and deficit convolution carries a normwise bound of the rounding error of
+each entry, 32 log2(M) eps (||a||_2 ||b||_1 + ||a||_1 ||b||_2) per
+convolution of length M plus the propagated error (Higham, 2002, Theorem
+24.2; `.bt_parameter_prior_density_convolution_roundoff()`), and a height
+whose bound exceeds 1e-2 of it is left out anywhere on the grid and counted
+in the reason (four Beta(10000, 1) shares, -2 log(SD) ~ Gamma(4, 10000),
+kept a height 24% low at 0.99761, 1e-13 of the mode). These display heights
 are within about 1e-2 relative of the density (1.1e-3 against the
 reviewer's independent log-deficit convolution at 165 coordinates next to
 ends with G below, at and above 1, review2/probes-sol/lattice-reference.py);

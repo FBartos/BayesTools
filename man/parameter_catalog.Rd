@@ -357,14 +357,22 @@ stored grid is a plotting grid whose heights are lattice cell masses over
 their cell widths (per unit of the continuous mass), not renormalized over
 the grid, none of them certified (no certificates: display heights, within
 about 1e-2 relative of the density, also next to an end of the support).
-Its values stay inside the support (the last one at a value certified
-inside it) and reach up to where at most \code{tail_prob} of the probability
-lies above them, or to the largest double below an end at which the
-density is infinite (e.g. a point scale times three shares whose second
-Beta parameters sum to less than 1); next to a finite end they are spaced
+Its values stay inside the support (the last one at most the largest
+double inside it, decided by exact arithmetic also at an end that is no
+double, such as the SD end \code{sqrt(42)}) and reach up to where at most
+\code{tail_prob} of the probability lies above them, or to the largest double
+below an end at which the density is infinite (e.g. a point scale times
+three shares whose second Beta parameters sum to less than 1). There the
+range cannot always meet \code{tail_prob}: with three shares \code{Beta(2, 0.01)},
+about a third of the probability lies above the largest double below the
+end; the reason of the ordinate then gives bounds of the probability above
+the last value, as does its provenance (\code{upper_tail_probability}). Next
+to a finite end the values are spaced
 geometrically, with heights from a finer lattice of the distance to the
 end, and values whose height that lattice does not resolve to 1e-2 are
-left out (the reason of the ordinate says how many). Its exact continuous
+left out, as are values anywhere whose height lies within the rounding
+error of the lattice's convolutions beyond 1e-2 of it (the reason of the
+ordinate says how many). Its exact continuous
 ordinate is unavailable:
 \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
 grid's approximate height as \code{log_density}, while its atom probabilities

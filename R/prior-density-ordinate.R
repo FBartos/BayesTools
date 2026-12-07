@@ -3026,6 +3026,9 @@ prior_density_has_provenance <- function(x){
         source_class = class(x)
       )
     )
+    # bounds of the probability above the last value of a range that cannot
+    # leave at most the tail above it (lattice laws)
+    result$provenance$upper_tail_probability <- attr(x, "upper_tail_probability", exact = TRUE)
   }
 
   stored_point_mass <- .prior_linear_density_point_mass(x, value)

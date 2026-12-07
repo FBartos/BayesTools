@@ -1784,6 +1784,150 @@
   list(value = value, status = x$status)
 }
 
+# ---- exact images: expansions -------------------------------------------------
+
+# A product of positive doubles and its excess over a power of a double are
+# kept exactly as expansions (Shewchuk, 1997, Adaptive precision
+# floating-point arithmetic and fast robust geometric predicates): sums of
+# nonoverlapping doubles of increasing magnitude, whose sign is that of the
+# largest term, with the power of two of the product kept apart (the doubles'
+# normalized mantissas are multiplied, so that no term leaves the normal range
+# for at most 16 factors). They decide on which side of an end that is no
+# double (such as sqrt(42), the SD end of shares with k = 2, 3, 7) a double
+# lies.
+
+# a + b = s + error exactly (TwoSum, Knuth)
+.prior_exact_two_sum <- function(a, b){
+
+  s <- a + b
+  bv <- s - a
+  av <- s - bv
+  list(s = s, error = (a - av) + (b - bv))
+}
+
+# The expansion of the product of the expansion 'terms' and the double 'b'
+# (Shewchuk's Scale-Expansion, zero terms removed).
+.prior_exact_expansion_scale <- function(terms, b){
+
+  product <- .prior_exact_two_product(terms[1L], b)
+  out <- product$error
+  carry <- product$p
+  for(term in terms[-1L]){
+    product <- .prior_exact_two_product(term, b)
+    low <- .prior_exact_two_sum(carry, product$error)
+    high <- .prior_exact_two_sum(product$p, low$s)
+    out <- c(out, low$error, high$error)
+    carry <- high$s
+  }
+  out <- c(out, carry)
+  out[out != 0]
+}
+
+# The expansion of the sum of the expansions 'e' and 'f' (Grow-Expansion by
+# each term of 'f', zero terms removed).
+.prior_exact_expansion_sum <- function(e, f){
+
+  for(b in f){
+    out <- numeric()
+    carry <- b
+    for(term in e){
+      step <- .prior_exact_two_sum(carry, term)
+      out <- c(out, step$error)
+      carry <- step$s
+    }
+    e <- c(out, carry)
+    e <- e[e != 0]
+  }
+  e
+}
+
+# The excess prod(values) - y^power (power 1 or 2) of the product of the
+# positive doubles 'values' over the power of a double y > 0 (a function of
+# y; the product's expansion is formed once): 'sign' (-1, 0 or 1, exact) and
+# 'value' (its double, within 2 eps relative: the terms summed from the
+# smallest). NULL when the expansion is unavailable (a value that is not a
+# positive double, more than 16 values) or y lies outside 2^(+-512) of the
+# product's power of two.
+.prior_exact_power_excess <- function(values, power){
+
+  if(length(values) == 0L || length(values) > 16L || any(!is.finite(values) | values <= 0)){
+    return(NULL)
+  }
+  terms <- 1
+  scaling <- 0
+  for(value in values){
+    number <- .prior_exact_number(value)
+    terms <- .prior_exact_expansion_scale(terms, number$m)
+    scaling <- scaling + number$e
+  }
+  force(power)
+  function(y){
+    if(!is.finite(y) || y <= 0){
+      return(NULL)
+    }
+    number <- .prior_exact_number(y)
+    shift <- power * number$e - scaling
+    if(abs(shift) > 512){
+      return(NULL)
+    }
+    own <- if(power == 2L){
+      square <- .prior_exact_two_product(number$m, number$m)
+      c(square$error, square$p)
+    }else{
+      number$m
+    }
+    difference <- .prior_exact_expansion_sum(terms, -.prior_exact_ldexp(own[own != 0], shift))
+    if(length(difference) == 0L){
+      return(list(sign = 0, value = 0))
+    }
+    list(sign = sign(difference[length(difference)]),
+         value = .prior_exact_ldexp(sum(difference), scaling))
+  }
+}
+
+# The neighbouring double of a positive normal double x in the 'direction'
+# (+1 above, -1 below): x +- one unit in its last place (half a unit below a
+# power of two).
+.prior_exact_adjacent <- function(x, direction){
+
+  number <- .prior_exact_number(x)
+  step <- if(direction < 0 && number$m == 0.5) 2^-54 else 2^-53
+  .prior_exact_ldexp(number$m + sign(direction) * step, number$e)
+}
+
+# The largest positive double y whose 'excess' (.prior_exact_power_excess())
+# is positive, searched from the double 'guess' (within a few units in the
+# last place of it, at most 4096 steps); NULL when the excess is unavailable.
+.prior_exact_largest_below <- function(guess, excess){
+
+  if(is.null(excess) || !is.finite(guess) || guess <= 0){
+    return(NULL)
+  }
+  y <- guess
+  for(step in seq_len(4096L)){
+    above <- excess(y)
+    if(is.null(above)){
+      return(NULL)
+    }
+    if(above$sign > 0){
+      break
+    }
+    y <- .prior_exact_adjacent(y, -1)
+  }
+  if(above$sign <= 0){
+    return(NULL)
+  }
+  for(step in seq_len(4096L)){
+    up <- .prior_exact_adjacent(y, 1)
+    next_excess <- excess(up)
+    if(is.null(next_excess) || next_excess$sign <= 0){
+      return(y)
+    }
+    y <- up
+  }
+  NULL
+}
+
 # ---- exact images: forms ------------------------------------------------------
 
 # The form of an image: offset + prod(base^(halves / 2)) over declared
