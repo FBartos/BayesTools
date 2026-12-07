@@ -1075,3 +1075,63 @@ test_that("lattice grids stay inside their support, reach their tail and hold th
     }
   }
 })
+test_that("an image whose exact value lies below the normal range is not certified", {
+
+  # The exact product 2^-1022 (1 - 2^-53) = 2^-1022 - 2^-1075 lies below the
+  # smallest normal double and rounds up to it; 4b9c7b2a decided the range
+  # after rounding and certified 0x1p-1022 for each of the eight sign and
+  # operand orders (the reviewer's rational sweep,
+  # .work/tmp/alloc-edges/review3/probes-sol/arithmetic.py). Publicly,
+  # 2^-1022 U(0.125, 1 - 2^-53) reported the exact height 5.1e307 at 0x1p-1022,
+  # outside its support (density zero); the value is now refused with the
+  # classed bound-image condition.
+  number <- .prior_exact_number
+  for(a in c(1 - 2^-53, -(1 - 2^-53))) for(b in c(2^-1022, -2^-1022)) for(pair in list(c(a, b), c(b, a))){
+    image <- .prior_exact_double(.prior_exact_multiply(number(pair[1L]), number(pair[2L])))
+    expect_identical(image$status, "uncertified", label = sprintf("%a * %a", pair[1L], pair[2L]))
+  }
+  upper <- 1 - 2^-53
+  law <- .prior_allocation_product_density(prior("uniform", list(.125, upper)), list(.prior_allocation_point(1, 1)),
+                                           n_grid = 64L)
+  scaled <- transformed_law(law, c(.125, upper), "lin", list(a = 0, b = 2^-1022))
+  ordinate <- prior_density_ordinate(scaled, 2^-1022)
+  expect_false(ordinate$exact)
+  expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+})
+
+test_that("the limits at a continuous corner agree without overflow", {
+
+  # Weights 1/3 and 2/3 on U(1, 1.125) and U(1.125, 1.375), scaled by
+  # 2^-1022: the density (8/3) 2^1022 = 1.1984620899082105e308 on both sides
+  # of the junction 1.125 2^-1022 (closed form); 4b9c7b2a added the two
+  # limits before halving them and returned an exact infinite height.
+  mixture <- prior_mixture(list(prior("uniform", list(1, 1.125), prior_weights = 1 / 3),
+                                prior("uniform", list(1.125, 1.375), prior_weights = 2 / 3)))
+  law <- .prior_allocation_product_density(mixture, list(.prior_allocation_point(1, 1)), n_grid = 64L)
+  scaled <- transformed_law(law, c(1, 1.375), "lin", list(a = 0, b = 2^-1022))
+  ordinate <- prior_density_ordinate(scaled, 1.125 * 2^-1022)
+  expect_true(ordinate$exact)
+  expect_identical(ordinate$behavior, "regular")
+  expect_true(is.finite(ordinate$log_density))
+  expect_lt(abs(exp(ordinate$log_density) / 1.1984620899082105e308 - 1), 1e-4)
+})
+
+test_that("a large integer power of a quantity keeps its ordinary ordinates", {
+
+  # X ~ U(1 - 2^-45, 1 + 2^-45) raised to 2^31: at 1 the density is
+  # f_X(1) / 2^31 = 2^44 / 2^31 = 8192 (closed form). 4b9c7b2a coerced the
+  # doubled exponent to an R integer and failed ('missing value where
+  # TRUE/FALSE needed').
+  support <- c(1 - 2^-45, 1 + 2^-45)
+  law <- .prior_allocation_product_density(prior("uniform", as.list(support)), list(.prior_allocation_point(1, 1)),
+                                           n_grid = 64L)
+  draws <- structure(seq(support[1L], support[2L], length.out = 129L),
+                     class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- law
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(support)
+  power <- posterior_metadata(posterior_transform(draws, "exp_lin", list(a = 0, b = 2^31)), "prior_density")
+  ordinate <- prior_density_ordinate(power, 1)
+  expect_true(ordinate$exact)
+  expect_lt(abs(exp(ordinate$log_density) / 8192 - 1), 1e-10)
+})

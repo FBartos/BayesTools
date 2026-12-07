@@ -1076,8 +1076,9 @@ declared square of the SD's image for a variance (q^2 k, not the rounded
 square of q sqrt(k)). Each corner has an exact form, an offset plus a
 product of powers base^(halves / 2) (`.prior_exact_form()`), evaluated by
 error-free arithmetic on operands normalized by powers of two with their
-exponents kept apart (TwoProduct, TwoSum, integer powers by repeated exact
-products, reciprocals by an exact check of the quotient, square roots by an
+exponents kept apart (TwoProduct, TwoSum, integer powers by binary
+exponentiation with exponents kept as doubles, so that X^(2^31) has a form
+and exponents beyond 2^53 are uncertified, reciprocals by an exact check of the quotient, square roots by an
 exact check of the root; affine and `exp_lin` maps with 2b integral
 transform the form), so that a corner that is a normal double is certified
 whatever the size of its operands (V = 2^-600 T^2 S, T ~ U(2^600, 2^601),
@@ -1085,7 +1086,9 @@ has the corners 2^600 and 2^602; scales 2^995 and 2^-940; the cube 8 of 2).
 Three outcomes stay apart, in code and in the reasons: "exact" (the double
 is the corner), "inexact" (certified not to be a double: its double and the
 band refuse) and "uncertified" (no error-free proof: `exp()`, `tanh()`, an
-underflowing intermediate; the same refusal, saying so); an "overflow" corner
+underflowing intermediate, or a value whose exact form lies below the
+normal range, which is decided before rounding: 2^-1022 (1 - 2^-53) rounds up
+to the smallest normal double; the same refusal, saying so); an "overflow" corner
 is beyond every finite value and no corner, and nonfinite or zero corners
 never enter a proximity comparison. Support is read from the support
 intervals of the complete law (`.prior_density_route_support_intervals()`,
@@ -1093,11 +1096,15 @@ a gap between intervals is outside), not from a component's hull: at the
 double of an exact corner each side has support only where an interval of
 the complete law reaches it (`.prior_density_route_local_support()`); the
 one-sided limits of the complete law (`.prior_density_route_one_sided()`,
-with their absolute error estimates) give the ordinate: the limit from the
+with their relative error estimates) give the ordinate: the limit from the
 side with support (an end of an interval, also next to a gap: T / 4 and T
 with T ~ U(1, 2) have the inward limits 2 and 0.5 at 0.5 and 1), and with
 support on both sides their mean (L + R) / 2 where
-|L - R| / 2 + e_L + e_R <= 1e-4 max(|L|, |R|) (a jump below the tolerance is
+|L - R| / 2 + e_L L + e_R R <= 1e-4 max(L, R), all computed relative to the
+larger log height so that heights near the range of doubles neither
+overflow nor underflow (the continuous junction of (1/3) U(1, 1.125) +
+(2/3) U(1.125, 1.375) scaled by 2^-1022 has the height 1.198e308; the sum
+L + R overflowed to an exact infinite one) (a jump below the tolerance is
 not distinguished from continuity: weight 2e-5 on T and the rest on
 T sqrt(U(0, 1)) has the exact ordinate 0.99999 at 1), and otherwise a
 refusal with a numerical condition that names the jump and both limits (the

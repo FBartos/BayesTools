@@ -1618,16 +1618,37 @@
   list(status = if(product$error == 0) "exact" else "inexact", m = m, e = e, irrational = FALSE)
 }
 
-# x^n for an integer n by repeated products (an inexact power stays inexact,
-# see above); a negative n takes the reciprocal of x^|n|.
+# x^n for an integer n (a double: no coercion to R's integer range, which
+# ends below 2^31) by binary exponentiation, at most 2 log2(|n|) products (an
+# inexact power stays inexact, see above); a negative n takes the reciprocal
+# of x^|n|. An exponent beyond 2^53, where the exponent arithmetic itself is
+# no longer exact, is not certified.
 .prior_exact_power <- function(x, n){
 
+  if(!is.finite(n) || n != round(n) || abs(n) > 2^53){
+    return(list(status = "uncertified", m = NA_real_, e = NA_real_, irrational = FALSE))
+  }
   if(n == 0){
     return(.prior_exact_number(1))
   }
-  out <- x
-  for(i in seq_len(abs(n) - 1L)){
-    out <- .prior_exact_multiply(out, x)
+  out <- NULL
+  factor <- x
+  remaining <- abs(n)
+  repeat{
+    if(remaining %% 2 == 1){
+      out <- if(is.null(out)) factor else .prior_exact_multiply(out, factor)
+    }
+    remaining <- remaining %/% 2
+    if(remaining == 0){
+      break
+    }
+    factor <- .prior_exact_multiply(factor, factor)
+  }
+  if(identical(x$status, "exact") && !identical(out$status, "exact") && is.finite(out$m)){
+    # a power of a double is dyadic: once a square or product is no double,
+    # its odd part has more than 53 bits, and so has every later power
+    out$status <- "inexact"
+    out$irrational <- FALSE
   }
   if(n < 0) .prior_exact_divide(.prior_exact_number(1), out) else out
 }
@@ -1737,11 +1758,14 @@
 
 # The double of an exact number and its status in double arithmetic: "exact"
 # for a normal double (or 0), "overflow" beyond the range (value +-Inf: the
-# image is beyond every finite value), "uncertified" for a subnormal value
-# (rounded), and the number's own status otherwise (with its rounded double).
+# image is beyond every finite value), "uncertified" below the normal range,
+# and the number's own status otherwise (with its rounded double). The range
+# is decided from the exact value m 2^e before rounding: 2^-1022 (1 - 2^-53)
+# lies below the smallest normal double 2^-1022 and rounds up to it, so its
+# double is not certified (its scaling |m| 2^(e + 1022) is exact near 1).
 .prior_exact_double <- function(x){
 
-  if(!is.finite(x$m)){
+  if(!is.finite(x$m) || !is.finite(x$e)){
     return(list(value = NA_real_, status = "uncertified"))
   }
   if(x$m == 0){
@@ -1754,7 +1778,7 @@
   if(!is.finite(value)){
     return(list(value = value, status = "overflow"))
   }
-  if(abs(value) < .Machine$double.xmin){
+  if(.prior_exact_ldexp(abs(x$m), x$e + 1022) < 1){
     return(list(value = value, status = "uncertified"))
   }
   list(value = value, status = x$status)
@@ -1763,8 +1787,9 @@
 # ---- exact images: forms ------------------------------------------------------
 
 # The form of an image: offset + prod(base^(halves / 2)) over declared
-# doubles 'base' with integer 'halves' (q sqrt(k): q with 2, k with 1; the
-# variance q^2 k: q with 4, k with 2), and the 'offset' an exact number; a
+# doubles 'base' with integer-valued 'halves' (doubles, so that the power
+# 2^31 of X has the halves 2^32; q sqrt(k): q with 2, k with 1; the variance
+# q^2 k: q with 4, k with 2), and the 'offset' an exact number; a
 # form without bases is its offset (a double: .prior_exact_form(x)).
 # 'status' "uncertified" marks a form that no error-free arithmetic reaches
 # (an exponential or tanh image, a power of an image with an offset that is
@@ -1772,7 +1797,7 @@
 .prior_exact_form <- function(offset = 0, base = numeric(), halves = integer(), status = "certifiable"){
 
   list(offset = if(is.list(offset)) offset else .prior_exact_number(offset),
-       base = as.numeric(base), halves = as.integer(halves), status = status)
+       base = as.numeric(base), halves = as.numeric(halves), status = status)
 }
 
 .prior_exact_form_uncertified <- function(){
@@ -1785,7 +1810,8 @@
 .prior_exact_form_number <- function(form){
 
   if(!identical(form$status, "certifiable") || length(form$base) != length(form$halves) ||
-     any(!is.finite(form$base))){
+     any(!is.finite(form$base)) ||
+     any(!is.finite(form$halves) | abs(form$halves) > 2^53)){
     return(list(status = "uncertified", m = NA_real_, e = NA_real_, irrational = FALSE))
   }
   if(length(form$base) == 0L){
@@ -1848,10 +1874,14 @@
      2 * arguments$b != round(2 * arguments$b)){
     return(.prior_exact_form_uncertified())
   }
-  doubled <- as.integer(round(2 * arguments$b))
+  doubled <- round(2 * arguments$b)
   offset_zero <- identical(form$offset$status, "exact") && form$offset$m == 0
   halves <- form$halves * doubled
-  if(offset_zero && all(halves %% 2L == 0L)){
+  if(any(!is.finite(halves) | abs(halves) > 2^53) || abs(doubled) > 2^53){
+    # an exponent too large to certify: the corner stays uncertified
+    return(.prior_exact_form_uncertified())
+  }
+  if(offset_zero && all(halves %% 2 == 0)){
     return(.prior_exact_form(0, form$base, halves %/% 2L))
   }
   value <- .prior_exact_form_value(form)
@@ -2322,17 +2352,21 @@
 }
 
 # The ordinate at a corner from the one-sided limits of the complete law
-# (.prior_density_route_one_sided(), with their absolute error estimates) and
-# its local support ('sides', .prior_density_route_local_support()): a side
-# without support contributes nothing; with support on one side only (an end
-# of a support interval, also next to a gap) the limit from that side; with
-# support on both sides, the common value (L + R) / 2 of the limits L and R
-# where its total error |L - R| / 2 + e_L + e_R (e_L, e_R their error
-# estimates) is at most the relative 1e-4 of exact ordinates
+# (.prior_density_route_one_sided(), with their relative error estimates)
+# and its local support ('sides', .prior_density_route_local_support()): a
+# side without support contributes nothing; with support on one side only (an
+# end of a support interval, also next to a gap) the limit from that side;
+# with support on both sides, the common value (L + R) / 2 of the limits L and
+# R where its total error |L - R| / 2 + e_L + e_R (e_L, e_R their absolute
+# error estimates) is at most the relative 1e-4 of exact ordinates
 # (.prior_linear_density_refinement_tolerance()) of max(L, R) (a zero and
 # an infinite limit agree only with their kind), and otherwise a refusal
 # that names both sides; a jump smaller than the tolerance is not told from
-# continuity. A side whose limit is not exact refuses, with the description
+# continuity. The agreement, the errors and the mean are computed relative
+# to the larger log height (.prior_density_route_scaled_limits()), so that
+# neither L + R overflows nor a height converted from its log underflows
+# (the limits 1.198e308 of a law scaled by 2^-1022 have the finite mean
+# 1.198e308, not Inf). A side whose limit is not exact refuses, with the description
 # of both sides where both have support. The result carries the value as
 # 'bound_image_limit', so that a transformation that reaches it through a
 # rounded inverse refuses (.prior_density_ordinate_bound_image_transform());
@@ -2345,9 +2379,9 @@
   one_sided <- list(
     below = sides$below, above = sides$above,
     left  = list(behavior = behavior(left), log_density = left$log_density, exact = left$exact,
-                 absolute_error = limits$left_error, reason = left$reason),
+                 relative_error = limits$left_error, reason = left$reason),
     right = list(behavior = behavior(right), log_density = right$log_density, exact = right$exact,
-                 absolute_error = limits$right_error, reason = right$reason)
+                 relative_error = limits$right_error, reason = right$reason)
   )
   mark <- function(provenance){
     if(!is.list(provenance)) provenance <- list()
@@ -2360,17 +2394,18 @@
   # the provenance of the limit taken from both sides: both sides' records,
   # and the error of the common value (L + R) / 2, which includes half the
   # difference of the limits
-  common <- function(L, R){
+  common <- function(scaled){
     out <- mark(list(kind = "bound_image", components = list(
       list(weight = 0.5, provenance = left$provenance), list(weight = 0.5, provenance = right$provenance)
     )))
     records <- Filter(Negate(is.null), list(.prior_density_ordinate_integration(left$provenance),
                                             .prior_density_ordinate_integration(right$provenance)))
-    total <- abs(L - R) / 2 + limits$left_error + limits$right_error
-    if(length(records) > 0L || total > 0){
+    if(length(records) > 0L || scaled$total > 0){
       out$integration <- list(
-        kind = "bound_image_limit", exact = FALSE, absolute_error = total,
-        error_bound = .prior_linear_density_refinement_tolerance()$relative * (L + R) / 2,
+        kind = "bound_image_limit", exact = FALSE,
+        absolute_error = if(scaled$total > 0) exp(log(scaled$total) + scaled$top) else 0,
+        relative_error = scaled$total / scaled$mean,
+        error_bound = exp(log(.prior_linear_density_refinement_tolerance()$relative) + scaled$top + log(scaled$mean)),
         evaluations = sum(vapply(records, function(record) as.numeric(record$evaluations), numeric(1))),
         budget = sum(vapply(records, function(record) as.numeric(record$budget), numeric(1))),
         converged = all(vapply(records, function(record) isTRUE(record$converged), logical(1))),
@@ -2423,18 +2458,18 @@
     both_exact <- isTRUE(left$exact) && isTRUE(right$exact)
     agree <- NULL
     if(both_exact && all(kinds == "regular") && is.finite(left$log_density) && is.finite(right$log_density)){
-      L <- exp(left$log_density)
-      R <- exp(right$log_density)
-      total <- abs(L - R) / 2 + limits$left_error + limits$right_error
-      if(total <= .prior_linear_density_refinement_tolerance()$relative * max(L, R)){
-        agree <- result("regular", log((L + R) / 2), provenance = common(L, R))
+      scaled <- .prior_density_route_scaled_limits(left$log_density, right$log_density,
+                                                   limits$left_error, limits$right_error)
+      if(scaled$total <= .prior_linear_density_refinement_tolerance()$relative){
+        agree <- result("regular", scaled$top + log(scaled$mean), provenance = common(scaled))
       }
     }else if(both_exact && kinds[1L] == kinds[2L] && kinds[1L] %in% c("zero", "infinite")){
       agree <- result(kinds[1L], if(kinds[1L] == "zero") -Inf else Inf)
     }
     if(is.null(agree)){
       display <- if(both_exact && all(kinds %in% c("regular", "zero"))){
-        (exp(left$log_density) + exp(right$log_density)) / 2
+        scaled <- .prior_density_route_scaled_limits(left$log_density, right$log_density, 0, 0)
+        if(is.finite(scaled$top)) exp(scaled$top + log(scaled$mean)) else 0
       }else{
         NA_real_
       }
@@ -2451,6 +2486,23 @@
     ))
   }
   continuous
+}
+
+# The one-sided log heights 'log_left', 'log_right' and their relative error
+# estimates relative to the larger height exp(top): the scaled heights
+# l = exp(log_left - top) and r (the larger is 1), the scaled total error
+# 'total' = |l - r| / 2 + e_left l + e_right r of their mean, and the scaled
+# mean (l + r) / 2, whose height is exp(top + log(mean)); 'top' is -Inf when
+# both heights are zero.
+.prior_density_route_scaled_limits <- function(log_left, log_right, error_left, error_right){
+
+  top <- max(log_left, log_right)
+  if(!is.finite(top)){
+    return(list(top = top, total = 0, mean = if(top < 0) 1 else NA_real_))
+  }
+  l <- exp(log_left - top)
+  r <- exp(log_right - top)
+  list(top = top, total = abs(l - r) / 2 + error_left * l + error_right * r, mean = (l + r) / 2)
 }
 
 # The first numerical condition recorded in a provenance (depth first), or
@@ -2472,28 +2524,34 @@
   NULL
 }
 
-# The absolute error estimate of an ordinate's continuous density: the error
+# The relative error estimate of an ordinate's continuous density: the error
 # of its quadrature (.prior_density_ordinate_integration(), scaled through
-# transformations and weighted over mixtures) plus the relative kernel error
-# of a Beta-product law; 0 for a closed form.
-.prior_density_ordinate_absolute_error <- function(result){
+# transformations and weighted over mixtures) over the density, taken in logs
+# (no height is converted from its log), plus the relative kernel error of a
+# Beta-product law; 0 for a closed form.
+.prior_density_ordinate_relative_error <- function(result){
 
   if(!is.finite(result$log_density)){
     return(0)
   }
   integration <- .prior_density_ordinate_integration(result$provenance)
-  error <- if(is.list(integration) && is.numeric(integration$absolute_error) &&
-              length(integration$absolute_error) == 1L) integration$absolute_error else 0
+  absolute <- if(is.list(integration) && is.numeric(integration$absolute_error) &&
+                 length(integration$absolute_error) == 1L) integration$absolute_error else 0
+  error <- if(is.na(absolute) || absolute == Inf) Inf else if(absolute <= 0) 0 else
+    exp(log(absolute) - result$log_density)
   kernel <- result$provenance$kernel_error
   if(is.numeric(kernel) && length(kernel) == 1L && is.finite(kernel)){
-    error <- error + kernel * exp(result$log_density)
+    error <- error + kernel
   }
   error
 }
 
 # The one-sided limits of the continuous density of a route at 'value':
-# 'left', 'right' (ordinate results) with their absolute error estimates
-# 'left_error', 'right_error', and the 'point_mass' of atoms at the value. A
+# 'left', 'right' (ordinate results) with their relative error estimates
+# 'left_error', 'right_error' (.prior_density_ordinate_relative_error(); a
+# mixture weighs them by the components' shares of its height, a
+# transformation keeps its source's), and the 'point_mass' of atoms at the
+# value. A
 # leaf contributes its ordinate on each side where its own support reaches the
 # value and 0 on a side beyond it (its ordinate at an end of its support is the
 # limit from inside: a scalar density at its bound, the corner limit of a
@@ -2523,11 +2581,27 @@
     side <- function(name){
       .prior_density_ordinate_combine(lapply(parts, `[[`, name), weights, value)
     }
+    left <- side("left")
+    right <- side("right")
+    # the relative error of a mixture side: the components' relative errors
+    # weighted by their shares w_i h_i / h of its height (in logs)
+    side_error <- function(name, combined){
+      if(!is.finite(combined$log_density)){
+        return(0)
+      }
+      shares <- vapply(parts, function(part){
+        log_density <- part[[name]]$log_density
+        if(is.na(log_density) || log_density == -Inf) 0 else exp(log_density - combined$log_density)
+      }, numeric(1))
+      errors <- vapply(parts, `[[`, numeric(1), paste0(name, "_error"))
+      used <- shares > 0
+      sum(weights[used] * shares[used] * errors[used])
+    }
     return(list(
-      left        = side("left"),
-      right       = side("right"),
-      left_error  = sum(weights * vapply(parts, `[[`, numeric(1), "left_error")),
-      right_error = sum(weights * vapply(parts, `[[`, numeric(1), "right_error")),
+      left        = left,
+      right       = right,
+      left_error  = side_error("left", left),
+      right_error = side_error("right", right),
       point_mass  = sum(weights * vapply(parts, `[[`, numeric(1), "point_mass"))
     ))
   }
@@ -2546,7 +2620,7 @@
   }
   ends <- .prior_density_route_support_intervals(route)
   zero <- zero_side(ordinate$provenance)
-  error <- .prior_density_ordinate_absolute_error(ordinate)
+  error <- .prior_density_ordinate_relative_error(ordinate)
   below <- any(ends[, 1L] < value)
   above <- any(ends[, 2L] > value)
   list(
@@ -2560,7 +2634,8 @@
 
 # The one-sided limits of a transformation at its exact corner 'value' (the
 # records 'matched' of its candidate 'corners'): the sides of the source at the
-# corner's double in the source's units, with the Jacobian of the map there.
+# corner's double in the source's units, with the Jacobian of the map there
+# (their relative errors are the source's).
 .prior_density_route_transform_one_sided <- function(route, value, corners, matched){
 
   origin <- unique(corners$origin[matched])
@@ -2583,12 +2658,11 @@
   map <- function(side){
     .prior_density_ordinate_wrap(side, value, log_jacobian, "named_transform", c(provenance, list(source = side$provenance)))
   }
-  scale <- exp(-log_jacobian)
   list(
     left        = map(if(decreasing) source$right else source$left),
     right       = map(if(decreasing) source$left else source$right),
-    left_error  = scale * if(decreasing) source$right_error else source$left_error,
-    right_error = scale * if(decreasing) source$left_error else source$right_error,
+    left_error  = if(decreasing) source$right_error else source$left_error,
+    right_error = if(decreasing) source$left_error else source$right_error,
     point_mass  = source$point_mass
   )
 }
