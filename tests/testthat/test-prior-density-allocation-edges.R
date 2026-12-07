@@ -684,6 +684,15 @@ test_that("plotted values next to an infinite density are added only at bounds o
   uniform_plot <- expect_no_warning(.prior_linear_density_to_plot_data(uniform, n_points = 64, x_range = c(0, 2)))
   curve <- uniform_plot$density
   expect_lt(max(abs(curve$y - pmax(0, pmin(curve$x, 2 - curve$x)))), 4 * .Machine$double.eps)
+  # on every platform the curve keeps a value at its peak 1 (within 1e-12,
+  # with a height within 1e-10 of 1; the last digits next to the peak differ
+  # between platforms): without it every row stays on the closed form, but
+  # the drawn peak falls to 0.9836 (the reviewer's check of 4b9c7b2a)
+  peak <- abs(curve$x - 1) <= 1e-12
+  expect_true(any(peak))
+  if(any(peak)){
+    expect_lt(max(abs(curve$y[peak] - 1)), 1e-10)
+  }
   if(windows){
     # the vertex follows from the last digits of the heights next to the peak,
     # which are rounded differently on macOS arm64
@@ -1075,6 +1084,7 @@ test_that("lattice grids stay inside their support, reach their tail and hold th
     }
   }
 })
+
 test_that("an image whose exact value lies below the normal range is not certified", {
 
   # The exact product 2^-1022 (1 - 2^-53) = 2^-1022 - 2^-1075 lies below the
@@ -1348,4 +1358,25 @@ test_that("a lattice range ends at the largest double inside an irrational end a
     expect_identical(ordinate$provenance$upper_tail_probability, bounds)
     expect_match(ordinate$reason, "lies above the last value", fixed = TRUE)
   }
+})
+
+test_that("an empty display grid and a refusal next to an exact bound carry classed conditions", {
+
+  # The variance of T sqrt(S), T, S ~ Beta(1, 0.2), has no display value with
+  # a finite density at n_grid = 64; 4b9c7b2a failed in seq() ('from' must
+  # be a finite number).
+  expect_error(
+    .prior_allocation_product_density(prior("beta", list(1, .2)), list(.prior_allocation_share(1, .2, 1, 1)),
+                                      n_grid = 64L, square = TRUE),
+    class = "BayesTools_numerical_unavailable"
+  )
+  # U(1, 2) sqrt(U(0, 1)) at 2 - 2^-52, next to the exact image 2: the
+  # quadrature is rejected by its diagnostics (the closed-form height is
+  # 2^-52), and the refusal now records the classed condition (4b9c7b2a
+  # recorded none).
+  law <- .prior_allocation_product_density(prior("uniform", list(1, 2)), list(.prior_allocation_share(1, 1, 1, 1)),
+                                           n_grid = 64L)
+  ordinate <- prior_density_ordinate(law, 2 - 2^-52)
+  expect_false(ordinate$exact)
+  expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
 })

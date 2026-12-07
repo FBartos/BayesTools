@@ -1056,6 +1056,10 @@ side (the comparison is exact) and is served from it: the leaf's image
 position counts the margin as resolved by the exact corner
 (`.prior_scale_product_image_position()`), so U(1, 2) times sqrt(U(0, 1))
 has the density 1 - 2^-53 at its vertex 1 - 2^-53 (the plotted peak). A
+refusal next to an exact corner whose own cause records no numerical
+condition (a quadrature rejected by its diagnostics: U(1, 2) sqrt(U(0, 1))
+at 2 - 2^-52) records the classed bound-image condition
+(`.prior_density_route_neighbour_condition()`). A
 transformation takes the limit at the exact image of the corner in its own
 units; a value whose rounded inverse map reaches the source corner itself
 (the variance 1 - 2^-53 has the SD 1) uses the source's limit only where it
@@ -1569,8 +1573,10 @@ all K components of the allocation, not renormalized over active ones for
 the default `gate_action = "remove"`; see below for `"redistribute"`), and
 its density is the `allocation_product` measure
 (`R/prior-density-allocation.R`; its stored grid of at most 256 values,
-refused when fewer than half of its values resolve within the budget
-`n_grid`, holds the route density at its values, y * mass, the batched
+refused with `BayesTools_numerical_unavailable` when fewer than half of
+its values resolve within the budget `n_grid` (laws of two shares) or none
+does (the variance of T sqrt(S), T, S ~ Beta(1, 0.2), at `n_grid = 64`
+failed in `seq()`), holds the route density at its values, y * mass, the batched
 quadrature that plotted curves evaluate (the ordinate itself where the
 integrand is singular); it is not rescaled by its rectangle sum, which on the
 linear grid made the heights of densities infinite at zero 0.12 to 0.86 of

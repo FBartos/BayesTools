@@ -582,15 +582,21 @@
     product_kernel <- any(vapply(multipliers, function(multiplier){
       identical(multiplier$type, "share_product")
     }, logical(1)))
-    if(product_kernel && sum(finite) < size / 2){
+    if(product_kernel && sum(finite) < size / 2 || !any(finite)){
       # a curve of a few knots (e.g. per-value ordinates whose quadratures
       # exceed a small evaluation budget) is not a display of the density
-      # (laws of two shares; one-share displays keep their earlier result)
-      stop(paste0(
-        "The allocation product prior density is unavailable: it was resolved at only ", sum(finite),
-        " of its ", size, " display values with the evaluation budget n_grid = ", n_grid,
-        ". Increase 'n_grid'."
-      ), call. = FALSE)
+      # (laws of two shares; one-share displays keep their earlier result),
+      # and a grid without any value is none (the variance of T sqrt(S),
+      # T, S ~ Beta(1, 0.2), at n_grid = 64): a classed error
+      # (BayesTools_numerical_unavailable) instead of a failure of the grid
+      .prior_numerical_signal(
+        operation = "density", family = "allocation product", requested_scale = "display grid",
+        indices = which(!finite), error = TRUE,
+        reason = paste0(
+          "It was resolved at only ", sum(finite), " of its ", size,
+          " display values with the evaluation budget n_grid = ", n_grid, ". Increase 'n_grid'"
+        )
+      )
     }
     density <- .prior_allocation_stored_grid(route, x[finite], y[finite], certified[finite], dx)
     density$y <- density$y / continuous_mass

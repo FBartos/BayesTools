@@ -2651,6 +2651,40 @@
 
 # The first numerical condition recorded in a provenance (depth first), or
 # NULL.
+# A refused ordinate next to an exact image of a truncation bound (within its
+# band, .prior_density_route_corner_band()) records the classed numerical
+# condition of the corner rules (BayesTools_numerical_unavailable, as
+# .prior_density_corner_refusal()) where its own cause carries none: the
+# quadrature of U(1, 2) sqrt(U(0, 1)) at 2 - 2^-52, next to the image 2, is
+# rejected by its diagnostics (the closed-form height is 2^-52).
+.prior_density_route_neighbour_condition <- function(route, value, result){
+
+  if(isTRUE(result$exact) || !is.numeric(value) || length(value) != 1L || !is.finite(value) ||
+     !is.null(.prior_density_ordinate_find_condition(result$provenance))){
+    return(result)
+  }
+  corners <- .prior_density_route_corners(route)
+  exact <- which(corners$status == "exact")
+  near <- exact[abs(value - corners$value[exact]) <= .prior_density_route_corner_band(route, corners$value[exact])]
+  if(length(near) == 0L){
+    return(result)
+  }
+  cause <- if(is.character(result$reason) && length(result$reason) == 1L && nzchar(result$reason)){
+    sub("[.]$", "", result$reason)
+  }else{
+    "The prior density has no established value there"
+  }
+  reason <- paste0(
+    "The requested value lies next to the exact image ", format(corners$value[near[1L]], digits = 17L),
+    " of a truncation bound of the scale prior. ", cause
+  )
+  result$provenance$numerical_condition <- tryCatch(
+    .prior_numerical_signal("bound image", "allocation product", "full precision", 1L, reason, error = TRUE),
+    BayesTools_numerical_condition = function(condition) condition
+  )
+  result
+}
+
 .prior_density_ordinate_find_condition <- function(provenance){
 
   if(!is.list(provenance) || inherits(provenance, "condition")){

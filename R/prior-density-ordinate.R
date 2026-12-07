@@ -2962,7 +2962,7 @@ prior_density_has_provenance <- function(x){
   if(is.null(route)){
     return(NULL)
   }
-  .prior_density_route_ordinate(route, value)
+  .prior_density_route_neighbour_condition(route, value, .prior_density_route_ordinate(route, value))
 }
 
 .prior_density_ordinate_numeric_hash <- function(x){
