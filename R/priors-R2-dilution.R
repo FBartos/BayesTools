@@ -252,10 +252,14 @@
 # The design of the dilution of 'budget' (with the gate structure 'gates' and
 # the retained terms 'budget_terms'): the compulsory columns, the gated blocks
 # (in gate order) and the always-open blocks of a spiked budget, as column
-# indices of the model matrix. Refuses another inclusion owner of the formula
-# and a term whose multiplier has no established law in the compilation
-# context 'context' (.bt_R2_dilution_prior_role()); 'multipliers' records the
-# laws of the character multipliers that decided a role.
+# indices of the model matrix. Refuses another inclusion owner of the formula,
+# a term whose multiplier has no established law in the compilation context
+# 'context' (.bt_R2_dilution_prior_role()), and a term (the intercept
+# included) whose role counts (an offset or a compulsory direction) but whose
+# emitted coefficient can lose that role in double precision
+# (.bt_R2_dilution_coefficient_guard()); 'multipliers' records the laws of the
+# character multipliers that decided a role. Terms of another R-squared
+# budget keep their structural role.
 .bt_R2_dilution_design <- function(budget, gates, budget_terms, prior_list, budgets,
                                    terms_indexes, model_terms, context = NULL){
 
@@ -267,12 +271,46 @@
   intercept <- FALSE
   owners <- character()
   multipliers <- list()
+  entry_of <- function(term) if(!is.null(context$parameter)) paste0(context$parameter, "_", term)
+  refuse_undecided <- function(term, role){
+    question <- switch(
+      attr(role, "question"),
+      constant = "is a constant offset",
+      varies   = "has a coefficient that varies",
+      "can be exactly zero"
+    )
+    .bt_R2_unavailable(paste0(
+      "Dilution of the R-squared budget '", budget$name, "' needs to know whether the term '", label(term),
+      "' ", question, ", but its multiplier '", attr(role, "multiplier"), "' ('multiply_by') is ",
+      attr(role, "reason"), ". Give the multiplier as one number, as a parameter with a declared prior, or as ",
+      "model data of JAGS_fit(); or set 'dilution' = 0."))
+  }
+  # (the coefficient of a term whose role counts must have that role in the
+  # double-precision arithmetic of the model, .bt_R2_dilution_coefficient_guard())
+  guard <- function(term, prior, role){
+    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+    attr(prior, "multiply_by") <- NULL
+    refusal <- .bt_R2_dilution_coefficient_guard(prior, multiplier, context, entry_of(term), role)
+    if(!is.null(refusal)){
+      .bt_R2_unavailable(paste0(
+        "Dilution of the R-squared budget '", budget$name, "' needs the term '", label(term), "' to be ",
+        if(identical(role, "constant")) "a constant offset" else "present on every draw with a coefficient that varies",
+        " in the double-precision arithmetic of the model, but ", refusal$reason, ". Rescale the term or its ",
+        "multiplier, choose priors that keep its coefficient within the range of double precision, or set ",
+        "'dilution' = 0."))
+    }
+  }
   for(term in model_terms){
     prior <- prior_list[[term]]
     if(identical(term, "intercept")){
       # a nondegenerate intercept (a spike-and-slab one included) is present in
-      # every configuration; a known constant contributes no direction
-      intercept <- !.bt_R2_dilution_prior_role(prior) %in% c("zero", "constant")
+      # every configuration; a known constant contributes no direction (an
+      # intercept prior has no multiplier, so its role is that of its prior)
+      role <- .bt_R2_dilution_prior_role(prior)
+      if(identical(role, "compulsory")){
+        guard(term, prior, role)
+      }
+      intercept <- !role %in% c("zero", "constant")
       next
     }
     if(term %in% budget_terms){
@@ -294,20 +332,13 @@
       }
       next
     }
-    role <- .bt_R2_dilution_prior_role(prior, context, entry = if(!is.null(context$parameter)) paste0(context$parameter, "_", term))
+    role <- .bt_R2_dilution_prior_role(prior, context, entry = entry_of(term))
     multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
     if(identical(as.vector(role), "undecided")){
-      question <- switch(
-        attr(role, "question"),
-        constant = "is a constant offset",
-        varies   = "has a coefficient that varies",
-        "can be exactly zero"
-      )
-      .bt_R2_unavailable(paste0(
-        "Dilution of the R-squared budget '", budget$name, "' needs to know whether the term '", label(term),
-        "' ", question, ", but its multiplier '", attr(role, "multiplier"), "' ('multiply_by') is ",
-        attr(role, "reason"), ". Give the multiplier as one number, as a parameter with a declared prior, or as ",
-        "model data of JAGS_fit(); or set 'dilution' = 0."))
+      refuse_undecided(term, role)
+    }
+    if(role %in% c("constant", "compulsory")){
+      guard(term, prior, role)
     }
     law <- NULL
     if(is.character(multiplier) && !is.null(context) && !isTRUE(context$legacy)){

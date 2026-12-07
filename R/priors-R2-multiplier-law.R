@@ -1,123 +1,918 @@
-# The law of a character 'multiply_by' multiplier of a term outside a diluted
-# R-squared budget, in the arithmetic of the emitted model.
+# The dilution role of the coefficient of a term outside a diluted R-squared
+# budget, and the representability of that coefficient in the emitted model.
 #
-# The dilution design needs one of three roles of the coefficient of such a
-# term (its prior draw times the multiplier): absent (zero on every draw), a
-# known offset (one nonzero constant) or compulsory (nonzero on every draw and
-# not constant). JAGS evaluates the multiplier in double precision, so zero,
-# nonzero and constant are claims about the doubles it computes. Rounding to
-# nearest is monotone, so a monotone operation evaluated at the ends of the
-# enclosures of its operands, in the order the emitted expression evaluates,
-# encloses the doubles JAGS computes (.bt_R2_multiplier_state()). Addition,
-# subtraction, multiplication, division and sqrt() are correctly rounded in R
-# and in JAGS; the enclosure ends of exp(), log() and powers are widened by one
-# unit in the last place, since the math libraries may differ there. An
-# enclosure [0, 0] is the constant zero, one that excludes zero is nonzero,
-# and a one-point enclosure is that constant: exp(s) with s ~ U(-1000, -900)
-# is the constant 0, and (1e16 + s) - 1e16 with s ~ U(0.1, 0.5) is exactly 0 on
-# every draw, because 1e16 + s rounds to 1e16.
+# Roles. The dilution design needs one of three roles of the coefficient of
+# such a term (its prior draw times its 'multiply_by' multiplier): absent
+# (zero on every draw), a known offset (one nonzero constant) or compulsory
+# (nonzero with probability one and not constant); a coefficient that is zero
+# with positive probability is another inclusion owner. Roles are properties
+# of the real-valued model that the priors declare
+# (.bt_R2_dilution_multiplier_law()): a node with a continuous law has no
+# point mass, combinations of operands that depend on disjoint sets of
+# independently declared priors keep the claims their operands establish,
+# and operands that share a node establish no more than their range does:
+# s / s and s - s are not folded, so their constancy is unknown. The
+# identities 1 ^ x = 1, x ^ 0 = 1 and 0 * x = 0 hold for every finite x and
+# are folded when x is established.
 #
-# The enclosure of a node with a continuous law ends at the quantiles of tail
-# probability .bt_R2_multiplier_tail (or at a finite end of its support other
-# than zero), so the claims hold except on events of that prior probability,
-# which no run realizes. Underflow or overflow at an enclosure end leaves the
-# claim it would decide unknown (exp(s) with s ~ U(-750, -700) is zero with
-# positive probability).
+# Representability. JAGS evaluates the emitted coefficient in double
+# precision, where its role can differ from the role in the reals: an exact
+# zero (exp(s) with s ~ U(-1000, -900), (1e16 + s) - 1e16, a Gamma(0.01, 1)
+# draw below the smallest subnormal), a subnormal or overflowing
+# intermediate, or a value that varies in the reals but is one double over
+# the support (1e16 + s). The coefficient of a term whose role counts (an
+# offset or a compulsory direction) is certified
+# (.bt_R2_dilution_coefficient_guard()) when such a difference has prior
+# probability at most .bt_R2_tau, and refused otherwise.
 #
-# A state also carries an inner interval [ilo, ihi] with positive probability
-# at or below ilo and at or above ihi (the quartiles of a node), so ilo < ihi
-# establishes that it is not constant; whether it is a constant (an
-# expression of numbers and data, whose value R computes up to the widening
-# above); whether it is atom-free at working precision (.bt_R2_multiplier_spread);
-# and the declared priors it depends on ('deps': the prior-list entries, NA
-# when not established). Operands that depend on disjoint sets of
-# independently declared priors combine their inner intervals; operands that
-# share a node, or whose dependence is not established, leave the result's
-# constancy unknown (s / (2 * s)), except identical operands, which are one
-# double (s - s is 0, s / s is 1).
+# Enclosures (.bt_R2_evaluate()). An expression is evaluated over boxes of
+# its leaves (the nodes with a scalar law) in interval arithmetic whose ends
+# contain both the real value and every double JAGS can compute: + - * / and
+# sqrt(), correctly rounded, are widened by .bt_R2_ulps_basic unit in the
+# last place where their result is inexact (checked with the error-free
+# transformations of Knuth and Dekker, so that 1 - 1 is exactly 0); this also
+# covers a fused multiply-add of a product and a sum, and JAGS evaluates
+# chained sums and products left to right, as R parses them. exp(), log(),
+# pow() and ilogit(), whose library implementations differ, are widened by
+# .bt_R2_ulps_library units; the draw of a leaf by .bt_R2_ulps_draw units of
+# its value (its sampler's rounding), plus the arithmetic of a generated node
+# (the 'ulps' of its leaf). An intermediate value is bad when its enclosure
+# reaches below the smallest normal magnitude 2^-1022 (subnormal or zero,
+# unless it is an exact zero in the reals as well), is infinite (overflow)
+# or undefined.
+#
+# Certification (.bt_R2_guard_expression()) has two tiers. (a) An expression
+# whose enclosure over the whole support of its leaves has no bad
+# intermediate and stays away from zero holds on every draw. (b) An
+# expression of one leaf is certified by branch and bound over the support of
+# that leaf (.bt_R2_guard_bnb()): boxes with a bad enclosure are split (at
+# the midpoint, or at the midpoint of the binary exponents for wide boxes)
+# until they are clean or negligible, and the prior probability of the
+# remaining boxes is bounded from the declared law of the leaf
+# (.bt_R2_law_mass(): tail probabilities where a box reaches an end of the
+# support, the width times the largest density for narrow inner boxes). The
+# top-level product (and quotient) of factors, the prior draw times the
+# multiplier among them, is certified by a union bound: the coefficient is a
+# normal double when every numerator factor has magnitude at least m_i and
+# every denominator factor at most M_j, with prod(m) / prod(M) >= 2^-1021
+# (every partial product then also lies above the smallest normal, in any
+# order of evaluation), so its bad probability is at most the sum of those of
+# its factors (a bound that needs no independence between the factors, each
+# taken over the law of its own leaves). An infinite product of nonzero factors stays
+# nonzero, so the overflow of that product changes no role. Anything else,
+# such as a sum of two independent nodes, is not certified and is refused
+# where its role counts.
 
-# The tail probability beyond which the enclosure of a continuous node is cut:
-# 2^-64 (5.4e-20) per draw, which no MCMC run reaches (10^12 draws of 1000
-# multipliers realize such an event with probability 5e-5).
-.bt_R2_multiplier_tail <- 2^-64
+# The prior probability, per coefficient, at or below which a difference
+# between the double-precision value of a coefficient and its real role is
+# accepted. An unintended exact-zero spike of prior mass p0 acts as a spike
+# and slab component whose posterior mass is about p0 times the Bayes factor
+# for a zero coefficient, so p0 must stay negligible even after a large Bayes
+# factor; an ordinary crossing of zero by a continuous prior (as of
+# prior_par_s_tau - 1, the Gamma(2.5, 2.5) scale of a multivariate t prior
+# minus 1) puts about 1e-16 on the doubles that round to zero and must pass.
+.bt_R2_tau <- 1e-12
 
-# An atom-free law stays atom-free at working precision when its inner
-# interval (the quartiles of a node, the central half of its probability)
-# spans more than 2^40 doubles at the largest magnitude of that interval: no
-# double then holds more than about 2^-41 (4.5e-13) of the probability of the
-# central half, below the 1e-12 accuracy of the dilution tables, so a sum
-# that is zero only where an atom-free operand equals one double is zero with
-# negligible probability. A sum with a constant that leaves fewer doubles
-# (1e16 + s with s ~ U(0.1, 0.5), or s ~ N(1e5, 1) minus 1e5) is not
-# atom-free.
-.bt_R2_multiplier_spread <- 2^40
+# The widening, in units in the last place, of the correctly rounded
+# operations (+ - * / sqrt), of the library functions (exp, log, pow,
+# ilogit) and of the draw of a leaf.
+.bt_R2_ulps_basic <- 1L
+.bt_R2_ulps_library <- 4L
+.bt_R2_ulps_draw <- 4L
 
-# The law of the character multiplier 'multiplier' of a formula term in the
-# compilation context 'context' (.bt_R2_dilution_multiplier_context()), which
-# decides the role of the term (.bt_R2_dilution_prior_role()):
-# list(law = "zero" (the constant 0), "constant" (a nonzero constant, with its
-# 'value'), "uncertain" (nonzero on every draw and not constant), "nonzero"
-# (nonzero on every draw, whether constant not established), "owner" (zero
-# with positive probability), "undecided" (with its 'reason') or "legacy",
-# deps = <the declared priors an uncertain or nonzero multiplier depends on>).
-# A node that a declared prior of the fit owns has the law of that prior or of
-# the node it generates; a node that is an observed element of the model data
-# is that number; an expression has the law its operations establish
-# (.bt_R2_multiplier_state()). Undecided: a node that is neither declared nor
-# data, an element of the data that is not one observed number (a missing
-# value is a parameter whose law no declared prior gives), a node whose prior
-# does not establish whether it can be zero, an expression whose law is not
-# established (as "max(0, sigma - 1)"), a constant whose value in the model's
-# arithmetic may be zero, and in JAGS_formula() alone, which knows neither the
-# model data nor the priors of the fit, a node that its formula does not
-# declare. A rebuild of a fitted design replays the laws its dilution tables
-# recorded ('stored'); a rebuild of a design saved before they were recorded
-# keeps the role of the earlier versions ("legacy").
-.bt_R2_dilution_multiplier_law <- function(multiplier, context){
+# The smallest positive normal double.
+.bt_R2_normal_min <- 2^-1022
 
-  if(isTRUE(context$legacy)){
-    return(list(law = "legacy"))
+# ---------------------------------------------------------------------------
+# Doubles.
+
+# The double next to the double 'x' upwards ('up') or downwards; the
+# infinities and NA are returned as they are.
+.bt_double_step <- function(x, up){
+
+  if(is.na(x) || is.infinite(x)){
+    return(x)
   }
-  if(!is.null(context$stored)){
-    stored <- context$stored[[multiplier]]
-    return(if(!is.null(stored)) stored else list(law = "undecided", reason = "not a multiplier of the fitted model"))
+  if(x == 0){
+    return(if(up) 2^-1074 else -2^-1074)
   }
-  node <- !.bt_formula_multiplier_is_expression(multiplier)
-  state <- if(node){
-    .bt_R2_multiplier_node_state(trimws(multiplier), context)
+  m <- abs(x)
+  away <- (x > 0) == up
+  if(m < 2^-1022 || (m == 2^-1022 && !away)){
+    # (the subnormal spacing, also from the smallest normal towards zero)
+    spacing <- 2^-1074
   }else{
-    .bt_R2_multiplier_state(.bt_R2_multiplier_parse(multiplier), context)
-  }
-  if(isTRUE(state$constant)){
-    if(state$lo == 0 && state$hi == 0){
-      return(list(law = "zero", value = 0))
-    }
-    if(state$lo > 0 || state$hi < 0){
-      return(list(law = "constant", value = state$value))
-    }
-    return(list(law = "undecided", reason = paste0(
-      "a constant whose value in the double-precision arithmetic of the model is not established to be ",
-      "nonzero or to be zero")))
-  }
-  if(isTRUE(state$zero)){
-    return(list(law = "owner"))
-  }
-  if(isFALSE(state$zero)){
-    return(list(law = if(isFALSE(state$constant)) "uncertain" else "nonzero", deps = state$deps))
-  }
-  reason <- if(node && length(state$undecided) > 0L){
-    state$undecided[[1L]]
-  }else if(length(state$undecided) > 0L){
-    paste0("an expression of ", paste0("'", names(state$undecided), "', which is ", state$undecided,
-                                      collapse = ", and of "))
-  }else if(node){
-    "a node whose value its law does not establish to be nonzero or to be zero"
-  }else{
-    "an expression whose value the laws of its nodes do not establish to be nonzero or to be zero"
+    e <- floor(log2(m))
+    if(2^e > m) e <- e - 1
+    if(2^(e + 1) <= m) e <- e + 1
+    spacing <- 2^(e - 52)
+    # (towards zero from a power of two the spacing below it is half)
+    if(!away && m == 2^e) spacing <- spacing / 2
   }
 
-  list(law = "undecided", reason = reason)
+  x + if(up) spacing else -spacing
 }
+
+.bt_double_steps <- function(x, k, up){
+  for(i in seq_len(k)) x <- .bt_double_step(x, up)
+  x
+}
+
+# Whether the double 's' = fl(a + b) is the exact sum of the doubles 'a' and
+# 'b' (Knuth's two-sum error is zero).
+.bt_double_exact_sum <- function(a, b, s){
+
+  if(!is.finite(s) || !is.finite(a) || !is.finite(b)){
+    return(FALSE)
+  }
+  bb <- s - a
+  ((a - (s - bb)) + (b - bb)) == 0
+}
+
+# Whether the double 'p' = fl(a * b) is the exact product of the doubles 'a'
+# and 'b' (Dekker's two-product error is zero); FALSE where the splitting
+# could overflow or the error underflow.
+.bt_double_exact_product <- function(a, b, p){
+
+  if(!is.finite(p) || !is.finite(a) || !is.finite(b)){
+    return(FALSE)
+  }
+  if(p == 0){
+    return(a == 0 || b == 0)
+  }
+  if(abs(a) >= 2^995 || abs(b) >= 2^995 || abs(p) < 2^-968){
+    return(FALSE)
+  }
+  split <- function(x){
+    c <- 134217729 * x
+    high <- c - (c - x)
+    c(high, x - high)
+  }
+  A <- split(a)
+  B <- split(b)
+
+  (((A[[1L]] * B[[1L]] - p) + A[[1L]] * B[[2L]] + A[[2L]] * B[[1L]]) + A[[2L]] * B[[2L]]) == 0
+}
+
+# Whether the double 'q' = fl(a / b) is the exact quotient.
+.bt_double_exact_quotient <- function(a, b, q){
+  is.finite(q) && .bt_double_exact_product(q, b, q * b) && q * b == a
+}
+
+# ---------------------------------------------------------------------------
+# Interval arithmetic of enclosures list(lo, hi, exact = <one value that is
+# exactly the real value>, nan = <undefined somewhere in the box>).
+
+.bt_iv <- function(lo, hi, exact = FALSE){
+  list(lo = lo, hi = hi, exact = exact, nan = FALSE)
+}
+
+.bt_iv_nan <- function(){
+  list(lo = -Inf, hi = Inf, exact = FALSE, nan = TRUE)
+}
+
+.bt_iv_constant <- function(value){
+  .bt_iv(value, value, exact = TRUE)
+}
+
+# An end 'value' of an enclosure, widened outwards by 'ulps' units unless
+# 'exact'.
+.bt_iv_end <- function(value, exact, ulps, up){
+  if(exact || is.infinite(value)) value else .bt_double_steps(value, ulps, up)
+}
+
+.bt_iv_add <- function(a, b){
+
+  if(isTRUE(a$nan) || isTRUE(b$nan)){
+    return(.bt_iv_nan())
+  }
+  lo <- a$lo + b$lo
+  hi <- a$hi + b$hi
+  if(is.nan(lo) || is.nan(hi)){
+    return(.bt_iv_nan())
+  }
+  lo_exact <- .bt_double_exact_sum(a$lo, b$lo, lo)
+  hi_exact <- .bt_double_exact_sum(a$hi, b$hi, hi)
+
+  .bt_iv(.bt_iv_end(lo, lo_exact, .bt_R2_ulps_basic, FALSE), .bt_iv_end(hi, hi_exact, .bt_R2_ulps_basic, TRUE),
+         exact = a$exact && b$exact && lo_exact)
+}
+
+.bt_iv_negate <- function(a){
+  a[c("lo", "hi")] <- list(-a$hi, -a$lo)
+  a
+}
+
+# The enclosure of a product or quotient 'f' (with the exactness check
+# 'exact') from the corners of its operands. A corner that is undefined only
+# through an infinite end (0 * Inf) is dropped: the infinite end is itself a
+# bad intermediate wherever the corner can be approached.
+.bt_iv_corners <- function(a, b, f, exact){
+
+  ends_a <- c(a$lo, a$lo, a$hi, a$hi)
+  ends_b <- c(b$lo, b$hi, b$lo, b$hi)
+  corners <- f(ends_a, ends_b)
+  keep <- !is.nan(corners)
+  if(!any(keep)){
+    return(.bt_iv_nan())
+  }
+  corners <- corners[keep]
+  ends_a <- ends_a[keep]
+  ends_b <- ends_b[keep]
+  low <- which.min(corners)
+  high <- which.max(corners)
+  lo_exact <- exact(ends_a[[low]], ends_b[[low]], corners[[low]])
+  hi_exact <- exact(ends_a[[high]], ends_b[[high]], corners[[high]])
+
+  .bt_iv(.bt_iv_end(corners[[low]], lo_exact, .bt_R2_ulps_basic, FALSE),
+         .bt_iv_end(corners[[high]], hi_exact, .bt_R2_ulps_basic, TRUE),
+         exact = a$exact && b$exact && lo_exact)
+}
+
+# Whether the enclosure 'a' is the exact zero.
+.bt_iv_is_zero <- function(a){
+  isTRUE(a$exact) && a$lo == 0 && a$hi == 0
+}
+
+.bt_iv_multiply <- function(a, b){
+
+  if(isTRUE(a$nan) || isTRUE(b$nan)){
+    return(.bt_iv_nan())
+  }
+  if(.bt_iv_is_zero(a) || .bt_iv_is_zero(b)){
+    # (exactly 0 for every finite operand, in the reals and in double
+    # precision; an infinite end of the other operand is itself a bad
+    # intermediate)
+    return(.bt_iv_constant(0))
+  }
+  .bt_iv_corners(a, b, `*`, .bt_double_exact_product)
+}
+
+.bt_iv_divide <- function(a, b){
+
+  if(isTRUE(a$nan) || isTRUE(b$nan) || (b$lo == 0 && b$hi == 0)){
+    return(.bt_iv_nan())
+  }
+  if(b$lo <= 0 && b$hi >= 0){
+    # (a denominator that reaches zero: the quotient is unbounded)
+    return(.bt_iv(-Inf, Inf))
+  }
+  if(.bt_iv_is_zero(a)){
+    return(.bt_iv_constant(0))
+  }
+  .bt_iv_corners(a, b, `/`, .bt_double_exact_quotient)
+}
+
+# exp(), log(), sqrt() and ilogit() (increasing) of an enclosure.
+.bt_iv_increasing <- function(a, f){
+
+  if(isTRUE(a$nan) || (f %in% c("log", "sqrt") && a$lo < 0)){
+    return(.bt_iv_nan())
+  }
+  apply_f <- function(x){
+    switch(f,
+      exp    = exp(x),
+      log    = log(x),
+      sqrt   = sqrt(x),
+      # (R's plogis() and JAGS's 1 / (1 + exp(-x)): the smaller and the larger)
+      ilogit = c(stats::plogis(x), 1 / (1 + exp(-x)))
+    )
+  }
+  exact_at <- function(x, value){
+    switch(f,
+      exp    = x == 0,
+      log    = x == 1,
+      sqrt   = .bt_double_exact_product(value, value, value * value) && value * value == x,
+      ilogit = x == 0
+    )
+  }
+  lo <- min(apply_f(a$lo))
+  hi <- max(apply_f(a$hi))
+  ulps <- if(identical(f, "sqrt")) .bt_R2_ulps_basic else .bt_R2_ulps_library
+  lo_exact <- is.finite(a$lo) && exact_at(a$lo, lo)
+  hi_exact <- is.finite(a$hi) && exact_at(a$hi, hi)
+  lo <- .bt_iv_end(lo, lo_exact, ulps, FALSE)
+  hi <- .bt_iv_end(hi, hi_exact, ulps, TRUE)
+  if(f %in% c("exp", "sqrt", "ilogit")) lo <- max(0, lo)
+  if(identical(f, "ilogit")) hi <- min(1, hi)
+
+  .bt_iv(lo, hi, exact = a$exact && lo_exact)
+}
+
+.bt_iv_abs <- function(a){
+
+  if(isTRUE(a$nan) || a$lo >= 0){
+    return(a)
+  }
+  if(a$hi <= 0){
+    return(.bt_iv_negate(a))
+  }
+  .bt_iv(0, max(-a$lo, a$hi))
+}
+
+# a ^ b (and pow(a, b)): of an exact constant exponent p by the sign of the
+# base (an even power of a base that reaches zero has its minimum at zero, a
+# negative power of it a pole); otherwise of a positive base, at the corners.
+.bt_iv_power <- function(a, b){
+
+  if(isTRUE(a$nan) || isTRUE(b$nan)){
+    return(.bt_iv_nan())
+  }
+  power_end <- function(x, p, up){
+    value <- x^p
+    exact <- x %in% c(0, 1) || (p == 2 && .bt_double_exact_product(x, x, value))
+    .bt_iv_end(value, exact, .bt_R2_ulps_library, up)
+  }
+  if(b$exact){
+    p <- b$lo
+    if(p == 0){
+      return(.bt_iv_constant(1))
+    }
+    if(p == 1){
+      return(a)
+    }
+    integer <- p == round(p)
+    even <- integer && p %% 2 == 0
+    if(!integer && a$lo < 0){
+      return(.bt_iv_nan())
+    }
+    if(a$lo < 0 && a$hi > 0){
+      if(p < 0){
+        return(.bt_iv(if(even) 0 else -Inf, Inf))
+      }
+      if(even){
+        return(.bt_iv(0, power_end(max(-a$lo, a$hi), p, TRUE)))
+      }
+      return(.bt_iv(power_end(a$lo, p, FALSE), power_end(a$hi, p, TRUE)))
+    }
+    if(p < 0 && (a$lo == 0 || a$hi == 0)){
+      return(.bt_iv(if(even || a$lo >= 0) 0 else -Inf, Inf))
+    }
+    x <- c(a$lo, a$hi)
+    low <- which.min(x^p)
+    lo <- power_end(x[[low]], p, FALSE)
+    hi <- power_end(x[[3L - low]], p, TRUE)
+    if(a$lo >= 0 || even) lo <- max(0, lo)
+    exact <- a$exact && (a$lo %in% c(0, 1) || (p == 2 && .bt_double_exact_product(a$lo, a$lo, a$lo^2)))
+    return(.bt_iv(lo, hi, exact = exact))
+  }
+  if(a$exact && a$lo == 1){
+    return(.bt_iv_constant(1))
+  }
+  if(!(a$lo > 0)){
+    return(.bt_iv_nan())
+  }
+  corners <- c(a$lo^b$lo, a$lo^b$hi, a$hi^b$lo, a$hi^b$hi)
+  corners <- corners[!is.nan(corners)]
+  if(length(corners) == 0L){
+    return(.bt_iv_nan())
+  }
+
+  .bt_iv(max(0, .bt_double_steps(min(corners), .bt_R2_ulps_library, FALSE)),
+         .bt_double_steps(max(corners), .bt_R2_ulps_library, TRUE))
+}
+
+# The operations of multiplier expressions, with their arities.
+.bt_R2_operations <- c("(" = 1L, "exp" = 1L, "log" = 1L, "sqrt" = 1L, "abs" = 1L, "ilogit" = 1L, "*" = 2L,
+                       "/" = 2L, "^" = 2L, "pow" = 2L, "+" = 2L, "-" = 2L)
+
+# The operation of the call 'expr' when it is a supported operation with its
+# arity (unary + and - included), NULL otherwise.
+.bt_R2_operation <- function(expr){
+
+  if(!is.call(expr) || !is.symbol(expr[[1L]])){
+    return(NULL)
+  }
+  operation <- as.character(expr[[1L]])
+  n <- length(expr) - 1L
+  if(operation %in% c("+", "-") && n == 1L){
+    return(operation)
+  }
+  if(!operation %in% names(.bt_R2_operations) || n != .bt_R2_operations[[operation]]){
+    return(NULL)
+  }
+
+  operation
+}
+
+# The enclosure of the operation 'operation' of the enclosures 'args'.
+.bt_iv_apply <- function(operation, args){
+
+  a <- args[[1L]]
+  b <- if(length(args) == 2L) args[[2L]]
+  switch(
+    operation,
+    "("   = a,
+    "+"   = if(is.null(b)) a else .bt_iv_add(a, b),
+    "-"   = if(is.null(b)) .bt_iv_negate(a) else .bt_iv_add(a, .bt_iv_negate(b)),
+    "*"   = .bt_iv_multiply(a, b),
+    "/"   = .bt_iv_divide(a, b),
+    "^"   = ,
+    "pow" = .bt_iv_power(a, b),
+    "abs" = .bt_iv_abs(a),
+    .bt_iv_increasing(a, operation)
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Leaves: the nodes of a resolved expression (.bt_R2_resolve()) with a
+# scalar law. A leaf is list(prior = <a scalar continuous prior with numeric
+# parameters>, or points = <its finite support>, or opaque = <a law known
+# only by list(zero, bounds, continuous)>, dep = <the independently drawn
+# prior it depends on, NA when not established>, ulps = <extra widening of
+# its double>, extra = <a bound on the probability that its double departs
+# from its law beyond that widening, as when the Gamma variables of a ratio
+# underflow>, name = <its node>).
+
+.bt_R2_leaf <- function(prior = NULL, points = NULL, opaque = NULL, dep, ulps = 0L, extra = 0, name = NULL){
+  list(prior = prior, points = points, opaque = opaque, dep = dep, ulps = ulps, extra = extra, name = name)
+}
+
+# The natural support of a continuous family (its truncation applies on top).
+.bt_R2_family_support <- function(prior){
+
+  p <- prior$parameters
+  switch(
+    prior$distribution,
+    gamma     = ,
+    invgamma  = ,
+    lognormal = ,
+    exp       = c(0, Inf),
+    beta      = c(0, 1),
+    uniform   = c(p[["a"]], p[["b"]]),
+    c(-Inf, Inf)
+  )
+}
+
+# The support of a leaf, c(lo, hi).
+.bt_R2_leaf_support <- function(leaf){
+
+  if(!is.null(leaf$points)){
+    return(range(leaf$points))
+  }
+  if(!is.null(leaf$opaque)){
+    return(leaf$opaque$bounds)
+  }
+  natural <- .bt_R2_family_support(leaf$prior)
+  c(max(natural[[1L]], leaf$prior$truncation[["lower"]]), min(natural[[2L]], leaf$prior$truncation[["upper"]]))
+}
+
+# The enclosure of the double of a leaf drawn in the box [x1, x2]. The ends
+# of the support of a declared prior bound its draws (its sampler draws
+# within them), and a generated node of nonnegative values (a ratio or sum of
+# them, 'ulps' > 0) keeps its sign, so the widening does not cross them.
+.bt_R2_leaf_iv <- function(leaf, box){
+
+  if(!is.null(leaf$points) && box[[1L]] == box[[2L]]){
+    return(.bt_iv_constant(box[[1L]]))
+  }
+  ulps <- .bt_R2_ulps_draw + leaf$ulps
+  lo <- .bt_iv_end(box[[1L]], FALSE, ulps, FALSE)
+  hi <- .bt_iv_end(box[[2L]], FALSE, ulps, TRUE)
+  if(!is.null(leaf$prior) || !is.null(leaf$points)){
+    support <- .bt_R2_leaf_support(leaf)
+    if(leaf$ulps == 0L){
+      lo <- max(lo, support[[1L]])
+      hi <- min(hi, support[[2L]])
+    }else{
+      if(support[[1L]] >= 0) lo <- max(lo, 0)
+      if(support[[2L]] <= 0) hi <- min(hi, 0)
+    }
+  }
+
+  .bt_iv(lo, hi)
+}
+
+# Narrow boxes of a leaf, 'm' at most, at evenly spaced probabilities of its
+# law, each of positive probability (a nondegenerate interval inside the
+# support of a law with a positive density there) and separated from the
+# others; its distinct points for a finite support; NULL when not
+# established.
+.bt_R2_leaf_probe_boxes <- function(leaf, m){
+
+  if(!is.null(leaf$points)){
+    points <- sort(unique(leaf$points))
+    if(length(points) < 2L){
+      return(NULL)
+    }
+    points <- points[unique(round(seq(1, length(points), length.out = min(m, length(points)))))]
+    return(lapply(points, rep, 2L))
+  }
+  if(!is.null(leaf$opaque)){
+    return(NULL)
+  }
+  support <- .bt_R2_leaf_support(leaf)
+  centers <- (seq_len(m) - 0.5) / m
+  probabilities <- rbind(centers - 0.05 / m, centers + 0.05 / m)
+  q <- tryCatch(suppressWarnings(.prior_simple_quant(leaf$prior, as.vector(probabilities))),
+                error = function(e) rep(NA_real_, 2L * m))
+  if(length(q) != 2L * m || anyNA(q)){
+    return(NULL)
+  }
+  boxes <- lapply(seq_len(m), function(i){
+    box <- c(max(q[[2L * i - 1L]], support[[1L]]), min(q[[2L * i]], support[[2L]]))
+    if(box[[1L]] < box[[2L]]) box
+  })
+  boxes <- Filter(Negate(is.null), boxes)
+
+  if(length(boxes) >= 2L) boxes
+}
+
+# The largest density of the continuous prior 'prior' (with the log mass
+# 'log_C' of its truncation) on [a, b]: at the ends and at the mode when it
+# lies inside, for the families whose densities are unimodal, monotone or
+# U-shaped there; Inf when that is not established.
+.bt_R2_law_density_sup <- function(prior, a, b, log_C){
+
+  p <- prior$parameters
+  mode <- switch(
+    prior$distribution,
+    normal    = p[["mean"]],
+    t         = p[["location"]],
+    laplace   = p[["location"]],
+    lognormal = exp(p[["meanlog"]] - p[["sdlog"]]^2),
+    gamma     = if(p[["shape"]] >= 1) (p[["shape"]] - 1) / p[["rate"]] else NA_real_,
+    invgamma  = p[["scale"]] / (p[["shape"]] + 1),
+    beta      = if(p[["alpha"]] > 1 && p[["beta"]] > 1) (p[["alpha"]] - 1) / (p[["alpha"]] + p[["beta"]] - 2) else NA_real_,
+    exp       = NA_real_,
+    uniform   = NA_real_,
+    return(Inf)
+  )
+  points <- c(a, b, if(!is.na(mode) && mode > a && mode < b) mode)
+  density <- suppressWarnings(exp(.prior_simple_base_d(prior, points, log = TRUE) - log_C))
+  if(anyNA(density)){
+    return(Inf)
+  }
+
+  max(density)
+}
+
+# An upper bound on the probability that the leaf 'leaf' is drawn in [x1,
+# x2]: the tail probability where the interval reaches an end of the support
+# (the tail functions are accurate there); inside, the smaller of the
+# difference of the distribution function (with a relative error allowance
+# of 64 eps of the tail probabilities) and the width times the largest
+# density (sharp for narrow boxes, where the difference cancels). A point of
+# a finite support or an opaque law inside the box counts with probability 1.
+.bt_R2_law_mass <- function(leaf, x1, x2){
+
+  if(!is.null(leaf$points)){
+    return(if(any(leaf$points >= x1 & leaf$points <= x2)) 1 else 0)
+  }
+  support <- .bt_R2_leaf_support(leaf)
+  a <- max(x1, support[[1L]])
+  b <- min(x2, support[[2L]])
+  if(!is.null(leaf$opaque)){
+    return(if(a <= b) 1 else 0)
+  }
+  if(!(a < b)){
+    return(0)
+  }
+  prior <- leaf$prior
+  mass <- tryCatch(suppressWarnings({
+    log_C <- if(.is_prior_default_range(prior)) 0 else .prior_simple_log_C(prior)
+    cdf_mass <- exp(.prior_simple_log_interval_mass(prior, a, b) - log_C)
+    if(a <= support[[1L]] || b >= support[[2L]]){
+      cdf_mass
+    }else{
+      tails <- c(exp(.prior_simple_base_p(prior, a, log.p = TRUE) - log_C),
+                 exp(.prior_simple_base_p(prior, b, lower.tail = FALSE, log.p = TRUE) - log_C))
+      slack <- 64 * .Machine$double.eps * min(1, max(tails))
+      width <- .bt_double_step(b - a, TRUE)
+      min(cdf_mass + slack, width * .bt_R2_law_density_sup(prior, a, b, log_C), na.rm = TRUE)
+    }
+  }), error = function(e) NA_real_)
+  if(length(mass) != 1L || is.na(mass)){
+    return(1)
+  }
+
+  min(1, max(0, mass))
+}
+
+# ---------------------------------------------------------------------------
+# Evaluation of a resolved expression (numbers, leaf symbols and operations)
+# over a box of its leaves: the enclosure of its value, whether an
+# intermediate (any subexpression but the expression itself, leaves
+# included) is bad, and whether one surely is on the whole box (its
+# enclosure lies within the subnormal band or beyond the largest double, or
+# it is a constant).
+.bt_R2_evaluate <- function(expr, box, leaves){
+
+  flags <- new.env(parent = emptyenv())
+  flags$bad <- FALSE
+  flags$surely <- FALSE
+  N <- .bt_R2_normal_min
+  check <- function(iv, constant){
+    if(isTRUE(iv$nan)){
+      flags$bad <- TRUE
+      if(constant) flags$surely <- TRUE
+      return(invisible())
+    }
+    zero <- iv$exact && iv$lo == 0 && iv$hi == 0
+    band <- !zero && iv$lo < N && iv$hi > -N
+    over <- !is.finite(iv$lo) || !is.finite(iv$hi)
+    if(band || over){
+      flags$bad <- TRUE
+      if(constant || (band && abs(iv$lo) < N && abs(iv$hi) < N) || iv$lo == Inf || iv$hi == -Inf){
+        flags$surely <- TRUE
+      }
+    }
+  }
+  walk <- function(e){
+    if(is.numeric(e)){
+      return(list(iv = .bt_iv_constant(e), constant = TRUE))
+    }
+    if(is.symbol(e)){
+      name <- as.character(e)
+      return(list(iv = .bt_R2_leaf_iv(leaves[[name]], box[[name]]), constant = FALSE))
+    }
+    operation <- .bt_R2_operation(e)
+    if(is.null(operation)){
+      return(list(iv = .bt_iv_nan(), constant = FALSE))
+    }
+    args <- lapply(as.list(e)[-1L], walk)
+    if(!identical(operation, "(")){
+      for(arg in args) check(arg$iv, arg$constant)
+    }
+    list(iv = .bt_iv_apply(operation, lapply(args, `[[`, "iv")),
+         constant = all(vapply(args, `[[`, logical(1), "constant")))
+  }
+  root <- walk(expr)
+  if(isTRUE(root$iv$nan)){
+    flags$bad <- TRUE
+    if(root$constant) flags$surely <- TRUE
+  }
+
+  list(iv = root$iv, bad = flags$bad, surely = flags$surely, constant = root$constant)
+}
+
+# The leaf symbols of a resolved expression.
+.bt_R2_expression_leaves <- function(expr, leaves){
+  intersect(all.names(expr), names(leaves))
+}
+
+# The full-support box of the leaves 'leaves'.
+.bt_R2_support_box <- function(leaves){
+  lapply(leaves, .bt_R2_leaf_support)
+}
+
+# ---------------------------------------------------------------------------
+# Real-valued laws of resolved expressions.
+
+# A state of the real analysis: list(zero = <TRUE: zero with positive
+# probability, FALSE: nonzero with probability one, NA>, constant = <TRUE: one
+# value, FALSE: established to vary, NA>, value = <the constant, as R
+# computes it>, iv = <an enclosure of its real values: the supports of its
+# leaves, the operations widened where inexact>, atomless = <no point mass>,
+# deps = <the independently drawn priors it depends on, NA when not
+# established>, known = <its law is established>).
+.bt_R2_real_unknown <- function(){
+  list(zero = NA, constant = NA, value = NULL, iv = .bt_iv(-Inf, Inf), atomless = FALSE, deps = NA_character_,
+       known = FALSE)
+}
+
+.bt_R2_real_independent <- function(a, b){
+  isTRUE(a$constant) || isTRUE(b$constant) ||
+    (!anyNA(a$deps) && !anyNA(b$deps) && length(intersect(a$deps, b$deps)) == 0L)
+}
+
+.bt_R2_real_deps <- function(a, b){
+  if(anyNA(a$deps) || anyNA(b$deps)) NA_character_ else union(a$deps, b$deps)
+}
+
+.bt_R2_real_exact <- function(state, value){
+  isTRUE(state$constant) && isTRUE(state$iv$exact) && state$iv$lo == value
+}
+
+# Whether the real values are established finite: a known law that is
+# defined on its support (a leaf, or an expression of leaves that is).
+.bt_R2_real_finite <- function(state){
+  isTRUE(state$known) && !isTRUE(state$iv$nan)
+}
+
+# The state of a constant with the enclosure 'iv' (its value 'value').
+.bt_R2_real_constant <- function(value, iv){
+
+  zero <- if(iv$exact && iv$lo == 0) TRUE else if(iv$lo > 0 || iv$hi < 0) FALSE else NA
+  list(zero = zero, constant = TRUE, value = value, iv = iv, atomless = FALSE, deps = character(), known = TRUE)
+}
+
+# The state of the leaf 'leaf'.
+.bt_R2_real_leaf <- function(leaf){
+
+  support <- .bt_R2_leaf_support(leaf)
+  iv <- .bt_iv(support[[1L]], support[[2L]])
+  if(!is.null(leaf$points)){
+    points <- unique(leaf$points)
+    if(length(points) == 1L){
+      return(.bt_R2_real_constant(points, .bt_iv_constant(points)))
+    }
+    return(list(zero = 0 %in% points, constant = FALSE, value = NULL, iv = iv, atomless = FALSE,
+                deps = leaf$dep, known = TRUE))
+  }
+  if(!is.null(leaf$opaque)){
+    continuous <- isTRUE(leaf$opaque$continuous)
+    zero <- leaf$opaque$zero
+    return(list(zero = zero, constant = if(continuous && isFALSE(zero)) FALSE else NA, value = NULL, iv = iv,
+                atomless = continuous, deps = leaf$dep, known = TRUE))
+  }
+
+  list(zero = FALSE, constant = FALSE, value = NULL, iv = iv, atomless = TRUE, deps = leaf$dep, known = TRUE)
+}
+
+# The real state of the resolved expression 'expr' with the leaves 'leaves'.
+# Numbers are exact constants, leaves have their laws (.bt_R2_real_leaf()),
+# and the operations combine them: a product is zero exactly where a factor
+# is; a sum of operands of one sign is zero only where both are; a sum, a
+# product or a quotient of independent operands is atom-free when an
+# operand is (a product: and the other is nonzero) and varies when an operand
+# varies (a product or quotient: and the other is nonzero); exp() and
+# ilogit() are positive; strictly monotone functions keep atom-freeness and
+# variation; operands that share a node establish no more than their range
+# does.
+.bt_R2_real_state <- function(expr, leaves){
+
+  if(is.numeric(expr)){
+    return(.bt_R2_real_constant(expr, .bt_iv_constant(expr)))
+  }
+  if(is.symbol(expr)){
+    return(.bt_R2_real_leaf(leaves[[as.character(expr)]]))
+  }
+  operation <- .bt_R2_operation(expr)
+  if(is.null(operation)){
+    return(.bt_R2_real_unknown())
+  }
+  args <- lapply(as.list(expr)[-1L], .bt_R2_real_state, leaves = leaves)
+  if(!all(vapply(args, `[[`, logical(1), "known"))){
+    return(.bt_R2_real_unknown())
+  }
+  a <- args[[1L]]
+  b <- if(length(args) == 2L) args[[2L]]
+  iv <- .bt_iv_apply(operation, lapply(args, `[[`, "iv"))
+  if(isTRUE(iv$nan)){
+    return(.bt_R2_real_unknown())
+  }
+  if(all(vapply(args, function(x) isTRUE(x$constant), logical(1)))){
+    f <- switch(operation, ilogit = stats::plogis, pow = `^`, get(operation, envir = baseenv()))
+    value <- tryCatch(do.call(f, lapply(args, `[[`, "value")), error = function(e) NA_real_)
+    if(length(value) != 1L || !is.finite(value)){
+      return(.bt_R2_real_unknown())
+    }
+    return(.bt_R2_real_constant(value, iv))
+  }
+  nonzero <- function(x) isFALSE(x$zero)
+  nonnegative <- function(x) x$iv$lo >= 0
+  nonpositive <- function(x) x$iv$hi <= 0
+  independent <- !is.null(b) && .bt_R2_real_independent(a, b)
+  state <- list(zero = NA, constant = NA, value = NULL, iv = iv, atomless = FALSE,
+                deps = if(is.null(b)) a$deps else .bt_R2_real_deps(a, b), known = TRUE)
+  monotone <- function(x){
+    state$zero <- if(x$atomless) FALSE else NA
+    state$atomless <- x$atomless
+    state$constant <- x$constant
+    state
+  }
+  state <- switch(
+    operation,
+    "(" = a,
+    "+" = ,
+    "-" = {
+      if(is.null(b)){
+        a$iv <- iv
+        a
+      }else if(.bt_R2_real_exact(b, 0) && .bt_R2_real_finite(a)){
+        a
+      }else if(.bt_R2_real_exact(a, 0) && .bt_R2_real_finite(b) && identical(operation, "+")){
+        b
+      }else{
+        if(independent){
+          state$atomless <- a$atomless || b$atomless
+          state$constant <- if(isFALSE(a$constant) || isFALSE(b$constant)) FALSE else NA
+          if(state$atomless) state$zero <- FALSE
+        }
+        # (operands of one sign, after the sign of the subtrahend: zero only
+        # where both are)
+        same_sign <- if(identical(operation, "+")){
+          (nonnegative(a) && nonnegative(b)) || (nonpositive(a) && nonpositive(b))
+        }else (nonnegative(a) && nonpositive(b)) || (nonpositive(a) && nonnegative(b))
+        if(same_sign && (nonzero(a) || nonzero(b))) state$zero <- FALSE
+        state
+      }
+    },
+    "*" = {
+      if((.bt_R2_real_exact(a, 0) && .bt_R2_real_finite(b)) || (.bt_R2_real_exact(b, 0) && .bt_R2_real_finite(a))){
+        .bt_R2_real_constant(0, .bt_iv_constant(0))
+      }else if(.bt_R2_real_exact(a, 1)){
+        b
+      }else if(.bt_R2_real_exact(b, 1)){
+        a
+      }else{
+        state$zero <- if(isTRUE(a$zero) || isTRUE(b$zero)) TRUE else if(nonzero(a) && nonzero(b)) FALSE else NA
+        if(independent){
+          state$atomless <- (a$atomless && nonzero(b)) || (b$atomless && nonzero(a))
+          state$constant <- if((isFALSE(a$constant) && nonzero(b)) || (isFALSE(b$constant) && nonzero(a))) FALSE else NA
+        }
+        state
+      }
+    },
+    "/" = {
+      if(!nonzero(b)){
+        .bt_R2_real_unknown()
+      }else if(.bt_R2_real_exact(b, 1)){
+        a
+      }else{
+        state$zero <- a$zero
+        if(independent){
+          state$atomless <- (a$atomless && nonzero(b)) || (b$atomless && nonzero(a))
+          state$constant <- if(isFALSE(a$constant) || (isFALSE(b$constant) && nonzero(a))) FALSE else NA
+        }
+        state
+      }
+    },
+    "exp" = ,
+    "ilogit" = {
+      state <- monotone(a)
+      state$zero <- FALSE
+      state
+    },
+    "log" = {
+      if(!(a$iv$lo > 0 || (nonnegative(a) && nonzero(a)))){
+        .bt_R2_real_unknown()
+      }else{
+        monotone(a)
+      }
+    },
+    "sqrt" = {
+      if(!nonnegative(a)){
+        .bt_R2_real_unknown()
+      }else{
+        state <- monotone(a)
+        state$zero <- a$zero
+        state
+      }
+    },
+    "abs" = {
+      state$zero <- a$zero
+      state$atomless <- a$atomless
+      state$constant <- if(a$atomless) FALSE else if(nonnegative(a) || nonpositive(a)) a$constant else NA
+      state
+    },
+    "^" = ,
+    "pow" = .bt_R2_real_power(a, b, state)
+  )
+  if(!isTRUE(state$known)){
+    return(state)
+  }
+  if(!identical(operation, "(")){
+    state$iv <- iv
+  }
+  if(state$iv$lo > 0 || state$iv$hi < 0){
+    state$zero <- FALSE
+  }
+
+  state
+}
+
+# The real state of a ^ b: a ^ 0 = 1 and 1 ^ b = 1 for an established finite
+# operand; with an exact constant exponent p a function of a that is zero
+# only at a zero base (p > 0), defined for a nonzero base (p < 0) and a
+# nonnegative one (p not an integer), at most two to one (atom-free and
+# varying with an atom-free base); of an exact positive constant base c != 1
+# a strictly monotone positive function of b.
+.bt_R2_real_power <- function(a, b, state){
+
+  if(.bt_R2_real_exact(b, 0) && .bt_R2_real_finite(a)){
+    return(.bt_R2_real_constant(1, .bt_iv_constant(1)))
+  }
+  if(.bt_R2_real_exact(a, 1) && .bt_R2_real_finite(b)){
+    return(.bt_R2_real_constant(1, .bt_iv_constant(1)))
+  }
+  if(.bt_R2_real_exact(b, 1)){
+    return(a)
+  }
+  if(isTRUE(b$constant) && isTRUE(b$iv$exact)){
+    p <- b$value
+    integer <- p == round(p)
+    if((!integer && !(a$iv$lo >= 0)) || (p < 0 && !isFALSE(a$zero))){
+      return(.bt_R2_real_unknown())
+    }
+    state$zero <- if(p > 0) a$zero else FALSE
+    state$atomless <- a$atomless
+    state$constant <- if(a$atomless) FALSE else if(a$iv$lo >= 0 || !(integer && p %% 2 == 0)) a$constant else NA
+    return(state)
+  }
+  if(isTRUE(a$constant) && isTRUE(a$iv$exact) && a$iv$lo > 0 && a$value != 1){
+    state$zero <- FALSE
+    state$atomless <- b$atomless
+    state$constant <- b$constant
+    return(state)
+  }
+
+  .bt_R2_real_unknown()
+}
+
+# ---------------------------------------------------------------------------
+# Laws of the nodes of a multiplier in the compilation context.
 
 # The text of a multiplier expression parsed with its numbers as JAGS reads
 # them (.JAGS_read_number(): JAGS's strtod and R's parser may round a long
@@ -153,766 +948,34 @@
   replace(parsed[[1L]])
 }
 
-# The law of the value of the parsed multiplier expression 'expr' in the
-# compilation context 'context', as list(lo, hi = <an enclosure of the doubles
-# JAGS computes>, ilo, ihi = <an inner interval: positive probability at or
-# below ilo and at or above ihi, NA when not established>, constant = <TRUE
-# for one value on every draw, FALSE when it varies, NA>, value = <the
-# constant>, zero = <TRUE when zero with positive probability, FALSE when
-# nonzero on every draw, NA>, atomless = <TRUE when atom-free at working
-# precision, NA otherwise>, deps = <the declared priors it depends on, NA when
-# not established>, undecided = <why the law of a node is not established,
-# named by the node>). Numbers and data are constants, nodes have the laws of
-# .bt_R2_multiplier_node_state(), and the operations +, -, *, /, ^ and pow()
-# (with a constant exponent, or of a positive constant), exp(), log(), sqrt()
-# and abs() combine them (the header of this file). Any other operation, and
-# one outside the domain where its law is established, is not established.
-.bt_R2_multiplier_state <- function(expr, context){
-
-  if(is.numeric(expr) && length(expr) == 1L){
-    return(.bt_R2_multiplier_constant(expr))
-  }
-  if(is.symbol(expr) || (is.call(expr) && identical(expr[[1L]], as.name("[")))){
-    return(.bt_R2_multiplier_node_state(gsub("[[:space:]]", "", paste(deparse(expr), collapse = "")), context))
-  }
-  if(!is.call(expr) || !is.symbol(expr[[1L]])){
-    return(.bt_R2_multiplier_unknown())
-  }
-  operation <- as.character(expr[[1L]])
-  args <- lapply(as.list(expr)[-1L], .bt_R2_multiplier_state, context = context)
-  undecided <- unlist(lapply(args, `[[`, "undecided"))
-  undecided <- undecided[!duplicated(names(undecided))]
-  arity <- c("(" = 1L, "exp" = 1L, "log" = 1L, "sqrt" = 1L, "abs" = 1L, "*" = 2L, "/" = 2L, "^" = 2L,
-             "pow" = 2L, "+" = 2L, "-" = 2L)
-  if(operation %in% c("+", "-") && length(args) == 1L){
-    arity[[operation]] <- 1L
-  }
-  if(!operation %in% names(arity) || length(args) != arity[[operation]]){
-    return(.bt_R2_multiplier_unknown(undecided))
-  }
-  a <- args[[1L]]
-  b <- if(length(args) == 2L) args[[2L]]
-  # identical operands are one double in the model (JAGS evaluates the same
-  # text from the same nodes): x - x is 0 for a finite x, x / x is 1 for a
-  # finite nonzero x, and x * x is its square
-  if(!is.null(b) && operation %in% c("-", "/", "*") && identical(expr[[2L]], expr[[3L]])){
-    finite <- is.finite(a$lo) && is.finite(a$hi)
-    state <- switch(
-      operation,
-      "-" = if(finite) .bt_R2_multiplier_constant(0) else .bt_R2_multiplier_unknown(),
-      "/" = if(finite && isFALSE(a$zero)) .bt_R2_multiplier_constant(1) else .bt_R2_multiplier_unknown(),
-      "*" = .bt_R2_multiplier_power_constant(a, 2)
-    )
-    state$undecided <- undecided
-    return(state)
-  }
-  state <- switch(
-    operation,
-    "("    = a,
-    "+"    = if(is.null(b)) a else .bt_R2_multiplier_sum(a, b),
-    "-"    = if(is.null(b)) .bt_R2_multiplier_negate(a) else .bt_R2_multiplier_sum(a, .bt_R2_multiplier_negate(b)),
-    "*"    = .bt_R2_multiplier_product(a, b),
-    "/"    = .bt_R2_multiplier_quotient(a, b),
-    "^"    = ,
-    "pow"  = .bt_R2_multiplier_power(a, b),
-    "exp"  = .bt_R2_multiplier_monotone(a, "exp"),
-    "log"  = .bt_R2_multiplier_monotone(a, "log"),
-    "sqrt" = .bt_R2_multiplier_monotone(a, "sqrt"),
-    "abs"  = .bt_R2_multiplier_abs(a)
-  )
-  state$undecided <- undecided
-
-  state
+# A component of the law of a node: the expression 'expr' of the leaves
+# 'leaves' (named by the symbols of 'expr'); its other symbols are nodes of
+# the model, resolved in the compilation context.
+.bt_R2_component <- function(expr, leaves = list()){
+  list(expr = expr, leaves = leaves)
 }
 
-# A state whose law is not established.
-.bt_R2_multiplier_unknown <- function(undecided = character()){
-  list(lo = -Inf, hi = Inf, ilo = NA_real_, ihi = NA_real_, constant = NA, value = NULL, zero = NA,
-       atomless = NA, deps = NA_character_, undecided = undecided)
+# The law of a node: list(kind = "law", choice = <the identity of the
+# indicator that selects among its components, or NULL>, components = <named
+# by branch>), or list(kind = "undecided", reason = ).
+.bt_R2_node_law <- function(components, choice = NULL){
+  list(kind = "law", choice = choice, components = components)
 }
 
-# The constant with the value 'value' (as R computes it) and the enclosure
-# [lo, hi] of the double JAGS computes; a value that is not finite is not
-# established.
-.bt_R2_multiplier_constant <- function(value, lo = value, hi = value){
-
-  if(length(value) != 1L || !is.finite(value) || !is.finite(lo) || !is.finite(hi)){
-    return(.bt_R2_multiplier_unknown())
-  }
-  .bt_R2_multiplier_finish(list(lo = lo, hi = hi, ilo = NA_real_, ihi = NA_real_, constant = TRUE,
-                                value = as.numeric(value), zero = NA, atomless = FALSE, deps = character(),
-                                undecided = character()))
+.bt_R2_node_undecided <- function(reason){
+  list(kind = "undecided", reason = reason)
 }
 
-# The claims that the enclosures of a state establish: a one-point enclosure
-# is that constant, an enclosure that excludes zero is nonzero, a constant is
-# zero only when its enclosure is [0, 0], and an atom-free state or an inner
-# interval with ilo < ihi varies.
-.bt_R2_multiplier_finish <- function(state){
-
-  if(anyNA(c(state$lo, state$hi)) || state$lo > state$hi){
-    return(.bt_R2_multiplier_unknown(state$undecided))
-  }
-  if(state$lo == state$hi){
-    state$constant <- TRUE
-    state$value <- state$lo
-    state$atomless <- FALSE
-  }
-  if(isTRUE(state$constant)){
-    state$ilo <- state$ihi <- NA_real_
-    state$zero <- if(state$lo == 0 && state$hi == 0) TRUE else if(state$lo > 0 || state$hi < 0) FALSE else NA
-    return(state)
-  }
-  if(state$lo > 0 || state$hi < 0){
-    state$zero <- FALSE
-  }
-  if(isTRUE(state$atomless) || (!anyNA(c(state$ilo, state$ihi)) && state$ilo < state$ihi)){
-    state$constant <- FALSE
-  }
-
-  state
+# The law of one leaf.
+.bt_R2_leaf_law <- function(leaf){
+  .bt_R2_node_law(list(.bt_R2_component(as.name("x"), list(x = leaf))))
 }
 
-# The spacing of doubles at the magnitude |x|.
-.bt_double_spacing <- function(x){
-
-  m <- abs(x)
-  if(!is.finite(m)){
-    return(Inf)
-  }
-  if(m < 2^-1022){
-    return(2^-1074)
-  }
-  e <- floor(log2(m))
-  if(2^e > m) e <- e - 1
-  if(2^(e + 1) <= m) e <- e + 1
-
-  2^(e - 52)
-}
-
-# The double next to 'x' upwards ('up') or downwards.
-.bt_double_step <- function(x, up){
-
-  if(!is.finite(x)){
-    return(x)
-  }
-  if(x == 0){
-    return(if(up) 2^-1074 else -2^-1074)
-  }
-  spacing <- .bt_double_spacing(x)
-  # (towards zero at a power of two the spacing below it is half)
-  if((x > 0) != up && abs(x) >= 2^-1022 && abs(x) == spacing * 2^52){
-    spacing <- spacing / 2
-  }
-
-  x + if(up) spacing else -spacing
-}
-
-# Whether the state 'state' is atom-free at working precision at the
-# magnitude 'magnitude' (.bt_R2_multiplier_spread).
-.bt_R2_multiplier_wide <- function(state, magnitude){
-
-  isTRUE(state$atomless) && !anyNA(c(state$ilo, state$ihi, magnitude)) &&
-    (state$ihi - state$ilo) > .bt_R2_multiplier_spread * .bt_double_spacing(magnitude)
-}
-
-# Whether two states are independent: one is a constant, or they depend on
-# disjoint sets of independently declared priors.
-.bt_R2_multiplier_independent <- function(a, b){
-  isTRUE(a$constant) || isTRUE(b$constant) ||
-    (!anyNA(a$deps) && !anyNA(b$deps) && length(intersect(a$deps, b$deps)) == 0L)
-}
-
-.bt_R2_multiplier_deps <- function(a, b){
-  if(anyNA(a$deps) || anyNA(b$deps)) NA_character_ else union(a$deps, b$deps)
-}
-
-.bt_R2_multiplier_exact <- function(state, value){
-  isTRUE(state$constant) && state$lo == value && state$hi == value
-}
-
-# Whether the inner interval of a state is known.
-.bt_R2_multiplier_inner <- function(state){
-  !anyNA(c(state$ilo, state$ihi))
-}
-
-.bt_R2_multiplier_negate <- function(a){
-
-  a$value <- if(!is.null(a$value)) -a$value
-  bounds <- c(-a$hi, -a$lo)
-  inner <- c(-a$ihi, -a$ilo)
-  a$lo <- bounds[[1L]]
-  a$hi <- bounds[[2L]]
-  a$ilo <- inner[[1L]]
-  a$ihi <- inner[[2L]]
-  a
-}
-
-# A sum of two states. The doubles JAGS computes for a + b lie in [fl(a_lo +
-# b_lo), fl(a_hi + b_hi)] whatever the dependence; the sum is zero exactly
-# where a = -b (gradual underflow makes small sums exact), which an atom-free
-# operand independent of the other reaches with negligible probability. It is
-# atom-free when an atom-free operand spans more than 2^40 doubles at the
-# magnitude of the sum's inner interval, so (1e16 + s) is not when s spans
-# less than that.
-.bt_R2_multiplier_sum <- function(a, b){
-
-  if(.bt_R2_multiplier_exact(b, 0) && is.finite(a$lo) && is.finite(a$hi)){
-    return(a)
-  }
-  if(.bt_R2_multiplier_exact(a, 0) && is.finite(b$lo) && is.finite(b$hi)){
-    return(b)
-  }
-  lo <- a$lo + b$lo
-  hi <- a$hi + b$hi
-  if(is.nan(lo) || is.nan(hi) || (is.infinite(lo) && is.finite(a$lo) && is.finite(b$lo)) ||
-     (is.infinite(hi) && is.finite(a$hi) && is.finite(b$hi))){
-    return(.bt_R2_multiplier_unknown())
-  }
-  if(isTRUE(a$constant) && isTRUE(b$constant)){
-    return(.bt_R2_multiplier_constant(a$value + b$value, lo, hi))
-  }
-  independent <- .bt_R2_multiplier_independent(a, b)
-  ilo <- ihi <- NA_real_
-  if(independent){
-    inner_a <- if(isTRUE(a$constant)) c(a$value, a$value) else c(a$ilo, a$ihi)
-    inner_b <- if(isTRUE(b$constant)) c(b$value, b$value) else c(b$ilo, b$ihi)
-    if(!anyNA(c(inner_a, inner_b))){
-      ilo <- inner_a[[1L]] + inner_b[[1L]]
-      ihi <- inner_a[[2L]] + inner_b[[2L]]
-    }
-  }
-  magnitude <- if(!anyNA(c(ilo, ihi))) max(abs(c(ilo, ihi))) else NA_real_
-  atomless <- independent && (.bt_R2_multiplier_wide(a, magnitude) || .bt_R2_multiplier_wide(b, magnitude))
-  zero <- if(lo > 0 || hi < 0){
-    FALSE
-  }else if(independent && (isTRUE(a$atomless) || isTRUE(b$atomless))){
-    FALSE
-  }else NA
-
-  .bt_R2_multiplier_finish(list(lo = lo, hi = hi, ilo = ilo, ihi = ihi, constant = NA, value = NULL, zero = zero,
-                                atomless = if(atomless) TRUE else NA, deps = .bt_R2_multiplier_deps(a, b),
-                                undecided = character()))
-}
-
-# Whether a product (or quotient) of the operand 'x' with another operand can
-# underflow to zero only on a negligible event: |x| below 'threshold' gives
-# zero, and either no double of x lies there, or x is atom-free and that band
-# holds a negligible part of its inner interval.
-.bt_R2_multiplier_underflow_safe <- function(x, threshold){
-
-  if(!is.finite(threshold)){
-    return(FALSE)
-  }
-  if(threshold < 2^-1074 || x$lo >= threshold || x$hi <= -threshold){
-    return(TRUE)
-  }
-  isTRUE(x$atomless) && .bt_R2_multiplier_inner(x) && 2 * threshold <= .bt_R2_multiplier_tail * (x$ihi - x$ilo)
-}
-
-# The smallest magnitude in the enclosure of a state (0 when it reaches zero).
-.bt_R2_multiplier_min_magnitude <- function(x){
-  if(x$lo > 0) x$lo else if(x$hi < 0) -x$hi else 0
-}
-
-.bt_R2_multiplier_max_magnitude <- function(x){
-  max(abs(c(x$lo, x$hi)))
-}
-
-# The enclosure of a monotone binary operation 'f' of the enclosures of 'a'
-# and 'b' (its four corners); NULL on overflow (an infinite corner of finite
-# ends). 'underflow' flags a zero corner of nonzero ends.
-.bt_R2_multiplier_corners <- function(a_ends, b_ends, f){
-
-  ends_a <- c(a_ends[[1L]], a_ends[[1L]], a_ends[[2L]], a_ends[[2L]])
-  ends_b <- c(b_ends[[1L]], b_ends[[2L]], b_ends[[1L]], b_ends[[2L]])
-  corners <- f(ends_a, ends_b)
-  # (zero times an infinite end: the other corners hold the extremes)
-  corners[is.nan(corners)] <- 0
-  if(any(is.infinite(corners) & is.finite(ends_a) & is.finite(ends_b))){
-    return(NULL)
-  }
-
-  list(range = range(corners), underflow = any(corners == 0 & ends_a != 0 & ends_b != 0))
-}
-
-# Whether the enclosure of a state has one sign (does not straddle zero).
-.bt_R2_multiplier_signed <- function(x){
-  x$lo >= 0 || x$hi <= 0
-}
-
-# A product of two states. A factor that is zero with positive probability
-# makes it zero with positive probability; nonzero factors give a nonzero
-# product unless it underflows (.bt_R2_multiplier_underflow_safe()). Scaling
-# by a nonzero constant keeps an atom-free law atom-free (relative spacing is
-# preserved) unless it underflows; 0 * x is 0 and 1 * x is x for finite x.
-.bt_R2_multiplier_product <- function(a, b){
-
-  finite <- function(x) is.finite(x$lo) && is.finite(x$hi)
-  if((.bt_R2_multiplier_exact(a, 0) && finite(b)) || (.bt_R2_multiplier_exact(b, 0) && finite(a))){
-    return(.bt_R2_multiplier_constant(0))
-  }
-  if(.bt_R2_multiplier_exact(a, 1)) return(b)
-  if(.bt_R2_multiplier_exact(b, 1)) return(a)
-  outer <- .bt_R2_multiplier_corners(c(a$lo, a$hi), c(b$lo, b$hi), `*`)
-  if(is.null(outer)){
-    return(.bt_R2_multiplier_unknown())
-  }
-  if(isTRUE(a$constant) && isTRUE(b$constant)){
-    return(.bt_R2_multiplier_constant(a$value * b$value, outer$range[[1L]], outer$range[[2L]]))
-  }
-  lo <- outer$range[[1L]]
-  hi <- outer$range[[2L]]
-  independent <- .bt_R2_multiplier_independent(a, b)
-  safe <- !outer$underflow &&
-    .bt_R2_multiplier_underflow_safe(a, if(.bt_R2_multiplier_signed(b) && .bt_R2_multiplier_min_magnitude(b) > 0)
-      2^-1074 / .bt_R2_multiplier_min_magnitude(b) else 2^-537) &&
-    .bt_R2_multiplier_underflow_safe(b, if(.bt_R2_multiplier_signed(a) && .bt_R2_multiplier_min_magnitude(a) > 0)
-      2^-1074 / .bt_R2_multiplier_min_magnitude(a) else 2^-537)
-  zero <- if(lo > 0 || hi < 0){
-    FALSE
-  }else if((isTRUE(a$zero) && finite(b)) || (isTRUE(b$zero) && finite(a))){
-    TRUE
-  }else if(isFALSE(a$zero) && isFALSE(b$zero) && safe){
-    FALSE
-  }else NA
-  ilo <- ihi <- NA_real_
-  if(isTRUE(a$constant) || isTRUE(b$constant)){
-    scaled <- if(isTRUE(a$constant)) list(factor = a$value, x = b) else list(factor = b$value, x = a)
-    if(.bt_R2_multiplier_inner(scaled$x) && .bt_R2_multiplier_exact(if(isTRUE(a$constant)) a else b, scaled$factor)){
-      inner <- sort(scaled$factor * c(scaled$x$ilo, scaled$x$ihi))
-      ilo <- inner[[1L]]
-      ihi <- inner[[2L]]
-    }
-  }else if(independent && .bt_R2_multiplier_inner(a) && .bt_R2_multiplier_inner(b) &&
-           .bt_R2_multiplier_signed(a) && .bt_R2_multiplier_signed(b)){
-    inner <- .bt_R2_multiplier_corners(c(a$ilo, a$ihi), c(b$ilo, b$ihi), `*`)
-    if(!is.null(inner)){
-      ilo <- inner$range[[1L]]
-      ihi <- inner$range[[2L]]
-    }
-  }
-  one_constant <- isTRUE(a$constant) || isTRUE(b$constant)
-  magnitude <- if(!anyNA(c(ilo, ihi))) max(abs(c(ilo, ihi))) else NA_real_
-  atomless <- (independent || one_constant) && safe && (isTRUE(a$atomless) || isTRUE(b$atomless)) &&
-    (is.na(magnitude) || (ihi - ilo) > .bt_R2_multiplier_spread * .bt_double_spacing(magnitude))
-
-  .bt_R2_multiplier_finish(list(lo = lo, hi = hi, ilo = ilo, ihi = ihi, constant = NA, value = NULL, zero = zero,
-                                atomless = if(atomless) TRUE else NA, deps = .bt_R2_multiplier_deps(a, b),
-                                undecided = character()))
-}
-
-# A quotient a / b, which JAGS computes as one division: established only for
-# a denominator that is nonzero on every draw; a denominator whose enclosure
-# reaches zero must be atom-free with a negligible probability of a quotient
-# that overflows.
-.bt_R2_multiplier_quotient <- function(a, b){
-
-  finite <- function(x) is.finite(x$lo) && is.finite(x$hi)
-  if(!isFALSE(b$zero) || !finite(b)){
-    return(.bt_R2_multiplier_unknown())
-  }
-  if(.bt_R2_multiplier_exact(a, 0) && finite(b)){
-    return(.bt_R2_multiplier_constant(0))
-  }
-  if(.bt_R2_multiplier_exact(b, 1)){
-    return(a)
-  }
-  separated <- b$lo > 0 || b$hi < 0
-  if(separated){
-    outer <- .bt_R2_multiplier_corners(c(a$lo, a$hi), c(b$lo, b$hi), `/`)
-    if(is.null(outer)){
-      return(.bt_R2_multiplier_unknown())
-    }
-    if(isTRUE(a$constant) && isTRUE(b$constant)){
-      return(.bt_R2_multiplier_constant(a$value / b$value, outer$range[[1L]], outer$range[[2L]]))
-    }
-    lo <- outer$range[[1L]]
-    hi <- outer$range[[2L]]
-    underflow <- outer$underflow
-  }else{
-    # |a / b| overflows where |b| < |a| 2^-1024
-    if(!finite(a) || !.bt_R2_multiplier_underflow_safe(b, .bt_R2_multiplier_max_magnitude(a) * 2^-1024)){
-      return(.bt_R2_multiplier_unknown())
-    }
-    lo <- -Inf
-    hi <- Inf
-    underflow <- FALSE
-  }
-  independent <- .bt_R2_multiplier_independent(a, b)
-  # |a / b| underflows where |a| < 2^-1074 |b|
-  safe <- !underflow && .bt_R2_multiplier_underflow_safe(a, 2^-1074 * .bt_R2_multiplier_max_magnitude(b))
-  zero <- if(lo > 0 || hi < 0){
-    FALSE
-  }else if(isTRUE(a$zero)){
-    TRUE
-  }else if(isFALSE(a$zero) && safe){
-    FALSE
-  }else NA
-  ilo <- ihi <- NA_real_
-  if(separated && isTRUE(b$constant) && .bt_R2_multiplier_exact(b, b$value) && .bt_R2_multiplier_inner(a)){
-    inner <- sort(c(a$ilo, a$ihi) / b$value)
-    ilo <- inner[[1L]]
-    ihi <- inner[[2L]]
-  }else if(separated && (independent || isTRUE(a$constant)) && .bt_R2_multiplier_signed(a) &&
-           .bt_R2_multiplier_inner(b) && (isTRUE(a$constant) || .bt_R2_multiplier_inner(a))){
-    inner_a <- if(isTRUE(a$constant)) c(a$value, a$value) else c(a$ilo, a$ihi)
-    if(!isTRUE(a$constant) || .bt_R2_multiplier_exact(a, a$value)){
-      inner <- .bt_R2_multiplier_corners(inner_a, c(b$ilo, b$ihi), `/`)
-      if(!is.null(inner)){
-        ilo <- inner$range[[1L]]
-        ihi <- inner$range[[2L]]
-      }
-    }
-  }
-  magnitude <- if(!anyNA(c(ilo, ihi))) max(abs(c(ilo, ihi))) else NA_real_
-  atomless <- (independent || isTRUE(a$constant) || isTRUE(b$constant)) && safe &&
-    (isTRUE(a$atomless) || isTRUE(b$atomless)) &&
-    (is.na(magnitude) || (ihi - ilo) > .bt_R2_multiplier_spread * .bt_double_spacing(magnitude))
-
-  .bt_R2_multiplier_finish(list(lo = lo, hi = hi, ilo = ilo, ihi = ihi, constant = NA, value = NULL, zero = zero,
-                                atomless = if(atomless) TRUE else NA, deps = .bt_R2_multiplier_deps(a, b),
-                                undecided = character()))
-}
-
-# The double of the elementary function 'f' at 'x' as an end of an enclosure,
-# widened by one unit in the last place outwards ('up' for an upper end):
-# the math libraries of R and JAGS need not round alike. exp() of an argument
-# below -746 is 0 in every library (its value is below a quarter of the
-# smallest subnormal), log(1) is 0 and the correctly rounded sqrt() is not
-# widened. An overflow from a finite argument is NA.
-.bt_R2_multiplier_function_end <- function(x, f, up){
-
-  value <- switch(f, exp = exp(x), log = log(x), sqrt = sqrt(x))
-  if(is.na(value) || (is.infinite(value) && is.finite(x))){
-    return(NA_real_)
-  }
-  if(identical(f, "sqrt") || is.infinite(value) || (identical(f, "log") && x == 1)){
-    return(value)
-  }
-  if(value == 0){
-    return(if(up && x > -746) 2^-1074 else 0)
-  }
-  value <- .bt_double_step(value, up)
-  if(identical(f, "exp")) max(0, value) else value
-}
-
-# An increasing function (exp(), log(), sqrt()) of a state, on its domain
-# (log() of a positive enclosure, sqrt() of a nonnegative one). exp() is
-# nonzero only when the double of its lower end is positive; log() is zero
-# exactly at 1, which an atom-free operand reaches with negligible
-# probability; sqrt() is zero exactly where its operand is.
-.bt_R2_multiplier_monotone <- function(a, f){
-
-  if((identical(f, "log") && !(a$lo > 0)) || (identical(f, "sqrt") && !(a$lo >= 0))){
-    return(.bt_R2_multiplier_unknown())
-  }
-  lo <- .bt_R2_multiplier_function_end(a$lo, f, FALSE)
-  hi <- .bt_R2_multiplier_function_end(a$hi, f, TRUE)
-  if(anyNA(c(lo, hi))){
-    return(.bt_R2_multiplier_unknown())
-  }
-  if(isTRUE(a$constant)){
-    value <- switch(f, exp = exp(a$value), log = log(a$value), sqrt = sqrt(a$value))
-    return(.bt_R2_multiplier_constant(value, lo, hi))
-  }
-  ilo <- ihi <- NA_real_
-  if(.bt_R2_multiplier_inner(a)){
-    # (inwards by the widening: the ends keep positive probability beyond)
-    ilo <- .bt_R2_multiplier_function_end(a$ilo, f, TRUE)
-    ihi <- .bt_R2_multiplier_function_end(a$ihi, f, FALSE)
-    if(anyNA(c(ilo, ihi))) ilo <- ihi <- NA_real_
-  }
-  magnitude <- if(!anyNA(c(ilo, ihi))) max(abs(c(ilo, ihi))) else NA_real_
-  atomless <- isTRUE(a$atomless) && !is.na(magnitude) && (ihi - ilo) > .bt_R2_multiplier_spread * .bt_double_spacing(magnitude)
-  zero <- switch(
-    f,
-    exp  = if(lo > 0) FALSE else NA,
-    log  = if(lo > 0 || hi < 0) FALSE else if(isTRUE(a$atomless)) FALSE else NA,
-    sqrt = a$zero
-  )
-
-  .bt_R2_multiplier_finish(list(lo = lo, hi = hi, ilo = ilo, ihi = ihi, constant = NA, value = NULL, zero = zero,
-                                atomless = if(atomless) TRUE else NA, deps = a$deps, undecided = character()))
-}
-
-# abs() of a state: zero exactly where its operand is; at most two doubles
-# map to one, so an atom-free operand stays atom-free.
-.bt_R2_multiplier_abs <- function(a){
-
-  if(isTRUE(a$constant)){
-    bounds <- if(a$lo <= 0 && a$hi >= 0) c(0, max(abs(c(a$lo, a$hi)))) else sort(abs(c(a$lo, a$hi)))
-    return(.bt_R2_multiplier_constant(abs(a$value), bounds[[1L]], bounds[[2L]]))
-  }
-  if(.bt_R2_multiplier_signed(a)){
-    out <- if(a$hi <= 0) .bt_R2_multiplier_negate(a) else a
-    out$value <- NULL
-    return(out)
-  }
-  ilo <- ihi <- NA_real_
-  if(isTRUE(a$atomless) && .bt_R2_multiplier_inner(a) && a$ilo < 0 && a$ihi > 0){
-    # (an atom-free law with zero inside its inner interval puts mass on
-    # [-m, m], m the smaller magnitude of the inner ends)
-    ilo <- min(-a$ilo, a$ihi)
-    ihi <- max(-a$ilo, a$ihi)
-  }
-
-  .bt_R2_multiplier_finish(list(lo = 0, hi = max(abs(c(a$lo, a$hi))), ilo = ilo, ihi = ihi, constant = NA,
-                                value = NULL, zero = a$zero, atomless = a$atomless, deps = a$deps,
-                                undecided = character()))
-}
-
-# The double of x^p as an end of an enclosure, widened by one unit in the last
-# place ('up' for an upper end); 0 from a nonzero base is exactly 0 only when
-# |x|^p is below 2^-1076; NA on overflow.
-.bt_R2_multiplier_power_end <- function(x, p, up){
-
-  value <- x^p
-  if(is.na(value) || (is.infinite(value) && is.finite(x))){
-    return(NA_real_)
-  }
-  if(p == 1 || x == 1 || x == 0 || is.infinite(value)){
-    return(value)
-  }
-  if(value == 0){
-    return(if(up && p * log2(abs(x)) >= -1076) 2^-1074 else 0)
-  }
-  .bt_double_step(value, up)
-}
-
-# A power a^b (or pow(a, b)): b^0 = 1, 1^b = 1 for finite b, with a constant
-# exponent p a monotone function on each sign of a (integer p, or a
-# nonnegative base; a negative p needs a base that is not zero), and of a
-# positive constant base c a monotone function of b.
-.bt_R2_multiplier_power <- function(a, b){
-
-  finite <- function(x) is.finite(x$lo) && is.finite(x$hi)
-  if(.bt_R2_multiplier_exact(b, 0)){
-    return(.bt_R2_multiplier_constant(1))
-  }
-  if(.bt_R2_multiplier_exact(a, 1) && finite(b)){
-    return(.bt_R2_multiplier_constant(1))
-  }
-  if(.bt_R2_multiplier_exact(b, 1)){
-    return(a)
-  }
-  if(isTRUE(b$constant) && .bt_R2_multiplier_exact(b, b$value)){
-    return(.bt_R2_multiplier_power_constant(a, b$value))
-  }
-  if(isTRUE(a$constant) && .bt_R2_multiplier_exact(a, a$value) && a$value > 0 && finite(b)){
-    return(.bt_R2_multiplier_power_base(a$value, b))
-  }
-
-  .bt_R2_multiplier_unknown()
-}
-
-.bt_R2_multiplier_power_constant <- function(a, p){
-
-  integer <- p == round(p)
-  if((!integer && a$lo < 0) || (p < 0 && !(a$lo > 0 || a$hi < 0))){
-    return(.bt_R2_multiplier_unknown())
-  }
-  # x^p on the sign of the base: increasing for p > 0 on [0, Inf), and with
-  # an odd integer p on (-Inf, 0]; even integer powers are those of |a|
-  even <- integer && p %% 2 == 0
-  base <- if(even && !(a$lo >= 0)) .bt_R2_multiplier_abs(a) else a
-  ends <- function(x_lo, x_hi, inward){
-    if(p > 0){
-      c(.bt_R2_multiplier_power_end(x_lo, p, inward), .bt_R2_multiplier_power_end(x_hi, p, !inward))
-    }else{
-      # (a negative power of a positive base decreases; of a negative base
-      # with an odd exponent it decreases as well, and an even exponent was
-      # taken of |a|)
-      c(.bt_R2_multiplier_power_end(x_hi, p, inward), .bt_R2_multiplier_power_end(x_lo, p, !inward))
-    }
-  }
-  outer <- ends(base$lo, base$hi, FALSE)
-  if(anyNA(outer)){
-    return(.bt_R2_multiplier_unknown())
-  }
-  if(isTRUE(a$constant)){
-    return(.bt_R2_multiplier_constant(a$value^p, min(outer), max(outer)))
-  }
-  inner <- if(.bt_R2_multiplier_inner(base)) ends(base$ilo, base$ihi, TRUE) else c(NA_real_, NA_real_)
-  # (the inward widening of a narrow inner interval can cross it over)
-  if(anyNA(inner) || inner[[1L]] > inner[[2L]]) inner <- c(NA_real_, NA_real_)
-  underflow <- p > 0 && ((outer[[1L]] == 0 && base$lo != 0) || (outer[[2L]] == 0 && base$hi != 0))
-  # |a|^p underflows where |a| < 2^(-1075 / p)
-  safe <- p < 0 || (!underflow && .bt_R2_multiplier_underflow_safe(a, 2^(-1075 / p)))
-  zero <- if(min(outer) > 0 || max(outer) < 0){
-    FALSE
-  }else if(p > 0 && isTRUE(a$zero)){
-    TRUE
-  }else if(isFALSE(a$zero) && safe){
-    FALSE
-  }else NA
-  magnitude <- if(!anyNA(inner)) max(abs(inner)) else NA_real_
-  # (a power |p| >= 1 does not shrink relative spacing, so distinct doubles of
-  # an atom-free base stay distinct; a smaller power needs the inner interval)
-  atomless <- isTRUE(base$atomless) && safe && (abs(p) >= 1 || (!is.na(magnitude) &&
-    abs(inner[[2L]] - inner[[1L]]) > .bt_R2_multiplier_spread * .bt_double_spacing(magnitude)))
-
-  .bt_R2_multiplier_finish(list(lo = min(outer), hi = max(outer), ilo = inner[[1L]], ihi = inner[[2L]],
-                                constant = NA, value = NULL, zero = zero, atomless = if(atomless) TRUE else NA,
-                                deps = a$deps, undecided = character()))
-}
-
-# c^b of a positive constant c: increasing in b for c > 1, decreasing for c < 1.
-.bt_R2_multiplier_power_base <- function(c, b){
-
-  ends <- function(x_lo, x_hi, inward){
-    sort(c(.bt_R2_multiplier_power_end(c, x_lo, if(c > 1) inward else !inward),
-           .bt_R2_multiplier_power_end(c, x_hi, if(c > 1) !inward else inward)))
-  }
-  outer <- ends(b$lo, b$hi, FALSE)
-  if(anyNA(outer)){
-    return(.bt_R2_multiplier_unknown())
-  }
-  if(isTRUE(b$constant)){
-    return(.bt_R2_multiplier_constant(c^b$value, outer[[1L]], outer[[2L]]))
-  }
-  inner <- if(.bt_R2_multiplier_inner(b)){
-    # (inward: the lower end rounds up, the upper end down)
-    x <- c(.bt_R2_multiplier_power_end(c, if(c > 1) b$ilo else b$ihi, TRUE),
-           .bt_R2_multiplier_power_end(c, if(c > 1) b$ihi else b$ilo, FALSE))
-    if(anyNA(x) || x[[1L]] > x[[2L]]) c(NA_real_, NA_real_) else x
-  }else c(NA_real_, NA_real_)
-  magnitude <- if(!anyNA(inner)) max(abs(inner)) else NA_real_
-  atomless <- isTRUE(b$atomless) && !is.na(magnitude) &&
-    (inner[[2L]] - inner[[1L]]) > .bt_R2_multiplier_spread * .bt_double_spacing(magnitude)
-
-  .bt_R2_multiplier_finish(list(lo = outer[[1L]], hi = outer[[2L]], ilo = inner[[1L]], ihi = inner[[2L]],
-                                constant = NA, value = NULL, zero = if(outer[[1L]] > 0) FALSE else NA,
-                                atomless = if(atomless) TRUE else NA, deps = b$deps, undecided = character()))
-}
-
-# The law of the node 'node' of a multiplier (.bt_R2_multiplier_state()): of
-# the declared prior of the fit that owns it or of the node that prior
-# generates (.bt_prior_node_owner(), .bt_R2_multiplier_owner_state()), or the
-# observed number of the model data (an element of a datum by its index: with
-# k = c(NA, 1), 'k[2]' is the constant 1 and 'k[1]' a parameter); undecided
-# otherwise, with why.
-.bt_R2_multiplier_node_state <- function(node, context){
-
-  undecided <- function(reason){
-    state <- .bt_R2_multiplier_unknown()
-    state$undecided <- stats::setNames(reason, node)
-    state
-  }
-  owner <- .bt_prior_node_owner(node, context$prior_list)
-  if(!is.null(owner)){
-    state <- .bt_R2_multiplier_owner_state(owner, context$prior_list)
-    if(is.na(state$zero) && !isTRUE(state$constant)){
-      return(undecided(if(isFALSE(.bt_random_effect_node_zero_mass(owner))){
-        "a node whose prior puts probability on values that the double-precision arithmetic of the model may round to zero"
-      }else "a node whose prior does not establish whether it can be zero"))
-    }
-    return(state)
-  }
-  if(is.null(context$data)){
-    return(undecided(paste0("not declared by this formula, and JAGS_formula() alone does not know the model ",
-                            "data and priors of the fit")))
-  }
-  base <- .bt_jags_parameter_base(node)
-  if(!base %in% names(context$data)){
-    return(undecided("neither a parameter with a declared prior nor model data"))
-  }
-  value <- .bt_jags_data_element(context$data[[base]], .bt_jags_node_index(node))
-  if(is.null(value)){
-    return(undecided("model data that is not one observed number"))
-  }
-
-  .bt_R2_multiplier_constant(value)
-}
-
-# The state of a node owned by 'owner' (.bt_prior_node_owner()) among the
-# priors 'prior_list': one point is its constant; a scalar continuous law
-# (a declared prior, the marginal of a coordinate, or the law the emitter
-# gives a generated node) has the enclosures of its quantiles
-# (.bt_R2_multiplier_prior_state()); finitely many points vary between them;
-# any other law has its support and zero mass, and varies when it is
-# continuous and not zero. It depends on the entry of the prior that owns it.
-.bt_R2_multiplier_owner_state <- function(owner, prior_list){
-
-  deps <- .bt_R2_multiplier_entry_deps(owner$owner, prior_list[[owner$owner]])
-  support <- .bt_prior_node_support(owner)
-  if(!is.null(support) && identical(support$type, "points") && length(support$points) == 1L){
-    return(.bt_R2_multiplier_constant(support$points))
-  }
-  law <- .bt_R2_multiplier_owner_law(owner)
-  if(!is.null(law$prior)){
-    state <- .bt_R2_multiplier_prior_state(law$prior)
-    if(!is.null(state)){
-      state$deps <- deps
-      state <- .bt_R2_multiplier_finish(state)
-      if(identical(law$transform, "exp")){
-        state <- .bt_R2_multiplier_monotone(state, "exp")
-      }else if(is.numeric(law$transform)){
-        state <- .bt_R2_multiplier_product(.bt_R2_multiplier_constant(law$transform), state)
-      }
-      return(state)
-    }
-  }
-  zero <- .bt_random_effect_node_zero_mass(owner)
-  if(!is.null(support) && identical(support$type, "points") && !is.na(zero)){
-    points <- support$points
-    return(.bt_R2_multiplier_finish(list(lo = min(points), hi = max(points), ilo = min(points), ihi = max(points),
-                                         constant = NA, value = NULL, zero = 0 %in% points, atomless = NA,
-                                         deps = deps, undecided = character())))
-  }
-  bounds <- if(is.null(support)) c(-Inf, Inf) else support$bounds
-  varies <- isFALSE(zero) && isTRUE(law$continuous)
-
-  .bt_R2_multiplier_finish(list(lo = bounds[[1L]], hi = bounds[[2L]], ilo = NA_real_, ihi = NA_real_,
-                                constant = if(varies) FALSE else NA, value = NULL, zero = zero,
-                                atomless = if(varies) TRUE else NA, deps = deps, undecided = character()))
-}
-
-# The declared priors that the entry 'name' of a prior list with the prior
-# 'prior' depends on: the entry, or NA when its prior shares nodes with other
-# entries (an R-squared budget or prior, a regularized term, a prior with an
-# expression parameter).
-.bt_R2_multiplier_entry_deps <- function(name, prior){
-
-  if(is.null(prior) || is.prior.R2(prior) || is.prior.R2_budget(prior) || is.prior.regularized_term(prior) ||
-     .bt_prior_has_expression(prior)){
-    return(NA_character_)
-  }
-
-  name
-}
-
-# The scalar law of a node owned by 'owner' as list(prior = <a scalar prior
-# with that law, or NULL>, transform = <"exp", a number that scales it, or
-# NULL>, continuous = <whether its law has no point mass>): the owner's
-# continuous scalar prior, the marginal of a coordinate of a multivariate
-# normal or t prior or of a factor prior with independent levels, or the law
-# that the emitter gives a generated node.
-.bt_R2_multiplier_owner_law <- function(owner){
-
-  if(identical(owner$kind, "law")){
-    return(list(prior = owner$law$prior, transform = owner$law$transform, continuous = isTRUE(owner$law$continuous)))
-  }
-  if(identical(owner$kind, "positive")){
-    return(list(continuous = TRUE))
-  }
-  prior <- owner$prior
-  if(!identical(owner$kind, "prior") || is.null(prior)){
-    return(list(continuous = FALSE))
-  }
-  if(.bt_random_effect_continuous_prior(prior)){
-    return(list(prior = prior, continuous = TRUE))
-  }
-  marginal <- .bt_R2_multiplier_marginal_prior(prior)
-
-  list(prior = marginal, continuous = !is.null(marginal) || .bt_random_effect_continuous_element_prior(prior) ||
-         .bt_R2_multiplier_continuous_mixture(prior))
-}
-
-# The scalar prior of one coordinate of a multivariate normal or t prior (the
-# emitter's diagonal precision makes the coordinates normal or t with the
-# declared scale) or of a factor prior with independent levels (treatment or
-# independent contrasts); NULL for any other prior or nonnumeric parameters.
+# The scalar prior of one coordinate of a multivariate normal, t or Cauchy
+# prior (the emitter's diagonal precision makes the coordinates normal or t
+# with the declared scale) or of a factor prior with independent levels
+# (treatment or independent contrasts); NULL for any other prior or
+# nonnumeric parameters.
 .bt_R2_multiplier_marginal_prior <- function(declared){
 
   if(!(is.prior.vector(declared) || is.prior.factor(declared)) || is.prior.mixture(declared) ||
@@ -928,11 +991,14 @@
   if(identical(declared$distribution, "mt") && numeric_parameters(c("location", "scale", "df"))){
     return(prior("t", list(parameters[["location"]], parameters[["scale"]], parameters[["df"]])))
   }
+  if(identical(declared$distribution, "mcauchy") && numeric_parameters(c("location", "scale"))){
+    return(prior("t", list(parameters[["location"]], parameters[["scale"]], 1)))
+  }
   if(is.prior.factor(declared) && (is.prior.treatment(declared) || is.prior.independent(declared)) &&
      isTRUE(declared$distribution %in% .bt_random_effect_continuous_families)){
     marginal <- tryCatch(prior(declared$distribution, parameters, truncation = declared$truncation),
                          error = function(e) NULL)
-    if(!is.null(marginal) && .bt_random_effect_continuous_prior(marginal)){
+    if(!is.null(marginal) && .bt_R2_numeric_continuous_prior(marginal)){
       return(marginal)
     }
   }
@@ -940,96 +1006,778 @@
   NULL
 }
 
-# Whether 'prior' is a mixture whose components with positive weight are all
-# continuous scalar priors (no point mass).
-.bt_R2_multiplier_continuous_mixture <- function(prior){
+# Whether 'prior' is a scalar continuous prior with numeric parameters.
+.bt_R2_numeric_continuous_prior <- function(prior){
+  .bt_random_effect_continuous_prior(prior) && !.is_prior_expression(prior) &&
+    all(vapply(prior$parameters, function(x) is.numeric(x) && length(x) == 1L && is.finite(x), logical(1)))
+}
 
-  if(!is.prior.mixture(prior) || is.prior.spike_and_slab(prior)){
+# The declared priors that the entry 'name' of a prior list with the prior
+# 'prior' depends on: the entry, or NA when its prior shares nodes with other
+# entries (an R-squared budget or prior, a regularized term, a prior with an
+# expression parameter).
+.bt_R2_multiplier_entry_deps <- function(name, prior){
+
+  if(is.null(name) || is.null(prior) || is.prior.R2(prior) || is.prior.R2_budget(prior) ||
+     is.prior.regularized_term(prior) || .bt_prior_has_expression(prior)){
+    return(NA_character_)
+  }
+
+  name
+}
+
+# The law of a node (or of the coordinate 'coordinate' of it) that the
+# declared prior 'prior' gives, drawn independently of the priors other than
+# 'dep' (NA when not established): a point is its number; a continuous prior
+# with numeric parameters (also the marginal of a coordinate of a
+# multivariate or independent factor prior, and the Beta marginal of a
+# coordinate of a Dirichlet prior, a ratio of Gamma variables) one leaf; a
+# discrete prior with numeric parameters the points of its support; a
+# mixture or spike-and-slab prior the components it reaches, selected by its
+# indicator.
+.bt_R2_prior_node_law <- function(prior, dep, coordinate = NULL, node = NULL){
+
+  leaf <- function(law, ...) .bt_R2_leaf_law(.bt_R2_leaf(law, dep = dep, name = node, ...))
+  number <- function(value) .bt_R2_node_law(list(.bt_R2_component(value)))
+  if(is.null(prior) || !is.null(attr(prior, "multiply_by", exact = TRUE))){
+    return(.bt_R2_node_undecided("a node whose prior does not establish its law"))
+  }
+  point <- .bt_random_effect_point_location(prior)
+  if(!is.null(point)){
+    return(number(point))
+  }
+  if(is.prior.point(prior) && !is.prior.mixture(prior)){
+    location <- prior$parameters[["location"]]
+    if(is.numeric(location) && all(is.finite(location))){
+      if(length(location) == 1L) return(number(location))
+      if(length(coordinate) == 1L && coordinate <= length(location)) return(number(location[[coordinate]]))
+    }
+    return(.bt_R2_node_undecided("a node whose point prior is not one established number"))
+  }
+  if(.bt_R2_numeric_continuous_prior(prior)){
+    return(leaf(prior))
+  }
+  marginal <- .bt_R2_multiplier_marginal_prior(prior)
+  if(!is.null(marginal)){
+    return(leaf(marginal))
+  }
+  if((is.prior.vector(prior) || is.prior.factor(prior)) && !is.prior.mixture(prior) &&
+     identical(prior$distribution, "dirichlet")){
+    alpha <- prior$parameters[["alpha"]]
+    K <- length(alpha)
+    if(is.numeric(alpha) && all(is.finite(alpha) & alpha > 0) && K > 1L && length(coordinate) == 1L &&
+       coordinate <= K){
+      marginal <- prior("beta", list(alpha[[coordinate]], sum(alpha) - alpha[[coordinate]]))
+      # (a ratio of Gamma variables: the rounding of the sum and the
+      # quotient, and the underflow of the Gamma variables)
+      return(leaf(marginal, ulps = K + 2L, extra = sum(stats::pgamma(.bt_R2_normal_min, alpha, 1))))
+    }
+  }
+  if(is.prior.discrete(prior) && !is.prior.mixture(prior) && all(vapply(prior$parameters, is.numeric, logical(1)))){
+    support <- .posterior_support_from_prior(prior)
+    if(!is.null(support) && length(support$points) > 0L && all(is.finite(support$points))){
+      return(.bt_R2_leaf_law(.bt_R2_leaf(points = support$points, dep = dep, name = node)))
+    }
+  }
+  if(is.prior.mixture(prior) || is.prior.spike_and_slab(prior)){
+    reached <- .bt_random_effect_reached_components(prior)
+    if(!is.null(reached) && length(reached) > 0L){
+      branches <- lapply(reached, .bt_R2_prior_node_law, dep = dep, coordinate = coordinate, node = node)
+      if(all(vapply(branches, function(branch) identical(branch$kind, "law") && is.null(branch$choice) &&
+                    length(branch$components) == 1L, logical(1)))){
+        components <- lapply(branches, function(branch) branch$components[[1L]])
+        names(components) <- paste0("component", seq_along(components))
+        return(.bt_R2_node_law(components, choice = paste0(if(is.na(dep)) node else dep, ":indicator")))
+      }
+    }
+  }
+
+  .bt_R2_node_undecided(if(.bt_prior_has_expression(prior)){
+    "a node whose prior has expression parameters, so its law is not established"
+  }else "a node whose prior does not establish its law")
+}
+
+# The law of a generated node from its coordinate law 'law'
+# (.bt_node_coordinate_law()) of the owner 'owner': its components (the
+# exact law that its emitter writes), or else its finite support, or else
+# an opaque leaf that keeps whether it can be zero and is continuous (its
+# role established, its doubles not).
+.bt_R2_generated_node_law <- function(law, owner, node){
+
+  if(!is.null(law$components)){
+    return(.bt_R2_node_law(law$components, law$choice))
+  }
+  support <- law$support
+  if(!is.null(support) && identical(support$type, "points") && length(support$points) > 0L &&
+     all(is.finite(support$points))){
+    return(.bt_R2_leaf_law(.bt_R2_leaf(points = support$points, dep = owner, name = node)))
+  }
+  if(isTRUE(law$zero) || (isFALSE(law$zero) && isTRUE(law$continuous))){
+    bounds <- if(is.null(support)) c(-Inf, Inf) else support$bounds
+    return(.bt_R2_leaf_law(.bt_R2_leaf(opaque = list(zero = law$zero, bounds = bounds, continuous = law$continuous),
+                                       dep = owner, name = node)))
+  }
+
+  .bt_R2_node_undecided("a generated node whose law is not established")
+}
+
+# The law of the node 'node' of a multiplier in the compilation context
+# 'context': a law given by the caller ('given_laws'), of the declared prior
+# of the fit that owns it or of the node that prior generates
+# (.bt_prior_node_owner(): the declared prior, the laws of generated nodes
+# by their components, the Gamma variables of a Dirichlet prior, the 0/1
+# indicator of a spike-and-slab prior and the indices of a mixture), or the
+# observed number of the model data (an element of a datum by its index:
+# with k = c(NA, 1), 'k[2]' is the constant 1 and 'k[1]' a parameter);
+# undecided otherwise, with why.
+.bt_R2_multiplier_node_law <- function(node, context){
+
+  if(!is.null(context$given_laws[[node]])){
+    return(context$given_laws[[node]])
+  }
+  owner <- .bt_prior_node_owner(node, context$prior_list)
+  if(!is.null(owner)){
+    dep <- .bt_R2_multiplier_entry_deps(owner$owner, context$prior_list[[owner$owner]])
+    points <- function(values) .bt_R2_leaf_law(.bt_R2_leaf(points = values, dep = dep, name = node))
+    return(switch(
+      owner$kind,
+      prior = .bt_R2_prior_node_law(owner$prior, dep, owner$coordinate, node),
+      law = .bt_R2_generated_node_law(owner$law, if(is.na(dep)) owner$owner else dep, node),
+      positive = {
+        declared <- context$prior_list[[owner$owner]]
+        alpha <- if(is.prior(declared) && identical(declared$distribution, "dirichlet")) declared$parameters[["alpha"]]
+        if(is.numeric(alpha) && length(owner$coordinate) == 1L && owner$coordinate <= length(alpha) &&
+           is.finite(alpha[[owner$coordinate]]) && alpha[[owner$coordinate]] > 0){
+          .bt_R2_leaf_law(.bt_R2_leaf(prior("gamma", list(alpha[[owner$coordinate]], 1)), dep = dep, name = node))
+        }else{
+          .bt_R2_leaf_law(.bt_R2_leaf(opaque = list(zero = FALSE, bounds = c(0, Inf), continuous = TRUE),
+                                      dep = dep, name = node))
+        }
+      },
+      spike_indicator = {
+        state <- .get_spike_and_slab_inclusion_state(owner$prior)
+        points(c(if(!identical(state, 1)) 0, if(!identical(state, 0)) 1))
+      },
+      mixture_indicator = points(.posterior_support_positive_prior_indices(owner$prior)),
+      .bt_R2_node_undecided("a generated node whose law is not established")
+    ))
+  }
+  if(is.null(context$data)){
+    return(.bt_R2_node_undecided(paste0("not declared by this formula, and JAGS_formula() alone does not know the ",
+                                        "model data and priors of the fit")))
+  }
+  base <- .bt_jags_parameter_base(node)
+  if(!base %in% names(context$data)){
+    return(.bt_R2_node_undecided("neither a parameter with a declared prior nor model data"))
+  }
+  value <- .bt_jags_data_element(context$data[[base]], .bt_jags_node_index(node))
+  if(is.null(value)){
+    return(.bt_R2_node_undecided("model data that is not one observed number"))
+  }
+
+  .bt_R2_node_law(list(.bt_R2_component(value)))
+}
+
+# The resolution of the parsed expression 'expr' in the compilation context
+# 'context': list(assignments = <one per joint branch of the indicators that
+# select among the components of its nodes, each list(expr = <numbers, leaf
+# symbols and operations>, leaves = )>, undecided = <the nodes whose law is
+# not established, with why>). The symbols 'fixed' (named leaves) are leaves
+# already; the nodes of the expression of a component (the scale of a
+# precision diagonal) are resolved in turn, to a bounded depth.
+.bt_R2_resolve <- function(expr, context, depth = 0L, fixed = list()){
+
+  laws <- list()
+  undecided <- character()
+  node_text <- function(e) gsub("[[:space:]]", "", paste(deparse(e), collapse = ""))
+  placeholder <- function(i) paste0(".bt_node_", depth, "_", i)
+  collect <- function(e){
+    if(is.numeric(e)){
+      if(length(e) != 1L || !is.finite(e)){
+        undecided[["a number"]] <<- "a number that JAGS does not read as one finite number"
+      }
+      return(e)
+    }
+    if(is.symbol(e) && as.character(e) %in% names(fixed)){
+      return(e)
+    }
+    if(is.symbol(e) || (is.call(e) && identical(e[[1L]], as.name("[")))){
+      node <- node_text(e)
+      if(is.null(laws[[node]])){
+        law <- if(depth > 4L) .bt_R2_node_undecided("a node whose law is not established") else
+          .bt_R2_multiplier_node_law(node, context)
+        laws[[node]] <<- law
+        if(identical(law$kind, "undecided")) undecided[[node]] <<- law$reason
+      }
+      return(as.name(placeholder(match(node, names(laws)))))
+    }
+    if(!is.call(e) || is.null(.bt_R2_operation(e))){
+      operation <- if(is.call(e) && is.symbol(e[[1L]])) as.character(e[[1L]]) else node_text(e)
+      undecided[[operation]] <<- "an operation that the dilution does not establish"
+      return(e)
+    }
+    for(i in seq_along(e)[-1L]) e[[i]] <- collect(e[[i]])
+    e
+  }
+  template <- collect(expr)
+  if(length(undecided) > 0L){
+    return(list(assignments = NULL, undecided = undecided))
+  }
+  # (the branches of each indicator, and every joint branch)
+  choices <- list()
+  for(law in laws){
+    if(!is.null(law$choice)) choices[[law$choice]] <- union(choices[[law$choice]], names(law$components))
+  }
+  joint <- if(length(choices) == 0L) list(character()) else {
+    grid <- expand.grid(choices, stringsAsFactors = FALSE)
+    lapply(seq_len(nrow(grid)), function(i) unlist(grid[i, , drop = FALSE]))
+  }
+  if(length(joint) > 64L){
+    return(list(assignments = NULL, undecided = stats::setNames(
+      "an expression of nodes whose laws have too many joint branches to establish", node_text(expr))))
+  }
+  counter <- 0L
+  assignments <- list()
+  for(branch in joint){
+    leaves <- fixed
+    nodes <- list()
+    failed <- character()
+    for(i in seq_along(laws)){
+      law <- laws[[i]]
+      component <- if(is.null(law$choice)) law$components[[1L]] else law$components[[branch[[law$choice]]]]
+      if(is.null(component)){
+        failed[[names(laws)[[i]]]] <- "a node whose law is not established in every branch of its indicator"
+        next
+      }
+      if(length(setdiff(all.vars(component$expr), names(component$leaves))) > 0L){
+        nested <- .bt_R2_resolve(component$expr, context, depth + 1L, fixed = component$leaves)
+        if(!is.null(nested$undecided) || length(nested$assignments) != 1L){
+          failed[[names(laws)[[i]]]] <- if(!is.null(nested$undecided)) nested$undecided[[1L]] else
+            "a generated node whose law has several branches inside its expression"
+          next
+        }
+        component <- nested$assignments[[1L]]
+      }
+      # (the leaves of each component get names of their own, and a label in
+      # messages: the node itself, or the variable of the node it is part of)
+      renames <- list()
+      for(name in names(component$leaves)){
+        counter <- counter + 1L
+        fresh <- paste0(".bt_leaf_", depth, "_", counter)
+        renames[[name]] <- as.name(fresh)
+        leaf <- component$leaves[[name]]
+        if(is.null(leaf$name)){
+          leaf$name <- if(identical(component$expr, as.name(name))) names(laws)[[i]] else
+            paste0(name, " of ", names(laws)[[i]])
+        }
+        leaves[[fresh]] <- leaf
+      }
+      nodes[[placeholder(i)]] <- if(length(renames) > 0L) do.call(substitute, list(component$expr, renames)) else
+        component$expr
+    }
+    if(length(failed) > 0L){
+      return(list(assignments = NULL, undecided = failed))
+    }
+    assignments[[length(assignments) + 1L]] <- list(expr = do.call(substitute, list(template, nodes)),
+                                                    leaves = leaves)
+  }
+
+  list(assignments = assignments, undecided = NULL)
+}
+
+# ---------------------------------------------------------------------------
+# The real law of a multiplier.
+
+# The law of the character multiplier 'multiplier' of a formula term in the
+# compilation context 'context' (.bt_R2_dilution_multiplier_context()), which
+# decides the role of the term (.bt_R2_dilution_prior_role()):
+# list(law = "zero" (the constant 0), "constant" (a nonzero constant, with its
+# 'value'), "uncertain" (nonzero with probability one and not constant),
+# "nonzero" (nonzero with probability one, whether constant not established),
+# "owner" (zero with positive probability), "undecided" (with its 'reason')
+# or "legacy", deps = <the declared priors an uncertain or nonzero
+# multiplier depends on>), in the real-valued model (the header of this
+# file): the laws of its nodes (.bt_R2_multiplier_node_law()), joined over
+# the branches of the indicators that select among their components (zero
+# when it is zero in some branch, varying when it varies in some branch or
+# takes two constants). Undecided: a node that is neither declared nor data,
+# an element of the data that is not one observed number, a node whose
+# prior does not establish its law, an expression whose law is not
+# established (as "max(0, sigma - 1)" or "s - s"), a constant whose value
+# may be zero, and in JAGS_formula() alone, which knows neither the model
+# data nor the priors of the fit, a node that its formula does not declare.
+# A rebuild of a fitted design replays the laws its dilution tables recorded
+# ('stored'); a rebuild of a design saved before they were recorded keeps the
+# role of the earlier versions ("legacy").
+.bt_R2_dilution_multiplier_law <- function(multiplier, context){
+
+  if(isTRUE(context$legacy)){
+    return(list(law = "legacy"))
+  }
+  if(!is.null(context$stored)){
+    stored <- context$stored[[multiplier]]
+    return(if(!is.null(stored)) stored else list(law = "undecided", reason = "not a multiplier of the fitted model"))
+  }
+  node <- !.bt_formula_multiplier_is_expression(multiplier)
+  expr <- tryCatch(.bt_R2_multiplier_parse(multiplier), error = function(e) NULL)
+  if(is.null(expr)){
+    return(list(law = "undecided", reason = "an expression that the dilution cannot read"))
+  }
+  resolved <- .bt_R2_resolve(expr, context)
+  if(!is.null(resolved$undecided)){
+    return(list(law = "undecided", reason = if(node) resolved$undecided[[1L]] else paste0(
+      "an expression of ", paste0("'", names(resolved$undecided), "', which is ", resolved$undecided,
+                                  collapse = ", and of "))))
+  }
+  states <- lapply(resolved$assignments, function(a) .bt_R2_real_state(a$expr, a$leaves))
+  unknown <- list(law = "undecided", reason = if(node){
+    "a node whose law does not establish whether it can be zero"
+  }else "an expression whose value the laws of its nodes do not establish to be nonzero or to be zero")
+  if(!all(vapply(states, `[[`, logical(1), "known"))){
+    return(unknown)
+  }
+  zero <- vapply(states, function(s) as.logical(s$zero), logical(1))
+  constant <- vapply(states, function(s) as.logical(s$constant), logical(1))
+  deps <- Reduce(function(x, s) if(anyNA(x) || anyNA(s$deps)) NA_character_ else union(x, s$deps), states,
+                 character())
+  if(all(constant %in% TRUE)){
+    values <- vapply(states, `[[`, numeric(1), "value")
+    if(all(zero %in% TRUE)){
+      return(list(law = "zero", value = 0))
+    }
+    if(anyNA(zero)){
+      return(list(law = "undecided", reason = paste0(
+        "a constant whose value in the double-precision arithmetic of the model is not established to be ",
+        "nonzero or to be zero")))
+    }
+    if(all(zero %in% FALSE) && length(unique(values)) == 1L){
+      return(list(law = "constant", value = values[[1L]]))
+    }
+  }
+  if(any(zero %in% TRUE)){
+    return(list(law = "owner"))
+  }
+  if(all(zero %in% FALSE)){
+    values <- unlist(lapply(states[constant %in% TRUE], `[[`, "value"))
+    varies <- any(constant %in% FALSE) || length(unique(values)) > 1L
+    if(!varies && anyNA(constant)){
+      # (operands that share a node, as in s * s: disjoint enclosures of
+      # boxes of positive probability establish that the value varies)
+      varies <- any(vapply(resolved$assignments, function(a) .bt_R2_guard_varies(a$expr, a$leaves), logical(1)))
+    }
+    return(list(law = if(varies) "uncertain" else "nonzero", deps = deps))
+  }
+
+  unknown
+}
+
+# Whether the components 'components' of a generated coordinate (each with
+# its leaves, .bt_R2_component()) can be exactly zero in double precision:
+# TRUE when one is zero with positive probability in the reals, FALSE when
+# for each the probability that its double is zero, subnormal or not finite
+# is at most .bt_R2_tau (.bt_R2_guard_expression()), NA otherwise (also for a
+# component of nodes of the model, which needs the compilation context).
+.bt_R2_components_zero <- function(components){
+
+  if(is.null(components) || length(components) == 0L){
+    return(NA)
+  }
+  flags <- vapply(components, function(component){
+    if(length(setdiff(all.vars(component$expr), names(component$leaves))) > 0L){
+      return(NA)
+    }
+    state <- .bt_R2_real_state(component$expr, component$leaves)
+    if(!isTRUE(state$known)){
+      return(NA)
+    }
+    if(isTRUE(state$zero)){
+      return(TRUE)
+    }
+    if(!isFALSE(state$zero)){
+      return(NA)
+    }
+    mass <- .bt_R2_guard_expression(component$expr, component$leaves)$mass
+    if(mass <= .bt_R2_tau) FALSE else NA
+  }, logical(1))
+
+  if(any(flags %in% TRUE)) TRUE else if(anyNA(flags)) NA else FALSE
+}
+
+# ---------------------------------------------------------------------------
+# The representability guard.
+
+# The top-level factors of the resolved expression 'expr': list(numerators,
+# denominators) of the operands of its outermost products and quotients
+# (through parentheses and a unary sign).
+.bt_R2_guard_factors <- function(expr){
+
+  numerators <- list()
+  denominators <- list()
+  split <- function(e, inverted){
+    operation <- .bt_R2_operation(e)
+    if(identical(operation, "(") || (isTRUE(operation %in% c("+", "-")) && length(e) == 2L)){
+      return(split(e[[2L]], inverted))
+    }
+    if(identical(operation, "*") || identical(operation, "/")){
+      split(e[[2L]], inverted)
+      split(e[[3L]], if(identical(operation, "/")) !inverted else inverted)
+      return(invisible())
+    }
+    if(inverted) denominators[[length(denominators) + 1L]] <<- e else numerators[[length(numerators) + 1L]] <<- e
+  }
+  split(expr, FALSE)
+
+  list(numerators = numerators, denominators = denominators)
+}
+
+# Whether a factor is bad on the box 'box': a bad intermediate, or a value of
+# magnitude below 'threshold' (a numerator) or, for a denominator, below the
+# smallest normal, above 'threshold' or not finite. Returns list(bad, surely).
+.bt_R2_guard_check <- function(factor, box, leaves, threshold, denominator){
+
+  evaluated <- .bt_R2_evaluate(factor, box, leaves)
+  iv <- evaluated$iv
+  if(isTRUE(iv$nan)){
+    return(list(bad = TRUE, surely = evaluated$surely))
+  }
+  bad <- evaluated$bad
+  surely <- evaluated$surely
+  if(denominator){
+    low <- .bt_R2_normal_min
+    if((iv$lo < low && iv$hi > -low) || iv$hi > threshold || iv$lo < -threshold){
+      bad <- TRUE
+      if((abs(iv$lo) < low && abs(iv$hi) < low) || iv$lo > threshold || iv$hi < -threshold) surely <- TRUE
+    }
+  }else if(iv$lo < threshold && iv$hi > -threshold){
+    bad <- TRUE
+    if(abs(iv$lo) < threshold && abs(iv$hi) < threshold) surely <- TRUE
+  }
+
+  list(bad = bad, surely = surely)
+}
+
+# The split point of the box [x1, x2] of a leaf: the midpoint for a box of
+# one sign within a factor of two, otherwise the midpoint of the signed binary
+# exponents (so that wide and infinite boxes are halved in order of
+# magnitude); NA when the box holds no double between its ends.
+.bt_R2_split_point <- function(x1, x2){
+
+  if(is.finite(x1) && is.finite(x2) && x1 != 0 && x2 != 0 && sign(x1) == sign(x2) &&
+     max(abs(c(x1, x2))) <= 2 * min(abs(c(x1, x2)))){
+    m <- x1 / 2 + x2 / 2
+  }else{
+    key <- function(x){
+      if(is.infinite(x)) return(sign(x) * 2100)
+      if(x == 0) return(0)
+      sign(x) * (log2(abs(x)) + 1075)
+    }
+    k <- (key(x1) + key(x2)) / 2
+    m <- if(abs(k) < 1e-9) 0 else sign(k) * 2^(abs(k) - 1075)
+    if(!is.finite(m) || m <= x1 || m >= x2){
+      m <- if(is.finite(x1) && is.finite(x2)) x1 / 2 + x2 / 2 else NA_real_
+    }
+  }
+  if(is.na(m) || m <= x1 || m >= x2){
+    return(NA_real_)
+  }
+
+  m
+}
+
+# An upper bound on the probability that the factor 'factor' of the single
+# leaf 'leaf' (named 'name') is bad (.bt_R2_guard_check()), by branch and
+# bound over the support of the leaf (tier b of the header of this file):
+# the box of largest probability is checked next; a bad box is split unless
+# it is surely bad, negligible (at most 'budget' / 1e4) or cannot be split,
+# and then counts with its probability. The search stops once the count
+# exceeds 'budget', once the count and the unchecked boxes together are at
+# most 'budget', or after 'max_boxes' checks (the unchecked boxes counted).
+.bt_R2_guard_bnb <- function(factor, name, leaf, threshold, denominator, budget, max_boxes = 1500L){
+
+  leaves <- stats::setNames(list(leaf), name)
+  check <- function(box) .bt_R2_guard_check(factor, stats::setNames(list(box), name), leaves, threshold, denominator)
+  if(!is.null(leaf$points)){
+    bad <- vapply(unique(leaf$points), function(point) check(c(point, point))$bad, logical(1))
+    return(if(any(bad)) 1 else 0)
+  }
+  support <- .bt_R2_leaf_support(leaf)
+  boxes <- list(support)
+  masses <- .bt_R2_law_mass(leaf, support[[1L]], support[[2L]])
+  bad <- 0
+  evaluations <- 0L
+  repeat{
+    if(length(boxes) == 0L || bad + sum(masses) <= budget || bad > budget || evaluations >= max_boxes){
+      return(bad + sum(masses))
+    }
+    i <- which.max(masses)
+    box <- boxes[[i]]
+    mass <- masses[[i]]
+    boxes[[i]] <- NULL
+    masses <- masses[-i]
+    evaluations <- evaluations + 1L
+    result <- check(box)
+    if(!result$bad){
+      next
+    }
+    split <- if(result$surely || mass <= budget * 1e-4) NA_real_ else .bt_R2_split_point(box[[1L]], box[[2L]])
+    if(is.na(split)){
+      bad <- bad + mass
+      next
+    }
+    for(child in list(c(box[[1L]], split), c(split, box[[2L]]))){
+      child_mass <- .bt_R2_law_mass(leaf, child[[1L]], child[[2L]])
+      if(child_mass > 0){
+        boxes[[length(boxes) + 1L]] <- child
+        masses <- c(masses, child_mass)
+      }
+    }
+  }
+}
+
+# An upper bound on the probability that the factor 'factor' (of the leaves
+# 'leaves') is bad (.bt_R2_guard_check()) with the threshold 'threshold':
+# none for an expression whose enclosure over the whole support is clean
+# (tier a), by branch and bound for a factor of one leaf (tier b), for a
+# numerator that is a sum of two operands of one sign by its operands
+# (.bt_R2_guard_sum()), and 1 otherwise; plus the probability 'extra' of its
+# leaves.
+.bt_R2_guard_factor <- function(factor, leaves, threshold, denominator, budget){
+
+  names <- .bt_R2_expression_leaves(factor, leaves)
+  factor_leaves <- leaves[names]
+  extra <- sum(vapply(factor_leaves, `[[`, numeric(1), "extra"))
+  whole <- .bt_R2_guard_check(factor, .bt_R2_support_box(factor_leaves), factor_leaves, threshold, denominator)
+  if(!whole$bad){
+    return(min(1, extra))
+  }
+  if(whole$surely){
+    return(1)
+  }
+  if(length(names) != 1L){
+    return(if(denominator) 1 else .bt_R2_guard_sum(factor, factor_leaves, threshold))
+  }
+
+  min(1, extra + .bt_R2_guard_bnb(factor, names, factor_leaves[[1L]], threshold, denominator, budget))
+}
+
+# An upper bound on the probability that the sum 'factor' of two operands
+# that cannot have opposite signs (their enclosures over the support of the
+# leaves 'leaves') is bad with the threshold 'threshold'; 1 for any other
+# factor. The rounded sum of two such doubles is at least as large in
+# magnitude as each of them, so the sum is bad only when one operand is below
+# the threshold or has a bad intermediate, or the other operand is not a
+# normal double or has a bad intermediate: the smaller of the two unions
+# (.bt_R2_guard_expression() of each operand).
+.bt_R2_guard_sum <- function(factor, leaves, threshold){
+
+  if(!identical(.bt_R2_operation(factor), "+") || length(factor) != 3L){
+    return(1)
+  }
+  operands <- list(factor[[2L]], factor[[3L]])
+  ivs <- lapply(operands, function(operand){
+    names <- .bt_R2_expression_leaves(operand, leaves)
+    .bt_R2_evaluate(operand, .bt_R2_support_box(leaves[names]), leaves[names])$iv
+  })
+  if(any(vapply(ivs, function(iv) isTRUE(iv$nan), logical(1))) ||
+     !(all(vapply(ivs, `[[`, numeric(1), "lo") >= 0) || all(vapply(ivs, `[[`, numeric(1), "hi") <= 0))){
+    return(1)
+  }
+  normal <- vapply(operands, function(operand) .bt_R2_guard_expression(operand, leaves)$mass, numeric(1))
+  small <- vapply(operands, function(operand) .bt_R2_guard_expression(operand, leaves, log2(threshold))$mass,
+                  numeric(1))
+
+  min(1, small[[1L]] + normal[[2L]], small[[2L]] + normal[[1L]])
+}
+
+# The magnitude of a constant factor (the smallest, or for a denominator the
+# largest, over its enclosure); NA when it is not a normal double.
+.bt_R2_guard_constant <- function(factor, denominator){
+
+  evaluated <- .bt_R2_evaluate(factor, list(), list())
+  iv <- evaluated$iv
+  if(evaluated$bad || isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) ||
+     (iv$lo < .bt_R2_normal_min && iv$hi > -.bt_R2_normal_min)){
+    return(NA_real_)
+  }
+  magnitudes <- abs(c(iv$lo, iv$hi))
+
+  if(denominator) max(magnitudes) else min(magnitudes)
+}
+
+# An upper bound on the probability that the double-precision value of the
+# resolved coefficient expression 'expr' (of the leaves 'leaves') is below
+# 2^'log2_threshold' in magnitude (by default not a normal double), or has a
+# bad intermediate, where its real value is nonzero (the header of this
+# file): the union bound over its top-level factors, with the binary exponent
+# of the thresholds split evenly between the factors that are not constants
+# (and for two such factors, unevenly as well); tier (a) or (b) for an
+# expression of one factor. Returns list(mass, factor = <the worst factor>).
+.bt_R2_guard_expression <- function(expr, leaves, log2_threshold = -1021){
+
+  tau <- .bt_R2_tau
+  parts <- .bt_R2_guard_factors(expr)
+  factors <- c(parts$numerators, parts$denominators)
+  inverted <- rep(c(FALSE, TRUE), c(length(parts$numerators), length(parts$denominators)))
+  factor_leaves <- lapply(factors, .bt_R2_expression_leaves, leaves = leaves)
+  if(length(factors) == 1L){
+    return(list(mass = .bt_R2_guard_factor(expr, leaves, 2^log2_threshold, FALSE, tau), factor = expr))
+  }
+  random <- lengths(factor_leaves) > 0L
+  constant_log2 <- 0
+  for(i in which(!random)){
+    magnitude <- .bt_R2_guard_constant(factors[[i]], inverted[[i]])
+    if(is.na(magnitude)){
+      return(list(mass = 1, factor = factors[[i]]))
+    }
+    constant_log2 <- constant_log2 + if(inverted[[i]]) -max(0, log2(magnitude)) else min(0, log2(magnitude))
+  }
+  k <- sum(random)
+  available <- min(0, log2_threshold - constant_log2)
+  if(k == 0L){
+    return(list(mass = if(constant_log2 >= log2_threshold) 0 else 1, factor = expr))
+  }
+  splits <- list(rep(1 / k, k))
+  if(k == 2L){
+    splits <- c(splits, lapply(c(0.05, 0.25, 0.75, 0.95), function(f) c(f, 1 - f)))
+  }
+  best <- list(mass = Inf, factor = expr)
+  for(fractions in splits){
+    masses <- numeric(k)
+    for(j in seq_len(k)){
+      i <- which(random)[[j]]
+      exponent <- available * fractions[[j]]
+      threshold <- if(inverted[[i]]) 2^(-exponent) else 2^exponent
+      masses[[j]] <- .bt_R2_guard_factor(factors[[i]], leaves, threshold, inverted[[i]], tau)
+    }
+    if(sum(masses) < best$mass){
+      best <- list(mass = sum(masses), factor = factors[[which(random)[[which.max(masses)]]]])
+    }
+    if(best$mass <= tau){
+      break
+    }
+  }
+
+  best
+}
+
+# Whether the value of the resolved expression 'expr' (of the leaves
+# 'leaves') is established to vary, in the reals and in double precision: two
+# choices of the probe boxes of its independent leaves
+# (.bt_R2_leaf_probe_boxes(), at most 64 choices) give disjoint enclosures,
+# each choice having positive probability.
+.bt_R2_guard_varies <- function(expr, leaves){
+
+  names <- .bt_R2_expression_leaves(expr, leaves)
+  if(length(names) == 0L || length(names) > 6L){
     return(FALSE)
   }
-  components <- lapply(.posterior_support_positive_prior_indices(prior), function(i) prior[[i]])
-  length(components) > 0L && all(vapply(components, .bt_random_effect_continuous_prior, logical(1)))
+  deps <- lapply(leaves[names], `[[`, "dep")
+  if(length(names) > 1L && (anyNA(unlist(deps)) || anyDuplicated(unlist(deps)))){
+    return(FALSE)
+  }
+  m <- min(5L, max(2L, floor(64^(1 / length(names)) + 1e-9)))
+  boxes <- lapply(leaves[names], .bt_R2_leaf_probe_boxes, m = m)
+  if(any(vapply(boxes, is.null, logical(1)))){
+    return(FALSE)
+  }
+  choices <- as.matrix(expand.grid(lapply(boxes, seq_along)))
+  enclosures <- lapply(seq_len(nrow(choices)), function(r){
+    box <- stats::setNames(lapply(seq_along(names), function(j) boxes[[j]][[choices[r, j]]]), names)
+    .bt_R2_evaluate(expr, box, leaves[names])$iv
+  })
+
+  .bt_R2_disjoint_enclosures(enclosures)
 }
 
-# The state of a node with the continuous scalar prior 'prior' (numeric
-# parameters and truncation): its enclosure ends at the quantiles of tail
-# probability .bt_R2_multiplier_tail where the support is unbounded, at a
-# finite end other than zero, and above an end at zero where the law puts at
-# most that probability (.bt_R2_multiplier_zero_end()); its inner interval is
-# its quartiles. It is nonzero when its enclosure excludes zero, or when zero
-# lies strictly inside and it is atom-free at working precision. NULL when a
-# quantile cannot be computed.
-.bt_R2_multiplier_prior_state <- function(prior){
+# Whether two of the enclosures 'enclosures' are disjoint.
+.bt_R2_disjoint_enclosures <- function(enclosures){
 
-  if(!.bt_random_effect_continuous_prior(prior) || .is_prior_expression(prior)){
-    return(NULL)
+  enclosures <- Filter(function(iv) !isTRUE(iv$nan), enclosures)
+  if(length(enclosures) < 2L){
+    return(FALSE)
   }
-  state <- tryCatch(suppressWarnings({
-    tail <- .bt_R2_multiplier_tail
-    lower <- prior$truncation[["lower"]]
-    upper <- prior$truncation[["upper"]]
-    log_C <- if(.is_prior_default_range(prior)) 0 else .prior_simple_log_C(prior)
-    lo <- if(is.infinite(lower)){
-      .prior_simple_base_q(prior, log(tail) + log_C, lower.tail = TRUE, log.p = TRUE)
-    }else if(lower == 0){
-      .bt_R2_multiplier_zero_end(prior, log_C, lower_end = TRUE)
-    }else lower
-    hi <- if(is.infinite(upper)){
-      .prior_simple_base_q(prior, log(tail) + log_C, lower.tail = FALSE, log.p = TRUE)
-    }else if(upper == 0){
-      -.bt_R2_multiplier_zero_end(prior, log_C, lower_end = FALSE)
-    }else upper
-    inner <- if(.is_prior_default_range(prior)) .prior_simple_base_q(prior, c(0.25, 0.75)) else
-      .prior_simple_quant(prior, c(0.25, 0.75))
-    list(lo = lo, hi = hi, inner = inner)
-  }), error = function(e) NULL)
-  if(is.null(state) || anyNA(c(state$lo, state$hi)) || state$lo > state$hi){
-    return(NULL)
-  }
-  ilo <- state$inner[[1L]]
-  ihi <- state$inner[[2L]]
-  if(anyNA(c(ilo, ihi)) || !is.finite(ilo) || !is.finite(ihi) || ilo > ihi){
-    ilo <- ihi <- NA_real_
-  }
-  out <- list(lo = state$lo, hi = state$hi, ilo = ilo, ihi = ihi, constant = NA, value = NULL, zero = NA,
-              atomless = NA, deps = NA_character_, undecided = character())
-  if(!is.na(ilo) && (ihi - ilo) > .bt_R2_multiplier_spread * .bt_double_spacing(max(abs(c(ilo, ihi))))){
-    out$atomless <- TRUE
-  }
-  out$zero <- if(out$lo > 0 || out$hi < 0){
-    FALSE
-  }else if(out$lo < 0 && out$hi > 0 && isTRUE(out$atomless)){
-    FALSE
-  }else NA
+  lo <- vapply(enclosures, `[[`, numeric(1), "lo")
+  hi <- vapply(enclosures, `[[`, numeric(1), "hi")
 
-  out
+  min(hi) < max(lo)
 }
 
-# A positive bound below which the continuous scalar prior 'prior' (with the
-# log mass 'log_C' of its truncation) puts at most .bt_R2_multiplier_tail of
-# its probability next to a support end at zero (the lower end, or the upper
-# end for 'lower_end' = FALSE, where the bound is returned as a magnitude):
-# its quantile where the base law has no mass beyond zero (as a Gamma or a
-# Beta), otherwise the tail probability over twice the largest density at
-# zero, its quartiles, its median and its location. 0 when that quantile
-# underflows: a Gamma(0.01, 1) is exactly zero in double precision with
-# positive probability.
-.bt_R2_multiplier_zero_end <- function(prior, log_C, lower_end){
+# The guard of the coefficient of a term whose role counts in the design
+# (.bt_R2_dilution_design(): an offset, "constant", or a compulsory
+# direction, "compulsory"): its prior 'prior' (without the multiplier) times
+# its multiplier 'multiplier' (numbers, the text of an expression, or NULL)
+# in the compilation context 'context', the coefficient being the node
+# 'entry'. NULL when the double-precision value is certified to have the
+# role with prior probability above 1 - .bt_R2_tau (the header of this
+# file); otherwise list(reason = <why, naming the quantity and its scale>).
+# Rebuilds replay the fitted roles and are not checked again.
+.bt_R2_dilution_coefficient_guard <- function(prior, multiplier, context, entry, role){
 
-  tail <- .bt_R2_multiplier_tail
-  beyond <- .prior_simple_base_p(prior, 0, lower.tail = lower_end)
-  if(isTRUE(beyond == 0)){
-    end <- .prior_simple_base_q(prior, log(tail) + log_C, lower.tail = lower_end, log.p = TRUE)
-    return(if(is.finite(end)) abs(end) else 0)
+  if(is.null(context) || isTRUE(context$legacy) || !is.null(context$stored)){
+    return(NULL)
   }
-  location <- unlist(prior$parameters[intersect(c("mean", "location"), names(prior$parameters))])
-  points <- c(0, .prior_simple_quant(prior, c(0.25, 0.5, 0.75)), location)
-  points <- points[is.finite(points)]
-  density <- exp(.prior_simple_base_d(prior, points, log = TRUE) - log_C)
-  M <- 2 * max(density, na.rm = TRUE)
-  if(!is.finite(M) || M <= 0){
-    return(0)
+  coefficient <- .bt_R2_prior_node_law(prior, .bt_R2_multiplier_entry_deps(entry, prior), node = entry)
+  if(identical(coefficient$kind, "undecided")){
+    return(list(reason = paste0("the law of its coefficient's prior is not established in double precision (",
+                                sub("^a node whose ", "", coefficient$reason), ")")))
+  }
+  quantity <- paste0("the coefficient of the term (its prior's draw", if(!is.null(multiplier)) paste0(
+    " times its multiplier '", paste(format(multiplier, digits = 15), collapse = "', '"), "'"), ")")
+  multipliers <- if(is.null(multiplier)) list(NULL) else if(is.numeric(multiplier)) as.list(unique(multiplier)) else
+    list(.bt_R2_multiplier_parse(multiplier))
+  context$given_laws <- list(.bt_coefficient = coefficient)
+  for(m in multipliers){
+    expr <- if(is.null(m)) quote(.bt_coefficient) else call("*", if(is.numeric(m)) m else call("(", m),
+                                                             quote(.bt_coefficient))
+    resolved <- .bt_R2_resolve(expr, context)
+    if(!is.null(resolved$undecided)){
+      return(list(reason = paste0(quantity, " is an expression of ", paste0(
+        "'", names(resolved$undecided), "', which is ", resolved$undecided, collapse = ", and of "))))
+    }
+    worst <- list(mass = 0)
+    for(assignment in resolved$assignments){
+      result <- .bt_R2_guard_expression(assignment$expr, assignment$leaves)
+      if(result$mass > worst$mass){
+        worst <- c(result, list(leaves = assignment$leaves))
+      }
+    }
+    if(worst$mass > .bt_R2_tau){
+      return(list(reason = .bt_R2_guard_reason(quantity, worst)))
+    }
+    if(identical(role, "compulsory")){
+      varies <- any(vapply(resolved$assignments, function(a) .bt_R2_guard_varies(a$expr, a$leaves), logical(1))) ||
+        .bt_R2_disjoint_enclosures(lapply(resolved$assignments, function(a){
+          .bt_R2_evaluate(a$expr, .bt_R2_support_box(a$leaves), a$leaves)$iv
+        }))
+      if(!varies){
+        return(list(reason = paste0(
+          quantity, " varies in the model, but its double-precision value is not established to take more than ",
+          "one value: rounding can absorb its variation over the support of its priors")))
+      }
+    }
   }
 
-  tail / M
+  NULL
+}
+
+# The message part of a guard refusal: the quantity, the factor whose double
+# can leave the normal range (written with the nodes of the model), its range
+# over the support, and the probability bound.
+.bt_R2_guard_reason <- function(quantity, worst){
+
+  factor <- worst$factor
+  leaves <- worst$leaves
+  names <- .bt_R2_expression_leaves(factor, leaves)
+  labels <- lapply(leaves[names], function(leaf) as.name(if(is.null(leaf$name)) "?" else leaf$name))
+  text <- paste(deparse(if(length(labels) > 0L) do.call(substitute, list(factor, labels)) else factor), collapse = " ")
+  text <- gsub("`", "", text, fixed = TRUE)
+  # (the range of its real values over the support of its nodes)
+  real <- .bt_R2_real_state(factor, leaves[names])
+  iv <- if(isTRUE(real$known)) real$iv else .bt_R2_evaluate(factor, .bt_R2_support_box(leaves[names]), leaves[names])$iv
+  range <- if(isTRUE(iv$nan)) "values that are not defined everywhere" else
+    paste0("values in [", format(iv$lo, digits = 3), ", ", format(iv$hi, digits = 3), "]")
+
+  paste0(quantity, ", with the factor '", text, "' taking ", range, ", can be exactly zero, subnormal (below ",
+         "2.2e-308 in magnitude) or not finite in the double-precision arithmetic of the model with prior ",
+         "probability up to ", format(min(1, worst$mass), digits = 3), " (above ", format(.bt_R2_tau), ")")
 }

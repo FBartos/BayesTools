@@ -322,9 +322,12 @@ is.prior.R2_budget <- function(x){
 # allocation is exactly 1 when its unit is the only open unit (eta / eta) and
 # lies in the open interval (0, 1) when another unit is open with it. A
 # diluted budget decides these from the rows of its configuration table that
-# have positive probability (.bt_R2_dilution_joint_rows()). The Gamma coordinates,
-# the linked H, the Beta slab variable, the Beta inclusion of a spike and the
-# shared inclusion rate (and its uniform) are continuous and never zero.
+# have positive probability (.bt_R2_dilution_joint_rows()). The allocations
+# and their Gamma coordinates also carry their exact laws per open
+# configuration, and their doubles can underflow to 0 or round to 1
+# (.bt_R2_core_allocation_laws()). The linked H, the Beta slab variable, the
+# Beta inclusion of a spike and the shared inclusion rate (and its uniform)
+# are continuous and never zero.
 .bt_R2_core_node_laws <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
@@ -363,6 +366,13 @@ is.prior.R2_budget <- function(x){
     budget_zero <- spiked || (gates$K > 0L && gates$all_gated)
     indicator_zero <- budget_zero
   }
+  # (the doubles: the Gamma pieces of an open configuration underflow, and the
+  # ratio of an open unit rounds to 0 or to 1, with probability above tau;
+  # .bt_R2_core_allocation_laws())
+  pieces <- .bt_R2_core_allocation_laws(core, unit_zero, unit_one, unit_inside)
+  unit_underflow <- pieces$underflow
+  unit_one <- unit_one | pieces$rounds_one
+  eta_zero <- pieces$eta_zero
   binary <- function(zero) .posterior_support_new(c(if(zero) 0 else 1, 1), points = if(zero) c(0, 1) else 1,
                                                   type = "points")
   unit <- .posterior_support_new(c(0, 1))
@@ -374,12 +384,15 @@ is.prior.R2_budget <- function(x){
     }
     .posterior_support_new(c(0, 1), points = points, type = if(length(points) > 0L) "mixed" else "interval")
   }
-  law <- function(node, zero, support){
+  law <- function(node, zero, support, coordinates = NULL){
     if(length(node) == 0L){
       return(NULL)
     }
-    list(dim = length(node), zero = unname(zero), support = support)
+    list(dim = length(node), zero = unname(zero), support = support, coordinates = coordinates)
   }
+  # (an allocation is zero when its unit is closed, and else not established
+  # to be zero-free when its doubles underflow)
+  allocation_zero <- ifelse(unit_zero, TRUE, ifelse(unit_underflow, NA, FALSE))
   laws <- list(
     gates      = law(nodes$gates, gate_zero, lapply(gate_zero, binary)),
     open       = law(nodes$open, open_zero, lapply(open_zero, binary)),
@@ -387,10 +400,10 @@ is.prior.R2_budget <- function(x){
     inclusion  = law(nodes$inclusion, FALSE, list(unit)),
     total      = law(nodes$total, budget_zero, list(unit)),
     variable   = law(nodes$variable, identical(core$convention, "linked") && budget_zero, list(unit)),
-    allocation = law(nodes$allocation, unit_zero, lapply(seq_len(core$n_units), function(u){
-      allocation_support(unit_zero[[u]], unit_one[[u]], unit_inside[[u]])
-    })),
-    eta        = law(nodes$eta, rep(FALSE, core$n_units), rep(list(positive), core$n_units)),
+    allocation = law(nodes$allocation, allocation_zero, lapply(seq_len(core$n_units), function(u){
+      allocation_support(unit_zero[[u]] || unit_underflow[[u]], unit_one[[u]], unit_inside[[u]])
+    }), coordinates = pieces$allocation),
+    eta        = law(nodes$eta, eta_zero, rep(list(positive), core$n_units), coordinates = pieces$eta),
     H          = law(nodes$H, FALSE, list(positive)),
     rate       = law(nodes$rate, FALSE, list(unit)),
     rate_u     = law(nodes$rate_u, FALSE, list(unit))
@@ -399,6 +412,114 @@ is.prior.R2_budget <- function(x){
   names(laws) <- vapply(names(laws), function(field) .bt_jags_parameter_base(nodes[[field]][[1L]]), character(1))
 
   laws
+}
+
+# The open configurations of the units of a core that have positive
+# probability, as rows of 0/1 open flags by unit: from the joint rows of a
+# diluted budget (.bt_R2_dilution_joint_rows()), otherwise every gate pattern
+# (nonempty when the gates are truncated) under each state of a spike; NULL
+# when a budget has too many gates to enumerate them.
+.bt_R2_core_open_patterns <- function(core){
+
+  gates <- core$gates
+  unit_gate <- unname(core$term_gate[core$unit_term])
+  if(!is.null(gates$dilution)){
+    rows <- .bt_R2_dilution_joint_rows(core)
+    open <- rows$open[is.finite(rows$log_prob), core$unit_term, drop = FALSE]
+    return(unique(unname(open)))
+  }
+  if(gates$K > 12L){
+    return(NULL)
+  }
+  G <- as.matrix(expand.grid(rep(list(0:1), gates$K)))
+  if(gates$truncated){
+    G <- G[rowSums(G) > 0, , drop = FALSE]
+  }
+  patterns <- NULL
+  for(B in if(!is.null(gates$spike)) c(0, 1) else 1){
+    patterns <- rbind(patterns, vapply(unit_gate, function(gate){
+      B * (if(gate > 0L) G[, gate] else rep(1, nrow(G)))
+    }, numeric(nrow(G))))
+  }
+
+  unique(matrix(patterns, ncol = length(unit_gate)))
+}
+
+# The exact laws of the allocations and of their Gamma coordinates
+# (.bt_R2_core_syntax()) per open configuration
+# (.bt_R2_core_open_patterns()), selected by the configuration indicator of
+# the core: eta[u] ~ Gamma(alpha_u, 1) (alpha_u rescaled to the open units
+# under a fixed total), and allocation[u] = 0 when its unit is closed, 1 when
+# it is the only open unit (0 when its Gamma coordinate underflows), and
+# Beta(alpha_u, alpha_rest) of the open units otherwise (a ratio of Gamma
+# variables, which can underflow). Returns list(allocation, eta = <the
+# coordinate laws with their components, NULL when the configurations are
+# not enumerated>, underflow = <by unit: an open allocation can be zero in
+# double precision with probability above .bt_R2_tau>, rounds_one = <by unit:
+# it can round to 1 with another unit open>, eta_zero = <by unit: FALSE when
+# the Gamma coordinate underflows with probability at most .bt_R2_tau, NA
+# otherwise>); 'unit_zero', 'unit_one' and 'unit_inside' are the structural
+# flags of .bt_R2_core_node_laws().
+.bt_R2_core_allocation_laws <- function(core, unit_zero, unit_one, unit_inside){
+
+  tau <- .bt_R2_tau
+  N <- .bt_R2_normal_min
+  n <- core$n_units
+  alpha <- core$unit_alpha
+  fixed_total <- identical(core$concentration, "fixed_total")
+  nodes <- .bt_R2_core_nodes(core)
+  dep <- paste0(core$total_name, ":allocation")
+  choice <- paste0(core$total_name, ":configuration")
+  patterns <- .bt_R2_core_open_patterns(core)
+  underflow <- rep(FALSE, n)
+  rounds_one <- rep(FALSE, n)
+  eta_zero <- rep(FALSE, n)
+  if(is.null(patterns) || nrow(patterns) == 0L){
+    # (the configurations are not enumerated: the bounds of the largest rest)
+    for(u in seq_len(n)){
+      shape <- if(fixed_total) NA_real_ else alpha[[u]]
+      bound <- if(is.na(shape)) 1 else stats::pgamma(N, shape, 1) + sum(stats::pgamma(N, alpha, 1)) +
+        stats::pbeta(2 * N, shape, sum(alpha) - shape)
+      underflow[[u]] <- bound > tau
+      rounds_one[[u]] <- unit_inside[[u]]
+      eta_zero[[u]] <- if(bound > tau) NA else FALSE
+    }
+    return(list(allocation = NULL, eta = NULL, underflow = underflow, rounds_one = rounds_one,
+                eta_zero = eta_zero))
+  }
+  branches <- apply(patterns, 1L, function(row) paste0("open", paste(row, collapse = "")))
+  allocation <- vector("list", n)
+  eta <- vector("list", n)
+  for(u in seq_len(n)){
+    allocation_components <- list()
+    eta_components <- list()
+    for(r in seq_len(nrow(patterns))){
+      open <- patterns[r, ] > 0
+      shapes <- if(fixed_total && any(open)) ifelse(open, alpha * core$fixed_total / sum(alpha[open]), alpha) else alpha
+      eta_components[[branches[[r]]]] <- .bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(
+        prior("gamma", list(shapes[[u]], 1)), dep = dep)))
+      eta_underflow <- stats::pgamma(N, shapes[[u]], 1)
+      if(eta_underflow > tau) eta_zero[[u]] <- NA
+      allocation_components[[branches[[r]]]] <- if(!open[[u]]){
+        .bt_R2_component(0)
+      }else if(sum(open) == 1L){
+        if(eta_underflow > tau) underflow[[u]] <- TRUE
+        .bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(points = 1, dep = dep, extra = eta_underflow)))
+      }else{
+        rest <- sum(shapes[open]) - shapes[[u]]
+        extra <- sum(stats::pgamma(N, shapes[open], 1))
+        if(stats::pbeta(2 * N, shapes[[u]], rest) + extra > tau) underflow[[u]] <- TRUE
+        if(stats::pbeta(2^-52, rest, shapes[[u]]) + extra > tau) rounds_one[[u]] <- TRUE
+        .bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(prior("beta", list(shapes[[u]], rest)), dep = dep,
+                                                            ulps = sum(open) + 3L, extra = extra)))
+      }
+    }
+    allocation[[u]] <- list(continuous = FALSE, components = allocation_components, choice = choice)
+    eta[[u]] <- list(continuous = TRUE, components = eta_components, choice = choice)
+  }
+
+  list(allocation = if(n > 1L) allocation, eta = eta, underflow = underflow, rounds_one = rounds_one,
+       eta_zero = eta_zero)
 }
 
 # Whether a core has a shared Beta inclusion rate theta, a node drawn given the
