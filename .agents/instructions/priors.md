@@ -1065,7 +1065,17 @@ the rounding; with the share density infinite as (1 - s)^(b - 1) it moves by
 O(eps^b), half of it for a Beta(1, 0.02) share), and a value whose inverse
 crosses the corner is refused with a numerical condition (the side is
 re-derived through rounding); exp(2 log(4)), one unit in the last place below
-16, is not the end of the variance of SDs that end at 4.
+16, is not the end of the variance of SDs that end at 4. Away from corners
+as well, an ordinate evaluated at the computed inverse of a named
+transformation (`lin`, `exp`, `exp_lin`, `tanh`) or of a scalar affine leaf
+is exact only where the source density varies by at most 1e-4 relative over
+the rounding interval of the inverse (a half-width bounded from the map,
+e.g. eps |s| (1 + 4 eps) for `lin`, measured at the interval's ends inside
+the source support, with the Jacobian of `exp_lin`), and is refused with a
+numerical condition otherwise (`.prior_density_ordinate_rounded_inverse()`;
+sqrt(B) - 0.5, B ~ Beta(2, 0.2), was 20% off at 0x1.ffffffffffffdp-2, whose
+inverse rounds towards the pole; inverses that are exact keep their
+ordinates).
 The leaf's limit is not the ordinate of the complete law, whose mixture
 components (gate configurations, point multipliers) and transformation can
 jump at the same image (`.prior_density_route_corner_ordinate()`). The
@@ -1572,7 +1582,13 @@ location error is within it, without a margin refusal and away from the
 bands of corners, hull ends and 0; elsewhere (corners, hull ends, values not
 batched, closed-form leaves) an exact per-value ordinate that the stored
 value matches within 1e-4; a mixture where every component is certified and
-a transformation where its source is. The other values are display
+a transformation where its source is and the source density varies by at
+most 1e-4 over the rounding interval of the computed inverse
+(`.prior_density_route_inverse_certified()`, the rule of rounded inverses
+below). A stored zero is certified only at a structural zero (an ordinate of
+behavior zero), and an underflowed or subnormal height never (equal weights
+on sqrt(B) / 4 and sqrt(B), B ~ Beta(2000, 1), certified 50 zeros of
+positive densities). The other values are display
 estimates, and the lattice grids of three or more shares certify none (a
 Gamma(7, 20) scale on [0.13, 0.41] times a two-share variance stored
 8.0243011240292e-8 at x = 0.50393255924863, within 5e-12 of the

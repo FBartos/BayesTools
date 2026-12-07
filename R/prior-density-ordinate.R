@@ -1205,7 +1205,8 @@ prior_density_has_provenance <- function(x){
   source_value <- .prior_density_ordinate_affine_endpoint(
     provenance$source, offset, scale, source_transform, value
   )
-  if(is.null(source_value)){
+  rounded <- is.null(source_value)
+  if(rounded){
     # the inverse affine value, unless it is the offset's exact image 0, must
     # be representable at full precision: a subnormal one is rounded (a
     # gamma(2, 4) term with weight 3 was off by 4.9e-4 in log at 1e-320), and
@@ -1220,14 +1221,17 @@ prior_density_has_provenance <- function(x){
     }
   }
 
-  if(is.null(source_transform)){
-    source <- if(is.prior.simple(prior)){
-      .prior_density_ordinate_primitive(prior, source_value)
+  classifier <- if(is.null(source_transform)){
+    if(is.prior.simple(prior)){
+      function(s) .prior_density_ordinate_primitive(prior, s)
     }else{
-      .prior_density_ordinate_unknown_prior(prior, source_value)
+      function(s) .prior_density_ordinate_unknown_prior(prior, s)
     }
   }else if(identical(source_transform, "log")){
-    source <- .prior_density_ordinate_log_source(prior, source_value)
+    function(s) .prior_density_ordinate_log_source(prior, s)
+  }
+  if(!is.null(classifier)){
+    source <- classifier(source_value)
   }else{
     return(.prior_density_ordinate_result(
       value       = value,
@@ -1240,12 +1244,25 @@ prior_density_has_provenance <- function(x){
     ))
   }
 
-  .prior_density_ordinate_wrap(
+  result <- .prior_density_ordinate_wrap(
     source       = source,
     value        = value,
     log_jacobian = log(abs(scale)),
     method       = "scalar_affine",
     provenance   = provenance
+  )
+  if(!rounded){
+    return(result)
+  }
+  # the inverse affine value is rounded: exact only where the density varies
+  # by at most 1e-4 over the interval of the exact inverse
+  support <- .prior_density_ordinate_provenance_support(provenance$source)
+  if(identical(source_transform, "log") && !is.null(support)){
+    support <- if(support[1L] < 0) NULL else log(support)
+  }
+  .prior_density_ordinate_rounded_inverse(
+    result, classifier, source, source_value, value, "lin", list(a = offset, b = scale),
+    "scalar_affine", provenance, support = support
   )
 }
 
@@ -2441,7 +2458,8 @@ prior_density_has_provenance <- function(x){
       arguments,
       value
     )
-    if(is.null(source_value)){
+    rounded <- is.null(source_value)
+    if(rounded){
       # the inverse map of a value other than an exact support endpoint (as
       # the scalar affine route)
       if(!.prior_density_affine_full_precision(value, arguments$a, arguments$b)){
@@ -2453,13 +2471,21 @@ prior_density_has_provenance <- function(x){
       source_value <- (value - arguments$a) / arguments$b
     }
     source <- classifier(source_value)
-    return(.prior_density_ordinate_bound_image_transform(
+    result <- .prior_density_ordinate_bound_image_transform(
       source,
       value,
       log(abs(arguments$b)),
       provenance,
       transformation,
       arguments
+    )
+    if(!rounded){
+      return(result)
+    }
+    return(.prior_density_ordinate_rounded_inverse(
+      result, classifier, source, source_value, value, transformation, arguments,
+      "named_transform", provenance,
+      support = .prior_density_ordinate_provenance_support(source_provenance)
     ))
   }
 
@@ -2497,19 +2523,28 @@ prior_density_has_provenance <- function(x){
       arguments,
       value
     )
-    if(is.null(source_value)){
+    rounded <- is.null(source_value)
+    if(rounded){
       # always at full precision or the exact image 0 of the value 1: the log
       # of a positive double is finite, and |log(value)| >= 1.1e-16 otherwise
       source_value <- log(value)
     }
     source <- classifier(source_value)
-    return(.prior_density_ordinate_bound_image_transform(
+    result <- .prior_density_ordinate_bound_image_transform(
       source,
       value,
       log(value),
       provenance,
       transformation,
       arguments
+    )
+    if(!rounded){
+      return(result)
+    }
+    return(.prior_density_ordinate_rounded_inverse(
+      result, classifier, source, source_value, value, transformation, arguments,
+      "named_transform", provenance,
+      support = .prior_density_ordinate_provenance_support(source_provenance)
     ))
   }
 
@@ -2547,7 +2582,8 @@ prior_density_has_provenance <- function(x){
       arguments,
       value
     )
-    if(is.null(source_value)){
+    rounded <- is.null(source_value)
+    if(rounded){
       source_value <- atanh(value)
       # atanh() returns a subnormal value itself (the rule as for the value)
       if(!.prior_density_affine_full_precision(source_value)){
@@ -2558,13 +2594,21 @@ prior_density_has_provenance <- function(x){
       }
     }
     source <- classifier(source_value)
-    return(.prior_density_ordinate_bound_image_transform(
+    result <- .prior_density_ordinate_bound_image_transform(
       source,
       value,
       log1p(-value^2),
       provenance,
       transformation,
       arguments
+    )
+    if(!rounded){
+      return(result)
+    }
+    return(.prior_density_ordinate_rounded_inverse(
+      result, classifier, source, source_value, value, transformation, arguments,
+      "named_transform", provenance,
+      support = .prior_density_ordinate_provenance_support(source_provenance)
     ))
   }
 
@@ -2670,7 +2714,8 @@ prior_density_has_provenance <- function(x){
     arguments,
     value
   )
-  if(is.null(source_value)){
+  rounded <- is.null(source_value)
+  if(rounded){
     # exp() of the inverse map rounds to a subnormal, underflows to 0 or
     # overflows at extreme values (x = y^2 for b = 1/2 was off by 1.7e-5 in
     # log at y = 1e-160, where x = 1e-320)
@@ -2685,13 +2730,22 @@ prior_density_has_provenance <- function(x){
   source <- classifier(source_value)
   log_jacobian <- log(abs(arguments$b)) + arguments$a +
     (arguments$b - 1) * log(source_value)
-  .prior_density_ordinate_bound_image_transform(
+  result <- .prior_density_ordinate_bound_image_transform(
     source,
     value,
     log_jacobian,
     provenance,
     transformation,
     arguments
+  )
+  if(!rounded){
+    return(result)
+  }
+  .prior_density_ordinate_rounded_inverse(
+    result, classifier, source, source_value, value, transformation, arguments,
+    "named_transform", provenance,
+    source_log_jacobian = function(s) (arguments$b - 1) * log(s),
+    support = .prior_density_ordinate_provenance_support(source_provenance)
   )
 }
 
@@ -2723,6 +2777,183 @@ prior_density_has_provenance <- function(x){
   }
   provenance$source <- source$provenance
   .prior_density_corner_refusal(value, "named_transform", provenance, "rounded")
+}
+
+# ---- rounded inverse maps ------------------------------------------------------
+
+# A transformed ordinate evaluates the source density at the computed inverse
+# s of the requested double y, while the exact inverse s* = g^-1(y) is a
+# real number within the rounding of the inverse map. The value is exact only
+# where the density varies by at most the relative 1e-4 of exact ordinates
+# over the interval of source values that can be s*: next to a pole the
+# rounding moves it (Y = sqrt(B) - 0.5, B ~ Beta(2, 0.2): at y =
+# 0x1.ffffffffffffdp-2 the inverse 1 - 2^-52 instead of 1 - 1.5 2^-53 put
+# the density 20.6% low). The interval's half-width is bounded from the
+# rounding of each operation of the inverse map
+# (.prior_density_inverse_halfwidth()), and the density is evaluated at the
+# interval's ends (.prior_density_inverse_variation()).
+
+# The half-width of an interval about the computed inverse 'source' of the
+# double 'value' under the named map 'transformation' (with 'arguments'; for
+# a scalar affine leaf 'lin' with its offset and scale) that contains the
+# exact inverse: 0 where error-free arithmetic shows that the computed
+# inverse is exact (an affine inverse whose difference and quotient are
+# exact, the source 0 of the value 1 under 'exp' and of 0 under 'tanh', the
+# square root or integer power of a power map with a = 0), and otherwise a
+# bound from round-to-nearest arithmetic (relative error at most eps / 2 per
+# operation: the affine inverse fl(fl(y - a) / b) is within eps |s| of
+# (y - a) / b) and the library functions log(), exp() and atanh() (taken as
+# within one and two units in the last place, with a factor 2 of margin).
+.prior_density_inverse_halfwidth <- function(transformation, arguments, value, source){
+
+  eps <- .Machine$double.eps
+  if(!is.finite(source) || !is.finite(value)){
+    return(NA_real_)
+  }
+  switch(
+    transformation,
+    "lin"     = if(.prior_density_affine_inverse_exact(value, arguments$a, arguments$b, source)) 0 else
+      eps * abs(source) * (1 + 4 * eps),
+    "exp"     = if(value == 1) 0 else 2 * eps * abs(source),
+    "tanh"    = if(value == 0) 0 else 4 * eps * abs(source),
+    "exp_lin" = {
+      if(.prior_density_power_inverse_exact(value, arguments$a, arguments$b, source)){
+        0
+      }else{
+        log_value <- log(value)
+        q <- (log_value - arguments$a) / arguments$b
+        2 * eps * abs(source) * (2 + abs(q) + (abs(log_value) + abs(log_value - arguments$a)) / abs(arguments$b))
+      }
+    },
+    NA_real_
+  )
+}
+
+# Whether (value - offset) / scale, computed as 'source', is the exact
+# quotient: TwoSum of the difference and an error-free check of the quotient
+# (.prior_exact_add(), .prior_exact_divide()).
+.prior_density_affine_inverse_exact <- function(value, offset, scale, source){
+
+  if(offset == 0 && scale == 1){
+    return(source == value)
+  }
+  difference <- .prior_exact_add(.prior_exact_number(value), .prior_exact_number(-offset))
+  quotient <- .prior_exact_double(.prior_exact_divide(difference, .prior_exact_number(scale)))
+  identical(quotient$status, "exact") && quotient$value == source
+}
+
+# Whether exp((log(value) - a) / b), computed as 'source', is the exact
+# inverse value^(1 / b) of the power map with a = 0: for b = 2 its exact
+# square root, for 1 / b an integer n (|n| <= 64) the exact power value^n.
+.prior_density_power_inverse_exact <- function(value, a, b, source){
+
+  if(a != 0 || value <= 0){
+    return(FALSE)
+  }
+  number <- .prior_exact_number(value)
+  exact <- if(b == 2){
+    .prior_exact_double(.prior_exact_sqrt(number))
+  }else if(abs(1 / b) <= 64 && 1 / b == round(1 / b)){
+    .prior_exact_double(.prior_exact_power(number, 1 / b))
+  }else{
+    return(FALSE)
+  }
+  identical(exact$status, "exact") && exact$value == source
+}
+
+# The largest relative variation of a transformed density over the interval
+# of the exact inverse (half-width 'delta' about the computed inverse
+# 'source_value', where the source ordinate is 'source'): the source density
+# at the interval's ends (the doubles at or beyond s -+ delta,
+# .prior_double_beyond()), from 'classifier', against its value at the
+# computed inverse, with the
+# part of the log Jacobian that depends on the source value,
+# 'source_log_jacobian' (s) (the power map's (b - 1) log(s)). The ends are
+# clipped to the source's 'support' (lower, upper; NULL for none): a value
+# whose source is inside the support has its exact inverse inside as well
+# (next to the image of a support end, the corner rules establish the side
+# or refuse), and at an end the source ordinate is the limit from inside.
+# Inf where an end has no exact regular value.
+.prior_density_inverse_variation <- function(classifier, source, source_value, delta,
+                                             source_log_jacobian = function(s) 0, support = NULL){
+
+  center <- source$log_density - source_log_jacobian(source_value)
+  ends <- c(.prior_double_beyond(source_value, delta, -1), .prior_double_beyond(source_value, delta, 1))
+  if(is.numeric(support) && length(support) == 2L && !anyNA(support) &&
+     support[1L] <= source_value && source_value <= support[2L]){
+    ends <- pmin(pmax(ends, support[1L]), support[2L])
+  }
+  ends <- ends[ends != source_value]
+  variation <- vapply(ends, function(end){
+    ordinate <- classifier(end)
+    if(!isTRUE(ordinate$exact) || !identical(.prior_density_ordinate_continuous_behavior(ordinate), "regular") ||
+       !is.finite(ordinate$log_density)){
+      return(Inf)
+    }
+    abs(expm1(ordinate$log_density - source_log_jacobian(end) - center))
+  }, numeric(1))
+  max(c(0, variation))
+}
+
+# A double at least 'delta' (> 0) from the double 's' in 'direction' (-1 or
+# 1): s + direction delta, moved by one more unit in the last place where its
+# rounding fell short (the difference of two doubles within a factor 2 of
+# each other is exact, so the comparison is).
+.prior_double_beyond <- function(s, delta, direction){
+
+  end <- s + direction * delta
+  if(direction * (end - s) < delta){
+    end <- end + direction * abs(end) * .Machine$double.eps
+  }
+  end
+}
+
+# The refusal of a transformed ordinate whose density varies by more than
+# the tolerance of exact ordinates over the interval of its exact inverse,
+# with a numerical condition that names the cause.
+.prior_density_inverse_refusal <- function(value, method, provenance, variation){
+
+  reason <- paste0(
+    "The inverse transformation reaches the source only after rounding, and the prior density varies ",
+    if(is.finite(variation)) paste0("by a relative ", format(signif(variation, 3L))) else "by an unresolved amount",
+    " over the source values whose image can be the requested value, more than the tolerance of exact ",
+    "ordinates (a relative 1e-4)"
+  )
+  provenance$numerical_condition <- .prior_numerical_condition(
+    "rounded inverse", "transformed", "full precision", 1L, reason, error = TRUE
+  )
+  .prior_density_ordinate_result(
+    value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
+    method = method, reason = paste0(reason, "."), provenance = provenance
+  )
+}
+
+# The transformed ordinate 'result' of a source ordinate 'source' evaluated at
+# the computed inverse 'source_value' of 'value', unless the density varies
+# by more than the tolerance over the interval of the exact inverse: then the
+# refusal (.prior_density_inverse_refusal()). Only an exact regular source
+# value is checked (an exact zero or pole of the source is left to the
+# endpoint and corner rules).
+.prior_density_ordinate_rounded_inverse <- function(result, classifier, source, source_value, value,
+                                                    transformation, arguments, method, provenance,
+                                                    source_log_jacobian = function(s) 0, support = NULL){
+
+  if(!isTRUE(result$exact) || !isTRUE(source$exact) ||
+     !identical(.prior_density_ordinate_continuous_behavior(source), "regular") ||
+     !is.finite(source$log_density)){
+    return(result)
+  }
+  delta <- .prior_density_inverse_halfwidth(transformation, arguments, value, source_value)
+  if(identical(delta, 0)){
+    return(result)
+  }
+  variation <- if(is.na(delta)) Inf else
+    .prior_density_inverse_variation(classifier, source, source_value, delta, source_log_jacobian, support)
+  if(variation <= .prior_linear_density_refinement_tolerance()$relative){
+    return(result)
+  }
+  provenance$source <- source$provenance
+  .prior_density_inverse_refusal(value, method, provenance, variation)
 }
 
 .prior_density_ordinate_from_adaptive <- function(adaptive, value){

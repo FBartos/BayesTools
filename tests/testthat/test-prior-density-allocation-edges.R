@@ -1099,6 +1099,34 @@ test_that("an image whose exact value lies below the normal range is not certifi
   expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
 })
 
+test_that("an ordinate through a rounded inverse is exact only where the density is flat over its rounding", {
+
+  # Y = sqrt(B) - 0.5, B ~ Beta(2, 0.2), has a pole at 0.5: the density
+  # 2 b (b + 1) x^3 (1 - x^2)^(b - 1) of x = y + 0.5 (closed form, with
+  # 1 - x = 0.5 - y exact here). The rounded inverse y + 0.5 maps two values
+  # to one source value; 4b9c7b2a served the odd ones exact with errors of
+  # about 20% (0x1.ffffffffffffdp-2: 9.19e11 against 1.16e12), which are now
+  # refused with a classed condition, and the even ones, whose inverse is
+  # exact, stay exact.
+  beta <- .2
+  law <- .prior_allocation_product_density(prior("point", list(1)), list(.prior_allocation_share(2, beta, 1, 1)),
+                                           n_grid = 64L)
+  shifted <- transformed_law(law, c(0, 1), "lin", list(a = -.5, b = 1))
+  closed_form <- function(y){
+    exp(log(2 * beta * (beta + 1)) + 3 * log1p(y - .5) + (beta - 1) * (log(.5 - y) + log(1.5 + y)))
+  }
+  for(y in c(0x1.ffffffffffffdp-2, 0x1.ffffffffffffbp-2, 0x1.ffffffffffff9p-2)){
+    ordinate <- prior_density_ordinate(shifted, y)
+    expect_false(ordinate$exact, label = sprintf("%a", y))
+    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  }
+  for(y in c(0x1.ffffffffffffep-2, 0x1.ffffffffffffcp-2, 0x1.ffffffffffffap-2, 0x1.ffffffffffff8p-2)){
+    ordinate <- prior_density_ordinate(shifted, y)
+    expect_true(ordinate$exact, label = sprintf("%a", y))
+    expect_lt(abs(exp(ordinate$log_density) / closed_form(y) - 1), 1e-4, label = sprintf("%a", y))
+  }
+})
+
 test_that("the limits at a continuous corner agree without overflow", {
 
   # Weights 1/3 and 2/3 on U(1, 1.125) and U(1.125, 1.375), scaled by
@@ -1114,6 +1142,22 @@ test_that("the limits at a continuous corner agree without overflow", {
   expect_identical(ordinate$behavior, "regular")
   expect_true(is.finite(ordinate$log_density))
   expect_lt(abs(exp(ordinate$log_density) / 1.1984620899082105e308 - 1), 1e-4)
+})
+
+test_that("stored zeros are certified only where the density is zero", {
+
+  # Equal weights on sqrt(B) / 4 and sqrt(B), B ~ Beta(2000, 1): the
+  # density is positive on (0, 1), but below about 0.83 it underflows (log
+  # density -759.77 at 0.82539682539682535, where only the second component
+  # reaches); 4b9c7b2a certified 50 such stored zeros (their exp(log density)
+  # is zero as well). A stored zero is certified only at a structural zero.
+  law <- .prior_allocation_product_density(prior("point", list(1)), list(
+    .prior_allocation_share(2000, 1, .0625, .5), .prior_allocation_share(2000, 1, 1, .5)), n_grid = 64L)
+  grid <- law$density
+  zero <- which(grid$y == 0)
+  positive <- vapply(grid$x[zero], function(x) is.finite(prior_density_ordinate(law, x)$log_density), logical(1))
+  expect_gt(sum(positive), 40L)
+  expect_false(any(grid$certified[zero][positive]))
 })
 
 test_that("a large integer power of a quantity keeps its ordinary ordinates", {

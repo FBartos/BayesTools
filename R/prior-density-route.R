@@ -2966,8 +2966,10 @@
       certified <- rep(TRUE, length(x))
       for(i in seq_along(weights)){
         part <- .prior_density_route_certified(route$components[positive][[i]], x, batch_singular)
-        out <- out + weights[[i]] * as.numeric(part)
-        certified <- certified & attr(part, "certified")
+        weighted <- weights[[i]] * as.numeric(part)
+        out <- out + weighted
+        # a positive component height whose weighted value underflows is lost
+        certified <- certified & attr(part, "certified") & !(as.numeric(part) > 0 & weighted == 0)
       }
       structure(out, certified = certified)
     },
@@ -2990,6 +2992,9 @@
   if(route$type %in% c("mixture", "transform")){
     values <- .prior_density_route_corner_values(route, x, values, attr(values, "certified"))
   }
+  # a subnormal height is rounded (R14): never certified
+  subnormal <- is.finite(values) & values != 0 & abs(values) < .Machine$double.xmin
+  attr(values, "certified")[subnormal] <- FALSE
   values
 }
 
@@ -3000,19 +3005,27 @@
   .prior_density_ordinate_certifies(.prior_density_route_ordinate(route, value), height)
 }
 
-# Whether 'height' is the continuous density of the exact 'ordinate': its
-# continuous part has a value that agrees with 'height' to the relative
-# tolerance of exact ordinates (1e-4), or both are zero.
+# Whether 'height' is the continuous density of the exact 'ordinate': a
+# zero only where the ordinate is a structural zero (outside the support, or
+# where the law's density is exactly zero); a positive density only where
+# 'height' is a normal double that agrees with it to the relative tolerance
+# of exact ordinates (1e-4), compared in logs. A positive density whose
+# double underflows to zero, or any subnormal height, is not certified (the
+# log density -759.77 of a Beta(2000, 1) share stores the height 0, a
+# relative error of 1).
 .prior_density_ordinate_certifies <- function(ordinate, height){
 
-  public <- .prior_density_ordinate_height_value(ordinate)
-  if(!is.finite(height) || is.na(public) || !isTRUE(ordinate$exact)){
+  if(!isTRUE(ordinate$exact) || !is.numeric(height) || length(height) != 1L || !is.finite(height)){
     return(FALSE)
   }
-  if(public == 0 || height == 0){
-    return(public == height)
+  behavior <- .prior_density_ordinate_continuous_behavior(ordinate)
+  if(identical(behavior, "zero")){
+    return(height == 0)
   }
-  is.finite(public) && abs(height / public - 1) <= .prior_linear_density_refinement_tolerance()$relative
+  if(!identical(behavior, "regular") || !is.finite(ordinate$log_density) || height < .Machine$double.xmin){
+    return(FALSE)
+  }
+  abs(expm1(log(height) - ordinate$log_density)) <= .prior_linear_density_refinement_tolerance()$relative
 }
 
 # The values of a mixture or transformation at and next to its candidate
@@ -3171,7 +3184,7 @@
     distance <- (x[i] - spec$offset) / spec$scale
     location <- tryCatch(.prior_scale_product_location_error(spec, distance, setup, x[i]),
                          BayesTools_numerical_condition = function(condition) Inf)
-    is.finite(values[i]) && values[i] > 0 && is.finite(location) &&
+    is.finite(values[i]) && values[i] >= .Machine$double.xmin && is.finite(location) &&
       (batch_relative + kernel) * values[i] + location <= relative * values[i]
   }, logical(1))
 }
@@ -3484,6 +3497,11 @@
     out[inside] <- .density.prior_transformation_y(
       x[inside], source_density, route$transformation, arguments
     )
+    if(certify){
+      certified[inside] <- certified[inside] & !(source_density > 0 & out[inside] == 0) &
+        .prior_density_route_inverse_certified(route, arguments, x[inside], source[inside], source_density,
+                                               certified[inside], batch_singular)
+    }
   }
   # the image of a zero source under exp_lin is a boundary whose density is
   # the ordinate's structural limit
@@ -3496,6 +3514,52 @@
     attr(out, "certified") <- certified
   }
   out
+}
+
+# Whether the certified positive source heights 'source_density' at the
+# computed inverses 'source' of the knots 'x' of a transformation keep their
+# certificates over the interval of the exact inverse, as the transformed
+# ordinate requires (.prior_density_ordinate_rounded_inverse()): the source
+# density at the interval's ends (.prior_density_inverse_halfwidth(),
+# .prior_double_beyond(), clipped to the source's support), in one batched
+# evaluation, varies from the knot's by at most the relative 1e-4 of exact
+# ordinates (with the power map's Jacobian factor s^(b - 1)). Knots whose
+# inverse is exact, and zero or uncertified source heights, are not checked.
+.prior_density_route_inverse_certified <- function(route, arguments, x, source, source_density, certified,
+                                                   batch_singular = FALSE){
+
+  keep <- rep(TRUE, length(x))
+  check <- which(certified & is.finite(source_density) & source_density > 0)
+  if(length(check) == 0L){
+    return(keep)
+  }
+  delta <- vapply(check, function(i){
+    .prior_density_inverse_halfwidth(route$transformation, arguments, x[i], source[i])
+  }, numeric(1))
+  keep[check[is.na(delta)]] <- FALSE
+  check <- check[!is.na(delta) & delta > 0]
+  delta <- delta[!is.na(delta) & delta > 0]
+  if(length(check) == 0L){
+    return(keep)
+  }
+  ends <- cbind(
+    mapply(.prior_double_beyond, source[check], delta, MoreArgs = list(direction = -1)),
+    mapply(.prior_double_beyond, source[check], delta, MoreArgs = list(direction = 1))
+  )
+  support <- .prior_density_ordinate_provenance_support(.prior_density_route_provenance(route$source))
+  if(is.numeric(support) && length(support) == 2L && !anyNA(support)){
+    inside <- source[check] >= support[1L] & source[check] <= support[2L]
+    ends[inside, ] <- pmin(pmax(ends[inside, ], support[1L]), support[2L])
+  }
+  heights <- matrix(.prior_density_route_density(route$source, as.vector(ends), batch_singular), ncol = 2L)
+  jacobian <- if(identical(route$transformation, "exp_lin")) function(s) (arguments$b - 1) * log(s) else
+    function(s) 0
+  center <- log(source_density[check]) - jacobian(source[check])
+  variation <- abs(expm1(log(heights) - jacobian(ends) - center))
+  variation[!is.finite(heights) | heights <= 0] <- Inf
+  variation[ends == source[check]] <- 0
+  keep[check] <- apply(variation, 1L, max) <= .prior_linear_density_refinement_tolerance()$relative
+  keep
 }
 
 # A route without a structural representation: linear interpolation of its
