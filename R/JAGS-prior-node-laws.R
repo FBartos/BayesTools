@@ -135,21 +135,29 @@
 # The nodes of a multivariate normal or t prior (.JAGS_prior.vector()): the
 # mean vector 'prior_par1_<parameter>' (the mean of a normal prior, zero for a
 # t prior, whose location the parameter adds), the precision matrix
-# 'prior_par2_<parameter>' (1 / scale^2 on the diagonal, zero elsewhere), and
-# for a t prior the Gamma scale 'prior_par_s_<parameter>' (Gamma(df/2, df/2))
-# and the Normal latent coordinates 'prior_par_z_<parameter>' (real valued).
+# 'prior_par2_<parameter>' (1 / scale^2 on the diagonal, positive on its
+# domain when the scale is an expression; exact zeros elsewhere), and for a t
+# prior the Gamma scale 'prior_par_s_<parameter>' (Gamma(df/2, df/2)) and the
+# Normal latent coordinates 'prior_par_z_<parameter>' (Normal(0, scale)). A
+# factor prior whose levels are not yet bound (a formula compiled before its
+# data) has no established dimension: its nodes have no law here.
 .bt_multivariate_node_laws <- function(prior, parameter){
 
   K <- if(is.prior.factor(prior)) .get_prior_factor_levels(prior) else prior$parameters[["K"]]
+  if(!is.numeric(K) || length(K) != 1L || is.na(K) || K < 1){
+    return(NULL)
+  }
   if(.is_prior_expression(prior)){
     prior <- .prior_expression_to_character(prior)
   }
   t_prior <- identical(prior$distribution, "mt")
   mean <- if(t_prior) 0 else prior$parameters[["mean"]]
   scale <- prior$parameters[[if(t_prior) "scale" else "sd"]]
-  precision <- if(is.numeric(scale)) .JAGS_parameter_to_precision(scale, prior$distribution) else scale
+  diagonal <- if(is.numeric(scale)){
+    .bt_law_point(.JAGS_parameter_to_precision(scale, prior$distribution))
+  }else .bt_law_positive_expression()
   precision_laws <- lapply(seq_len(K * K), function(i){
-    if((i - 1L) %% K == (i - 1L) %/% K) .bt_law_point(precision) else .bt_law_point(0)
+    if((i - 1L) %% K == (i - 1L) %/% K) diagonal else .bt_law_point(0)
   })
   laws <- list()
   laws[[paste0("prior_par1_", parameter)]] <- .bt_law_node(rep(list(.bt_law_point(mean)), K))
@@ -180,6 +188,18 @@
   )
 }
 
+# The laws of the local weights of the branch 'branch' of an opt-in nested
+# layout 'plan' (.bt_nested_weights_local_syntax()): the reference weight 1,
+# and the weights a, a * v (and a + (1 - a) * u in the fine branch) of the
+# Beta nodes a, v and u, which lie in (0, 1) without point mass.
+.bt_nested_local_laws <- function(plan, branch){
+
+  weight <- list(zero = FALSE, support = .posterior_support_new(c(0, 1)), continuous = TRUE)
+  J <- if(branch == plan$fine) 4L else 3L
+
+  c(list(.bt_law_point(1)), rep(list(weight), J - 1L))
+}
+
 # The laws of the nodes of a weight-function, p-hacking, composed bias or
 # publication-bias mixture prior, as .bt_prior_emitted_roots() names them. A
 # branch k of a mixture writes its nodes with the suffix "_component_k", and
@@ -188,8 +208,7 @@
 # the branches its indicator selects: their laws are the unions over the
 # branches with positive prior weight. The local weights of the branches of an
 # opt-in nested layout (.bt_nested_weights_plan()) are written from shared
-# coordinates that have no law here, so they and their compositions are not
-# established.
+# Beta nodes (.bt_nested_local_laws()).
 .bt_selection_node_laws <- function(prior){
 
   priors <- .selection_normalize_priors(prior)
@@ -221,7 +240,7 @@
         nodes <- .weightfunction_component_node_names(selection, component, spec$global_cuts, force_one_sided = TRUE)
         J <- nodes$n_bins
         local <- if(!is.null(nested) && k %in% c(nested$coarse, nested$fine)){
-          rep(list(.bt_law_undecided()), J)
+          .bt_nested_local_laws(nested, k)
         }else{
           lapply(.weightfunction_marginal_components(selection), .bt_selection_local_law)
         }

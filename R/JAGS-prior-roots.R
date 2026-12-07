@@ -144,7 +144,10 @@
 # node that no declared prior owns (a node of the caller's model text, the
 # output of a formula). A prior_none() entry writes no node of its name (in
 # JAGS_fit()'s 'prior_list' the node, if any, is the caller's), so it owns
-# none; a formula term's prior_none() is compiled to a point at zero.
+# none; a formula term's prior_none() is compiled to a point at zero. Nor
+# does an entry whose prior writes its nodes under their canonical names
+# (.bt_prior_emits_key()): with list(aux = prior_PET(...)), the node 'PET'
+# has the law of that prior and 'aux' is the caller's.
 .bt_prior_node_owner <- function(node, prior_list){
 
   if(!is.character(node) || length(node) != 1L || length(prior_list) == 0L){
@@ -160,11 +163,11 @@
   # (the core of an R-squared budget is the entry of its realized total, a
   # node with its own law among those of the core)
   declares <- function(prior) is.prior(prior) && !is.prior.none(prior)
-  if(declares(prior_list[[node]]) && !is.prior.R2_budget(prior_list[[node]])){
+  if(declares(prior_list[[node]]) && .bt_prior_emits_key(prior_list[[node]], node)){
     coordinate <- NULL
     return(owned(node, prior_list[[node]]))
   }
-  if(declares(prior_list[[base]]) && !is.prior.R2_budget(prior_list[[base]])){
+  if(declares(prior_list[[base]]) && .bt_prior_emits_key(prior_list[[base]], base)){
     return(owned(base, prior_list[[base]]))
   }
   owners <- names(prior_list)[vapply(prior_list, declares, logical(1))]
@@ -190,6 +193,24 @@
   }
 
   NULL
+}
+
+# Whether the prior 'prior' of the entry 'key' writes the node of that name:
+# not an R-squared budget (its node is its realized total, among those of its
+# core), a PET or PEESE prior under another key (it writes 'PET' or 'PEESE'),
+# nor a weight-function, p-hacking, composed bias or publication-bias mixture
+# prior (it writes the nodes of .bt_prior_emitted_roots(), none of its key).
+.bt_prior_emits_key <- function(prior, key){
+
+  if(is.prior.R2_budget(prior) || is.prior.weightfunction(prior) || is_prior_phacking(prior) ||
+     is_prior_bias(prior) || inherits(prior, "prior.bias_mixture")){
+    return(FALSE)
+  }
+  if(is.prior.PET(prior) || is.prior.PEESE(prior)){
+    return(identical(key, if(is.prior.PET(prior)) "PET" else "PEESE"))
+  }
+
+  TRUE
 }
 
 # The law of the node 'base' that the prior 'prior' of the parameter

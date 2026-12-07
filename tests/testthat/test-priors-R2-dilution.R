@@ -503,6 +503,116 @@ test_that("generated nodes keep the law and the bounds that their emitter gives 
   expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
 })
 
+test_that("a prior written under its canonical name owns that name, not its list key", {
+
+  # list(aux = prior_PET(...)) writes the node 'PET'; the node 'aux' is the
+  # model's (here the constant 0), whose law no declared prior gives (at
+  # be444773 'aux' had the law of the PET prior, which made q compulsory)
+  pet <- list(aux = prior_PET("normal", list(0, 1)))
+  set.seed(28)
+  d <- data.frame(x = stats::rnorm(80))
+  d$z <- d$x + stats::rnorm(80, sd = 0.6)
+  d$q <- d$x - d$z + stats::rnorm(80, sd = 0.35)
+  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
+                     dilution = 2)
+  fit <- function(multiplier){
+    coefficient <- prior("spike", list(1))
+    attr(coefficient, "multiply_by") <- multiplier
+    tryCatch(JAGS_fit(
+      "model{ aux <- 0\n for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = rep(0, 80)),
+      prior_list = pet, formula_list = list(mu = ~ x + z + q), formula_data_list = list(mu = d),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget, q = coefficient)),
+      chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854, silent = TRUE), error = identity)
+  }
+  condition <- fit("aux")
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), .dil_multiplier_message("aux",
+                                                                        "neither a parameter with a declared prior nor model data"))
+  # the node 'PET' keeps the law of the prior (a half-normal: positive)
+  pet_fit <- fit("PET")
+  expect_s3_class(pet_fit, "BayesTools_fit")
+  expect_identical(.dil_fit_table(pet_fit)$geometry$compulsory_terms, "q")
+  expect_identical(attr(pet_fit, "prior_list")$mu_R2$gates$dilution$multipliers$PET$law, "uncertain")
+  # the owner of a node, also for weight functions and bias mixtures
+  owner <- function(node, prior_list) .bt_prior_node_owner(node, prior_list)$owner
+  expect_null(owner("aux", pet))
+  expect_identical(owner("PET", pet), "aux")
+  expect_null(owner("PEESE", pet))
+  peese <- list(PEESE = prior_PEESE("normal", list(0, 1)))
+  expect_identical(owner("PEESE", peese), "PEESE")
+  weights <- list(bias = prior_weightfunction("one-sided", 0.05))
+  expect_null(owner("bias", weights))
+  expect_identical(owner("omega[2]", weights), "bias")
+  mixture <- list(bias = prior_mixture(list(prior_weightfunction("one-sided", 0.05), prior_PET("normal", list(0, 1)))))
+  expect_null(owner("bias", mixture))
+  expect_identical(owner("PET", mixture), "bias")
+  expect_identical(owner("bias_indicator", mixture), "bias")
+})
+
+test_that("a formula whose multiplier names a node another formula generates binds in either order", {
+
+  # (at be444773 the order mu, eta stopped with the unclassed error 'argument
+  # must be coercible to non-negative integer': the factor levels of eta were
+  # not bound when mu read the law of its Gamma scale)
+  set.seed(28)
+  d <- data.frame(x = stats::rnorm(80))
+  d$z <- d$x + stats::rnorm(80, sd = 0.6)
+  d$q <- d$x - d$z + stats::rnorm(80, sd = 0.35)
+  d$f <- factor(rep(letters[1:4], length.out = 80))
+  coefficient <- prior("spike", list(1))
+  attr(coefficient, "multiply_by") <- "prior_par_s_eta_f"
+  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
+                     dilution = 2)
+  formulas <- list(mu = ~ x + z + q, eta = ~ f)
+  priors <- list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget, q = coefficient),
+                 eta = list(intercept = prior("normal", list(0, 1)),
+                            f = prior_factor("mt", list(0, 1, 5), contrast = "meandif")))
+  tables <- lapply(list(c("mu", "eta"), c("eta", "mu")), function(order){
+    fit <- JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + eta[i], 1) } }", data = list(y = rep(0, 80)),
+                    formula_list = formulas[order], formula_data_list = list(mu = d, eta = d)[order],
+                    formula_prior_list = priors[order], chains = 1, adapt = 100, burnin = 100, sample = 100,
+                    seed = 854, silent = TRUE)
+    expect_s3_class(fit, "BayesTools_fit")
+    attr(fit, "prior_list")$mu_R2$gates$dilution
+  })
+  expect_identical(tables[[1L]], tables[[2L]])
+  expect_identical(tables[[1L]]$geometry$compulsory_terms, "q")
+  expect_identical(.bt_formula_fixed_references(c("mu", "eta"), priors), list(mu = "eta", eta = character()))
+})
+
+test_that("JAGS_formula_draws() decides the multiplier laws of a first compilation from the model data", {
+
+  # (be444773 compiled fresh draws without the supplied model data and refused
+  # the datum 'k')
+  set.seed(28)
+  d <- data.frame(x = stats::rnorm(80))
+  d$z <- d$x + stats::rnorm(80, sd = 0.6)
+  d$q <- d$x - d$z + stats::rnorm(80, sd = 0.35)
+  coefficient <- prior("spike", list(1))
+  attr(coefficient, "multiply_by") <- "k"
+  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
+                     dilution = 2)
+  priors <- list(intercept = prior("normal", list(0, 1)), R2 = budget, q = coefficient)
+  fit <- JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = rep(0, 80), k = 2),
+                  formula_list = list(mu = ~ x + z + q), formula_data_list = list(mu = d),
+                  formula_prior_list = list(mu = priors), chains = 1, adapt = 100, burnin = 100, sample = 100,
+                  seed = 854, silent = TRUE)
+  expect_s3_class(fit, "BayesTools_fit")
+  draws <- as.matrix(coda::as.mcmc.list(fit))
+  fresh <- JAGS_formula_draws(draws, ~ x + z + q, "mu", d, priors, model_data = list(k = 2))
+  fitted_table <- attr(fit, "prior_list")$mu_R2$gates$dilution
+  expect_identical(attr(fresh, "formula_design")$mu$prior_list$mu_R2$gates$dilution$multipliers,
+                   list(k = list(law = "constant", value = 2)))
+  expect_identical(attr(fresh, "formula_design")$mu$prior_list$mu_R2$gates$dilution$log_slab, fitted_table$log_slab)
+  # the replay of the design that the draws carry
+  attr(draws, "formula_design") <- attr(fit, "formula_design")
+  carried <- JAGS_formula_draws(draws, ~ x + z + q, "mu", d, priors, model_data = list(k = 2))
+  expect_identical(attr(carried, "formula_design")$mu$prior_list$mu_R2$gates$dilution$log_slab, fitted_table$log_slab)
+  # without the model data the law of 'k' is not known
+  attr(draws, "formula_design") <- NULL
+  expect_error(JAGS_formula_draws(draws, ~ x + z + q, "mu", d, priors), class = "BayesTools_R2_unavailable")
+})
+
 test_that("an ungated term of a spiked budget is selected in every slab configuration", {
 
   # one fair gate x1 and an ungated u with residual correlation 0.9:

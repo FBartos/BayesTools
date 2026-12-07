@@ -433,19 +433,29 @@
 }
 
 # The other formulas of 'parameters' whose nodes the fixed-term priors of
-# each formula name in a 'multiply_by' multiplier (a node "<other>_<term>",
-# also inside an expression), which can decide the dilution role of the term
-# (.bt_R2_dilution_multiplier_law()).
+# each formula name in a 'multiply_by' multiplier (also inside an
+# expression), which can decide the dilution role of the term
+# (.bt_R2_dilution_multiplier_law()): a node "<other>_<term>", or a node that
+# the declared priors of the other formula generate (.bt_prior_node_owner(),
+# such as the Gamma scale 'prior_par_s_<other>_<term>' of a multivariate t
+# prior).
 .bt_formula_fixed_references <- function(parameters, formula_prior_list){
 
   references <- lapply(parameters, function(parameter){
     multipliers <- .bt_prior_random_multiplier_names(formula_prior_list[[parameter]])
-    nodes <- as.character(unlist(lapply(multipliers, function(multiplier){
+    nodes <- unique(as.character(unlist(lapply(multipliers, function(multiplier){
       parsed <- tryCatch(str2lang(multiplier), error = function(condition) NULL)
       if(is.null(parsed)) character() else all.vars(parsed)
-    }), use.names = FALSE))
+    }), use.names = FALSE)))
     others <- setdiff(parameters, parameter)
-    others[vapply(others, function(other) any(startsWith(nodes, paste0(other, "_"))), logical(1))]
+    others[vapply(others, function(other){
+      if(any(startsWith(nodes, paste0(other, "_")))){
+        return(TRUE)
+      }
+      declared <- .bt_formula_declared_priors(formula_prior_list[other], parameter)
+      length(declared) > 0L &&
+        any(vapply(nodes, function(node) !is.null(.bt_prior_node_owner(node, declared)), logical(1)))
+    }, logical(1))]
   })
 
   stats::setNames(references, parameters)

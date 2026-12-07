@@ -1160,6 +1160,10 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     compile <- .bt_without_formula_notice
     undeclared_parameterization <- .bt_formula_design_undeclared_parameterization(carried_design)
   }
+  # the priors the draws carry besides those of this formula's terms, and the
+  # model data, decide the laws of the multipliers of a diluted budget (as in
+  # JAGS_fit(); a rebuild replays the fitted laws)
+  own_names <- paste0(parameter, "_", names(prior_list))
   output <- compile(.bt_JAGS_formula_compile(
     formula = formula,
     parameter = parameter,
@@ -1169,7 +1173,9 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     prior_random = prior_random,
     random_effects_compile = random_effects_compile,
     rebuild = rebuild,
-    undeclared_parameterization = undeclared_parameterization
+    model_prior_list = if(is.list(supplied_priors)) supplied_priors[setdiff(names(supplied_priors), own_names)],
+    undeclared_parameterization = undeclared_parameterization,
+    multiplier_data = model_data
   ))
   if(!is.null(rebuild)){
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)

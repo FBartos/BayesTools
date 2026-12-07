@@ -850,17 +850,21 @@ test_that("an SD multiplier with a continuous prior is atom-free whatever values
 
   skip_if_not_installed("rjags")
   # Gamma(2, rate) with a declared rate, a Gamma with an expression shape, a
-  # truncated Cauchy and a PET prior: no continuous law has an atom at zero,
-  # so g is mean-centered under both request styles, which fit the same model
+  # truncated Cauchy and a PET prior (its node is 'PET'): no continuous law
+  # has an atom at zero, so g is mean-centered under both request styles,
+  # which fit the same model
   rate <- list(rate = prior("point", list(2)))
   continuous <- list(
     expression_rate  = c(list(tau = prior("gamma", list(shape = 2, rate = expression(rate)))), rate),
     expression_shape = c(list(tau = prior("gamma", list(shape = expression(rate + 1), rate = 2))), rate),
     cauchy           = list(tau = prior("cauchy", list(0, 1), list(0, Inf))),
-    pet              = list(tau = prior_PET("normal", list(0, 1))))
+    pet              = list(PET = prior_PET("normal", list(0, 1))))
   for(case in names(continuous)){
-    default <- .mean_multiplier_fit(continuous[[case]])
-    explicit <- .mean_multiplier_fit(continuous[[case]], "mean_centered")
+    multiplier <- names(continuous[[case]])[[1L]]
+    default <- .mean_multiplier_fit(continuous[[case]], multiplier = multiplier)
+    explicit <- .mean_multiplier_fit(continuous[[case]], "mean_centered", multiplier = multiplier)
+    expect_s3_class(default, "BayesTools_fit")
+    expect_s3_class(explicit, "BayesTools_fit")
     expect_identical(.mean_multiplier_resolution(default),
                      c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason),
                      label = case)
@@ -1348,8 +1352,9 @@ test_that("a rebuild decides the replay from the origin recorded for each block"
   scaled <- sd
   attr(scaled, "multiply_by") <- "tau"
   # the SDs of g are multiplied by 'tau', whose positive point prior only
-  # JAGS_fit() sees: the planner of a rebuild, which has no model priors,
-  # would compile g noncentered and h mean-centered
+  # JAGS_fit() and the draw carrier (from the priors the draws carry) see:
+  # the planner of a bridge rebuild, which has no model priors, would compile
+  # g noncentered and h mean-centered
   formula_args <- function(g = NULL){
     list(formula_list = list(mu = ~ x + (1 | g) + (1 | h)), formula_data_list = list(mu = data),
          formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = prior_random(
@@ -1398,21 +1403,24 @@ test_that("a rebuild decides the replay from the origin recorded for each block"
 
   # an explicit record without the field rebuilds as explicit: with the
   # explicit request supplied, the fit; leaving g to the default, g is not
-  # replayed, so the planner compiles it noncentered (h, recorded as default,
-  # keeps its replayed resolution), which the bridge refuses
+  # replayed (h, recorded as default, keeps its replayed resolution): the
+  # planner of the draw carrier, with the priors of the draws, compiles g
+  # mean-centered as the fit did, and that of the bridge, without them,
+  # noncentered, which the bridge refuses
   unrecorded <- edit(explicit, "g", "parameterization_origin", NULL)
   expect_null(field(unrecorded, "parameterization_origin")$g)
   expect_identical(.mean_bridge_logml(unrecorded, data$y, formula_args("mean_centered")),
                    .mean_bridge_logml(explicit, data$y))
-  expect_identical(carried(unrecorded, formula_args()), c(g = "noncentered", h = "noncentered"))
+  expect_identical(carried(unrecorded, formula_args()), c(g = "mean_centered", h = "noncentered"))
   expect_error(.mean_bridge_logml(unrecorded, data$y, formula_args()), differs, fixed = TRUE)
 
   # a default record without the field is not replayed either: the planner
-  # runs again, without the model's priors, as for a design saved before the
-  # default existed; the draw carrier then attaches g noncentered and h
-  # mean-centered, and the bridge refuses
+  # runs again, as for a design saved before the default existed; the draw
+  # carrier, with the priors of the draws, attaches the resolutions of the
+  # fit, and the bridge, without them (g noncentered and h mean-centered),
+  # refuses
   unrecorded <- edit(edit(default, "g", "parameterization_origin", NULL), "h", "parameterization_origin", NULL)
-  expect_identical(carried(unrecorded, formula_args()), c(g = "noncentered", h = "mean_centered"))
+  expect_identical(carried(unrecorded, formula_args()), c(g = "mean_centered", h = "noncentered"))
   expect_error(.mean_bridge_logml(unrecorded, data$y, formula_args()), differs, fixed = TRUE)
 })
 
@@ -1912,4 +1920,15 @@ test_that("an SD multiplier that a prior generates with a known law is decided b
                       error = identity)
   expect_s3_class(refusal, "BayesTools_random_effects_mean_centered_unavailable")
   expect_identical(refusal$source, "prior_par2_beta[1,2]")
+  # the diagonal precision 1 / pow(s, 2) of an expression scale is positive on
+  # its domain (development 14e9cbfb fitted the explicit request; be444773
+  # gave it an atom at zero and refused it)
+  expression_scale <- list(beta = prior("mnormal", list(0, expression(s), 3)), s = prior("gamma", list(2, 2)))
+  explicit <- .mean_multiplier_fit(expression_scale, "mean_centered", multiplier = "prior_par2_beta[1,1]")
+  default <- .mean_multiplier_fit(expression_scale, multiplier = "prior_par2_beta[1,1]")
+  expect_s3_class(explicit, "BayesTools_fit")
+  expect_s3_class(default, "BayesTools_fit")
+  expect_identical(.mean_multiplier_resolution(default),
+                   c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason))
+  expect_identical(attr(default, "model_syntax"), attr(explicit, "model_syntax"))
 })

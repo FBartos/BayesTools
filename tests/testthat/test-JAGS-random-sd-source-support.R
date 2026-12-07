@@ -227,11 +227,16 @@ test_that("generated nodes whose emitter fixes their law are decided by coordina
   latent <- tryCatch(check("prior_par_z_tau", multivariate, "row"), error = identity)
   expect_s3_class(latent, "BayesTools_random_sd_source_support")
   expect_match(conditionMessage(latent), "which admits negative values", fixed = TRUE)
-  # a scale that is an expression: the precision is a point at an expression
+  # a scale that is an expression: the diagonal precision 1 / pow(s, 2) is
+  # positive on its domain (a model whose precision is not positive and
+  # finite does not run), the off-diagonal entries stay exact zeros (at
+  # be444773 the diagonal was a point at an expression, which can be zero)
   expression_scale <- list(beta = prior("mnormal", list(0, expression(s), 2)), s = prior("gamma", list(2, 2)))
-  expect_identical(law("prior_par2_beta[1,1]", expression_scale)[c("zero", "bounds")], list(zero = TRUE, bounds = NULL))
-  expect_match(conditionMessage(tryCatch(check("prior_par2_beta", expression_scale, "row"), error = identity)),
-               "whose support cannot be established", fixed = TRUE)
+  expect_identical(law("prior_par2_beta[1,1]", expression_scale)[c("zero", "bounds", "points")],
+                   list(zero = FALSE, bounds = c(0, Inf), points = numeric()))
+  expect_identical(law("prior_par2_beta[2,1]", expression_scale)[c("zero", "bounds", "points")],
+                   list(zero = TRUE, bounds = c(0, 0), points = 0))
+  expect_invisible(check("prior_par2_beta", expression_scale, "row"))
 
   # the publication weights: the reference bin is 1, the other bins of
   # cumulative weights are Beta marginals; the Gamma and standardized
@@ -249,6 +254,10 @@ test_that("generated nodes whose emitter fixes their law are decided by coordina
                                                wf_independent(prior("normal", list(0, 1)), scale = "log_omega")))
   expect_identical(law("omega[2]", logarithmic)[2:3], list(zero = FALSE, bounds = c(0, Inf)))
   expect_identical(law("log_omega[2]", logarithmic)[2:3], list(zero = FALSE, bounds = c(-Inf, Inf)))
+  # the exponential of a bounded log weight has the exponentials of its
+  # bounds (be444773 gave it (0, Inf))
+  bounded <- list(w = prior_weightfunction("one-sided", .05, wf_independent(prior("uniform", list(-3, -2)), "log_omega")))
+  expect_identical(law("omega[2]", bounded)[2:3], list(zero = FALSE, bounds = exp(c(-3, -2))))
 
   # the p-hacking severity has the law of its prior, the null masses that law
   # times their constants; a publication-bias mixture composes them from its
@@ -270,8 +279,44 @@ test_that("generated nodes whose emitter fixes their law are decided by coordina
     expect_invisible(check(node, mixture, if(node == "omega") "row" else "scalar"), label = node)
   }
 
-  # a PET prior writes the node 'PET' under any entry name
+  # a PET prior writes the node 'PET' under any entry name, and its entry
+  # name is no node of it (at be444773 'aux' had the law of the PET prior)
   aux <- list(aux = prior_PET("normal", list(0, 1)))
   expect_identical(law("PET", aux)[c("kind", "zero", "bounds")], list(kind = "prior", zero = FALSE, bounds = c(0, Inf)))
   expect_invisible(check("PET", aux))
+  expect_null(BayesTools:::.bt_prior_node_owner("aux", aux))
+})
+
+test_that("the weights of an opt-in nested layout are positive SD sources under both settings", {
+
+  # the reference weight is 1, the others a, a * v and a + (1 - a) * u of
+  # Beta nodes (at be444773 the realized layout refused the source 'omega')
+  coarse <- prior_weightfunction("one-sided", c(.05, .2))
+  fine <- prior_weightfunction("one-sided", c(.01, .05, .2))
+  priors <- list(bias = prior_mixture(list(coarse, fine)))
+  # (one SD per row of the four rows from the four global weights)
+  data <- data.frame(g = factor(c("a", "a", "b", "b")), y = c(0.1, 0.5, 0.2, 0.3))
+  for(nested in c(FALSE, TRUE)){
+    fit <- JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = data$y),
+                    prior_list = priors, formula_list = list(mu = ~ 1 + (1 | g)), formula_data_list = list(mu = data),
+                    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)))),
+                    formula_random_prior_list = list(mu = prior_random(g = random_block(
+                      sd_source = random_sd_source("omega", shape = "row")))),
+                    sampler_nested_weights = nested, chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 1,
+                    silent = TRUE)
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(isTRUE(attr(fit, "sampler_declarations")$nested_weights$realized), nested)
+  }
+  plan <- .bt_nested_weights_bind(priors, "model{}", NULL, TRUE)$prior_list
+  laws <- lapply(c("omega_local_component_2[1]", "omega_local_component_2[2]", "omega_local_component_2[4]",
+                   "omega_local_component_1[3]", "omega[2]", "omega[4]"), function(node){
+    owner <- .bt_prior_node_owner(node, plan)
+    support <- .bt_prior_node_support(owner)
+    list(zero = .bt_random_effect_node_zero_mass(owner), bounds = support$bounds)
+  })
+  expect_identical(laws[[1L]], list(zero = FALSE, bounds = c(1, 1)))
+  for(law in laws[-1L]){
+    expect_identical(law$zero, FALSE)
+    expect_identical(law$bounds, c(0, 1))
+  }
 })
