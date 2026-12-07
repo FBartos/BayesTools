@@ -180,15 +180,24 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
   cells <- cells[order(row_index, model_index), ]
   cells <- cells[cells$xmax > cells$xmin & cells$xmin < 1, ]
 
-  # Use pale dots where both neighbouring fills are dark.
-  brightness <- drop(c(0.21, 0.72, 0.07) %*% rgba[1:3, , drop = FALSE])
-  dark <- stats::setNames(255 + (brightness - 255) * rgba[4L, ] / 255 < 145, names(palette))
+  # Fills as they appear on the white panel.
+  fills <- 255 + sweep(rgba[1:3, , drop = FALSE] - 255, 2L, rgba[4L, ] / 255, `*`)
+  dark <- stats::setNames(drop(c(0.21, 0.72, 0.07) %*% fills) < 145, names(palette))
   left <- seq_len(nrow(cells) - 1L)
   right <- left + 1L
   adjacent <- cells$row[left] == cells$row[right]
   boundaries <- cells[right[adjacent], c("xmin", "ymin", "ymax", "run")]
-  pale <- dark[cells$state[left[adjacent]]] & dark[cells$state[right[adjacent]]]
-  boundaries$colour <- ifelse(pale, "#FFFFFF80", "#68747E80")
+  left_states <- cells$state[left[adjacent]]
+  right_states <- cells$state[right[adjacent]]
+  # Use pale dots where both neighbouring fills are dark. Each separator is a
+  # half-transparent stroke composited over its two neighbouring fills and drawn
+  # opaque: the Windows graphics device draws each translucent stroke about 200
+  # times slower, and a plot of thousands of models has one separator per cell.
+  strokes <- ifelse(dark[left_states] & dark[right_states], "#FFFFFF", "#68747E")
+  background <- (fills[, left_states, drop = FALSE] + fills[, right_states, drop = FALSE]) / 2
+  stroke_alpha <- 128 / 255
+  composite <- stroke_alpha * grDevices::col2rgb(strokes) + (1 - stroke_alpha) * background
+  boundaries$colour <- grDevices::rgb(t(round(composite)), maxColorValue = 255)
 
   visible_states <- names(palette)[names(palette) %in% cells$state]
   # A row-labelled active state can share the excluded fill (e.g., a no-bias prior).

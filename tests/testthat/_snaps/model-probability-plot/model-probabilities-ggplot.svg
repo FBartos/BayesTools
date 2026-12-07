@@ -35,12 +35,12 @@
 <rect x='133.47' y='300.14' width='290.53' height='121.24' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
 <rect x='423.99' y='300.14' width='145.26' height='121.24' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #6C4590;' />
 <rect x='569.26' y='300.14' width='145.26' height='121.24' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #6C4590;' />
-<line x1='423.99' y1='178.90' x2='423.99' y2='57.66' style='stroke-width: 0.53; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
-<line x1='569.26' y1='178.90' x2='569.26' y2='57.66' style='stroke-width: 0.53; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
-<line x1='423.99' y1='300.14' x2='423.99' y2='178.90' style='stroke-width: 0.53; stroke: #68747E; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
-<line x1='569.26' y1='300.14' x2='569.26' y2='178.90' style='stroke-width: 0.53; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
-<line x1='423.99' y1='421.38' x2='423.99' y2='300.14' style='stroke-width: 0.53; stroke: #68747E; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
-<line x1='569.26' y1='421.38' x2='569.26' y2='300.14' style='stroke-width: 0.53; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
+<line x1='423.99' y1='178.90' x2='423.99' y2='57.66' style='stroke-width: 0.53; stroke: #98B6D2; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
+<line x1='569.26' y1='178.90' x2='569.26' y2='57.66' style='stroke-width: 0.53; stroke: #BBAFBB; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
+<line x1='423.99' y1='300.14' x2='423.99' y2='178.90' style='stroke-width: 0.53; stroke: #7D8388; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
+<line x1='569.26' y1='300.14' x2='569.26' y2='178.90' style='stroke-width: 0.53; stroke: #929292; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
+<line x1='423.99' y1='421.38' x2='423.99' y2='300.14' style='stroke-width: 0.53; stroke: #8F8BA3; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
+<line x1='569.26' y1='421.38' x2='569.26' y2='300.14' style='stroke-width: 0.53; stroke: #B6A2C8; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
 <line x1='133.47' y1='178.90' x2='714.52' y2='178.90' style='stroke-width: 0.53; stroke: #A6AFB6; stroke-opacity: 0.52; stroke-linecap: butt;' />
 <line x1='133.47' y1='300.14' x2='714.52' y2='300.14' style='stroke-width: 0.53; stroke: #A6AFB6; stroke-opacity: 0.52; stroke-linecap: butt;' />
 <line x1='133.47' y1='421.38' x2='714.52' y2='421.38' style='stroke-width: 1.39; stroke: #737D86; stroke-linecap: butt;' />
@@ -57,8 +57,8 @@
 <rect x='133.47' y='421.38' width='290.53' height='121.24' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
 <rect x='423.99' y='421.38' width='145.26' height='121.24' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #316DA4;' />
 <rect x='569.26' y='421.38' width='145.26' height='121.24' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #316DA4;' />
-<line x1='423.99' y1='542.62' x2='423.99' y2='421.38' style='stroke-width: 0.53; stroke: #68747E; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
-<line x1='569.26' y1='542.62' x2='569.26' y2='421.38' style='stroke-width: 0.53; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
+<line x1='423.99' y1='542.62' x2='423.99' y2='421.38' style='stroke-width: 0.53; stroke: #8095A8; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
+<line x1='569.26' y1='542.62' x2='569.26' y2='421.38' style='stroke-width: 0.53; stroke: #98B6D2; stroke-dasharray: 1.00,3.00; stroke-linecap: butt;' />
 <line x1='133.47' y1='421.38' x2='714.52' y2='421.38' style='stroke-width: 1.39; stroke: #737D86; stroke-linecap: butt;' />
 <rect x='133.47' y='421.38' width='581.05' height='121.24' style='stroke-width: 0.53; stroke: #939DA5;' />
 </g>

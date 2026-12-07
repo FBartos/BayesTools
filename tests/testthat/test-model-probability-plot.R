@@ -33,6 +33,10 @@ test_that("model strips preserve posterior masses and declared tie and row order
   expect_identical(first_row$xmin, ends[1:3])
   expect_identical(first_row$xmax, ends[2:4])
   expect_identical(data$boundaries$xmin, rep(ends[2:3], 4L))
+  # Separators are half-transparent strokes composited over their neighbouring fills:
+  # grey between white and black, pale between two black fills.
+  expect_identical(data$boundaries$colour[1:2], c("#7D8388", "#929292"))
+  expect_true(all(grepl("^#[[:xdigit:]]{6}$", data$boundaries$colour)))
   expect_identical(data$rows$row, c("tau", "mu", "loc", "bias"))
   expect_identical(data$rows$label, c("Heterogeneity", "Effect", "Dose (mg)", "Publication bias"))
   expect_identical(data$runs$label, c("Components", "Location", "Components"))

@@ -28,6 +28,7 @@
 - `JAGS_formula_group_effects()` returns the posterior draws of the group-level effects of a random-effect block of a fitted formula, on the original or the fitted scale of standardized predictors
 
 ### Fixes
+- `plot_model_probabilities()` draws plots with thousands of models quickly on the Windows graphics device
 - The latent slab variable of a spike-and-slab prior whose gate can close is not part of the default convergence checks when the model uses it only through the gate (refit saved models)
 - A point prior at zero or `prior_none()` is accepted on factor terms and leaves the coding of the other terms unchanged
 - Logical predictors coded by a contrast use `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block keeps its two level columns); saved fits keep the coding they recorded
