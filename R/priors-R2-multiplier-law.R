@@ -737,8 +737,9 @@
     },
     lognormal = {
       scales <- .bt_R2_conditional_scales(ranges$precision)
-      location_scale(if(a > 0) log(a) * (1 + sign(log(a)) * 2^-40) else -Inf,
-                     if(is.finite(b)) log(b) * (1 - sign(log(b)) * 2^-40) else Inf,
+      # (the logarithms of the ends rounded outwards)
+      location_scale(if(a > 0) log(a) * (1 - sign(log(a)) * 2^-40) else -Inf,
+                     if(is.finite(b)) log(b) * (1 + sign(log(b)) * 2^-40) else Inf,
                      ranges$location, scales, "normal", Inf)
     },
     gamma = {
@@ -2313,6 +2314,8 @@
     }
     if(!is.null(exponent)) limits[[1L]] <- max(N, threshold^exponent * (1 + 2^-40))
   }
+  # (each operand's mass is bounded at the binary exponent of its limit)
+  limits <- 2^log2(limits)
   operand_mass <- 0
   operand_leaves <- lapply(operands, .bt_R2_expression_leaves, leaves = leaves)
   for(i in seq_along(operands)){

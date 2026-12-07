@@ -838,6 +838,16 @@ test_that("a coefficient or multiplier whose prior has expression parameters has
   expect_lt(abs(.bt_R2_conditional_mass(gamma_law, row, 0, 1e-3) / stats::pgamma(1e-3, 2, rate = 4) - 1), 1e-8)
   expect_lt(abs(.bt_R2_conditional_mass(gamma_law, row, 50, Inf) /
                   stats::pgamma(50, 2, rate = 0.5, lower.tail = FALSE) - 1), 1e-8)
+  # a lognormal law on the logarithms of the ends, rounded outwards
+  lognormal <- list(family = "lognormal", standard = "normal", df = Inf, truncation = c(0, Inf))
+  row <- list(level = 0, tail = 0, ranges = list(location = c(-1, 0), precision = c(1, 4)))
+  for(ends in list(c(0, 0.1), c(5, Inf))){
+    exact <- max(stats::plnorm(ends[[2L]], -1, c(0.5, 1)) - stats::plnorm(ends[[1L]], -1, c(0.5, 1)),
+                 stats::plnorm(ends[[2L]], 0, c(0.5, 1)) - stats::plnorm(ends[[1L]], 0, c(0.5, 1)))
+    mass <- .bt_R2_conditional_mass(lognormal, row, ends[[1L]], ends[[2L]])
+    expect_gte(mass, exact)
+    expect_lt(mass / exact - 1, 1e-8)
+  }
 
   # the real quotient by a nonzero denominator of one sign whose support
   # reaches zero has the sign of the numerator (unbounded otherwise, so that
