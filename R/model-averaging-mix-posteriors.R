@@ -43,7 +43,9 @@
 #' budget with inclusion gates or a spike-and-slab total under either action,
 #' whose fit averages over its models itself. A model with neither prior nor
 #' posterior probability (prior weight zero, or masked by conditional
-#' averaging) takes no part in the mixture and triggers no refusal.
+#' averaging) takes no part in the mixture and triggers no refusal; the total
+#' stays declared, so that it mixes as zero when no model that takes part has
+#' the budget.
 #'
 #' The formula parameters of a mixture (the formula coefficients and the
 #' random-effect SDs a formula owns) likewise ask nothing of a model without
@@ -199,20 +201,21 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     temp_priors <- lapply(temp_priors, function(entry){
       if(is.prior.R2_budget(entry) && .bt_R2_core_empty(entry)) prior("spike", list(location = 0)) else entry
     })
-    # the budget core of a model with neither prior nor posterior probability
-    # (prior weight zero, or masked by conditional averaging) takes no part in
-    # the mixture, as its draws do not: a model without the budget
-    inactive <- !is.finite(prior_pair$logs) & !is.finite(posterior_pair$logs)
-    for(i in which(inactive & vapply(temp_priors, is.prior.R2_budget, logical(1)))){
-      temp_priors[i] <- list(NULL)
-    }
-
     if(all(sapply(temp_priors, is.null))){
       stop(
         "The parameter '", temp_parameter,
         "' is not available in any model prior list.",
         call. = FALSE
       )
+    }
+    # the budget core of a model with neither prior nor posterior probability
+    # (prior weight zero, or masked by conditional averaging) takes no part in
+    # the mixture, as its draws do not: a model without the budget. The
+    # parameter stays declared, so when no active model declares it, the
+    # active models without the budget give the total zero.
+    inactive <- !is.finite(prior_pair$logs) & !is.finite(posterior_pair$logs)
+    for(i in which(inactive & vapply(temp_priors, is.prior.R2_budget, logical(1)))){
+      temp_priors[i] <- list(NULL)
     }
     # improper priors: the families are resolved among the models with
     # positive effective prior probability (after the failure policy)

@@ -109,7 +109,9 @@ budget without inclusion gates or spike (use \code{gate_action =
 budget with inclusion gates or a spike-and-slab total under either action,
 whose fit averages over its models itself. A model with neither prior nor
 posterior probability (prior weight zero, or masked by conditional
-averaging) takes no part in the mixture and triggers no refusal.
+averaging) takes no part in the mixture and triggers no refusal; the total
+stays declared, so that it mixes as zero when no model that takes part has
+the budget.
 
 The formula parameters of a mixture (the formula coefficients and the
 random-effect SDs a formula owns) likewise ask nothing of a model without

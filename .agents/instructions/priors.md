@@ -140,7 +140,8 @@ spiked budget under either action) is refused with `BayesTools_R2_unavailable`
 (`.mix_posteriors_R2_unavailable()`, its message naming the remedies); the
 core of a model with neither prior nor posterior probability (prior weight
 zero, or masked by conditional averaging) is dropped before that check, as
-the model takes no part in the mixture. The scalar law of the realized total
+the model takes no part in the mixture; the total stays declared, so that it
+mixes as zero when no active model has the budget. The scalar law of the realized total
 of a partial ungated `"remove"` model is a follow-up. A budget with an external total
 whose terms the formula all lacks or excludes stays unbound, after the split,
 dilution and absent-term checks (`.bt_R2_absent_units()`) that apply when it

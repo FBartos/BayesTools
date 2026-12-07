@@ -970,6 +970,28 @@ test_that("mix_posteriors() refuses the realized total of a partial or gated cor
     expect_equal(unname(.bt_meta_get(mixed, "model_probabilities")$prior$probabilities), c(0, 1), tolerance = 1e-15)
     expect_equal(sum(.posterior_atoms_get(mixed)$mass), 0)
   }
+  # the inactive partial core keeps the total declared: with only an active
+  # model without the budget, the total is zero, as when the inactive model
+  # declares a complete budget
+  info <- JAGS_formula(~ x, "mu", .R2_action_fit_data(), list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))))
+  without <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(.generate_prior_sample_matrix(info$prior_list, 1000L, seed = 1236L))),
+                                         info$prior_list, formula_design = list(mu = info$formula_design))
+  zero <- mix_posteriors(models(list(remove$partial, without), c(0, 1)), "mu_R2", list(mu_R2 = c(FALSE, FALSE)),
+                         seed = 4L, n_samples = 100L)$mu_R2
+  masked <- mix_posteriors(models(list(remove$partial, without), c(1, 1)), "mu_R2", list(mu_R2 = c(TRUE, FALSE)),
+                           conditional = TRUE, seed = 4L, n_samples = 100L)$mu_R2
+  complete <- mix_posteriors(models(list(remove$complete, without), c(0, 1)), "mu_R2", list(mu_R2 = c(FALSE, FALSE)),
+                             seed = 4L, n_samples = 100L)$mu_R2
+  for(mixed in list(zero, masked, complete)){
+    expect_identical(as.vector(mixed), rep(0, 100L))
+    expect_true(all(.bt_draws_component(mixed) == 2L))
+    expect_equal(unname(.bt_meta_get(mixed, "model_probabilities")$prior$probabilities), c(0, 1), tolerance = 1e-15)
+    expect_equal(sum(.posterior_atoms_get(mixed)$mass), 1)
+  }
+  # a parameter that no model declares stays unavailable
+  expect_error(mix_posteriors(models(list(without, without), c(1, 1)), "mu_R2", list(mu_R2 = c(FALSE, FALSE)),
+                              seed = 4L, n_samples = 100L),
+               "The parameter 'mu_R2' is not available in any model prior list.", fixed = TRUE)
 
   # a gated budget averages over its models within its fit, under either action
   for(gate_action in c("remove", "redistribute")){
