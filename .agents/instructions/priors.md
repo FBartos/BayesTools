@@ -144,9 +144,14 @@ the model takes no part in the mixture; the total stays declared, so that it
 mixes as zero when no active model has the budget. A requested share
 (`<name>[share: <term>]`, `<parameter>_<name>_allocation[<term>]`) is a
 catalog quantity, not a prior-list parameter, and is refused with
-`BayesTools_R2_unavailable` (`.mix_posteriors_R2_share_unavailable()`); the
-prior-list vector `<parameter>_<name>_allocation` mixes as the backend
-allocation (absent units included under `"remove"`). The scalar law of the realized total
+`BayesTools_R2_unavailable` (`.mix_posteriors_R2_share_unavailable()`, which
+only refines the error). The name is read in the catalogs of the active fits
+where it resolves (else of all fits; a fit whose catalog errors is skipped):
+one share in all of them is refused as that share, different shares as an
+ambiguous name listing their labels, and another quantity in any of them
+keeps the generic missing-parameter error. Where the prior lists hold the
+vector `<parameter>_<name>_allocation`, it mixes as the backend allocation
+(absent units included under `"remove"`). The scalar law of the realized total
 of a partial ungated `"remove"` model is a follow-up. A budget with an external total
 whose terms the formula all lacks or excludes stays unbound, after the split,
 dilution and absent-term checks (`.bt_R2_absent_units()`) that apply when it

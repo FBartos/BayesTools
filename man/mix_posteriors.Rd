@@ -116,7 +116,12 @@ the budget.
 The shares of a budget, \code{<name>[share: <term>]} (canonical name
 \code{"<parameter>_<name>_allocation[<term>]"}), are parameter catalog
 quantities, not prior-list parameters: \code{mix_posteriors()} refuses them
-with \code{BayesTools_R2_unavailable}. The estimates tables (such as
+with \code{BayesTools_R2_unavailable}. A name is looked up in the catalogs
+of the models that take part (of all models when it resolves in none of
+them): it is refused as that share when it names the same share in each, as
+naming different shares when they differ, and with the generic
+missing-parameter error when it names another quantity in any of them. The
+estimates tables (such as
 \code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}}) and \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} summarize a
 share averaged over the models of the budget within a fit. Where the prior
 lists hold the vector \code{"<parameter>_<name>_allocation"}, it mixes as

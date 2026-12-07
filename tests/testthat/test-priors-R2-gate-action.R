@@ -1129,6 +1129,95 @@ test_that("mix_posteriors() refuses the shares of a budget, catalog quantities, 
   expect_identical(conditionMessage(error), "The parameter 'mu_R2_allocation[1]' is not available in any model prior list.")
 })
 
+test_that("the share refusal of mix_posteriors() reads the catalogs of the models that take part and names a share only when they agree", {
+
+  data <- .R2_action_fit_data()
+  prior_fit <- function(namespace, formula, priors){
+    info  <- JAGS_formula(formula, namespace, data, c(list(intercept = prior("normal", list(0, 1))), priors))
+    draws <- .generate_prior_sample_matrix(info$prior_list, 200L, seed = 1L)
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
+                                formula_design = stats::setNames(list(info$formula_design), namespace))
+  }
+  budget_fit <- function(namespace){
+    prior_fit(namespace, ~ x + z, list(R2 = prior_R2(c("x", "z"), model = R2_model(sigma = 1))))
+  }
+  mix <- function(fits, weights, parameter){
+    models <- lapply(seq_along(fits), function(i){
+      list(fit = fits[[i]], marglik = bridgesampling_object(0), prior_weights = weights[[i]])
+    })
+    tryCatch(mix_posteriors(models, parameter, stats::setNames(list(rep(FALSE, length(fits))), parameter),
+                            seed = 4L, n_samples = 100L), error = identity)
+  }
+  generic <- function(parameter){
+    paste0("The parameter '", parameter, "' is not available in any model prior list.")
+  }
+  mu <- budget_fit("mu")
+  nu <- budget_fit("nu")
+
+  # one alias, a share of a different formula parameter in each fit: the same
+  # refusal in either order, listing both quantities
+  mu_first <- mix(list(mu, nu), c(1, 1), "R2[share: x]")
+  nu_first <- mix(list(nu, mu), c(1, 1), "R2[share: x]")
+  expect_s3_class(mu_first, c("BayesTools_R2_unavailable", "BayesTools_R2_condition"))
+  expect_s3_class(nu_first, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(nu_first), conditionMessage(mu_first))
+  expect_match(conditionMessage(mu_first), paste0(
+    "The posterior samples of 'R2[share: x]' cannot be mixed: the name refers to different shares in the fits of the ",
+    "mixture (the parameter catalog quantities '(mu) R2[share: x]', '(nu) R2[share: x]')"), fixed = TRUE)
+  expect_match(conditionMessage(mu_first), "The estimates tables (JAGS_estimates_table()) and parameter_mixed_posterior()",
+               fixed = TRUE)
+  expect_match(conditionMessage(mu_first),
+               "Where the prior lists hold the vectors 'mu_R2_allocation', 'nu_R2_allocation', they mix as", fixed = TRUE)
+
+  # a model with neither prior nor posterior probability does not name the share
+  inactive_mu <- mix(list(mu, nu), c(0, 1), "R2[share: x]")
+  expect_s3_class(inactive_mu, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(inactive_mu), paste0(
+    "it is the share of the term 'x' in the realized R-squared of the budget 'R2' (the parameter catalog quantity ",
+    "'(nu) R2[share: x]')"), fixed = TRUE)
+  expect_false(grepl("(mu)", conditionMessage(inactive_mu), fixed = TRUE))
+  expect_match(conditionMessage(inactive_mu),
+               "Where the prior lists hold the vector 'nu_R2_allocation', it mixes as the backend allocation", fixed = TRUE)
+
+  # a downstream catalog alias naming a share in an inactive fit and another
+  # quantity in the active fit keeps the generic error
+  local_mocked_s3_method("parameter_catalog", "bt_test_share_alias", function(object, ...){
+    catalog  <- NextMethod()
+    quantity <- catalog$quantities[match(attr(object, "bt_test_target"), catalog$quantities$canonical_name), , drop = FALSE]
+    alias    <- data.frame(alias = "target_share", quantity_id = quantity$quantity_id, namespace = quantity$namespace,
+                           component = quantity$component, simplified = FALSE)
+    parameter_catalog_extend(catalog, catalog$quantities[0, , drop = FALSE], alias, "bttest")
+  })
+  with_alias <- function(fit, target){
+    class(fit) <- c("bt_test_share_alias", class(fit))
+    attr(fit, "bt_test_target") <- target
+    fit
+  }
+  share_alias <- with_alias(mu, "mu_R2_allocation[x]")
+  other_alias <- with_alias(mu, "mu_intercept")
+  for(fit in list(share_alias, other_alias)){
+    expect_identical(parameter_catalog_resolve(parameter_catalog(fit), "target_share")$quantities$canonical_name,
+                     attr(fit, "bt_test_target"))
+  }
+  expect_identical(conditionMessage(mix(list(share_alias, other_alias), c(0, 1), "target_share")), generic("target_share"))
+  expect_false(inherits(mix(list(share_alias, other_alias), c(0, 1), "target_share"), "BayesTools_R2_condition"))
+  expect_s3_class(mix(list(share_alias, other_alias), c(1, 0), "target_share"), "BayesTools_R2_unavailable")
+
+  # a fit whose catalog is unavailable is skipped
+  local_mocked_s3_method("parameter_catalog", "bt_test_no_catalog", function(object, ...){
+    stop("The catalog of this test fit is unavailable.")
+  })
+  no_catalog <- prior_fit("mu", ~ x, list(x = prior("normal", list(0, 1))))
+  class(no_catalog) <- c("bt_test_no_catalog", class(no_catalog))
+  expect_error(parameter_catalog(no_catalog), "The catalog of this test fit is unavailable.", fixed = TRUE)
+  share <- mix(list(no_catalog, mu), c(0, 1), "R2[share: x]")
+  expect_s3_class(share, c("BayesTools_R2_unavailable", "BayesTools_R2_condition"))
+  expect_match(conditionMessage(share), "(the parameter catalog quantity '(mu) R2[share: x]')", fixed = TRUE)
+  unknown <- mix(list(no_catalog, mu), c(0, 1), "absent_everywhere")
+  expect_false(inherits(unknown, "BayesTools_R2_condition"))
+  expect_identical(conditionMessage(unknown), generic("absent_everywhere"))
+})
+
 test_that("an external total whose terms the formula all lacks stays unbound after the declaration checks", {
 
   extra <- list(x = prior("normal", list(0, 1)))
