@@ -1649,7 +1649,26 @@ by 1e-3 ten spacings from 0; the grid declares that bound as
 `singular_bounds` for the plotted curve: x^(r - 1) log(1 / x)^(j - 1) with r the smallest of the
 exponent of T and 2 alpha_i of the shares and j its multiplicity, infinite
 for the SD when r < 1 or r = 1 < j, for the variance when r < 2 or
-r = 2 and j > 1); the heights are not
+r = 2 and j > 1). The values stay inside the support: its upper end is the
+largest end of its pieces, a term with a leaf of T (a positive point, or the
+upper truncation or family end of a continuous leaf, times sqrt(k_i) of the
+shares; none where a leaf is unbounded), which the last cells passed by up
+to a step (a point scale 1 times three Beta(2, 0.2) shares had heights at
+1.0004855 for the SD and 1.0009713 for the variance). Below the end the
+logarithm of a piece is its end minus the sum of its factors' independent
+nonnegative deficits, each with a density ~ v^(g - 1) (g = b_i of a share,
+the exponent of a continuous leaf at its end), so the density there is
+~ (end - x)^(G - 1), G = sum of g, infinite for G < 1 (that example:
+(1 - x)^(-0.4)); a singular end is declared in `singular_bounds$upper`, the
+values stop 1e-3 spacings below it with log-spaced values from the 64th
+value from the end, and within 64 steps of the end, where the last cell
+straddles it and its heights fell to a fraction of the density (the drawn
+area over the last two spacings was 0.58 of the probability for the SD and
+0.47 for the variance), the heights come from lattices of the deficits
+alone, 4096 cells of nested windows [0, w), w shrinking 16-fold, each exact
+for sums below w since every deficit is nonnegative, read at 128 cells and
+more from 0 (the drawn area is within 0.5% of Monte Carlo draws; the heights
+meet the cells' within 0.15% at 64 steps); the heights are not
 renormalized, and the continuous mass and the atoms come from the declared
 weights (a purely atomic term, a point T without shares, enters the atoms and
 not the lattice). Its ordinates are `unknown` with the reason recorded

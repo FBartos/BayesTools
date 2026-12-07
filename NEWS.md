@@ -59,6 +59,7 @@
 - Prior density ordinates and point hypotheses of allocated random-effect SDs and variances, and of ordered factor levels, exactly at the image of a truncation bound of their scale or total prior (e.g. 1 and 2 under a `U(1, 2)` scale) take the limit of the density where it is continuous there or the value ends the support, instead of being refused
 - `parameter_prior_density()` returns the prior of the variance proportions of a gated allocation whose scale prior is a point at zero
 - Plotted prior densities that are infinite at a bound of their support, such as allocated random-effect variances at 0, draw the area next to the bound with its probability instead of overstating it
+- Plotted prior densities of allocated random-effect SDs and variances with three or more shares and a bounded scale prior stay inside their support
 
 # version 0.5.0
 ### Breaking changes

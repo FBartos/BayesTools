@@ -624,3 +624,43 @@ test_that("plotted values next to an infinite density are added only at bounds o
     expect_identical(hash(uniform_plot), "3f06ffb7")
   }
 })
+
+test_that("a lattice law infinite at its upper end stays inside its support and holds the probability there", {
+
+  # A point scale 1 times three Beta(2, 0.2) shares (k = 1) has the density
+  # ~ (1 - x)^(-0.4) below its end 1, for the SD and the variance: the grid
+  # declares the end, stays below it (48862e58 had a height at 1.0004855 and
+  # 1.0009713), and the area of the plotted curve over its last two spacings
+  # holds the probability there (Monte Carlo draws of the shares). A uniform
+  # scale on [0.5, 1] times the same shares ends at 1 with a finite density
+  # (G = 1.6) and declares nothing, but stays inside its support as well.
+  share <- .prior_allocation_share
+  lattice <- function(source, square){
+    .bt_parameter_prior_density_multiplier_measure(
+      source_prior = source, law = list(zero = 0, terms = list(list(weight = 1, shares = rep(list(share(2, .2, 1, 1)), 3L)))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = square, what = "test")
+  }
+  set.seed(2)
+  n <- 2e6
+  draws <- sqrt(stats::rbeta(n, 2, .2) * stats::rbeta(n, 2, .2) * stats::rbeta(n, 2, .2))
+  for(square in c(FALSE, TRUE)){
+    label <- if(square) "variance" else "SD"
+    density <- lattice(prior("point", list(1)), square)
+    expect_identical(attr(density, "singular_bounds", exact = TRUE), list(lower = numeric(), upper = 1), label = label)
+    expect_true(all(density$density$x < 1), label = label)
+    expect_length(density$density$certified, length(density$density$x))
+    curve <- .prior_linear_density_to_plot_data(density)$density
+    x <- curve$x
+    y <- curve$y
+    expect_true(all(x < 1), label = label)
+    n_x <- length(x)
+    k <- min(which(x >= x[n_x] - 2 * stats::median(diff(x))))
+    area <- sum(((y[-1L] + y[-n_x]) / 2 * diff(x))[k:(n_x - 1L)])
+    probability <- mean(draws^(if(square) 2 else 1) > x[k] & draws^(if(square) 2 else 1) < x[n_x])
+    expect_lt(abs(area / probability - 1), .05, label = label)
+
+    bounded <- lattice(prior("uniform", list(.5, 1)), square)
+    expect_null(attr(bounded, "singular_bounds", exact = TRUE), label = label)
+    expect_true(all(bounded$density$x <= 1), label = label)
+  }
+})

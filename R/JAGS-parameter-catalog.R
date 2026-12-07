@@ -251,7 +251,11 @@
 #' variance with a term of three or more independent allocation shares: its
 #' stored grid is a plotting grid whose heights are lattice cell masses over
 #' their cell widths (per unit of the continuous mass), not renormalized over
-#' the grid, none of them certified. Its exact continuous ordinate is unavailable:
+#' the grid, none of them certified; its values stay inside the support, and
+#' next to an end at which the density is infinite (e.g. a point scale times
+#' three shares whose second Beta parameters sum to less than 1) they are
+#' spaced geometrically, with heights from a finer lattice of the distance to
+#' the end. Its exact continuous ordinate is unavailable:
 #' [prior_density_ordinate()] returns `unknown` (not exact) with the plotting
 #' grid's approximate height as `log_density`, while its atom probabilities
 #' are exact. Plotted curves of these densities add values spaced
@@ -2561,6 +2565,7 @@ parameter_prior_density.BayesTools_fit <- function(
   a <- b * log(scale)
   density <- NULL
   singular <- FALSE
+  end <- list(bound = Inf, singular = FALSE)
   present <- !vapply(lattices, is.null, logical(1))
   if(continuous_mass > 0 && any(present)){
     lattices <- lattices[present]
@@ -2573,9 +2578,17 @@ parameter_prior_density.BayesTools_fit <- function(
     }, lattices, nodes)))
     limits <- pmax(exp(a + b * limits), .Machine$double.xmin)
     size <- max(16L, min(n_grid, .prior_linear_density_product_grid()))
+    # the values stay inside the support, whose upper end the cells next to it
+    # pass by up to a step (.bt_parameter_prior_density_share_product_end())
+    end <- .bt_parameter_prior_density_share_product_end(leaves, terms[present], square, scale)
+    limits[2L] <- min(limits[2L], end$bound)
     # a lower end far below the spacing starts 1e-3 spacings above 0, as the
-    # display grids of allocation products (.prior_allocation_product_density())
+    # display grids of allocation products (.prior_allocation_product_density()),
+    # and a density infinite at the upper end stops 1e-3 spacings below it
     limits[1L] <- max(limits[1L], 1e-3 * (limits[2L] - limits[1L]) / (size - 1L))
+    if(end$singular){
+      limits[2L] <- min(limits[2L], end$bound - 1e-3 * (limits[2L] - limits[1L]) / (size - 1L))
+    }
     x <- seq(limits[1L], limits[2L], length.out = size)
     # a density infinite at zero resolves its rise up to the 64th value with
     # log-spaced values at ratios of at most 1.02, so that the plotted curve,
@@ -2590,6 +2603,17 @@ parameter_prior_density.BayesTools_fit <- function(
       n_log <- if(singular) max(64L, ceiling(log(top / x[1L]) / log(1.02)) + 1L) else 64L
       x <- sort(unique(c(exp(seq(log(x[1L]), log(top), length.out = n_log)), x)))
     }
+    # the same at a singular upper end, in the distance from it: the values
+    # between the 64th from the end and the last one
+    if(end$singular){
+      first <- end$bound - x[length(x) - min(63L, size - 1L)]
+      last <- end$bound - x[length(x)]
+      if(first > 4 * last){
+        n_log <- max(64L, ceiling(log(first / last) / log(1.02)) + 1L)
+        distances <- exp(seq(log(first), log(last), length.out = n_log))
+        x <- sort(unique(c(end$bound - distances[-c(1L, n_log)], x)))
+      }
+    }
     # x f(x) of each term: the cell mass over its physical width times x,
     # interpolated linearly in z
     height <- numeric(length(x))
@@ -2597,6 +2621,16 @@ parameter_prior_density.BayesTools_fit <- function(
       cell <- lattices[[i]]$mass / (2 * sinh(b * h / 2))
       height <- height + weights[i] * stats::approx(nodes[[i]], cell, xout = (log(x) - a) / b,
                                                     yleft = 0, yright = 0)$y
+    }
+    # the cells do not resolve a singular upper end, where the last of them
+    # straddles it: within 64 steps of the end the heights come from finer
+    # lattices of the pieces' deficits
+    # (.bt_parameter_prior_density_share_product_end_height())
+    if(end$singular){
+      z <- (log(x) - a) / b
+      window <- 128 * h
+      near <- end$log_end - z < window / 2
+      height[near] <- .bt_parameter_prior_density_share_product_end_height(end$pieces, z[near], window) / b
     }
     # display estimates only (the law has no exact ordinates): no value is
     # certified (.prior_allocation_stored_grid())
@@ -2614,10 +2648,195 @@ parameter_prior_density.BayesTools_fit <- function(
     "(the scale prior times three or more independent allocation shares) has no ",
     "structural route; its numerical product grid is used only for plotting."
   )
-  if(singular){
-    attr(dist, "singular_bounds") <- list(lower = 0, upper = numeric())
+  if(singular || end$singular){
+    attr(dist, "singular_bounds") <- list(lower = if(singular) 0 else numeric(),
+                                          upper = if(end$singular) end$bound else numeric())
   }
   dist
+}
+
+# The pieces of the lattice law of 'terms': for each term with positive
+# weight and each leaf of the scale prior T that makes it continuous (a
+# continuous leaf, or a positive point times shares), its probability
+# 'weight' (of the term and the leaf), its upper end 'top' on the scale of
+# the lattice (the SD without the grid's scale: the leaf's upper end u, a
+# positive point or the end of a continuous leaf,
+# .bt_parameter_prior_density_upper_end(), times the ends sqrt(k_i) of the
+# shares; Inf where u is) and the 'factors' of its deficit below the end. The
+# logarithm of a piece is log(top) minus the sum of the independent deficits
+# of its factors, -log(S_i) / 2 for a share S_i ~ Beta(a_i, b_i) and
+# log(u) - log(T) for a continuous leaf (none for a point); a factor is the
+# probability mass(lower, upper) of its deficit in [lower, upper), and has
+# the density ~ v^(g - 1) at 0 (g = b_i for a share, the exponent of the
+# leaf at u). 'exponent' is G, the sum of g, the exponent of the deficit
+# sum's density ~ v^(G - 1) (NA when unknown).
+.bt_parameter_prior_density_share_product_pieces <- function(leaves, terms){
+
+  share_factor <- function(share){
+    force(share)
+    # 1 - S ~ Beta(b, a), and -log(S) / 2 < v when 1 - S < -expm1(-2 v)
+    function(lower, upper){
+      stats::pbeta(-expm1(-2 * upper), share$beta, share$alpha) -
+        stats::pbeta(-expm1(-2 * lower), share$beta, share$alpha)
+    }
+  }
+  leaf_factor <- function(prior, end){
+    force(prior)
+    force(end)
+    function(lower, upper){
+      as.numeric(.prior_scalar_interval_probability(prior, end * exp(-upper), end * exp(-lower)))
+    }
+  }
+  pieces <- list()
+  for(term in terms){
+    if(term$weight <= 0){
+      next
+    }
+    shares <- term$shares
+    share_top <- prod(sqrt(vapply(shares, `[[`, numeric(1), "scale")))
+    share_exponent <- sum(vapply(shares, `[[`, numeric(1), "beta"))
+    share_factors <- lapply(shares, share_factor)
+    for(leaf in leaves){
+      if(leaf$weight <= 0 || (!is.null(leaf$point) && (leaf$point <= 0 || length(shares) == 0L))){
+        next
+      }
+      piece <- if(!is.null(leaf$point)){
+        list(top = leaf$point * share_top, exponent = share_exponent, factors = share_factors)
+      }else{
+        upper <- .bt_parameter_prior_density_upper_end(leaf$prior)
+        list(top = upper$bound * share_top, exponent = upper$exponent + share_exponent,
+             factors = c(list(leaf_factor(leaf$prior, upper$bound)), share_factors))
+      }
+      piece$weight <- term$weight * leaf$weight
+      pieces <- c(pieces, list(piece))
+    }
+  }
+  pieces
+}
+
+# The upper end of the support of the lattice 'terms' on the displayed scale
+# ('bound': the SD times 'scale', or its square; 'log_end' its logarithm on
+# the scale of the lattice) and whether the density is infinite there: the
+# support ends at the largest end of its pieces
+# (.bt_parameter_prior_density_share_product_pieces(); Inf when one is
+# unbounded), and the density is infinite there where a piece that ends there
+# (to 8 units of eps) has G < 1: its deficit sum has the density
+# ~ v^(G - 1), the exponents of independent nonnegative deficits adding
+# without a logarithmic factor, and the maps to the SD and the variance are
+# regular at a positive end (three Beta(2, 0.2) shares of a point scale 1:
+# (1 - x)^(-0.4)). A piece whose exponent is unknown declares nothing.
+# 'pieces' are all the pieces, for the heights next to the end.
+.bt_parameter_prior_density_share_product_end <- function(leaves, terms, square, scale){
+
+  none <- list(bound = Inf, log_end = Inf, singular = FALSE, pieces = list())
+  pieces <- .bt_parameter_prior_density_share_product_pieces(leaves, terms)
+  tops <- vapply(pieces, `[[`, numeric(1), "top")
+  if(length(tops) == 0L || anyNA(tops) || any(tops == Inf)){
+    return(none)
+  }
+  exponents <- vapply(pieces, `[[`, numeric(1), "exponent")
+  top <- max(tops)
+  at_end <- tops >= top * (1 - 8 * .Machine$double.eps)
+  list(
+    bound    = (scale * top)^(if(isTRUE(square)) 2 else 1),
+    log_end  = log(top),
+    singular = any(at_end & !is.na(exponents) & exponents < 1),
+    pieces   = pieces
+  )
+}
+
+# The density f_Z of the logarithm Z of the lattice law (on the scale of the
+# lattice, x f(x) times the map's power b) at the values 'z' within half the
+# 'window' below the upper end: the sum over the pieces that end above a
+# value of their weight times the density of their deficit sum at the
+# distance below their end
+# (.bt_parameter_prior_density_share_product_deficit_density()). A piece that
+# ends below half the window under the end of the support has no
+# probability there.
+.bt_parameter_prior_density_share_product_end_height <- function(pieces, z, window){
+
+  density <- numeric(length(z))
+  for(piece in pieces){
+    deficit <- log(piece$top) - z
+    above <- deficit > 0
+    if(any(above)){
+      density[above] <- density[above] + piece$weight *
+        .bt_parameter_prior_density_share_product_deficit_density(piece$factors, deficit[above], window)
+    }
+  }
+  density
+}
+
+# The density of the sum of independent nonnegative deficits ('factors', the
+# probabilities mass(lower, upper) of each in [lower, upper)) at the values
+# 'v' in (0, window / 2). A sum below w needs every deficit below w, so the
+# masses of the factors in 4096 cells of [0, w), convolved, give the masses
+# of the sum in the cells of [0, w) up to the discretization; each factor's
+# mass lies about half a cell above the cell's lower edge, so the cell J of
+# the sum of n factors is centred at (J + n / 2) w / 4096. A value is read
+# from the windows w = window / 16^l (l = 0, 1, ...) at least 32 times its
+# distance, 128 cells and more from the end, where that shift is below 1% of
+# the distance, so the density's rise ~ v^(G - 1) next to the end is resolved
+# at every plotted value; the windows stop after 16 levels (a distance of
+# 1e-21 of the window).
+.bt_parameter_prior_density_share_product_deficit_density <- function(factors, v, window){
+
+  cells <- 4096L
+  out <- numeric(length(v))
+  open <- which(v > 0)
+  level <- window
+  for(depth in seq_len(16L)){
+    if(length(open) == 0L){
+      break
+    }
+    use <- open[v[open] >= level / 32 | depth == 16L]
+    if(length(use) > 0L){
+      width <- level / cells
+      edges <- width * (0:cells)
+      mass <- 1
+      for(factor in factors){
+        mass <- .prior_linear_density_fft_convolve(
+          mass, pmax(factor(edges[-(cells + 1L)], edges[-1L]), 0)
+        )[seq_len(cells)]
+      }
+      centres <- width * (seq_len(cells) - 1 + length(factors) / 2)
+      out[use] <- stats::approx(centres, pmax(mass, 0) / width, xout = v[use], rule = 2)$y
+      open <- setdiff(open, use)
+    }
+    level <- level / 16
+  }
+  out
+}
+
+# The upper end of the support of a simple continuous scale prior (its upper
+# truncation, or the end 1 of a beta and the upper parameter of a uniform
+# family) and the exponent g of its density there, f(t) ~ c (u - t)^(g - 1):
+# the second beta parameter at the end 1, and 1 at a truncation inside the
+# family's support or the end of a uniform, where the density is positive and
+# finite; NA otherwise. An unbounded prior ends at Inf.
+.bt_parameter_prior_density_upper_end <- function(prior){
+
+  upper <- prior$truncation$upper
+  if(!is.numeric(upper) || length(upper) != 1L || is.na(upper)){
+    return(list(bound = NA_real_, exponent = NA_real_))
+  }
+  natural <- switch(
+    prior$distribution,
+    "beta"    = 1,
+    "uniform" = prior$parameters[["b"]],
+    Inf
+  )
+  if(!is.numeric(natural) || length(natural) != 1L || is.na(natural)){
+    return(list(bound = NA_real_, exponent = NA_real_))
+  }
+  bound <- min(upper, natural)
+  exponent <- if(!is.finite(bound)) NA_real_ else if(upper < natural) 1 else switch(
+    prior$distribution,
+    "beta"    = prior$parameters[["beta"]],
+    "uniform" = 1,
+    NA_real_
+  )
+  list(bound = bound, exponent = exponent)
 }
 
 # Whether the plotting density of the lattice 'terms' is infinite at zero.

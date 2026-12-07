@@ -355,7 +355,11 @@ curves draw it. The exception is an allocated SD, total or
 variance with a term of three or more independent allocation shares: its
 stored grid is a plotting grid whose heights are lattice cell masses over
 their cell widths (per unit of the continuous mass), not renormalized over
-the grid, none of them certified. Its exact continuous ordinate is unavailable:
+the grid, none of them certified; its values stay inside the support, and
+next to an end at which the density is infinite (e.g. a point scale times
+three shares whose second Beta parameters sum to less than 1) they are
+spaced geometrically, with heights from a finer lattice of the distance to
+the end. Its exact continuous ordinate is unavailable:
 \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
 grid's approximate height as \code{log_density}, while its atom probabilities
 are exact. Plotted curves of these densities add values spaced
