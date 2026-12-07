@@ -251,11 +251,17 @@
 #' variance with a term of three or more independent allocation shares: its
 #' stored grid is a plotting grid whose heights are lattice cell masses over
 #' their cell widths (per unit of the continuous mass), not renormalized over
-#' the grid, none of them certified; its values stay inside the support, and
-#' next to an end at which the density is infinite (e.g. a point scale times
-#' three shares whose second Beta parameters sum to less than 1) they are
-#' spaced geometrically, with heights from a finer lattice of the distance to
-#' the end. Its exact continuous ordinate is unavailable:
+#' the grid, none of them certified (no certificates: display heights, within
+#' about 1e-2 relative of the density, also next to an end of the support).
+#' Its values stay inside the support (the last one at a value certified
+#' inside it) and reach up to where at most `tail_prob` of the probability
+#' lies above them, or to the largest double below an end at which the
+#' density is infinite (e.g. a point scale times three shares whose second
+#' Beta parameters sum to less than 1); next to a finite end they are spaced
+#' geometrically, with heights from a finer lattice of the distance to the
+#' end, and values whose height that lattice does not resolve to 1e-2 are
+#' left out (the reason of the ordinate says how many). Its exact continuous
+#' ordinate is unavailable:
 #' [prior_density_ordinate()] returns `unknown` (not exact) with the plotting
 #' grid's approximate height as `log_density`, while its atom probabilities
 #' are exact. Plotted curves of these densities add values spaced
@@ -303,19 +309,35 @@
 #' the density of the logarithm of the product of the two shares. With a
 #' truncated scale prior, the density can jump at the image of a truncation
 #' bound q, in the units of the quantity: q times an end of a share's support
-#' or a point multiplier (q sqrt(k) for an SD, q^2 k for a variance). At a
-#' value that is exactly such an image in double precision (e.g. the SDs 1
-#' and 2 and the variances 1 and 4 of a `U(1, 2)` scale times the square root
-#' of one share), the ordinate is the limit of the density of the complete law
-#' (all its gate configurations and mixture components) where both one-sided
-#' limits agree, and the limit from inside at an end of its support; where the
-#' density jumps inside the support, the ordinate is refused with a reason
-#' that names the jump. An image that is not a double (e.g. `sqrt(3)` for
-#' q = 1 and k = 3), and the values next to an image, on whose side double
-#' precision cannot decide, are refused as well. Each refused ordinate records
-#' a condition of classes `BayesTools_numerical_unavailable` and
+#' or a point multiplier (q sqrt(k) for an SD, q^2 k for a variance). An image
+#' is exact where error-free arithmetic proves it a double (products, squares
+#' and integer powers, sums, reciprocals and affine maps, at any magnitude of
+#' the operands; e.g. the SDs 1 and 2 and the variances 1 and 4 of a
+#' `U(1, 2)` scale times the square root of one share). There the ordinate
+#' classifies the complete law (all its gate configurations and mixture
+#' components) from its one-sided limits and its support intervals: with
+#' support on one side only (an end of an interval, also next to a gap
+#' between intervals) it is the limit from that side; with support on both
+#' sides it is the mean of the two limits where they agree within the
+#' tolerance of exact ordinates (a relative 1e-4, with their error estimates),
+#' so a jump smaller than that is not distinguished from continuity, and is
+#' refused otherwise, with a reason that names the jump and both limits (a
+#' pole on one side included). A density is zero beyond an image only past
+#' the outer end of the support of the complete law, and the values next to
+#' an exact image are served from their side, unless a transformation's
+#' rounded inverse reaches the image itself where the density jumps, has a
+#' pole, a zero limit or a singular share density (then refused). An image
+#' certified not to be a double (e.g. `sqrt(3)` for q = 1 and k = 3) and an
+#' image without such a proof (through `exp()` or `tanh()`, or beyond the
+#' range of doubles) refuse their double and the values next to it, with
+#' reasons that say which. Each refused ordinate records a condition of
+#' classes `BayesTools_numerical_unavailable` and
 #' `BayesTools_numerical_condition` (`provenance$numerical_condition`), and a
-#' point hypothesis there stops with `BayesTools_inexact_ordinate`. Products of
+#' point hypothesis there stops with `BayesTools_inexact_ordinate`; stored
+#' grids and plotted curves take the ordinate at such a value, or the mean of
+#' the limits of a refused jump (not certified). A point hypothesis on a
+#' variance or SD of a fitted model classifies the prior at the written value
+#' in the written unit (e.g. `var(group[a]) = 3`), as these laws do. Products of
 #' three or more shares are densities without such provenance, returned for
 #' plotting only (heights, region probabilities and point hypotheses are
 #' unavailable, and their ordinates name the reason); their atoms stay exact.

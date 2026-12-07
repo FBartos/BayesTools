@@ -1051,13 +1051,21 @@ argument that rounds outside q by at most 16 eps, or the logarithmic width
 of the law's images, is q). Where both densities are infinite or
 unclassified, where the scale prior's density is infinite at q of an
 entering corner, or at a value that is several corners of different kinds,
-the ordinate stays unknown. Every value next to a corner keeps its refusal.
-A transformation takes the limit only at the correctly rounded image of the
-corner (s^2 for a variance, s times a power of two); a value that reaches
-the corner as an adjacent double of a transformed end or through the rounded
-inverse map (the variance 1 + 2^-52 has the SD 1) is refused with a
-numerical condition, and exp(2 log(4)), one unit in the last place below 16,
-is not the end of the variance of SDs that end at 4.
+the ordinate stays unknown. A value next to an exact corner is on a known
+side (the comparison is exact) and is served from it: the leaf's image
+position counts the margin as resolved by the exact corner
+(`.prior_scale_product_image_position()`), so U(1, 2) times sqrt(U(0, 1))
+has the density 1 - 2^-53 at its vertex 1 - 2^-53 (the plotted peak). A
+transformation takes the limit at the exact image of the corner in its own
+units; a value whose rounded inverse map reaches the source corner itself
+(the variance 1 - 2^-53 has the SD 1) uses the source's limit only where it
+is exact and regular and, for a scale product, both densities are finite at
+the corner (`smooth_corner`: the density moves by O(eps) relative within
+the rounding; with the share density infinite as (1 - s)^(b - 1) it moves by
+O(eps^b), half of it for a Beta(1, 0.02) share), and a value whose inverse
+crosses the corner is refused with a numerical condition (the side is
+re-derived through rounding); exp(2 log(4)), one unit in the last place below
+16, is not the end of the variance of SDs that end at 4.
 The leaf's limit is not the ordinate of the complete law, whose mixture
 components (gate configurations, point multipliers) and transformation can
 jump at the same image (`.prior_density_route_corner_ordinate()`). The
@@ -1065,21 +1073,45 @@ corners of a route are taken in its own units: the scale-product corners,
 the images m q of a scale bound q under a positive point multiplier m
 (scalar leaves marked `bound_images`), a + b c of an affine map and the
 declared square of the SD's image for a variance (q^2 k, not the rounded
-square of q sqrt(k)); each is exact only where error-free products and sums
-(TwoProduct, TwoSum) certify the double as the image. At a value that is the
-double of an exact corner, the one-sided limits of the complete law
-(`.prior_density_route_one_sided()`) give the ordinate: their common value
-where they agree to 1e-4, the limit from inside where no piece of the law
-extends to one side, and otherwise a refusal with a numerical condition that
-names the jump and its two limits (the selected SD of two gates under
-`"redistribute"` with T ~ U(1, 2) jumps from 0.25 to 0.5 at 1). A double of
-an inexact corner (the SD sqrt(3) of q = 1, k = 3) is refused, as is every
-value within the band of an inexact corner (16 eps of the corner and an
-affine offset; for the logarithmic maps also of its log and location); a
-value beyond an exact corner that ends a leaf's hull is an exact zero, since
-the leaf's inverse map would otherwise count the adjacent double as the end
-(point multipliers 1 and 0.5 of a U(1, 2) scale, with probabilities 0.4 and
-0.2, give the density 0.4 on [0.5, 2], and the doubles next to 1 read 0.8).
+square of q sqrt(k)). Each corner has an exact form, an offset plus a
+product of powers base^(halves / 2) (`.prior_exact_form()`), evaluated by
+error-free arithmetic on operands normalized by powers of two with their
+exponents kept apart (TwoProduct, TwoSum, integer powers by repeated exact
+products, reciprocals by an exact check of the quotient, square roots by an
+exact check of the root; affine and `exp_lin` maps with 2b integral
+transform the form), so that a corner that is a normal double is certified
+whatever the size of its operands (V = 2^-600 T^2 S, T ~ U(2^600, 2^601),
+has the corners 2^600 and 2^602; scales 2^995 and 2^-940; the cube 8 of 2).
+Three outcomes stay apart, in code and in the reasons: "exact" (the double
+is the corner), "inexact" (certified not to be a double: its double and the
+band refuse) and "uncertified" (no error-free proof: `exp()`, `tanh()`, an
+underflowing intermediate; the same refusal, saying so); an "overflow" corner
+is beyond every finite value and no corner, and nonfinite or zero corners
+never enter a proximity comparison. Support is read from the support
+intervals of the complete law (`.prior_density_route_support_intervals()`,
+a gap between intervals is outside), not from a component's hull: at the
+double of an exact corner each side has support only where an interval of
+the complete law reaches it (`.prior_density_route_local_support()`); the
+one-sided limits of the complete law (`.prior_density_route_one_sided()`,
+with their absolute error estimates) give the ordinate: the limit from the
+side with support (an end of an interval, also next to a gap: T / 4 and T
+with T ~ U(1, 2) have the inward limits 2 and 0.5 at 0.5 and 1), and with
+support on both sides their mean (L + R) / 2 where
+|L - R| / 2 + e_L + e_R <= 1e-4 max(|L|, |R|) (a jump below the tolerance is
+not distinguished from continuity: weight 2e-5 on T and the rest on
+T sqrt(U(0, 1)) has the exact ordinate 0.99999 at 1), and otherwise a
+refusal with a numerical condition that names the jump and both limits (the
+selected SD of two gates under `"redistribute"` with T ~ U(1, 2) jumps from
+0.25 to 0.5 at 1; a pole on one side and a finite limit on the other is
+named so, and a leaf's own end classifier does not hide this diagnosis). An
+exact zero beyond a value needs the outer end of the complete law's
+interval it lies beyond, with an exact end: an end of one component inside
+the support of the complete law certifies nothing (U(1, 2) and
+U(1, 2 + 2^-49) doubled has the density 0.24999999999999956 at 4 + 2^-50);
+within a component, a value beyond its own exact end is outside it (point
+multipliers 1 and 0.5 of a U(1, 2) scale, with probabilities 0.4 and 0.2,
+give the density 0.4 on [0.5, 2], and the doubles next to 1 read 0.8 when
+the ending piece was counted).
 A piece narrower than 4096 units of the resolution of its ends (a
 protected image a few units from its neighbour or from the share's end 1) is
 not integrated but bounded like a band (by the multiplier's probability of
@@ -1537,7 +1569,12 @@ a transformation where its source is. The other values are display
 estimates, and the lattice grids of three or more shares certify none (a
 Gamma(7, 20) scale on [0.13, 0.41] times a two-share variance stored
 8.0243011240292e-8 at x = 0.50393255924863, within 5e-12 of the
-reference, where the ordinate is 1.9e-8 off). A value at which
+reference, where the ordinate is 1.9e-8 off). At a value that is a corner,
+the stored and plotted height is the ordinate there
+(`.prior_density_route_corner_values()`): its exact value (certified), or
+the display value of a refused jump, the mean of its limits (not
+certified); never the sum of the inclusive end densities of two leaves
+(weights 1/3 and 2/3 on T / 2 and T are 2/3 through 1, not 4/3). A value at which
 the density is infinite, or whose ordinate is refused without a display
 estimate, leaves the grid, as it leaves the plotted curve; a refused ordinate
 with a display estimate stores that estimate. The values are those of the
@@ -1656,25 +1693,39 @@ largest end of its pieces, a term with a leaf of T (a positive point, or the
 upper truncation or family end of a continuous leaf, times sqrt(k_i) of the
 shares; none where a leaf is unbounded), which the last cells passed by up
 to a step (a point scale 1 times three Beta(2, 0.2) shares had heights at
-1.0004855 for the SD and 1.0009713 for the variance). Below the end the
-logarithm of a piece is its end minus the sum of its factors' independent
-nonnegative deficits, each with a density ~ v^(g - 1) (g = b_i of a share,
-the exponent of a continuous leaf at its end), so the density there is
-~ (end - x)^(G - 1), G = sum of g, infinite for G < 1 (that example:
-(1 - x)^(-0.4)); a singular end is declared in `singular_bounds$upper`, the
-values stop 1e-3 spacings below it with log-spaced values from the 64th
-value from the end, and within 64 steps of the end, where the last cell
-straddles it and its heights fell to a fraction of the density (the drawn
-area over the last two spacings was 0.58 of the probability for the SD and
-0.47 for the variance), the heights come from lattices of the deficits
-alone, 4096 cells of nested windows [0, w), w shrinking 16-fold, each exact
-for sums below w since every deficit is nonnegative, read at 128 cells and
-more from 0 (the drawn area is within 0.5% of Monte Carlo draws; the heights
-meet the cells' within 0.15% at 64 steps); the heights are not
-renormalized, and the continuous mass and the atoms come from the declared
-weights (a purely atomic term, a point T without shares, enters the atoms and
-not the lattice). Its ordinates are `unknown` with the reason recorded
-(`provenance_unavailable`), refused for heights and point hypotheses; their
+1.0004855 for the SD and 1.0009713 for the variance). The end is certified
+by its exact form: where it is a double the last value is the largest
+double below it, and otherwise the last value lies 4 (n + 2) eps (relative,
+n factors) below the computed end, twice its rounding error (k = 2, 3, 7:
+the SD end sqrt(42) is no double, and the double above it squared exceeds
+42). Below the end the logarithm of a piece is its
+end minus the sum of its factors' independent nonnegative deficits, each
+with a density ~ v^(g - 1) (g = b_i of a share, the exponent of a continuous
+leaf at its end), so the density there is ~ (end - x)^(G - 1), G = sum of g,
+infinite for G < 1 (that example: (1 - x)^(-0.4)), finite for G = 1 and zero
+for G > 1. The upper end of the display range comes from the masses of the
+same deficit lattices (`.bt_parameter_prior_density_share_product_upper_limit()`):
+the deficit below which at most half of `tail_prob` of the continuous
+probability lies, which is the probability above the last value, or the
+last double below a singular end (three Beta(2, 0.01) shares of a nested
+allocation left at least 84.9% above the coarse lattice's quantile 0.9976);
+a singular end is declared in `singular_bounds$upper`. Next to every finite
+end, within 64 steps, values are log-spaced from the 64th value from the end
+and their heights come from lattices of the deficits alone, 4096 and 8192
+cells of nested windows [0, w), w shrinking 16-fold, each exact for sums
+below w since every deficit is nonnegative, read at 128 cells and more from
+0 (`.bt_parameter_prior_density_share_product_end_height()`); a height is
+kept where the two resolutions and the readings at the value plus and minus
+its coordinate uncertainty agree to 1e-2 relative, and its value is left out
+otherwise, which the reason of the ordinate counts. These display heights
+are within about 1e-2 relative of the density (1.1e-3 against the
+reviewer's independent log-deficit convolution at 165 coordinates next to
+ends with G below, at and above 1, review2/probes-sol/lattice-reference.py);
+they are not certified and not renormalized, and the continuous mass and the
+atoms come from the declared weights (a purely atomic term, a point T
+without shares, enters the atoms and not the lattice). Its ordinates are
+`unknown` with the reason recorded (`provenance_unavailable`, which states
+the display accuracy), refused for heights and point hypotheses; their
 atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
 the product of per-level multiplier laws (the levels have their own weights
 and gates, so they are independent): a redistributing component is 0 with
