@@ -2844,7 +2844,12 @@ prior_density_has_provenance <- function(x){
 
 # Whether exp((log(value) - a) / b), computed as 'source', is the exact
 # inverse value^(1 / b) of the power map with a = 0: for b = 2 its exact
-# square root, for 1 / b an integer n (|n| <= 64) the exact power value^n.
+# square root, and for b the exact reciprocal of an integer n (|n| <= 64)
+# the exact power value^n. That b n = 1 holds exactly is decided by an
+# error-free product (.prior_exact_two_product()), not from the rounded
+# reciprocal 1 / b: the double b = 1/3 lies below one third, so 1 / b rounds
+# to 3 while 3 b = 1 - 2^-54, and the inverse of the power 1.5 is 1.5^(1 / b),
+# 1.03 SDs of a N(3.375, 2^-52) source above the power 1.5^3.
 .prior_density_power_inverse_exact <- function(value, a, b, source){
 
   if(a != 0 || value <= 0){
@@ -2853,10 +2858,16 @@ prior_density_has_provenance <- function(x){
   number <- .prior_exact_number(value)
   exact <- if(b == 2){
     .prior_exact_double(.prior_exact_sqrt(number))
-  }else if(abs(1 / b) <= 64 && 1 / b == round(1 / b)){
-    .prior_exact_double(.prior_exact_power(number, 1 / b))
   }else{
-    return(FALSE)
+    n <- round(1 / b)
+    if(!is.finite(n) || n == 0 || abs(n) > 64){
+      return(FALSE)
+    }
+    product <- .prior_exact_two_product(b, n)
+    if(product$p != 1 || product$error != 0){
+      return(FALSE)
+    }
+    .prior_exact_double(.prior_exact_power(number, n))
   }
   identical(exact$status, "exact") && exact$value == source
 }

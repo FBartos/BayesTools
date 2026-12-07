@@ -1380,3 +1380,33 @@ test_that("an empty display grid and a refusal next to an exact bound carry clas
   expect_false(ordinate$exact)
   expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
 })
+
+test_that("the inverse of a power map is an exact integer power only where b n = 1 exactly", {
+
+  # The double b = 1/3 lies below one third (3 b = 1 - 2^-54), so the inverse
+  # of the power 1.5 is 1.5^(1 / b), 1.03 SDs of X ~ N(3.375, 2^-52)
+  # truncated to positive values above 1.5^3 = 3.375: the density at 1.5 is
+  # 7.162081728586534e15 (.work/tmp/alloc-edges/review4/probes-sol/references.py,
+  # 95 digits), and 5e07addf served the exact 1.2127565061168036e16 of the
+  # source at 3.375. The rounded inverse is now bounded and refused. The
+  # square root of a power with b = 1/2 keeps its exact ordinates
+  # (2 y dgamma(y^2, 3, 2), closed form).
+  normal <- prior("normal", list(3.375, 2^-52), truncation = list(lower = 0, upper = Inf))
+  law <- .prior_linear_combination_density(list(x = normal), c(x = 1), n_grid = 64L)
+  draws <- structure(3.375 + seq(-4, 4, length.out = 50L) * 2^-52,
+                     class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- law
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, Inf))
+  power <- posterior_metadata(posterior_transform(draws, "exp_lin", list(a = 0, b = 1/3)), "prior_density")
+  ordinate <- prior_density_ordinate(power, 1.5)
+  expect_false(ordinate$exact)
+  expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+
+  gamma <- .prior_linear_combination_density(list(x = prior("gamma", list(3, 2))), c(x = 1), n_grid = 64L)
+  root <- transformed_law(gamma, c(.1, 3), "exp_lin", list(a = 0, b = 1/2))
+  for(y in c(.5, .9, 1.3)){
+    expect_exact_value(root, y, 2 * y * stats::dgamma(y^2, 3, 2), label = y)
+  }
+})
+
