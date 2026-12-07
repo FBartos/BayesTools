@@ -207,6 +207,10 @@ prior_density_ordinate <- function(x, value){
   if(is.prior.improper(x)){
     .bt_prior_improper_stop(x, "prior_density_ordinate()")
   }
+  anchored <- .prior_density_ordinate_anchored(x, value)
+  if(!is.null(anchored)){
+    return(anchored)
+  }
   if(is.prior(x)){
     return(.prior_density_ordinate_prior(x, value))
   }
@@ -962,6 +966,36 @@ prior_density_has_provenance <- function(x){
   }
   results <- lapply(prior, .prior_density_ordinate_prior, value = value)
   .prior_density_ordinate_combine(results, weights, value)
+}
+
+# The ordinate of a standard-deviation density at a value that stands for a
+# variance point written in the variance unit (the attribute
+# 'ordinate_anchors' of the density: the SD doubles 'values', the written
+# variances 'written' and their 'law', set by
+# .hypothesis_model_plan_random_sd_points()): the variance law's ordinate at
+# the written value v with the Jacobian 2 sqrt(v) of the square, so that the
+# prior is classified at the value as written (the variance 3 of a U(1, 2)
+# scale times sqrt(3 S) is an exact image, its SD sqrt(3) no double); NULL at
+# other values.
+.prior_density_ordinate_anchored <- function(x, value){
+
+  anchors <- attr(x, "ordinate_anchors", exact = TRUE)
+  if(!is.list(anchors) || length(anchors$values) == 0L){
+    return(NULL)
+  }
+  index <- match(value, anchors$values)
+  if(is.na(index)){
+    return(NULL)
+  }
+  written <- anchors$written[[index]]
+  source <- prior_density_ordinate(anchors$law, written)
+  result <- .prior_density_ordinate_wrap(source, value, -log(2 * sqrt(written)), "named_transform", list(
+    kind = "named_transform", transformation = "square_root", written_value = written,
+    source = source$provenance
+  ))
+  result$value <- value
+  class(result) <- c("prior_density_ordinate", "list")
+  result
 }
 
 .prior_density_ordinate_wrap <- function(source, value, log_jacobian,

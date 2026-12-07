@@ -942,6 +942,39 @@ test_that("stored and plotted heights at corners are the ordinates there", {
   expect_lt(max(abs(curve$y[-n] - reference[-n])), 1e-12)
 })
 
+test_that("a variance point hypothesis of a fit is classified at the written variance", {
+
+  # A mean-variance allocation of three group SDs with T ~ U(1, 2) and the
+  # Dirichlet(1, 0.5, 0.5) weights: the variance of group a is 3 T^2 S,
+  # S ~ Beta(1, 1), whose density at 3 (the image of the bound 1 of T) is
+  # 1/2 int_1^2 1 / (3 t^2) dt = 1/6 (closed form, inward from below and
+  # continuous). ddc59a00 rechecked the prior at the rounded SD sqrt(3), which
+  # is not an image it can certify, and refused the hypothesis.
+  data <- data.frame(group = factor(rep(letters[1:3], 2)), study = factor(rep(c("s1", "s2"), each = 3)))
+  formula <- JAGS_formula(~ 0 + group + random(0 + group | study, name = "study", covariance = "diag"),
+                          parameter = "mu", data = data,
+                          prior_list = list(group = prior_factor("normal", list(0, 1), contrast = "independent")),
+                          prior_random = prior_random(
+                            study = random_block(contrasts = c(group = "independent")),
+                            allocation = random_variance_allocation(
+                              name = "het", terms = "study", target = "sd_component", scale = "mean_variance",
+                              sd = prior("uniform", list(1, 2)), weights = prior("dirichlet", list(c(1, .5, .5))))))
+  term <- formula$formula_design$random_effects[[1L]]
+  allocation <- term$sd_binding$allocations[[1L]]
+  set.seed(1024)
+  n <- 400L
+  gamma_draws <- matrix(stats::rgamma(n * 3, c(rep(1, n), rep(.5, 2 * n))), n, 3)
+  shares <- gamma_draws / rowSums(gamma_draws)
+  scale <- stats::runif(n, 1, 2)
+  values <- cbind(matrix(0, n, 3), scale, shares, scale * sqrt(3 * shares))
+  colnames(values) <- c(paste0("mu_group[", 1:3, "]"), allocation$source_node,
+                        paste0(allocation$weight_name, "[", 1:3, "]"), term$sd_parameter_names)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)), formula$prior_list,
+                                     formula_design = list(mu = formula$formula_design))
+  point <- hypothesis_BF(fit, "(mu) var(group[a]) = 3", include_densities = TRUE, seed = 5)
+  expect_lt(abs(point$prior_density / (1 / 6) - 1), 1e-10)
+})
+
 test_that("a pole that coincides with a jump is refused with a classed condition naming both sides", {
 
   # Equal weights on the point scale 0.5 and T ~ U(1, 2), and on the
