@@ -58,10 +58,15 @@
 # (every partial product then also lies above the smallest normal, in any
 # order of evaluation), so its bad probability is at most the sum of those of
 # its factors (a bound that needs no independence between the factors, each
-# taken over the law of its own leaves). An infinite product of nonzero factors stays
-# nonzero, so the overflow of that product changes no role. Anything else,
-# such as a sum of two independent nodes, is not certified and is refused
-# where its role counts.
+# taken over the law of its own leaves). An infinite product of nonzero
+# factors stays nonzero, so the overflow of that product changes no role. A
+# numerator factor that is a sum of two operands of one sign is good when one
+# operand reaches its threshold and the other is a normal double (neither
+# with a bad intermediate), so its bad probability is at most the bad
+# probability of one operand at the threshold plus that of the other as a
+# normal double, the smaller of the two such sums (.bt_R2_guard_sum()).
+# Anything else, such as a sum of two nodes that can have opposite signs, is
+# not certified and is refused where its role counts.
 
 # The prior probability, per coefficient, at or below which a difference
 # between the double-precision value of a coefficient and its real role is
