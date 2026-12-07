@@ -463,6 +463,65 @@ test_that("conditional statements under 'remove' use the full-model laws within 
   within_error(conditional[["prior"]], share[share > 0] > 0.25)
 })
 
+test_that("conditional {full} under 'remove' reads the draws in which the budget is on, also when it closes without a spike", {
+
+  # The draws keep {full} above 0.6 where the budget is on (its slab and at
+  # least one retained unit open) and below 0.4 elsewhere: within the event,
+  # {full} exceeds 0.5 in every draw, while its law is the declared Beta(2, 3).
+  # The budget closes by fixed gates, by gates of a shared rate, by diluted
+  # gates, with an absent term, and (control) by the spike of its total.
+  beta <- prior("beta", list(2, 3))
+  fixed <- prior("spike", list(0.35))
+  cases <- list(
+    fixed   = list(budget = prior_R2(c("x", "z", "f"), total = beta, inclusion = fixed)),
+    shared  = list(budget = prior_R2(c("x", "z", "f"), total = beta, inclusion = prior("beta", list(2, 3)))),
+    diluted = list(budget = prior_R2(c("x", "z", "f"), total = beta, inclusion = fixed, dilution = 1)),
+    absent  = list(budget = prior_R2(c("x", "z", "f"), total = beta, inclusion = fixed), formula = ~ x + z),
+    spiked  = list(budget = prior_R2(c("x", "z", "f"), total = .R2_action_spike(0.7, beta), inclusion = fixed))
+  )
+  for(name in names(cases)){
+    formula <- if(is.null(cases[[name]]$formula)) ~ x + z + f else cases[[name]]$formula
+    info <- JAGS_formula(formula, "mu", .R2_action_fit_data(),
+                         list(intercept = prior("normal", list(0, 1)), R2 = cases[[name]]$budget))
+    draws <- .generate_prior_sample_matrix(info$prior_list, 3000L, seed = 92L)
+    on <- draws[, "mu_R2_indicator"] == 1
+    full <- draws[, "mu_R2_full"]
+    keep <- (on & full > 0.6) | (!on & full < 0.4)
+    draws <- draws[keep, , drop = FALSE]
+    on <- on[keep]
+    full <- full[keep]
+    expect_true(any(on) && any(!on), info = name)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
+                                       formula_design = list(mu = info$formula_design))
+
+    # hypothesis_BF(): the Beta(2, 3) law and the included draws
+    conditional <- .R2_action_probabilities(fit, "R2{full} > 0.5", conditional = TRUE)
+    expect_equal(conditional[["prior"]], stats::pbeta(0.5, 2, 3, lower.tail = FALSE), tolerance = 1e-10, info = name)
+    expect_identical(conditional[["posterior"]], 1, info = name)
+    # (the model-averaged statement reads every draw)
+    averaged <- .R2_action_probabilities(fit, "R2{full} > 0.5", conditional = FALSE)
+    expect_equal(averaged[["posterior"]], mean(full > 0.5), tolerance = 1e-12, info = name)
+    # the conditional estimates table
+    estimates <- JAGS_estimates_table(fit, conditional = TRUE)
+    expect_equal(unname(estimates["(mu) R2{full}", "Mean"]), mean(full[on]), tolerance = 1e-12, info = name)
+    # parameter_mixed_posterior(): the included draws, without an atom
+    selection <- parameter_catalog_resolve(parameter_catalog(fit), "R2{full}")
+    mixed <- parameter_mixed_posterior(fit, selection, conditional = TRUE)
+    expect_identical(sort(as.vector(mixed)), sort(unname(full[on])), info = name)
+    expect_identical(sum(posterior_metadata(mixed, "atoms")$mass), 0, info = name)
+  }
+
+  # a budget with an always-open retained unit and no spike is never closed:
+  # conditional and model-averaged {full} agree
+  open <- .R2_action_prior_fit(prior_R2(c("x", "z", "f"), total = beta, inclusion = list(x = fixed)), n = 2000L)
+  expect_identical(.R2_action_probabilities(open$fit, "R2{full} > 0.5", conditional = TRUE),
+                   .R2_action_probabilities(open$fit, "R2{full} > 0.5", conditional = FALSE))
+  # (the conditional table has no MCMC error columns)
+  columns <- c("Mean", "SD", "0.025", "0.5", "0.975")
+  expect_identical(unlist(JAGS_estimates_table(open$fit, conditional = TRUE)["(mu) R2{full}", columns]),
+                   unlist(JAGS_estimates_table(open$fit, conditional = FALSE)["(mu) R2{full}", columns]))
+})
+
 test_that("replay from the primitive coordinates closes the coefficient of a closed gate, with one unit or several", {
 
   for(formula in list(~ x, ~ x + z + f)){
@@ -544,6 +603,64 @@ test_that("a budget whose terms are all absent or excluded is the empty configur
   full <- .R2_action_probabilities(prior_fit$fit, "R2{full} > 0.4", conditional = FALSE)
   expect_equal(full[["prior"]], stats::pbeta(0.4, 2, 3, lower.tail = FALSE), tolerance = 1e-10)
   expect_lt(abs(full[["posterior"]] - full[["prior"]]), 4 * sqrt(full[["prior"]] * (1 - full[["prior"]]) / nrow(draws)))
+})
+
+test_that("the empty configuration: {total} is a point at zero, no inclusion row, {full} keeps its law, conditional requests are refused", {
+
+  extra <- list(x = prior("normal", list(0, 1)))
+  beta <- prior("beta", list(2, 3))
+  for(slab in c(1, 0.35)){
+    label <- paste("slab probability", slab)
+    total <- if(slab == 1) beta else .R2_action_spike(slab, beta)
+    empty <- .R2_action_prior_fit(prior_R2(terms = c("f", "z"), total = total), formula = ~ x, extra = extra, n = 4000L)
+    fit <- empty$fit
+    full_draws <- unname(empty$draws[, "mu_R2_full"])
+    catalog <- parameter_catalog(fit)
+    total_selection <- parameter_catalog_resolve(catalog, "R2{total}")
+    full_selection <- parameter_catalog_resolve(catalog, "R2{full}")
+
+    # {total}: structural point support at zero with atom mass one
+    mixed <- parameter_mixed_posterior(fit, total_selection)
+    support <- posterior_metadata(mixed, "support")
+    expect_identical(support$type, "points", info = label)
+    expect_identical(as.vector(support$points), 0, info = label)
+    expect_identical(posterior_metadata(mixed, "atoms")$mass, 1, info = label)
+    density <- parameter_prior_density(fit, total_selection)
+    expect_identical(density$points$x, 0, info = label)
+    expect_identical(density$points$p, 1, info = label)
+    # (a posterior hypothesis about a fixed quantity is undefined)
+    expect_error(hypothesis_BF(fit, "R2{total} > 0.1", conditional = FALSE), "is fixed by the fitted model",
+                 class = "BayesTools_hypothesis_fixed", info = label)
+
+    # no inclusion row: the budget is never on (no row rather than zeros)
+    expect_identical(nrow(JAGS_inference_table(fit)), 0L, info = label)
+    expect_false(any(grepl("inclusion", rownames(JAGS_estimates_table(fit)), fixed = TRUE)), info = label)
+    owned <- catalog$quantities[catalog$quantities$owner_type == "r2_budget", ]
+    expect_false("budget_inclusion" %in% owned$quantity, info = label)
+
+    # unconditional {full}: the declared law (with the atom of the spike) and its draws
+    mixed <- parameter_mixed_posterior(fit, full_selection)
+    expect_identical(sort(as.vector(mixed)), sort(full_draws), info = label)
+    expect_equal(sum(posterior_metadata(mixed, "atoms")$mass), mean(full_draws == 0), tolerance = 1e-12, info = label)
+    probabilities <- .R2_action_probabilities(fit, "R2{full} > 0.4", conditional = FALSE)
+    expect_equal(probabilities[["prior"]], slab * stats::pbeta(0.4, 2, 3, lower.tail = FALSE), tolerance = 1e-10, info = label)
+    expect_equal(probabilities[["posterior"]], mean(full_draws > 0.4), tolerance = 1e-12, info = label)
+    expect_equal(unname(JAGS_estimates_table(fit)["(mu) R2{full}", "Mean"]), mean(full_draws), tolerance = 1e-12, info = label)
+
+    # conditional requests: the inclusion event has probability zero
+    for(selection in list(total_selection, full_selection)){
+      expect_error(parameter_mixed_posterior(fit, selection, conditional = TRUE),
+                   "it has prior probability zero in this model", class = "BayesTools_no_inclusion_event", info = label)
+    }
+    for(hypothesis in c("R2{total} > 0.1", "R2{full} > 0.4")){
+      expect_error(hypothesis_BF(fit, hypothesis, conditional = TRUE),
+                   "it has prior probability zero in this model", class = "BayesTools_no_inclusion_event", info = label)
+    }
+    estimates <- JAGS_estimates_table(fit, conditional = TRUE)
+    expect_true(all(is.na(unlist(estimates[c("(mu) R2{total}", "(mu) R2{full}"), c("Mean", "SD")]))), info = label)
+    expect_match(paste(attr(estimates, "warnings"), collapse = " "), "could not be computed due to no posterior samples",
+                 fixed = TRUE, info = label)
+  }
 })
 
 test_that("the node <budget>_full is reserved only where 'remove' emits it", {

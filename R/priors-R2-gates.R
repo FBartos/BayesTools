@@ -300,6 +300,37 @@
   !core$unit_term %in% core$terms
 }
 
+# Whether a core is the empty configuration of its budget under "remove":
+# the formula lacks or excludes every term, so that no unit can open and the
+# budget is never on.
+.bt_R2_core_empty <- function(core){
+  .bt_R2_removes(core) && all(.bt_R2_core_unit_absent(core))
+}
+
+# The node that is 1 exactly on the inclusion event of the budget of a core,
+# "the budget is on": the slab of a spike-and-slab total selected and some
+# retained unit open, the event on which the realized total (and, under
+# "remove", the full-model R-squared given that event) is positive. It is the
+# budget indicator (with a spike its slab draw, as a spiked budget whose terms
+# are all gated has a nonempty configuration under the slab and an ungated
+# term is always open; without a spike the indicator of some gate open). NULL
+# when the budget is always on (no spike and an always open term), and for
+# the empty configuration, whose event has probability zero.
+.bt_R2_core_event_node <- function(core){
+
+  if(.bt_R2_core_empty(core)){
+    return(NULL)
+  }
+  .bt_R2_core_nodes(core)$indicator
+}
+
+# The reason of the empty configuration for a refusal of its inclusion event.
+.bt_R2_core_empty_reason <- function(core){
+
+  paste0("the formula lacks or excludes every term of the R-squared budget '", core$name,
+         "', so that the budget is never on")
+}
+
 is.prior.R2_budget <- function(x){
   inherits(x, "prior.R2_budget")
 }
@@ -931,7 +962,10 @@ is.prior.R2_budget <- function(x){
 # The prior law of the full-model total of a core under "remove" (the node
 # <total>_full, the catalog quantity <name>{full}): Beta(a, b), with an atom
 # at zero where the spike of a spike-and-slab total is selected (given the
-# condition pattern of the core); with 'conditional', given the slab.
+# condition pattern of the core); with 'conditional', given the inclusion
+# event of the budget (.bt_R2_core_event_node()): Beta(a, b), as the slab
+# draw is independent of the gates (the empty configuration has no such
+# event, which its callers refuse).
 .bt_R2_core_full_law <- function(core, conditional = FALSE){
 
   slab <- prior("beta", list(alpha = core$a, beta = core$b))
@@ -1008,9 +1042,9 @@ is.prior.R2_budget <- function(x){
 # open configurations; with 'conditional', the law given the budget is on.
 .bt_R2_core_total_law <- function(core, conditional = FALSE){
 
-  # (the empty configuration under "remove": zero, also given the budget is
-  # on)
-  if(.bt_R2_removes(core) && all(.bt_R2_core_unit_absent(core))){
+  # (the empty configuration under "remove": zero; it has no inclusion
+  # event, which the callers refuse to condition on)
+  if(.bt_R2_core_empty(core)){
     return(prior("spike", list(0)))
   }
   components <- .bt_R2_core_total_components(core)
@@ -1489,7 +1523,11 @@ is.prior.R2_budget <- function(x){
   if(identical(key$type, "coordinate") && length(key$dependencies) == 1L){
     core <- .bt_R2_gated_total_core(prior_list, key$dependencies)
     if(!is.null(core)){
-      null <- !is.null(.bt_R2_core_nodes(core)$indicator) && .bt_R2_core_can_be_null(core)
+      # the realized total of the empty configuration is zero in every draw
+      if(.bt_R2_core_empty(core)){
+        return(.posterior_support_from_prior(prior("spike", list(0)), source = "catalog"))
+      }
+      null <- !is.null(.bt_R2_core_event_node(core)) && .bt_R2_core_can_be_null(core)
       return(.posterior_support_from_prior(if(null){
         .bt_R2_mixture(list(prior("spike", list(0)), continuous), c(0.5, 0.5), c(TRUE, FALSE))
       }else{
@@ -1717,7 +1755,7 @@ is.prior.R2_budget <- function(x){
 
   # the empty configuration under "remove" (every term of the budget absent
   # from the formula): the realized total is zero
-  if(.bt_R2_removes(core) && all(.bt_R2_core_unit_absent(core))){
+  if(.bt_R2_core_empty(core)){
     return(list(atom = 1, shapes = matrix(numeric(), 0L, 2L), weights = numeric()))
   }
   # under "remove" the realized total r S / (1 - r + r S) has the law of the
@@ -1852,15 +1890,20 @@ is.prior.R2_budget <- function(x){
                   BayesTools_R2_density_unavailable = function(condition) NULL)
   samples <- .as_mixed_posteriors.simple(model_samples, if(is.null(law)) prior("beta", list(1, 1)) else law, parameter)
   attr(samples, "prior_list") <- if(is.null(law)) core else law
-  if(!is.null(.bt_R2_core_nodes(core)$indicator) && any(samples == 0)){
+  # (the realized total of the empty configuration is zero in every draw)
+  empty <- .bt_R2_core_empty(core)
+  if((empty || !is.null(.bt_R2_core_event_node(core))) && any(samples == 0)){
     closed <- mean(samples == 0)
     samples <- .posterior_atoms_set(samples, .posterior_atoms_new(
       locations = matrix(0, nrow = 1L, ncol = 1L, dimnames = list("location", parameter)),
       mass = closed, column_names = parameter, source = "posterior_indicator",
       component_probabilities = c(1 - closed, closed)
     ))
-    samples <- .posterior_support_set(samples,
-      .posterior_support_new(c(0, 1), points = 0, source = "prior_list", type = "mixed"))
+    samples <- .posterior_support_set(samples, if(empty){
+      .posterior_support_from_prior(prior("spike", list(0)), source = "prior_list")
+    }else{
+      .posterior_support_new(c(0, 1), points = 0, source = "prior_list", type = "mixed")
+    })
   }
 
   .bt_R2_set_prior_density(samples, law)

@@ -227,14 +227,16 @@
 }
 
 # The allocation nodes of the budgets of a bound prior list (backend
-# coordinates).
+# coordinates), with the gates and, in the empty configuration of a budget
+# (never on), the spike indicator of its total.
 .bt_R2_allocation_names <- function(prior_list){
 
   c(names(prior_list)[vapply(prior_list, function(prior){
     isTRUE(attr(prior, "R2_budget", exact = TRUE)$role %in% c("allocation", "children"))
   }, logical(1))],
     unlist(lapply(prior_list[vapply(prior_list, is.prior.R2_budget, logical(1))], function(core){
-      c(if(core$n_units > 1L) core$allocation_name, if(core$gates$K > 0L) paste0(core$total_name, c("_gate", "_open")))
+      c(if(core$n_units > 1L) core$allocation_name, if(core$gates$K > 0L) paste0(core$total_name, c("_gate", "_open")),
+        if(.bt_R2_core_empty(core)) .bt_R2_core_nodes(core)$indicator)
     }), use.names = FALSE))
 }
 
@@ -264,7 +266,7 @@
         selector          = nodes$full
       )
     }
-    if(!is.null(nodes$indicator)){
+    if(!is.null(nodes$indicator) && identical(.bt_R2_core_event_node(record$core), nodes$indicator)){
       parts[[nodes$indicator]] <- .bt_label_parts(
         components        = paste0(record$name, "{total} (inclusion)"),
         formula_parameter = record$parameter,
@@ -550,7 +552,10 @@
       next
     }
     nodes <- if(!is.null(record$core)) .bt_R2_core_nodes(record$core)
-    public_nodes <- c(total = record$total_name, full = nodes$full, budget_inclusion = nodes$indicator,
+    # (the spike indicator of the empty configuration is a backend coordinate:
+    # that budget is never on)
+    public_nodes <- c(total = record$total_name, full = nodes$full,
+                      budget_inclusion = if(!is.null(record$core)) .bt_R2_core_event_node(record$core),
                       inclusion_rate = nodes$rate)
     rows <- match(unname(public_nodes), quantities$canonical_name)
     if(anyNA(rows) || !all(formula_rows[rows])){
@@ -751,11 +756,12 @@
 }
 
 # Whether the budget of 'record' can carry no signal (its null is a model):
-# a spike-and-slab total or gates on every term.
+# a spike-and-slab total or gates on every term, so that it has an inclusion
+# event (.bt_R2_core_event_node(); not the empty configuration, which carries
+# no signal in any draw).
 .bt_R2_record_has_null <- function(record){
 
-  core <- record$core
-  !is.null(core) && (!is.null(core$gates$spike) || (core$gates$K > 0L && core$gates$all_gated))
+  !is.null(record$core) && !is.null(.bt_R2_core_event_node(record$core))
 }
 
 # The fitted catalog identifies the exact event displayed for a budget or one
@@ -785,9 +791,12 @@
 # Gated and spiked budgets show inclusion rows in the style of spike-and-slab
 # priors: '<term> (inclusion)' before every gated term and
 # '<name>{total} (inclusion)' before a total that can be zero; with
-# 'conditional', the coefficients of a gated term (and a total) are summarized
-# on the draws where the term (the budget) is open. Returns the samples, the
-# label parts of the created columns, the inclusion columns and the warnings.
+# 'conditional', the coefficients of a gated term (and a total and its
+# full-model R-squared) are summarized on the draws where the term (the
+# budget) is open. The empty configuration of a budget is never on: no
+# inclusion row, and no conditional summary of its total and {full}. Returns
+# the samples, the label parts of the created columns, the inclusion columns
+# and the warnings.
 .bt_JAGS_estimates_R2_budgets <- function(fit, model_samples, raw_model_samples, prior_list,
                                           conditional = FALSE, remove_inclusion = FALSE,
                                           raw = FALSE){
@@ -844,19 +853,23 @@
       character()
     }
     open_columns <- .bt_R2_record_open_columns(record)
-    need_total_event <- total_present && .bt_R2_record_has_null(record) &&
-      (conditional || !remove_inclusion)
+    # the inclusion event of the budget (the budget on), shared by its total
+    # and its full-model R-squared; the empty configuration has none (its
+    # probability is zero)
+    event_node <- if(!is.null(core)) .bt_R2_core_event_node(core)
+    empty <- !is.null(core) && .bt_R2_core_empty(core)
+    need_total_event <- total_present && !is.null(event_node) && (conditional || !remove_inclusion)
     # the R-squared of the full model under "remove" follows its total; with
     # a spike it is zero where the spike is selected
     full_present <- !raw && total_present && !is.null(nodes$full) && nodes$full %in% colnames(model_samples)
     if(!raw && !total_present && !is.null(nodes$full)){
       model_samples <- model_samples[, colnames(model_samples) != nodes$full, drop = FALSE]
     }
-    need_spike_event <- full_present && conditional && !is.null(core$gates$spike)
+    need_full_event <- full_present && conditional && !is.null(event_node)
     sources <- unique(c(
       if(show_shares) record$gamma_coordinates,
       if(show_split) .bt_R2_random_split_sources(record, prior_list),
-      if(need_total_event || need_spike_event) nodes$indicator,
+      if(need_total_event || need_full_event) event_node,
       unlist(open_columns[needed_terms], use.names = FALSE)
     ))
     # Materialization honors the current draw view and gives its typed
@@ -875,8 +888,8 @@
       raw_model_samples <- cbind(raw_model_samples, as.matrix(.bt_parameter_draw_dependencies(fit, missing)))
     }
     open <- .bt_R2_record_open(record, raw_model_samples, needed_terms, open_columns)
-    if(need_total_event || need_spike_event){
-      budget_open <- .bt_R2_event_draws(raw_model_samples, nodes$indicator)
+    if(need_total_event || need_full_event){
+      budget_open <- .bt_R2_event_draws(raw_model_samples, event_node)
     }
     if(full_present){
       full_values <- model_samples[, nodes$full, drop = FALSE]
@@ -909,9 +922,17 @@
         model_samples[budget_open == 0, record$total_name] <- NA_real_
         warnings <- c(warnings, .runjags_conditional_warning(record$total_name, sum(budget_open)))
       }
-      if(need_spike_event){
+      if(need_full_event){
         model_samples[budget_open == 0, nodes$full] <- NA_real_
         warnings <- c(warnings, .runjags_conditional_warning(nodes$full, sum(budget_open)))
+      }
+      # no draw lies in the inclusion event of the empty configuration
+      if(empty){
+        columns <- intersect(c(record$total_name, nodes$full), colnames(model_samples))
+        if(length(columns)){
+          model_samples[, columns] <- NA_real_
+          warnings <- c(warnings, .runjags_conditional_warning(columns, 0L))
+        }
       }
     }
 
@@ -991,7 +1012,8 @@
 # budget (when it can be zero) and every gated term, with the marginal prior
 # inclusion probability, the posterior inclusion probability and the
 # inclusion Bayes factor. Each row is list(parameter, label parts, prior,
-# indicators per chain).
+# indicators per chain). The empty configuration of a budget has no row, as
+# its absent terms have none (its inclusion probability is zero).
 .bt_R2_inference_rows <- function(prior_list, model_samples_list, quantities){
 
   rows <- list()
@@ -1090,10 +1112,15 @@
   .bt_R2_functional_law(prior_list[[owner]], owner, key)
 }
 
-# The point plan of the realized total of a gated or spiked budget: an atom at
-# zero (the budget null) selected by the budget indicator, whose inclusion
-# event is the budget being on. NULL for other quantities and budgets
-# without a null.
+# The point plan of the realized total of a gated or spiked budget and of the
+# full-model R-squared of a core under "remove" ({full}): both share the
+# inclusion event of the budget (.bt_R2_core_event_node(), the budget being
+# on), the total has an atom at zero off the event, and {full} where the spike
+# of a spike-and-slab total is selected (with a spike the two coincide;
+# without one {full} is continuous on both sides of the event). The empty
+# configuration has no event (probability zero): its total is zero in every
+# draw, and its {full} keeps the atom of the spike. NULL for other quantities
+# and for a budget that is always on.
 .bt_R2_total_point_plan <- function(fit, quantity){
 
   key <- quantity$extraction_key[[1L]]
@@ -1101,39 +1128,59 @@
     return(NULL)
   }
   prior_list <- attr(fit, "prior_list", exact = TRUE)
-  core <- .bt_R2_gated_total_core(prior_list, key$dependencies)
-  indicator <- if(!is.null(core)) .bt_R2_core_nodes(core)$indicator
-  owner <- key$dependencies
-  # the R-squared of the full model under "remove": zero where the spike is
-  # selected
-  full_core <- .bt_R2_full_core(prior_list, key$dependencies)
-  if(!is.null(full_core) && !is.null(full_core$gates$spike)){
-    core <- full_core
-    indicator <- .bt_R2_core_nodes(core)$indicator
-    owner <- core$total_name
-  }
-  if(is.null(indicator)){
+  total_core <- .bt_R2_gated_total_core(prior_list, key$dependencies)
+  core <- if(!is.null(total_core)) total_core else .bt_R2_full_core(prior_list, key$dependencies)
+  if(is.null(core)){
     return(NULL)
   }
-  on <- .bt_R2_gate_marginals(core$gates, core$terms)$budget
-  # the spike-and-slab form of the indicator: 0 the null, 1 the slab
-  plan_prior <- prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = prior("spike", list(on)))
+  nodes <- .bt_R2_core_nodes(core)
+  spike <- !is.null(core$gates$spike)
+  # the spike-and-slab form of a 0/1 node: 0 the null, 1 the slab; the null
+  # is an atom at zero ('null_atom') or continuous
+  plan <- function(indicator, on, null_atom, event){
+    plan_prior <- prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = prior("spike", list(on)))
+    components <- attr(plan_prior, "components")
+    list(
+      kind        = "point",
+      origin      = "prior",
+      owner       = core$total_name,
+      prior       = plan_prior,
+      locations   = stats::setNames(ifelse(components == "null" & null_atom, 0, NA_real_), components),
+      prior_probabilities = .bt_prior_component_probabilities(plan_prior),
+      indicator   = indicator,
+      unknown     = FALSE,
+      chain_gates = character(),
+      event_components = if(event) components == "alternative",
+      event_reason     = NULL,
+      event_gates = if(event) indicator else character(),
+      event_rule  = "AND"
+    )
+  }
+  if(.bt_R2_core_empty(core)){
+    out <- if(!is.null(total_core)){
+      # zero in every draw (a prior with one branch)
+      list(kind = "point", origin = "prior", owner = core$total_name, prior = prior("spike", list(0)),
+           locations = 0, prior_probabilities = 1, indicator = NULL, unknown = FALSE,
+           chain_gates = character(), event_components = NULL, event_reason = NULL,
+           event_gates = character(), event_rule = "AND")
+    }else if(spike){
+      plan(nodes$indicator, core$gates$spike$p, null_atom = TRUE, event = FALSE)
+    }else{
+      list(kind = "point", origin = "prior", owner = core$total_name, prior = prior("beta", list(core$a, core$b)),
+           locations = NA_real_, prior_probabilities = 1, indicator = NULL, unknown = FALSE, atom_free = TRUE,
+           chain_gates = character(), event_components = NULL, event_reason = NULL,
+           event_gates = character(), event_rule = "AND")
+    }
+    out$event_impossible <- .bt_R2_core_empty_reason(core)
+    return(out)
+  }
+  event <- .bt_R2_core_event_node(core)
+  if(is.null(event)){
+    return(NULL)
+  }
 
-  list(
-    kind        = "point",
-    origin      = "prior",
-    owner       = owner,
-    prior       = plan_prior,
-    locations   = vapply(attr(plan_prior, "components"), function(component) if(component == "null") 0 else NA_real_, numeric(1)),
-    prior_probabilities = .bt_prior_component_probabilities(plan_prior),
-    indicator   = indicator,
-    unknown     = FALSE,
-    chain_gates = character(),
-    event_components = attr(plan_prior, "components") == "alternative",
-    event_reason     = NULL,
-    event_gates = indicator,
-    event_rule  = "AND"
-  )
+  plan(event, .bt_R2_gate_marginals(core$gates, core$terms)$budget,
+       null_atom = !is.null(total_core) || spike, event = TRUE)
 }
 
 # The factor by which the scale transformation of the predictors multiplies

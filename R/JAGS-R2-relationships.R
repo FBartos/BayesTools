@@ -36,7 +36,8 @@
     nodes <- if(!is.null(record$core)) .bt_R2_core_nodes(record$core)
     edge("coordinate", .bt_R2_record_gating(record), "allocation", allocation, "active_set")
     edge("coordinate", nodes$variable, "quantity", total, "slab_total")
-    edge("coordinate", nodes$indicator, "quantity", total, "budget_gate")
+    # (the empty configuration is never on: its total is zero)
+    edge("coordinate", if(!is.null(record$core)) .bt_R2_core_event_node(record$core), "quantity", total, "budget_gate")
     # the R-squared of the full model under "remove": the slab total, zero
     # where the spike is selected
     full <- id("full")

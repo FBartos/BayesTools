@@ -1732,6 +1732,19 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     event_ids          <- c(event_ids, row$event_id)
     row_labels         <- c(row_labels, .bt_label(row$parts, style = "table", formula_prefix = formula_prefix))
   }
+  # no row: the only such prior is the empty configuration of an R-squared
+  # budget, which is never on and has no row
+  if(nrow(runjags_summary) == 0L){
+    return(runjags_inference_empty_table(
+      title          = title,
+      footnotes      = footnotes,
+      warnings       = warnings,
+      logBF          = logBF,
+      BF01           = BF01,
+      BF_diagnostics = BF_diagnostics,
+      BF_diagnostic_columns = BF_diagnostic_columns
+    ))
+  }
 
   # store parameter names before removing formula attachments
   parameter_names           <- runjags_summary$Parameter
