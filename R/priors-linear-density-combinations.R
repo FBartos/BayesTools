@@ -4163,9 +4163,12 @@
   spec$offset + range(spec$weight * spec$bounds) + range(spec$other * second_bounds)
 }
 
-# Exponent of a simple continuous prior's density at a finite support bound:
-# 1 when positive and finite, 2 (any value above 1 classifies alike) when it
-# vanishes, the shape of an infinite gamma or beta density, NA otherwise.
+# Exponent p of a simple continuous prior's density at a finite support bound
+# (a density ~ distance^(p - 1) there): 1 when positive and finite, the shape
+# of a gamma density at 0 and of a beta density at 0 or 1 when it vanishes or
+# is infinite there, 2 for another vanishing density (any value above 1
+# classifies alike; such a density, as a log-normal one at 0, vanishes faster
+# than any power), NA otherwise.
 .prior_density_bound_exponent <- function(prior, bound){
 
   behavior <- .prior_density_ordinate_continuous_behavior(
@@ -4174,23 +4177,21 @@
   if(identical(behavior, "regular")){
     return(1)
   }
-  if(identical(behavior, "zero")){
-    return(2)
-  }
-  if(!identical(behavior, "infinite")){
+  if(!behavior %in% c("zero", "infinite")){
     return(NA_real_)
   }
   parameters <- prior$parameters
-  if(identical(prior$distribution, "gamma") && bound == 0){
-    return(parameters$shape)
+  shape <- if(identical(prior$distribution, "gamma") && bound == 0){
+    parameters$shape
+  }else if(identical(prior$distribution, "beta") && bound == 0){
+    parameters$alpha
+  }else if(identical(prior$distribution, "beta") && bound == 1){
+    parameters$beta
   }
-  if(identical(prior$distribution, "beta") && bound == 0){
-    return(parameters$alpha)
+  if(is.numeric(shape) && length(shape) == 1L && is.finite(shape)){
+    return(shape)
   }
-  if(identical(prior$distribution, "beta") && bound == 1){
-    return(parameters$beta)
-  }
-  NA_real_
+  if(identical(behavior, "zero")) 2 else NA_real_
 }
 
 # Quadrature settings of a two-term convolution over the first term: its
@@ -4261,42 +4262,196 @@
   .prior_density_affine_full_precision(x, spec$offset, c(spec$weight, spec$other))
 }
 
-# Meeting points c + w_A a + w_B b of finite support bounds of both terms.
+# Meeting points c + w_A a + w_B b of finite support bounds of both terms
+# (their computed doubles).
 .prior_convolution_meeting_points <- function(spec){
 
-  second_bounds <- unlist(spec$second$truncation[c("lower", "upper")], use.names = FALSE)
-  first_bounds <- spec$bounds[is.finite(spec$bounds)]
-  second_bounds <- second_bounds[is.finite(second_bounds)]
-  as.vector(outer(first_bounds, second_bounds, function(a, b){
-    spec$offset + spec$weight * a + spec$other * b
-  }))
+  vapply(.prior_convolution_meetings(spec), `[[`, numeric(1), "value")
 }
 
-# A value that matches an end of the support hull counts as that end (the
-# endpoint convention of the meeting points), not as a value beyond it.
-.prior_convolution_hull_end <- function(hull, value){
+# The meeting points of finite support bounds a of the first term and b of
+# the second (.prior_convolution_meeting_points()) with their certificates:
+# 'value' (the computed double), 'expansion' (the exact number
+# c + w_A a + w_B b as an expansion, .prior_exact_affine_expansion(); NULL out
+# of its range), 'exponent' (p_A + p_B - 1 from the exponents of the terms'
+# densities there, .prior_density_bound_exponent(); NA when unclassified),
+# 'magnitude' (|p_A - 1| + |p_B - 1| + 1, at least |exponent|, with 1 for an
+# unclassified term), 'scale' (|c| + |w_A a| + |w_B b|, the magnitude of the
+# arithmetic that places the point) and 'end' ("lower", "upper" or "" for a
+# point that is an end of the support hull).
+.prior_convolution_meetings <- function(spec){
 
-  isTRUE(.prior_density_ordinate_endpoint_matches(hull[1L], value)) ||
-    isTRUE(.prior_density_ordinate_endpoint_matches(hull[2L], value))
+  second_bounds <- unlist(spec$second$truncation[c("lower", "upper")], use.names = FALSE)
+  first <- spec$weight * spec$bounds
+  second <- spec$other * second_bounds
+  pairs <- expand.grid(i = which(is.finite(spec$bounds)), j = which(is.finite(second_bounds)))
+  lapply(seq_len(nrow(pairs)), function(k){
+    a <- spec$bounds[pairs$i[k]]
+    b <- second_bounds[pairs$j[k]]
+    p_a <- .prior_density_bound_exponent(spec$first, a)
+    p_b <- .prior_density_bound_exponent(spec$second, b)
+    power <- function(p) if(is.na(p)) 1 else abs(p - 1)
+    end <- if(first[pairs$i[k]] == min(first) && second[pairs$j[k]] == min(second)) "lower" else
+      if(first[pairs$i[k]] == max(first) && second[pairs$j[k]] == max(second)) "upper" else ""
+    list(
+      value     = spec$offset + spec$weight * a + spec$other * b,
+      expansion = .prior_exact_affine_expansion(spec$offset, c(spec$weight, spec$other), c(a, b)),
+      exponent  = p_a + p_b - 1,
+      magnitude = power(p_a) + power(p_b) + 1,
+      scale     = abs(spec$offset) + abs(spec$weight * a) + abs(spec$other * b),
+      end       = end
+    )
+  })
+}
+
+# The ends of the support hull of a convolution with their certificates (as
+# .prior_density_route_ends()): an end where both terms' bounds are finite is
+# their meeting point, exact where its expansion is one double, and otherwise
+# the computed hull within the rounding of its three operations.
+.prior_convolution_ends <- function(spec){
+
+  hull <- .prior_convolution_hull(spec)
+  value <- hull
+  exact <- is.infinite(hull)
+  error <- ifelse(exact, 0, NA_real_)
+  for(meeting in .prior_convolution_meetings(spec)){
+    i <- match(meeting$end, c("lower", "upper"))
+    if(is.na(i)){
+      next
+    }
+    if(!is.null(meeting$expansion) && length(meeting$expansion) <= 1L){
+      value[i] <- if(length(meeting$expansion) == 0L) 0 else meeting$expansion
+      exact[i] <- TRUE
+      error[i] <- 0
+    }else{
+      error[i] <- 2 * .Machine$double.eps * (meeting$scale + abs(hull[i]))
+    }
+  }
+  list(value = value, exact = exact, error = error)
+}
+
+# The relation of the double 'value' to the support and the meeting points of
+# a convolution ('meetings', .prior_convolution_meetings()):
+#   "outside"  beyond an end of the support, decided exactly (the expansion of
+#              the end, or beyond its rounding band);
+#   "point"    equal to the meeting points 'index' (their exact numbers);
+#   "near"     within the distance D_min of an end of the support or of an
+#              inner meeting point where the density is infinite or not
+#              classified (exponent <= 0 or NA), with no exact value;
+#   "ordinary" elsewhere.
+# The one-sided limit applies at an end's exact value only: a neighbouring
+# double is an ordinary value on the side its comparison with the expansion
+# decides. Near such a point the quadrature has no relative accuracy: it
+# integrates over the first term's support between images of the bounds
+# (.prior_convolution_breakpoints()) placed by arithmetic that rounds by about
+# delta = 2 eps (|x| + |c| + |w_A a| + |w_B b|) in the value's units, and a
+# density that behaves as |x - m|^e at the distance D from the point varies over
+# that rounding by about (|e| + 1) 2 delta / D relatively (with a two-sided
+# singularity, the sum of the terms' powers bounds |e|,
+# .prior_convolution_meetings()); D_min keeps that below the tolerance of exact
+# ordinates (.prior_density_structural_clearance()). Between these points the
+# density is smooth: each term's density is smooth inside its support, and the
+# convolution integral over an interval whose ends move smoothly with x is.
+# Inner meeting points with exponent > 0 are continuous kinks whose added
+# variation (2 delta)^e is below the tolerance.
+.prior_convolution_relation <- function(spec, value, meetings = .prior_convolution_meetings(spec)){
+
+  eps <- .Machine$double.eps
+  hull <- .prior_convolution_hull(spec)
+  relation <- function(relation, index = integer(), distance = NA_real_){
+    list(relation = relation, index = index, distance = distance)
+  }
+  positions <- lapply(meetings, function(meeting){
+    if(!is.null(meeting$expansion) && is.finite(value)){
+      .prior_exact_expansion_position(meeting$expansion, value)
+    }
+  })
+  # ends of the support: decided by the expansion of the meeting point, and
+  # otherwise against the computed hull beyond its rounding band
+  for(i in 1:2){
+    if(!is.finite(hull[i])){
+      next
+    }
+    outward <- if(i == 1L) -1 else 1
+    k <- which(vapply(meetings, `[[`, character(1), "end") == c("lower", "upper")[i])
+    position <- if(length(k) == 1L) positions[[k]]
+    if(!is.null(position)){
+      if(position$sign == outward){
+        return(relation("outside"))
+      }
+      next
+    }
+    band <- 16 * eps * (abs(hull[i]) + if(length(k) == 1L) meetings[[k]]$scale else 0)
+    if(outward * (value - hull[i]) > band){
+      return(relation("outside"))
+    }
+  }
+  equal <- which(vapply(seq_along(meetings), function(k){
+    position <- positions[[k]]
+    if(is.null(position)) meetings[[k]]$value == value else position$sign == 0
+  }, logical(1)))
+  if(length(equal) > 0L){
+    return(relation("point", equal))
+  }
+  for(k in seq_along(meetings)){
+    meeting <- meetings[[k]]
+    exponent <- meeting$exponent
+    if(!nzchar(meeting$end) && !is.na(exponent) && exponent > 0){
+      next
+    }
+    distance <- abs(value - meeting$value)
+    delta <- 2 * eps * (abs(value) + meeting$scale)
+    if(!.prior_density_structural_clearance(distance, delta, meeting$magnitude)){
+      return(relation("near", k, distance))
+    }
+  }
+  relation("ordinary")
+}
+
+# Whether a density that behaves as a power of magnitude at most 'magnitude'
+# (|x - x0|^(-a) or ^a) at a structural point varies by less than the
+# tolerance of exact ordinates (.prior_linear_density_refinement_tolerance())
+# over an interval of half-width 'delta' at the distance 'distance' from that
+# point: the relative variation is about (a + 1) 2 delta / D, and D must be at
+# least D_min = (a + 1) 2 delta / tolerance.
+.prior_density_structural_clearance <- function(distance, delta, magnitude){
+
+  tolerance <- .prior_linear_density_refinement_tolerance()$relative
+  is.finite(distance) && distance > 0 && (magnitude + 1) * 2 * delta < tolerance * distance
+}
+
+# The refusal of a convolution ordinate at a value within D_min of a structural
+# point (.prior_convolution_relation()), with a numerical condition.
+.prior_convolution_near_refusal <- function(value, distance, provenance){
+
+  reason <- paste0(
+    "The requested value lies ", format(signif(distance, 3L)), " from a point where the support bounds of the ",
+    "terms meet, closer than the quadrature can resolve the density to the tolerance of exact ordinates ",
+    "(a relative 1e-4)"
+  )
+  provenance$numerical_condition <- .prior_numerical_condition(
+    "convolution meeting point", "convolution", "full precision", 1L, reason, error = TRUE
+  )
+  .prior_density_ordinate_result(
+    value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
+    method = "convolution", reason = paste0(reason, "."), provenance = provenance
+  )
 }
 
 # Batched plan of the convolution density at the values 'x' (as
-# .prior_conditional_normal_density_plan()): values outside the support hull
-# have a zero density ('zero'), and meeting points of support bounds are
-# classified by the ordinate. The integrand is singular where either term's
-# density is infinite at a finite bound.
+# .prior_conditional_normal_density_plan()): values outside the support have
+# a zero density ('zero'), and meeting points of support bounds and values
+# near them are classified by the ordinate (.prior_convolution_relation()).
+# The integrand is singular where either term's density is infinite at a
+# finite bound.
 .prior_convolution_density_plan <- function(spec, x){
 
-  hull <- .prior_convolution_hull(spec)
-  zero <- x < hull[1L] | x > hull[2L]
-  beyond <- which(zero)
-  zero[beyond] <- !vapply(x[beyond], function(value) .prior_convolution_hull_end(hull, value), logical(1))
-  special <- rep(FALSE, length(x))
-  for(meeting in .prior_convolution_meeting_points(spec)){
-    special <- special | vapply(x, function(value){
-      isTRUE(.prior_density_ordinate_endpoint_matches(meeting, value))
-    }, logical(1))
-  }
+  meetings <- .prior_convolution_meetings(spec)
+  relations <- vapply(x, function(value){
+    if(is.na(value)) "ordinary" else .prior_convolution_relation(spec, value, meetings)$relation
+  }, character(1))
+  zero <- relations == "outside"
+  special <- relations %in% c("point", "near")
   # values without full precision take the ordinate, which has no value there
   special <- (special | !.prior_convolution_full_precision(spec, x)) & !zero
   setup <- .prior_convolution_breakpoint_setup(spec)
@@ -4318,7 +4473,6 @@
 .prior_convolution_ordinate <- function(spec, value, n_grid){
 
   provenance <- .prior_convolution_provenance(spec)
-  hull <- .prior_convolution_hull(spec)
   result <- function(behavior, log_density, method = "convolution", reason = NULL,
                      exact = TRUE){
     .prior_density_ordinate_result(
@@ -4326,24 +4480,18 @@
       exact = exact, method = method, reason = reason, provenance = provenance
     )
   }
-  at_end <- .prior_convolution_hull_end(hull, value)
-  if((value < hull[1L] || value > hull[2L]) && !at_end){
+  meetings <- .prior_convolution_meetings(spec)
+  position <- .prior_convolution_relation(spec, value, meetings)
+  if(identical(position$relation, "outside")){
     return(result("zero", -Inf, reason = "The requested value is outside the prior support."))
   }
 
-  # meeting points of finite bounds of both terms
-  second_bounds <- unlist(spec$second$truncation[c("lower", "upper")], use.names = FALSE)
-  first_bounds <- spec$bounds[is.finite(spec$bounds)]
-  second_bounds <- second_bounds[is.finite(second_bounds)]
+  # meeting points of finite bounds of both terms at the value
+  at_end <- FALSE
   exponent <- Inf
-  for(a in first_bounds){
-    for(b in second_bounds){
-      meeting <- spec$offset + spec$weight * a + spec$other * b
-      if(isTRUE(.prior_density_ordinate_endpoint_matches(meeting, value))){
-        exponent <- min(exponent, .prior_density_bound_exponent(spec$first, a) +
-                          .prior_density_bound_exponent(spec$second, b) - 1, na.rm = FALSE)
-      }
-    }
+  for(k in if(identical(position$relation, "point")) position$index else integer()){
+    at_end <- at_end || nzchar(meetings[[k]]$end)
+    exponent <- min(exponent, meetings[[k]]$exponent, na.rm = FALSE)
   }
   if(is.na(exponent)){
     return(result("unknown", NA_real_, method = "unsupported_provenance", exact = FALSE,
@@ -4371,6 +4519,9 @@
       value, "The distance of the requested value from the convolution's offset",
       "convolution", provenance
     ))
+  }
+  if(identical(position$relation, "near")){
+    return(.prior_convolution_near_refusal(value, position$distance, provenance))
   }
   distance <- value - spec$offset
   integrand <- .prior_convolution_integrand(spec)
@@ -5972,9 +6123,10 @@
 # edge bounds strictly inside the range, which the plotted values must include;
 # 'tolerance' matches a bound to the nearest plotted value. A mapped bound
 # whose inverse image rounds just outside the source support has the route
-# density 0; the density there is the one-sided limit inside the support that
-# the ordinate takes (.prior_density_ordinate_endpoint_matches()), so such a
-# bound is an edge when that limit is positive, and 'snap' lists these bounds
+# density 0; where the bound is the double nearest to the image of a regular
+# end, the ordinate takes the one-sided limit inside the support there
+# (.prior_density_ordinate_end_match()), so such a bound is an edge when that
+# limit is positive, and 'snap' lists these bounds
 # and their limits, the plotted values at them.
 .prior_linear_density_edge_bounds <- function(route, dist, structural, raw, evaluate){
 

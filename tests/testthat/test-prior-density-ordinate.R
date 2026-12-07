@@ -428,15 +428,22 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
   )
   expect_equal(exp(prior_density_ordinate(log_alone, log(3))$log_density), 1.5, tolerance = 1e-12)
 
-  # the adjacent double of a mapped bound is that bound, as for a named
-  # linear transformation of the same route (the mapped bound is rounded, so
-  # its neighbour cannot be told from it)
+  # the mapped bound o + w is rounded: the double nearest to its exact value
+  # (both at a tie) stands for it and has the regular limit, as for a named
+  # linear transformation of the same route, while the other doubles are
+  # ordinary values on the side that exact arithmetic decides. The neighbour
+  # above the computed bound lies outside the support (density zero) except
+  # for (0.7, 0.2), where the exact end 0.8999999999999999667 is the midpoint
+  # of the computed bound and that neighbour, both nearest (e7bc232b took
+  # every adjacent double as the end)
   source_route <- BayesTools:::.prior_density_route_linear(
     list(s = prior("uniform", list(0, 1))), c(s = 1), NULL
   )
-  for(combination in list(c(.1, .2), c(.3, .1), c(.3, .7), c(.7, .2))){
-    w <- combination[1L]
-    o <- combination[2L]
+  combinations <- list(c(.1, .2), c(.3, .1), c(.3, .7), c(.7, .2))
+  outside_above <- c(TRUE, TRUE, TRUE, FALSE)
+  for(j in seq_along(combinations)){
+    w <- combinations[[j]][1L]
+    o <- combinations[[j]][2L]
     density <- affine(prior("uniform", list(0, 1)), w, o)
     lin <- BayesTools:::.prior_density_route_transform(
       source_route, "lin", list(a = o, b = w), function() c(o, o + w)
@@ -447,8 +454,10 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
       scalar <- prior_density_ordinate(density, value)
       named <- BayesTools:::.prior_density_route_ordinate(lin, value)
       label <- sprintf("w = %g, o = %g, %+d ulp", w, o, k)
-      expect_identical(scalar$behavior, "regular", info = label)
-      expect_identical(named$behavior, "regular", info = label)
+      expected <- if(k == 1 && outside_above[j]) "zero" else "regular"
+      expect_identical(scalar$behavior, expected, info = label)
+      expect_identical(named$behavior, expected, info = label)
+      expect_true(scalar$exact, info = label)
       expect_equal(scalar$log_density, named$log_density, tolerance = 1e-12, info = label)
     }
   }

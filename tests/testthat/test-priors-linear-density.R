@@ -6505,53 +6505,66 @@ test_that("the product grid does not depend on the unit of its terms", {
   }
 })
 
-test_that("a two-term convolution ordinate matches the ends of its support by the endpoint convention", {
+test_that("a two-term convolution ordinate takes the one-sided limit only at the exact ends of its support", {
 
+  # The upper end of 0.1 A + 0.2 B with A, B on [0, 1] is the exact sum
+  # 0.30000000000000001665 of the doubles 0.1 and 0.2, the midpoint of the
+  # doubles 0.3 and 0.1 + 0.2 = 0.30000000000000004, so neither is the end:
+  # the second lies outside the support (density zero), the first inside it,
+  # 2.8e-17 below the end, where the density of the uniform pair is
+  # 1.39e-15 (it vanishes linearly at the end) and the quadrature, whose
+  # breakpoints round by more than that distance, cannot resolve it (it gave
+  # 1.15e-15): it is refused with a classed condition. e7bc232b took both
+  # doubles as the end and served the limit 0 for the uniform pair.
   beta <- prior("beta", list(.5, .5))
   uniform <- prior("uniform", list(0, 1))
   pair <- function(term, weights) .prior_linear_combination_density(list(a = term, b = term), weights)
   beta_pair <- pair(beta, c(a = .1, b = .2))
   uniform_pair <- pair(uniform, c(a = .1, b = .2))
 
-  # the double 0.3 beside the computed end 0.1 + 0.2 is that end, not an inner meeting
-  for(value in c(.1 + .2, .3)){
-    infinite_ends <- prior_density_ordinate(beta_pair, value)
-    expect_identical(infinite_ends$behavior, "unknown")
-    expect_false(infinite_ends$exact)
-    vanishing_ends <- prior_density_ordinate(uniform_pair, value)
-    expect_identical(vanishing_ends$behavior, "zero")
-    expect_true(vanishing_ends$exact)
-    expect_identical(vanishing_ends$log_density, -Inf)
+  for(law in list(beta_pair, uniform_pair)){
+    beyond <- prior_density_ordinate(law, .1 + .2)
+    expect_identical(beyond$behavior, "zero")
+    expect_true(beyond$exact)
+    expect_match(beyond$reason, "outside the prior support", fixed = TRUE)
+    inside <- prior_density_ordinate(law, .3)
+    expect_false(inside$exact)
+    expect_s3_class(inside$provenance$numerical_condition, "BayesTools_numerical_unavailable")
   }
-  # the unclassified positive limit is refused instead of returned as Inf
-  expect_error(.prior_linear_density_height(beta_pair, .3),
-               "did not converge within the documented grid-refinement error criterion|remains outside the numerical approximation range")
-  expect_identical(as.numeric(.prior_linear_density_height(uniform_pair, .3)), 0)
+  expect_identical(as.numeric(.prior_linear_density_height(uniform_pair, .1 + .2)), 0)
   # interior values are unchanged
   expect_identical(prior_density_ordinate(beta_pair, .15)$behavior, "regular")
   expect_equal(as.numeric(.prior_linear_density_height(uniform_pair, .15)), 5, tolerance = 1e-9)
 
-  # the support guard uses the same convention: 0.1 + 0.7 is the double below 0.8
+  # the end of 0.1 A + 0.7 B is 0.79999999999999996114, between 0.1 + 0.7
+  # (2.8e-17 inside) and 0.8 (8.3e-17 outside): 0.8 has the density zero
+  # outside the support, and 0.1 + 0.7 is refused as above
   beta_wide <- pair(beta, c(a = .1, b = .7))
   uniform_wide <- pair(uniform, c(a = .1, b = .7))
   expect_identical(.1 + .7 == .8, FALSE)
-  for(value in c(.1 + .7, .8)){
-    end <- prior_density_ordinate(beta_wide, value)
-    expect_identical(end$behavior, "unknown")
-    expect_false(grepl("outside the prior support", end$reason, fixed = TRUE))
-    zero_end <- prior_density_ordinate(uniform_wide, value)
-    expect_identical(zero_end$behavior, "zero")
-    expect_false(grepl("outside the prior support", zero_end$reason, fixed = TRUE))
+  for(law in list(beta_wide, uniform_wide)){
+    above <- prior_density_ordinate(law, .8)
+    expect_identical(above$behavior, "zero")
+    expect_true(above$exact)
+    expect_match(above$reason, "outside the prior support", fixed = TRUE)
+    below <- prior_density_ordinate(law, .1 + .7)
+    expect_false(below$exact)
+    expect_s3_class(below$provenance$numerical_condition, "BayesTools_numerical_unavailable")
   }
   outside <- prior_density_ordinate(beta_wide, .8 + 1e-6)
   expect_identical(outside$behavior, "zero")
   expect_match(outside$reason, "outside the prior support", fixed = TRUE)
+  # 1e-10 inside the end, beyond the rounding of the quadrature, the density
+  # of the uniform pair is the closed form (m - x) / 0.07 at the end m
+  inside <- prior_density_ordinate(uniform_wide, .8 - 1e-10)
+  expect_true(inside$exact)
+  expect_equal(exp(inside$log_density), (.1 + .7 - (.8 - 1e-10)) / .07, tolerance = 1e-4)
 
   # the batched plan takes the same classification
   spec <- .prior_density_route_linear(list(a = uniform, b = uniform), c(a = .1, b = .7), NULL, 128L)$spec
   plan <- .prior_convolution_density_plan(spec, c(.4, .8, .1 + .7, .9))
-  expect_identical(plan$zero, c(FALSE, FALSE, FALSE, TRUE))
-  expect_identical(plan$special, c(FALSE, TRUE, TRUE, FALSE))
+  expect_identical(plan$zero, c(FALSE, TRUE, FALSE, TRUE))
+  expect_identical(plan$special, c(FALSE, FALSE, TRUE, FALSE))
 })
 
 test_that("convolution breakpoints keep the images of support bounds beside a singular bound", {

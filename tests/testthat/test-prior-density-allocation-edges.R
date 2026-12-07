@@ -1603,3 +1603,64 @@ test_that("a lattice end of more than 16 factors reports the tail above its last
   }
   expect_match(attr(law, "provenance_unavailable"), "lies above the last value", fixed = TRUE)
 })
+
+test_that("the one-sided limit applies at the exact image of a support end and not at its neighbours", {
+
+  # Beta(2, 0.2) under the square root and then lin(-0.5): the pole at 1 has
+  # the exact images sqrt(1) = 1 and 1 - 0.5 = 0.5, where the ordinate is the
+  # infinite one-sided limit. The double 0.5 - 2^-53 two units below it has
+  # the inverse 1 - 2^-53 inside the support, where the density is
+  # 2 u dbeta(u^2, 2, 0.2) = 1.599886069719263e12 (closed form, u = 1 - 2^-53);
+  # e7bc232b took that neighbour as the end and served Inf as exact. It is now
+  # an ordinary value inside the support, refused with a classed condition
+  # (its rounded square-root inverse reaches the pole) or right to the
+  # tolerance. The double 0.5 - 2^-54 next to the end has an inverse that
+  # rounds onto the pole and is refused; the double 0.5 + 2^-53 above it lies
+  # outside the support (decided exactly), where the density is zero.
+  beta <- .prior_linear_combination_density(list(b = prior("beta", list(2, .2))), c(b = 1), n_grid = 64L)
+  root <- transformed_law(beta, c(0, 1), "exp_lin", list(a = 0, b = .5))
+  shifted <- transformed_law(root, c(0, 1), "lin", list(a = -.5, b = 1))
+  reference <- function(y){
+    u <- y + .5
+    2 * u * stats::dbeta(u^2, 2, .2)
+  }
+  inside <- .5 - 2^-53
+  expect_identical(sprintf("%a", inside), "0x1.ffffffffffffep-2")
+  ordinate <- prior_density_ordinate(shifted, inside)
+  expect_false(identical(ordinate$behavior, "infinite"))
+  expect_true(is.na(ordinate$log_density) || is.finite(ordinate$log_density))
+  if(isTRUE(ordinate$exact)){
+    expect_exact_ordinate_right(ordinate, reference(inside), "0.5 - 2^-53")
+  }else{
+    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  }
+  neighbour <- prior_density_ordinate(shifted, .5 - 2^-54)
+  expect_false(neighbour$exact)
+  expect_s3_class(neighbour$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  end <- prior_density_ordinate(shifted, .5)
+  expect_identical(end$behavior, "infinite")
+  expect_true(end$exact)
+  beyond <- prior_density_ordinate(shifted, .5 + 2^-53)
+  expect_identical(beyond$behavior, "zero")
+  expect_true(beyond$exact)
+  expect_match(beyond$reason, "outside", fixed = TRUE)
+  expect_exact_value(shifted, .375, reference(.375))
+
+  # the allocation share Beta(2, 0.2) under lin(-0.5), whose numerical leaf
+  # serves the doubles below its pole from their exact inverses (closed form
+  # 2 b (b + 1) (1 + y - 1/2)^3 ((1/2 - y)(3/2 + y))^(b - 1)): unchanged
+  b <- .2
+  share <- .prior_allocation_product_density(prior("point", list(1)), list(.prior_allocation_share(2, b, 1, 1)),
+                                             n_grid = 64L)
+  allocated <- transformed_law(share, c(0, 1), "lin", list(a = -.5, b = 1))
+  closed_form <- function(y) exp(log(2 * b * (b + 1)) + 3 * log1p(y - .5) + (b - 1) * (log(.5 - y) + log(1.5 + y)))
+  for(y in c(.5 - 2^-53, .5 - 2^-52, .5 - 2^-51, .375)){
+    expect_exact_value(allocated, y, closed_form(y), label = sprintf("%a", y))
+  }
+  for(y in c(.5 - 3 * 2^-54, .5 - 5 * 2^-54)){
+    refused <- prior_density_ordinate(allocated, y)
+    expect_false(refused$exact, label = sprintf("%a", y))
+    expect_s3_class(refused$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  }
+  expect_identical(prior_density_ordinate(allocated, .5)$behavior, "infinite")
+})

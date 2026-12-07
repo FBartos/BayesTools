@@ -1411,7 +1411,8 @@
           transformation    = route$transformation,
           arguments         = route$arguments,
           value             = value,
-          bound             = function(lo, hi) .prior_density_route_interval_bound(route$source, lo, hi)
+          bound             = function(lo, hi) .prior_density_route_interval_bound(route$source, lo, hi),
+          source_ends       = .prior_density_route_ends(route$source)
         )
       }else{
         corner
@@ -1936,6 +1937,54 @@
   number <- .prior_exact_number(x)
   step <- if(direction < 0 && number$m == 0.5) 2^-54 else 2^-53
   .prior_exact_ldexp(number$m + sign(direction) * step, number$e)
+}
+
+# The exact number a + sum_i b_i e_i of the doubles a, b and e as an
+# expansion (see above): TwoProduct of the mantissas of each b_i and e_i
+# scaled back by their exponents, grown by a. NULL where a term would leave
+# the normal range (no exact decision is made there).
+.prior_exact_affine_expansion <- function(a, b, e){
+
+  if(!all(is.finite(c(a, b, e))) || abs(a) > 2^1000 || (a != 0 && !.prior_density_full_precision(a))){
+    return(NULL)
+  }
+  terms <- numeric()
+  for(i in seq_along(b)){
+    if(b[i] == 0 || e[i] == 0){
+      next
+    }
+    x <- .prior_exact_number(b[i])
+    y <- .prior_exact_number(e[i])
+    scaling <- x$e + y$e
+    if(abs(scaling) > 900){
+      return(NULL)
+    }
+    product <- .prior_exact_two_product(x$m, y$m)
+    parts <- .prior_exact_ldexp(c(product$error, product$p), scaling)
+    terms <- .prior_exact_expansion_sum(terms, parts[parts != 0])
+  }
+  .prior_exact_expansion_sum(terms, a[a != 0])
+}
+
+# The position of the double 'value' against the exact number with the
+# expansion 'expansion': 'sign' of their difference value - number (-1, 0 or
+# 1, exact) and whether 'value' is a double nearest to the number ('nearest';
+# both doubles next to a midpoint are nearest). A value that is not a normal
+# double is no nearest double.
+.prior_exact_expansion_position <- function(expansion, value){
+
+  difference <- .prior_exact_expansion_sum(expansion, -value)
+  if(length(difference) == 0L){
+    return(list(sign = 0, nearest = TRUE))
+  }
+  above <- sign(difference[length(difference)])
+  if(!.prior_density_full_precision(value)){
+    return(list(sign = -above, nearest = FALSE))
+  }
+  neighbour <- if(value > 0) .prior_exact_adjacent(value, above) else -.prior_exact_adjacent(-value, -above)
+  half <- abs(neighbour - value) / 2
+  excess <- .prior_exact_expansion_sum(above * difference, -half)
+  list(sign = -above, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
 # The largest positive double y whose 'excess' (.prior_exact_power_excess())
@@ -2488,22 +2537,24 @@
   NULL
 }
 
-# The source value of a transformation's ordinate at 'value': an exact
-# support endpoint of the source where the value is (next to) its image
-# (.prior_density_ordinate_endpoint_source()), and otherwise the inverse map
-# as .prior_density_ordinate_named_transform() takes it (NULL where it has
-# none).
+# The source value of a transformation's ordinate at 'value': a support end
+# of the source where the value is its exact image or the double nearest to
+# its rounded image (.prior_density_ordinate_end_match()), and otherwise the
+# inverse map as .prior_density_ordinate_named_transform() takes it (NULL
+# where it has none).
 .prior_density_route_transform_source_value <- function(route, value){
 
   arguments <- .prior_density_route_transform_arguments(route)
   if(is.null(arguments) || !route$transformation %in% c("lin", "exp", "exp_lin", "tanh")){
     return(NULL)
   }
-  source <- .prior_density_ordinate_endpoint_source(
-    .prior_density_route_provenance(route$source), route$transformation, arguments, value
+  ends <- .prior_density_route_ends(route$source)
+  match <- .prior_density_ordinate_end_match(
+    .prior_density_ordinate_end_images(ends$value, ends$exact, route$transformation, arguments, ends$error),
+    route$transformation, arguments, value
   )
-  if(!is.null(source)){
-    return(source)
+  if(!is.null(match) && match$relation %in% c("end", "nearest")){
+    return(match$source)
   }
   suppressWarnings(switch(
     route$transformation,
@@ -2913,6 +2964,90 @@
   points <- .prior_density_route_display_points(route)
   c(if(length(points$lower) > 0L) min(points$lower) else -Inf,
     if(length(points$upper) > 0L) max(points$upper) else Inf)
+}
+
+# The support hull of a route (.prior_density_route_hull()) with
+# certificates of its ends: 'value' (lower, upper; the certified double
+# where an end is exact), 'exact' (whether that double is the end itself,
+# decided by error-free arithmetic, rather than a rounded image of it; an
+# infinite end is exact) and 'error' (a bound on the distance of the end from
+# its double: 0 where exact, NA where not known). Exact are the bounds of a
+# scalar leaf's prior under an exact affine map (the logarithm of a bound only
+# at 0 and 1), the ends of a scale product and of a point-scale power that
+# its certified corners establish, the meeting of the bounds of a
+# convolution's terms where its sum is exact, and the exact images of exact
+# ends through transformations (.prior_density_ordinate_end_image()); the
+# hull of a mixture is exact where each component that attains it is. The
+# errors of rounded ends are those of the scalar leaf's images and of their
+# transformations, the rounding of a convolution's meeting point and of a
+# point-scale power's top ('top_rounding'). Other leaves (ordered and
+# log-scale products) have rounded finite ends of unknown error.
+.prior_density_route_ends <- function(route){
+
+  ends <- function(value, exact, error = ifelse(exact, 0, NA_real_)){
+    infinite <- is.infinite(value)
+    list(value = unname(as.numeric(value)), exact = unname(as.logical(exact)) | infinite,
+         error = ifelse(unname(as.logical(exact)) | infinite, 0, unname(as.numeric(error))))
+  }
+  switch(
+    route$type,
+    "scalar" = {
+      images <- .prior_density_ordinate_prior_end_images(route$prior, route$offset, route$scale,
+                                                         route$source_transform)
+      if(is.null(images)){
+        hull <- .prior_density_route_hull(route)
+        return(ends(hull, c(FALSE, FALSE)))
+      }
+      order <- if(route$scale < 0) 2:1 else 1:2
+      ends(images$image[order], images$image_exact[order], images$image_error[order])
+    },
+    "scale_product" = {
+      support <- .prior_scale_product_support_ends(route$spec)
+      ends(c(support$lower$value, support$upper$value),
+           c(support$lower$status, support$upper$status) == "exact")
+    },
+    "beta_product_power" = ends(c(0, route$spec$top), c(TRUE, isTRUE(route$spec$top_exact)),
+                                c(0, route$spec$top_rounding)),
+    "convolution" = .prior_convolution_ends(route$spec),
+    "mixture" = {
+      parts <- lapply(route$components[route$weights > 0], .prior_density_route_ends)
+      if(length(parts) == 0L){
+        return(ends(c(-Inf, Inf), c(TRUE, TRUE)))
+      }
+      side <- function(i, pick){
+        values <- vapply(parts, function(part) part$value[i], numeric(1))
+        attained <- values == pick(values)
+        list(value = pick(values),
+             exact = all(vapply(parts[attained], function(part) part$exact[i], logical(1))),
+             error = max(vapply(parts[attained], function(part) part$error[i], numeric(1))))
+      }
+      lower <- side(1L, min)
+      upper <- side(2L, max)
+      ends(c(lower$value, upper$value), c(lower$exact, upper$exact), c(lower$error, upper$error))
+    },
+    "transform" = {
+      arguments <- .prior_density_route_transform_arguments(route)
+      if(is.null(arguments) || !route$transformation %in% c("lin", "exp", "exp_lin", "tanh")){
+        return(ends(c(-Inf, Inf), c(TRUE, TRUE)))
+      }
+      source <- .prior_density_route_ends(route$source)
+      images <- .prior_density_ordinate_end_images(source$value, source$exact, route$transformation, arguments,
+                                                   source$error)
+      image <- images$image
+      exact <- images$image_exact
+      error <- images$image_error
+      # an end the map does not reach is unbounded
+      missing <- is.na(image)
+      image[missing] <- c(-Inf, Inf)[missing]
+      exact[missing] <- TRUE
+      order <- if(.prior_density_route_transform_decreasing(route)) 2:1 else 1:2
+      ends(image[order], exact[order], error[order])
+    },
+    {
+      hull <- .prior_density_route_hull(route)
+      ends(hull, rep(identical(route$type, "atom"), 2L))
+    }
+  )
 }
 
 # Whether the values 'x' are representable at full double precision: finite
