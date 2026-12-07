@@ -14,8 +14,16 @@ test_that("the stored grid of an allocation product holds its route densities an
   # density is infinite at zero the stored heights were 0.86 (two-share SD,
   # Dirichlet(0.5, 0.5) twice) and 0.69, 0.38 and 0.12 (one-share variances,
   # Beta(5, 5), Beta(1, 1), Beta(0.5, 0.5)) of the exact ones; and the grid
-  # did not say which values were certified.
+  # did not say which values were certified. A variance value is reached
+  # from the SD through its square root, and only a value whose root is a
+  # double (decided by error-free arithmetic) can be certified: the others
+  # store display estimates, which agree with the public ordinate where it is
+  # exact (its bound over the rounding of the root shows it).
   tolerance <- .prior_linear_density_refinement_tolerance()$relative
+  root_is_double <- function(x){
+    vapply(x, function(v) identical(.prior_exact_double(.prior_exact_sqrt(.prior_exact_number(v)))$status, "exact"),
+           logical(1))
+  }
   expect_identical(tolerance, 1e-4)
   gamma <- prior("gamma", list(2, 2))
   multipliers <- list(
@@ -38,7 +46,11 @@ test_that("the stored grid of an allocation product holds its route densities an
     certified <- density$density$certified
     expect_true(is.logical(certified) && length(certified) == length(x) && !anyNA(certified), info = info)
     expect_true(all(is.finite(height)), info = info)
-    expect_gt(sum(certified), length(x) - 3L, label = info)
+    if(square){
+      expect_false(any(certified & !root_is_double(x)), label = info)
+    }else{
+      expect_gt(sum(certified), length(x) - 3L, label = info)
+    }
     expect_stored_grid_coverage(density, info)
     # every value of one-share grids and of one two-share grid (the
     # certified ones), a spread of values (the first ones among them) of the
@@ -56,6 +68,8 @@ test_that("the stored grid of an allocation product holds its route densities an
         }else{
           expect_lt(abs(height[i] / exp(ordinate$log_density) - 1), tolerance, label = label)
         }
+      }else if(square && isTRUE(ordinate$exact) && is.finite(ordinate$log_density)){
+        expect_lt(abs(height[i] / exp(ordinate$log_density) - 1), tolerance, label = paste(info, x[i]))
       }else{
         expect_identical(height[i], .prior_density_route_density(route, x[i]), label = paste(info, x[i]))
       }
@@ -63,7 +77,7 @@ test_that("the stored grid of an allocation product holds its route densities an
   }
 })
 
-test_that("a stored grid value certified at the reviewer's upper-tail knot is right to the tolerance", {
+test_that("a stored display value at the reviewer's upper-tail knot and its exact ordinate are right to the tolerance", {
 
   # Gamma(7, 20) truncated to [0.13, 0.41] times sqrt(3 S_1 S_2), shares
   # Beta(1.025, 2.2) and Beta(20, 0.15), squared: at its last stored value
@@ -71,8 +85,10 @@ test_that("a stored grid value certified at the reviewer's upper-tail knot is ri
   # differed by 1.8e-8 relative, both within the tolerance 1e-4 of exact
   # ordinates of the value 8.0243011240700258e-8 of a 65-digit integration
   # (mpmath; the reviewer's high-precision.py,
-  # .work/tmp/alloc-edges/review1). The stored value is certified, and both
-  # agree with it to the tolerance. The grid's last value is rounded
+  # .work/tmp/alloc-edges/review1). The variance reaches the SD through a
+  # square root that is no double, so the stored value is a display estimate,
+  # not certified; it and the public exact ordinate agree with the reference
+  # and with each other to the tolerance. The grid's last value is rounded
   # differently on macOS arm64; the density's logarithmic slope there is about
   # 6.4e3, so a shift of 1e-10 moves the reference by at most 1e-6 relative.
   reference <- 8.0243011240700258e-8
@@ -81,7 +97,7 @@ test_that("a stored grid value certified at the reviewer's upper-tail knot is ri
     list(.prior_allocation_share_product(c(1.025, 20), c(2.2, .15), 3, 1)), square = TRUE, tail_prob = .001)
   knot <- length(density$density$x)
   expect_lt(abs(density$density$x[knot] - 0.50393255924863423), 1e-10)
-  expect_true(density$density$certified[knot])
+  expect_false(density$density$certified[knot])
   stored <- density$density$y[knot] * density$density$mass
   expect_lt(abs(stored / reference - 1), 1e-4)
   ordinate <- prior_density_ordinate(density, density$density$x[knot])
@@ -1381,6 +1397,35 @@ test_that("an empty display grid and a refusal next to an exact bound carry clas
   expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
 })
 
+test_that("an ordinate through a rounded inverse is exact only where a bound over the inverse's interval shows it", {
+
+  # Y = X - 1 of a mixture of U(1, 2) and, with weight w, N(1.5 + 2^-52,
+  # 2^-54). At 0.5 + 2^-53 the exact inverse 1.5 + 2^-53 rounds to 1.5, two
+  # SDs from the narrow component's mean: the density is
+  # 1 - w + w phi(2) 2^54 (closed form; 1.0194522957336133 for w = 2e-17),
+  # while at the computed inverse and at the ends of its rounding it is
+  # 1.0000482. 5e07addf served that value as exact; a bound over the
+  # interval of the inverse sees the component's mode inside it and refuses
+  # the value with a classed condition. Values away from the narrow
+  # component keep their exact ordinates 1 - w.
+  for(w in c(1e-17, 2e-17)){
+    mixture <- prior_mixture(list(prior("uniform", list(1, 2), prior_weights = 1 - w),
+                                  prior("normal", list(1.5 + 2^-52, 2^-54), prior_weights = w)))
+    law <- .prior_linear_combination_density(list(s = mixture), c(s = 1), n_grid = 64L)
+    draws <- structure(seq(1.1, 1.9, length.out = 50L), class = c("marginal_posterior.simple", "marginal_posterior"))
+    posterior_metadata(draws, "prior_density") <- law
+    posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+    posterior_metadata(draws, "support") <- posterior_support_attribute(c(-Inf, Inf))
+    shifted <- posterior_metadata(posterior_transform(draws, "lin", list(a = -1, b = 1)), "prior_density")
+    ordinate <- prior_density_ordinate(shifted, .5 + 2^-53)
+    expect_false(ordinate$exact, label = paste("narrow component", w))
+    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+    for(y in c(.25, .7)){
+      expect_exact_value(shifted, y, 1 - w, label = paste(w, y))
+    }
+  }
+})
+
 test_that("the inverse of a power map is an exact integer power only where b n = 1 exactly", {
 
   # The double b = 1/3 lies below one third (3 b = 1 - 2^-54), so the inverse
@@ -1407,6 +1452,50 @@ test_that("the inverse of a power map is an exact integer power only where b n =
   root <- transformed_law(gamma, c(.1, 3), "exp_lin", list(a = 0, b = 1/2))
   for(y in c(.5, .9, 1.3)){
     expect_exact_value(root, y, 2 * y * stats::dgamma(y^2, 3, 2), label = y)
+  }
+})
+
+test_that("a log-source ordinate whose rounded inverse reaches the pole of its density is refused", {
+
+  # The log intercept of a formula with a Beta(2, 0.2) intercept truncated to
+  # [0.25, 1]: Z = log(B) has the density e^(2 z) (1 - e^z)^(-0.8) / P(B > 0.25)
+  # times 1 / B(2, 0.2), which is infinite at 0. At z = -2^-55 and
+  # -3 2^-55 the rounded exp() reaches 1 and 1 - 2^-54, where 5e07addf served
+  # Inf and 1.405e12 as exact; the true densities are 4.259214371294084e12
+  # and 1.768611706925365e12 (.work/tmp/alloc-edges/review4/probes-sol/references.py).
+  # Both are now refused with a classed condition; values away from 0 keep
+  # their exact closed-form ordinates.
+  formula <- ~ x
+  attr(formula, "log(intercept)") <- TRUE
+  compiled <- JAGS_formula(formula, parameter = "ls", data = data.frame(x = c(-1, 0, 1)),
+                           prior_list = list(intercept = prior("beta", list(2, .2), truncation = list(lower = .25, upper = 1)),
+                                             x = prior("normal", list(0, .5))))
+  draws <- cbind(ls_intercept = seq(.35, .95, length.out = 100L), ls_x = seq(-.25, .25, length.out = 100L))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                     formula_design = list(ls = compiled$formula_design))
+  # the prior draws and the display range of the truncated Beta warn that
+  # its quantiles next to the upper bound are unavailable; they are not
+  # under test here
+  quantile_warnings_muffled <- function(expr){
+    withCallingHandlers(expr, warning = function(w){
+      if(grepl("quantile is numerically unavailable", conditionMessage(w))) invokeRestart("muffleWarning")
+    })
+  }
+  samples <- quantile_warnings_muffled(
+    as_mixed_posteriors(fit, parameters = c("ls_intercept", "ls_x"), n_prior_samples = 1024L)
+  )
+  marginal <- quantile_warnings_muffled(marginal_posterior(samples, "ls_x", formula = ~ x, prior_samples = TRUE))
+  law <- posterior_metadata(marginal[["0SD"]], "prior_density")
+  for(z in c(-2^-55, -3 * 2^-55)){
+    ordinate <- prior_density_ordinate(law, z)
+    expect_false(ordinate$exact, label = sprintf("%a", z))
+    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  }
+  closed_form <- function(z){
+    exp(log(.2 * 1.2) + 2 * z - .8 * log(-expm1(z)) - stats::pbeta(.25, 2, .2, lower.tail = FALSE, log.p = TRUE))
+  }
+  for(z in c(-.1, -.5, -1.2)){
+    expect_exact_value(law, z, closed_form(z), label = z)
   }
 })
 

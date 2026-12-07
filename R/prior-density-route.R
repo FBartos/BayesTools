@@ -1410,7 +1410,8 @@
           source_provenance = .prior_density_route_provenance(route$source),
           transformation    = route$transformation,
           arguments         = route$arguments,
-          value             = value
+          value             = value,
+          bound             = function(lo, hi) .prior_density_route_interval_bound(route$source, lo, hi)
         )
       }else{
         corner
@@ -3677,8 +3678,7 @@
     )
     if(certify){
       certified[inside] <- certified[inside] & !(source_density > 0 & out[inside] == 0) &
-        .prior_density_route_inverse_certified(route, arguments, x[inside], source[inside], source_density,
-                                               certified[inside], batch_singular)
+        .prior_density_route_inverse_exact(route, arguments, x[inside], source[inside], certified[inside])
     }
   }
   # the image of a zero source under exp_lin is a boundary whose density is
@@ -3694,50 +3694,151 @@
   out
 }
 
-# Whether the certified positive source heights 'source_density' at the
-# computed inverses 'source' of the knots 'x' of a transformation keep their
-# certificates over the interval of the exact inverse, as the transformed
-# ordinate requires (.prior_density_ordinate_rounded_inverse()): the source
-# density at the interval's ends (.prior_density_inverse_halfwidth(),
-# .prior_double_beyond(), clipped to the source's support), in one batched
-# evaluation, varies from the knot's by at most the relative 1e-4 of exact
-# ordinates (with the power map's Jacobian factor s^(b - 1)). Knots whose
-# inverse is exact, and zero or uncertified source heights, are not checked.
-.prior_density_route_inverse_certified <- function(route, arguments, x, source, source_density, certified,
-                                                   batch_singular = FALSE){
+# Whether the inverses 'source' of the knots 'x' of a transformation are the
+# exact ones (.prior_density_inverse_halfwidth() is 0: error-free arithmetic
+# shows it), for the knots whose source heights are 'certified'. A knot
+# reached through a rounded inverse is not certified: its stored value is a
+# display estimate, while its public ordinate bounds the density over the
+# interval of the exact inverse (.prior_density_ordinate_rounded_inverse());
+# a grid does not repeat that bound at every knot.
+.prior_density_route_inverse_exact <- function(route, arguments, x, source, certified){
 
-  keep <- rep(TRUE, length(x))
-  check <- which(certified & is.finite(source_density) & source_density > 0)
-  if(length(check) == 0L){
-    return(keep)
+  exact <- rep(FALSE, length(x))
+  for(i in which(certified)){
+    exact[i] <- identical(.prior_density_inverse_halfwidth(route$transformation, arguments, x[i], source[i]), 0)
   }
-  delta <- vapply(check, function(i){
-    .prior_density_inverse_halfwidth(route$transformation, arguments, x[i], source[i])
-  }, numeric(1))
-  keep[check[is.na(delta)]] <- FALSE
-  check <- check[!is.na(delta) & delta > 0]
-  delta <- delta[!is.na(delta) & delta > 0]
-  if(length(check) == 0L){
-    return(keep)
-  }
-  ends <- cbind(
-    mapply(.prior_double_beyond, source[check], delta, MoreArgs = list(direction = -1)),
-    mapply(.prior_double_beyond, source[check], delta, MoreArgs = list(direction = 1))
+  exact
+}
+
+# Bounds (on the log scale, 'lower' and 'upper') of the density of a route at
+# its values in [lo, hi] (.prior_density_inverse_variation()), from its
+# components: atoms (none inside the interval), scalar leaves
+# (.prior_density_scalar_interval_bound()), the normal leaf (its densities at
+# the ends and at its mean inside the interval), mixtures (the weighted sum
+# of the components' bounds), the power of one share
+# (.prior_beta_product_power_interval_bound()) and named transformations of
+# these (.prior_density_route_transform_interval_bound()). The numerical
+# leaves have no closed-form critical points
+# (.prior_density_route_numerical_interval_bound()); NULL for an unknown
+# route.
+.prior_density_route_interval_bound <- function(route, lo, hi){
+
+  switch(
+    route$type,
+    "atom"      = .prior_density_atom_interval_bound(route$locations[route$probability > 0], lo, hi),
+    "scalar"    = .prior_density_scalar_interval_bound(route$prior, route$offset, route$scale,
+                                                       route$source_transform, lo, hi),
+    "normal"    = .prior_density_route_normal_interval_bound(route, lo, hi),
+    "mixture"   = .prior_density_bound_sum(
+      lapply(route$components, .prior_density_route_interval_bound, lo = lo, hi = hi), route$weights
+    ),
+    "transform" = .prior_density_route_transform_interval_bound(route, lo, hi),
+    "beta_product_power" = if(.prior_beta_share_is(route$spec$law)){
+      .prior_beta_product_power_interval_bound(route$spec, lo, hi)
+    }else{
+      .prior_density_route_numerical_interval_bound(route, lo, hi)
+    },
+    "unknown"   = NULL,
+    .prior_density_route_numerical_interval_bound(route, lo, hi)
   )
-  support <- .prior_density_ordinate_provenance_support(.prior_density_route_provenance(route$source))
-  if(is.numeric(support) && length(support) == 2L && !anyNA(support)){
-    inside <- source[check] >= support[1L] & source[check] <= support[2L]
-    ends[inside, ] <- pmin(pmax(ends[inside, ], support[1L]), support[2L])
+}
+
+# The range of the density of a numerical leaf (scale and ordered products,
+# convolutions, conditional normals, the power of a product of two shares)
+# over [lo, hi], from its exact regular densities at the ends and at the
+# midpoint. This is no bound over the whole interval: these leaves have no
+# closed-form critical points, so a peak narrower than the interval between
+# the evaluated points is not seen. Refusing them instead would refuse
+# ordinates that the leaves serve, such as the density of an allocation
+# variance at 0.1 (a scale product of the SD, whose square root is rounded).
+.prior_density_route_numerical_interval_bound <- function(route, lo, hi){
+
+  values <- vapply(c(lo, (lo + hi) / 2, hi), function(x){
+    ordinate <- .prior_density_route_ordinate(route, x)
+    if(isTRUE(ordinate$exact) && identical(ordinate$behavior, "regular") && !is.na(ordinate$log_density) &&
+       is.finite(ordinate$log_density)) ordinate$log_density else NA_real_
+  }, numeric(1))
+  if(anyNA(values)){
+    return(NULL)
   }
-  heights <- matrix(.prior_density_route_density(route$source, as.vector(ends), batch_singular), ncol = 2L)
-  jacobian <- if(identical(route$transformation, "exp_lin")) function(s) (arguments$b - 1) * log(s) else
-    function(s) 0
-  center <- log(source_density[check]) - jacobian(source[check])
-  variation <- abs(expm1(log(heights) - jacobian(ends) - center))
-  variation[!is.finite(heights) | heights <= 0] <- Inf
-  variation[ends == source[check]] <- 0
-  keep[check] <- apply(variation, 1L, max) <= .prior_linear_density_refinement_tolerance()$relative
-  keep
+  list(lower = min(values), upper = max(values))
+}
+
+# Bounds of the density of the normal leaf (a sum of normal terms, a normal
+# density with the mean of its provenance) over [lo, hi]: its densities at
+# the ends and at the mean inside the interval.
+.prior_density_route_normal_interval_bound <- function(route, lo, hi){
+
+  ends <- lapply(c(lo, hi), function(x) .prior_density_route_ordinate(route, x))
+  mean <- ends[[1L]]$provenance$mean
+  if(!is.numeric(mean) || length(mean) != 1L || !is.finite(mean)){
+    return(NULL)
+  }
+  ordinates <- c(ends, if(mean > lo && mean < hi) list(.prior_density_route_ordinate(route, mean)))
+  values <- vapply(ordinates, function(ordinate){
+    if(isTRUE(ordinate$exact) && identical(ordinate$behavior, "regular") && !is.na(ordinate$log_density) &&
+       ordinate$log_density < Inf) ordinate$log_density else NA_real_
+  }, numeric(1))
+  if(anyNA(values)){
+    return(NULL)
+  }
+  list(lower = min(values), upper = max(c(values, if(any(values == -Inf)) log(.Machine$double.xmin))))
+}
+
+# Bounds of the density of a named transformation y = g(s) of a route over
+# [lo, hi]: the source values lie in the inverse images of the ends, each
+# widened by the half-width of its rounding (.prior_density_inverse_halfwidth()),
+# and the density f_s(s) / |g'(s)| has the source's bound over them divided
+# by the range of |g'| in y (log|b| for 'lin', log(y) for 'exp',
+# log(1 - y^2) for 'tanh', log|b| + a / b + (1 - 1 / b) log(y) for 'exp_lin';
+# monotone in y but for 'tanh' over 0), with a margin for its rounding.
+.prior_density_route_transform_interval_bound <- function(route, lo, hi){
+
+  transformation <- route$transformation
+  arguments <- .prior_density_ordinate_transform_arguments(transformation, route$arguments)
+  if(!is.character(transformation) || length(transformation) != 1L || is.null(arguments) ||
+     !transformation %in% c("lin", "exp", "exp_lin", "tanh") ||
+     (transformation %in% c("lin", "exp_lin") && arguments$b == 0) ||
+     (transformation %in% c("exp", "exp_lin") && lo <= 0) ||
+     (identical(transformation, "tanh") && (lo <= -1 || hi >= 1))){
+    return(NULL)
+  }
+  inverse <- function(y){
+    switch(
+      transformation,
+      "lin"     = (y - arguments$a) / arguments$b,
+      "exp"     = log(y),
+      "tanh"    = atanh(y),
+      "exp_lin" = exp((log(y) - arguments$a) / arguments$b)
+    )
+  }
+  ends <- c(lo, hi)
+  source <- vapply(ends, inverse, numeric(1))
+  delta <- vapply(1:2, function(i){
+    .prior_density_inverse_halfwidth(transformation, arguments, ends[i], source[i])
+  }, numeric(1))
+  if(anyNA(delta) || any(!is.finite(source))){
+    return(NULL)
+  }
+  source_ends <- c(mapply(.prior_double_beyond, source, delta, MoreArgs = list(direction = -1)),
+                   mapply(.prior_double_beyond, source, delta, MoreArgs = list(direction = 1)))
+  bound <- .prior_density_route_interval_bound(route$source, min(source_ends), max(source_ends))
+  if(is.null(bound)){
+    return(NULL)
+  }
+  log_derivative <- function(y){
+    switch(
+      transformation,
+      "lin"     = log(abs(arguments$b)),
+      "exp"     = log(y),
+      "tanh"    = log1p(-y^2),
+      "exp_lin" = log(abs(arguments$b)) + arguments$a / arguments$b + (1 - 1 / arguments$b) * log(y)
+    )
+  }
+  derivative <- vapply(c(ends, if(identical(transformation, "tanh") && lo < 0 && hi > 0) 0), log_derivative,
+                       numeric(1))
+  margin <- 8 * .Machine$double.eps * (1 + max(abs(derivative)))
+  list(lower = bound$lower - max(derivative) - margin, upper = bound$upper - min(derivative) + margin)
 }
 
 # A route without a structural representation: linear interpolation of its

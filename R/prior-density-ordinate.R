@@ -1031,6 +1031,12 @@ prior_density_has_provenance <- function(x){
     provenance$source <- source$provenance
     provenance$integration_scale <- exp(-log_jacobian)
   }
+  # a refused source keeps its classed condition (a log source whose rounded
+  # inverse meets the pole of its density, .prior_density_ordinate_log_source())
+  if(!isTRUE(source$exact) && !is.null(source$provenance$numerical_condition) &&
+     is.null(provenance$numerical_condition)){
+    provenance$numerical_condition <- source$provenance$numerical_condition
+  }
 
   .prior_density_ordinate_result(
     value               = value,
@@ -1261,7 +1267,8 @@ prior_density_has_provenance <- function(x){
     support <- if(support[1L] < 0) NULL else log(support)
   }
   .prior_density_ordinate_rounded_inverse(
-    result, classifier, source, source_value, value, "lin", list(a = offset, b = scale),
+    result, function(lo, hi) .prior_density_scalar_interval_bound(prior, 0, 1, source_transform, lo, hi),
+    source, source_value, value, "lin", list(a = offset, b = scale),
     "scalar_affine", provenance, support = support
   )
 }
@@ -1329,6 +1336,28 @@ prior_density_has_provenance <- function(x){
     ))
   }
   source <- .prior_density_ordinate_primitive(prior, original_value)
+  # e^z is rounded (unless z = 0 or the value is the log of a bound): the
+  # exact value lies within 2 units in the last place of it (exp() is
+  # taken as within one, with a factor 2 of margin), and the density is
+  # exact only where its bound over that interval shows it right to the
+  # tolerance (.prior_density_inverse_variation()); a rounded value at a
+  # pole or an end of the support is refused (a Beta(2, 0.2) leaf truncated
+  # to [0.25, 1] at z = -2^-55, where e^z rounds to the pole 1, gave an exact
+  # infinite density instead of 4.26e12, and at z = -3 2^-55 one 20.6% low)
+  if(!any(at_bound) && value != 0){
+    behavior <- .prior_density_ordinate_continuous_behavior(source)
+    if(isTRUE(source$exact) && behavior %in% c("regular", "zero", "infinite") &&
+       !(identical(behavior, "regular") && !is.finite(source$log_density))){
+      variation <- .prior_density_inverse_variation(
+        function(lo, hi) .prior_density_prior_interval_bound(prior, lo, hi),
+        source, original_value, 2 * .Machine$double.eps * original_value
+      )
+      if(variation > .prior_linear_density_refinement_tolerance()$relative){
+        provenance$source <- source$provenance
+        return(.prior_density_inverse_refusal(value, "named_transform", provenance, variation))
+      }
+    }
+  }
   .prior_density_ordinate_wrap(
     source       = source,
     value        = value,
@@ -2405,7 +2434,7 @@ prior_density_has_provenance <- function(x){
 
 .prior_density_ordinate_named_transform <- function(classifier, source_provenance,
                                                     transformation, arguments,
-                                                    value){
+                                                    value, bound = NULL){
 
   provenance <- list(
     kind           = "named_transform",
@@ -2483,7 +2512,7 @@ prior_density_has_provenance <- function(x){
       return(result)
     }
     return(.prior_density_ordinate_rounded_inverse(
-      result, classifier, source, source_value, value, transformation, arguments,
+      result, bound, source, source_value, value, transformation, arguments,
       "named_transform", provenance,
       support = .prior_density_ordinate_provenance_support(source_provenance)
     ))
@@ -2542,7 +2571,7 @@ prior_density_has_provenance <- function(x){
       return(result)
     }
     return(.prior_density_ordinate_rounded_inverse(
-      result, classifier, source, source_value, value, transformation, arguments,
+      result, bound, source, source_value, value, transformation, arguments,
       "named_transform", provenance,
       support = .prior_density_ordinate_provenance_support(source_provenance)
     ))
@@ -2606,7 +2635,7 @@ prior_density_has_provenance <- function(x){
       return(result)
     }
     return(.prior_density_ordinate_rounded_inverse(
-      result, classifier, source, source_value, value, transformation, arguments,
+      result, bound, source, source_value, value, transformation, arguments,
       "named_transform", provenance,
       support = .prior_density_ordinate_provenance_support(source_provenance)
     ))
@@ -2742,7 +2771,7 @@ prior_density_has_provenance <- function(x){
     return(result)
   }
   .prior_density_ordinate_rounded_inverse(
-    result, classifier, source, source_value, value, transformation, arguments,
+    result, bound, source, source_value, value, transformation, arguments,
     "named_transform", provenance,
     source_log_jacobian = function(s) (arguments$b - 1) * log(s),
     support = .prior_density_ordinate_provenance_support(source_provenance)
@@ -2784,14 +2813,19 @@ prior_density_has_provenance <- function(x){
 # A transformed ordinate evaluates the source density at the computed inverse
 # s of the requested double y, while the exact inverse s* = g^-1(y) is a
 # real number within the rounding of the inverse map. The value is exact only
-# where the density varies by at most the relative 1e-4 of exact ordinates
-# over the interval of source values that can be s*: next to a pole the
-# rounding moves it (Y = sqrt(B) - 0.5, B ~ Beta(2, 0.2): at y =
-# 0x1.ffffffffffffdp-2 the inverse 1 - 2^-52 instead of 1 - 1.5 2^-53 put
-# the density 20.6% low). The interval's half-width is bounded from the
-# rounding of each operation of the inverse map
-# (.prior_density_inverse_halfwidth()), and the density is evaluated at the
-# interval's ends (.prior_density_inverse_variation()).
+# where a bound of the density over the whole interval of source values that
+# can be s* shows that it varies by at most the relative 1e-4 of exact
+# ordinates: next to a pole the rounding moves it (Y = sqrt(B) - 0.5,
+# B ~ Beta(2, 0.2): at y = 0x1.ffffffffffffdp-2 the inverse 1 - 2^-52
+# instead of 1 - 1.5 2^-53 put the density 20.6% low), and a narrow
+# component can peak inside the interval while the density at its ends
+# agrees with the computed one (a mixture of U(1, 2) and, with weight 2e-17,
+# N(1.5 + 2^-52, 2^-54): at Y = X - 1 = 0.5 + 2^-53 the density is 1.0000482
+# at the computed inverse and at the interval's ends, 1.0194523 at the exact
+# one). The interval's half-width is bounded from the rounding of each
+# operation of the inverse map (.prior_density_inverse_halfwidth()), and the
+# density over it from its components
+# (.prior_density_inverse_variation(), .prior_density_route_interval_bound()).
 
 # The half-width of an interval about the computed inverse 'source' of the
 # double 'value' under the named map 'transformation' (with 'arguments'; for
@@ -2872,38 +2906,54 @@ prior_density_has_provenance <- function(x){
   identical(exact$status, "exact") && exact$value == source
 }
 
-# The largest relative variation of a transformed density over the interval
-# of the exact inverse (half-width 'delta' about the computed inverse
-# 'source_value', where the source ordinate is 'source'): the source density
-# at the interval's ends (the doubles at or beyond s -+ delta,
-# .prior_double_beyond()), from 'classifier', against its value at the
-# computed inverse, with the
-# part of the log Jacobian that depends on the source value,
-# 'source_log_jacobian' (s) (the power map's (b - 1) log(s)). The ends are
-# clipped to the source's 'support' (lower, upper; NULL for none): a value
-# whose source is inside the support has its exact inverse inside as well
-# (next to the image of a support end, the corner rules establish the side
-# or refuse), and at an end the source ordinate is the limit from inside.
-# Inf where an end has no exact regular value.
-.prior_density_inverse_variation <- function(classifier, source, source_value, delta,
+# A bound of the relative error of a transformed density served at the
+# computed inverse 'source_value' (where the source ordinate is 'source')
+# over the interval of the exact inverse (half-width 'delta' about it; its
+# ends are the doubles at or beyond s -+ delta, .prior_double_beyond()):
+# 'bound' (lo, hi) bounds the source density over [lo, hi]
+# (.prior_density_route_interval_bound(); log scale, NULL when it cannot),
+# the part of the log Jacobian that depends on the source value,
+# 'source_log_jacobian' (s) (the power map's (b - 1) log(s)), is monotone and
+# taken at the ends, and the served value and the true one lie in the
+# product of these ranges; the evaluation error of the closed-form densities
+# is added (.prior_density_closed_form_error(): three times, for the two
+# bounds and the served value). A source zero is exact where the bound shows
+# the density to be zero over the whole interval, and a source pole never
+# (the exact inverse need not be the pole). The ends are clipped to the
+# source's 'support' (lower, upper; NULL for none) when the computed inverse
+# lies inside it: there the exact inverse lies inside as well (next to the
+# image of a support end, the corner rules establish the side or refuse),
+# and at an end the bound takes the limit from inside. Inf where no bound
+# is available or where the served value lies outside the bound (an
+# inconsistent bound certifies nothing).
+.prior_density_inverse_variation <- function(bound, source, source_value, delta,
                                              source_log_jacobian = function(s) 0, support = NULL){
 
-  center <- source$log_density - source_log_jacobian(source_value)
   ends <- c(.prior_double_beyond(source_value, delta, -1), .prior_double_beyond(source_value, delta, 1))
   if(is.numeric(support) && length(support) == 2L && !anyNA(support) &&
      support[1L] <= source_value && source_value <= support[2L]){
     ends <- pmin(pmax(ends, support[1L]), support[2L])
   }
-  ends <- ends[ends != source_value]
-  variation <- vapply(ends, function(end){
-    ordinate <- classifier(end)
-    if(!isTRUE(ordinate$exact) || !identical(.prior_density_ordinate_continuous_behavior(ordinate), "regular") ||
-       !is.finite(ordinate$log_density)){
-      return(Inf)
-    }
-    abs(expm1(ordinate$log_density - source_log_jacobian(end) - center))
-  }, numeric(1))
-  max(c(0, variation))
+  behavior <- .prior_density_ordinate_continuous_behavior(source)
+  if(identical(behavior, "infinite") || !is.function(bound)){
+    return(Inf)
+  }
+  range <- bound(ends[1L], ends[2L])
+  if(is.null(range) || is.na(range$lower) || is.na(range$upper) || range$upper == Inf){
+    return(Inf)
+  }
+  if(identical(behavior, "zero")){
+    return(if(range$upper == -Inf) 0 else Inf)
+  }
+  if(!is.finite(range$lower)){
+    return(Inf)
+  }
+  slack <- 3 * .prior_density_closed_form_error()
+  if(source$log_density < range$lower - slack || source$log_density > range$upper + slack){
+    return(Inf)
+  }
+  jacobian <- source_log_jacobian(ends)
+  expm1((range$upper - min(jacobian)) - (range$lower - max(jacobian))) + slack
 }
 
 # A double at least 'delta' (> 0) from the double 's' in 'direction' (-1 or
@@ -2940,18 +2990,19 @@ prior_density_has_provenance <- function(x){
 }
 
 # The transformed ordinate 'result' of a source ordinate 'source' evaluated at
-# the computed inverse 'source_value' of 'value', unless the density varies
-# by more than the tolerance over the interval of the exact inverse: then the
-# refusal (.prior_density_inverse_refusal()). Only an exact regular source
-# value is checked (an exact zero or pole of the source is left to the
-# endpoint and corner rules).
-.prior_density_ordinate_rounded_inverse <- function(result, classifier, source, source_value, value,
+# the computed inverse 'source_value' of 'value', unless the bound of the
+# source density over the interval of the exact inverse ('bound' (lo, hi),
+# .prior_density_inverse_variation()) does not show that it is right to the
+# tolerance: then the refusal (.prior_density_inverse_refusal()). An exact
+# regular, zero or infinite source value is checked (a regular value that
+# underflows keeps the underflow convention).
+.prior_density_ordinate_rounded_inverse <- function(result, bound, source, source_value, value,
                                                     transformation, arguments, method, provenance,
                                                     source_log_jacobian = function(s) 0, support = NULL){
 
-  if(!isTRUE(result$exact) || !isTRUE(source$exact) ||
-     !identical(.prior_density_ordinate_continuous_behavior(source), "regular") ||
-     !is.finite(source$log_density)){
+  behavior <- .prior_density_ordinate_continuous_behavior(source)
+  if(!isTRUE(result$exact) || !isTRUE(source$exact) || !behavior %in% c("regular", "zero", "infinite") ||
+     (identical(behavior, "regular") && !is.finite(source$log_density))){
     return(result)
   }
   delta <- .prior_density_inverse_halfwidth(transformation, arguments, value, source_value)
@@ -2959,12 +3010,224 @@ prior_density_has_provenance <- function(x){
     return(result)
   }
   variation <- if(is.na(delta)) Inf else
-    .prior_density_inverse_variation(classifier, source, source_value, delta, source_log_jacobian, support)
+    .prior_density_inverse_variation(bound, source, source_value, delta, source_log_jacobian, support)
   if(variation <= .prior_linear_density_refinement_tolerance()$relative){
     return(result)
   }
   provenance$source <- source$provenance
   .prior_density_inverse_refusal(value, method, provenance, variation)
+}
+
+# The relative evaluation error allowed for a density computed in closed form
+# (R's density functions and the truncation normalizers are accurate to a few
+# units in the last place; the allowance leaves a wide margin), added to the
+# bound of a transformed density over the interval of a rounded inverse.
+.prior_density_closed_form_error <- function(){
+
+  1e-10
+}
+
+# The closed-form critical points of the density of a simple continuous
+# prior: 'ends', where it jumps, ends or is infinite (its truncation bounds
+# and the ends of the family's support: 0 of the positive families, 0 and 1
+# of the beta, the bounds of the uniform; its poles lie at these ends),
+# 'turns', its modes and antimodes that are parameters themselves (the
+# normal's mean, the location of the t, the Laplace and the moment and
+# inverse-moment priors), and 'regions' (lower, upper; a row each) that
+# contain the modes and antimodes computed from the parameters in double
+# arithmetic: (shape - 1) / rate of a gamma with shape above 1,
+# exp(meanlog - sdlog^2) of the lognormal, scale / (shape + 1) of the
+# inverse gamma, (alpha - 1) / (alpha + beta - 2) of a beta whose parameters
+# both lie above or both below 1 (relative rounding from each operation with
+# a factor of 2 of margin), and location -+ mode of the moment and
+# inverse-moment priors (their densities take tau, from which 'mode' was
+# derived; 64 eps of margin). Between them the density is monotone. NULL for
+# another family or a parameter that is no finite number.
+.prior_density_critical_points <- function(prior){
+
+  eps <- .Machine$double.eps
+  parameters <- prior$parameters
+  number <- function(name){
+    value <- parameters[[name]]
+    if(is.numeric(value) && length(value) == 1L && is.finite(value)) value else NA_real_
+  }
+  region <- function(turn, relative){
+    matrix(c(turn - relative * abs(turn), turn + relative * abs(turn)), ncol = 2L)
+  }
+  none <- matrix(numeric(), ncol = 2L)
+  out <- switch(
+    prior$distribution,
+    "normal"    = list(ends = numeric(), turns = number("mean"), regions = none),
+    "t"         = list(ends = numeric(), turns = number("location"), regions = none),
+    "laplace"   = list(ends = numeric(), turns = number("location"), regions = none),
+    "lognormal" = {
+      meanlog <- number("meanlog")
+      sdlog <- number("sdlog")
+      list(ends = 0, turns = numeric(),
+           regions = region(exp(meanlog - sdlog^2), 4 * eps * (2 + abs(meanlog) + sdlog^2)))
+    },
+    "gamma"     = {
+      shape <- number("shape")
+      rate <- number("rate")
+      list(ends = 0, turns = if(is.na(shape + rate)) NA_real_ else numeric(),
+           regions = if(isTRUE(shape > 1)) region((shape - 1) / rate, 4 * eps) else none)
+    },
+    "invgamma"  = list(ends = 0, turns = numeric(),
+                       regions = region(number("scale") / (number("shape") + 1), 4 * eps)),
+    "exp"       = list(ends = 0, turns = if(is.na(number("rate"))) NA_real_ else numeric(), regions = none),
+    "beta"      = {
+      alpha <- number("alpha")
+      beta <- number("beta")
+      list(ends = c(0, 1), turns = if(is.na(alpha + beta)) NA_real_ else numeric(),
+           regions = if(!is.na(alpha + beta) && (alpha - 1) * (beta - 1) > 0){
+             region((alpha - 1) / (alpha + beta - 2),
+                    4 * eps * (1 + (alpha + 1) / abs(alpha - 1) + (alpha + beta + 2) / abs(alpha + beta - 2)))
+           }else none)
+    },
+    "uniform"   = list(ends = c(number("a"), number("b")), turns = numeric(), regions = none),
+    "moment"    = ,
+    "invmoment" = {
+      location <- number("location")
+      mode <- number("mode")
+      list(ends = numeric(), turns = location, regions = region(location + c(-1, 1) * mode, 64 * eps))
+    },
+    NULL
+  )
+  truncation <- c(prior$truncation$lower, prior$truncation$upper)
+  if(is.null(out) || anyNA(out$ends) || anyNA(out$turns) || anyNA(out$regions) ||
+     length(truncation) != 2L || anyNA(truncation)){
+    return(NULL)
+  }
+  out$ends <- c(out$ends, truncation[is.finite(truncation)])
+  out
+}
+
+# Bounds (on the log scale, 'lower' and 'upper') of the density of the prior
+# 'prior' at its values in [lo, hi]: for a mixture or spike-and-slab prior the
+# weighted sum of its components' bounds (.prior_density_bound_sum()); for a
+# simple continuous prior the smallest and largest of its densities at the
+# interval's ends and at the modes and antimodes inside it that are
+# parameters themselves (exact, so their densities are the extremes),
+# between which it is monotone (.prior_density_critical_points()); nothing
+# (-Inf) from an atom outside the interval. NULL (no bound) where an end of
+# a component's support, a pole, an atom or the region of a computed mode or
+# antimode meets the interval, where a density value is not exact, and for a
+# prior without closed-form critical points. A regular
+# density that underflows contributes at most the smallest normal double.
+.prior_density_prior_interval_bound <- function(prior, lo, hi){
+
+  if(is.prior.spike_and_slab(prior) || is.prior.mixture(prior)){
+    weights <- .prior_density_ordinate_mixture_weights(prior)
+    if(is.null(weights)){
+      return(NULL)
+    }
+    return(.prior_density_bound_sum(lapply(prior, .prior_density_prior_interval_bound, lo = lo, hi = hi),
+                                     weights))
+  }
+  if(is.prior.none(prior)){
+    return(.prior_density_atom_interval_bound(0, lo, hi))
+  }
+  if(!is.prior.simple(prior) || is.prior.regularized_term(prior)){
+    return(NULL)
+  }
+  if(prior$distribution %in% c("point", "bernoulli")){
+    locations <- if(identical(prior$distribution, "point")) prior$parameters$location else
+      tryCatch(.prior_simple_truncated_discrete(prior)$support, error = function(e) NULL)
+    return(.prior_density_atom_interval_bound(locations, lo, hi))
+  }
+  critical <- .prior_density_critical_points(prior)
+  if(is.null(critical) || any(critical$ends > lo & critical$ends < hi) ||
+     any(critical$regions[, 1L] <= hi & critical$regions[, 2L] >= lo)){
+    return(NULL)
+  }
+  points <- unique(c(lo, hi, critical$turns[critical$turns > lo & critical$turns < hi]))
+  values <- vapply(points, function(x){
+    ordinate <- .prior_density_ordinate_primitive(prior, x)
+    if(!isTRUE(ordinate$exact)){
+      return(c(NA_real_, NA_real_))
+    }
+    if(identical(ordinate$behavior, "zero")){
+      return(c(-Inf, -Inf))
+    }
+    if(!identical(ordinate$behavior, "regular") || is.na(ordinate$log_density) || ordinate$log_density == Inf){
+      return(c(NA_real_, NA_real_))
+    }
+    if(ordinate$log_density == -Inf){
+      return(c(-Inf, log(.Machine$double.xmin)))
+    }
+    rep(ordinate$log_density, 2L)
+  }, numeric(2))
+  if(anyNA(values)){
+    return(NULL)
+  }
+  list(lower = min(values[1L, ]), upper = max(values[2L, ]))
+}
+
+# Bounds of the density of atoms at 'locations' over [lo, hi]: zero (-Inf)
+# when none lies in it, NULL otherwise (an atom there is no density).
+.prior_density_atom_interval_bound <- function(locations, lo, hi){
+
+  if(!is.numeric(locations) || anyNA(locations) || any(locations >= lo & locations <= hi)){
+    return(NULL)
+  }
+  list(lower = -Inf, upper = -Inf)
+}
+
+# The sum of the bounds 'parts' (log scale) with the probabilities 'weights'
+# (normalized); NULL when a part with positive weight has none.
+.prior_density_bound_sum <- function(parts, weights){
+
+  weights <- weights / sum(weights)
+  keep <- weights > 0
+  parts <- parts[keep]
+  weights <- weights[keep]
+  if(length(parts) == 0L || any(vapply(parts, is.null, logical(1)))){
+    return(NULL)
+  }
+  list(
+    lower = .prior_density_ordinate_log_sum(vapply(parts, `[[`, numeric(1), "lower"), weights),
+    upper = .prior_density_ordinate_log_sum(vapply(parts, `[[`, numeric(1), "upper"), weights)
+  )
+}
+
+# Bounds of the density of a scalar source offset + scale S at its values in
+# [lo, hi], S = X or log(X) ('source_transform' "log") with X ~ 'prior': the
+# values of S lie in the image of the interval (computed in double, widened
+# by 2 eps relative for its rounding unless the map is the identity); for a
+# log source the values of X lie in exp() of it (widened by 4 eps relative)
+# and the Jacobian e^S of the log lies between the values at its ends; the
+# Jacobian 1 / |scale| is constant.
+.prior_density_scalar_interval_bound <- function(prior, offset, scale, source_transform, lo, hi){
+
+  eps <- .Machine$double.eps
+  if(!is.finite(scale) || scale == 0 || !is.finite(offset)){
+    return(NULL)
+  }
+  ends <- sort(c((lo - offset) / scale, (hi - offset) / scale))
+  if(offset != 0 || scale != 1){
+    ends <- ends + c(-2, 2) * eps * abs(ends)
+  }
+  if(!all(is.finite(ends))){
+    return(NULL)
+  }
+  if(is.null(source_transform)){
+    source <- .prior_density_prior_interval_bound(prior, ends[1L], ends[2L])
+  }else if(identical(source_transform, "log") && is.prior.simple(prior)){
+    original <- exp(ends) * (1 + c(-4, 4) * eps)
+    if(!all(is.finite(original)) || original[1L] <= 0){
+      return(NULL)
+    }
+    source <- .prior_density_prior_interval_bound(prior, original[1L], original[2L])
+    if(!is.null(source)){
+      source <- list(lower = source$lower + ends[1L], upper = source$upper + ends[2L])
+    }
+  }else{
+    return(NULL)
+  }
+  if(is.null(source)){
+    return(NULL)
+  }
+  list(lower = source$lower - log(abs(scale)), upper = source$upper - log(abs(scale)))
 }
 
 .prior_density_ordinate_from_adaptive <- function(adaptive, value){

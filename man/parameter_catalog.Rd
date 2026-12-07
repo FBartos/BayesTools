@@ -347,7 +347,14 @@ of its structural route at the grid values, without rescaling:
 \code{density$y * density$mass} is the density at \code{density$x}, and the logical
 \code{density$certified} marks the values at which it meets the acceptance
 criterion of an exact ordinate (a relative error estimate of at most 1e-4);
-the other values are display estimates. Values at which the density is infinite (e.g. a
+the other values are display estimates. Only values whose source value
+error-free arithmetic shows to be exact can be certified: a value reached
+through a rounded inverse of a transformation (a variance whose square root
+is no double, the variance 0.1 among them, or a value mapped through
+\code{exp()}, \code{tanh()} or a power) stores a display estimate, and its exact
+ordinate, where \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} gives one, comes from a bound of
+the density over every value the exact inverse can take.
+Values at which the density is infinite (e.g. a
 variance at 0, where the grid starts just above 0) are left out of the
 grid, as are values whose ordinate is refused without a display estimate;
 a refused ordinate with a display estimate stores that estimate, as plotted

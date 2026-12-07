@@ -960,6 +960,60 @@
   result("regular", kernel$log_h - log(spec$b) - log(value))
 }
 
+# Bounds (log scale, 'lower' and 'upper') of the density
+# f_Y(y) = h(u) / (b y), u = (log(y) - a) / b, of the leaf of one share over
+# [lo, hi] (.prior_density_inverse_variation()). Its log kernel
+# log h(u) = alpha u + (beta - 1) log(1 - e^u) - log B(alpha, beta) has the
+# derivative alpha - (beta - 1) e^u / (1 - e^u): it increases for beta <= 1,
+# and for beta > 1 it has one maximum, at e^u = alpha / (alpha + beta - 1),
+# with the value alpha log(alpha) + (beta - 1) log(beta - 1) -
+# (alpha + beta - 1) log(alpha + beta - 1) - log B(alpha, beta). So h over
+# the interval of u (the mapped ends, widened by their rounding,
+# .prior_beta_product_power_argument_rounding()) lies between its smaller
+# value at the ends and the larger one, or the maximum where the mode
+# (within its rounding) meets the interval; 1 / (b y) lies between its
+# values at hi and lo. Each logarithm has a margin of 4 eps times the sum of
+# the magnitudes of its terms. Nothing (-Inf) below 0 or clearly above the
+# end; NULL where the interval meets 0 or the end's rounding
+# (.prior_beta_product_power_position()), where the widened interval reaches
+# u = 0, and for a product of two shares, whose kernel has no closed form.
+.prior_beta_product_power_interval_bound <- function(spec, lo, hi){
+
+  eps <- .Machine$double.eps
+  if(hi < 0 || (lo > 0 && .prior_beta_product_power_position(spec, lo) > 0)){
+    return(list(lower = -Inf, upper = -Inf))
+  }
+  if(!.prior_beta_share_is(spec$law) || lo <= 0 || .prior_beta_product_power_position(spec, hi) >= 0){
+    return(NULL)
+  }
+  y <- c(lo, hi)
+  ratio <- .prior_beta_product_power_log_ratio(spec, y)
+  delta <- .prior_beta_product_power_argument_rounding(spec, y, ratio)
+  u <- c(ratio[1L] / spec$b - delta[1L], ratio[2L] / spec$b + delta[2L])
+  if(!all(is.finite(u)) || u[2L] >= 0){
+    return(NULL)
+  }
+  alpha <- spec$law$alpha
+  beta <- spec$law$beta
+  normalizer <- lbeta(alpha, beta)
+  log_h <- .prior_beta_share_log_h(spec$law, u)
+  margin <- 4 * eps * (abs(alpha * u) + abs((beta - 1) * log(-expm1(u))) + abs(normalizer))
+  lower <- min(log_h - margin)
+  upper <- max(log_h + margin)
+  if(beta > 1){
+    mode <- log(alpha / (alpha + beta - 1))
+    reach <- 4 * eps * (1 + abs(mode))
+    if(mode + reach >= u[1L] && mode - reach <= u[2L]){
+      terms <- c(alpha * log(alpha), (beta - 1) * log(beta - 1), -(alpha + beta - 1) * log(alpha + beta - 1),
+                 -normalizer)
+      upper <- max(upper, sum(terms) + 4 * eps * sum(abs(terms)))
+    }
+  }
+  jacobian <- log(spec$b) + log(y)
+  jacobian_margin <- 4 * eps * (abs(log(spec$b)) + abs(log(y)))
+  list(lower = lower - max(jacobian + jacobian_margin), upper = upper - min(jacobian - jacobian_margin))
+}
+
 # The continuous density of Y at the values 'x' for display (vectorized): the
 # kernel where the ordinate has a value, NA where it is refused (the
 # full-precision rule, the end's rounding and the rounding of the mapped
