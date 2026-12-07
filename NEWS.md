@@ -5,6 +5,7 @@
 - `hypothesis_BF()` on a fitted model tests each quantity within its inclusion event by default (`conditional = TRUE`) and names the event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about tests on the full ensemble is removed
 - The conditional marginal means of `as_marginal_inference()` with the rule `"OR"` equal the averaged ones for levels with a contributing parameter that has no null component
 - `prior_R2()` budgets whose models can lack some terms (inclusion gates, a spike-and-slab total, terms a formula lacks or excludes) keep the prior of the full model in every model by default (`gate_action = "remove"`)
+- `prior_R2()` places `gate_action` and `dilution` before `model`; pass `model =` by name
 
 ### Features
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted

@@ -735,6 +735,8 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
                      model = R2_model(), random = NULL){
 
   dilution_supplied <- !missing(dilution)
+  # (positional calls of the earlier signatures reach the new arguments)
+  .bt_R2_check_argument_order(gate_action, dilution)
   # the total becomes the Beta shapes of the budget, or the source of an
   # external total: its initial values cannot be declared; an improper prior
   # is refused in each argument where it is first validated
@@ -1214,6 +1216,27 @@ print.R2_dirichlet <- function(x, ...){
   check_char(gate_action, "gate_action", allow_values = .bt_R2_gate_actions, allow_NA = FALSE)
 
   gate_action
+}
+
+# A positional call of an earlier signature of prior_R2() (BayesTools 0.5.0:
+# terms, total, allocation, inclusion, model; then ..., inclusion, dilution,
+# model) passes its model specification or its dilution to 'gate_action' or
+# 'dilution': say so instead of a type error of the argument.
+.bt_R2_check_argument_order <- function(gate_action, dilution){
+
+  argument <- if(inherits(gate_action, "R2_model")) "gate_action" else if(inherits(dilution, "R2_model")) "dilution"
+  if(!is.null(argument)){
+    .bt_R2_stop(paste0(
+      "An R2_model() specification was passed to '", argument, "': prior_R2() takes 'gate_action' and 'dilution' ",
+      "before 'model'. Pass 'model =' by name."))
+  }
+  if(is.numeric(gate_action)){
+    .bt_R2_stop(paste0(
+      "A number was passed to 'gate_action': prior_R2() takes 'gate_action' before 'dilution'. ",
+      "Pass 'dilution =' by name."))
+  }
+
+  invisible(TRUE)
 }
 
 # The action of a budget, its bound core or a term prior's budget: a budget

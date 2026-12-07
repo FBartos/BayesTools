@@ -111,6 +111,29 @@ test_that("prior_R2() stores, prints and validates gate_action; a budget without
   expect_error(prior_R2(gate_action = NA_character_), class = "BayesTools_R2_invalid")
 })
 
+test_that("positional calls of the earlier prior_R2() signatures name the argument order", {
+
+  beta <- prior("beta", list(2, 3))
+  gates <- prior("spike", list(0.4))
+  # BayesTools 0.5.0: terms, total, allocation, inclusion, model
+  expect_error(prior_R2(c("x", "z"), beta, R2_dirichlet(), NULL, R2_model(sigma = 1)),
+               "An R2_model() specification was passed to 'gate_action': prior_R2() takes 'gate_action' and 'dilution' before 'model'. Pass 'model =' by name.",
+               fixed = TRUE, class = "BayesTools_R2_invalid")
+  # the development signature: ..., inclusion, dilution, model
+  expect_error(prior_R2(c("x", "z"), beta, R2_dirichlet(), gates, 0.5, R2_model(sigma = 1)),
+               "An R2_model() specification was passed to 'dilution': prior_R2() takes 'gate_action' and 'dilution' before 'model'. Pass 'model =' by name.",
+               fixed = TRUE, class = "BayesTools_R2_invalid")
+  expect_error(prior_R2(c("x", "z"), beta, R2_dirichlet(), gates, 0.5),
+               "A number was passed to 'gate_action': prior_R2() takes 'gate_action' before 'dilution'. Pass 'dilution =' by name.",
+               fixed = TRUE, class = "BayesTools_R2_invalid")
+  # the named calls
+  released <- prior_R2(c("x", "z"), beta, R2_dirichlet(), NULL, model = R2_model(sigma = 1))
+  expect_identical(released$sigma, 1)
+  development <- prior_R2(c("x", "z"), beta, R2_dirichlet(), gates, dilution = 0.5, model = R2_model(sigma = 1))
+  expect_identical(c(development$dilution, development$sigma), c(0.5, 1))
+  expect_identical(development$gate_action, "remove")
+})
+
 test_that("a complete ungated budget compiles the same model text under both actions", {
 
   # two texts of one session (no stored reference): on every platform
