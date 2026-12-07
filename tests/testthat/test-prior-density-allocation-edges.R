@@ -1160,6 +1160,52 @@ test_that("stored zeros are certified only where the density is zero", {
   expect_false(any(grid$certified[zero][positive]))
 })
 
+test_that("variance hypotheses that share a rounded SD keep their own prior densities", {
+
+  # A mean-variance allocation with a point scale 1 and Dirichlet(2, 0.1, 0.1)
+  # weights: the variance of group a is V = 3 S, S ~ Beta(2, 0.2), with
+  # f(v) = 0.24 (v / 3) (1 - v / 3)^(-0.8) / 3 (closed form). The written
+  # variances 2.9999999999999991 and 2.9999999999999987 share one rounded SD;
+  # 4b9c7b2a gave both rows of a joint call the prior density and Bayes
+  # factor of the first statement, in either order.
+  data <- data.frame(group = factor(rep(letters[1:3], 2)), study = factor(rep(c("s1", "s2"), each = 3)))
+  formula <- JAGS_formula(~ 0 + group + random(0 + group | study, name = "study", covariance = "diag"),
+                          parameter = "mu", data = data,
+                          prior_list = list(group = prior_factor("normal", list(0, 1), contrast = "independent")),
+                          prior_random = prior_random(
+                            study = random_block(contrasts = c(group = "independent")),
+                            allocation = random_variance_allocation(
+                              name = "het", terms = "study", target = "sd_component", scale = "mean_variance",
+                              sd = prior("point", list(1)), weights = prior("dirichlet", list(c(2, .1, .1))))))
+  term <- formula$formula_design$random_effects[[1L]]
+  allocation <- term$sd_binding$allocations[[1L]]
+  set.seed(1024)
+  n <- 400L
+  gamma_draws <- matrix(stats::rgamma(n * 3, c(rep(2, n), rep(.1, 2 * n))), n, 3)
+  shares <- gamma_draws / rowSums(gamma_draws)
+  values <- cbind(matrix(0, n, 3), 1, shares, sqrt(3 * shares))
+  colnames(values) <- c(paste0("mu_group[", 1:3, "]"), allocation$source_node,
+                        paste0(allocation$weight_name, "[", 1:3, "]"), term$sd_parameter_names)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)), formula$prior_list,
+                                     formula_design = list(mu = formula$formula_design))
+  written <- c(2.9999999999999991, 2.9999999999999987)
+  expect_identical(sqrt(written[1L]), sqrt(written[2L]))
+  statements <- sprintf("(mu) var(group[a]) = %.17g", written)
+  closed_form <- .24 * (written / 3) * ((3 - written) / 3)^(-.8) / 3
+  separate <- lapply(statements, function(statement){
+    hypothesis_BF(fit, statement, include_densities = TRUE, seed = 5)
+  })
+  for(order in list(1:2, 2:1)){
+    joint <- hypothesis_BF(fit, statements[order], include_densities = TRUE, seed = 5)
+    for(i in seq_along(order)){
+      row <- order[i]
+      expect_lt(abs(joint$prior_density[i] / closed_form[row] - 1), 1e-10, label = paste(order, collapse = ""))
+      expect_equal(joint$prior_density[i], separate[[row]]$prior_density, tolerance = 1e-12)
+      expect_equal(as.numeric(joint$BF[i]), as.numeric(separate[[row]]$BF), tolerance = 1e-12)
+    }
+  }
+})
+
 test_that("a large integer power of a quantity keeps its ordinary ordinates", {
 
   # X ~ U(1 - 2^-45, 1 + 2^-45) raised to 2^31: at 1 the density is
