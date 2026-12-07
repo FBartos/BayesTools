@@ -43,6 +43,55 @@
     }
   }
 
+  latent <- .bt_random_effect_latent_coefficient_inputs(
+    random_term = random_term,
+    n_columns = n_columns,
+    posterior = posterior,
+    prior_list = prior_list
+  )
+  if(is.null(latent)){
+    return(NULL)
+  }
+
+  if(is.null(latent$cholesky)){
+    return(.bt_random_effect_independent_contribution_from_latent(
+      random_term = random_term,
+      model_matrix = model_matrix,
+      group_map = group_map,
+      posterior = posterior,
+      column_scale_draws = latent$sd_draws
+    ))
+  }
+
+  z_draws <- lapply(seq_len(n_columns), function(latent_column){
+    posterior[, latent$z_names[, latent_column], drop = FALSE]
+  })
+
+  .bt_random_effect_contribution_from_latent_draws(
+    model_matrix = model_matrix,
+    group_map = group_map,
+    z_draws = z_draws,
+    sd_draws = latent$sd_draws,
+    cholesky = latent$cholesky
+  )
+}
+
+# What the coefficients of a block's groups are formed from when the draws hold
+# its latent effects: the names of the latent effects (groups x columns), the
+# effective SDs (with SD multipliers and variance allocation), and the
+# Cholesky factors of the correlation of a block that is not 'diag' or 'id'
+# (NULL for those). NULL when the draws lack any of them. The coefficients of
+# column j are .bt_random_effect_independent_column_coefficients() or
+# .bt_random_effect_correlated_column_coefficients() of these; prediction and
+# JAGS_formula_group_effects() form them alike.
+.bt_random_effect_latent_coefficient_inputs <- function(random_term, n_columns,
+                                                        posterior, prior_list){
+
+  n_groups <- length(random_term$group_levels)
+  structure <- .bt_random_effect_structure(
+    random_term,
+    context = "Random-effect posterior reconstruction metadata"
+  )
   z_names <- .bt_random_effect_latent_names(
     random_term = random_term,
     n_groups = n_groups,
@@ -69,36 +118,127 @@
     n_columns = n_columns
   )
 
-  if(structure %in% c("diag", "id")){
-    return(.bt_random_effect_independent_contribution_from_latent(
+  cholesky <- NULL
+  if(!structure %in% c("diag", "id")){
+    cholesky <- .bt_random_effect_cholesky_draws(
       random_term = random_term,
-      model_matrix = model_matrix,
-      group_map = group_map,
-      posterior = posterior,
-      column_scale_draws = sd_draws
-    ))
+      n_columns = n_columns,
+      posterior = posterior
+    )
+    if(is.null(cholesky)){
+      return(NULL)
+    }
   }
 
-  cholesky <- .bt_random_effect_cholesky_draws(
+  list(z_names = z_names, sd_draws = sd_draws, cholesky = cholesky)
+}
+
+# The coefficients of one column of an independent block (draws x groups): its
+# latent effects 'z', times the column's scale draws when given.
+.bt_random_effect_independent_column_coefficients <- function(z, scale = NULL){
+
+  coefficient <- unname(z)
+  if(!is.null(scale)){
+    coefficient <- coefficient * matrix(
+      scale,
+      nrow = nrow(coefficient),
+      ncol = ncol(coefficient)
+    )
+  }
+
+  coefficient
+}
+
+# The coefficients of column 'column' of a correlated block (draws x groups):
+# the latent effects of every column combined by the Cholesky factor of the
+# correlation, times the column's SD draws.
+.bt_random_effect_correlated_column_coefficients <- function(z_draws, sd_draws,
+                                                             cholesky, column){
+
+  n_draws <- nrow(sd_draws)
+  n_groups <- ncol(z_draws[[1L]])
+  coefficient_matrix <- matrix(0, nrow = n_draws, ncol = n_groups)
+  for(latent_column in seq_along(z_draws)){
+    L_ij <- cholesky[, column, latent_column]
+    if(all(L_ij == 0)){
+      next
+    }
+    z_matrix <- z_draws[[latent_column]]
+    coefficient_matrix <- coefficient_matrix +
+      z_matrix * matrix(L_ij, nrow = n_draws, ncol = n_groups)
+  }
+
+  coefficient_matrix *
+    matrix(sd_draws[, column], nrow = n_draws, ncol = n_groups)
+}
+
+# Draws of a cleared factor (missing entries, as the original-scale transform
+# leaves them for a singular correlation) cannot be reconstructed.
+.bt_random_effect_check_cholesky_finite <- function(cholesky){
+
+  if(anyNA(cholesky)){
+    stop(
+      "Random-effect latent reconstruction needs finite Cholesky factors, but ",
+      sum(rowSums(is.na(cholesky), dims = 1L) > 0L),
+      " posterior draw(s) have missing entries.",
+      call. = FALSE
+    )
+  }
+
+  invisible(cholesky)
+}
+
+# The coefficient draws of the groups of a block, as prediction forms them
+# before multiplying them by the block's design: one draws x groups matrix per
+# column of the block, the monitored coefficients, else the coefficients of the
+# latent effects (.bt_random_effect_latent_coefficient_inputs()). NULL when the
+# draws hold neither. Blocks with a structured covariance or a row-indexed SD
+# source, which prediction reconstructs by rows, are not covered.
+.bt_random_effect_group_coefficient_draws <- function(random_term, posterior,
+                                                      prior_list){
+
+  n_columns <- length(random_term$column_names)
+  n_groups <- length(random_term$group_levels)
+  coefficient_names <- .bt_random_effect_coefficient_names(
+    random_term = random_term,
+    n_groups = n_groups,
+    n_columns = n_columns
+  )
+  if(all(as.vector(coefficient_names) %in% colnames(posterior))){
+    return(lapply(seq_len(n_columns), function(column){
+      unname(posterior[, coefficient_names[, column], drop = FALSE])
+    }))
+  }
+
+  latent <- .bt_random_effect_latent_coefficient_inputs(
     random_term = random_term,
     n_columns = n_columns,
-    posterior = posterior
+    posterior = posterior,
+    prior_list = prior_list
   )
-  if(is.null(cholesky)){
+  if(is.null(latent)){
     return(NULL)
   }
-
   z_draws <- lapply(seq_len(n_columns), function(latent_column){
-    posterior[, z_names[, latent_column], drop = FALSE]
+    posterior[, latent$z_names[, latent_column], drop = FALSE]
   })
-
-  .bt_random_effect_contribution_from_latent_draws(
-    model_matrix = model_matrix,
-    group_map = group_map,
-    z_draws = z_draws,
-    sd_draws = sd_draws,
-    cholesky = cholesky
-  )
+  if(is.null(latent$cholesky)){
+    return(lapply(seq_len(n_columns), function(column){
+      .bt_random_effect_independent_column_coefficients(
+        z_draws[[column]],
+        latent$sd_draws[, column]
+      )
+    }))
+  }
+  .bt_random_effect_check_cholesky_finite(latent$cholesky)
+  lapply(seq_len(n_columns), function(column){
+    unname(.bt_random_effect_correlated_column_coefficients(
+      z_draws = z_draws,
+      sd_draws = latent$sd_draws,
+      cholesky = latent$cholesky,
+      column = column
+    ))
+  })
 }
 
 # Monitored or allocation-derived SD draws enter the reconstruction as scales:
@@ -888,14 +1028,10 @@
 
   output <- matrix(0, nrow = n_rows, ncol = n_draws)
   for(column in seq_len(n_columns)){
-    coefficient <- unname(posterior[, z_names[, column], drop = FALSE])
-    if(!is.null(column_scale_draws)){
-      coefficient <- coefficient * matrix(
-        column_scale_draws[, column],
-        nrow = n_draws,
-        ncol = n_groups
-      )
-    }
+    coefficient <- .bt_random_effect_independent_column_coefficients(
+      posterior[, z_names[, column], drop = FALSE],
+      if(!is.null(column_scale_draws)) column_scale_draws[, column]
+    )
     contribution <- t(coefficient[, group_map, drop = FALSE]) *
       unname(model_matrix[, column])
     output <- output + contribution
@@ -1326,29 +1462,14 @@
   n_groups <- ncol(z_draws[[1L]])
   output <- array(0, dim = c(n_rows, n_draws, n_columns))
 
-  # Draws of a cleared factor (missing entries, as the original-scale transform
-  # leaves them for a singular correlation) cannot be reconstructed.
-  if(anyNA(cholesky)){
-    stop(
-      "Random-effect latent reconstruction needs finite Cholesky factors, but ",
-      sum(rowSums(is.na(cholesky), dims = 1L) > 0L),
-      " posterior draw(s) have missing entries.",
-      call. = FALSE
-    )
-  }
+  .bt_random_effect_check_cholesky_finite(cholesky)
   for(column in seq_len(n_columns)){
-    coefficient_matrix <- matrix(0, nrow = n_draws, ncol = n_groups)
-    for(latent_column in seq_len(n_columns)){
-      L_ij <- cholesky[, column, latent_column]
-      if(all(L_ij == 0)){
-        next
-      }
-      z_matrix <- z_draws[[latent_column]]
-      coefficient_matrix <- coefficient_matrix +
-        z_matrix * matrix(L_ij, nrow = n_draws, ncol = n_groups)
-    }
-    coefficient_matrix <- coefficient_matrix *
-      matrix(sd_draws[, column], nrow = n_draws, ncol = n_groups)
+    coefficient_matrix <- .bt_random_effect_correlated_column_coefficients(
+      z_draws = z_draws,
+      sd_draws = sd_draws,
+      cholesky = cholesky,
+      column = column
+    )
     output[, , column] <-
       t(coefficient_matrix[, group_map, drop = FALSE]) *
       matrix(model_matrix[, column], nrow = n_rows, ncol = n_draws)
