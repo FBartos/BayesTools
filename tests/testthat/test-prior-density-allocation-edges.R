@@ -177,10 +177,11 @@ test_that("an ordinate at the exact image of a truncation bound of the scale pri
   # classified). The doubles next to these exact images are on a known side
   # (ddc59a00 refused them). Next to the interior image the SD is served from
   # its side (exact; within 1e-6 of the reference, 2e-8 next to the singular
-  # end of a Beta(1, 0.5) share), and so is the variance, whose square root
-  # rounds to the image, where the share's density is finite there; with a
-  # singular share density it is refused (the density moves by O(eps^b)
-  # within the rounding). Beyond the end of the support the density is an
+  # end of a Beta(1, 0.5) share). The variance there is reached through the
+  # rounded square root, whose interval lies within D_min of the corner, a
+  # structural point of the numerical leaf, so it is refused (e7bc232b served
+  # it from three values of the density, which do not bound it across the
+  # corner; development refused it). Beyond the end of the support the density is an
   # exact zero; just inside it, where the density is below 1e-6, a neighbour
   # is exact and right (to 1e-12 absolute) or refused by its quadrature's
   # relative error check or the rounded inverse.
@@ -223,7 +224,10 @@ test_that("an ordinate at the exact image of a truncation bound of the scale pri
       for(neighbour in adjacent_doubles(x)){
         value <- if(square) sqrt(neighbour) else neighbour
         expect_neighbour(density, neighbour, reference(value, shape[1], shape[2]) / (if(square) 2 * value else 1),
-                         sd == 1 && (!square || shape[2] >= 1), sd == 2 && neighbour > x, paste(label, neighbour))
+                         sd == 1 && !square, sd == 2 && neighbour > x, paste(label, neighbour))
+        if(square && sd == 1){
+          expect_false(prior_density_ordinate(density, neighbour)$exact, label = paste(label, neighbour))
+        }
       }
     }
   }
@@ -272,8 +276,11 @@ test_that("an ordinate at the exact image of a truncation bound of the scale pri
         for(neighbour in adjacent_doubles(x)){
           value <- if(square) sqrt(neighbour) else neighbour
           expect_neighbour(density, neighbour, two_reference(value, case$alpha, case$beta, 4) / (if(square) 2 * value else 1),
-                           sd == 2 && (!square || sum(case$beta) >= 1), sd == 4 && neighbour > x,
+                           sd == 2 && !square, sd == 4 && neighbour > x,
                            paste(label, neighbour))
+          if(square && sd == 2){
+            expect_false(prior_density_ordinate(density, neighbour)$exact, label = paste(label, neighbour))
+          }
         }
       }
     }
@@ -429,13 +436,21 @@ test_that("an image of a truncation bound is classified from both sides of the c
 
   # two pieces whose jumps cancel: the point multipliers 1 (0.4) and 0.5 (0.2)
   # give the density 0.4 on [0.5, 2] (the variance 0.2 at 1); the doubles
-  # next to 1 counted the piece that ends there (0.8 and 0.4)
+  # next to 1 counted the piece that ends there (0.8 and 0.4). The variance
+  # next to 1 is reached through the rounded square root, whose interval lies
+  # within D_min of the corner 1 of the numerical leaf, and is refused
+  # (e7bc232b served it; development served 0.4)
   cancelling <- list(.prior_allocation_point(0, .4), .prior_allocation_point(1, .4), .prior_allocation_point(.5, .2))
   for(square in c(FALSE, TRUE)){
     density <- .prior_allocation_product_density(scale, cancelling, square = square)
     for(x in c(adjacent_doubles(1)[1L], 1, adjacent_doubles(1)[2L])){
       ordinate <- prior_density_ordinate(density, x)
-      expect_true(ordinate$exact, label = paste(square, x))
+      if(square && x != 1){
+        expect_false(ordinate$exact, label = paste(square, x))
+        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+      }else{
+        expect_true(ordinate$exact, label = paste(square, x))
+      }
       expect_exact_ordinate_right(ordinate, if(square) .2 else .4, paste(square, x))
     }
   }
@@ -920,9 +935,11 @@ test_that("the neighbours of a certified exact image are served from their side"
   # [1, 2): the doubles next to the exact image 1 of the lower bound are
   # ordinary values on a known side (ddc59a00 refused them), so its plot
   # keeps the vertex 1 - 2^-53 that 48862e58 drew. Its variance, 0.5 below 1
-  # and 1 / sqrt(v) - 1 / 2 above, is continuous at the image 1 as well: the
-  # neighbours, whose square roots round to 1, take the ordinate there
-  # (ddc59a00 refused them). The square of a law that jumps at 1 (the
+  # and 1 / sqrt(v) - 1 / 2 above, is continuous at the image 1 as well, but
+  # its neighbours are reached through the rounded square root, whose
+  # interval lies within D_min of the corner 1 of the numerical leaf: they
+  # are refused (as by ddc59a00 and development; e7bc232b served them from
+  # three values of the density). The square of a law that jumps at 1 (the
   # multipliers 0, 1 and sqrt(S) with 0.5, 0.25 and 0.25) keeps the refusal
   # next to 1, where the rounded square root lands on the jump and leaves its
   # side open.
@@ -930,7 +947,12 @@ test_that("the neighbours of a certified exact image are served from their side"
   sd_law <- .prior_allocation_product_density(scale, list(.prior_allocation_share(1, 1, 1, 1)))
   for(x in c(1 - 2^-52, 1 - 2^-53, 1, 1 + 2^-52)) expect_exact_value(sd_law, x, min(x, 2 - x))
   variance <- .prior_allocation_product_density(scale, list(.prior_allocation_share(1, 1, 1, 1)), square = TRUE)
-  for(x in c(1 - 2^-53, 1, 1 + 2^-52)) expect_exact_value(variance, x, if(x <= 1) .5 else 1 / sqrt(x) - .5)
+  expect_exact_value(variance, 1, .5)
+  for(x in c(1 - 2^-53, 1 + 2^-52)){
+    neighbour <- prior_density_ordinate(variance, x)
+    expect_false(neighbour$exact, label = x)
+    expect_s3_class(neighbour$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  }
   jump_law <- .prior_allocation_product_density(scale, list(
     .prior_allocation_point(0, .5), .prior_allocation_point(1, .25), .prior_allocation_share(1, 1, 1, .25)))
   squared <- transformed_law(jump_law, c(0, 2), "exp_lin", list(a = 0, b = 2))
@@ -1663,4 +1685,43 @@ test_that("the one-sided limit applies at the exact image of a support end and n
     expect_s3_class(refused$provenance$numerical_condition, "BayesTools_numerical_unavailable")
   }
   expect_identical(prior_density_ordinate(allocated, .5)$behavior, "infinite")
+})
+
+test_that("a rounded inverse near a structural point of a numerical leaf is refused", {
+
+  # A numerical leaf has no closed-form critical points, so its density over
+  # the interval of a rounded inverse is bounded from its values at the ends
+  # and the midpoint only at a distance D_min from the leaf's structural
+  # points (ends, kinks and poles), where a power of the distance varies over
+  # the interval by less than the tolerance of exact ordinates. Under exp(),
+  # the sum X = A + B of two U(0, 1) terms (a convolution, triangular on
+  # [0, 2] with its kink at 1) is reached through the rounded logarithm: at
+  # exp(1) the interval of the inverse contains the kink, at exp(1 + 1e-12)
+  # it lies within D_min = 1.8e-11 of it (e7bc232b served that value as
+  # exact), and 1e-13 below the image of the end 2 it lies within D_min of
+  # the end. All are refused with a classed condition. Away from these points
+  # the density f_X(log(y)) / y is served (closed form).
+  uniform <- prior("uniform", list(0, 1))
+  sum_law <- .prior_linear_combination_density(list(a = uniform, b = uniform), c(a = 1, b = 1))
+  exponential <- transformed_law(sum_law, c(0, 2), "exp", NULL)
+  for(y in c(exp(1), exp(1 + 1e-12), exp(2 - 1e-13))){
+    ordinate <- prior_density_ordinate(exponential, y)
+    expect_false(ordinate$exact, label = sprintf("%a", y))
+    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  }
+  for(x in c(.5, 1 + 1e-9, 1.25, 1.75)){
+    expect_exact_value(exponential, exp(x), (1 - abs(1 - x)) / exp(x), label = x)
+  }
+
+  # the variance of an allocation (a scale product of the SD, reached through
+  # its rounded square root) keeps the ordinates development served at 0.1,
+  # 0.3 and 0.7
+  variance <- .prior_allocation_product_density(prior("gamma", list(2, 2)), list(.prior_allocation_share(2, 3, 1, 1)),
+                                                n_grid = 256L, square = TRUE)
+  served <- c(1.9112959404261025, 0.81887113284653879, 0.31133429522989869)
+  for(i in 1:3){
+    ordinate <- prior_density_ordinate(variance, c(.1, .3, .7)[i])
+    expect_true(ordinate$exact, label = c(.1, .3, .7)[i])
+    expect_equal(exp(ordinate$log_density), served[i], tolerance = 1e-10)
+  }
 })

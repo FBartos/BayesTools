@@ -3923,13 +3923,44 @@
 # The range of the density of a numerical leaf (scale and ordered products,
 # convolutions, conditional normals, the power of a product of two shares)
 # over [lo, hi], from its exact regular densities at the ends and at the
-# midpoint. This is no bound over the whole interval: these leaves have no
-# closed-form critical points, so a peak narrower than the interval between
-# the evaluated points is not seen. Refusing them instead would refuse
-# ordinates that the leaves serve, such as the density of an allocation
-# variance at 0.1 (a scale product of the SD, whose square root is rounded).
+# midpoint, and NULL (no bound) where the interval lies within D_min of one of
+# the leaf's structural points (.prior_density_route_structural_points(),
+# .prior_density_structural_clearance(): the half-width delta of the interval
+# and the magnitude a of the powers there). This is a bound under a
+# structural assumption, not a proof: these leaves have no closed-form
+# critical points, and the evaluation at three points sees the density's
+# variation over the interval only where the density is smooth between the
+# structural points and behaves as a power |x - x0|^(+-a) at them, so that
+# over the interval at the distance D >= D_min it varies by at most about
+# (a + 1) 2 delta / D, below the tolerance of exact ordinates. The leaves are
+# built so: each is an integral, over the coordinates of its components, of
+# the components' densities, which are smooth inside their supports and
+# powers at their finite bounds (the Beta and gamma shapes, a positive finite
+# density elsewhere; a vanishing density of another family is flatter than
+# its power 1), with integration limits that move smoothly with x except
+# where an image of a component's bound or atom in the leaf's coordinate (a
+# product or a sum of component ends, as the construction gives) passes
+# through x; there the density is a power of the distance with the exponent
+# the sum of the components' powers plus one, which the magnitude bounds. A
+# leaf with a Gaussian component is smooth everywhere except where its scale
+# can vanish. Away from these points the evaluation is kept: it serves
+# ordinates that the leaves served before, such as the density of an
+# allocation variance at 0.1 (a scale product of the SD, whose square root is
+# rounded).
 .prior_density_route_numerical_interval_bound <- function(route, lo, hi){
 
+  structural <- .prior_density_route_structural_points(route)
+  if(is.null(structural)){
+    return(NULL)
+  }
+  delta <- (hi - lo) / 2
+  for(i in seq_along(structural$value)){
+    point <- structural$value[i]
+    distance <- if(point < lo) lo - point else if(point > hi) point - hi else 0
+    if(!.prior_density_structural_clearance(distance, delta, structural$magnitude[i])){
+      return(NULL)
+    }
+  }
   values <- vapply(c(lo, (lo + hi) / 2, hi), function(x){
     ordinate <- .prior_density_route_ordinate(route, x)
     if(isTRUE(ordinate$exact) && identical(ordinate$behavior, "regular") && !is.na(ordinate$log_density) &&
@@ -3939,6 +3970,116 @@
     return(NULL)
   }
   list(lower = min(values), upper = max(values))
+}
+
+# The structural points of a numerical leaf (.prior_density_route_numerical_interval_bound()),
+# where its density can be infinite, zero to a non-integer order or not
+# smooth: 'value' (finite doubles) and the 'magnitude' a of the power of the
+# density there (a bound: the sum of the components' power magnitudes plus
+# one, .prior_density_bound_power_magnitude(), with the square-root map of a
+# share doubling its power). Per leaf type:
+# - scale product c + k T m(S): its offset, the ends of its hull and its
+#   corners, the images of the factor's bounds times the mapped multiplier's
+#   ends (.prior_scale_product_corners());
+# - convolution c + w_A A + w_B B: the meeting points of the terms' bounds
+#   (.prior_convolution_meetings(), its hull ends among them);
+# - conditional normal a + b s: smooth, but for a pure scale mixture (no
+#   additive SD) the additive mean, where the scale vanishes at a bound 0 of
+#   the multiplier;
+# - ordered product m + sum_j c_j(B) T_j: the shifts s(B) at the corners of
+#   the shares and their sums with the scaled bounds of the total (the hull's
+#   candidates, .prior_ordered_product_hull()); with normal totals, the means
+#   at the corners where the conditional SD vanishes;
+# - power of a product of two shares: 0 and its top;
+# - log-scale products and truncated-normal convolutions have a Gaussian part
+#   with a positive SD and are smooth.
+# NULL for a leaf whose structure is not listed.
+.prior_density_route_structural_points <- function(route){
+
+  points <- function(value, magnitude){
+    keep <- is.finite(value)
+    list(value = value[keep], magnitude = rep_len(magnitude, length(value))[keep])
+  }
+  spec <- route$spec
+  switch(
+    route$type,
+    "scale_product" = {
+      corners <- .prior_scale_product_corners(spec)
+      multiplier <- if(.prior_beta_product_is(spec$multiplier)){
+        .prior_beta_product_power_magnitude(spec$multiplier)
+      }else{
+        .prior_density_bound_power_magnitude(spec$multiplier)
+      }
+      if(!is.null(spec$map)){
+        multiplier <- 2 * multiplier + 1
+      }
+      points(c(spec$offset, .prior_scale_product_hull(spec), corners$value),
+             .prior_density_bound_power_magnitude(spec$factor) + multiplier + 1)
+    },
+    "convolution" = {
+      meetings <- .prior_convolution_meetings(spec)
+      points(vapply(meetings, `[[`, numeric(1), "value"), vapply(meetings, `[[`, numeric(1), "magnitude"))
+    },
+    "conditional_normal" = {
+      bounds <- spec$bounds
+      if(spec$additive_sd == 0 && any(bounds == 0)){
+        points(spec$additive_mean, .prior_density_bound_power_magnitude(spec$multiplier) + 2)
+      }else{
+        points(numeric(), numeric())
+      }
+    },
+    "ordered_product" = {
+      state <- .prior_ordered_product_state(spec, .prior_ordered_product_corners(spec$structure))
+      shares <- sum(vapply(spec$structure$coordinates, function(coordinate){
+        max(abs(coordinate$a - 1), abs(coordinate$b - 1))
+      }, numeric(1)))
+      if(identical(spec$mode, "normal")){
+        # the conditional normal law degenerates where its SD vanishes
+        return(points(unlist(state$mean)[unlist(state$sd) == 0], shares + 2))
+      }
+      total <- spec$terms[[spec$random_terms[[1L]]]]$total
+      bounds <- unlist(total$truncation[c("lower", "upper")], use.names = FALSE)
+      bounds <- bounds[is.finite(bounds)]
+      value <- unlist(lapply(seq_along(state$shift), function(i){
+        c(state$shift[[i]],
+          if(length(bounds) > 0L) state$shift[[i]] + .prior_ordered_product_bound_products(state$scale[[i]], bounds))
+      }))
+      points(c(spec$offset, spec$hull, value),
+             shares + .prior_density_bound_power_magnitude(total) + 1)
+    },
+    "beta_product_power" = points(c(0, spec$top), if(.prior_beta_product_is(spec$law)){
+      .prior_beta_product_power_magnitude(spec$law)
+    }else{
+      max(abs(spec$law$alpha - 1), abs(spec$law$beta - 1))
+    } / spec$b + 2),
+    "log_scale_product" = ,
+    "truncated_normal_convolution" = points(numeric(), numeric()),
+    NULL
+  )
+}
+
+# The largest magnitude |p - 1| of the power of a simple continuous prior's
+# density at its finite bounds (.prior_density_bound_exponent(); 1 where it is
+# not classified), 0 without one.
+.prior_density_bound_power_magnitude <- function(prior){
+
+  bounds <- unlist(prior$truncation[c("lower", "upper")], use.names = FALSE)
+  bounds <- bounds[is.finite(bounds)]
+  if(length(bounds) == 0L){
+    return(0)
+  }
+  max(vapply(bounds, function(bound){
+    exponent <- .prior_density_bound_exponent(prior, bound)
+    if(is.na(exponent)) 1 else abs(exponent - 1)
+  }, numeric(1)))
+}
+
+# The magnitude of the powers of the density of a product of two Beta shares
+# at its ends: p^(a_min - 1) log(1 / p)^(m - 1) at 0 (one more for the
+# logarithm) and (1 - p)^(b_1 + b_2 - 1) at 1.
+.prior_beta_product_power_magnitude <- function(law){
+
+  max(abs(min(law$alpha) - 1) + 1, abs(sum(law$beta) - 1))
 }
 
 # Bounds of the density of the normal leaf (a sum of normal terms, a normal
