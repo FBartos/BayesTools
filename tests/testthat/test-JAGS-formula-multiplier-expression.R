@@ -47,8 +47,11 @@ skip_if_not_test_profile("unit")
 test_that("numeric and node multipliers of fixed terms keep their model text", {
 
   # the text of BayesTools 0.5.0.9035 (48862e58)
+  # (the large number is the double that the text "1e+300" denotes: the R
+  # literal 1e300 is another double, a few units in the last place away, where
+  # R has no extended precision (macOS arm64), and its text has 17 digits)
   expected <- list(
-    list(2, "2"), list(-1.5, "-1.5"), list(0.1, "0.1"), list(1e300, "1e+300"),
+    list(2, "2"), list(-1.5, "-1.5"), list(0.1, "0.1"), list(.JAGS_read_number("1e+300"), "1e+300"),
     list(1 / 3, "0.3333333333333333"), list("sigma", "sigma"), list("tau[2]", "tau[2]"),
     list("Omega[1,2]", "Omega[1,2]")
   )
