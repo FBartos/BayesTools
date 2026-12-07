@@ -119,9 +119,23 @@ are the full-model laws with the atom `1 - P(open)` of
 `.bt_R2_core_term_inclusion()`; `{full}` is the Beta total with the spike's
 atom; their laws given the inclusion event (`conditional = TRUE`) drop the
 atom; the open and closed weights are carried separately, so a tiny slab
-keeps its relative tail. The realized total has a law only when the open
-share is 0 or 1 in every configuration (no unit can close, or the whole
-budget opens and closes together; zero for the empty configuration).
+keeps its relative tail. The inclusion event of `{full}` and of the realized
+total is the budget's, the slab selected and at least one retained unit open
+(`.bt_R2_core_event_node()`: the budget indicator, which every non-empty
+configuration has whenever the budget can close; NULL for the empty
+configuration, `.bt_R2_core_empty()`). The realized total has a law only when
+the open share is 0 or 1 in every configuration (no unit can close, or the
+whole budget opens and closes together; the point zero for the empty
+configuration, whose total has point support, no inclusion row or
+`budget_inclusion` quantity, and an inclusion event of probability zero, so
+`conditional = TRUE` on `{total}` or `{full}` is
+`BayesTools_no_inclusion_event`; its `{full}` keeps the declared law and the
+spike's atom). `mix_posteriors()` mixes the total of the empty configuration
+as a point at zero, as for a model without the budget; other "remove" cores
+in a mixture of the total are not mixed. A budget with an external total
+whose terms the formula all lacks or excludes stays unbound, after the split,
+dilution and absent-term checks (`.bt_R2_absent_units()`) that apply when it
+retains a term.
 
 An R² budget with `random = R2_random()` (`R/priors-R2-random.R`, stage 1:
 single models) owns the random-effect SDs of its formula. Before

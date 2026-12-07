@@ -247,9 +247,25 @@ in every configuration: no unit can close, or the whole budget opens and
 closes together (a spike-and-slab total without gates and without absent
 terms); it is unavailable otherwise
 (\code{BayesTools_R2_density_unavailable}), where its draws and summaries
-remain and \code{<name>{full}} has its law. A budget whose terms the
+remain and \code{<name>{full}} has its law. The inclusion event of the
+budget is its slab selected and at least one of its retained units open;
+given it (\code{conditional = TRUE} in summaries, hypotheses and
+\code{parameter_mixed_posterior()}), \code{<name>{full}} uses the draws
+within the event and has the declared Beta law (the slab of a
+spike-and-slab total), also when the budget closes without a spike (all
+its retained terms gated); a budget with a retained unit that is always
+open and without a spike is never closed, and its conditional
+\code{<name>{full}} is the model-averaged one. A budget whose terms the
 formula all lacks or excludes is the empty configuration: its total and
-shares are drawn and not used, and \code{<name>{total}} is zero. Under
+shares are drawn and not used, and \code{<name>{total}} is the point zero
+(a fixed quantity). The budget is never on: it has no inclusion row in
+\code{runjags_inference_table()} and no inclusion event, so that
+\code{conditional = TRUE} for \code{<name>{total}} or \code{<name>{full}}
+stops with \code{BayesTools_no_inclusion_event} (the event has prior
+probability zero); unconditionally, \code{<name>{full}} keeps its declared
+law and draws (with the atom of the spike of a spike-and-slab total), and
+\code{\link[=mix_posteriors]{mix_posteriors()}} mixes the total as zero, as for a model without the
+budget. Under
 \code{"redistribute"} the allocation is redistributed over the open terms,
 the total is
 Beta(a, b) (\code{"common"}), Beta(\eqn{A_S}, b) (\code{"linked"}, sampled
@@ -294,7 +310,9 @@ law. The point mass at zero of a gated coefficient or a total is the
 exclusion of its term or the null of the budget, tested by the inclusion
 Bayes factors of \code{runjags_inference_table()} (or, for a total under
 \code{"redistribute"} or with a law under \code{"remove"}, the region
-hypothesis \code{"<name>\{total\} > 0"}). Under \code{"redistribute"} a
+hypothesis \code{"<name>\{total\} > 0"}); the zero total of the empty
+configuration is no exclusion that a Bayes factor tests, and has no
+inclusion row. Under \code{"redistribute"} a
 share has an atom at one (its term is the only open term), tested by region
 hypotheses such as \code{"<name>[share: x] >= 1"}; under \code{"remove"} a
 share has its Beta margin of the full model given its term open, and no
@@ -505,7 +523,13 @@ total (\code{BayesTools_R2_source_unavailable}), nor is a block that its
 \code{tau} is a point at zero, which makes its SDs zero
 (\code{BayesTools_R2_random_unavailable}); the top-level
 \code{"mean_centered"} of \code{prior_random()} compiles such a block
-noncentered. A row-shaped source, an
+noncentered. A budget with an external total whose terms the formula all
+lacks or excludes is not bound under either \code{gate_action} (it defines
+no R-squared, and no quantity reads its allocation), after the checks that
+apply when it retains a term: the named concentrations of a split, the
+dilution and, under \code{"remove"}, the refusals for absent terms (a
+non-default \code{convention} or \code{concentration} stops with
+\code{BayesTools_R2_gate_action_conflict}). A row-shaped source, an
 attribute on the source that the budget would drop, a non-default
 \code{sigma}, and a source that is a term or node of its formula, has no
 prior in \code{prior_list}, is also data or a node of the model syntax or

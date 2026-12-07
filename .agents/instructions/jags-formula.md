@@ -1546,7 +1546,12 @@ may share an allocation.
 An R² budget owns its total, term shares, realized inclusion events, rate and
 coefficient members, and under `gate_action = "remove"` the full-model total
 `<name>{full}` (`<budget>_full`, listed after `{total}`; for a budget without
-gates, a spike or absent terms an alias of `{total}` without a node). Under
+gates, a spike or absent terms an alias of `{total}` without a node). The
+budget's inclusion event (`budget_inclusion`, the `budget_gate` edge of the
+total and the conditional columns of `{total}` and `{full}`) reads
+`.bt_R2_core_event_node()`; the empty configuration has none (no
+`budget_inclusion` quantity or inference row), and its indicator node, when a
+spike emits one, is a backend coordinate. Under
 `"redistribute"` closed terms have undefined shares even while another term
 is open; under `"remove"` a closed or absent term's share is zero (always
 defined), and the shares are listed also when the formula retains a single
