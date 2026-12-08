@@ -385,12 +385,12 @@ test_that("a CAR fit with ordered-factor times stored under ',' bridge samples a
                      g = random_block(parameterization = block))
       }
     },
-    fit = function(formula, random_priors, sample = 200) JAGS_fit(
+    fit = function(formula, random_priors) JAGS_fit(
       model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 11.11111111111111) } }",
       data = list(y = dat$y, N = nrow(dat)),
       formula_list = list(mu = formula), formula_data_list = list(mu = dat),
       formula_prior_list = list(mu = fixed_priors), formula_random_prior_list = list(mu = random_priors),
-      chains = 1, adapt = 200, burnin = 200, sample = sample, seed = 1, silent = TRUE, add_parameters = "mu"),
+      chains = 1, adapt = 200, burnin = 200, sample = 200, seed = 1, silent = TRUE, add_parameters = "mu"),
     # the draws of a fit with its design ('carry') or without, rebuilt from
     # the formula inputs
     rebuild = function(fit, formula, random_priors, carry = TRUE,
@@ -489,7 +489,7 @@ test_that("a rebuild keeps the latent layout of a sparse CAR block for predictio
   # CAR blocks are not mean-centered: a noncentered block that monitors its
   # coefficients is sampled dense, one that does not group-local
   dense <- sparse$fit(formula, request("noncentered", monitor = random_monitor(coefficients = TRUE)))
-  local <- sparse$fit(formula, request("noncentered"), sample = 400)
+  local <- sparse$fit(formula, request("noncentered"))
   expect_null(sparse$layout(dense))
   expect_identical(sparse$layout(local)$n_local, 40L)
   # the latents alone (monitored coefficients are read before the latents),
