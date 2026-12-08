@@ -820,6 +820,31 @@ test_that("an explicit mean-centering request outranks blocks that only the top-
   invisible(result)
 }
 
+test_that("a rescue leaves out the first default block in translation order that lets the request be met", {
+
+  # either removal works: the first in translation order before the explicit
+  # block falls back, in both written orders, and where k is nested in p, p
+  # comes first though k is written first
+  .expect_rescue(~ 0 + x + v + (0 + x | k) + (0 + v | q) + us(0 + x + v | g), "g", "k",
+                 c(k = "noncentered", q = "mean_centered[v]", g = "mean_centered[x]"))
+  expect_identical(.mean_block_summary(.mean_rescue_compile(~ 0 + x + v + (0 + x | k) + (0 + v | q) +
+    us(0 + x + v | g), "g", "q")), c(k = "mean_centered[x]", q = "noncentered", g = "mean_centered[v]"))
+  .expect_rescue(~ 0 + x + v + (0 + v | q) + (0 + x | k) + us(0 + x + v | g), "g", "q",
+                 c(q = "noncentered", k = "mean_centered[x]", g = "mean_centered[v]"))
+  .expect_rescue(~ 0 + x + v + (0 + x | k) + (0 + v | p) + us(0 + x + v | g), "g", "p",
+                 c(k = "mean_centered[x]", p = "noncentered", g = "mean_centered[v]"))
+  expect_identical(.mean_block_summary(.mean_rescue_compile(~ 0 + x + v + (0 + x | k) + (0 + v | p) +
+    us(0 + x + v | g), "g", "k")), c(k = "noncentered", p = "mean_centered[v]", g = "mean_centered[x]"))
+})
+
+test_that("a rescue tries the next default block when leaving out the first does not meet the request", {
+
+  # without g, k takes the intercept and h has nothing; without k, g takes v
+  # and h the intercept
+  .expect_rescue(~ x + v + (0 + v | g) + (1 | k) + ar1(t | h), "h", "k",
+                 c(g = "mean_centered[v]", k = "noncentered", h = "mean_centered[intercept]"))
+})
+
 test_that("a rescue tries each default block against all blocks, as an explicit noncentered request on it", {
 
   # without k, q takes v before h can, and h falls back
@@ -848,6 +873,23 @@ test_that("a rescue tries each default block against all blocks, as an explicit 
   .expect_rescue(~ x + ar1(t | sub) + (1 | k) + (1 | g) + us(1 + x | q) + ar1(t | h), c("q", "h"), "k",
                  c(sub = "noncentered", k = "noncentered", g = "mean_centered[intercept]", q = "mean_centered[x]",
                    h = "mean_centered[] < g"), blocker = "g", yields_to = "h")
+})
+
+test_that("a rescued block is added back when every block can be mean-centered with it", {
+
+  # without a, b takes the intercept, x, and v, and c0 has nothing to absorb;
+  # then a returns, takes x, and becomes the parent of e: the model of an
+  # explicit noncentered request on c0 (and not on a)
+  addback <- ~ x + v + re(0 + x | g, name = "a") + re(1 + x | h, name = "e") + re(1 + x + v | k, name = "b") +
+    re(0 + x + v | g, name = "c0")
+  result <- .mean_rescue_compile(addback, "e")
+  expect_identical(.mean_block_summary(result), c(a = "mean_centered[x]", e = "mean_centered[intercept] < a",
+                                                  b = "mean_centered[v]", c0 = "noncentered"))
+  expect_identical(.mean_resolutions(result)$a[["reason"]], .mean_default_reason)
+  .expect_mean_translation_identity(result)
+  .expect_rescue_identity(result, .mean_rescue_compile(addback, "e", "c0"), "c0")
+  expect_identical(.mean_block_summary(.mean_rescue_compile(addback, "e", "a")),
+                   c(a = "noncentered", e = "mean_centered[intercept + x]", b = "mean_centered[v]", c0 = "noncentered"))
 })
 
 test_that("the reason of a block that yields to an explicit request survives a saved-fit replay", {
