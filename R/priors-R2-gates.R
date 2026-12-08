@@ -1599,6 +1599,21 @@ is.prior.R2_budget <- function(x){
   c(if(open > 0) list(slab), if(spec$atom > 0) list(prior("spike", list(0), prior_weights = spec$atom)))
 }
 
+# The parts of a linear-combination group (one weight) of a closable term for
+# the numerical prior density: the group of its continuous part (the term
+# given that it is open) with the open probability, and the atom at zero (a
+# NULL group) with the closed probability, each only where positive. The
+# probabilities are the carried pair of the term's states.
+.bt_R2_gated_linear_parts <- function(group){
+
+  states <- .bt_R2_term_states(group$prior)
+  open <- sum(states$weights)
+  slab <- group
+  slab$prior$gated_slab <- TRUE
+  keep <- c(open > 0, states$atom > 0)
+  list(groups = list(slab, NULL)[keep], weights = c(open, states$atom)[keep])
+}
+
 # ---------------------------------------------------------------------------
 # Mixed posteriors of gated budgets.
 

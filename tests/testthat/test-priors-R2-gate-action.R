@@ -1658,8 +1658,22 @@ test_that("the Bayes factor of a marginal of a formula at a level, which adds an
     "(such as a marginal of the formula at a level, which adds the intercept) is unavailable: its numerical route does ",
     "not evaluate the marginal law of a budget term. Test the coefficient of the term itself (hypothesis_BF()), or use ",
     "prior draws."))
-  # the marginal itself, without the Bayes factor, is served
-  expect_false(inherits(marginal(FALSE), "error"))
+  # the marginal itself, without the Bayes factor, is served: its draws (the
+  # intercept plus the coefficient at +1 SD) and its prior density (at 0.3,
+  # the quadrature of the intercept N(0, 1) and the exact law of x, with
+  # R2_x ~ Beta(1, 3), within the grid error)
+  served <- marginal(FALSE)
+  expect_false(inherits(served, "error"))
+  expect_equal(as.numeric(served$averaged$mu_x[["1SD"]]), unname(stub$draws[, "mu_intercept"] + stub$draws[, "mu_x"]),
+               tolerance = 1e-14)
+  metric <- stub$prior_list$mu_x$metric[1L, 1L]
+  quadrature <- stats::integrate(function(u){
+    delta <- sqrt(u / ((1 - u) * metric))
+    0.5 * (stats::dnorm(0.3 - delta) + stats::dnorm(0.3 + delta)) * stats::dbeta(u, 1, 3)
+  }, 0, 1, rel.tol = 1e-10)$value
+  density <- posterior_metadata(served$averaged$mu_x[["1SD"]], "prior_density")$density
+  expect_identical(density$mass, 1)
+  expect_lt(abs(stats::approx(density$x, density$y, 0.3)$y - quadrature), 2e-3)
 })
 
 test_that("a saved gate law without the carried complement takes 1 - pi, as the build that fitted it sampled it", {
@@ -1744,5 +1758,98 @@ test_that("the print label marks a term as gated only where a gate or the spike 
     expect_identical(print(prior_list$mu_x, short_name = TRUE, silent = TRUE), "R2 exact(1, 1; 1 of 2) gated", info = action)
     expect_false(grepl("included with probability", print(prior_list$mu_z, silent = TRUE), fixed = TRUE), info = action)
     expect_true(grepl("included with probability 0.5", print(prior_list$mu_x, silent = TRUE), fixed = TRUE), info = action)
+  }
+})
+
+test_that("the averaged prior density of a marginal at a level keeps the atom of a closable term, under both actions", {
+
+  # mu at a level of x is the intercept N(0, 1) plus the level times the
+  # coefficient of x; given that x is open, R2_x / (1 - R2_x) with
+  # R2_x ~ Beta(1, 3) is its signal-to-noise ratio (the total Beta(2, 3) and
+  # the allocation Dirichlet(1, 1)); the term is open with probability 0.3
+  # through a gate, the spike of the total, or both
+  x0 <- 0.3
+  open_density <- function(level, metric, a, b){
+    stats::integrate(function(u){
+      delta <- level * sqrt(u / ((1 - u) * metric))
+      0.5 * (stats::dnorm(x0 - delta) + stats::dnorm(x0 + delta)) * stats::dbeta(u, a, b)
+    }, 0, 1, rel.tol = 1e-10)$value
+  }
+  grid_density <- function(marginal){
+    density <- posterior_metadata(marginal, "prior_density")$density
+    stats::approx(density$x, density$y, x0)$y * density$mass
+  }
+  # the predictors of the reviewer's reference case (0.3621255 at x0 for the
+  # inclusion probability 0.3); a fit whose draws are joint prior draws
+  set.seed(20261207)
+  data <- data.frame(x = stats::rnorm(90), z = stats::rnorm(90))
+  prior_fit <- function(budget){
+    info <- JAGS_formula(~ x + z, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+    draws <- .generate_prior_sample_matrix(info$prior_list, 2000L, seed = 1L)
+    list(draws = draws, prior_list = info$prior_list,
+         fit = .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
+                                           formula_design = list(mu = info$formula_design)))
+  }
+  configurations <- list(
+    gate  = list(total = prior("beta", list(2, 3)), inclusion = list(x = prior("spike", list(0.3)))),
+    spike = list(total = .R2_action_spike(0.3, prior("beta", list(2, 3))), inclusion = NULL),
+    both  = list(total = .R2_action_spike(0.6, prior("beta", list(2, 3))), inclusion = list(x = prior("spike", list(0.5)))),
+    ungated = list(total = prior("beta", list(2, 3)), inclusion = NULL))
+  for(configuration in names(configurations)){
+    for(action in c("remove", "redistribute")){
+      label <- paste(configuration, action)
+      budget <- prior_R2(c("x", "z"), total = configurations[[configuration]]$total, inclusion = configurations[[configuration]]$inclusion,
+                         gate_action = action, model = R2_model(sigma = 1))
+      stub <- prior_fit(budget)
+      closable <- configuration != "ungated"
+      marginal <- as_marginal_inference(stub$fit, marginal_parameters = "mu_x", parameters = c("mu_intercept", "mu_x"),
+                                        conditional_list = list(mu_x = if(closable) "mu_x"), conditional_rule = "AND",
+                                        formula = ~ x, n_samples = 3000L, compute_BF = FALSE)
+      metric <- stub$prior_list$mu_x$metric[1L, 1L]
+      on <- if(closable) 0.3 else 1
+      open <- stub$draws[, "mu_x"] != 0
+      expect_identical(sum(!open) > 0, closable, info = label)
+      for(level in c(-1, 0, 1)){
+        name <- paste0(level, "SD")
+        # the draws: the intercept plus the level times the coefficient, all of
+        # them averaged, those with x open conditionally (all of them at the
+        # mean of x, to which x contributes nothing)
+        values <- stub$draws[, "mu_intercept"] + level * stub$draws[, "mu_x"]
+        expect_equal(as.numeric(marginal$averaged$mu_x[[name]]), unname(values), tolerance = 1e-14, info = label)
+        expect_equal(as.numeric(marginal$conditional$mu_x[[name]]), unname(if(level == 0) values else values[open]),
+                     tolerance = 1e-14, info = paste(label, level))
+        # the densities: the mixture with the atom, and the slab given x open
+        averaged <- on * open_density(level, metric, 1, 3) + (1 - on) * stats::dnorm(x0)
+        expect_lt(abs(grid_density(marginal$averaged$mu_x[[name]]) - averaged), 5e-4, label = paste(label, level, "averaged"))
+        expect_lt(abs(grid_density(marginal$conditional$mu_x[[name]]) - open_density(level, metric, 1, 3)), 5e-4,
+                  label = paste(label, level, "conditional"))
+      }
+      # the reference case of the averaged density at 0.3 (quadrature), and
+      # prior draws of the coefficient
+      if(closable){
+        expect_equal(on * open_density(1, metric, 1, 3) + (1 - on) * stats::dnorm(x0), 0.3621255, tolerance = 1e-6)
+      }
+      set.seed(927)
+      coefficient <- as.numeric(rng(stub$prior_list$mu_x, 40000L))
+      ordinates <- stats::dnorm(x0 - coefficient)
+      expect_lt(abs(grid_density(marginal$averaged$mu_x[["1SD"]]) - mean(ordinates)),
+                4 * stats::sd(ordinates) / sqrt(length(ordinates)) + 5e-4, label = paste(label, "prior draws"))
+    }
+  }
+
+  # an always open term (z, partially gated): no atom; under "redistribute"
+  # its law mixes the states of x (R2_z ~ Beta(1, 3) with x open, the total
+  # Beta(2, 3) with x closed)
+  for(action in c("remove", "redistribute")){
+    budget <- prior_R2(c("x", "z"), total = prior("beta", list(2, 3)), inclusion = list(x = prior("spike", list(0.3))),
+                       gate_action = action, model = R2_model(sigma = 1))
+    stub <- prior_fit(budget)
+    marginal <- as_marginal_inference(stub$fit, marginal_parameters = "mu_z", parameters = c("mu_intercept", "mu_z"),
+                                      conditional_list = list(mu_z = NULL), conditional_rule = "AND",
+                                      formula = ~ z, n_samples = 3000L, compute_BF = FALSE)
+    metric <- stub$prior_list$mu_z$metric[1L, 1L]
+    expected <- if(action == "remove") open_density(1, metric, 1, 3) else
+      0.3 * open_density(1, metric, 1, 3) + 0.7 * open_density(1, metric, 2, 3)
+    expect_lt(abs(grid_density(marginal$averaged$mu_z[["1SD"]]) - expected), 5e-4, label = paste("always open", action))
   }
 })
