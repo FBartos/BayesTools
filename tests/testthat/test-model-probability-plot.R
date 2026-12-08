@@ -70,6 +70,20 @@ test_that("model strips preserve posterior masses and declared tie and row order
   expect_identical(translucent$boundaries$xmin, c(0.25, 0.5))
   expect_match(translucent$boundaries$colour[1L], "^#[[:xdigit:]]{6}$")
   expect_identical(translucent$boundaries$colour[2L], "#68747E80")
+  # A threshold that selects no separator, and a single model, give the empty boundary set.
+  none <- do.call(.model_probability_plot_data, c(ascending_args, separator_probability = 1))
+  only_cell <- one_row[1L, ]
+  only_cell$model <- "only"
+  single <- .model_probability_plot_data(c(only = 1), only_cell, FALSE, NULL, TRUE, fixture$col, NULL,
+                                         separator_probability = 0)
+  omitted <- do.call(.model_probability_plot_data, ascending_args)
+  expect_identical(none$boundaries, omitted$boundaries)
+  expect_identical(lapply(single$boundaries, class), lapply(omitted$boundaries, class))
+  expect_identical(nrow(single$boundaries), 0L)
+  # Pale or dark strokes follow the released brightness rule at the cutoff.
+  ascending_args[[6L]] <- c(excluded = "#1B02CA78", adjustment = "#1B02CA78")
+  cutoff <- do.call(.model_probability_plot_data, c(ascending_args, separator_probability = 0))
+  expect_identical(cutoff$boundaries$colour, rep("#68747E80", 2L))
 })
 
 test_that("the public model probability plot dispatches and preserves row count", {

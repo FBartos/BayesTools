@@ -214,14 +214,14 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
     # graphics device draws each translucent stroke about 200 times slower, and
     # a plot of thousands of models has one separator per cell. Over a
     # translucent fill the background is unknown, so the stroke stays translucent.
-    fills <- 255 + sweep(rgba[1:3, , drop = FALSE] - 255, 2L, rgba[4L, ] / 255, `*`)
-    dark <- stats::setNames(drop(c(0.21, 0.72, 0.07) %*% fills) < 145, names(palette))
+    brightness <- drop(c(0.21, 0.72, 0.07) %*% rgba[1:3, , drop = FALSE])
+    dark <- stats::setNames(255 + (brightness - 255) * rgba[4L, ] / 255 < 145, names(palette))
     strokes <- ifelse(dark[left_states] & dark[right_states], "#FFFFFF", "#68747E")
     opaque <- rgba[4L, left_states] == 255L & rgba[4L, right_states] == 255L
     background <- (rgba[1:3, left_states, drop = FALSE] + rgba[1:3, right_states, drop = FALSE]) / 2
     stroke_alpha <- 128 / 255
     composite <- stroke_alpha * grDevices::col2rgb(strokes) + (1 - stroke_alpha) * background
-    colour <- paste0(strokes, "80")
+    colour <- paste0(strokes, "80", recycle0 = TRUE)
     colour[opaque] <- grDevices::rgb(t(round(composite[, opaque, drop = FALSE])), maxColorValue = 255)
     boundaries$colour <- colour
   }
