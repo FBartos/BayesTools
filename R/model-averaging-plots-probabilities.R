@@ -21,6 +21,11 @@
 #' @param decreasing Whether to sort models from highest to lowest probability.
 #'   Set to `FALSE` to sort from lowest to highest. Ties retain the order in
 #'   `model_probabilities`.
+#' @param separator_probability Minimum posterior probability of a model whose
+#'   boundaries with its neighbours are drawn as dotted separators within the
+#'   rows, for example `0` for all models. Omit it to draw no separators.
+#' @param model_ticks Whether to mark each boundary between models with a tick
+#'   on the probability axis, half as long as the axis ticks.
 #' @param col Named character vector of colours keyed by state. Built-in states
 #'   are `"positive"` (blue), `"negative"` (red), `"included"` (black), and
 #'   `"excluded"` (white). Supply a colour for each other state used in
@@ -57,18 +62,25 @@
 #' @md
 #' @export
 plot_model_probabilities <- function(model_probabilities, cells, plot_type = "base", ..., group_labels = FALSE,
-                                     labels = NULL, decreasing = TRUE, col = NULL, legend = FALSE,
-                                     legend_position = "bottom", state_labels = NULL){
+                                     labels = NULL, decreasing = TRUE, separator_probability, model_ticks = TRUE,
+                                     col = NULL, legend = FALSE, legend_position = "bottom", state_labels = NULL){
 
   rlang::check_dots_empty()
   check_bool(group_labels)
   check_bool(decreasing)
+  if(missing(separator_probability)){
+    separator_probability <- NULL
+  }else{
+    check_real(separator_probability, lower = 0, upper = 1, allow_NA = FALSE)
+  }
+  check_bool(model_ticks)
   check_bool(legend)
   check_char(legend_position, allow_values = c("bottom", "top", "left", "right"), allow_NA = FALSE)
   check_char(plot_type, allow_values = c("base", "ggplot"), allow_NA = FALSE)
 
   data <- .model_probability_plot_data(
-    model_probabilities, cells, group_labels, labels, decreasing, col, state_labels
+    model_probabilities, cells, group_labels, labels, decreasing, col, state_labels,
+    separator_probability = separator_probability, model_ticks = model_ticks
   )
   legend_at <- if(legend && length(data$legend_labels)) legend_position else "none"
   if(plot_type == "ggplot"){
@@ -87,7 +99,8 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
 }
 
 .model_probability_plot_data <- function(model_probabilities, cells, group_labels, labels,
-                                        decreasing, col, state_labels){
+                                        decreasing, col, state_labels,
+                                        separator_probability = NULL, model_ticks = TRUE){
 
   check_real(model_probabilities, lower = 0, upper = 1, check_length = 0, allow_NA = FALSE)
   .model_probability_check_names(model_probabilities, "model_probabilities")
@@ -179,16 +192,39 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
   cells$run <- rows$run[row_index]
   cells <- cells[order(row_index, model_index), ]
   cells <- cells[cells$xmax > cells$xmin & cells$xmin < 1, ]
+  # One axis tick at each boundary between displayed models.
+  positive <- model_probabilities[model_probabilities > 0]
+  splits <- unname(cumsum(positive)[-length(positive)])
+  split_ticks <- if(model_ticks) splits[splits < 1] else numeric()
 
-  # Use pale dots where both neighbouring fills are dark.
-  brightness <- drop(c(0.21, 0.72, 0.07) %*% rgba[1:3, , drop = FALSE])
-  dark <- stats::setNames(255 + (brightness - 255) * rgba[4L, ] / 255 < 145, names(palette))
-  left <- seq_len(nrow(cells) - 1L)
-  right <- left + 1L
-  adjacent <- cells$row[left] == cells$row[right]
-  boundaries <- cells[right[adjacent], c("xmin", "ymin", "ymax", "run")]
-  pale <- dark[cells$state[left[adjacent]]] & dark[cells$state[right[adjacent]]]
-  boundaries$colour <- ifelse(pale, "#FFFFFF80", "#68747E80")
+  # Separators bound the models with at least 'separator_probability'.
+  boundaries <- cells[0L, c("xmin", "ymin", "ymax", "run")]
+  boundaries$colour <- character()
+  if(!is.null(separator_probability)){
+    left <- seq_len(nrow(cells) - 1L)
+    right <- left + 1L
+    neighbour <- pmax(model_probabilities[cells$model[left]], model_probabilities[cells$model[right]])
+    adjacent <- cells$row[left] == cells$row[right] & neighbour >= separator_probability
+    boundaries <- cells[right[adjacent], c("xmin", "ymin", "ymax", "run")]
+    left_states <- cells$state[left[adjacent]]
+    right_states <- cells$state[right[adjacent]]
+    # Use pale dots where both neighbouring fills (as they appear on a white
+    # panel) are dark. Each separator is a half-transparent stroke. Between two
+    # opaque fills it is composited over them and drawn opaque: the Windows
+    # graphics device draws each translucent stroke about 200 times slower, and
+    # a plot of thousands of models has one separator per cell. Over a
+    # translucent fill the background is unknown, so the stroke stays translucent.
+    brightness <- drop(c(0.21, 0.72, 0.07) %*% rgba[1:3, , drop = FALSE])
+    dark <- stats::setNames(255 + (brightness - 255) * rgba[4L, ] / 255 < 145, names(palette))
+    strokes <- ifelse(dark[left_states] & dark[right_states], "#FFFFFF", "#68747E")
+    opaque <- rgba[4L, left_states] == 255L & rgba[4L, right_states] == 255L
+    background <- (rgba[1:3, left_states, drop = FALSE] + rgba[1:3, right_states, drop = FALSE]) / 2
+    stroke_alpha <- 128 / 255
+    composite <- stroke_alpha * grDevices::col2rgb(strokes) + (1 - stroke_alpha) * background
+    colour <- paste0(strokes, "80", recycle0 = TRUE)
+    colour[opaque] <- grDevices::rgb(t(round(composite[, opaque, drop = FALSE])), maxColorValue = 255)
+    boundaries$colour <- colour
+  }
 
   visible_states <- names(palette)[names(palette) %in% cells$state]
   # A row-labelled active state can share the excluded fill (e.g., a no-bias prior).
@@ -199,7 +235,7 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
   legend_labels <- legend_labels[visible_states]
   list(
     cells = cells, rows = rows, runs = runs, row_rules = row_rules, boundaries = boundaries,
-    outlined = outlined,
+    outlined = outlined, model_ticks = split_ticks,
     palette = palette[visible_states], legend_labels = legend_labels[!is.na(legend_labels)],
     ticks = c(0, 0.25, 0.50, 0.75, 1), tick_labels = c("0", "0.25", "0.50", "0.75", "1"),
     axis_title = "Posterior Probability", line_colour = line_colour
@@ -270,6 +306,10 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
     graphics::segments(gutter_x, group_rules$y, 1, group_rules$y, lwd = 0.95, col = group_rules$colour, xpd = NA)
   }
   graphics::box(col = data$line_colour, lwd = 0.7)
+  if(length(data$model_ticks)){
+    graphics::axis(1L, at = data$model_ticks, labels = FALSE, lwd = 0, lwd.ticks = 0.7,
+                   col.ticks = data$line_colour, tcl = -0.1)
+  }
   graphics::axis(1L, at = data$ticks, labels = data$tick_labels, lwd = 0, lwd.ticks = 0.7,
                  col.ticks = data$line_colour, cex.axis = axis_cex, tcl = -0.2, mgp = c(2, 0.55, 0))
   graphics::title(xlab = data$axis_title, line = 1.85, cex.lab = 0.95 * graphics::par("cex.lab"))
@@ -323,7 +363,11 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
         override.aes = list(colour = data$line_colour, linewidth = 0.25)
       )
     ) +
-    ggplot2::scale_x_continuous(breaks = data$ticks, labels = data$tick_labels) +
+    ggplot2::scale_x_continuous(
+      breaks = data$ticks, labels = data$tick_labels,
+      minor_breaks = if(length(data$model_ticks)) data$model_ticks,
+      guide = ggplot2::guide_axis(minor.ticks = length(data$model_ticks) > 0L)
+    ) +
     ggplot2::scale_y_continuous(breaks = data$rows$y, labels = data$rows$label) +
     ggplot2::coord_cartesian(xlim = c(0, 1), expand = FALSE) +
     ggplot2::labs(x = data$axis_title, y = NULL, fill = NULL) +
@@ -333,6 +377,7 @@ plot_model_probabilities <- function(model_probabilities, cells, plot_type = "ba
       axis.ticks.x = ggplot2::element_line(colour = data$line_colour, linewidth = 0.25),
       axis.ticks.y = ggplot2::element_blank(),
       axis.ticks.length = grid::unit(2.5, "pt"),
+      axis.minor.ticks.length.x = grid::unit(1.25, "pt"),
       panel.border = ggplot2::element_rect(fill = NA, colour = data$line_colour, linewidth = 0.25),
       panel.grid = ggplot2::element_blank(),
       legend.position = legend_at,
