@@ -370,11 +370,23 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
       label <- sprintf("%s, w = %g, o = %g, bound %g", source$prior$distribution, w, o, bounds[i])
       ordinate <- prior_density_ordinate(density, value)
       expect_identical(ordinate$method, "scalar_affine", info = label)
-      expect_true(ordinate$exact, info = label)
-      if(limits[i] > 0){
+      if(log_source && bounds[i] != 0){
+        # the computed image of a rounded logarithm stands for the end only
+        # where it is certified as the double nearest to the image; the image
+        # is known only within the enclosure of log() (one unit in the last
+        # place), which holds several doubles, so it is refused. e7bc232b and
+        # development served the limit: by the convention right at the bounds
+        # 5 and 9 (whose computed images are the nearest doubles, 60-digit
+        # arithmetic) and wrong at the bound 3 (-0x1.d62ff8cd26db3p-3 lies
+        # 1.7e-17 outside the support and is not the nearest double)
+        expect_false(ordinate$exact, info = label)
+        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+      }else if(limits[i] > 0){
+        expect_true(ordinate$exact, info = label)
         expect_identical(ordinate$behavior, "regular", info = label)
         expect_equal(exp(ordinate$log_density), limits[i] / abs(w), tolerance = 1e-12, info = label)
       }else{
+        expect_true(ordinate$exact, info = label)
         expect_identical(ordinate$behavior, "zero", info = label)
         expect_identical(ordinate$log_density, -Inf, info = label)
       }
@@ -422,11 +434,44 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
   )
   expect_bound_limits(log_sources[[1L]], .7, .2, log_source = TRUE)
   expect_bound_limits(log_sources[[2L]], -.3, .1, log_source = TRUE)
-  # no offset: the log source alone (weight 1) at the rounded bound
+  # no offset: the log source alone (weight 1) at the rounded bound, refused
+  # for the same reason (development served the limit 1.5; log(3) is the
+  # double nearest to the end), and inside it
   log_alone <- BayesTools:::.prior_linear_combination_density(
     list(s = prior("uniform", list(1, 3))), c(s = 1), source_transforms = c(s = "log")
   )
-  expect_equal(exp(prior_density_ordinate(log_alone, log(3))$log_density), 1.5, tolerance = 1e-12)
+  at_bound <- prior_density_ordinate(log_alone, log(3))
+  expect_false(at_bound$exact)
+  expect_s3_class(at_bound$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  inside <- prior_density_ordinate(log_alone, log(3) - 1e-9)
+  expect_true(inside$exact)
+  expect_equal(exp(inside$log_density), 1.5 * exp(-1e-9), tolerance = 1e-12)
+
+  # doubles beyond the end inside the enclosure of a rounded logarithm are
+  # never served the limit: the doubles -0x1.d62ff8cd26db6p-3 to
+  # -0x1.d62ff8cd26db3p-3 lie 1.0e-16 to 1.7e-17 below the end
+  # 0.1 - 0.3 log(3) = -0.22958368660043288967 (60-digit arithmetic, the
+  # doubles 0.1 and -0.3), 0x1.bcf1512256aa9p+0 and 0x1.bcf1512256aaap+0 lie
+  # 2.1e-16 and 4.4e-16 above 0.2 + 0.7 log(9) and 0x1.539c7c726493cp+0
+  # 2.9e-16 below 0.2 + 0.7 log(5), where the density is zero; 6a39fbb7
+  # served them the limit as exact (the double -0x1.d62ff8cd26db3p-3, the
+  # computed image of the bound 3, also on development)
+  beyond_log_bound <- list(
+    list(density = affine(prior("uniform", list(1, 3)), -.3, .1, "log"),
+         x = c("-0x1.d62ff8cd26db6p-3", "-0x1.d62ff8cd26db5p-3", "-0x1.d62ff8cd26db4p-3", "-0x1.d62ff8cd26db3p-3")),
+    list(density = affine(prior("uniform", list(5, 9)), .7, .2, "log"),
+         x = c("0x1.bcf1512256aa9p+0", "0x1.bcf1512256aaap+0", "0x1.539c7c726493cp+0"))
+  )
+  for(case in beyond_log_bound) for(hex in case$x){
+    x <- as.numeric(hex)
+    expect_identical(sprintf("%a", x), hex)
+    ordinate <- prior_density_ordinate(case$density, x)
+    if(isTRUE(ordinate$exact)){
+      expect_identical(ordinate$log_density, -Inf, info = hex)
+    }else{
+      expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+    }
+  }
 
   # the mapped bound o + w is rounded: the double nearest to its exact value
   # (both at a tie) stands for it and has the regular limit, as for a named
@@ -793,20 +838,46 @@ test_that("composed named-transform boundary limits use source provenance", {
       output_transformation = "exp"
     )
   }
-  increasing <- bounded_power(2)
-  decreasing <- bounded_power(-2)
-  expect_identical(
-    vapply(c(0.01^2, 2^2), function(endpoint){
-      prior_density_ordinate(increasing, endpoint)$behavior
-    }, character(1)),
-    c("regular", "regular")
+  # the endpoints are the images exp(n log(b)) = b^n of the bounds b, which
+  # exact products certify although log(b) is rounded: 2^2 = 4 and 2^-2 = 0.25
+  # are exact images (the one-sided limit), and the doubles 0.01^2 and 0.01^-2
+  # are the ones nearest to the powers (0.01 is no decimal double), which
+  # stand for the ends where the limit is regular. The limit is
+  # f(b) / (Z |n|) b^(1 - n) for the truncated lognormal density f / Z; the
+  # double beyond 4 is outside the support
+  normalizer <- stats::plnorm(2) - stats::plnorm(.01)
+  endpoints <- list(
+    list(density = bounded_power(2), n = 2, bounds = c(.01, 2)),
+    list(density = bounded_power(-2), n = -2, bounds = c(2, .01))
   )
-  expect_identical(
-    vapply(c(2^-2, 0.01^-2), function(endpoint){
-      prior_density_ordinate(decreasing, endpoint)$behavior
-    }, character(1)),
-    c("regular", "regular")
+  for(case in endpoints) for(bound in case$bounds){
+    endpoint <- bound^case$n
+    ordinate <- prior_density_ordinate(case$density, endpoint)
+    expect_true(ordinate$exact, label = endpoint)
+    expect_identical(ordinate$behavior, "regular", label = endpoint)
+    limit <- stats::dlnorm(bound) / (normalizer * abs(case$n)) * bound^(1 - case$n)
+    expect_lt(abs(exp(ordinate$log_density) / limit - 1), 1e-10, label = endpoint)
+  }
+  beyond <- prior_density_ordinate(endpoints[[1L]]$density, 4 + 2 * .Machine$double.eps * 4)
+  expect_true(beyond$exact)
+  expect_identical(beyond$behavior, "zero")
+
+  # exp_lin maps the end L of a log source to exp(a) L^b, which is no power of
+  # the bound: (log S)^2 for S ~ U(2, 3) has the support ((log 2)^2, (log 3)^2)
+  # and the density e^sqrt(y) / (2 sqrt(y)) on it, so the squares 4 and 9 of
+  # the bounds lie outside it
+  squared_log <- BayesTools:::.prior_linear_combination_density(
+    list(s = prior("uniform", list(2, 3))), c(s = 1), source_transforms = c(s = "log"),
+    output_transformation = "exp_lin", output_transformation_arguments = list(a = 0, b = 2)
   )
+  for(y in c(4, 9)){
+    ordinate <- prior_density_ordinate(squared_log, y)
+    expect_true(ordinate$exact, label = y)
+    expect_identical(ordinate$log_density, -Inf, label = y)
+  }
+  inside <- prior_density_ordinate(squared_log, 1)
+  expect_true(inside$exact)
+  expect_lt(abs(exp(inside$log_density) / (exp(1) / 2) - 1), 1e-10)
 
   bounded_linear <- BayesTools:::.prior_linear_combination_density(
     prior_list = list(x = prior(

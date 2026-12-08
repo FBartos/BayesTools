@@ -1987,6 +1987,49 @@
   list(sign = -above, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
+# The position of the double 'value' against the integer power b^n (1 <= |n|
+# <= 15) of a positive double b, as .prior_exact_expansion_position(): for
+# n > 0 against the expansion of the product b^n; for n = -k from the sign of
+# value b^k - 1 (the sign of value - b^-k) and the comparison of its size with
+# h b^k, where h is half the gap from value to its neighbour toward the power
+# (|value - b^-k| <= h exactly where |value b^k - 1| <= h b^k). NULL where a
+# value is no positive normal double or an expansion leaves the normal range
+# (no decision).
+.prior_exact_power_position <- function(b, n, value){
+
+  if(!.prior_density_full_precision(value) || value <= 0){
+    return(NULL)
+  }
+  absolute <- function(values){
+    product <- .prior_exact_product_expansion(values)
+    if(is.null(product) || abs(product$scaling) > 900){
+      return(NULL)
+    }
+    terms <- .prior_exact_ldexp(product$terms, product$scaling)
+    if(all(.prior_density_full_precision(terms))) terms
+  }
+  if(n > 0){
+    power <- absolute(rep(b, n))
+    return(if(!is.null(power)) .prior_exact_expansion_position(power, value))
+  }
+  scaled <- absolute(c(value, rep(b, -n)))
+  if(is.null(scaled)){
+    return(NULL)
+  }
+  difference <- .prior_exact_expansion_sum(scaled, -1)
+  if(length(difference) == 0L){
+    return(list(sign = 0, nearest = TRUE))
+  }
+  side <- sign(difference[length(difference)])
+  half <- abs(value - .prior_exact_adjacent(value, -side)) / 2
+  gap <- absolute(c(half, rep(b, -n)))
+  if(is.null(gap)){
+    return(NULL)
+  }
+  excess <- .prior_exact_expansion_sum(side * difference, -gap)
+  list(sign = side, nearest = length(excess) == 0L || excess[length(excess)] < 0)
+}
+
 # The largest positive double y whose 'excess' (.prior_exact_power_excess())
 # is positive, searched from the double 'guess' (within a few units in the
 # last place of it, at most 4096 steps); NULL when the excess is unavailable.
@@ -2999,7 +3042,23 @@
         return(ends(hull, c(FALSE, FALSE)))
       }
       order <- if(route$scale < 0) 2:1 else 1:2
-      ends(images$image[order], images$image_exact[order], images$image_error[order])
+      out <- ends(images$image[order], images$image_exact[order], images$image_error[order])
+      if(identical(route$source_transform, "log")){
+        # the ends offset + scale log(b) of the bounds b, whose images under exp
+        # are certified as powers of b (.prior_density_ordinate_end_images()),
+        # with the one-sided limit of the density at each
+        # (.prior_density_ordinate_log_end_limit())
+        bounds <- .prior_density_ordinate_prior_support_bounds(route$prior)[order]
+        out$log <- list(
+          bound  = bounds,
+          offset = route$offset,
+          scale  = route$scale,
+          limit  = lapply(bounds, function(bound){
+            function() .prior_density_ordinate_log_end_limit(route$prior, bound, route$offset, route$scale)
+          })
+        )
+      }
+      out
     },
     "scale_product" = {
       support <- .prior_scale_product_support_ends(route$spec)
@@ -3032,7 +3091,7 @@
       }
       source <- .prior_density_route_ends(route$source)
       images <- .prior_density_ordinate_end_images(source$value, source$exact, route$transformation, arguments,
-                                                   source$error)
+                                                   source$error, source$log)
       image <- images$image
       exact <- images$image_exact
       error <- images$image_error

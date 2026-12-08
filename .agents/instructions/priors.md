@@ -693,13 +693,24 @@ place per route kind applies it:
   (`.prior_density_quadrature_ordinate()`: the log image of a half-Cauchy
   product was 1.2e-2 off at z = 370), whose plotted value keeps the
   estimate; the log image of a scale product: `e^z`;
-- endpoint matching: the neighbouring double of an endpoint counts as the
-  endpoint only when both are at full precision (the smallest subnormal is
-  not the bound 0). The scalar affine map and its log source match a bound of
-  their mapped support the same way (a bound whose inverse image rounds just
-  outside the source support, as `exp(log(upper))` can, has the one-sided limit
-  inside the support as its ordinate, not the density 0 outside it); any other
-  value is classified by its inverse image.
+- endpoint matching (`.prior_density_ordinate_end_match()`): a transformation
+  takes the one-sided limit inside the support at the image of a source
+  support end, and only there. An image certified exact by error-free
+  arithmetic matches by equality only; its neighbouring doubles are ordinary
+  values on the side that exact comparison decides (Beta(2, 0.2) under sqrt
+  and then lin(-0.5) at 0.5 - 2^-53 has the density 1.6e12, not the infinite
+  limit at 0.5). A rounded image (the log of a bound, exp(a) for a rounded a)
+  lies in an enclosure; the double nearest to every point of it (nearest to
+  both of its ends) stands for the end where the limit is regular and varies
+  by at most the tolerance of exact ordinates up to the end, a zero or
+  infinite end decides its side exactly or refuses, and every other double in
+  the enclosure has an open side and is refused with the classed condition
+  (0.1 - 0.3 log(S), S ~ U(1, 3), served the limit 5 at four doubles below
+  its lower end; the computed bound of sqrt(c B), c = 2, ..., 30, is the
+  nearest double but not certified as such, so it is refused). `exp` of a log
+  source's end n log(b) with an integer n is the power b^n, certified by exact
+  products; `exp_lin` maps an end L to exp(a) L^b, no power of the bound.
+  Any other value is classified by its inverse image.
 Safe without the rule: the `exp` output transformation (`log(y)` of a
 positive double is finite and 0 or at least 1.1e-16 in absolute value),
 closed-form Gaussian sums, the truncated-normal convolution and Gaussian
@@ -1397,10 +1408,12 @@ bound mapped to -Inf is dropped with it; `exp_lin` takes its analytic limits
 at a source value 0). A mapped bound (an output-transformed one, or a scalar
 affine one with an offset) whose inverse image rounds just outside the source
 support has the route density 0; its plotted value is the one-sided limit the
-ordinate takes there
-(`.prior_density_ordinate_endpoint_matches()`), and the bound is an edge when
-that limit is positive. Only the plotted value at such a bound changes: the
-route density, which grids use, stays 0.
+ordinate takes there (`.prior_density_ordinate_end_match()`) or, where the
+ordinate refuses the bound because it lies on an open side within the
+rounding of the end's image, the end's regular limit that the refusal keeps
+(`provenance$end_limit`, a value of the end, not of the double), and the
+bound is an edge when that limit is positive. Only the plotted value at such
+a bound changes: the route density, which grids use, stays 0.
 A batched value can exist where the per-value ordinate's quadrature is rejected
 by QUADPACK's flags (heavy-tailed pure scale mixtures): the plot shows it,
 while heights and point hypotheses at that value stop. Only a combination

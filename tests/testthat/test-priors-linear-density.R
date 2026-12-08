@@ -4910,8 +4910,9 @@ test_that("plotted curves keep the edge at an output-transformed bound that roun
   # support: (0.1 + 0.3 - 0.1) / 0.3 is 1.0000000000000002, so the route density
   # of 0.1 + 0.3 U is 0 at its upper bound 0.4, as it is for sqrt(5 B) at
   # sqrt(5). The plotted value at the bound is the one-sided limit inside the
-  # support that prior_density_ordinate() returns (it matches the endpoint), and
-  # the edge (bound, f), (bound, 0) follows. References: the closed forms (1 / b
+  # support, which prior_density_ordinate() returns there or, where it refuses
+  # the bound's double, keeps with the refusal, and the edge (bound, f),
+  # (bound, 0) follows. References: the closed forms (1 / b
   # for a + b U, 2 y / c for sqrt(c B)) and the ordinate, tolerance 1e-12.
   u01 <- prior("uniform", list(0, 1))
   b11 <- prior("beta", list(1, 1))
@@ -4954,13 +4955,27 @@ test_that("plotted curves keep the edge at an output-transformed bound that roun
   curve <- .edge_curve(shifted(.1, .3))
   expect_equal(curve$y[-c(1L, length(curve$y))], rep(1 / .3, length(curve$y) - 2L), tolerance = 1e-12)
 
+  # The upper bound of sqrt(c B) is exp(a) for the rounded a = log(c) / 2,
+  # whose computed double lies within the rounding of exp() on an open side:
+  # its ordinate is refused, and keeps the regular limit at the end, which the
+  # plot draws as the edge (the ordinate of a certified double is that limit)
+  expect_edge_limit <- function(density, bound, y){
+    at_bound <- prior_density_ordinate(density, bound)
+    if(isTRUE(at_bound$exact)){
+      expect_equal(y, exp(at_bound$log_density), tolerance = 1e-12)
+    }else{
+      expect_s3_class(at_bound$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+      expect_equal(y, exp(at_bound$provenance$end_limit), tolerance = 1e-12)
+    }
+  }
+
   # sqrt(5 B): the density 2 y / 5 on (0, sqrt(5)) is 0 at the lower bound (no
   # edge there) and 2 / sqrt(5) at the upper bound
   curve <- .edge_curve(root(5))
   n <- length(curve$x)
   expect_equal(curve$x[(n - 1L):n], rep(sqrt(5), 2L), tolerance = 1e-14)
   expect_equal(curve$y[n - 1L], 2 / sqrt(5), tolerance = 1e-12)
-  expect_equal(curve$y[n - 1L], ordinate(root(5), sqrt(5)), tolerance = 1e-12)
+  expect_edge_limit(root(5), curve$x[n], curve$y[n - 1L])
   expect_identical(curve$y[n], 0)
   expect_identical(curve$x[1L], 0)
   expect_identical(curve$y[1L], 0)
@@ -4974,7 +4989,7 @@ test_that("plotted curves keep the edge at an output-transformed bound that roun
     n <- length(curve$x)
     expect_equal(curve$x[(n - 1L):n], rep(sqrt(c), 2L), tolerance = 1e-14)
     expect_equal(curve$y[n - 1L], 2 / sqrt(c), tolerance = 1e-12)
-    expect_equal(curve$y[n - 1L], ordinate(density, curve$x[n]), tolerance = 1e-12)
+    expect_edge_limit(density, curve$x[n], curve$y[n - 1L])
     expect_identical(curve$y[n], 0)
     expect_identical(curve$y[1L], 0)
     expect_gt(curve$x[2L], 0)

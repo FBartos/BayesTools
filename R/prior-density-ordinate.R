@@ -1308,14 +1308,14 @@ prior_density_has_provenance <- function(x){
   # overflows, so that the density f_X(e^z) e^z is not evaluated at all.
   # A value at the log of a positive bound is that bound: exp(log(upper)) can
   # round just above upper, outside the prior support. The log 0 of the bound
-  # 1 is exact; the log of another bound is rounded, and its double (the
-  # nearest, log() taken as correctly rounded within one unit in the last
-  # place, as for the comparisons above) stands for the bound only where the
-  # limit there is regular and the density varies by at most the tolerance of
-  # exact ordinates between the bound and e^z (the one-sided-limit
-  # convention, .prior_density_ordinate_through_ends()); with a zero or
-  # infinite limit its side is open and it is refused. Its neighbours are
-  # ordinary values.
+  # 1 is exact; the log of another bound is rounded, and the affine ordinate
+  # asks for it only where it stands for the end (the double certified as the
+  # nearest to the image, .prior_density_ordinate_end_match()). It then has
+  # the limit at the bound where that limit is regular and the density varies
+  # by at most the tolerance of exact ordinates between the bound and e^z
+  # (the one-sided-limit convention, .prior_density_ordinate_through_ends());
+  # with a zero or infinite limit its side is open and it is refused. Its
+  # neighbours are ordinary values.
   original_value <- exp(value)
   bounds <- c(lower, upper)
   bounds <- bounds[is.finite(bounds) & bounds > 0]
@@ -2347,9 +2347,15 @@ prior_density_has_provenance <- function(x){
 # with source +- d doubles where it is the enclosure of a logarithm: 0 where
 # exact, NA where not known), and their 'image' with 'image_exact' and
 # 'image_error' (.prior_density_ordinate_end_image()), aligned with the
-# source ends.
+# source ends. Where the source ends are offset + scale log(b) of the bounds b
+# of a log source ('source_log', list(bound, offset, scale)) and the map is
+# exp, the image is the power b^n (.prior_density_ordinate_log_power()):
+# exact where that power is a double, and otherwise placed against a value by
+# 'image_position' (a function of the value, .prior_exact_power_position()),
+# with 'image_limit' the source's one-sided limit at that end (source_log's
+# 'limit'), which the source ordinate at the rounded double does not give.
 .prior_density_ordinate_end_images <- function(source, source_exact, transformation, arguments,
-                                               source_error = NULL){
+                                               source_error = NULL, source_log = NULL){
 
   source_exact <- unname(as.logical(source_exact)) | !is.finite(source)
   if(is.null(source_error)){
@@ -2359,14 +2365,54 @@ prior_density_has_provenance <- function(x){
   images <- lapply(1:2, function(i){
     .prior_density_ordinate_end_image(source[i], source_exact[i], transformation, arguments, source_error[i])
   })
+  position <- list(NULL, NULL)
+  limit <- list(NULL, NULL)
+  power <- .prior_density_ordinate_log_power(source_log, transformation, arguments)
+  for(i in seq_len(if(is.null(power)) 0L else 2L)){
+    bound <- source_log$bound[i]
+    if(images[[i]]$exact || !is.finite(source[i]) || !is.finite(bound) || bound <= 0){
+      next
+    }
+    limit[i] <- list(source_log$limit[[i]])
+    exact <- .prior_exact_double(.prior_exact_power(.prior_exact_number(bound), power))
+    if(identical(exact$status, "exact")){
+      images[[i]] <- list(value = exact$value, exact = TRUE, error = 0)
+    }else{
+      position[[i]] <- local({
+        bound <- bound
+        function(value) .prior_exact_power_position(bound, power, value)
+      })
+    }
+  }
   list(
-    source       = unname(as.numeric(source)),
-    source_exact = source_exact,
-    source_error = source_error,
-    image        = vapply(images, `[[`, numeric(1), "value"),
-    image_exact  = vapply(images, `[[`, logical(1), "exact"),
-    image_error  = vapply(images, `[[`, numeric(1), "error")
+    source         = unname(as.numeric(source)),
+    source_exact   = source_exact,
+    source_error   = source_error,
+    image          = vapply(images, `[[`, numeric(1), "value"),
+    image_exact    = vapply(images, `[[`, logical(1), "exact"),
+    image_error    = vapply(images, `[[`, numeric(1), "error"),
+    image_position = position,
+    image_limit    = limit
   )
+}
+
+# The integer power n of the exponential map of the ends offset + scale log(b)
+# of a log source's bounds b ('source_log', .prior_density_route_ends()):
+# exp(offset + scale log(b)) = b^n where the offset is zero and n = scale is
+# an integer with 1 <= |n| <= 15 (the expansions of
+# .prior_exact_power_position() hold at most 16 factors); NULL otherwise.
+# Only 'exp' has this form: 'exp_lin' maps an end L to exp(a) L^b, which is
+# no power of b.
+.prior_density_ordinate_log_power <- function(source_log, transformation, arguments){
+
+  if(is.null(source_log) || !identical(transformation, "exp") || !isTRUE(source_log$offset == 0)){
+    return(NULL)
+  }
+  n <- source_log$scale
+  if(!is.finite(n) || n != round(n) || n == 0 || abs(n) > 15){
+    return(NULL)
+  }
+  n
 }
 
 # The image of the support end 'end' (a double, the end itself where
@@ -2449,15 +2495,17 @@ prior_density_has_provenance <- function(x){
 #   "undecided" a double within the band of a rounded image whose side is
 #               open;
 # and 'error' the half-width of the enclosure of the end about 'source'
-# (.prior_density_ordinate_end_images()). The band is 16 units of eps of the
+# (.prior_density_ordinate_end_images()), 'limit' the source's one-sided limit
+# at the end where the ends carry it ('image_limit'). The band is 16 units of eps of the
 # image and of the location a, for the logarithmic maps also times the
 # logarithm of the image (.prior_density_route_corner_band()). A rounded end
 # with a known error places the image in an enclosure: under 'lin' between
 # the exact images of doubles beyond the end's error on either side, and
 # otherwise within twice the error bound of the computed image
-# (.prior_density_ordinate_end_image()). A value on one side of both ends of
-# the enclosure is on that side, and nearest where it is a double nearest to
-# one of them; a value inside it is nearest with an open side.
+# (.prior_density_ordinate_end_image()). The value is nearest where it is the
+# double nearest to both ends of the enclosure (and so to the image), with its
+# side where both ends decide it; otherwise a value on one side of both ends
+# is on that side, and a value inside the enclosure is undecided.
 .prior_density_ordinate_end_match <- function(ends, transformation, arguments, value){
 
   if(is.null(ends) || !is.finite(value)){
@@ -2474,7 +2522,8 @@ prior_density_has_provenance <- function(x){
     }
     error <- ends$source_error[i]
     match <- function(relation, side = NA_character_){
-      list(relation = relation, source = end, upper = i == 2L, side = side, error = error)
+      list(relation = relation, source = end, upper = i == 2L, side = side, error = error,
+           limit = ends$image_limit[[i]])
     }
     # values beyond the image of the lower end of the source lie below its
     # support for an increasing map
@@ -2492,11 +2541,18 @@ prior_density_has_provenance <- function(x){
       }
       next
     }
-    expansion <- if(identical(transformation, "lin") && ends$source_exact[i]){
-      .prior_exact_affine_expansion(arguments$a, arguments$b, end)
+    # the exact image of an exact end under 'lin' (an expansion) or of a log
+    # source's bound under exp as a power of it (.prior_density_ordinate_end_images())
+    position <- if(is.function(ends$image_position[[i]])){
+      ends$image_position[[i]](value)
+    }else if(identical(transformation, "lin") && ends$source_exact[i]){
+      expansion <- .prior_exact_affine_expansion(arguments$a, arguments$b, end)
+      if(!is.null(expansion) && length(expansion) > 0L) .prior_exact_expansion_position(expansion, value)
     }
-    if(!is.null(expansion) && length(expansion) > 0L){
-      position <- .prior_exact_expansion_position(expansion, value)
+    if(!is.null(position)){
+      if(position$sign == 0){
+        return(match("end"))
+      }
       side <- if(position$sign == outward) "outside" else "inside"
       if(position$nearest){
         return(match("nearest", side))
@@ -2521,19 +2577,23 @@ prior_density_has_provenance <- function(x){
        all(vapply(enclosure, function(e) all(is.finite(e)), logical(1)))){
       positions <- lapply(enclosure, .prior_exact_expansion_position, value = value)
       signs <- vapply(positions, `[[`, numeric(1), "sign")
-      if(signs[1L] == signs[2L] && signs[1L] != 0){
-        side <- if(signs[1L] == outward) "outside" else "inside"
-        # the double nearest to an end of the enclosure can be the one
-        # nearest to the image inside it
-        if(any(vapply(positions, `[[`, logical(1), "nearest"))){
-          return(match("nearest", side))
-        }
+      decided <- signs[1L] == signs[2L] && signs[1L] != 0
+      side <- if(decided) (if(signs[1L] == outward) "outside" else "inside") else NA_character_
+      # the value is the double nearest to the image wherever the image lies
+      # in the enclosure only where it is nearest to both of its ends (the
+      # nearest double moves monotonically with its argument). Any other
+      # double inside the enclosure, the computed image among them, is an
+      # ordinary value whose side is open.
+      if(all(vapply(positions, `[[`, logical(1), "nearest"))){
+        return(match("nearest", side))
+      }
+      if(decided){
         if(near){
           return(match(side, side))
         }
         next
       }
-      return(match("nearest"))
+      return(match("undecided"))
     }
     if(value == image){
       return(match("nearest"))
@@ -2546,8 +2606,11 @@ prior_density_has_provenance <- function(x){
 }
 
 # The refusal of an ordinate whose value lies within the rounding of the
-# image of a support end on a side that double arithmetic leaves open.
-.prior_density_ordinate_side_refusal <- function(value, method, provenance){
+# image of a support end on a side that double arithmetic leaves open. Where
+# that end's one-sided limit is regular, 'end_limit' (its log density) is kept
+# in the provenance: plots draw it as the vertical edge at the end
+# (.prior_linear_density_edge_bounds()), a value of the end, not of the value.
+.prior_density_ordinate_side_refusal <- function(value, method, provenance, end_limit = NULL){
 
   reason <- paste0(
     "The requested value lies within the rounding of the image of a support end of the prior, on a side that ",
@@ -2556,6 +2619,7 @@ prior_density_has_provenance <- function(x){
   provenance$numerical_condition <- .prior_numerical_condition(
     "support end image", "transformed", "full precision", 1L, reason, error = TRUE
   )
+  provenance$end_limit <- end_limit
   .prior_density_ordinate_result(
     value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
     method = method, reason = paste0(reason, "."), provenance = provenance
@@ -2589,18 +2653,32 @@ prior_density_has_provenance <- function(x){
   if(identical(relation, "outside")){
     return(outside())
   }
+  # the source's one-sided limit at the end: its own where the match carries
+  # it (the double of a rounded source end does not stand for the end), and
+  # otherwise the source ordinate at the end's double
+  end_limit <- function(){
+    limit <- if(is.function(match$limit)) match$limit()
+    if(is.null(limit)) classifier(match$source) else limit
+  }
   if(identical(relation, "undecided")){
-    return(.prior_density_ordinate_side_refusal(value, method, provenance))
+    # the end's limit where it is regular, kept for the plotted edge
+    source <- end_limit()
+    regular <- isTRUE(source$exact) && is.finite(source$log_density) &&
+      identical(.prior_density_ordinate_continuous_behavior(source), "regular")
+    limit <- if(regular) wrap(source, match$source)
+    keep <- isTRUE(limit$exact) && is.finite(limit$log_density) && identical(limit$behavior, "regular")
+    return(.prior_density_ordinate_side_refusal(value, method, provenance,
+                                                end_limit = if(keep) limit$log_density))
   }
   if(identical(relation, "end")){
-    return(wrap(classifier(match$source), match$source))
+    return(wrap(end_limit(), match$source))
   }
   source_value <- inverse()
   if(is.list(source_value)){
     return(source_value)
   }
   if(identical(relation, "nearest")){
-    source <- classifier(match$source)
+    source <- end_limit()
     behavior <- .prior_density_ordinate_continuous_behavior(source)
     if(isTRUE(source$exact) && identical(behavior, "regular") && is.finite(source$log_density)){
       result <- wrap(source, match$source)
@@ -2667,6 +2745,35 @@ prior_density_has_provenance <- function(x){
     return(NULL)
   }
   .prior_density_ordinate_end_images(bounds, exact, "lin", list(a = offset, b = scale), source_error = error)
+}
+
+# The one-sided limit, inside the support, of the density of
+# offset + scale log(X) at its end offset + scale log(b), for the bound b > 0
+# of a simple continuous prior X: the prior's limit f_X(b) at its bound with
+# the Jacobian b / |scale|. The end is irrational unless b = 1, so its double
+# is a rounded image whose ordinate is refused; an exact image of the end (a
+# power b^n of an exponential map, .prior_density_ordinate_end_images()) takes
+# this limit instead. NULL for other priors.
+.prior_density_ordinate_log_end_limit <- function(prior, bound, offset, scale){
+
+  if(!is.prior.simple(prior) || is.prior.discrete(prior) || is.prior.point(prior) ||
+     !is.finite(bound) || bound <= 0){
+    return(NULL)
+  }
+  provenance <- list(
+    kind             = "scalar_affine",
+    offset           = unname(offset),
+    scale            = unname(scale),
+    source_transform = "log",
+    source           = .prior_density_ordinate_prior_definition_provenance(prior)
+  )
+  .prior_density_ordinate_wrap(
+    source       = .prior_density_ordinate_primitive(prior, bound),
+    value        = offset + scale * log(bound),
+    log_jacobian = log(abs(scale)) - log(bound),
+    method       = "scalar_affine",
+    provenance   = provenance
+  )
 }
 
 # The hull (lower, upper) of the supports of the continuous components of a
@@ -2741,7 +2848,7 @@ prior_density_has_provenance <- function(x){
     }
     ends <- if(!is.null(source_ends)){
       .prior_density_ordinate_end_images(source_ends$value, source_ends$exact, transformation, arguments,
-                                         source_ends$error)
+                                         source_ends$error, source_ends$log)
     }
     .prior_density_ordinate_through_ends(
       value, .prior_density_ordinate_end_match(ends, transformation, arguments, value), inverse, classifier,

@@ -6125,9 +6125,11 @@
 # whose inverse image rounds just outside the source support has the route
 # density 0; where the bound is the double nearest to the image of a regular
 # end, the ordinate takes the one-sided limit inside the support there
-# (.prior_density_ordinate_end_match()), so such a bound is an edge when that
-# limit is positive, and 'snap' lists these bounds
-# and their limits, the plotted values at them.
+# (.prior_density_ordinate_end_match()), and where its ordinate is refused
+# because it lies within the rounding of that image on an open side, the
+# plot draws the end's limit at it, so such a bound is an edge when that
+# limit is positive, and 'snap' lists these bounds and their limits, the
+# plotted values at them.
 .prior_linear_density_edge_bounds <- function(route, dist, structural, raw, evaluate){
 
   none <- list(lower = numeric(), upper = numeric(), interior = numeric(), tolerance = 0,
@@ -6155,18 +6157,21 @@
     if(length(out) == length(values)) out else rep(NA_real_, length(values))
   }
   # the one-sided limit inside the support at bounds where the route density
-  # is 0: the continuous density of the route's ordinate
+  # is 0: the continuous density of the route's ordinate, or, where the bound
+  # lies within the rounding of a rounded end image on an open side (its
+  # ordinate refused), the end's regular limit that the refusal keeps
+  # (.prior_density_ordinate_side_refusal())
   limit <- function(bounds){
     vapply(bounds, function(bound){
       if(!structural){
         return(NA_real_)
       }
-      tryCatch(
-        suppressWarnings(.prior_density_ordinate_height_value(
-          .prior_density_route_ordinate(route, bound)
-        )),
-        error = function(e) NA_real_
-      )
+      tryCatch(suppressWarnings({
+        ordinate <- .prior_density_route_ordinate(route, bound)
+        height <- .prior_density_ordinate_height_value(ordinate)
+        end_limit <- ordinate$provenance$end_limit
+        if(is.na(height) && is.numeric(end_limit) && length(end_limit) == 1L) exp(end_limit) else height
+      }), error = function(e) NA_real_)
     }, numeric(1))
   }
   edge <- function(bounds, side){
