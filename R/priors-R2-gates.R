@@ -85,9 +85,11 @@
   sum(.bt_R2_log_closed(law$pi[t:K], .bt_R2_gate_pi_closed(law)[t:K]))
 }
 
-# The closed probability q of an inclusion law (.bt_R2_probability_law()):
-# the closed form stored with the law; a law saved before the pair was stored
-# takes the same closed forms (b / (a + b), 1 - p).
+# The closed probability q of a declared inclusion law
+# (.bt_R2_probability_law()): the closed form stored with the law; a declared
+# law saved before the pair was stored takes the same closed forms
+# (b / (a + b), 1 - p) when it is bound again. (The laws of a saved fit take
+# 1 - p, as they were sampled: .bt_R2_spike_off(), .bt_R2_gate_pi_closed().)
 .bt_R2_law_q <- function(law){
   if(!is.null(law$q)) return(law$q)
   if(identical(law$type, "beta")) law$b / (law$a + law$b) else 1 - law$p
@@ -102,22 +104,25 @@
 }
 
 # The probability that the spike of a spike-and-slab total is selected (the
-# closed side of its inclusion law); 0 without a spike.
+# closed side of its inclusion law); 0 without a spike. A spike law saved in a
+# fit before the pair was stored takes 1 - p, as the build that fitted it
+# sampled the indicator (as .bt_R2_gate_pi_closed()), not a complement
+# recovered from the declared shapes.
 .bt_R2_spike_off <- function(gates){
-  if(is.null(gates$spike)) 0 else .bt_R2_closed_probability(gates$spike$p, .bt_R2_law_q(gates$spike))
+  if(is.null(gates$spike)){
+    return(0)
+  }
+  q <- if(!is.null(gates$spike$q)) gates$spike$q else 1 - gates$spike$p
+  .bt_R2_closed_probability(gates$spike$p, q)
 }
 
 # The closed probabilities of the gates of a gate law ('pi_closed', from the
-# closed forms of the gate laws; b / (a + b) for a shared rate, 1 - pi for a
-# fixed law saved before the pair was stored).
+# closed forms of the gate laws). A gate law saved in a fit before the pair
+# was stored takes 1 - pi, as the build that fitted it sampled the gates (zero
+# where pi is 1: that gate was always open), not a complement recovered from
+# the declared shapes.
 .bt_R2_gate_pi_closed <- function(law){
-  pi_closed <- if(!is.null(law$pi_closed)){
-    law$pi_closed
-  }else if(identical(law$type, "shared")){
-    rep(law$b / (law$a + law$b), length(law$pi))
-  }else{
-    1 - law$pi
-  }
+  pi_closed <- if(!is.null(law$pi_closed)) law$pi_closed else 1 - law$pi
   .bt_R2_closed_probability(law$pi, pi_closed)
 }
 

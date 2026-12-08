@@ -1652,3 +1652,41 @@ test_that("the Bayes factor of a marginal of a formula at a level, which adds an
   # the marginal itself, without the Bayes factor, is served
   expect_false(inherits(marginal(FALSE), "error"))
 })
+
+test_that("a saved gate law without the carried complement takes 1 - pi, as the build that fitted it sampled it", {
+
+  # a fit saved before the complement was carried (as on 180a6e60): x gated by
+  # a Beta(1e17, 1) law, whose mean 1 was sampled as always open, z by 0.25,
+  # under a total with slab probability 0.8
+  budget <- prior_R2(c("x", "z"), total = .R2_action_spike(0.8, prior("beta", list(2, 3))),
+                     inclusion = list(x = prior("spike", list(0.5)), z = prior("spike", list(0.25))), model = R2_model(sigma = 1))
+  info <- JAGS_formula(~ x + z, "mu", .R2_action_fit_data(), list(intercept = prior("normal", list(0, 1)), R2 = budget))
+  draws <- .generate_prior_sample_matrix(info$prior_list, 1000L, seed = 502L)
+  legacy_gates <- function(gates){
+    gates$law <- list(type = "fixed", pi = c(1, 0.25))
+    gates$spike$q <- NULL
+    gates
+  }
+  legacy <- lapply(info$prior_list, function(prior){
+    if(is.prior.R2_budget(prior)) prior$gates <- legacy_gates(prior$gates)
+    if(is.prior.R2(prior)){
+      prior$core$gates <- legacy_gates(prior$core$gates)
+      prior$budget$inclusion$laws <- list(x = list(type = "beta", a = 1e17, b = 1, p = 1), z = list(type = "spike", p = 0.25))
+      prior$budget$total_inclusion$q <- NULL
+    }
+    prior
+  })
+  expect_null(legacy$mu_R2$gates$law$pi_closed)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), legacy, formula_design = list(mu = info$formula_design))
+
+  # the tables of the fitting build: x is closed only by the spike
+  marginals <- .bt_R2_gate_marginals(legacy$mu_R2$gates, legacy$mu_R2$terms)
+  expect_identical(unname(marginals$closed), c(1 - 0.8, 1 - 0.8 * 0.25))
+  table <- as.data.frame(JAGS_inference_table(fit))
+  expect_identical(rownames(table), c("(mu) R2{total}", "(mu) x", "(mu) z"))
+  expect_identical(table$prior_prob, c(0.8, 0.8, 0.8 * 0.25))
+  expect_true(all(is.finite(table$post_prob)))
+  density <- parameter_prior_density(fit, parameter_catalog_resolve(parameter_catalog(fit), "mu_R2_open[x]"))$points
+  expect_identical(density$x, c(0, 1))
+  expect_identical(density$p, c(1 - 0.8, 0.8))
+})
