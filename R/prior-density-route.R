@@ -2030,6 +2030,35 @@
   list(sign = side, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
+# The position of the double 'value' against the square root of the positive
+# double L, as .prior_exact_expansion_position(): the sign of value^2 - L (the
+# sign of value - sqrt(L)), and 'nearest' where sqrt(L) does not lie beyond the
+# midpoint m = value - s h between value and its neighbour toward sqrt(L) (s
+# that sign, h half the gap), from the sign of m^2 - L = value^2 - 2 s h value
+# + h^2 - L, whose products are exact. NULL where a value is no positive normal
+# double or a product leaves the normal range (no decision).
+.prior_exact_root_position <- function(L, value){
+
+  if(!.prior_density_full_precision(value) || value <= 0 || !is.finite(L) || L <= 0){
+    return(NULL)
+  }
+  difference <- .prior_exact_affine_expansion(-L, value, value)
+  if(is.null(difference)){
+    return(NULL)
+  }
+  if(length(difference) == 0L){
+    return(list(sign = 0, nearest = TRUE))
+  }
+  side <- sign(difference[length(difference)])
+  h <- abs(value - .prior_exact_adjacent(value, -side)) / 2
+  midpoint <- .prior_exact_affine_expansion(-L, c(value, -2 * side * h, h), c(value, value, h))
+  if(is.null(midpoint)){
+    return(NULL)
+  }
+  beyond <- if(length(midpoint) == 0L) 0 else sign(midpoint[length(midpoint)])
+  list(sign = side, nearest = side * beyond <= 0)
+}
+
 # The largest positive double y whose 'excess' (.prior_exact_power_excess())
 # is positive, searched from the double 'guess' (within a few units in the
 # last place of it, at most 4096 steps); NULL when the excess is unavailable.

@@ -712,7 +712,13 @@ place per route kind applies it:
   the computed image is not certified either: o - 2.9 log(S) with
   o = 2^-1074 rounds it 2.9e-16 outside the support. `exp` of a log
   source's end n log(b) with an integer n is the power b^n, certified by exact
-  products; `exp_lin` maps an end L to exp(a) L^b, no power of the bound.
+  products; `exp_lin` maps an end L to exp(a) L^b, no power of the bound, and
+  with a = 0 an exact end L to sqrt(L) (b = 1/2) or an integer power L^b,
+  placed against a value by exact products
+  (`.prior_exact_root_position()`, `.prior_exact_power_position()`). The
+  catalog's square-root and square transforms are therefore `exp_lin` with
+  a = 0 of the scaled source (sqrt(s x), (s x)^2), not exp(log(s) / 2) x^(1/2),
+  whose end exp(a) for a rounded a cannot be certified.
   Any other value is classified by its inverse image; one decided inside
   whose computed inverse rounds onto or beyond the end (0.15 - 0.3 S,
   S ~ U(1, 3), at 8.3e-17 inside its lower end) takes a regular end's limit

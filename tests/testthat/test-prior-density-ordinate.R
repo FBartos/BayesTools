@@ -1012,6 +1012,44 @@ test_that("composed named-transform boundary limits use source provenance", {
   expect_false(moment_out$exact)
 })
 
+test_that("square-root and square transforms of the catalog are certified at their upper ends", {
+
+  # sqrt(c W) and (s W)^2 of W ~ Beta(1, 1) have the densities 2 y / c on
+  # (0, sqrt(c)) and 1 / (2 s sqrt(y)) on (0, s^2). IEEE 754 rounds sqrt(c)
+  # and s * s correctly, so the computed end is the double nearest to the
+  # image (the limit 2 / sqrt(c) or 1 / (2 s^2)), the doubles above it lie
+  # outside (0) and those below inside. With exp(log(c) / 2) x^(1/2) the end
+  # exp(a) of a rounded a was uncertified: c093a92d refused the end 2 of
+  # sqrt(4 W), and development served the limit outside, at 2 + 2^-51
+  catalog <- function(transform){
+    BayesTools:::.bt_parameter_prior_density_transformed(
+      prior("beta", list(1, 1)), transform, n_grid = 64,
+      tail_prob = BayesTools:::.prior_linear_density_tail_prob()
+    )
+  }
+  ulp <- function(x) 2^(floor(log2(abs(x))) - 52)
+  cases <- c(
+    lapply(c(2, 3, 4, 5, 9, 1e-3, 1e3), function(c) list(
+      density = catalog(list(type = "sqrt_scale", scale = c)), end = sqrt(c), limit = 2 / sqrt(c),
+      inside = function(y) 2 * y / c, label = sprintf("sqrt(%g W)", c))),
+    lapply(c(.3, 3, 7), function(s) list(
+      density = catalog(list(type = "square", scale = s)), end = s * s, limit = 1 / (2 * s^2),
+      inside = function(y) 1 / (2 * s * sqrt(y)), label = sprintf("(%g W)^2", s)))
+  )
+  for(case in cases) for(k in -2:2){
+    value <- case$end + k * ulp(case$end)
+    label <- sprintf("%s at %a", case$label, value)
+    ordinate <- prior_density_ordinate(case$density, value)
+    expect_true(ordinate$exact, label = label)
+    expected <- if(k == 0) case$limit else if(k < 0) case$inside(value) else 0
+    if(expected == 0){
+      expect_identical(ordinate$log_density, -Inf, label = label)
+    }else{
+      expect_lt(abs(exp(ordinate$log_density) / expected - 1), 1e-10, label = label)
+    }
+  }
+})
+
 test_that("unsupported transformations, convolutions, and products stay unknown", {
 
   custom_identity <- list(

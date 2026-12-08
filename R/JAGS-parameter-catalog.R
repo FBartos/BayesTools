@@ -3829,11 +3829,11 @@ parameter_prior_density.BayesTools_fit <- function(
 
 .bt_parameter_prior_density_scalar <- function(
     prior_object, n_grid, tail_prob, output_transformation = NULL,
-    output_transformation_arguments = NULL){
+    output_transformation_arguments = NULL, weight = 1){
 
   .prior_linear_combination_density(
     prior_list = list(source = prior_object),
-    weights = c(source = 1),
+    weights = c(source = weight),
     n_grid = n_grid,
     tail_prob = tail_prob,
     output_transformation = output_transformation,
@@ -3844,23 +3844,29 @@ parameter_prior_density.BayesTools_fit <- function(
 # Density of the semantic transform of a scalar source prior, built with the
 # transform as the output transformation so that the density records its
 # deterministic provenance: affine maps are 'lin', 'tanh' is named, and the
-# square-root and square maps of a nonnegative source are 'exp_lin'
-# (sqrt(s x) = exp(log(s) / 2) x^(1/2), (s x)^2 = exp(2 log(s)) x^2).
-# Bounded-logit maps have no named equivalent: their provenance records the
-# map itself, and heights use the refined numerical grid.
+# square-root and square maps of a nonnegative source are 'exp_lin' with
+# a = 0 of the scaled source (sqrt(s x) and (s x)^2, as
+# parameter_transform_forward() computes them): the image s b of a source
+# bound b is exact, and its square root or square is certified against a
+# value (.prior_density_ordinate_end_images()), which exp(log(s) / 2) x^(1/2)
+# with a rounded logarithm would not allow (the upper bound 2 of sqrt(4 x),
+# x ~ Beta(0.5, 1), was refused). Bounded-logit maps have no named
+# equivalent: their provenance records the map itself, and heights use the
+# refined numerical grid.
 .bt_parameter_prior_density_transformed <- function(prior_object, transform,
                                                     n_grid, tail_prob){
 
   if(is.null(transform)){
     return(NULL)
   }
-  scalar <- function(output_transformation = NULL, arguments = NULL){
+  scalar <- function(output_transformation = NULL, arguments = NULL, weight = 1){
     .bt_parameter_prior_density_scalar(
       prior_object,
       n_grid = n_grid,
       tail_prob = tail_prob,
       output_transformation = output_transformation,
-      output_transformation_arguments = arguments
+      output_transformation_arguments = arguments,
+      weight = weight
     )
   }
   # the declared support of the source (as the catalog's support producer
@@ -3875,13 +3881,10 @@ parameter_prior_density.BayesTools_fit <- function(
     "affine" = scalar("lin", list(a = transform$offset, b = transform$scale)),
     "tanh" = scalar("tanh"),
     "sqrt_scale" = if(nonnegative()){
-      scalar("exp_lin", list(a = log(transform$scale) / 2, b = 1 / 2))
+      scalar("exp_lin", list(a = 0, b = 1 / 2), weight = transform$scale)
     },
     "square" = if(nonnegative()){
-      scalar("exp_lin", list(
-        a = 2 * log(.bt_parameter_transform_square_scale(transform)),
-        b = 2
-      ))
+      scalar("exp_lin", list(a = 0, b = 2), weight = .bt_parameter_transform_square_scale(transform))
     },
     "bounded_logit" = scalar(.bt_parameter_prior_density_bounded_logit(
       transform$lower, transform$upper

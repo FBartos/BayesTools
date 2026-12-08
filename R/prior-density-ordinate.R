@@ -2348,7 +2348,9 @@ prior_density_has_provenance <- function(x){
 # with source +- d doubles where it is the enclosure of a logarithm: 0 where
 # exact, NA where not known), and their 'image' with 'image_exact' and
 # 'image_error' (.prior_density_ordinate_end_image()), aligned with the
-# source ends. Where the source ends are offset + scale log(b) of the bounds b
+# source ends. An exact positive end L under exp_lin with a = 0 and b = 1/2
+# or an integer is placed against a value by 'image_position' where L^b is no
+# double. Where the source ends are offset + scale log(b) of the bounds b
 # of a log source ('source_log', list(bound, offset, scale)) and the map is
 # exp, the image is the power b^n (.prior_density_ordinate_log_power()):
 # exact where that power is a double, and otherwise placed against a value by
@@ -2368,6 +2370,31 @@ prior_density_has_provenance <- function(x){
   })
   position <- list(NULL, NULL)
   limit <- list(NULL, NULL)
+  # exp_lin with a = 0 maps an exact positive end L to L^b: a value is placed
+  # against sqrt(L) (b = 1/2) or the integer power L^b (1 <= |b| <= 15) by
+  # exact products where that image is no double
+  # (.prior_exact_root_position(), .prior_exact_power_position())
+  if(identical(transformation, "exp_lin") && isTRUE(arguments$a == 0)){
+    b <- arguments$b
+    for(i in 1:2){
+      end <- unname(as.numeric(source[i]))
+      if(images[[i]]$exact || !source_exact[i] || !is.finite(end) || end <= 0){
+        next
+      }
+      position[i] <- list(if(isTRUE(b == 1 / 2)){
+        local({
+          end <- end
+          function(value) .prior_exact_root_position(end, value)
+        })
+      }else if(is.finite(b) && b == round(b) && abs(b) >= 1 && abs(b) <= 15){
+        local({
+          end <- end
+          b <- b
+          function(value) .prior_exact_power_position(end, b, value)
+        })
+      })
+    }
+  }
   power <- .prior_density_ordinate_log_power(source_log, transformation, arguments)
   for(i in seq_len(if(is.null(power)) 0L else 2L)){
     bound <- source_log$bound[i]
@@ -2544,7 +2571,8 @@ prior_density_has_provenance <- function(x){
       }
       next
     }
-    # the exact image of an exact end under 'lin' (an expansion) or of a log
+    # the exact image of an exact end under 'lin' (an expansion), of an exact
+    # end under exp_lin with a = 0 as its square root or power, or of a log
     # source's bound under exp as a power of it (.prior_density_ordinate_end_images())
     position <- if(is.function(ends$image_position[[i]])){
       ends$image_position[[i]](value)
