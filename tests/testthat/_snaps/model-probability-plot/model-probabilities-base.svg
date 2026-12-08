@@ -37,20 +37,22 @@
 <rect x='145.05' y='383.94' width='280.28' height='124.38' style='stroke-width: 0.75; stroke: none; fill: #FFFFFF;' />
 <rect x='425.32' y='383.94' width='140.14' height='124.38' style='stroke-width: 0.75; stroke: none; fill: #316DA4;' />
 <rect x='565.46' y='383.94' width='140.14' height='124.38' style='stroke-width: 0.75; stroke: none; fill: #316DA4;' />
-<line x1='425.32' y1='135.18' x2='425.32' y2='10.80' style='stroke-width: 0.52; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00;' />
-<line x1='565.46' y1='135.18' x2='565.46' y2='10.80' style='stroke-width: 0.52; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00;' />
-<line x1='425.32' y1='259.56' x2='425.32' y2='135.18' style='stroke-width: 0.52; stroke: #68747E; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00;' />
-<line x1='565.46' y1='259.56' x2='565.46' y2='135.18' style='stroke-width: 0.52; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00;' />
-<line x1='425.32' y1='383.94' x2='425.32' y2='259.56' style='stroke-width: 0.52; stroke: #68747E; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00;' />
-<line x1='565.46' y1='383.94' x2='565.46' y2='259.56' style='stroke-width: 0.52; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00;' />
-<line x1='425.32' y1='508.32' x2='425.32' y2='383.94' style='stroke-width: 0.52; stroke: #68747E; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00;' />
-<line x1='565.46' y1='508.32' x2='565.46' y2='383.94' style='stroke-width: 0.52; stroke: #FFFFFF; stroke-opacity: 0.50; stroke-dasharray: 1.00,3.00;' />
+<line x1='425.32' y1='135.18' x2='425.32' y2='10.80' style='stroke-width: 0.52; stroke: #98B6D2; stroke-dasharray: 1.00,3.00;' />
+<line x1='565.46' y1='135.18' x2='565.46' y2='10.80' style='stroke-width: 0.52; stroke: #BBAFBB; stroke-dasharray: 1.00,3.00;' />
+<line x1='425.32' y1='259.56' x2='425.32' y2='135.18' style='stroke-width: 0.52; stroke: #7D8388; stroke-dasharray: 1.00,3.00;' />
+<line x1='565.46' y1='259.56' x2='565.46' y2='135.18' style='stroke-width: 0.52; stroke: #929292; stroke-dasharray: 1.00,3.00;' />
+<line x1='425.32' y1='383.94' x2='425.32' y2='259.56' style='stroke-width: 0.52; stroke: #8F8BA3; stroke-dasharray: 1.00,3.00;' />
+<line x1='565.46' y1='383.94' x2='565.46' y2='259.56' style='stroke-width: 0.52; stroke: #B6A2C8; stroke-dasharray: 1.00,3.00;' />
+<line x1='425.32' y1='508.32' x2='425.32' y2='383.94' style='stroke-width: 0.52; stroke: #8095A8; stroke-dasharray: 1.00,3.00;' />
+<line x1='565.46' y1='508.32' x2='565.46' y2='383.94' style='stroke-width: 0.52; stroke: #98B6D2; stroke-dasharray: 1.00,3.00;' />
 <line x1='145.05' y1='135.18' x2='705.60' y2='135.18' style='stroke-width: 0.52; stroke: #A6AFB6; stroke-opacity: 0.52;' />
 <line x1='145.05' y1='259.56' x2='705.60' y2='259.56' style='stroke-width: 0.52; stroke: #A6AFB6; stroke-opacity: 0.52;' />
 </g>
 <g clip-path='url(#cpMC4wMHw3MjAuMDB8MC4wMHw1NzYuMDA=)'>
 <line x1='7.20' y1='383.94' x2='705.60' y2='383.94' style='stroke-width: 0.71; stroke: #737D86;' />
 <polygon points='145.05,508.32 705.60,508.32 705.60,10.80 145.05,10.80 ' style='stroke-width: 0.52; stroke: #939DA5; fill: none;' />
+<line x1='425.32' y1='508.32' x2='425.32' y2='509.76' style='stroke-width: 0.52; stroke: #939DA5;' />
+<line x1='565.46' y1='508.32' x2='565.46' y2='509.76' style='stroke-width: 0.52; stroke: #939DA5;' />
 <line x1='145.05' y1='508.32' x2='145.05' y2='511.20' style='stroke-width: 0.52; stroke: #939DA5;' />
 <line x1='285.19' y1='508.32' x2='285.19' y2='511.20' style='stroke-width: 0.52; stroke: #939DA5;' />
 <line x1='425.32' y1='508.32' x2='425.32' y2='511.20' style='stroke-width: 0.52; stroke: #939DA5;' />

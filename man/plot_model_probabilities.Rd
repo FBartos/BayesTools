@@ -12,6 +12,8 @@ plot_model_probabilities(
   group_labels = FALSE,
   labels = NULL,
   decreasing = TRUE,
+  separator_probability,
+  model_ticks = TRUE,
   col = NULL,
   legend = FALSE,
   legend_position = "bottom",
@@ -43,6 +45,13 @@ by row ID.}
 \item{decreasing}{Whether to sort models from highest to lowest probability.
 Set to \code{FALSE} to sort from lowest to highest. Ties retain the order in
 \code{model_probabilities}.}
+
+\item{separator_probability}{Minimum posterior probability of a model whose
+boundaries with its neighbours are drawn as dotted separators within the
+rows, for example \code{0} for all models. Omit it to draw no separators.}
+
+\item{model_ticks}{Whether to mark each boundary between models with a tick
+on the probability axis, half as long as the axis ticks.}
 
 \item{col}{Named character vector of colours keyed by state. Built-in states
 are \code{"positive"} (blue), \code{"negative"} (red), \code{"included"} (black), and
