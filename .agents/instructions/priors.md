@@ -115,8 +115,12 @@ conventions and `fixed_total` are refused at construction when gates or a
 spike can close a unit and at binding when a term is absent
 (`BayesTools_R2_gate_action_conflict`); a random split with an absent term is
 `BayesTools_R2_random_unavailable`. The law of an open coefficient is the
-full-model law with the atom `1 - P(open)` of
-`.bt_R2_core_term_inclusion()`; a share is the term's share of the realized
+full-model law with an atom at zero whose mass is the closed probability that
+`.bt_R2_core_term_inclusion()` carries beside the open one. Under `"remove"`,
+the variance ratio `r / (1 - r)` of a closable unit is evaluated as
+`r / (1 - r + step(-open))` (`.bt_R2_variance_source_emit()`), so a closed
+unit, whose allocation is zero, gets zero coefficients even where the total
+rounds to 1; an open unit with `r = 1` is an invalid state. A share is the term's share of the realized
 total under either action, with the law of `.bt_R2_core_share_law()` given
 the term open (the Gamma coordinates are independent of the gates, and
 `"remove"` keeps the inherited concentrations); `{full}` is the Beta total with the spike's
