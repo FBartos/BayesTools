@@ -706,8 +706,9 @@ place per route kind applies it:
   infinite end decides its side exactly or refuses, and every other double in
   the enclosure has an open side and is refused with the classed condition
   (0.1 - 0.3 log(S), S ~ U(1, 3), served the limit 5 at four doubles below
-  its lower end; the computed bound of sqrt(c B), c = 2, ..., 30, is the
-  nearest double but not certified as such, so it is refused). Without an
+  its lower end; the computed bound exp(log(c) / 2) of
+  exp_lin(a = log(c) / 2, b = 1/2) of B, c = 2, ..., 30, is the nearest
+  double but not certified as such, so it is refused). Without an
   enclosure (unknown error, or no expansion, as for a subnormal location)
   the computed image is not certified either: o - 2.9 log(S) with
   o = 2^-1074 rounds it 2.9e-16 outside the support. `exp` of a log
