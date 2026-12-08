@@ -2535,131 +2535,173 @@ prior_density_has_provenance <- function(x){
 
 # The relation of the double 'value' to the images of the source's support
 # ends 'ends' (.prior_density_ordinate_end_images()) under a named
-# transformation (see above): NULL where it is no image and lies beyond the
-# rounding band of each, and otherwise list(relation, source, upper, side)
-# for that end ('source' its double, 'upper' whether it is the upper end of
+# transformation (see above): NULL where it lies beyond the rounding band of
+# each image on the inside, and otherwise list(relation, source, upper, side)
+# for an end ('source' its double, 'upper' whether it is the upper end of
 # the source's support) with the relation
 #   "end"       the exact image of an exact end;
 #   "nearest"   the double nearest to a rounded image, with its 'side'
 #               ("inside" or "outside") where an expansion decides it;
-#   "outside", "inside"  a double within the band whose side is decided
-#               exactly;
+#   "outside", "inside"  a double whose side is decided exactly;
 #   "undecided" a double within the band of a rounded image whose side is
 #               open;
 # and 'error' the half-width of the enclosure of the end about 'source'
 # (.prior_density_ordinate_end_images()), 'limit' the source's one-sided limit
-# at the end where the ends carry it ('image_limit'). The band is 16 units of eps of the
-# image and of the location a, for the logarithmic maps also times the
-# logarithm of the image (.prior_density_route_corner_band()). A rounded end
-# with a known error places the image in an enclosure: under 'lin' between
-# the exact images of doubles beyond the end's error on either side, and
-# otherwise within twice the error bound of the computed image
-# (.prior_density_ordinate_end_image()). The value is nearest where it is the
-# double nearest to both ends of the enclosure (and so to the image), with its
-# side where both ends decide it; otherwise a value on one side of both ends
-# is on that side, and a value inside the enclosure is undecided. Without an
-# enclosure every value within the band, the computed image included, is
-# undecided.
+# at the end where the ends carry it ('image_limit'). The value is related to
+# both ends before membership is decided (.prior_density_ordinate_end_side()):
+# it is outside where it lies beyond either end, undecided where its side
+# against either end is open, and inside only where it is inside against
+# both; a value at or nearest to one image is so only where the other end
+# places it inside (Y = X - 1, X ~ U(1, 1 + 2^-52): the double 2^-52 + 2^-104
+# lies inside the band of the exact image 0 of the lower end and one double
+# beyond the exact image 2^-52 of the upper one, outside the support). An
+# "inside" relation lists every end within whose band the value lies
+# ('inside_ends', each a match), so that the inverse is compared with each.
 .prior_density_ordinate_end_match <- function(ends, transformation, arguments, value){
 
   if(is.null(ends) || !is.finite(value)){
     return(NULL)
   }
+  sides <- lapply(1:2, function(i) .prior_density_ordinate_end_side(ends, transformation, arguments, value, i))
+  states <- vapply(sides, `[[`, character(1), "state")
+  match <- function(i, relation, side = NA_character_){
+    list(relation = relation, source = ends$source[i], upper = i == 2L, side = side,
+         error = ends$source_error[i], limit = ends$image_limit[[i]])
+  }
+  near <- vapply(sides, function(side) isTRUE(side$near), logical(1))
+  if(!any(near | states %in% c("end", "nearest", "undecided"))){
+    # beyond the band of both images: the source's own classification at the
+    # inverse decides
+    return(NULL)
+  }
+  # beyond either end the value is outside the support
+  for(i in which(states == "outside")){
+    return(match(i, "outside", "outside"))
+  }
+  for(i in which(states == "undecided")){
+    return(match(i, "undecided"))
+  }
+  for(i in which(states == "end")){
+    return(match(i, "end"))
+  }
+  nearest <- which(states == "nearest")
+  if(length(nearest) == 2L){
+    # the double nearest to both images (a support narrower than its rounding)
+    # stands for neither end
+    return(match(1L, "undecided"))
+  }
+  if(length(nearest) == 1L){
+    return(match(nearest, "nearest", sides[[nearest]]$side))
+  }
+  inside <- which(states == "inside" & near)
+  if(length(inside) == 0L){
+    return(NULL)
+  }
+  first <- match(inside[1L], "inside", "inside")
+  first$inside_ends <- lapply(inside, match, relation = "inside", side = "inside")
+  first
+}
+
+# The side of the double 'value' against the image of the support end 'i' of
+# the source (.prior_density_ordinate_end_match()): 'state' "end", "nearest"
+# (with 'side' where decided), "inside" or "outside" (with 'near', whether it
+# lies within the image's rounding band), "undecided", or "none" for an
+# infinite end. The band is 16 units of eps of the image and of the location
+# a, for the logarithmic maps also times the logarithm of the image
+# (.prior_density_route_corner_band()). An exact image is compared exactly;
+# an image placed by exact products ('image_position', or the expansion of
+# 'lin' of an exact end) decides by them; a rounded end with a known error
+# places the image in an enclosure: under 'lin' between the exact images of
+# doubles beyond the end's error on either side, and otherwise within twice
+# the error bound of the computed image (.prior_density_ordinate_end_image()).
+# The value is nearest where it is the double nearest to both ends of the
+# enclosure (and so to the image), with its side where both ends decide it;
+# otherwise a value on one side of both ends is on that side, and a value
+# inside the enclosure is undecided. Without an enclosure every value within
+# the band, the computed image included, is undecided, and a value beyond the
+# band is "far": its side is left to the source's own classification at the
+# inverse.
+.prior_density_ordinate_end_side <- function(ends, transformation, arguments, value, i){
+
   eps <- .Machine$double.eps
+  end <- ends$source[i]
+  image <- ends$image[i]
+  if(!is.finite(end) || !is.finite(image)){
+    return(list(state = "none"))
+  }
   decreasing <- transformation %in% c("lin", "exp_lin") && arguments$b < 0
   location <- if(is.null(arguments$a)) 0 else abs(arguments$a)
-  for(i in 1:2){
-    end <- ends$source[i]
-    image <- ends$image[i]
-    if(!is.finite(end) || !is.finite(image)){
-      next
+  error <- ends$source_error[i]
+  # values beyond the image of the lower end of the source lie below its
+  # support for an increasing map
+  outward <- (if(i == 1L) -1 else 1) * (if(decreasing) -1 else 1)
+  side_of <- function(sign) if(sign == outward) "outside" else "inside"
+  band <- 16 * eps * (abs(image) + location) *
+    (if(identical(transformation, "lin") || image == 0) 1 else 1 + abs(log(abs(image))))
+  near <- abs(value - image) <= band
+  if(ends$image_exact[i]){
+    if(value == image){
+      return(list(state = "end"))
     }
-    error <- ends$source_error[i]
-    match <- function(relation, side = NA_character_){
-      list(relation = relation, source = end, upper = i == 2L, side = side, error = error,
-           limit = ends$image_limit[[i]])
-    }
-    # values beyond the image of the lower end of the source lie below its
-    # support for an increasing map
-    outward <- (if(i == 1L) -1 else 1) * (if(decreasing) -1 else 1)
-    band <- 16 * eps * (abs(image) + location) *
-      (if(identical(transformation, "lin") || image == 0) 1 else 1 + abs(log(abs(image))))
-    near <- abs(value - image) <= band
-    if(ends$image_exact[i]){
-      if(value == image){
-        return(match("end"))
-      }
-      if(near){
-        side <- if(sign(value - image) == outward) "outside" else "inside"
-        return(match(side, side))
-      }
-      next
-    }
-    # the exact image of an exact end under 'lin' (an expansion), of an exact
-    # end under exp_lin with a = 0 as its square root or power, or of a log
-    # source's bound under exp as a power of it (.prior_density_ordinate_end_images())
-    position <- if(is.function(ends$image_position[[i]])){
-      ends$image_position[[i]](value)
-    }else if(identical(transformation, "lin") && ends$source_exact[i]){
-      expansion <- .prior_exact_affine_expansion(arguments$a, arguments$b, end)
-      if(!is.null(expansion) && length(expansion) > 0L) .prior_exact_expansion_position(expansion, value)
-    }
-    if(!is.null(position)){
-      if(position$sign == 0){
-        return(match("end"))
-      }
-      side <- if(position$sign == outward) "outside" else "inside"
-      if(position$nearest){
-        return(match("nearest", side))
-      }
-      if(near){
-        return(match(side, side))
-      }
-      next
-    }
-    # an enclosure of the image: the exact images of doubles at least the
-    # error of the end beyond it under 'lin', and otherwise the computed image
-    # widened by twice its error bound
-    enclosure <- if(identical(transformation, "lin") && is.finite(error) && error > 0){
-      lapply(c(-1, 1), function(direction){
-        .prior_exact_affine_expansion(arguments$a, arguments$b, .prior_double_beyond(end, error, direction))
-      })
-    }else if(is.finite(ends$image_error[i])){
-      list(.prior_double_beyond(image, 2 * ends$image_error[i], -1),
-           .prior_double_beyond(image, 2 * ends$image_error[i], 1))
-    }
-    if(length(enclosure) == 2L && !any(vapply(enclosure, is.null, logical(1))) &&
-       all(vapply(enclosure, function(e) all(is.finite(e)), logical(1)))){
-      positions <- lapply(enclosure, .prior_exact_expansion_position, value = value)
-      signs <- vapply(positions, `[[`, numeric(1), "sign")
-      decided <- signs[1L] == signs[2L] && signs[1L] != 0
-      side <- if(decided) (if(signs[1L] == outward) "outside" else "inside") else NA_character_
-      # the value is the double nearest to the image wherever the image lies
-      # in the enclosure only where it is nearest to both of its ends (the
-      # nearest double moves monotonically with its argument). Any other
-      # double inside the enclosure, the computed image among them, is an
-      # ordinary value whose side is open.
-      if(all(vapply(positions, `[[`, logical(1), "nearest"))){
-        return(match("nearest", side))
-      }
-      if(decided){
-        if(near){
-          return(match(side, side))
-        }
-        next
-      }
-      return(match("undecided"))
-    }
-    # without an enclosure (the error of the image unknown, or no expansion
-    # of it, as for a subnormal location) no double is certified nearest: the
-    # computed image, rounded twice, need not be (o + w log(3), o = 2^-1074,
-    # w = -2.9, is computed 2.9e-16 below the end, which lies nearer the
-    # double above it)
-    if(near){
-      return(match("undecided"))
-    }
+    return(list(state = side_of(sign(value - image)), near = near))
   }
-  NULL
+  # the exact image of an exact end under 'lin' (an expansion), of an exact
+  # end under exp_lin with a = 0 as its square root or power, or of a log
+  # source's bound under exp as a power of it (.prior_density_ordinate_end_images())
+  position <- if(is.function(ends$image_position[[i]])){
+    ends$image_position[[i]](value)
+  }else if(identical(transformation, "lin") && ends$source_exact[i]){
+    expansion <- .prior_exact_affine_expansion(arguments$a, arguments$b, end)
+    if(!is.null(expansion) && length(expansion) > 0L) .prior_exact_expansion_position(expansion, value)
+  }
+  if(!is.null(position)){
+    if(position$sign == 0){
+      return(list(state = "end"))
+    }
+    if(position$nearest){
+      return(list(state = "nearest", side = side_of(position$sign)))
+    }
+    return(list(state = side_of(position$sign), near = near))
+  }
+  # an enclosure of the image: the exact images of doubles at least the
+  # error of the end beyond it under 'lin', and otherwise the computed image
+  # widened by twice its error bound
+  enclosure <- if(identical(transformation, "lin") && is.finite(error) && error > 0){
+    lapply(c(-1, 1), function(direction){
+      .prior_exact_affine_expansion(arguments$a, arguments$b, .prior_double_beyond(end, error, direction))
+    })
+  }else if(is.finite(ends$image_error[i])){
+    list(.prior_double_beyond(image, 2 * ends$image_error[i], -1),
+         .prior_double_beyond(image, 2 * ends$image_error[i], 1))
+  }
+  if(length(enclosure) == 2L && !any(vapply(enclosure, is.null, logical(1))) &&
+     all(vapply(enclosure, function(e) all(is.finite(e)), logical(1)))){
+    positions <- lapply(enclosure, .prior_exact_expansion_position, value = value)
+    signs <- vapply(positions, `[[`, numeric(1), "sign")
+    decided <- signs[1L] == signs[2L] && signs[1L] != 0
+    side <- if(decided) side_of(signs[1L]) else NA_character_
+    # the value is the double nearest to the image wherever the image lies
+    # in the enclosure only where it is nearest to both of its ends (the
+    # nearest double moves monotonically with its argument). Any other
+    # double inside the enclosure, the computed image among them, is an
+    # ordinary value whose side is open.
+    if(all(vapply(positions, `[[`, logical(1), "nearest"))){
+      return(list(state = "nearest", side = side))
+    }
+    if(decided){
+      return(list(state = side, near = near))
+    }
+    return(list(state = "undecided"))
+  }
+  # without an enclosure (the error of the image unknown, or no expansion
+  # of it, as for a subnormal location) no double is certified nearest: the
+  # computed image, rounded twice, need not be (o + w log(3), o = 2^-1074,
+  # w = -2.9, is computed 2.9e-16 below the end, which lies nearer the
+  # double above it)
+  if(near){
+    return(list(state = "undecided"))
+  }
+  list(state = "far")
 }
 
 # The refusal of an ordinate whose value lies within the rounding of the
@@ -2715,9 +2757,9 @@ prior_density_has_provenance <- function(x){
   # the source's one-sided limit at the end: its own where the match carries
   # it (the double of a rounded source end does not stand for the end), and
   # otherwise the source ordinate at the end's double
-  end_limit <- function(){
-    limit <- if(is.function(match$limit)) match$limit()
-    if(is.null(limit)) classifier(match$source) else limit
+  end_limit <- function(end = match){
+    limit <- if(is.function(end$limit)) end$limit()
+    if(is.null(limit)) classifier(end$source) else limit
   }
   if(identical(relation, "undecided")){
     # the end's limit where it is regular, kept for the plotted edge
@@ -2742,19 +2784,19 @@ prior_density_has_provenance <- function(x){
   # the end within its enclosure about its double): right to the tolerance
   # where the bound of the source density between the end and that distance
   # from it shows it; NULL where the end's limit is not regular
-  regular_limit <- function(){
-    source <- end_limit()
+  regular_limit <- function(end = match){
+    source <- end_limit(end)
     if(!(isTRUE(source$exact) && is.finite(source$log_density) &&
          identical(.prior_density_ordinate_continuous_behavior(source), "regular"))){
       return(NULL)
     }
-    result <- wrap(source, match$source)
+    result <- wrap(source, end$source)
     if(!isTRUE(result$exact)){
       return(result)
     }
-    delta <- .prior_density_inverse_halfwidth(transformation, arguments, value, source_value) + match$error
+    delta <- .prior_density_inverse_halfwidth(transformation, arguments, value, source_value) + end$error
     variation <- if(is.na(delta)) Inf else .prior_density_inverse_variation(
-      bound, source, match$source, abs(source_value - match$source) + delta, source_log_jacobian, support,
+      bound, source, end$source, abs(source_value - end$source) + delta, source_log_jacobian, support,
       established = TRUE
     )
     if(variation <= .prior_linear_density_refinement_tolerance()$relative){
@@ -2776,21 +2818,28 @@ prior_density_has_provenance <- function(x){
     }
     relation <- "inside"
   }
-  if(identical(relation, "inside") &&
-     !(if(match$upper) source_value < match$source else source_value > match$source)){
-    # the computed inverse rounds onto or beyond the end although the exact
-    # one lies inside: a regular end's limit within the tolerance (the
+  # the support ends against which the value is established inside
+  established <- c(FALSE, FALSE)
+  if(identical(relation, "inside")){
+    # the computed inverse rounds onto or beyond an end although the exact
+    # one lies inside both: a regular end's limit within the tolerance (the
     # computed lower bound 0.15 - 0.3 S of S ~ U(1, 3) lies 8.3e-17 inside
     # the end and is not its nearest double; its inverse rounds to 3), and
-    # otherwise the refusal
-    limit <- regular_limit()
-    return(if(is.null(limit)) .prior_density_ordinate_side_refusal(value, method, provenance) else limit)
+    # otherwise the refusal; every near end is checked, as a support one
+    # double wide has both ends near the value
+    for(end in if(is.null(match$inside_ends)) list(match) else match$inside_ends){
+      established[if(end$upper) 2L else 1L] <- TRUE
+      if(!(if(end$upper) source_value < end$source else source_value > end$source)){
+        limit <- regular_limit(end)
+        return(if(is.null(limit)) .prior_density_ordinate_side_refusal(value, method, provenance) else limit)
+      }
+    }
   }
   source <- classifier(source_value)
   .prior_density_ordinate_rounded_inverse(
     wrap(source, source_value), bound, source, source_value, value, transformation, arguments, method,
     provenance, source_log_jacobian = source_log_jacobian, support = support,
-    established = identical(relation, "inside")
+    established = established
   )
 }
 
@@ -3343,9 +3392,11 @@ prior_density_has_provenance <- function(x){
   behavior <- .prior_density_ordinate_continuous_behavior(source)
   if(is.numeric(support) && length(support) == 2L && !anyNA(support)){
     # an end inside the interval leaves the side of the exact inverse open
-    # unless the images of the ends have established it
-    # (.prior_density_ordinate_through_ends())
-    if(!established && any(support > ends[1L] & support < ends[2L])){
+    # unless the image of that end has established it
+    # (.prior_density_ordinate_through_ends(); 'established' for the lower
+    # and upper end, or one value for both)
+    established <- rep_len(established, 2L)
+    if(any(support > ends[1L] & support < ends[2L] & !established)){
       return(Inf)
     }
     if(support[1L] <= source_value && source_value <= support[2L]){

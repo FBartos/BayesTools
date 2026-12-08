@@ -1683,6 +1683,42 @@ test_that("the one-sided limit applies at the exact image of a support end and n
   expect_identical(prior_density_ordinate(allocated, .5)$behavior, "infinite")
 })
 
+test_that("the side of a value is established against both support ends", {
+
+  # X ~ U(1, 1 + 2^-52), one double wide, under Y = X - 1 and Y = 1 - X: the
+  # images of the ends are 0 and +-2^-52, both exact. A value next to one end
+  # lies within the band of the other as well; 8cce5fd1 decided its side from
+  # the first end alone and served the double one above the image of the upper
+  # end, +-0x1.0000000000001p-52 (outside, truth 0), as the regular density
+  # 2^52. Every near end now decides: outside one end is outside the support.
+  # The image of an end takes the one-sided limit 2^52, and doubles strictly
+  # between the images are inside.
+  source <- prior("uniform", list(1, 1 + 2^-52))
+  for(direction in c(1, -1)){
+    arguments <- list(a = -direction, b = direction)
+    law <- .prior_linear_combination_density(list(x = source), c(x = 1), n_grid = 64L,
+                                             output_transformation = "lin",
+                                             output_transformation_arguments = arguments)
+    route <- list(type = "transform", source = list(type = "scalar", prior = source, offset = 0, scale = 1),
+                  transformation = "lin", arguments = arguments)
+    outside <- direction * (2^-52 + 2^-104)
+    expect_identical(sprintf("%a", abs(outside)), "0x1.0000000000001p-52")
+    for(y in direction * c(2^-52 + 2^-104, 2^-51)){
+      for(ordinate in list(prior_density_ordinate(law, y), .prior_density_route_ordinate(route, y))){
+        expect_identical(ordinate$behavior, "zero", label = sprintf("%a", y))
+        expect_true(ordinate$exact, label = sprintf("%a", y))
+        expect_identical(ordinate$log_density, -Inf)
+      }
+    }
+    for(y in direction * c(2^-52, 2^-52 - 2^-105, 2^-104)){
+      for(ordinate in list(prior_density_ordinate(law, y), .prior_density_route_ordinate(route, y))){
+        expect_true(ordinate$exact, label = sprintf("%a", y))
+        expect_equal(exp(ordinate$log_density), 2^52, tolerance = 1e-12, label = sprintf("%a", y))
+      }
+    }
+  }
+})
+
 test_that("a rounded inverse near a structural point of a numerical leaf is refused", {
 
   # A numerical leaf has no closed-form critical points, so its density over
