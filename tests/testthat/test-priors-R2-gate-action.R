@@ -1876,3 +1876,40 @@ test_that("the linear predictor replays from monitored coefficients and from all
     }
   }
 })
+
+test_that("the realized total under 'remove' is the open share S first, r S / (1 - r + r S), invariant under a common scale", {
+
+  # a gated x and an absent z: S = gate * eta_x / (eta_x + eta_z)
+  core <- .R2_action_bind(prior_R2(c("x", "z"), allocation = R2_dirichlet(c(x = 0.01, z = 0.01)), total = prior("beta", list(0.03, 1)),
+                                   inclusion = list(x = prior("spike", list(0.5))), model = R2_model(sigma = 1)), formula = ~ x)$mu_R2
+  # the states (r, eta_x, eta_z, gate): coordinates in the normal range at
+  # every scale below, an open share of 1/2 with r = 2^-70, r = 1, a closed gate
+  states <- rbind(c(2^-70, 1, 1, 1), c(0.5, 0.3, 0.7, 1), c(1 - 2^-20, 2^-10, 1, 1), c(1, 0.25, 0.75, 1), c(1, 0.25, 0.75, 0),
+                  c(2^-1000, 0.6, 0.4, 1), c(0.9, 3, 2^-11, 1))
+  share <- states[, 4] * states[, 2] / (states[, 2] + states[, 3])
+  expected <- ifelse(share == 0, 0, states[, 1] * share / (1 - states[, 1] + states[, 1] * share))
+  expect_identical(expected[[1L]], 2^-71 / (1 - 2^-70 + 2^-71))
+  for(scale in c(2^-1010, 1, 2^500)){
+    eta <- scale * states[, 2:3]
+    expect_identical(.bt_R2_remove_realized_total(states[, 1], states[, 4] * eta[, 1], eta[, 1] + eta[, 2]), expected,
+                     info = format(scale))
+  }
+
+  # the emitted JAGS expression, evaluated by JAGS
+  skip_if_not_installed("rjags")
+  line <- grep("^mu_R2 <- ", strsplit(.bt_R2_core_syntax(core), "\n", fixed = TRUE)[[1L]], value = TRUE)
+  eta <- "(prior_par_eta_mu_R2_allocation[1] + prior_par_eta_mu_R2_allocation[2])"
+  share <- paste0("((mu_R2_gate * prior_par_eta_mu_R2_allocation[1]) / (", eta, " + step(-", eta, ")))")
+  expect_identical(line, paste0("mu_R2 <- mu_R2_variable * ", share, " / (1 - mu_R2_variable + mu_R2_variable * ", share,
+                                " + step(-", share, "))"))
+  evaluate <- function(state, scale){
+    model <- rjags::jags.model(textConnection(paste0("model {\n", line, "\n}")), n.chains = 1L, quiet = TRUE,
+      data = list(mu_R2_variable = state[[1L]], prior_par_eta_mu_R2_allocation = scale * state[2:3], mu_R2_gate = state[[4L]]))
+    as.numeric(rjags::coda.samples(model, "mu_R2", n.iter = 1L, progress.bar = "none")[[1L]])
+  }
+  for(scale in c(2^-1010, 1, 2^500)){
+    jags <- apply(states, 1L, evaluate, scale = scale)
+    expect_equal(jags, expected, tolerance = 4 * .Machine$double.eps, info = format(scale))
+    expect_identical(jags == 0, expected == 0, info = format(scale))
+  }
+})

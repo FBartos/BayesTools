@@ -682,10 +682,12 @@ is.prior.R2_budget <- function(x){
 # "remove" (common convention, inherited concentrations): the shares of the
 # open units of the full-model allocation, open_u eta_u / sum_v eta_v; the
 # full-model total r ~ Beta(a, b) and its value with the spike, and the
-# realized R-squared r S / (1 - r + r S) of the summed open share S (for one
-# unit, r times its open flag), written as r E_open / ((1 - r) E + r E_open)
-# with E the sum of the Gamma coordinates (the guard keeps the denominator
-# positive where nothing is open, and the total is then zero).
+# realized R-squared r S / (1 - r + r S) of the summed open share
+# S = E_open / E (E the sum of the Gamma coordinates; for one unit, r times
+# its open flag), the dimensionless share first, so that a common scale of the
+# coordinates cancels before it can underflow (the guards keep the
+# denominators positive where nothing is open, and the total is then zero,
+# also at r = 1).
 .bt_R2_core_remove_syntax <- function(core, nodes, open, any_open){
 
   num <- .JAGS_prior_number
@@ -709,8 +711,9 @@ is.prior.R2_budget <- function(x){
     # formula (the total is drawn and not used)
     paste0("0 * ", nodes$variable)
   }else if(core$n_units > 1L){
-    paste0(nodes$variable, " * ", open_eta, " / ((1 - ", nodes$variable, ") * ", all_eta, " + ", nodes$variable,
-           " * ", open_eta, " + ", .bt_R2_zero_guard_syntax(open_eta), ")")
+    share <- paste0("(", open_eta, " / (", all_eta, " + ", .bt_R2_zero_guard_syntax(all_eta), "))")
+    paste0(nodes$variable, " * ", share, " / (1 - ", nodes$variable, " + ", nodes$variable, " * ", share, " + ",
+           .bt_R2_zero_guard_syntax(share), ")")
   }else{
     paste0(nodes$variable, " * ", any_open)
   }
@@ -719,11 +722,17 @@ is.prior.R2_budget <- function(x){
 }
 
 # The R twin of the realized total of a core of several units under "remove"
-# (.bt_R2_core_remove_syntax()): r E_open / ((1 - r) E + r E_open), zero where
-# no unit is open (also at r = 1), from the full-model total 'r' and the sums
-# of the open and of all Gamma coordinates.
+# (.bt_R2_core_remove_syntax()): r S / (1 - r + r S) with the open share
+# S = E_open / E, zero where S is zero (also at r = 1), from the full-model
+# total 'r' and the sums of the open and of all Gamma coordinates. S rounds to
+# zero (and the total with it) only where E_open / E < 2^-1075: with an open
+# coordinate in the normal range (at least 2^-1022) that needs E > 2^53, and
+# otherwise subnormal open coordinates; S is subnormal, with fewer significant
+# bits, where E_open / E < 2^-1022. The product r S underflows only where the
+# total itself is below the double range.
 .bt_R2_remove_realized_total <- function(r, open_eta, all_eta){
-  r * open_eta / ((1 - r) * all_eta + r * open_eta + (open_eta == 0))
+  share <- open_eta / (all_eta + (all_eta == 0))
+  r * share / (1 - r + r * share + (share == 0))
 }
 
 .bt_R2_core_monitor <- function(core){
