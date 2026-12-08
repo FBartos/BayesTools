@@ -1153,10 +1153,12 @@ ends and atoms, meetings, poles) with power-law behaviour at them, so an
 interval within D_min of such a point is refused, D_min making
 (a + 1) 2 delta / D_min fall below the tolerance for the largest exponent
 magnitude a among the components. The inner point of that check is the
-source ordinate already served at the computed inverse, and the leaves with
-a batched quadrature (scale products, convolutions, conditional normals)
-evaluate the ends in one batch at a relative error of 1e-6, which widens
-the range (`.prior_density_route_numerical_interval_bound()`). A two-term convolution
+source ordinate already served at the computed inverse, and a scale product
+evaluates the ends in one batched quadrature at a relative error of 1e-6,
+which widens the range (`.prior_density_route_numerical_interval_bound()`);
+only its batched values are certified against the ordinates' acceptance
+criterion, so every other point (and every point of a convolution or a
+conditional normal) takes its exact ordinate. A two-term convolution
 of bounded densities with at most k modes (the unimodal families, gamma and
 Beta with shapes of at least 1, the moment families with k = 2) is
 Lipschitz with L = 2 min(k_A, k_B) sup f_A sup f_B / (|w_A| |w_B|), from

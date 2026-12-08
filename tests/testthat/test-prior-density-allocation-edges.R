@@ -2096,3 +2096,45 @@ test_that("the rounded-inverse check of a numerical leaf reuses the served ordin
   expect_identical(calls$ordinate, 1L)
   expect_identical(calls$batch, 1L)
 })
+
+test_that("the rounded-inverse check of convolutions and conditional normals takes their exact ordinates", {
+
+  # Only the batched values of a scale product are certified against the
+  # acceptance criterion of ordinates; those of conditional normals and
+  # convolutions never are, so the bound over the interval of a rounded
+  # inverse takes their exact ordinates (as 8cce5fd1 did). 11dc774b sent them
+  # through the batch and refused, among others, tanh of the formula levels of
+  # a model-averaged fit at interior values (test-JAGS-marginal-distributions.R).
+  # A conditional normal a + s b (a, b ~ N(0, 1), s ~ Gamma(3, 2)) under tanh:
+  # at y its density is f(atanh(y)) / (1 - y^2), f(x) the integral of the
+  # N(0, 1 + s^2) density over s (stats::integrate, relative 1e-12).
+  multiplied <- prior("normal", list(0, 1))
+  attr(multiplied, "multiply_by") <- "s"
+  priors <- list(a = prior("normal", list(0, 1)), b = multiplied, s = prior("gamma", list(3, 2)))
+  law <- .prior_linear_combination_density(priors, c(a = 1, b = 1))
+  source <- .prior_density_route_from_adaptive(attr(law, "adaptive_evaluation", exact = TRUE))
+  expect_identical(source$type, "conditional_normal")
+  hyperbolic <- list(type = "transform", transformation = "tanh", arguments = list(), source = source)
+  for(y in c(-.7, .3, .8)){
+    x <- atanh(y)
+    reference <- stats::integrate(function(s) stats::dnorm(x, 0, sqrt(1 + s^2)) * stats::dgamma(s, 3, 2),
+                                  0, Inf, rel.tol = 1e-12)$value / (1 - y^2)
+    ordinate <- .prior_density_route_ordinate(hyperbolic, y)
+    expect_true(ordinate$exact, label = paste("tanh of a conditional normal at", y))
+    expect_exact_ordinate_right(ordinate, reference, paste("tanh of a conditional normal at", y))
+  }
+  # A model mixture of the convolutions U(0, 1) + U(0, 1) and U(0, 1) + U(0, 2)
+  # under exp: inside a mixture the components' bounds have no ordinate of
+  # the caller, and the convolution's Lipschitz bound takes the exact ordinate
+  # at the midpoint. At y = exp(0.7), t = log(y), the density is
+  # (t / 2 + t / 4) / y (closed forms).
+  context <- .prior_density_model_mixture_context(
+    list(x = list(prior("uniform", list(0, 1)), prior("uniform", list(0, 1))),
+         z = list(prior("uniform", list(0, 1)), prior("uniform", list(0, 2)))),
+    c("x", "z"))
+  mixture <- .prior_density_from_context(context, c(x = 1, z = 1), output_transformation = "exp")
+  for(t in c(.3, .7)){
+    y <- exp(t)
+    expect_exact_value(mixture, y, .75 * log(y) / y, label = paste("exp of a convolution mixture at", y))
+  }
+})

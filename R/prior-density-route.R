@@ -4393,11 +4393,13 @@
 # allocation variance at 0.1 (a scale product of the SD, whose square root is
 # rounded). The inner point is the value 'at' where the caller already has
 # the exact regular ordinate (.prior_density_route_interval_bound(); the
-# midpoint otherwise), and the leaves with a batched certified quadrature
-# (scale products, convolutions and conditional normals,
-# .prior_density_route_certified()) evaluate the other points in one batch,
-# which shares the quadrature's setup: the check then costs about one
-# ordinate instead of three.
+# midpoint otherwise). A scale product, whose batched quadrature values are
+# certified against the acceptance criterion of its ordinates
+# (.prior_density_route_batch_certified()), evaluates the other points in
+# one batch, which shares the quadrature's setup: the check then costs about
+# one ordinate instead of three. Every point the batch does not certify, and
+# every point of the other leaves (the batched values of convolutions and
+# conditional normals are never certified), takes its own exact ordinate.
 .prior_density_route_numerical_interval_bound <- function(route, lo, hi, at = NULL){
 
   structural <- .prior_density_route_structural_points(route)
@@ -4417,16 +4419,17 @@
   # the batched values carry the quadrature's relative error, which widens
   # the range on the log scale by at most -log(1 - relative)
   margin <- 0
-  values <- if(route$type %in% c("scale_product", "convolution", "conditional_normal")){
-    margin <- -log1p(-.prior_density_check_relative())
+  values <- rep(NA_real_, length(points))
+  if(identical(route$type, "scale_product")){
     heights <- .prior_density_route_certified(route, points, relative = .prior_density_check_relative())
-    ifelse(attr(heights, "certified") & is.finite(heights) & heights > 0, log(pmax(heights, 0)), NA_real_)
-  }else{
-    vapply(points, function(x){
-      ordinate <- .prior_density_route_ordinate(route, x)
-      if(isTRUE(ordinate$exact) && identical(ordinate$behavior, "regular") && !is.na(ordinate$log_density) &&
-         is.finite(ordinate$log_density)) ordinate$log_density else NA_real_
-    }, numeric(1))
+    batched <- attr(heights, "certified") & is.finite(heights) & heights > 0
+    if(any(batched)){
+      margin <- -log1p(-.prior_density_check_relative())
+      values[batched] <- log(as.numeric(heights)[batched])
+    }
+  }
+  for(i in which(is.na(values))){
+    values[i] <- .prior_density_route_regular_log_density(route, points[i])
   }
   values <- c(values, if(known) at$log_density)
   if(anyNA(values)){
@@ -4435,12 +4438,24 @@
   list(lower = min(values) - margin, upper = max(values) + margin)
 }
 
-# The relative error of the batched quadrature that the bounds of numerical
-# leaves over the interval of a rounded inverse evaluate
-# (.prior_density_route_numerical_interval_bound(),
-# .prior_convolution_interval_bound()): a hundredth of the tolerance of exact
-# ordinates, whose acceptance criterion the values still meet, rather than
-# the 1e-8 of display grids, which costs the bound as much as the ordinate.
+# The log density of the route's exact regular ordinate at 'x', NA where the
+# ordinate is not exact and regular.
+.prior_density_route_regular_log_density <- function(route, x){
+
+  ordinate <- .prior_density_route_ordinate(route, x)
+  if(isTRUE(ordinate$exact) && identical(ordinate$behavior, "regular") && isTRUE(is.finite(ordinate$log_density))){
+    ordinate$log_density
+  }else{
+    NA_real_
+  }
+}
+
+# The relative error of the batched quadrature of a scale product that the
+# bound over the interval of a rounded inverse evaluates
+# (.prior_density_route_numerical_interval_bound()): a hundredth of the
+# tolerance of exact ordinates, whose acceptance criterion the values still
+# meet, rather than the 1e-8 of display grids, which costs the bound as much
+# as the ordinate.
 .prior_density_check_relative <- function(){
 
   .prior_linear_density_refinement_tolerance()$relative / 100
@@ -4480,29 +4495,24 @@
   if(is.na(log_lipschitz)){
     return(fallback())
   }
-  # a midpoint evaluated here carries the quadrature's relative error, which
-  # 'margin' (on the log scale) adds to both the ratio and the range
-  margin <- 0
+  # without the caller's ordinate (a component of a mixture), the midpoint
+  # takes its own exact ordinate (the batched values of a convolution are
+  # never certified, .prior_density_route_batch_certified())
   if(is.null(at) || !(at$value >= lo && at$value <= hi)){
     middle <- lo / 2 + hi / 2
-    height <- .prior_density_route_certified(route, middle, relative = .prior_density_check_relative())
-    if(!isTRUE(attr(height, "certified")) || !is.finite(height) || !(height > 0)){
-      return(fallback())
-    }
-    margin <- -log1p(-.prior_density_check_relative())
-    at <- list(value = middle, log_density = log(as.numeric(height)))
+    at <- list(value = middle, log_density = .prior_density_route_regular_log_density(route, middle))
   }
   if(!is.finite(at$log_density)){
     return(fallback())
   }
   # the distance of the farthest end, rounded upward
   reach <- max(at$value - lo, hi - at$value) * (1 + 4 * .Machine$double.eps)
-  ratio <- exp(log_lipschitz + log(reach) - (at$log_density - margin))
+  ratio <- exp(log_lipschitz + log(reach) - at$log_density)
   if(!(ratio < 1)){
     return(fallback())
   }
-  range <- list(lower = at$log_density - margin + log1p(-ratio),
-                upper = at$log_density + margin + log1p(ratio))
+  range <- list(lower = at$log_density + log1p(-ratio),
+                upper = at$log_density + log1p(ratio))
   if(expm1(range$upper - range$lower) > .prior_linear_density_refinement_tolerance()$relative){
     return(fallback())
   }
