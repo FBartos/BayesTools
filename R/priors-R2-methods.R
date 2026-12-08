@@ -175,6 +175,23 @@
     diagnostics = .bt_R2_combination_diagnostics(message))
 }
 
+# The classed refusal of the numerical ordinate routes of a combination of an
+# R2 scalar term with other parameters (a Gaussian convolution or a product,
+# e.g. the Savage-Dickey ordinate of a marginal of a formula at a level, which
+# adds the intercept). These routes evaluate closed-form densities of simple
+# priors; the marginal law of a term (mpdf(), hypothesis_BF() on the term) is
+# a nested integral that they do not evaluate and that has not been verified
+# inside them. (The grid densities of such combinations, for plots, use the
+# marginal law of the term and are unaffected.)
+.bt_R2_term_combination_unavailable <- function(prior){
+
+  .bt_R2_density_stop_unavailable(paste0(
+    "The prior density ordinate of a combination of the term '", prior$term, "' of the R-squared budget '",
+    prior$budget$name, "' with other parameters (such as a marginal of the formula at a level, which adds ",
+    "the intercept) is unavailable: its numerical route does not evaluate the marginal law of a budget term. ",
+    "Test the coefficient of the term itself (hypothesis_BF()), or use prior draws."))
+}
+
 # The diagnostics of an unavailable R2 combination that draw metadata keep
 # (measure_unavailable), so that consumers recognize the cause.
 .bt_R2_combination_diagnostics <- function(message){

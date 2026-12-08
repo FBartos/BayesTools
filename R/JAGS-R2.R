@@ -203,7 +203,12 @@
 }
 
 # The realized total and the full-model total of the core on the draws
-# 'samples' (a matrix).
+# 'samples' (a matrix), by the rule of the compiled nodes
+# (.bt_R2_core_remove_syntax()): zero for the empty configuration, the total r
+# for a single retained unit, and otherwise .bt_R2_remove_realized_total()
+# (also at r = 1). A state outside the model (r outside [0, 1], Gamma
+# coordinates that are negative, not finite or all zero) is refused with the
+# classed state error.
 .bt_R2_core_bridge_values <- function(core){
 
   coordinates <- .bt_R2_core_bridge_coordinates(core)
@@ -214,8 +219,21 @@
       .bt_JAGS_marglik_missing_columns("'samples' does not contain all monitored R-squared budget coordinates.")
     r <- samples[, coordinates[[1L]]]
     eta <- samples[, coordinates[-1L], drop = FALSE]
-    S <- rowSums(eta[, present, drop = FALSE]) / rowSums(eta)
-    stats::setNames(list(r * S / (1 - r + r * S), r), c(nodes$total, nodes$full))
+    if(any(!is.finite(r)) || any(r < 0 | r > 1)){
+      .bt_R2_stop_state("R-squared budget totals must lie in [0, 1].")
+    }
+    all_eta <- rowSums(eta)
+    if(any(!is.finite(eta)) || any(eta < 0) || any(!is.finite(all_eta)) || any(all_eta <= 0)){
+      .bt_R2_stop_state("R-squared budget allocation gamma coordinates must be finite and nonnegative with positive row sums.")
+    }
+    total <- if(!any(present)){
+      0 * r
+    }else if(core$n_units == 1L){
+      r
+    }else{
+      .bt_R2_remove_realized_total(r, rowSums(eta[, present, drop = FALSE]), all_eta)
+    }
+    stats::setNames(list(total, r), c(nodes$total, nodes$full))
   }
 }
 

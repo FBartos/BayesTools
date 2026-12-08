@@ -871,12 +871,14 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
 #' @param concentration concentrations of the retained units:
 #' \code{"inherited"} (default) keeps the concentrations of the allocation;
 #' \code{"fixed_total"} rescales them in every model to the sum of the
-#' concentrations of the allocation. Both \code{convention} and
-#' \code{concentration} derive the prior of a model with fewer units under
+#' concentrations of the allocation (under the kernel laws, whose units are the
+#' coded coefficients, the full model's too). Both \code{convention} and
+#' \code{concentration} shape the prior of a model with fewer units under
 #' \code{gate_action = "redistribute"} of [prior_R2()]; under its default
-#' \code{"remove"}, every model keeps the prior of the full model, and a
-#' non-default value is refused for a budget whose models can lack some of its
-#' units (gates, a spike-and-slab total, or a term that the formula lacks).
+#' \code{"remove"}, every model keeps the prior of the full model with the
+#' declared concentrations of the allocation, and a non-default value is
+#' refused for a budget whose models can lack some of its units (gates, a
+#' spike-and-slab total, or a term that the formula lacks).
 #' @param sigma residual standard deviation that multiplies the coefficients,
 #' as the \code{"multiply_by"} attribute of a formula prior: the name of a
 #' parameter of the model (default \code{"sigma"}) or a positive number. A
@@ -1264,15 +1266,28 @@ print.R2_dirichlet <- function(x, ...){
   if(!identical(gate_action, "remove")){
     return(invisible(TRUE))
   }
-  arguments <- c(
-    if(!identical(model$convention, "common")) paste0("convention = '", model$convention, "'"),
-    if(!identical(model$concentration, "inherited")) paste0("concentration = '", model$concentration, "'"))
-  if(length(arguments) == 0L){
+  convention    <- !identical(model$convention, "common")
+  concentration <- !identical(model$concentration, "inherited")
+  if(!convention && !concentration){
     return(invisible(TRUE))
   }
+  arguments <- c(
+    if(convention) paste0("convention = '", model$convention, "'"),
+    if(concentration) paste0("concentration = '", model$concentration, "'"))
+  # 'fixed_total' rescales the concentrations of the units of every model; under
+  # the kernel laws, whose units are the coded coefficients, also of the full model
+  effects <- c(
+    if(convention) "derives the prior of a model with fewer terms",
+    if(concentration) paste0("rescales the concentrations of the allocation units of a model (under the kernel ",
+                             "laws, whose units are coded coefficients, also of the full model)"))
+  keeps <- if(concentration){
+    "keeps the prior of the full model with the declared concentrations of the allocation in every model"
+  }else{
+    "keeps the prior of the full model in every model"
+  }
   .bt_R2_stop(paste0(
-    "R2_model(", paste(arguments, collapse = ", "), ") derives the prior of a model with fewer terms, but ",
-    "gate_action = 'remove' keeps the prior of the full model in every model, and ", reason,
+    "R2_model(", paste(arguments, collapse = ", "), ") ", paste(effects, collapse = " and "), ", but ",
+    "gate_action = 'remove' ", keeps, ", and ", reason,
     if(!is.null(name)) paste0(" (budget '", name, "')"), ". Use R2_model(convention = 'common', ",
     "concentration = 'inherited') (the defaults) or prior_R2(gate_action = 'redistribute')."),
     class = c("BayesTools_R2_gate_action_conflict", "BayesTools_R2_invalid"))
@@ -1309,9 +1324,11 @@ print.BayesTools_R2_budget <- function(x, ...){
   law_text <- function(law){
     if(identical(law$type, "spike")) format(law$p) else paste0("Beta(", format(law$a), ", ", format(law$b), ")")
   }
+  # under "remove" the Beta law is that of the full-model total; a model that
+  # lacks some terms realizes a smaller total (r S / (1 - r + r S))
   total_rule <- switch(
     x$convention,
-    common       = "in every model",
+    common       = if(.bt_R2_removes(x)) "of the full model, kept in every model" else "in every model",
     linked       = paste0("in the full model; Beta(A_M, ", format(x$b), ") in a model with retained concentration A_M"),
     conditioning = "in the full model; a - A and a + b kept in every model"
   )
@@ -1482,14 +1499,14 @@ is.R2_budget <- function(x){
 .bt_R2_full_suffix <- "_full"
 
 # The node <name>_full of the budget 'budget' (emitted by its core under
-# "remove") must not name a formula term ('model_terms', the term keys of the
-# budgets 'budgets') or another budget of the formula.
+# "remove") must not name a formula term ('model_terms') or another budget of
+# the formula ('budgets'). A term that a budget declares but the formula lacks
+# has no node, so it does not clash.
 .bt_R2_check_full_node <- function(budget, budgets, model_terms){
 
   full <- paste0(budget$name, .bt_R2_full_suffix)
-  term_names <- c(.bt_R2_term_key(model_terms), unlist(lapply(budgets, function(other) .bt_R2_term_key(other$terms))))
   budget_names <- vapply(budgets, `[[`, character(1), "name")
-  if(.bt_R2_term_key(full) %in% term_names){
+  if(.bt_R2_term_key(full) %in% .bt_R2_term_key(model_terms)){
     .bt_R2_stop(paste0("The nodes of the R-squared budget '", budget$name, "' would be named like the formula term '",
       full, "' (the full-model R-squared under gate_action = 'remove'); rename the budget."))
   }
@@ -2302,9 +2319,13 @@ is.R2_budget <- function(x){
 
   spec <- node$spec
   # the variance of the budget (R/priors-R2-random.R), its unit's share, and
-  # the fixed share of a term with random children
-  variance <- .bt_R2_variance_source_emit(.bt_R2_term_variance_source(spec))
+  # the fixed share of a term with random children; under "remove" the
+  # variance of a unit that can close is guarded where it is closed
+  # (.bt_R2_variance_guarded())
+  source <- .bt_R2_term_variance_source(spec)
   share <- function(unit){
+    variance <- .bt_R2_variance_source_emit(source,
+      open = if(.bt_R2_variance_guarded(spec)) .bt_R2_unit_open_emit(spec$gating, unit) else "1")
     out <- if(spec$n_units > 1L){
       paste0(variance, " * ", spec$allocation_name, "[", unit, "]")
     }else if(.bt_R2_single_unit_gated(spec)){
@@ -2338,11 +2359,25 @@ is.R2_budget <- function(x){
   }
 }
 
+# Whether the variance of the coefficients of a term (the spec of its node) is
+# guarded where the term is closed: under "remove" with the total of the
+# budget as the variance source, a unit that can close holds no variance while
+# closed, and a total that rounds to 1 in such a draw gives zero coefficients
+# (the variance ratio r / (1 - r) is not evaluated there).
+.bt_R2_variance_guarded <- function(spec){
+  identical(spec$gating$gate_action, "remove") && identical(.bt_R2_term_variance_source(spec)$kind, "R2_total")
+}
+
 .bt_dnode_R2_coefficient_evaluate <- function(node, lookup){
 
   spec <- node$spec
-  # the variance of the budget (R/priors-R2-random.R)
-  W <- .bt_R2_variance_source_values(.bt_R2_term_variance_source(spec), lookup)
+  # the variance of the budget (R/priors-R2-random.R); under "remove" a total
+  # of 1 is valid where every unit of the term is closed
+  # (.bt_R2_variance_guarded())
+  open <- if(.bt_R2_variance_guarded(spec)){
+    matrix(.bt_R2_unit_open_values(spec$gating, lookup, lookup$n), nrow = lookup$n)[, spec$units, drop = FALSE]
+  }
+  W <- .bt_R2_variance_source_values(.bt_R2_term_variance_source(spec), lookup, open = open)
   if(is.null(W)){
     return(NULL)
   }

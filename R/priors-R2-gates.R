@@ -582,6 +582,14 @@ is.prior.R2_budget <- function(x){
   c(lines, paste0(nodes$total, " <- ", total))
 }
 
+# The R twin of the realized total of a core of several units under "remove"
+# (.bt_R2_core_remove_syntax()): r E_open / ((1 - r) E + r E_open), zero where
+# no unit is open (also at r = 1), from the full-model total 'r' and the sums
+# of the open and of all Gamma coordinates.
+.bt_R2_remove_realized_total <- function(r, open_eta, all_eta){
+  r * open_eta / ((1 - r) * all_eta + r * open_eta + (open_eta == 0))
+}
+
 .bt_R2_core_monitor <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
@@ -707,7 +715,7 @@ is.prior.R2_budget <- function(x){
     # full-model allocation, and the full-model total
     all_eta <- rowSums(eta)
     if(core$n_units > 1L){
-      columns[[nodes$total]] <- variable * open_eta / ((1 - variable) * all_eta + variable * open_eta + (open_eta == 0))
+      columns[[nodes$total]] <- .bt_R2_remove_realized_total(variable, open_eta, all_eta)
     }
     columns[[nodes$full]] <- variable * (if(!is.null(gates$spike)) indicator else 1)
   }
@@ -1882,6 +1890,8 @@ is.prior.R2_budget <- function(x){
     mccdf = cdf(value, lower.tail = FALSE),
     mpdf  = vapply(as.numeric(value), function(v) sum(w * stats::dbeta(v, a, b)), numeric(1)),
     mlpdf = vapply(as.numeric(value), function(v){
+      # (the empty configuration has no continuous part)
+      if(length(w) == 0L) return(if(is.na(v)) NA_real_ else -Inf)
       terms <- log(w) + stats::dbeta(v, a, b, log = TRUE)
       top <- max(terms)
       if(is.finite(top)) top + log(sum(exp(terms - top))) else top

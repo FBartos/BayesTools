@@ -760,6 +760,11 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     return(invisible(NULL))
   }
 
+  # the decision reads the distinct (formula parameter, budget, term) keys and
+  # the message lists the distinct labels of every considered row, so neither
+  # depends on the order of the fits
+  labels <- paste0("'", sort(unique(shares$label), method = "radix"), "'", collapse = ", ")
+  plural <- length(unique(shares$label)) > 1L
   shares  <- shares[!duplicated(shares[, c("formula_parameter", "budget", "term")]), , drop = FALSE]
   vectors <- unique(paste0(shares$formula_parameter, "_", shares$budget, "_allocation"))
   vector_advice <- if(length(vectors) == 1L){
@@ -773,13 +778,12 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   if(nrow(shares) == 1L){
     what <- paste0(
       "it is the share of the term '", shares$term, "' in the realized R-squared of the budget '", shares$budget,
-      "' (the parameter catalog quantity '", shares$label, "'), not a prior-list parameter")
+      "' (the parameter catalog ", if(plural) "quantities " else "quantity ", labels, "), not a prior-list parameter")
     average <- "average the share over the models of the budget within a fit. "
   }else{
     what <- paste0(
       "the name refers to different shares in the fits of the mixture (the parameter catalog quantities ",
-      paste0("'", sort(unique(shares$label), method = "radix"), "'", collapse = ", "), "), shares in the realized R-squared of ",
-      "R-squared budgets, not prior-list parameters")
+      labels, "), shares in the realized R-squared of R-squared budgets, not prior-list parameters")
     average <- "average a share over the models of its budget within a fit. "
   }
   .bt_R2_unavailable(paste0(

@@ -196,7 +196,10 @@ print.selection_model <- function(x, ...){
 .print.prior.R2_budget      <- function(x, short_name, digits_estimates){
 
   round_value <- function(value) format(round(value, digits_estimates))
-  null <- .bt_R2_gate_marginals(x$gates, x$terms)$null
+  # the empty configuration under "remove" (no declared term of the budget in
+  # the formula) is never on
+  empty <- .bt_R2_core_empty(x)
+  null <- if(empty) 1 else .bt_R2_gate_marginals(x$gates, x$terms)$null
   slab <- paste0("Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), ")")
   # the exponent of a diluted gate law
   dilution <- if(!is.null(x$gates$dilution)) paste0("dilution ", format(x$gates$dilution$omega))
@@ -207,6 +210,7 @@ print.selection_model <- function(x, ...){
                   if(removes) "; remove", ")"))
   }
   paste0("R2 gated budget '", x$name, "': R2 = 0 with probability ", round_value(null),
+    if(empty) " (no declared term of the budget is in the formula)",
     ", R2 ~ ", slab, " in the full model", if(!is.null(dilution)) paste0(", ", dilution),
     if(removes) ", the shares of closed and absent terms removed")
 }

@@ -106,6 +106,9 @@ test_that("prior_R2() stores, prints and validates gate_action; a budget without
   expect_output(print(default), "gate action: remove (a model without some terms keeps the prior of the full model",
                 fixed = TRUE)
   expect_output(print(redistribute), "gate action: redistribute", fixed = TRUE)
+  # the Beta law of the total is that of the full model under "remove"
+  expect_output(print(default), "total:      Beta(1, 1) of the full model, kept in every model", fixed = TRUE)
+  expect_output(print(redistribute), "total:      Beta(1, 1) in every model", fixed = TRUE)
   expect_error(prior_R2(gate_action = "drop"), class = "BayesTools_R2_invalid")
   expect_error(prior_R2(gate_action = c("redistribute", "remove")), class = "BayesTools_R2_invalid")
   expect_error(prior_R2(gate_action = NA_character_), class = "BayesTools_R2_invalid")
@@ -188,9 +191,15 @@ test_that("'remove' compiles the full-model allocation, the full-model total and
   expect_match(syntax, "prior_par_eta_mu_R2_allocation[4] ~ dgamma(1.5, 1)", fixed = TRUE)
   expect_match(syntax, "mu_R2_variable ~ dbeta(1, 1)\nmu_R2_full <- mu_R2_variable\n", fixed = TRUE)
   expect_match(syntax, "mu_R2 <- mu_R2_variable * (", fixed = TRUE)
-  # the coefficients read the full-model total and the full-model allocation
+  # the coefficients read the full-model total and the full-model allocation;
+  # the ratio of a unit that can close is guarded where it is closed (a total
+  # that rounds to 1 there gives zero coefficients), that of the always-open z
+  # is not
   expect_match(.JAGS_prior.R2(prior_list$mu_x, "mu_x"),
-               "mu_x <- sqrt(mu_R2_variable / (1 - mu_R2_variable) * mu_R2_allocation[1])", fixed = TRUE)
+               "mu_x <- sqrt(mu_R2_variable / (1 - mu_R2_variable + step(-(mu_R2_gate[1]))) * mu_R2_allocation[1])",
+               fixed = TRUE)
+  expect_match(.JAGS_prior.R2(prior_list$mu_z, "mu_z"),
+               "mu_z <- sqrt(mu_R2_variable / (1 - mu_R2_variable) * mu_R2_allocation[2])", fixed = TRUE)
   expect_true("mu_R2_full" %in% .bt_R2_core_monitor(core))
 
   # with a spike the full-model total is zero where the spike is selected
@@ -631,6 +640,21 @@ test_that("non-default conventions and concentrations, and random splits with ab
                "this formula lacks or excludes its term 'w'", class = conflict)
   expect_error(.R2_action_bind(prior_R2(terms = c("x", "z", "f"), model = R2_model(concentration = "fixed_total")),
                                extra = list(z = prior("spike", list(0)))), class = conflict)
+  # 'fixed_total' is refused for what it does, also under the kernel laws
+  # (which rescale the coded coefficients of the full model)
+  condition <- tryCatch(prior_R2(inclusion = prior("spike", list(0.5)),
+                                 model = R2_model(law = "normal", concentration = "fixed_total")), error = identity)
+  expect_s3_class(condition, conflict)
+  expect_identical(conditionMessage(condition), paste0(
+    "R2_model(concentration = 'fixed_total') rescales the concentrations of the allocation units of a model (under ",
+    "the kernel laws, whose units are coded coefficients, also of the full model), but gate_action = 'remove' keeps ",
+    "the prior of the full model with the declared concentrations of the allocation in every model, and inclusion ",
+    "gates close terms. Use R2_model(convention = 'common', concentration = 'inherited') (the defaults) or ",
+    "prior_R2(gate_action = 'redistribute')."))
+  expect_match(conditionMessage(tryCatch(prior_R2(inclusion = prior("spike", list(0.5)),
+    model = R2_model(convention = "linked", concentration = "fixed_total")), error = identity)),
+    "R2_model(convention = 'linked', concentration = 'fixed_total') derives the prior of a model with fewer terms and rescales",
+    fixed = TRUE)
   # every term in the formula: "linked" keeps its first-shape check
   expect_error(.R2_action_bind(prior_R2(terms = c("x", "z", "f"), model = R2_model(convention = "linked"))),
                "first shape of 'total' must equal", class = "BayesTools_R2_invalid")
@@ -985,6 +1009,87 @@ test_that("a budget whose terms are all absent or excluded is the empty configur
   full <- .R2_action_probabilities(prior_fit$fit, "R2{full} > 0.4", conditional = FALSE)
   expect_equal(full[["prior"]], stats::pbeta(0.4, 2, 3, lower.tail = FALSE), tolerance = 1e-10)
   expect_lt(abs(full[["posterior"]] - full[["prior"]]), 4 * sqrt(full[["prior"]] * (1 - full[["prior"]]) / nrow(draws)))
+
+  # print(): the realized total is zero with probability 1, also with a spike;
+  # lpdf() has no continuous part and no warning
+  for(total in list(prior("beta", list(2, 3)), .R2_action_spike(0.35, prior("beta", list(2, 3))))){
+    core <- .R2_action_bind(prior_R2(terms = c("f", "z"), total = total), formula = ~ x, extra = extra)$mu_R2
+    expect_output(print(core), paste0("R2 = 0 with probability 1 (no declared term of the budget is in the formula), ",
+                                      "R2 ~ Beta(2, 3) in the full model"), fixed = TRUE)
+    expect_no_warning(value <- lpdf(core, c(0.3, NA)))
+    expect_identical(value, c(-Inf, NA_real_))
+  }
+})
+
+test_that("a full-model total of 1 gives zero where no unit is open and a classed error where one is open", {
+
+  budget <- prior_R2(c("x", "z"), total = prior("beta", list(1, 0.1)), inclusion = prior("spike", list(0.005)),
+                     model = R2_model(law = "normal", sigma = 1))
+  prior_list <- .R2_action_bind(budget, formula = ~ x + z)
+  zero_where <- function(draws, rows) all(draws[rows, c("mu_x", "mu_z", "mu_R2")] == 0)
+  closed_at_1 <- function(draws){
+    draws[, "mu_R2_variable"] == 1 & draws[, "mu_R2_gate[1]"] == 0 & draws[, "mu_R2_gate[2]"] == 0
+  }
+  # prior draws: Beta(1, 0.1) returns 1 on about 2.5% of the draws
+  draws <- .generate_prior_sample_matrix(prior_list, 1000L, seed = 812L)
+  expect_gt(sum(closed_at_1(draws)), 0L)
+  expect_true(all(is.finite(draws)))
+  expect_true(zero_where(draws, closed_at_1(draws)))
+  # the replay of the coefficient nodes on hand-built states at r = 1: every
+  # unit closed, then the unit of x open
+  state <- draws[rep(which(closed_at_1(draws))[1L], 2L), , drop = FALSE]
+  state[2L, c("mu_R2_gate[1]", "mu_R2_open[1]")] <- 1
+  replay <- function(term, row){
+    as.vector(.bt_deterministic_node_evaluate(.bt_dnode_R2_coefficient(term, prior_list[[term]]),
+                                              .bt_deterministic_lookup(state[row, , drop = FALSE], list())))
+  }
+  expect_identical(c(replay("mu_x", 1L), replay("mu_z", 1L), replay("mu_z", 2L)), c(0, 0, 0))
+  expect_error(replay("mu_x", 2L), "or equal 1 only where every unit of the term is closed",
+               class = "BayesTools_R2_invalid_state")
+  # the JAGS text guards the scale of a closable unit where it is closed
+  skip_if_not_installed("rjags")
+  fit <- JAGS_fit("model { y ~ dnorm(0, 1) }", data = list(y = 0), prior_list = list(),
+                  formula_list = list(mu = ~ x + z), formula_data_list = list(mu = .R2_action_fit_data()),
+                  formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget)),
+                  chains = 1L, adapt = 100L, burnin = 100L, sample = 1800L, seed = 539L, silent = TRUE)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
+  expect_gt(sum(closed_at_1(draws)), 0L)
+  expect_true(all(is.finite(draws[, c("mu_x", "mu_z", "mu_R2", "mu_R2_full")])))
+  expect_true(zero_where(draws, closed_at_1(draws)))
+  expect_true(all(is.finite(JAGS_estimates_table(fit)[, "Mean"])))
+})
+
+test_that("the bridge values of a core follow the rule of the compiled nodes and refuse states outside the model", {
+
+  absent <- .R2_action_bind(prior_R2(terms = c("x", "z", "f", "w")))$mu_R2
+  values <- .bt_R2_core_bridge_values(absent)
+  state <- function(core, r, eta){
+    matrix(c(r, eta), nrow = 1L, dimnames = list(NULL, .bt_R2_core_bridge_coordinates(core)))
+  }
+  # the compiled node: r E_open / ((1 - r) E + r E_open + step(-E_open)), with
+  # E_open the Gamma coordinates of the retained x, z and f
+  jags <- function(r, eta){
+    open <- sum(eta[1:3])
+    r * open / ((1 - r) * sum(eta) + r * open + (open == 0))
+  }
+  for(case in list(list(0.4, c(0.5, 1, 2, 0.5)), list(1, c(0.5, 1, 2, 0.5)), list(0, c(0.5, 1, 2, 0.5)),
+                   list(1, c(0, 0, 0, 2)), list(0.4, c(0, 0, 0, 2)))){
+    out <- values(state(absent, case[[1L]], case[[2L]]))
+    expect_identical(unname(out$mu_R2), jags(case[[1L]], case[[2L]]))
+    expect_identical(unname(out$mu_R2_full), case[[1L]])
+    expect_identical(.JAGS_marglik_parameters.R2_budget(as.list(state(absent, case[[1L]], case[[2L]])[1L, ]), absent), out)
+  }
+  expect_identical(unname(values(state(absent, 1, c(0, 0, 0, 2)))$mu_R2), 0)
+  for(case in list(list(1.5, c(1, 1, 1, 1)), list(-0.1, c(1, 1, 1, 1)), list(NaN, c(1, 1, 1, 1)),
+                   list(0.4, c(-1, 1, 1, 1)), list(0.4, c(Inf, 1, 1, 1)), list(0.4, c(NA, 1, 1, 1)),
+                   list(0.4, c(0, 0, 0, 0)))){
+    expect_error(values(state(absent, case[[1L]], case[[2L]])), class = "BayesTools_R2_invalid_state")
+  }
+  # the empty core: the realized total is zero
+  empty <- .R2_action_bind(prior_R2(terms = c("f", "z")), formula = ~ x, extra = list(x = prior("normal", list(0, 1))))$mu_R2
+  out <- .bt_R2_core_bridge_values(empty)(state(empty, 0.4, c(1, 2)))
+  expect_identical(unname(out$mu_R2), 0)
+  expect_identical(unname(out$mu_R2_full), 0.4)
 })
 
 test_that("the empty configuration: {total} is a point at zero, no inclusion row, {full} keeps its law, conditional requests are refused", {
@@ -1331,6 +1436,44 @@ test_that("the share refusal of mix_posteriors() reads the catalogs of the model
   expect_match(conditionMessage(mu_first),
                "Where the prior lists hold the vectors 'mu_R2_allocation', 'nu_R2_allocation', they mix as", fixed = TRUE)
 
+  # three fits, two of them the same share under different display labels:
+  # the same refusal in every order, listing every distinct label
+  local_mocked_s3_method("parameter_catalog", "bt_test_share_label", function(object, ...){
+    catalog <- NextMethod()
+    i <- match(attr(object, "bt_test_target"), catalog$quantities$canonical_name)
+    label <- attr(object, "bt_test_label")
+    if(!is.null(label)){
+      parts <- catalog$quantities$label_parts[[i]]
+      parts$components <- label
+      catalog$quantities$label_parts[[i]] <- parts
+      catalog$quantities$display_label[[i]] <- paste0("(mu) ", label)
+    }
+    alias <- data.frame(alias = "labelled_share", quantity_id = catalog$quantities$quantity_id[[i]],
+                        namespace = catalog$quantities$namespace[[i]], component = catalog$quantities$component[[i]],
+                        simplified = FALSE)
+    parameter_catalog_extend(catalog, catalog$quantities[0, , drop = FALSE], alias, "bttest")
+  })
+  labelled <- function(term, label = NULL){
+    fit <- mu
+    class(fit) <- c("bt_test_share_label", class(fit))
+    attr(fit, "bt_test_target") <- paste0("mu_R2_allocation[", term, "]")
+    attr(fit, "bt_test_label") <- label
+    fit
+  }
+  three <- list(labelled("x"), labelled("x", "Display label for x"), labelled("z"))
+  messages <- vapply(list(c(1, 2, 3), c(2, 1, 3), c(3, 2, 1)), function(order){
+    conditionMessage(mix(three[order], c(1, 1, 1), "labelled_share"))
+  }, character(1))
+  expect_identical(messages[[2L]], messages[[1L]])
+  expect_identical(messages[[3L]], messages[[1L]])
+  expect_match(messages[[1L]], paste0(
+    "the name refers to different shares in the fits of the mixture (the parameter catalog quantities ",
+    "'(mu) Display label for x', '(mu) R2[share: x]', '(mu) R2[share: z]')"), fixed = TRUE)
+  # one share under two display labels names both
+  expect_match(conditionMessage(mix(three[1:2], c(1, 1), "labelled_share")), paste0(
+    "it is the share of the term 'x' in the realized R-squared of the budget 'R2' (the parameter catalog quantities ",
+    "'(mu) Display label for x', '(mu) R2[share: x]')"), fixed = TRUE)
+
   # a model with neither prior nor posterior probability does not name the share
   inactive_mu <- mix(list(mu, nu), c(0, 1), "R2[share: x]")
   expect_s3_class(inactive_mu, "BayesTools_R2_unavailable")
@@ -1424,6 +1567,14 @@ test_that("the node <budget>_full is reserved only where 'remove' emits it", {
   expect_error(JAGS_formula(~ x + z, "mu", data, list(intercept = prior("normal", list(0, 1)),
                  R2 = prior_R2("x", inclusion = prior("spike", list(0.5))), R2_full = prior_R2("z"))),
                "rename one of the budgets.", fixed = TRUE, class = "BayesTools_R2_invalid")
+  expect_error(bind(prior_R2(c("x", "R2_full", "z")), formula = ~ x + R2_full), "rename the budget.",
+               fixed = TRUE, class = "BayesTools_R2_invalid")
+  # a term that the budget declares and the formula lacks has no node: no clash
+  declared <- JAGS_formula(~ x, "mu", data, list(intercept = prior("normal", list(0, 1)),
+                           R2 = prior_R2(c("x", "R2_full"), model = R2_model(sigma = 1))))
+  expect_identical(names(declared$prior_list), c("mu_intercept", "mu_x", "mu_R2"))
+  draws <- .generate_prior_sample_matrix(declared$prior_list, 200, seed = 41L)
+  expect_true(all(is.finite(draws[, c("mu_x", "mu_R2_full")])))
 })
 
 test_that("{full} of a complete ungated budget under 'remove' is the total", {
@@ -1478,4 +1629,26 @@ test_that("candidate designs under 'remove': R-coded columns of a retained term,
     "least two levels), or use prior_R2(gate_action = 'redistribute')."), fixed = TRUE, class = "BayesTools_R2_invalid")
   expect_identical(names(bind(prior_R2(c("x", "one"), model = R2_model(law = "normal"), gate_action = "redistribute"), ~ x)),
                    c("mu_intercept", "mu_x", "mu_R2"))
+})
+
+test_that("the Bayes factor of a marginal of a formula at a level, which adds an R-squared term to the intercept, is refused with a classed condition", {
+
+  # (the refusal is the same under every law; the exact law keeps the
+  # marginal's grid density fast)
+  stub <- .R2_action_prior_fit(prior_R2(c("x", "z"), total = prior("beta", list(2, 3)), model = R2_model(sigma = 1)),
+                               formula = ~ x + z, n = 500L)
+  marginal <- function(compute_BF){
+    tryCatch(as_marginal_inference(stub$fit, marginal_parameters = "mu_x", parameters = c("mu_intercept", "mu_x"),
+                                   conditional_list = list(mu_x = NULL), conditional_rule = "AND", formula = ~ x,
+                                   n_samples = 200L, compute_BF = compute_BF), error = identity)
+  }
+  condition <- marginal(TRUE)
+  expect_s3_class(condition, c("BayesTools_R2_density_unavailable", "BayesTools_R2_condition"))
+  expect_identical(conditionMessage(condition), paste0(
+    "The prior density ordinate of a combination of the term 'x' of the R-squared budget 'R2' with other parameters ",
+    "(such as a marginal of the formula at a level, which adds the intercept) is unavailable: its numerical route does ",
+    "not evaluate the marginal law of a budget term. Test the coefficient of the term itself (hypothesis_BF()), or use ",
+    "prior draws."))
+  # the marginal itself, without the Bayes factor, is served
+  expect_false(inherits(marginal(FALSE), "error"))
 })
