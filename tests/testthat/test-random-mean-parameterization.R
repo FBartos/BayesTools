@@ -1935,6 +1935,29 @@ test_that("the nodes of an R-squared budget have the laws of their emitter as SD
   expect_s3_class(sourced, "BayesTools_fit")
 })
 
+test_that("an allocation coordinate whose Beta law of the open units cannot be formed is refused, naming it", {
+
+  # (the other open concentrations sum beyond the largest double; 654172a3
+  # stopped with a simpleError from prior(), fb148a5f with one from a
+  # pbeta() that is not a number)
+  set.seed(8)
+  data <- data.frame(x = stats::rnorm(12), w = stats::rnorm(12), z = stats::rnorm(12))
+  for(case in list(list(alpha = c(1e308, 1e308, 1), node = "eta_R2_allocation[3]"),
+                   list(alpha = c(1, 1e308, 1e308), node = "eta_R2_allocation[1]"))){
+    budget <- prior_R2(terms = c("x", "w", "z"), inclusion = list(x = prior("point", list(0.5))),
+                       allocation = R2_dirichlet(case$alpha), model = R2_model(sigma = 1))
+    refused <- tryCatch({
+      compiled <- JAGS_formula(~ x + w + z, "eta", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+      BayesTools:::.bt_random_effect_node_zero_mass(
+        BayesTools:::.bt_prior_node_owner("eta_R2_allocation[1]", compiled$prior_list))
+    }, error = identity)
+    expect_s3_class(refused, "BayesTools_R2_unavailable")
+    expect_match(conditionMessage(refused), paste0("The allocation coordinate '", case$node, "' of the R-squared ",
+                                                   "budget 'R2' is not established in double precision: its Beta("),
+                 fixed = TRUE)
+  }
+})
+
 test_that("an SD multiplier that a prior generates with a known law is decided by its coordinate", {
 
   skip_if_not_installed("rjags")

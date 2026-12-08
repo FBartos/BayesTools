@@ -607,8 +607,12 @@ is.prior.R2_budget <- function(x){
         }
         shared <- list(shape = min(shared$shape, shapes[[u]]), rest = max(shared$rest, rest),
                        extra = max(shared$extra, extra), ulps = max(shared$ulps, sum(open) + 3L))
-        # (a support point, not a zero: whether the ratio can round to 1)
-        if(stats::pbeta(2^-52, rest, shapes[[u]]) + extra > tau) rounds_one[[u]] <- TRUE
+        # (a support point, not a zero: whether the ratio can round to 1, from
+        # an upper bound on P(1 - ratio < 2^-52) whose logarithm carries the
+        # allowance of the library's rounding, .bt_R2_exp_up(); a library
+        # warning or a value that is not a number establishes nothing)
+        log_one <- tryCatch(stats::pbeta(2^-52, rest, shapes[[u]], log.p = TRUE), warning = function(w) NA_real_)
+        if(!isTRUE(.bt_R2_exp_up(log_one) + extra <= tau)) rounds_one[[u]] <- TRUE
         .bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(ratio, dep = dep, ulps = sum(open) + 3L, extra = extra)))
       }
     }
