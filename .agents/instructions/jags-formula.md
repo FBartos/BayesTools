@@ -1835,7 +1835,13 @@ Gamma laws are bounded in logarithms, with the underflow of JAGS's sampler
 at shapes below one (`.bt_R2_gamma_sampler_underflow()`), which also bounds
 the underflow of the Gamma variables of every Dirichlet ratio (an R-squared
 allocation, an ordered prior's allocation, a cumulative weight function's
-weights). A node's bound is
+weights) and of every t law JAGS draws (`.bt_R2_t_sampler_underflow()`:
+`dt()` divides a normal variate by `sqrt(rchisq(df) / df)`, `rchisq()`
+through `rgamma(df / 2)`, divided by a quarter for a truncation drawn by
+rejection; `t(0, 1, 0.04)` is infinite in 34 of 1e8 draws and is refused on
+every path, numeric, conditional, truncated, intercept and factor, while
+`df = 0.1` passes; a refusal the underflow dominates names the degrees of
+freedom). A node's bound is
 the smallest of four tiers: (a) its enclosure over the whole support, (b) a
 union bound over the factors of a product or quotient, (c) branch and bound
 over the declared law of its single leaf, (d) through its operands
