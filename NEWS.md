@@ -6,8 +6,10 @@
 - The conditional marginal means of `as_marginal_inference()` with the rule `"OR"` equal the averaged ones for levels with a contributing parameter that has no null component
 - `prior_R2()` budgets whose models can lack some terms (inclusion gates, a spike-and-slab total, terms a formula lacks or excludes) keep the prior of the full model in every model by default (`gate_action = "remove"`)
 - `prior_R2()` places `gate_action` and `dilution` before `model`; pass `model =` by name
+- `plot_model_probabilities()` draws the dotted separators between models only with `separator_probability`, around the models with at least that probability
 
 ### Features
+- `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
 - `prior_R2()` gains `gate_action`: `"redistribute"` divides the shares of the terms a model lacks among its terms, as before
@@ -32,6 +34,7 @@
 - `JAGS_formula_group_effects()` returns the posterior draws of the group-level effects of a random-effect block of a fitted formula, on the original or the fitted scale of standardized predictors
 
 ### Fixes
+- `plot_model_probabilities()` draws plots with thousands of models quickly on the Windows graphics device
 - The latent slab variable of a spike-and-slab prior whose gate can close is not part of the default convergence checks when the model uses it only through the gate (refit saved models)
 - A point prior at zero or `prior_none()` is accepted on factor terms and leaves the coding of the other terms unchanged
 - Logical predictors coded by a contrast use `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block keeps its two level columns); saved fits keep the coding they recorded
