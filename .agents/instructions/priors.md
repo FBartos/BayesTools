@@ -1090,7 +1090,15 @@ the source support, with the Jacobian of `exp_lin`), and is refused with a
 numerical condition otherwise (`.prior_density_ordinate_rounded_inverse()`;
 sqrt(B) - 0.5, B ~ Beta(2, 0.2), was 20% off at 0x1.ffffffffffffdp-2, whose
 inverse rounds towards the pole; inverses that are exact keep their
-ordinates).
+ordinates). A numerical leaf (scale and ordered products, convolutions,
+conditional normals, the two-share power) has no closed-form bound: its
+interval is checked at its ends and midpoint, which bounds it only under the
+structural assumption that the density is smooth between the leaf's
+structural points (support and truncation ends, images of the components'
+ends and atoms, meetings, poles) with power-law behaviour at them, so an
+interval within D_min of such a point is refused, D_min making
+(a + 1) 2 delta / D_min fall below the tolerance for the largest exponent
+magnitude a among the components.
 The leaf's limit is not the ordinate of the complete law, whose mixture
 components (gate configurations, point multipliers) and transformation can
 jump at the same image (`.prior_density_route_corner_ordinate()`). The
