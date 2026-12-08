@@ -1814,10 +1814,22 @@ smaller of the difference of its outward-rounded distribution functions
 (both tails) and its width times a bound on the density, divided by a lower
 bound on a truncated law's retained mass, and 1 where no bound is
 established (a library warning, error or `NaN` in a tail establishes
-none). JAGS's generator is modelled only for the Laplace law, so a far
-normal or t truncation whose band `[end, end + 2^-52 |location|]` holds
-more than the budget is refused even where the generator does not reach
-it: truncated at zero, a normal fits up to `|location| / scale` of about 67,
+none). The budget bounds a spike of prior mass on a value that changes a
+coefficient's role, because a likelihood can multiply its posterior mass
+by a Bayes factor. A value of the `2^-32` lattice of JAGS's uniform
+generator (`uniform(-1, 1)` is `-1 + 2 U`, exactly zero at `U = 1/2`, a
+value of `lecuyer::RngStream` and of the Mersenne Twister) is drawn only
+where JAGS forward-samples a node without observed descendants, where no
+likelihood acts on it: an exact zero there is a value of the support with
+positive density, and nothing downstream reads it differently; a node with
+a likelihood is drawn by a sampler that places no mass on it. So the guard
+models the rounding of each law to doubles and the arithmetic of JAGS's
+samplers on real-valued variates (the Gamma underflow, the t ratio, the
+inversion of a truncated Laplace law, the location-scale offset), not the
+lattice of the uniform generator. Without a model of how a sampler reaches
+a far truncation, a far normal or t truncation whose band
+`[end, end + 2^-52 |location|]` holds more than the budget is refused even
+where the sampler does not reach it: truncated at zero, a normal fits up to `|location| / scale` of about 67,
 while a t holds about `(df + 1) 2^-52` there at any location (until its
 draws overflow, near `1e304` for `df = 3`); truncated to `[0, 1]`, a t fits
 up to about 4500. JAGS 5.0.2 draws a truncated `ddexp()` that keeps at most

@@ -145,6 +145,18 @@
 # factor; an ordinary crossing of zero by a continuous prior (as of
 # prior_par_s_tau - 1, the Gamma(2.5, 2.5) scale of a multivariate t prior
 # minus 1) puts about 1e-16 on the doubles that round to zero and must pass.
+# The budget bounds a spike on a value that changes the role of a
+# coefficient because a likelihood can multiply its posterior mass by a Bayes
+# factor. A value of the lattice of JAGS's uniform generator (2^-32: an exact
+# zero of uniform(-1, 1), drawn as -1 + 2 U, at U = 1/2) is drawn only where
+# JAGS forward-samples a node (one without observed descendants), where no
+# likelihood acts on it: there an exact zero is a value of the support with
+# positive density, and nothing downstream reads it differently; a node with
+# a likelihood is drawn by a sampler that places no mass on such a value. So
+# the guard models the rounding of each law to doubles and the arithmetic of
+# JAGS's samplers on their real-valued variates (the Gamma underflow, the t
+# ratio, the inversion of a truncated Laplace law, the offset of a
+# location-scale draw), not the 2^-32 lattice of the uniform generator.
 .bt_R2_tau <- 1e-12
 
 # The widening, in units in the last place, of the correctly rounded
