@@ -2635,8 +2635,7 @@
   }
   ends <- .prior_density_route_ends(route$source)
   match <- .prior_density_ordinate_end_match(
-    .prior_density_ordinate_end_images(ends$value, ends$exact, route$transformation, arguments, ends$error,
-                                       source_affine = ends$affine),
+    .prior_density_ordinate_source_end_images(ends, route$transformation, arguments),
     route$transformation, arguments, value
   )
   if(!is.null(match) && match$relation %in% c("end", "nearest")){
@@ -3070,13 +3069,16 @@
 # log-scale products) have rounded finite ends of unknown error. A scalar
 # leaf also gives its ends' exact form: 'log' (offset + scale log(b)) or
 # 'affine' (offset + scale b) of its bounds b, with their one-sided limits.
+# Each end also carries (.prior_density_route_end_list()) 'form', a lazy
+# double-double enclosure of a rounded end (.prior_dd_lazy(); of a scalar
+# leaf's offset + scale b or offset + scale log(b) and of its images through
+# transformations, .prior_dd_transform()), 'limit', the one-sided limit of
+# the density at a rounded end (a function; the Jacobian of a transformation
+# applied), 'key', which identifies an exact end shared by several components,
+# and 'ambiguous', set where a mixture's end is not established.
 .prior_density_route_ends <- function(route){
 
-  ends <- function(value, exact, error = ifelse(exact, 0, NA_real_)){
-    infinite <- is.infinite(value)
-    list(value = unname(as.numeric(value)), exact = unname(as.logical(exact)) | infinite,
-         error = ifelse(unname(as.logical(exact)) | infinite, 0, unname(as.numeric(error))))
-  }
+  ends <- .prior_density_route_end_list
   switch(
     route$type,
     "scalar" = {
@@ -3088,12 +3090,14 @@
       }
       order <- if(route$scale < 0) 2:1 else 1:2
       out <- ends(images$image[order], images$image_exact[order], images$image_error[order])
+      bounds <- .prior_density_ordinate_prior_support_bounds(route$prior)[order]
+      key <- function(kind) sprintf("%s %a %a %a", kind, bounds, route$offset, route$scale)
       if(identical(route$source_transform, "log")){
         # the ends offset + scale log(b) of the bounds b, whose images under exp
         # are certified as powers of b (.prior_density_ordinate_end_images()),
         # with the one-sided limit of the density at each
-        # (.prior_density_ordinate_log_end_limit())
-        bounds <- .prior_density_ordinate_prior_support_bounds(route$prior)[order]
+        # (.prior_density_ordinate_log_end_limit()) and the double-double
+        # enclosure of each (.prior_dd_log())
         out$log <- list(
           bound  = bounds,
           offset = route$offset,
@@ -3102,14 +3106,22 @@
             function() .prior_density_ordinate_log_end_limit(route$prior, bound, route$offset, route$scale)
           })
         )
-      }else if(is.prior.simple(route$prior) && !is.prior.discrete(route$prior) && !is.prior.point(route$prior)){
-        # the ends offset + scale b of the bounds b, whose square roots and
-        # powers under exp_lin with a = 0 are placed against a value by exact
+        out$limit <- out$log$limit
+        out$form <- lapply(bounds, function(bound){
+          force(bound)
+          if(is.finite(bound) && bound > 0) .prior_dd_lazy(function(){
+            .prior_dd_transform(.prior_dd_log(.prior_dd_number(bound)), "lin", list(a = route$offset, b = route$scale))
+          })
+        })
+        out$key <- key("log")
+      }else if(.prior_density_route_continuous_prior(route$prior)){
+        # the ends offset + scale b of the bounds b (of a mixture prior, the
+        # hull of its continuous components), whose square roots and powers
+        # under exp_lin with a = 0 are placed against a value by exact
         # products where an end is rounded (.prior_density_ordinate_end_images()),
         # with the one-sided limit of the density at each
         # (.prior_density_ordinate_affine_end_limit(), which a value at the
-        # exact image of an end takes)
-        bounds <- .prior_density_ordinate_prior_support_bounds(route$prior)[order]
+        # exact image of an end takes) and the double-double enclosure of each
         out$affine <- list(
           bound  = bounds,
           offset = route$offset,
@@ -3118,7 +3130,16 @@
             function() .prior_density_ordinate_affine_end_limit(route$prior, bound, route$offset, route$scale)
           })
         )
+        out$limit <- out$affine$limit
+        out$form <- lapply(bounds, function(bound){
+          force(bound)
+          if(is.finite(bound)) .prior_dd_lazy(function(){
+            .prior_dd_transform(.prior_dd_number(bound), "lin", list(a = route$offset, b = route$scale))
+          })
+        })
+        out$key <- key("affine")
       }
+      out$limit[out$exact] <- list(NULL)
       out
     },
     "scale_product" = {
@@ -3128,7 +3149,10 @@
     },
     "beta_product_power" = ends(c(0, route$spec$top), c(TRUE, isTRUE(route$spec$top_exact)),
                                 c(0, route$spec$top_rounding)),
-    "convolution" = .prior_convolution_ends(route$spec),
+    "convolution" = local({
+      convolution <- .prior_convolution_ends(route$spec)
+      ends(convolution$value, convolution$exact, convolution$error)
+    }),
     "mixture" = {
       parts <- lapply(route$components[route$weights > 0], .prior_density_route_ends)
       if(length(parts) == 0L){
@@ -3151,8 +3175,7 @@
         return(ends(c(-Inf, Inf), c(TRUE, TRUE)))
       }
       source <- .prior_density_route_ends(route$source)
-      images <- .prior_density_ordinate_end_images(source$value, source$exact, route$transformation, arguments,
-                                                   source$error, source$log, source$affine)
+      images <- .prior_density_ordinate_source_end_images(source, route$transformation, arguments)
       image <- images$image
       exact <- images$image_exact
       error <- images$image_error
@@ -3161,13 +3184,85 @@
       image[missing] <- c(-Inf, Inf)[missing]
       exact[missing] <- TRUE
       order <- if(.prior_density_route_transform_decreasing(route)) 2:1 else 1:2
-      ends(image[order], exact[order], error[order])
+      out <- ends(image[order], exact[order], error[order])
+      # the enclosures of the rounded images, their limits (the transformed
+      # one-sided limit of the source at its end) and identities
+      out$form <- images$image_form[order]
+      out$ambiguous <- images$image_ambiguous[order]
+      out$key <- ifelse(is.na(source$key), NA_character_, paste(
+        source$key, route$transformation, paste(sprintf("%a", unlist(arguments)), collapse = " ")
+      ))[order]
+      out$limit <- lapply(order, function(i){
+        if(exact[i] || missing[i]) NULL else .prior_density_route_transform_end_limit(route, arguments, source, i, image[i])
+      })
+      out
     },
     {
       hull <- .prior_density_route_hull(route)
       ends(hull, rep(identical(route$type, "atom"), 2L))
     }
   )
+}
+
+# The ends of a route (.prior_density_route_ends()) with their certificates:
+# 'value', 'exact' and 'error' as described there, and per end its
+# double-double enclosure 'form' (a function, .prior_dd_lazy(), or NULL), its
+# one-sided 'limit' (a function giving the route's ordinate limit at a rounded
+# end, or NULL), its identity 'key' (equal keys denote the same exact number;
+# NA where none is known) and whether it is 'ambiguous' (an end whose
+# farthest candidate is not certified).
+.prior_density_route_end_list <- function(value, exact, error = ifelse(exact, 0, NA_real_)){
+
+  infinite <- is.infinite(value)
+  exact <- unname(as.logical(exact)) | infinite
+  value <- unname(as.numeric(value))
+  list(value = value, exact = exact, error = ifelse(exact, 0, unname(as.numeric(error))),
+       form = list(NULL, NULL), limit = list(NULL, NULL),
+       key = ifelse(exact, sprintf("exact %a", value), NA_character_), ambiguous = c(FALSE, FALSE))
+}
+
+# Whether a scalar leaf's prior has a continuous density whose support ends
+# are its truncation bounds (a simple continuous prior) or the hull of its
+# continuous components (a mixture or spike-and-slab prior).
+.prior_density_route_continuous_prior <- function(prior){
+
+  if(is.prior.simple(prior)){
+    return(!is.prior.discrete(prior) && !is.prior.point(prior))
+  }
+  (is.prior.mixture(prior) || is.prior.spike_and_slab(prior)) &&
+    !is.null(.prior_density_ordinate_prior_support_bounds(prior))
+}
+
+# The one-sided limit of a transformation's density at the image 'image' of
+# the end 'i' of its source ('source', .prior_density_route_ends()): the
+# source's limit at a rounded end (or its ordinate at an exact one) times the
+# Jacobian of the map at the end.
+.prior_density_route_transform_end_limit <- function(route, arguments, source, i, image){
+
+  force(i)
+  force(image)
+  function(){
+    limit <- if(is.function(source$limit[[i]])){
+      source$limit[[i]]()
+    }else if(isTRUE(source$exact[i])){
+      .prior_density_route_ordinate(route$source, source$value[i])
+    }
+    if(is.null(limit)){
+      return(NULL)
+    }
+    s <- source$value[i]
+    log_jacobian <- switch(
+      route$transformation,
+      "lin"     = log(abs(arguments$b)),
+      "exp"     = log(image),
+      "exp_lin" = log(abs(arguments$b)) + arguments$a + (arguments$b - 1) * log(s),
+      "tanh"    = log1p(-image^2)
+    )
+    .prior_density_ordinate_wrap(limit, image, log_jacobian, "named_transform", list(
+      kind = "named_transform", transformation = route$transformation, arguments = arguments,
+      source = limit$provenance
+    ))
+  }
 }
 
 # Whether the values 'x' are representable at full double precision: finite

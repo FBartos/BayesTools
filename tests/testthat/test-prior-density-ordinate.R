@@ -372,15 +372,19 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
       expect_identical(ordinate$method, "scalar_affine", info = label)
       if(log_source && bounds[i] != 0){
         # the computed image of a rounded logarithm stands for the end only
-        # where it is certified as the double nearest to the image; the image
-        # is known only within the enclosure of log() (one unit in the last
-        # place), which holds several doubles, so it is refused. e7bc232b and
-        # development served the limit: by the convention right at the bounds
-        # 5 and 9 (whose computed images are the nearest doubles, 60-digit
-        # arithmetic) and wrong at the bound 3 (-0x1.d62ff8cd26db3p-3 lies
-        # 1.7e-17 outside the support and is not the nearest double)
-        expect_false(ordinate$exact, info = label)
-        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+        # where it is certified as the double nearest to the image, decided
+        # from the double-double enclosure of the end (R32): the computed
+        # images at the bounds 5 and 9 are the nearest doubles (the limit), and
+        # -0x1.d62ff8cd26db3p-3 at the bound 3 lies 1.7e-17 outside the support
+        # and is not the nearest double (zero; 60-digit arithmetic). 8cce5fd1
+        # refused all three; development served the limit at all three
+        expect_true(ordinate$exact, info = label)
+        expected <- if(identical(sprintf("%a", value), "-0x1.d62ff8cd26db3p-3")) 0 else limits[i] / abs(w)
+        if(expected == 0){
+          expect_identical(ordinate$log_density, -Inf, info = label)
+        }else{
+          expect_equal(exp(ordinate$log_density), expected, tolerance = 1e-12, info = label)
+        }
       }else if(limits[i] > 0){
         expect_true(ordinate$exact, info = label)
         expect_identical(ordinate$behavior, "regular", info = label)
@@ -434,15 +438,15 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
   )
   expect_bound_limits(log_sources[[1L]], .7, .2, log_source = TRUE)
   expect_bound_limits(log_sources[[2L]], -.3, .1, log_source = TRUE)
-  # no offset: the log source alone (weight 1) at the rounded bound, refused
-  # for the same reason (development served the limit 1.5; log(3) is the
-  # double nearest to the end), and inside it
+  # no offset: the log source alone (weight 1) at the rounded bound: log(3)
+  # is the double nearest to the end (60-digit arithmetic), so it takes the
+  # limit 1.5 (8cce5fd1 refused it), and inside it
   log_alone <- BayesTools:::.prior_linear_combination_density(
     list(s = prior("uniform", list(1, 3))), c(s = 1), source_transforms = c(s = "log")
   )
   at_bound <- prior_density_ordinate(log_alone, log(3))
-  expect_false(at_bound$exact)
-  expect_s3_class(at_bound$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  expect_true(at_bound$exact)
+  expect_equal(exp(at_bound$log_density), 1.5, tolerance = 1e-12)
   inside <- prior_density_ordinate(log_alone, log(3) - 1e-9)
   expect_true(inside$exact)
   expect_equal(exp(inside$log_density), 1.5 * exp(-1e-9), tolerance = 1e-12)
@@ -455,7 +459,8 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
   # 2.1e-16 and 4.4e-16 above 0.2 + 0.7 log(9) and 0x1.539c7c726493cp+0
   # 2.9e-16 below 0.2 + 0.7 log(5), where the density is zero; 6a39fbb7
   # served them the limit as exact (the double -0x1.d62ff8cd26db3p-3, the
-  # computed image of the bound 3, also on development)
+  # computed image of the bound 3, also on development); the double-double
+  # enclosure of the end decides them outside (exact zero)
   beyond_log_bound <- list(
     list(density = affine(prior("uniform", list(1, 3)), -.3, .1, "log"),
          x = c("-0x1.d62ff8cd26db6p-3", "-0x1.d62ff8cd26db5p-3", "-0x1.d62ff8cd26db4p-3", "-0x1.d62ff8cd26db3p-3")),
@@ -466,26 +471,26 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
     x <- as.numeric(hex)
     expect_identical(sprintf("%a", x), hex)
     ordinate <- prior_density_ordinate(case$density, x)
-    if(isTRUE(ordinate$exact)){
-      expect_identical(ordinate$log_density, -Inf, info = hex)
-    }else{
-      expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
-    }
+    expect_true(ordinate$exact, info = hex)
+    expect_identical(ordinate$log_density, -Inf, info = hex)
   }
-  # a subnormal offset leaves no enclosure of the rounded end o - 2.9 log(3):
-  # its computed image -0x1.97ce0cb7ade03p+1 lies 2.9e-16 below the end
+  # a subnormal offset leaves no coarse enclosure of the rounded end
+  # o - 2.9 log(3) (no exact expansion with a subnormal term): its computed
+  # image -0x1.97ce0cb7ade03p+1 lies 2.9e-16 below the end
   # -3.1859756371375180075 (60-digit arithmetic), outside the support, and the
   # end lies nearer -0x1.97ce0cb7ade02p+1; dbab3686 served it the limit
-  # 0.5172 as exact
+  # 0.5172 as exact. The double-double enclosure (the offset in its radius)
+  # decides both: zero there, the limit 3 / 5.8 at the nearest double
   for(o in c(2^-1074, 1e-310)){
     computed <- o + -2.9 * log(3)
     expect_identical(sprintf("%a", computed), "-0x1.97ce0cb7ade03p+1")
-    ordinate <- prior_density_ordinate(affine(prior("uniform", list(1, 3)), -2.9, o, "log"), computed)
-    if(isTRUE(ordinate$exact)){
-      expect_identical(ordinate$log_density, -Inf, info = sprintf("o = %a", o))
-    }else{
-      expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
-    }
+    density <- affine(prior("uniform", list(1, 3)), -2.9, o, "log")
+    ordinate <- prior_density_ordinate(density, computed)
+    expect_true(ordinate$exact, info = sprintf("o = %a", o))
+    expect_identical(ordinate$log_density, -Inf, info = sprintf("o = %a", o))
+    nearest <- prior_density_ordinate(density, -0x1.97ce0cb7ade02p+1)
+    expect_true(nearest$exact, info = sprintf("o = %a", o))
+    expect_equal(exp(nearest$log_density), 3 / 5.8, tolerance = 1e-12)
   }
 
   # the mapped bound o + w is rounded: the double nearest to its exact value

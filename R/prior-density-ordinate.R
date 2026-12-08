@@ -2361,9 +2361,21 @@ prior_density_has_provenance <- function(x){
 # with 'image_limit' the source's one-sided limit at that end (source_log's
 # 'limit'), which the source ordinate at the rounded double does not give.
 .prior_density_ordinate_end_images <- function(source, source_exact, transformation, arguments,
-                                               source_error = NULL, source_log = NULL, source_affine = NULL){
+                                               source_error = NULL, source_log = NULL, source_affine = NULL,
+                                               source_form = NULL, source_limit = NULL, source_ambiguous = NULL){
 
   source_exact <- unname(as.logical(source_exact)) | !is.finite(source)
+  # the exact forms of the ends may differ between the ends (the components
+  # of a mixture that reach farthest on either side)
+  per_end <- function(form){
+    if(!is.null(form)){
+      form$offset <- rep_len(form$offset, 2L)
+      form$scale <- rep_len(form$scale, 2L)
+    }
+    form
+  }
+  source_affine <- per_end(source_affine)
+  source_log <- per_end(source_log)
   if(is.null(source_error)){
     source_error <- rep(NA_real_, 2L)
   }
@@ -2391,8 +2403,8 @@ prior_density_has_provenance <- function(x){
         offset <- 0
         factors <- end
       }else if(!is.null(source_affine) && is.finite(source_affine$bound[i])){
-        offset <- source_affine$offset
-        factors <- c(source_affine$scale, source_affine$bound[i])
+        offset <- source_affine$offset[i]
+        factors <- c(source_affine$scale[i], source_affine$bound[i])
       }else{
         next
       }
@@ -2419,10 +2431,13 @@ prior_density_has_provenance <- function(x){
       }
     }
   }
-  power <- .prior_density_ordinate_log_power(source_log, transformation, arguments)
-  for(i in seq_len(if(is.null(power)) 0L else 2L)){
+  for(i in 1:2){
+    power <- if(!is.null(source_log)){
+      .prior_density_ordinate_log_power(list(offset = source_log$offset[i], scale = source_log$scale[i]),
+                                        transformation, arguments)
+    }
     bound <- source_log$bound[i]
-    if(images[[i]]$exact || !is.finite(source[i]) || !is.finite(bound) || bound <= 0){
+    if(is.null(power) || images[[i]]$exact || !is.finite(source[i]) || !is.finite(bound) || bound <= 0){
       next
     }
     limit[i] <- list(source_log$limit[[i]])
@@ -2432,19 +2447,63 @@ prior_density_has_provenance <- function(x){
     }else{
       position[[i]] <- local({
         bound <- bound
+        power <- power
         function(value) .prior_exact_power_position(bound, power, value)
       })
     }
   }
+  # the enclosure of a rounded image in double-double arithmetic
+  # (.prior_dd_transform()): of the exact end, or of the source end's own
+  # enclosure ('source_form'), evaluated only where a value's side needs it;
+  # and the source's one-sided limit at a rounded end ('source_limit'), which
+  # the source ordinate at the end's double does not give
+  form <- list(NULL, NULL)
+  for(i in 1:2){
+    if(images[[i]]$exact || !is.finite(source[i])){
+      next
+    }
+    end_form <- if(source_exact[i]){
+      local({
+        end <- source[i]
+        function() .prior_dd_number(end)
+      })
+    }else if(is.list(source_form) && is.function(source_form[[i]])){
+      source_form[[i]]
+    }
+    if(is.function(end_form)){
+      form[[i]] <- local({
+        end_form <- end_form
+        .prior_dd_lazy(function() .prior_dd_transform(end_form(), transformation, arguments))
+      })
+    }
+    if(!source_exact[i] && is.null(limit[[i]]) && is.list(source_limit) && is.function(source_limit[[i]])){
+      limit[i] <- list(source_limit[[i]])
+    }
+  }
   list(
-    source         = unname(as.numeric(source)),
-    source_exact   = source_exact,
-    source_error   = source_error,
-    image          = vapply(images, `[[`, numeric(1), "value"),
-    image_exact    = vapply(images, `[[`, logical(1), "exact"),
-    image_error    = vapply(images, `[[`, numeric(1), "error"),
-    image_position = position,
-    image_limit    = limit
+    source          = unname(as.numeric(source)),
+    source_exact    = source_exact,
+    source_error    = source_error,
+    image           = vapply(images, `[[`, numeric(1), "value"),
+    image_exact     = vapply(images, `[[`, logical(1), "exact"),
+    image_error     = vapply(images, `[[`, numeric(1), "error"),
+    image_position  = position,
+    image_limit     = limit,
+    image_form      = form,
+    image_ambiguous = if(is.null(source_ambiguous)) c(FALSE, FALSE) else rep_len(as.logical(source_ambiguous), 2L)
+  )
+}
+
+# The images of the support ends of a route's source
+# (.prior_density_route_ends()) under a named transformation, with their
+# exact forms, enclosures, limits and ambiguity
+# (.prior_density_ordinate_end_images()).
+.prior_density_ordinate_source_end_images <- function(source_ends, transformation, arguments){
+
+  .prior_density_ordinate_end_images(
+    source_ends$value, source_ends$exact, transformation, arguments, source_ends$error,
+    source_log = source_ends$log, source_affine = source_ends$affine, source_form = source_ends$form,
+    source_limit = source_ends$limit, source_ambiguous = source_ends$ambiguous
   )
 }
 
@@ -2566,7 +2625,7 @@ prior_density_has_provenance <- function(x){
   states <- vapply(sides, `[[`, character(1), "state")
   match <- function(i, relation, side = NA_character_){
     list(relation = relation, source = ends$source[i], upper = i == 2L, side = side,
-         error = ends$source_error[i], limit = ends$image_limit[[i]])
+         error = ends$source_error[i], limit = ends$image_limit[[i]], source_exact = ends$source_exact[i])
   }
   near <- vapply(sides, function(side) isTRUE(side$near), logical(1))
   if(!any(near | states %in% c("end", "nearest", "undecided"))){
@@ -2654,54 +2713,88 @@ prior_density_has_provenance <- function(x){
     expansion <- .prior_exact_affine_expansion(arguments$a, arguments$b, end)
     if(!is.null(expansion) && length(expansion) > 0L) .prior_exact_expansion_position(expansion, value)
   }
+  # the image of an end of an ambiguous mixture hull (no component certified
+  # to reach farthest, .prior_density_route_mixture_ends()) has no single
+  # limit: a value at or nearest to it is undecided
+  ambiguous <- isTRUE(ends$image_ambiguous[i])
+  settle <- function(state){
+    if(ambiguous && state$state %in% c("end", "nearest")) list(state = "undecided") else state
+  }
   if(!is.null(position)){
     if(position$sign == 0){
-      return(list(state = "end"))
+      return(settle(list(state = "end")))
     }
     if(position$nearest){
-      return(list(state = "nearest", side = side_of(position$sign)))
+      return(settle(list(state = "nearest", side = side_of(position$sign))))
     }
     return(list(state = side_of(position$sign), near = near))
   }
-  # an enclosure of the image: the exact images of doubles at least the
-  # error of the end beyond it under 'lin', and otherwise the computed image
-  # widened by twice its error bound
-  enclosure <- if(identical(transformation, "lin") && is.finite(error) && error > 0){
-    lapply(c(-1, 1), function(direction){
-      .prior_exact_affine_expansion(arguments$a, arguments$b, .prior_double_beyond(end, error, direction))
-    })
-  }else if(is.finite(ends$image_error[i])){
-    list(.prior_double_beyond(image, 2 * ends$image_error[i], -1),
-         .prior_double_beyond(image, 2 * ends$image_error[i], 1))
-  }
-  if(length(enclosure) == 2L && !any(vapply(enclosure, is.null, logical(1))) &&
-     all(vapply(enclosure, function(e) all(is.finite(e)), logical(1)))){
+  # the side against an enclosure of the image (two exact expansions): the
+  # value is the double nearest to the image wherever the image lies in the
+  # enclosure only where it is nearest to both of its ends (the nearest
+  # double moves monotonically with its argument); any other double inside
+  # the enclosure, the computed image among them, is an ordinary value whose
+  # side is open. An enclosure of one point decides exactly.
+  decide <- function(enclosure){
+    if(length(enclosure) != 2L || any(vapply(enclosure, is.null, logical(1))) ||
+       !all(vapply(enclosure, function(e) all(is.finite(e)), logical(1)))){
+      return(NULL)
+    }
     positions <- lapply(enclosure, .prior_exact_expansion_position, value = value)
     signs <- vapply(positions, `[[`, numeric(1), "sign")
+    if(all(signs == 0)){
+      return(list(state = "end"))
+    }
     decided <- signs[1L] == signs[2L] && signs[1L] != 0
     side <- if(decided) side_of(signs[1L]) else NA_character_
-    # the value is the double nearest to the image wherever the image lies
-    # in the enclosure only where it is nearest to both of its ends (the
-    # nearest double moves monotonically with its argument). Any other
-    # double inside the enclosure, the computed image among them, is an
-    # ordinary value whose side is open.
     if(all(vapply(positions, `[[`, logical(1), "nearest"))){
       return(list(state = "nearest", side = side))
     }
     if(decided){
       return(list(state = side, near = near))
     }
-    return(list(state = "undecided"))
+    list(state = "undecided")
+  }
+  # a coarse enclosure first: the exact images of doubles at least the error
+  # of the end beyond it under 'lin', and otherwise the computed image
+  # widened by twice its error bound
+  coarse <- decide(if(identical(transformation, "lin") && is.finite(error) && error > 0){
+    lapply(c(-1, 1), function(direction){
+      .prior_exact_affine_expansion(arguments$a, arguments$b, .prior_double_beyond(end, error, direction))
+    })
+  }else if(is.finite(ends$image_error[i])){
+    list(.prior_double_beyond(image, 2 * ends$image_error[i], -1),
+         .prior_double_beyond(image, 2 * ends$image_error[i], 1))
+  })
+  open <- function(state) is.null(state) || identical(state$state, "undecided") ||
+    (identical(state$state, "nearest") && is.na(state$side))
+  if(!open(coarse)){
+    return(settle(coarse))
+  }
+  # beyond the band without an enclosure (the error of the image unknown):
+  # the source's own classification at the inverse decides ("far")
+  if(is.null(coarse) && !near){
+    return(list(state = "far"))
+  }
+  # where the coarse enclosure leaves the side open, the double-double
+  # enclosure of the image (.prior_dd_transform(), much narrower than a
+  # double): log(3) as the end of log(S), S ~ U(1, 3), exp(a) of the upper
+  # end 1 of a Beta under exp_lin(a, 1/2), (o + s b)^n
+  form <- ends$image_form[[i]]
+  enclosure <- if(is.function(form)) form()
+  fine <- if(!is.null(enclosure)) decide(.prior_dd_ends(enclosure))
+  if(!is.null(fine)){
+    return(settle(fine))
+  }
+  if(!is.null(coarse)){
+    return(settle(coarse))
   }
   # without an enclosure (the error of the image unknown, or no expansion
   # of it, as for a subnormal location) no double is certified nearest: the
   # computed image, rounded twice, need not be (o + w log(3), o = 2^-1074,
   # w = -2.9, is computed 2.9e-16 below the end, which lies nearer the
   # double above it)
-  if(near){
-    return(list(state = "undecided"))
-  }
-  list(state = "far")
+  list(state = "undecided")
 }
 
 # The refusal of an ordinate whose value lies within the rounding of the
@@ -2772,7 +2865,16 @@ prior_density_has_provenance <- function(x){
                                                 end_limit = if(keep) limit$log_density))
   }
   if(identical(relation, "end")){
-    return(wrap(end_limit(), match$source))
+    limit <- if(is.function(match$limit)) match$limit()
+    if(!is.null(limit) || !identical(match$source_exact, FALSE)){
+      return(wrap(if(is.null(limit)) classifier(match$source) else limit, match$source))
+    }
+    # the exact image of a rounded source end whose limit is not carried:
+    # the source ordinate at the end's double stands for it only where it is
+    # right to the tolerance over the end's rounding (as for the nearest
+    # double), and the value's side is otherwise open
+    relation <- "nearest"
+    match$side <- NA_character_
   }
   source_value <- inverse()
   if(is.list(source_value)){
@@ -2857,11 +2959,19 @@ prior_density_has_provenance <- function(x){
   }
   exact <- c(TRUE, TRUE)
   error <- c(0, 0)
+  form <- NULL
   if(identical(source_transform, "log")){
     if(bounds[1L] < 0){
       return(NULL)
     }
     exact <- bounds == 0 | bounds == 1 | is.infinite(bounds)
+    # the double-double enclosure of the logarithm of each bound
+    # (.prior_dd_log()), for the values whose side the coarse enclosure
+    # leaves open
+    form <- lapply(bounds, function(bound){
+      force(bound)
+      if(is.finite(bound) && bound > 0) .prior_dd_lazy(function() .prior_dd_log(.prior_dd_number(bound)))
+    })
     bounds <- log(bounds)
     # log() is within one unit in the last place, a power of two: the
     # logarithm lies between the doubles that far on either side
@@ -2869,7 +2979,8 @@ prior_density_has_provenance <- function(x){
   }else if(!is.null(source_transform)){
     return(NULL)
   }
-  .prior_density_ordinate_end_images(bounds, exact, "lin", list(a = offset, b = scale), source_error = error)
+  .prior_density_ordinate_end_images(bounds, exact, "lin", list(a = offset, b = scale), source_error = error,
+                                     source_form = form)
 }
 
 # The one-sided limit, inside the support, of the density of
@@ -2911,8 +3022,7 @@ prior_density_has_provenance <- function(x){
 # priors.
 .prior_density_ordinate_affine_end_limit <- function(prior, bound, offset, scale){
 
-  if(!is.prior.simple(prior) || is.prior.discrete(prior) || is.prior.point(prior) ||
-     !is.finite(bound) || !is.finite(scale) || scale == 0){
+  if(!.prior_density_route_continuous_prior(prior) || !is.finite(bound) || !is.finite(scale) || scale == 0){
     return(NULL)
   }
   provenance <- list(
@@ -2921,8 +3031,11 @@ prior_density_has_provenance <- function(x){
     scale  = unname(scale),
     source = .prior_density_ordinate_prior_definition_provenance(prior)
   )
+  # a mixture prior's limit at the end of its hull: the components that end
+  # there at their limits, the others zero beyond their supports
   .prior_density_ordinate_wrap(
-    source       = .prior_density_ordinate_primitive(prior, bound),
+    source       = if(is.prior.simple(prior)) .prior_density_ordinate_primitive(prior, bound) else
+      .prior_density_ordinate_prior(prior, bound),
     value        = offset + scale * bound,
     log_jacobian = log(abs(scale)),
     method       = "scalar_affine",
@@ -3001,8 +3114,7 @@ prior_density_has_provenance <- function(x){
       source_ends <- if(!is.null(support)) list(value = unname(support), exact = c(FALSE, FALSE))
     }
     ends <- if(!is.null(source_ends)){
-      .prior_density_ordinate_end_images(source_ends$value, source_ends$exact, transformation, arguments,
-                                         source_ends$error, source_ends$log, source_ends$affine)
+      .prior_density_ordinate_source_end_images(source_ends, transformation, arguments)
     }
     .prior_density_ordinate_through_ends(
       value, .prior_density_ordinate_end_match(ends, transformation, arguments, value), inverse, classifier,

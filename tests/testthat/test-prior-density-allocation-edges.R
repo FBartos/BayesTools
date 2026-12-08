@@ -1719,6 +1719,131 @@ test_that("the side of a value is established against both support ends", {
   }
 })
 
+test_that("the side against an end image is decided from its double-double enclosure", {
+
+  # The images of support ends that are no double (log(3), exp(a) for
+  # a = log(c) / 2, (log 3)^2, 0.2 + 0.7 log(9), (o + s b)^n) are enclosed far
+  # more narrowly than a double (.prior_dd_transform()), so that the double
+  # nearest to the image takes the one-sided limit, a double strictly inside
+  # the regular value and one outside zero. 8cce5fd1 refused the values within
+  # the rounding of such images. The classes of the doubles k = -3, ..., 3
+  # from the computed image (O outside, N nearest, I inside) are from mpmath
+  # at 60 digits (C:/Users/fbart/.codex/math-tools/.venv/Scripts/python.exe -I);
+  # the heights are the closed forms. Inside neighbours of the ends of a log
+  # source (the exp() of its inverse rounding onto the bound) stay refused.
+  step <- function(x, k){
+    for(i in seq_len(abs(k))){
+      e <- floor(log2(abs(x)))
+      x <- x + sign(k) * if(sign(k) * sign(x) < 0 && abs(x) == 2^e) 2^(e - 53) else 2^(e - 52)
+    }
+    x
+  }
+  check <- function(law, centre, classes, density, limit, label, refusable = FALSE){
+    for(k in -3:3){
+      x <- step(centre, k)
+      class <- substr(classes, k + 4L, k + 4L)
+      ordinate <- prior_density_ordinate(law, x)
+      where <- sprintf("%s at %a", label, x)
+      if(class == "I" && refusable && !isTRUE(ordinate$exact)){
+        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+        next
+      }
+      expect_true(ordinate$exact, label = where)
+      expect_exact_ordinate_right(ordinate, switch(class, "O" = 0, "N" = limit, "I" = density(x)), where)
+    }
+  }
+
+  # exp_lin(a = log(c) / 2, b = 1 / 2) of B ~ Beta(1, 1) at its upper end
+  # exp(a): limit 2 / exp(a), density 2 y / exp(2 a)
+  for(c in 2:30){
+    a <- log(c) / 2
+    law <- .prior_linear_combination_density(list(s = prior("beta", list(1, 1))), c(s = 1), n_grid = 64,
+                                             output_transformation = "exp_lin",
+                                             output_transformation_arguments = list(a = a, b = .5))
+    check(law, exp(a), "IIINOOO", function(y) 2 * y / exp(2 * a), 2 / exp(a), paste("c =", c))
+  }
+
+  # o + w log S, S ~ U(l, u): density (1 / (u - l)) s / |w| at s = exp((y - o) / w)
+  affine_log <- function(o, w, l, u){
+    law <- .prior_linear_combination_density(list(s = prior("uniform", list(l, u)), p = prior("point", list(o))),
+                                             c(s = w, p = 1), source_transforms = c(s = "log", p = NA_character_),
+                                             n_grid = 64)
+    list(law = law, density = function(y) exp((y - o) / w) / ((u - l) * abs(w)))
+  }
+  case <- affine_log(.2, .7, 5, 9)
+  check(case$law, .2 + .7 * log(5), "OOONIII", case$density, 5 / 2.8, "0.2 + 0.7 log(5)", TRUE)
+  check(case$law, .2 + .7 * log(9), "IIINOOO", case$density, 9 / 2.8, "0.2 + 0.7 log(9)", TRUE)
+  case <- affine_log(.1, -.3, 1, 3)
+  check(case$law, .1 - .3 * log(3), "OOOONII", case$density, 3 / .6, "0.1 - 0.3 log(3)", TRUE)
+  case <- affine_log(.15, -2.9, 1, 3)
+  check(case$law, .15 - 2.9 * log(3), "OOOONII", case$density, 3 / 5.8, "0.15 - 2.9 log(3)", TRUE)
+  alone <- .prior_linear_combination_density(list(s = prior("uniform", list(1, 3))), c(s = 1),
+                                             source_transforms = c(s = "log"))
+  check(alone, log(3), "IIINOOO", function(y) exp(y) / 2, 1.5, "log(3)", TRUE)
+
+  # (log S)^2, S ~ U(2, 3): density s / (2 sqrt(y)), s = exp(sqrt(y)); the
+  # computed log(2)^2 lies outside (development served 1.4427 there)
+  square <- .prior_linear_combination_density(list(s = prior("uniform", list(2, 3))), c(s = 1),
+                                              source_transforms = c(s = "log"), output_transformation = "exp_lin",
+                                              output_transformation_arguments = list(a = 0, b = 2))
+  density <- function(y) exp(sqrt(y)) / (2 * sqrt(y))
+  check(square, log(2)^2, "OOOONII", density, 2 / (2 * log(2)), "log(2)^2", TRUE)
+  check(square, log(3)^2, "IIINOOO", density, 3 / (2 * log(3)), "log(3)^2", TRUE)
+
+  # (o + s X)^n, X ~ U(0, t), with an offset: density
+  # y^(1/n - 1) / (n s t); the computed (0.1 + 0.7 * 1.7)^n lies one double
+  # above the nearest one (development served it as the limit)
+  for(case in list(c(.1, .7, 1.7, 2), c(.1, .7, 1.7, 3), c(.3, 1.3, 2.1, 2))){
+    o <- case[1]; s <- case[2]; t <- case[3]; n <- case[4]
+    raw <- .prior_linear_combination_density(list(x = prior("uniform", list(0, t)), point = prior("point", list(o))),
+                                             c(x = s, point = 1), n_grid = 256L)
+    law <- transformed_law(raw, c(o, o + s * t), "exp_lin", list(a = 0, b = n))
+    density <- function(y) y^(1 / n - 1) / (n * s * t)
+    end <- (o + s * t)^n
+    check(law, end, if(o == .3) "IIINOOO" else "INOOOOO", density, density(end), paste("upper", o, s, t, n))
+    check(law, o^n, "OOONIII", density, density(o^n), paste("lower", o, s, t, n))
+  }
+})
+
+test_that("ordinary support-end hypotheses keep their Bayes factors", {
+
+  # A compiled log-intercept formula with S ~ U(1, 3), tested at log(3) (the
+  # double nearest to the end): ordinate 1.5 and the Savage-Dickey Bayes
+  # factor 1.1998958522 of development; 8cce5fd1 refused both.
+  formula <- ~ x
+  attr(formula, "log(intercept)") <- TRUE
+  compiled <- JAGS_formula(formula, parameter = "ls", data = data.frame(x = c(-1, 0, 1)),
+                           prior_list = list(intercept = prior("uniform", list(1, 3)),
+                                             x = prior("normal", list(0, .5))))
+  draws <- cbind(ls_intercept = seq(1.05, 2.95, length.out = 240), ls_x = seq(.15, .83, length.out = 240)^1.6)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                     formula_design = list(ls = compiled$formula_design))
+  samples <- as_mixed_posteriors(fit, parameters = c("ls_intercept", "ls_x"), n_prior_samples = 1024)
+  marginal <- marginal_posterior(samples, "ls_x", formula = ~ x, prior_samples = TRUE)
+  law <- posterior_metadata(marginal[["0SD"]], "prior_density")
+  ordinate <- prior_density_ordinate(law, log(3))
+  expect_true(ordinate$exact)
+  expect_equal(exp(ordinate$log_density), 1.5, tolerance = 1e-12)
+  bf <- suppressWarnings(Savage_Dickey_BF(marginal, null_hypothesis = log(3), silent = TRUE)[["0SD"]])
+  expect_equal(as.numeric(bf), 1.1998958522, tolerance = 1e-9)
+
+  # sqrt(0.3 M), M an equal mixture of U(0, 0.3) and U(0, 0.2), at its end
+  # 0.3 (exactly sqrt(0.3 * 0.3)): height 1 / 0.3 (half the U(0, 0.3)
+  # density 1 / 0.3 times the Jacobian 2), Bayes factor 1.6720375520 of
+  # development; 8cce5fd1 refused both. The doubles above 0.3 lie outside.
+  mixture <- prior_mixture(list(prior("uniform", list(0, .3)), prior("uniform", list(0, .2))))
+  law <- .bt_parameter_prior_density_transformed(mixture, list(type = "sqrt_scale", scale = .3), 256L,
+                                                 .prior_linear_density_tail_prob())
+  expect_exact_value(law, .3, 1 / .3)
+  expect_exact_value(law, .3 - 2^-54, 1 / .3 * (.3 - 2^-54) / .3)
+  expect_exact_value(law, .3 + 2^-54, 0)
+  draws <- structure(seq(.015, .285, length.out = 240), class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- law
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, .3))
+  expect_equal(as.numeric(Savage_Dickey_BF(draws, .3, silent = TRUE)), 1.6720375520, tolerance = 1e-9)
+})
+
 test_that("a rounded inverse near a structural point of a numerical leaf is refused", {
 
   # A numerical leaf has no closed-form critical points, so its density over
