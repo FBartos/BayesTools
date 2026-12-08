@@ -2111,7 +2111,7 @@
     tail <- 0
     ranges <- list()
     # (the degrees of freedom of a t law, integrated over their own pieces,
-    # are not a range of the rows, .bt_R2_conditional_integrated())
+    # are not a range of the rows, .bt_R2_integrated_t_mass())
     for(name in setdiff(names(parameters), law$integrated)){
       parameter <- parameters[[name]]
       names <- .bt_R2_expression_leaves(parameter$expr, parameter$leaves)
@@ -2144,12 +2144,11 @@
 # the parameter 'parameter' (list(expr, leaves)) of a branch, are the
 # enclosures of nu over the boxes of its leaves at the levels
 # .bt_R2_integrated_levels (.bt_R2_leaf_box()), list(lo = <their lower
-# ends>, tau = <their exclusion mass, the leaves' 'extra' included>): the
-# boxes are nested (each leaf's box at a larger level lies inside the one at
-# a smaller level, and an enclosure is monotone in its box), so P(nu < v) is
-# at most F(v), the smallest tau of a piece whose lower end is at least v
-# (.bt_R2_integrated_below()). NULL where no level gives a finite positive
-# enclosure.
+# ends>, tau = <their exclusion mass, the leaves' 'extra' included>): a value
+# below v <= lo lies outside that piece, so P(nu < v) is at most F(v), the
+# smallest tau of a piece whose lower end is at least v
+# (.bt_R2_integrated_below(); no nesting of the pieces is needed). NULL
+# where no level gives a finite positive enclosure.
 .bt_R2_integrated_pieces <- function(parameter){
 
   names <- .bt_R2_expression_leaves(parameter$expr, parameter$leaves)
@@ -3044,7 +3043,7 @@
         location_scale("t", parameters[["location"]], list(precision = precision(parameters[["scale"]])), df)
       }else if(is.character(df) && length(df) == 1L && all(is.infinite(truncation))){
         # (degrees of freedom that are an expression, of an untruncated law:
-        # integrated over their law, .bt_R2_conditional_integrated(); the
+        # integrated over their law, .bt_R2_integrated_t_mass(); the
         # underflow of the sampler is charged by .bt_R2_conditional_resolve())
         sampler <- list(df = df, charge = 0)
         law <- location_scale("t", parameters[["location"]], list(precision = precision(parameters[["scale"]])), NA_real_)

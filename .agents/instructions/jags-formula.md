@@ -1863,7 +1863,7 @@ the row's box is bounded by E[g(nu)] for a g that does not increase in
 `nu` (the width bound `2 m / (s sqrt(2 pi))`, the density at the location
 increasing in `nu` to the normal one; the tail beyond the locations, at its
 worst corner; the sampler's underflow), by Abel summation over a grid of
-`nu` with `P(nu < v)` from nested boxes of the leaves of `nu`
+`nu` with `P(nu < v)` from boxes of the leaves of `nu`
 (`.bt_R2_integrated_pieces()`). `nu ~ U(2, 10)` passes (bound 2e-166),
 `gamma(2, 0.1) T(0.1, )` passes (2.5e-19), and `gamma(2, 0.1)` is refused
 at 8.0e-7 (exactly 2.7e-7 from the sampler and 2e-8 from overflow), naming
