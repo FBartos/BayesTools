@@ -556,11 +556,17 @@
   structure <- function(random_term){
     tryCatch(.bt_random_effect_structure(random_term), error = function(error) NULL)
   }
+  properties <- c(grouping = "another grouping variable", sd_source = "other SD sources",
+                  correlation = "other correlation settings (such as a fixed correlation)")
   for(i in seq_along(stored_random)){
-    # the structure decides what the latents of a block mean (an AR(1) and a
-    # CS block of the same index have the same columns and SD and correlation
-    # parameters)
-    if(!identical(structure(stored_random[[i]]), structure(rebuilt_random[[i]]))){
+    # the structure decides what the latents of a structured block mean (an
+    # AR(1) and a CS block of the same index have the same columns and SD and
+    # correlation parameters); the structures of other blocks are told apart
+    # by their columns and parameters (a one-column diag(), us(), or id()
+    # block is the same block)
+    structures <- c(structure(stored_random[[i]]), structure(rebuilt_random[[i]]))
+    same_structure <- identical(structure(stored_random[[i]]), structure(rebuilt_random[[i]]))
+    if(any(structures %in% c("cs", "hcs", "ar1", "har", "car")) && !same_structure){
       .bt_stop_refit_required(
         context, ": the formula inputs give random-effect block '", stored_random[[i]]$block_name,
         "' of '", stored$parameter, "' the covariance structure '", structure(rebuilt_random[[i]]),
@@ -579,6 +585,21 @@
         "the draws were fitted with, or draws that carry no design of '",
         stored$parameter, "'."
       )
+    }
+    # the comparisons of bridge sampling, which compares the SDs and
+    # correlations of blocks of one structure (a relabelled one-column block
+    # names its SD by its structure)
+    for(property in names(properties)){
+      if((same_structure || identical(property, "grouping")) &&
+         .bt_random_effect_rebuilt_block_differs(stored_random[[i]], rebuilt_random[[i]], property)){
+        .bt_stop_refit_required(
+          context, ": the formula inputs give random-effect block '", stored_random[[i]]$block_name,
+          "' of '", stored$parameter, "' ", properties[[property]], " than the design the draws ",
+          "carry, so its random effects would be read as other effects. Supply the formula ",
+          "inputs the draws were fitted with, or draws that carry no design of '",
+          stored$parameter, "'."
+        )
+      }
     }
   }
   if(!.bt_formula_expression_terms_match(stored, rebuilt$transformed_terms, formula)){

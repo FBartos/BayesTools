@@ -227,8 +227,13 @@
 # the supplied inputs would choose. A dense layout stays dense; a group-local
 # layout is kept when the rebuilt block is sampled noncentered and its data
 # observe the stored cells, and is refused otherwise (BayesTools_refit_required).
+# A 'provisional' resolution (the mean-centered first compilation under the
+# top-level mean-centering default, which the formula's fallback pass may make
+# noncentered) compiles the block dense without a refusal; its final
+# compilation is checked by .bt_random_effect_rebuild_layout_check().
 .bt_random_effect_rebuild_group_local <- function(stored, layout, parameterization,
-                                                  n_groups, n_columns, block_name, rebuild){
+                                                  n_groups, n_columns, block_name, rebuild,
+                                                  provisional = FALSE){
 
   if(identical(stored$type, "dense")){
     return(FALSE)
@@ -237,6 +242,9 @@
   noncentered <- identical(parameterization, "noncentered")
   if(noncentered && identical(candidate, stored)){
     return(TRUE)
+  }
+  if(provisional){
+    return(FALSE)
   }
   rebuilt <- if(noncentered){
     paste0("the supplied data give it ", .bt_random_effect_latent_layout_label(candidate),
@@ -250,18 +258,45 @@
     rebuild$context, ": random-effect block '", block_name, "' of '", rebuild$parameter,
     "' was sampled with ", .bt_random_effect_latent_layout_label(stored), ", but ", rebuilt,
     ", under which its latents mean other effects. Supply the formula inputs the draws ",
-    "were fitted with, or refit the model."
+    "were fitted with (to evaluate other rows, such as a subset of the fitted rows, pass them ",
+    "as 'data' to JAGS_evaluate_formula() or JAGS_predict_formula() with the draws and their ",
+    "formula design), or refit the model."
   )
 }
 
+# The final compilation of a block rebuilt for existing draws (after the
+# fallback pass of the top-level mean-centering default) keeps the stored
+# latent layout: refuses a block that this pass left mean-centered, whose
+# provisional first compilation did not refuse
+# (.bt_random_effect_rebuild_group_local()).
+.bt_random_effect_rebuild_layout_check <- function(random_term, rebuild){
+
+  stored <- rebuild$random_latent_layouts[[random_term$block_name]]
+  if(is.null(stored) || identical(.bt_random_effect_term_compile_mode(random_term), "marginalized")){
+    return(invisible(TRUE))
+  }
+  .bt_random_effect_rebuild_group_local(
+    stored = stored,
+    layout = random_term$latent_layout,
+    parameterization = random_term$parameterization_resolved,
+    n_groups = length(random_term$group_levels),
+    n_columns = random_term$n_columns,
+    block_name = random_term$block_name,
+    rebuild = rebuild
+  )
+
+  invisible(TRUE)
+}
+
 # Draws evaluated through a formula design hold, for each sampled structured
-# block whose standardized latents they read, either none of them or exactly
-# the cells of its latent layout: latents of other cells were sampled with
-# another layout (JAGS_formula_draws(), whose design of draws without one is
-# compiled from the supplied inputs). Draws with all the monitored
-# coefficients of a block do not read its latents
-# (.bt_JAGS_evaluate_random_effect_term_existing()). Refuses with
-# BayesTools_refit_required otherwise.
+# block, either none of its standardized latents or exactly the cells of its
+# latent layout: latents of other cells were sampled with another layout
+# (JAGS_formula_draws(), whose design of draws without one is compiled from
+# the supplied inputs). This holds also for draws with the monitored
+# coefficients of the block, as the returned design gives its latents to
+# every later reader (conditional bridge sampling, a row-indexed SD source).
+# Only the names of the cells are checked: draws without a design must be the
+# complete export of the fit. Refuses with BayesTools_refit_required otherwise.
 .bt_random_effect_check_draws_latent_cells <- function(design, draw_names, parameter, context){
 
   for(random_term in .bt_formula_design_random_effects(design)){
@@ -270,12 +305,11 @@
       next
     }
     present <- draw_names[startsWith(draw_names, paste0(random_term$parameter_stem, "_xRE_Zx["))]
-    n_groups <- length(random_term$group_levels)
-    coefficients <- .bt_random_effect_coefficient_names(random_term, n_groups, random_term$n_columns)
-    if(length(present) == 0L || all(coefficients %in% draw_names)){
+    if(length(present) == 0L){
       next
     }
-    expected <- as.vector(.bt_random_effect_latent_names(random_term, n_groups, random_term$n_columns))
+    expected <- as.vector(.bt_random_effect_latent_names(random_term, length(random_term$group_levels),
+                                                         random_term$n_columns))
     extra <- length(setdiff(present, expected))
     missing <- length(setdiff(expected, present))
     if(extra > 0L || missing > 0L){
@@ -284,8 +318,9 @@
         random_term$block_name, "' of '", parameter, "' (", extra, " outside and ", missing,
         " missing from ", .bt_random_effect_latent_layout_label(record), " that the supplied inputs ",
         "compile), so they were sampled with another latent layout and would be read as other ",
-        "effects. Supply the formula inputs the draws were sampled with (the parameterization and ",
-        "monitoring of the block decide its layout), or draws that carry their formula design."
+        "effects. Supply the draws with their formula design, as JAGS_fit() returns them, or the ",
+        "formula inputs the fit was compiled with (the parameterization and monitoring of the ",
+        "block decide its layout)."
       )
     }
   }

@@ -955,7 +955,9 @@
     structured_layout$n_local < dense_latent_cells
   # a rebuild for existing draws keeps the latent layout they were sampled
   # with (.bt_formula_rebuild_state()), whatever the parameterization,
-  # monitoring, and complexity limits of the supplied inputs would choose
+  # monitoring, and complexity limits of the supplied inputs would choose; a
+  # mean-centered resolution of the top-level default is provisional until the
+  # formula's fallback pass (.bt_random_effect_rebuild_layout_check())
   stored_layout <- if(isTRUE(sampled_random_effect)){
     rebuild$random_latent_layouts[[random_term$block_name]]
   }
@@ -967,11 +969,16 @@
       n_groups = n_id,
       n_columns = n_par,
       block_name = random_term$block_name,
-      rebuild = rebuild
+      rebuild = rebuild,
+      provisional = mean_centering_default && is.null(mean_centering_fallback) &&
+        identical(parameterization$resolved, "mean_centered")
     )
   }
   latent_layout <- if(isTRUE(group_local)) structured_layout else NULL
-  if(isTRUE(sampled_random_effect) && isTRUE(group_local)){
+  # the complexity limits budget a sampler, which a rebuild for existing draws
+  # does not create
+  budgeted <- isTRUE(sampled_random_effect) && is.null(stored_layout)
+  if(budgeted && isTRUE(group_local)){
     .bt_random_effect_check_group_local_complexity(
       random_term = random_term,
       layout = latent_layout,
@@ -981,7 +988,7 @@
       column_allocation = isTRUE(row_indexed_external_sd) &&
         identical(sd_binding$application, "column")
     )
-  }else if(isTRUE(sampled_random_effect)){
+  }else if(budgeted){
     .bt_random_effect_check_dense_complexity(
       random_term = random_term,
       structure = random_structure,

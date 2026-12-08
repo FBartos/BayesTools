@@ -372,6 +372,10 @@ test_that("a CAR fit with ordered-factor times stored under ',' bridge samples a
   dat$t <- (as.integer(dat$g) - 1 + 4 * (dat$visit - 1)) %% 12 + 1
   dat$x <- sin(seq_len(nrow(dat)))
   dat$y <- .35 + .6 * dat$x + .5 * sin(as.integer(dat$g)) + .2 * cos(dat$t)
+  # five sites of four groups each; another grouping of the same levels and
+  # cells (the groups 1 and 13 observe the positions 1 and 5)
+  dat$site <- factor((as.integer(dat$g) - 1) %% 5 + 1)
+  dat$reviewer <- factor(c(13, 2:12, 1, 14:20)[as.integer(dat$g)], levels = levels(dat$g))
   fixed_priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
   sd_prior <- prior("normal", list(.75, .3), list(.18, 1.7))
   list(
@@ -394,16 +398,18 @@ test_that("a CAR fit with ordered-factor times stored under ',' bridge samples a
     # the draws of a fit with its design ('carry') or without, rebuilt from
     # the formula inputs
     rebuild = function(fit, formula, random_priors, carry = TRUE,
-                       draws = as.matrix(coda::as.mcmc.list(fit))){
+                       draws = as.matrix(coda::as.mcmc.list(fit)), data = dat){
       if(carry){
         attr(draws, "formula_design") <- attr(fit, "formula_design")
       }
-      JAGS_formula_draws(draws, formula, "mu", dat, fixed_priors, prior_random = random_priors)
+      JAGS_formula_draws(draws, formula, "mu", data, fixed_priors, prior_random = random_priors)
     },
-    # the largest absolute difference from the monitored JAGS predictor of 'fit'
-    error = function(object, fit){
-      predictor <- t(as.matrix(coda::as.mcmc.list(fit))[, sprintf("mu[%d]", seq_len(nrow(dat))), drop = FALSE])
-      max(abs(JAGS_evaluate_formula(object, parameter = "mu", formula_target = "conditional") - predictor))
+    # the largest absolute difference from the monitored JAGS predictor of
+    # 'fit' (at the fitted 'rows' the evaluation of 'object' gives)
+    error = function(object, fit, rows = seq_len(nrow(dat)), data = NULL){
+      predictor <- t(as.matrix(coda::as.mcmc.list(fit))[, sprintf("mu[%d]", rows), drop = FALSE])
+      max(abs(JAGS_evaluate_formula(object, parameter = "mu", data = data, formula_target = "conditional") -
+                predictor))
     },
     layout = function(object) attr(object, "formula_design")$mu$random_effects[[1]]$latent_layout
   )
@@ -468,6 +474,41 @@ test_that("a rebuild for existing draws keeps the latent layout of sparse AR(1) 
     expect_error(sparse$rebuild(local, formula, request("noncentered"), carry = FALSE,
                                 draws = draws[, setdiff(colnames(draws), latents[1L])]),
                  "0 outside and 1 missing", class = "BayesTools_refit_required")
+    # the dense latents with all coefficients are refused too: the returned
+    # design would give its group-local latents to every later reader
+    # (conditional bridge sampling, the evaluation with a row-indexed SD)
+    draws <- as.matrix(coda::as.mcmc.list(dense))
+    dense_term <- attr(dense, "formula_design")$mu$random_effects[[1]]
+    coefficients <- matrix(0, nrow(draws), 240, dimnames = list(NULL, sprintf(
+      "%s_xRE_COEFx[%d,%d]", dense_term$parameter_stem, rep(1:20, 12), rep(1:12, each = 20))))
+    row_sd <- matrix(draws[, dense_term$sd_parameter_names[[1]]], nrow(draws), nrow(sparse$data),
+                     dimnames = list(NULL, sprintf("tau[%d]", seq_len(nrow(sparse$data)))))
+    expect_error(sparse$rebuild(dense, formula, request("noncentered"), carry = FALSE,
+                                draws = cbind(draws, coefficients)),
+                 "200 outside and 0 missing", class = "BayesTools_refit_required")
+    expect_error(sparse$rebuild(dense, formula, prior_random(parameterization = "noncentered", g = random_block(
+      sd_source = random_sd_source("tau", shape = "row"))), carry = FALSE, draws = cbind(draws, coefficients, row_sd)),
+      "200 outside and 0 missing", class = "BayesTools_refit_required")
+    # data that observe other cells of the same count (group 1 moves its
+    # second visit from position 5 to 6) and a subset of the fitted rows
+    # are refused; the fitted rows in another order, and the evaluation of the
+    # subset from the draws with their design, are exact
+    moved <- sparse$data
+    moved$t[moved$g == "1" & moved$visit == 2] <- 6
+    expect_error(sparse$rebuild(local, formula, request("noncentered"), data = moved),
+                 "(40 latent cells) of other cells", fixed = TRUE, class = "BayesTools_refit_required")
+    subset <- which(!(sparse$data$g == "1" & sparse$data$visit == 2))
+    expect_error(sparse$rebuild(local, formula, request("noncentered"), data = sparse$data[subset, ]),
+                 "(39 latent cells) of other cells", fixed = TRUE, class = "BayesTools_refit_required")
+    expect_lt(sparse$error(sparse$rebuild(local, formula, request("noncentered")), local, rows = subset,
+                           data = sparse$data[subset, ]), 1e-10)
+    reordered <- rev(seq_len(nrow(sparse$data)))
+    expect_lt(sparse$error(sparse$rebuild(local, formula, request("noncentered"), data = sparse$data[reordered, ]),
+                           local, rows = reordered), 1e-10)
+    # the complexity limits of a new fit do not apply to the replayed layout
+    withr::with_options(list(BayesTools.random_effects_complexity_multiplier = .01), {
+      expect_lt(sparse$error(sparse$rebuild(dense, formula, request("noncentered")), dense), 1e-10)
+    })
   }
   # a request to monitor the coefficients (which the draws do not hold, and
   # which would make a fit dense) keeps the group-local layout of the draws
@@ -499,11 +540,15 @@ test_that("a rebuild keeps the latent layout of a sparse CAR block for predictio
   rebuilt <- sparse$rebuild(dense, formula, request("noncentered"), draws = draws)
   expect_null(sparse$layout(rebuilt))
   expect_lt(sparse$error(rebuilt, dense), 1e-10)
-  # without a design, the inputs compile the block group-local: draws with the
-  # monitored coefficients are read through them, the latents alone are refused
-  expect_lt(sparse$error(sparse$rebuild(dense, formula, request("noncentered"), carry = FALSE), dense), 1e-10)
+  # without a design, the inputs compile the block group-local: the dense
+  # latents are refused with or without the monitored coefficients, and are
+  # exact under the request the fit was compiled with
+  expect_error(sparse$rebuild(dense, formula, request("noncentered"), carry = FALSE),
+               "200 outside and 0 missing", class = "BayesTools_refit_required")
   expect_error(sparse$rebuild(dense, formula, request("noncentered"), carry = FALSE, draws = draws),
                "200 outside and 0 missing", class = "BayesTools_refit_required")
+  expect_lt(sparse$error(sparse$rebuild(dense, formula, request("noncentered", monitor = random_monitor(
+    coefficients = TRUE)), carry = FALSE), dense), 1e-10)
   expect_error(sparse$rebuild(local, formula, request("centered")), "group-local latent layout",
                class = "BayesTools_refit_required")
 
@@ -522,7 +567,7 @@ test_that("a rebuild keeps the latent layout of a sparse CAR block for predictio
   }
   expect_lt(max(abs(predict(rebuilt) - predict(local))), 1e-10)
   residual_variance <- 1 / 11.11111111111111
-  bridge <- function(supplied, marginal){
+  bridge <- function(supplied, marginal, random_priors = monitored){
     arguments <- list(local, data = list(y = dat$y), prior_list = list(), maxiter = 200, seed = 1)
     if(marginal){
       arguments$bridge_context <- "marginal"
@@ -541,7 +586,7 @@ test_that("a rebuild keeps the latent layout of a sparse CAR block for predictio
     if(supplied){
       arguments <- c(arguments, list(formula_list = list(mu = formula), formula_data_list = list(mu = dat),
                                      formula_prior_list = list(mu = sparse$fixed_priors),
-                                     formula_random_prior_list = list(mu = monitored)))
+                                     formula_random_prior_list = list(mu = random_priors)))
     }
     suppressWarnings(do.call(JAGS_bridgesampling, arguments))$logml
   }
@@ -549,6 +594,76 @@ test_that("a rebuild keeps the latent layout of a sparse CAR block for predictio
     reference <- bridge(FALSE, marginal)
     expect_true(is.finite(reference))
     expect_identical(bridge(TRUE, marginal), reference)
+  }
+  # the refusal of a rebuild keeps its class
+  expect_error(bridge(TRUE, FALSE, request("centered")), "group-local latent layout",
+               class = "BayesTools_refit_required")
+})
+
+test_that("a rebuild under the top-level mean-centering default keeps the layout of the final compilation", {
+
+  skip_if_not_installed("rjags")
+  sparse <- .rd_sparse_layout()
+  request <- sparse$request
+  # next to (1 + x | site), the AR(1) block has nothing to absorb: its first,
+  # mean-centered compilation under the default is followed by a noncentered
+  # (group-local) one, which is the layout of the draws
+  formula <- ~ x + ar1(t | g) + (1 + x | site)
+  local <- sparse$fit(formula, request("noncentered"))
+  expect_identical(sparse$layout(local)$n_local, 40L)
+  for(carry in c(TRUE, FALSE)){
+    rebuilt <- sparse$rebuild(local, formula, request("mean_centered"), carry = carry)
+    expect_identical(sparse$layout(rebuilt)$n_local, 40L)
+    expect_lt(sparse$error(rebuilt, local), 1e-10)
+  }
+  # an explicit request is final
+  expect_error(sparse$rebuild(local, formula, request("mean_centered", block = "mean_centered")),
+               "compile it mean-centered", class = "BayesTools_refit_required")
+})
+
+test_that("a rebuild compares the grouping, SD sources, and correlations of a block as bridge sampling does", {
+
+  skip_if_not_installed("rjags")
+  sparse <- .rd_sparse_layout()
+  dat <- sparse$data
+  sd_prior <- prior("normal", list(.75, .3), list(.18, 1.7))
+  # draws that carry the design the fitted inputs compile, rebuilt with other
+  # inputs
+  rebuild <- function(fitted_formula, fitted_priors, formula, random_priors){
+    draws <- matrix(.1, 2, 2, dimnames = list(NULL, c("mu_intercept", "mu_x")))
+    attr(draws, "formula_design") <- list(mu = JAGS_formula(
+      fitted_formula, "mu", dat, sparse$fixed_priors, prior_random = fitted_priors)$formula_design)
+    JAGS_formula_draws(draws, formula, "mu", dat, sparse$fixed_priors, prior_random = random_priors)
+  }
+  # another grouping variable of the same block name, levels, and cells
+  grouping <- prior_random(sd = sd_prior, parameterization = "mean_centered")
+  expect_no_error(rebuild(~ x + ar1(t | g), grouping, ~ x + ar1(t | g, name = "g"), grouping))
+  expect_error(rebuild(~ x + ar1(t | g), grouping, ~ x + ar1(t | reviewer, name = "g"), grouping),
+               "another grouping variable", class = "BayesTools_refit_required")
+  # an external SD source instead of the block's SD
+  expect_error(rebuild(~ x + (1 | g), prior_random(sd = sd_prior), ~ x + (1 | g),
+                       prior_random(g = random_block(sd_source = random_sd_source("tau")))),
+               "other SD sources", class = "BayesTools_refit_required")
+  # another fixed correlation
+  fixed_correlation <- function(rho){
+    prior_random(g = random_block(sd = sd_prior, cor = prior("spike", list(location = rho))))
+  }
+  expect_no_error(rebuild(~ x + hcs(t | g), fixed_correlation(.4), ~ x + hcs(t | g), fixed_correlation(.4)))
+  expect_error(rebuild(~ x + hcs(t | g), fixed_correlation(.4), ~ x + hcs(t | g), fixed_correlation(.2)),
+               "other correlation settings", class = "BayesTools_refit_required")
+})
+
+test_that("a one-column diag(), us(), or id() block is rebuilt as the same block", {
+
+  skip_if_not_installed("rjags")
+  sparse <- .rd_sparse_layout()
+  # (the SD parameter of the block is named by its structure, so the
+  # evaluation reads the monitored coefficients)
+  random_priors <- prior_random(sd = prior("normal", list(.75, .3), list(.18, 1.7)),
+                                monitor = random_monitor(coefficients = TRUE))
+  fit <- sparse$fit(~ x + diag(1 | g), random_priors)
+  for(formula in list(~ x + diag(1 | g), ~ x + us(1 | g), ~ x + id(1 | g))){
+    expect_lt(sparse$error(sparse$rebuild(fit, formula, random_priors), fit), 1e-10)
   }
 })
 

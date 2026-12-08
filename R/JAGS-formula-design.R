@@ -1061,20 +1061,30 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' and random-effect designs have the carried column names and the same coding
 #' of their variables (codes, factor levels and contrasts, including the
 #' contrasts recorded for logical predictors), up to the order of the terms,
-#' and its random-effect blocks the carried covariance structures;
+#' and its random-effect blocks the carried grouping variables, the carried
+#' SD sources and correlation settings (such as fixed correlations) of blocks
+#' that keep their covariance structure, as bridge sampling compares them, and
+#' the carried covariance structures of their \code{cs()}, \code{hcs()},
+#' \code{ar1()}, \code{har()}, and \code{car()} blocks (a one-column
+#' \code{diag()} block may be rebuilt as \code{us()} or \code{id()});
 #' otherwise they stop with an error of class \code{BayesTools_refit_required}.
 #' A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
 #' \code{car()} block keeps the latent layout its draws were sampled with:
 #' dense (a standardized latent effect for every group and index level) or
 #' group-local (for the observed group and index cells only), whatever layout
-#' the supplied parameterization and monitoring would give a new fit. A block
-#' sampled group-local that the inputs compile mean-centered or centered, or
-#' whose data observe other cells, stops with an error of class
+#' the supplied parameterization, monitoring, and complexity limits would give
+#' a new fit. A block sampled group-local that the inputs finally compile
+#' mean-centered or centered (after the top-level mean-centering default has
+#' made noncentered the blocks it cannot mean-center), or whose data observe
+#' other cells (also a subset of the fitted rows: evaluate or predict other
+#' rows from the draws with their design instead), stops with an error of class
 #' \code{BayesTools_refit_required}. Draws without a design are compiled from
-#' the inputs: the standardized latent effects of such a block that the draws
-#' hold must be exactly those of the compiled layout, unless the draws hold all
-#' its monitored random effects (which are read instead), and draws with other
-#' ones stop with an error of class \code{BayesTools_refit_required}.
+#' the inputs and can be checked only by the names of their latent cells: the
+#' standardized latent effects of such a block that the draws hold must be
+#' exactly those of the compiled layout, whether or not the draws hold its
+#' monitored random effects, and draws with other ones stop with an error of
+#' class \code{BayesTools_refit_required}; they must be the complete export of
+#' the fit under the inputs it was compiled with.
 #' The \code{expression()} terms of \code{formula} must be those that bridge
 #' sampling would match (see [JAGS_bridgesampling()]: the same terms, in order,
 #' with the same numeric constants whatever their notation), which are kept as
@@ -1196,9 +1206,9 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     # (.bt_formula_point_finalize())
     output$formula_design$point_expression_owner <- carried_design$point_expression_owner
   }
-  # the latents of each structured block, when they are read, are those of its
-  # latent layout (of draws without a design: compiled from the supplied
-  # inputs, which cannot be checked against a record)
+  # the latents of each structured block in the draws are those of its latent
+  # layout (of draws without a design: compiled from the supplied inputs,
+  # which cannot be checked against a record)
   .bt_random_effect_check_draws_latent_cells(output$formula_design, draw_names, parameter,
                                              "JAGS_formula_draws()")
   formula_design <- if(is.list(formula_design)) formula_design else list()

@@ -840,9 +840,15 @@ otherwise it stops with `BayesTools_formula_transform_unavailable`
 its columns and basis up to the order of the terms
 (`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
 codes, recorded contrasts and factor levels; each random block, matched by
-name, its columns in order and their contrasts, and its covariance structure,
-since an `ar1()` and a `cs()` block of one index share their columns and
-parameters), otherwise `BayesTools_refit_required`. It does not check the standardization or the
+name, its columns in order and their contrasts, its grouping variable and,
+when it keeps its covariance structure, its SD sources and correlation
+settings with fixed values, by the bridge's comparisons
+(`.bt_random_effect_rebuilt_block_differs()`; the bridge compares them only
+after refusing another structure, and a relabelled one-column block names its
+SD by its structure), and the covariance structure when either is `cs`,
+`hcs`, `ar1`, `har` or `car`, since an `ar1()` and a `cs()` block of one index
+share their columns and parameters; a one-column `diag()`, `us()` or `id()`
+block is one block), otherwise `BayesTools_refit_required`. It does not check the standardization or the
 grouping-factor levels; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
@@ -867,20 +873,30 @@ rebuild state (`random_latent_layouts`), whatever the supplied
 parameterization, monitoring, or complexity limits would choose: a dense block
 stays dense, and a group-local block keeps its cells when the rebuilt block is
 noncentered and its data observe them
-(`.bt_random_effect_rebuild_group_local()`). Otherwise (a mean-centered or
-centered request, other observed cells) the rebuild stops with
-`BayesTools_refit_required` naming the block and both layouts; bridge sampling
-reports it as a formula-input mismatch, as it reports any rebuild failure, and
-its comparison of the latent layout and parameterization is unchanged. The
-monitoring request decides no layout in a rebuild: a group-local block rebuilt
-with coefficient monitoring keeps its layout. `JAGS_formula_draws()` of draws without
-a design cannot check the compiled layout against a record: the standardized
+(`.bt_random_effect_rebuild_group_local()`). Otherwise (a final compilation
+that is mean-centered or centered, other observed cells, also a subset of the
+fitted rows) the rebuild stops with `BayesTools_refit_required` naming the
+block and both layouts, and names the route for other rows (evaluating or
+predicting them from the draws with their design). The mean-centered first compilation of the
+top-level default is provisional: it compiles dense without a refusal, and the
+final compilation after the fallback pass is checked
+(`.bt_random_effect_rebuild_layout_check()`). Bridge sampling reports a
+refusal as a formula-input mismatch, as it reports any rebuild failure,
+keeping the `BayesTools_refit_required` class, and its comparison of the
+latent layout and parameterization is unchanged. The monitoring request
+decides no layout in a rebuild: a group-local block rebuilt with coefficient
+monitoring keeps its layout; the complexity limits budget a sampler and are
+not applied to a replayed layout. `JAGS_formula_draws()` of draws without a
+design cannot check the compiled layout against a record: the standardized
 latents of each sampled structured block present in the draws must be exactly
-the cells of the compiled layout, and extra or missing cells stop with
-`BayesTools_refit_required` naming the block
+the cells of the compiled layout, with or without its monitored coefficients
+(the returned design gives the latents to every later reader), and extra or
+missing cells stop with `BayesTools_refit_required` naming the block
 (`.bt_random_effect_check_draws_latent_cells()`, which also checks carried
-draws). Draws without any latent of a block, or with all its monitored
-coefficients (which the evaluator reads before the latents), are not checked.
+draws). Draws without any latent of a block are not checked. The check reads
+only the names of the cells, so draws without a design must be the complete
+export of the fit under the inputs it was compiled with (a dense matrix
+filtered to the cells of a group-local layout passes it).
 
 Declared: a term's columns depend only on the term and its factors' codings
 (row-wise products of contrast columns); an omitted intercept or lower-order

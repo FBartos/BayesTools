@@ -201,7 +201,7 @@
       block = block
     )
   }
-  if(!identical(fitted$group_label, rebuilt$group_label)){
+  if(.bt_random_effect_rebuilt_block_differs(fitted, rebuilt, "grouping")){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       "random-effect grouping label differs",
@@ -281,10 +281,7 @@
       block = block
     )
   }
-  if(!identical(
-    .bt_JAGS_bridge_scale_metadata(fitted),
-    .bt_JAGS_bridge_scale_metadata(rebuilt)
-  )){
+  if(.bt_random_effect_rebuilt_block_differs(fitted, rebuilt, "sd_source")){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       paste0(
@@ -316,10 +313,7 @@
       block = block
     )
   }
-  if(!identical(
-    .bt_JAGS_bridge_correlation_metadata(fitted),
-    .bt_JAGS_bridge_correlation_metadata(rebuilt)
-  )){
+  if(.bt_random_effect_rebuilt_block_differs(fitted, rebuilt, "correlation")){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       "random-effect correlation metadata differ",
@@ -363,6 +357,24 @@
   }
 
   invisible(TRUE)
+}
+
+# Whether a random-effect block rebuilt from supplied inputs differs from the
+# fitted block in a 'property' that decides what its draws mean beyond its
+# columns: its grouping variable ("grouping"), the sources, multipliers and
+# allocations of its SDs ("sd_source"), or its correlation metadata, fixed
+# values included ("correlation"). Bridge sampling
+# (.bt_JAGS_bridge_validate_random_term()) and JAGS_formula_draws()
+# (.bt_formula_rebuilt_design_check()) refuse such a rebuild.
+.bt_random_effect_rebuilt_block_differs <- function(fitted, rebuilt, property){
+
+  metadata <- switch(property,
+    grouping    = function(random_term) random_term$group_label,
+    sd_source   = .bt_JAGS_bridge_scale_metadata,
+    correlation = .bt_JAGS_bridge_correlation_metadata
+  )
+
+  !identical(metadata(fitted), metadata(rebuilt))
 }
 
 .bt_JAGS_bridge_latent_layout_metadata <- function(random_term){

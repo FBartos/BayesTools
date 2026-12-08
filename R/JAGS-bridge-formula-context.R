@@ -104,9 +104,11 @@
      identical(rebuilt_context$reason, "coding_mismatch")){
     stop(rebuilt_context)
   }
+  # (a rebuild that the fit cannot serve keeps the class of its refusal)
   if(inherits(rebuilt_context, "error")){
     .bt_stop_formula_input_mismatch(
-      paste0("formula inputs could not be rebuilt: ", conditionMessage(rebuilt_context))
+      paste0("formula inputs could not be rebuilt: ", conditionMessage(rebuilt_context)),
+      class = intersect(class(rebuilt_context), "BayesTools_refit_required")
     )
   }
   mismatches <- .bt_JAGS_bridge_formula_design_mismatches(
@@ -450,20 +452,25 @@
 # design ('mismatches', the first one reported), of JAGS_bridgesampling() and
 # of JAGS_formula_draws() on draws that carry a design ('context'): the caller
 # supplies the inputs the model was fitted with; the fit itself needs no
-# refitting (not BayesTools_refit_required).
-.bt_stop_formula_input_mismatch <- function(mismatches, context = "JAGS_bridgesampling()"){
+# refitting (not BayesTools_refit_required, unless 'class' carries it from the
+# refusal of a rebuild).
+.bt_stop_formula_input_mismatch <- function(mismatches, context = "JAGS_bridgesampling()",
+                                            class = character()){
 
   if(length(mismatches) == 0L){
     mismatches <- "unknown formula-design mismatch"
   }
 
-  stop(
-    context, " supplied formula-related inputs do not fully match ",
-    "the fitted formula design. First mismatch: ",
-    mismatches[[1L]],
-    if(length(mismatches) > 1L) paste0(" Additional mismatches: ", length(mismatches) - 1L, ".") else "",
-    call. = FALSE
-  )
+  stop(errorCondition(
+    paste0(
+      context, " supplied formula-related inputs do not fully match ",
+      "the fitted formula design. First mismatch: ",
+      mismatches[[1L]],
+      if(length(mismatches) > 1L) paste0(" Additional mismatches: ", length(mismatches) - 1L, ".") else ""
+    ),
+    class = c(class, "simpleError"),
+    call = NULL
+  ))
 }
 
 .bt_JAGS_bridge_formula_design_mismatches <- function(fitted_formula_design,
