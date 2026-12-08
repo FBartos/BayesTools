@@ -38,17 +38,20 @@
     return(NULL)
   }
   K <- length(gated)
+  # (the open and closed probabilities of the gates as pairs of closed forms,
+  # .bt_R2_probability_law())
   law <- if(K == 0L){
     NULL
   }else if(identical(budget$inclusion$form, "common") && identical(budget$inclusion$law$type, "beta")){
     list(type = "shared", a = budget$inclusion$law$a, b = budget$inclusion$law$b,
-         pi = rep(budget$inclusion$law$p, K))
+         pi = rep(budget$inclusion$law$p, K), pi_closed = rep(.bt_R2_law_q(budget$inclusion$law), K))
   }else if(identical(budget$inclusion$form, "common")){
-    list(type = "fixed", pi = rep(budget$inclusion$law$p, K))
+    list(type = "fixed", pi = rep(budget$inclusion$law$p, K), pi_closed = rep(.bt_R2_law_q(budget$inclusion$law), K))
   }else{
     gated_declared <- declared[match(gated, budget_terms)]
     laws <- budget$inclusion$laws[match(.bt_R2_term_key(gated_declared), .bt_R2_term_key(names(budget$inclusion$laws)))]
-    list(type = "fixed", pi = unname(vapply(laws, `[[`, numeric(1), "p")))
+    list(type = "fixed", pi = unname(vapply(laws, `[[`, numeric(1), "p")),
+         pi_closed = unname(vapply(laws, .bt_R2_law_q, numeric(1))))
   }
   all_gated <- K == length(budget_terms)
   truncated <- !is.null(spike) && all_gated && K > 0L
@@ -79,7 +82,37 @@
     j <- (t - 1):(K - 1)
     return(sum(.bt_R2_log_fraction(law$b + j, law$a)))
   }
-  sum(log1p(-law$pi[t:K]))
+  sum(.bt_R2_log_closed(law$pi[t:K], .bt_R2_gate_pi_closed(law)[t:K]))
+}
+
+# The closed probability q of an inclusion law (.bt_R2_probability_law()):
+# the closed form stored with the law; a law saved before the pair was stored
+# takes the same closed forms (b / (a + b), 1 - p).
+.bt_R2_law_q <- function(law){
+  if(!is.null(law$q)) return(law$q)
+  if(identical(law$type, "beta")) law$b / (law$a + law$b) else 1 - law$p
+}
+
+# The probability that the spike of a spike-and-slab total is selected (the
+# closed side of its inclusion law); 0 without a spike.
+.bt_R2_spike_off <- function(gates){
+  if(is.null(gates$spike)) 0 else .bt_R2_law_q(gates$spike)
+}
+
+# The closed probabilities of the gates of a gate law ('pi_closed', from the
+# closed forms of the gate laws; b / (a + b) for a shared rate, 1 - pi for a
+# fixed law saved before the pair was stored).
+.bt_R2_gate_pi_closed <- function(law){
+  if(!is.null(law$pi_closed)) return(law$pi_closed)
+  if(identical(law$type, "shared")) rep(law$b / (law$a + law$b), length(law$pi)) else 1 - law$pi
+}
+
+# The log closed probabilities of gates from their pairs (p, q): log1p(-p)
+# where 1 - p is the closed probability to working precision (p at most one
+# half, or 1 - p equal to q), and log(q) where q keeps what 1 - p rounds away
+# (a closed probability below the resolution of p).
+.bt_R2_log_closed <- function(p, q){
+  ifelse(p <= 1 / 2 | q == 1 - p, log1p(-p), log(q))
 }
 
 # log(x / (x + y)) for x, y > 0 without cancellation and without forming
@@ -165,13 +198,14 @@
 
 # The probability that gate t is closed given 's' open gates before it, before
 # the spike and the truncation: under a shared rate (b + t - 1 - s) / (a + b +
-# t - 1), not 1 minus the open probability (which cancels when it is near 1).
+# t - 1), and the closed side of a fixed gate law, not 1 minus the open
+# probability (which cancels when it is near 1).
 .bt_R2_gate_closed_probability <- function(gates, t, s){
 
   if(identical(gates$law$type, "shared")){
     return((gates$law$b + (t - 1 - s)) / (gates$law$a + gates$law$b + (t - 1)))
   }
-  rep(1 - gates$law$pi[[t]], length(s))
+  rep(.bt_R2_gate_pi_closed(gates$law)[[t]], length(s))
 }
 
 # The log prior probability of the gate configurations 'open' (a logical
@@ -186,7 +220,7 @@
   open <- matrix(as.logical(open), ncol = gates$K)
   if(!identical(gates$law$type, "shared")){
     log_open <- matrix(log(gates$law$pi), nrow(open), gates$K, byrow = TRUE)
-    log_closed <- matrix(log1p(-gates$law$pi), nrow(open), gates$K, byrow = TRUE)
+    log_closed <- matrix(.bt_R2_log_closed(gates$law$pi, .bt_R2_gate_pi_closed(gates$law)), nrow(open), gates$K, byrow = TRUE)
     return(rowSums(ifelse(open, log_open, log_closed)))
   }
   a <- gates$law$a
@@ -221,28 +255,44 @@
 }
 
 # Marginal prior probabilities of the budget being on (some signal) and of
-# each retained term being open (named by the prior-list term names).
+# each retained term being open (named by the prior-list term names), with
+# their complements carried as pairs ('null', the budget off; 'closed', each
+# term closed), each from closed forms rather than as 1 minus the other side.
 .bt_R2_gate_marginals <- function(gates, budget_terms){
 
   if(!is.null(gates$dilution)){
     return(.bt_R2_dilution_marginals(gates, budget_terms))
   }
   on_spike <- if(is.null(gates$spike)) 1 else gates$spike$p
+  off_spike <- .bt_R2_spike_off(gates)
   open <- stats::setNames(rep(on_spike, length(budget_terms)), budget_terms)
+  closed <- stats::setNames(rep(off_spike, length(budget_terms)), budget_terms)
   if(gates$K > 0L){
     pi <- gates$law$pi
+    pi_closed <- .bt_R2_gate_pi_closed(gates$law)
     if(gates$truncated){
-      pi <- pi / .bt_R2_gate_nonempty_probability(gates)
+      # given a nonempty configuration (probability N = 1 - P(empty)) gate t
+      # is closed with P(t closed, another open) / N = q_t (1 - P(empty) /
+      # q_t) / N
+      log_empty <- .bt_R2_gate_log_closed_from(gates$law, gates$K)
+      log_q <- if(identical(gates$law$type, "shared")) .bt_R2_log_fraction(gates$law$b, gates$law$a) else
+        .bt_R2_log_closed(pi, pi_closed)
+      nonempty <- .bt_R2_gate_nonempty_probability(gates)
+      pi <- pi / nonempty
+      pi_closed <- pi_closed * -expm1(pmin(0, log_empty - log_q)) / nonempty
     }
     open[gates$gated] <- on_spike * pi
+    closed[gates$gated] <- off_spike + on_spike * pi_closed
   }
-  budget <- if(gates$K > 0L && gates$all_gated && is.null(gates$spike)){
-    .bt_R2_gate_nonempty_probability(gates)
+  if(gates$K > 0L && gates$all_gated && is.null(gates$spike)){
+    budget <- .bt_R2_gate_nonempty_probability(gates)
+    null <- exp(.bt_R2_gate_log_closed_from(gates$law, gates$K))
   }else{
-    on_spike
+    budget <- on_spike
+    null <- off_spike
   }
 
-  list(budget = budget, open = open)
+  list(budget = budget, null = null, open = open, closed = closed)
 }
 
 # The core prior of a gated or spiked budget: the prior-list entry of its
@@ -420,7 +470,11 @@ is.prior.R2_budget <- function(x){
     }
     lines <- c(lines, paste0(nodes$gates[[t]], " ~ dbern(", probability, ")"))
   }
-  # the budget indicator: the spike-and-slab total, or any gate open
+  # the budget indicator: the spike-and-slab total, or any gate open. (The
+  # sampler takes one side of each inclusion law, dbern(p): only the open
+  # probability is computable there, so a closed probability below the
+  # resolution of p, as of a Beta(1e17, 1) law, has no closed draws in JAGS
+  # or in the R twin; the prior laws carry it as the pair (p, q).)
   if(!is.null(gates$spike)){
     if(identical(gates$spike$type, "beta")){
       lines <- c(lines, paste0(nodes$inclusion, " ~ dbeta(", num(gates$spike$a), ", ", num(gates$spike$b), ")"),
@@ -873,7 +927,8 @@ is.prior.R2_budget <- function(x){
     s     = states$s[keep],
     prob  = on * prob / mass,
     empty = if(allow[["empty"]]) on * empty_mass / mass else 0,
-    off   = if(allow[["off"]]) (1 - on) / mass else 0
+    # (the spike's own closed probability, not 1 - on)
+    off   = if(allow[["off"]]) .bt_R2_spike_off(gates) / mass else 0
   )
 }
 
@@ -1081,12 +1136,14 @@ is.prior.R2_budget <- function(x){
                  c(if(only > 0) FALSE, rep(FALSE, length(betas$weights))))
 }
 
-# The Bernoulli law of an inclusion indicator with probability 'p'.
-.bt_R2_bernoulli_law <- function(p){
+# The Bernoulli law of an inclusion indicator with probability 'p' and its
+# complement 'q' (carried from the closed forms of the law; 1 - p only for an
+# exact p).
+.bt_R2_bernoulli_law <- function(p, q = 1 - p){
 
-  if(p >= 1) return(prior("spike", list(1)))
+  if(q <= 0) return(prior("spike", list(1)))
   if(p <= 0) return(prior("spike", list(0)))
-  .bt_R2_mixture(list(prior("spike", list(0)), prior("spike", list(1))), c(1 - p, p), c(TRUE, FALSE))
+  .bt_R2_mixture(list(prior("spike", list(0)), prior("spike", list(1))), c(q, p), c(TRUE, FALSE))
 }
 
 # The gated core whose realized total is the coordinate 'coordinate' (NULL
@@ -1435,6 +1492,8 @@ is.prior.R2_budget <- function(x){
     mass = closed,
     column_names = columns,
     source = "posterior_indicator",
+    # (posterior proportions: a positive closed share is at least 1 / n, so
+    # 1 - closed loses no more than its last bit)
     component_probabilities = c(1 - closed, closed)
   )
   samples <- .posterior_atoms_set(samples, atoms)
@@ -1680,7 +1739,9 @@ is.prior.R2_budget <- function(x){
 
   key <- quantity$extraction_key[[1L]]
   prior_list <- attr(fit, "prior_list", exact = TRUE)
-  point_plan <- function(owner, indicator, on){
+  # (the null and slab probabilities are the pair of the gate law, 'off' and
+  # 'on', not 1 minus the other)
+  point_plan <- function(owner, indicator, on, off){
     plan_prior <- prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = prior("spike", list(on)))
     list(
       kind        = "point",
@@ -1688,7 +1749,7 @@ is.prior.R2_budget <- function(x){
       owner       = owner,
       prior       = plan_prior,
       locations   = vapply(attr(plan_prior, "components"), function(component) if(component == "null") 0 else NA_real_, numeric(1)),
-      prior_probabilities = .bt_prior_component_probabilities(plan_prior),
+      prior_probabilities = ifelse(attr(plan_prior, "components") == "null", off, on),
       indicator   = indicator,
       unknown     = FALSE,
       chain_gates = character(),
@@ -1724,7 +1785,7 @@ is.prior.R2_budget <- function(x){
       return(NULL)
     }
     marginals <- .bt_R2_gate_marginals(prior$core$gates, prior$core$terms)
-    return(point_plan(owner, column, marginals$open[[prior$term]]))
+    return(point_plan(owner, column, marginals$open[[prior$term]], marginals$closed[[prior$term]]))
   }
 
   NULL
@@ -1974,8 +2035,7 @@ is.prior.R2_budget <- function(x){
   if(!is.null(core$gates$dilution)){
     return(exp(.bt_R2_dilution_pattern_log_mass(core, flags, total)))
   }
-  on <- if(is.null(core$gates$spike)) 1 else core$gates$spike$p
-  off <- if(!any(flags) && !isTRUE(total)) 1 - on else 0
+  off <- if(!any(flags) && !isTRUE(total)) .bt_R2_spike_off(core$gates) else 0
   gated <- core$term_gate[names(flags)] > 0L
   if(!all(flags[!gated])){
     return(off)
@@ -2141,14 +2201,17 @@ is.prior.R2_budget <- function(x){
         weights <- c(weights, weight * total$weights[[k]])
       }
     }else{
-      closed <- .bt_R2_term_states(law)$atom
-      atom <- atom + weight * closed
-      if(closed < 1){
+      # the closed and open masses of the term as its states carry them (a
+      # slab below the rounding of 1 - atom keeps its weight)
+      states <- .bt_R2_term_states(law)
+      open <- sum(states$weights)
+      atom <- atom + weight * states$atom
+      if(open > 0){
         slab <- .bt_prior_without_multiply_by(law)
         slab$gated_slab <- TRUE
         slab$prior_weights <- 1
         components[[length(components) + 1L]] <- slab
-        weights <- c(weights, weight * (1 - closed))
+        weights <- c(weights, weight * open)
       }
     }
   }

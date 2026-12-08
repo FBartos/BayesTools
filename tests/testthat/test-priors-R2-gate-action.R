@@ -894,6 +894,62 @@ test_that("{full} and the coefficients keep the open weight of a slab with a tin
   expect_lt(abs(weights[[2L]] / sum(weights) / (1e-20 / 3) - 1), 1e-12)
 })
 
+test_that("inclusion laws carry their probability and its complement from closed forms: Beta(1e17, 1) and Beta(1, 1e17)", {
+
+  weights_of <- function(law) if(is.prior.mixture(law)) vapply(unclass(law)[seq_along(law)], `[[`, numeric(1), "prior_weights") else 1
+  for(shapes in list(c(1e17, 1), c(1, 1e17))){
+    label <- paste0("Beta(", shapes[[1L]], ", ", shapes[[2L]], ")")
+    on  <- shapes[[1L]] / sum(shapes)
+    off <- shapes[[2L]] / sum(shapes)
+    # the spike-and-slab total: {full} and {total} have the atom 'off' at zero
+    total <- prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("beta", as.list(shapes)))
+    fit <- .R2_action_prior_fit(prior_R2(c("x", "z"), total = total, model = R2_model(sigma = 1)), formula = ~ x + z, n = 200L)$fit
+    catalog <- parameter_catalog(fit)
+    for(target in c("R2{full}", "R2{total}")){
+      density <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, target))
+      expect_identical(density$points$x, 0, info = paste(label, target))
+      expect_identical(density$points$p, off, info = paste(label, target))
+      expect_identical(.R2_action_probabilities(fit, paste(target, "<= 0"), conditional = FALSE)[["prior"]], off,
+                       info = paste(label, target))
+    }
+    core <- attr(fit, "prior_list")$mu_R2
+    expect_identical(weights_of(.bt_R2_core_full_law(core)), c(off, on), info = label)
+    marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
+    expect_identical(c(marginals$null, marginals$budget), c(off, on), info = label)
+    expect_identical(unname(marginals$closed), c(off, off), info = label)
+    expect_identical(weights_of(.bt_R2_quantity_law(fit, list(type = "coordinate", dependencies = "mu_R2_indicator"))),
+                     c(off, on), info = label)
+
+    # a gated coefficient: its atom is the closed side of its gate law
+    gated <- .R2_action_bind(prior_R2(c("x", "z"), inclusion = list(x = prior("beta", as.list(shapes))),
+                                      model = R2_model(sigma = 1)), formula = ~ x + z)
+    law <- .bt_R2_gated_coefficient_law(gated, list(type = "coordinate", dependencies = "mu_x"))
+    expect_identical(weights_of(law), c(off, on), info = label)
+    marginals <- .bt_R2_gate_marginals(gated$mu_R2$gates, gated$mu_R2$terms)
+    expect_identical(c(marginals$closed[["x"]], marginals$open[["x"]]), c(off, on), info = label)
+    # (log1p(-p) for a small p, log(q) where 1 - p rounds q away)
+    expect_identical(.bt_R2_gate_log_closed_from(gated$mu_R2$gates$law, 1L), if(on > 1 / 2) log(off) else log1p(-on),
+                     info = label)
+  }
+
+  # a fixed probability: the pair is (p, 1 - p)
+  law <- .bt_R2_probability_law(prior("spike", list(0.6)), "p")
+  expect_identical(c(law$p, law$q), c(0.6, 1 - 0.6))
+})
+
+test_that("the conditioned law of a term keeps a slab with a tiny open probability", {
+
+  # x is open with probability 1e-20; given z open the law of x has its slab
+  prior_list <- .R2_action_bind(prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(1e-20)), z = prior("spike", list(0.5))),
+                                         model = R2_model(sigma = 1)), formula = ~ x + z)
+  event <- .condition_event(prior_list, "mu_z", "AND")
+  law <- .bt_R2_conditioned_law(prior_list, event, "mu_x")
+  expect_true(is.prior.mixture(law))
+  weights <- vapply(unclass(law)[seq_along(law)], `[[`, numeric(1), "prior_weights")
+  expect_identical(weights, c(1 - 1e-20, 1e-20))
+  expect_true(isTRUE(unclass(law)[[2L]]$gated_slab))
+})
+
 test_that("a budget whose terms are all absent or excluded is the empty configuration under 'remove'", {
 
   extra <- list(x = prior("normal", list(0, 1)))

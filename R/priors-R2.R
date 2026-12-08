@@ -1082,6 +1082,11 @@ print.R2_dirichlet <- function(x, ...){
 
 # The law of an inclusion probability: a fixed probability in (0, 1) (a spike
 # prior) or a Beta prior, whose mean is its marginal inclusion probability.
+# The law carries the pair of the marginal inclusion probability 'p' and its
+# complement 'q', each by its own closed form (a / (a + b) and b / (a + b); a
+# point p gives p and 1 - p, exact as far as p is): q is never recomputed as
+# 1 - p, which rounds a complement below the resolution of p to zero (p of a
+# Beta(1e17, 1) law is 1 in doubles, q is 1e-17).
 .bt_R2_probability_law <- function(prior, what){
 
   if(!is.prior(prior) || is.prior.mixture(prior) || !is.prior.simple(prior) || .is_prior_expression(prior)){
@@ -1093,7 +1098,7 @@ print.R2_dirichlet <- function(x, ...){
       stop(what, " must be a probability strictly between 0 and 1 (a term that is always included takes no gate).",
            call. = FALSE)
     }
-    return(list(type = "spike", p = p))
+    return(list(type = "spike", p = p, q = 1 - p))
   }
   if(!identical(prior[["distribution"]], "beta") ||
      !identical(as.numeric(unname(unlist(prior[["truncation"]]))), c(0, 1))){
@@ -1104,7 +1109,7 @@ print.R2_dirichlet <- function(x, ...){
   b <- unname(prior$parameters[["beta"]])
   .bt_R2_check_beta_sum(a, b, what)
 
-  list(type = "beta", a = a, b = b, p = a / (a + b))
+  list(type = "beta", a = a, b = b, p = a / (a + b), q = b / (a + b))
 }
 
 # The shapes of a Beta law of a budget enter its laws through their sum (the
@@ -1346,8 +1351,8 @@ print.BayesTools_R2_budget <- function(x, ...){
   cat("  total:      ", total, if(is.null(x$source)) paste0(" ", total_rule), "\n", sep = "")
   if(!is.null(x$total_inclusion)){
     cat("  spike:      zero signal in the budget with probability ",
-      if(identical(x$total_inclusion$type, "spike")) format(1 - x$total_inclusion$p) else
-        paste0("1 - ", law_text(x$total_inclusion), " (marginally ", format(1 - x$total_inclusion$p), ")"),
+      if(identical(x$total_inclusion$type, "spike")) format(.bt_R2_law_q(x$total_inclusion)) else
+        paste0("1 - ", law_text(x$total_inclusion), " (marginally ", format(.bt_R2_law_q(x$total_inclusion)), ")"),
       "\n", sep = "")
   }
   # with a positive 'dilution' the declared inclusion probabilities are the

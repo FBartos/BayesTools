@@ -1705,8 +1705,10 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
   for(row in .bt_R2_inference_rows(prior_list, R2_chains, quantities)){
     temp_prior_prob <- row$prior_prob
     temp_post_prob  <- mean(unlist(row$indicators, use.names = FALSE))
+    # (the prior probabilities are the pair of the gate law; the posterior
+    # ones are proportions of the draws)
     temp_log_BF     <- .inclusion_log_BF.probs(
-      prior_probs = c(null = 1 - temp_prior_prob, alternative = temp_prior_prob),
+      prior_probs = c(null = row$prior_null, alternative = temp_prior_prob),
       post_probs  = c(null = 1 - temp_post_prob,  alternative = temp_post_prob),
       is_null     = c(TRUE, FALSE)
     )

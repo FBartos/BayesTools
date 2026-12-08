@@ -196,7 +196,7 @@ print.selection_model <- function(x, ...){
 .print.prior.R2_budget      <- function(x, short_name, digits_estimates){
 
   round_value <- function(value) format(round(value, digits_estimates))
-  null <- 1 - .bt_R2_gate_marginals(x$gates, x$terms)$budget
+  null <- .bt_R2_gate_marginals(x$gates, x$terms)$null
   slab <- paste0("Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), ")")
   # the exponent of a diluted gate law
   dilution <- if(!is.null(x$gates$dilution)) paste0("dilution ", format(x$gates$dilution$omega))

@@ -22,7 +22,7 @@ skip_if_not_test_profile("unit")
 test_that("prior_R2() accepts spike-and-slab totals and inclusion gates and validates them", {
 
   budget <- .R2_gate_budget(total = .R2_spike(0.6))
-  expect_identical(budget$total_inclusion, list(type = "spike", p = 0.6))
+  expect_identical(budget$total_inclusion, list(type = "spike", p = 0.6, q = 1 - 0.6))
   expect_identical(budget$inclusion$form, "common")
   expect_output(print(budget), "spike:      zero signal in the budget with probability 0.4", fixed = TRUE)
   expect_output(print(budget), "shared rate ~ Beta(1, 1) (beta-binomial model prior)", fixed = TRUE)

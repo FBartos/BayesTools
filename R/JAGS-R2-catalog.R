@@ -1010,6 +1010,7 @@
         role       = "r2_budget_inclusion",
         parts      = .bt_R2_total_label_parts_list(prior_list)[[record$total_name]],
         prior_prob = marginals$budget,
+        prior_null = marginals$null,
         indicators = lapply(model_samples_list, .bt_R2_event_draws, column = indicator)
       )
     }
@@ -1025,6 +1026,7 @@
         role       = "r2_term_inclusion",
         parts      = .bt_label_parts_inclusion_term(term, prior_list[[term]]),
         prior_prob = marginals$open[[key]],
+        prior_null = marginals$closed[[key]],
         indicators = lapply(open_list, function(open) open[, term])
       )
     }
@@ -1043,7 +1045,8 @@
     record <- .bt_R2_budget_records(prior_list)[[key$total]]
     core <- record$core
     marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
-    return(.bt_R2_bernoulli_law(marginals$open[[record$terms[[key$term]]$key]]))
+    term_key <- record$terms[[key$term]]$key
+    return(.bt_R2_bernoulli_law(marginals$open[[term_key]], marginals$closed[[term_key]]))
   }
   if(identical(key$type, "factor_level")){
     return(.bt_R2_level_law(prior_list, key, conditional))
@@ -1060,7 +1063,8 @@
   }
   core <- .bt_R2_indicator_core(prior_list, key$dependencies)
   if(!is.null(core)){
-    return(.bt_R2_bernoulli_law(.bt_R2_gate_marginals(core$gates, core$terms)$budget))
+    marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
+    return(.bt_R2_bernoulli_law(marginals$budget, marginals$null))
   }
   core <- .bt_R2_rate_core(prior_list, key$dependencies)
   if(!is.null(core)){
@@ -1113,8 +1117,10 @@
   nodes <- .bt_R2_core_nodes(core)
   spike <- !is.null(core$gates$spike)
   # the spike-and-slab form of a 0/1 node: 0 the null, 1 the slab; the null
-  # is an atom at zero ('null_atom') or continuous
-  plan <- function(indicator, on, null_atom, event){
+  # is an atom at zero ('null_atom') or continuous. The probabilities of the
+  # null ('off') and of the slab ('on') are the pair of the gate law, not 1
+  # minus the other (a null below the rounding of 1 - on keeps its mass).
+  plan <- function(indicator, on, off, null_atom, event){
     plan_prior <- prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = prior("spike", list(on)))
     components <- attr(plan_prior, "components")
     list(
@@ -1123,7 +1129,7 @@
       owner       = core$total_name,
       prior       = plan_prior,
       locations   = stats::setNames(ifelse(components == "null" & null_atom, 0, NA_real_), components),
-      prior_probabilities = .bt_prior_component_probabilities(plan_prior),
+      prior_probabilities = ifelse(components == "null", off, on),
       indicator   = indicator,
       unknown     = FALSE,
       chain_gates = character(),
@@ -1141,7 +1147,7 @@
            chain_gates = character(), event_components = NULL, event_reason = NULL,
            event_gates = character(), event_rule = "AND")
     }else if(spike){
-      plan(nodes$indicator, core$gates$spike$p, null_atom = TRUE, event = FALSE)
+      plan(nodes$indicator, core$gates$spike$p, .bt_R2_spike_off(core$gates), null_atom = TRUE, event = FALSE)
     }else{
       list(kind = "point", origin = "prior", owner = core$total_name, prior = prior("beta", list(core$a, core$b)),
            locations = NA_real_, prior_probabilities = 1, indicator = NULL, unknown = FALSE, atom_free = TRUE,
@@ -1156,8 +1162,8 @@
     return(NULL)
   }
 
-  plan(event, .bt_R2_gate_marginals(core$gates, core$terms)$budget,
-       null_atom = !is.null(total_core) || spike, event = TRUE)
+  marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
+  plan(event, marginals$budget, marginals$null, null_atom = !is.null(total_core) || spike, event = TRUE)
 }
 
 # The factor by which the scale transformation of the predictors multiplies
