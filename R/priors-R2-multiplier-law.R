@@ -1887,7 +1887,10 @@
   ranges <- row$ranges
   mass <- tryCatch(switch(
     law$family,
-    location_scale = {
+    location_scale = if(length(law$integrated) > 0L){
+      # (integrated degrees of freedom of an untruncated t law)
+      .bt_R2_integrated_t_mass(row, if(band) x1 else a, if(band) x2 else b, band)
+    }else{
       scales <- .bt_R2_conditional_scales(ranges)
       .bt_R2_exp_up(.bt_R2_location_scale_log_mass(if(band) x1 else a, if(band) x2 else b, law$truncation,
                                                    ranges$location, scales, law$standard, law$df, band))
@@ -1967,7 +1970,10 @@
   scales <- .bt_R2_conditional_scales(row$ranges)
   retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], row$ranges$location, scales,
                                        law$standard, law$df)
-  d <- function(z) exp(.bt_R2_standard_log_d(z, law$standard, law$df))
+  # (integrated degrees of freedom of an untruncated t law: the t density at
+  # 0 and at 1 increases with nu to the normal one, verified on grids in the
+  # tests)
+  d <- if(length(law$integrated) > 0L) stats::dnorm else function(z) exp(.bt_R2_standard_log_d(z, law$standard, law$df))
   analytic <- 2 * (a * d(1) + (3 * a * abs(x) + a * w + b + q) * d(0) / scales[[1L]]) * (1 + 1e-9) / exp(retained)
 
   min(1, .bt_R2_conditional_mass(law, row, ends[[1L]], ends[[2L]]), analytic, na.rm = TRUE)
@@ -2001,7 +2007,14 @@
         scales <- .bt_R2_conditional_scales(ranges)
         retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], ranges$location, scales,
                                              law$standard, law$df)
-        z <- .bt_R2_standard_upper_q(min(0.5, p * exp(retained) / 2), law$standard, law$df)
+        # (integrated degrees of freedom: the quantile at the lower end of the
+        # narrowest piece of nu that excludes at most p / 2; the tail outside
+        # the box is integrated below)
+        df <- if(length(law$integrated) > 0L){
+          lo <- row$integrated$lo[row$integrated$tau <= p / 2]
+          if(length(lo) > 0L && max(lo) > 0) max(lo) else NA_real_
+        }else law$df
+        z <- if(is.na(df)) Inf else .bt_R2_standard_upper_q(min(0.5, p * exp(retained) / 2), law$standard, df)
         c(ranges$location[[1L]] - z * scales[[2L]], ranges$location[[2L]] + z * scales[[2L]])
       },
       lognormal = {
@@ -2054,8 +2067,10 @@
     location_scale = {
       scale <- middle(.bt_R2_conditional_scales(ranges))
       location <- middle(ranges$location)
+      # (integrated degrees of freedom: the lower end of their narrowest piece)
+      df <- if(length(law$integrated) > 0L) max(1, row$integrated$lo) else law$df
       switch(law$standard,
-             t       = prior("t", list(location, scale, law$df), truncation = truncation),
+             t       = prior("t", list(location, scale, df), truncation = truncation),
              laplace = prior("laplace", list(location, scale), truncation = truncation),
              prior("normal", list(location, scale), truncation = truncation))
     },
@@ -2083,7 +2098,9 @@
   for(level in .bt_R2_conditional_levels){
     tail <- 0
     ranges <- list()
-    for(name in names(parameters)){
+    # (the degrees of freedom of a t law, integrated over their own pieces,
+    # are not a range of the rows, .bt_R2_conditional_integrated())
+    for(name in setdiff(names(parameters), law$integrated)){
       parameter <- parameters[[name]]
       names <- .bt_R2_expression_leaves(parameter$expr, parameter$leaves)
       boxes <- lapply(parameter$leaves[names], .bt_R2_leaf_box, p = level / max(1L, length(names)))
@@ -2102,6 +2119,129 @@
   }
 
   rows
+}
+
+# The tail levels of the pieces of integrated degrees of freedom
+# (.bt_R2_integrated_pieces()).
+.bt_R2_integrated_levels <- c(0, 10^seq(-30, log10(0.5), by = 0.125))
+
+# The degrees of freedom nu of a t law are an expression of nodes (an
+# untruncated law, .bt_R2_conditional_law()): its probabilities are bounded
+# by integrating over the law of nu bounds g(nu) that do not increase in nu,
+# instead of taking their supremum over a box of nu. The pieces of nu, from
+# the parameter 'parameter' (list(expr, leaves)) of a branch, are the
+# enclosures of nu over the boxes of its leaves at the levels
+# .bt_R2_integrated_levels (.bt_R2_leaf_box()), list(lo = <their lower
+# ends>, tau = <their exclusion mass, the leaves' 'extra' included>): the
+# boxes are nested (each leaf's box at a larger level lies inside the one at
+# a smaller level, and an enclosure is monotone in its box), so P(nu < v) is
+# at most F(v), the smallest tau of a piece whose lower end is at least v
+# (.bt_R2_integrated_below()). NULL where no level gives a finite positive
+# enclosure.
+.bt_R2_integrated_pieces <- function(parameter){
+
+  names <- .bt_R2_expression_leaves(parameter$expr, parameter$leaves)
+  extra <- sum(vapply(parameter$leaves[names], `[[`, numeric(1), "extra"))
+  lo <- numeric()
+  tau <- numeric()
+  for(level in .bt_R2_integrated_levels){
+    boxes <- lapply(parameter$leaves[names], .bt_R2_leaf_box, p = level / max(1L, length(names)))
+    iv <- .bt_R2_evaluate(parameter$expr, lapply(boxes, `[[`, "box"), parameter$leaves[names])$iv
+    if(isTRUE(iv$nan) || is.na(iv$lo) || !(iv$lo >= 0) || !(iv$hi > 0)){
+      next
+    }
+    lo <- c(lo, iv$lo)
+    tau <- c(tau, min(1, sum(vapply(boxes, `[[`, numeric(1), "tail")) + extra))
+  }
+  if(length(lo) == 0L){
+    return(NULL)
+  }
+
+  list(lo = lo, tau = tau)
+}
+
+# F(v) of the pieces 'pieces' (.bt_R2_integrated_pieces()): a bound on
+# P(nu < v).
+.bt_R2_integrated_below <- function(pieces, v){
+  min(1, pieces$tau[pieces$lo >= v])
+}
+
+# The values of nu at which an integrated bound is evaluated: from the
+# smallest lower end of the pieces, geometric with the ratio 10^(1/8) from
+# 1e-5 to 1e3.
+.bt_R2_integrated_grid <- 10^seq(-5, 3, by = 0.125)
+
+# An upper bound on E[g(nu)] for a function 'g' of the degrees of freedom
+# that does not increase in nu, with values in [0, 1], over the law of nu
+# given by the pieces 'pieces' (.bt_R2_integrated_pieces()): with the grid
+# v_0 < ... < v_J (.bt_R2_integrated_grid, from the lower end of the widest
+# piece), g(nu) <= g(v_j) on [v_j, v_{j+1}), so (Abel summation, with
+# P(nu < v) <= F(v), .bt_R2_integrated_below(), and g(v_j) - g(v_{j+1}) >= 0)
+# E[g(nu)] <= g(v_J) + sum_j F(v_{j+1}) (g(v_j) - g(v_{j+1})) + F(v_0) (1 -
+# g(v_0)). The values are made nonincreasing by a running minimum (each is
+# an upper bound at its point, so the minimum of the values at smaller nu
+# is one too), and once a value is at most 2^-1000 the later ones are taken
+# as that value. A relative allowance of 1e-9 covers the rounding of the
+# sums.
+.bt_R2_integrated_bound <- function(pieces, g){
+
+  v <- .bt_R2_integrated_grid
+  v <- c(pieces$lo[[1L]], v[v > pieces$lo[[1L]]])
+  values <- numeric(length(v))
+  current <- 1
+  for(j in seq_along(v)){
+    if(current > 2^-1000){
+      current <- min(current, g(v[[j]]))
+    }
+    values[[j]] <- current
+  }
+  J <- length(v)
+  F <- vapply(v, .bt_R2_integrated_below, numeric(1), pieces = pieces)
+  bound <- values[[J]] + F[[1L]] * (1 - values[[1L]])
+  if(J > 1L){
+    bound <- bound + sum(F[-1L] * (values[-J] - values[-1L]))
+  }
+
+  min(1, bound * (1 + 1e-9))
+}
+
+# The bound of .bt_R2_conditional_mass() for a location-scale t law with
+# integrated degrees of freedom (the pieces 'row$integrated' of the row
+# 'row'): P(x in [a, b], (mu, s) in the row's box) <= E[g(nu)] with g(nu) the
+# supremum over the box of P(x in [a, b] | mu, s, nu), integrated over the
+# law of nu (.bt_R2_integrated_bound(); the box's exclusion mass is the
+# row's). The density of a t law is at most its density at its location,
+# which increases with nu to that of the normal law, 1 / sqrt(2 pi), so g is
+# at most (b - a) / (s1 sqrt(2 pi)) for every nu; where [a, b] lies above
+# the largest location (below the smallest), it is at most the upper (lower)
+# tail P(x >= a) at the box's worst corner (.bt_R2_location_scale_log_mass()
+# at that nu, an untruncated law being one piece), which decreases in nu
+# (P(T > z) decreases in nu for z >= 0; both verified on grids in the
+# tests). With 'band', the ends move out by the band of the box's largest
+# location (.bt_R2_location_band()). The ends are those of the interval
+# within the support.
+.bt_R2_integrated_t_mass <- function(row, a, b, band){
+
+  location <- row$ranges$location
+  scales <- .bt_R2_conditional_scales(row$ranges)
+  reach <- max(abs(location))
+  lo_end <- if(band && is.finite(a)) .bt_R2_down(a - .bt_R2_location_band(reach, a)) else a
+  hi_end <- if(band && is.finite(b)) .bt_R2_up(b + .bt_R2_location_band(reach, b)) else b
+  width <- if(is.finite(lo_end) && is.finite(hi_end)){
+    .bt_R2_up(.bt_R2_up(hi_end - lo_end) / scales[[1L]]) * stats::dnorm(0) * (1 + 1e-9)
+  }else Inf
+  side <- if(lo_end > location[[2L]]) "upper" else if(hi_end < location[[1L]]) "lower" else "none"
+  if(identical(side, "none")){
+    return(min(1, width))
+  }
+  g <- function(nu){
+    log_tail <- .bt_R2_location_scale_log_mass(if(identical(side, "upper")) a else -Inf,
+                                               if(identical(side, "upper")) Inf else b, c(-Inf, Inf), location,
+                                               scales, "t", nu, band)
+    min(1, width, .bt_R2_exp_up(log_tail))
+  }
+
+  .bt_R2_integrated_bound(row$integrated, g)
 }
 
 # ---------------------------------------------------------------------------
@@ -2820,7 +2960,9 @@
 # that JAGS draws it from given the doubles of its parameters, written as the
 # prior syntax writes them (.JAGS_prior.simple(), .JAGS_prior.vector()): a
 # location-scale family (a normal, t or Cauchy prior by its location and its
-# precision 1 / pow(scale, 2), the degrees of freedom a number; a Laplace
+# precision 1 / pow(scale, 2), the degrees of freedom a number or, for an
+# untruncated law, an expression integrated over its law
+# (.bt_R2_integrated_pieces()); a Laplace
 # prior by its location and its rate 1/(scale)) on its natural range or any
 # truncation; a lognormal prior by its location and the precision of its log
 # scale; a gamma prior by its shape and rate (an exponential prior with shape
@@ -2832,7 +2974,9 @@
 # rounding of its deterministic node ('ulps') and the underflow of s
 # ('extra'), as JAGS's sampler of a t prior underflows
 # (.bt_R2_t_sampler_underflow()). The parameters are resolved with the expression
-# (.bt_R2_conditional_resolve()). NULL for any other prior, family or
+# (.bt_R2_conditional_resolve()). A parameter that is a number not finite
+# in double precision (a scale whose precision overflows) is undecided (not
+# unsupported, .bt_R2_node_undecided()). NULL for any other prior, family or
 # truncation.
 .bt_R2_conditional_law <- function(prior, dep, node){
 
@@ -2849,8 +2993,13 @@
     return(NULL)
   }
   # (a number, or the expression as JAGS reads it)
+  nonfinite <- FALSE
   read <- function(value){
-    if(is.numeric(value)) return(if(length(value) == 1L && is.finite(value)) value)
+    if(is.numeric(value)){
+      if(length(value) == 1L && is.finite(value)) return(value)
+      nonfinite <<- TRUE
+      return(NULL)
+    }
     if(is.character(value) && length(value) == 1L) tryCatch(.bt_R2_multiplier_parse(value), error = function(e) NULL)
   }
   number <- function(value) is.numeric(value) && length(value) == 1L && is.finite(value)
@@ -2875,6 +3024,16 @@
         sampler <- list(df = df, charge = .bt_R2_t_sampler_underflow(df, !all(is.infinite(truncation))))
         extra <- sampler$charge
         location_scale("t", parameters[["location"]], list(precision = precision(parameters[["scale"]])), df)
+      }else if(is.character(df) && length(df) == 1L && all(is.infinite(truncation))){
+        # (degrees of freedom that are an expression, of an untruncated law:
+        # integrated over their law, .bt_R2_conditional_integrated(); the
+        # underflow of the sampler is charged by .bt_R2_conditional_resolve())
+        sampler <- list(df = df, charge = 0)
+        law <- location_scale("t", parameters[["location"]], list(precision = precision(parameters[["scale"]])), NA_real_)
+        law$parameters$df <- read(df)
+        law$positive <- c(law$positive, "df")
+        law$integrated <- "df"
+        law
       }
     },
     mt      = ,
@@ -2914,6 +3073,9 @@
     },
     NULL
   )
+  if(!is.null(law) && nonfinite && any(vapply(law$parameters, is.null, logical(1)))){
+    return(.bt_R2_node_undecided("a node whose prior's parameters are not finite doubles"))
+  }
   if(is.null(law) || any(vapply(law$parameters, is.null, logical(1)))){
     return(NULL)
   }
@@ -2966,6 +3128,8 @@
   deps <- character()
   charge <- 0
   location <- 0
+  sampler_charge <- 0
+  near_zero <- 0
   for(assignment in resolved$assignments){
     parameters <- lapply(split(assignment$expr, length(names)), function(e){
       list(expr = e, leaves = assignment$leaves[.bt_R2_expression_leaves(e, assignment$leaves)])
@@ -2979,6 +3143,20 @@
     deps <- Reduce(function(x, state) if(anyNA(x) || anyNA(state$deps)) NA_character_ else union(x, state$deps),
                    states, deps)
     rows <- .bt_R2_conditional_rows(law, parameters)
+    if(length(law$integrated) > 0L){
+      # (the pieces of the law of the degrees of freedom, carried by each row,
+      # and the underflow of the sampler integrated over them)
+      pieces <- .bt_R2_integrated_pieces(parameters[[law$integrated]])
+      if(is.null(pieces)){
+        return(paste0("a node whose prior's degrees of freedom ('", written[[law$integrated]], "') are not ",
+                      "finite positive doubles on any box of their nodes"))
+      }
+      rows <- lapply(rows, function(row) c(row, list(integrated = pieces)))
+      sampler_charge <- max(sampler_charge, .bt_R2_integrated_bound(pieces, function(df){
+        .bt_R2_t_sampler_underflow(df)
+      }))
+      near_zero <- max(near_zero, .bt_R2_integrated_below(pieces, 0.1))
+    }
     if(length(rows) == 0L){
       return(paste0("a node whose prior's parameters (", paste0("'", written, "'", collapse = ", "), ") are not ",
                     "finite", if(length(law$positive) > 0L) " positive", " doubles on any box of their nodes"))
@@ -3007,6 +3185,12 @@
   law$resolved <- TRUE
   leaf$conditional <- law
   leaf$extra <- min(1, leaf$extra + charge)
+  if(length(law$integrated) > 0L){
+    # (the underflow of JAGS's t sampler at the degrees of freedom of the
+    # draw, the largest over the branches, .bt_R2_integrated_bound())
+    leaf$sampler <- list(df = leaf$sampler$df, charge = sampler_charge, near_zero = near_zero)
+    leaf$extra <- min(1, leaf$extra + sampler_charge)
+  }
   # (the absolute error of the draw at the largest location of its rows; a
   # literal zero location has none)
   if(location > 0){

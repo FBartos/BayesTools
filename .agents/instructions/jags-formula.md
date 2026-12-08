@@ -1844,7 +1844,20 @@ through `rgamma(df / 2)`, divided by a quarter for a truncation drawn by
 rejection; `t(0, 1, 0.04)` is infinite in 34 of 1e8 draws and is refused on
 every path, numeric, conditional, truncated, intercept and factor, while
 `df = 0.1` passes; a refusal the underflow dominates names the degrees of
-freedom). A node that the emitter writes as the sum of its components
+freedom). Degrees of freedom that are an expression `nu` of an untruncated
+t law are integrated over their law (`.bt_R2_integrated_bound()`): the
+parameter rows hold the location and scale only, and a probability given
+the row's box is bounded by E[g(nu)] for a g that does not increase in
+`nu` (the width bound `2 m / (s sqrt(2 pi))`, the density at the location
+increasing in `nu` to the normal one; the tail beyond the locations, at its
+worst corner; the sampler's underflow), by Abel summation over a grid of
+`nu` with `P(nu < v)` from nested boxes of the leaves of `nu`
+(`.bt_R2_integrated_pieces()`). `nu ~ U(2, 10)` passes (bound 2e-166),
+`gamma(2, 0.1) T(0.1, )` passes (2.5e-19), and `gamma(2, 0.1)` is refused
+at 8.0e-7 (exactly 2.7e-7 from the sampler and 2e-8 from overflow), naming
+`nu` and its mass below 0.1, with the remedy to truncate its prior from
+below; a truncated t law or an `mt` prior with expression degrees of
+freedom stays refused as not supported. A node that the emitter writes as the sum of its components
 times their indicators (a mixture prior, also of a factor or a hierarchical
 parameter, `c_1 * (indicator == 1) + ...`; a spike-and-slab node, its slab
 times its indicator; the PET, PEESE and composed weight-function nodes of a

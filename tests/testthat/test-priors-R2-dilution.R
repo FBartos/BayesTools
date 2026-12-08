@@ -3324,3 +3324,71 @@ test_that("a prior whose law the guard does not establish is named as not suppor
   expect_identical(conditionMessage(condition), message("its ordered prior's total", "Student-t(0, 1, nu)[0, Inf]",
                                                         term = "f"))
 })
+
+test_that("a t prior with expression degrees of freedom integrates its bounds over their law", {
+
+  # (the monotonicity in nu that the integrated bounds use: the density at
+  # the location and at one scale from it increases to the normal one, the
+  # tail beyond the location and the underflow of the sampler decrease)
+  nu <- 10^seq(-3, 4, by = 0.01)
+  for(z in c(0, 1)){
+    density <- stats::dt(z, nu)
+    expect_true(all(diff(density) > 0) && all(density < stats::dnorm(z)), info = z)
+  }
+  for(z in c(1e-8, 0.5, 1, 3, 30, 1e10, 1e300)){
+    log_tail <- stats::pt(z, nu, lower.tail = FALSE, log.p = TRUE)
+    expect_true(all(diff(log_tail) <= 1e-13 * abs(log_tail[-1L])), info = z)
+  }
+  underflow <- vapply(nu, .bt_R2_t_sampler_underflow, numeric(1))
+  expect_true(all(diff(underflow) <= 0))
+  # the bound of an expectation dominates it: the underflow of the sampler
+  # at nu ~ gamma(2, 0.1), exactly about 2.7e-7 (the bound is about 7.2e-7)
+  pieces <- .bt_R2_integrated_pieces(list(expr = quote(nu), leaves = list(
+    nu = .bt_R2_leaf(prior("gamma", list(2, 0.1)), dep = "nu", name = "nu"))))
+  exact <- stats::integrate(function(v) stats::dgamma(v, 2, 0.1) * vapply(v, .bt_R2_t_sampler_underflow, numeric(1)),
+                            0, 1, rel.tol = 1e-10)$value
+  bound <- .bt_R2_integrated_bound(pieces, .bt_R2_t_sampler_underflow)
+  expect_gt(bound, exact)
+  expect_lt(bound, 20 * exact)
+  # and the overflow of the draw of t(0, 1, nu)
+  row <- list(ranges = list(location = c(0, 0), precision = c(1, 1)), integrated = pieces)
+  overflow <- stats::integrate(function(v) stats::dgamma(v, 2, 0.1) * stats::pt(.Machine$double.xmax, v, lower.tail = FALSE),
+                               0, 1, rel.tol = 1e-10)$value
+  expect_gt(.bt_R2_integrated_t_mass(row, .Machine$double.xmax, Inf, FALSE), overflow)
+
+  # accepted with the table of a compulsory term; location and scale may be
+  # expressions too (at a48f1ca6 the law of a t prior needed a number of
+  # degrees of freedom, and the term was refused, while 180a6e60 fitted it)
+  twin <- .dil_fit_table(.dil_guard_fit(prior("normal", list(0, 1))))
+  t_nu <- prior("t", list(0, 1, expression(nu)))
+  for(case in list(list(prior = t_nu, prior_list = list(nu = prior("uniform", list(2, 10)))),
+                   list(prior = t_nu, prior_list = list(nu = prior("gamma", list(2, 0.1), list(0.1, Inf)))),
+                   list(prior = prior("t", list(expression(m), expression(s), expression(nu))),
+                        prior_list = list(m = prior("normal", list(0, 1)), s = prior("uniform", list(1, 2)),
+                                          nu = prior("uniform", list(2, 10)))))){
+    fit <- .dil_guard_fit(case$prior, prior_list = case$prior_list)
+    expect_identical(.dil_fit_table(fit)[c("geometry", "log_slab")], twin[c("geometry", "log_slab")])
+  }
+
+  # degrees of freedom with mass near zero, where JAGS draws infinite
+  # coefficients, are refused naming them, with the remedy on their scale
+  condition <- .dil_guard_fit(t_nu, prior_list = list(nu = prior("gamma", list(2, 0.1))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), paste0(
+    "(most of it from JAGS's sampler of the t law, whose Gamma variable underflows to zero at few degrees of ",
+    "freedom: the degrees of freedom 'nu' of its t prior have prior probability up to "), fixed = TRUE)
+  expect_match(conditionMessage(condition), paste0(
+    "below 0.1). Truncate the prior of the degrees of freedom from below (e.g. at 0.1), give the t prior at least ",
+    "0.1 degrees of freedom, or set 'dilution' = 0."), fixed = TRUE)
+  reported <- as.numeric(sub(".*prior probability up to ([0-9.e+-]+) [(]above.*", "\\1", conditionMessage(condition)))
+  expect_gt(reported, exact + overflow)
+
+  # a truncated t prior or a multivariate t prior with expression degrees
+  # of freedom keeps the refusal of a prior the guard does not serve
+  condition <- .dil_guard_fit(prior("t", list(0, 1, expression(nu)), list(0, Inf)),
+                              prior_list = list(nu = prior("uniform", list(2, 10))))
+  expect_match(conditionMessage(condition), "is not supported for a term outside a diluted budget", fixed = TRUE)
+  condition <- .dil_guard_fit(prior_factor("mt", list(0, 1, expression(nu)), contrast = "orthonormal"), term = "g",
+                              prior_list = list(nu = prior("uniform", list(2, 10))))
+  expect_match(conditionMessage(condition), "is not supported for a term outside a diluted budget", fixed = TRUE)
+})
