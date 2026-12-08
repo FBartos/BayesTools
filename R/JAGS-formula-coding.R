@@ -588,10 +588,12 @@
     }
     # the comparisons of bridge sampling, which compares the SDs and
     # correlations of blocks of one structure (a relabelled one-column block
-    # names its SD by its structure)
+    # names its SD by its structure) and parameterization (which a rebuild
+    # may change)
     for(property in names(properties)){
       if((same_structure || identical(property, "grouping")) &&
-         .bt_random_effect_rebuilt_block_differs(stored_random[[i]], rebuilt_random[[i]], property)){
+         .bt_random_effect_rebuilt_block_differs(stored_random[[i]], rebuilt_random[[i]], property,
+                                                 derived_nodes = FALSE)){
         .bt_stop_refit_required(
           context, ": the formula inputs give random-effect block '", stored_random[[i]]$block_name,
           "' of '", stored$parameter, "' ", properties[[property]], " than the design the draws ",

@@ -365,13 +365,18 @@
 # allocations of its SDs ("sd_source"), or its correlation metadata, fixed
 # values included ("correlation"). Bridge sampling
 # (.bt_JAGS_bridge_validate_random_term()) and JAGS_formula_draws()
-# (.bt_formula_rebuilt_design_check()) refuse such a rebuild.
-.bt_random_effect_rebuilt_block_differs <- function(fitted, rebuilt, property){
+# (.bt_formula_rebuilt_design_check()) refuse such a rebuild. A rebuild that
+# may change the parameterization ('derived_nodes' FALSE) does not compare the
+# names of the correlation matrix nodes a centered compilation derives.
+.bt_random_effect_rebuilt_block_differs <- function(fitted, rebuilt, property, derived_nodes = TRUE){
 
   metadata <- switch(property,
     grouping    = function(random_term) random_term$group_label,
     sd_source   = .bt_JAGS_bridge_scale_metadata,
-    correlation = .bt_JAGS_bridge_correlation_metadata
+    correlation = function(random_term){
+      correlation <- .bt_JAGS_bridge_correlation_metadata(random_term)
+      if(derived_nodes) correlation else correlation[setdiff(names(correlation), c("cholesky_name", "correlation_name"))]
+    }
   )
 
   !identical(metadata(fitted), metadata(rebuilt))

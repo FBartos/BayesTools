@@ -429,11 +429,11 @@ test_that("a rebuild for existing draws keeps the latent layout of sparse AR(1) 
     expect_null(sparse$layout(dense))
     expect_identical(sparse$layout(local)$n_local, 40L)
 
-    # the fitted request, and requests whose compilation of these inputs would
-    # be group-local (explicit noncentered, and the undeclared parameterization
-    # of a fit whose request was explicit)
+    # the fitted request, requests whose compilation of these inputs would be
+    # group-local (explicit noncentered, and the undeclared parameterization
+    # of a fit whose request was explicit), and a centered request
     for(random_priors in list(request("mean_centered"), request("noncentered"),
-                              request(block = "noncentered"), request())){
+                              request(block = "noncentered"), request(), request("centered"))){
       rebuilt <- sparse$rebuild(dense, formula, random_priors)
       expect_null(sparse$layout(rebuilt))
       expect_lt(sparse$error(rebuilt, dense), 1e-10)

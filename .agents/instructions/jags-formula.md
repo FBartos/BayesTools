@@ -844,8 +844,9 @@ name, its columns in order and their contrasts, its grouping variable and,
 when it keeps its covariance structure, its SD sources and correlation
 settings with fixed values, by the bridge's comparisons
 (`.bt_random_effect_rebuilt_block_differs()`; the bridge compares them only
-after refusing another structure, and a relabelled one-column block names its
-SD by its structure), and the covariance structure when either is `cs`,
+after refusing another structure, a relabelled one-column block names its SD
+by its structure, and a rebuild, which may change the parameterization, skips
+the names of the correlation nodes a centered compilation derives), and the covariance structure when either is `cs`,
 `hcs`, `ar1`, `har` or `car`, since an `ar1()` and a `cs()` block of one index
 share their columns and parameters; a one-column `diag()`, `us()` or `id()`
 block is one block), otherwise `BayesTools_refit_required`. It does not check the standardization or the
