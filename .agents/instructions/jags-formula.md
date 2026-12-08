@@ -1878,7 +1878,7 @@ that factor in probability: a normal law, and a Laplace law truncated on one
 side or with an expression location, to the numeric limits above
 (`normal(m, 1) T(0, )` fits with `m ~ U(-60, -50)` and is refused with
 `m ~ U(-5000, -4000)`); truncated to `[0, 1]` far from its location, a
-Laplace law with an expression scale to 0.8 and a t law to 0.84 to 0.91 of
+Laplace law with an expression scale to 0.80 and a t law to 0.80 to 0.91 of
 its numeric limit; a truncation whose retained mass is not established is
 refused. The double of a draw can lie beyond a
 truncation bound by the band, so the boxes of such a law cover its support
