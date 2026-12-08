@@ -279,6 +279,20 @@
   if(upper) min(0, value + e) else value - e
 }
 
+# A lower bound on log(1 - exp(x) - exp(y)) from upper bounds x and y on the
+# logarithms of two disjoint outer tails: exp(), the two subtractions and the
+# subtraction of 2^-50 round by at most 2^-50 in all (the terms are at most
+# 1), and the logarithm takes its allowance; -Inf below 2^-40.
+.bt_R2_log_middle <- function(x, y){
+  middle <- 1 - exp(x) - exp(y)
+  if(is.na(middle) || !(middle > 2^-40)){
+    return(-Inf)
+  }
+  L <- log(middle - 2^-50)
+
+  L - .bt_R2_log_allowance(L)
+}
+
 # Bounds c(lo, hi) on log P(Z <= z) ('lower') or log P(Z >= z) of a standard
 # law (.bt_R2_standard_log_p()) for z in the enclosure 'z'.
 .bt_R2_standard_log_tail <- function(z, standard, df, lower){
@@ -343,7 +357,7 @@
 
 # An upper bound on the probability that X ~ Gamma(k, rate r) is at most x.
 .bt_R2_gamma_lower <- function(x, k, r){
-  min(1, exp(.bt_R2_gamma_log_tail(.bt_R2_log_product(x, r), k, TRUE)[[2L]]))
+  min(1, .bt_R2_exp_up(.bt_R2_gamma_log_tail(.bt_R2_log_product(x, r), k, TRUE)[[2L]]))
 }
 
 # An upper bound on the largest value of m log(y) - y - lgamma(k) for y in
@@ -1038,9 +1052,9 @@
   F_upper <- .bt_R2_law_log_tail(prior, upper, TRUE)
   S_lower <- .bt_R2_law_log_tail(prior, lower, FALSE)
   S_upper <- .bt_R2_law_log_tail(prior, upper, FALSE)
-  # (1 - P(X < lower) - P(X > upper), its rounding a few units of 2^-53)
-  middle <- 1 - exp(F_lower[[2L]]) - exp(S_upper[[2L]])
-  middle <- if(middle > 2^-40) log(middle - 2^-50) - 2^-50 else -Inf
+  # (1 - P(X < lower) - P(X > upper), its rounding a few units of 2^-53,
+  # and the allowance of the logarithm)
+  middle <- .bt_R2_log_middle(F_lower[[2L]], S_upper[[2L]])
 
   max(.bt_R2_log_difference(F_upper[[1L]], F_lower[[2L]], FALSE),
       .bt_R2_log_difference(S_lower[[1L]], S_upper[[2L]], FALSE), middle)
@@ -1310,9 +1324,8 @@
     F_u <- tail(zu, TRUE)
     S_l <- tail(zl, FALSE)
     S_u <- tail(zu, FALSE)
-    # (1 - P(Z < zl) - P(Z > zu), its rounding a few units of 2^-53)
-    middle <- 1 - exp(F_l[[2L]]) - exp(S_u[[2L]])
-    middle <- if(middle > 2^-40) log(middle - 2^-50) - 2^-50 else -Inf
+    # (1 - P(Z < zl) - P(Z > zu), .bt_R2_log_middle())
+    middle <- .bt_R2_log_middle(F_l[[2L]], S_u[[2L]])
     width <- if(is.finite(zu - zl)){
       log_width <- log(.bt_R2_down(zu - zl))
       log_d <- min(.bt_R2_standard_log_d(zl, standard, df), .bt_R2_standard_log_d(zu, standard, df))
