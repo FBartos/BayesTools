@@ -1884,6 +1884,70 @@ test_that("a power of an offset end next to a midpoint between doubles is placed
   expect_true(inverse$nearest)
 })
 
+test_that("an end image on a midpoint between doubles has the even double as its nearest", {
+
+  # The double nearest to an image on a midpoint is its rounding (ties to
+  # even); the odd neighbour beyond the end lies outside the support (exact
+  # rationals). 2^-53 + U(0, 1) under lin(0, 2) ends at 2 + 2^-52: 2 takes
+  # the density 1/2, 2 + 2^-51 is outside (the round-5 build served it as
+  # the limit). 94906267^2 = 9007199515875289 lies between the doubles
+  # 9007199515875288 (even) and 9007199515875290; 3 * 0.3 between
+  # 0x1.cccccccccccccp-1 (even) and 0.9; sqrt(1 + 2^-52 + 2^-106) = 1 + 2^-53
+  # between 1 and 1 + 2^-52.
+  route <- function(prior, offset, scale, transformation, arguments, source_transform = NULL){
+    list(type = "transform", transformation = transformation, arguments = arguments,
+         source = list(type = "scalar", prior = prior, offset = offset, scale = scale,
+                       source_transform = source_transform))
+  }
+  offset <- route(prior("uniform", list(0, 1)), 2^-53, 1, "lin", list(a = 0, b = 2))
+  for(case in list(list(2 - 2^-52, 1 / 2), list(2, 1 / 2), list(2 + 2^-51, 0), list(2 + 2^-50, 0))){
+    ordinate <- .prior_density_route_ordinate(offset, case[[1L]])
+    expect_true(ordinate$exact, label = sprintf("%a", case[[1L]]))
+    expect_exact_ordinate_right(ordinate, case[[2L]], sprintf("%a", case[[1L]]))
+  }
+  L <- 94906267
+  square <- route(prior("uniform", list(0, L)), 0, 1, "exp_lin", list(a = 0, b = 2))
+  below <- .prior_density_route_ordinate(square, 9007199515875288)
+  expect_true(below$exact)
+  expect_exact_ordinate_right(below, 1 / L / 2 / sqrt(9007199515875288), "9007199515875288")
+  beyond <- .prior_density_route_ordinate(square, 9007199515875290)
+  expect_true(beyond$exact)
+  expect_identical(beyond$log_density, -Inf)
+
+  expect_identical(.prior_exact_power_position(L, 2, 9007199515875288), list(sign = -1, nearest = TRUE))
+  expect_identical(.prior_exact_power_position(L, 2, 9007199515875290), list(sign = 1, nearest = FALSE))
+  expect_identical(.prior_exact_power_position(c(3, .3), 1, .9), list(sign = 1, nearest = FALSE))
+  expect_identical(.prior_exact_power_position(c(3, .3), 1, .9 - 2^-53), list(sign = -1, nearest = TRUE))
+  expect_identical(.prior_exact_root_position(2^-53, 1, offset = 1 + 2^-52, scale = 2^-53),
+                   list(sign = -1, nearest = TRUE))
+  expect_identical(.prior_exact_root_position(2^-53, 1 + 2^-52, offset = 1 + 2^-52, scale = 2^-53),
+                   list(sign = 1, nearest = FALSE))
+})
+
+test_that("rounded end images below the normal range carry their absolute rounding", {
+
+  # 2^-1074 log(X), X ~ U(1, 2), ends at 2^-1074 log(2), computed as 2^-1074
+  # with a relative error bound that underflowed to 0; under lin(0, 2) the
+  # round-5 build served 2^-1073, outside the support, as an exact regular
+  # ordinate (log density 744). The bound now holds the absolute rounding of
+  # results below the normal range, and the values within it are refused:
+  # the computed image by the side refusal, the other subnormal values as
+  # unknown.
+  image <- .prior_density_ordinate_end_image(log(2), FALSE, "lin", list(a = 0, b = 2^-1074), error = 2^-53)
+  expect_identical(image$value, 2^-1074)
+  expect_gte(image$error, 2^-1075)
+  subnormal <- list(type = "transform", transformation = "lin", arguments = list(a = 0, b = 2),
+                    source = list(type = "scalar", prior = prior("uniform", list(1, 2)), offset = 0,
+                                  scale = 2^-1074, source_transform = "log"))
+  for(y in c(2^-1074, 2^-1073, 3 * 2^-1074)){
+    ordinate <- .prior_density_route_ordinate(subnormal, y)
+    expect_false(ordinate$exact, label = sprintf("%a", y))
+    expect_identical(ordinate$behavior, "unknown", label = sprintf("%a", y))
+  }
+  image <- .prior_density_route_ordinate(subnormal, 2^-1073)
+  expect_s3_class(image$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+})
+
 test_that("ordinary support-end hypotheses keep their Bayes factors", {
 
   # A compiled log-intercept formula with S ~ U(1, 3), tested at log(3) (the

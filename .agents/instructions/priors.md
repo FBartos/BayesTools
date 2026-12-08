@@ -705,7 +705,14 @@ place per route kind applies it:
   (`R/prior-density-double-double.R`: o + s b or o + s log(b) of a scalar
   leaf's bound b, carried through `lin`, `exp` and `exp_lin` by
   `.prior_dd_transform()`; rigorous radii below about 2^-90 relative for
-  magnitudes in [2^-300, 2^300], no enclosure outside that range). The
+  magnitudes in [2^-300, 2^300], no enclosure outside that range). The error
+  of the computed double adds the absolute rounding of results below the
+  normal range (`.prior_density_underflow_error()`, also in the halfwidth
+  of rounded inverses): 2^-1074 log(X), X ~ U(1, 2), ends at 2^-1074 log(2),
+  computed as 2^-1074, where a relative bound vanishes. The double nearest
+  to a number is its rounding, of the two doubles next to a midpoint the
+  even one (`.prior_exact_even()`): 2^-53 + U(0, 1) under lin(0, 2) ends at
+  2 + 2^-52, so 2 is nearest and 2 + 2^-51 is outside. The
   double nearest to every point of the enclosure stands for the end where the
   limit is regular and varies by at most the tolerance of exact ordinates up
   to the end, a zero or infinite end decides its side exactly or refuses,

@@ -2554,10 +2554,15 @@ prior_density_has_provenance <- function(x){
 # propagated error of the end and the rounding of the map, each operation
 # within eps relative and the library functions log(), exp() and tanh()
 # within one and two units in the last place, with a factor 2 of margin (as
-# .prior_density_inverse_halfwidth()); NA where the end's error is not known.
+# .prior_density_inverse_halfwidth()), and 'underflow' for results below the
+# normal range, where a rounding is absolute (2^-1075 for an operation, two
+# subnormal units for a library function) and the relative terms vanish
+# (2^-1074 log(2) rounds to 2^-1074 with error 0); NA where the end's error
+# is not known.
 .prior_density_ordinate_end_image <- function(end, exact, transformation, arguments, error = if(exact) 0 else NA_real_){
 
   eps <- .Machine$double.eps
+  underflow <- .prior_density_underflow_error()
   computed <- suppressWarnings(.density.prior_transformation_x(end, transformation, arguments))
   if(!is.finite(end)){
     return(list(value = computed, exact = TRUE, error = 0))
@@ -2569,9 +2574,9 @@ prior_density_has_provenance <- function(x){
     y <- abs(computed)
     switch(
       transformation,
-      "lin"     = abs(arguments$b) * error + eps * (abs(arguments$b * end) + y),
-      "exp"     = y * expm1(error) + 2 * eps * y,
-      "tanh"    = error + 4 * eps * y,
+      "lin"     = abs(arguments$b) * error + eps * (abs(arguments$b * end) + y) + underflow,
+      "exp"     = y * expm1(error) + 2 * eps * y + underflow,
+      "tanh"    = error + 4 * eps * y + underflow,
       "exp_lin" = {
         if(end <= 0 || error >= end){
           NA_real_
@@ -2579,7 +2584,7 @@ prior_density_has_provenance <- function(x){
           log_end <- abs(log(end))
           shift <- abs(arguments$b) * (2 * eps * log_end - log1p(-error / end)) +
             2 * eps * (abs(arguments$b) * log_end + abs(arguments$a) + abs(log(y)))
-          y * expm1(shift) + 2 * eps * y
+          y * expm1(shift) + 2 * eps * y + underflow
         }
       },
       NA_real_
@@ -3426,30 +3431,45 @@ prior_density_has_provenance <- function(x){
 # bound from round-to-nearest arithmetic (relative error at most eps / 2 per
 # operation: the affine inverse fl(fl(y - a) / b) is within eps |s| of
 # (y - a) / b) and the library functions log(), exp() and atanh() (taken as
-# within one and two units in the last place, with a factor 2 of margin).
+# within one and two units in the last place, with a factor 2 of margin),
+# with the absolute rounding of a subnormal source
+# (.prior_density_underflow_error()).
 .prior_density_inverse_halfwidth <- function(transformation, arguments, value, source){
 
   eps <- .Machine$double.eps
+  underflow <- .prior_density_underflow_error()
   if(!is.finite(source) || !is.finite(value)){
     return(NA_real_)
   }
   switch(
     transformation,
     "lin"     = if(.prior_density_affine_inverse_exact(value, arguments$a, arguments$b, source)) 0 else
-      eps * abs(source) * (1 + 4 * eps),
-    "exp"     = if(value == 1) 0 else 2 * eps * abs(source),
-    "tanh"    = if(value == 0) 0 else 4 * eps * abs(source),
+      eps * abs(source) * (1 + 4 * eps) + underflow,
+    "exp"     = if(value == 1) 0 else 2 * eps * abs(source) + underflow,
+    "tanh"    = if(value == 0) 0 else 4 * eps * abs(source) + underflow,
     "exp_lin" = {
       if(.prior_density_power_inverse_exact(value, arguments$a, arguments$b, source)){
         0
       }else{
         log_value <- log(value)
         q <- (log_value - arguments$a) / arguments$b
-        2 * eps * abs(source) * (2 + abs(q) + (abs(log_value) + abs(log_value - arguments$a)) / abs(arguments$b))
+        2 * eps * abs(source) * (2 + abs(q) + (abs(log_value) + abs(log_value - arguments$a)) / abs(arguments$b)) +
+          underflow
       }
     },
     NA_real_
   )
+}
+
+# The absolute rounding error that results below the normal range add to the
+# relative bounds of rounded images and inverses: at most 2^-1075 for an
+# operation and two subnormal units for a library function, so eight
+# subnormal units (2^-1071) cover two operations and a library function with
+# a factor 2 of margin. Within the normal range it is far below any unit in
+# the last place.
+.prior_density_underflow_error <- function(){
+
+  2^-1071
 }
 
 # Whether (value - offset) / scale, computed as 'source', is the exact

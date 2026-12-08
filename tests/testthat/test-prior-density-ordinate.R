@@ -494,18 +494,19 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
   }
 
   # the mapped bound o + w is rounded: the double nearest to its exact value
-  # (both at a tie) stands for it and has the regular limit, as for a named
-  # linear transformation of the same route, while the other doubles are
-  # ordinary values on the side that exact arithmetic decides. The neighbour
-  # above the computed bound lies outside the support (density zero) except
-  # for (0.7, 0.2), where the exact end 0.8999999999999999667 is the midpoint
-  # of the computed bound and that neighbour, both nearest (e7bc232b took
-  # every adjacent double as the end)
+  # (its rounding, the even double at a tie) stands for it and has the
+  # regular limit, as for a named linear transformation of the same route,
+  # while the other doubles are ordinary values on the side that exact
+  # arithmetic decides. The neighbour above the computed bound lies outside
+  # the support (density zero), also for (0.7, 0.2), where the exact end
+  # 0.8999999999999999667 is the midpoint of the computed bound
+  # 0x1.cccccccccccccp-1 (even, the rounding) and 0.9 (fix round 5 took both
+  # as nearest and served 0.9 the limit; e7bc232b took every adjacent double
+  # as the end)
   source_route <- BayesTools:::.prior_density_route_linear(
     list(s = prior("uniform", list(0, 1))), c(s = 1), NULL
   )
   combinations <- list(c(.1, .2), c(.3, .1), c(.3, .7), c(.7, .2))
-  outside_above <- c(TRUE, TRUE, TRUE, FALSE)
   for(j in seq_along(combinations)){
     w <- combinations[[j]][1L]
     o <- combinations[[j]][2L]
@@ -519,7 +520,7 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
       scalar <- prior_density_ordinate(density, value)
       named <- BayesTools:::.prior_density_route_ordinate(lin, value)
       label <- sprintf("w = %g, o = %g, %+d ulp", w, o, k)
-      expected <- if(k == 1 && outside_above[j]) "zero" else "regular"
+      expected <- if(k == 1) "zero" else "regular"
       expect_identical(scalar$behavior, expected, info = label)
       expect_identical(named$behavior, expected, info = label)
       expect_true(scalar$exact, info = label)
