@@ -3846,9 +3846,10 @@ parameter_prior_density.BayesTools_fit <- function(
 # deterministic provenance: affine maps are 'lin', 'tanh' is named, and the
 # square-root and square maps of a nonnegative source are 'exp_lin' with
 # a = 0 of the scaled source (sqrt(s x) and (s x)^2, as
-# parameter_transform_forward() computes them): the image s b of a source
-# bound b is exact, and its square root or square is certified against a
-# value (.prior_density_ordinate_end_images()), which exp(log(s) / 2) x^(1/2)
+# parameter_transform_forward() computes them): where the image s b of a
+# source bound b is exact (b = 0, 1 or infinite, or an exact product), its
+# square root or square is certified against a value
+# (.prior_density_ordinate_end_images()), which exp(log(s) / 2) x^(1/2)
 # with a rounded logarithm would not allow (the upper bound 2 of sqrt(4 x),
 # x ~ Beta(0.5, 1), was refused). Bounded-logit maps have no named
 # equivalent: their provenance records the map itself, and heights use the

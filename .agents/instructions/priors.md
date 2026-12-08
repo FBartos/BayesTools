@@ -719,7 +719,8 @@ place per route kind applies it:
   (`.prior_exact_root_position()`, `.prior_exact_power_position()`). The
   catalog's square-root and square transforms are therefore `exp_lin` with
   a = 0 of the scaled source (sqrt(s x), (s x)^2), not exp(log(s) / 2) x^(1/2),
-  whose end exp(a) for a rounded a cannot be certified.
+  whose end exp(a) for a rounded a cannot be certified (a bound b whose
+  product s b rounds still gives a rounded image).
   Any other value is classified by its inverse image; one decided inside
   whose computed inverse rounds onto or beyond the end (0.15 - 0.3 S,
   S ~ U(1, 3), at 8.3e-17 inside its lower end) takes a regular end's limit
