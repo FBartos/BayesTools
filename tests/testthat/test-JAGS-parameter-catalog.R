@@ -7009,3 +7009,41 @@ test_that("a fitted-scale correlation keeps its exact support whatever the SD pr
     expect_equal(support$bounds, c(-1, 1))
   }
 })
+
+test_that("a scaled square root whose scaled source leaves the double range keeps the former representation", {
+
+  # sqrt(s X) for X ~ U(b, 2 b): density 2 y / (s b) on [sqrt(s b), sqrt(2 s b)].
+  # Since 5ac32356 the catalog builds it from the product s X, which for
+  # s = 2^700, b = 2^400 overflows (the build was refused) and for
+  # s = 2^-600, b = 2^-600 underflows (an unclassed error); development
+  # served both through exp_lin(a = log(s) / 2, b = 1 / 2) of X. Interior
+  # values are exact again; at the images of the ends (beyond the range of
+  # the double-double enclosures) a value is decided or refused with a
+  # classed condition.
+  for(case in list(c(700, 400), c(-600, -600))){
+    s <- 2^case[1]
+    b <- 2^case[2]
+    law <- .bt_parameter_prior_density_transformed(prior("uniform", list(b, 2 * b)),
+                                                   list(type = "sqrt_scale", scale = s), 64L,
+                                                   .prior_linear_density_tail_prob())
+    end <- 2^((case[1] + case[2]) / 2)
+    y <- 1.25 * end
+    ordinate <- prior_density_ordinate(law, y)
+    expect_true(ordinate$exact, label = paste(case, collapse = " "))
+    # 2 y / s / b in this order: s b itself over- or underflows
+    expect_lt(abs(exp(ordinate$log_density) / (2 * y / s / b) - 1), 1e-10)
+    lower <- prior_density_ordinate(law, end)
+    if(!isTRUE(lower$exact)){
+      expect_s3_class(lower$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+    }else{
+      expect_lt(abs(exp(lower$log_density) / (2 / sqrt(s) / sqrt(b)) - 1), 1e-10)
+    }
+  }
+  # an ordinary scale keeps the product form (an interior value, x = 1)
+  law <- .bt_parameter_prior_density_transformed(prior("uniform", list(.3, 1.7)),
+                                                 list(type = "sqrt_scale", scale = .7), 64L,
+                                                 .prior_linear_density_tail_prob())
+  ordinate <- prior_density_ordinate(law, sqrt(.7))
+  expect_true(ordinate$exact)
+  expect_lt(abs(exp(ordinate$log_density) / (2 * sqrt(.7) / (.7 * 1.4)) - 1), 1e-10)
+})

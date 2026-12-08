@@ -3851,9 +3851,14 @@ parameter_prior_density.BayesTools_fit <- function(
 # against a value from the factors s and b
 # (.prior_density_ordinate_end_images()), which exp(log(s) / 2) x^(1/2)
 # with a rounded logarithm would not allow (the upper bound 2 of sqrt(4 x),
-# x ~ Beta(0.5, 1), was refused). Bounded-logit maps have no named
-# equivalent: their provenance records the map itself, and heights use the
-# refined numerical grid.
+# x ~ Beta(0.5, 1), was refused). Where the scaled image s b of a finite
+# source bound is no normal double (X ~ U(2^400, 2^401) with s = 2^700, or
+# U(2^-600, 2^-599) with s = 2^-600), the scaled source has no density in
+# double range, and the square root is exp_lin(a = log(s) / 2, b = 1 / 2) of the
+# source itself, whose end images are decided from their double-double
+# enclosures or refused (.prior_density_ordinate_end_side()). Bounded-logit
+# maps have no named equivalent: their provenance records the map itself, and
+# heights use the refined numerical grid.
 .bt_parameter_prior_density_transformed <- function(prior_object, transform,
                                                     n_grid, tail_prob){
 
@@ -3882,7 +3887,14 @@ parameter_prior_density.BayesTools_fit <- function(
     "affine" = scalar("lin", list(a = transform$offset, b = transform$scale)),
     "tanh" = scalar("tanh"),
     "sqrt_scale" = if(nonnegative()){
-      scalar("exp_lin", list(a = 0, b = 1 / 2), weight = transform$scale)
+      scale <- transform$scale
+      bounds <- .posterior_support_from_prior(prior_object)$bounds
+      bounds <- bounds[is.finite(bounds) & bounds != 0]
+      if(all(.prior_density_full_precision(scale * bounds))){
+        scalar("exp_lin", list(a = 0, b = 1 / 2), weight = scale)
+      }else{
+        scalar("exp_lin", list(a = log(scale) / 2, b = 1 / 2))
+      }
     },
     "square" = if(nonnegative()){
       scalar("exp_lin", list(a = 0, b = 2), weight = .bt_parameter_transform_square_scale(transform))
