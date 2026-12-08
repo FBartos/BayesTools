@@ -512,6 +512,147 @@ test_that("the top-level mean-centering default compiles noncentered the blocks 
   }
 })
 
+# groups g observed at four ordered indices h 'reps' times, a crossed factor
+# f, a row-level covariate, and an outcome with correlated group effects
+.mean_structured_data <- function(n_groups = 6L, reps = 2L){
+
+  data <- expand.grid(h = 1:4, g = factor(seq_len(n_groups)), rep = seq_len(reps))
+  data$f <- factor(c("a", "b", "c")[(seq_len(nrow(data)) %% 3L) + 1L])
+  data$x <- ((seq_len(nrow(data)) * 7L) %% 11L - 5) / 5
+  group <- as.integer(data$g)
+  data$y <- 0.4 + 0.3 * data$x + 0.8 * sin(group * 1.7) + 0.3 * cos(group * 2.3 + data$h) +
+    ((seq_len(nrow(data)) * 5L) %% 7L - 3) / 10
+  data
+}
+
+# The reason that the top-level mean-centering default records for a
+# structured block that it compiles noncentered.
+.mean_structured_reason <- function(structure){
+  paste0("default noncentered parameterization: ", c(
+    cs = "compound-symmetry structure", hcs = "heterogeneous compound-symmetry structure",
+    ar1 = "AR(1) structure", har = "heterogeneous AR(1) structure")[[structure]])
+}
+
+test_that("the top-level mean-centering default compiles structured blocks noncentered", {
+
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  unit <- prior("normal", list(0, 1))
+  data <- .mean_structured_data()
+  compile <- function(formula, random){
+    JAGS_formula(formula, "mu", data, prior_list = list(intercept = unit, x = unit), prior_random = random)
+  }
+  default <- prior_random(sd = sd, parameterization = "mean_centered")
+  explicit <- function(g, parameterization = "mean_centered"){
+    prior_random(sd = sd, parameterization = parameterization, g = random_block(parameterization = g))
+  }
+  mean_default <- c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason)
+  for(structure in c("cs", "hcs", "ar1", "har")){
+    structured <- c(requested = "mean_centered", resolved = "noncentered",
+                    reason = .mean_structured_reason(structure))
+
+    # crossed with an unstructured block, in either formula order: the
+    # unstructured block takes the intercept, and the structured block
+    # compiles the model of its explicit noncentered request
+    for(shape in c("~ x + (1 | f) + %s(h | g)", "~ x + %s(h | g) + (1 | f)")){
+      formula <- stats::as.formula(sprintf(shape, structure))
+      label <- paste(structure, shape)
+      result <- compile(formula, default)
+      resolutions <- .mean_resolutions(result)
+      expect_identical(resolutions$f, mean_default, label = label)
+      expect_identical(resolutions$g, structured, label = label)
+      blocks <- stats::setNames(result$formula_design$random_effects,
+                                vapply(result$formula_design$random_effects, `[[`, character(1), "block_name"))
+      expect_identical(blocks$g$parameterization_origin, "default", label = label)
+      expect_null(blocks$g$mean_translation, label = label)
+      expect_identical(blocks$f$mean_translation$absorbed_terms, "intercept", label = label)
+      .expect_same_mean_model(result, compile(formula, explicit("noncentered")))
+      .expect_mean_translation_identity(result)
+    }
+
+    # alone: the model of the top-level "noncentered"; an explicit request
+    # mean-centers it around the intercept, under either top-level value
+    formula <- stats::as.formula(sprintf("~ x + %s(h | g)", structure))
+    result <- compile(formula, default)
+    expect_identical(.mean_resolutions(result)$g, structured, label = structure)
+    .expect_same_mean_model(result, compile(formula, prior_random(sd = sd, parameterization = "noncentered")))
+    requested <- compile(formula, explicit("mean_centered"))
+    expect_identical(.mean_resolutions(requested)$g, c(requested = "mean_centered", resolved = "mean_centered",
+      reason = "explicit hierarchical centering around absorbed fixed terms"), label = structure)
+    expect_identical(requested$formula_design$random_effects[[1L]]$mean_translation$absorbed_terms, "intercept",
+                     label = structure)
+    .expect_mean_translation_identity(requested)
+    .expect_same_mean_model(requested, compile(formula, explicit("mean_centered", parameterization = "noncentered")))
+    expect_false(identical(requested$formula_syntax, result$formula_syntax), label = structure)
+  }
+
+  # a structured and an unstructured block on the same grouping factor, in
+  # either formula order: the unstructured block takes the intercept
+  for(formula in list(~ x + (1 | g) + hcs(h | g), ~ x + hcs(h | g) + (1 | g))){
+    resolutions <- .mean_resolutions(compile(formula, default))
+    structures <- vapply(compile(formula, default)$formula_design$random_effects, `[[`, character(1),
+                         "formula_structure")
+    expect_identical(unname(resolutions[structures == "hcs"]), list(c(requested = "mean_centered",
+      resolved = "noncentered", reason = .mean_structured_reason("hcs"))))
+    expect_identical(unname(resolutions[structures != "hcs"]), list(mean_default))
+  }
+
+  # the heterogeneous aliases of re() resolve to hcs and har
+  for(alias in c("cs", "ar1")){
+    aliased <- compile(stats::as.formula(sprintf("~ x + re(h | g, covariance = '%s', hom = FALSE)", alias)), default)
+    expect_identical(.mean_resolutions(aliased)$g[["reason"]],
+                     .mean_structured_reason(if(alias == "cs") "hcs" else "har"), label = alias)
+  }
+
+  # an explicit top-level value covers structured blocks as before
+  expect_identical(.mean_resolutions(compile(~ x + hcs(h | g), prior_random(sd = sd, parameterization = "centered")))$g,
+                   c(requested = "centered", resolved = "centered", reason = "explicit centered parameterization"))
+})
+
+# A small hcs fit, whose block 'g' takes 'parameterization' (NULL: the
+# top-level mean-centering default). The data inform the group effects well
+# enough that the mean-centered block mixes too.
+.mean_structured_fit <- function(parameterization = NULL, chains = 2, sample = 2000){
+
+  data <- .mean_structured_data(12L, 6L)
+  unit <- prior("normal", list(0, 1))
+  JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
+    formula_list = list(mu = ~ x + hcs(h | g)), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = unit, x = unit)),
+    formula_random_prior_list = list(mu = prior_random(sd = prior("normal", list(0, 1), list(0, Inf)),
+      parameterization = "mean_centered", g = random_block(parameterization = parameterization))),
+    chains = chains, adapt = 500, burnin = 500, sample = sample, seed = 11, silent = TRUE)
+}
+
+test_that("a structured block under the top-level mean-centering default samples its noncentered model", {
+
+  skip_if_not_installed("rjags")
+  draws <- function(fit) suppressWarnings(as.matrix(coda::as.mcmc.list(fit)))
+  default <- .mean_structured_fit()
+  noncentered <- .mean_structured_fit("noncentered")
+  mean_centered <- .mean_structured_fit("mean_centered")
+  expect_identical(.mean_resolutions(list(formula_design = attr(default, "formula_design")$mu))$g,
+                   c(requested = "mean_centered", resolved = "noncentered", reason = .mean_structured_reason("hcs")))
+
+  # the same model text and draws as the explicit noncentered request
+  expect_identical(attr(default, "model_syntax"), attr(noncentered, "model_syntax"))
+  expect_identical(draws(default), draws(noncentered))
+
+  # the posterior of the explicit mean-centered request, within Monte Carlo
+  # error: the means of the fixed effects, the four SDs, and the correlation
+  # agree within four standard errors (from the effective sample sizes)
+  expect_false(identical(attr(default, "model_syntax"), attr(mean_centered, "model_syntax")))
+  shared <- intersect(colnames(draws(default)), colnames(draws(mean_centered)))
+  shared <- shared[!grepl("xRE_", shared, fixed = TRUE)]
+  expect_identical(shared, c("mu_intercept", "mu_x", paste0("mu__xREx__g_h[", 1:4, "]"), "mu__xREx__g_rho"))
+  standard_error <- function(fit){
+    chains <- coda::as.mcmc.list(fit)
+    apply(draws(fit)[, shared, drop = FALSE], 2L, stats::sd) / sqrt(coda::effectiveSize(chains[, shared]))
+  }
+  difference <- abs(colMeans(draws(default)[, shared]) - colMeans(draws(mean_centered)[, shared]))
+  expect_true(all(difference < 4 * sqrt(standard_error(default)^2 + standard_error(mean_centered)^2)),
+              info = paste(shared, signif(difference, 3), collapse = "; "))
+})
+
 test_that("the top-level mean-centering default follows the budget of blocks whose SDs an R-squared budget owns", {
 
   data <- .mean_crossed_data()
@@ -1393,24 +1534,88 @@ test_that("a bridge rebuild replays the fitted parameterization with either spel
   }
 })
 
+test_that("a rebuild replays a structured block that an earlier top-level mean-centering default mean-centered", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  data <- .mean_structured_data(12L, 6L)
+  unit <- prior("normal", list(0, 1))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  default <- prior_random(sd = sd, parameterization = "mean_centered")
+  formula_args <- list(formula_list = list(mu = ~ x + hcs(h | g)), formula_data_list = list(mu = data),
+                       formula_prior_list = list(mu = list(intercept = unit, x = unit)),
+                       formula_random_prior_list = list(mu = default))
+  # the record of a fit saved before the default compiled structured blocks
+  # noncentered (BayesTools 0.5.0.9037): the default mean-centered the block,
+  # in the model of an explicit request
+  fit <- .mean_structured_fit("mean_centered", chains = 1, sample = 300)
+  design <- attr(fit, "formula_design")
+  design$mu$random_effects[[1L]]$parameterization_origin <- "default"
+  design$mu$random_effects[[1L]]$parameterization_reason <- .mean_default_reason
+  attr(fit, "formula_design") <- design
+  fitted <- .mean_resolutions(list(formula_design = design$mu))
+  expect_identical(fitted$g, c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason))
+
+  # a fresh compilation of the default is now noncentered
+  compile <- function(random){
+    JAGS_formula(formula_args$formula_list$mu, "mu", data, prior_list = formula_args$formula_prior_list$mu,
+                 prior_random = random)
+  }
+  expect_identical(.mean_resolutions(compile(default))$g[["resolved"]], "noncentered")
+  fitted_syntax <- compile(prior_random(sd = sd, g = random_block(parameterization = "mean_centered")))$formula_syntax
+
+  # the draw carrier, with the default or an undeclared parameterization,
+  # replays the fitted resolution and reason: the fitted syntax and design,
+  # and the same predictions
+  original <- BayesTools:::.bt_JAGS_formula_compile
+  compiled <- list()
+  testthat::local_mocked_bindings(
+    .bt_JAGS_formula_compile = function(...){
+      output <- original(...)
+      compiled[[length(compiled) + 1L]] <<- output
+      output
+    },
+    .package = "BayesTools"
+  )
+  draws <- suppressWarnings(as.matrix(coda::as.mcmc(fit)))
+  attr(draws, "formula_design") <- design
+  attr(draws, "prior_list") <- attr(fit, "prior_list")
+  for(random in list(default = default, undeclared = prior_random(sd = sd))){
+    compiled <- list()
+    carrier <- JAGS_formula_draws(draws, formula_args$formula_list$mu, "mu", data,
+                                  formula_args$formula_prior_list$mu, prior_random = random)
+    expect_identical(compiled[[1L]]$formula_syntax, fitted_syntax)
+    expect_identical(.mean_resolutions(compiled[[1L]]), fitted)
+    expect_identical(attr(carrier, "formula_design")$mu, design$mu)
+    expect_identical(JAGS_evaluate_formula(carrier, parameter = "mu", formula_target = "conditional"),
+                     JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional"))
+  }
+
+  # bridge sampling with the supplied formula inputs gives the estimate of
+  # the stored design
+  stored <- .mean_bridge_logml(fit, data$y)
+  expect_true(is.finite(stored))
+  expect_identical(.mean_bridge_logml(fit, data$y, formula_args), stored)
+})
+
 test_that("a block compiled again for the top-level mean-centering default warns once, and with new warnings", {
 
   # an ar1 block indexed by a factor whose numeric labels are out of order,
   # with a raw correlation prior wider than the correlation range: both warn
-  # on the first compilation; h takes the intercept and x, so the ar1 block
-  # g falls back and is compiled again
+  # on its compilation, which compiles it noncentered (a structured block),
+  # so it is compiled once
   data <- expand.grid(h = factor(1:2), g = factor(1:3), k = factor(1:2),
                       t = factor(c("1", "10", "2"), levels = c("1", "10", "2")))
   data$x <- c(-1, 0, 1)[data$t]
   unit <- prior("normal", list(0, 1))
-  random <- prior_random(sd = prior("normal", list(0, 0.7), list(0, Inf)), parameterization = "mean_centered",
+  sd <- prior("normal", list(0, 0.7), list(0, Inf))
+  structured <- prior_random(sd = sd, parameterization = "mean_centered",
     g = random_block(covariance = random_covariance(cor = prior("normal", list(0, 1), list(-2, 2)),
                                                     cor_scale = "cor")))
-  compile <- function(){
+  compile <- function(formula = ~ x + (1 + x | h) + ar1(t | g), random = structured){
     warnings <- character()
     result <- withCallingHandlers(
-      JAGS_formula(~ x + (1 + x | h) + ar1(t | g), "mu", data, list(intercept = unit, x = unit),
-                   prior_random = random),
+      JAGS_formula(formula, "mu", data, list(intercept = unit, x = unit), prior_random = random),
       warning = function(condition){
         warnings <<- c(warnings, conditionMessage(condition))
         invokeRestart("muffleWarning")
@@ -1431,17 +1636,22 @@ test_that("a block compiled again for the top-level mean-centering default warns
   shown <- compile()
   expect_identical(vapply(.mean_resolutions(shown$result), `[[`, character(1), "resolved"),
                    c(h = "mean_centered", g = "noncentered"))
+  expect_identical(.mean_resolutions(shown$result)$g[["reason"]], .mean_structured_reason("ar1"))
   expect_length(shown$warnings, 2L)
   expect_identical(sum(grepl("The 'ar1' index variable 't' uses declared factor level order: 1, 10, 2.",
                              shown$warnings, fixed = TRUE)), 1L)
   expect_identical(sum(shown$warnings == "ar1 raw correlation prior was truncated to the valid correlation range."), 1L)
-  # the second compilation of g raised both again
-  expect_identical(raised, rep(shown$warnings, 2L))
+  expect_identical(raised, shown$warnings)
 
-  # a warning that only the second compilation raises is shown
+  # h takes the intercept and x, so the crossed block k falls back and is
+  # compiled again: a warning that its first compilation raised is shown
+  # once, and a warning that only its second compilation raises is shown
   original <- BayesTools:::.bt_random_effect_resolve_parameterization
   testthat::local_mocked_bindings(
     .bt_random_effect_resolve_parameterization = function(...){
+      if(identical(list(...)$block_name, "k")){
+        warning("raised by every compilation of k", call. = FALSE)
+      }
       if(!is.null(list(...)$mean_centering_fallback)){
         warning("raised by the second compilation only", call. = FALSE)
       }
@@ -1449,6 +1659,12 @@ test_that("a block compiled again for the top-level mean-centering default warns
     },
     .package = "BayesTools"
   )
-  shown_again <- compile()
-  expect_identical(shown_again$warnings, c(shown$warnings, "raised by the second compilation only"))
+  raised <- character()
+  shown_again <- compile(~ x + (1 + x | h) + (1 | k), prior_random(sd = sd, parameterization = "mean_centered"))
+  expect_identical(vapply(.mean_resolutions(shown_again$result), `[[`, character(1), "resolved"),
+                   c(h = "mean_centered", k = "noncentered"))
+  expect_identical(.mean_resolutions(shown_again$result)$k[["reason"]], .mean_absorbs_nothing)
+  expect_identical(raised, c("raised by every compilation of k", "raised by every compilation of k",
+                             "raised by the second compilation only"))
+  expect_identical(shown_again$warnings, c("raised by every compilation of k", "raised by the second compilation only"))
 })

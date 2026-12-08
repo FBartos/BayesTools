@@ -212,7 +212,10 @@
 # 'mean_centering_default': the block's "mean_centered" request is the
 # top-level default of prior_random() (.bt_random_mean_centering_default()),
 # which compiles a block that cannot be mean-centered noncentered and records
-# why; an explicit random_block() request is refused there instead.
+# why; an explicit random_block() request is refused there instead. The
+# default also compiles a structured block that can be mean-centered
+# noncentered (.bt_random_effect_mean_default_structure_reason()), which an
+# explicit request mean-centers.
 # 'mean_centering_fallback': the reason such a block cannot be mean-centered
 # when the reason is found outside this function (a budget-owned SD fixed at
 # zero, or nothing for the block to absorb; .bt_random_effect_mean_fallbacks()).
@@ -260,6 +263,11 @@
     if(!is.null(unavailable)){
       return(list(requested = requested, resolved = "noncentered",
         reason = paste0("mean centering unavailable: ", unavailable), policy = policy))
+    }
+    noncentered_structure <- .bt_random_effect_mean_default_structure_reason(structure)
+    if(!is.null(noncentered_structure)){
+      return(list(requested = requested, resolved = "noncentered",
+        reason = noncentered_structure, policy = policy))
     }
     return(list(requested = requested, resolved = "mean_centered",
       reason = .bt_random_effect_mean_default_reason, policy = policy))
@@ -590,6 +598,28 @@
   }
 
   NULL
+}
+
+# Structures that the top-level mean-centering default compiles noncentered
+# although they can be mean-centered: the structured blocks, whose
+# mean-centered conditionals mix far worse than their noncentered latents
+# (glmmBMA's sleepstudy runs of 2026-12; the maintainer's decision). Their
+# reason, which names the structure, or NULL; an explicit
+# random_block(parameterization = "mean_centered") still mean-centers them.
+.bt_random_effect_mean_default_noncentered_structures <- c(
+  cs  = "compound-symmetry structure",
+  hcs = "heterogeneous compound-symmetry structure",
+  ar1 = "AR(1) structure",
+  har = "heterogeneous AR(1) structure"
+)
+
+.bt_random_effect_mean_default_structure_reason <- function(structure){
+
+  labels <- .bt_random_effect_mean_default_noncentered_structures
+  if(length(structure) != 1L || !isTRUE(structure %in% names(labels))){
+    return(NULL)
+  }
+  paste0("default noncentered parameterization: ", labels[[structure]])
 }
 
 .bt_random_effect_mean_centering_check <- function(block_name, structure, group_covariance){
