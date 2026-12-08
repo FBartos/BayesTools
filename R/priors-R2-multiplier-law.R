@@ -414,16 +414,41 @@
 # wherever V can be below t) and its acceptance step (the factor 4 instead of
 # 3 also covers the rounding of exp() of the exponent, a relative error below
 # 2^-40 for the exponents above the smallest double). For k >= 1 (algorithm
-# GD) it is below 2^-1021. JAGS's other samplers that the guard certifies do
-# not draw a Gamma variable: rexp() multiplies a unit exponential that is at
-# least 2^-33 (no underflow), rbeta() (Cheng's algorithms BB and BC) returns
-# a / (a + w), which is zero or subnormal only where the real draw is below
-# about 2^-1022 (w capped at the largest double), and the inverse gamma of
-# BayesTools (dbt_invgamma) inverts its distribution function at one
-# uniform and stops the model on a draw that is not finite and positive; the
-# tails of their laws at the guard's thresholds cover them.
+# GD) it is below 2^-1021. The t sampler (rt(), for dt() and so for the t and
+# Cauchy laws) draws a Gamma variable too: .bt_R2_t_sampler_underflow(). JAGS's
+# other samplers that the guard certifies do not: rexp() multiplies a unit
+# exponential that is at least 2^-33 (no underflow), rbeta() (Cheng's
+# algorithms BB and BC) returns a / (a + w), which is zero or subnormal only
+# where the real draw is below about 2^-1022 (w capped at the largest
+# double), and the inverse gamma of BayesTools (dbt_invgamma) inverts its
+# distribution function at one uniform and stops the model on a draw that is
+# not finite and positive; the tails of their laws at the guard's thresholds
+# cover them.
 .bt_R2_gamma_sampler_underflow <- function(k){
   min(1, 4 * exp(-1021 * log(2) * k - lgamma(k + 1)))
+}
+
+# An upper bound on the probability that JAGS's sampler of a t law with 'df'
+# degrees of freedom (dt(), also a Cauchy law, df = 1; DT::r() draws rt(df) /
+# sqrt(precision) + location) leaves its law: rt() divides a normal variate
+# by sqrt(rchisq(df) / df), and rchisq(df) is rgamma(df / 2, 2), so where its
+# unit-rate Gamma variable underflows (.bt_R2_gamma_sampler_underflow() at
+# the shape df / 2) the draw is infinite or of lost precision: t(0, 1, 0.04)
+# is infinite in 34 of 1e8 draws of JAGS 5.0.2 (the bound is 2.9e-6). A
+# truncated law ('truncated') is drawn from those draws by rejection where
+# its truncation keeps more than a quarter of the law
+# (RScalarDist::randomSample(), which accepts an infinite draw on an open
+# side), so the probability is at most u / (1/4 - u), with the rounding of
+# JAGS's retained mass; a truncation that keeps less is drawn by inversion,
+# without a Gamma variable.
+.bt_R2_t_sampler_underflow <- function(df, truncated = FALSE){
+  u <- .bt_R2_gamma_sampler_underflow(df / 2)
+  if(!truncated){
+    return(u)
+  }
+  retained <- 0.25 * (1 - 2^-20) - u
+
+  if(retained > 0) min(1, u / retained) else 1
 }
 
 # The absolute error of JAGS's double of a location-scale draw (dnorm(),
@@ -875,17 +900,28 @@
 # established; for a conditional law its own draw, its parameters adding
 # theirs>, ulps = <extra widening of its double>, extra = <a bound on the
 # probability that its double departs from its law beyond that widening, as
-# when the Gamma variables of a ratio underflow, and for a Gamma prior the
-# underflow of its sampler, .bt_R2_gamma_sampler_underflow()>, name = <its
+# when the Gamma variables of a ratio underflow, and for a Gamma or t prior
+# the underflow of its sampler, .bt_R2_gamma_sampler_underflow() and
+# .bt_R2_t_sampler_underflow()>, name = <its
 # node>, offset = <the absolute widening of its double, for a location-scale
 # prior .bt_R2_location_offset() of its location>, log_retained = <for a
 # prior, the lower bound on the log mass its truncation retains,
-# .bt_R2_law_log_retained()>).
+# .bt_R2_law_log_retained()>, sampler = <for a t law, the part of 'extra'
+# from the Gamma variable of its sampler, list(df = <its degrees of freedom,
+# or the text of their expression>, charge, near_zero = <for an expression, a
+# bound on their prior probability below 0.1>), for messages>).
 
 .bt_R2_leaf <- function(prior = NULL, points = NULL, opaque = NULL, dep, ulps = 0L, extra = 0, name = NULL,
-                        conditional = NULL, offset = 0){
+                        conditional = NULL, offset = 0, sampler = NULL){
   if(!is.null(prior) && identical(prior$distribution, "gamma")){
     extra <- extra + .bt_R2_gamma_sampler_underflow(prior$parameters[["shape"]])
+  }
+  if(!is.null(prior) && identical(prior$distribution, "t")){
+    # (the Gamma variable of JAGS's t sampler, also of a Cauchy law)
+    truncated <- !all(is.infinite(unlist(prior$truncation[c("lower", "upper")])))
+    df <- prior$parameters[["df"]]
+    sampler <- list(df = df, charge = .bt_R2_t_sampler_underflow(df, truncated))
+    extra <- extra + sampler$charge
   }
   if(!is.null(prior) && isTRUE(prior$distribution %in% c("normal", "t", "cauchy", "laplace"))){
     location <- prior$parameters[[if(identical(prior$distribution, "normal")) "mean" else "location"]]
@@ -906,7 +942,7 @@
                     lower = prior$truncation[["lower"]])
   }
   list(prior = prior, points = points, opaque = opaque, conditional = conditional, dep = dep, ulps = ulps,
-       extra = extra, name = name, offset = offset, log_retained = log_retained, quantum = quantum)
+       extra = extra, name = name, offset = offset, log_retained = log_retained, quantum = quantum, sampler = sampler)
 }
 
 # Where the draws of the leaf 'leaf' reach beyond its real draws at the point
@@ -2556,9 +2592,10 @@
   if(!is.null(marginal)){
     if(isTRUE(prior$distribution %in% c("mt", "mcauchy"))){
       # (a coordinate of a multivariate t or Cauchy prior is z / sqrt(s) +
-      # location with s ~ Gamma(df / 2, df / 2): the rounding of that node and
-      # the underflow of the sampler of s)
-      return(leaf(marginal, ulps = 3L, extra = .bt_R2_gamma_sampler_underflow(marginal$parameters[["df"]] / 2)))
+      # location with s ~ Gamma(df / 2, df / 2): the rounding of that node;
+      # the underflow of the sampler of s is that of the t leaf,
+      # .bt_R2_t_sampler_underflow())
+      return(leaf(marginal, ulps = 3L))
     }
     return(leaf(marginal))
   }
@@ -2618,7 +2655,8 @@
 # precision; a coordinate of a multivariate t or Cauchy prior, z / sqrt(s) +
 # location with z normal and s ~ Gamma(df / 2, df / 2), the t law, with the
 # rounding of its deterministic node ('ulps') and the underflow of s
-# ('extra'). The parameters are resolved with the expression
+# ('extra'), as JAGS's sampler of a t prior underflows
+# (.bt_R2_t_sampler_underflow()). The parameters are resolved with the expression
 # (.bt_R2_conditional_resolve()). NULL for any other prior, family or
 # truncation.
 .bt_R2_conditional_law <- function(prior, dep, node){
@@ -2650,6 +2688,7 @@
   }
   ulps <- 0L
   extra <- 0
+  sampler <- NULL
   law <- switch(
     family,
     normal  = ,
@@ -2657,6 +2696,9 @@
     t       = {
       df <- parameters[["df"]]
       if(number(df) && df > 0){
+        # (the Gamma variable of JAGS's t sampler, .bt_R2_t_sampler_underflow())
+        sampler <- list(df = df, charge = .bt_R2_t_sampler_underflow(df, !all(is.infinite(truncation))))
+        extra <- sampler$charge
         location_scale("t", parameters[["location"]], list(precision = precision(parameters[["scale"]])), df)
       }
     },
@@ -2665,7 +2707,8 @@
       df <- if(identical(family, "mcauchy")) 1 else parameters[["df"]]
       if(number(df) && df > 0){
         ulps <- 3L
-        extra <- .bt_R2_gamma_sampler_underflow(df / 2)
+        sampler <- list(df = df, charge = .bt_R2_t_sampler_underflow(df))
+        extra <- sampler$charge
         location_scale("t", parameters[["location"]], list(precision = precision(parameters[["scale"]])), df)
       }
     },
@@ -2702,7 +2745,8 @@
   law$truncation <- truncation
   law$resolved <- FALSE
 
-  .bt_R2_leaf_law(.bt_R2_leaf(conditional = law, dep = owner, name = node, ulps = ulps, extra = extra))
+  .bt_R2_leaf_law(.bt_R2_leaf(conditional = law, dep = owner, name = node, ulps = ulps, extra = extra,
+                              sampler = sampler))
 }
 
 # The conditional leaf 'leaf' (.bt_R2_conditional_law()) with its parameters
@@ -4116,8 +4160,9 @@
 # in the compilation context 'context', the coefficient being the node
 # 'entry'. NULL when the double-precision value is certified to have the
 # role with prior probability above 1 - .bt_R2_tau (the header of this
-# file); otherwise list(reason = <why, naming the quantity and its scale>).
-# Rebuilds replay the fitted roles and are not checked again.
+# file); otherwise list(reason = <why, naming the quantity and its scale>,
+# remedy = <the remedy for that cause, NULL for the general one>). Rebuilds
+# replay the fitted roles and are not checked again.
 .bt_R2_dilution_coefficient_guard <- function(prior, multiplier, context, entry, role){
 
   if(is.null(context) || isTRUE(context$legacy) || !is.null(context$stored)){
@@ -4154,7 +4199,8 @@
       }
     }
     if(worst$mass > .bt_R2_tau){
-      return(list(reason = .bt_R2_guard_reason(quantity, worst)))
+      note <- .bt_R2_guard_sampler_note(worst)
+      return(list(reason = paste0(.bt_R2_guard_reason(quantity, worst), note$reason), remedy = note$remedy))
     }
     if(identical(role, "compulsory")){
       varies <- any(vapply(resolved$assignments, function(a) .bt_R2_guard_varies(a$expr, a$leaves), logical(1))) ||
@@ -4192,4 +4238,39 @@
   paste0(quantity, ", with the factor '", text, "' taking ", range, ", can be exactly zero, subnormal (below ",
          "2.2e-308 in magnitude) or not finite in the double-precision arithmetic of the model with prior ",
          "probability up to ", format(min(1, worst$mass), digits = 3), " (above ", format(.bt_R2_tau), ")")
+}
+
+# When most of the refused probability 'worst$mass' (.bt_R2_gate() of the
+# leaves 'worst$leaves') is the underflow of JAGS's t sampler (the 'sampler'
+# of the t leaves, .bt_R2_t_sampler_underflow()): list(reason = <the
+# addition naming the degrees of freedom>, remedy = <the remedy for them>);
+# otherwise NULL.
+.bt_R2_guard_sampler_note <- function(worst){
+
+  samplers <- Filter(Negate(is.null), lapply(worst$leaves, `[[`, "sampler"))
+  charge <- sum(vapply(samplers, `[[`, numeric(1), "charge"))
+  if(length(samplers) == 0L || charge < worst$mass / 2){
+    return(NULL)
+  }
+  numeric <- Filter(function(s) is.numeric(s$df), samplers)
+  expression <- Filter(function(s) !is.numeric(s$df), samplers)
+  parts <- c(
+    if(length(numeric) > 0L){
+      paste0("its t prior has ", paste(unique(format(vapply(numeric, `[[`, numeric(1), "df"), digits = 3)),
+                                       collapse = ", "), " degrees of freedom")
+    },
+    vapply(expression, function(s){
+      paste0("the degrees of freedom '", s$df, "' of its t prior have prior probability ",
+             if(is.null(s$near_zero)) "" else paste0("up to ", format(s$near_zero, digits = 3), " "), "below 0.1")
+    }, character(1))
+  )
+
+  list(
+    reason = paste0(" (most of it from JAGS's sampler of the t law, whose Gamma variable underflows to zero at ",
+                    "few degrees of freedom: ", paste(parts, collapse = "; "), ")"),
+    remedy = if(length(expression) > 0L){
+      paste0("Truncate the prior of the degrees of freedom from below (e.g. at 0.1), give the t prior at least ",
+             "0.1 degrees of freedom, or set 'dilution' = 0.")
+    }else "Give the t prior at least 0.1 degrees of freedom, or set 'dilution' = 0."
+  )
 }

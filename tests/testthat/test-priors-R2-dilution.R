@@ -3026,3 +3026,98 @@ test_that("prints name the base law and the exponent", {
   core <- .dil_bind(~ x1 + x2, d, budget)$prior_list$mu_R2
   expect_identical(print(core, silent = TRUE), "R2 gated budget 'R2': R2 = 0 with probability 0.5, R2 ~ Beta(1.5, 2) in the full model, dilution 0.5")
 })
+
+# the data of the coefficient guard checks: a budget over x and z, and the
+# terms q, an ordered factor f and a factor g outside it
+.dil_guard_data <- function(){
+  set.seed(28)
+  d <- data.frame(x = stats::rnorm(80))
+  d$z <- d$x + stats::rnorm(80, sd = 0.6)
+  d$q <- d$x - d$z + stats::rnorm(80, sd = 0.35)
+  d$f <- ordered(rep(c("lo", "mid", "hi"), length.out = 80), levels = c("lo", "mid", "hi"))
+  d$g <- factor(rep(c("a", "b", "c"), length.out = 80))
+  d
+}
+# the formula binding with the prior 'coefficient' of the term 'term' (none
+# when NULL) and the intercept prior 'intercept'; the condition of a refusal
+.dil_guard_bind <- function(coefficient, term = "q", intercept = prior("normal", list(0, 1))){
+  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
+                     dilution = 2)
+  priors <- list(intercept = intercept, R2 = budget)
+  if(!is.null(coefficient)) priors[[term]] <- coefficient
+  formula <- stats::as.formula(paste("~ x + z +", term))
+  tryCatch(JAGS_formula(formula, "mu", .dil_guard_data(), priors), error = identity)
+}
+
+test_that("the underflow of JAGS's t sampler is charged wherever a t law is drawn with dt()", {
+
+  # (JAGS draws a t variable as z / sqrt(rchisq(df) / df), rchisq() through
+  # rgamma(df / 2), which underflows to 0 at few degrees of freedom so that
+  # the draw is infinite; at a48f1ca6 the guard did not count it and
+  # accepted t(0, 1, 0.04), whose draws were infinite at a rate of about
+  # 3e-7 in a JAGS simulation)
+  paths <- function(df) list(
+    q           = list(coefficient = prior("t", list(0, 1, df))),
+    truncated   = list(coefficient = prior("t", list(0, 1, df), list(0, Inf))),
+    intercept   = list(coefficient = prior("normal", list(0, 1)), intercept = prior("t", list(0, 1, df))),
+    treatment   = list(coefficient = prior_factor("t", list(0, 1, df), contrast = "treatment"), term = "g"),
+    independent = list(coefficient = prior_factor("t", list(0, 1, df), contrast = "independent"), term = "g"),
+    orthonormal = list(coefficient = prior_factor("mt", list(0, 1, df), contrast = "orthonormal"), term = "g")
+  )
+  for(df in c(0.04, 0.07)){
+    for(path in names(paths(df))){
+      condition <- do.call(.dil_guard_bind, paths(df)[[path]])
+      expect_s3_class(condition, "BayesTools_R2_unavailable")
+      expect_match(conditionMessage(condition), paste0(
+        "(most of it from JAGS's sampler of the t law, whose Gamma variable underflows to zero at few degrees of ",
+        "freedom: its t prior has ", df, " degrees of freedom). Give the t prior at least 0.1 degrees of freedom, ",
+        "or set 'dilution' = 0."), fixed = TRUE, info = paste(path, df))
+    }
+  }
+  for(path in names(paths(0.1))){
+    output <- do.call(.dil_guard_bind, paths(0.1)[[path]])
+    expect_false(inherits(output, "error"), info = path)
+    expect_identical(.dil_table(output)$geometry$compulsory_terms,
+                     if(path %in% c("treatment", "independent", "orthonormal")) "g" else "q", info = path)
+    if(path == "intercept") expect_true(.dil_table(output)$geometry$intercept)
+  }
+  # a t prior with an expression scale (a conditional law)
+  for(df in c(0.04, 0.07)){
+    condition <- .dil_multiplier_fit(NULL, prior_list = list(s = prior("uniform", list(1, 2))),
+                                     coefficient = prior("t", list(0, expression(s), df)))
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_match(conditionMessage(condition), paste0("its t prior has ", df, " degrees of freedom"), fixed = TRUE)
+  }
+  fit <- .dil_multiplier_fit(NULL, prior_list = list(s = prior("uniform", list(1, 2))),
+                             coefficient = prior("t", list(0, expression(s), 0.1)))
+  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
+
+  # the charge: the Gamma underflow at df / 2 (a Cauchy law has df = 1),
+  # divided by the mass that a truncation's rejection keeps
+  u <- .bt_R2_gamma_sampler_underflow
+  for(df in c(0.02, 0.04, 0.07, 0.1)){
+    expect_identical(.bt_R2_leaf(prior("t", list(0, 1, df)), dep = "q")$extra, u(df / 2))
+    expect_identical(.bt_R2_leaf(prior("t", list(0, 1, df), list(0, Inf)), dep = "q")$extra,
+                     u(df / 2) / (0.25 * (1 - 2^-20) - u(df / 2)))
+  }
+  expect_identical(.bt_R2_leaf(prior("cauchy", list(0, 1)), dep = "q")$extra, u(0.5))
+  expect_identical(.bt_R2_leaf(prior("normal", list(0, 1)), dep = "q")$extra, 0)
+})
+
+test_that("the charge of the t sampler bounds the infinite draws of JAGS", {
+
+  # 5e5 draws of dt(0, 1, 0.02); the law itself is infinite with probability
+  # 2 pt(DBL_MAX, 0.02, lower = FALSE), about 1e-6, and JAGS's sampler adds
+  # its Gamma underflow (about 6e-4); the charge of the leaf (u(0.01), about
+  # 3.4e-3) must cover the upper end of the exact Poisson interval of the
+  # count at level 1 - 1e-9 (0 at a48f1ca6)
+  syntax <- "model{ for(i in 1:N){ x[i] ~ dt(0, 1, 0.02); bad[i] <- step(abs(x[i]) - 1.0E308) }
+                    n_inf <- sum(bad[]) }"
+  model <- rjags::jags.model(textConnection(syntax), data = list(N = 1e4), n.chains = 1, n.adapt = 0, quiet = TRUE,
+                             inits = list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = 7))
+  count <- sum(as.matrix(rjags::coda.samples(model, "n_inf", n.iter = 50, progress.bar = "none")))
+  interval <- stats::poisson.test(count, 5e5, conf.level = 1 - 1e-9)$conf.int
+  law <- 2 * stats::pt(.Machine$double.xmax, 0.02, lower.tail = FALSE)
+  expect_gt(interval[[1L]], law)
+  expect_lte(interval[[2L]], .bt_R2_leaf(prior("t", list(0, 1, 0.02)), dep = "q")$extra)
+})

@@ -345,9 +345,10 @@
       .bt_R2_unavailable(paste0(
         "Dilution of the R-squared budget '", budget$name, "' needs the term '", label(term), "' to be ",
         if(identical(role, "constant")) "a constant offset" else "present on every draw with a coefficient that varies",
-        " in the double-precision arithmetic of the model, but ", refusal$reason, ". Rescale the term or its ",
-        "multiplier, choose priors that keep its coefficient within the range of double precision, or set ",
-        "'dilution' = 0."))
+        " in the double-precision arithmetic of the model, but ", refusal$reason, ". ",
+        if(!is.null(refusal$remedy)) refusal$remedy else paste0(
+          "Rescale the term or its multiplier, choose priors that keep its coefficient within the range of ",
+          "double precision, or set 'dilution' = 0.")))
     }
   }
   for(term in model_terms){
