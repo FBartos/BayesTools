@@ -63,6 +63,7 @@
 - `parameter_prior_density()` returns the prior of the variance proportions of a gated allocation whose scale prior is a point at zero
 - Plotted prior densities that are infinite at a bound of their support, such as allocated random-effect variances at 0, draw the area next to the bound with its probability instead of overstating it
 - Plotted prior densities of allocated random-effect SDs and variances with three or more shares stay inside their support, reach its tail, and keep their heights next to its ends
+- `prior_density_ordinate()` of a transformed prior takes the one-sided limit only at the image of a support end, not at neighbouring values, which are served from their side or refused when their side cannot be decided
 
 # version 0.5.0
 ### Breaking changes
