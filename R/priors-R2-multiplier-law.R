@@ -46,8 +46,10 @@
 # .bt_R2_ulps_library units; the draw of a leaf by .bt_R2_ulps_draw units of
 # its value (its sampler's rounding), plus the arithmetic of a generated node
 # (the 'ulps' of its leaf), plus the absolute error of a location-scale draw
-# location + scale * z (its 'offset', .bt_R2_location_offset()), and the
-# probability that a sampler leaves its law (an underflow of the unit-rate
+# location + scale * z (its 'offset', .bt_R2_location_offset()), plus, for
+# a truncated Laplace law, the distance of JAGS's draw through its quantile
+# function from the real draw (its 'quantum', .bt_R2_laplace_reach()), and
+# the probability that a sampler leaves its law (an underflow of the unit-rate
 # Gamma draw, .bt_R2_gamma_sampler_underflow()) is the 'extra' of its leaf.
 #
 # The common gate (.bt_R2_gate(), its own section below). Every acceptance
@@ -128,7 +130,11 @@
 # bounds on pieces of B, each the probability given the truncation taken
 # jointly through the hazard where that is monotone,
 # .bt_R2_location_scale_log_mass(); all of them bounds that include the
-# rounding of their logarithms). The parameters' expressions pass the common
+# rounding of their logarithms). A truncated law whose draw has an error
+# that depends on its parameters (a location-scale law with a nonzero
+# location, a truncated Laplace law) is searched on boxes of the double of
+# its draw, its support widened at each finite end by that error at the
+# row's parameters (.bt_R2_draw_reach()). The parameters' expressions pass the common
 # gate, which is charged to the leaf's 'extra'.
 
 # The prior probability, per coefficient, at or below which a difference
@@ -433,6 +439,99 @@
 # puts about 4e-303 below 2^-1021.
 .bt_R2_location_offset <- function(location){
   2^-52 * max(abs(location)) * (1 + 2^-40)
+}
+
+# Where JAGS's draws of a truncated Laplace law (ddexp() T(, ); untruncated,
+# it draws mu +- s E exactly) lie relative to the real draws y of that law
+# they stand for, for locations in 'location' and scales in 'scales'
+# (ranges): with 'up', a point at least every draw from y <= x and every y
+# whose draw is at most x (the draw of a y <= x is at most the reach of x);
+# else a point at most every draw from y >= x and every y whose draw is at
+# least x. JAGS 5.0.2 draws a truncation that keeps at most a quarter of the
+# law by inversion (RScalarDist::randomSample()), at a probability uniform
+# over the truncation (in logarithms in a tail), and its quantile function
+# (DDexp::q()) maps a probability of the upper half through 1 - p: there it
+# draws the upper-tail probability p = P(X > y) = exp(-(y - mu) / s) / 2
+# rounded to a multiple of 2^-53, the quantile mu - s log(2 r) of an r
+# within e = c 2^-54 of p, which is infinite where r = 0: c = 1 in its
+# upper-tail branch, which it takes where P(X < lower) > 3/4 (the lower
+# truncation 'lower' more than log(2) scales above every location: the
+# rounding of 1 - p to nearest, r = 1 - (1 - p) then exact), else c = 4 (the
+# central branch also rounds plower + u (pupper - plower) near 1, a few such
+# errors). Below the location it
+# takes p = P(X < y) as exp(log(p)), whose underflow moves p by at most e =
+# 2^-1074 with the rounding of exp() (to 0, an infinite draw). The quantile
+# is monotone in r and the error of r does not depend on y, so both
+# questions have the answer the quantile of p(x) + e or p(x) - e: above the
+# location, x - s log(1 + e / p) below x and x + s (-log(1 - e / p)) above
+# it (infinite for p <= e); below the location, x - s (-log(1 - e / p)) and
+# x + s log(1 + e / p); with p at the location and scale of the box that make
+# e / p largest. Where e / p > 1 the side of s log(1 + e / p) is also the
+# quantile of about 2 e itself: mu - s log(exp(-d / s) + 2 e) >= mu + min(d,
+# s log(1 / (2 e))) - s log(2) (d = x - mu; and the mirror image below the
+# location), at the corners of the box, which keeps that end away from x
+# far out. 2^-50 s covers the relative rounding of p elsewhere. So
+# laplace(-30, 1) T(0, ) is drawn on about 420 doubles, 1e-3 of them
+# infinite, and laplace(-37, 1) T(0, ) only as infinity, while laplace(30,
+# 1) T(, 0) is drawn accurately (each in 20,000 draws of JAGS 5.0.2).
+.bt_R2_laplace_reach <- function(location, scales, x, up, lower = -Inf){
+  if(is.na(x) || anyNA(location) || anyNA(scales)){
+    return(if(up) Inf else -Inf)
+  }
+  s1 <- scales[[1L]]
+  s2 <- scales[[2L]] * (1 + 2^-40)
+  # (log(1 / (2 e)) above the location: 53 log(2) in the upper-tail branch,
+  # with a margin for JAGS's rounding of P(X < lower), else 51 log(2))
+  tail_branch <- isTRUE(lower - location[[2L]] >= s2 * log(2) * (1 + 2^-20))
+  edge <- if(tail_branch) 53 * log(2) else 51 * log(2)
+  # (the largest distances of x above and below a location, and log(e / p):
+  # 2 c 2^-54 exp(above / s1) and 2 2^-1074 exp(below / s1))
+  above <- if(x > location[[1L]]) .bt_R2_up(x - location[[1L]]) else 0
+  below <- if(x < location[[2L]]) .bt_R2_up(location[[2L]] - x) else 0
+  ratio <- function(distance, edge){
+    log_ratio <- .bt_R2_up(distance / s1) - edge
+    log_ratio + 2^-40 * (1 + abs(log_ratio))
+  }
+  plus <- ratio(above, edge)
+  minus <- ratio(below, 1073 * log(2))
+  # (s (-log(1 - e / p)), infinite where e >= p; and s log(1 + e / p))
+  away <- function(log_ratio) if(!(log_ratio < -2^-20)) Inf else s2 * -log1p(-exp(log_ratio)) * (1 + 2^-40)
+  toward <- function(log_ratio){
+    s2 * (if(log_ratio > 0) .bt_R2_up(log_ratio + log1p(exp(-log_ratio))) else log1p(exp(log_ratio))) * (1 + 2^-40)
+  }
+  floor <- s2 * 2^-50
+  if(up){
+    # (above the location: the quantile of p - e; below it: of p + e, at most
+    # max(x, mu2 - s1 log(1 / (2 e))) + s2 log(2))
+    reach <- .bt_R2_up(x + max(away(plus), floor))
+    if(minus > 0){
+      reach <- max(reach, min(.bt_R2_up(x + toward(minus)),
+                              .bt_R2_up(max(x, .bt_R2_up(location[[2L]] - .bt_R2_down(1073 * log(2) * s1))) +
+                                          s2 * log(2) * (1 + 2^-40))))
+    }else{
+      reach <- max(reach, .bt_R2_up(x + max(toward(minus), floor)))
+    }
+    return(if(is.na(reach)) Inf else reach)
+  }
+  # (below the location: the quantile of p - e; above it: of p + e, at least
+  # min(x, mu1 + s1 log(1 / (2 e))) - s2 log(2))
+  reach <- .bt_R2_down(x - max(away(minus), floor))
+  if(plus > 0){
+    reach <- min(reach, max(.bt_R2_down(x - toward(plus)),
+                            .bt_R2_down(min(x, .bt_R2_down(location[[1L]] + .bt_R2_down(edge * s1))) -
+                                          s2 * log(2) * (1 + 2^-40))))
+  }else{
+    reach <- min(reach, .bt_R2_down(x - max(toward(plus), floor)))
+  }
+
+  if(is.na(reach)) -Inf else reach
+}
+
+# The largest distance between a draw of a truncated Laplace law at the
+# point x and the real draw there (.bt_R2_laplace_reach()).
+.bt_R2_laplace_quantum <- function(location, scales, x, lower = -Inf){
+  max(.bt_R2_up(x - .bt_R2_laplace_reach(location, scales, x, FALSE, lower)),
+      .bt_R2_up(.bt_R2_laplace_reach(location, scales, x, TRUE, lower) - x))
 }
 
 # ---------------------------------------------------------------------------
@@ -797,8 +896,29 @@
   # (the lower bound on the mass that its truncation retains,
   # .bt_R2_law_log_retained(), computed once for .bt_R2_law_mass())
   log_retained <- if(!is.null(prior)) .bt_R2_law_log_retained(prior)
+  # (a truncated Laplace prior: the parameters of the distance of its draw,
+  # .bt_R2_laplace_reach(), with the scale that the sampler rounds)
+  quantum <- NULL
+  if(!is.null(prior) && identical(prior$distribution, "laplace") &&
+     !all(is.infinite(unlist(prior$truncation[c("lower", "upper")])))){
+    scale <- prior$parameters[["scale"]]
+    quantum <- list(location = rep(prior$parameters[["location"]], 2L), scales = scale * c(1 - 2^-40, 1 + 2^-40),
+                    lower = prior$truncation[["lower"]])
+  }
   list(prior = prior, points = points, opaque = opaque, conditional = conditional, dep = dep, ulps = ulps,
-       extra = extra, name = name, offset = offset, log_retained = log_retained)
+       extra = extra, name = name, offset = offset, log_retained = log_retained, quantum = quantum)
+}
+
+# Where the draws of the leaf 'leaf' reach beyond its real draws at the point
+# x on the side 'up' (.bt_R2_laplace_reach() of its 'quantum', for a
+# truncated Laplace law; else x), and their largest distance there
+# (.bt_R2_laplace_quantum(); else 0).
+.bt_R2_leaf_reach <- function(leaf, x, up){
+  if(is.null(leaf$quantum)) x else .bt_R2_laplace_reach(leaf$quantum$location, leaf$quantum$scales, x, up, leaf$quantum$lower)
+}
+
+.bt_R2_leaf_quantum <- function(leaf, x){
+  if(is.null(leaf$quantum)) 0 else .bt_R2_laplace_quantum(leaf$quantum$location, leaf$quantum$scales, x, leaf$quantum$lower)
 }
 
 # The independently drawn priors that the leaf 'leaf' depends on (with the
@@ -856,17 +976,23 @@
   }
   ulps <- .bt_R2_ulps_draw + leaf$ulps
   offset <- if(length(leaf$offset) == 1L) leaf$offset else 0
-  # (an end moved out by the offset, rounded outwards)
-  out <- function(x, up){
+  # (an end moved out to the reach of the draws of a truncated Laplace law
+  # from the real draws beyond the point 'at', .bt_R2_leaf_reach(), widened
+  # by its units in the last place, and by the offset, rounded outwards)
+  out <- function(x, up, at){
+    if(!is.null(leaf$quantum)){
+      reach <- .bt_R2_leaf_reach(leaf, at, up)
+      x <- if(up) max(x, .bt_iv_end(reach, FALSE, ulps, TRUE)) else min(x, .bt_iv_end(reach, FALSE, ulps, FALSE))
+    }
     if(offset > 0 && is.finite(x)) .bt_double_step(if(up) x + offset else x - offset, up) else x
   }
-  lo <- out(.bt_iv_end(box[[1L]], FALSE, ulps, FALSE), FALSE)
-  hi <- out(.bt_iv_end(box[[2L]], FALSE, ulps, TRUE), TRUE)
+  lo <- out(.bt_iv_end(box[[1L]], FALSE, ulps, FALSE), FALSE, box[[1L]])
+  hi <- out(.bt_iv_end(box[[2L]], FALSE, ulps, TRUE), TRUE, box[[2L]])
   if(!is.null(leaf$prior) || !is.null(leaf$points) || !is.null(leaf$conditional)){
     support <- .bt_R2_leaf_support(leaf)
     if(leaf$ulps == 0L){
-      lo <- max(lo, out(support[[1L]], FALSE))
-      hi <- min(hi, out(support[[2L]], TRUE))
+      lo <- max(lo, out(support[[1L]], FALSE, support[[1L]]))
+      hi <- min(hi, out(support[[2L]], TRUE, support[[2L]]))
     }else{
       if(support[[1L]] >= 0) lo <- max(lo, 0)
       if(support[[2L]] <= 0) hi <- min(hi, 0)
@@ -1286,6 +1412,22 @@
   2^-52 * (1 + 2^-40) * location + 2^-51 * (1 + 2^-40) * abs(x) + 2^-1074 * (1 + 2^-40)
 }
 
+# The point beyond x on the side 'up' that the doubles of the draws of the
+# location-scale conditional law 'law' from the other side of x reach, and
+# that bounds the draws whose doubles lie on the other side of x, given the
+# row ranges 'ranges': x moved out by .bt_R2_location_band() of their
+# largest location; for a truncated Laplace law also by
+# .bt_R2_laplace_reach() at their locations and scales, between two such
+# bands (the double of the draw of its real draw).
+.bt_R2_draw_reach <- function(law, ranges, x, up){
+  reach <- max(abs(ranges$location))
+  band <- function(x) if(up) .bt_R2_up(x + .bt_R2_location_band(reach, x)) else .bt_R2_down(x - .bt_R2_location_band(reach, x))
+  if(!identical(law$standard, "laplace") || all(is.infinite(law$truncation))){
+    return(band(x))
+  }
+  band(.bt_R2_laplace_reach(ranges$location, .bt_R2_conditional_scales(ranges), band(x), up, law$truncation[[1L]]))
+}
+
 # The refinement of a parameter box of a truncated location-scale law
 # (.bt_R2_location_scale_log_mass()): it ends at a bound within the factor
 # 1.25 of the largest probability found at points of the pieces, at a bound
@@ -1396,14 +1538,18 @@
                  .bt_R2_standardized(x, m[[2L]], s[[1L]]), .bt_R2_standardized(x, m[[2L]], s[[2L]]))
     c(min(corners[c(1L, 3L, 5L, 7L)]), max(corners[c(2L, 4L, 6L, 8L)]))
   }
-  # (the interval of the piece within the truncation)
-  ends <- function(m){
+  # (the interval of the piece within the truncation; with 'band', the real
+  # draws whose doubles can lie in [a, b] at the parameters of the piece,
+  # .bt_R2_draw_reach())
+  piece_law <- list(standard = standard, truncation = truncation)
+  ends <- function(m, s){
     lo <- a
     hi <- b
     if(band){
-      reach <- max(abs(m))
-      if(is.finite(lo)) lo <- .bt_R2_down(lo - .bt_R2_location_band(reach, lo))
-      if(is.finite(hi)) hi <- .bt_R2_up(hi + .bt_R2_location_band(reach, hi))
+      ranges <- list(location = m, rate = 1 / rev(s), precision = 1 / rev(s)^2)
+      if(identical(standard, "laplace")) ranges$precision <- NULL else ranges$rate <- NULL
+      if(is.finite(lo)) lo <- .bt_R2_draw_reach(piece_law, ranges, lo, FALSE)
+      if(is.finite(hi)) hi <- .bt_R2_draw_reach(piece_law, ranges, hi, TRUE)
     }
     c(max(lo, lower), min(hi, upper))
   }
@@ -1515,7 +1661,7 @@
     out + .bt_R2_log_allowance(out, abs(log_A) + abs(log_B))
   }
   bound <- function(m, s){
-    e <- ends(m)
+    e <- ends(m, s)
     if(!(e[[1L]] < e[[2L]])){
       return(-Inf)
     }
@@ -1545,7 +1691,7 @@
       tryCatch({
         mu <- point[[1L]]
         sd <- point[[2L]]
-        e <- ends(c(mu, mu))
+        e <- ends(c(mu, mu), c(sd, sd))
         value <- .bt_R2_standard_log_interval((e[[1L]] - mu) / sd, (e[[2L]] - mu) / sd, standard, df,
                                               (e[[2L]] - e[[1L]]) / sd) -
           .bt_R2_standard_log_interval((lower - mu) / sd, (upper - mu) / sd, standard, df, (upper - lower) / sd)
@@ -1555,7 +1701,7 @@
   }
   # (the halves of a piece; NULL when it holds no double between its ends)
   halves <- function(m, s){
-    points <- c(lower, upper, ends(m))
+    points <- c(lower, upper, ends(m, s))
     points <- points[is.finite(points)]
     middle <- m[[1L]] / 2 + m[[2L]] / 2
     reach <- max(1, abs(points - middle) / (sqrt(s[[1L]]) * sqrt(s[[2L]])))
@@ -1764,7 +1910,9 @@
 # exp() of the densities at 0 and 1 and of M, whose logarithms are at most
 # 745 in magnitude where M is a normal double). Far from the location the
 # band is a few units of |x|; near it the bound is about 1e-16 whatever the
-# scale.
+# scale. A truncated Laplace law takes the interval between the reaches of
+# its draws (.bt_R2_draw_reach()), of half-width W = w + q at most, which
+# adds 2 q f0(0) / (s1 M) to the analytic bound (and q to |t| <= |x| + w).
 .bt_R2_location_edge <- function(law, row, x){
 
   if(!is.finite(x)){
@@ -1773,13 +1921,20 @@
   a <- 2^-52 * (1 + 2^-40)
   b <- 2^-1074 * (1 + 2^-40)
   w <- .bt_R2_location_band(max(abs(row$ranges$location)), x)
+  ends <- c(.bt_R2_down(x - w), .bt_R2_up(x + w))
+  q <- 0
+  if(identical(law$standard, "laplace") && !all(is.infinite(law$truncation))){
+    ends <- c(.bt_R2_draw_reach(law, row$ranges, x, FALSE), .bt_R2_draw_reach(law, row$ranges, x, TRUE))
+    q <- max(0, .bt_R2_up(max(x - ends[[1L]], ends[[2L]] - x) - w))
+    w <- .bt_R2_up(w + q)
+  }
   scales <- .bt_R2_conditional_scales(row$ranges)
   retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], row$ranges$location, scales,
                                        law$standard, law$df)
   d <- function(z) exp(.bt_R2_standard_log_d(z, law$standard, law$df))
-  analytic <- 2 * (a * d(1) + (3 * a * abs(x) + a * w + b) * d(0) / scales[[1L]]) * (1 + 1e-9) / exp(retained)
+  analytic <- 2 * (a * d(1) + (3 * a * abs(x) + a * w + b + q) * d(0) / scales[[1L]]) * (1 + 1e-9) / exp(retained)
 
-  min(1, .bt_R2_conditional_mass(law, row, .bt_R2_down(x - w), .bt_R2_up(x + w)), analytic, na.rm = TRUE)
+  min(1, .bt_R2_conditional_mass(law, row, ends[[1L]], ends[[2L]]), analytic, na.rm = TRUE)
 }
 
 # The box of the conditional leaf 'leaf' at the tail level 'p'
@@ -2638,6 +2793,15 @@
   if(location > 0){
     leaf$offset <- leaf$offset + .bt_R2_location_offset(location)
   }
+  # (a truncated Laplace law: the distance of its draw over the hull of the
+  # parameters of its rows, .bt_R2_laplace_quantum(); a search given one row
+  # takes that row's, .bt_R2_guard_bnb())
+  if(identical(law$family, "location_scale") && identical(law$standard, "laplace") && !all(is.infinite(law$truncation))){
+    rows <- unlist(lapply(branches, `[[`, "rows"), recursive = FALSE)
+    leaf$quantum <- list(location = range(unlist(lapply(rows, function(row) row$ranges$location))),
+                         scales = range(unlist(lapply(rows, function(row) .bt_R2_conditional_scales(row$ranges)))),
+                         lower = law$truncation[[1L]])
+  }
 
   leaf
 }
@@ -3170,21 +3334,30 @@
   }
   mass_of <- function(box) min(1, .bt_R2_law_mass(leaf, box[[1L]], box[[2L]], row))
   banded <- FALSE
-  if(!is.null(row) && length(leaf$offset) == 1L && leaf$offset > 0){
-    # (a location-scale conditional law whose location can be nonzero: the
-    # boxes of the double of its draw, over its support moved out by the
-    # band at each finite end; the enclosure of a draw in a box would
-    # otherwise add the offset of the largest location, .bt_R2_leaf_iv())
+  if(!is.null(row) && !is.null(leaf$quantum)){
+    # (a truncated Laplace law given the row: the distance of its draw at the
+    # row's parameters)
+    leaf$quantum <- list(location = row$ranges$location, scales = .bt_R2_conditional_scales(row$ranges),
+                         lower = leaf$quantum$lower)
+    leaves <- stats::setNames(list(leaf), name)
+  }
+  if(!is.null(row) && ((length(leaf$offset) == 1L && leaf$offset > 0) || !is.null(leaf$quantum))){
+    # (a location-scale conditional law whose location can be nonzero, or a
+    # truncated Laplace law: the boxes of the double of its draw, over its
+    # support moved out by the band and the reach of the sampler at each
+    # finite end; the enclosure of a draw in a box would otherwise add the
+    # offset of the largest location and the reach at the corners of the
+    # row's location and scale ranges taken apart, .bt_R2_leaf_iv())
     law <- leaf$conditional
-    reach <- max(abs(row$ranges$location))
     truncation <- law$truncation
     if(is.finite(truncation[[1L]])){
-      truncation[[1L]] <- .bt_R2_down(truncation[[1L]] - .bt_R2_location_band(reach, truncation[[1L]]))
+      truncation[[1L]] <- .bt_R2_draw_reach(law, row$ranges, truncation[[1L]], FALSE)
     }
     if(is.finite(truncation[[2L]])){
-      truncation[[2L]] <- .bt_R2_up(truncation[[2L]] + .bt_R2_location_band(reach, truncation[[2L]]))
+      truncation[[2L]] <- .bt_R2_draw_reach(law, row$ranges, truncation[[2L]], TRUE)
     }
     leaf$offset <- 0
+    leaf$quantum <- NULL
     leaf$conditional$truncation <- truncation
     leaves <- stats::setNames(list(leaf), name)
     known <- new.env(parent = emptyenv())
@@ -3564,6 +3737,8 @@
       return(fail)
     }
     offset <- if(length(leaf$offset) == 1L) leaf$offset else 0
+    ends <- box[[as.character(expr)]]
+    offset <- offset + max(.bt_R2_leaf_quantum(leaf, ends[[1L]]), .bt_R2_leaf_quantum(leaf, ends[[2L]]))
     return(list(E = (.bt_R2_ulps_draw + leaf$ulps) * ulp(magnitude(iv)) + offset, iv = iv))
   }
   operation <- .bt_R2_operation(expr)

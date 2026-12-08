@@ -830,8 +830,8 @@ test_that("a conditional truncation fits where every parameter of its box would,
   # interval at the truncation took the numerator and the
   # retained mass at different corners of the box; every location of these
   # boxes is within the limit |location| / scale = 67 of the numeric
-  # normal(m, 1) T(0,), and within 4503 of the numeric laplace(m, 1) T(0,),
-  # which JAGS cannot start beyond about 50)
+  # normal(m, 1) T(0,), and within 715 of the numeric laplace(m, 1) T(, 0),
+  # which JAGS draws accurately below its location to about 744 scales)
   u <- function(a, b) prior("uniform", list(a, b))
   n <- function(a, b) prior("normal", list(a, b))
   truncated <- function(location, scale, lower = 0, upper = Inf, distribution = "normal"){
@@ -847,7 +847,8 @@ test_that("a conditional truncation fits where every parameter of its box would,
     list("normal(m, 1) T(0,), m ~ U(-5, -3)", list(m = u(-5, -3)), truncated(m, 1)),
     list("normal(m, 1) T(-1, 1), m ~ normal(0, 1)", list(m = n(0, 1)), truncated(m, 1, -1, 1)),
     list("normal(m, 1) T(0,), m ~ U(-60, -50)", list(m = u(-60, -50)), truncated(m, 1)),
-    list("laplace(m, 1) T(0,), m ~ U(-30, -20)", list(m = u(-30, -20)), truncated(m, 1, distribution = "laplace")))){
+    list("laplace(m, 1) T(, 0), m ~ U(600, 700)", list(m = u(600, 700)),
+         truncated(m, 1, -Inf, 0, distribution = "laplace")))){
     fit <- .dil_multiplier_fit(NULL, prior_list = case[[2L]], coefficient = case[[3L]])
     expect_s3_class(fit, "BayesTools_fit")
     expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = case[[1L]])
@@ -858,10 +859,14 @@ test_that("a conditional truncation fits where every parameter of its box would,
   # h(|m|) (h the hazard: |m| for the normal, 1 for the Laplace law), and
   # the support [1e-300, Inf) does not exclude it (14e9cbfb fitted the first
   # and the last, e0b1347b the last, while normal(m, 1) T(1e-300,) was
-  # refused for each m in its box)
+  # refused for each m in its box); JAGS draws laplace(m, 1) T(0,) through
+  # the quantile of an upper-tail probability rounded to 2^-53, on about 420
+  # doubles, 1e-3 of them infinite, at m = -30 and only as infinity from m =
+  # -37 (14e9cbfb fitted m ~ U(-30, -20))
   for(case in list(
     list("normal(m, 1) T(0,), m ~ U(-5000, -4000)", list(m = u(-5000, -4000)), truncated(m, 1)),
     list("laplace(m, 1) T(0,), m ~ U(-5000, -4600)", list(m = u(-5000, -4600)), truncated(m, 1, distribution = "laplace")),
+    list("laplace(m, 1) T(0,), m ~ U(-30, -20)", list(m = u(-30, -20)), truncated(m, 1, distribution = "laplace")),
     list("normal(m, 1) T(1e-300,), m ~ U(-1e4, -9e3)", list(m = u(-1e4, -9e3)), truncated(m, 1, 1e-300)))){
     condition <- .dil_multiplier_fit(NULL, prior_list = case[[2L]], coefficient = case[[3L]])
     expect_s3_class(condition, "BayesTools_R2_unavailable")
@@ -883,6 +888,74 @@ test_that("a conditional truncation fits where every parameter of its box would,
   narrow <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(1e10, 1e10 + 4e-6))
   expect_identical(.bt_R2_conditional_mass(narrow, list(level = 0, tail = 0, ranges = list(
     location = c(0, 1), precision = c(1, 1))), 1e10, 1e10 + 2e-6), 1)
+})
+
+test_that("a far truncated Laplace law is bounded where JAGS's quantile function draws it", {
+
+  # JAGS 5.0.2 draws a truncated ddexp() by inversion
+  # (src/lib/distribution/RScalarDist.cc:101-161), through DDexp::q()
+  # (src/modules/bugs/distributions/DDexp.cc:71-87), here in R: in its
+  # upper-tail branch (P(X < lower) > 3/4) an upper-tail log probability
+  # through exp() and 1 - p, in its lower-tail branch a log probability
+  # through exp(); its central branch rounds plower + u (pupper - plower),
+  # within 4 2^-54 of the probability
+  ddexp_q <- function(p, mu, s, lower, log_p){
+    if(log_p) p <- exp(p)
+    if(!lower) p <- 1 - p
+    if(p < 0.5) mu - stats::qexp(2 * p, 1 / s, lower.tail = FALSE) else mu + stats::qexp(2 * (p - 0.5), 1 / s)
+  }
+  for(mu in c(-40, -2, 3e4)){
+    for(s in c(0.5, 1, 3)){
+      law <- list(family = "location_scale", standard = "laplace", df = Inf, truncation = c(0, Inf))
+      ranges <- list(location = c(mu, mu), rate = c(1 / s, 1 / s))
+      tail <- -mu > s * log(2)
+      for(side in c("above", "below")){
+        distances <- if(side == "above") c(0.25, 1, 5, 15, 25, 30, 33, 35, 35.5, 36, 36.7, 37, 40, 100) else
+          c(0.25, 30, 700, 740, 743, 744, 744.4, 745, 746, 800)
+        for(d in distances){
+          x <- if(side == "above") mu + d * s else mu - d * s
+          log_p <- -abs(x - mu) / s - log(2)
+          draws <- if(side == "above"){
+            r <- exp(log_p) + c(-4, 4) * 2^-54
+            c(ddexp_q(log_p, mu, s, FALSE, TRUE), if(!tail) ifelse(r > 0, mu - s * log(2 * pmax(r, 0)), Inf))
+          }else ddexp_q(log_p, mu, s, TRUE, TRUE)
+          lo <- .bt_R2_draw_reach(law, ranges, x, FALSE)
+          hi <- .bt_R2_draw_reach(law, ranges, x, TRUE)
+          label <- paste(side, "mu", mu, "s", s, "d", d)
+          expect_true(all(lo <= draws & draws <= hi), label = label)
+          # (and sharp where JAGS's draws are accurate)
+          if((side == "above" && d <= 15) || (side == "below" && d <= 700)){
+            expect_lt(hi - lo, 1e-6 * s + 1e-10 * abs(mu), label = label)
+          }
+        }
+      }
+    }
+  }
+
+  # JAGS's draw of laplace(-M, 1) T(0,) is infinite with probability about
+  # 2^-53 exp(M), and within about that distance of the truncation, where it
+  # can be 0, with about that probability: refused from M = 8.41 (8.64 for
+  # T(0, 1)), where 2^-53 exp(M) = 5e-13; below the location from 715.25
+  # scales (e0b1347b fitted all of these)
+  laplace <- function(location, scale, lower, upper) prior("laplace", list(location, scale), list(lower, upper))
+  for(case in list(
+    list("laplace(-8, 1) T(0,)", TRUE, laplace(-8, 1, 0, Inf)),
+    list("laplace(-9, 1) T(0,)", FALSE, laplace(-9, 1, 0, Inf)),
+    list("laplace(-9, 1) T(0, 1)", FALSE, laplace(-9, 1, 0, 1)),
+    list("laplace(-4000, 1) T(0,)", FALSE, laplace(-4000, 1, 0, Inf)),
+    list("laplace(715, 1) T(, 0)", TRUE, laplace(715, 1, -Inf, 0)),
+    list("laplace(720, 1) T(, 0)", FALSE, laplace(720, 1, -Inf, 0)),
+    list("laplace(0, 1) T(1,)", TRUE, laplace(0, 1, 1, Inf)),
+    list("laplace(0, s) T(0,), s ~ U(1, 2)", TRUE, laplace(0, expression(s), 0, Inf),
+         list(s = prior("uniform", list(1, 2)))))){
+    fit <- .dil_multiplier_fit(NULL, prior_list = if(length(case) > 3L) case[[4L]], coefficient = case[[3L]])
+    if(case[[2L]]){
+      expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = case[[1L]])
+    }else{
+      expect_s3_class(fit, "BayesTools_R2_unavailable")
+      expect_match(conditionMessage(fit), "can be exactly zero", fixed = TRUE, info = case[[1L]])
+    }
+  }
 })
 
 test_that("a standard tail that the library computes with a warning establishes no bound", {

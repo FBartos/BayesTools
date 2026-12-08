@@ -1811,13 +1811,26 @@ smaller of the difference of its outward-rounded distribution functions
 (both tails) and its width times a bound on the density, divided by a lower
 bound on a truncated law's retained mass, and 1 where no bound is
 established (a library warning, error or `NaN` in a tail establishes
-none). JAGS's generator is not modelled, so a far truncation whose
-band `[end, end + 2^-52 |location|]` holds more than the budget is refused
-even where the generator does not reach it: truncated at zero, a normal fits
-up to `|location| / scale` of about 67 and a Laplace up to about 4500,
+none). JAGS's generator is modelled only for the Laplace law, so a far
+normal or t truncation whose band `[end, end + 2^-52 |location|]` holds
+more than the budget is refused even where the generator does not reach
+it: truncated at zero, a normal fits up to `|location| / scale` of about 67,
 while a t holds about `(df + 1) 2^-52` there at any location (until its
 draws overflow, near `1e304` for `df = 3`); truncated to `[0, 1]`, a t fits
-up to about 4500 and a Laplace up to about 2840.
+up to about 4500. JAGS 5.0.2 draws a truncated `ddexp()` that keeps at most
+a quarter of the law by inverting its distribution function
+(`RScalarDist::randomSample()`, `DDexp::q()`): above the location as the
+quantile of an upper-tail probability rounded to `2^-53` by `1 - p`, so
+`laplace(-30, 1) T(0, )` is drawn on about 420 doubles, a thousandth of them
+infinite, and `laplace(-37, 1) T(0, )` only as infinity; below it through
+`exp()` of a log probability, which underflows from about 744 scales. The
+guard bounds that draw (`.bt_R2_laplace_reach()`: the quantile of a
+probability within `2^-54` of the real one in JAGS's upper-tail branch,
+`4 2^-54` in its central branch, `2^-1074` below the location), so a Laplace
+law fits up to about 8.4 scales of its location below the truncation (8.6
+for `[0, 1]`; its draw is infinite, or within the rounding of the
+truncation, each with probability about `2^-53 exp(8.4) = 5e-13`) and up to
+about 715 above it.
 Gamma laws are bounded in logarithms, with the underflow of JAGS's sampler
 at shapes below one (`.bt_R2_gamma_sampler_underflow()`), which also bounds
 the underflow of the Gamma variables of every Dirichlet ratio (an R-squared
@@ -1874,16 +1887,19 @@ until that bound is within the factor 1.25 of the probability found at
 points of the pieces, below `.bt_R2_tau / 64`, or at 64 pieces (checked
 against 80-digit mpmath values in the tests). So a conditional truncation
 fits wherever every parameter value of `B` fits as a numeric prior, within
-that factor in probability: a normal law, and a Laplace law truncated on one
-side or with an expression location, to the numeric limits above
+that factor in probability, for a normal law to the numeric limit above
 (`normal(m, 1) T(0, )` fits with `m ~ U(-60, -50)` and is refused with
-`m ~ U(-5000, -4000)`); truncated to `[0, 1]` far from its location, a
-Laplace law with an expression scale to 0.80 and a t law to 0.80 to 0.91 of
-its numeric limit; a truncation whose retained mass is not established is
-refused. The double of a draw can lie beyond a
-truncation bound by the band, so the boxes of such a law cover its support
-widened by the band at each finite end (`normal(m, 1) T(1e-300, )` with
-`m ~ U(-1e4, -9e3)` is refused, as `normal(-1e4, 1) T(1e-300, )` is). The
+`m ~ U(-5000, -4000)`); less closely elsewhere: a Laplace law with an
+expression location or scale, whose reach is taken over the parameters of
+a row, to 7.8 to 7.9 of its 8.4 scales below the truncation (8.5 to 8.6 of
+8.6 for `[0, 1]`) and to 713 to 714 of its 715 above it, and a t law
+truncated to `[0, 1]` far from its location to 0.80 to 0.91 of its numeric
+limit; a truncation whose retained mass is not established is refused. The double
+of a draw can lie beyond a truncation bound by the band, and a Laplace draw
+by its reach, so the boxes of such a law cover its support widened by them
+at each finite end, given the parameters of the row (`normal(m, 1) T(1e-300,
+)` with `m ~ U(-1e4, -9e3)` is refused, as `normal(-1e4, 1) T(1e-300, )`
+is). The
 parameters' expressions pass the common gate, their bound charged to the
 leaf. The numbers of an expression
 are read as JAGS reads them (`.JAGS_read_number()`). The law is decided
