@@ -709,10 +709,10 @@ place per route kind applies it:
   of the computed double adds the absolute rounding of results below the
   normal range (`.prior_density_underflow_error()`, also in the halfwidth
   of rounded inverses): 2^-1074 log(X), X ~ U(1, 2), ends at 2^-1074 log(2),
-  computed as 2^-1074, where a relative bound vanishes. The double nearest
-  to a number is its rounding, of the two doubles next to a midpoint the
-  even one (`.prior_exact_even()`): 2^-53 + U(0, 1) under lin(0, 2) ends at
-  2 + 2^-52, so 2 is nearest and 2 + 2^-51 is outside. The
+  computed as 2^-1074, where a relative bound vanishes. Both doubles next to
+  a midpoint are nearest to it (equally near): the written end 0.3 of
+  0.1 + 2 X, X truncated below at 0.1, takes the limit, as released, and so
+  does 2 + 2^-51 for the end 2 + 2^-52 of 2^-53 + U(0, 1) under lin(0, 2). The
   double nearest to every point of the enclosure stands for the end where the
   limit is regular and varies by at most the tolerance of exact ordinates up
   to the end, a zero or infinite end decides its side exactly or refuses,

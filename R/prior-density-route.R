@@ -1966,22 +1966,13 @@
   .prior_exact_expansion_sum(terms, a[a != 0])
 }
 
-# Whether the positive normal double x has an even last bit of its
-# significand: of the two doubles next to a midpoint, the one that
-# round-to-nearest (ties to even) takes and so the double nearest to the
-# midpoint (.prior_exact_expansion_position()).
-.prior_exact_even <- function(x){
-
-  (.prior_exact_number(abs(x))$m * 2^53) %% 2 == 0
-}
-
 # The position of the double 'value' against the exact number with the
 # expansion 'expansion': 'sign' of their difference value - number (-1, 0 or
-# 1, exact) and whether 'value' is the double nearest to the number
-# ('nearest', its rounding: of the two doubles next to a midpoint the even
-# one, .prior_exact_even(); 2 is the double nearest to 2 + 2^-52, and
-# 2 + 2^-51 lies outside an end there). A value that is not a normal double
-# is no nearest double.
+# 1, exact) and whether 'value' is a double nearest to the number ('nearest';
+# both doubles next to a midpoint are nearest, equally near the end: the
+# written end 0.3 of 0.1 + 2 X, X truncated below at 0.1, whose exact end
+# 0.1 + 0.2 is the midpoint of 0.3 and 0.1 + 0.2 computed, takes the limit).
+# A value that is not a normal double is no nearest double.
 .prior_exact_expansion_position <- function(expansion, value){
 
   difference <- .prior_exact_expansion_sum(expansion, -value)
@@ -1995,7 +1986,7 @@
   neighbour <- if(value > 0) .prior_exact_adjacent(value, above) else -.prior_exact_adjacent(-value, -above)
   half <- abs(neighbour - value) / 2
   excess <- .prior_exact_expansion_sum(above * difference, -half)
-  list(sign = -above, nearest = if(length(excess) == 0L) .prior_exact_even(value) else excess[length(excess)] < 0)
+  list(sign = -above, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
 # The position of the double 'value' against the integer power b^n of a
@@ -2040,7 +2031,7 @@
     return(NULL)
   }
   excess <- .prior_exact_expansion_sum(side * difference, -gap)
-  list(sign = side, nearest = if(length(excess) == 0L) .prior_exact_even(value) else excess[length(excess)] < 0)
+  list(sign = side, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
 # The position of the double 'value' against the integer power E^n of the
@@ -2099,7 +2090,7 @@
     return(NULL)
   }
   excess <- .prior_exact_expansion_sum(side * difference, -gap)
-  list(sign = side, nearest = if(length(excess) == 0L) .prior_exact_even(value) else excess[length(excess)] < 0)
+  list(sign = side, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
 # The position of the double 'value' against the square root of the exact
@@ -2139,7 +2130,7 @@
     return(NULL)
   }
   beyond <- if(length(midpoint) == 0L) 0 else sign(midpoint[length(midpoint)])
-  list(sign = side, nearest = side * beyond < 0 || (beyond == 0 && .prior_exact_even(value)))
+  list(sign = side, nearest = side * beyond <= 0)
 }
 
 # The largest positive double y whose 'excess' (.prior_exact_power_excess())
