@@ -31,7 +31,7 @@
 # 2^-150), so that the products of two terms stay above 2^-900 with errors
 # above 2^-1006. An end outside this range is not enclosed (NULL).
 #
-# Accuracy (verified against mpmath at 50 digits over the operations' domains,
+# Accuracy (verified against mpmath at 80 digits over the operations' domains,
 # tests/testthat/test-prior-density-double-double.R): radii stay below a
 # relative 2^-90 for the compositions that occur (affine maps, products,
 # integer powers, square roots, exp and log, and o + w log(b),
