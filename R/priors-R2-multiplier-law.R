@@ -124,10 +124,12 @@
 # indicators of their nodes (the largest over the branches), and the
 # supremum at the worst corner of B (.bt_R2_conditional_mass(), from the
 # monotonicity of each family's probabilities in its parameters, checked on
-# grids in the tests; a truncated law divided by a lower bound on the mass
-# its truncation retains, .bt_R2_retained_log_mass(); all of them bounds
-# that include the rounding of their logarithms). The parameters'
-# expressions pass the common gate, which is charged to the leaf's 'extra'.
+# grids in the tests; for a truncated location-scale law the largest of
+# bounds on pieces of B, each the probability given the truncation taken
+# jointly through the hazard where that is monotone,
+# .bt_R2_location_scale_log_mass(); all of them bounds that include the
+# rounding of their logarithms). The parameters' expressions pass the common
+# gate, which is charged to the leaf's 'extra'.
 
 # The prior probability, per coefficient, at or below which a difference
 # between the double-precision value of a coefficient and its real role is
@@ -1225,7 +1227,8 @@
 # parameter values (a row, .bt_R2_conditional_rows()) whose exclusion mass is
 # bounded per parameter expression (the boxes of its leaves, a union bound
 # over the parameters), and the supremum at the worst corner of B for
-# families whose probabilities are monotone in each parameter
+# families whose probabilities are monotone in each parameter, or the
+# largest bound over pieces of B for a truncated location-scale law
 # (.bt_R2_conditional_mass()). Parameters that are expressions of nodes with
 # several branches (a mixture) have rows per joint branch, and P(x in A) is
 # at most the largest of the branches' bounds. The arithmetic of the
@@ -1274,29 +1277,337 @@
   )
 }
 
-# The logarithm of an upper bound on sup over the location range 'location'
-# and the scale range 'scales' of P(a <= x <= b) for an untruncated
-# location-scale law: P(x <= b) = F((b - mu) / s) is largest at the smallest
-# location and an end of the scales, P(x >= a) at the largest location and an
-# end of the scales, and P(a <= x <= b) <= (b - a) f_0(0) / s whatever the
-# location (f_0(0) the largest standard density). The standardized ends are
-# rounded towards the larger tail and the logarithms of the tails and of the
-# width bound carry their allowances (.bt_R2_standard_log_tail()).
-.bt_R2_location_scale_log_mass <- function(a, b, location, scales, standard, df){
+# The width of the band around the point x in which JAGS's double of a
+# location-scale draw with a location of magnitude at most 'location' can
+# lie on the other side of x (.bt_R2_location_offset()): a (location + 2
+# |x|) + b with a = 2^-52 and b = 2^-1074, each rounded up (a sum of terms
+# that does not overflow for |x| up to the largest double).
+.bt_R2_location_band <- function(location, x){
+  2^-52 * (1 + 2^-40) * location + 2^-51 * (1 + 2^-40) * abs(x) + 2^-1074 * (1 + 2^-40)
+}
 
-  tail_up <- function(q, mu, s, lower){
-    .bt_R2_standard_log_tail(.bt_R2_standardized(q, mu, s), standard, df, lower)[[2L]]
+# The refinement of a parameter box of a truncated location-scale law
+# (.bt_R2_location_scale_log_mass()): it ends at a bound within the factor
+# 1.25 of the largest probability found at points of the pieces, at a bound
+# below .bt_R2_tau / 64 (which leaves the guard's decision to the other terms
+# of its sums; a sharper bound would cost pieces), at a probability found at
+# a point of at least .bt_R2_tau (no bound can be smaller), or at the 64th
+# piece.
+.bt_R2_piece_tolerance <- log(1.25)
+.bt_R2_piece_target <- log(.bt_R2_tau / 64)
+.bt_R2_piece_limit <- 64L
+
+# The logarithm of P(za <= Z <= zb) of a standard law, as the library
+# computes it (no bound: the estimate that ends a refinement), with 'width'
+# the width zb - za computed from the unstandardized ends (a difference of
+# standardized ends far from the location keeps only a few units in their
+# last place): the width times the density at the middle where the
+# logarithm of the density varies by less than about 0.1 over the interval
+# (its slope is at most 1 + |z| for the normal, t and Laplace laws), else
+# the difference of the tails on the side of the interval away from the mode.
+.bt_R2_standard_log_interval <- function(za, zb, standard, df, width = zb - za){
+
+  if(!(za < zb) || !(width > 0)){
+    return(-Inf)
   }
-  lower <- if(is.finite(b)) max(tail_up(b, location[[1L]], scales[[1L]], TRUE),
-                                tail_up(b, location[[1L]], scales[[2L]], TRUE)) else 0
-  upper <- if(is.finite(a)) max(tail_up(a, location[[2L]], scales[[1L]], FALSE),
-                                tail_up(a, location[[2L]], scales[[2L]], FALSE)) else 0
-  log_width <- log(.bt_R2_up(b - a))
-  log_f0 <- .bt_R2_standard_log_d(0, standard, df)
-  width <- log_width + log_f0 - log(scales[[1L]])
-  width <- width + .bt_R2_log_allowance(width, abs(log_width) + abs(log_f0) + abs(log(scales[[1L]])))
+  if(is.finite(width) && width * (1 + max(abs(za), abs(zb))) < 0.1){
+    return(log(width) + .bt_R2_standard_log_d(za + width / 2, standard, df))
+  }
+  p <- function(z, lower) .bt_R2_standard_log_p(z, standard, df, lower)
+  if(za < 0 && zb > 0){
+    return(log1p(-exp(p(za, TRUE)) - exp(p(zb, FALSE))))
+  }
+  outer <- if(za >= 0) p(za, FALSE) else p(zb, TRUE)
+  inner <- if(za >= 0) p(zb, FALSE) else p(za, TRUE)
 
-  min(0, lower, upper, width)
+  outer + log(-expm1(inner - outer))
+}
+
+# The logarithm of an upper bound on the supremum over the location range
+# 'location' and the scale range 'scales' of P(a <= x <= b | lower <= x <=
+# upper) for a location-scale law x = mu + s Z truncated to 'truncation' =
+# c(lower, upper) (an untruncated law: c(-Inf, Inf)); with 'band', for the
+# doubles of the draws in [a, b] (.bt_R2_guard_bnb()): [a, b] widened at each
+# finite end by .bt_R2_location_band() of the largest location of the piece.
+#
+# The supremum over a union of pieces of the box is the largest of their
+# suprema, so the box is subdivided and the result is the largest of the
+# pieces' bounds: the piece of the largest bound is split (in the location,
+# at a truncation bound or an end of the interval inside it, or at the
+# geometric mean of its distances to the nearest one where they span more
+# than a factor 4, else at the middle; or in the logarithm of the scale where
+# the standardized ends move more with it) until that bound is within
+# .bt_R2_piece_tolerance of the largest probability computed at points of
+# the pieces (their corners and the location nearest the interval), below
+# .bt_R2_piece_target, once that probability reaches .bt_R2_tau, or at
+# .bt_R2_piece_limit pieces. Each piece's bound is
+# an upper bound on its supremum, so the result is one at any stop; an
+# untruncated law is one piece. The bound of a piece [m1, m2] x [s1, s2] is
+# the smallest of:
+# - the numerator over the retained mass: P(a <= x <= b) is at most F(zb) -
+#   F(za) (both tails, as differences of their logarithms) with zb the
+#   largest and za the smallest standardized end over the piece ((x - mu) /
+#   s is monotone in mu, and in s for each mu, so these are at corners), and
+#   at most (b - a) / s1 times the largest standard density on [za, zb]; the
+#   retained mass is at least .bt_R2_retained_log_mass() over the piece;
+# - the ratio taken jointly at the lower end l: P(a <= x <= b) / P(l <= x <=
+#   u) <= A(z, t_b) / A(z, t_u) with z = (l - mu) / s, t_b = (b - l) / s,
+#   t_u = (u - l) / s and A(z, t) = P(z <= Z <= z + t) / P(Z >= z) = 1 -
+#   exp(-(H(z + t) - H(z))), H the cumulative hazard of the hazard rate h(z)
+#   = f(z) / P(Z >= z). Where h does not decrease on the windows [z, z + t]
+#   of the piece, A does not decrease in z, and it never decreases in t: the
+#   numerator is at most A at the largest z and t_b and the denominator at
+#   least A at the smallest z and t_u; where h does not increase, the
+#   numerator is at most A at the smallest z and the denominator at least A
+#   at the largest z. The normal and Laplace hazards do not decrease
+#   (log-concave densities). The hazard of a t law with df = v increases on
+#   (-Inf, 0] (f increases, P(Z >= z) decreases) and decreases on [sqrt(v),
+#   Inf): h' = h (h - psi) with psi = -f' / f = (v + 1) z / (v + z^2), and h
+#   < psi there because G(z) = P(Z >= z) - f(z) (v + z^2) / ((v + 1) z) has
+#   G' = f (v - z^2) / ((v + 1) z^2) < 0 (from d/dz (v + z^2) f = (1 - v) z
+#   f) and G(Inf) = 0. For an interval inside the truncation (a > l), the
+#   numerator P(a <= x <= b) / P(x >= l) is also exp(-(H(z + t_a) - H(z)))
+#   A(z_a, t_ab), t_a = (a - l) / s, z_a = (a - mu) / s, t_ab = (b - a) / s,
+#   at most the product of the suprema of the factors: the first is largest
+#   at the smallest t_a and at the smallest z where h does not decrease (the
+#   largest where it does not increase), the second as A. Each A of a
+#   numerator is also at most t times the largest
+#   density on [z, z + t] over P(Z >= z), sharp for the narrow intervals
+#   at the end where a difference of tails cancels, and the denominator at
+#   least the retained mass over the piece over P(Z >= z) at the smallest z
+#   (1 for u = Inf). The same at the upper end u, by the symmetry of the law
+#   (x -> -x).
+# So a law truncated far from its location is bounded at the parameters that
+# make an interval at its end most probable: normal(m, 1) T(0, ) with m in
+# [-60, -50] at m = -60, instead of the numerator at m = -50 over the
+# retained mass at m = -60. Each logarithm carries its allowance
+# (.bt_R2_standard_log_tail(), .bt_R2_log_difference(), .bt_R2_log_allowance())
+# and each standardized value is rounded towards the larger bound.
+.bt_R2_location_scale_log_mass <- function(a, b, truncation, location, scales, standard, df, band = FALSE){
+
+  lower <- truncation[[1L]]
+  upper <- truncation[[2L]]
+  truncated <- lower > -Inf || upper < Inf
+  tail <- function(z, lower_tail) .bt_R2_standard_log_tail(c(z, z), standard, df, lower_tail)
+  # (the enclosure of (x - mu) / s over the piece, from its corners)
+  z_range <- function(x, m, s){
+    if(is.infinite(x)) return(c(x, x))
+    corners <- c(.bt_R2_standardized(x, m[[1L]], s[[1L]]), .bt_R2_standardized(x, m[[1L]], s[[2L]]),
+                 .bt_R2_standardized(x, m[[2L]], s[[1L]]), .bt_R2_standardized(x, m[[2L]], s[[2L]]))
+    c(min(corners[c(1L, 3L, 5L, 7L)]), max(corners[c(2L, 4L, 6L, 8L)]))
+  }
+  # (the interval of the piece within the truncation)
+  ends <- function(m){
+    lo <- a
+    hi <- b
+    if(band){
+      reach <- max(abs(m))
+      if(is.finite(lo)) lo <- .bt_R2_down(lo - .bt_R2_location_band(reach, lo))
+      if(is.finite(hi)) hi <- .bt_R2_up(hi + .bt_R2_location_band(reach, hi))
+    }
+    c(max(lo, lower), min(hi, upper))
+  }
+  # (an upper bound on log P(lo <= x <= hi) over the piece)
+  numerator <- function(lo, hi, m, s){
+    za <- z_range(lo, m, s)[[1L]]
+    zb <- z_range(hi, m, s)[[2L]]
+    difference <- min(.bt_R2_log_difference(tail(zb, TRUE)[[2L]], tail(za, TRUE)[[1L]], TRUE),
+                      .bt_R2_log_difference(tail(za, FALSE)[[2L]], tail(zb, FALSE)[[1L]], TRUE))
+    width <- Inf
+    if(is.finite(hi - lo)){
+      log_width <- log(.bt_R2_up(hi - lo)) - log(s[[1L]])
+      log_f <- .bt_R2_standard_log_density_sup(c(za, zb), standard, df)
+      width <- log_width + log_f
+      width <- width + .bt_R2_log_allowance(width, abs(log(.bt_R2_up(hi - lo))) + abs(log(s[[1L]])) + abs(log_f))
+    }
+    min(0, difference, width)
+  }
+  # (an upper bound on log P(lo <= x <= hi) - log P(l <= x <= u) over the
+  # piece, from the hazard at the lower end l <= lo, with 'retained' the
+  # lower bound on log P(lower <= x <= upper) over the piece; 0 where none
+  # is established)
+  hazard <- function(l, u, lo, hi, m, s, retained){
+    if(!is.finite(l) || !is.finite(hi)){
+      return(0)
+    }
+    zl <- z_range(l, m, s)
+    t <- .bt_R2_up(.bt_R2_up(hi - l) / s[[1L]])
+    # (whether the hazard does not decrease on the windows of the piece: the
+    # numerator at the largest z, the denominator at the smallest; or does
+    # not increase: the reverse)
+    increasing <- if(standard %in% c("normal", "laplace")){
+      TRUE
+    }else if(zl[[1L]] >= sqrt(df) * (1 + 2^-40)){
+      FALSE
+    }else if(.bt_R2_up(zl[[2L]] + t) <= 0){
+      TRUE
+    }else return(0)
+    # (log A(z, t) at the end of the enclosure 'zr' of z where it is largest:
+    # one minus the ratio of the survival functions, and the width times the
+    # density over the survival function)
+    upper_A <- function(zr, t){
+      z <- if(increasing) zr[[2L]] else zr[[1L]]
+      zt <- .bt_R2_up(z + t)
+      S_z <- tail(z, FALSE)
+      S_zt <- tail(zt, FALSE)
+      ratio <- S_zt[[1L]] - S_z[[2L]]
+      ratio <- ratio - .bt_R2_log_allowance(ratio, abs(S_zt[[1L]]) + abs(S_z[[2L]]))
+      survival <- if(is.na(ratio)) 0 else .bt_R2_log_difference(0, min(0, ratio), TRUE)
+      log_f <- .bt_R2_standard_log_density_sup(c(z, zt), standard, df)
+      width <- log(t) + log_f - S_z[[1L]]
+      width <- width + .bt_R2_log_allowance(width, abs(log(t)) + abs(log_f) + abs(S_z[[1L]]))
+      min(0, survival, if(is.na(width)) Inf else width)
+    }
+    # (the numerator P(l <= x <= hi) / P(x >= l); and for lo > l the product
+    # P(x >= lo) / P(x >= l) A(z_lo, t_lo,hi), whose first factor exp(-(H(z
+    # + t_a) - H(z))) is largest at the smallest t_a = (lo - l) / s and at
+    # the smallest z where the hazard does not decrease, the largest where it
+    # does not increase)
+    log_A <- upper_A(zl, t)
+    if(lo > l){
+      z <- if(increasing) zl[[1L]] else zl[[2L]]
+      S_a <- tail(.bt_R2_down(z + .bt_R2_down(.bt_R2_down(lo - l) / s[[2L]])), FALSE)[[2L]]
+      S_l <- tail(z, FALSE)[[1L]]
+      first <- S_a - S_l
+      first <- min(0, first + .bt_R2_log_allowance(first, abs(S_a) + abs(S_l)))
+      second <- upper_A(z_range(lo, m, s), .bt_R2_up(.bt_R2_up(hi - lo) / s[[1L]]))
+      product <- first + second
+      product <- product + .bt_R2_log_allowance(product, abs(first) + abs(second))
+      if(!is.na(product)) log_A <- min(log_A, product)
+    }
+    if(u == Inf){
+      return(log_A)
+    }
+    # (the denominator: the retained mass over the survival function at the
+    # smallest z; and, where the hazard is monotone on its windows, from the
+    # survival functions, the distribution functions, and the width times the
+    # smaller density at the ends of [z, z + t_u])
+    S_first <- tail(zl[[1L]], FALSE)[[2L]]
+    forms <- retained - S_first - .bt_R2_log_allowance(retained - S_first, abs(retained) + abs(S_first))
+    t <- .bt_R2_down(.bt_R2_down(u - l) / s[[2L]])
+    z <- if(increasing) zl[[1L]] else zl[[2L]]
+    zt <- c(.bt_R2_down(z + t), .bt_R2_up(z + t))
+    # (the windows [z, z + t_u] of a t law inside (-Inf, 0] where its
+    # hazard increases)
+    windows <- !increasing || standard %in% c("normal", "laplace") ||
+      .bt_R2_up(zl[[2L]] + .bt_R2_up(.bt_R2_up(u - l) / s[[1L]])) <= 0
+    if(t > 0 && windows){
+      S_z <- tail(z, FALSE)
+      S_zt <- tail(zt[[1L]], FALSE)[[2L]]
+      ratio <- S_zt - S_z[[1L]]
+      ratio <- ratio + .bt_R2_log_allowance(ratio, abs(S_zt) + abs(S_z[[1L]]))
+      survival <- if(is.na(ratio) || ratio >= 0) -Inf else .bt_R2_log_difference(0, ratio, FALSE)
+      difference <- .bt_R2_log_difference(tail(zt[[1L]], TRUE)[[1L]], tail(z, TRUE)[[2L]], FALSE)
+      distribution <- difference - S_z[[2L]]
+      distribution <- distribution - .bt_R2_log_allowance(distribution, abs(difference) + abs(S_z[[2L]]))
+      log_d <- min(.bt_R2_standard_log_d(z, standard, df), .bt_R2_standard_log_d(zt[[1L]], standard, df),
+                   .bt_R2_standard_log_d(zt[[2L]], standard, df))
+      width <- log(t) + log_d - S_z[[2L]]
+      width <- width - .bt_R2_log_allowance(width, abs(log(t)) + abs(log_d) + abs(S_z[[2L]]))
+      forms <- c(forms, survival, distribution, width)
+    }
+    log_B <- max(forms[!is.na(forms)], -Inf)
+    if(!(log_B > -Inf)){
+      return(0)
+    }
+    out <- log_A - min(0, log_B)
+
+    out + .bt_R2_log_allowance(out, abs(log_A) + abs(log_B))
+  }
+  bound <- function(m, s){
+    e <- ends(m)
+    if(!(e[[1L]] < e[[2L]])){
+      return(-Inf)
+    }
+    log_p <- numerator(e[[1L]], e[[2L]], m, s)
+    if(!truncated){
+      return(log_p)
+    }
+    retained <- .bt_R2_retained_log_mass(lower, upper, m, s, standard, df)
+    ratio <- log_p - retained
+    ratio <- ratio + .bt_R2_log_allowance(ratio, abs(log_p) + abs(retained))
+    # (the hazard bounds at the lower end, and at the upper end by symmetry)
+    at_lower <- hazard(lower, upper, e[[1L]], e[[2L]], m, s, retained)
+    at_upper <- hazard(-upper, -lower, -e[[2L]], -e[[1L]], -rev(m), s, retained)
+
+    min(c(0, ratio, at_lower, at_upper), na.rm = TRUE)
+  }
+  # (the largest probability, as the library computes it, at the corners of
+  # the piece and at its location nearest the middle of the interval, each
+  # with the band of its own location)
+  estimate <- function(m, s){
+    finite <- c(a, b)[is.finite(c(a, b))]
+    points <- list(c(m[[1L]], s[[1L]]), c(m[[1L]], s[[2L]]), c(m[[2L]], s[[1L]]), c(m[[2L]], s[[2L]]))
+    if(length(finite) > 0L){
+      points[[5L]] <- c(min(max(mean(finite), m[[1L]]), m[[2L]]), s[[1L]])
+    }
+    max(vapply(points, function(point){
+      tryCatch({
+        mu <- point[[1L]]
+        sd <- point[[2L]]
+        e <- ends(c(mu, mu))
+        value <- .bt_R2_standard_log_interval((e[[1L]] - mu) / sd, (e[[2L]] - mu) / sd, standard, df,
+                                              (e[[2L]] - e[[1L]]) / sd) -
+          .bt_R2_standard_log_interval((lower - mu) / sd, (upper - mu) / sd, standard, df, (upper - lower) / sd)
+        if(is.na(value)) -Inf else value
+      }, warning = function(w) -Inf, error = function(e) -Inf)
+    }, numeric(1)))
+  }
+  # (the halves of a piece; NULL when it holds no double between its ends)
+  halves <- function(m, s){
+    points <- c(lower, upper, ends(m))
+    points <- points[is.finite(points)]
+    middle <- m[[1L]] / 2 + m[[2L]] / 2
+    reach <- max(1, abs(points - middle) / (sqrt(s[[1L]]) * sqrt(s[[2L]])))
+    at <- middle
+    inside <- points[points > m[[1L]] & points < m[[2L]]]
+    if(length(inside) > 0L){
+      at <- inside[[which.min(abs(inside - middle))]]
+    }else if(length(points) > 0L){
+      nearest <- points[[which.min(pmin(abs(points - m[[1L]]), abs(points - m[[2L]])))]]
+      d <- sort(abs(nearest - m))
+      d[[1L]] <- max(d[[1L]], s[[1L]])
+      if(d[[2L]] > 4 * d[[1L]]){
+        at <- nearest + sign(middle - nearest) * sqrt(d[[1L]]) * sqrt(d[[2L]])
+      }
+    }
+    if(!(m[[1L]] < at && at < m[[2L]])){
+      at <- middle
+    }
+    by_location <- m[[1L]] < at && at < m[[2L]] &&
+      (m[[2L]] - m[[1L]]) / s[[1L]] >= log(s[[2L]] / s[[1L]]) * reach
+    geometric <- exp(log(s[[1L]]) / 2 + log(s[[2L]]) / 2)
+    if(by_location || !(s[[1L]] < geometric && geometric < s[[2L]])){
+      if(!(m[[1L]] < at && at < m[[2L]])){
+        return(NULL)
+      }
+      return(list(list(m = c(m[[1L]], at), s = s), list(m = c(at, m[[2L]]), s = s)))
+    }
+
+    list(list(m = m, s = c(s[[1L]], geometric)), list(m = m, s = c(geometric, s[[2L]])))
+  }
+
+  pieces <- list(list(m = location, s = scales))
+  bounds <- bound(location, scales)
+  if(!truncated || is.na(bounds) || bounds <= .bt_R2_piece_target){
+    return(if(is.na(bounds)) 0 else bounds)
+  }
+  best <- estimate(location, scales)
+  repeat{
+    i <- which.max(bounds)
+    if(bounds[[i]] <= .bt_R2_piece_target || bounds[[i]] <= best + .bt_R2_piece_tolerance ||
+       best >= log(.bt_R2_tau) || length(pieces) >= .bt_R2_piece_limit){
+      return(bounds[[i]])
+    }
+    children <- halves(pieces[[i]]$m, pieces[[i]]$s)
+    if(is.null(children)){
+      return(bounds[[i]])
+    }
+    pieces <- c(pieces[-i], children)
+    child_bounds <- vapply(children, function(piece) bound(piece$m, piece$s), numeric(1))
+    bounds <- c(bounds[-i], ifelse(is.na(child_bounds), 0, child_bounds))
+    best <- max(best, vapply(children, function(piece) estimate(piece$m, piece$s), numeric(1)))
+  }
 }
 
 # The logarithm of a lower bound on the probability that a location-scale
@@ -1357,9 +1668,11 @@
 # of each family's probabilities in its parameters (verified on grids in the
 # tests):
 # - a location-scale family (normal, t, Laplace) with location mu in [l1, l2]
-#   and scale s in [s1, s2]: .bt_R2_location_scale_log_mass(), divided under
-#   a truncation by a lower bound on the retained mass
-#   (.bt_R2_retained_log_mass(); no bound where it can vanish);
+#   and scale s in [s1, s2], under its truncation:
+#   .bt_R2_location_scale_log_mass(), the supremum of the conditional
+#   probability given the truncation over pieces of the box (no bound where
+#   the retained mass can vanish); with 'band', of the doubles of its draws
+#   in [x1, x2] (.bt_R2_guard_bnb());
 # - a lognormal law is its normal law on the logarithms of the ends (rounded
 #   outwards by 2^-40 of their magnitude, which covers log());
 # - a gamma law with shape k in [k1, k2] and rate r in [r1, r2]: P(x <= b)
@@ -1381,12 +1694,12 @@
 # products of the width bound and the sums, and 2^-1000 for a probability
 # below the double range; 1 where a library warning, an error or a value that
 # is not a number leaves it unestablished.
-.bt_R2_conditional_mass <- function(law, row, x1, x2){
+.bt_R2_conditional_mass <- function(law, row, x1, x2, band = FALSE){
 
   support <- .bt_R2_leaf_support(list(conditional = law))
   a <- max(x1, support[[1L]])
   b <- min(x2, support[[2L]])
-  if(!(a < b)){
+  if(!band && !(a < b)){
     return(0)
   }
   ranges <- row$ranges
@@ -1394,19 +1707,15 @@
     law$family,
     location_scale = {
       scales <- .bt_R2_conditional_scales(ranges)
-      retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], ranges$location, scales,
-                                           law$standard, law$df)
-      if(retained == -Inf) 1 else{
-        log_mass <- .bt_R2_location_scale_log_mass(a, b, ranges$location, scales, law$standard, law$df)
-        .bt_R2_exp_up(log_mass - retained, abs(log_mass) + abs(retained))
-      }
+      .bt_R2_exp_up(.bt_R2_location_scale_log_mass(if(band) x1 else a, if(band) x2 else b, law$truncation,
+                                                   ranges$location, scales, law$standard, law$df, band))
     },
     lognormal = {
       scales <- .bt_R2_conditional_scales(ranges)
       # (the logarithms of the ends rounded outwards)
       .bt_R2_exp_up(.bt_R2_location_scale_log_mass(if(a > 0) log(a) * (1 - sign(log(a)) * 2^-40) else -Inf,
                                                    if(is.finite(b)) log(b) * (1 + sign(log(b)) * 2^-40) else Inf,
-                                                   ranges$location, scales, "normal", Inf))
+                                                   c(-Inf, Inf), ranges$location, scales, "normal", Inf))
     },
     gamma = {
       k <- ranges$shape
@@ -1444,8 +1753,9 @@
 # An upper bound, given the parameters of the row 'row', on the probability
 # that the draw y of the location-scale conditional law 'law' lies within w =
 # a (|location| + 2 |x|) + b of the point x (a = 2^-52, b = 2^-1074, rounded
-# up), the band in which JAGS's double of the draw can fall on the other side
-# of x (.bt_R2_location_offset()): the conditional bound of that interval
+# up, .bt_R2_location_band()), the band in which JAGS's double of the draw
+# can fall on the other side of x (.bt_R2_location_offset()): the
+# conditional bound of that interval
 # (.bt_R2_conditional_mass(), its ends rounded outwards), or 2 w f(t) at most
 # 2 (a f0(1) + (3 a |x| + a w + b) f0(0) / s1) / M, since |location| <= |t -
 # location| + |t| and |z| f0(z) is at most f0(1) for the normal, t and
@@ -1462,7 +1772,7 @@
   }
   a <- 2^-52 * (1 + 2^-40)
   b <- 2^-1074 * (1 + 2^-40)
-  w <- a * (max(abs(row$ranges$location)) + 2 * abs(x)) + b
+  w <- .bt_R2_location_band(max(abs(row$ranges$location)), x)
   scales <- .bt_R2_conditional_scales(row$ranges)
   retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], row$ranges$location, scales,
                                        law$standard, law$df)
@@ -2826,6 +3136,17 @@
 # is searched given the parameter box of each row of each branch of its
 # parameters ('row': the probabilities given those parameters, its exclusion
 # mass added): the largest over the branches of the smallest over their rows.
+# The boxes of a location-scale conditional law whose location can be
+# nonzero are boxes of the double of its draw (location + scale * z, within
+# .bt_R2_location_band() of the draw y): they cover the support moved out by
+# that band at its finite ends (a draw at a truncation bound can have its
+# double beyond it), each is checked on an enclosure that keeps only the
+# units in the last place of the draw, and its probability P(double in
+# [x1, x2]) is at most P(y in [x1 - w1, x2 + w2]) with the bands of the
+# piece's largest location (.bt_R2_conditional_mass() with 'band'), or at
+# most P(y in [x1, x2]) plus the probabilities of the bands at its ends
+# (.bt_R2_location_edge(), in which a draw outside the box has its double
+# inside), the smaller.
 .bt_R2_guard_bnb <- function(expr, name, leaf, range, budget, max_boxes = 1500L, row = NULL){
 
   leaves <- stats::setNames(list(leaf), name)
@@ -2847,28 +3168,69 @@
     }
     return(worst)
   }
-  support <- .bt_R2_leaf_support(leaf)
-  # (a location-scale conditional law whose location can be nonzero: the
-  # boxes are those of its double, whose enclosure keeps only its units in
-  # the last place, and the probability of a box adds the bands at its ends,
-  # .bt_R2_location_edge(), in which a draw outside the box has its double
-  # inside; the enclosure of a draw in a box would otherwise add the offset
-  # of the largest location, .bt_R2_leaf_iv())
-  edges <- function(box) 0
+  mass_of <- function(box) min(1, .bt_R2_law_mass(leaf, box[[1L]], box[[2L]], row))
+  banded <- FALSE
   if(!is.null(row) && length(leaf$offset) == 1L && leaf$offset > 0){
+    # (a location-scale conditional law whose location can be nonzero: the
+    # boxes of the double of its draw, over its support moved out by the
+    # band at each finite end; the enclosure of a draw in a box would
+    # otherwise add the offset of the largest location, .bt_R2_leaf_iv())
     law <- leaf$conditional
+    reach <- max(abs(row$ranges$location))
+    truncation <- law$truncation
+    if(is.finite(truncation[[1L]])){
+      truncation[[1L]] <- .bt_R2_down(truncation[[1L]] - .bt_R2_location_band(reach, truncation[[1L]]))
+    }
+    if(is.finite(truncation[[2L]])){
+      truncation[[2L]] <- .bt_R2_up(truncation[[2L]] + .bt_R2_location_band(reach, truncation[[2L]]))
+    }
     leaf$offset <- 0
+    leaf$conditional$truncation <- truncation
     leaves <- stats::setNames(list(leaf), name)
-    edges <- function(box) .bt_R2_location_edge(law, row, box[[1L]]) + .bt_R2_location_edge(law, row, box[[2L]])
+    known <- new.env(parent = emptyenv())
+    mass_of <- function(box){
+      key <- sprintf("%a %a", box[[1L]], box[[2L]])
+      if(is.null(known[[key]])){
+        known[[key]] <- min(1, .bt_R2_conditional_mass(law, row, box[[1L]], box[[2L]], band = TRUE),
+                            .bt_R2_conditional_mass(law, row, box[[1L]], box[[2L]]) +
+                              .bt_R2_location_edge(law, row, box[[1L]]) + .bt_R2_location_edge(law, row, box[[2L]]))
+      }
+      known[[key]]
+    }
+    banded <- TRUE
   }
-  mass_of <- function(box) min(1, .bt_R2_law_mass(leaf, box[[1L]], box[[2L]], row) + edges(box))
+  support <- .bt_R2_leaf_support(leaf)
   boxes <- list(support)
   masses <- mass_of(support)
   bad <- 0
+  bad_boxes <- list()
+  # (with bands, the boxes of a run of adjacent boxes hold the doubles of the
+  # draws in the run widened by its bands, so the run is bounded as one box:
+  # the bands of its inner ends are not counted twice)
+  joined <- function(parts, sum){
+    if(!banded || length(parts) < 2L){
+      return(sum)
+    }
+    ends <- matrix(unlist(parts), ncol = 2L, byrow = TRUE)
+    ends <- ends[order(ends[, 1L]), , drop = FALSE]
+    runs <- 0
+    start <- ends[1L, 1L]
+    end <- ends[1L, 2L]
+    for(k in seq_len(nrow(ends))[-1L]){
+      if(ends[k, 1L] > end){
+        runs <- runs + mass_of(c(start, end))
+        start <- ends[k, 1L]
+      }
+      end <- max(end, ends[k, 2L])
+    }
+    min(sum, runs + mass_of(c(start, end)))
+  }
   evaluations <- 0L
   repeat{
-    if(length(boxes) == 0L || bad + sum(masses) <= budget || bad > budget || evaluations >= max_boxes){
-      return(bad + sum(masses))
+    counted <- joined(bad_boxes, bad)
+    total <- if(bad + sum(masses) <= budget) bad + sum(masses) else joined(c(bad_boxes, boxes), bad + sum(masses))
+    if(length(boxes) == 0L || total <= budget || counted > budget || evaluations >= max_boxes){
+      return(total)
     }
     i <- which.max(masses)
     box <- boxes[[i]]
@@ -2883,6 +3245,7 @@
     split <- if(result$surely || mass <= budget * 1e-4) NA_real_ else .bt_R2_split_point(box[[1L]], box[[2L]])
     if(is.na(split)){
       bad <- bad + mass
+      bad_boxes[[length(bad_boxes) + 1L]] <- box
       next
     }
     for(child in list(c(box[[1L]], split), c(split, box[[2L]]))){

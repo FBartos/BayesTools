@@ -723,6 +723,168 @@ test_that("the guard's interval probabilities bound those of far truncations fro
   }
 })
 
+test_that("the conditional bound of a truncated location-scale law holds at sampled parameters of its box", {
+
+  # (e0b1347b bounded the numerator and the retained mass at different
+  # corners of a box: 0.0086 for the end [0, 2^-1021] of normal(m, 1) T(0,)
+  # with m ~ normal(0, 1).) References: the largest true P(x1 <= x <= x2 |
+  # truncation) over 5 equally spaced locations of the box and its scales
+  # s1, sqrt(s1 s2) and s2, in 80-digit mpmath 1.3.0 (Python 3.14.3,
+  # `py -3.14`): normal tails by ncdf, t tails by the regularized incomplete
+  # beta function (checked against the closed forms of t1 and t3 to 60
+  # digits), Laplace tails exact; rounded up to 15 significant digits. Per
+  # box, for T(0, ), T(0, 1) and T(-1, 1), the intervals of 'intervals'.
+  truncations <- list(c(0, Inf), c(0, 1), c(-1, 1))
+  intervals <- list(list(c(0, 1e-12), c(1e-10, 2e-10), c(0.5, 1)), list(c(0, 1e-12), c(1e-10, 2e-10), c(0.5, 1)),
+                    list(c(-1e-12, 1e-12), c(-1, -0.999), c(0.5, 1)))
+  boxes <- list(
+    list("normal", c(-4, 4), c(1, 1), c(
+      4.22560714448102e-12, 4.22560714195411e-10, 0.299764569589060,
+      4.26420178344323e-12, 4.26420178089324e-10, 0.847554427843668,
+      1.16873713451364e-12, 0.00327887465274461, 0.827844940479367)),
+    list("normal", c(-5, -3), c(1, 2), c(
+      5.18650396711288e-12, 5.18650396323597e-10, 0.264385601937134,
+      5.20441635055956e-12, 5.20441634666926e-10, 0.392877356177517,
+      9.53000106072735e-13, 0.00421729785768684, 0.127361093261575)),
+    list("normal", c(-60, -50), c(1, 1), c(
+      6.00166574184407e-11, 6.00166568800913e-9, 1.21348156938706e-11,
+      6.00166574184407e-11, 6.00166568800913e-9, 1.21348156938706e-11,
+      3.11766835057233e-32, 0.0573096708315848, 3.78172160197783e-33)),
+    list("normal", c(-2, 2), c(0.5, 2), c(
+      8.45121428894514e-12, 8.45121427883749e-10, 0.349291166187646,
+      8.45147756006621e-12, 8.45147754995825e-10, 0.941975523481275,
+      1.67183820094054e-12, 0.00473694789863269, 0.940664207721642)),
+    list("t3", c(-4, 4), c(1, 1), c(
+      9.69089414732361e-13, 9.69089414566786e-11, 0.260445745892381,
+      1.65349185241973e-12, 1.65349185213722e-10, 0.637399649184006,
+      1.20707368200138e-12, 0.00123986987314333, 0.481255061132843)),
+    list("t3", c(-5, -3), c(1, 2), c(
+      7.96687401231561e-13, 7.96687401112457e-11, 0.198938846924294,
+      1.54900233135601e-12, 1.54900233112444e-10, 0.435230924693959,
+      9.53742550791377e-13, 0.00121222793755073, 0.160100779913789)),
+    list("t3", c(-10000, -1000), c(1, 1), c(
+      2.99999280002036e-15, 2.99999280001857e-13, 0.00149550516018934,
+      1.00200066033147e-12, 1.00200066033087e-10, 0.499950002501479,
+      9.99999966666670e-13, 0.000502002325640558, 0.249925006252406)),
+    list("cauchy", c(-4, 4), c(1, 1), c(
+      6.36619772367582e-13, 6.36619772367582e-11, 0.204832764699134,
+      1.40947252610592e-12, 1.40947252593735e-10, 0.613504956409613,
+      1.27323954473517e-12, 0.00107786619327189, 0.425744802772266)),
+    list("cauchy", c(-5, -3), c(1, 2), c(
+      3.10799775271541e-13, 3.10799775243662e-11, 0.103561580307863,
+      1.30256006913479e-12, 1.30256006901795e-10, 0.459876960926875,
+      9.72050018004469e-13, 0.000914258897278381, 0.190422903862530)),
+    list("cauchy", c(-10000, -1000), c(1, 1), c(
+      9.99999333333911e-16, 9.99999333333612e-14, 0.000499250541977802,
+      1.00099999900034e-12, 1.00099999900004e-10, 0.499975001250188,
+      9.99999990000001e-13, 0.000501000498497167, 0.249962501875282)),
+    list("laplace", c(-4, 4), c(1, 1), c(
+      9.99999999999500e-13, 9.99999999850001e-11, 0.238651218541192,
+      1.58197670686854e-12, 1.58197670663203e-10, 0.622459331201855,
+      1.58197670686854e-12, 0.00115593957663306, 0.455054233923412)),
+    list("laplace", c(-5, -3), c(1, 2), c(
+      9.99999999999500e-13, 9.99999999850001e-11, 0.238651218541192,
+      1.58197670686854e-12, 1.58197670663203e-10, 0.437823499114202,
+      9.59517375667472e-13, 0.00115593957663306, 0.165296176671121)),
+    list("laplace", c(-4000, -3000), c(1, 1), c(
+      9.99999999999500e-13, 9.99999999850001e-11, 0.238651218541192,
+      1.58197670686854e-12, 1.58197670663203e-10, 0.377540668798146,
+      8.50918128239322e-13, 0.00115593957663306, 0.101536324091552))
+  )
+  for(box in boxes){
+    family <- box[[1L]]
+    ranges <- list(location = box[[2L]])
+    if(family == "laplace") ranges$rate <- 1 / rev(box[[3L]]) else ranges$precision <- 1 / rev(box[[3L]])^2
+    row <- list(level = 0, tail = 0, ranges = ranges)
+    k <- 0L
+    for(i in seq_along(truncations)){
+      law <- list(family = "location_scale", standard = switch(family, t3 = , cauchy = "t", family),
+                  df = switch(family, t3 = 3, cauchy = 1, Inf), truncation = truncations[[i]])
+      for(interval in intervals[[i]]){
+        k <- k + 1L
+        exact <- box[[4L]][[k]]
+        bound <- .bt_R2_conditional_mass(law, row, interval[[1L]], interval[[2L]])
+        label <- paste(family, paste(box[[2L]], collapse = " "), paste(box[[3L]], collapse = " "),
+                       paste(truncations[[i]], collapse = " "), paste(interval, collapse = " "))
+        expect_gte(bound, exact, label = label)
+        # (sharp where the probability is well below .bt_R2_tau)
+        if(exact < .bt_R2_tau / 2){
+          expect_lte(bound, max(4 * exact, .bt_R2_tau / 64), label = label)
+        }
+      }
+    }
+  }
+
+  # the hazard of a t law increases on (-Inf, 0] and decreases on [sqrt(df),
+  # Inf), where the bound takes the ratio jointly
+  for(df in c(1, 3, 30)){
+    hazard <- function(z) exp(stats::dt(z, df, log = TRUE) - stats::pt(z, df, lower.tail = FALSE, log.p = TRUE))
+    expect_true(all(diff(hazard(-10^seq(3, -3, length.out = 61))) > 0), label = paste("df", df, "left"))
+    expect_true(all(diff(hazard(sqrt(df) * 10^seq(0, 3, length.out = 61))) < 0), label = paste("df", df, "right"))
+  }
+})
+
+test_that("a conditional truncation fits where every parameter of its box would, and is refused beyond", {
+
+  # (e0b1347b refused all of them, 14e9cbfb fitted them: the bound of an
+  # interval at the truncation took the numerator and the
+  # retained mass at different corners of the box; every location of these
+  # boxes is within the limit |location| / scale = 67 of the numeric
+  # normal(m, 1) T(0,), and within 4503 of the numeric laplace(m, 1) T(0,),
+  # which JAGS cannot start beyond about 50)
+  u <- function(a, b) prior("uniform", list(a, b))
+  n <- function(a, b) prior("normal", list(a, b))
+  truncated <- function(location, scale, lower = 0, upper = Inf, distribution = "normal"){
+    prior(distribution, list(location, scale), list(lower, upper))
+  }
+  m <- expression(m)
+  for(case in list(
+    list("normal(m, 1) T(0,), m ~ normal(0, 1)", list(m = n(0, 1)), truncated(m, 1)),
+    list("normal(m, s) T(0,), m ~ normal(0, 1), s ~ U(1, 2)", list(m = n(0, 1), s = u(1, 2)),
+         truncated(m, expression(s))),
+    list("normal(m, 1) T(0,), m ~ U(-4, 4)", list(m = u(-4, 4)), truncated(m, 1)),
+    list("normal(m, 1) T(0,), m ~ U(-4, -3)", list(m = u(-4, -3)), truncated(m, 1)),
+    list("normal(m, 1) T(0,), m ~ U(-5, -3)", list(m = u(-5, -3)), truncated(m, 1)),
+    list("normal(m, 1) T(-1, 1), m ~ normal(0, 1)", list(m = n(0, 1)), truncated(m, 1, -1, 1)),
+    list("normal(m, 1) T(0,), m ~ U(-60, -50)", list(m = u(-60, -50)), truncated(m, 1)),
+    list("laplace(m, 1) T(0,), m ~ U(-30, -20)", list(m = u(-30, -20)), truncated(m, 1, distribution = "laplace")))){
+    fit <- .dil_multiplier_fit(NULL, prior_list = case[[2L]], coefficient = case[[3L]])
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = case[[1L]])
+  }
+
+  # beyond the numeric limits, refused: JAGS's double of the draw m + y is 0
+  # where y is within half a unit of -m, with probability about 2^-52 |m|
+  # h(|m|) (h the hazard: |m| for the normal, 1 for the Laplace law), and
+  # the support [1e-300, Inf) does not exclude it (14e9cbfb fitted the first
+  # and the last, e0b1347b the last, while normal(m, 1) T(1e-300,) was
+  # refused for each m in its box)
+  for(case in list(
+    list("normal(m, 1) T(0,), m ~ U(-5000, -4000)", list(m = u(-5000, -4000)), truncated(m, 1)),
+    list("laplace(m, 1) T(0,), m ~ U(-5000, -4600)", list(m = u(-5000, -4600)), truncated(m, 1, distribution = "laplace")),
+    list("normal(m, 1) T(1e-300,), m ~ U(-1e4, -9e3)", list(m = u(-1e4, -9e3)), truncated(m, 1, 1e-300)))){
+    condition <- .dil_multiplier_fit(NULL, prior_list = case[[2L]], coefficient = case[[3L]])
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_match(conditionMessage(condition), "can be exactly zero", fixed = TRUE, info = case[[1L]])
+  }
+  refused <- .dil_multiplier_fit(NULL, coefficient = truncated(-1e4, 1, 1e-300))
+  expect_s3_class(refused, "BayesTools_R2_unavailable")
+
+  # a far truncation is bounded at its farthest location: P(0 <= x <= 1e-300)
+  # of normal(m, 1) T(0,) with m in [-1e5, -1e4] is at m = -1e5 at least
+  # 1e-300 1e5 exp(-1e-300 (1e-300 + 2e5) / 2) (Mills' ratio, as above)
+  law <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(0, Inf))
+  far <- list(level = 0, tail = 0, ranges = list(location = c(-1e5, -1e4), precision = c(1, 1)))
+  lower <- 1e-300 * 1e5 * (1 - 1e-9)
+  expect_gte(.bt_R2_conditional_mass(law, far, 0, 1e-300), lower)
+  expect_lt(.bt_R2_conditional_mass(law, far, 0, 1e-300), 1.01 * lower)
+  # a truncation whose retained mass is not established (its standardized
+  # ends within a unit of each other at 1e10) has no bound
+  narrow <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(1e10, 1e10 + 4e-6))
+  expect_identical(.bt_R2_conditional_mass(narrow, list(level = 0, tail = 0, ranges = list(
+    location = c(0, 1), precision = c(1, 1))), 1e10, 1e10 + 2e-6), 1)
+})
+
 test_that("a standard tail that the library computes with a warning establishes no bound", {
 
   # (fe4ddac8 used such a value in a conditional law: with a warning and log
@@ -801,11 +963,6 @@ test_that("the conditional bounds hold over grids of their parameter boxes", {
       }, paste(name, paste(truncation, collapse = ",")))
     }
   }
-  # a truncation whose retained mass vanishes on the box has no bound
-  expect_identical(.bt_R2_conditional_mass(list(family = "location_scale", standard = "normal", df = Inf,
-                                                truncation = c(0, Inf)),
-                                           list(level = 0, tail = 0, ranges = list(location = c(-1e5, -1e4),
-                                                                                   precision = c(1, 1))), 0, 1e-300), 1)
   # lognormal, gamma (shape and rate), inverse gamma (shape and scale) and
   # beta (both shapes)
   ranges <- list(location = c(-1, 0.5), precision = c(1, 4))
@@ -1077,8 +1234,8 @@ test_that("a coefficient or multiplier whose prior has expression parameters has
   }
   # refused where the doubles can be zero: a beta coefficient whose shape can
   # be small (with a ~ Gamma(2, 2), P(draw < 2^-1021) is about 4 / 709.7^2 =
-  # 8e-6), and a truncated normal whose retained mass vanishes, its location
-  # 1e4 to 1e5 standard deviations below the truncation (JAGS draws m + y
+  # 8e-6), and a truncated normal whose location is 1e4 to 1e5 standard
+  # deviations below the truncation (JAGS draws m + y
   # with y >= -m on the grid of the doubles near -m: exactly 0 with
   # probability up to about 7e-7); at 654172a3 both were refused as
   # undecided, 14e9cbfb fitted them

@@ -1815,7 +1815,9 @@ none). JAGS's generator is not modelled, so a far truncation whose
 band `[end, end + 2^-52 |location|]` holds more than the budget is refused
 even where the generator does not reach it: truncated at zero, a normal fits
 up to `|location| / scale` of about 67 and a Laplace up to about 4500,
-while a t holds about `(df + 1) 2^-52` there at any location.
+while a t holds about `(df + 1) 2^-52` there at any location (until its
+draws overflow, near `1e304` for `df = 3`); truncated to `[0, 1]`, a t fits
+up to about 4500 and a Laplace up to about 2840.
 Gamma laws are bounded in logarithms, with the underflow of JAGS's sampler
 at shapes below one (`.bt_R2_gamma_sampler_underflow()`), which also bounds
 the underflow of the Gamma variables of every Dirichlet ratio (an R-squared
@@ -1861,10 +1863,29 @@ has its family's law given the doubles of its parameters, bounded as
 `P(x in A) <= P(theta outside B) + sup over theta in B of P(x in A | theta)`
 with `B` a parameter box whose exclusion mass the parameters' declared laws
 bound, the supremum from each family's monotonicity in its parameters at
-the corners of `B` (checked on grids in the tests), and a truncated law
-divided by a lower bound on its retained mass, refused where that mass can
-vanish (`normal(m, 1) T(0, )` with `m ~ U(-1e5, -1e4)`). The parameters'
-expressions pass the common gate, their bound charged to the leaf. The numbers of an expression
+the corners of `B` (checked on grids in the tests). A truncated
+location-scale law takes the largest of bounds on pieces of `B`
+(`.bt_R2_location_scale_log_mass()`): on a piece, the probability given the
+truncation is taken jointly through the hazard at the truncation where the
+hazard is monotone (the normal and Laplace laws; a t law below its location
+and beyond `sqrt(df)` scales above it), else as the interval's mass over a
+lower bound on the retained mass; the piece of the largest bound is split
+until that bound is within the factor 1.25 of the probability found at
+points of the pieces, below `.bt_R2_tau / 64`, or at 64 pieces (checked
+against 80-digit mpmath values in the tests). So a conditional truncation
+fits wherever every parameter value of `B` fits as a numeric prior, within
+that factor in probability: a normal law, and a Laplace law truncated on one
+side or with an expression location, to the numeric limits above
+(`normal(m, 1) T(0, )` fits with `m ~ U(-60, -50)` and is refused with
+`m ~ U(-5000, -4000)`); truncated to `[0, 1]` far from its location, a
+Laplace law with an expression scale to 0.8 and a t law to 0.84 to 0.91 of
+its numeric limit; a truncation whose retained mass is not established is
+refused. The double of a draw can lie beyond a
+truncation bound by the band, so the boxes of such a law cover its support
+widened by the band at each finite end (`normal(m, 1) T(1e-300, )` with
+`m ~ U(-1e4, -9e3)` is refused, as `normal(-1e4, 1) T(1e-300, )` is). The
+parameters' expressions pass the common gate, their bound charged to the
+leaf. The numbers of an expression
 are read as JAGS reads them (`.JAGS_read_number()`). The law is decided
 from declared structure only: a node has the law of the declared prior of
 the fit that owns it or of the node that prior generates
