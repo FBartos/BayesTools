@@ -1,3 +1,5 @@
+skip_if_not_test_profile("unit")
+
 test_that("double-double enclosures contain the exact value and are much narrower than a double", {
 
   # References computed with mpmath at 80 digits, each as three doubles
