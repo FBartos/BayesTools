@@ -2312,7 +2312,9 @@ with `h` explicit, `k` falls back and `h` absorbs the intercept. In `~ x +
 v + re(0 + x | g, name = 'a') + re(1 + x | h, name = 'e') + re(1 + x + v |
 k, name = 'b') + re(0 + x + v | g, name = 'c0')` with `e` explicit, leaving
 out `a` lets `b` take every term, `c0` falls back, and `a` is added back as
-the parent of `e`. When no single
+the parent of `e`. The rescued block's reason names the explicit block it
+yields to and, when the last enlarged set fails at another block, that
+block too (`.bt_random_effect_mean_fallback_reason()`). When no single
 default block does, the explicit block is refused as before, as are an
 explicit rank-deficient block and an explicit block whose terms another
 explicit block takes; there is no joint search, so `~ x + (1 + x | k) + (1

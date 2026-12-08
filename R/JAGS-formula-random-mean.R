@@ -191,7 +191,8 @@
 #    the parent of a remaining block or take its terms), until none can be
 #    added. The reason recorded for a block that stays out is that of the
 #    last enlarged set: the block it would leave without a fixed term to
-#    absorb.
+#    absorb. The rescued block's reason also names the block whose request it
+#    yields to.
 # So a rescue compiles the model of an explicit noncentered request on the
 # rescued block, or, when step 3 adds the rescued block back, the model of
 # explicit noncentered requests on the blocks that stay out.
@@ -243,10 +244,9 @@
         retry <- leave_out(setdiff(seq_along(blocks), block))
         if(is.null(retry$stopped)){
           rescued <- block
-          # step 3 replaces the reason when it tries the block
+          # step 3 completes the reason when it tries the block
           retry$fallbacks[[as.character(block)]] <- paste0(
-            "mean-centering it as well would leave the mean-centered block '", stopped$block_name,
-            "' no fixed term to absorb and no mean-centered parent block")
+            "it yields to the block '", stopped$block_name, "', which requests mean centering")
           step <- retry
           break
         }
@@ -274,9 +274,9 @@
       }
       # the reason, given the blocks that remain
       failed <- enlarged[[failure$block]]
-      fallbacks[[as.character(block)]] <- if(failed == block) failure$reason else paste0(
-        "mean-centering it as well would leave the mean-centered block '", failure$block_name,
-        "' no fixed term to absorb and no mean-centered parent block")
+      fallbacks[[as.character(block)]] <- .bt_random_effect_mean_fallback_reason(
+        failure, own = failed == block, yields_to = if(block %in% rescued) stopped$block_name,
+        yields_to_failed = block %in% rescued && failed == stopped$block)
     }
     if(is.null(added)){
       return(fallbacks)
@@ -285,6 +285,26 @@
     candidates <- setdiff(candidates, added)
     fallbacks[[as.character(added)]] <- NULL
   }
+}
+
+# The reason that a block left out stays out, from the failure of the last
+# enlarged set it was tried in: its own failure ('own'), or the block it would
+# leave without a fixed term to absorb. A rescued block also names the block
+# whose request it yields to ('yields_to'), once when that block is the one it
+# would leave without a fixed term ('yields_to_failed').
+.bt_random_effect_mean_fallback_reason <- function(failure, own, yields_to = NULL, yields_to_failed = FALSE){
+
+  if(yields_to_failed){
+    return(paste0("mean-centering it as well would leave the block '", yields_to, "', which requests mean ",
+                  "centering, no fixed term to absorb and no mean-centered parent block"))
+  }
+  reason <- if(own) failure$reason else paste0(
+    "mean-centering it as well would leave the mean-centered block '", failure$block_name,
+    "' no fixed term to absorb and no mean-centered parent block")
+  if(is.null(yields_to)){
+    return(reason)
+  }
+  paste0("it yields to the block '", yields_to, "', which requests mean centering; ", reason)
 }
 
 # The translation specifications of the blocks (list(specs = ), in input

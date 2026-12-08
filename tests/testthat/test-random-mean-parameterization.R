@@ -468,8 +468,8 @@ test_that("the top-level mean-centering default compiles noncentered the blocks 
   requested <- compile(prior_random(sd = sd, parameterization = "mean_centered",
     h = random_block(parameterization = "mean_centered")), formula = crossed)
   expect_identical(.mean_resolutions(requested)$g, c(requested = "mean_centered", resolved = "noncentered",
-    reason = paste0("mean centering unavailable: mean-centering it as well would leave the mean-centered ",
-                    "block 'h' no fixed term to absorb and no mean-centered parent block")))
+    reason = paste0("mean centering unavailable: mean-centering it as well would leave the block 'h', which ",
+                    "requests mean centering, no fixed term to absorb and no mean-centered parent block")))
   expect_identical(requested$formula_design$random_effects[[2L]]$mean_translation$absorbed_terms, "intercept")
   .expect_rescue_identity(requested, compile(prior_random(sd = sd, parameterization = "mean_centered",
     g = random_block(parameterization = "noncentered"), h = random_block(parameterization = "mean_centered")),
@@ -738,8 +738,8 @@ test_that("an explicit mean-centering request outranks blocks that only the top-
     expect_identical(resolutions$h, c(requested = "mean_centered", resolved = "mean_centered",
       reason = "explicit hierarchical centering around absorbed fixed terms"), label = label)
     expect_identical(resolutions$k, c(requested = "mean_centered", resolved = "noncentered", reason = paste0(
-      "mean centering unavailable: mean-centering it as well would leave the mean-centered block 'h' no fixed ",
-      "term to absorb and no mean-centered parent block")), label = label)
+      "mean centering unavailable: mean-centering it as well would leave the block 'h', which requests mean ",
+      "centering, no fixed term to absorb and no mean-centered parent block")), label = label)
     if(!is.null(resolutions$g)){
       expect_identical(resolutions$g[["reason"]], .mean_structured_reason("ar1"), label = label)
     }
@@ -793,14 +793,28 @@ test_that("an explicit mean-centering request outranks blocks that only the top-
                prior_random = random)
 }
 
+.mean_yield_reason <- function(explicit, blocker){
+  if(identical(explicit, blocker)){
+    return(paste0("mean centering unavailable: mean-centering it as well would leave the block '", explicit,
+                  "', which requests mean centering, no fixed term to absorb and no mean-centered parent block"))
+  }
+  paste0("mean centering unavailable: it yields to the block '", explicit, "', which requests mean centering; ",
+         "mean-centering it as well would leave the mean-centered block '", blocker, "' no fixed term to absorb ",
+         "and no mean-centered parent block")
+}
+
 # Compile 'formula' with explicit mean-centering requests on 'explicit' and
-# check the rescue: the block summary and the model of an explicit
-# noncentered request on the block that falls back.
-.expect_rescue <- function(formula, explicit, fallen_back, summary){
+# check the rescue: the block summary, the reason of the block that falls
+# back (naming the explicit block 'yields_to' and the block 'blocker' that
+# mean-centering it as well would leave without a term), and the model of an
+# explicit noncentered request on that block.
+.expect_rescue <- function(formula, explicit, fallen_back, summary, blocker = explicit, yields_to = explicit){
 
   label <- deparse(formula)
   result <- .mean_rescue_compile(formula, explicit)
   expect_identical(.mean_block_summary(result), summary, label = label)
+  expect_identical(.mean_resolutions(result)[[fallen_back]][["reason"]], .mean_yield_reason(yields_to, blocker),
+                   label = label)
   .expect_mean_translation_identity(result)
   .expect_rescue_identity(result, .mean_rescue_compile(formula, explicit, fallen_back), fallen_back, label = label)
   invisible(result)
@@ -810,10 +824,11 @@ test_that("a rescue tries each default block against all blocks, as an explicit 
 
   # without k, q takes v before h can, and h falls back
   .expect_rescue(~ 0 + x + v + us(0 + x + v | k) + (0 + v | q) + (0 + x | g) + (0 + v | h), "g", "k",
-                 c(k = "noncentered", q = "mean_centered[v]", g = "mean_centered[x]", h = "noncentered"))
-  # q falls back first and is left out of the retry as well
+                 c(k = "noncentered", q = "mean_centered[v]", g = "mean_centered[x]", h = "noncentered"), blocker = "q")
+  # q falls back first and is left out of the retry as well; mean-centering
+  # k as well would leave q nothing
   .expect_rescue(~ 0 + x + v + us(0 + x + v | k) + (0 + x | q) + (0 + v | g), "g", "k",
-                 c(k = "noncentered", q = "mean_centered[x]", g = "mean_centered[v]"))
+                 c(k = "noncentered", q = "mean_centered[x]", g = "mean_centered[v]"), blocker = "q")
 
   # no single default block helps (without k, q takes the intercept and g
   # takes x): the request on sub is refused, and so it is with k explicitly
@@ -828,10 +843,49 @@ test_that("a rescue tries each default block against all blocks, as an explicit 
                    c(k = "noncentered", q = "noncentered", g = "noncentered", sub = "mean_centered[intercept]"))
 
   # the translation stops at h after g fell back while k held the intercept;
-  # without k, g takes the intercept, q takes x, and h links to g
+  # without k, g takes the intercept, q takes x, and h links to g, and
+  # mean-centering k as well would leave g nothing
   .expect_rescue(~ x + ar1(t | sub) + (1 | k) + (1 | g) + us(1 + x | q) + ar1(t | h), c("q", "h"), "k",
                  c(sub = "noncentered", k = "noncentered", g = "mean_centered[intercept]", q = "mean_centered[x]",
-                   h = "mean_centered[] < g"))
+                   h = "mean_centered[] < g"), blocker = "g", yields_to = "h")
+})
+
+test_that("the reason of a block that yields to an explicit request survives a saved-fit replay", {
+
+  skip_if_not_installed("rjags")
+  data <- .mean_rescue_data()
+  data$y <- data$x / 3 + cos(seq_len(nrow(data)))
+  unit <- prior("normal", list(0, 1))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  formula <- ~ x + (1 | k) + (1 | g) + (1 | h)
+  priors <- list(intercept = unit, x = unit)
+  request <- random_block(parameterization = "mean_centered")
+  fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
+    formula_list = list(mu = formula), formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+    formula_random_prior_list = list(mu = prior_random(sd = sd, parameterization = "mean_centered", h = request)),
+    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 91, silent = TRUE)
+  path <- tempfile(fileext = ".rds")
+  on.exit(unlink(path), add = TRUE)
+  saveRDS(fit, path)
+  fit <- readRDS(path)
+
+  # k yields to the request on h, and mean-centering it as well would leave
+  # g, the parent of h, nothing to absorb
+  design <- attr(fit, "formula_design")
+  expect_identical(.mean_block_summary(list(formula_design = design$mu)),
+                   c(k = "noncentered", g = "mean_centered[intercept]", h = "mean_centered[] < g"))
+  expect_identical(.mean_resolutions(list(formula_design = design$mu))$k[["reason"]], .mean_yield_reason("h", "g"))
+  draws <- suppressWarnings(as.matrix(coda::as.mcmc(fit)))
+  attr(draws, "formula_design") <- design
+  attr(draws, "prior_list") <- attr(fit, "prior_list")
+  for(top in list("mean_centered", NULL)){
+    label <- if(is.null(top)) "undeclared" else top
+    random <- prior_random(sd = sd, parameterization = top, h = request)
+    replayed <- JAGS_formula_draws(draws, formula, "mu", data, priors, prior_random = random)
+    expect_identical(.mean_resolutions(list(formula_design = attr(replayed, "formula_design")$mu))$k[["reason"]],
+                     .mean_yield_reason("h", "g"), label = label)
+    expect_identical(attr(replayed, "formula_design")$mu, design$mu, label = label)
+  }
 })
 
 # A small hcs fit, whose block 'g' takes 'parameterization' (NULL: the

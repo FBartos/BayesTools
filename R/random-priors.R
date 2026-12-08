@@ -439,7 +439,8 @@
 #' the default that come before it in this order are tried one at a time,
 #' each by translating all blocks again without that block alone, and the
 #' first whose leaving out lets every such request be met is compiled
-#' noncentered (`~ x + (1 | k) + ar1(t | h)` with a request on `h` compiles `k`
+#' noncentered, with a reason that names the block whose request it yields
+#' to (`~ x + (1 | k) + ar1(t | h)` with a request on `h` compiles `k`
 #' noncentered and mean-centers `h` around the intercept); when no single
 #' block does, the request is refused. The model is then the one of a
 #' `random_block(parameterization = "noncentered")` request on that block,
