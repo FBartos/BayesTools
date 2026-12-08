@@ -700,18 +700,41 @@ place per route kind applies it:
   values on the side that exact comparison decides (Beta(2, 0.2) under sqrt
   and then lin(-0.5) at 0.5 - 2^-53 has the density 1.6e12, not the infinite
   limit at 0.5). A rounded image (the log of a bound, exp(a) for a rounded a)
-  lies in an enclosure; the double nearest to every point of it (nearest to
-  both of its ends) stands for the end where the limit is regular and varies
-  by at most the tolerance of exact ordinates up to the end, a zero or
-  infinite end decides its side exactly or refuses, and every other double in
-  the enclosure has an open side and is refused with the classed condition
-  (0.1 - 0.3 log(S), S ~ U(1, 3), served the limit 5 at four doubles below
-  its lower end; the computed bound exp(log(c) / 2) of
+  lies in an enclosure: first the computed double within its error, then the
+  midpoint-radius double-double enclosure of the end's exact form
+  (`R/prior-density-double-double.R`: o + s b or o + s log(b) of a scalar
+  leaf's bound b, carried through `lin`, `exp` and `exp_lin` by
+  `.prior_dd_transform()`; rigorous radii below about 2^-90 relative for
+  magnitudes in [2^-300, 2^300], no enclosure outside that range). The
+  double nearest to every point of the enclosure stands for the end where the
+  limit is regular and varies by at most the tolerance of exact ordinates up
+  to the end, a zero or infinite end decides its side exactly or refuses,
+  doubles beyond the enclosure and nearest to neither of its ends are
+  outside (zero) or inside (regular), and a double the enclosure leaves open
+  (inside it, or nearest to only one end, where the image can lie next to a
+  midpoint between doubles: (0.7 + 3 * 1.1)^2 = 16 + 2^-49 + 2^-104) is
+  placed by exact products where they exist and refused with the classed
+  condition otherwise. So log(3) for S ~ U(1, 3) is the nearest double to the end (the
+  limit 1.5), the computed image -0x1.d62ff8cd26db3p-3 of 0.1 - 0.3 log(S)
+  lies 1.7e-17 outside it (zero; development served the limit 5 there and at
+  three doubles below), the computed bound exp(log(c) / 2) of
   exp_lin(a = log(c) / 2, b = 1/2) of B, c = 2, ..., 30, is the nearest
-  double but not certified as such, so it is refused). Without an
-  enclosure (unknown error, or no expansion, as for a subnormal location)
-  the computed image is not certified either: o - 2.9 log(S) with
-  o = 2^-1074 rounds it 2.9e-16 outside the support. `exp` of a log
+  double, and o - 2.9 log(S) with o = 2^-1074 (no exact expansion with a
+  subnormal term; the offset enters the radius) has its computed image
+  2.9e-16 outside the support and the end nearest to the double above it.
+  A value is placed against both ends (`.prior_density_ordinate_end_match()`):
+  outside either is outside, open against either is undecided, and inside
+  needs both (Y = X - 1, X ~ U(1, 1 + 2^-52), whose band of the upper end
+  also holds the lower end's image). The end of a mixture's hull
+  (`.prior_density_route_mixture_ends()`) is that of the component that
+  reaches farthest, chosen by comparing the components' enclosures (coarse,
+  then double-double): where one component (or several with the same exact
+  end) lies beyond every other's enclosure it carries that component's exact
+  form and its limit weighted by the component's share; otherwise the end
+  lies in the union of the candidates' enclosures, within which a value is
+  undecided ((1 + 2^-52) U(0.5, 1 - 2^-53) - 1 ends at 2^-53 - 2^-105,
+  computed 0, beyond U(-0.5, 2^-54); taking the larger computed end gave an
+  exact zero inside the first). `exp` of a log
   source's end n log(b) with an integer n is the power b^n, certified by exact
   products; `exp_lin` maps an end L to exp(a) L^b, no power of the bound, and
   with a = 0 an end L to sqrt(L) (b = 1/2) or an integer power L^b, placed
@@ -720,11 +743,16 @@ place per route kind applies it:
   and otherwise o + s x of a scalar source's bound x (its 'affine' ends,
   `.prior_density_route_ends()`), whose one-sided limit
   (`.prior_density_ordinate_affine_end_limit()`) stands in for the source
-  ordinate at the rounded double (sqrt(3 X), X ~ U(0, 0.7)); a power of
-  o + s x with o != 0 stays a rounded image. The catalog's square-root and
+  ordinate at the rounded double (sqrt(3 X), X ~ U(0, 0.7)); an integer
+  power |b| <= 4 of o + s x with o != 0 is placed by exact expansion products
+  (`.prior_exact_affine_power_position()`), and other powers of it stay
+  rounded images. The catalog's square-root and
   square transforms are therefore `exp_lin` with a = 0 of the scaled source
   (sqrt(s x), (s x)^2), not exp(log(s) / 2) x^(1/2), whose end exp(a) for a
-  rounded a cannot be certified.
+  rounded a is certified only through its double-double enclosure; where a
+  scaled support end s b is not a normal double (s = 2^700 with b = 2^400,
+  s = 2^-600 with b = 2^-600) the square root is exp_lin(a = log(s) / 2,
+  b = 1/2) of x, whose interior values are exact.
   Any other value is classified by its inverse image; one decided inside
   whose computed inverse rounds onto or beyond the end (0.15 - 0.3 S,
   S ~ U(1, 3), at 8.3e-17 inside its lower end) takes a regular end's limit
@@ -1117,7 +1145,20 @@ structural points (support and truncation ends, images of the components'
 ends and atoms, meetings, poles) with power-law behaviour at them, so an
 interval within D_min of such a point is refused, D_min making
 (a + 1) 2 delta / D_min fall below the tolerance for the largest exponent
-magnitude a among the components.
+magnitude a among the components. The inner point of that check is the
+source ordinate already served at the computed inverse, and the leaves with
+a batched quadrature (scale products, convolutions, conditional normals)
+evaluate the ends in one batch at a relative error of 1e-6, which widens
+the range (`.prior_density_route_numerical_interval_bound()`). A two-term convolution
+of bounded densities with at most k modes (the unimodal families, gamma and
+Beta with shapes of at least 1, the moment families with k = 2) is
+Lipschitz with L = 2 min(k_A, k_B) sup f_A sup f_B / (|w_A| |w_B|), from
+|f(x + d) - f(x)| <= |d| sup f_A' TV(f_B') and TV <= 2 k sup; its interval
+is bounded by f(s) -+ L r from one exact ordinate, also at its continuous
+junctions (`.prior_convolution_interval_bound()`: exp(U + V) at exp(1),
+where the interval holds the kink, serves 1 / e). A term with an infinite
+density (a pole, or a cusp |x - m|^e with e < 1 at a junction) has no such
+constant and keeps the screen.
 The leaf's limit is not the ordinate of the complete law, whose mixture
 components (gate configurations, point multipliers) and transformation can
 jump at the same image (`.prior_density_route_corner_ordinate()`). The

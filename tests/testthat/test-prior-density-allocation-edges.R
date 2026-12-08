@@ -1778,7 +1778,7 @@ test_that("the side against an end image is decided from its double-double enclo
   # the regular value and one outside zero. 8cce5fd1 refused the values within
   # the rounding of such images. The classes of the doubles k = -3, ..., 3
   # from the computed image (O outside, N nearest, I inside) are from mpmath
-  # at 60 digits (C:/Users/fbart/.codex/math-tools/.venv/Scripts/python.exe -I);
+  # at 60 digits;
   # the heights are the closed forms. Inside neighbours of the ends of a log
   # source (the exp() of its inverse rounding onto the bound) stay refused.
   step <- function(x, k){

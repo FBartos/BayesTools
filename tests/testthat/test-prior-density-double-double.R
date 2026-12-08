@@ -1,8 +1,7 @@
 test_that("double-double enclosures contain the exact value and are much narrower than a double", {
 
-  # References computed with mpmath at 80 digits
-  # (C:/Users/fbart/.codex/math-tools/.venv/Scripts/python.exe -I), each as
-  # three doubles hi + mid + lo whose sum is within 2^-155 relative of the
+  # References computed with mpmath at 80 digits, each as three doubles
+  # hi + mid + lo whose sum is within 2^-155 relative of the
   # exact value; the arguments are the doubles written (0.3 is the double
   # nearest to 0.3). An enclosure contains the reference exactly (compared as
   # exact expansions) and its radius is below 2^-90 of the value.
