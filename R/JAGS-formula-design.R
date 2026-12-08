@@ -1072,7 +1072,8 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' whose data observe other cells, stops with an error of class
 #' \code{BayesTools_refit_required}. Draws without a design are compiled from
 #' the inputs: the standardized latent effects of such a block that the draws
-#' hold must be exactly those of the compiled layout, and draws with other
+#' hold must be exactly those of the compiled layout, unless the draws hold all
+#' its monitored random effects (which are read instead), and draws with other
 #' ones stop with an error of class \code{BayesTools_refit_required}.
 #' The \code{expression()} terms of \code{formula} must be those that bridge
 #' sampling would match (see [JAGS_bridgesampling()]: the same terms, in order,
@@ -1195,9 +1196,9 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     # (.bt_formula_point_finalize())
     output$formula_design$point_expression_owner <- carried_design$point_expression_owner
   }
-  # the latents of each structured block are those of its latent layout (of
-  # draws without a design: compiled from the supplied inputs, which cannot be
-  # checked against a record)
+  # the latents of each structured block, when they are read, are those of its
+  # latent layout (of draws without a design: compiled from the supplied
+  # inputs, which cannot be checked against a record)
   .bt_random_effect_check_draws_latent_cells(output$formula_design, draw_names, parameter,
                                              "JAGS_formula_draws()")
   formula_design <- if(is.list(formula_design)) formula_design else list()

@@ -255,10 +255,13 @@
 }
 
 # Draws evaluated through a formula design hold, for each sampled structured
-# block, either none of its standardized latents or exactly the cells of its
-# latent layout: latents of other cells were sampled with another layout
-# (JAGS_formula_draws(), whose design of draws without one is compiled from
-# the supplied inputs). Refuses with BayesTools_refit_required otherwise.
+# block whose standardized latents they read, either none of them or exactly
+# the cells of its latent layout: latents of other cells were sampled with
+# another layout (JAGS_formula_draws(), whose design of draws without one is
+# compiled from the supplied inputs). Draws with all the monitored
+# coefficients of a block do not read its latents
+# (.bt_JAGS_evaluate_random_effect_term_existing()). Refuses with
+# BayesTools_refit_required otherwise.
 .bt_random_effect_check_draws_latent_cells <- function(design, draw_names, parameter, context){
 
   for(random_term in .bt_formula_design_random_effects(design)){
@@ -267,12 +270,12 @@
       next
     }
     present <- draw_names[startsWith(draw_names, paste0(random_term$parameter_stem, "_xRE_Zx["))]
-    if(length(present) == 0L){
+    n_groups <- length(random_term$group_levels)
+    coefficients <- .bt_random_effect_coefficient_names(random_term, n_groups, random_term$n_columns)
+    if(length(present) == 0L || all(coefficients %in% draw_names)){
       next
     }
-    expected <- as.vector(.bt_random_effect_latent_names(
-      random_term, length(random_term$group_levels), random_term$n_columns
-    ))
+    expected <- as.vector(.bt_random_effect_latent_names(random_term, n_groups, random_term$n_columns))
     extra <- length(setdiff(present, expected))
     missing <- length(setdiff(expected, present))
     if(extra > 0L || missing > 0L){

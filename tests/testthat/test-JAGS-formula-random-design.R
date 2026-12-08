@@ -499,6 +499,11 @@ test_that("a rebuild keeps the latent layout of a sparse CAR block for predictio
   rebuilt <- sparse$rebuild(dense, formula, request("noncentered"), draws = draws)
   expect_null(sparse$layout(rebuilt))
   expect_lt(sparse$error(rebuilt, dense), 1e-10)
+  # without a design, the inputs compile the block group-local: draws with the
+  # monitored coefficients are read through them, the latents alone are refused
+  expect_lt(sparse$error(sparse$rebuild(dense, formula, request("noncentered"), carry = FALSE), dense), 1e-10)
+  expect_error(sparse$rebuild(dense, formula, request("noncentered"), carry = FALSE, draws = draws),
+               "200 outside and 0 missing", class = "BayesTools_refit_required")
   expect_error(sparse$rebuild(local, formula, request("centered")), "group-local latent layout",
                class = "BayesTools_refit_required")
 

@@ -41,7 +41,8 @@ sampled group-local that the inputs compile mean-centered or centered, or
 whose data observe other cells, stops with an error of class
 \code{BayesTools_refit_required}. Draws without a design are compiled from
 the inputs: the standardized latent effects of such a block that the draws
-hold must be exactly those of the compiled layout, and draws with other
+hold must be exactly those of the compiled layout, unless the draws hold all
+its monitored random effects (which are read instead), and draws with other
 ones stop with an error of class \code{BayesTools_refit_required}.
 The \code{expression()} terms of \code{formula} must be those that bridge
 sampling would match (see \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}: the same terms, in order,

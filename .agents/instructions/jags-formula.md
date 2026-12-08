@@ -879,7 +879,8 @@ latents of each sampled structured block present in the draws must be exactly
 the cells of the compiled layout, and extra or missing cells stop with
 `BayesTools_refit_required` naming the block
 (`.bt_random_effect_check_draws_latent_cells()`, which also checks carried
-draws). Draws without any latent of a block are not checked.
+draws). Draws without any latent of a block, or with all its monitored
+coefficients (which the evaluator reads before the latents), are not checked.
 
 Declared: a term's columns depend only on the term and its factors' codings
 (row-wise products of contrast columns); an omitted intercept or lower-order
