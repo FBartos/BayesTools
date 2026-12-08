@@ -455,20 +455,24 @@ test_that("the sampler constants reproduce the table and the spike keeps the bas
   expect_identical(.dil_table(unreachable)$conditional[[3L]][[4L]], 0)
   expect_match(result$syntax, "mu_R2_gate[3] ~ dbern(mu_R2_gate_slab3[1 + mu_R2_gate[1] + 2 * mu_R2_gate[2]])", fixed = TRUE)
 
-  # extreme base probabilities
+  # extreme base probabilities (an exclusion probability of 1e-10 is the
+  # smallest admitted; 1e-12 is refused at binding)
   check(.dil_bind(~ x1 + x2 + x3, d, .dil_budget(list(x1 = prior("spike", list(1e-12)),
-    x2 = prior("spike", list(1 - 1e-12)), x3 = prior("spike", list(0.5))))))
-  check(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(1 - 1e-12)),
+    x2 = prior("spike", list(1 - 1e-10)), x3 = prior("spike", list(0.5))))))
+  check(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(1 - 1e-10)),
     x2 = prior("spike", list(1e-12))), dilution = 3)))
+  expect_error(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(1 - 1e-12)),
+    x2 = prior("spike", list(1e-12))), dilution = 3)),
+    "the term 'x1' of the R-squared budget 'R2' has the exclusion probability 1e-12", fixed = TRUE, class = "BayesTools_R2_invalid")
   # with a spike and an ungated term; all gated with a spike, the nonempty
-  # truncation leaves x2 excluded under the slab with probability 1e-24,
+  # truncation leaves x2 excluded under the slab with probability 1e-22,
   # which the inclusion rule refuses
-  for(p in c(1e-12, 1 - 1e-12)){
+  for(p in c(1e-12, 1 - 1e-10)){
     check(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(p))), total = .dil_spike(0.5), dilution = 3)))
   }
   expect_error(.dil_bind(~ x1 + x2, d, .dil_budget(list(x1 = prior("spike", list(1e-12)),
-    x2 = prior("spike", list(1 - 1e-12))), total = .dil_spike(0.5), dilution = 3)),
-    "the term 'x2' is excluded under the slab with probability 10^-24", fixed = TRUE, class = "BayesTools_R2_unavailable")
+    x2 = prior("spike", list(1 - 1e-10))), total = .dil_spike(0.5), dilution = 3)),
+    "the term 'x2' is excluded under the slab with probability 10^-22", fixed = TRUE, class = "BayesTools_R2_unavailable")
 
   # under the spike: the expression of the undiluted law
   spiked <- .dil_bind(~ x1 + x2, d, .dil_budget(prior("beta", list(1, 1)), total = .dil_spike(0.5)))
@@ -1275,12 +1279,19 @@ test_that("every gated term has representable slab inclusion, and structural gat
     "with probability 10^-21.64, below the resolution of double-precision probabilities, so its inclusion summaries ",
     "(which use complements) cannot represent it. Reduce 'dilution', remove the nearly aliased term, or use a less extreme inclusion probability."))
 
-  # the excluded side: a base probability 1 - 2^-53 leaves a closed mass of
-  # about 1e-16, refused before any structural classification
+  # the excluded side: a base probability 1 - 2^-53 (a closed mass of about
+  # 1e-16) is refused at binding, before the dilution; the admitted base
+  # probability 1 - 1e-10 of a spiked budget whose terms are all gated, which
+  # the nonempty truncation closes only with y open (1e-12), leaves a closed
+  # mass of about 1e-22, refused before any structural classification
   d <- transform(lattice, x = a, y = 0.5 * a + sqrt(0.75) * b)
-  error <- expect_error(.dil_bind(~ x + y, d, .dil_budget(list(x = prior("spike", list(1 - 2^-53)), y = fair))),
+  expect_error(.dil_bind(~ x + y, d, .dil_budget(list(x = prior("spike", list(1 - 2^-53)), y = fair))),
+               "the term 'x' of the R-squared budget 'R2' has the exclusion probability 1.11e-16", fixed = TRUE,
+               class = "BayesTools_R2_invalid")
+  error <- expect_error(.dil_bind(~ x + y, d, .dil_budget(list(x = prior("spike", list(1 - 1e-10)), y = prior("spike", list(1e-12))),
+                                                          total = .dil_spike())),
                         class = "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(error), "the term 'x' is excluded under the slab with probability 10^-15.9", fixed = TRUE)
+  expect_match(conditionMessage(error), "the term 'x' is excluded under the slab with probability 10^-22", fixed = TRUE)
   expect_match(conditionMessage(error), "Use less extreme inclusion probabilities, or declare the term without a gate.", fixed = TRUE)
 
   # a spiked budget with one term, gated: its gate is open in every row

@@ -53,6 +53,7 @@
     list(type = "fixed", pi = unname(vapply(laws, `[[`, numeric(1), "p")),
          pi_closed = unname(vapply(laws, .bt_R2_law_q, numeric(1))))
   }
+  .bt_R2_check_exclusion(budget, law, if(K > 0L) declared[match(gated, budget_terms)])
   all_gated <- K == length(budget_terms)
   truncated <- !is.null(spike) && all_gated && K > 0L
 
@@ -65,6 +66,66 @@
     truncated = truncated,
     p_trunc   = if(truncated) .bt_R2_gate_truncated_probabilities(law, K)
   )
+}
+
+# The smallest positive exclusion probability of an inclusion law that the
+# sampler receives as a probability. JAGS's dbern(p) takes the double p, which
+# carries an exclusion probability q = 1 - p with a relative error of
+# 2^-53 / q: above 1e-6 below this limit, and total below 1.1e-16 (the term or
+# budget is then never excluded). A small inclusion probability is a
+# representable double and has no limit.
+.bt_R2_exclusion_limit <- 1e-10
+
+# Refuses at binding an inclusion law of the budget whose exclusion
+# probability (its closed form from the declared law) is positive and below
+# .bt_R2_exclusion_limit: the fixed probability or the mean of a term-specific
+# Beta law of each gate ('declared' the labels of the gated terms), the urn
+# probabilities of a shared Beta(a, b) rate over its K gates (the smallest
+# exclusion, b / (a + b + K - 1), with the other gates open), and the
+# inclusion of a spike-and-slab total.
+.bt_R2_check_exclusion <- function(budget, law, declared){
+
+  limit <- .bt_R2_exclusion_limit
+  below <- function(q) q > 0 & q < limit
+  # (four significant digits, more where they would print the limit itself)
+  show <- function(q){
+    digits <- 4L
+    while(digits < 15L && as.numeric(format(q, digits = digits)) >= limit){
+      digits <- digits + 1L
+    }
+    format(q, digits = digits)
+  }
+  refuse <- function(what, q, remedy){
+    .bt_R2_stop(paste0("The inclusion prior of ", what, " of the R-squared budget '", budget$name,
+      "' has the exclusion probability ", show(q), ", below ", format(limit), ": the sampler ",
+      "receives the inclusion probability as a double, which cannot carry an exclusion probability this small. ",
+      remedy, ", or use an exclusion probability of at least ", format(limit), "."))
+  }
+  label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
+  if(identical(law$type, "shared")){
+    K <- length(law$pi)
+    q <- law$b / (law$a + law$b + (K - 1))
+    if(below(q)){
+      others <- if(K == 2L) "; a term whose other gated term is included" else if(K > 2L)
+        paste0("; a term whose ", K - 1L, " other gated terms are included")
+      refuse(paste0("the gated terms (a shared Beta rate", others, ")"), q, "Leave the terms ungated")
+    }
+  }else if(!is.null(law)){
+    q <- law$pi_closed
+    if(any(below(q))){
+      t <- which(below(q))[[1L]]
+      what <- if(identical(budget$inclusion$form, "common")) "the gated terms" else paste0("the term '", label(declared[[t]]), "'")
+      refuse(what, q[[t]], if(identical(budget$inclusion$form, "common")) "Leave the terms ungated" else "Leave the term ungated")
+    }
+  }
+  if(!is.null(budget$total_inclusion)){
+    q <- .bt_R2_law_q(budget$total_inclusion)
+    if(below(q)){
+      refuse("the spike-and-slab 'total'", q, "Declare the total without a spike")
+    }
+  }
+
+  invisible(TRUE)
 }
 
 # The log probability that the gates t..K are all closed given that the gates

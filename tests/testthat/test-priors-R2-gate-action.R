@@ -918,10 +918,11 @@ test_that("{full} and the coefficients keep the open weight of a slab with a tin
   expect_lt(abs(weights[[2L]] / sum(weights) / (1e-20 / 3) - 1), 1e-12)
 })
 
-test_that("inclusion laws carry their probability and its complement from closed forms: Beta(1e17, 1) and Beta(1, 1e17)", {
+test_that("inclusion laws carry their probability and its complement from closed forms: Beta(1e9 - 1, 1) and Beta(1, 1e17); Beta(1e17, 1) is refused", {
 
   weights_of <- function(law) if(is.prior.mixture(law)) vapply(unclass(law)[seq_along(law)], `[[`, numeric(1), "prior_weights") else 1
-  for(shapes in list(c(1e17, 1), c(1, 1e17))){
+  # (Beta(1e9 - 1, 1): the exclusion probability 1e-9, which 1 - p carries only to 1e-7)
+  for(shapes in list(c(1e9 - 1, 1), c(1, 1e17))){
     label <- paste0("Beta(", shapes[[1L]], ", ", shapes[[2L]], ")")
     on  <- shapes[[1L]] / sum(shapes)
     off <- shapes[[2L]] / sum(shapes)
@@ -955,6 +956,14 @@ test_that("inclusion laws carry their probability and its complement from closed
     expect_identical(.bt_R2_gate_log_closed_from(gated$mu_R2$gates$law, 1L), if(on > 1 / 2) log(off) else log1p(-on),
                      info = label)
   }
+  # Beta(1e17, 1), the exclusion probability 1e-17, which the sampler cannot
+  # receive: refused at binding as the inclusion of the total and as a gate
+  beta_near_one <- prior("beta", list(1e17, 1))
+  expect_error(.R2_action_bind(prior_R2(c("x", "z"), total = prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = beta_near_one),
+                                        model = R2_model(sigma = 1)), formula = ~ x + z),
+               "the spike-and-slab 'total' of the R-squared budget 'R2' has the exclusion probability 1e-17", class = "BayesTools_R2_invalid")
+  expect_error(.R2_action_bind(prior_R2(c("x", "z"), inclusion = list(x = beta_near_one), model = R2_model(sigma = 1)), formula = ~ x + z),
+               "the term 'x' of the R-squared budget 'R2' has the exclusion probability 1e-17", class = "BayesTools_R2_invalid")
 
   # a fixed probability: the pair is (p, 1 - p)
   law <- .bt_R2_probability_law(prior("spike", list(0.6)), "p")
