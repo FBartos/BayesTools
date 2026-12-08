@@ -6343,7 +6343,7 @@ parameter_transform_jacobian <- function(values, transform){
   # either gate_action)
   if(identical(key$type, "R2_share")){
     prior <- attr(object, "prior_list", exact = TRUE)[[key$term]]
-    if(.bt_R2_term_is_gated(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
+    if(.bt_R2_term_has_core(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
        .bt_R2_term_can_close(prior)){
       return("term_included")
     }

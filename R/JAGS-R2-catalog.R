@@ -682,7 +682,7 @@
       selected[i] <- length(key$dependencies) > 0L
     }else{
       prior <- prior_list[[quantities$canonical_name[i]]]
-      selected[i] <- is.prior.R2(prior) && .bt_R2_term_is_gated(prior)
+      selected[i] <- is.prior.R2(prior) && .bt_R2_term_has_core(prior)
     }
   }
   selected
@@ -1082,7 +1082,7 @@
   if(is.null(owner)){
     return(NULL)
   }
-  if(.bt_R2_term_is_gated(prior_list[[owner]])){
+  if(.bt_R2_term_has_core(prior_list[[owner]])){
     return(.bt_R2_gated_coefficient_law(prior_list, key, conditional))
   }
 
@@ -1291,7 +1291,7 @@
       law <- .bt_R2_conditioned_law(prior_list, condition_event, parameter)
       if(is.null(law)){
         key <- list(type = "coordinate", dependencies = parameter)
-        law <- if(.bt_R2_term_is_gated(prior)){
+        law <- if(.bt_R2_term_has_core(prior)){
           .bt_R2_gated_coefficient_law(prior_list, key)
         }else{
           .bt_R2_functional_law(prior, parameter, key)

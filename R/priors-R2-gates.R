@@ -1153,8 +1153,21 @@ is.prior.R2_budget <- function(x){
 # zero (the term closed) and the mixture over the open configurations that
 # contain the term of the functional of model S.
 
-.bt_R2_term_is_gated <- function(prior){
+# Two different questions about a bound term. "Has a core": its budget binds
+# a core entry (gates, a spike-and-slab total, or under "remove" a formula
+# that lacks some of its terms), so that its laws, draws and open flags come
+# from the core's states. "Can close": its coefficients are exactly zero in
+# some draws (a gate or the spike of a spike-and-slab total closes it), so
+# that it has an atom at zero and an inclusion event. A term with a core need
+# not close: the retained terms of a partial ungated budget under "remove" and
+# the ungated terms of a partially gated budget without a spike are always
+# open.
+.bt_R2_term_has_core <- function(prior){
   !is.null(prior$core)
+}
+
+.bt_R2_term_closable <- function(prior){
+  .bt_R2_term_has_core(prior) && .bt_R2_term_can_close(prior)
 }
 
 # The gated marginal of the row 'L' of a term: list(atom, specs, weights) with
@@ -1362,14 +1375,20 @@ is.prior.R2_budget <- function(x){
     class = "BayesTools_R2_density_unavailable")
 }
 
-# The plot of a gated term: the continuous part and the atom at zero.
+# The plot of a term with a core: the continuous part and the atom at zero
+# of the closed term, each only where its probability is positive (a term
+# that cannot close, an always open term under "remove" or an ungated term of
+# a partially gated budget, is its continuous part alone). The open mass is
+# the carried weight of the open states, not 1 - atom (which rounds a tiny
+# open probability to zero).
 .bt_R2_gated_plot_components <- function(prior){
 
   spec <- .bt_R2_marginal_spec(prior)
+  open <- sum(spec$weights)
   slab <- prior
   slab$gated_slab <- TRUE
-  slab$prior_weights <- 1 - spec$atom
-  list(slab, prior("spike", list(0), prior_weights = spec$atom))
+  slab$prior_weights <- open
+  c(if(open > 0) list(slab), if(spec$atom > 0) list(prior("spike", list(0), prior_weights = spec$atom)))
 }
 
 # ---------------------------------------------------------------------------
@@ -1442,7 +1461,7 @@ is.prior.R2_budget <- function(x){
   }
   for(parameter in names(prior_list)){
     prior <- prior_list[[parameter]]
-    if(is.prior.R2(prior) && .bt_R2_term_is_gated(prior) &&
+    if(is.prior.R2(prior) && .bt_R2_term_has_core(prior) &&
        all(dependencies %in% .bt_R2_coefficient_names(prior, parameter))){
       return(parameter)
     }
@@ -1892,7 +1911,7 @@ is.prior.R2_budget <- function(x){
 # (it has a positive probability).
 .bt_R2_term_mean <- function(prior){
 
-  if(!.bt_R2_term_is_gated(prior)){
+  if(!.bt_R2_term_has_core(prior)){
     return(if(prior$shapes$b > 1 / 2) 0 else NaN)
   }
   core <- prior$core
@@ -1916,7 +1935,7 @@ is.prior.R2_budget <- function(x){
 # total entry; NULL otherwise.
 .bt_R2_condition_budget <- function(prior){
 
-  if(is.prior.R2(prior) && .bt_R2_term_is_gated(prior)){
+  if(is.prior.R2(prior) && .bt_R2_term_has_core(prior)){
     return(prior$core$total_name)
   }
   if(is.prior.R2_budget(prior)){
@@ -2145,7 +2164,7 @@ is.prior.R2_budget <- function(x){
 
   parts <- if(is.prior.mixture(law)) unclass(law) else list(law)
   for(part in parts){
-    if(is.prior.R2(part) && .bt_R2_term_is_gated(part)){
+    if(is.prior.R2(part) && .bt_R2_term_has_core(part)){
       .bt_R2_term_states(part)
     }
   }

@@ -989,6 +989,112 @@ test_that("the empty configuration: {total} is a point at zero, no inclusion row
   }
 })
 
+test_that("the realized total of the empty configuration and the allocation of absent units are structural constants of a fit", {
+
+  skip_if_not_installed("rjags")
+  data <- .R2_action_fit_data()
+  # w has its own prior; x and z, the terms of the budget, are absent
+  fit <- JAGS_fit(
+    model_syntax = "model { for(i in 1:N){ y[i] ~ dnorm(mu[i], pow(sigma, -2)) } }",
+    data = list(y = data$y, N = nrow(data)), prior_list = list(sigma = prior("exponential", list(1))),
+    formula_list = list(mu = ~ w), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), w = prior("normal", list(0, 1)),
+      R2 = prior_R2(c("x", "z"), total = prior("beta", list(2, 3)), model = R2_model(sigma = "sigma")))),
+    chains = 2, adapt = 200, burnin = 200, sample = 1000, seed = 1, silent = TRUE)
+  coordinates <- parameter_coordinates(fit)
+  role <- function(names) coordinates$convergence_role[match(names, coordinates$coordinate_name)]
+  expect_identical(role(c("mu_R2", "mu_R2_allocation[1]", "mu_R2_allocation[2]", "mu_R2_full")),
+                   c("structural", "structural", "structural", "sampled"))
+  converged <- JAGS_check_convergence(fit, max_Rhat = 1.1, min_ESS = 100, max_error = 0.1, max_SD_error = 0.2)
+  expect_true(converged)
+  diagnostics <- attr(converged, "diagnostics")
+  expect_identical(diagnostics$state[match(c("mu_R2", "mu_R2_full"), diagnostics$parameter)],
+                   c("structural_constant", "assessable"))
+  # the estimates table shows no MCMC diagnostics for a structural constant
+  estimates <- JAGS_estimates_table(fit)
+  expect_identical(unname(estimates["(mu) R2{total}", "Mean"]), 0)
+  expect_true(all(is.na(unlist(estimates["(mu) R2{total}", c("MCMC_error", "MCMC_SD_error", "ESS", "R_hat")]))))
+  expect_false(anyNA(unlist(estimates["(mu) R2{full}", c("MCMC_error", "MCMC_SD_error", "ESS", "R_hat")])))
+  expect_message(density <- JAGS_diagnostics(fit, parameter = "mu_R2", type = "density", plot_type = "ggplot"),
+                 "No diagnostic plots are produced", fixed = TRUE)
+  expect_null(density)
+
+  # a partial core: the allocation of its absent unit is structural, the
+  # realized total is sampled
+  core <- .R2_action_bind(prior_R2(c("x", "z"), model = R2_model(sigma = 1)), formula = ~ x)$mu_R2
+  roles <- .bt_convergence_role_prior("mu_R2", core)
+  expect_identical(roles$role[match(c("mu_R2", "mu_R2_allocation[1]", "mu_R2_allocation[2]"), roles$name)],
+                   c("sampled", "derived", "structural"))
+})
+
+test_that("a term with a core that cannot close plots as its continuous law and is no conditional parameter", {
+
+  binds <- list(
+    partial_remove           = list(.R2_action_bind(prior_R2(c("x", "z"), model = R2_model(sigma = 1)), formula = ~ x), "mu_x"),
+    partially_gated_remove   = list(.R2_action_bind(prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(0.5))),
+                                                             model = R2_model(sigma = 1)), formula = ~ x + z), "mu_z"),
+    partially_gated_redistribute = list(.R2_action_bind(prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(0.5))),
+                                                                 gate_action = "redistribute", model = R2_model(sigma = 1)),
+                                                        formula = ~ x + z), "mu_z"))
+  for(case in names(binds)){
+    prior_list <- binds[[case]][[1L]]
+    term <- prior_list[[binds[[case]][[2L]]]]
+    components <- .bt_R2_gated_plot_components(term)
+    expect_length(components, 1L)
+    expect_true(isTRUE(components[[1L]]$gated_slab), info = case)
+    expect_identical(components[[1L]]$prior_weights, 1, info = case)
+    expect_s3_class(plot(term, plot_type = "ggplot"), "ggplot")
+    expect_s3_class(plot_prior_list(list(term), plot_type = "ggplot"), "ggplot")
+    expect_false(.condition_label_has_event(prior_list, binds[[case]][[2L]]), info = case)
+  }
+  # the gated term keeps its atom
+  gated <- binds$partially_gated_remove[[1L]]$mu_x
+  expect_identical(vapply(.bt_R2_gated_plot_components(gated), `[[`, numeric(1), "prior_weights"), c(0.5, 0.5))
+  expect_true(.condition_label_has_event(binds$partially_gated_remove[[1L]], "mu_x"))
+
+  # a term open with probability 1e-20 keeps its slab
+  tiny <- .R2_action_bind(prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(1e-20)), z = prior("spike", list(0.5))),
+                                   model = R2_model(sigma = 1)), formula = ~ x + z)$mu_x
+  components <- .bt_R2_gated_plot_components(tiny)
+  expect_identical(vapply(components, `[[`, numeric(1), "prior_weights"), c(1e-20, 1))
+  expect_true(isTRUE(components[[1L]]$gated_slab))
+  expect_s3_class(plot(tiny, plot_type = "ggplot"), "ggplot")
+
+  # the always open term of a partial fit: a conditional hypothesis is the
+  # unconditional one, and its model average plots with its prior
+  budget <- prior_R2(c("x", "z"), model = R2_model(sigma = 1))
+  partial <- .R2_action_prior_fit(budget, formula = ~ x, n = 1000L, seed = 1234L)$fit
+  complete <- .R2_action_prior_fit(budget, formula = ~ x + z, n = 1000L, seed = 1234L)$fit
+  expect_identical(.R2_action_probabilities(partial, "x > 0", conditional = TRUE),
+                   .R2_action_probabilities(partial, "x > 0", conditional = FALSE))
+  models <- lapply(list(complete, partial), function(fit) list(fit = fit, marglik = bridgesampling_object(0), prior_weights = 1))
+  mixed <- mix_posteriors(models, "mu_x", list(mu_x = c(FALSE, FALSE)), seed = 1L, n_samples = 200L)
+  expect_s3_class(plot_posterior(mixed, parameter = "mu_x", prior = TRUE, plot_type = "ggplot"), "ggplot")
+})
+
+test_that("the total of a core plots by its law on every route, or is refused with the classed error", {
+
+  extra <- list(x = prior("normal", list(0, 1)))
+  empty <- .R2_action_bind(prior_R2(c("f", "z")), formula = ~ x, extra = extra)$mu_R2
+  partial <- .R2_action_bind(prior_R2(c("x", "z"), model = R2_model(sigma = 1)), formula = ~ x)$mu_R2
+  expect_s3_class(plot(empty, plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot_prior_list(list(empty), plot_type = "ggplot"), "ggplot")
+  expect_error(plot(partial, plot_type = "ggplot"), class = "BayesTools_R2_density_unavailable")
+  expect_error(plot_prior_list(list(partial), plot_type = "ggplot"), class = "BayesTools_R2_density_unavailable")
+  # a gated core with a law (its atom at zero and the Beta slab): the same
+  # plot on both routes
+  spiked <- .R2_action_bind(prior_R2(c("x", "z"), total = .R2_action_spike(0.6), model = R2_model(sigma = 1)), formula = ~ x + z)$mu_R2
+  layers <- function(plot) lapply(ggplot2::ggplot_build(plot)$data, function(layer) layer[, intersect(c("x", "y"), names(layer))])
+  expect_equal(layers(plot_prior_list(list(spiked), plot_type = "ggplot", n_points = 500)),
+               layers(plot(spiked, plot_type = "ggplot", n_points = 500)), tolerance = 1e-12)
+
+  # the mixed posterior of a partial fit's total keeps the core and is refused
+  fit <- .R2_action_prior_fit(prior_R2(c("x", "z"), model = R2_model(sigma = 1)), formula = ~ x, n = 1000L)$fit
+  mixed <- as_mixed_posteriors(fit, parameters = "mu_R2")
+  expect_error(plot_posterior(mixed, parameter = "mu_R2", prior = TRUE, plot_type = "ggplot"),
+               class = "BayesTools_R2_density_unavailable")
+})
+
 test_that("mix_posteriors() mixes the zero total of the empty configuration as a model without the budget", {
 
   # a model that excludes both terms and the complete model, of equal

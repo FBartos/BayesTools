@@ -69,7 +69,7 @@
 .bt_R2_marginal_spec <- function(prior){
 
   if(!is.null(prior$functional_L)){
-    if(.bt_R2_term_is_gated(prior)){
+    if(.bt_R2_term_has_core(prior)){
       spec <- .bt_R2_term_gated_specs(prior, prior$functional_L)
       if(isTRUE(prior$gated_slab)){
         spec$weights <- spec$weights / sum(spec$weights)
@@ -93,7 +93,7 @@
       "Use rng() for the joint distribution of the levels."),
       class = "BayesTools_R2_density_unavailable")
   }
-  if(.bt_R2_term_is_gated(prior)){
+  if(.bt_R2_term_has_core(prior)){
     spec <- .bt_R2_term_gated_specs(prior, rows[1L, ])
     # the plotted continuous part of a gated term, given that it is open
     if(isTRUE(prior$gated_slab)){
@@ -139,7 +139,7 @@
 
 .bt_R2_rng <- function(prior, n, transform_factor_samples = TRUE){
 
-  values <- if(.bt_R2_term_is_gated(prior)) .bt_R2_gated_term_rng(prior, n) else .bt_R2_term_rng(prior, n)
+  values <- if(.bt_R2_term_has_core(prior)) .bt_R2_gated_term_rng(prior, n) else .bt_R2_term_rng(prior, n)
   if(!is.null(prior$functional_L)){
     return(as.vector(matrix(values, nrow = n) %*% prior$functional_L))
   }
@@ -278,7 +278,7 @@
     is.prior.R2(prior) && isTRUE(prior$bound) && identical(prior$total_name, total_name)
   }, logical(1))]
   core <- prior_list[[total_name]]
-  if(!is.prior.R2_budget(core) && length(terms) > 0L && .bt_R2_term_is_gated(terms[[1L]])){
+  if(!is.prior.R2_budget(core) && length(terms) > 0L && .bt_R2_term_has_core(terms[[1L]])){
     # the total entry replaced (e.g., by a point in a condition event)
     core <- terms[[1L]]$core
   }

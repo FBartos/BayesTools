@@ -215,7 +215,7 @@
   # a term of a gated R-squared budget: the draws where it is open; the total
   # of a gated budget: the draws where the budget is on (none in the empty
   # configuration of a budget, which is never on)
-  if(is.prior.R2(prior) && .bt_R2_term_is_gated(prior)){
+  if(is.prior.R2(prior) && .bt_R2_term_has_core(prior)){
     return(.bt_R2_term_open_draws(prior, model_samples) == 1)
   }
   if(is.prior.R2_budget(prior)){
@@ -530,18 +530,20 @@
 
 # Whether conditioning on the label of a parameter is an event of the draws
 # (.condition_event_label_posterior_mask() reads an indicator or gate for
-# it): a gated R-squared term or budget, a spike-and-slab prior, or a mixture
-# (also as the total of an ordered prior) with a null component. A parameter
-# without one is included in every model; conditioning on it would take every
-# draw (with the warning that it is no conditional parameter).
+# it): an R-squared term that can close or a gated budget, a spike-and-slab
+# prior, or a mixture (also as the total of an ordered prior) with a null
+# component. A parameter without one is included in every model; conditioning
+# on it would take every draw (with the warning that it is no conditional
+# parameter; an always open term of a budget with a core takes its open
+# flags, which are 1 in every draw).
 .condition_label_has_event <- function(prior_list, label){
 
   if(!label %in% names(prior_list)){
     return(FALSE)
   }
   prior <- prior_list[[label]]
-  if(is.prior.R2(prior) && .bt_R2_term_is_gated(prior)){
-    return(TRUE)
+  if(is.prior.R2(prior) && .bt_R2_term_has_core(prior)){
+    return(.bt_R2_term_closable(prior))
   }
   if(is.prior.R2_budget(prior)){
     # (the empty configuration has an event of probability zero)

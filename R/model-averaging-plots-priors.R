@@ -85,9 +85,11 @@ plot_prior_list <- function(prior_list, plot_type = "base",
       xlim      <- c(0, 1)
     }else if(prior_type %in% c("simple", "orthonormal", "meandif")){
       # a term of a gated R-squared budget spans the window of plot() of the
-      # term: that of its continuous part and its atom at zero
+      # term: that of its continuous part and its atom at zero; the total of
+      # a core that of its prior law
       window_list <- unlist(lapply(prior_list, function(prior){
-        if(.plot_prior_is_R2_gated_term(prior)) .bt_R2_gated_plot_components(prior) else list(prior)
+        if(.plot_prior_is_R2_gated_term(prior)) .bt_R2_gated_plot_components(prior) else
+          if(is.prior.R2_budget(prior)) .plot_prior_R2_core_components(prior) else list(prior)
       }), recursive = FALSE)
       xlim   <- do.call(rbind, lapply(window_list, range, quantiles = x_range_quant))
       xlim   <- range(pretty(range(as.vector(xlim))))

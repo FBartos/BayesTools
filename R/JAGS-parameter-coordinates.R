@@ -1489,12 +1489,21 @@
       # a diluted gate is structural when its joint law fixes it
       gate_role <- ifelse(.bt_R2_dilution_structural_gates(prior), "structural", "indicator")
     }
+    # constants by construction under "remove": the realized total of the
+    # empty configuration (no term of the budget in the formula) and the
+    # allocation of a unit whose term the formula lacks are zero in every draw
+    # (a single unit has no allocation node)
+    absent <- .bt_R2_core_unit_absent(prior)
+    empty  <- .bt_R2_core_empty(prior)
+    allocation_absent <- if(length(nodes$allocation)) nodes$allocation[absent] else character()
+    allocation_open   <- if(length(nodes$allocation)) nodes$allocation[!absent] else character()
     return(rbind(
-      declare(nodes$total, "sampled"),
+      declare(nodes$total, if(empty) "structural" else "sampled", exact = empty),
       declare(nodes$full, "sampled", exact = TRUE),
+      declare(allocation_absent, "structural", exact = TRUE),
       declare(nodes$gates, gate_role, exact = TRUE),
       declare(nodes$indicator, "indicator", exact = TRUE),
-      declare(c(nodes$open, nodes$allocation), "derived", exact = TRUE),
+      declare(c(nodes$open, allocation_open), "derived", exact = TRUE),
       declare(c(nodes$rate, nodes$rate_u, nodes$inclusion, nodes$variable,
                 nodes$eta, nodes$H), "auxiliary", exact = TRUE)
     ))
