@@ -99,10 +99,27 @@
 # coefficient of q is 1). Such a role is "undecided" (with the attributes
 # 'multiplier', 'reason' and 'question'), which the design refuses
 # (.bt_R2_dilution_design()). 'entry' is the node of the term's coefficient
-# ("<formula>_<term>"). Without a context (the roles of nested priors) a
-# character multiplier keeps the role of earlier versions.
+# ("<formula>_<term>"). A point coefficient at an expression location is the
+# point 1 times the location folded into its multiplier
+# (.bt_R2_dilution_point_fold()), so its role follows the law of the
+# location: an offset where it is a nonzero constant (an observed number), an
+# uncertain direction where it varies. Without a context (the roles of nested
+# priors) a character multiplier keeps the role of earlier versions, and an
+# expression location makes the coefficient compulsory.
 .bt_R2_dilution_prior_role <- function(prior, context = NULL, entry = NULL){
 
+  if(!is.null(context) && !isTRUE(context$legacy)){
+    folded <- .bt_R2_dilution_point_fold(prior)
+    if(!identical(folded, prior)){
+      role <- .bt_R2_dilution_prior_role(folded, context, entry)
+      if(identical(as.vector(role), "undecided")){
+        # (named as written: the multiplier and the point location)
+        attr(role, "multiplier") <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+        attr(role, "location") <- .prior_expression_to_character(prior)$parameters[["location"]]
+      }
+      return(role)
+    }
+  }
   # (a multiplier written as the text of a number is that number)
   multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
   law <- if(is.null(multiplier)){
@@ -187,6 +204,27 @@
   }
 
   "compulsory"
+}
+
+# The coefficient of the point prior 'prior' at an expression location (its
+# 'multiply_by' multiplier m kept) as the point 1 with the multiplier
+# "(m) * (location)", or the location alone without m or with a nonzero
+# number m (which changes no role), the location written as the prior syntax
+# writes it; 'prior' itself for any other prior.
+.bt_R2_dilution_point_fold <- function(prior){
+
+  if(!is.prior.point(prior) || !is.prior.simple(prior) || is.prior.mixture(prior) || !.is_prior_expression(prior)){
+    return(prior)
+  }
+  location <- tryCatch(.prior_expression_to_character(prior)$parameters[["location"]], error = function(e) NULL)
+  multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+  if(!is.character(location) || length(location) != 1L || (is.numeric(multiplier) && all(multiplier == 0))){
+    return(prior)
+  }
+  folded <- prior("point", list(1))
+  attr(folded, "multiply_by") <- if(is.character(multiplier)) paste0("(", multiplier, ") * (", location, ")") else location
+
+  folded
 }
 
 # The observed number at the index 'index' (.bt_jags_node_index(); NULL for
@@ -285,11 +323,17 @@
       varies   = "has a coefficient that varies",
       "can be exactly zero"
     )
+    multiplier <- attr(role, "multiplier")
+    location <- attr(role, "location")
+    subject <- if(is.null(location)){
+      paste0("its multiplier '", multiplier, "' ('multiply_by')")
+    }else if(is.null(multiplier)){
+      paste0("its point prior's location '", location, "'")
+    }else paste0("its multiplier '", multiplier, "' ('multiply_by') times its point prior's location '", location, "'")
     .bt_R2_unavailable(paste0(
       "Dilution of the R-squared budget '", budget$name, "' needs to know whether the term '", label(term),
-      "' ", question, ", but its multiplier '", attr(role, "multiplier"), "' ('multiply_by') is ",
-      attr(role, "reason"), ". Give the multiplier as one number, as a parameter with a declared prior, or as ",
-      "model data of JAGS_fit(); or set 'dilution' = 0."))
+      "' ", question, ", but ", subject, " is ", attr(role, "reason"), ". Give the multiplier as one number, as a ",
+      "parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0."))
   }
   # (the coefficient of a term whose role counts must have that role in the
   # double-precision arithmetic of the model, .bt_R2_dilution_coefficient_guard())
@@ -347,8 +391,12 @@
       guard(term, prior, role)
     }
     law <- NULL
-    if(is.character(multiplier) && !is.null(context) && !isTRUE(context$legacy)){
-      law <- multipliers[[multiplier]] <- .bt_R2_dilution_multiplier_law(multiplier, context)
+    if(!is.null(context) && !isTRUE(context$legacy)){
+      # (the multiplier that decided the role, a point location folded in)
+      multiplier <- .bt_formula_multiplier_value(attr(.bt_R2_dilution_point_fold(prior), "multiply_by", exact = TRUE))
+      if(is.character(multiplier)){
+        law <- multipliers[[multiplier]] <- .bt_R2_dilution_multiplier_law(multiplier, context)
+      }
     }
     if(identical(role, "owner")){
       owners <- c(owners, if(identical(law$law, "owner")){

@@ -558,7 +558,7 @@ test_that("a sum or difference of independent operands is certified by the small
   for(m in c(1e-3, 1e-6)){
     exact <- 2 * stats::pnorm(m / sqrt(2)) - 1
     for(expr in list(quote(s + t), quote(s - t))){
-      bound <- .bt_R2_guard_expression(expr, leaves, log2(m))$mass
+      bound <- .bt_R2_gate(expr, leaves, list(lo = m, hi = .Machine$double.xmax, zero = FALSE))$mass
       expect_gte(bound, exact)
       expect_lt(abs(bound / exact - sqrt(2)), 1e-6)
     }
@@ -567,7 +567,7 @@ test_that("a sum or difference of independent operands is certified by the small
   # term, about 1e-14, also within other operations and as a denominator
   for(expr in list(quote(s + t), quote(2 * (s - t)), quote(exp(s + t)), quote(1 / (s + t)), quote(abs(s - t)),
                    quote((s + t)^2), quote((s + t) + 1))){
-    expect_lt(.bt_R2_guard_expression(expr, leaves)$mass, 1e-13, label = deparse(expr))
+    expect_lt(.bt_R2_gate(expr, leaves)$mass, 1e-13, label = deparse(expr))
   }
   # the error of the doubles: the widening of the draws (4 units) and of the
   # rounded sum (1 unit) at the magnitudes of the box
@@ -577,11 +577,177 @@ test_that("a sum or difference of independent operands is certified by the small
   # operands that are not independent, or whose draws are known only to
   # about 6e-11 near 1e5 (exact zero with probability about 1e-10), stay
   # refused (the multiplier s - 1e5 above as well)
-  expect_identical(.bt_R2_guard_expression(quote(s * t + s), leaves)$mass, 1)
+  expect_identical(.bt_R2_gate(quote(s * t + s), leaves)$mass, 1)
   far <- prior("normal", list(1e5, 1))
   far_leaves <- list(s = leaf(far, "s"), t = leaf(far, "t"))
-  expect_gt(.bt_R2_guard_expression(quote(s - t), far_leaves)$mass, 1e-11)
+  expect_gt(.bt_R2_gate(quote(s - t), far_leaves)$mass, 1e-11)
   .dil_expect_guard(.dil_multiplier_fit("s - t", prior_list = list(s = far, t = far)), "s - t", "s - t")
+})
+
+test_that("every acceptance passes the common gate of the emitted expression", {
+
+  # (review round 5: each refusal below was fitted at 654172a3, and each
+  # acceptance refused there, unless said otherwise)
+  u <- function(a, b) prior("uniform", list(a, b))
+  refused <- function(fit, label){
+    expect_s3_class(fit, "BayesTools_R2_unavailable")
+    expect_match(conditionMessage(fit), paste0(
+      "can be exactly zero, subnormal (below 2.2e-308 in magnitude) or not finite in the double-precision ",
+      "arithmetic of the model"), fixed = TRUE, info = label)
+  }
+  compulsory <- function(fit, label){
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = label)
+  }
+  # the nodes of the emitted tree: the expression, each operation, leaf and
+  # number (parentheses and a sign are none)
+  nodes <- .bt_R2_gate_nodes(quote(-((1e200 * s) * 1e-200)))
+  expect_identical(lapply(nodes, `[[`, "expr"), list(quote((1e200 * s) * 1e-200), quote(1e200 * s), 1e200,
+                                                     quote(s), 1e-200))
+  expect_identical(vapply(nodes, `[[`, logical(1), "root"), c(TRUE, FALSE, FALSE, FALSE, FALSE))
+
+  # an intermediate as emitted: 1e200 * s overflows for s above 1.8e108,
+  # although (1e200 * s) * 1e-200 is s in the reals (JAGS: 8,328 of 20,000
+  # draws infinite)
+  refused(.dil_multiplier_fit("(1e200 * s) * 1e-200", prior_list = list(s = u(1e107, 3e108))), "nested")
+  # a parameter of a conditional law as emitted: (s * 1e-200) * 1e-125 is 0,
+  # so JAGS draws the coefficient from normal(0, 0.01), not the declared law
+  refused(.dil_multiplier_fit(NULL, prior_list = list(s = u(1, 2)), coefficient = prior(
+    "normal", list(parse(text = "((s * 1e-200) * 1e-125) * 1e300 * 1e25"), 0.01))), "location")
+
+  # an infinite coefficient: lognormal(708, 2) is above the largest double
+  # on 19% of its draws (3,778 of 20,000 in JAGS), numeric or with an
+  # observed location; ordinary heavy tails stay
+  refused(.dil_multiplier_fit(NULL, coefficient = prior("lognormal", list(708, 2))), "lognormal")
+  refused(.dil_multiplier_fit(NULL, data = list(k = 708), coefficient = prior("lognormal", list(expression(k), 2))),
+          "lognormal(k)")
+  for(coefficient in list(prior("cauchy", list(0, 1)), prior("t", list(0, 1, 1)), prior("lognormal", list(0, 1)))){
+    compulsory(.dil_multiplier_fit(NULL, coefficient = coefficient), coefficient$distribution)
+  }
+
+  # a small gamma shape: P(X < 2^-1021) is 8.5e-5 for Gamma(0.01, rate
+  # 1e-100) (pgamma() underflows to 0 after scaling by the rate), and JAGS
+  # rescales a unit-rate draw that is subnormal with probability about
+  # 2^(-1021 k) / Gamma(k + 1) whatever the rate (7e-7 for k = 0.02, while
+  # the law of Gamma(0.02, rate 1e-300) puts 7e-13 below 2^-1021); the
+  # numeric prior was refused at 654172a3 as well, the observed rate 1e-100
+  # fitted with 9 exact zeros in 20,000 JAGS draws
+  expect_lt(abs(.bt_R2_gamma_lower(2^-1021, 0.01, 1e-100) / exp(0.01 * (log(2^-1021) + log(1e-100)) - lgamma(1.01)) - 1),
+            1e-10)
+  expect_identical(stats::pgamma(2^-1021, 0.01, rate = 1e-100), 0)
+  expect_lt(abs(.bt_R2_gamma_sampler_underflow(0.02) / (4 * 2^(-1021 * 0.02) / gamma(1.02)) - 1), 1e-12)
+  refused(.dil_multiplier_fit(NULL, coefficient = prior("gamma", list(0.01, 1e-100))), "gamma")
+  refused(.dil_multiplier_fit(NULL, data = list(k = 1e-100), coefficient = prior("gamma", list(0.01, expression(k)))),
+          "gamma(k)")
+  refused(.dil_multiplier_fit(NULL, data = list(k = 1e-300), coefficient = prior("gamma", list(0.02, expression(k)))),
+          "gamma(0.02, k)")
+
+  # JAGS draws a location-scale node as location + scale * z, exactly 0 on
+  # 13 of 2e7 draws of normal(-1e5, 1) T(0,) (y >= 1e5 on the grid of the
+  # doubles near 1e5), which its law puts below 2^-1021 with probability
+  # about 4e-303 (at 654172a3 the guard's bound was 0)
+  refused(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(-1e5, 1), list(0, Inf))), "far truncation")
+  compulsory(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(1, 1), list(0, Inf))), "truncation")
+
+  # the branches of a mixture parameter, each certified ("has several
+  # branches" at 654172a3)
+  compulsory(.dil_multiplier_fit(NULL, prior_list = list(s = prior_mixture(list(u(1, 2), u(2, 3)))),
+                                 coefficient = prior("normal", list(0, expression(s)))), "mixture scale")
+  # a sum monotone in each of seven leaves varies: its enclosures with all
+  # leaves near their lower ends and near their upper ends are separated
+  # (at 654172a3 more than six leaves were not searched)
+  compulsory(.dil_multiplier_fit("s1 + s2 + s3 + s4 + s5 + s6 + s7",
+                                 prior_list = stats::setNames(rep(list(u(1, 2)), 7L), paste0("s", 1:7))), "sum")
+  expect_true(.bt_R2_guard_varies(quote(s1 + s2 + s3 + s4 + s5 + s6 + s7), stats::setNames(
+    lapply(paste0("s", 1:7), function(name) .bt_R2_leaf(u(1, 2), dep = name, name = name)), paste0("s", 1:7))))
+
+  # a point coefficient at an expression location has the role of its
+  # resolved location: point(k) with the observed k = 2 is the offset 2 (as
+  # a multiplier 2), point(s) with s ~ Uniform(1, 2) a compulsory direction
+  offset <- .dil_multiplier_fit(NULL, data = list(k = 2), coefficient = prior("point", list(expression(k))))
+  expect_identical(.dil_fit_table(offset)$geometry$compulsory_terms, character())
+  expect_lt(abs(exp(.dil_fit_table(offset)$log_slab[[4L]]) - 0.02553253), 1e-8)
+  compulsory(.dil_multiplier_fit(NULL, prior_list = list(s = u(1, 2)), coefficient = prior("point", list(expression(s)))),
+             "point(s)")
+})
+
+test_that("the conditional bounds hold over grids of their parameter boxes", {
+
+  # (the bounds take the worst corner of a parameter box, from the
+  # monotonicity of each family's probabilities in its parameters; the
+  # grids check them against exact probabilities inside the box)
+  grid <- function(range, n = 7L) seq(range[[1L]], range[[2L]], length.out = n)
+  intervals <- list(c(-Inf, -0.5), c(-0.5, 0.5), c(0, 0.1), c(0.5, 1), c(1, 1 + 1e-8), c(1.5, Inf), c(0.2, 3))
+  check <- function(law, row, exact, label){
+    for(interval in intervals){
+      bound <- .bt_R2_conditional_mass(law, row, interval[[1L]], interval[[2L]])
+      expect_lte(max(exact(interval[[1L]], interval[[2L]])), bound * (1 + 1e-9) + 1e-12,
+                 label = paste(label, paste(interval, collapse = " ")))
+    }
+  }
+  # location-scale laws by location and precision (a Laplace law by its
+  # rate), untruncated and truncated, the truncated mass divided by the
+  # retained one
+  standards <- list(normal = list(p = stats::pnorm, df = Inf), t = list(p = function(z) stats::pt(z, 3), df = 3),
+                    cauchy = list(p = function(z) stats::pt(z, 1), df = 1),
+                    laplace = list(p = function(z) ifelse(z < 0, exp(z) / 2, 1 - exp(-z) / 2), df = Inf))
+  location <- c(-1, 2)
+  for(name in names(standards)){
+    standard <- standards[[name]]
+    laplace <- identical(name, "laplace")
+    ranges <- if(laplace) list(location = location, rate = c(1 / 3, 2)) else list(location = location, precision = c(1 / 9, 4))
+    scales <- if(laplace) 1 / grid(ranges$rate) else 1 / sqrt(grid(ranges$precision))
+    parameters <- expand.grid(mu = grid(location), s = scales)
+    for(truncation in list(c(-Inf, Inf), c(0, Inf), c(1, Inf), c(-2, 0.5))){
+      law <- list(family = "location_scale", standard = if(laplace) "laplace" else if(name == "normal") "normal" else "t",
+                  df = standard$df, truncation = truncation)
+      P <- function(x, mu, s) standard$p((x - mu) / s)
+      retained <- P(truncation[[2L]], parameters$mu, parameters$s) - P(truncation[[1L]], parameters$mu, parameters$s)
+      # (the retained mass is smallest at a corner of the box)
+      expect_gte(min(retained), exp(.bt_R2_retained_log_mass(truncation[[1L]], truncation[[2L]], location,
+                                                             .bt_R2_conditional_scales(ranges), law$standard, law$df)))
+      check(law, list(level = 0, tail = 0, ranges = ranges), function(a, b){
+        a <- max(a, truncation[[1L]])
+        b <- min(b, truncation[[2L]])
+        if(!(a < b)) return(0)
+        (P(b, parameters$mu, parameters$s) - P(a, parameters$mu, parameters$s)) / retained
+      }, paste(name, paste(truncation, collapse = ",")))
+    }
+  }
+  # a truncation whose retained mass vanishes on the box has no bound
+  expect_identical(.bt_R2_conditional_mass(list(family = "location_scale", standard = "normal", df = Inf,
+                                                truncation = c(0, Inf)),
+                                           list(level = 0, tail = 0, ranges = list(location = c(-1e5, -1e4),
+                                                                                   precision = c(1, 1))), 0, 1e-300), 1)
+  # lognormal, gamma (shape and rate), inverse gamma (shape and scale) and
+  # beta (both shapes)
+  ranges <- list(location = c(-1, 0.5), precision = c(1, 4))
+  parameters <- expand.grid(m = grid(ranges$location), s = 1 / sqrt(grid(ranges$precision)))
+  check(list(family = "lognormal", standard = "normal", df = Inf, truncation = c(0, Inf)),
+        list(level = 0, tail = 0, ranges = ranges), function(a, b){
+          a <- max(a, 0)
+          if(!(a < b)) 0 else stats::plnorm(b, parameters$m, parameters$s) - stats::plnorm(a, parameters$m, parameters$s)
+        }, "lognormal")
+  ranges <- list(shape = c(1.5, 4), rate = c(0.5, 3))
+  parameters <- expand.grid(k = grid(ranges$shape), r = grid(ranges$rate))
+  check(list(family = "gamma", truncation = c(0, Inf)), list(level = 0, tail = 0, ranges = ranges), function(a, b){
+    a <- max(a, 0)
+    if(!(a < b)) 0 else stats::pgamma(b, parameters$k, parameters$r) - stats::pgamma(a, parameters$k, parameters$r)
+  }, "gamma")
+  ranges <- list(shape = c(1.5, 4), scale = c(0.5, 3))
+  parameters <- expand.grid(k = grid(ranges$shape), b = grid(ranges$scale))
+  P <- function(x) if(x <= 0) 0 else if(x == Inf) 1 else stats::pgamma(parameters$b / x, parameters$k, lower.tail = FALSE)
+  check(list(family = "invgamma", truncation = c(0, Inf)), list(level = 0, tail = 0, ranges = ranges), function(a, b){
+    a <- max(a, 0)
+    if(!(a < b)) 0 else P(b) - P(a)
+  }, "invgamma")
+  ranges <- list(alpha = c(0.5, 3), beta = c(1, 4))
+  parameters <- expand.grid(a = grid(ranges$alpha), b = grid(ranges$beta))
+  check(list(family = "beta", truncation = c(0, 1)), list(level = 0, tail = 0, ranges = ranges), function(a, b){
+    a <- max(a, 0)
+    b <- min(b, 1)
+    if(!(a < b)) 0 else stats::pbeta(b, parameters$a, parameters$b) - stats::pbeta(a, parameters$a, parameters$b)
+  }, "beta")
 })
 
 test_that("outside a diluted budget an expression of model data or numbers multiplies the term", {
@@ -802,19 +968,43 @@ test_that("a coefficient or multiplier whose prior has expression parameters has
   expect_identical(leaf$conditional[c("family", "standard", "truncation")],
                    list(family = "location_scale", standard = "normal", truncation = c(-Inf, Inf)))
   expect_identical(leaf$conditional$parameters, list(location = 1, precision = quote(1/pow(tau, 2))))
-  # other families and truncations with expression parameters stay refused
+  # the other families and truncations have their laws given the parameters
+  # (at 654172a3 each was undecided and refused; 14e9cbfb fitted them): a
+  # Laplace prior by its rate, an inverse gamma prior by its scale, gamma
+  # and beta priors by expression shapes, and a truncated normal divided by a
+  # lower bound on the mass that its truncation retains
   for(declared in list(prior("normal", list(0, expression(tau)), list(1, Inf)),
                        prior("normal", list(1, expression(tau)), list(0, Inf)),
                        prior("beta", list(expression(a), 2)), prior("gamma", list(expression(a), 2)),
                        prior("invgamma", list(2, expression(b))), prior("laplace", list(0, expression(b))))){
-    expect_identical(.bt_R2_prior_node_law(declared, NA_character_, node = "b")$kind, "undecided",
+    expect_identical(.bt_R2_prior_node_law(declared, NA_character_, node = "b")$kind, "law",
                      info = declared$distribution)
   }
-  condition <- .dil_multiplier_fit(NULL, prior_list = list(a = rate), coefficient = prior("beta", list(expression(a), 2)))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), paste0(
-    "but the law of its coefficient's prior is not established in double precision (prior has expression ",
-    "parameters, so its law is not established)"), fixed = TRUE)
+  shape <- prior("uniform", list(1, 2))
+  for(coefficient in list(prior("laplace", list(0, expression(b))), prior("invgamma", list(2, expression(b))),
+                          prior("gamma", list(expression(a), 2)), prior("beta", list(expression(a), 2)),
+                          prior("normal", list(1, expression(tau)), list(0, Inf)),
+                          prior("normal", list(0, expression(tau)), list(1, Inf)))){
+    fit <- .dil_multiplier_fit(NULL, prior_list = list(tau = half, a = shape, b = rate), coefficient = coefficient)
+    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = print(coefficient, silent = TRUE))
+  }
+  # refused where the doubles can be zero: a beta coefficient whose shape can
+  # be small (with a ~ Gamma(2, 2), P(draw < 2^-1021) is about 4 / 709.7^2 =
+  # 8e-6), and a truncated normal whose retained mass vanishes, its location
+  # 1e4 to 1e5 standard deviations below the truncation (JAGS draws m + y
+  # with y >= -m on the grid of the doubles near -m: exactly 0 with
+  # probability up to about 7e-7); at 654172a3 both were refused as
+  # undecided, 14e9cbfb fitted them
+  for(case in list(list(a = rate, coefficient = prior("beta", list(expression(a), 2)), values = "[0, 1]"),
+                   list(m = prior("uniform", list(-1e5, -1e4)),
+                        coefficient = prior("normal", list(expression(m), 1), list(0, Inf)), values = "[0, Inf]"))){
+    condition <- .dil_multiplier_fit(NULL, prior_list = case[setdiff(names(case), c("coefficient", "values"))],
+                                     coefficient = case$coefficient)
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_match(conditionMessage(condition), paste0(
+      "but the coefficient of the term (its prior's draw), with the factor 'mu_q' taking values in ", case$values,
+      ", can be exactly zero"), fixed = TRUE)
+  }
   # a scale whose precision overflows on its whole support (at 24b7cc67 q was
   # compulsory; at 14e9cbfb the fit failed in JAGS)
   condition <- .dil_multiplier_fit(NULL, prior_list = list(tau = prior("uniform", list(1e-200, 2e-200))),
@@ -833,8 +1023,8 @@ test_that("a coefficient or multiplier whose prior has expression parameters has
   m <- 1e-6
   expect_lt(abs(.bt_R2_conditional_mass(location_scale, row, -m, m) / (2 * stats::pnorm(m / 0.5) - 1) - 1), 1e-8)
   expect_lt(abs(.bt_R2_conditional_mass(location_scale, row, -Inf, -40) / stats::pnorm((-40 + 1) / 3) - 1), 1e-8)
-  gamma_law <- list(family = "gamma", shape = 2, truncation = c(0, Inf))
-  row <- list(level = 0, tail = 0, ranges = list(rate = c(0.5, 4)))
+  gamma_law <- list(family = "gamma", truncation = c(0, Inf))
+  row <- list(level = 0, tail = 0, ranges = list(shape = c(2, 2), rate = c(0.5, 4)))
   expect_lt(abs(.bt_R2_conditional_mass(gamma_law, row, 0, 1e-3) / stats::pgamma(1e-3, 2, rate = 4) - 1), 1e-8)
   expect_lt(abs(.bt_R2_conditional_mass(gamma_law, row, 50, Inf) /
                   stats::pgamma(50, 2, rate = 0.5, lower.tail = FALSE) - 1), 1e-8)
@@ -874,14 +1064,18 @@ test_that("a coefficient continuous given its prior's parameters varies under a 
                      list(law = "uncertain", deps = "tau"), info = multiplier)
   }
   # the multiplier of the coefficient's own node stays refused, also with
-  # an expression prior, and so does a point coefficient (constant given
-  # its parameters: with '1 / tau' the coefficient of q is 1)
+  # an expression prior; a point coefficient at 'tau' times '1 / tau' is the
+  # coefficient (1 / tau) * tau, 1 in the reals, which its doubles are not
+  # established to be (at 654172a3 refused as sharing the coefficient's node)
+  reason <- c(rep(paste0(
+    "has a coefficient that varies, but its multiplier '1 / mu_q' ('multiply_by') is an expression that shares a ",
+    "node with the prior of the term's coefficient, or whose dependence on that prior is not established"), 2L),
+    paste0("is a constant offset, but its multiplier '1 / tau' ('multiply_by') times its point prior's location ",
+           "'tau' is an expression whose value the laws of its nodes establish to be nonzero but not to be constant ",
+           "or to vary"))
   message <- paste0(
-    "Dilution of the R-squared budget 'R2' needs to know whether the term 'q' has a coefficient that varies, but ",
-    "its multiplier '", c("1 / mu_q", "1 / mu_q", "1 / tau"), "' ('multiply_by') is an expression that shares a ",
-    "node with the prior of the term's coefficient, or whose dependence on that prior is not established. Give the ",
-    "multiplier as one number, as a parameter with a declared prior, or as model data of JAGS_fit(); or set ",
-    "'dilution' = 0.")
+    "Dilution of the R-squared budget 'R2' needs to know whether the term 'q' ", reason, ". Give the multiplier as ",
+    "one number, as a parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0.")
   cases <- list(list("1 / mu_q", prior("normal", list(0, expression(tau)))),
                 list("1 / mu_q", prior("gamma", list(2, expression(tau)))),
                 list("1 / tau", prior("point", list(expression(tau)))))
@@ -893,15 +1087,17 @@ test_that("a coefficient continuous given its prior's parameters varies under a 
   # the role alone: the coefficient's prior continuous given its parameters
   # and the multiplier's dependence established without the coefficient
   law <- list(law = "uncertain", deps = "tau")
-  context <- list(stored = list(tau = law))
+  context <- list(stored = list(tau = law, "(tau) * (tau)" = law))
   scaled <- function(prior, multiplier){
     attr(prior, "multiply_by") <- multiplier
     prior
   }
   expect_identical(.bt_R2_dilution_prior_role(scaled(prior("normal", list(0, expression(tau))), "tau"), context,
                                               "mu_q"), "compulsory")
-  expect_identical(attr(.bt_R2_dilution_prior_role(scaled(prior("point", list(expression(tau))), "tau"), context,
-                                                   "mu_q"), "question"), "varies")
+  # (a point coefficient at 'tau' times 'tau' is the point 1 times the
+  # multiplier '(tau) * (tau)', whose law the fit records)
+  expect_identical(.bt_R2_dilution_prior_role(scaled(prior("point", list(expression(tau))), "tau"), context,
+                                              "mu_q"), "compulsory")
   context$stored$tau <- list(law = "uncertain", deps = NA_character_)
   expect_identical(attr(.bt_R2_dilution_prior_role(scaled(prior("normal", list(0, expression(tau))), "tau"), context,
                                                    "mu_q"), "question"), "varies")

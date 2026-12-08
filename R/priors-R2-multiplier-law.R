@@ -25,10 +25,12 @@
 # Representability. JAGS evaluates the emitted coefficient in double
 # precision, where its role can differ from the role in the reals: an exact
 # zero (exp(s) with s ~ U(-1000, -900), (1e16 + s) - 1e16, a Gamma(0.01, 1)
-# draw below the smallest subnormal), a subnormal or overflowing
-# intermediate, or a value that varies in the reals but is one double over
-# the support (1e16 + s). The coefficient of a term whose role counts (an
-# offset or a compulsory direction) is certified
+# draw below the smallest subnormal), a subnormal, infinite or undefined
+# value of the coefficient or of an operation inside it (1e200 * s inside
+# (1e200 * s) * 1e-200), a parameter of a conditional law computed as 0 or
+# infinity, or a value that varies in the reals but is one double over the
+# support (1e16 + s). The coefficient of a term whose role counts (an offset
+# or a compulsory direction) is certified
 # (.bt_R2_dilution_coefficient_guard()) when such a difference has prior
 # probability at most .bt_R2_tau, and refused otherwise.
 #
@@ -43,73 +45,84 @@
 # pow() and ilogit(), whose library implementations differ, are widened by
 # .bt_R2_ulps_library units; the draw of a leaf by .bt_R2_ulps_draw units of
 # its value (its sampler's rounding), plus the arithmetic of a generated node
-# (the 'ulps' of its leaf). An intermediate value is bad when its enclosure
-# reaches below the smallest normal magnitude 2^-1022 (subnormal or zero,
-# unless it is an exact zero in the reals as well), is infinite (overflow)
-# or undefined.
+# (the 'ulps' of its leaf), plus the absolute error of a location-scale draw
+# location + scale * z (its 'offset', .bt_R2_location_offset()), and the
+# probability that a sampler leaves its law (an underflow of the unit-rate
+# Gamma draw, .bt_R2_gamma_sampler_underflow()) is the 'extra' of its leaf.
 #
-# Certification (.bt_R2_guard_expression()) has three tiers. (a) An expression
-# whose enclosure over the whole support of its leaves has no bad
-# intermediate and stays away from zero holds on every draw. (b) An
-# expression of one leaf is certified by branch and bound over the support of
-# that leaf (.bt_R2_guard_bnb()): boxes with a bad enclosure are split (at
-# the midpoint, or at the midpoint of the binary exponents for wide boxes)
-# until they are clean or negligible, and the prior probability of the
-# remaining boxes is bounded from the declared law of the leaf
-# (.bt_R2_law_mass(): tail probabilities where a box reaches an end of the
-# support, the width times the largest density for narrow inner boxes). The
-# top-level product (and quotient) of factors, the prior draw times the
-# multiplier among them, is certified by a union bound: the coefficient is a
-# normal double when every numerator factor has magnitude at least m_i and
-# every denominator factor at most M_j, with prod(m) / prod(M) >= 2^-1021
-# (every partial product then also lies above the smallest normal, in any
-# order of evaluation), so its bad probability is at most the sum of those of
-# its factors (a bound that needs no independence between the factors, each
-# taken over the law of its own leaves). An infinite product of nonzero
-# factors stays nonzero, so the overflow of that product changes no role. A
-# numerator factor that is a sum of two operands of one sign is good when one
-# operand reaches its threshold and the other is a normal double (neither
-# with a bad intermediate), so its bad probability is at most the bad
-# probability of one operand at the threshold plus that of the other as a
-# normal double, the smaller of the two such sums (.bt_R2_guard_sum()).
-# (c) A factor of several leaves is bounded through its operands
-# (.bt_R2_guard_boxed()): the bound of each operand (as an intermediate,
-# recursively) plus, on boxes of the leaves at a tail level whose exclusion
-# mass comes from their declared laws (.bt_R2_leaf_box()), the probability of
-# a bad result of good operands, which is none where interval arithmetic
-# excludes it. For a sum or difference of operands a and b that depend on
-# disjoint sets of independently declared priors, the rounded sum is zero or
-# subnormal exactly when |a_d + b_d| < 2^-1022 (such sums of doubles are
-# exact) and below a threshold m only when |a_d + b_d| < m' (m two doubles
-# up), and |a_d + b_d| >= |a + b| - e_a - e_b with e_a and e_b the errors of
-# the operands' doubles on the boxes (.bt_R2_abs_error(): the widening above,
-# propagated); so the bad probability is at most P(a leaf leaves its box) +
-# 2 (m' + e_a + e_b) sup f, with sup f the bound on the density of either
-# operand (.bt_R2_density_bound()), and the boxes minimize it. Two
-# independent standard normals give about 1e-14 (the exact small-ball
-# probability of their sum is 1 / sqrt(2) of the bound); the draw of
-# s ~ N(1e5, 1) is known only to its widening of about 6e-11, so s - 1e5 and
-# s - t with t ~ N(1e5, 1) stay above .bt_R2_tau. Anything else, such as a
-# sum of operands that share a node and can have opposite signs, is not
+# The common gate (.bt_R2_gate(), its own section below). Every acceptance
+# of the doubles of an emitted expression is the decision of one function,
+# whatever rule bounds its value: the probability that some node of the
+# emitted tree (the expression, each operation as JAGS evaluates it, each
+# leaf and number) leaves its range (.bt_R2_gate_root for the coefficient, a
+# finite normal double at least 2^-1021; .bt_R2_gate_inner for every other
+# node, a finite normal double or an exact zero of the reals), or that a leaf
+# leaves its law, must be at most .bt_R2_tau. When some node leaves its
+# range, a node whose nodes below all keep theirs does, so the gate adds the
+# leaves' 'extra' and, over the nodes, a bound on the probability that the
+# node leaves its range while the nodes below keep theirs
+# (.bt_R2_guard_value()); in-place enclosures of every node on the whole
+# support decide it at once when none can leave its range
+# (.bt_R2_gate_box()). The coefficient guard, the zero flags of generated
+# coordinates (.bt_R2_components_zero()) and the parameters of conditional
+# laws (.bt_R2_conditional_resolve()) all call it.
+#
+# Value tiers (.bt_R2_guard_value()), each an upper bound on the probability
+# that one node leaves a range while the nodes below it keep theirs. (a) An
+# enclosure over the whole support inside the range: none. (b) A product or
+# quotient of factors (.bt_R2_guard_product()): the partial products are
+# nodes below it, inside their ranges, so the product is the real product of
+# its factors' doubles to a few rounding errors, and it is inside the range
+# when each factor other than a constant is inside its share of the range's
+# binary exponents (the lower and the upper end separately, at the even
+# split or, for two factors, uneven ones); the bound is the sum of those of
+# the factors (no independence between them needed). (c) An expression of
+# one leaf: branch and bound over the support of that leaf
+# (.bt_R2_guard_bnb()): boxes with a bad enclosure are split (at the
+# midpoint, or at the midpoint of the binary exponents for wide boxes) until
+# they are clean or negligible, and the prior probability of the remaining
+# boxes is bounded from the declared law of the leaf (.bt_R2_law_mass(): tail
+# probabilities where a box reaches an end of the support, the width times
+# the largest density for narrow inner boxes). (d) An operation of several
+# leaves (.bt_R2_guard_boxed()): its operands are inside the inner range,
+# the operand of a square root or a positive power also inside the preimage
+# of the range at the cost of its own bound, and on boxes of the leaves at a
+# tail level whose exclusion mass comes from their declared laws
+# (.bt_R2_leaf_box()) the bound is that exclusion mass plus the probability
+# of a result outside the range from operands in their boxes, which is none
+# where interval arithmetic excludes it. For a sum or difference of operands
+# a and b that depend on disjoint sets of independently declared priors, the
+# rounded sum is below a threshold m only when |a_d + b_d| < m' (m two
+# doubles up), and |a_d + b_d| >= |a + b| - e_a - e_b with e_a and e_b the
+# errors of the operands' doubles on the boxes (.bt_R2_abs_error(): the
+# widening above, propagated); so it adds at most 2 (m' + e_a + e_b) sup f,
+# with sup f the bound on the density of either operand
+# (.bt_R2_density_bound()). Two independent standard normals give about
+# 1e-14 (the exact small-ball probability of their sum is 1 / sqrt(2) of the
+# bound); the draw of s ~ N(1e5, 1) is known only to its widening of about
+# 6e-11, so s - 1e5 and s - t with t ~ N(1e5, 1) stay above .bt_R2_tau. A sum
+# of two operands of one sign is below m only when both are, and above M
+# only when one is above M / 2 (.bt_R2_guard_sum()). Anything else, such as
+# a sum of operands that share a node and can have opposite signs, is not
 # certified and is refused where its role counts.
 #
 # Conditional laws. JAGS draws a node whose declared prior has expression
 # parameters from its family given the doubles of those parameters
-# (.bt_R2_conditional_law(): normal, t and Cauchy priors with any location
-# and an expression scale, the centred ones also truncated at zero; gamma
-# and exponential priors with a numeric shape and an expression rate;
-# lognormal priors). Its law is bounded conditionally on the parameters:
-# P(x in A) <= P(theta outside B) + sup over theta in B of P(x in A | theta),
-# with B a box of parameter values whose exclusion mass is bounded from boxes
-# of the parameters' leaves (tiers a and b, a union over the parameters,
-# .bt_R2_conditional_rows()) and the supremum at the worst corner of B
-# (.bt_R2_conditional_mass()): for a location-scale family P(|x| < m | mu,
-# s) <= 2 m f_0(0) / s whatever the location, and its tails are largest at
-# an extreme location and an end of the scales; pgamma(m, shape, rate)
-# increases in the rate; a lognormal law is its normal law on the log scale.
-# The node is one double that JAGS stores (widened as any draw), not a sum,
-# so its location needs no sum tier. Other families and truncations with
-# expression parameters are refused where their law counts.
+# (.bt_R2_conditional_law(): normal, t, Cauchy and Laplace priors with any
+# location and scale and any truncation, and the coordinates of multivariate
+# normal, t and Cauchy priors; gamma and exponential priors by their shape
+# and rate, inverse gamma priors by their shape and scale, beta priors by
+# their shapes, lognormal priors; the last four untruncated). Its law is
+# bounded conditionally on the parameters: P(x in A) <= P(theta outside B) +
+# sup over theta in B of P(x in A | theta), with B a box of parameter values
+# whose exclusion mass is bounded from boxes of the parameters' leaves (a
+# union over the parameters, .bt_R2_conditional_rows()), per branch of the
+# indicators of their nodes (the largest over the branches), and the
+# supremum at the worst corner of B (.bt_R2_conditional_mass(), from the
+# monotonicity of each family's probabilities in its parameters, checked on
+# grids in the tests; a truncated law divided by a lower bound on the mass
+# its truncation retains, .bt_R2_retained_log_mass()). The parameters'
+# expressions pass the common gate, which is charged to the leaf's 'extra'.
 
 # The prior probability, per coefficient, at or below which a difference
 # between the double-precision value of a coefficient and its real role is
@@ -128,8 +141,102 @@
 .bt_R2_ulps_library <- 4L
 .bt_R2_ulps_draw <- 4L
 
-# The smallest positive normal double.
+# The smallest positive normal double, and the largest finite one.
 .bt_R2_normal_min <- 2^-1022
+.bt_R2_double_max <- .Machine$double.xmax
+
+# The ranges of the magnitude of a node of an emitted expression in the
+# common gate (.bt_R2_gate()): list(lo, hi, zero = <an exact zero of the
+# reals is admitted>). The emitted coefficient (the root) is a normal double
+# at least 2^-1021, so that its product with the data keeps its relative
+# precision, and finite; every other node (an intermediate, a leaf or a
+# constant) is a finite normal double or an exact zero of the reals.
+.bt_R2_gate_root <- list(lo = 2^-1021, hi = .Machine$double.xmax, zero = FALSE)
+.bt_R2_gate_inner <- list(lo = 2^-1022, hi = .Machine$double.xmax, zero = TRUE)
+
+# The ranges of the parameters of a conditional law in the common gate
+# (.bt_R2_conditional_resolve()): a location is an inner node, a scale,
+# precision, rate or shape a finite normal double (and positive, which the
+# real analysis establishes).
+.bt_R2_gate_positive <- list(lo = 2^-1022, hi = .Machine$double.xmax, zero = FALSE)
+
+# Upper bounds on the tails of the unit-rate G ~ Gamma(k, 1) below and above
+# y = exp(log_y), and of X ~ Gamma(k, rate r) at x (y = x r): pgamma()
+# scales x by the rate first, and x r can underflow (pgamma(2^-1021, 0.01,
+# rate = 1e-100) is 0, while P(X < 2^-1021) is 8.5e-5), so the bounds take
+# the logarithm. Below the normal range P(G < y) <= y^k / Gamma(k + 1) (the
+# density of G is at most u^(k - 1) / Gamma(k)); the upper tail decreases, so
+# above that range its value at a smaller argument bounds it.
+.bt_R2_gamma_lower_log <- function(log_y, k){
+
+  if(is.na(log_y) || log_y > 700){
+    return(1)
+  }
+  if(log_y == -Inf){
+    return(0)
+  }
+  if(log_y < -700){
+    return(min(1, exp(k * log_y - lgamma(k + 1))))
+  }
+
+  min(1, stats::pgamma(exp(log_y) * (1 + 2^-40), k))
+}
+
+.bt_R2_gamma_upper_log <- function(log_y, k){
+
+  if(is.na(log_y) || log_y < -700){
+    return(1)
+  }
+  if(log_y == Inf){
+    return(0)
+  }
+
+  min(1, stats::pgamma(exp(min(log_y, 700)) * (1 - 2^-40), k, lower.tail = FALSE))
+}
+
+.bt_R2_gamma_lower <- function(x, k, r){
+  if(!(x > 0)) 0 else .bt_R2_gamma_lower_log(log(x) + log(r), k)
+}
+
+.bt_R2_gamma_upper <- function(x, k, r){
+  if(!(x > 0)) 1 else .bt_R2_gamma_upper_log(log(x) + log(r), k)
+}
+
+# An upper bound on the probability that JAGS's gamma sampler (rgamma() of
+# its jrmath library, also the Gamma coordinates of dgamma() and ddirch())
+# leaves the law of its draw by an underflow: it draws the unit-rate variable
+# U (for a shape k < 1 as exp(log(p) / k), which underflows) and multiplies it
+# by the scale, so the draw is zero or of lost precision when U is below the
+# smallest normal (2^-1021 with the rounding of exp()), whatever the rate:
+# P(U < 2^-1021) <= 2^(-1021 k) / Gamma(k + 1), times 4 for the granularity of
+# the uniforms of JAGS's generators (32 bits: P(V < t) <= t + 2^-32 <= 3 t
+# wherever V can be below t) and its acceptance step. For k >= 1 (algorithm
+# GD) it is below 2^-1021. JAGS's other samplers that the guard certifies do
+# not draw a Gamma variable: rexp() multiplies a unit exponential that is at
+# least 2^-33 (no underflow), rbeta() (Cheng's algorithms BB and BC) returns
+# a / (a + w), which is zero or subnormal only where the real draw is below
+# about 2^-1022 (w capped at the largest double), and the inverse gamma of
+# BayesTools (dbt_invgamma) inverts its distribution function at one
+# uniform and stops the model on a draw that is not finite and positive; the
+# tails of their laws at the guard's thresholds cover them.
+.bt_R2_gamma_sampler_underflow <- function(k){
+  min(1, 4 * exp(-1021 * log(2) * k - lgamma(k + 1)))
+}
+
+# The absolute error of JAGS's double of a location-scale draw (dnorm(),
+# dt(), ddexp(), their truncations, and the coordinates of dmt()) beyond the
+# relative widening of a leaf (.bt_R2_ulps_draw): the sampler computes
+# location + scale * z, so the double x of the draw y (the law with the scale
+# that the sampler rounds, inside the outward rounding of the scales) has
+# |x - y| <= u |y - location| + u |x| with u = 2^-53, which is within a few
+# units of |x| plus 2^-52 |location|. Where the draw cancels against its
+# location that absolute part dominates: normal(-1e5, 1) T(0,) is drawn as
+# -1e5 + y with y >= 1e5 on the grid of the doubles near 1e5, exactly 0 with
+# probability about 7e-7 (6.5e-7 in 2e7 draws of JAGS 5.0.2), while its law
+# puts about 4e-303 below 2^-1021.
+.bt_R2_location_offset <- function(location){
+  2^-52 * max(abs(location)) * (1 + 2^-40)
+}
 
 # ---------------------------------------------------------------------------
 # Doubles.
@@ -472,12 +579,24 @@
 # established; for a conditional law its own draw, its parameters adding
 # theirs>, ulps = <extra widening of its double>, extra = <a bound on the
 # probability that its double departs from its law beyond that widening, as
-# when the Gamma variables of a ratio underflow>, name = <its node>).
+# when the Gamma variables of a ratio underflow, and for a Gamma prior the
+# underflow of its sampler, .bt_R2_gamma_sampler_underflow()>, name = <its
+# node>, offset = <the absolute widening of its double, for a location-scale
+# prior .bt_R2_location_offset() of its location>).
 
 .bt_R2_leaf <- function(prior = NULL, points = NULL, opaque = NULL, dep, ulps = 0L, extra = 0, name = NULL,
-                        conditional = NULL){
+                        conditional = NULL, offset = 0){
+  if(!is.null(prior) && identical(prior$distribution, "gamma")){
+    extra <- extra + .bt_R2_gamma_sampler_underflow(prior$parameters[["shape"]])
+  }
+  if(!is.null(prior) && isTRUE(prior$distribution %in% c("normal", "t", "cauchy", "laplace"))){
+    location <- prior$parameters[[if(identical(prior$distribution, "normal")) "mean" else "location"]]
+    if(is.numeric(location) && length(location) == 1L && is.finite(location)){
+      offset <- offset + .bt_R2_location_offset(location)
+    }
+  }
   list(prior = prior, points = points, opaque = opaque, conditional = conditional, dep = dep, ulps = ulps,
-       extra = extra, name = name)
+       extra = extra, name = name, offset = offset)
 }
 
 # The independently drawn priors that the leaf 'leaf' depends on (with the
@@ -514,7 +633,7 @@
     return(leaf$opaque$bounds)
   }
   if(!is.null(leaf$conditional)){
-    natural <- if(identical(leaf$conditional$family, "location_scale")) c(-Inf, Inf) else c(0, Inf)
+    natural <- switch(leaf$conditional$family, location_scale = c(-Inf, Inf), beta = c(0, 1), c(0, Inf))
     truncation <- leaf$conditional$truncation
     return(c(max(natural[[1L]], truncation[[1L]]), min(natural[[2L]], truncation[[2L]])))
   }
@@ -522,23 +641,30 @@
   c(max(natural[[1L]], leaf$prior$truncation[["lower"]]), min(natural[[2L]], leaf$prior$truncation[["upper"]]))
 }
 
-# The enclosure of the double of a leaf drawn in the box [x1, x2]. The ends
-# of the support of a declared prior bound its draws (its sampler draws
-# within them), and a generated node of nonnegative values (a ratio or sum of
-# them, 'ulps' > 0) keeps its sign, so the widening does not cross them.
+# The enclosure of the double of a leaf drawn in the box [x1, x2], widened
+# by its units in the last place and its absolute 'offset'. The ends of the
+# support of a declared prior, moved out by that offset, bound its draws (its
+# sampler draws within them up to its rounding), and a generated node of
+# nonnegative values (a ratio or sum of them, 'ulps' > 0) keeps its sign, so
+# the widening does not cross them.
 .bt_R2_leaf_iv <- function(leaf, box){
 
   if(!is.null(leaf$points) && box[[1L]] == box[[2L]]){
     return(.bt_iv_constant(box[[1L]]))
   }
   ulps <- .bt_R2_ulps_draw + leaf$ulps
-  lo <- .bt_iv_end(box[[1L]], FALSE, ulps, FALSE)
-  hi <- .bt_iv_end(box[[2L]], FALSE, ulps, TRUE)
+  offset <- if(length(leaf$offset) == 1L) leaf$offset else 0
+  # (an end moved out by the offset, rounded outwards)
+  out <- function(x, up){
+    if(offset > 0 && is.finite(x)) .bt_double_step(if(up) x + offset else x - offset, up) else x
+  }
+  lo <- out(.bt_iv_end(box[[1L]], FALSE, ulps, FALSE), FALSE)
+  hi <- out(.bt_iv_end(box[[2L]], FALSE, ulps, TRUE), TRUE)
   if(!is.null(leaf$prior) || !is.null(leaf$points) || !is.null(leaf$conditional)){
     support <- .bt_R2_leaf_support(leaf)
     if(leaf$ulps == 0L){
-      lo <- max(lo, support[[1L]])
-      hi <- min(hi, support[[2L]])
+      lo <- max(lo, out(support[[1L]], FALSE))
+      hi <- min(hi, out(support[[2L]], TRUE))
     }else{
       if(support[[1L]] >= 0) lo <- max(lo, 0)
       if(support[[2L]] <= 0) hi <- min(hi, 0)
@@ -621,14 +747,16 @@
 
 # An upper bound on the probability that the leaf 'leaf' is drawn in [x1,
 # x2]: the tail probability where the interval reaches an end of the support
-# (the tail functions are accurate there); inside, the smaller of the
+# (the tail functions are accurate there; a Gamma law's from the logarithm
+# of its scaled argument, .bt_R2_gamma_lower()); inside, the smaller of the
 # difference of the distribution function (with a relative error allowance
 # of 64 eps of the tail probabilities) and the width times the largest
 # density (sharp for narrow boxes, where the difference cancels). A point of
 # a finite support or an opaque law inside the box counts with probability 1.
 # A conditional law is bounded given the parameter box of its row 'row'
-# (.bt_R2_conditional_mass()), or else by the smallest over its rows of the
-# row's exclusion mass plus that bound.
+# (.bt_R2_conditional_mass()), or else by the largest over the branches of
+# its parameters of the smallest over the branch's rows of the row's
+# exclusion mass plus that bound.
 .bt_R2_law_mass <- function(leaf, x1, x2, row = NULL){
 
   if(!is.null(leaf$points)){
@@ -638,10 +766,10 @@
     if(!is.null(row)){
       return(min(1, .bt_R2_conditional_mass(leaf$conditional, row, x1, x2)))
     }
-    masses <- vapply(leaf$conditional$rows, function(row){
-      row$tail + .bt_R2_conditional_mass(leaf$conditional, row, x1, x2)
-    }, numeric(1))
-    return(min(1, masses))
+    return(min(1, max(vapply(leaf$conditional$branches, function(branch){
+      min(1, vapply(branch$rows, function(row) row$tail + .bt_R2_conditional_mass(leaf$conditional, row, x1, x2),
+                    numeric(1)))
+    }, numeric(1)))))
   }
   support <- .bt_R2_leaf_support(leaf)
   a <- max(x1, support[[1L]])
@@ -667,7 +795,13 @@
     }
   }), error = function(e) NA_real_)
   if(length(mass) != 1L || is.na(mass)){
-    return(1)
+    mass <- 1
+  }
+  if(identical(prior$distribution, "gamma") && isTRUE(.is_prior_default_range(prior))){
+    # (pgamma() scales its argument by the rate first, which can underflow)
+    k <- prior$parameters[["shape"]]
+    r <- prior$parameters[["rate"]]
+    mass <- min(mass, .bt_R2_gamma_lower(b, k, r * (1 + 2^-40)), .bt_R2_gamma_upper(a, k, r * (1 - 2^-40)))
   }
 
   min(1, max(0, mass))
@@ -682,32 +816,148 @@
 # bounded per parameter expression (the boxes of its leaves, a union bound
 # over the parameters), and the supremum at the worst corner of B for
 # families whose probabilities are monotone in each parameter
-# (.bt_R2_conditional_mass()).
+# (.bt_R2_conditional_mass()). Parameters that are expressions of nodes with
+# several branches (a mixture) have rows per joint branch, and P(x in A) is
+# at most the largest of the branches' bounds. The arithmetic of the
+# parameters is checked by the common gate (.bt_R2_conditional_resolve()).
 
 # The tail levels of the parameter boxes of a conditional law.
 .bt_R2_conditional_levels <- c(0, 1e-100, 1e-50, 1e-30, 1e-20, 1e-16, 1e-15, 1e-14, 1e-13, 1e-12, 1e-10, 1e-6,
                                1e-3, 0.1, 0.5)
 
-# The scale range c(s1, s2) that the precision range 'precision' of a row
-# gives (1 / sqrt(precision), rounded outwards).
-.bt_R2_conditional_scales <- function(precision){
-  c(1 / sqrt(precision[[2L]]) * (1 - 2^-40), 1 / sqrt(precision[[1L]]) * (1 + 2^-40))
+# The scale range c(s1, s2) of the row ranges 'ranges' of a location-scale
+# law: 1 / sqrt(precision), or 1 / rate for a Laplace law, rounded outwards.
+.bt_R2_conditional_scales <- function(ranges){
+  if(!is.null(ranges$rate)){
+    return(c(1 / ranges$rate[[2L]] * (1 - 2^-40), 1 / ranges$rate[[1L]] * (1 + 2^-40)))
+  }
+  c(1 / sqrt(ranges$precision[[2L]]) * (1 - 2^-40), 1 / sqrt(ranges$precision[[1L]]) * (1 + 2^-40))
+}
+
+# The standard laws of the location-scale families: the logarithm of the
+# distribution function (lower) or of the survival function at z, the
+# logarithm of the density, and the quantile of an upper tail probability p:
+# normal, t (Cauchy with one degree of freedom) and Laplace (JAGS's ddexp():
+# density rate / 2 exp(-rate |x - location|)).
+.bt_R2_standard_log_p <- function(z, standard, df, lower){
+  switch(
+    standard,
+    t       = stats::pt(z, df, lower.tail = lower, log.p = TRUE),
+    laplace = {
+      z <- if(lower) z else -z
+      if(z < 0) log(0.5) + z else log1p(-0.5 * exp(-z))
+    },
+    stats::pnorm(z, lower.tail = lower, log.p = TRUE)
+  )
+}
+
+.bt_R2_standard_log_d <- function(z, standard, df){
+  switch(standard, t = stats::dt(z, df, log = TRUE), laplace = log(0.5) - abs(z), stats::dnorm(z, log = TRUE))
+}
+
+.bt_R2_standard_upper_q <- function(p, standard, df){
+  switch(
+    standard,
+    t       = stats::qt(p, df, lower.tail = FALSE),
+    laplace = if(p <= 0.5) -log(2 * p) else log(2 * (1 - p)),
+    stats::qnorm(p, lower.tail = FALSE)
+  )
+}
+
+# The logarithm of an upper bound on sup over the location range 'location'
+# and the scale range 'scales' of P(a <= x <= b) for an untruncated
+# location-scale law: P(x <= b) = F((b - mu) / s) is largest at the smallest
+# location and an end of the scales, P(x >= a) at the largest location and an
+# end of the scales, and P(a <= x <= b) <= (b - a) f_0(0) / s whatever the
+# location (f_0(0) the largest standard density).
+.bt_R2_location_scale_log_mass <- function(a, b, location, scales, standard, df){
+
+  log_p <- function(z, lower) .bt_R2_standard_log_p(z, standard, df, lower)
+  lower <- if(is.finite(b)) max(log_p((b - location[[1L]]) / scales[[1L]], TRUE),
+                                log_p((b - location[[1L]]) / scales[[2L]], TRUE)) else 0
+  upper <- if(is.finite(a)) max(log_p((a - location[[2L]]) / scales[[1L]], FALSE),
+                                log_p((a - location[[2L]]) / scales[[2L]], FALSE)) else 0
+  width <- log(b - a) + .bt_R2_standard_log_d(0, standard, df) - log(scales[[1L]])
+
+  min(0, lower, upper, width)
+}
+
+# The logarithm of a lower bound on the probability that a location-scale
+# law with the location range 'location' and the scale range 'scales' retains
+# under its truncation [lower, upper] (0 without one): the smallest over the
+# corners of the box, -Inf when it is not established. The retained mass
+# P(lower <= mu + s Z <= upper) is quasi-concave in the location (a symmetric
+# unimodal density integrated over an interval: increasing up to the
+# interval's middle, decreasing after it) and in the scale (decreasing for a
+# location inside the interval; for one outside it, the sign of its
+# derivative is that of d1 f(d1 / s) - d2 f(d2 / s) with 0 < d1 < d2 the
+# distances to the ends, which changes once for the normal, t and Laplace
+# densities), so its smallest value over the box is at a corner (verified on
+# grids in the tests). At a corner it is the difference of two tails in
+# logarithms where that is well conditioned, else at least the width of the
+# standardized interval times the smaller density at its ends.
+.bt_R2_retained_log_mass <- function(lower, upper, location, scales, standard, df){
+
+  if(lower == -Inf && upper == Inf){
+    return(0)
+  }
+  log_p <- function(z, lower_tail) .bt_R2_standard_log_p(z, standard, df, lower_tail)
+  # (log(exp(a) - exp(b)) for b < a, -Inf where it cancels)
+  difference <- function(a, b){
+    ratio <- exp(b - a)
+    if(is.na(ratio) || ratio > 1 - 1e-6) -Inf else a + log1p(-ratio)
+  }
+  corner <- function(mu, s){
+    zl <- (lower - mu) / s
+    zu <- (upper - mu) / s
+    if(is.na(zl) || is.na(zu) || !(zl < zu)){
+      return(-Inf)
+    }
+    tails <- if(zl >= 0){
+      difference(log_p(zl, FALSE), log_p(zu, FALSE))
+    }else if(zu <= 0){
+      difference(log_p(zu, TRUE), log_p(zl, TRUE))
+    }else{
+      middle <- 1 - exp(log_p(zl, TRUE)) - exp(log_p(zu, FALSE))
+      if(middle > 1e-6) log(middle) else -Inf
+    }
+    width <- if(is.finite(zu - zl)){
+      log(zu - zl) + min(.bt_R2_standard_log_d(zl, standard, df), .bt_R2_standard_log_d(zu, standard, df))
+    }else -Inf
+    max(tails, width)
+  }
+  logs <- c(corner(location[[1L]], scales[[1L]]), corner(location[[1L]], scales[[2L]]),
+            corner(location[[2L]], scales[[1L]]), corner(location[[2L]], scales[[2L]]))
+  if(anyNA(logs)){
+    return(-Inf)
+  }
+
+  min(logs) - 1e-9
 }
 
 # An upper bound on sup over the parameters of the row 'row' of P(x in [x1,
 # x2] | parameters) for the conditional law 'law' (its rows' exclusion mass
-# not included). A location-scale family (normal, t; Cauchy is t with one
-# degree of freedom) with location mu in [l1, l2] and scale s in [s1, s2]:
-# P(x <= b) = F((b - mu) / s) is largest at l1 and an end of the scales,
-# P(x >= a) at l2 and an end of the scales, and P(a <= x <= b) <= (b - a)
-# f_0(0) / s1 whatever the location (the bound 2 m f_0(0) / s1 of the ball
-# |x| < m); a centred law truncated at zero has twice the mass of the
-# untruncated law on the truncated side. A gamma law with a numeric shape k and
-# rate r in [r1, r2]: P(x <= b) = pgamma(b, k, r) increases in r (largest at
-# r2), P(x >= a) is largest at r1, and for k >= 1 the density is at most r2
-# times the largest density of rate 1. A lognormal law is its normal law on
-# the logarithms of the ends. The result is the smallest of these bounds,
-# with a relative allowance for the rounding of its arithmetic.
+# not included), from the parameter ranges of the row and the monotonicity
+# of each family's probabilities in its parameters (verified on grids in the
+# tests):
+# - a location-scale family (normal, t, Laplace) with location mu in [l1, l2]
+#   and scale s in [s1, s2]: .bt_R2_location_scale_log_mass(), divided under
+#   a truncation by a lower bound on the retained mass
+#   (.bt_R2_retained_log_mass(); no bound where it can vanish);
+# - a lognormal law is its normal law on the logarithms of the ends;
+# - a gamma law with shape k in [k1, k2] and rate r in [r1, r2]: P(x <= b)
+#   decreases in k and increases in r (largest at k1, r2), P(x >= a) is
+#   largest at k2, r1, for k1 >= 1 the density is at most r2 times the
+#   largest density of Gamma(k1, 1), and an interval that reaches below
+#   2^-1021 / r1 adds the underflow of the sampler at k1
+#   (.bt_R2_gamma_sampler_underflow());
+# - an inverse gamma law with shape a and scale b: P(x <= c) = P(G >= b / c),
+#   G ~ Gamma(a, 1), largest at a2, b1, and P(x >= c) = P(G <= b / c) at a1,
+#   b2 (in logarithms, so that b / c can be out of range);
+# - a beta law with shapes alpha and beta: P(x <= b) decreases in alpha and
+#   increases in beta (largest at alpha1, beta2), P(x >= a) at alpha2, beta1.
+# The result is the smallest of these bounds, with a relative allowance for
+# the rounding of its arithmetic.
 .bt_R2_conditional_mass <- function(law, row, x1, x2){
 
   support <- .bt_R2_leaf_support(list(conditional = law))
@@ -716,39 +966,43 @@
   if(!(a < b)){
     return(0)
   }
-  # (a location-scale family on [a, b] with the location range 'location'
-  # and the scale range 'scales')
-  location_scale <- function(a, b, location, scales, standard, df){
-    p <- function(z, lower) if(identical(standard, "t")) stats::pt(z, df, lower.tail = lower) else
-      stats::pnorm(z, lower.tail = lower)
-    f0 <- if(identical(standard, "t")) stats::dt(0, df) else stats::dnorm(0)
-    lower_tail <- if(is.finite(b)) max(p((b - location[[1L]]) / scales, TRUE)) else 1
-    upper_tail <- if(is.finite(a)) max(p((a - location[[2L]]) / scales, FALSE)) else 1
-    min(1, lower_tail, upper_tail, (b - a) * f0 / scales[[1L]])
-  }
   ranges <- row$ranges
   mass <- tryCatch(suppressWarnings(switch(
     law$family,
     location_scale = {
-      scales <- .bt_R2_conditional_scales(ranges$precision)
-      if(support[[1L]] == 0 || support[[2L]] == 0){
-        2 * location_scale(a, b, c(0, 0), scales, law$standard, law$df)
-      }else location_scale(a, b, ranges$location, scales, law$standard, law$df)
+      scales <- .bt_R2_conditional_scales(ranges)
+      retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], ranges$location, scales,
+                                           law$standard, law$df)
+      if(retained == -Inf) 1 else
+        exp(.bt_R2_location_scale_log_mass(a, b, ranges$location, scales, law$standard, law$df) - retained)
     },
     lognormal = {
-      scales <- .bt_R2_conditional_scales(ranges$precision)
+      scales <- .bt_R2_conditional_scales(ranges)
       # (the logarithms of the ends rounded outwards)
-      location_scale(if(a > 0) log(a) * (1 - sign(log(a)) * 2^-40) else -Inf,
-                     if(is.finite(b)) log(b) * (1 + sign(log(b)) * 2^-40) else Inf,
-                     ranges$location, scales, "normal", Inf)
+      exp(.bt_R2_location_scale_log_mass(if(a > 0) log(a) * (1 - sign(log(a)) * 2^-40) else -Inf,
+                                         if(is.finite(b)) log(b) * (1 + sign(log(b)) * 2^-40) else Inf,
+                                         ranges$location, scales, "normal", Inf))
     },
     gamma = {
-      k <- law$shape
+      k <- ranges$shape
       rates <- ranges$rate * c(1 - 2^-40, 1 + 2^-40)
-      lower_tail <- if(is.finite(b)) stats::pgamma(b, k, rate = rates[[2L]]) else 1
-      upper_tail <- if(a > 0) stats::pgamma(a, k, rate = rates[[1L]], lower.tail = FALSE) else 1
-      width <- if(k >= 1) (b - a) * stats::dgamma(k - 1, k, rate = 1) * rates[[2L]] else 1
-      min(1, lower_tail, upper_tail, width)
+      lower_tail <- if(is.finite(b)) .bt_R2_gamma_lower(b, k[[1L]], rates[[2L]]) else 1
+      upper_tail <- if(a > 0) .bt_R2_gamma_upper(a, k[[2L]], rates[[1L]]) else 1
+      width <- if(k[[1L]] >= 1) (b - a) * stats::dgamma(k[[1L]] - 1, k[[1L]], rate = 1) * rates[[2L]] else 1
+      sampler <- if(a <= 2^-1021 / rates[[1L]] * (1 + 2^-40)) .bt_R2_gamma_sampler_underflow(k[[1L]]) else 0
+      min(1, lower_tail, upper_tail, width) + sampler
+    },
+    invgamma = {
+      shape <- ranges$shape
+      scale <- ranges$scale * c(1 - 2^-40, 1 + 2^-40)
+      lower_tail <- if(is.finite(b)) .bt_R2_gamma_upper_log(log(scale[[1L]]) - log(b) - 2^-40, shape[[2L]]) else 1
+      upper_tail <- if(a > 0) .bt_R2_gamma_lower_log(log(scale[[2L]]) - log(a) + 2^-40, shape[[1L]]) else 1
+      min(1, lower_tail, upper_tail)
+    },
+    beta = {
+      lower_tail <- if(b < 1) stats::pbeta(b, ranges$alpha[[1L]], ranges$beta[[2L]]) else 1
+      upper_tail <- if(a > 0) stats::pbeta(a, ranges$alpha[[2L]], ranges$beta[[1L]], lower.tail = FALSE) else 1
+      min(1, lower_tail, upper_tail)
     }
   )), error = function(e) NA_real_)
   if(length(mass) != 1L || is.na(mass)){
@@ -758,100 +1012,152 @@
   min(1, mass * (1 + 1e-9))
 }
 
+# An upper bound, given the parameters of the row 'row', on the probability
+# that the draw y of the location-scale conditional law 'law' lies within w =
+# a (|location| + 2 |x|) + b of the point x (a = 2^-52, b = 2^-1074, rounded
+# up), the band in which JAGS's double of the draw can fall on the other side
+# of x (.bt_R2_location_offset()): the conditional bound of that interval
+# (.bt_R2_conditional_mass()), or 2 w f(t) at most 2 (a f0(1) + (3 a |x| + a
+# w + b) f0(0) / s1) / M, since |location| <= |t - location| + |t| and |z|
+# f0(z) is at most f0(1) for the normal, t and Laplace laws (M a lower bound
+# on the retained mass of a truncation, .bt_R2_retained_log_mass()). Far from
+# the location the band is a few units of |x|; near it the bound is about
+# 1e-16 whatever the scale.
+.bt_R2_location_edge <- function(law, row, x){
+
+  if(!is.finite(x)){
+    return(0)
+  }
+  a <- 2^-52 * (1 + 2^-40)
+  b <- 2^-1074 * (1 + 2^-40)
+  w <- a * (max(abs(row$ranges$location)) + 2 * abs(x)) + b
+  scales <- .bt_R2_conditional_scales(row$ranges)
+  retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], row$ranges$location, scales,
+                                       law$standard, law$df)
+  d <- function(z) exp(.bt_R2_standard_log_d(z, law$standard, law$df))
+  analytic <- 2 * (a * d(1) + (3 * a * abs(x) + a * w + b) * d(0) / scales[[1L]]) * (1 + 1e-9) / exp(retained)
+
+  min(1, .bt_R2_conditional_mass(law, row, x - w, x + w), analytic, na.rm = TRUE)
+}
+
 # The box of the conditional leaf 'leaf' at the tail level 'p'
-# (.bt_R2_leaf_box()): from the row of the largest level up to 'p', the
-# quantiles p / 2 and 1 - p / 2 of the family at the worst corners of its
-# parameter box, the tail being the row's exclusion mass plus the
-# conditional bound outside the box (.bt_R2_conditional_mass()).
+# (.bt_R2_leaf_box()): per branch, from the row of the largest level up to
+# 'p', the quantiles of the family at the worst corners of its parameter box
+# (under a truncation at the level p times a lower bound on its retained
+# mass), the tail being the row's exclusion mass plus the conditional bound
+# outside the box (.bt_R2_conditional_mass()); over the branches the hull of
+# their boxes and the largest of their tails.
 .bt_R2_conditional_box <- function(leaf, p){
 
   law <- leaf$conditional
   support <- .bt_R2_leaf_support(leaf)
-  rows <- Filter(function(row) row$level <= p, law$rows)
-  if(p <= 0 || length(rows) == 0L){
-    return(list(box = support, tail = 0))
+  whole <- list(box = support, tail = 0)
+  if(p <= 0){
+    return(whole)
   }
-  row <- rows[[which.max(vapply(rows, `[[`, numeric(1), "level"))]]
-  ranges <- row$ranges
-  q <- function(probability){
-    if(identical(law$standard, "t")) stats::qt(probability, law$df, lower.tail = FALSE) else
-      stats::qnorm(probability, lower.tail = FALSE)
+  boxes <- lapply(law$branches, function(branch){
+    rows <- Filter(function(row) row$level <= p, branch$rows)
+    if(length(rows) == 0L){
+      return(NULL)
+    }
+    row <- rows[[which.max(vapply(rows, `[[`, numeric(1), "level"))]]
+    ranges <- row$ranges
+    box <- tryCatch(suppressWarnings(switch(
+      law$family,
+      location_scale = {
+        scales <- .bt_R2_conditional_scales(ranges)
+        retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], ranges$location, scales,
+                                             law$standard, law$df)
+        z <- .bt_R2_standard_upper_q(min(0.5, p * exp(retained) / 2), law$standard, law$df)
+        c(ranges$location[[1L]] - z * scales[[2L]], ranges$location[[2L]] + z * scales[[2L]])
+      },
+      lognormal = {
+        s2 <- .bt_R2_conditional_scales(ranges)[[2L]]
+        exp(c(ranges$location[[1L]] - stats::qnorm(p / 2, lower.tail = FALSE) * s2,
+              ranges$location[[2L]] + stats::qnorm(p / 2, lower.tail = FALSE) * s2))
+      },
+      gamma = c(stats::qgamma(p / 2, ranges$shape[[1L]], rate = ranges$rate[[2L]]),
+                stats::qgamma(p / 2, ranges$shape[[2L]], rate = ranges$rate[[1L]], lower.tail = FALSE)),
+      invgamma = c(ranges$scale[[1L]] / stats::qgamma(p / 2, ranges$shape[[2L]], lower.tail = FALSE),
+                   ranges$scale[[2L]] / stats::qgamma(p / 2, ranges$shape[[1L]])),
+      beta = c(stats::qbeta(p / 2, ranges$alpha[[1L]], ranges$beta[[2L]]),
+               stats::qbeta(p / 2, ranges$alpha[[2L]], ranges$beta[[1L]], lower.tail = FALSE))
+    )), error = function(e) c(NA_real_, NA_real_))
+    if(length(box) != 2L || anyNA(box)){
+      return(NULL)
+    }
+    box <- c(max(support[[1L]], box[[1L]]), min(support[[2L]], box[[2L]]))
+    if(!(box[[1L]] <= box[[2L]])){
+      return(NULL)
+    }
+    tail <- row$tail + .bt_R2_conditional_mass(law, row, -Inf, box[[1L]]) +
+      .bt_R2_conditional_mass(law, row, box[[2L]], Inf)
+    list(box = box, tail = tail)
+  })
+  if(length(boxes) == 0L || any(vapply(boxes, is.null, logical(1)))){
+    return(whole)
   }
-  box <- tryCatch(suppressWarnings(switch(
-    law$family,
-    location_scale = {
-      s2 <- .bt_R2_conditional_scales(ranges$precision)[[2L]]
-      if(support[[1L]] == 0) c(0, q(p / 4) * s2) else if(support[[2L]] == 0) c(-q(p / 4) * s2, 0) else
-        c(ranges$location[[1L]] - q(p / 2) * s2, ranges$location[[2L]] + q(p / 2) * s2)
-    },
-    lognormal = {
-      s2 <- .bt_R2_conditional_scales(ranges$precision)[[2L]]
-      exp(c(ranges$location[[1L]] - stats::qnorm(p / 2, lower.tail = FALSE) * s2,
-            ranges$location[[2L]] + stats::qnorm(p / 2, lower.tail = FALSE) * s2))
-    },
-    gamma = c(stats::qgamma(p / 2, law$shape, rate = ranges$rate[[2L]]),
-              stats::qgamma(p / 2, law$shape, rate = ranges$rate[[1L]], lower.tail = FALSE))
-  )), error = function(e) c(NA_real_, NA_real_))
-  if(length(box) != 2L || anyNA(box)){
-    return(list(box = support, tail = 0))
-  }
-  box <- c(max(support[[1L]], box[[1L]]), min(support[[2L]], box[[2L]]))
-  if(!(box[[1L]] <= box[[2L]])){
-    return(list(box = support, tail = 0))
-  }
-  tail <- row$tail + .bt_R2_conditional_mass(law, row, -Inf, box[[1L]]) + .bt_R2_conditional_mass(law, row, box[[2L]], Inf)
 
-  list(box = box, tail = min(1, tail))
+  list(box = c(min(vapply(boxes, function(x) x$box[[1L]], numeric(1))),
+               max(vapply(boxes, function(x) x$box[[2L]], numeric(1)))),
+       tail = min(1, max(vapply(boxes, `[[`, numeric(1), "tail"))))
 }
 
 # A member of the conditional law 'law': its family at the middle of the
-# parameter box of its narrowest row, as a numeric prior; NULL without rows.
+# parameter box of the narrowest row of its first branch, as a numeric
+# prior; NULL without rows.
 .bt_R2_conditional_member <- function(law){
 
-  if(length(law$rows) == 0L){
+  rows <- law$branches[[1L]]$rows
+  if(length(rows) == 0L){
     return(NULL)
   }
-  row <- law$rows[[which.max(vapply(law$rows, `[[`, numeric(1), "level"))]]
+  row <- rows[[which.max(vapply(rows, `[[`, numeric(1), "level"))]]
   middle <- function(range) range[[1L]] / 2 + range[[2L]] / 2
   ranges <- row$ranges
   truncation <- as.list(law$truncation)
   tryCatch(switch(
     law$family,
     location_scale = {
-      scale <- 1 / sqrt(middle(ranges$precision))
-      location <- if(law$truncation[[1L]] == 0 || law$truncation[[2L]] == 0) 0 else middle(ranges$location)
-      if(identical(law$standard, "t")) prior("t", list(location, scale, law$df), truncation = truncation) else
-        prior("normal", list(location, scale), truncation = truncation)
+      scale <- middle(.bt_R2_conditional_scales(ranges))
+      location <- middle(ranges$location)
+      switch(law$standard,
+             t       = prior("t", list(location, scale, law$df), truncation = truncation),
+             laplace = prior("laplace", list(location, scale), truncation = truncation),
+             prior("normal", list(location, scale), truncation = truncation))
     },
     lognormal = prior("lognormal", list(middle(ranges$location), 1 / sqrt(middle(ranges$precision)))),
-    gamma = prior("gamma", list(law$shape, middle(ranges$rate)))
+    gamma     = prior("gamma", list(middle(ranges$shape), middle(ranges$rate))),
+    invgamma  = prior("invgamma", list(middle(ranges$shape), middle(ranges$scale))),
+    beta      = prior("beta", list(middle(ranges$alpha), middle(ranges$beta)))
   ), error = function(e) NULL)
 }
 
-# The parameter boxes of the conditional law 'law' with resolved parameters
-# (each list(expr, leaves)): per level of .bt_R2_conditional_levels, the
-# boxes of the leaves of each parameter at that level (.bt_R2_leaf_box()) and
-# the enclosures of the parameters' doubles over them, list(level, tail = <the
-# exclusion mass of the leaves' boxes and their 'extra'>, ranges = <named by
-# parameter>); a level whose enclosure of a parameter is undefined, not
-# finite or has a non-finite intermediate, or of a precision or rate not
-# positive, is left out.
-.bt_R2_conditional_rows <- function(law){
+# The parameter boxes of a branch of the conditional law 'law', with the
+# resolved parameters 'parameters' (each list(expr, leaves)): per level of
+# .bt_R2_conditional_levels, the boxes of the leaves of each parameter at
+# that level (.bt_R2_leaf_box()) and the enclosures of the parameters'
+# doubles over them, list(level, tail = <the exclusion mass of the leaves'
+# boxes and their 'extra'>, ranges = <named by parameter>). The enclosures
+# hold the doubles that JAGS computes on the boxes whatever its
+# intermediates (whose bad arithmetic the common gate charges to the leaf,
+# .bt_R2_conditional_resolve()); a level whose enclosure of a parameter is
+# undefined or not finite, or of a parameter of law$positive not positive, is
+# left out.
+.bt_R2_conditional_rows <- function(law, parameters){
 
   rows <- list()
   for(level in .bt_R2_conditional_levels){
     tail <- 0
     ranges <- list()
-    for(name in names(law$parameters)){
-      parameter <- law$parameters[[name]]
+    for(name in names(parameters)){
+      parameter <- parameters[[name]]
       names <- .bt_R2_expression_leaves(parameter$expr, parameter$leaves)
       boxes <- lapply(parameter$leaves[names], .bt_R2_leaf_box, p = level / max(1L, length(names)))
       tail <- tail + sum(vapply(boxes, `[[`, numeric(1), "tail")) +
         sum(vapply(parameter$leaves[names], `[[`, numeric(1), "extra"))
-      evaluated <- .bt_R2_evaluate(parameter$expr, lapply(boxes, `[[`, "box"), parameter$leaves[names])
-      iv <- evaluated$iv
-      if(evaluated$infinite || isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) ||
-         (name %in% c("precision", "rate") && !(iv$lo > 0))){
+      iv <- .bt_R2_evaluate(parameter$expr, lapply(boxes, `[[`, "box"), parameter$leaves[names])$iv
+      if(isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) || (name %in% law$positive && !(iv$lo > 0))){
         ranges <- NULL
         break
       }
@@ -867,37 +1173,14 @@
 
 # ---------------------------------------------------------------------------
 # Evaluation of a resolved expression (numbers, leaf symbols and operations)
-# over a box of its leaves: the enclosure of its value, whether an
-# intermediate (any subexpression but the expression itself, leaves
-# included) is bad, and whether one surely is on the whole box (its
-# enclosure lies within the subnormal band or beyond the largest double, or
-# it is a constant); 'infinite': whether an intermediate can be undefined or
-# not finite.
+# over a box of its leaves: the enclosure of its value, whether a node below
+# it (any subexpression but the expression itself, leaves and numbers
+# included) is bad, that is outside the range .bt_R2_gate_inner of the common
+# gate (.bt_R2_range_bad(): a finite normal double or an exact zero of the
+# reals), and whether it is a constant.
 .bt_R2_evaluate <- function(expr, box, leaves){
 
-  flags <- new.env(parent = emptyenv())
-  flags$bad <- FALSE
-  flags$surely <- FALSE
-  flags$infinite <- FALSE
-  N <- .bt_R2_normal_min
-  check <- function(iv, constant){
-    if(isTRUE(iv$nan)){
-      flags$bad <- TRUE
-      flags$infinite <- TRUE
-      if(constant) flags$surely <- TRUE
-      return(invisible())
-    }
-    zero <- iv$exact && iv$lo == 0 && iv$hi == 0
-    band <- !zero && iv$lo < N && iv$hi > -N
-    over <- !is.finite(iv$lo) || !is.finite(iv$hi)
-    if(over) flags$infinite <- TRUE
-    if(band || over){
-      flags$bad <- TRUE
-      if(constant || (band && abs(iv$lo) < N && abs(iv$hi) < N) || iv$lo == Inf || iv$hi == -Inf){
-        flags$surely <- TRUE
-      }
-    }
-  }
+  bad <- FALSE
   walk <- function(e){
     if(is.numeric(e)){
       return(list(iv = .bt_iv_constant(e), constant = TRUE))
@@ -912,18 +1195,14 @@
     }
     args <- lapply(as.list(e)[-1L], walk)
     if(!identical(operation, "(")){
-      for(arg in args) check(arg$iv, arg$constant)
+      for(arg in args) if(.bt_R2_range_bad(arg$iv, .bt_R2_gate_inner)$bad) bad <<- TRUE
     }
     list(iv = .bt_iv_apply(operation, lapply(args, `[[`, "iv")),
          constant = all(vapply(args, `[[`, logical(1), "constant")))
   }
   root <- walk(expr)
-  if(isTRUE(root$iv$nan)){
-    flags$bad <- TRUE
-    if(root$constant) flags$surely <- TRUE
-  }
 
-  list(iv = root$iv, bad = flags$bad, surely = flags$surely, constant = root$constant, infinite = flags$infinite)
+  list(iv = root$iv, bad = bad || isTRUE(root$iv$nan), constant = root$constant)
 }
 
 # The leaf symbols of a resolved expression.
@@ -1360,6 +1639,17 @@
       if(length(location) == 1L) return(number(location))
       if(length(coordinate) == 1L && coordinate <= length(location)) return(number(location[[coordinate]]))
     }
+    if(.is_prior_expression(prior) && length(location) == 1L){
+      # (an expression location: the expression of model nodes that the prior
+      # syntax writes, its nodes resolved in turn)
+      text <- tryCatch(.prior_expression_to_character(prior)$parameters[["location"]], error = function(e) NULL)
+      expr <- if(is.character(text) && length(text) == 1L){
+        tryCatch(.bt_R2_multiplier_parse(text), error = function(e) NULL)
+      }
+      if(!is.null(expr)){
+        return(.bt_R2_node_law(list(.bt_R2_component(expr))))
+      }
+    }
     return(.bt_R2_node_undecided("a node whose point prior is not one established number"))
   }
   if(.bt_R2_numeric_continuous_prior(prior)){
@@ -1367,6 +1657,12 @@
   }
   marginal <- .bt_R2_multiplier_marginal_prior(prior)
   if(!is.null(marginal)){
+    if(isTRUE(prior$distribution %in% c("mt", "mcauchy"))){
+      # (a coordinate of a multivariate t or Cauchy prior is z / sqrt(s) +
+      # location with s ~ Gamma(df / 2, df / 2): the rounding of that node and
+      # the underflow of the sampler of s)
+      return(leaf(marginal, ulps = 3L, extra = .bt_R2_gamma_sampler_underflow(marginal$parameters[["df"]] / 2)))
+    }
     return(leaf(marginal))
   }
   if((is.prior.vector(prior) || is.prior.factor(prior)) && !is.prior.mixture(prior) &&
@@ -1377,8 +1673,8 @@
        coordinate <= K){
       marginal <- prior("beta", list(alpha[[coordinate]], sum(alpha) - alpha[[coordinate]]))
       # (a ratio of Gamma variables: the rounding of the sum and the
-      # quotient, and the underflow of the Gamma variables)
-      return(leaf(marginal, ulps = K + 2L, extra = sum(stats::pgamma(.bt_R2_normal_min, alpha, 1))))
+      # quotient, and the underflow of the sampler of each Gamma variable)
+      return(leaf(marginal, ulps = K + 2L, extra = sum(vapply(alpha, .bt_R2_gamma_sampler_underflow, numeric(1)))))
     }
   }
   if(is.prior.discrete(prior) && !is.prior.mixture(prior) && all(vapply(prior$parameters, is.numeric, logical(1)))){
@@ -1409,28 +1705,36 @@
   }else "a node whose prior does not establish its law")
 }
 
-# The law of the node 'node' whose scalar continuous prior 'prior' has
-# expression parameters (the node drawn independently of the other priors
-# but 'dep' and its parameters' nodes): a conditional leaf (.bt_R2_leaf())
-# with the family that JAGS draws it from given the doubles of its
-# parameters, written as the prior syntax writes them (.JAGS_prior.simple()):
-# a normal or t prior (Cauchy is t with one degree of freedom) by its
-# location and its precision 1 / pow(scale, 2), the degrees of freedom a
-# number, on its natural range or, centred at zero, truncated at zero; a
-# lognormal prior by its location and the precision of its log scale; a gamma
-# prior by its numeric shape and its rate, an exponential prior by its rate
-# (shape 1); the last two on their natural range. The parameters are resolved
-# with the expression (.bt_R2_conditional_resolve()). NULL for any other
-# prior, family or truncation.
+# The law of the node 'node' whose continuous prior 'prior' has expression
+# parameters (the node drawn independently of the other priors but 'dep' and
+# its parameters' nodes): a conditional leaf (.bt_R2_leaf()) with the family
+# that JAGS draws it from given the doubles of its parameters, written as the
+# prior syntax writes them (.JAGS_prior.simple(), .JAGS_prior.vector()): a
+# location-scale family (a normal, t or Cauchy prior by its location and its
+# precision 1 / pow(scale, 2), the degrees of freedom a number; a Laplace
+# prior by its location and its rate 1/(scale)) on its natural range or any
+# truncation; a lognormal prior by its location and the precision of its log
+# scale; a gamma prior by its shape and rate (an exponential prior with shape
+# 1), an inverse gamma prior by its shape and scale, a beta prior by its two
+# shapes, the last four on their natural range. A coordinate of a
+# multivariate normal prior has the normal law of its mean and the diagonal
+# precision; a coordinate of a multivariate t or Cauchy prior, z / sqrt(s) +
+# location with z normal and s ~ Gamma(df / 2, df / 2), the t law, with the
+# rounding of its deterministic node ('ulps') and the underflow of s
+# ('extra'). The parameters are resolved with the expression
+# (.bt_R2_conditional_resolve()). NULL for any other prior, family or
+# truncation.
 .bt_R2_conditional_law <- function(prior, dep, node){
 
   owner <- if(length(dep) == 1L && !is.na(dep)) dep else node
-  if(!is.prior.simple(prior) || is.prior.mixture(prior) || is.prior.point(prior) || !.is_prior_expression(prior) ||
-     length(owner) != 1L || is.na(owner)){
+  vector <- (is.prior.vector(prior) || is.prior.factor(prior)) && !is.prior.simple(prior)
+  if(is.prior.mixture(prior) || is.prior.spike_and_slab(prior) || is.prior.point(prior) ||
+     !.is_prior_expression(prior) || length(owner) != 1L || is.na(owner) ||
+     !(is.prior.simple(prior) || (vector && isTRUE(prior$distribution %in% c("mnormal", "mt", "mcauchy"))))){
     return(NULL)
   }
   parameters <- tryCatch(.prior_expression_to_character(prior)$parameters, error = function(e) NULL)
-  truncation <- c(prior$truncation[["lower"]], prior$truncation[["upper"]])
+  truncation <- if(vector) c(-Inf, Inf) else c(prior$truncation[["lower"]], prior$truncation[["upper"]])
   if(is.null(parameters) || !is.numeric(truncation) || length(truncation) != 2L || anyNA(truncation)){
     return(NULL)
   }
@@ -1440,33 +1744,58 @@
     if(is.character(value) && length(value) == 1L) tryCatch(.bt_R2_multiplier_parse(value), error = function(e) NULL)
   }
   number <- function(value) is.numeric(value) && length(value) == 1L && is.finite(value)
-  precision <- function(scale) read(tryCatch(.JAGS_parameter_to_precision(scale), error = function(e) NULL))
-  default <- isTRUE(.is_prior_default_range(prior))
   family <- prior$distribution
+  precision <- function(scale) read(tryCatch(.JAGS_parameter_to_precision(scale, family), error = function(e) NULL))
+  default <- vector || isTRUE(.is_prior_default_range(prior))
+  location_scale <- function(standard, location, scale, df = Inf){
+    list(family = "location_scale", standard = standard, df = df,
+         parameters = c(list(location = read(location)), scale), positive = names(scale))
+  }
+  ulps <- 0L
+  extra <- 0
   law <- switch(
     family,
-    normal = ,
-    t = {
-      t_prior <- identical(family, "t")
-      location <- parameters[[if(t_prior) "location" else "mean"]]
-      df <- if(t_prior) parameters[["df"]] else Inf
-      at_zero <- isTRUE(all(truncation == c(0, Inf))) || isTRUE(all(truncation == c(-Inf, 0)))
-      if((number(df) || (!t_prior && identical(df, Inf))) && df > 0 &&
-         (default || (at_zero && isTRUE(location == 0)))){
-        list(family = "location_scale", standard = if(t_prior) "t" else "normal", df = df,
-             parameters = list(location = read(location), precision = precision(parameters[[if(t_prior) "scale" else "sd"]])))
+    normal  = ,
+    mnormal = location_scale("normal", parameters[["mean"]], list(precision = precision(parameters[["sd"]]))),
+    t       = {
+      df <- parameters[["df"]]
+      if(number(df) && df > 0){
+        location_scale("t", parameters[["location"]], list(precision = precision(parameters[["scale"]])), df)
       }
+    },
+    mt      = ,
+    mcauchy = {
+      df <- if(identical(family, "mcauchy")) 1 else parameters[["df"]]
+      if(number(df) && df > 0){
+        ulps <- 3L
+        extra <- .bt_R2_gamma_sampler_underflow(df / 2)
+        location_scale("t", parameters[["location"]], list(precision = precision(parameters[["scale"]])), df)
+      }
+    },
+    laplace = {
+      scale <- parameters[["scale"]]
+      rate <- if(is.numeric(scale)){
+        if(number(scale) && scale > 0) 1 / scale
+      }else if(is.character(scale) && length(scale) == 1L) read(paste0("1/(", scale, ")"))
+      location_scale("laplace", parameters[["location"]], list(rate = rate))
     },
     lognormal = if(default){
-      list(family = "lognormal", standard = "normal", df = Inf,
+      list(family = "lognormal", standard = "normal", df = Inf, positive = "precision",
            parameters = list(location = read(parameters[["meanlog"]]), precision = precision(parameters[["sdlog"]])))
     },
-    gamma = ,
-    exp = {
-      shape <- if(identical(family, "exp")) 1 else parameters[["shape"]]
-      if(default && number(shape) && shape > 0){
-        list(family = "gamma", shape = shape, parameters = list(rate = read(parameters[["rate"]])))
-      }
+    gamma    = ,
+    exp      = if(default){
+      list(family = "gamma", positive = c("shape", "rate"),
+           parameters = list(shape = if(identical(family, "exp")) 1 else read(parameters[["shape"]]),
+                             rate = read(parameters[["rate"]])))
+    },
+    invgamma = if(default){
+      list(family = "invgamma", positive = c("shape", "scale"),
+           parameters = list(shape = read(parameters[["shape"]]), scale = read(parameters[["scale"]])))
+    },
+    beta     = if(default){
+      list(family = "beta", positive = c("alpha", "beta"),
+           parameters = list(alpha = read(parameters[["alpha"]]), beta = read(parameters[["beta"]])))
     },
     NULL
   )
@@ -1476,54 +1805,97 @@
   law$truncation <- truncation
   law$resolved <- FALSE
 
-  .bt_R2_leaf_law(.bt_R2_leaf(conditional = law, dep = owner, name = node))
+  .bt_R2_leaf_law(.bt_R2_leaf(conditional = law, dep = owner, name = node, ulps = ulps, extra = extra))
 }
 
 # The conditional leaf 'leaf' (.bt_R2_conditional_law()) with its parameters
-# resolved in the compilation context 'context' (.bt_R2_resolve(), one
-# branch each, below the depth 'depth'), their dependencies ('param_deps')
-# and parameter boxes ('rows', .bt_R2_conditional_rows()); or why its law is
-# not established: a parameter whose law is not, a precision or rate that is
-# not established to be positive with probability one, or parameters that are
-# not finite (positive) doubles on any box of their nodes.
+# resolved in the compilation context 'context' (.bt_R2_resolve(), together,
+# so that a node shared by several parameters is one leaf in each joint
+# branch of the indicators of their nodes, below the depth 'depth'): per
+# branch the parameters and their boxes ('rows',
+# .bt_R2_conditional_rows()), their dependencies ('param_deps'); the common
+# gate of each parameter's emitted expression (.bt_R2_gate(), with the range
+# .bt_R2_gate_positive or .bt_R2_gate_inner), the largest over the branches,
+# is charged to the leaf's 'extra', so that every bound of the leaf counts
+# the bad arithmetic of its parameters; a location-scale law adds the
+# absolute error of its draw at the largest location of its rows to the
+# leaf's 'offset' (.bt_R2_location_offset()). Or why its law is not established: a
+# parameter whose law is not, a positive parameter that is not established
+# to be positive with probability one, parameters that are not finite
+# (positive) doubles on any box of their nodes, or a truncation whose
+# retained mass can vanish on every box of tail at most .bt_R2_tau.
 .bt_R2_conditional_resolve <- function(leaf, context, depth){
 
   law <- leaf$conditional
   text <- function(expr) gsub("`", "", paste(deparse(expr), collapse = " "), fixed = TRUE)
   written <- vapply(Filter(Negate(is.numeric), law$parameters), text, character(1))
-  parameters <- list()
-  for(name in names(law$parameters)){
-    value <- law$parameters[[name]]
-    if(is.numeric(value)){
-      parameters[[name]] <- list(expr = value, leaves = list())
-      next
-    }
+  # (each parameter alone, for the reason of a law that is not established)
+  for(value in Filter(Negate(is.numeric), law$parameters)){
     nested <- .bt_R2_resolve(value, context, depth + 1L)
     if(!is.null(nested$undecided)){
       return(paste0("a node whose prior's parameter '", text(value), "' is an expression of ",
                     paste0("'", names(nested$undecided), "', which is ", nested$undecided, collapse = ", and of ")))
     }
-    if(length(nested$assignments) != 1L){
-      return(paste0("a node whose prior's parameter '", text(value), "' has several branches"))
+  }
+  names <- names(law$parameters)
+  joined <- Reduce(function(a, b) call("+", a, b), lapply(law$parameters, function(value) call("(", value)))
+  resolved <- .bt_R2_resolve(joined, context, depth + 1L)
+  if(!is.null(resolved$undecided)){
+    return(paste0("a node whose prior's parameters are expressions of ",
+                  paste0("'", names(resolved$undecided), "', which is ", resolved$undecided, collapse = ", and of ")))
+  }
+  split <- function(e, k) if(k == 1L) list(e[[2L]]) else c(split(e[[2L]], k - 1L), list(e[[3L]][[2L]]))
+  invalid <- "a node whose prior's parameters are not established to be valid"
+  branches <- list()
+  deps <- character()
+  charge <- 0
+  location <- 0
+  for(assignment in resolved$assignments){
+    parameters <- lapply(split(assignment$expr, length(names)), function(e){
+      list(expr = e, leaves = assignment$leaves[.bt_R2_expression_leaves(e, assignment$leaves)])
+    })
+    names(parameters) <- names
+    states <- lapply(parameters, function(parameter) .bt_R2_real_state(parameter$expr, parameter$leaves))
+    if(!all(vapply(states, function(state) isTRUE(state$known), logical(1))) ||
+       !all(vapply(states[law$positive], function(state) isFALSE(state$zero) && state$iv$lo >= 0, logical(1)))){
+      return(invalid)
     }
-    parameters[[name]] <- nested$assignments[[1L]]
+    deps <- Reduce(function(x, state) if(anyNA(x) || anyNA(state$deps)) NA_character_ else union(x, state$deps),
+                   states, deps)
+    rows <- .bt_R2_conditional_rows(law, parameters)
+    if(length(rows) == 0L){
+      return(paste0("a node whose prior's parameters (", paste0("'", written, "'", collapse = ", "), ") are not ",
+                    "finite", if(length(law$positive) > 0L) " positive", " doubles on any box of their nodes"))
+    }
+    if(identical(law$family, "location_scale") && !all(is.infinite(law$truncation)) &&
+       !any(vapply(rows, function(row){
+         row$tail <= .bt_R2_tau && .bt_R2_retained_log_mass(
+           law$truncation[[1L]], law$truncation[[2L]], row$ranges$location, .bt_R2_conditional_scales(row$ranges),
+           law$standard, law$df) > -Inf
+       }, logical(1)))){
+      return(paste0("a node whose truncated prior can retain no representable mass on [",
+                    format(law$truncation[[1L]]), ", ", format(law$truncation[[2L]]), "] for the values of its ",
+                    "parameters (", paste0("'", written, "'", collapse = ", "), ")"))
+    }
+    charge <- max(charge, sum(vapply(names, function(name){
+      .bt_R2_gate(parameters[[name]]$expr, parameters[[name]]$leaves,
+                  if(name %in% law$positive) .bt_R2_gate_positive else .bt_R2_gate_inner)$mass
+    }, numeric(1))))
+    if(identical(law$family, "location_scale") && !identical(law$parameters$location, 0)){
+      location <- max(location, vapply(rows, function(row) max(abs(row$ranges$location)), numeric(1)))
+    }
+    branches[[length(branches) + 1L]] <- list(parameters = parameters, rows = rows)
   }
-  states <- lapply(parameters, function(parameter) .bt_R2_real_state(parameter$expr, parameter$leaves))
-  positive <- intersect(names(states), c("precision", "rate"))
-  if(!all(vapply(states, function(state) isTRUE(state$known), logical(1))) ||
-     !all(vapply(states[positive], function(state) isFALSE(state$zero) && state$iv$lo >= 0, logical(1)))){
-    return("a node whose prior's parameters are not established to be valid")
-  }
-  law$parameters <- parameters
-  law$param_deps <- Reduce(function(x, state) if(anyNA(x) || anyNA(state$deps)) NA_character_ else
-    union(x, state$deps), states, character())
-  law$rows <- .bt_R2_conditional_rows(law)
+  law$branches <- branches
+  law$param_deps <- deps
   law$resolved <- TRUE
-  if(length(law$rows) == 0L){
-    return(paste0("a node whose prior's parameters (", paste0("'", written, "'", collapse = ", "), ") are not finite",
-                  if(length(positive) > 0L) " positive", " doubles on any box of their nodes"))
-  }
   leaf$conditional <- law
+  leaf$extra <- min(1, leaf$extra + charge)
+  # (the absolute error of the draw at the largest location of its rows; a
+  # literal zero location has none)
+  if(location > 0){
+    leaf$offset <- leaf$offset + .bt_R2_location_offset(location)
+  }
 
   leaf
 }
@@ -1822,7 +2194,7 @@
 # its leaves, .bt_R2_component()) can be exactly zero in double precision:
 # TRUE when one is zero with positive probability in the reals, FALSE when
 # for each the probability that its double is zero, subnormal or not finite
-# is at most .bt_R2_tau (.bt_R2_guard_expression()), NA otherwise (also for a
+# is at most .bt_R2_tau (the common gate, .bt_R2_gate()), NA otherwise (also for a
 # component of nodes of the model or a conditional law, which need the
 # compilation context).
 .bt_R2_components_zero <- function(components){
@@ -1845,7 +2217,7 @@
     if(!isFALSE(state$zero)){
       return(NA)
     }
-    mass <- .bt_R2_guard_expression(component$expr, component$leaves)$mass
+    mass <- .bt_R2_gate(component$expr, component$leaves)$mass
     if(mass <= .bt_R2_tau) FALSE else NA
   }, logical(1))
 
@@ -1853,7 +2225,121 @@
 }
 
 # ---------------------------------------------------------------------------
-# The representability guard.
+# The common gate.
+#
+# Every acceptance of the doubles of an emitted expression is the decision of
+# .bt_R2_gate(), whatever rule bounds the value of the expression: the
+# coefficient of a term whose role counts (.bt_R2_dilution_coefficient_guard(),
+# with the range .bt_R2_gate_root), a generated coordinate that is nonzero
+# (.bt_R2_components_zero()) and the parameters of a conditional law
+# (.bt_R2_conditional_resolve(), with .bt_R2_gate_inner or
+# .bt_R2_gate_positive; charged to the law's leaf). The gate bounds the
+# probability that a node of the emitted tree leaves its range: the
+# expression itself, each operation inside it as JAGS evaluates it, each
+# leaf and each number (.bt_R2_gate_nodes(); every node but the expression
+# has the range .bt_R2_gate_inner), or that a leaf departs from its law (the
+# 'extra' of the leaves, among them the bad arithmetic of the parameters of a
+# conditional leaf). When some node leaves its range, one whose nodes below
+# all keep theirs does, so the probability is at most the sum of the
+# 'extra' and, over the nodes v, of a bound on the probability that v leaves
+# its range while every node below it keeps its own
+# (.bt_R2_guard_value(), whose tiers may take the nodes below to be inside
+# their ranges); the sum is 'extra' alone when the in-place check of every
+# node on the whole support passes (.bt_R2_gate_box()). An acceptance needs
+# the gate's bound at most .bt_R2_tau.
+
+# Whether the enclosure 'iv' of a node leaves the range 'range'
+# (.bt_R2_gate_root): list(bad, surely = <the whole enclosure is outside>).
+# Its magnitude must be at least range$lo (unless 0) and at most range$hi,
+# an exact zero being inside when range$zero.
+.bt_R2_range_bad <- function(iv, range){
+
+  if(isTRUE(iv$nan)){
+    return(list(bad = TRUE, surely = FALSE))
+  }
+  if(range$zero && .bt_iv_is_zero(iv)){
+    return(list(bad = FALSE, surely = FALSE))
+  }
+  low <- range$lo > 0 && iv$lo < range$lo && iv$hi > -range$lo
+  high <- iv$hi > range$hi || iv$lo < -range$hi
+  surely <- (low && abs(iv$lo) < range$lo && abs(iv$hi) < range$lo) || iv$lo > range$hi || iv$hi < -range$hi
+
+  list(bad = low || high, surely = surely)
+}
+
+# The in-place check of the emitted expression 'expr' on the box 'box' of its
+# leaves 'leaves': list(pass = <every node below the expression is inside
+# .bt_R2_gate_inner (.bt_R2_evaluate()) and the expression inside the range
+# 'root'>, iv = <its enclosure>).
+.bt_R2_gate_box <- function(expr, box, leaves, root){
+
+  evaluated <- .bt_R2_evaluate(expr, box, leaves)
+
+  list(pass = !evaluated$bad && !.bt_R2_range_bad(evaluated$iv, root)$bad, iv = evaluated$iv)
+}
+
+# The nodes of the emitted expression 'expr': the expression and each
+# distinct operation, leaf and number inside it, list(expr, root = <the
+# expression itself>). Parentheses and a sign are no nodes: they keep the
+# magnitude of their operand.
+.bt_R2_gate_nodes <- function(expr){
+
+  nodes <- list()
+  keys <- character()
+  walk <- function(e, root){
+    while(is.call(e) && (identical(e[[1L]], as.name("(")) ||
+                         (length(e) == 2L && isTRUE(as.character(e[[1L]]) %in% c("+", "-"))))){
+      e <- e[[2L]]
+    }
+    key <- paste(deparse(e), collapse = " ")
+    if(key %in% keys){
+      return(invisible())
+    }
+    keys <<- c(keys, key)
+    nodes[[length(nodes) + 1L]] <<- list(expr = e, root = root)
+    if(is.call(e)){
+      for(operand in as.list(e)[-1L]) walk(operand, FALSE)
+    }
+  }
+  walk(expr, TRUE)
+
+  nodes
+}
+
+# The common gate of the emitted expression 'expr' of the leaves 'leaves'
+# with the range 'root' of its value (the header of this section):
+# list(mass = <an upper bound on the probability that a node leaves its range
+# or a leaf departs from its law>, factor = <the factor whose bound is the
+# largest, for messages>).
+.bt_R2_gate <- function(expr, leaves, root = .bt_R2_gate_root){
+
+  leaves <- leaves[.bt_R2_expression_leaves(expr, leaves)]
+  extra <- sum(vapply(leaves, `[[`, numeric(1), "extra"))
+  if(.bt_R2_gate_box(expr, .bt_R2_support_box(leaves), leaves, root)$pass){
+    return(list(mass = min(1, extra), factor = expr))
+  }
+  nodes <- .bt_R2_gate_nodes(expr)
+  budget <- .bt_R2_tau / (2 * length(nodes))
+  total <- extra
+  worst <- list(mass = -1, factor = expr)
+  for(node in nodes){
+    value <- .bt_R2_guard_value(node$expr, leaves, if(node$root) root else .bt_R2_gate_inner, budget)
+    total <- total + value$mass
+    if(value$mass > worst$mass){
+      worst <- value
+    }
+    if(total >= 1){
+      break
+    }
+  }
+
+  list(mass = min(1, total), factor = worst$factor)
+}
+
+# ---------------------------------------------------------------------------
+# Bounds on the value of a node (tiers a to d of the header of this file),
+# each an upper bound on the probability that the double of the node leaves
+# a range while the nodes below it keep theirs (.bt_R2_gate()).
 
 # The top-level factors of the resolved expression 'expr': list(numerators,
 # denominators) of the operands of its outermost products and quotients
@@ -1879,30 +2365,214 @@
   list(numerators = numerators, denominators = denominators)
 }
 
-# Whether a factor is bad on the box 'box': a bad intermediate, or a value of
-# magnitude below 'threshold' (a numerator) or, for a denominator, below the
-# smallest normal, above 'threshold' or not finite. Returns list(bad, surely).
-.bt_R2_guard_check <- function(factor, box, leaves, threshold, denominator){
+# Whether the value of the expression 'expr' leaves the range 'range' on the
+# box 'box' of its leaves 'leaves' (.bt_R2_range_bad() of its enclosure,
+# which holds its double whatever the nodes below it): list(bad, surely).
+.bt_R2_guard_check <- function(expr, box, leaves, range){
 
-  evaluated <- .bt_R2_evaluate(factor, box, leaves)
-  iv <- evaluated$iv
-  if(isTRUE(iv$nan)){
-    return(list(bad = TRUE, surely = evaluated$surely))
+  evaluated <- .bt_R2_evaluate(expr, box, leaves)
+  result <- .bt_R2_range_bad(evaluated$iv, range)
+  if(isTRUE(evaluated$iv$nan)){
+    result$surely <- evaluated$constant
   }
-  bad <- evaluated$bad
-  surely <- evaluated$surely
-  if(denominator){
-    low <- .bt_R2_normal_min
-    if((iv$lo < low && iv$hi > -low) || iv$hi > threshold || iv$lo < -threshold){
-      bad <- TRUE
-      if((abs(iv$lo) < low && abs(iv$hi) < low) || iv$lo > threshold || iv$hi < -threshold) surely <- TRUE
+
+  result
+}
+
+# An upper bound on the probability that the value of the expression 'expr'
+# of the single leaf 'leaf' (named 'name') leaves the range 'range', by
+# branch and bound over the support of the leaf (tier c of the header of
+# this file): the box of largest probability is checked next
+# (.bt_R2_guard_check()); a bad box is split unless it is surely bad,
+# negligible (at most 'budget' / 1e4) or cannot be split, and then counts
+# with its probability. The search stops once the count exceeds 'budget',
+# once the count and the unchecked boxes together are at most 'budget', or
+# after 'max_boxes' checks (the unchecked boxes counted). A conditional leaf
+# is searched given the parameter box of each row of each branch of its
+# parameters ('row': the probabilities given those parameters, its exclusion
+# mass added): the largest over the branches of the smallest over their rows.
+.bt_R2_guard_bnb <- function(expr, name, leaf, range, budget, max_boxes = 1500L, row = NULL){
+
+  leaves <- stats::setNames(list(leaf), name)
+  check <- function(box) .bt_R2_guard_check(expr, stats::setNames(list(box), name), leaves, range)
+  if(!is.null(leaf$points)){
+    bad <- vapply(unique(leaf$points), function(point) check(c(point, point))$bad, logical(1))
+    return(if(any(bad)) 1 else 0)
+  }
+  if(!is.null(leaf$conditional) && is.null(row)){
+    worst <- 0
+    for(branch in leaf$conditional$branches){
+      best <- 1
+      for(row in Filter(function(row) row$tail <= budget, branch$rows)){
+        best <- min(best, row$tail + .bt_R2_guard_bnb(expr, name, leaf, range, budget - row$tail, max_boxes, row = row))
+        if(best <= budget / 4) break
+      }
+      worst <- max(worst, best)
+      if(worst > budget) break
     }
-  }else if(iv$lo < threshold && iv$hi > -threshold){
-    bad <- TRUE
-    if(abs(iv$lo) < threshold && abs(iv$hi) < threshold) surely <- TRUE
+    return(worst)
+  }
+  support <- .bt_R2_leaf_support(leaf)
+  # (a location-scale conditional law whose location can be nonzero: the
+  # boxes are those of its double, whose enclosure keeps only its units in
+  # the last place, and the probability of a box adds the bands at its ends,
+  # .bt_R2_location_edge(), in which a draw outside the box has its double
+  # inside; the enclosure of a draw in a box would otherwise add the offset
+  # of the largest location, .bt_R2_leaf_iv())
+  edges <- function(box) 0
+  if(!is.null(row) && length(leaf$offset) == 1L && leaf$offset > 0){
+    law <- leaf$conditional
+    leaf$offset <- 0
+    leaves <- stats::setNames(list(leaf), name)
+    edges <- function(box) .bt_R2_location_edge(law, row, box[[1L]]) + .bt_R2_location_edge(law, row, box[[2L]])
+  }
+  mass_of <- function(box) min(1, .bt_R2_law_mass(leaf, box[[1L]], box[[2L]], row) + edges(box))
+  boxes <- list(support)
+  masses <- mass_of(support)
+  bad <- 0
+  evaluations <- 0L
+  repeat{
+    if(length(boxes) == 0L || bad + sum(masses) <= budget || bad > budget || evaluations >= max_boxes){
+      return(bad + sum(masses))
+    }
+    i <- which.max(masses)
+    box <- boxes[[i]]
+    mass <- masses[[i]]
+    boxes[[i]] <- NULL
+    masses <- masses[-i]
+    evaluations <- evaluations + 1L
+    result <- check(box)
+    if(!result$bad){
+      next
+    }
+    split <- if(result$surely || mass <= budget * 1e-4) NA_real_ else .bt_R2_split_point(box[[1L]], box[[2L]])
+    if(is.na(split)){
+      bad <- bad + mass
+      next
+    }
+    for(child in list(c(box[[1L]], split), c(split, box[[2L]]))){
+      child_mass <- mass_of(child)
+      if(child_mass > 0){
+        boxes[[length(boxes) + 1L]] <- child
+        masses <- c(masses, child_mass)
+      }
+    }
+  }
+}
+
+# An upper bound on the probability that the double of the expression 'expr'
+# (of the leaves 'leaves') leaves the range 'range' while the nodes below it
+# keep theirs: list(mass, factor = <the factor of the largest share, for
+# messages>). None when its enclosure over the whole support is inside (tier
+# a); for a product or quotient the union bound over its factors
+# (.bt_R2_guard_product(), tier b); for an expression of one leaf branch and
+# bound (.bt_R2_guard_bnb(), tier c), else its operands
+# (.bt_R2_guard_boxed() and .bt_R2_guard_sum(), tier d), the smallest of
+# them; 1 otherwise.
+.bt_R2_guard_value <- function(expr, leaves, range, budget = .bt_R2_tau){
+
+  names <- .bt_R2_expression_leaves(expr, leaves)
+  leaves <- leaves[names]
+  whole <- .bt_R2_guard_check(expr, .bt_R2_support_box(leaves), leaves, range)
+  if(!whole$bad){
+    return(list(mass = 0, factor = expr))
+  }
+  parts <- .bt_R2_guard_factors(expr)
+  if(whole$surely || length(names) == 0L){
+    # (a product of random factors names the factor that fails, for messages)
+    factor <- if(length(names) > 0L && length(parts$numerators) + length(parts$denominators) > 1L){
+      .bt_R2_guard_product(parts, leaves, range, budget)$factor
+    }else expr
+    return(list(mass = 1, factor = factor))
+  }
+  best <- list(mass = 1, factor = expr)
+  if(length(parts$numerators) + length(parts$denominators) > 1L){
+    best <- .bt_R2_guard_product(parts, leaves, range, budget)
+  }
+  if(best$mass > budget){
+    mass <- if(length(names) == 1L){
+      .bt_R2_guard_bnb(expr, names, leaves[[1L]], range, budget)
+    }else min(.bt_R2_guard_boxed(expr, leaves, range), .bt_R2_guard_sum(expr, leaves, range))
+    if(mass < best$mass){
+      best <- list(mass = mass, factor = expr)
+    }
   }
 
-  list(bad = bad, surely = surely)
+  best
+}
+
+# The union bound over the top-level factors 'parts' (.bt_R2_guard_factors())
+# of a product or quotient of the leaves 'leaves' for the range 'range'. The
+# partial products are nodes below it, inside their ranges (normal doubles,
+# or an exact zero, which a factor of the union then is), so the double of
+# the product is the real product of the doubles of its factors to a relative
+# error of a unit in the last place per operation. With the binary exponents
+# c1 <= c2 of the magnitude of the constant factors (their enclosures), the
+# product is at least 2^lo = range$lo when each factor other than a constant
+# has its share f_i of lo - c1 (a numerator at least 2^(f_i (lo - c1)), a
+# denominator at most 2^(-f_i (lo - c1))), and at most range$hi likewise; a
+# margin of 1e-6 binary exponents per factor covers the rounding. So the
+# probability that it leaves the range is at most the sum of those of its
+# factors at their shares (.bt_R2_guard_value(), the lower and the upper end
+# separately, each at the best of the even split and, for two such factors,
+# uneven ones). A constant factor that is zero or not finite gives 1.
+.bt_R2_guard_product <- function(parts, leaves, range, budget){
+
+  factors <- c(parts$numerators, parts$denominators)
+  inverted <- rep(c(FALSE, TRUE), c(length(parts$numerators), length(parts$denominators)))
+  random <- vapply(factors, function(factor) length(.bt_R2_expression_leaves(factor, leaves)) > 0L, logical(1))
+  constant <- c(0, 0)
+  for(i in which(!random)){
+    iv <- .bt_R2_evaluate(factors[[i]], list(), list())$iv
+    if(isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) || (iv$lo <= 0 && iv$hi >= 0)){
+      return(list(mass = 1, factor = factors[[i]]))
+    }
+    exponents <- log2(range(abs(c(iv$lo, iv$hi))))
+    constant <- constant + if(inverted[[i]]) -rev(exponents) else exponents
+  }
+  indices <- which(random)
+  k <- length(indices)
+  margin <- 1e-6 * k
+  lower <- if(range$lo > 0) log2(range$lo) - constant[[1L]] + margin else -Inf
+  upper <- if(is.finite(range$hi)) log2(range$hi) - constant[[2L]] - margin else Inf
+  if(k == 0L || !(lower < upper)){
+    return(list(mass = 1, factor = factors[[if(k == 0L) 1L else indices[[1L]]]]))
+  }
+  splits <- list(rep(1 / k, k))
+  if(k == 2L){
+    splits <- c(splits, lapply(c(0.05, 0.25, 0.75, 0.95), function(f) c(f, 1 - f)))
+  }
+  # (the lower end: 'low'; a factor at least or at most its share)
+  side <- function(exponent, low){
+    if(is.infinite(exponent)){
+      return(list(mass = 0, factor = NULL, worst = 0))
+    }
+    best <- list(mass = Inf, factor = NULL, worst = 0)
+    for(fractions in splits){
+      values <- lapply(seq_len(k), function(j){
+        i <- indices[[j]]
+        share <- exponent * fractions[[j]]
+        bound <- 2^(if(inverted[[i]]) -share else share)
+        factor_range <- if(low != inverted[[i]]){
+          list(lo = max(bound, .bt_R2_normal_min), hi = Inf, zero = FALSE)
+        }else list(lo = 0, hi = min(bound, .bt_R2_double_max), zero = TRUE)
+        .bt_R2_guard_value(factors[[i]], leaves, factor_range, budget / (2 * k))
+      })
+      masses <- vapply(values, `[[`, numeric(1), "mass")
+      if(sum(masses) < best$mass){
+        best <- list(mass = sum(masses), factor = values[[which.max(masses)]]$factor, worst = max(masses))
+      }
+      if(best$mass <= budget / 2){
+        break
+      }
+    }
+    best
+  }
+  low <- side(lower, TRUE)
+  high <- side(upper, FALSE)
+  factor <- if(is.null(high$factor) || (!is.null(low$factor) && low$worst >= high$worst)) low$factor else high$factor
+
+  list(mass = min(1, low$mass + high$mass), factor = if(is.null(factor)) factors[[indices[[1L]]]] else factor)
 }
 
 # The split point of the box [x1, x2] of a leaf: the midpoint for a box of
@@ -1931,99 +2601,6 @@
   }
 
   m
-}
-
-# An upper bound on the probability that the factor 'factor' of the single
-# leaf 'leaf' (named 'name') is bad (.bt_R2_guard_check()), by branch and
-# bound over the support of the leaf (tier b of the header of this file):
-# the box of largest probability is checked next; a bad box is split unless
-# it is surely bad, negligible (at most 'budget' / 1e4) or cannot be split,
-# and then counts with its probability. The search stops once the count
-# exceeds 'budget', once the count and the unchecked boxes together are at
-# most 'budget', or after 'max_boxes' checks (the unchecked boxes counted).
-# A conditional leaf is searched given the parameter box of each of its rows
-# ('row': the probabilities given those parameters), its exclusion mass
-# added.
-.bt_R2_guard_bnb <- function(factor, name, leaf, threshold, denominator, budget, max_boxes = 1500L, row = NULL){
-
-  leaves <- stats::setNames(list(leaf), name)
-  check <- function(box) .bt_R2_guard_check(factor, stats::setNames(list(box), name), leaves, threshold, denominator)
-  if(!is.null(leaf$points)){
-    bad <- vapply(unique(leaf$points), function(point) check(c(point, point))$bad, logical(1))
-    return(if(any(bad)) 1 else 0)
-  }
-  if(!is.null(leaf$conditional) && is.null(row)){
-    # (given the parameter box of each row with its exclusion mass, the
-    # smallest bound over the rows)
-    best <- 1
-    for(row in Filter(function(row) row$tail <= budget, leaf$conditional$rows)){
-      best <- min(best, row$tail + .bt_R2_guard_bnb(factor, name, leaf, threshold, denominator, budget - row$tail,
-                                                    max_boxes, row = row))
-      if(best <= budget / 4) break
-    }
-    return(best)
-  }
-  support <- .bt_R2_leaf_support(leaf)
-  boxes <- list(support)
-  masses <- .bt_R2_law_mass(leaf, support[[1L]], support[[2L]], row)
-  bad <- 0
-  evaluations <- 0L
-  repeat{
-    if(length(boxes) == 0L || bad + sum(masses) <= budget || bad > budget || evaluations >= max_boxes){
-      return(bad + sum(masses))
-    }
-    i <- which.max(masses)
-    box <- boxes[[i]]
-    mass <- masses[[i]]
-    boxes[[i]] <- NULL
-    masses <- masses[-i]
-    evaluations <- evaluations + 1L
-    result <- check(box)
-    if(!result$bad){
-      next
-    }
-    split <- if(result$surely || mass <= budget * 1e-4) NA_real_ else .bt_R2_split_point(box[[1L]], box[[2L]])
-    if(is.na(split)){
-      bad <- bad + mass
-      next
-    }
-    for(child in list(c(box[[1L]], split), c(split, box[[2L]]))){
-      child_mass <- .bt_R2_law_mass(leaf, child[[1L]], child[[2L]], row)
-      if(child_mass > 0){
-        boxes[[length(boxes) + 1L]] <- child
-        masses <- c(masses, child_mass)
-      }
-    }
-  }
-}
-
-# An upper bound on the probability that the factor 'factor' (of the leaves
-# 'leaves') is bad (.bt_R2_guard_check()) with the threshold 'threshold':
-# none for an expression whose enclosure over the whole support is clean
-# (tier a), by branch and bound for a factor of one leaf (tier b), for a
-# numerator that is a sum of two operands of one sign by its operands
-# (.bt_R2_guard_sum()), and 1 otherwise; plus the probability 'extra' of its
-# leaves.
-.bt_R2_guard_factor <- function(factor, leaves, threshold, denominator, budget){
-
-  names <- .bt_R2_expression_leaves(factor, leaves)
-  factor_leaves <- leaves[names]
-  extra <- sum(vapply(factor_leaves, `[[`, numeric(1), "extra"))
-  whole <- .bt_R2_guard_check(factor, .bt_R2_support_box(factor_leaves), factor_leaves, threshold, denominator)
-  if(!whole$bad){
-    return(min(1, extra))
-  }
-  if(whole$surely){
-    return(1)
-  }
-  if(length(names) != 1L){
-    # (the bounds of the operands include the probability 'extra' of their leaves)
-    mass <- .bt_R2_guard_boxed(factor, factor_leaves, threshold, denominator)
-    if(!denominator) mass <- min(mass, .bt_R2_guard_sum(factor, factor_leaves, threshold))
-    return(min(1, mass))
-  }
-
-  min(1, extra + .bt_R2_guard_bnb(factor, names, factor_leaves[[1L]], threshold, denominator, budget))
 }
 
 # The tail levels of the boxes of the leaves (.bt_R2_leaf_box()) that a
@@ -2186,7 +2763,8 @@
     if(!finite(iv)){
       return(fail)
     }
-    return(list(E = (.bt_R2_ulps_draw + leaf$ulps) * ulp(magnitude(iv)), iv = iv))
+    offset <- if(length(leaf$offset) == 1L) leaf$offset else 0
+    return(list(E = (.bt_R2_ulps_draw + leaf$ulps) * ulp(magnitude(iv)) + offset, iv = iv))
   }
   operation <- .bt_R2_operation(expr)
   if(is.null(operation)){
@@ -2261,79 +2839,72 @@
   parts
 }
 
-# Whether the enclosure 'iv' of a factor is bad with the threshold
-# 'threshold' (.bt_R2_guard_check(), without its intermediates).
-.bt_R2_root_bad <- function(iv, threshold, denominator){
+# An upper bound on the probability that the double of the expression 'expr'
+# of several leaves leaves the range 'range' while the nodes below it keep
+# theirs, by its operation and operands (tier d of the header of this file):
+# a sign, parentheses or abs() leave its magnitude to their operand; else its
+# operands are inside .bt_R2_gate_inner (finite normal doubles, or an exact
+# zero where the reals have one), and the operand of a square root or a
+# positive power is also inside the preimage of 'range' (at the cost of its
+# own bound, .bt_R2_guard_value()); then for the boxes of the leaves at one
+# of the levels .bt_R2_box_levels (.bt_R2_leaf_box(), the smallest bound
+# over the levels) the bound is the probability that a leaf leaves its box,
+# plus that of a result outside 'range' from operands inside their ranges in
+# their boxes: none when the operation of those parts of their enclosures is
+# inside, and for a sum or difference of independent operands a and b below
+# the lower end only (its double is below m only when |a + b| < m' + e_a +
+# e_b, with m' the lower end two doubles up and e_a, e_b the errors of the
+# operands' doubles in the boxes, .bt_R2_abs_error()) at most 2 (m' + e_a +
+# e_b) times the bound on the density of either operand
+# (.bt_R2_density_bound()). 1 otherwise.
+.bt_R2_guard_boxed <- function(expr, leaves, range){
 
-  if(isTRUE(iv$nan)){
-    return(TRUE)
-  }
-  if(denominator){
-    low <- .bt_R2_normal_min
-    return((iv$lo < low && iv$hi > -low) || !is.finite(iv$lo) || !is.finite(iv$hi) || iv$hi > threshold ||
-             iv$lo < -threshold)
-  }
-
-  iv$lo < threshold && iv$hi > -threshold
-}
-
-# An upper bound on the probability that the factor 'factor' of several
-# leaves is bad with the threshold 'threshold' (.bt_R2_guard_check()), by
-# its operation and operands (tier c of the header of this file): a sign,
-# parentheses or abs() leave the factor's magnitude to their operand; else
-# the probability that an operand is bad (its double below the smallest
-# normal, or below the magnitude whose image under a square root or a
-# positive power reaches the threshold, or with a bad intermediate,
-# .bt_R2_guard_expression()) plus, for the boxes of the leaves at one of the
-# levels .bt_R2_box_levels (.bt_R2_leaf_box(), the smallest bound over the
-# levels), the probability that a leaf leaves its box and that of a bad
-# result of good operands in their boxes: none when the operation of the good
-# parts of their enclosures is not bad, and for a sum or difference of
-# independent operands a and b, whose double is bad only when |a + b| < m' +
-# e_a + e_b (m' the threshold, or the smallest normal for a denominator, two
-# doubles up; e_a and e_b the errors of the operands' doubles in the boxes,
-# .bt_R2_abs_error()), at most 2 (m' + e_a + e_b) times the bound on the
-# density of either operand (.bt_R2_density_bound()). 1 otherwise.
-.bt_R2_guard_boxed <- function(factor, leaves, threshold, denominator){
-
-  operation <- .bt_R2_operation(factor)
+  operation <- .bt_R2_operation(expr)
   if(is.null(operation)){
     return(1)
   }
-  operands <- as.list(factor)[-1L]
+  operands <- as.list(expr)[-1L]
   if(operation %in% c("(", "abs") || (operation %in% c("+", "-") && length(operands) == 1L)){
-    return(.bt_R2_guard_factor(operands[[1L]], leaves, threshold, denominator, .bt_R2_tau))
+    return(.bt_R2_guard_value(operands[[1L]], leaves, range)$mass)
   }
-  N <- .bt_R2_normal_min
-  # (the magnitude below which an operand counts as bad)
-  limits <- rep(N, length(operands))
-  if(!denominator){
-    exponent <- if(identical(operation, "sqrt")) 2 else if(operation %in% c("^", "pow") &&
-                                                            is.numeric(operands[[2L]]) && operands[[2L]] > 0){
-      1 / operands[[2L]]
-    }
-    if(!is.null(exponent)) limits[[1L]] <- max(N, threshold^exponent * (1 + 2^-40))
-  }
-  # (each operand's mass is bounded at the binary exponent of its limit)
-  limits <- 2^log2(limits)
+  inner <- .bt_R2_gate_inner
+  limits <- rep(list(inner), length(operands))
   operand_mass <- 0
-  operand_leaves <- lapply(operands, .bt_R2_expression_leaves, leaves = leaves)
-  for(i in seq_along(operands)){
-    if(length(operand_leaves[[i]]) == 0L){
-      evaluated <- .bt_R2_evaluate(operands[[i]], list(), list())
-      iv <- evaluated$iv
-      if(evaluated$bad || isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) ||
-         !(.bt_iv_is_zero(iv) || iv$lo >= limits[[i]] || iv$hi <= -limits[[i]])){
+  exponent <- if(identical(operation, "sqrt")){
+    2
+  }else if(operation %in% c("^", "pow") && is.numeric(operands[[2L]]) && length(operands[[2L]]) == 1L &&
+           is.finite(operands[[2L]]) && operands[[2L]] > 0){
+    1 / operands[[2L]]
+  }
+  if(!is.null(exponent)){
+    # (|a|^(1 / exponent) >= lo when |a| >= exp((log(lo) + 2^-30) exponent), and <= hi likewise)
+    lo <- if(range$lo > 0) exp((log(range$lo) + 2^-30) * exponent) else 0
+    hi <- if(is.finite(range$hi)) exp((log(range$hi) - 2^-30) * exponent) else Inf
+    if(lo > inner$lo || hi < inner$hi){
+      limits[[1L]] <- list(lo = max(lo, inner$lo), hi = min(hi, inner$hi), zero = inner$zero && !(range$lo > 0))
+      operand_mass <- .bt_R2_guard_value(operands[[1L]], leaves, limits[[1L]])$mass
+      if(operand_mass >= 1){
         return(1)
       }
-    }else{
-      operand_mass <- operand_mass + .bt_R2_guard_expression(operands[[i]], leaves, log2(limits[[i]]))$mass
     }
   }
-  if(operand_mass >= 1){
-    return(1)
+  # (the parts of the enclosure of an operand inside its range, an exact zero
+  # where it can be one)
+  parts_of <- function(iv, limit){
+    if(.bt_iv_is_zero(iv)){
+      return(if(limit$zero) list(iv) else list())
+    }
+    parts <- lapply(.bt_iv_outside(iv, limit$lo), function(part){
+      if(part$lo >= -limit$hi && part$hi <= limit$hi) part else .bt_iv(max(part$lo, -limit$hi), min(part$hi, limit$hi))
+    })
+    parts <- Filter(function(part) part$lo <= part$hi, parts)
+    if(limit$zero && iv$lo <= 0 && iv$hi >= 0){
+      parts[[length(parts) + 1L]] <- .bt_iv_constant(0)
+    }
+    parts
   }
-  names <- .bt_R2_expression_leaves(factor, leaves)
+  names <- .bt_R2_expression_leaves(expr, leaves)
+  operand_leaves <- lapply(operands, .bt_R2_expression_leaves, leaves = leaves)
   independent_sum <- operation %in% c("+", "-") && length(operands) == 2L &&
     .bt_R2_independent_operands(operands[[1L]], operands[[2L]], leaves)
   density <- if(independent_sum){
@@ -2350,10 +2921,10 @@
     ivs <- lapply(seq_along(operands), function(i){
       .bt_R2_evaluate(operands[[i]], box[operand_leaves[[i]]], leaves[operand_leaves[[i]]])$iv
     })
-    if(any(vapply(ivs, function(iv) isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi), logical(1)))){
+    if(any(vapply(ivs, function(iv) isTRUE(iv$nan), logical(1)))){
       next
     }
-    parts <- lapply(seq_along(ivs), function(i) .bt_iv_outside(ivs[[i]], limits[[i]]))
+    parts <- lapply(seq_along(ivs), function(i) parts_of(ivs[[i]], limits[[i]]))
     if(any(lengths(parts) == 0L)){
       next
     }
@@ -2361,17 +2932,17 @@
     results <- lapply(seq_len(nrow(choices)), function(r){
       .bt_iv_apply(operation, lapply(seq_along(parts), function(i) parts[[i]][[choices[r, i]]]))
     })
-    if(any(vapply(results, .bt_R2_root_bad, logical(1), threshold = threshold, denominator = denominator))){
-      # (a sum of independent operands near zero, its other ends good)
-      if(!independent_sum || !is.finite(density) || any(vapply(results, function(iv){
-        isTRUE(iv$nan) || (denominator && !(is.finite(iv$lo) && is.finite(iv$hi) && max(abs(c(iv$lo, iv$hi))) <= threshold))
+    if(any(vapply(results, function(iv) .bt_R2_range_bad(iv, range)$bad, logical(1)))){
+      # (a sum of independent operands near zero, its other ends inside)
+      if(!independent_sum || !is.finite(density) || !(range$lo > 0) || any(vapply(results, function(iv){
+        isTRUE(iv$nan) || iv$hi > range$hi || iv$lo < -range$hi
       }, logical(1)))){
         next
       }
       errors <- vapply(seq_along(operands), function(i){
         .bt_R2_abs_error(operands[[i]], box[operand_leaves[[i]]], leaves[operand_leaves[[i]]])$E
       }, numeric(1))
-      radius <- .bt_double_steps(if(denominator) N else threshold, 2L, TRUE) + sum(errors)
+      radius <- .bt_double_steps(range$lo, 2L, TRUE) + sum(errors)
       mass <- mass + 2 * radius * density * (1 + 2^-40)
     }
     best <- min(best, mass)
@@ -2380,20 +2951,20 @@
   min(1, operand_mass + best)
 }
 
-# An upper bound on the probability that the sum 'factor' of two operands
-# that cannot have opposite signs (their enclosures over the support of the
-# leaves 'leaves') is bad with the threshold 'threshold'; 1 for any other
-# factor. The rounded sum of two such doubles is at least as large in
-# magnitude as each of them, so the sum is bad only when one operand is below
-# the threshold or has a bad intermediate, or the other operand is not a
-# normal double or has a bad intermediate: the smaller of the two unions
-# (.bt_R2_guard_expression() of each operand).
-.bt_R2_guard_sum <- function(factor, leaves, threshold){
+# An upper bound on the probability that the double of the sum 'expr' of two
+# operands that cannot have opposite signs (their enclosures over the support
+# of the leaves 'leaves') leaves the range 'range'; 1 for any other
+# expression. The rounded sum of two such doubles is at least as large in
+# magnitude as each of them, so it is below range$lo only when both operands
+# are, and above range$hi only when one operand is above range$hi / 2: the
+# smaller of the operands' lower bounds plus the sum of their upper ones
+# (.bt_R2_guard_value() at those ends).
+.bt_R2_guard_sum <- function(expr, leaves, range){
 
-  if(!identical(.bt_R2_operation(factor), "+") || length(factor) != 3L){
+  if(!identical(.bt_R2_operation(expr), "+") || length(expr) != 3L){
     return(1)
   }
-  operands <- list(factor[[2L]], factor[[3L]])
+  operands <- list(expr[[2L]], expr[[3L]])
   ivs <- lapply(operands, function(operand){
     names <- .bt_R2_expression_leaves(operand, leaves)
     .bt_R2_evaluate(operand, .bt_R2_support_box(leaves[names]), leaves[names])$iv
@@ -2402,101 +2973,139 @@
      !(all(vapply(ivs, `[[`, numeric(1), "lo") >= 0) || all(vapply(ivs, `[[`, numeric(1), "hi") <= 0))){
     return(1)
   }
-  normal <- vapply(operands, function(operand) .bt_R2_guard_expression(operand, leaves)$mass, numeric(1))
-  small <- vapply(operands, function(operand) .bt_R2_guard_expression(operand, leaves, log2(threshold))$mass,
-                  numeric(1))
+  lower <- if(range$lo > 0){
+    min(vapply(operands, function(operand){
+      .bt_R2_guard_value(operand, leaves, list(lo = range$lo, hi = Inf, zero = FALSE))$mass
+    }, numeric(1)))
+  }else 0
+  upper <- if(is.finite(range$hi)){
+    sum(vapply(operands, function(operand){
+      .bt_R2_guard_value(operand, leaves, list(lo = 0, hi = range$hi / 2, zero = TRUE))$mass
+    }, numeric(1)))
+  }else 0
 
-  min(1, small[[1L]] + normal[[2L]], small[[2L]] + normal[[1L]])
+  min(1, lower + upper)
 }
 
-# The magnitude of a constant factor (the smallest, or for a denominator the
-# largest, over its enclosure); NA when it is not a normal double.
-.bt_R2_guard_constant <- function(factor, denominator){
+# The directions (+1 increasing, -1 decreasing, named by leaf) in which the
+# real value of the resolved expression 'expr' is monotone in each of its
+# leaves 'leaves' over their supports; NULL when that is not established.
+# Sums add the directions of their operands, a difference negates its
+# subtrahend's; a product or quotient by a constant of one sign keeps or
+# negates them, of two nonnegative operands (a positive divisor) adds them
+# (the divisor negated); exp(), log(), sqrt(), ilogit() keep them, a power
+# with a constant exponent of a nonnegative base keeps them (negates them for
+# a negative exponent), a power of a constant base above 1 keeps those of its
+# exponent (below 1 negates them), abs() of an operand of one sign keeps or
+# negates them. A leaf with opposite directions in two operands is not
+# monotone.
+.bt_R2_monotone_directions <- function(expr, leaves){
 
-  evaluated <- .bt_R2_evaluate(factor, list(), list())
-  iv <- evaluated$iv
-  if(evaluated$bad || isTRUE(iv$nan) || !is.finite(iv$lo) || !is.finite(iv$hi) ||
-     (iv$lo < .bt_R2_normal_min && iv$hi > -.bt_R2_normal_min)){
-    return(NA_real_)
+  merge <- function(a, b){
+    if(is.null(a) || is.null(b)) return(NULL)
+    shared <- intersect(names(a), names(b))
+    if(any(a[shared] != b[shared])) return(NULL)
+    c(a, b[setdiff(names(b), shared)])
   }
-  magnitudes <- abs(c(iv$lo, iv$hi))
-
-  if(denominator) max(magnitudes) else min(magnitudes)
-}
-
-# An upper bound on the probability that the double-precision value of the
-# resolved coefficient expression 'expr' (of the leaves 'leaves') is below
-# 2^'log2_threshold' in magnitude (by default not a normal double), or has a
-# bad intermediate, where its real value is nonzero (the header of this
-# file): the union bound over its top-level factors, with the binary exponent
-# of the thresholds split evenly between the factors that are not constants
-# (and for two such factors, unevenly as well); tier (a) or (b) for an
-# expression of one factor. Returns list(mass, factor = <the worst factor>).
-.bt_R2_guard_expression <- function(expr, leaves, log2_threshold = -1021){
-
-  tau <- .bt_R2_tau
-  parts <- .bt_R2_guard_factors(expr)
-  factors <- c(parts$numerators, parts$denominators)
-  inverted <- rep(c(FALSE, TRUE), c(length(parts$numerators), length(parts$denominators)))
-  factor_leaves <- lapply(factors, .bt_R2_expression_leaves, leaves = leaves)
-  if(length(factors) == 1L){
-    return(list(mass = .bt_R2_guard_factor(expr, leaves, 2^log2_threshold, FALSE, tau), factor = expr))
+  negate <- function(a) if(is.null(a)) NULL else -a
+  range_of <- function(e){
+    names <- .bt_R2_expression_leaves(e, leaves)
+    .bt_R2_evaluate(e, .bt_R2_support_box(leaves[names]), leaves[names])$iv
   }
-  random <- lengths(factor_leaves) > 0L
-  constant_log2 <- 0
-  for(i in which(!random)){
-    magnitude <- .bt_R2_guard_constant(factors[[i]], inverted[[i]])
-    if(is.na(magnitude)){
-      return(list(mass = 1, factor = factors[[i]]))
+  constant <- function(e) length(.bt_R2_expression_leaves(e, leaves)) == 0L
+  walk <- function(e){
+    if(is.numeric(e)){
+      return(numeric())
     }
-    constant_log2 <- constant_log2 + if(inverted[[i]]) -max(0, log2(magnitude)) else min(0, log2(magnitude))
-  }
-  k <- sum(random)
-  available <- min(0, log2_threshold - constant_log2)
-  if(k == 0L){
-    return(list(mass = if(constant_log2 >= log2_threshold) 0 else 1, factor = expr))
-  }
-  splits <- list(rep(1 / k, k))
-  if(k == 2L){
-    splits <- c(splits, lapply(c(0.05, 0.25, 0.75, 0.95), function(f) c(f, 1 - f)))
-  }
-  best <- list(mass = Inf, factor = expr)
-  for(fractions in splits){
-    masses <- numeric(k)
-    for(j in seq_len(k)){
-      i <- which(random)[[j]]
-      exponent <- available * fractions[[j]]
-      threshold <- if(inverted[[i]]) 2^(-exponent) else 2^exponent
-      masses[[j]] <- .bt_R2_guard_factor(factors[[i]], leaves, threshold, inverted[[i]], tau)
+    if(is.symbol(e)){
+      return(stats::setNames(1, as.character(e)))
     }
-    if(sum(masses) < best$mass){
-      best <- list(mass = sum(masses), factor = factors[[which(random)[[which.max(masses)]]]])
+    operation <- .bt_R2_operation(e)
+    if(is.null(operation)){
+      return(NULL)
     }
-    if(best$mass <= tau){
-      break
-    }
+    a <- e[[2L]]
+    b <- if(length(e) == 3L) e[[3L]]
+    switch(
+      operation,
+      "(" = walk(a),
+      "+" = if(is.null(b)) walk(a) else merge(walk(a), walk(b)),
+      "-" = if(is.null(b)) negate(walk(a)) else merge(walk(a), negate(walk(b))),
+      "*" = ,
+      "/" = {
+        ra <- range_of(a)
+        rb <- range_of(b)
+        if(isTRUE(ra$nan) || isTRUE(rb$nan)){
+          NULL
+        }else if(constant(b) && (rb$lo > 0 || rb$hi < 0)){
+          if(rb$lo > 0) walk(a) else negate(walk(a))
+        }else if(identical(operation, "*") && constant(a) && (ra$lo > 0 || ra$hi < 0)){
+          if(ra$lo > 0) walk(b) else negate(walk(b))
+        }else if(ra$lo >= 0 && rb$lo >= 0 && (identical(operation, "*") || rb$lo > 0)){
+          merge(walk(a), if(identical(operation, "*")) walk(b) else negate(walk(b)))
+        }else NULL
+      },
+      "exp"    = ,
+      "log"    = ,
+      "sqrt"   = ,
+      "ilogit" = walk(a),
+      "^"      = ,
+      "pow"    = {
+        ra <- range_of(a)
+        rb <- range_of(b)
+        if(constant(b) && isTRUE(rb$exact) && ra$lo >= 0){
+          if(rb$lo > 0) walk(a) else if(rb$lo < 0 && ra$lo > 0) negate(walk(a)) else NULL
+        }else if(constant(a) && isTRUE(ra$exact) && ra$lo > 0 && ra$lo != 1){
+          if(ra$lo > 1) walk(b) else negate(walk(b))
+        }else NULL
+      },
+      "abs" = {
+        ra <- range_of(a)
+        if(ra$lo >= 0) walk(a) else if(ra$hi <= 0) negate(walk(a)) else NULL
+      },
+      NULL
+    )
   }
 
-  best
+  walk(expr)
 }
 
 # Whether the value of the resolved expression 'expr' (of the leaves
 # 'leaves') is established to vary, in the reals and in double precision: two
-# choices of the probe boxes of its leaves (.bt_R2_leaf_probe_boxes(), at most
-# 64 choices) give disjoint enclosures, each choice having positive
-# probability: the leaves are distinct draws (their own priors 'dep'
-# differ), drawn independently or, for a conditional leaf, from a family
-# with a positive density on the inside of its support whatever its
-# parameters, so that a box of positive probability of the other leaves
-# keeps positive probability with it.
+# choices of the probe boxes of its leaves (.bt_R2_leaf_probe_boxes()) give
+# disjoint enclosures, each choice having positive probability: the leaves
+# are distinct draws (their own priors 'dep' differ), drawn independently or,
+# for a conditional leaf, from a family with a positive density on the inside
+# of its support whatever its parameters, so that a box of positive
+# probability of the other leaves keeps positive probability with it. The
+# choices are the lowest and the highest boxes of the leaves in the
+# directions in which the expression is monotone
+# (.bt_R2_monotone_directions(), any number of leaves), else up to 64
+# choices of up to six leaves.
 .bt_R2_guard_varies <- function(expr, leaves){
 
   names <- .bt_R2_expression_leaves(expr, leaves)
-  if(length(names) == 0L || length(names) > 6L){
+  if(length(names) == 0L){
     return(FALSE)
   }
   deps <- lapply(leaves[names], `[[`, "dep")
   if(length(names) > 1L && (anyNA(unlist(deps)) || anyDuplicated(unlist(deps)))){
+    return(FALSE)
+  }
+  enclosure <- function(box) .bt_R2_evaluate(expr, stats::setNames(box, names), leaves[names])$iv
+  directions <- .bt_R2_monotone_directions(expr, leaves[names])
+  if(!is.null(directions) && all(names %in% names(directions))){
+    boxes <- lapply(leaves[names], .bt_R2_leaf_probe_boxes, m = 5L)
+    if(!any(vapply(boxes, is.null, logical(1)))){
+      ends <- lapply(boxes, function(b) list(b[[1L]], b[[length(b)]]))
+      low <- lapply(names, function(n) ends[[n]][[if(directions[[n]] > 0) 1L else 2L]])
+      high <- lapply(names, function(n) ends[[n]][[if(directions[[n]] > 0) 2L else 1L]])
+      if(.bt_R2_disjoint_enclosures(list(enclosure(low), enclosure(high)))){
+        return(TRUE)
+      }
+    }
+  }
+  if(length(names) > 6L){
     return(FALSE)
   }
   m <- min(5L, max(2L, floor(64^(1 / length(names)) + 1e-9)))
@@ -2506,8 +3115,7 @@
   }
   choices <- as.matrix(expand.grid(lapply(boxes, seq_along)))
   enclosures <- lapply(seq_len(nrow(choices)), function(r){
-    box <- stats::setNames(lapply(seq_along(names), function(j) boxes[[j]][[choices[r, j]]]), names)
-    .bt_R2_evaluate(expr, box, leaves[names])$iv
+    enclosure(lapply(seq_along(names), function(j) boxes[[j]][[choices[r, j]]]))
   })
 
   .bt_R2_disjoint_enclosures(enclosures)
@@ -2565,7 +3173,7 @@
     }
     worst <- list(mass = 0)
     for(assignment in resolved$assignments){
-      result <- .bt_R2_guard_expression(assignment$expr, assignment$leaves)
+      result <- .bt_R2_gate(assignment$expr, assignment$leaves)
       if(result$mass > worst$mass){
         worst <- c(result, list(leaves = assignment$leaves))
       }
