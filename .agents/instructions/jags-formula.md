@@ -1816,7 +1816,10 @@ even where the generator does not reach it: truncated at zero, a normal fits
 up to `|location| / scale` of about 67 and a Laplace up to about 4500,
 while a t holds about `(df + 1) 2^-52` there at any location.
 Gamma laws are bounded in logarithms, with the underflow of JAGS's sampler
-at shapes below one (`.bt_R2_gamma_sampler_underflow()`). A node's bound is
+at shapes below one (`.bt_R2_gamma_sampler_underflow()`), which also bounds
+the underflow of the Gamma variables of every Dirichlet ratio (an R-squared
+allocation, an ordered prior's allocation, a cumulative weight function's
+weights). A node's bound is
 the smallest of four tiers: (a) its enclosure over the whole support, (b) a
 union bound over the factors of a product or quotient, (c) branch and bound
 over the declared law of its single leaf, (d) through its operands

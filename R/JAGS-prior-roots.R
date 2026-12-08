@@ -252,7 +252,10 @@
       return(list(prior = NULL, kind = "generated"))
     }
     dep <- parameter
-    extra <- sum(stats::pgamma(.bt_R2_normal_min, alpha, 1))
+    # (an upper bound on the probability that JAGS's Gamma sampler leaves a
+    # Gamma variable's law by an underflow, .bt_R2_gamma_sampler_underflow(),
+    # as for the allocation coordinates of an R-squared budget)
+    extra <- sum(vapply(alpha, .bt_R2_gamma_sampler_underflow, numeric(1)))
     coordinates <- lapply(seq_along(alpha), function(k){
       if(ratio && length(alpha) > 1L){
         .bt_law_continuous(c(0, 1), prior("beta", list(alpha[[k]], sum(alpha) - alpha[[k]])), dep = dep,

@@ -310,9 +310,11 @@
         cumulative <- identical(selection$weights$type, "cumulative")
         alpha <- if(cumulative) selection$weights$alpha
         # (the cumulative weights of more than two bins are sums of ratios of
-        # Gamma variables, which can underflow)
+        # Gamma variables, which can underflow: an upper bound on the
+        # probability that JAGS's Gamma sampler leaves their law,
+        # .bt_R2_gamma_sampler_underflow())
         ratio_ulps <- if(cumulative && J > 2L) 2L * J + 2L else 0L
-        ratio_extra <- if(cumulative && J > 2L) sum(stats::pgamma(.bt_R2_normal_min, alpha, 1)) else 0
+        ratio_extra <- if(cumulative && J > 2L) sum(vapply(alpha, .bt_R2_gamma_sampler_underflow, numeric(1))) else 0
         local <- if(!is.null(nested) && k %in% c(nested$coarse, nested$fine)){
           .bt_nested_local_laws(nested, k, parameter)
         }else{

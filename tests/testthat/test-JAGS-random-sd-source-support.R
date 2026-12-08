@@ -287,6 +287,29 @@ test_that("generated nodes whose emitter fixes their law are decided by coordina
   expect_null(BayesTools:::.bt_prior_node_owner("aux", aux))
 })
 
+test_that("a ratio of Gamma variables carries the underflow bound of JAGS's Gamma sampler", {
+
+  # (an ordered prior's Dirichlet allocation and the weights of a cumulative
+  # weight function with concentrations 0.0415: their Gamma variables leave
+  # their law by an underflow of the sampler with probability up to 2.2e-12
+  # (three of them) and 2.9e-12 (four), above 1e-12,
+  # .bt_R2_gamma_sampler_underflow(); fe4ddac8 took 5.2e-13 and 7e-13 of the
+  # Gamma law below 2^-1022 and certified both nonzero); larger
+  # concentrations stay certified
+  law <- function(node, priors){
+    BayesTools:::.bt_random_effect_node_zero_mass(BayesTools:::.bt_prior_node_owner(node, priors))
+  }
+  for(a in c(0.0415, 0.05)){
+    ordered <- BayesTools:::.complete_factor_metadata_prior_list(list(tau = prior_factor_levels(
+      prior_ordered(prior("gamma", list(2, 1)), prior("dirichlet", list(alpha = rep(a, 3)))), letters[1:4])))
+    allocation <- attr(ordered$tau, "ordered_metadata")$allocations[[1L]]$node
+    cumulative <- list(w = prior_weightfunction("one-sided", c(.05, .1, .2), wf_cumulative(rep(a, 4))))
+    expected <- if(a < 0.05) NA else FALSE
+    expect_identical(law(allocation, ordered), expected, label = paste("allocation", a))
+    expect_identical(law("omega[3]", cumulative), expected, label = paste("cumulative weight", a))
+  }
+})
+
 test_that("the weights of an opt-in nested layout are positive SD sources under both settings", {
 
   # the reference weight is 1, the others a, a * v and a + (1 - a) * u of
