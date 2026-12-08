@@ -3321,20 +3321,16 @@ test_that("the exp_lin zero limit of a narrow truncated gamma or beta uses the l
   # Beta(2, 3) it is u^2 / (2 B(2, 3)), so f_Z(0) = 1 / u^2 for both. The
   # natural-scale mass underflows to 0 for u = 1e-100 and 1e-200, which gave an
   # exact infinite ordinate at 0.
-  square <- function(source){
-    .prior_linear_combination_density(list(x = source), c(x = 1), n_grid = 128,
-      output_transformation = "exp_lin", output_transformation_arguments = list(a = 0, b = 2))
-  }
+
+  # A Gamma prior truncated this narrowly keeps too little mass to be a prior.
   for(upper in c(1e-5, 1e-100)){
-    limit <- prior_density_ordinate(
-      square(prior("gamma", list(shape = 2, rate = 1e-100), list(0, upper))), 0)
-    expect_identical(limit$behavior, "regular")
-    expect_true(limit$exact)
-    expect_equal(limit$log_density, -2 * log(upper), tolerance = 1e-12)
+    expect_error(prior("gamma", list(shape = 2, rate = 1e-100), list(0, upper)),
+                 class = "BayesTools_prior_truncation_mass")
   }
 
-  # the Beta source cannot be gridded at u = 1e-200: the coefficient of its
-  # declared provenance, log C = log(2) - 2 log(u)
+  # the coefficient of a declared provenance (also of a prior object stored
+  # before such truncations were refused, which is not re-validated),
+  # log C = log(2) - 2 log(u)
   beta_provenance <- function(upper){
     list(kind = "primitive", family = "beta", parameters = list(alpha = 2, beta = 3),
          truncation = list(lower = 0, upper = upper))

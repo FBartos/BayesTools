@@ -271,10 +271,13 @@ test_that("one FAR intervals normalize and invert while positive both FAR interv
   }
   expect_equal(.prior_simple_log_C(priors[[1L]]), stats::pgamma(1, 2, lower.tail = FALSE, log.p = TRUE), tolerance = 2e-13)
   expect_equal(.prior_simple_log_C(priors[[2L]]), -log(2), tolerance = 2e-13)
-  both <- list(prior("invgamma", list(shape = 2, scale = 1), list(lower = 1e-310, upper = 2e-310)),
-    prior("moment", list(tau = 1), list(lower = 1e200, upper = 2e200)),
-    prior("invmoment", list(tau = 1, df = 3), list(lower = 1e-200, upper = 2e-200)))
-  for(p in both) expect_error(.prior_simple_log_C(p), class = "BayesTools_numerical_unavailable")
+  # both bounds in the FAR regime: the truncation mass is not resolved
+  expect_error(prior("invgamma", list(shape = 2, scale = 1), list(lower = 1e-310, upper = 2e-310)),
+               class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("moment", list(tau = 1), list(lower = 1e200, upper = 2e200)),
+               class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("invmoment", list(tau = 1, df = 3), list(lower = 1e-200, upper = 2e-200)),
+               class = "BayesTools_prior_truncation_mass")
 })
 
 test_that("nonlocal FAR starts retain the range parent without replacement draws", {

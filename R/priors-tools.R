@@ -815,6 +815,55 @@ is.prior.regularized_term <- function(x){
     class = c("BayesTools_mixture_weights_unnormalizable", "BayesTools_prior_input", "error", "condition")
   ))
 }
+# The smallest share of the untruncated mass that a truncation of a continuous
+# prior may keep. JAGS draws a truncated prior by inverting a rounded
+# probability: when the truncation keeps little mass, the draw can be the
+# bound, zero or an infinite value (JAGS 5.0.2).
+.prior_truncation_min_mass <- 1e-8
+
+# Refuses a continuous scalar prior with numeric parameters whose truncation
+# keeps less than .prior_truncation_min_mass of the untruncated mass, or a mass
+# that is not a positive finite number. Point, discrete and vector priors have
+# no such truncation; parameters given as expressions have no mass here.
+.check_prior_truncation_mass <- function(prior){
+
+  if(!is.prior.simple(prior) || is.prior.point(prior) || is.prior.discrete(prior) ||
+     .is_prior_expression(prior) || .is_prior_default_range(prior)){
+    return(invisible(TRUE))
+  }
+
+  lower <- prior$truncation[["lower"]]
+  upper <- prior$truncation[["upper"]]
+  mass  <- exp(.prior_simple_log_interval_mass(prior, lower, upper))
+  if(is.finite(mass) && mass >= .prior_truncation_min_mass){
+    return(invisible(TRUE))
+  }
+
+  # the shortest of 15 or 17 significant digits that reads back as the value
+  number <- function(x){
+    text <- format(x, digits = 15)
+    if(as.numeric(text) != x) text <- format(x, digits = 17)
+    text
+  }
+  parameters <- paste0(names(prior$parameters), " = ",
+                       vapply(prior$parameters, number, character(1)), collapse = ", ")
+  kept <- if(is.na(mass)) "a share of the mass of the untruncated distribution that cannot be computed" else
+    paste0(format(mass, digits = 3), " of the mass of the untruncated distribution")
+  stop(structure(
+    list(
+      message   = paste0(
+        "The truncation [", number(lower), ", ", number(upper), "] of the '", prior$distribution,
+        "' prior distribution (", parameters, ") keeps ", kept, "; at least ",
+        format(.prior_truncation_min_mass), " is needed to sample it reliably. ",
+        "State the prior on the scale of the interval, for example a uniform prior on the interval ",
+        "or a distribution centred in it."),
+      call      = NULL,
+      mass      = mass,
+      threshold = .prior_truncation_min_mass
+    ),
+    class = c("BayesTools_prior_truncation_mass", "BayesTools_prior_input", "error", "condition")
+  ))
+}
 .check_prior_list_unique_names <- function(prior_list, name = "prior_list"){
 
   prior_names <- names(prior_list)

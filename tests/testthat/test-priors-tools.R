@@ -63,6 +63,32 @@ test_that("Prior handling works", {
 })
 
 
+test_that("a truncation keeping less than 1e-8 of the prior mass is refused", {
+
+  # N(0, 1) keeps 1.07e-8 above 5.6 and 9.55e-9 above 5.62
+  expect_s3_class(prior("normal", list(0, 1), list(5.6, Inf)), "prior")
+  expect_error(
+    prior("normal", list(0, 1), list(5.62, Inf)),
+    paste0(
+      "The truncation [5.62, Inf] of the 'normal' prior distribution (mean = 0, sd = 1) keeps ",
+      "9.55e-09 of the mass of the untruncated distribution; at least 1e-08 is needed to sample it ",
+      "reliably. State the prior on the scale of the interval, for example a uniform prior on the ",
+      "interval or a distribution centred in it."
+    ),
+    fixed = TRUE, class = "BayesTools_prior_truncation_mass"
+  )
+  expect_error(prior("normal", list(0, 1), list(5.62, Inf)), class = "BayesTools_prior_input")
+  # an upper tail of another family (3.6e-10) and a narrow two-sided interval (2.4e-9)
+  expect_error(prior("gamma", list(2, 1), list(25, Inf)), class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("normal", list(0, 1), list(1, 1 + 1e-8)), class = "BayesTools_prior_truncation_mass")
+  # ordinary truncations
+  expect_s3_class(prior("normal", list(0, 1), list(0, Inf)), "prior")
+  expect_s3_class(prior("t", list(0, 1, 3), list(0.5, 0.5001)), "prior")
+  # a parameter given as an expression has no mass at construction and is not checked
+  expect_s3_class(prior("normal", list(0, expression(tau)), list(1e10, Inf)), "prior")
+})
+
+
 test_that("Truncated simple prior distribution functions respect support", {
 
   p <- prior("normal", list(0, 1), list(0, 2))

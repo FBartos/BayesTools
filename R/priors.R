@@ -68,6 +68,12 @@
 #' \code{upper}, that define the lower and upper truncation of the
 #' distribution. Defaults to \code{list(lower = -Inf, upper = Inf)}.
 #' The truncation is automatically set to the bounds of the support.
+#' A truncation that keeps less than \code{1e-8} of the mass of a continuous
+#' prior cannot be sampled reliably and stops with an error of class
+#' \code{BayesTools_prior_truncation_mass} (parent class
+#' \code{BayesTools_prior_input}); this is not checked for priors whose
+#' parameters are expressions, nor for point, discrete, multivariate or
+#' weight-function priors.
 #' @param prior_weights prior odds associated with a given distribution.
 #' The value is passed into the model fitting function, which creates models
 #' corresponding to all combinations of prior distributions for each of
@@ -202,6 +208,9 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 
   # check the passed settings
   output <- do.call(paste0(".prior_", distribution), list(parameters = parameters, truncation = truncation))
+
+  # refuse a truncation that keeps too little mass to be sampled reliably
+  .check_prior_truncation_mass(output)
 
   # add the prior odds
   output$prior_weights <- prior_weights

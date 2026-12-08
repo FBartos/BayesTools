@@ -5,6 +5,7 @@
 - `hypothesis_BF()` on a fitted model tests each quantity within its inclusion event by default (`conditional = TRUE`) and names the event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about tests on the full ensemble is removed
 - The conditional marginal means of `as_marginal_inference()` with the rule `"OR"` equal the averaged ones for levels with a contributing parameter that has no null component
 - `plot_model_probabilities()` draws the dotted separators between models only with `separator_probability`, around the models with at least that probability
+- `prior()` refuses a truncation that keeps less than 1e-8 of the mass of a continuous prior
 
 ### Features
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)

@@ -81,13 +81,9 @@ test_that("truncated quantile refusals name the representability cause", {
   )
   expect_true(is.nan(value))
 
-  # the truncated moment priors name the same cause
-  far_tail <- prior("moment", list(location = 0, tau = 1, order = 2), truncation = list(1e8, Inf))
-  expect_warning(
-    value <- quant(far_tail, .3),
-    cause, class = "BayesTools_numerical_unavailable", fixed = TRUE
-  )
-  expect_true(is.nan(value))
+  # a moment prior truncated this far in its tail keeps too little mass
+  expect_error(prior("moment", list(location = 0, tau = 1, order = 2), truncation = list(1e8, Inf)),
+               class = "BayesTools_prior_truncation_mass")
 
   # an available truncated quantile does not warn
   moderate <- prior("gamma", list(.01, 1), truncation = list(0, 10))
@@ -181,32 +177,16 @@ test_that("inverse-moment final magnitudes retain original probability and param
   expect_error(prior("invmoment", list(tau = 1, order = 1e308, df = 1)), "'order'", fixed = TRUE)
 })
 
-test_that("far-tail and central truncations retain normalization and conditional quantiles", {
+test_that("far-tail and vanishing central truncations are refused; central truncations keep their quantiles", {
 
-  gamma <- prior("gamma", list(shape = 1, rate = 1), list(lower = 800, upper = Inf))
-  expect_equal(lpdf(gamma, 801), -1, tolerance = 2e-13)
-  expect_equal(pdf(gamma, 801), exp(-1), tolerance = 2e-13)
-  expect_equal(cdf(gamma, 801), -expm1(-1), tolerance = 2e-13)
-  expect_equal(ccdf(gamma, 801), exp(-1), tolerance = 2e-13)
-  expect_equal(quant(gamma, c(0, .5, 1)), c(800, 800 + log(2), Inf), tolerance = 2e-13)
-  moment <- prior("moment", list(mode = .5), list(lower = 14, upper = Inf))
-  log_mass <- -log(2) + stats::pchisq(14^2 / .125, 3, lower.tail = FALSE, log.p = TRUE)
-  reference <- 2 * log(14.001) + stats::dnorm(14.001, sd = sqrt(.125), log = TRUE) - log(.125)
-  expect_equal(lpdf(moment, 14.001), reference - log_mass, tolerance = 4e-12)
-  expect_equal(quant(moment, .5), sqrt(.125 * stats::qchisq(log_mass, 3, lower.tail = FALSE, log.p = TRUE)),
-               tolerance = 2e-13)
-  priors <- list(
-    prior("moment", list(tau = .125), list(lower = -1e-8, upper = 1e-8)),
-    prior("invmoment", list(tau = 1, df = 3), list(lower = -.01, upper = .01))
-  )
-  for(p in priors){
-    q <- quant(p, c(0, .25, .5, .75, 1))
-    expect_true(all(is.finite(q)))
-    expect_identical(q[c(1L, 3L, 5L)], c(p$truncation$lower, 0, p$truncation$upper))
-    expect_equal(q[2L], -q[4L], tolerance = 3e-12)
-    expect_equal(cdf(p, q[c(2L, 4L)]), c(.25, .75), tolerance = 3e-11)
-    expect_equal(cdf(p, c(NA_real_, NaN)), c(NA_real_, NaN))
-  }
+  expect_error(prior("gamma", list(shape = 1, rate = 1), list(lower = 800, upper = Inf)),
+               class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("moment", list(mode = .5), list(lower = 14, upper = Inf)),
+               class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("moment", list(tau = .125), list(lower = -1e-8, upper = 1e-8)),
+               class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("invmoment", list(tau = 1, df = 3), list(lower = -.01, upper = .01)),
+               class = "BayesTools_prior_truncation_mass")
   shifted <- prior("moment", list(tau = .125, location = .25), list(lower = -.75, upper = 1.25))
   expect_identical(quant(shifted, .5), .25)
   near_symmetric <- prior("moment", list(tau = .125, location = 1e-300), list(lower = -1, upper = 1))
@@ -214,78 +194,35 @@ test_that("far-tail and central truncations retain normalization and conditional
   expect_true(is.nan(unavailable))
 })
 
-test_that("unresolved normalization refuses once before evaluator and bridge work", {
+test_that("an unresolved truncation mass is refused at construction", {
 
-  p <- prior("invgamma", list(shape = .Machine$double.xmin * .Machine$double.eps, scale = 1),
-             list(lower = .4, upper = .5))
-  expect_error(.prior_simple_lpdf_evaluator(p), class = "BayesTools_numerical_unavailable")
-  expect_error(lpdf(p, .45), class = "BayesTools_numerical_unavailable")
-  expect_error(JAGS_marglik_priors(c(theta = .45), list(theta = p)),
-               class = "BayesTools_numerical_unavailable")
-  ordinate <- prior_density_ordinate(p, .45)
-  expect_identical(ordinate$behavior, "regular")
-  expect_false(ordinate$exact)
-  expect_true(is.na(ordinate$log_density))
-  expect_match(ordinate$reason, "truncation mass", fixed = TRUE)
+  expect_error(prior("invgamma", list(shape = .Machine$double.xmin * .Machine$double.eps, scale = 1),
+                     list(lower = .4, upper = .5)),
+               class = "BayesTools_prior_truncation_mass")
   expect_error(.prior_nonlocal_log_interval_mass(prior("moment", list(mode = .5)), c(0, 1), 2),
                "equal lengths", fixed = TRUE)
 })
 
-test_that("ordinary Gamma subnormal truncation refuses unreliable backend normalization", {
+test_that("Gamma priors with a tiny shape keep their whole support and refuse a truncation", {
 
   shape <- .Machine$double.xmin * .Machine$double.eps
-  p <- prior("gamma", list(shape = shape, rate = 1), list(lower = 1, upper = 2))
-  expect_identical(p$parameters$shape, shape)
-  expect_error(.prior_simple_lpdf_evaluator(p), class = "BayesTools_numerical_unavailable")
-  expect_error(pdf(p, c(1.5, 2)), class = "BayesTools_numerical_unavailable")
-  expect_error(lpdf(p, c(1.5, 2)), class = "BayesTools_numerical_unavailable")
-  expect_error(cdf(p, 1.5), class = "BayesTools_numerical_unavailable")
-  expect_error(quant(p, .5), class = "BayesTools_numerical_unavailable")
-  expect_error(rng(p, 4), class = "BayesTools_prior_rng_unavailable")
-  expect_error(.generate_prior_sample_matrix(list(theta = p), 4), class = "BayesTools_prior_rng_unavailable")
-  expect_error(JAGS_get_inits(list(theta = p), chains = 1, seed = 631),
-               class = "BayesTools_numerical_unavailable")
-  expect_error(JAGS_marglik_priors(c(theta = 1.5), list(theta = p)),
-               class = "BayesTools_numerical_unavailable")
-  ordinate <- prior_density_ordinate(p, 1.5)
-  expect_identical(ordinate$behavior, "regular")
-  expect_false(ordinate$exact)
-  expect_true(is.na(ordinate$log_density))
-  expect_identical(quant(p, c(0, 1)), c(1, 2))
-  expect_identical(cdf(p, c(1, 2)), c(0, 1))
+  # a truncation away from zero keeps a share of the mass of the order of the shape
+  for(a in c(shape, .Machine$double.xmin, 2 * .Machine$double.xmin)){
+    expect_error(prior("gamma", list(shape = a, rate = 1), list(lower = 1, upper = 2)),
+                 class = "BayesTools_prior_truncation_mass")
+  }
   whole <- prior("gamma", list(shape = shape, rate = 1))
   expect_identical(.prior_simple_log_C(whole), 0)
   expect_identical(.prior_C(whole), 1)
-  # Independent 50/80-digit E1 limit references. At these adjacent normal
-  # shapes the finite-shape correction is far below binary64 resolution.
-  for(a in c(.Machine$double.xmin, 2 * .Machine$double.xmin)){
-    supported <- prior("gamma", list(shape = a, rate = 1), list(lower = 1, upper = 2))
-    expect_equal(pdf(supported, c(1.5, 2)), c(.8725390239209256, .3969162523528322),
-                 tolerance = 2e-12)
-    expect_equal(lpdf(supported, c(1.5, 2)), c(-.13634789934882265, -.9240299718006036),
-                 tolerance = 2e-12)
-    expect_equal(cdf(supported, 1.5), .7001522459316267, tolerance = 2e-12)
-  }
 })
 
-test_that("nonlocal missing pairs and unrepresentable narrow quantiles are explicit", {
+test_that("nonlocal missing pairs are explicit and unrepresentable narrow truncations are refused", {
 
   p <- prior("moment", list(tau = .125))
   out <- .prior_nonlocal_log_interval_mass(p, c(NA_real_, NaN, 0), c(NaN, NA_real_, 0))
   expect_identical(out, c(NA_real_, NaN, -Inf))
-  narrow <- prior("moment", list(tau = .125), list(lower = 1, upper = 1 + .Machine$double.eps))
-  condition <- NULL
-  value <- tryCatch(withCallingHandlers(quant(narrow, .5),
-    BayesTools_numerical_unavailable = function(warning){
-      condition <<- warning
-      if(inherits(warning, "warning")) invokeRestart("muffleWarning")
-    }), BayesTools_numerical_unavailable = function(error){
-      condition <<- error
-      NaN
-    })
-  expect_true(is.nan(value))
-  expect_s3_class(condition, "BayesTools_numerical_unavailable")
-  expect_identical(quant(narrow, c(0, 1)), c(1, 1 + .Machine$double.eps))
+  expect_error(prior("moment", list(tau = .125), list(lower = 1, upper = 1 + .Machine$double.eps)),
+               class = "BayesTools_prior_truncation_mass")
 })
 
 test_that("uniform budgets remain unchanged and finite-required consumers are strict", {
@@ -319,7 +256,7 @@ test_that("uniform budgets remain unchanged and finite-required consumers are st
   # binary64 resolution; the original size draw supplies the final magnitude.
   expect_equal(extreme, ifelse(extreme_uniforms[2L, ] < .5, -1, 1) / extreme_uniforms[1L, ],
                tolerance = 3e-13)
-  truncated <- prior("moment", list(mode = .5), list(lower = 14, upper = Inf))
+  truncated <- prior("moment", list(mode = .5), list(lower = 2, upper = Inf))
   set.seed(606)
   bounded <- rng(truncated, 8)
   bounded_after <- .Random.seed
@@ -352,7 +289,7 @@ test_that("bounded R sampling retains exact inverse-CDF sign boundaries", {
   requested <- integer()
   priors <- list(
     prior("moment", list(mode = .5, location = .25), list(lower = -.75, upper = 1.25)),
-    prior("invmoment", list(tau = 1, df = 3), list(lower = -.01, upper = .01)))
+    prior("invmoment", list(tau = 1, df = 3), list(lower = -.25, upper = .25)))
   testthat::with_mocked_bindings({
     for(p in priors){
       expect_warning(draws <- rng(p, 3), NA)
@@ -387,10 +324,9 @@ test_that("nonlocal moment integrals retain values without raw PDF tail warnings
     expect_warning(values <- c(mean(priors[[i]]), sd(priors[[i]])), NA)
     expect_equal(values, expected[[i]], tolerance = 1e-11)
   }
-  unresolved <- prior("invmoment", list(tau = 1, order = 1000,
-    df = .Machine$double.xmin * .Machine$double.eps), list(lower = -1, upper = 1))
-  expect_error(mean(unresolved), class = "BayesTools_numerical_unavailable")
-  expect_error(sd(unresolved), class = "BayesTools_numerical_unavailable")
+  expect_error(prior("invmoment", list(tau = 1, order = 1000,
+    df = .Machine$double.xmin * .Machine$double.eps), list(lower = -1, upper = 1)),
+    class = "BayesTools_prior_truncation_mass")
 })
 
 test_that("inverse moments retain finite logs and refuse unresolved offset arithmetic", {
@@ -452,7 +388,7 @@ test_that("nonlocal JAGS starts require usable normalized log density without re
 
   requested <- integer()
   priors <- list(prior("moment", list(mode = .5, location = .25), list(lower = -.75, upper = 1.25)),
-    prior("invmoment", list(tau = 1, df = 3), list(lower = -.01, upper = .01)))
+    prior("invmoment", list(tau = 1, df = 3), list(lower = -.25, upper = .25)))
   testthat::with_mocked_bindings({
     for(p in priors){
       expect_identical(rng(p, 1L), p$parameters$location)
@@ -476,25 +412,24 @@ test_that("nonlocal JAGS starts require usable normalized log density without re
     expect_true(is.finite(lpdf(p, observed)))
   }
 })
-test_that("nonlocal finite starts retain range and unresolved normalized-density refusals", {
+test_that("nonlocal finite starts retain range refusals; unresolved truncation masses are refused", {
 
-  priors <- list(prior("moment", list(tau = 1)),
-    prior("invmoment", list(tau = 1, order = 1000, df = .Machine$double.xmin * .Machine$double.eps), list(lower = -1, upper = 1)))
-  values <- c(1e200, .5)
-  for(i in seq_along(priors)){
-    testthat::with_mocked_bindings({
-      condition <- tryCatch(.JAGS_init.simple(priors[[i]], "theta"), error = identity)
-      available <- .Call("BayesTools_native_range_environment", PACKAGE = "BayesTools")$available
-      expect_s3_class(condition, if(i == 1L && available) "BayesTools_numerical_range_limit" else "BayesTools_numerical_unavailable")
-      expect_identical(condition$operation, "initialization")
-      expect_identical(condition$values, values[i])
-      expect_identical(condition$indices, 1L)
-      if(i == 1L && available){
-        expect_identical(condition$log_density, -Inf)
-        expect_s3_class(condition$parent, "BayesTools_numerical_range_limit")
-      }
-    }, rng = function(...) values[i])
-  }
+  p <- prior("moment", list(tau = 1))
+  testthat::with_mocked_bindings({
+    condition <- tryCatch(.JAGS_init.simple(p, "theta"), error = identity)
+    available <- .Call("BayesTools_native_range_environment", PACKAGE = "BayesTools")$available
+    expect_s3_class(condition, if(available) "BayesTools_numerical_range_limit" else "BayesTools_numerical_unavailable")
+    expect_identical(condition$operation, "initialization")
+    expect_identical(condition$values, 1e200)
+    expect_identical(condition$indices, 1L)
+    if(available){
+      expect_identical(condition$log_density, -Inf)
+      expect_s3_class(condition$parent, "BayesTools_numerical_range_limit")
+    }
+  }, rng = function(...) 1e200)
+  expect_error(prior("invmoment", list(tau = 1, order = 1000, df = .Machine$double.xmin * .Machine$double.eps),
+                     list(lower = -1, upper = 1)),
+               class = "BayesTools_prior_truncation_mass")
 })
 
 test_that("log-omega weight moments of a huge normal SD are range limits, not base errors", {
@@ -642,22 +577,15 @@ test_that("joint prior methods keep plain-formula values or refuse at double-pre
   expect_equal(lpdf(prior("mnormal", list(mean = 1, sd = 2, K = 3)), c(3, 1, -1)),
                sum(stats::dnorm(c(3, 1, -1), 1, 2, log = TRUE)), tolerance = 1e-14)
 
-  # a truncated normal whose interval mass is a rounding ulp of 0.5 is
-  # unresolved: no cdf, ccdf, quantile or log density from rounding noise
-  narrow <- prior("normal", list(0, 1), list(0, 1e-16))
-  for(refused in list(function() cdf(narrow, 5e-17), function() ccdf(narrow, 5e-17),
-                      function() quant(narrow, .5), function() lpdf(narrow, 5e-17))){
-    expect_error(refused(), "The positive truncation mass could not be resolved at supported precision",
-                 fixed = TRUE, class = "BayesTools_numerical_unavailable")
-  }
-  resolved <- prior("normal", list(0, 1), list(0, 1e-10))
-  expect_equal(cdf(resolved, 5e-11) + ccdf(resolved, 5e-11), 1, tolerance = 1e-14)
-  expect_equal(cdf(resolved, 5e-11), .5, tolerance = 1e-5)
-  expect_equal(quant(resolved, .5), 5e-11, tolerance = 1e-5)
-  # far tails are resolved by their own log probabilities
-  tail <- prior("normal", list(0, 1), list(30, 30 + 1e-3))
-  expect_equal(cdf(tail, 30 + 5e-4) + ccdf(tail, 30 + 5e-4), 1, tolerance = 1e-14)
-  expect_true(is.finite(lpdf(tail, 30 + 5e-4)))
+  # a truncated normal whose interval mass is a rounding ulp of 0.5, or that
+  # lies far in a tail, keeps too little mass
+  expect_error(prior("normal", list(0, 1), list(0, 1e-16)), class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("normal", list(0, 1), list(30, 30 + 1e-3)), class = "BayesTools_prior_truncation_mass")
+  # a narrow interval next to the mean is resolved
+  resolved <- prior("normal", list(0, 1), list(0, 3e-8))
+  expect_equal(cdf(resolved, 1.5e-8) + ccdf(resolved, 1.5e-8), 1, tolerance = 1e-14)
+  expect_equal(cdf(resolved, 1.5e-8), .5, tolerance = 1e-5)
+  expect_equal(quant(resolved, .5), 1.5e-8, tolerance = 1e-5)
 
   # Dirichlet marginals use the sum of the other concentrations: the
   # complementary concentration of a component of Dirichlet(1e16, 1) is 1,

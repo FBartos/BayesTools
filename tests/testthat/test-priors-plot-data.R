@@ -78,19 +78,10 @@ test_that("weight prior plotting preserves adjacent representable atom locations
   expect_equal(unname(vapply(plotted, function(x) x$x, numeric(1))), sort(unique(locations)), tolerance = 0)
 })
 
-test_that("PET-PEESE plot functions retain truncated-normal tail probabilities", {
+test_that("PET-PEESE priors truncated far in a tail are refused", {
 
-  p <- prior_PET("normal", list(0, 1), truncation = list(40, 41))
-  functions <- BayesTools:::.petpeese_prior_simple_functions(p)
-  probabilities <- c(.1, .5, .9)
-  quantiles <- functions$quant(probabilities)
-  expect_true(all(is.finite(quantiles)))
-  expect_equal(functions$cdf(quantiles), probabilities, tolerance = 1e-10)
-  expect_equal(functions$ccdf(quantiles), 1 - probabilities, tolerance = 1e-10)
-  expected_pdf <- exp(stats::dnorm(quantiles, log = TRUE) -
-    stats::pnorm(40, lower.tail = FALSE, log.p = TRUE))
-  # The omitted upper tail has relative mass below exp(-40).
-  expect_equal(functions$pdf(quantiles), expected_pdf, tolerance = 1e-12)
+  expect_error(prior_PET("normal", list(0, 1), truncation = list(40, 41)),
+               class = "BayesTools_prior_truncation_mass")
 })
 
 # ============================================================================ #

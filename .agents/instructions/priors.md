@@ -200,6 +200,13 @@ numeric representation can be produced.
 
 Truncation is part of the distribution definition. Preserve exact support and
 one-sided boundary behavior; do not replace valid endpoints with nearby values.
+`prior()` refuses a continuous scalar prior with numeric parameters whose
+truncation keeps less than `.prior_truncation_min_mass` (1e-8) of the
+untruncated mass, or no positive finite mass, with
+`BayesTools_prior_truncation_mass` (parent `BayesTools_prior_input`), since
+JAGS samples such a truncation by inverting a rounded probability; stored
+prior objects are not re-validated, so internal code rebuilds them with the
+family constructor, not `prior()`.
 Moment, inverse-moment and inverse-gamma scalar density, CDF and quantile
 adapters preserve evaluation NA and NaN distinctly, including marginal methods.
 Generic truncated scalar CDF/CCDF paths preserve both missing values as well;
