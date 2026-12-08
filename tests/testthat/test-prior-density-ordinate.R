@@ -472,6 +472,21 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
       expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
     }
   }
+  # a subnormal offset leaves no enclosure of the rounded end o - 2.9 log(3):
+  # its computed image -0x1.97ce0cb7ade03p+1 lies 2.9e-16 below the end
+  # -3.1859756371375180075 (60-digit arithmetic), outside the support, and the
+  # end lies nearer -0x1.97ce0cb7ade02p+1; dbab3686 served it the limit
+  # 0.5172 as exact
+  for(o in c(2^-1074, 1e-310)){
+    computed <- o + -2.9 * log(3)
+    expect_identical(sprintf("%a", computed), "-0x1.97ce0cb7ade03p+1")
+    ordinate <- prior_density_ordinate(affine(prior("uniform", list(1, 3)), -2.9, o, "log"), computed)
+    if(isTRUE(ordinate$exact)){
+      expect_identical(ordinate$log_density, -Inf, info = sprintf("o = %a", o))
+    }else{
+      expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+    }
+  }
 
   # the mapped bound o + w is rounded: the double nearest to its exact value
   # (both at a tie) stands for it and has the regular limit, as for a named

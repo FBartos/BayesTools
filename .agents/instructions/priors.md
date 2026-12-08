@@ -707,7 +707,10 @@ place per route kind applies it:
   the enclosure has an open side and is refused with the classed condition
   (0.1 - 0.3 log(S), S ~ U(1, 3), served the limit 5 at four doubles below
   its lower end; the computed bound of sqrt(c B), c = 2, ..., 30, is the
-  nearest double but not certified as such, so it is refused). `exp` of a log
+  nearest double but not certified as such, so it is refused). Without an
+  enclosure (unknown error, or no expansion, as for a subnormal location)
+  the computed image is not certified either: o - 2.9 log(S) with
+  o = 2^-1074 rounds it 2.9e-16 outside the support. `exp` of a log
   source's end n log(b) with an integer n is the power b^n, certified by exact
   products; `exp_lin` maps an end L to exp(a) L^b, no power of the bound.
   Any other value is classified by its inverse image.

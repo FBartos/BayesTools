@@ -2332,13 +2332,14 @@ prior_density_has_provenance <- function(x){
 #   1 has the inverse 1 - 2^-53 inside the support and the density
 #   1.6e12, not the infinite limit);
 # - the image of an end that is rounded stands for the end at the double
-#   nearest to it (decided exactly for an affine map of an exact end,
-#   .prior_exact_affine_expansion(), and otherwise the computed image), where
-#   the limit is then regular and varies over the interval of the exact
-#   inverse by at most the tolerance of exact ordinates; at an end with a zero
-#   or infinite limit the side of that double is decided exactly where an
-#   expansion of the image exists, and refused otherwise, as are the other
-#   doubles within the rounding of a rounded image whose side is open.
+#   nearest to it where that double is certified (by an expansion of the
+#   image, .prior_exact_affine_expansion(), or as nearest to both ends of an
+#   enclosure of it) and the limit is then regular and varies over the
+#   interval of the exact inverse by at most the tolerance of exact ordinates;
+#   at an end with a zero or infinite limit the side of that double is
+#   decided exactly where an expansion of the image exists, and refused
+#   otherwise, as are the other doubles within the rounding of a rounded
+#   image whose side is open, the uncertified computed image among them.
 
 # Support ends of a transformation's source and their images in the value's
 # units: 'source' (lower, upper) with 'source_exact' (whether each double is
@@ -2505,7 +2506,9 @@ prior_density_has_provenance <- function(x){
 # (.prior_density_ordinate_end_image()). The value is nearest where it is the
 # double nearest to both ends of the enclosure (and so to the image), with its
 # side where both ends decide it; otherwise a value on one side of both ends
-# is on that side, and a value inside the enclosure is undecided.
+# is on that side, and a value inside the enclosure is undecided. Without an
+# enclosure every value within the band, the computed image included, is
+# undecided.
 .prior_density_ordinate_end_match <- function(ends, transformation, arguments, value){
 
   if(is.null(ends) || !is.finite(value)){
@@ -2595,9 +2598,11 @@ prior_density_has_provenance <- function(x){
       }
       return(match("undecided"))
     }
-    if(value == image){
-      return(match("nearest"))
-    }
+    # without an enclosure (the error of the image unknown, or no expansion
+    # of it, as for a subnormal location) no double is certified nearest: the
+    # computed image, rounded twice, need not be (o + w log(3), o = 2^-1074,
+    # w = -2.9, is computed 2.9e-16 below the end, which lies nearer the
+    # double above it)
     if(near){
       return(match("undecided"))
     }
