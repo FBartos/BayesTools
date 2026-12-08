@@ -146,23 +146,63 @@
   -expm1(.bt_R2_gate_log_closed_from(gates$law, gates$K))
 }
 
-# P(gate t open | gates 1..t-1 closed, at least one gate open), t = 1..K.
+# The truncated conditionals of the gates of a spiked budget whose terms are
+# all gated, as pairs: P(gate t open | gates 1..t-1 closed, some gate open)
+# and its complement, t = 1..K. With p_t and q_t the probabilities that gate
+# t is open or closed given that the gates before it are closed, and M_t the
+# probability that a later gate is open given that gates 1..t are closed
+# (-expm1() of the log probability that they stay closed; 0 for the last
+# gate), the pair is p_t / D_t and q_t M_t / D_t with the one denominator
+# D_t = p_t + q_t M_t: both sides lie in [0, 1], the last gate is open with
+# probability exactly 1, and a closed side below the resolution of the open
+# side keeps its value.
+.bt_R2_gate_truncated_pairs <- function(law, K){
+
+  t <- seq_len(K)
+  if(identical(law$type, "shared")){
+    p <- law$a / (law$a + law$b + (t - 1))
+    q <- (law$b + (t - 1)) / (law$a + law$b + (t - 1))
+  }else{
+    p <- law$pi
+    q <- .bt_R2_gate_pi_closed(law)
+  }
+  later <- vapply(t, function(i) -expm1(.bt_R2_gate_log_closed_from(law, K, i + 1L)), numeric(1))
+  closed <- q * later
+  denominator <- p + closed
+
+  list(open = p / denominator, closed = closed / denominator)
+}
+
+# P(gate t open | gates 1..t-1 closed, at least one gate open), t = 1..K (the
+# open sides of .bt_R2_gate_truncated_pairs()).
 .bt_R2_gate_truncated_probabilities <- function(law, K){
 
-  p <- vapply(seq_len(K), function(t){
-    first <- if(identical(law$type, "shared")) law$a / (law$a + law$b + (t - 1)) else law$pi[[t]]
-    # P(some of t..K open | none before), without cancellation
-    first / -expm1(.bt_R2_gate_log_closed_from(law, K, t))
-  }, numeric(1))
-  if(any(!is.finite(p)) || any(p > 1 + 1e-10) || any(p <= 0)){
+  pairs <- .bt_R2_gate_truncated_pairs(law, K)
+  if(any(!is.finite(pairs$open)) || any(!is.finite(pairs$closed)) || any(pairs$open <= 0)){
     .bt_R2_stop(paste0("The inclusion probabilities of the gates are numerically degenerate: the conditional ",
       "probabilities of the gates given a nonempty configuration cannot be computed."))
   }
-  # with every gate before it closed, the last gate is open (exactly; the
-  # ratio above rounds)
-  p[[K]] <- 1
 
-  pmin(1, p)
+  pairs$open
+}
+
+# The probability M_t that a gate other than t is open given that gate t is
+# closed, before the spike, t = 1..K: 1 - prod_{j != t} q_j for independent
+# gates, and for a shared Beta(a, b) rate, whose law given a closed gate is
+# Beta(a, b + 1), 1 - prod_{j = 1}^{K - 1} (b + j) / (a + b + j); each as
+# -expm1() of the log probability that the other gates are closed, summed
+# from their own terms (0 for a single gate).
+.bt_R2_gate_other_open_probability <- function(gates){
+
+  law <- gates$law
+  K <- gates$K
+  if(identical(law$type, "shared")){
+    j <- seq_len(K - 1L)
+    return(rep(-expm1(sum(.bt_R2_log_fraction(law$b + j, law$a))), K))
+  }
+  log_closed <- .bt_R2_log_closed(law$pi, .bt_R2_gate_pi_closed(law))
+
+  vapply(seq_len(K), function(t) -expm1(sum(log_closed[-t])), numeric(1))
 }
 
 # The JAGS expression of P(gate t open | s open gates before it), with 's' the
@@ -260,12 +300,25 @@
   if(!is.null(gates$dilution)){
     return(exp(gates$dilution$log_slab[1L + as.vector(open %*% 2^(seq_len(gates$K) - 1))]))
   }
-  base <- exp(.bt_R2_gate_log_configuration_probability(gates, open))
-  if(gates$truncated){
-    base <- ifelse(rowSums(open) == 0, 0, base / .bt_R2_gate_nonempty_probability(gates))
+  if(!gates$truncated){
+    return(exp(.bt_R2_gate_log_configuration_probability(gates, open)))
+  }
+  # under the truncation the product of the sequential conditionals of the
+  # sampler, with the truncated pair while no gate before is open (each
+  # factor in [0, 1]; no division by the probability of a nonempty
+  # configuration)
+  pairs <- .bt_R2_gate_truncated_pairs(gates$law, gates$K)
+  prob <- rep(1, nrow(open))
+  s <- rep(0, nrow(open))
+  for(t in seq_len(gates$K)){
+    first <- s == 0
+    p_open <- ifelse(first, pairs$open[[t]], .bt_R2_gate_probability(gates, t, s))
+    p_closed <- ifelse(first, pairs$closed[[t]], .bt_R2_gate_closed_probability(gates, t, s))
+    prob <- prob * ifelse(open[, t], p_open, p_closed)
+    s <- s + open[, t]
   }
 
-  base
+  prob
 }
 
 # Marginal prior probabilities of the budget being on (some signal) and of
@@ -285,15 +338,17 @@
     pi <- gates$law$pi
     pi_closed <- .bt_R2_gate_pi_closed(gates$law)
     if(gates$truncated){
-      # given a nonempty configuration (probability N = 1 - P(empty)) gate t
-      # is closed with P(t closed, another open) / N = q_t (1 - P(empty) /
-      # q_t) / N
-      log_empty <- .bt_R2_gate_log_closed_from(gates$law, gates$K)
-      log_q <- if(identical(gates$law$type, "shared")) .bt_R2_log_fraction(gates$law$b, gates$law$a) else
-        .bt_R2_log_closed(pi, pi_closed)
-      nonempty <- .bt_R2_gate_nonempty_probability(gates)
-      pi <- pi / nonempty
-      pi_closed <- pi_closed * -expm1(pmin(0, log_empty - log_q)) / nonempty
+      # given a nonempty configuration gate t is open with p_t / D_t and
+      # closed with q_t M_t / D_t, where M_t is the probability that another
+      # gate is open given that t is closed and D_t = p_t + q_t M_t the
+      # probability of a nonempty configuration: one denominator for both
+      # sides (they lie in [0, 1], and a single gate is open with probability
+      # exactly 1), with M_t from its own closed form (a rare other gate keeps
+      # its probability)
+      closed_other <- pi_closed * .bt_R2_gate_other_open_probability(gates)
+      denominator <- pi + closed_other
+      pi <- pi / denominator
+      pi_closed <- closed_other / denominator
     }
     open[gates$gated] <- on_spike * pi
     closed[gates$gated] <- off_spike + on_spike * pi_closed
@@ -915,9 +970,21 @@ is.prior.R2_budget <- function(x){
     terms = min(2, length(ungated)),
     prob  = 1
   )
+  # under the truncation of a spiked budget whose terms are all gated, a gate
+  # whose earlier gates are all closed (no term open yet, as no term is
+  # ungated) takes its truncated conditional pair, as the sampler does: the
+  # probabilities of the states are products of conditionals in [0, 1], with
+  # no division by the probability of a nonempty configuration
+  truncated <- if(gates$truncated) .bt_R2_gate_truncated_pairs(gates$law, gates$K)
   for(t in seq_len(gates$K)){
     term <- gates$gated[[t]]
     p_open <- if(shared) (gates$law$a + states$s) / (gates$law$a + gates$law$b + (t - 1)) else gates$law$pi[[t]]
+    p_closed <- .bt_R2_gate_closed_probability(gates, t, states$s)
+    if(!is.null(truncated)){
+      first <- states$terms == 0
+      p_open <- ifelse(first, truncated$open[[t]], p_open)
+      p_closed <- ifelse(first, truncated$closed[[t]], p_closed)
+    }
     force <- if(term %in% names(fixed)) fixed[[term]] else NA
     alpha <- alpha_of(term)
     open <- if(!isFALSE(force)) list(
@@ -927,20 +994,15 @@ is.prior.R2_budget <- function(x){
       terms = pmin(2, states$terms + 1),
       prob  = states$prob * p_open
     )
-    closed <- if(!isTRUE(force)) utils::modifyList(states, list(prob = states$prob *
-      .bt_R2_gate_closed_probability(gates, t, states$s)))
+    closed <- if(!isTRUE(force)) utils::modifyList(states, list(prob = states$prob * p_closed))
     branches <- Filter(Negate(is.null), list(open, closed))
     states <- .bt_R2_states_merge(if(length(branches) == 2L) Map(c, open, closed) else branches[[1L]], shared, core)
   }
   empty <- states$terms == 0
+  # (0 under the truncation: the last gate opens when the others are closed)
   empty_mass <- sum(states$prob[empty])
   keep <- !empty & states$prob > 0 & allow[["on"]]
   prob <- states$prob[keep]
-  if(gates$truncated){
-    # the gate prior under the slab is conditioned on a nonempty configuration
-    prob <- prob / .bt_R2_gate_nonempty_probability(gates)
-    empty_mass <- 0
-  }
   mass <- if(is.null(pattern)) 1 else pattern$mass
 
   list(

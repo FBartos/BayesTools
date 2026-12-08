@@ -1025,3 +1025,112 @@ test_that("prior overlays and prior-list plots keep the atom of a gated factor t
   expect_identical(overlay$at, c(0, 0))
   expect_equal(overlay$masses, c(0.4, closed), tolerance = 1e-12)
 })
+
+test_that("a single truncated gate opens under the slab with probability one at every fixed rate, also in the inference table", {
+
+  data <- .R2_gate_data()
+  budget <- prior_R2("x", total = .R2_spike(0.6), inclusion = prior("spike", list(0.3)), model = R2_model(sigma = 1))
+  info <- JAGS_formula(~ x, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+  gates <- info$prior_list$mu_R2$gates
+  expect_true(gates$truncated)
+  # x is included exactly when the budget is: prior probability 0.6 in both rows
+  draws <- .generate_prior_sample_matrix(info$prior_list, 1000L, seed = 1L)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
+                                     formula_design = list(mu = info$formula_design))
+  table <- as.data.frame(JAGS_inference_table(fit))
+  expect_identical(rownames(table), c("(mu) R2{total}", "(mu) x"))
+  expect_identical(table$prior_prob, c(0.6, 0.6))
+  expect_identical(table$post_prob[[2L]], table$post_prob[[1L]])
+
+  # every fixed rate: the slab opens the gate with probability exactly one
+  set.seed(5)
+  rates <- c(2^-1074, 1e-300, 1e-17, 2^-53, 1e-10, 0.1, 0.3, 1 / 3, 0.5, 0.7, 0.9, 1 - 2^-30, 1 - 1e-10,
+             stats::runif(500), 10^stats::runif(500, -300, 0))
+  swept <- vapply(rates, function(p){
+    law <- utils::modifyList(gates$law, list(pi = p, pi_closed = 1 - p))
+    marginals <- .bt_R2_gate_marginals(utils::modifyList(gates, list(law = law)), "x")
+    c(conditional = .bt_R2_gate_truncated_probabilities(law, 1L), open = marginals$open[["x"]],
+      closed = marginals$closed[["x"]])
+  }, numeric(3))
+  expect_true(all(swept["conditional", ] == 1))
+  expect_true(all(swept["open", ] == 0.6))
+  expect_true(all(swept["closed", ] == 1 - 0.6))
+})
+
+test_that("truncated gate marginals, coefficient laws, indicators and pattern masses equal the enumeration of the configurations", {
+
+  data <- .R2_gate_data()
+  stub <- function(info){
+    draws <- .generate_prior_sample_matrix(info$prior_list, 500L, seed = 1L)
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
+                                formula_design = list(mu = info$formula_design))
+  }
+  # the gate configurations of K terms under the slab (the empty one removed,
+  # probability(open) for the others) and the closed and open probabilities
+  # of each term under a spiked total with the pair (on, off)
+  enumerate <- function(probability, K, on, off){
+    configurations <- as.matrix(expand.grid(rep(list(c(FALSE, TRUE)), K)))
+    w <- apply(configurations, 1L, probability)
+    w[rowSums(configurations) == 0] <- 0
+    w <- w / sum(w)
+    list(configurations = configurations, w = w, pattern = on * w + off * (rowSums(configurations) == 0),
+         closed = off + on * colSums(w * !configurations), open = on * colSums(w * configurations))
+  }
+  relative <- function(actual, expected) max(abs(actual / expected - 1))
+  weights_of <- function(law) vapply(unclass(law)[seq_along(law)], `[[`, numeric(1), "prior_weights")
+  check <- function(info, expected, terms, label){
+    core <- info$prior_list$mu_R2
+    expect_true(core$gates$truncated, info = label)
+    marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
+    expect_lt(relative(unname(marginals$closed), expected$closed), 1e-14, label = paste(label, "closed"))
+    expect_lt(relative(unname(marginals$open), expected$open), 1e-14, label = paste(label, "open"))
+    expect_lt(relative(.bt_R2_gate_configuration_probability(core$gates, expected$configurations)[expected$w > 0],
+                       expected$w[expected$w > 0]), 1e-14, label = paste(label, "configurations"))
+    patterns <- apply(expected$configurations, 1L, function(open) .bt_R2_pattern_mass(core, stats::setNames(open, terms)))
+    expect_lt(relative(patterns, expected$pattern), 1e-14, label = paste(label, "patterns"))
+    fit <- stub(info)
+    catalog <- parameter_catalog(fit)
+    for(t in seq_along(terms)){
+      term <- terms[[t]]
+      inclusion <- .bt_R2_core_term_inclusion(core, term)
+      law <- weights_of(.bt_R2_gated_coefficient_law(info$prior_list, list(type = "coordinate", dependencies = paste0("mu_", term))))
+      indicator <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, paste0("mu_R2_open[", term, "]")))$points
+      closed <- c(inclusion$closed, law[[1L]], .bt_R2_pattern_mass(core, stats::setNames(FALSE, term)), indicator$p[indicator$x == 0])
+      open <- c(inclusion$open, law[[2L]], .bt_R2_pattern_mass(core, stats::setNames(TRUE, term)), indicator$p[indicator$x == 1])
+      expect_lt(relative(closed, expected$closed[[t]]), 1e-14, label = paste(label, term, "closed"))
+      expect_lt(relative(open, expected$open[[t]]), 1e-14, label = paste(label, term, "open"))
+    }
+  }
+  # the total excluded with probability 1e-9 (Beta(1e9 - 1, 1): the pair is
+  # (1 - 1e-9, 1e-9)); fixed gates 0.5 and 4e-17: x is closed under the slab
+  # with probability 4e-17
+  total <- prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("beta", list(1e9 - 1, 1)))
+  on <- (1e9 - 1) / 1e9
+  off <- 1 / 1e9
+  p <- c(0.5, 4e-17)
+  q <- c(0.5, 1 - 4e-17)
+  fixed <- enumerate(function(open) prod(ifelse(open, p, q)), 2L, on, off)
+  for(action in c("remove", "redistribute")){
+    budget <- prior_R2(c("x", "z"), total = total, inclusion = list(x = prior("spike", list(0.5)), z = prior("spike", list(4e-17))),
+                       gate_action = action, model = R2_model(sigma = 1))
+    info <- JAGS_formula(~ x + z, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+    check(info, fixed, c("x", "z"), paste("fixed", action))
+  }
+  # a shared Beta(1, 1e-6) rate over three gates: the urn probabilities in order
+  a <- 1
+  b <- 1e-6
+  urn <- function(open){
+    prob <- 1
+    for(t in seq_along(open)){
+      s <- sum(open[seq_len(t - 1L)])
+      prob <- prob * (if(open[[t]]) a + s else b + (t - 1 - s)) / (a + b + (t - 1))
+    }
+    prob
+  }
+  # (three continuous terms: the coefficient law of a term is that of a scalar)
+  data$w <- stats::rnorm(nrow(data))
+  shared <- enumerate(urn, 3L, on, off)
+  budget <- prior_R2(c("x", "z", "w"), total = total, inclusion = prior("beta", list(a, b)), model = R2_model(sigma = 1))
+  info <- JAGS_formula(~ x + z + w, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+  check(info, shared, c("x", "z", "w"), "shared")
+})

@@ -685,8 +685,10 @@
 
   log_base <- .bt_R2_gate_log_configuration_probability(gates, G)
   if(gates$truncated){
+    # normalized by the sum of the nonempty rows in log space: no row exceeds
+    # probability 1 (1 - P(empty) can round below the largest row)
     log_base[rowSums(G) == 0] <- -Inf
-    log_base <- log_base - log(.bt_R2_gate_nonempty_probability(gates))
+    log_base <- log_base - .bt_R2_log_sum(log_base[rowSums(G) > 0])
   }
   resolved <- determinants$status == "resolved"
   open_terms <- function(r) label(c(gates$gated[G[r, ]], design$always_open))
@@ -1105,15 +1107,20 @@
   on <- if(is.null(gates$spike)) 1 else gates$spike$p
   off <- .bt_R2_spike_off(gates)
   slab <- exp(table$log_slab)
-  # (each side summed from the configuration table, never as a complement)
+  # (each side summed from the configuration table, never as a complement,
+  # and divided by the sum of both sides: the rounded sum of the normalized
+  # rows can exceed 1, the pair cannot)
   open <- stats::setNames(rep(on, length(budget_terms)), budget_terms)
   closed <- stats::setNames(rep(off, length(budget_terms)), budget_terms)
-  open[gates$gated] <- on * colSums(table$gates * slab)
-  closed[gates$gated] <- off + on * colSums((1 - table$gates) * slab)
+  open_slab <- colSums(table$gates * slab)
+  closed_slab <- colSums((1 - table$gates) * slab)
+  open[gates$gated] <- on * (open_slab / (open_slab + closed_slab))
+  closed[gates$gated] <- off + on * (closed_slab / (open_slab + closed_slab))
   empty <- rowSums(table$gates) == 0
   if(gates$all_gated && is.null(gates$spike)){
-    budget <- sum(slab[!empty])
-    null <- sum(slab[empty])
+    nonempty <- sum(slab[!empty])
+    budget <- nonempty / (nonempty + sum(slab[empty]))
+    null <- sum(slab[empty]) / (nonempty + sum(slab[empty]))
   }else{
     budget <- on
     null <- off
