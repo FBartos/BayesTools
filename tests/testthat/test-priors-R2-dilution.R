@@ -950,8 +950,15 @@ test_that("the conditional bounds hold over grids of their parameter boxes", {
     for(truncation in list(c(-Inf, Inf), c(0, Inf), c(1, Inf), c(-2, 0.5))){
       law <- list(family = "location_scale", standard = if(laplace) "laplace" else if(name == "normal") "normal" else "t",
                   df = standard$df, truncation = truncation)
-      P <- function(x, mu, s) standard$p((x - mu) / s)
-      retained <- P(truncation[[2L]], parameters$mu, parameters$s) - P(truncation[[1L]], parameters$mu, parameters$s)
+      # (P(a <= x <= b) from the upper tails where a is above the location:
+      # a difference of distribution functions near 1 loses digits, 1.2e-5
+      # of P(1 <= x <= 1 + 1e-8 | x >= 1) = 8.4512139e-8 at location -1 and
+      # scale 1/2 by mpmath)
+      M <- function(a, b, mu, s){
+        ifelse(a > mu, standard$p((mu - a) / s) - standard$p((mu - b) / s),
+               standard$p((b - mu) / s) - standard$p((a - mu) / s))
+      }
+      retained <- M(truncation[[1L]], truncation[[2L]], parameters$mu, parameters$s)
       # (the retained mass is smallest at a corner of the box)
       expect_gte(min(retained), exp(.bt_R2_retained_log_mass(truncation[[1L]], truncation[[2L]], location,
                                                              .bt_R2_conditional_scales(ranges), law$standard, law$df)))
@@ -959,7 +966,7 @@ test_that("the conditional bounds hold over grids of their parameter boxes", {
         a <- max(a, truncation[[1L]])
         b <- min(b, truncation[[2L]])
         if(!(a < b)) return(0)
-        (P(b, parameters$mu, parameters$s) - P(a, parameters$mu, parameters$s)) / retained
+        M(a, b, parameters$mu, parameters$s) / retained
       }, paste(name, paste(truncation, collapse = ",")))
     }
   }
