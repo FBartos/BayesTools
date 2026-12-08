@@ -308,13 +308,6 @@ test_that("a multiplier that is model data of JAGS_fit() is its observed number,
     expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[case$multiplier]],
                      list(law = "constant", value = 2), info = case$multiplier)
   }
-  # a constant that may be zero in the arithmetic of the model (exp(1e-17) is
-  # 1 in R, and within a unit in the last place of 1 in another library)
-  condition <- .dil_multiplier_fit("exp(k) - 1", list(k = 1e-17))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_identical(conditionMessage(condition), .dil_multiplier_message("exp(k) - 1", paste0(
-    "a constant whose value in the double-precision arithmetic of the model is not established to be nonzero or ",
-    "to be zero")))
   # a datum that is not one observed number (a missing value is a parameter,
   # also an unobserved element of a partly observed datum)
   for(case in list(list(multiplier = "k", data = list(k = NA_real_)), list(multiplier = "k", data = list(k = c(1, 2))),
@@ -441,639 +434,6 @@ test_that("whether a multiplier is constant is decided apart from whether it can
   }
 })
 
-# a refusal of the representability guard of the coefficient of q with the
-# multiplier 'multiplier' (the role "compulsory" or "constant"), naming the
-# factor 'factor' and stating the cause 'cause' ("zero" or "absorbed")
-.dil_expect_guard <- function(condition, multiplier, factor = NULL, cause = "zero", role = "compulsory",
-                              probability = NULL){
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  message <- conditionMessage(condition)
-  quantity <- paste0(
-    "Dilution of the R-squared budget 'R2' needs the term 'q' to be ", if(identical(role, "constant")){
-      "a constant offset"
-    }else "present on every draw with a coefficient that varies", " in the double-precision arithmetic of the model, ",
-    "but the coefficient of the term (its prior's draw times its multiplier '", multiplier, "')")
-  expect_true(startsWith(message, quantity), info = message)
-  expect_true(endsWith(message, paste0(
-    ". Rescale the term or its multiplier, choose priors that keep its coefficient within the range of double ",
-    "precision, or set 'dilution' = 0.")), info = message)
-  if(identical(cause, "zero")){
-    expect_match(message, paste0(quantity, ", with the factor '", factor, "' taking values in ["), fixed = TRUE)
-    expect_match(message, paste0(
-      "], can be exactly zero, subnormal (below 2.2e-308 in magnitude) or not finite in the double-precision ",
-      "arithmetic of the model with prior probability up to ", if(!is.null(probability)) probability), fixed = TRUE)
-  }else{
-    expect_identical(message, paste0(
-      quantity, " varies in the model, but its double-precision value is not established to take more than one ",
-      "value: rounding can absorb its variation over the support of its priors. Rescale the term or its ",
-      "multiplier, choose priors that keep its coefficient within the range of double precision, or set ",
-      "'dilution' = 0."))
-  }
-}
-
-test_that("a role that counts holds for the coefficient in the doubles that the model computes, or is refused", {
-
-  # (roles are properties of the real-valued model; at 24b7cc67 the first two
-  # were absent multipliers, which closed q, while their real values are
-  # positive and JAGS computes exactly 0: exp() underflows below -746, and
-  # 1e16 + s rounds to 1e16 for s in (0.1, 0.5))
-  normal <- prior("normal", list(0, 1))
-  uniform <- function(a, b) list(s = prior("uniform", list(a, b)))
-  .dil_expect_guard(.dil_multiplier_fit("exp(s)", prior_list = uniform(-1000, -900), coefficient = normal),
-                    "exp(s)", "exp(s)", probability = "1 (above 1e-12)")
-  .dil_expect_guard(.dil_multiplier_fit("(1e16 + s) - 1e16", prior_list = uniform(0.1, 0.5), coefficient = normal),
-                    "(1e16 + s) - 1e16", "(1e+16 + s) - 1e+16", probability = "1 (above 1e-12)")
-  # a multiplier that varies in the reals but is one double over the support
-  # of s leaves a point coefficient constant in the model (at 24b7cc67 an
-  # uncertain multiplier: q compulsory); times an atom-free coefficient the
-  # emitted coefficient varies, and q is compulsory
-  .dil_expect_guard(.dil_multiplier_fit("1e16 + s", prior_list = uniform(0.1, 0.5)), "1e16 + s", cause = "absorbed")
-  fit <- .dil_multiplier_fit("1e16 + s", prior_list = uniform(0.1, 0.5), coefficient = normal)
-  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
-  # a difference of a node with itself has no established zero
-  condition <- .dil_multiplier_fit("abs(s - s)", prior_list = list(s = normal), coefficient = normal)
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_identical(conditionMessage(condition), .dil_multiplier_message(
-    "abs(s - s)", "an expression whose value the laws of its nodes do not establish to be nonzero or to be zero"))
-
-  # the rounded point masses and underflows of review round 4 (at 24b7cc67
-  # each was an uncertain multiplier of a compulsory q; JAGS computes an exact
-  # zero coefficient on some draws, or on all of them for the coefficient 1e-300)
-  gamma_small <- prior("gamma", list(0.01, 1))
-  for(case in list(
-    list(multiplier = "exp(s) - exp(-744)", s = prior("uniform", list(-750, -700)), factor = "exp(s) - exp(-744)",
-         probability = "1 (above 1e-12)"),
-    list(multiplier = "(s + 1) - 2", s = prior("beta", list(2, 0.05)), factor = "(s + 1) - 2"),
-    list(multiplier = "s - 1", s = prior("beta", list(0.1, 0.1)), factor = "s - 1"),
-    list(multiplier = "s", s = gamma_small, factor = "s"),
-    list(multiplier = "s", s = prior_mixture(list(gamma_small, prior("gamma", list(2, 2)))), factor = "s"),
-    list(multiplier = "s", s = prior("uniform", list(1e-100, 2e-100)), coefficient = prior("spike", list(1e-300)),
-         factor = "s", probability = "1 (above 1e-12)"),
-    list(multiplier = "exp(s)", s = prior("uniform", list(-750, -700)), factor = "exp(s)"),
-    # (the difference is exactly 0 with probability about 6e-12 per draw)
-    list(multiplier = "s - 1e5", s = prior("normal", list(1e5, 1)), factor = "s - 1e+05"),
-    # (s * s underflows on every draw)
-    list(multiplier = "s * s", s = prior("uniform", list(1e-200, 2e-200)), coefficient = normal, factor = "s"))){
-    coefficient <- if(is.null(case$coefficient)) prior("spike", list(1)) else case$coefficient
-    condition <- .dil_multiplier_fit(case$multiplier, prior_list = list(s = case$s), coefficient = coefficient)
-    .dil_expect_guard(condition, case$multiplier, case$factor, probability = case$probability)
-  }
-  # the controls: exp(s) on [-3, -2], and the same priors times an atom-free
-  # coefficient where the guard bounds the probability of a bad double
-  fit <- .dil_multiplier_fit("exp(s)", prior_list = uniform(-3, -2))
-  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
-  fit <- .dil_multiplier_fit("s * s", prior_list = list(s = normal), coefficient = normal)
-  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
-  # a constant offset is guarded as well: the point coefficient 1e-300 times
-  # the constant 1e-10 underflows (at 24b7cc67 an offset)
-  .dil_expect_guard(.dil_multiplier_fit(1e-10, coefficient = prior("spike", list(1e-300))), "1e-10",
-                    "1e-10 * 1e-300", role = "constant", probability = "1 (above 1e-12)")
-  # a term without a multiplier: its prior's draw alone
-  condition <- .dil_multiplier_fit(NULL, coefficient = gamma_small)
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), paste0(
-    "needs the term 'q' to be present on every draw with a coefficient that varies in the double-precision ",
-    "arithmetic of the model, but the coefficient of the term (its prior's draw), with the factor 'mu_q' taking ",
-    "values in ["), fixed = TRUE)
-  expect_identical(.dil_fit_table(.dil_multiplier_fit(NULL, coefficient = normal))$geometry$compulsory_terms, "q")
-})
-
-test_that("a sum or difference of independent operands is certified by the small-ball bound of its operands", {
-
-  # (at 8193b36e both were refused: a sum of two nodes that can have
-  # opposite signs had no certification; 14e9cbfb fitted them)
-  normal <- prior("normal", list(0, 1))
-  for(multiplier in c("s + t", "s - t")){
-    fit <- .dil_multiplier_fit(multiplier, prior_list = list(s = normal, t = normal))
-    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = multiplier)
-    expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[[multiplier]],
-                     list(law = "uncertain", deps = c("s", "t")), info = multiplier)
-  }
-  # the bound against the exact small-ball probability of the sum of two
-  # independent standard normals, 2 pnorm(m / sqrt(2)) - 1 (about 2 m
-  # dnorm(0) / sqrt(2)): the bound is 2 (m + e) dnorm(0) plus the
-  # exclusion mass of the boxes, sqrt(2) times the exact value
-  leaf <- function(law, dep) .bt_R2_leaf(prior = law, dep = dep, name = dep)
-  leaves <- list(s = leaf(normal, "s"), t = leaf(normal, "t"))
-  for(m in c(1e-3, 1e-6)){
-    exact <- 2 * stats::pnorm(m / sqrt(2)) - 1
-    for(expr in list(quote(s + t), quote(s - t))){
-      bound <- .bt_R2_gate(expr, leaves, list(lo = m, hi = .Machine$double.xmax, zero = FALSE))$mass
-      expect_gte(bound, exact)
-      expect_lt(abs(bound / exact - sqrt(2)), 1e-6)
-    }
-  }
-  # at the normal threshold the bound is the exclusion mass and the rounding
-  # term, about 1e-14, also within other operations and as a denominator
-  for(expr in list(quote(s + t), quote(2 * (s - t)), quote(exp(s + t)), quote(1 / (s + t)), quote(abs(s - t)),
-                   quote((s + t)^2), quote((s + t) + 1))){
-    expect_lt(.bt_R2_gate(expr, leaves)$mass, 1e-13, label = deparse(expr))
-  }
-  # the error of the doubles: the widening of the draws (4 units) and of the
-  # rounded sum (1 unit) at the magnitudes of the box
-  error <- .bt_R2_abs_error(quote(s + t), list(s = c(-1, 1), t = c(-2, 2)), leaves)
-  ulp <- function(M) 2^-52 * M
-  expect_lt(abs(error$E - (4 * ulp(1 + 2^-50) + 4 * ulp(2 + 2^-49) + ulp(error$iv$hi))), 1e-25)
-  # operands that are not independent, or whose draws are known only to
-  # about 6e-11 near 1e5 (exact zero with probability about 1e-10), stay
-  # refused (the multiplier s - 1e5 above as well)
-  expect_identical(.bt_R2_gate(quote(s * t + s), leaves)$mass, 1)
-  far <- prior("normal", list(1e5, 1))
-  far_leaves <- list(s = leaf(far, "s"), t = leaf(far, "t"))
-  expect_gt(.bt_R2_gate(quote(s - t), far_leaves)$mass, 1e-11)
-  .dil_expect_guard(.dil_multiplier_fit("s - t", prior_list = list(s = far, t = far)), "s - t", "s - t")
-})
-
-test_that("every acceptance passes the common gate of the emitted expression", {
-
-  # (review round 5: each refusal below was fitted at 654172a3, and each
-  # acceptance refused there, unless said otherwise)
-  u <- function(a, b) prior("uniform", list(a, b))
-  refused <- function(fit, label){
-    expect_s3_class(fit, "BayesTools_R2_unavailable")
-    expect_match(conditionMessage(fit), paste0(
-      "can be exactly zero, subnormal (below 2.2e-308 in magnitude) or not finite in the double-precision ",
-      "arithmetic of the model"), fixed = TRUE, info = label)
-  }
-  compulsory <- function(fit, label){
-    expect_s3_class(fit, "BayesTools_fit")
-    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = label)
-  }
-  # the nodes of the emitted tree: the expression, each operation, leaf and
-  # number (parentheses and a sign are none)
-  nodes <- .bt_R2_gate_nodes(quote(-((1e200 * s) * 1e-200)))
-  expect_identical(lapply(nodes, `[[`, "expr"), list(quote((1e200 * s) * 1e-200), quote(1e200 * s), 1e200,
-                                                     quote(s), 1e-200))
-  expect_identical(vapply(nodes, `[[`, logical(1), "root"), c(TRUE, FALSE, FALSE, FALSE, FALSE))
-
-  # an intermediate as emitted: 1e200 * s overflows for s above 1.8e108,
-  # although (1e200 * s) * 1e-200 is s in the reals (JAGS: 8,328 of 20,000
-  # draws infinite)
-  refused(.dil_multiplier_fit("(1e200 * s) * 1e-200", prior_list = list(s = u(1e107, 3e108))), "nested")
-  # a parameter of a conditional law as emitted: (s * 1e-200) * 1e-125 is 0,
-  # so JAGS draws the coefficient from normal(0, 0.01), not the declared law
-  refused(.dil_multiplier_fit(NULL, prior_list = list(s = u(1, 2)), coefficient = prior(
-    "normal", list(parse(text = "((s * 1e-200) * 1e-125) * 1e300 * 1e25"), 0.01))), "location")
-
-  # an infinite coefficient: lognormal(708, 2) is above the largest double
-  # on 19% of its draws (3,778 of 20,000 in JAGS), numeric or with an
-  # observed location; ordinary heavy tails stay
-  refused(.dil_multiplier_fit(NULL, coefficient = prior("lognormal", list(708, 2))), "lognormal")
-  refused(.dil_multiplier_fit(NULL, data = list(k = 708), coefficient = prior("lognormal", list(expression(k), 2))),
-          "lognormal(k)")
-  for(coefficient in list(prior("cauchy", list(0, 1)), prior("t", list(0, 1, 1)), prior("lognormal", list(0, 1)))){
-    compulsory(.dil_multiplier_fit(NULL, coefficient = coefficient), coefficient$distribution)
-  }
-
-  # a small gamma shape: P(X < 2^-1021) is 8.5e-5 for Gamma(0.01, rate
-  # 1e-100) (pgamma() underflows to 0 after scaling by the rate), and JAGS
-  # rescales a unit-rate draw that is subnormal with probability about
-  # 2^(-1021 k) / Gamma(k + 1) whatever the rate (7e-7 for k = 0.02, while
-  # the law of Gamma(0.02, rate 1e-300) puts 7e-13 below 2^-1021); the
-  # numeric prior was refused at 654172a3 as well, the observed rate 1e-100
-  # fitted with 9 exact zeros in 20,000 JAGS draws
-  expect_lt(abs(.bt_R2_gamma_lower(2^-1021, 0.01, 1e-100) / exp(0.01 * (log(2^-1021) + log(1e-100)) - lgamma(1.01)) - 1),
-            1e-10)
-  expect_identical(stats::pgamma(2^-1021, 0.01, rate = 1e-100), 0)
-  expect_lt(abs(.bt_R2_gamma_sampler_underflow(0.02) / (4 * 2^(-1021 * 0.02) / gamma(1.02)) - 1), 1e-12)
-  refused(.dil_multiplier_fit(NULL, coefficient = prior("gamma", list(0.01, 1e-100))), "gamma")
-  refused(.dil_multiplier_fit(NULL, data = list(k = 1e-100), coefficient = prior("gamma", list(0.01, expression(k)))),
-          "gamma(k)")
-  refused(.dil_multiplier_fit(NULL, data = list(k = 1e-300), coefficient = prior("gamma", list(0.02, expression(k)))),
-          "gamma(0.02, k)")
-
-  # JAGS draws a location-scale node as location + scale * z, exactly 0 on
-  # 13 of 2e7 draws of normal(-1e5, 1) T(0,) (y >= 1e5 on the grid of the
-  # doubles near 1e5), which its law puts below 2^-1021 with probability
-  # about 4e-303 (at 654172a3 the guard's bound was 0)
-  refused(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(-1e5, 1), list(0, Inf))), "far truncation")
-  compulsory(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(1, 1), list(0, Inf))), "truncation")
-  # the same band [0, 2^-52 1e4] of normal(-1e4, 1) T(0,) has probability
-  # 2.2e-8 (JAGS's draw -1e4 + y is 0 where y is within half a unit of 1e4),
-  # also mirrored; fb148a5f bounded it by 4.7e-13 and fitted both, its
-  # difference of logarithms of magnitude 5e7 having cancelled
-  refused(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(-1e4, 1), list(0, Inf))), "far truncation 1e4")
-  refused(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(1e4, 1), list(-Inf, 0))), "mirrored")
-  # near truncations stay: half-normal, half-t, half-Cauchy, a normal
-  # truncated three scales beyond its location
-  for(coefficient in list(prior("normal", list(0, 1), list(0, Inf)), prior("t", list(0, 1, 3), list(0, Inf)),
-                          prior("cauchy", list(0, 1), list(0, Inf)), prior("normal", list(-3, 1), list(0, Inf)))){
-    compulsory(.dil_multiplier_fit(NULL, coefficient = coefficient), paste(format(coefficient), collapse = " "))
-  }
-
-  # the branches of a mixture parameter, each certified ("has several
-  # branches" at 654172a3)
-  compulsory(.dil_multiplier_fit(NULL, prior_list = list(s = prior_mixture(list(u(1, 2), u(2, 3)))),
-                                 coefficient = prior("normal", list(0, expression(s)))), "mixture scale")
-  # a sum monotone in each of seven leaves varies: its enclosures with all
-  # leaves near their lower ends and near their upper ends are separated
-  # (at 654172a3 more than six leaves were not searched)
-  compulsory(.dil_multiplier_fit("s1 + s2 + s3 + s4 + s5 + s6 + s7",
-                                 prior_list = stats::setNames(rep(list(u(1, 2)), 7L), paste0("s", 1:7))), "sum")
-  expect_true(.bt_R2_guard_varies(quote(s1 + s2 + s3 + s4 + s5 + s6 + s7), stats::setNames(
-    lapply(paste0("s", 1:7), function(name) .bt_R2_leaf(u(1, 2), dep = name, name = name)), paste0("s", 1:7))))
-
-  # a point coefficient at an expression location has the role of its
-  # resolved location: point(k) with the observed k = 2 is the offset 2 (as
-  # a multiplier 2), point(s) with s ~ Uniform(1, 2) a compulsory direction
-  offset <- .dil_multiplier_fit(NULL, data = list(k = 2), coefficient = prior("point", list(expression(k))))
-  expect_identical(.dil_fit_table(offset)$geometry$compulsory_terms, character())
-  expect_lt(abs(exp(.dil_fit_table(offset)$log_slab[[4L]]) - 0.02553253), 1e-8)
-  compulsory(.dil_multiplier_fit(NULL, prior_list = list(s = u(1, 2)), coefficient = prior("point", list(expression(s)))),
-             "point(s)")
-})
-
-test_that("the guard's interval probabilities bound those of far truncations from above", {
-
-  # (fb148a5f took them as differences of logarithms of tails, which cancel
-  # where a truncation retains little mass: 1.4e-14 for the probability 1e-9
-  # of [1e-13, 2e-13] under normal(-1e4, 1) T(0,).) Rigorous lower bounds of
-  # the true probabilities: for X ~ normal(mu, s) T(0,) with mu < 0 and 0 <=
-  # x1 < x2, the density decreases and the retained mass is at most s
-  # phi(z0) / -mu (Mills' ratio, z0 = -mu / s), so log P(x1 <= X <= x2) >=
-  # log(x2 - x1) + log(z0 / s) - x2 (x2 - 2 mu) / (2 s^2); the same law
-  # given its location and scale as a conditional law; Laplace(mu, s) T(0,)
-  # is exponential with rate 1 / s on [0, Inf), P = exp(-x1 / s) (1 -
-  # exp(-(x2 - x1) / s)). Boxes at the end of the support and inside it.
-  widths <- 10^-c(15, 13, 11, 9, 7, 5, 3, 1, 0)
-  for(location in c(-10, -100, -1e3, -1e4, -1e5)){
-    for(scale in c(0.1, 1, 10)){
-      z0 <- -location / scale
-      normal <- .bt_R2_leaf(prior("normal", list(location, scale), list(0, Inf)), dep = "x")
-      laplace <- .bt_R2_leaf(prior("laplace", list(location, scale), list(0, Inf)), dep = "x")
-      law <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(0, Inf))
-      row <- list(level = 0, tail = 0, ranges = list(location = c(location, location), precision = rep(1 / scale^2, 2)))
-      ratios <- NULL
-      for(x1 in c(0, 1e-10, scale / z0)){
-        for(width in widths){
-          # (the width of the box of doubles, x1 + width rounded)
-          x2 <- x1 + width
-          width <- x2 - x1
-          normal_lower <- exp(log(width) + log(z0 / scale) - x2 * (x2 - 2 * location) / (2 * scale^2)) * (1 - 1e-9)
-          laplace_lower <- exp(-x1 / scale) * -expm1(-width / scale) * (1 - 1e-9)
-          ratios <- rbind(ratios, c(normal = .bt_R2_law_mass(normal, x1, x2) / normal_lower,
-                                    conditional = .bt_R2_conditional_mass(law, row, x1, x2) / normal_lower,
-                                    laplace = .bt_R2_law_mass(laplace, x1, x2) / laplace_lower))
-        }
-      }
-      for(name in colnames(ratios)){
-        expect_gte(min(ratios[, name]), 1, label = paste(name, location, scale, "smallest ratio to the lower bound"))
-      }
-    }
-  }
-})
-
-test_that("the conditional bound of a truncated location-scale law holds at sampled parameters of its box", {
-
-  # (e0b1347b bounded the numerator and the retained mass at different
-  # corners of a box: 0.0086 for the end [0, 2^-1021] of normal(m, 1) T(0,)
-  # with m ~ normal(0, 1).) References: the largest true P(x1 <= x <= x2 |
-  # truncation) over 5 equally spaced locations of the box and its scales
-  # s1, sqrt(s1 s2) and s2, in 80-digit mpmath 1.3.0 (Python 3.14.3,
-  # `py -3.14`): normal tails by ncdf, t tails by the regularized incomplete
-  # beta function (checked against the closed forms of t1 and t3 to 60
-  # digits), Laplace tails exact; rounded up to 15 significant digits. Per
-  # box, for T(0, ), T(0, 1) and T(-1, 1), the intervals of 'intervals'.
-  truncations <- list(c(0, Inf), c(0, 1), c(-1, 1))
-  intervals <- list(list(c(0, 1e-12), c(1e-10, 2e-10), c(0.5, 1)), list(c(0, 1e-12), c(1e-10, 2e-10), c(0.5, 1)),
-                    list(c(-1e-12, 1e-12), c(-1, -0.999), c(0.5, 1)))
-  boxes <- list(
-    list("normal", c(-4, 4), c(1, 1), c(
-      4.22560714448102e-12, 4.22560714195411e-10, 0.299764569589060,
-      4.26420178344323e-12, 4.26420178089324e-10, 0.847554427843668,
-      1.16873713451364e-12, 0.00327887465274461, 0.827844940479367)),
-    list("normal", c(-5, -3), c(1, 2), c(
-      5.18650396711288e-12, 5.18650396323597e-10, 0.264385601937134,
-      5.20441635055956e-12, 5.20441634666926e-10, 0.392877356177517,
-      9.53000106072735e-13, 0.00421729785768684, 0.127361093261575)),
-    list("normal", c(-60, -50), c(1, 1), c(
-      6.00166574184407e-11, 6.00166568800913e-9, 1.21348156938706e-11,
-      6.00166574184407e-11, 6.00166568800913e-9, 1.21348156938706e-11,
-      3.11766835057233e-32, 0.0573096708315848, 3.78172160197783e-33)),
-    list("normal", c(-2, 2), c(0.5, 2), c(
-      8.45121428894514e-12, 8.45121427883749e-10, 0.349291166187646,
-      8.45147756006621e-12, 8.45147754995825e-10, 0.941975523481275,
-      1.67183820094054e-12, 0.00473694789863269, 0.940664207721642)),
-    list("t3", c(-4, 4), c(1, 1), c(
-      9.69089414732361e-13, 9.69089414566786e-11, 0.260445745892381,
-      1.65349185241973e-12, 1.65349185213722e-10, 0.637399649184006,
-      1.20707368200138e-12, 0.00123986987314333, 0.481255061132843)),
-    list("t3", c(-5, -3), c(1, 2), c(
-      7.96687401231561e-13, 7.96687401112457e-11, 0.198938846924294,
-      1.54900233135601e-12, 1.54900233112444e-10, 0.435230924693959,
-      9.53742550791377e-13, 0.00121222793755073, 0.160100779913789)),
-    list("t3", c(-10000, -1000), c(1, 1), c(
-      2.99999280002036e-15, 2.99999280001857e-13, 0.00149550516018934,
-      1.00200066033147e-12, 1.00200066033087e-10, 0.499950002501479,
-      9.99999966666670e-13, 0.000502002325640558, 0.249925006252406)),
-    list("cauchy", c(-4, 4), c(1, 1), c(
-      6.36619772367582e-13, 6.36619772367582e-11, 0.204832764699134,
-      1.40947252610592e-12, 1.40947252593735e-10, 0.613504956409613,
-      1.27323954473517e-12, 0.00107786619327189, 0.425744802772266)),
-    list("cauchy", c(-5, -3), c(1, 2), c(
-      3.10799775271541e-13, 3.10799775243662e-11, 0.103561580307863,
-      1.30256006913479e-12, 1.30256006901795e-10, 0.459876960926875,
-      9.72050018004469e-13, 0.000914258897278381, 0.190422903862530)),
-    list("cauchy", c(-10000, -1000), c(1, 1), c(
-      9.99999333333911e-16, 9.99999333333612e-14, 0.000499250541977802,
-      1.00099999900034e-12, 1.00099999900004e-10, 0.499975001250188,
-      9.99999990000001e-13, 0.000501000498497167, 0.249962501875282)),
-    list("laplace", c(-4, 4), c(1, 1), c(
-      9.99999999999500e-13, 9.99999999850001e-11, 0.238651218541192,
-      1.58197670686854e-12, 1.58197670663203e-10, 0.622459331201855,
-      1.58197670686854e-12, 0.00115593957663306, 0.455054233923412)),
-    list("laplace", c(-5, -3), c(1, 2), c(
-      9.99999999999500e-13, 9.99999999850001e-11, 0.238651218541192,
-      1.58197670686854e-12, 1.58197670663203e-10, 0.437823499114202,
-      9.59517375667472e-13, 0.00115593957663306, 0.165296176671121)),
-    list("laplace", c(-4000, -3000), c(1, 1), c(
-      9.99999999999500e-13, 9.99999999850001e-11, 0.238651218541192,
-      1.58197670686854e-12, 1.58197670663203e-10, 0.377540668798146,
-      8.50918128239322e-13, 0.00115593957663306, 0.101536324091552))
-  )
-  for(box in boxes){
-    family <- box[[1L]]
-    ranges <- list(location = box[[2L]])
-    if(family == "laplace") ranges$rate <- 1 / rev(box[[3L]]) else ranges$precision <- 1 / rev(box[[3L]])^2
-    row <- list(level = 0, tail = 0, ranges = ranges)
-    k <- 0L
-    for(i in seq_along(truncations)){
-      law <- list(family = "location_scale", standard = switch(family, t3 = , cauchy = "t", family),
-                  df = switch(family, t3 = 3, cauchy = 1, Inf), truncation = truncations[[i]])
-      for(interval in intervals[[i]]){
-        k <- k + 1L
-        exact <- box[[4L]][[k]]
-        bound <- .bt_R2_conditional_mass(law, row, interval[[1L]], interval[[2L]])
-        label <- paste(family, paste(box[[2L]], collapse = " "), paste(box[[3L]], collapse = " "),
-                       paste(truncations[[i]], collapse = " "), paste(interval, collapse = " "))
-        expect_gte(bound, exact, label = label)
-        # (sharp where the probability is well below .bt_R2_tau)
-        if(exact < .bt_R2_tau / 2){
-          expect_lte(bound, max(4 * exact, .bt_R2_tau / 64), label = label)
-        }
-      }
-    }
-  }
-
-  # the hazard of a t law increases on (-Inf, 0] and decreases on [sqrt(df),
-  # Inf), where the bound takes the ratio jointly
-  for(df in c(1, 3, 30)){
-    hazard <- function(z) exp(stats::dt(z, df, log = TRUE) - stats::pt(z, df, lower.tail = FALSE, log.p = TRUE))
-    expect_true(all(diff(hazard(-10^seq(3, -3, length.out = 61))) > 0), label = paste("df", df, "left"))
-    expect_true(all(diff(hazard(sqrt(df) * 10^seq(0, 3, length.out = 61))) < 0), label = paste("df", df, "right"))
-  }
-})
-
-test_that("a conditional truncation fits where every parameter of its box would, and is refused beyond", {
-
-  # (e0b1347b refused all of them, 14e9cbfb fitted them: the bound of an
-  # interval at the truncation took the numerator and the
-  # retained mass at different corners of the box; every location of these
-  # boxes is within the limit |location| / scale = 67 of the numeric
-  # normal(m, 1) T(0,), and within 715 of the numeric laplace(m, 1) T(, 0),
-  # which JAGS draws accurately below its location to about 744 scales)
-  u <- function(a, b) prior("uniform", list(a, b))
-  n <- function(a, b) prior("normal", list(a, b))
-  truncated <- function(location, scale, lower = 0, upper = Inf, distribution = "normal"){
-    prior(distribution, list(location, scale), list(lower, upper))
-  }
-  m <- expression(m)
-  for(case in list(
-    list("normal(m, 1) T(0,), m ~ normal(0, 1)", list(m = n(0, 1)), truncated(m, 1)),
-    list("normal(m, s) T(0,), m ~ normal(0, 1), s ~ U(1, 2)", list(m = n(0, 1), s = u(1, 2)),
-         truncated(m, expression(s))),
-    list("normal(m, 1) T(0,), m ~ U(-4, 4)", list(m = u(-4, 4)), truncated(m, 1)),
-    list("normal(m, 1) T(0,), m ~ U(-4, -3)", list(m = u(-4, -3)), truncated(m, 1)),
-    list("normal(m, 1) T(0,), m ~ U(-5, -3)", list(m = u(-5, -3)), truncated(m, 1)),
-    list("normal(m, 1) T(-1, 1), m ~ normal(0, 1)", list(m = n(0, 1)), truncated(m, 1, -1, 1)),
-    list("normal(m, 1) T(0,), m ~ U(-60, -50)", list(m = u(-60, -50)), truncated(m, 1)),
-    list("laplace(m, 1) T(, 0), m ~ U(600, 700)", list(m = u(600, 700)),
-         truncated(m, 1, -Inf, 0, distribution = "laplace")))){
-    fit <- .dil_multiplier_fit(NULL, prior_list = case[[2L]], coefficient = case[[3L]])
-    expect_s3_class(fit, "BayesTools_fit")
-    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = case[[1L]])
-  }
-
-  # beyond the numeric limits, refused: JAGS's double of the draw m + y is 0
-  # where y is within half a unit of -m, with probability about 2^-52 |m|
-  # h(|m|) (h the hazard: |m| for the normal, 1 for the Laplace law), and
-  # the support [1e-300, Inf) does not exclude it (14e9cbfb fitted the first
-  # and the last, e0b1347b the last, while normal(m, 1) T(1e-300,) was
-  # refused for each m in its box); JAGS draws laplace(m, 1) T(0,) through
-  # the quantile of an upper-tail probability rounded to 2^-53, on about 420
-  # doubles, 1e-3 of them infinite, at m = -30 and only as infinity from m =
-  # -37 (14e9cbfb fitted m ~ U(-30, -20))
-  for(case in list(
-    list("normal(m, 1) T(0,), m ~ U(-5000, -4000)", list(m = u(-5000, -4000)), truncated(m, 1)),
-    list("laplace(m, 1) T(0,), m ~ U(-5000, -4600)", list(m = u(-5000, -4600)), truncated(m, 1, distribution = "laplace")),
-    list("laplace(m, 1) T(0,), m ~ U(-30, -20)", list(m = u(-30, -20)), truncated(m, 1, distribution = "laplace")),
-    list("normal(m, 1) T(1e-300,), m ~ U(-1e4, -9e3)", list(m = u(-1e4, -9e3)), truncated(m, 1, 1e-300)))){
-    condition <- .dil_multiplier_fit(NULL, prior_list = case[[2L]], coefficient = case[[3L]])
-    expect_s3_class(condition, "BayesTools_R2_unavailable")
-    expect_match(conditionMessage(condition), "can be exactly zero", fixed = TRUE, info = case[[1L]])
-  }
-  refused <- .dil_multiplier_fit(NULL, coefficient = truncated(-1e4, 1, 1e-300))
-  expect_s3_class(refused, "BayesTools_R2_unavailable")
-
-  # a far truncation is bounded at its farthest location: P(0 <= x <= 1e-300)
-  # of normal(m, 1) T(0,) with m in [-1e5, -1e4] is at m = -1e5 at least
-  # 1e-300 1e5 exp(-1e-300 (1e-300 + 2e5) / 2) (Mills' ratio, as above)
-  law <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(0, Inf))
-  far <- list(level = 0, tail = 0, ranges = list(location = c(-1e5, -1e4), precision = c(1, 1)))
-  lower <- 1e-300 * 1e5 * (1 - 1e-9)
-  expect_gte(.bt_R2_conditional_mass(law, far, 0, 1e-300), lower)
-  expect_lt(.bt_R2_conditional_mass(law, far, 0, 1e-300), 1.01 * lower)
-  # a truncation whose retained mass is not established (its standardized
-  # ends within a unit of each other at 1e10) has no bound
-  narrow <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(1e10, 1e10 + 4e-6))
-  expect_identical(.bt_R2_conditional_mass(narrow, list(level = 0, tail = 0, ranges = list(
-    location = c(0, 1), precision = c(1, 1))), 1e10, 1e10 + 2e-6), 1)
-})
-
-test_that("a far truncated Laplace law is bounded where JAGS's quantile function draws it", {
-
-  # JAGS 5.0.2 draws a truncated ddexp() by inversion
-  # (src/lib/distribution/RScalarDist.cc:101-161), through DDexp::q()
-  # (src/modules/bugs/distributions/DDexp.cc:71-87), here in R: in its
-  # upper-tail branch (P(X < lower) > 3/4) an upper-tail log probability
-  # through exp() and 1 - p, in its lower-tail branch a log probability
-  # through exp(); its central branch rounds plower + u (pupper - plower),
-  # within 4 2^-54 of the probability
-  ddexp_q <- function(p, mu, s, lower, log_p){
-    if(log_p) p <- exp(p)
-    if(!lower) p <- 1 - p
-    if(p < 0.5) mu - stats::qexp(2 * p, 1 / s, lower.tail = FALSE) else mu + stats::qexp(2 * (p - 0.5), 1 / s)
-  }
-  for(mu in c(-40, -2, 3e4)){
-    for(s in c(0.5, 1, 3)){
-      law <- list(family = "location_scale", standard = "laplace", df = Inf, truncation = c(0, Inf))
-      ranges <- list(location = c(mu, mu), rate = c(1 / s, 1 / s))
-      tail <- -mu > s * log(2)
-      for(side in c("above", "below")){
-        distances <- if(side == "above") c(0.25, 1, 5, 15, 25, 30, 33, 35, 35.5, 36, 36.7, 37, 40, 100) else
-          c(0.25, 30, 700, 740, 743, 744, 744.4, 745, 746, 800)
-        for(d in distances){
-          x <- if(side == "above") mu + d * s else mu - d * s
-          log_p <- -abs(x - mu) / s - log(2)
-          draws <- if(side == "above"){
-            r <- exp(log_p) + c(-4, 4) * 2^-54
-            c(ddexp_q(log_p, mu, s, FALSE, TRUE), if(!tail) ifelse(r > 0, mu - s * log(2 * pmax(r, 0)), Inf))
-          }else ddexp_q(log_p, mu, s, TRUE, TRUE)
-          lo <- .bt_R2_draw_reach(law, ranges, x, FALSE)
-          hi <- .bt_R2_draw_reach(law, ranges, x, TRUE)
-          label <- paste(side, "mu", mu, "s", s, "d", d)
-          expect_true(all(lo <= draws & draws <= hi), label = label)
-          # (and sharp where JAGS's draws are accurate)
-          if((side == "above" && d <= 15) || (side == "below" && d <= 700)){
-            expect_lt(hi - lo, 1e-6 * s + 1e-10 * abs(mu), label = label)
-          }
-        }
-      }
-    }
-  }
-
-  # JAGS's draw of laplace(-M, 1) T(0,) is infinite with probability about
-  # 2^-53 exp(M), and within about that distance of the truncation, where it
-  # can be 0, with about that probability: refused from M = 8.41 (8.64 for
-  # T(0, 1)), where 2^-53 exp(M) = 5e-13; below the location from 715.25
-  # scales (e0b1347b fitted all of these)
-  laplace <- function(location, scale, lower, upper) prior("laplace", list(location, scale), list(lower, upper))
-  for(case in list(
-    list("laplace(-8, 1) T(0,)", TRUE, laplace(-8, 1, 0, Inf)),
-    list("laplace(-9, 1) T(0,)", FALSE, laplace(-9, 1, 0, Inf)),
-    list("laplace(-9, 1) T(0, 1)", FALSE, laplace(-9, 1, 0, 1)),
-    list("laplace(-4000, 1) T(0,)", FALSE, laplace(-4000, 1, 0, Inf)),
-    list("laplace(715, 1) T(, 0)", TRUE, laplace(715, 1, -Inf, 0)),
-    list("laplace(720, 1) T(, 0)", FALSE, laplace(720, 1, -Inf, 0)),
-    list("laplace(0, 1) T(1,)", TRUE, laplace(0, 1, 1, Inf)),
-    list("laplace(0, s) T(0,), s ~ U(1, 2)", TRUE, laplace(0, expression(s), 0, Inf),
-         list(s = prior("uniform", list(1, 2)))))){
-    fit <- .dil_multiplier_fit(NULL, prior_list = if(length(case) > 3L) case[[4L]], coefficient = case[[3L]])
-    if(case[[2L]]){
-      expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = case[[1L]])
-    }else{
-      expect_s3_class(fit, "BayesTools_R2_unavailable")
-      expect_match(conditionMessage(fit), "can be exactly zero", fixed = TRUE, info = case[[1L]])
-    }
-  }
-})
-
-test_that("a standard tail that the library computes with a warning establishes no bound", {
-
-  # (fe4ddac8 used such a value in a conditional law: with a warning and log
-  # P = -50 at every argument it bounded P(1 <= x <= 1e6) = 0.16 of normal(0,
-  # 1) by 2e-22)
-  untruncated <- stats::pnorm(-1)
-  local_mocked_bindings(.bt_R2_standard_log_p = function(z, standard, df, lower){
-    warning("full precision may not have been achieved")
-    -50
-  })
-  expect_identical(.bt_R2_standard_log_tail(c(1, 2), "normal", Inf, TRUE), c(-Inf, 0))
-  row <- list(level = 0, tail = 0, ranges = list(location = c(0, 0), precision = c(1, 1)))
-  for(truncation in list(c(-Inf, Inf), c(0, Inf))){
-    law <- list(family = "location_scale", standard = "normal", df = Inf, truncation = truncation)
-    expect_gte(.bt_R2_conditional_mass(law, row, 1, 1e6), untruncated / if(truncation[[1L]] == 0) 0.5 else 1,
-               label = paste("truncation", paste(truncation, collapse = " ")))
-  }
-  expect_gte(.bt_R2_law_mass(.bt_R2_leaf(prior("normal", list(0, 1)), dep = "x"), 1, 1e6), untruncated)
-})
-
-test_that("a Gamma tail that the library computes with a warning establishes no bound", {
-
-  # (as for the standard tails: P(1 <= x <= 1e6) = 0.74 of Gamma(2, 1),
-  # bounded by 2e-22 at fe4ddac8)
-  exact <- stats::pgamma(1, 2, lower.tail = FALSE)
-  local_mocked_bindings(pgamma = function(q, shape, rate = 1, scale = 1 / rate, lower.tail = TRUE, log.p = FALSE){
-    warning("full precision may not have been achieved")
-    -50
-  }, .package = "stats")
-  expect_identical(.bt_R2_gamma_log_tail(c(0, 0), 2, TRUE), c(-Inf, 0))
-  expect_gte(.bt_R2_conditional_mass(list(family = "gamma", truncation = c(0, Inf)),
-                                     list(level = 0, tail = 0, ranges = list(shape = c(2, 2), rate = c(1, 1))), 1, 1e6),
-             exact)
-})
-
-test_that("the conditional bounds hold over grids of their parameter boxes", {
-
-  # (the bounds take the worst corner of a parameter box, from the
-  # monotonicity of each family's probabilities in its parameters; the
-  # grids check them against exact probabilities inside the box)
-  grid <- function(range, n = 7L) seq(range[[1L]], range[[2L]], length.out = n)
-  intervals <- list(c(-Inf, -0.5), c(-0.5, 0.5), c(0, 0.1), c(0.5, 1), c(1, 1 + 1e-8), c(1.5, Inf), c(0.2, 3))
-  check <- function(law, row, exact, label){
-    for(interval in intervals){
-      bound <- .bt_R2_conditional_mass(law, row, interval[[1L]], interval[[2L]])
-      expect_lte(max(exact(interval[[1L]], interval[[2L]])), bound * (1 + 1e-9) + 1e-12,
-                 label = paste(label, paste(interval, collapse = " ")))
-    }
-  }
-  # location-scale laws by location and precision (a Laplace law by its
-  # rate), untruncated and truncated, the truncated mass divided by the
-  # retained one
-  standards <- list(normal = list(p = stats::pnorm, df = Inf), t = list(p = function(z) stats::pt(z, 3), df = 3),
-                    cauchy = list(p = function(z) stats::pt(z, 1), df = 1),
-                    laplace = list(p = function(z) ifelse(z < 0, exp(z) / 2, 1 - exp(-z) / 2), df = Inf))
-  location <- c(-1, 2)
-  for(name in names(standards)){
-    standard <- standards[[name]]
-    laplace <- identical(name, "laplace")
-    ranges <- if(laplace) list(location = location, rate = c(1 / 3, 2)) else list(location = location, precision = c(1 / 9, 4))
-    scales <- if(laplace) 1 / grid(ranges$rate) else 1 / sqrt(grid(ranges$precision))
-    parameters <- expand.grid(mu = grid(location), s = scales)
-    for(truncation in list(c(-Inf, Inf), c(0, Inf), c(1, Inf), c(-2, 0.5))){
-      law <- list(family = "location_scale", standard = if(laplace) "laplace" else if(name == "normal") "normal" else "t",
-                  df = standard$df, truncation = truncation)
-      # (P(a <= x <= b) from the upper tails where a is above the location:
-      # a difference of distribution functions near 1 loses digits, 1.2e-5
-      # of P(1 <= x <= 1 + 1e-8 | x >= 1) = 8.4512139e-8 at location -1 and
-      # scale 1/2 by mpmath)
-      M <- function(a, b, mu, s){
-        ifelse(a > mu, standard$p((mu - a) / s) - standard$p((mu - b) / s),
-               standard$p((b - mu) / s) - standard$p((a - mu) / s))
-      }
-      retained <- M(truncation[[1L]], truncation[[2L]], parameters$mu, parameters$s)
-      # (the retained mass is smallest at a corner of the box)
-      expect_gte(min(retained), exp(.bt_R2_retained_log_mass(truncation[[1L]], truncation[[2L]], location,
-                                                             .bt_R2_conditional_scales(ranges), law$standard, law$df)))
-      check(law, list(level = 0, tail = 0, ranges = ranges), function(a, b){
-        a <- max(a, truncation[[1L]])
-        b <- min(b, truncation[[2L]])
-        if(!(a < b)) return(0)
-        M(a, b, parameters$mu, parameters$s) / retained
-      }, paste(name, paste(truncation, collapse = ",")))
-    }
-  }
-  # lognormal, gamma (shape and rate), inverse gamma (shape and scale) and
-  # beta (both shapes)
-  ranges <- list(location = c(-1, 0.5), precision = c(1, 4))
-  parameters <- expand.grid(m = grid(ranges$location), s = 1 / sqrt(grid(ranges$precision)))
-  check(list(family = "lognormal", standard = "normal", df = Inf, truncation = c(0, Inf)),
-        list(level = 0, tail = 0, ranges = ranges), function(a, b){
-          a <- max(a, 0)
-          if(!(a < b)) 0 else stats::plnorm(b, parameters$m, parameters$s) - stats::plnorm(a, parameters$m, parameters$s)
-        }, "lognormal")
-  ranges <- list(shape = c(1.5, 4), rate = c(0.5, 3))
-  parameters <- expand.grid(k = grid(ranges$shape), r = grid(ranges$rate))
-  check(list(family = "gamma", truncation = c(0, Inf)), list(level = 0, tail = 0, ranges = ranges), function(a, b){
-    a <- max(a, 0)
-    if(!(a < b)) 0 else stats::pgamma(b, parameters$k, parameters$r) - stats::pgamma(a, parameters$k, parameters$r)
-  }, "gamma")
-  ranges <- list(shape = c(1.5, 4), scale = c(0.5, 3))
-  parameters <- expand.grid(k = grid(ranges$shape), b = grid(ranges$scale))
-  P <- function(x) if(x <= 0) 0 else if(x == Inf) 1 else stats::pgamma(parameters$b / x, parameters$k, lower.tail = FALSE)
-  check(list(family = "invgamma", truncation = c(0, Inf)), list(level = 0, tail = 0, ranges = ranges), function(a, b){
-    a <- max(a, 0)
-    if(!(a < b)) 0 else P(b) - P(a)
-  }, "invgamma")
-  ranges <- list(alpha = c(0.5, 3), beta = c(1, 4))
-  parameters <- expand.grid(a = grid(ranges$alpha), b = grid(ranges$beta))
-  check(list(family = "beta", truncation = c(0, 1)), list(level = 0, tail = 0, ranges = ranges), function(a, b){
-    a <- max(a, 0)
-    b <- min(b, 1)
-    if(!(a < b)) 0 else stats::pbeta(b, parameters$a, parameters$b) - stats::pbeta(a, parameters$a, parameters$b)
-  }, "beta")
-})
-
 test_that("outside a diluted budget an expression of model data or numbers multiplies the term", {
 
   # (as in development 14e9cbfb; be444773 refused 'exp(k)', 'k + 1' and
@@ -1122,25 +482,15 @@ test_that("generated nodes keep the law and the bounds that their emitter gives 
   fit <- .dil_multiplier_fit("log(omega[2] - 0.04)", prior_list = weights)
   expect_s3_class(fit, "BayesTools_fit")
   expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
-  # the zero flag of exp(log_omega[2]) comes from the law of log_omega[2]: on
-  # [-1000, -900] exp() underflows to 0 on every draw, which the law does not
-  # rule out, and the guard refuses the positive weight as a multiplier (at
-  # 24b7cc67 the weight was zero-free and q compulsory)
-  far <- list(bias = prior_weightfunction("one-sided", 0.05,
-                                          wf_independent(prior("uniform", list(-1000, -900)), "log_omega")))
+  # the weight exp(log_omega[2]) is positive
   expect_false(.bt_prior_node_owner("omega[2]", weights)$law$zero)
-  expect_identical(.bt_prior_node_owner("omega[2]", far)$law$zero, NA)
-  .dil_expect_guard(.dil_multiplier_fit("omega[2]", prior_list = far), "omega[2]", "exp(log_omega[2])",
-                    probability = "1 (above 1e-12)")
 })
 
-test_that("the allocations of a budget carry the laws of their Gamma draws and ratios", {
+test_that("the allocations of a budget carry the laws of their configurations", {
 
-  # one gated unit x and an always-open unit z: the allocation of z is 1 when
-  # x is closed and Beta(alpha, alpha) when both are open, where the ratio of
-  # Gamma(0.01, 1) draws reaches exactly 0 and 1 in double precision (at
-  # 24b7cc67 the laws of shape 0.01 were zero-free with the points 0 and 1
-  # only, while JAGS draws exact zeros and ones)
+  # one gated unit x and an always-open unit z: the allocation of x is 0 when
+  # x is closed, that of z 1, and both are Beta(alpha, alpha) when both are
+  # open
   set.seed(28)
   d <- data.frame(x = stats::rnorm(80))
   d$z <- d$x + stats::rnorm(80, sd = 0.6)
@@ -1153,16 +503,12 @@ test_that("the allocations of a budget carry the laws of their Gamma draws and r
       list(zero = .bt_random_effect_node_zero_mass(owner), points = owner$law$support$points)
     })
   }
-  small <- laws(0.01)
-  expect_identical(lapply(small, `[[`, "zero"), list(TRUE, NA))
-  expect_identical(lapply(small, `[[`, "points"), list(c(0, 1), c(0, 1)))
   one <- laws(1)
   expect_identical(lapply(one, `[[`, "zero"), list(TRUE, FALSE))
   expect_identical(lapply(one, `[[`, "points"), list(0, 1))
 
   # as multipliers of a term of another formula's diluted budget: the
-  # allocations of R2_dirichlet(1) are positive and vary, those of
-  # R2_dirichlet(0.01) can be exactly zero, while that budget itself fits
+  # allocations are positive and vary
   d$q <- d$x - d$z + stats::rnorm(80, sd = 0.35)
   d$w1 <- stats::rnorm(80)
   d$w2 <- stats::rnorm(80)
@@ -1183,10 +529,6 @@ test_that("the allocations of a budget carry the laws of their Gamma draws and r
   expect_identical(.dil_fit_table(positive)$geometry$compulsory_terms, "q")
   expect_identical(attr(positive, "prior_list")$mu_R2$gates$dilution$multipliers[["eta_R2_allocation[1]"]]$law,
                    "uncertain")
-  .dil_expect_guard(fit(0.01), "eta_R2_allocation[1]", "eta_R2_allocation[1]")
-  unscaled <- JAGS_formula(~ w1 + w2, "eta", d, list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(
-    terms = c("w1", "w2"), allocation = R2_dirichlet(0.01), model = R2_model(sigma = 1))))
-  expect_true(is.list(unscaled$prior_list$eta_R2))
 })
 
 test_that("generated precisions, selection weights and inverse logits keep their established variation", {
@@ -1224,39 +566,9 @@ test_that("generated precisions, selection weights and inverse logits keep their
   uncertain(.dil_multiplier_fit("PEESE", prior_list = list(aux = prior_PEESE("normal", list(0, 1)))))
 })
 
-test_that("the coefficient of a compulsory intercept is guarded", {
-
-  # an intercept prior has no multiplier: its role is that of its prior, and
-  # a compulsory intercept whose double can be exactly zero is refused (at
-  # 24b7cc67 a Gamma(0.01, 1) intercept was compulsory, while JAGS draws exact
-  # zeros from it)
-  set.seed(28)
-  d <- data.frame(x = stats::rnorm(80))
-  d$z <- d$x + stats::rnorm(80, sd = 0.6)
-  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
-                     dilution = 2)
-  fit <- function(intercept){
-    tryCatch(JAGS_fit(
-      "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = rep(0, 80)),
-      formula_list = list(mu = ~ x + z), formula_data_list = list(mu = d),
-      formula_prior_list = list(mu = list(intercept = intercept, R2 = budget)),
-      chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854, silent = TRUE), error = identity)
-  }
-  condition <- fit(prior("gamma", list(0.01, 1)))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), paste0(
-    "Dilution of the R-squared budget 'R2' needs the term 'intercept' to be present on every draw with a ",
-    "coefficient that varies in the double-precision arithmetic of the model, but the coefficient of the term ",
-    "(its prior's draw), with the factor 'mu_intercept' taking values in [0, Inf], can be exactly zero"), fixed = TRUE)
-  expect_s3_class(fit(prior("gamma", list(2, 2))), "BayesTools_fit")
-  # a point intercept adds no direction and is not guarded
-  expect_s3_class(fit(prior("spike", list(1e-320))), "BayesTools_fit")
-})
-
 test_that("a coefficient or multiplier whose prior has expression parameters has its family's law given them", {
 
-  # (the guard bounds the law of such a node given a box of its parameters:
-  # at 8193b36e only a normal or t prior centred at zero had a law, so
+  # (at 8193b36e only a normal or t prior centred at zero had a law, so
   # another location and a gamma rate were refused; 14e9cbfb fitted them)
   half <- prior("normal", list(0, 1), list(0, Inf))
   normal <- prior("normal", list(0, 1))
@@ -1282,21 +594,18 @@ test_that("a coefficient or multiplier whose prior has expression parameters has
     expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers[["s"]],
                      list(law = "uncertain", deps = case$deps), info = case$s$distribution)
   }
-  # the law: a conditional leaf of the family JAGS draws from, with the
-  # location and the precision that the prior syntax writes
+  # the law: a conditional leaf of the prior's family given its parameters,
+  # as the prior syntax writes them, the scale positive
   law <- .bt_R2_prior_node_law(prior("normal", list(1, expression(tau))), NA_character_, node = "b")
   expect_identical(law$kind, "law")
   expect_identical(law$components[[1L]]$expr, quote(x))
   leaf <- law$components[[1L]]$leaves$x
   expect_identical(leaf$dep, "b")
-  expect_identical(leaf$conditional[c("family", "standard", "truncation")],
-                   list(family = "location_scale", standard = "normal", truncation = c(-Inf, Inf)))
-  expect_identical(leaf$conditional$parameters, list(location = 1, precision = quote(1/pow(tau, 2))))
+  expect_identical(leaf$conditional[c("parameters", "positive", "support")],
+                   list(parameters = list(mean = 1, sd = quote(tau)), positive = "sd", support = c(-Inf, Inf)))
   # the other families and truncations have their laws given the parameters
-  # (at 654172a3 each was undecided and refused; 14e9cbfb fitted them): a
-  # Laplace prior by its rate, an inverse gamma prior by its scale, gamma
-  # and beta priors by expression shapes, and a truncated normal divided by a
-  # lower bound on the mass that its truncation retains
+  # (at 654172a3 each was undecided and refused; 14e9cbfb fitted them; the
+  # fits are in the test of the roles of terms outside the budget)
   for(declared in list(prior("normal", list(0, expression(tau)), list(1, Inf)),
                        prior("normal", list(1, expression(tau)), list(0, Inf)),
                        prior("beta", list(expression(a), 2)), prior("gamma", list(expression(a), 2)),
@@ -1304,74 +613,15 @@ test_that("a coefficient or multiplier whose prior has expression parameters has
     expect_identical(.bt_R2_prior_node_law(declared, NA_character_, node = "b")$kind, "law",
                      info = declared$distribution)
   }
-  shape <- prior("uniform", list(1, 2))
-  for(coefficient in list(prior("laplace", list(0, expression(b))), prior("invgamma", list(2, expression(b))),
-                          prior("gamma", list(expression(a), 2)), prior("beta", list(expression(a), 2)),
-                          prior("normal", list(1, expression(tau)), list(0, Inf)),
-                          prior("normal", list(0, expression(tau)), list(1, Inf)))){
-    fit <- .dil_multiplier_fit(NULL, prior_list = list(tau = half, a = shape, b = rate), coefficient = coefficient)
-    expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q", info = print(coefficient, silent = TRUE))
-  }
-  # refused where the doubles can be zero: a beta coefficient whose shape can
-  # be small (with a ~ Gamma(2, 2), P(draw < 2^-1021) is about 4 / 709.7^2 =
-  # 8e-6), and a truncated normal whose location is 1e4 to 1e5 standard
-  # deviations below the truncation (JAGS draws m + y
-  # with y >= -m on the grid of the doubles near -m: exactly 0 with
-  # probability up to about 7e-7); at 654172a3 both were refused as
-  # undecided, 14e9cbfb fitted them
-  for(case in list(list(a = rate, coefficient = prior("beta", list(expression(a), 2)), values = "[0, 1]"),
-                   list(m = prior("uniform", list(-1e5, -1e4)),
-                        coefficient = prior("normal", list(expression(m), 1), list(0, Inf)), values = "[0, Inf]"))){
-    condition <- .dil_multiplier_fit(NULL, prior_list = case[setdiff(names(case), c("coefficient", "values"))],
-                                     coefficient = case$coefficient)
-    expect_s3_class(condition, "BayesTools_R2_unavailable")
-    expect_match(conditionMessage(condition), paste0(
-      "but the coefficient of the term (its prior's draw), with the factor 'mu_q' taking values in ", case$values,
-      ", can be exactly zero"), fixed = TRUE)
-  }
-  # a scale whose precision overflows on its whole support (at 24b7cc67 q was
-  # compulsory; at 14e9cbfb the fit failed in JAGS)
-  condition <- .dil_multiplier_fit(NULL, prior_list = list(tau = prior("uniform", list(1e-200, 2e-200))),
-                                   coefficient = prior("normal", list(0, expression(tau))))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), paste0(
-    "but the law of its coefficient's prior is not established in double precision (prior's parameters ",
-    "('1/pow(tau, 2)') are not finite positive doubles on any box of their nodes)"), fixed = TRUE)
-
-  # the conditional bounds against exact probabilities at the worst corner
-  # of a parameter box: a normal ball |x| < m is at most 2 m dnorm(0) / s1
-  # whatever the location, a lower tail is largest at the smallest location,
-  # and a gamma lower tail at the largest rate
-  location_scale <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(-Inf, Inf))
-  row <- list(level = 0, tail = 0, ranges = list(location = c(-1, 2), precision = c(1 / 9, 4)))
-  m <- 1e-6
-  expect_lt(abs(.bt_R2_conditional_mass(location_scale, row, -m, m) / (2 * stats::pnorm(m / 0.5) - 1) - 1), 1e-8)
-  expect_lt(abs(.bt_R2_conditional_mass(location_scale, row, -Inf, -40) / stats::pnorm((-40 + 1) / 3) - 1), 1e-8)
-  gamma_law <- list(family = "gamma", truncation = c(0, Inf))
-  row <- list(level = 0, tail = 0, ranges = list(shape = c(2, 2), rate = c(0.5, 4)))
-  expect_lt(abs(.bt_R2_conditional_mass(gamma_law, row, 0, 1e-3) / stats::pgamma(1e-3, 2, rate = 4) - 1), 1e-8)
-  expect_lt(abs(.bt_R2_conditional_mass(gamma_law, row, 50, Inf) /
-                  stats::pgamma(50, 2, rate = 0.5, lower.tail = FALSE) - 1), 1e-8)
-  # a lognormal law on the logarithms of the ends, rounded outwards
-  lognormal <- list(family = "lognormal", standard = "normal", df = Inf, truncation = c(0, Inf))
-  row <- list(level = 0, tail = 0, ranges = list(location = c(-1, 0), precision = c(1, 4)))
-  for(ends in list(c(0, 0.1), c(5, Inf))){
-    exact <- max(stats::plnorm(ends[[2L]], -1, c(0.5, 1)) - stats::plnorm(ends[[1L]], -1, c(0.5, 1)),
-                 stats::plnorm(ends[[2L]], 0, c(0.5, 1)) - stats::plnorm(ends[[1L]], 0, c(0.5, 1)))
-    mass <- .bt_R2_conditional_mass(lognormal, row, ends[[1L]], ends[[2L]])
-    expect_gte(mass, exact)
-    expect_lt(mass / exact - 1, 1e-8)
-  }
-
   # the real quotient by a nonzero denominator of one sign whose support
   # reaches zero has the sign of the numerator (unbounded otherwise, so that
   # its square root is undefined)
   leaves <- list(t = .bt_R2_leaf(prior = half, dep = "t", name = "t"))
   state <- .bt_R2_real_state(quote(1 / sqrt(1 / pow(t, 2))), leaves)
   expect_false(state$zero)
-  expect_identical(state$iv[c("lo", "hi")], list(lo = 0, hi = Inf))
-  expect_identical(.bt_R2_real_quotient_signs(.bt_iv(-2, -1), .bt_iv(0, 3))[c("lo", "hi")], list(lo = -Inf, hi = 0))
-  expect_identical(.bt_R2_real_quotient_signs(.bt_iv(-2, 1), .bt_iv(-3, 0))[c("lo", "hi")], list(lo = -Inf, hi = Inf))
+  expect_identical(state$range, c(0, Inf))
+  expect_identical(.bt_R2_real_quotient_signs(c(-2, -1), c(0, 3)), c(-Inf, 0))
+  expect_identical(.bt_R2_real_quotient_signs(c(-2, 1), c(-3, 0)), c(-Inf, Inf))
 })
 
 test_that("a coefficient continuous given its prior's parameters varies under a multiplier that shares them", {
@@ -1389,8 +639,8 @@ test_that("a coefficient continuous given its prior's parameters varies under a 
   }
   # the multiplier of the coefficient's own node stays refused, also with
   # an expression prior; a point coefficient at 'tau' times '1 / tau' is the
-  # coefficient (1 / tau) * tau, 1 in the reals, which its doubles are not
-  # established to be (at 654172a3 refused as sharing the coefficient's node)
+  # coefficient (1 / tau) * tau, whose operands share the node tau and are not
+  # folded (at 654172a3 refused as sharing the coefficient's node)
   reason <- c(rep(paste0(
     "has a coefficient that varies, but its multiplier '1 / mu_q' ('multiply_by') is an expression that shares a ",
     "node with the prior of the term's coefficient, or whose dependence on that prior is not established"), 2L),
@@ -1425,35 +675,6 @@ test_that("a coefficient continuous given its prior's parameters varies under a 
   context$stored$tau <- list(law = "uncertain", deps = NA_character_)
   expect_identical(attr(.bt_R2_dilution_prior_role(scaled(prior("normal", list(0, expression(tau))), "tau"), context,
                                                    "mu_q"), "question"), "varies")
-})
-
-test_that("the interval arithmetic of the guard: double steps, undefined corners, abs() and powers", {
-
-  # the double next to the smallest normal, in both directions (at 24b7cc67
-  # the downward step returned the smallest normal itself)
-  expect_identical(.bt_double_step(2^-1022, FALSE), 2^-1022 - 2^-1074)
-  expect_identical(.bt_double_step(2^-1022 - 2^-1074, TRUE), 2^-1022)
-  expect_identical(.bt_double_step(2^-1022, TRUE), 2^-1022 + 2^-1074)
-  expect_identical(.bt_double_step(1, FALSE), 1 - 2^-53)
-  expect_identical(.bt_double_step(0, FALSE), -2^-1074)
-  # an undefined corner (0 * Inf) is not taken for 0: the infinite operand
-  # is a bad intermediate
-  leaves <- list(s = .bt_R2_leaf(prior = prior("gamma", list(2, 2)), dep = "s", name = "s"),
-                 t = .bt_R2_leaf(prior = prior("beta", list(2, 2)), dep = "t", name = "t"))
-  evaluated <- .bt_R2_evaluate(quote(t * s + 1), list(s = c(1, Inf), t = c(0, 1)), leaves)
-  expect_true(evaluated$bad)
-  expect_false(.bt_R2_evaluate(quote(t * s + 1), list(s = c(1, 2), t = c(0.5, 1)), leaves)$bad)
-  # 0 * s is exactly 0 for every finite s, which is no underflow
-  evaluated <- .bt_R2_evaluate(quote(0 * s + 1), list(s = c(1, 2)), leaves)
-  expect_false(evaluated$bad)
-  expect_identical(evaluated$iv[c("lo", "hi")], list(lo = 1, hi = 1))
-  # abs() of an interval across zero reaches 0
-  expect_identical(.bt_iv_abs(.bt_iv(-1, 2))[c("lo", "hi")], list(lo = 0, hi = 2))
-  # x ^ 0 of a node whose law is not established is not folded to 1
-  condition <- .dil_multiplier_fit("m ^ 0")
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_identical(conditionMessage(condition), .dil_multiplier_message(
-    "m ^ 0", "an expression of 'm', which is neither a parameter with a declared prior nor model data"))
 })
 
 test_that("a prior written under its canonical name owns that name, not its list key", {
@@ -3027,10 +2248,10 @@ test_that("prints name the base law and the exponent", {
   expect_identical(print(core, silent = TRUE), "R2 gated budget 'R2': R2 = 0 with probability 0.5, R2 ~ Beta(1.5, 2) in the full model, dilution 0.5")
 })
 
-# the data of the coefficient guard checks: a budget over x and z, and the
-# terms q, ordered factors f (three levels) and h (two) and a factor g
-# outside it
-.dil_guard_data <- function(){
+# the data of the role checks of terms outside the budget: a budget over x
+# and z, and the terms q, ordered factors f (three levels) and h (two) and a
+# factor g outside it
+.dil_role_data <- function(){
   set.seed(28)
   d <- data.frame(x = stats::rnorm(80))
   d$z <- d$x + stats::rnorm(80, sd = 0.6)
@@ -3043,359 +2264,175 @@ test_that("prints name the base law and the exponent", {
 # the formula binding with the prior 'coefficient' of the term 'term' (none
 # when NULL), the intercept prior 'intercept' and the further formula priors
 # 'priors'; the condition of a refusal
-.dil_guard_bind <- function(coefficient, term = "q", intercept = prior("normal", list(0, 1)), priors = list()){
+.dil_role_bind <- function(coefficient, term = "q", intercept = prior("normal", list(0, 1)), priors = list()){
   budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
                      dilution = 2)
   priors <- c(list(intercept = intercept, R2 = budget), priors)
   if(!is.null(coefficient)) priors[[term]] <- coefficient
   formula <- stats::as.formula(paste("~ x + z +", term))
-  tryCatch(JAGS_formula(formula, "mu", .dil_guard_data(), priors), error = identity)
+  tryCatch(JAGS_formula(formula, "mu", .dil_role_data(), priors), error = identity)
 }
-
-test_that("the underflow of JAGS's t sampler is charged wherever a t law is drawn with dt()", {
-
-  # (JAGS draws a t variable as z / sqrt(rchisq(df) / df), rchisq() through
-  # rgamma(df / 2), which underflows to 0 at few degrees of freedom so that
-  # the draw is infinite; at a48f1ca6 the guard did not count it and
-  # accepted t(0, 1, 0.04), whose draws were infinite at a rate of about
-  # 3e-7 in a JAGS simulation)
-  paths <- function(df) list(
-    q           = list(coefficient = prior("t", list(0, 1, df))),
-    truncated   = list(coefficient = prior("t", list(0, 1, df), list(0, Inf))),
-    intercept   = list(coefficient = prior("normal", list(0, 1)), intercept = prior("t", list(0, 1, df))),
-    treatment   = list(coefficient = prior_factor("t", list(0, 1, df), contrast = "treatment"), term = "g"),
-    independent = list(coefficient = prior_factor("t", list(0, 1, df), contrast = "independent"), term = "g"),
-    orthonormal = list(coefficient = prior_factor("mt", list(0, 1, df), contrast = "orthonormal"), term = "g")
-  )
-  for(df in c(0.04, 0.07)){
-    for(path in names(paths(df))){
-      condition <- do.call(.dil_guard_bind, paths(df)[[path]])
-      expect_s3_class(condition, "BayesTools_R2_unavailable")
-      expect_match(conditionMessage(condition), paste0(
-        "(most of it from JAGS's sampler of the t law, whose Gamma variable underflows to zero at few degrees of ",
-        "freedom: its t prior has ", df, " degrees of freedom). Give the t prior at least 0.1 degrees of freedom, ",
-        "or set 'dilution' = 0."), fixed = TRUE, info = paste(path, df))
-    }
-  }
-  for(path in names(paths(0.1))){
-    output <- do.call(.dil_guard_bind, paths(0.1)[[path]])
-    expect_false(inherits(output, "error"), info = path)
-    expect_identical(.dil_table(output)$geometry$compulsory_terms,
-                     if(path %in% c("treatment", "independent", "orthonormal")) "g" else "q", info = path)
-    if(path == "intercept") expect_true(.dil_table(output)$geometry$intercept)
-  }
-  # a t prior with an expression scale (a conditional law)
-  for(df in c(0.04, 0.07)){
-    condition <- .dil_multiplier_fit(NULL, prior_list = list(s = prior("uniform", list(1, 2))),
-                                     coefficient = prior("t", list(0, expression(s), df)))
-    expect_s3_class(condition, "BayesTools_R2_unavailable")
-    expect_match(conditionMessage(condition), paste0("its t prior has ", df, " degrees of freedom"), fixed = TRUE)
-  }
-  fit <- .dil_multiplier_fit(NULL, prior_list = list(s = prior("uniform", list(1, 2))),
-                             coefficient = prior("t", list(0, expression(s), 0.1)))
-  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
-
-  # the charge: the Gamma underflow at df / 2 (a Cauchy law has df = 1),
-  # divided by the mass that a truncation's rejection keeps
-  u <- .bt_R2_gamma_sampler_underflow
-  for(df in c(0.02, 0.04, 0.07, 0.1)){
-    expect_identical(.bt_R2_leaf(prior("t", list(0, 1, df)), dep = "q")$extra, u(df / 2))
-    expect_identical(.bt_R2_leaf(prior("t", list(0, 1, df), list(0, Inf)), dep = "q")$extra,
-                     u(df / 2) / (0.25 * (1 - 2^-20) - u(df / 2)))
-  }
-  expect_identical(.bt_R2_leaf(prior("cauchy", list(0, 1)), dep = "q")$extra, u(0.5))
-  expect_identical(.bt_R2_leaf(prior("normal", list(0, 1)), dep = "q")$extra, 0)
-})
-
-test_that("the charge of the t sampler bounds the infinite draws of JAGS", {
-
-  # 5e5 draws of dt(0, 1, 0.02); the law itself is infinite with probability
-  # 2 pt(DBL_MAX, 0.02, lower = FALSE), about 1e-6, and JAGS's sampler adds
-  # its Gamma underflow (about 6e-4); the charge of the leaf (u(0.01), about
-  # 3.4e-3) must cover the upper end of the exact Poisson interval of the
-  # count at level 1 - 1e-9 (0 at a48f1ca6)
-  syntax <- "model{ for(i in 1:N){ x[i] ~ dt(0, 1, 0.02); bad[i] <- step(abs(x[i]) - 1.0E308) }
-                    n_inf <- sum(bad[]) }"
-  model <- rjags::jags.model(textConnection(syntax), data = list(N = 1e4), n.chains = 1, n.adapt = 0, quiet = TRUE,
-                             inits = list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = 7))
-  count <- sum(as.matrix(rjags::coda.samples(model, "n_inf", n.iter = 50, progress.bar = "none")))
-  interval <- stats::poisson.test(count, 5e5, conf.level = 1 - 1e-9)$conf.int
-  law <- 2 * stats::pt(.Machine$double.xmax, 0.02, lower.tail = FALSE)
-  expect_gt(interval[[1L]], law)
-  expect_lte(interval[[2L]], .bt_R2_leaf(prior("t", list(0, 1, 0.02)), dep = "q")$extra)
-})
-
-test_that("a mixture node charges the other components that JAGS draws on every iteration", {
-
-  # (the emitter writes c_1 * (indicator == 1) + c_2 * (indicator == 2) and
-  # a spike-and-slab node as its slab times its indicator, every component
-  # drawn on every iteration, so an unselected component that is not finite
-  # makes the coefficient NaN; at a48f1ca6 the guard bounded the selected
-  # component only and accepted the pair below, whose coefficient is NaN
-  # with probability 1.33e-12)
-  pair <- function(m) prior_mixture(list(prior("lognormal", list(m, 2)), prior("lognormal", list(m, 2.0000001))),
-                                    is_null = c(FALSE, FALSE))
-  overflow <- function(m, s) stats::pnorm(log(.Machine$double.xmax), m, s, lower.tail = FALSE)
-  condition <- .dil_guard_bind(pair(695.6))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  bound <- as.numeric(sub(".*with prior probability up to ([0-9.e+-]+) \\(above 1e-12\\).*", "\\1",
-                          conditionMessage(condition)))
-  expect_gte(bound, 1 - (1 - overflow(695.6, 2)) * (1 - overflow(695.6, 2.0000001)))
-  expect_identical(.dil_table(.dil_guard_bind(pair(695)))$geometry$compulsory_terms, "q")
-  # the coordinates of a factor mixture, emitted as the same sum
-  factor_pair <- function(m) prior_mixture(list(prior_factor("lognormal", list(m, 2), contrast = "treatment"),
-                                                prior_factor("lognormal", list(m, 2.0000001), contrast = "treatment")),
-                                           is_null = c(FALSE, FALSE))
-  expect_s3_class(.dil_guard_bind(factor_pair(695.6), term = "g"), "BayesTools_R2_unavailable")
-  expect_identical(.dil_table(.dil_guard_bind(factor_pair(695), term = "g"))$geometry$compulsory_terms, "g")
-  # without the compilation context (.bt_law_prior(), .bt_R2_components_zero())
-  expect_identical(.bt_R2_components_zero(.bt_law_prior(pair(695.6), "w", "w")$components), NA)
-  expect_false(.bt_R2_components_zero(.bt_law_prior(pair(695), "w", "w")$components))
-
-  # the charge of each branch: the non-finite probability of the other
-  # drawn components (a node of the model, resolved in its context)
-  extras <- function(prior){
-    resolved <- .bt_R2_resolve(quote(m), list(prior_list = list(m = prior), data = list()))
-    vapply(resolved$assignments, function(a) sum(vapply(a$leaves, `[[`, numeric(1), "extra")), numeric(1))
-  }
-  mixture <- extras(prior_mixture(list(prior("normal", list(0, 1)), prior("lognormal", list(695.6, 2))),
-                                  is_null = c(FALSE, FALSE)))
-  expect_gte(mixture[[1L]], overflow(695.6, 2))
-  expect_lt(mixture[[1L]], 1.1 * overflow(695.6, 2))
-  expect_lt(mixture[[2L]], 1e-300)
-  # the spike of a spike-and-slab node is its slab times zero
-  spike <- extras(prior_spike_and_slab(prior("lognormal", list(700, 2))))
-  expect_gte(spike[[1L]], overflow(700, 2))
-  expect_lt(spike[[1L]], 1.1 * overflow(700, 2))
-  expect_identical(spike[[2L]], 0)
-  # the PET term of a publication-bias mixture is its source times
-  # equals(bias_indicator, k), the source drawn in every branch
-  bias <- prior_mixture(list(prior_none(), prior_PET("lognormal", list(700, 2))), components = c("null", "alternative"))
-  resolved <- .bt_R2_resolve(quote(PET), list(prior_list = list(bias = bias), data = list()))
-  pet <- vapply(resolved$assignments, function(a) sum(vapply(a$leaves, `[[`, numeric(1), "extra")), numeric(1))
-  expect_gte(pet[[1L]], overflow(700, 2))
-  expect_lt(pet[[1L]], 1.1 * overflow(700, 2))
-  expect_identical(pet[[2L]], 0)
-  # an ordinary hierarchical mixture keeps its decision
-  fit <- .dil_multiplier_fit(NULL, prior_list = list(tau = prior_mixture(list(prior("uniform", list(1, 2)),
-                                                                              prior("uniform", list(2, 3))))),
-                             coefficient = prior("normal", list(0, expression(tau))))
-  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
-})
-
-# the fit of the formula of .dil_guard_bind() with the declared priors
+# the fit of the formula of .dil_role_bind() with the declared priors
 # 'prior_list' and the further data 'data' of the model; the condition of a
 # refusal
-.dil_guard_fit <- function(coefficient, term = "q", prior_list = NULL, intercept = prior("normal", list(0, 1)),
-                           data = list()){
+.dil_role_fit <- function(coefficient, term = "q", prior_list = NULL, intercept = prior("normal", list(0, 1)),
+                          data = list()){
   budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
                      dilution = 2)
   priors <- list(intercept = intercept, R2 = budget)
   priors[[term]] <- coefficient
   tryCatch(JAGS_fit(
     "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = c(list(y = rep(0, 80)), data), prior_list = prior_list,
-    formula_list = list(mu = stats::as.formula(paste("~ x + z +", term))), formula_data_list = list(mu = .dil_guard_data()),
+    formula_list = list(mu = stats::as.formula(paste("~ x + z +", term))), formula_data_list = list(mu = .dil_role_data()),
     formula_prior_list = list(mu = priors), chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854,
     silent = TRUE), error = identity)
 }
 
-test_that("the coefficients of an ordered term have the law of their emitted product", {
+test_that("a truncation that keeps a negligible share of its prior is refused where the role counts", {
 
-  # (each level's coefficient is the total times its Dirichlet share, drawn
-  # as a ratio of Gamma variables; at a48f1ca6 no ordered prior had a law and
-  # every compulsory ordered term was refused, while 180a6e60 fitted them)
-  half <- prior("normal", list(0, 1), list(0, Inf))
-  normal_table <- .dil_table(.dil_guard_bind(prior_ordered(prior("normal", list(0, 1))), term = "f"))
-  expect_identical(normal_table$geometry$compulsory_terms, "f")
-  expect_identical(.dil_table(.dil_guard_bind(prior_ordered(half), term = "f"))$geometry$compulsory_terms, "f")
-  fit <- .dil_guard_fit(prior_ordered(prior("normal", list(0, expression(tau)))), term = "f",
-                        prior_list = list(tau = half))
-  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "f")
-  # two levels: one share, 1 = eta / eta
-  expect_identical(.dil_table(.dil_guard_bind(prior_ordered(prior("normal", list(0, 1))), term = "h"))$geometry$
-                     compulsory_terms, "h")
-
-  # a total that would be refused as a scalar prior is refused, naming it
-  for(total in list(prior("lognormal", list(705, 2)), prior("gamma", list(0.01, 1)))){
-    condition <- .dil_guard_bind(prior_ordered(total), term = "f")
+  # (JAGS draws a truncated law by inverting its distribution function at a
+  # rounded probability: t(0, 1, 3) T(0, 1e-12) is exactly zero on 15 of 1e5
+  # draws, t(0, 1, 0.5) T(1e33, ) infinite on every draw)
+  kept <- function(condition){
+    as.numeric(sub(".*, which keeps ([0-9.e+-]+) of its untruncated mass.*", "\\1", conditionMessage(condition)))
+  }
+  expect_refused <- function(condition, printed){
     expect_s3_class(condition, "BayesTools_R2_unavailable")
     expect_match(conditionMessage(condition), paste0(
-      "but the coefficient 'mu_f[1]' of the term (its ordered prior's total times its allocation), with the factor ",
-      "'mu_f_ordered_total' taking values in [0, Inf], can be exactly zero"), fixed = TRUE)
-    expect_s3_class(.dil_guard_bind(total), "BayesTools_R2_unavailable")
+      "Dilution of the R-squared budget 'R2' needs the role of the term 'q', but its coefficient depends on the ",
+      "truncated prior ", printed, ", which keeps "), fixed = TRUE)
+    expect_match(conditionMessage(condition), paste0(
+      " of its untruncated mass (less than 1e-08), too little for JAGS to draw it from its law. State the prior on ",
+      "the scale of its interval, or set 'dilution' = 0."), fixed = TRUE)
   }
-  # and an allocation whose Gamma variables underflow, naming its share
-  condition <- .dil_guard_bind(prior_ordered(prior("normal", list(0, 1)),
-                                             allocation = prior("dirichlet", list(c(0.01, 0.01)))), term = "f")
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), "with the factor 'mu_f_ordered_alloc_f_1[1]' taking values in [0, 1]",
-               fixed = TRUE)
-  # a total with a structural zero keeps its role
-  expect_identical(.dil_table(.dil_guard_bind(prior_ordered(prior("spike", list(0))), term = "f"))$geometry$
-                     compulsory_terms, character())
-  expect_match(conditionMessage(.dil_guard_bind(prior_ordered(prior_spike_and_slab(prior("normal", list(0, 1)))),
-                                                term = "f")),
-               "the prior of the term 'f' can also exclude terms", fixed = TRUE)
-
-  # the emitted model, drawn forward: no level coefficient is zero,
-  # subnormal or not finite
-  output <- .dil_guard_bind(prior_ordered(prior("normal", list(0, 1))), term = "f")
-  syntax <- JAGS_add_priors("model{}", output$prior_list["mu_f"])
-  model <- rjags::jags.model(textConnection(syntax), n.chains = 1, n.adapt = 0, quiet = TRUE,
-                             inits = list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = 3))
-  draws <- as.matrix(rjags::coda.samples(model, "mu_f", n.iter = 1e5, progress.bar = "none"))
-  expect_identical(dim(draws), c(1e5L, 2L))
-  expect_true(all(is.finite(draws) & abs(draws) >= 2^-1022))
+  # the coefficient's own prior: the mass is about the density at 0 times
+  # the width of the interval
+  condition <- .dil_role_bind(prior("t", list(0, 1, 3), list(0, 1e-12)))
+  expect_refused(condition, "Student-t(0, 1, 3)[0, 1e-12]")
+  expect_lt(abs(kept(condition) / (1e-12 * stats::dt(0, 3)) - 1), 1e-2)
+  # a prior that the multiplier names: the upper tail of the t law with 0.5
+  # degrees of freedom is 2 gamma(0.75) 0.5^0.75 / (sqrt(pi / 2) gamma(0.25))
+  # x^-0.5 to a relative O(x^-2)
+  condition <- .dil_multiplier_fit("s", prior_list = list(s = prior("t", list(0, 1, 0.5), list(1e33, Inf))))
+  expect_refused(condition, "Student-t(0, 1, 0.5)[1e+33, Inf]")
+  tail <- 2 * gamma(0.75) * 0.5^0.75 / (sqrt(pi / 2) * gamma(0.25)) * 1e33^-0.5
+  expect_lt(abs(kept(condition) / tail - 1), 1e-2)
+  # a truncation that keeps an ordinary share is drawn from its law
+  control <- .dil_role_bind(prior("t", list(0, 1, 3), list(0.5, 0.5001)))
+  expect_identical(.dil_table(control)$geometry$compulsory_terms, "q")
 })
 
-test_that("the coefficients of a regularized term have the law of their emitted statement", {
+test_that("the priors of terms outside the budget have their roles", {
 
-  # (a regularized coefficient is drawn by dnorm() or ddexp() with the
-  # precision or rate expression of its global, local and slab scales; at
-  # a48f1ca6 these had no law and the compulsory terms were refused, while
-  # 180a6e60 fitted them)
+  # (a48f1ca6 refused several of these through its representability guard,
+  # while 180a6e60 fitted them; the tables equal that of a normal prior)
+  twin <- .dil_fit_table(.dil_role_fit(prior("normal", list(0, 1))))
+  expect_equal(twin$log_slab[[4L]], -5.90015, tolerance = 1e-6)
+  # (a dilution table: of a fit, .dil_fit_table(), or of a binding, .dil_table())
+  compulsory <- function(table, term = "q", info = NULL){
+    expect_identical(table$geometry$compulsory_terms, term, info = info)
+    if(identical(term, "q")){
+      expect_equal(table$log_slab, twin$log_slab, tolerance = 1e-12, info = info)
+    }
+  }
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  shape <- list(a = prior("uniform", list(1, 2)), b = prior("gamma", list(2, 2)))
+  cases <- list(
+    # t priors with expression degrees of freedom, location and scale
+    list(prior("t", list(0, 1, expression(nu))), list(nu = prior("gamma", list(2, 0.1)))),
+    list(prior("t", list(0, 1, expression(nu)), list(0, Inf)), list(nu = prior("uniform", list(2, 10)))),
+    list(prior("t", list(expression(m), expression(s), expression(nu))),
+         list(m = prior("normal", list(0, 1)), s = prior("uniform", list(1, 2)), nu = prior("uniform", list(2, 10)))),
+    # Laplace, inverse gamma, gamma and beta priors with numeric and expression parameters
+    list(prior("laplace", list(0, 1)), NULL), list(prior("laplace", list(0, expression(b))), shape),
+    list(prior("invgamma", list(2, 1)), NULL), list(prior("invgamma", list(2, expression(b))), shape),
+    list(prior("gamma", list(2, 1)), NULL), list(prior("gamma", list(expression(a), 2)), shape),
+    list(prior("gamma", list(expression(a), 1), list(1, Inf)), shape),
+    list(prior("beta", list(2, 2)), NULL), list(prior("beta", list(expression(a), 2)), shape),
+    # truncations that keep an ordinary share
+    list(prior("normal", list(0, 1), list(0, Inf)), NULL), list(prior("gamma", list(2, 1), list(0.5, 3)), NULL),
+    list(prior("normal", list(1, expression(tau)), list(0, Inf)), list(tau = half)),
+    list(prior("normal", list(0, expression(tau)), list(1, Inf)), list(tau = half)),
+    # a mixture
+    list(prior_mixture(list(prior("normal", list(0, 1)), prior("normal", list(1, 2)))), NULL),
+    # a normal prior whose location is a mixture of points
+    list(prior("normal", list(expression(k), 1)),
+         list(k = prior_mixture(list(prior("point", list(0)), prior("point", list(1)))))),
+    # a point coefficient times a coordinate of a declared Dirichlet prior
+    list(structure(prior("spike", list(1)), multiply_by = "w[1]"),
+         list(w = prior("dirichlet", list(alpha = c(1, 2)))))
+  )
+  for(case in cases){
+    compulsory(.dil_fit_table(.dil_role_fit(case[[1L]], prior_list = case[[2L]])), info = print(case[[1L]], silent = TRUE))
+  }
+  # a mixture of one nonzero point is a known offset, as that point
+  offset <- .dil_role_fit(prior_mixture(list(prior("point", list(2)), prior("point", list(2)))))
+  expect_identical(.dil_fit_table(offset), .dil_fit_table(.dil_role_fit(prior("spike", list(2)))))
+  expect_identical(.dil_fit_table(offset)$geometry$compulsory_terms, character())
+
+  # ordered terms: every level's coefficient is the total times its share
+  compulsory(.dil_table(.dil_role_bind(prior_ordered(prior("normal", list(0, 1))), term = "f")), "f")
+  compulsory(.dil_table(.dil_role_bind(prior_ordered(half), term = "f")), "f")
+  compulsory(.dil_table(.dil_role_bind(prior_ordered(prior("normal", list(0, 1))), term = "h")), "h")
+  compulsory(.dil_fit_table(.dil_role_fit(prior_ordered(prior("normal", list(0, expression(tau)))), term = "f",
+                                          prior_list = list(tau = half))), "f")
+  # a total with a structural zero keeps its role
+  expect_identical(.dil_table(.dil_role_bind(prior_ordered(prior("spike", list(0))), term = "f"))$geometry$
+                     compulsory_terms, character())
+  expect_match(conditionMessage(.dil_role_bind(prior_ordered(prior_spike_and_slab(prior("normal", list(0, 1)))),
+                                               term = "f")),
+               "the prior of the term 'f' can also exclude terms", fixed = TRUE)
+
+  # regularized terms
   regularized <- function(family, scale, terms = "q", ...){
     list(reg = prior_regularized(family, scale, terms = terms, ...))
   }
-  twin <- .dil_table(.dil_guard_bind(prior("normal", list(0, 1))))
   for(priors in list(regularized("horseshoe", 1), regularized("ridge", prior("uniform", list(0.2, 0.3))),
                      regularized("lasso", prior("uniform", list(0.2, 0.3))),
                      regularized("horseshoe", 1, slab_scale = 2))){
-    table <- .dil_table(.dil_guard_bind(NULL, priors = priors))
-    expect_identical(table$geometry$compulsory_terms, "q")
-    expect_equal(table$log_slab, twin$log_slab, tolerance = 1e-12)
+    compulsory(.dil_table(.dil_role_bind(NULL, priors = priors)))
   }
-  expect_equal(twin$log_slab[[4L]], -5.90015, tolerance = 1e-6)
-  table <- .dil_table(.dil_guard_bind(NULL, term = "g", priors = regularized("horseshoe", 1, terms = "g")))
+  table <- .dil_table(.dil_role_bind(NULL, term = "g", priors = regularized("horseshoe", 1, terms = "g")))
   expect_identical(table$geometry$compulsory_terms, "g")
-
-  # a scale whose precision overflows is refused
-  condition <- .dil_guard_bind(NULL, priors = regularized("horseshoe", 1e-300))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), "exp(-2 * (log(1e-300) + log(mu_q_local_1)))", fixed = TRUE)
 })
 
 test_that("an intercept point prior at an observed location is a known constant", {
 
   # (at a48f1ca6 the intercept's role ignored the model data and refused
   # point(k) with an observed k; 180a6e60 made it a compulsory direction)
-  twin <- .dil_fit_table(.dil_guard_fit(prior("normal", list(0, 1)), intercept = prior("point", list(2))))
-  fit <- .dil_guard_fit(prior("normal", list(0, 1)), intercept = prior("point", list(expression(k))),
-                        data = list(k = 2))
+  twin <- .dil_fit_table(.dil_role_fit(prior("normal", list(0, 1)), intercept = prior("point", list(2))))
+  fit <- .dil_role_fit(prior("normal", list(0, 1)), intercept = prior("point", list(expression(k))),
+                       data = list(k = 2))
   expect_identical(.dil_fit_table(fit), twin)
   expect_false(twin$geometry$intercept)
   expect_equal(twin$log_slab[[4L]], -5.92067, tolerance = 1e-6)
   # the fit records the law of the location, which a rebuild replays
   expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers, list(k = list(law = "constant", value = 2)))
 
-  # a location that varies is a compulsory direction, guarded
-  twin <- .dil_fit_table(.dil_guard_fit(prior("normal", list(0, 1))))
-  fit <- .dil_guard_fit(prior("normal", list(0, 1)), intercept = prior("point", list(expression(s))),
-                        prior_list = list(s = prior("uniform", list(1, 2))))
+  # a location that varies is a compulsory direction, as a nondegenerate
+  # intercept prior is
+  twin <- .dil_fit_table(.dil_role_fit(prior("normal", list(0, 1))))
+  fit <- .dil_role_fit(prior("normal", list(0, 1)), intercept = prior("point", list(expression(s))),
+                       prior_list = list(s = prior("uniform", list(1, 2))))
   expect_identical(.dil_fit_table(fit)[c("geometry", "log_slab")], twin[c("geometry", "log_slab")])
   expect_true(twin$geometry$intercept)
   expect_equal(twin$log_slab[[4L]], -5.90015, tolerance = 1e-6)
-  condition <- .dil_guard_fit(prior("normal", list(0, 1)), intercept = prior("point", list(expression(s))),
-                              prior_list = list(s = prior("uniform", list(1e-320, 2e-320))))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), "needs the term 'intercept' to be present on every draw", fixed = TRUE)
-})
-
-test_that("a prior whose law the guard does not establish is named as not supported", {
-
-  # (at a48f1ca6 the message said that the law was not established and
-  # advised rescaling, which does not apply to the family or structure)
-  message <- function(subject, printed, term = "q") paste0(
-    "Dilution of the R-squared budget 'R2' needs the term '", term, "' to be present on every draw with a coefficient ",
-    "that varies in the double-precision arithmetic of the model, but ", subject, ", ", printed, ", is not supported ",
-    "for a term outside a diluted budget (its prior has expression parameters, so its law is not established). ",
-    "Choose another prior for the term, or set 'dilution' = 0.")
-  truncated_t <- prior("t", list(0, 1, expression(nu)), list(0, Inf))
-  nu <- list(nu = prior("uniform", list(2, 10)))
-  condition <- .dil_guard_fit(truncated_t, prior_list = nu)
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_identical(conditionMessage(condition), message("its prior", "Student-t(0, 1, nu)[0, Inf]"))
-  condition <- .dil_guard_fit(prior("gamma", list(expression(a), 1), list(1, Inf)),
-                              prior_list = list(a = prior("uniform", list(1, 2))))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_identical(conditionMessage(condition), message("its prior", "Gamma(a, 1)[1, Inf]"))
-  condition <- .dil_guard_fit(prior_ordered(truncated_t), term = "f", prior_list = nu)
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_identical(conditionMessage(condition), message("its ordered prior's total", "Student-t(0, 1, nu)[0, Inf]",
-                                                        term = "f"))
-})
-
-test_that("a t prior with expression degrees of freedom integrates its bounds over their law", {
-
-  # (the monotonicity in nu that the integrated bounds use: the density at
-  # the location and at one scale from it increases to the normal one, the
-  # tail beyond the location and the underflow of the sampler decrease)
-  nu <- 10^seq(-3, 4, by = 0.01)
-  for(z in c(0, 1)){
-    density <- stats::dt(z, nu)
-    expect_true(all(diff(density) > 0) && all(density < stats::dnorm(z)), info = z)
-  }
-  for(z in c(1e-8, 0.5, 1, 3, 30, 1e10, 1e300)){
-    log_tail <- stats::pt(z, nu, lower.tail = FALSE, log.p = TRUE)
-    expect_true(all(diff(log_tail) <= 1e-13 * abs(log_tail[-1L])), info = z)
-  }
-  underflow <- vapply(nu, .bt_R2_t_sampler_underflow, numeric(1))
-  expect_true(all(diff(underflow) <= 0))
-  # the bound of an expectation dominates it: the underflow of the sampler
-  # at nu ~ gamma(2, 0.1), exactly about 2.7e-7 (the bound is about 7.2e-7)
-  pieces <- .bt_R2_integrated_pieces(list(expr = quote(nu), leaves = list(
-    nu = .bt_R2_leaf(prior("gamma", list(2, 0.1)), dep = "nu", name = "nu"))))
-  exact <- stats::integrate(function(v) stats::dgamma(v, 2, 0.1) * vapply(v, .bt_R2_t_sampler_underflow, numeric(1)),
-                            0, 1, rel.tol = 1e-10)$value
-  bound <- .bt_R2_integrated_bound(pieces, .bt_R2_t_sampler_underflow)
-  expect_gt(bound, exact)
-  expect_lt(bound, 20 * exact)
-  # and the overflow of the draw of t(0, 1, nu)
-  row <- list(ranges = list(location = c(0, 0), precision = c(1, 1)), integrated = pieces)
-  overflow <- stats::integrate(function(v) stats::dgamma(v, 2, 0.1) * stats::pt(.Machine$double.xmax, v, lower.tail = FALSE),
-                               0, 1, rel.tol = 1e-10)$value
-  expect_gt(.bt_R2_integrated_t_mass(row, .Machine$double.xmax, Inf, FALSE), overflow)
-
-  # accepted with the table of a compulsory term; location and scale may be
-  # expressions too (at a48f1ca6 the law of a t prior needed a number of
-  # degrees of freedom, and the term was refused, while 180a6e60 fitted it)
-  twin <- .dil_fit_table(.dil_guard_fit(prior("normal", list(0, 1))))
-  t_nu <- prior("t", list(0, 1, expression(nu)))
-  for(case in list(list(prior = t_nu, prior_list = list(nu = prior("uniform", list(2, 10)))),
-                   list(prior = t_nu, prior_list = list(nu = prior("gamma", list(2, 0.1), list(0.1, Inf)))),
-                   list(prior = prior("t", list(expression(m), expression(s), expression(nu))),
-                        prior_list = list(m = prior("normal", list(0, 1)), s = prior("uniform", list(1, 2)),
-                                          nu = prior("uniform", list(2, 10)))))){
-    fit <- .dil_guard_fit(case$prior, prior_list = case$prior_list)
+  for(intercept in list(prior("gamma", list(2, 2)), prior("normal", list(0, 1), list(0, Inf)))){
+    fit <- .dil_role_fit(prior("normal", list(0, 1)), intercept = intercept)
     expect_identical(.dil_fit_table(fit)[c("geometry", "log_slab")], twin[c("geometry", "log_slab")])
   }
+  # a point intercept adds no direction
+  expect_false(.dil_fit_table(.dil_role_fit(prior("normal", list(0, 1)), intercept = prior("spike", list(1))))$
+                 geometry$intercept)
+})
 
-  # degrees of freedom with mass near zero, where JAGS draws infinite
-  # coefficients, are refused naming them, with the remedy on their scale
-  condition <- .dil_guard_fit(t_nu, prior_list = list(nu = prior("gamma", list(2, 0.1))))
-  expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), paste0(
-    "(most of it from JAGS's sampler of the t law, whose Gamma variable underflows to zero at few degrees of ",
-    "freedom: the degrees of freedom 'nu' of its t prior have prior probability up to "), fixed = TRUE)
-  expect_match(conditionMessage(condition), paste0(
-    "below 0.1). Truncate the prior of the degrees of freedom from below (e.g. at 0.1), give the t prior at least ",
-    "0.1 degrees of freedom, or set 'dilution' = 0."), fixed = TRUE)
-  reported <- as.numeric(sub(".*prior probability up to ([0-9.e+-]+) [(]above.*", "\\1", conditionMessage(condition)))
-  expect_gt(reported, exact + overflow)
+test_that("a prior whose law the role rules do not establish is refused naming it", {
 
-  # a truncated t prior or a multivariate t prior with expression degrees
-  # of freedom keeps the refusal of a prior the guard does not serve
-  condition <- .dil_guard_fit(prior("t", list(0, 1, expression(nu)), list(0, Inf)),
-                              prior_list = list(nu = prior("uniform", list(2, 10))))
-  expect_match(conditionMessage(condition), "is not supported for a term outside a diluted budget", fixed = TRUE)
-  condition <- .dil_guard_fit(prior_factor("mt", list(0, 1, expression(nu)), contrast = "orthonormal"), term = "g",
-                              prior_list = list(nu = prior("uniform", list(2, 10))))
-  expect_match(conditionMessage(condition), "is not supported for a term outside a diluted budget", fixed = TRUE)
-  # a scale whose precision overflows is out of range, not unsupported
-  condition <- .dil_guard_fit(prior("t", list(0, 1e-300, expression(nu))),
-                              prior_list = list(nu = prior("uniform", list(2, 10))))
+  # (a multiplier node with a categorical prior given an expression
+  # parameter: neither continuous nor of known points)
+  condition <- .dil_multiplier_fit("s", prior_list = list(p = prior("uniform", list(0.2, 0.8)),
+                                                          s = prior("bernoulli", list(expression(p)))))
   expect_s3_class(condition, "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(condition), paste0(
-    "the law of its coefficient's prior is not established in double precision (prior's parameters are not finite ",
-    "doubles). Rescale the term"), fixed = TRUE)
+  expect_identical(conditionMessage(condition), .dil_multiplier_message(
+    "s", "a node whose prior, Bernoulli(p), does not establish its law given its expression parameters"))
 })

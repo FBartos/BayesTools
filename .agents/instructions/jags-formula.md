@@ -1770,14 +1770,13 @@ with that location folded into its multiplier
 known offset and `point(s)` with `s ~ U(1, 2)` a compulsory direction; the
 intercept's role takes the same context, so an intercept `point(k)` with
 observed `k` has the table of `point(2)` (no intercept direction) and one
-at a varying location is a compulsory, guarded direction. A
+at a varying location is a compulsory direction. A
 varying coefficient stays compulsory under a nonzero
 multiplier when the two are independent (disjoint declared priors), or when
 its prior is continuous given its parameters and the multiplier does not
 depend on the coefficient's node: given those parameters the product is
-continuous, so a `normal(0, tau)` coefficient times `"tau"` varies (the
-guard bounds the product by its factors' marginals and its variation by
-probe boxes of positive probability). The multiplier `"1 / mu_q"` of the
+continuous, so a `normal(0, tau)` coefficient times `"tau"` varies. The
+multiplier `"1 / mu_q"` of the
 coefficient's own node, or one whose dependence is not established, is
 refused (with it the coefficient of `q` is 1). Constancy is decided apart
 from zero: a nonzero multiplier whose constancy is not established
@@ -1786,187 +1785,38 @@ would decide. Roles are properties of the real-valued model: a continuous
 law has no point mass, operations on operands of disjoint sets of declared
 priors keep the claims of their operands, and operands that share a node
 establish no more than their range does (`s - s` and `s / s` are not
-folded); `1 ^ x = 1`, `x ^ 0 = 1` and `0 * x = 0` are folded for an
-established finite `x`.
+folded; `s * s` is the square of `s`); `1 ^ x = 1`, `x ^ 0 = 1` and
+`0 * x = 0` are folded for an established finite `x`.
 
-The coefficient of a term whose role counts (an offset or a compulsory
-direction, the intercept included: its prior's draw times its multiplier,
-also a numeric one or none) must keep that role in the doubles the model
-computes (`.bt_R2_dilution_coefficient_guard()`). Every acceptance passes
-one common gate, `.bt_R2_gate()` (`R/priors-R2-multiplier-law.R`): over the
-nodes of the emitted expression (`.bt_R2_gate_nodes()`, every intermediate
-JAGS evaluates), the probability that some node leaves its range while the
-nodes below it keep theirs, plus the exclusion mass of the leaves (sampler
-underflow, conditional parameters), is at most `.bt_R2_tau` = `1e-12` (its
-code comment gives the reason). The root must be finite and at least
-`2^-1021` in magnitude, every other node a finite normal double or an
-exact zero of the reals (a literal zero mean stays a zero); otherwise the guard refuses with `BayesTools_R2_unavailable`, naming
-the factor and its range, as it does for one value where the real value
-varies (`1e16 + s`). Interval arithmetic widens `+ - * /` and `sqrt()` by
-one unit in the last place where inexact, the library functions (`exp()`,
-`log()`, `pow()`, `ilogit()`) and each draw by four, and a location-scale
-draw also by `2^-52` times its location (JAGS draws `location + scale z`:
-`normal(-1e5, 1) T(0, )` is exactly zero with probability about `7e-7`).
-Every probability taken from a declared law is an upper bound that
-includes the rounding of the logarithms it is computed from
-(`.bt_R2_exp_up()`, `.bt_R2_log_difference()`): a box's probability is the
-smaller of the difference of its outward-rounded distribution functions
-(both tails) and its width times a bound on the density, divided by a lower
-bound on a truncated law's retained mass, and 1 where no bound is
-established (a library warning, error or `NaN` in a tail establishes
-none). The budget bounds a spike of prior mass on a value that changes a
-coefficient's role, because a likelihood can multiply its posterior mass
-by a Bayes factor. A value of the `2^-32` lattice of JAGS's uniform
-generator (`uniform(-1, 1)` is `-1 + 2 U`, exactly zero at `U = 1/2`, a
-value of `lecuyer::RngStream` and of the Mersenne Twister) is drawn only
-where JAGS forward-samples a node without observed descendants, where no
-likelihood acts on it: an exact zero there is a value of the support with
-positive density, and nothing downstream reads it differently; a node with
-a likelihood is drawn by a sampler that places no mass on it. So the guard
-models the rounding of each law to doubles and the arithmetic of JAGS's
-samplers on real-valued variates (the Gamma underflow, the t ratio, the
-inversion of a truncated Laplace law, the location-scale offset), not the
-lattice of the uniform generator. Without a model of how a sampler reaches
-a far truncation, a far normal or t truncation whose band
-`[end, end + 2^-52 |location|]` holds more than the budget is refused even
-where the sampler does not reach it: truncated at zero, a normal fits up to `|location| / scale` of about 67,
-while a t holds about `(df + 1) 2^-52` there at any location (until its
-draws overflow, near `1e304` for `df = 3`); truncated to `[0, 1]`, a t fits
-up to about 4500. JAGS 5.0.2 draws a truncated `ddexp()` that keeps at most
-a quarter of the law by inverting its distribution function
-(`RScalarDist::randomSample()`, `DDexp::q()`): above the location as the
-quantile of an upper-tail probability rounded to `2^-53` by `1 - p`, so
-`laplace(-30, 1) T(0, )` is drawn on about 420 doubles, a thousandth of them
-infinite, and `laplace(-37, 1) T(0, )` only as infinity; below it through
-`exp()` of a log probability, which underflows from about 744 scales. The
-guard bounds that draw (`.bt_R2_laplace_reach()`: the quantile of a
-probability within `2^-54` of the real one in JAGS's upper-tail branch,
-`4 2^-54` in its central branch, `2^-1074` below the location), so a Laplace
-law fits up to about 8.4 scales of its location below the truncation (8.6
-for `[0, 1]`; its draw is infinite, or within the rounding of the
-truncation, each with probability about `2^-53 exp(8.4) = 5e-13`) and up to
-about 715 above it.
-Gamma laws are bounded in logarithms, with the underflow of JAGS's sampler
-at shapes below one (`.bt_R2_gamma_sampler_underflow()`), which also bounds
-the underflow of the Gamma variables of every Dirichlet ratio (an R-squared
-allocation, an ordered prior's allocation, a cumulative weight function's
-weights) and of every t law JAGS draws (`.bt_R2_t_sampler_underflow()`:
-`dt()` divides a normal variate by `sqrt(rchisq(df) / df)`, `rchisq()`
-through `rgamma(df / 2)`, divided by a quarter for a truncation drawn by
-rejection; `t(0, 1, 0.04)` is infinite in 34 of 1e8 draws and is refused on
-every path, numeric, conditional, truncated, intercept and factor, while
-`df = 0.1` passes; a refusal the underflow dominates names the degrees of
-freedom). Degrees of freedom that are an expression `nu` of an untruncated
-t law are integrated over their law (`.bt_R2_integrated_bound()`): the
-parameter rows hold the location and scale only, and a probability given
-the row's box is bounded by E[g(nu)] for a g that does not increase in
-`nu` (the width bound `2 m / (s sqrt(2 pi))`, the density at the location
-increasing in `nu` to the normal one; the tail beyond the locations, at its
-worst corner; the sampler's underflow), by Abel summation over a grid of
-`nu` with `P(nu < v)` from boxes of the leaves of `nu`
-(`.bt_R2_integrated_pieces()`). `nu ~ U(2, 10)` passes (bound 2e-166),
-`gamma(2, 0.1) T(0.1, )` passes (2.5e-19), and `gamma(2, 0.1)` is refused
-at 8.0e-7 (exactly 2.7e-7 from the sampler and 2e-8 from overflow), naming
-`nu` and its mass below 0.1, with the remedy to truncate its prior from
-below; a truncated t law or an `mt` prior with expression degrees of
-freedom stays refused as not supported. A node that the emitter writes as the sum of its components
-times their indicators (a mixture prior, also of a factor or a hierarchical
-parameter, `c_1 * (indicator == 1) + ...`; a spike-and-slab node, its slab
-times its indicator; the PET, PEESE and composed weight-function nodes of a
-publication-bias mixture, times `equals(bias_indicator, k)`) draws every
-component on every iteration, and an unselected one that is not finite
-makes it NaN: each branch is charged the probability that another drawn
-component is not finite (`.bt_R2_mixture_siblings()`,
-`.bt_R2_siblings_charge()`), so a mixture of `lognormal(695.6, 2)` and
-`lognormal(695.6, 2.0000001)`, NaN with probability `1.33e-12`, is refused
-and the pair at 695 passes. Each coefficient of an ordered term is gated
-as its emitter writes it (`.bt_R2_ordered_coefficients()`): the total of
-its slice, with the law of the total's prior, times the share of each
-ordered factor, a Dirichlet coordinate `eta_k / sum(eta)` with its Beta
-marginal, the rounding of the sum and the quotient and the underflow of
-each Gamma variable (a fixed share a number, one share `1` with that
-underflow); totals `normal(0, 1)`, half-normal and `normal(0, tau)` pass,
-a total refused as a scalar prior (`lognormal(705, 2)`, `gamma(0.01, 1)`)
-or an allocation `dirichlet(0.01)` is refused naming that node, and a
-total with a structural zero keeps its role. A coefficient of a
-`prior_regularized()` term has the law of the statement its emitter writes
-(`.bt_R2_regularized_law()`, `.bt_regularized_jags()`): a conditional
-normal law with the precision expression of its global, local and slab
-scales, or a Laplace law with the rate expression (lasso), the scales
-resolved in the compilation context; each coordinate of a factor term is
-gated separately. A coefficient (or ordered total) whose prior's family or
-structure the guard does not serve (a truncated law with expression
-parameters, such as `t(0, 1, nu) T(0, )` or `gamma(a, 1) T(1, )`) is refused
-naming that prior, as printed, as not supported for a term outside a
-diluted budget, with the remedy another prior or `dilution = 0`; a law
-whose parameters leave the range of doubles keeps the rescaling remedy. A
-node's bound is
-the smallest of four tiers: (a) its enclosure over the whole support, (b) a
-union bound over the factors of a product or quotient, (c) branch and bound
-over the declared law of its single leaf, (d) through its operands
-(`.bt_R2_guard_boxed()`, and `.bt_R2_guard_sum()` for a sum of operands of
-one sign, of any number): on boxes of the leaves whose exclusion mass the
-declared laws bound, the probability of a bad result of good operands.
-For a sum or difference of operands with disjoint declared priors that
-result is bad only when `|a + b| < m' + e_a + e_b` (`m'` the threshold two
-doubles up, `e_a` and `e_b` the propagated widening of the operands on the
-boxes), so its probability is at most the boxes' exclusion mass plus
-`2 (m' + e_a + e_b)` times the density bound of either operand: `s + t` and
-`s - t` with independent normals pass (about `1e-14`), while operands drawn
-near `1e5` (known to about `6e-11`) do not. Anything else (a sum of operands
-that share a node) is refused where its role counts. Whether a value
-varies is established from two probe boxes of its leaves, the lowest and
-highest in the directions in which it is monotone (any number of leaves,
-`.bt_R2_monotone_directions()`), else up to 64 choices of up to six
-leaves. So `exp(s)` with `s ~ U(-1000, -900)`, `(1e16 + s) - 1e16` with
-`s ~ U(0.1, 0.5)`, `s - 1e5` with `s ~ N(1e5, 1)`, `(1e200 * s) * 1e-200`
-with `s ~ U(1e107, 3e108)`, `lognormal(708, 2)` and a `Gamma(0.01, 1)`
-multiplier or coefficient are refused, while `exp(s)` with
-`s ~ U(-3, -2)`, `prior_par_s_tau - 1`, Cauchy, `lognormal(0, 1)` and
-`s1 + ... + s7` with uniform summands pass. Generated nodes carry the
-exact laws their emitter fixes (allocation pieces Gamma, allocations Beta,
+Roles are not checked in the double-precision arithmetic of the model:
+JAGS draws the coefficient of a term whose role counts (an offset or a
+compulsory direction, the intercept included) from the declared laws, and a
+difference from the reals below the precision of doubles is immaterial next
+to Monte Carlo error. The exception is a truncation that keeps a negligible
+share of its law, which JAGS draws by inverting its distribution function at
+a probability rounded to double precision, so that it can return the bound,
+zero or an infinite value (`t(0, 1, 3) T(0, 1e-12)` is exactly zero on 15
+of 1e5 draws, `t(0, 1, 0.5) T(1e33, )` infinite on every draw). A truncated
+continuous prior with numeric parameters that keeps less than `1e-8` of its
+untruncated mass, whether the coefficient's prior (a mixture component, an
+ordered total or a vector marginal included) or a prior that its multiplier
+names, is refused there with `BayesTools_R2_unavailable`
+(`.bt_R2_dilution_truncation_refusal()`, the mass from the family's
+distribution function on the tail away from the bulk), naming the prior and
+its kept mass, with the remedy to state the prior on the scale of its
+interval; priors with expression parameters are not checked. A node whose
+prior has expression parameters (`.bt_R2_conditional_law()`: normal, t,
+Laplace, lognormal, gamma, exponential, inverse gamma and beta, also
+truncated, and a coordinate of a multivariate normal, t or Cauchy prior)
+has its family's law given them, continuous when its scale, shape, rate and
+degrees of freedom are positive with probability one. Ordered and
+regularized terms are compulsory directions by their structure (an ordered
+total with a structural zero keeps its role). Generated nodes carry the
+laws their emitter fixes (allocation pieces Gamma, allocations Beta,
 `exp(log_omega)` weights, the precision diagonal `1 / pow(scale, 2)` from
-its scale's law), and a generated zero flag is FALSE only when its double
-is zero with probability at most `.bt_R2_tau`, else NA: the total and
-variable nodes of a budget count the Beta law of the open slab and the
-sampler underflow of its Gamma units (`.bt_R2_core_slab_zero()`), so
-a linked `R2_dirichlet(0.01)` budget leaves them NA, and an SD multiplier
-on them refuses explicit mean centring while the default falls back. An
-allocation coordinate whose Beta law of the open units cannot be formed in
-double precision is refused, naming it. A node whose prior has expression
-parameters (`.bt_R2_conditional_law()`: normal, t, Cauchy and Laplace with
-any location and scale, also truncated; lognormal; gamma, inverse gamma
-and beta with expression shapes; a mixture's parameters per joint branch)
-has its family's law given the doubles of its parameters, bounded as
-`P(x in A) <= P(theta outside B) + sup over theta in B of P(x in A | theta)`
-with `B` a parameter box whose exclusion mass the parameters' declared laws
-bound, the supremum from each family's monotonicity in its parameters at
-the corners of `B` (checked on grids in the tests). A truncated
-location-scale law takes the largest of bounds on pieces of `B`
-(`.bt_R2_location_scale_log_mass()`): on a piece, the probability given the
-truncation is taken jointly through the hazard at the truncation where the
-hazard is monotone (the normal and Laplace laws; a t law below its location
-and beyond `sqrt(df)` scales above it), else as the interval's mass over a
-lower bound on the retained mass; the piece of the largest bound is split
-until that bound is within the factor 1.25 of the probability found at
-points of the pieces, below `.bt_R2_tau / 64`, or at 64 pieces (checked
-against 80-digit mpmath values in the tests). So a conditional truncation
-fits wherever every parameter value of `B` fits as a numeric prior, within
-that factor in probability, for a normal law to the numeric limit above
-(`normal(m, 1) T(0, )` fits with `m ~ U(-60, -50)` and is refused with
-`m ~ U(-5000, -4000)`); less closely elsewhere: a Laplace law with an
-expression location or scale, whose reach is taken over the parameters of
-a row, to 7.8 to 7.9 of its 8.4 scales below the truncation (8.5 to 8.6 of
-8.6 for `[0, 1]`) and to 713 to 714 of its 715 above it, and a t law
-truncated to `[0, 1]` far from its location to 0.80 to 0.91 of its numeric
-limit; a truncation whose retained mass is not established is refused. The double
-of a draw can lie beyond a truncation bound by the band, and a Laplace draw
-by its reach, so the boxes of such a law cover its support widened by them
-at each finite end, given the parameters of the row (`normal(m, 1) T(1e-300,
-)` with `m ~ U(-1e4, -9e3)` is refused, as `normal(-1e4, 1) T(1e-300, )`
-is). The
-parameters' expressions pass the common gate, their bound charged to the
-leaf. The numbers of an expression
+its scale's law), and their zero flags come from these laws
+(`.bt_R2_components_zero()`): FALSE without a point mass at zero, TRUE for
+a coordinate that is zero, NA where the law is not established. The numbers of an expression
 are read as JAGS reads them (`.JAGS_read_number()`). The law is decided
 from declared structure only: a node has the law of the declared prior of
 the fit that owns it or of the node that prior generates
@@ -1978,8 +1828,8 @@ observed element of the model data of `JAGS_fit()` (or of
 number expressions are constants. A multiplier whose law is not
 established refuses the diluted budget with `BayesTools_R2_unavailable`,
 naming the multiplier and why (a node neither declared nor data, a datum
-that is not one observed number, an undecided prior, a constant whose
-enclosure touches zero, another operation such as `max()`), and in
+that is not one observed number, a prior whose law is not established,
+named as printed, another operation such as `max()`), and in
 `JAGS_formula()` alone, which knows neither the model data nor the priors of
 the fit, so does a node that its formula does not declare. `JAGS_fit()`
 binds a formula after the formulas whose declared priors own or generate a

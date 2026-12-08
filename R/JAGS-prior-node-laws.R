@@ -23,13 +23,8 @@
 # column-major order with its dimensions. As for the priors themselves
 # (.bt_random_effect_multiplier_zero_mass()), a point at an expression can be
 # zero and has no established support, since JAGS evaluates its text.
-#
-# A generated law claims to be zero-free only when the double-precision
-# values its emitter computes are: the probability that a component is zero,
-# subnormal or not finite in double precision (the underflow of a Gamma
-# variable, of a ratio of them, of the exponential of a declared prior) is at
-# most .bt_R2_tau (.bt_R2_components_zero()); a law that is zero-free in the
-# reals but not established so in double precision has zero = NA.
+# Whether a coordinate with components can be zero is decided from their real
+# laws (.bt_R2_components_zero()).
 
 # A constant coordinate: the number 'value', or the JAGS expression 'value'.
 .bt_law_point <- function(value){
@@ -53,15 +48,13 @@
 
 # A coordinate of a continuous law on 'bounds' (no point mass): the law of the
 # scalar prior 'declared' when it is given (a leaf drawn independently of the
-# other priors but 'dep', whose double is within 'ulps' units of its law
-# except with probability 'extra'); whether its doubles can be zero is not
-# established otherwise.
-.bt_law_continuous <- function(bounds, declared = NULL, dep = NA_character_, ulps = 0L, extra = 0){
+# other priors but 'dep').
+.bt_law_continuous <- function(bounds, declared = NULL, dep = NA_character_){
 
   if(is.null(declared)){
-    return(list(zero = NA, support = .posterior_support_new(bounds), continuous = TRUE))
+    return(list(zero = FALSE, support = .posterior_support_new(bounds), continuous = TRUE))
   }
-  components <- list(.bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(declared, dep = dep, ulps = ulps, extra = extra))))
+  components <- list(.bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(declared, dep = dep))))
   list(zero = .bt_R2_components_zero(components), support = .posterior_support_new(bounds), continuous = TRUE,
        prior = declared, components = components)
 }
@@ -80,9 +73,7 @@
 
 # The coordinate exp(X) of X with the declared prior 'declared' (a weight on
 # the log scale, the node 'node', drawn independently of the other priors but
-# 'dep'): positive in the reals, on the exponentials of the bounds of its
-# support; zero-free in double precision when exp(X) underflows with
-# probability at most .bt_R2_tau (.bt_R2_components_zero()).
+# 'dep'): positive, on the exponentials of the bounds of its support.
 .bt_law_exp_prior <- function(declared, dep = NA_character_, node = NULL){
 
   support <- .posterior_support_from_prior(declared)
@@ -130,30 +121,6 @@
        support = if(any(vapply(supports, is.null, logical(1)))) NULL else .posterior_support_union(supports),
        continuous = all(vapply(laws, function(law) isTRUE(law$continuous), logical(1))),
        components = components, choice = if(!is.null(components)) choice)
-}
-
-# The coordinate law 'law' of one branch of a node that the emitter writes as
-# the sum of the draws of every branch times its indicator, with the laws of
-# the other drawn coordinates 'others' as the siblings of its component
-# (.bt_R2_mixture_siblings(), .bt_R2_siblings_charge(): a draw of another
-# branch that is not finite makes the node NaN); numbers are finite and add
-# nothing; its components are not established when those of another are not.
-.bt_law_with_siblings <- function(law, others){
-
-  number <- function(other) length(other$components) == 1L && is.null(other$choice) &&
-    is.numeric(other$components[[1L]]$expr)
-  others <- Filter(Negate(number), others)
-  if(length(others) == 0L || length(law$components) != 1L || !is.null(law$choice)){
-    return(law)
-  }
-  if(any(vapply(others, function(other) length(other$components) == 0L, logical(1)))){
-    law$components <- NULL
-    law$choice <- NULL
-    return(law)
-  }
-  law$components[[1L]]$siblings <- lapply(others, function(other) .bt_R2_node_law(other$components, other$choice))
-
-  law
 }
 
 # The coordinate law 'law' times the nonzero number 'factor'.
@@ -248,17 +215,17 @@
 
 # The law of the local weight of bin j of the weight function 'selection'
 # (.weightfunction_marginal_components()): a constant, a Beta marginal of
-# cumulative weights (drawn from the Gamma variables 'dep', with their
-# rounding 'ulps' and underflow 'extra'), a declared prior on the omega scale,
-# or the exponential of a declared prior on the log scale (the node 'node';
-# positive, on the exponentials of its bounds), drawn independently as 'dep'.
-.bt_selection_local_law <- function(component, dep, ulps = 0L, extra = 0, node = NULL){
+# cumulative weights (drawn from the Gamma variables 'dep'), a declared prior
+# on the omega scale, or the exponential of a declared prior on the log scale
+# (the node 'node'; positive, on the exponentials of its bounds), drawn
+# independently as 'dep'.
+.bt_selection_local_law <- function(component, dep, node = NULL){
 
   switch(
     component$type,
     point = .bt_law_point(component$location),
     beta  = .bt_law_continuous(c(0, 1), .bt_law_family("beta", list(alpha = component$alpha, beta = component$beta)),
-                               dep = dep, ulps = ulps, extra = extra),
+                               dep = dep),
     prior = if(identical(component$scale, "omega")) .bt_law_prior(component$prior, dep) else
       .bt_law_exp_prior(component$prior, dep, node)
   )
@@ -313,13 +280,10 @@
     laws[[name]] <<- .bt_law_node(coordinate_laws, dim)
   }
   # (the emitter writes a public node as sum_k <node>_component_k *
-  # equals(bias_indicator, k), every branch drawn on every iteration: each
-  # branch carries the draws of the others, .bt_law_with_siblings())
+  # equals(bias_indicator, k): the law of the branch its indicator selects)
   union_over <- function(branch_laws){
     lapply(seq_along(branch_laws[[reachable[[1L]]]]), function(i){
-      .bt_law_union(lapply(reachable, function(r){
-        .bt_law_with_siblings(branch_laws[[r]][[i]], lapply(branch_laws[-r], `[[`, i))
-      }), choice, branch_names)
+      .bt_law_union(lapply(branch_laws[reachable], `[[`, i), choice, branch_names)
     })
   }
 
@@ -338,20 +302,13 @@
         J <- nodes$n_bins
         cumulative <- identical(selection$weights$type, "cumulative")
         alpha <- if(cumulative) selection$weights$alpha
-        # (the cumulative weights of more than two bins are sums of ratios of
-        # Gamma variables, which can underflow: an upper bound on the
-        # probability that JAGS's Gamma sampler leaves their law,
-        # .bt_R2_gamma_sampler_underflow())
-        ratio_ulps <- if(cumulative && J > 2L) 2L * J + 2L else 0L
-        ratio_extra <- if(cumulative && J > 2L) sum(vapply(alpha, .bt_R2_gamma_sampler_underflow, numeric(1))) else 0
         local <- if(!is.null(nested) && k %in% c(nested$coarse, nested$fine)){
           .bt_nested_local_laws(nested, k, parameter)
         }else{
           marginal <- .weightfunction_marginal_components(selection)
           lapply(seq_along(marginal), function(j){
             .bt_selection_local_law(marginal[[j]], if(identical(marginal[[j]]$type, "beta")) paste0(dep, ":eta") else
-              paste0(dep, ":", j), ratio_ulps, ratio_extra, node = if(!is.null(nodes$log_omega))
-                paste0(nodes$log_omega, "[", j, "]"))
+              paste0(dep, ":", j), node = if(!is.null(nodes$log_omega)) paste0(nodes$log_omega, "[", j, "]"))
           })
         }
         put(nodes$omega_local, local)
@@ -367,8 +324,8 @@
                                    dep = paste0(dep, ":eta"))
               }))
               put(nodes$std_eta, lapply(seq_len(J), function(j){
-                .bt_law_continuous(c(0, 1), .bt_law_family("beta", list(alpha = alpha[[j]], beta = sum(alpha) - alpha[[j]])),
-                                   dep = paste0(dep, ":eta"), ulps = J + 2L, extra = ratio_extra)
+                .bt_law_continuous(c(0, 1), .bt_law_family("beta", list(alpha = alpha[[j]], beta = sum(alpha[-j]))),
+                                   dep = paste0(dep, ":eta"))
               }))
             }
           }else if(identical(selection$weights$type, "independent") &&
@@ -430,7 +387,7 @@
       # the term is its source in its own branch and zero in the others, its
       # source times equals(bias_indicator, k), drawn on every iteration
       put(term, list(.bt_law_union(lapply(reachable, function(k){
-        if(k == which(is_term)) source else .bt_law_with_siblings(.bt_law_point(0), list(source))
+        if(k == which(is_term)) source else .bt_law_point(0)
       }), choice, branch_names)))
     }
   }

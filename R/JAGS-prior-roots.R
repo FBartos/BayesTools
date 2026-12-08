@@ -223,10 +223,8 @@
 # declared law), recursively, as list(prior = , kind = ) of
 # .bt_prior_node_owner(); the Gamma variables of a Dirichlet prior and the
 # Dirichlet allocations of an ordered prior (with their Gamma variables) are
-# of kind "law", with their Gamma and Beta laws (zero-free in double
-# precision unless a small concentration makes a Gamma variable underflow
-# with probability above .bt_R2_tau, .bt_law_continuous()), for numeric
-# positive concentrations; "generated" otherwise. The nodes of the core of an
+# of kind "law", with their Gamma and Beta laws (.bt_law_continuous()), for
+# numeric positive concentrations; "generated" otherwise. The nodes of the core of an
 # R-squared budget (.bt_R2_core_nodes(), its realized total among them) are of
 # kind "law", with the law of the coordinate 'index' (.bt_jags_node_index())
 # that the core emits (.bt_R2_core_node_laws()). NULL when 'prior' generates
@@ -245,21 +243,16 @@
     }
   }
   # (the Gamma variables eta[k] ~ Gamma(alpha_k, 1) and their ratios, Beta
-  # marginals that can underflow; .bt_law_continuous())
+  # marginals with the other shapes summed directly; .bt_law_continuous())
   dirichlet <- function(alpha, ratio){
     positive <- is.numeric(alpha) && length(alpha) > 0L && all(is.finite(alpha)) && all(alpha > 0)
     if(!positive){
       return(list(prior = NULL, kind = "generated"))
     }
     dep <- parameter
-    # (an upper bound on the probability that JAGS's Gamma sampler leaves a
-    # Gamma variable's law by an underflow, .bt_R2_gamma_sampler_underflow(),
-    # as for the allocation coordinates of an R-squared budget)
-    extra <- sum(vapply(alpha, .bt_R2_gamma_sampler_underflow, numeric(1)))
     coordinates <- lapply(seq_along(alpha), function(k){
       if(ratio && length(alpha) > 1L){
-        .bt_law_continuous(c(0, 1), prior("beta", list(alpha[[k]], sum(alpha) - alpha[[k]])), dep = dep,
-                           ulps = length(alpha) + 2L, extra = extra)
+        .bt_law_continuous(c(0, 1), prior("beta", list(alpha[[k]], sum(alpha[-k]))), dep = dep)
       }else if(ratio){
         .bt_law_point(1)
       }else .bt_law_continuous(c(0, Inf), prior("gamma", list(alpha[[k]], 1)), dep = dep)

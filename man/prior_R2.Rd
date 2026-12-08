@@ -273,20 +273,23 @@ Dilution is currently available only for a budget that is the only
 inclusion owner of its formula (no other gated or spiked budget, no term
 prior with a point mass at zero) and in formulas without random effects.
 A term whose prior has a character \code{"multiply_by"} attribute enters
-by the law of its multiplier, as the model computes it in double
-precision: a constant (a point prior, an observed number of the model
-data of \code{JAGS_fit()}, or an expression of numbers and data) as that
-number, zero closing the term; a parameter or an expression that is
-nonzero on every draw and not constant as an uncertain direction; and one
-that can be zero as another inclusion owner. A multiplier whose law is not
-established is refused with \code{BayesTools_R2_unavailable}: a node that
-is neither a declared parameter nor model data, an operation such as
-\code{max()}, a value that rounding may make zero (\code{exp(s)} with
-\code{s} between -750 and -700), a nonzero multiplier of a point
-coefficient whose constancy is not established (\code{"s / (2 * s)"}),
-a multiplier that shares a node with a varying coefficient, or in
-\code{JAGS_formula()} alone, which knows neither the model data nor the
-priors of the fit, a node that the formula does not declare.
+by the law of its multiplier under the declared priors: a constant (a
+point prior, an observed number of the model data of \code{JAGS_fit()},
+or an expression of numbers and data) as that number, zero closing the
+term; a parameter or an expression that is nonzero with probability one
+and not constant as an uncertain direction; and one that can be zero as
+another inclusion owner. A multiplier whose law is not established is
+refused with \code{BayesTools_R2_unavailable}: a node that is neither a
+declared parameter nor model data, an operation such as \code{max()}, an
+expression whose operands share a node (\code{"s - s"}), a nonzero
+multiplier of a point coefficient whose constancy is not established
+(\code{"s / (2 * s)"}), a multiplier that shares a node with a varying
+coefficient, or in \code{JAGS_formula()} alone, which knows neither the
+model data nor the priors of the fit, a node that the formula does not
+declare. A term outside the budget whose coefficient depends on a
+truncated prior that keeps less than \code{1e-8} of its untruncated mass
+is refused as well, because JAGS cannot draw such a truncation from its
+law; state that prior on the scale of its interval instead.
 
 Dilution acts between terms, not within one. The columns of one term (the
 contrasts of a factor, the columns of an interaction) do not penalize one

@@ -1447,9 +1447,9 @@
 # numbers (.bt_formula_multiplier_jags_number_pattern; not "2L" or "1e400").
 # An expression of model parameters, model data or numbers ("sigma + 1",
 # "exp(k)", "exp(0)") multiplies the term in the model; where its role
-# matters, the R-squared dilution decides it from the laws of its nodes in
-# the arithmetic of the model (.bt_R2_dilution_multiplier_law()), and the R
-# consumers that would evaluate it refuse it
+# matters, the R-squared dilution decides it from the laws of its nodes
+# (.bt_R2_dilution_multiplier_law()), and the R consumers that would
+# evaluate it refuse it
 # (.bt_formula_multiplier_expression_stop()).
 .bt_formula_multiplier_check <- function(multiply_by, model_term){
 

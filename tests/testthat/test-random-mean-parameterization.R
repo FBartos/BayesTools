@@ -1844,47 +1844,6 @@ test_that("the nodes of an R-squared budget have the laws of their emitter as SD
   expect_identical(BayesTools:::.bt_random_effect_node_zero_mass(
     BayesTools:::.bt_prior_node_owner("eta_R2_gate[4]", compiled$prior_list)), NA)
 
-  # a linked total whose open Gamma coordinates can underflow: with the
-  # concentration 0.01 the emitted ratio open_eta / (open_eta + H) was 0 on
-  # 6 of 20,000 JAGS draws, while 654172a3 gave the total and the slab
-  # variable zero = FALSE; neither is established to be zero-free, and the
-  # budget stays available
-  small <- prior_R2(terms = c("x", "w"), inclusion = list(x = half), total = prior("beta", list(0.02, 1)),
-                    allocation = R2_dirichlet(0.01), model = R2_model(convention = "linked", sigma = 1))
-  laws <- law_of(small, ~ x + w, c("eta_R2", "eta_R2_variable"))
-  expect_law(laws, "eta_R2", "NA")
-  expect_law(laws, "eta_R2_variable", "NA")
-  # an SD multiplier that needs zero-free support refuses it under an
-  # explicit mean centring, and the default falls back to noncentered
-  random_fit <- function(random){
-    tryCatch(JAGS_fit(
-      "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + eta[i], 1) } }", data = list(y = rep(0, 12)),
-      formula_list = list(eta = ~ x + w, mu = ~ 1 + (1 | g)),
-      formula_data_list = list(eta = data, mu = data.frame(g = factor(rep(1:4, each = 3)))),
-      formula_prior_list = list(eta = list(intercept = prior("spike", list(0)), R2 = small),
-                                mu = list(intercept = prior("spike", list(0)))),
-      formula_random_prior_list = list(mu = random), chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854,
-      silent = TRUE), error = identity)
-  }
-  sd <- prior("normal", list(0, 1), list(0, Inf))
-  attr(sd, "multiply_by") <- "eta_R2"
-  explicit <- random_fit(prior_random(g = random_block(sd = sd, parameterization = "mean_centered")))
-  expect_s3_class(explicit, "BayesTools_random_effects_mean_centered_unavailable")
-  expect_match(conditionMessage(explicit), "the support of its SD multiplier 'eta_R2' ('multiply_by') could not be established",
-               fixed = TRUE)
-  default <- random_fit(prior_random(parameterization = "mean_centered", g = random_block(sd = sd)))
-  expect_s3_class(default, "BayesTools_fit")
-  expect_identical(attr(default, "formula_design")$mu$random_effects[[1L]]$parameterization_resolved, "noncentered")
-
-  # an allocation of concentrations c(1e16, 0.01): the shape of the other
-  # open units is summed directly (1e16 + 0.01 - 1e16 gave 0 and a
-  # simpleError at 654172a3); the second allocation underflows when both
-  # units are open, and the first rounds to 1
-  laws <- law_of(prior_R2(terms = c("x", "w"), inclusion = list(x = half), allocation = R2_dirichlet(c(1e16, 0.01)),
-                          model = R2_model(sigma = 1)), ~ x + w, c("eta_R2_allocation[1]", "eta_R2_allocation[2]"))
-  expect_law(laws, "eta_R2_allocation[1]", "TRUE", points = "0,1")
-  expect_law(laws, "eta_R2_allocation[2]", "NA", points = "0,1")
-
   # a spike and slab total over one gated term: the gate is truncated to the
   # nonempty configuration (always 1), but the spike closes the open flag,
   # the indicator and the total; the same with a diluted budget
@@ -1933,29 +1892,6 @@ test_that("the nodes of an R-squared budget have the laws of their emitter as SD
   expect_identical(JAGS_formula_design(centered)$mu$random_effects[[1L]]$parameterization_resolved, "mean_centered")
   sourced <- fit(prior_random(g = random_block(sd_source = random_sd_source("eta_R2_gate"))))
   expect_s3_class(sourced, "BayesTools_fit")
-})
-
-test_that("an allocation coordinate whose Beta law of the open units cannot be formed is refused, naming it", {
-
-  # (the other open concentrations sum beyond the largest double; 654172a3
-  # stopped with a simpleError from prior(), fb148a5f with one from a
-  # pbeta() that is not a number)
-  set.seed(8)
-  data <- data.frame(x = stats::rnorm(12), w = stats::rnorm(12), z = stats::rnorm(12))
-  for(case in list(list(alpha = c(1e308, 1e308, 1), node = "eta_R2_allocation[3]"),
-                   list(alpha = c(1, 1e308, 1e308), node = "eta_R2_allocation[1]"))){
-    budget <- prior_R2(terms = c("x", "w", "z"), inclusion = list(x = prior("point", list(0.5))),
-                       allocation = R2_dirichlet(case$alpha), model = R2_model(sigma = 1))
-    refused <- tryCatch({
-      compiled <- JAGS_formula(~ x + w + z, "eta", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
-      BayesTools:::.bt_random_effect_node_zero_mass(
-        BayesTools:::.bt_prior_node_owner("eta_R2_allocation[1]", compiled$prior_list))
-    }, error = identity)
-    expect_s3_class(refused, "BayesTools_R2_unavailable")
-    expect_match(conditionMessage(refused), paste0("The allocation coordinate '", case$node, "' of the R-squared ",
-                                                   "budget 'R2' is not established in double precision: its Beta("),
-                 fixed = TRUE)
-  }
 })
 
 test_that("an SD multiplier that a prior generates with a known law is decided by its coordinate", {

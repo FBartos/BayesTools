@@ -195,7 +195,13 @@
     if(all(zero)){
       return("zero")
     }
-    # a mixture of nonzero components is uncertain and always present
+    # a mixture of one nonzero point (every reached component the same
+    # number) is that point; one of other nonzero components is uncertain and
+    # always present
+    locations <- lapply(components, .bt_random_effect_point_location)
+    if(!any(zero) && !any(vapply(locations, is.null, logical(1))) && length(unique(unlist(locations))) == 1L){
+      return("constant")
+    }
     return(if(any(zero)) "owner" else "compulsory")
   }
   if(is.prior.point(prior)){
@@ -300,10 +306,10 @@
 # a term whose multiplier has no established law in the compilation context
 # 'context' (.bt_R2_dilution_prior_role()), and a term (the intercept
 # included) whose role counts (an offset or a compulsory direction) but whose
-# emitted coefficient can lose that role in double precision
-# (.bt_R2_dilution_coefficient_guard()); 'multipliers' records the laws of the
-# character multipliers that decided a role. Terms of another R-squared
-# budget keep their structural role.
+# coefficient depends on a truncation that keeps a negligible share of its
+# law (.bt_R2_dilution_truncation_refusal()); 'multipliers' records the laws
+# of the character multipliers that decided a role. Terms of another
+# R-squared budget keep their structural role.
 .bt_R2_dilution_design <- function(budget, gates, budget_terms, prior_list, budgets,
                                    terms_indexes, model_terms, context = NULL){
 
@@ -335,20 +341,23 @@
       "' ", question, ", but ", subject, " is ", attr(role, "reason"), ". Give the multiplier as one number, as a ",
       "parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0."))
   }
-  # (the coefficient of a term whose role counts must have that role in the
-  # double-precision arithmetic of the model, .bt_R2_dilution_coefficient_guard())
-  guard <- function(term, prior, role){
-    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
-    attr(prior, "multiply_by") <- NULL
-    refusal <- .bt_R2_dilution_coefficient_guard(prior, multiplier, context, entry_of(term), role)
+  # (the coefficient of a term whose role counts must be drawn from its
+  # declared law: a truncation that keeps a negligible share of it is refused,
+  # .bt_R2_dilution_truncation_refusal(); a point location is folded into the
+  # multiplier)
+  check_truncation <- function(term, prior){
+    folded <- .bt_R2_dilution_point_fold(prior)
+    multiplier <- .bt_formula_multiplier_value(attr(folded, "multiply_by", exact = TRUE))
+    attr(folded, "multiply_by") <- NULL
+    refusal <- .bt_R2_dilution_truncation_refusal(folded, multiplier, context)
     if(!is.null(refusal)){
       .bt_R2_unavailable(paste0(
-        "Dilution of the R-squared budget '", budget$name, "' needs the term '", label(term), "' to be ",
-        if(identical(role, "constant")) "a constant offset" else "present on every draw with a coefficient that varies",
-        " in the double-precision arithmetic of the model, but ", refusal$reason, ". ",
-        if(!is.null(refusal$remedy)) refusal$remedy else paste0(
-          "Rescale the term or its multiplier, choose priors that keep its coefficient within the range of ",
-          "double precision, or set 'dilution' = 0.")))
+        "Dilution of the R-squared budget '", budget$name, "' needs the role of the term '", label(term),
+        "', but its coefficient depends on the truncated prior ", .bt_R2_truncated_prior_text(refusal$prior),
+        ", which keeps ", format(refusal$mass, digits = 3), " of its untruncated mass (less than ",
+        format(.bt_R2_truncation_min_mass),
+        "), too little for JAGS to draw it from its law. State the prior on the scale of its interval, or set ",
+        "'dilution' = 0."))
     }
   }
   # (the law of the character multiplier that decided the role of the term's
@@ -375,7 +384,7 @@
         refuse_undecided(term, role)
       }
       if(identical(role, "compulsory")){
-        guard(term, prior, role)
+        check_truncation(term, prior)
       }
       record(prior)
       intercept <- !role %in% c("zero", "constant")
@@ -406,7 +415,7 @@
       refuse_undecided(term, role)
     }
     if(role %in% c("constant", "compulsory")){
-      guard(term, prior, role)
+      check_truncation(term, prior)
     }
     law <- record(prior)
     if(!is.null(law)){
