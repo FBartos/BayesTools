@@ -320,8 +320,10 @@ coordinates under the fitted prior, whose \code{multiply_by} scales enter only
 the linear predictor; structural levels are point masses at their fixed
 value), one-to-one transformations, Dirichlet allocation marginals, and
 allocation-derived component SDs. Variance proportions are conditional on
-an active allocation. They describe the relative gated weights and hence
-can remain defined at a zero external scale. A shared parent inclusion gate cancels from
+an active allocation. They describe the relative gated weights, so their
+prior law is the same under every accepted scale prior, owned or external,
+including a point at zero (whose SDs, variances and totals are the point 0).
+A shared parent inclusion gate cancels from
 that conditional law, leaving the Dirichlet marginal
 \code{Beta(alpha_i, sum(alpha) - alpha_i)}. Independently gated components keep the mixed measure
 over the realized active set: atoms at 0 and 1, and a Beta mixture over
@@ -339,14 +341,31 @@ probabilities are evaluated on that prior's structural route (bounded-logit
 correlations on the refined numerical grid). Its stored grid
 (\code{density$x}, \code{density$y} and \code{density$mass}) is a display representation
 normalized to the continuous mass, not a table of heights: read heights with
-\code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. The exception is an allocated SD, total or
+\code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. An allocated SD, total or variance whose terms
+have at most two independent allocation shares stores the heights of its
+structural route instead: \code{density$y * density$mass} is the density at
+\code{density$x}, equal to the exact ordinate where that is exact, without a
+rescaling over the grid. Values at which the density is infinite (e.g. a
+variance at 0, where the grid starts just above 0) are left out of the
+grid, as are values whose ordinate is refused without a display estimate;
+a refused ordinate with a display estimate stores that estimate, as plotted
+curves draw it. The exception is an allocated SD, total or
 variance with a term of three or more independent allocation shares: its
 stored grid is a plotting grid whose heights are lattice cell masses over
 their cell widths (per unit of the continuous mass), not renormalized over
 the grid. Its exact continuous ordinate is unavailable:
 \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
 grid's approximate height as \code{log_density}, while its atom probabilities
-are exact.
+are exact. The grid stays inside the support and reaches the range that
+leaves at most \code{tail_prob / 2} of the probability above it (except where
+more lies within \code{1e-10} relative of a finite upper end); next to such an
+end its heights are within about \code{1e-2} relative, and values whose height
+is not resolved to that accuracy are left out. Plotted curves of these
+densities add values spaced geometrically away from a bound of their
+support at which the displayed density is infinite (e.g. a variance at 0),
+so that the area under the drawn line next to the bound holds its
+probability; curves of densities finite at their displayed bounds get no
+such values.
 Allocated SDs are the scale
 prior T times an independent multiplier of the fitted model. T is the
 \code{sd} prior of the allocation or, for an external scalar
@@ -384,7 +403,15 @@ allocation is the scale prior times the gate). The SD components and totals
 of nested allocations multiply the scale prior by the shares of their
 levels; products of two shares (after the exact reduction of
 Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)) are exact as well, through
-the density of the logarithm of the product of the two shares. Products of
+the density of the logarithm of the product of the two shares. A value
+within \code{1e-10} relative of a computed end of the support (zero only at an
+end at zero) is read as that end: its ordinate is the one-sided limit of
+the density from inside the support (e.g. the SDs 1 and 2 and the variances
+1 and 4 of a \code{U(1, 2)} scale times the square root of one share). At the
+image of a bound inside the support, where the density jumps between
+components or gate states, the ordinate is the common limit where both
+sides agree within \code{1e-4} relative and is refused, naming both limits,
+otherwise. Products of
 three or more shares are densities without such provenance, returned for
 plotting only (heights, region probabilities and point hypotheses are
 unavailable, and their ordinates name the reason); their atoms stay exact.

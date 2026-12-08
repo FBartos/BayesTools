@@ -1,0 +1,512 @@
+skip_if_not_test_profile("unit")
+
+test_that("the stored grid of an allocation product holds its exact ordinates", {
+
+  # The continuous part of an allocated SD or variance is stored on its
+  # display grid with y * mass the route density at each stored x, which is
+  # the public ordinate wherever that is exact (an infinite ordinate leaves
+  # the grid; a refused one stores the plotted display estimate). Before, the
+  # grid was rescaled by its rectangle sum on the linear grid, so where the
+  # density is infinite at zero the stored heights were 0.86 (two-share SD,
+  # Dirichlet(0.5, 0.5) twice) and 0.69, 0.38 and 0.12 (one-share variances,
+  # Beta(5, 5), Beta(1, 1), Beta(0.5, 0.5)) of the exact ones.
+  gamma <- prior("gamma", list(2, 2))
+  multipliers <- list(
+    one_55 = .prior_allocation_share(5, 5, 2, 1),
+    one_11 = .prior_allocation_share(1, 1, 2, 1),
+    one_hh = .prior_allocation_share(.5, .5, 2, 1),
+    two_hh = .prior_allocation_share_product(c(.5, .5), c(.5, .5), 4, 1),
+    two_15 = .prior_allocation_share_product(c(1.5, 4), c(2.5, 2), 2, 1)
+  )
+  for(name in names(multipliers)) for(square in c(FALSE, TRUE)) for(gate in c(0, .3)){
+    info <- paste(name, square, gate)
+    multiplier <- multipliers[[name]]
+    multiplier$weight <- 1 - gate
+    components <- c(if(gate > 0) list(.prior_allocation_point(0, gate)), list(multiplier))
+    density <- .prior_allocation_product_density(gamma, components, square = square)
+    expect_equal(density$density$mass, 1 - gate, tolerance = 1e-15, info = info)
+    expect_null(attr(density, "grid_normalization"), info = info)
+    x <- density$density$x
+    height <- density$density$y * density$density$mass
+    expect_true(all(is.finite(height)), info = info)
+    # every value of one-share grids, a spread of values (the first ones
+    # among them) of two-share grids, whose ordinates take 0.15 s each
+    checked <- if(startsWith(name, "one")) seq_along(x) else
+      sort(unique(c(1:3, round(seq(1, length(x), length.out = 8)))))
+    exact <- 0L
+    for(i in checked){
+      ordinate <- prior_density_ordinate(density, x[i])
+      if(isTRUE(ordinate$exact) && is.finite(ordinate$log_density)){
+        exact <- exact + 1L
+        expect_lt(abs(height[i] / exp(ordinate$log_density) - 1), 1e-10, label = paste(info, x[i]))
+      }else if(isTRUE(ordinate$exact)){
+        expect_identical(height[i], exp(ordinate$log_density), label = paste(info, x[i]))
+      }else{
+        route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
+        expect_identical(height[i], .prior_density_route_density(route, x[i]), label = paste(info, x[i]))
+      }
+    }
+    expect_gt(exact, length(checked) - 2L, label = info)
+  }
+})
+
+test_that("a value at an end or a corner of the support takes the one-sided limit from inside", {
+
+  # X = T sqrt(S), T ~ U(1, 2), S ~ Beta(a, b): the image of the bound 1 of T
+  # at the end 1 of S is the SD 1, inside the support, where the density is
+  # continuous; the image of the bound 2 is the end 2 of the support, where
+  # its limit is 0. f(x) = int_{x^2 / 4}^{min(1, x^2)} f_S(s) / sqrt(s) ds
+  # = B(a - 1/2, b) / B(a, b) (I_{min(1, x^2)}(a - 1/2, b) - I_{x^2 / 4}(a - 1/2, b)),
+  # and the variance X^2 has the density f(sqrt(v)) / (2 sqrt(v)) (at 1 and 4).
+  # Since #160 these ordinates were refused. A value within 1e-10 relative of
+  # a computed end is read as that end: 1e-12 beside it on either side gives
+  # the same ordinate (a variance 1e-12 beside the corner 1 the SD corner's
+  # limit times its own Jacobian 1 / (2 sqrt(v))), checked for S ~ U(0, 1).
+  reference <- function(x, a, b){
+    if(x >= 2) return(0)
+    beta(a - .5, b) / beta(a, b) * (stats::pbeta(min(1, x^2), a - .5, b) - stats::pbeta(x^2 / 4, a - .5, b))
+  }
+  for(shape in list(c(1, 1), c(2, 3), c(1, .5), c(3, 1.5))) for(square in c(FALSE, TRUE)){
+    density <- .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                                 list(.prior_allocation_share(shape[1], shape[2], 1, 1)), square = square)
+    for(sd in c(1, 2)){
+      x <- if(square) sd^2 else sd
+      label <- paste(c(shape, square, x), collapse = " ")
+      expected <- reference(sd, shape[1], shape[2]) / (if(square) 2 * sd else 1)
+      ordinate <- prior_density_ordinate(density, x)
+      expect_true(ordinate$exact, label = label)
+      if(expected == 0){
+        expect_identical(ordinate$behavior, "zero", label = label)
+        expect_identical(ordinate$log_density, -Inf, label = label)
+      }else{
+        expect_lt(abs(exp(ordinate$log_density) / expected - 1), 1e-10, label = label)
+      }
+      for(beside in if(identical(shape, c(1, 1))) x * (1 + c(-1, 1) * 1e-12)){
+        other <- prior_density_ordinate(density, beside)
+        expect_identical(other[c("exact", "behavior")], ordinate[c("exact", "behavior")], label = paste(label, beside))
+        if(expected == 0){
+          expect_identical(other$log_density, -Inf, label = paste(label, beside))
+        }else{
+          expect_lt(abs(other$log_density - ordinate$log_density), 1e-11, label = paste(label, beside))
+        }
+      }
+    }
+  }
+
+  # the variance 3 T^2 S, S ~ U(0, 1): the corners 3 and 12, which the code
+  # computes one unit in the last place beside them; f(v) = 1/6 on (0, 3]
+  # (int_1^2 1 / (3 t^2) dt) and (sqrt(3 / v) - 1/2) / 3 on [3, 12]
+  variance <- .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                                list(.prior_allocation_share(1, 1, 3, 1)), square = TRUE)
+  for(v in c(3, 6)){
+    ordinate <- prior_density_ordinate(variance, v)
+    expect_true(ordinate$exact, label = v)
+    expect_lt(abs(exp(ordinate$log_density) / ((sqrt(3 / v) - .5) / 3) - 1), 1e-10, label = v)
+  }
+  ordinate <- prior_density_ordinate(variance, 12)
+  expect_true(ordinate$exact)
+  expect_identical(ordinate$behavior, "zero")
+
+  # the product of two shares S_1 S_2 (the law of log(S_1 S_2)) with k = 4:
+  # the SD 2 (variance 4) is the image of the bound 1 at the end of the law
+  # and the SD 4 (variance 16) the end of the support. f(x) =
+  # int f_P(p) / sqrt(k p) dp over p in [x^2 / (4 k), min(1, x^2 / k)], by
+  # integrate() over S_1 (with 1 - S_1 = t^(1 / b_1), which removes its
+  # power at 1) of the closed form over S_2
+  two_reference <- function(x, alpha, beta, k){
+    lo <- x^2 / (4 * k)
+    hi <- min(1, x^2 / k)
+    if(lo >= hi) return(0)
+    a <- alpha[2] - .5
+    inner <- function(s) beta(a, beta[2]) / beta(alpha[2], beta[2]) *
+      (stats::pbeta(pmin(1, hi / s), a, beta[2]) - stats::pbeta(pmin(1, lo / s), a, beta[2]))
+    outer <- function(t){
+      s <- 1 - t^(1 / beta[1])
+      s^(alpha[1] - 1) / (beta(alpha[1], beta[1]) * beta[1]) / sqrt(s) * inner(s)
+    }
+    breaks <- sort(unique(c(0, if(hi < 1) (1 - hi)^beta[1], (1 - lo)^beta[1])))
+    total <- 0
+    for(i in seq_len(length(breaks) - 1L)){
+      total <- total + stats::integrate(outer, breaks[i], breaks[i + 1L], rel.tol = 1e-13, subdivisions = 1000L)$value
+    }
+    total / sqrt(k)
+  }
+  for(case in list(list(alpha = c(2, 1.5), beta = c(1, 3)), list(alpha = c(1, 1), beta = c(.4, .3)))){
+    for(square in c(FALSE, TRUE)){
+      density <- .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                                   list(.prior_allocation_share_product(case$alpha, case$beta, 4, 1)),
+                                                   square = square)
+      for(sd in c(2, 4)){
+        x <- if(square) sd^2 else sd
+        label <- paste(c(case$alpha, case$beta, square, x), collapse = " ")
+        expected <- two_reference(sd, case$alpha, case$beta, 4) / (if(square) 2 * sd else 1)
+        ordinate <- prior_density_ordinate(density, x)
+        expect_true(ordinate$exact, label = label)
+        if(expected == 0){
+          expect_identical(ordinate$log_density, -Inf, label = label)
+        }else{
+          expect_lt(abs(exp(ordinate$log_density) / expected - 1), 1e-10, label = label)
+        }
+      }
+    }
+  }
+
+  # a gate scales the limit; a point hypothesis at the corner uses it
+  gated <- .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                             list(.prior_allocation_point(0, .3), .prior_allocation_share(2, 3, 1, .7)))
+  ordinate <- prior_density_ordinate(gated, 1)
+  expect_true(ordinate$exact)
+  expect_lt(abs(exp(ordinate$log_density) / (.7 * reference(1, 2, 3)) - 1), 1e-10)
+  density <- .prior_allocation_product_density(prior("uniform", list(1, 2)), list(.prior_allocation_share(2, 3, 1, 1)))
+  draws <- structure(seq(.5, 1.8, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- density
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, 2))
+  point <- hypothesis_BF(draws, hypothesis = "x = 1", parameter = "x", include_densities = TRUE)
+  expect_lt(abs(point$prior_density / reference(1, 2, 3) - 1), 1e-10)
+
+  # the tolerance holds at a primitive bound as well: U(1, 2) just above 2 is
+  # read as 2 (the density 1 from inside), farther above it is 0
+  uniform <- prior("uniform", list(1, 2))
+  expect_identical(prior_density_ordinate(uniform, 2 * (1 + 1e-12))$log_density, 0)
+  expect_identical(prior_density_ordinate(uniform, 2 * (1 + 1e-9))$log_density, -Inf)
+
+  # sqrt(9 X), X ~ Exp(1) on [1, 2^1023], at its lower end 3: 2 / 3
+  root <- .bt_parameter_prior_density_transformed(prior("exp", list(1), truncation = list(lower = 1, upper = 2^1023)),
+                                                  list(type = "sqrt_scale", scale = 9), 64L, 1e-4)
+  ordinate <- prior_density_ordinate(root, 3)
+  expect_true(ordinate$exact)
+  expect_lt(abs(exp(ordinate$log_density) / (2 / 3) - 1), 1e-10)
+})
+
+test_that("a corner whose limit is not established is refused", {
+
+  # a scale prior Beta(2, 0.5) and a share Beta(1, 0.5), both infinite at the
+  # corner 1
+  singular <- .prior_allocation_product_density(prior("beta", list(2, .5)), list(.prior_allocation_share(1, .5, 1, 1)))
+  ordinate <- prior_density_ordinate(singular, 1)
+  expect_false(ordinate$exact)
+  expect_identical(ordinate$behavior, "unknown")
+  expect_match(ordinate$reason, "are both infinite or not classified", fixed = TRUE)
+})
+
+test_that("the law of an allocation takes the limits of the components that reach each side", {
+
+  # Gate states of an allocated SD: 0.5 on T ~ U(1, 2) and 0.5 on T sqrt(S),
+  # S ~ U(0, 1), whose density is x on [0, 1]. At 1 the density jumps from
+  # 0.5 on its left (T sqrt(S)) to 1 on its right (both): the ordinate, and a
+  # point hypothesis, is refused with a classed condition naming both limits
+  # (the branch served the right limit, also with an atom at 0 in a
+  # redistributed SD); the batched density, which stored grids and plots
+  # draw, takes the larger limit.
+  jump <- .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                            list(.prior_allocation_point(1, .5), .prior_allocation_share(1, 1, 1, .5)))
+  ordinate <- prior_density_ordinate(jump, 1)
+  expect_false(ordinate$exact)
+  expect_match(ordinate$reason, "from the limit 0.5 on its left to 1 on its right", fixed = TRUE)
+  expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  expect_false(prior_ordinate_status(jump, 1)$eligible)
+  expect_lt(abs(exp(prior_density_ordinate(jump, .99)$log_density) / (.5 * .99) - 1), 1e-10)
+  route <- .prior_density_route_from_adaptive(attr(jump, "adaptive_evaluation", exact = TRUE))
+  expect_equal(.prior_density_route_density(route, 1), 1, tolerance = 1e-10)
+  draws <- structure(seq(.2, 1.9, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- jump
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, 2))
+  expect_error(hypothesis_BF(draws, hypothesis = "x = 1", parameter = "x"), class = "BayesTools_inexact_ordinate")
+
+  # point multipliers 1/4 and 1 of T with weights 1/2: the support [0.25, 0.5]
+  # and [1, 2] has a gap, whose ends take their one-sided limits 2 and 0.5
+  # (review 2, P2.2); point multipliers 1/2 and 1 with weights 1/3 and 2/3
+  # meet at 1 with the common limit 2/3 on both sides (review 2, P2.5: the
+  # weighted sum of both components there is 4/3), also in the stored grid
+  gap <- .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                           list(.prior_allocation_point(.25, .5), .prior_allocation_point(1, .5)))
+  expect_identical(prior_density_ordinate(gap, .5)$log_density, log(2))
+  expect_identical(prior_density_ordinate(gap, 1)$log_density, log(.5))
+  junction <- .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                                list(.prior_allocation_point(.5, 1 / 3), .prior_allocation_point(1, 2 / 3)),
+                                                n_grid = 25L, tail_prob = 2^-12)
+  ordinate <- prior_density_ordinate(junction, 1)
+  expect_true(ordinate$exact)
+  expect_lt(abs(exp(ordinate$log_density) / (2 / 3) - 1), 1e-12)
+  stored <- junction$density$y * junction$density$mass
+  expect_true(any(junction$density$x == 1))
+  expect_lt(abs(stored[junction$density$x == 1] / (2 / 3) - 1), 1e-12)
+
+  # a mixture of declared priors keeps the weighted sum of its components'
+  # ordinates, each the limit inside its own closed support at its bounds:
+  # U(0, 1) and U(0, 0.5) at 0.5 is 0.5 * 1 + 0.5 * 2
+  nested <- prior_mixture(list(prior("uniform", list(0, 1)), prior("uniform", list(0, .5))))
+  expect_equal(exp(prior_density_ordinate(nested, .5)$log_density), 1.5, tolerance = 1e-12)
+})
+
+test_that("a variance point hypothesis of a fit is classified at the written variance", {
+
+  # A mean-variance allocation of three group SDs with T ~ U(1, 2) and the
+  # Dirichlet(1, 0.5, 0.5) weights: the variance of group a is 3 T^2 S,
+  # S ~ Beta(1, 1), whose density at 3 (the image of the bound 1 of T) is
+  # 1/2 int_1^2 1 / (3 t^2) dt = 1/6 (closed form, continuous there).
+  data <- data.frame(group = factor(rep(letters[1:3], 2)), study = factor(rep(c("s1", "s2"), each = 3)))
+  formula <- JAGS_formula(~ 0 + group + random(0 + group | study, name = "study", covariance = "diag"),
+                          parameter = "mu", data = data,
+                          prior_list = list(group = prior_factor("normal", list(0, 1), contrast = "independent")),
+                          prior_random = prior_random(
+                            study = random_block(contrasts = c(group = "independent")),
+                            allocation = random_variance_allocation(
+                              name = "het", terms = "study", target = "sd_component", scale = "mean_variance",
+                              sd = prior("uniform", list(1, 2)), weights = prior("dirichlet", list(c(1, .5, .5))))))
+  term <- formula$formula_design$random_effects[[1L]]
+  allocation <- term$sd_binding$allocations[[1L]]
+  set.seed(1024)
+  n <- 400L
+  gamma_draws <- matrix(stats::rgamma(n * 3, c(rep(1, n), rep(.5, 2 * n))), n, 3)
+  shares <- gamma_draws / rowSums(gamma_draws)
+  scale <- stats::runif(n, 1, 2)
+  values <- cbind(matrix(0, n, 3), scale, shares, scale * sqrt(3 * shares))
+  colnames(values) <- c(paste0("mu_group[", 1:3, "]"), allocation$source_node,
+                        paste0(allocation$weight_name, "[", 1:3, "]"), term$sd_parameter_names)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)), formula$prior_list,
+                                     formula_design = list(mu = formula$formula_design))
+  point <- hypothesis_BF(fit, "(mu) var(group[a]) = 3", include_densities = TRUE, seed = 5)
+  expect_lt(abs(point$prior_density / (1 / 6) - 1), 1e-10)
+})
+
+test_that("an allocation display grid without any value is a classed error", {
+
+  # The variance of T sqrt(S), T, S ~ Beta(1, 0.2), has no display value with
+  # a finite density at n_grid = 64; it failed in seq() ('from' must be a
+  # finite number).
+  expect_error(
+    .prior_allocation_product_density(prior("beta", list(1, .2)), list(.prior_allocation_share(1, .2, 1, 1)),
+                                      n_grid = 64L, square = TRUE),
+    class = "BayesTools_numerical_unavailable"
+  )
+})
+
+test_that("plotted densities infinite at a bound hold the probability of their first segments", {
+
+  # Gamma(2, 2) scale, Beta(0.5, 0.5) shares and a gate open with probability
+  # 0.3: the SD with two shares (a log singularity at 0) and three, and the
+  # variance with one, two and three shares (v^(-1/2) times powers of
+  # log(1 / v)). Over the first two spacings of the plotted values, the area
+  # under the drawn line is the probability of the region within 5% (each
+  # segment as well where the structural route gives exact probabilities; the
+  # lattice of three shares against 2e6 Monte Carlo draws). Plotted with a
+  # straight segment from the value next to zero to the first equally spaced
+  # value, it overstated that probability 1.3 to 23 times.
+  share <- .prior_allocation_share(.5, .5, 1, 1)
+  build <- function(n_shares, square){
+    .bt_parameter_prior_density_multiplier_measure(
+      source_prior = prior("gamma", list(2, 2)),
+      law = list(zero = .7, terms = list(list(weight = .3, shares = rep(list(share), n_shares)))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = square, what = "test")
+  }
+  set.seed(1)
+  n <- 2e6
+  draws <- stats::rgamma(n, 2, 2) * sqrt(stats::rbeta(n, .5, .5) * stats::rbeta(n, .5, .5) * stats::rbeta(n, .5, .5))
+  cases <- list(sd_2 = c(2, 1), sd_3 = c(3, 1), var_1 = c(1, 2), var_2 = c(2, 2), var_3 = c(3, 2))
+  for(name in names(cases)){
+    n_shares <- cases[[name]][[1L]]
+    power <- cases[[name]][[2L]]
+    density <- build(n_shares, power == 2)
+    curve <- .prior_linear_density_to_plot_data(density)$density
+    x <- curve$x
+    y <- curve$y
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation", exact = TRUE))
+    structural <- !is.null(route) && !identical(route$type, "unknown")
+    expect_identical(structural, n_shares < 3L, info = name)
+    expect_identical(attr(density, "singular_bounds", exact = TRUE),
+                     if(!structural) list(lower = 0, upper = numeric()), info = name)
+    probability <- function(lower, upper){
+      if(structural){
+        return(.prior_density_route_region(route, list(
+          intervals = .prior_region_intervals(lower, upper), indicator = function(v) v > lower & v < upper
+        ))$probability)
+      }
+      .3 * mean(draws^power > lower & draws^power < upper)
+    }
+    k <- max(which(x <= x[1L] + 2 * stats::median(diff(x))))
+    area <- (y[-1L] + y[-length(y)]) / 2 * diff(x)
+    expect_lt(abs(sum(area[seq_len(k - 1L)]) / probability(x[1L], x[k]) - 1), .05, label = name)
+    if(structural){
+      ratios <- vapply(seq_len(k - 1L), function(i) area[[i]] / probability(x[i], x[i + 1L]), numeric(1))
+      expect_lt(max(abs(ratios - 1)), .05, label = name)
+    }
+  }
+
+  # the edge values come only at bounds of the complete law: point scales 0.6
+  # and 1 times a Beta(1, 0.3) share (k = 3) have poles at 0.6 sqrt(3), inside
+  # the support of the second component, and at sqrt(3), the end of the
+  # support, which alone gets values
+  mixture <- .prior_allocation_product_density(
+    prior_mixture(list(prior("point", list(.6)), prior("point", list(1)))),
+    list(.prior_allocation_share(1, .3, 3, .8), .prior_allocation_point(2, .2))
+  )
+  route <- .prior_density_route_from_adaptive(attr(mixture, "adaptive_evaluation", exact = TRUE))
+  raw <- seq(0, 1.8, length.out = 200L)
+  values <- .prior_linear_density_singular_edge_values(route, mixture, TRUE, raw)
+  expect_gt(length(values), 0L)
+  expect_true(all(values < sqrt(3) & values > sqrt(3) - 2 * (raw[2L] - raw[1L])))
+})
+
+test_that("plotted densities finite at their displayed bounds keep their plot data", {
+
+  # No value is added next to a bound of a density finite there (on the
+  # displayed scale: a square root of Beta(0.5, 1) is uniform), and the plot
+  # data are those of 48862e58 (BayesTools 0.5.0.9035, equal to development
+  # in these paths) bit for bit: hashes of the values recorded there (on
+  # Windows, whose arithmetic they were recorded with).
+  share <- .prior_allocation_share
+  gamma <- prior("gamma", list(2, 2))
+  lattice <- function(shares, square, zero = 0){
+    .bt_parameter_prior_density_multiplier_measure(
+      source_prior = gamma, law = list(zero = zero, terms = list(list(weight = 1 - zero, shares = shares))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = square, what = "test")
+  }
+  lin <- function(p) .prior_linear_combination_density(list(x = p), c(x = 1))
+  plot_data <- function(density, ...) .prior_linear_density_to_plot_data(density, ...)
+  sqrt_display <- list(transformation = "exp_lin", transformation_arguments = list(a = 0, b = .5),
+                       transformation_settings = TRUE)
+  beta_h1 <- lin(prior("beta", list(.5, 1)))
+  halfnormal <- lin(prior("normal", list(0, 1), list(0, Inf)))
+  gamma_lin <- lin(gamma)
+  route <- .prior_density_route_from_adaptive(attr(beta_h1, "adaptive_evaluation", exact = TRUE))
+  raw <- seq(1e-8, 1, length.out = 64L)^2
+  expect_gt(length(.prior_linear_density_singular_edge_values(route, beta_h1, TRUE, raw)), 0L)
+  expect_identical(.prior_linear_density_singular_edge_values(route, beta_h1, TRUE, raw, "exp_lin",
+                                                              list(a = 0, b = .5)), numeric())
+  two <- .prior_allocation_share_product(c(2, 3), c(2, 1), 2, 1)
+  allocation <- function(...) plot_data(.prior_allocation_product_density(...))
+  cases <- list(
+    sd_one_22         = list(function() allocation(gamma, list(share(2, 2, 2, 1))), "15ca2303"),
+    var_one_22        = list(function() allocation(gamma, list(share(2, 2, 2, 1)), square = TRUE), "1c999201"),
+    sd_one_hh         = list(function() allocation(gamma, list(share(.5, .5, 1, 1))), "39b889c9"),
+    sd_gated_11       = list(function() allocation(gamma, list(.prior_allocation_point(0, .3), share(1, 1, 1, .7))),
+                             "07ba678b"),
+    sd_two_finite     = list(function() allocation(gamma, list(two)), "07aad342"),
+    var_two_finite    = list(function() allocation(gamma, list(two), square = TRUE), "06521dfc"),
+    sd_halfnormal     = list(function() allocation(prior("normal", list(0, 1), list(0, Inf)), list(share(1, 2, 2, 1))),
+                             "08f17f37"),
+    sd_uniform_23     = list(function() allocation(prior("uniform", list(1, 2)), list(share(2, 3, 1, 1))), "40a3a162"),
+    sd_uniform_11     = list(function() allocation(prior("uniform", list(1, 2)), list(share(1, 1, 1, 1))), "7eee4688"),
+    sd_three_22       = list(function() plot_data(lattice(rep(list(share(2, 2, 1, 1)), 3), FALSE)), "4abb19d7"),
+    var_three_22      = list(function() plot_data(lattice(rep(list(share(2, 2, 1, 1)), 3), TRUE, zero = .3)), "57c023bc"),
+    sqrt_beta         = list(function() do.call(plot_data, c(list(beta_h1, n_points = 64L, x_range = c(1e-4, 1)),
+                                                             sqrt_display)), "5f249bf1"),
+    sqrt_gamma        = list(function() do.call(plot_data, c(list(gamma_lin, n_points = 64L, x_range = c(0, 2)),
+                                                             sqrt_display)), "6549273c"),
+    exp_gamma         = list(function() plot_data(gamma_lin, transformation = "exp", transformation_settings = TRUE),
+                             "7a045ae1"),
+    tanh_normal       = list(function() plot_data(lin(prior("normal", list(0, 1))), transformation = "tanh",
+                                                  transformation_settings = TRUE), "67e153ca"),
+    truncated         = list(function() plot_data(halfnormal), "0c4409b7"),
+    truncated_range   = list(function() plot_data(halfnormal, n_points = 64L, x_range = c(-1, 3)), "4fa72b02"),
+    mixture           = list(function() plot_data(lin(prior_mixture(list(prior("normal", list(0, 1)),
+                                                                         prior("normal", list(3, .5)))))),
+                             "2ddf5e26"),
+    mixture_truncated = list(function() plot_data(lin(prior_mixture(list(prior("normal", list(0, 1), list(0, Inf)),
+                                                                         prior("gamma", list(3, 2)))))),
+                             "4074e569"),
+    spike_and_slab    = list(function() plot_data(lin(prior_spike_and_slab(prior("normal", list(0, 1))))),
+                             "126c62ad"),
+    spike_and_slab_tr = list(function() plot_data(lin(prior_spike_and_slab(prior("normal", list(0, 1), list(0, Inf))))),
+                             "14d6e570"),
+    two_terms         = list(function() plot_data(.prior_linear_combination_density(
+      list(a = prior("normal", list(0, 1), list(0, Inf)), b = prior("gamma", list(2, 2))), c(a = 1, b = 1))),
+      "5d9084e7")
+  )
+  windows <- identical(.Platform$OS.type, "windows")
+  hash <- function(data) .prior_density_ordinate_numeric_hash(unlist(lapply(data, function(part){
+    c(part$x, part$y, attr(part, "x_range"), attr(part, "y_range"))
+  })))
+  for(name in names(cases)){
+    data <- cases[[name]][[1L]]()
+    expect_true(length(data$density$x) > 1L, info = name)
+    if(windows){
+      expect_identical(hash(data), cases[[name]][[2L]], info = name)
+    }
+  }
+
+  # U(1, 2) sqrt(U(0, 1)) on [0, 2] with 64 values: 48862e58 drew 61 values
+  # and warned of the end 2, whose density was unavailable; its limit 0 is
+  # now the value at 2, so the equally spaced grid takes one value more, and
+  # the vertex of the parabola at the peak 1 (one unit in the last place
+  # below it) is read as the corner 1, with the height 1
+  uniform <- .prior_allocation_product_density(prior("uniform", list(1, 2)), list(share(1, 1, 1, 1)))
+  uniform_route <- .prior_density_route_from_adaptive(attr(uniform, "adaptive_evaluation", exact = TRUE))
+  expect_identical(.prior_linear_density_singular_edge_values(uniform_route, uniform, TRUE,
+                                                              seq(0, 2, length.out = 64L)), numeric())
+  expect_identical(.prior_density_route_density(uniform_route, 2), 0)
+  curve <- expect_silent(.prior_linear_density_to_plot_data(uniform, n_points = 64, x_range = c(0, 2)))$density
+  peak <- which.min(abs(curve$x - 1))
+  expect_lt(abs(curve$x[peak] - 1), 1e-12)
+  expect_lt(abs(curve$y[peak] - 1), 1e-10)
+  expect_identical(utils::tail(curve$x, 1L), 2)
+  expect_identical(utils::tail(curve$y, 1L), 0)
+  if(windows){
+    expect_length(curve$x, 63L)
+  }
+})
+
+test_that("lattice grids of three shares stay inside their support and reach their tail", {
+
+  # Three shares of a point scale 1 end at 1. Beta(3, 1) shares have
+  # -2 log(SD) ~ Gamma(3, 3) (each -log(S_i) ~ Exp(3)): the heights within 64
+  # lattice steps of the end are within 1e-2 of the closed form, and the
+  # probability above the last value is within tail_prob / 2 (the quantile of
+  # the coarse lattice placed the range past the end of the support).
+  # Beta(2, 0.2) shares have the density ~ (1 - x)^(-0.4) at the end, which
+  # the grid declares, against an independent quadrature of the density of
+  # the sum of the three deficits -log(S_i) / 2 (each ~ v^(-0.8) at 0,
+  # removed by the substitutions v = r^5 and v = r^2.5). A mixture of point
+  # scales 1 and 1.02 ends at 1.02 and builds (a negative index into the
+  # deficit masses failed there).
+  share <- .prior_allocation_share
+  lattice <- function(scale, shares, square){
+    .bt_parameter_prior_density_multiplier_measure(
+      source_prior = scale, law = list(zero = 0, terms = list(list(weight = 1, shares = shares))),
+      n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = square, what = "test")
+  }
+  point <- prior("point", list(1))
+  for(square in c(FALSE, TRUE)){
+    # -m log(x) ~ Gamma(3, 3); within 64 steps of 1/512 of the end on the
+    # lattice of log(SD)
+    m <- if(square) 1 else 2
+    density <- lattice(point, rep(list(share(3, 1, 1, 1)), 3), square)
+    x <- density$density$x
+    expect_true(all(x < 1), label = square)
+    reference <- stats::dgamma(-m * log(x), 3, 3) * m / x
+    near <- x > exp(-(2 / m) / 8)
+    expect_gt(sum(near), 64L, label = square)
+    expect_lt(max(abs(density$density$y[near] / reference[near] - 1)), 1e-2, label = square)
+    above <- stats::pgamma(-m * log(max(x)), 3, 3)
+    expect_lt(above, .prior_linear_density_tail_prob() / 2, label = square)
+    expect_gt(above, .prior_linear_density_tail_prob() / 1000, label = square)
+    expect_null(attr(density, "singular_bounds", exact = TRUE), label = square)
+  }
+
+  singular <- lattice(point, rep(list(share(2, .2, 1, 1)), 3), FALSE)
+  expect_identical(attr(singular, "singular_bounds", exact = TRUE), list(lower = numeric(), upper = 1))
+  x <- singular$density$x
+  expect_true(all(x < 1))
+  expect_gt(max(x), 1 - 1e-6)
+  deficit <- function(v) 2 * exp(-4 * v) * (-expm1(-2 * v))^(-.8) / beta(2, .2)
+  substituted <- function(f, upper, power){
+    stats::integrate(function(r) f(r^power) * power * r^(power - 1), 0, upper^(1 / power), rel.tol = 1e-10,
+                     subdivisions = 1000L)$value
+  }
+  two <- function(u) vapply(u, function(w) 2 * substituted(function(t) deficit(t) * deficit(w - t), w / 2, 5),
+                            numeric(1))
+  three <- function(d) substituted(function(u) two(u) * deficit(d - u), d / 2, 2.5) +
+    substituted(function(r) two(d - r) * deficit(r), d / 2, 5)
+  for(target in c(1 - 1e-3, 1 - 1e-6)){
+    value <- x[which.min(abs(x - target))]
+    expect_lt(abs(singular$density$y[x == value] / (three(-log(value)) / value) - 1), 1e-2, label = value)
+  }
+
+  mixture <- lattice(prior_mixture(list(prior("point", list(1)), prior("point", list(1.02)))),
+                     rep(list(share(2, .2, 1, 1)), 3), FALSE)
+  expect_identical(attr(mixture, "singular_bounds", exact = TRUE)$upper, 1.02)
+  expect_true(all(mixture$density$x < 1.02))
+})

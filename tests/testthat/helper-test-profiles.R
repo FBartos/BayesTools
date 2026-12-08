@@ -135,6 +135,7 @@ bayestools_test_profile_contexts <- list(
     "parameter-declared-prior",
     "parameter-labels",
     "prior-density-ordinate",
+    "prior-density-allocation-edges",
     "prior-ordered",
     "priors-R2",
     "priors-R2-density",

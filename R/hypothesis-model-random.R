@@ -151,15 +151,27 @@
 
 # Point statements on a variance, evaluated through its standard deviation:
 # the table shows the variance statements, and the prior and posterior
-# densities on the variance scale.
+# densities on the variance scale. The prior is classified at the variance
+# as written, in the variance unit, with the Jacobian of the square
+# (.prior_density_ordinate_anchored()), so that its ends and the images of
+# truncation bounds are matched in the unit of the statement (the variance
+# 3 of 3 T^2 S, T ~ U(1, 2), is such an image; its SD sqrt(3) is no double).
 .hypothesis_model_plan_random_sd_points <- function(plan, hypothesis, values,
                                                     backend, ...) {
 
   evaluation <- plan[["evaluation"]]
+  posterior  <- evaluation[["samples"]][[evaluation[["parameter"]]]]
+  sd_law     <- posterior_metadata(posterior, "prior_density")
+  if (!is.null(sd_law) && !is.null(plan[["prior_density"]])) {
+    attr(sd_law, "ordinate_anchors") <- list(
+      values = sqrt(values), written = values, law = plan[["prior_density"]]
+    )
+    posterior_metadata(posterior, "prior_density") <- sd_law
+  }
   out <- tryCatch(.hypothesis_model_plan_random_evaluate(
     plan       = plan,
     backend    = backend,
-    posterior  = evaluation[["samples"]][[evaluation[["parameter"]]]],
+    posterior  = posterior,
     parameter  = evaluation[["parameter"]],
     hypothesis = .hypothesis_model_plan_sd_hypothesis(hypothesis, evaluation[["parameter"]]),
     values     = sqrt(values),
