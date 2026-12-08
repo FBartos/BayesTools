@@ -64,7 +64,8 @@
 # (.bt_R2_guard_value()); in-place enclosures of every node on the whole
 # support decide it at once when none can leave its range
 # (.bt_R2_gate_box()). The coefficient guard, the zero flags of generated
-# coordinates (.bt_R2_components_zero()) and the parameters of conditional
+# coordinates (.bt_R2_components_zero(), among them those of the nodes of an
+# R-squared budget in R/priors-R2-gates.R) and the parameters of conditional
 # laws (.bt_R2_conditional_resolve()) all call it.
 #
 # Value tiers (.bt_R2_guard_value()), each an upper bound on the probability
@@ -2231,7 +2232,10 @@
 # .bt_R2_gate(), whatever rule bounds the value of the expression: the
 # coefficient of a term whose role counts (.bt_R2_dilution_coefficient_guard(),
 # with the range .bt_R2_gate_root), a generated coordinate that is nonzero
-# (.bt_R2_components_zero()) and the parameters of a conditional law
+# (.bt_R2_components_zero(): also the zero flags of the Gamma coordinates,
+# allocations, total and slab variable of an R-squared budget,
+# .bt_R2_core_allocation_laws() and .bt_R2_core_slab_zero() in
+# R/priors-R2-gates.R) and the parameters of a conditional law
 # (.bt_R2_conditional_resolve(), with .bt_R2_gate_inner or
 # .bt_R2_gate_positive; charged to the law's leaf). The gate bounds the
 # probability that a node of the emitted tree leaves its range: the

@@ -1834,7 +1834,7 @@ exact laws their emitter fixes (allocation pieces Gamma, allocations Beta,
 its scale's law), and a generated zero flag is FALSE only when its double
 is zero with probability at most `.bt_R2_tau`, else NA: the total and
 variable nodes of a budget count the Beta law of the open slab and the
-sampler underflow of its Gamma units (`.bt_R2_core_slab_underflow()`), so
+sampler underflow of its Gamma units (`.bt_R2_core_slab_zero()`), so
 a linked `R2_dirichlet(0.01)` budget leaves them NA, and an SD multiplier
 on them refuses explicit mean centring while the default falls back. An
 allocation coordinate whose Beta law of the open units cannot be formed in
