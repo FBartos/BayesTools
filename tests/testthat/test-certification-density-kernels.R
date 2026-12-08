@@ -49,16 +49,31 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
   # not the doubles nearest to it ('outside_bounds'); the computed upper
   # bounds o + w of Beta(1, 3), whose limit there is zero, lie 2.8e-17 to
   # 8.3e-17 inside it for the (w, o) of 'inside_zero_bounds'. A log source's
-  # rounded bound log(b) maps to a computed image that stands for the end only
-  # where it is certified as the nearest double (test-prior-density-ordinate.R),
-  # is zero where its side is decided outside (the images of log(5) under
-  # (-0.3, -0.35) and of log(3) under (0.1, 0.7) and (-0.1, 0.7) lie 9.9e-17,
-  # 7.0e-17 and 7.0e-17 outside and are not the nearest doubles), and is
-  # refused otherwise. (Development took the double next to a computed bound
-  # as that bound and served the limit at all of them.)
+  # rounded bound log(b) maps to a computed image o + w log(b) whose side the
+  # double-double enclosure of the end o + w ln(b) decides: of the 96 such
+  # images of U(5, 9) and U(1, 3) below, 58 are doubles nearest to their end
+  # and take its limit, and the 38 of 'log_outside' (bound b, then (w, o))
+  # lie outside and are not nearest, so their density is zero (60-digit
+  # arithmetic; 9.9e-17 outside for log(5) under (-0.3, -0.35)). A refusal is
+  # still accepted for them, as log() may round differently elsewhere.
+  # (Development took the double next to a computed bound as that bound and
+  # served the limit at all of them; 8cce5fd1 refused most.)
   key <- function(distribution, w, o, bound) sprintf("%s %g %g %g", distribution, w, o, bound)
-  outside_bounds <- c(key("uniform", .1, .15, 3), key("uniform", 1.3, .15, 3), key("uniform", -.3, -.35, log(5)),
-                      key("uniform", .1, .7, log(3)), key("uniform", -.1, .7, log(3)))
+  log_outside <- list(
+    `3` = list(c(-.7, .7), c(-.3, .1), c(-.3, .2), c(-.1, .1), c(-.1, .2), c(-.1, .7),
+               c(.1, -.35), c(.1, .1), c(.1, .7), c(.3, -.35), c(.7, .2), c(.7, .7),
+               c(1.3, -.35), c(1.3, .1)),
+    `5` = list(c(-1.3, .1), c(-1.3, .2), c(-1.3, .7), c(-.3, -.35), c(-.3, .1), c(-.3, .2),
+               c(-.3, .7), c(.1, .2), c(.3, -.35), c(1.3, -.35)),
+    `9` = list(c(-1.3, .7), c(-.3, -.35), c(-.3, .1), c(-.3, .2), c(-.3, .7), c(-.1, .1),
+               c(-.1, .2), c(-.1, .7), c(.1, -.35), c(.1, .2), c(.3, -.35), c(.7, -.35),
+               c(.7, .1), c(1.3, .2))
+  )
+  outside_bounds <- c(key("uniform", .1, .15, 3), key("uniform", 1.3, .15, 3),
+                      unlist(lapply(names(log_outside), function(b){
+                        vapply(log_outside[[b]], function(wo) key("uniform", wo[1L], wo[2L], log(as.numeric(b))),
+                               character(1))
+                      })))
   inside_zero_bounds <- c(key("beta", .1, .7, 1), key("beta", .3, .15, 1), key("beta", 1.3, .15, 1),
                           key("beta", 1.3, .2, 1), key("beta", -.7, .15, 1))
   expect_bound_limits <- function(source, w, o, log_source = FALSE){
