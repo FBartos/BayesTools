@@ -2477,13 +2477,15 @@
 
 # The law of a node: list(kind = "law", choice = <the identity of the
 # indicator that selects among its components, or NULL>, components = <named
-# by branch>), or list(kind = "undecided", reason = ).
+# by branch>), or list(kind = "undecided", reason = ), with 'unsupported' TRUE
+# where the family or structure of the node's prior is not one whose law the
+# guard establishes (rather than its parameters being out of range).
 .bt_R2_node_law <- function(components, choice = NULL){
   list(kind = "law", choice = choice, components = components)
 }
 
-.bt_R2_node_undecided <- function(reason){
-  list(kind = "undecided", reason = reason)
+.bt_R2_node_undecided <- function(reason, unsupported = FALSE){
+  c(list(kind = "undecided", reason = reason), if(unsupported) list(unsupported = TRUE))
 }
 
 # The law of one leaf.
@@ -2646,7 +2648,7 @@
 
   .bt_R2_node_undecided(if(.bt_prior_has_expression(prior)){
     "a node whose prior has expression parameters, so its law is not established"
-  }else "a node whose prior does not establish its law")
+  }else "a node whose prior does not establish its law", unsupported = TRUE)
 }
 
 # The law of the coefficient 'node' (its coordinate 'coordinate' for a
@@ -2661,7 +2663,7 @@
 # is not one of these.
 .bt_R2_regularized_law <- function(prior, dep, coordinate, node){
 
-  undecided <- .bt_R2_node_undecided("a node whose regularized prior does not establish its law")
+  undecided <- .bt_R2_node_undecided("a node whose regularized prior does not establish its law", unsupported = TRUE)
   base <- if(is.null(node)) NULL else .bt_jags_parameter_base(node)
   if(is.null(base) || is.na(base) || (is.prior.factor(prior) && length(coordinate) != 1L)){
     return(undecided)
@@ -4423,13 +4425,21 @@
   }
   times <- if(!is.null(multiplier)) paste0(" times its multiplier '", paste(format(multiplier, digits = 15),
                                                                             collapse = "', '"), "'")
+  # (a prior whose family or structure the guard does not serve, named as
+  # printed, with the remedy that applies to it)
+  unsupported <- function(subject, of, reason){
+    text <- tryCatch(trimws(gsub("\\s*\n\\s*", " ", paste(print(of, silent = TRUE), collapse = "\n"))),
+                     error = function(e) of$distribution)
+    list(reason = paste0(subject, ", ", text, ", is not supported for a term outside a diluted budget (",
+                         sub("^a node whose ", "its ", reason), ")"),
+         remedy = "Choose another prior for the term, or set 'dilution' = 0.")
+  }
   if(is.prior.ordered(prior)){
     # (each level's coefficient as its emitter writes it, of the laws of the
     # total and the allocations, .bt_R2_ordered_coefficients())
     ordered <- .bt_R2_ordered_coefficients(prior, entry)
     if(is.character(ordered)){
-      return(list(reason = paste0("the law of its ordered prior is not established in double precision (",
-                                  sub("^a node whose ", "", ordered), ")")))
+      return(unsupported("its ordered prior", prior, ordered))
     }
     given <- ordered$given
     coefficients <- lapply(seq_along(ordered$expressions), function(i){
@@ -4448,6 +4458,9 @@
       name <- paste0(".bt_coefficient", if(!is.null(coordinate)) paste0("_", coordinate))
       node <- if(is.null(coordinate)) entry else paste0(entry, "[", coordinate, "]")
       coefficient <- .bt_R2_prior_node_law(prior, .bt_R2_multiplier_entry_deps(entry, prior), coordinate, node)
+      if(isTRUE(coefficient$unsupported)){
+        return(unsupported("its prior", prior, coefficient$reason))
+      }
       if(identical(coefficient$kind, "undecided")){
         return(list(reason = paste0("the law of its coefficient's prior is not established in double precision (",
                                     sub("^a node whose ", "", coefficient$reason), ")")))
@@ -4469,6 +4482,9 @@
     if(any(names(given) %in% names(resolved$undecided))){
       # (the parameters of the coefficient's prior, or of the ordered total)
       node <- intersect(names(resolved$undecided), names(given))[[1L]]
+      if(isTRUE(given[[node]]$unsupported)){
+        return(unsupported("its ordered prior's total", prior$total, given[[node]]$reason))
+      }
       return(list(reason = paste0(
         "the law of its ", if(startsWith(node, ".bt_coefficient")) "coefficient's prior" else
           paste0("ordered prior's ", if(startsWith(node, .prior_ordered_total_name(entry))) "total" else "node", " '",

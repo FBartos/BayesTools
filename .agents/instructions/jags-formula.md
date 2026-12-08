@@ -1869,7 +1869,13 @@ total with a structural zero keeps its role. A coefficient of a
 normal law with the precision expression of its global, local and slab
 scales, or a Laplace law with the rate expression (lasso), the scales
 resolved in the compilation context; each coordinate of a factor term is
-gated separately. A node's bound is
+gated separately. A coefficient (or ordered total) whose prior's family or
+structure the guard does not serve (a truncated law with expression
+parameters, such as `t(0, 1, nu) T(0, )` or `gamma(a, 1) T(1, )`) is refused
+naming that prior, as printed, as not supported for a term outside a
+diluted budget, with the remedy another prior or `dilution = 0`; a law
+whose parameters leave the range of doubles keeps the rescaling remedy. A
+node's bound is
 the smallest of four tiers: (a) its enclosure over the whole support, (b) a
 union bound over the factors of a product or quotient, (c) branch and bound
 over the declared law of its single leaf, (d) through its operands

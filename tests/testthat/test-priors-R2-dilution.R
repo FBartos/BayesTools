@@ -3300,3 +3300,27 @@ test_that("an intercept point prior at an observed location is a known constant"
   expect_s3_class(condition, "BayesTools_R2_unavailable")
   expect_match(conditionMessage(condition), "needs the term 'intercept' to be present on every draw", fixed = TRUE)
 })
+
+test_that("a prior whose law the guard does not establish is named as not supported", {
+
+  # (at a48f1ca6 the message said that the law was not established and
+  # advised rescaling, which does not apply to the family or structure)
+  message <- function(subject, printed, term = "q") paste0(
+    "Dilution of the R-squared budget 'R2' needs the term '", term, "' to be present on every draw with a coefficient ",
+    "that varies in the double-precision arithmetic of the model, but ", subject, ", ", printed, ", is not supported ",
+    "for a term outside a diluted budget (its prior has expression parameters, so its law is not established). ",
+    "Choose another prior for the term, or set 'dilution' = 0.")
+  truncated_t <- prior("t", list(0, 1, expression(nu)), list(0, Inf))
+  nu <- list(nu = prior("uniform", list(2, 10)))
+  condition <- .dil_guard_fit(truncated_t, prior_list = nu)
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), message("its prior", "Student-t(0, 1, nu)[0, Inf]"))
+  condition <- .dil_guard_fit(prior("gamma", list(expression(a), 1), list(1, Inf)),
+                              prior_list = list(a = prior("uniform", list(1, 2))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), message("its prior", "Gamma(a, 1)[1, Inf]"))
+  condition <- .dil_guard_fit(prior_ordered(truncated_t), term = "f", prior_list = nu)
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), message("its ordered prior's total", "Student-t(0, 1, nu)[0, Inf]",
+                                                        term = "f"))
+})
