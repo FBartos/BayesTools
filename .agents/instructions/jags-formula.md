@@ -1764,7 +1764,11 @@ closes the term, a nonzero constant keeps the role (a known offset), a
 multiplier that is nonzero with probability one and not constant makes a
 constant coefficient an uncertain direction (compulsory), and one that is
 zero with positive probability makes the term another inclusion owner
-(refused). A varying coefficient stays compulsory under a nonzero
+(refused). A point coefficient at an expression location is the point 1
+with that location folded into its multiplier
+(`.bt_R2_dilution_point_fold()`), so `point(k)` with observed `k = 2` is a
+known offset and `point(s)` with `s ~ U(1, 2)` a compulsory direction. A
+varying coefficient stays compulsory under a nonzero
 multiplier when the two are independent (disjoint declared priors), or when
 its prior is continuous given its parameters and the multiplier does not
 depend on the coefficient's node: given those parameters the product is
@@ -1785,19 +1789,28 @@ established finite `x`.
 The coefficient of a term whose role counts (an offset or a compulsory
 direction, the intercept included: its prior's draw times its multiplier,
 also a numeric one or none) must keep that role in the doubles the model
-computes (`.bt_R2_dilution_coefficient_guard()`). The guard refuses with
-`BayesTools_R2_unavailable`, naming the factor and its range, when that
-double can be exactly zero, subnormal, not finite at an intermediate, or
-one value where the real value varies (`1e16 + s`), with prior probability
-above `.bt_R2_tau` = `1e-12` (its code comment gives the reason). Interval
-arithmetic widens `+ - * /` and `sqrt()` by one unit in the last place where
-inexact and the library functions (`exp()`, `log()`, `pow()`, `ilogit()`)
-and each draw by four; an expression is certified on its whole support
-(tier a), by branch and bound over the declared law of its single leaf
-(tier b), as a product or quotient of such factors by a union bound (a
-sum of two operands of one sign by its operands), or, for a factor of
-several leaves, through its operands (tier c, `.bt_R2_guard_boxed()`): each
-operand's own bound plus, on boxes of the leaves whose exclusion mass the
+computes (`.bt_R2_dilution_coefficient_guard()`). Every acceptance passes
+one common gate, `.bt_R2_gate()` (`R/priors-R2-multiplier-law.R`): over the
+nodes of the emitted expression (`.bt_R2_gate_nodes()`, every intermediate
+JAGS evaluates), the probability that some node leaves its range while the
+nodes below it keep theirs, plus the exclusion mass of the leaves (sampler
+underflow, conditional parameters), is at most `.bt_R2_tau` = `1e-12` (its
+code comment gives the reason). The root must be finite and at least
+`2^-1021` in magnitude, every other node a finite normal double or an
+exact zero of the reals (a literal zero mean stays a zero); otherwise the guard refuses with `BayesTools_R2_unavailable`, naming
+the factor and its range, as it does for one value where the real value
+varies (`1e16 + s`). Interval arithmetic widens `+ - * /` and `sqrt()` by
+one unit in the last place where inexact, the library functions (`exp()`,
+`log()`, `pow()`, `ilogit()`) and each draw by four, and a location-scale
+draw also by `2^-52` times its location (JAGS draws `location + scale z`:
+`normal(-1e5, 1) T(0, )` is exactly zero with probability about `7e-7`).
+Gamma laws are bounded in logarithms, with the underflow of JAGS's sampler
+at shapes below one (`.bt_R2_gamma_sampler_underflow()`). A node's bound is
+the smallest of four tiers: (a) its enclosure over the whole support, (b) a
+union bound over the factors of a product or quotient, (c) branch and bound
+over the declared law of its single leaf, (d) through its operands
+(`.bt_R2_guard_boxed()`, and `.bt_R2_guard_sum()` for a sum of operands of
+one sign, of any number): on boxes of the leaves whose exclusion mass the
 declared laws bound, the probability of a bad result of good operands.
 For a sum or difference of operands with disjoint declared priors that
 result is bad only when `|a + b| < m' + e_a + e_b` (`m'` the threshold two
@@ -1806,26 +1819,37 @@ boxes), so its probability is at most the boxes' exclusion mass plus
 `2 (m' + e_a + e_b)` times the density bound of either operand: `s + t` and
 `s - t` with independent normals pass (about `1e-14`), while operands drawn
 near `1e5` (known to about `6e-11`) do not. Anything else (a sum of operands
-that share a node) is refused where its role counts. So `exp(s)` with
-`s ~ U(-1000, -900)`, `(1e16 + s) - 1e16` with `s ~ U(0.1, 0.5)`, `s - 1e5`
-with `s ~ N(1e5, 1)` and a `Gamma(0.01, 1)` multiplier or coefficient are
-refused, while `exp(s)` with `s ~ U(-3, -2)` and `prior_par_s_tau - 1`
-pass. Generated nodes carry the exact laws their emitter fixes (allocation
-pieces Gamma, allocations Beta, `exp(log_omega)` weights, the precision
-diagonal `1 / pow(scale, 2)` from its scale's law), and a generated zero
-flag is FALSE only when its double is zero with probability at most
-`.bt_R2_tau`. A node whose prior has expression parameters
-(`.bt_R2_conditional_law()`: normal, t and Cauchy with any location and an
-expression scale, centred ones also truncated at zero; gamma and
-exponential with a numeric shape and an expression rate; lognormal) has its
-family's law given the doubles of its parameters, bounded as
+that share a node) is refused where its role counts. Whether a value
+varies is established from two probe boxes of its leaves, the lowest and
+highest in the directions in which it is monotone (any number of leaves,
+`.bt_R2_monotone_directions()`), else up to 64 choices of up to six
+leaves. So `exp(s)` with `s ~ U(-1000, -900)`, `(1e16 + s) - 1e16` with
+`s ~ U(0.1, 0.5)`, `s - 1e5` with `s ~ N(1e5, 1)`, `(1e200 * s) * 1e-200`
+with `s ~ U(1e107, 3e108)`, `lognormal(708, 2)` and a `Gamma(0.01, 1)`
+multiplier or coefficient are refused, while `exp(s)` with
+`s ~ U(-3, -2)`, `prior_par_s_tau - 1`, Cauchy, `lognormal(0, 1)` and
+`s1 + ... + s7` with uniform summands pass. Generated nodes carry the
+exact laws their emitter fixes (allocation pieces Gamma, allocations Beta,
+`exp(log_omega)` weights, the precision diagonal `1 / pow(scale, 2)` from
+its scale's law), and a generated zero flag is FALSE only when its double
+is zero with probability at most `.bt_R2_tau`, else NA: the total and
+variable nodes of a budget count the Beta law of the open slab and the
+sampler underflow of its Gamma units (`.bt_R2_core_slab_underflow()`), so
+a linked `R2_dirichlet(0.01)` budget leaves them NA, and an SD multiplier
+on them refuses explicit mean centring while the default falls back. An
+allocation coordinate whose Beta law of the open units cannot be formed in
+double precision is refused, naming it. A node whose prior has expression
+parameters (`.bt_R2_conditional_law()`: normal, t, Cauchy and Laplace with
+any location and scale, also truncated; lognormal; gamma, inverse gamma
+and beta with expression shapes; a mixture's parameters per joint branch)
+has its family's law given the doubles of its parameters, bounded as
 `P(x in A) <= P(theta outside B) + sup over theta in B of P(x in A | theta)`
 with `B` a parameter box whose exclusion mass the parameters' declared laws
-bound and the supremum at its worst corner: `2 m f_0(0) / s` for the ball
-`|x| < m` of a location-scale family whatever the location, `pgamma(m,
-shape, rate)` increasing in the rate, and the normal law of the logarithm
-for a lognormal; `normal(1, tau)` and `normal(m, tau)` pass, other families
-and truncations with expression parameters are refused where they count. The numbers of an expression
+bound, the supremum from each family's monotonicity in its parameters at
+the corners of `B` (checked on grids in the tests), and a truncated law
+divided by a lower bound on its retained mass, refused where that mass can
+vanish (`normal(m, 1) T(0, )` with `m ~ U(-1e5, -1e4)`). The parameters'
+expressions pass the common gate, their bound charged to the leaf. The numbers of an expression
 are read as JAGS reads them (`.JAGS_read_number()`). The law is decided
 from declared structure only: a node has the law of the declared prior of
 the fit that owns it or of the node that prior generates
