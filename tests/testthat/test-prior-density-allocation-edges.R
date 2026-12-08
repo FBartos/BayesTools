@@ -1969,3 +1969,34 @@ test_that("a rounded inverse at a continuous junction of a convolution is certif
     expect_equal(exp(ordinate$log_density), served[i], tolerance = 1e-10)
   }
 })
+
+test_that("the rounded-inverse check of a numerical leaf reuses the served ordinate", {
+
+  # The variance of an allocation is reached through the rounded square root
+  # of its scale product. The check of the density over the interval of the
+  # exact inverse takes the source ordinate already served at the computed
+  # inverse and evaluates the two ends in one batched quadrature (R35):
+  # one quadrature ordinate of the scale product per value, where 8cce5fd1
+  # evaluated three more ordinates for the check.
+  variance <- .prior_allocation_product_density(prior("gamma", list(2, 2)), list(.prior_allocation_share(2, 3, 1, 1)),
+                                                n_grid = 256L, square = TRUE)
+  calls <- new.env()
+  calls$ordinate <- 0L
+  calls$batch <- 0L
+  namespace <- asNamespace("BayesTools")
+  suppressMessages({
+    trace(".prior_scale_product_ordinate", tracer = function() calls$ordinate <- calls$ordinate + 1L,
+          where = namespace, print = FALSE)
+    trace(".prior_density_route_quadrature_density", tracer = function() calls$batch <- calls$batch + 1L,
+          where = namespace, print = FALSE)
+  })
+  on.exit(suppressMessages({
+    untrace(".prior_scale_product_ordinate", where = namespace)
+    untrace(".prior_density_route_quadrature_density", where = namespace)
+  }), add = TRUE)
+  ordinate <- prior_density_ordinate(variance, .3)
+  expect_true(ordinate$exact)
+  expect_equal(exp(ordinate$log_density), 0.81887113284653879, tolerance = 1e-10)
+  expect_identical(calls$ordinate, 1L)
+  expect_identical(calls$batch, 1L)
+})
