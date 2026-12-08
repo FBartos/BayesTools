@@ -82,9 +82,12 @@
 # (.bt_R2_guard_bnb()): boxes with a bad enclosure are split (at the
 # midpoint, or at the midpoint of the binary exponents for wide boxes) until
 # they are clean or negligible, and the prior probability of the remaining
-# boxes is bounded from the declared law of the leaf (.bt_R2_law_mass(): tail
-# probabilities where a box reaches an end of the support, the width times
-# the largest density for narrow inner boxes). (d) An operation of several
+# boxes is bounded from the declared law of the leaf (.bt_R2_law_mass(): the
+# smaller of the differences of its distribution and survival functions and
+# of the width times the largest density, which bounds the narrow boxes where
+# those differences cancel, each from bounds that include the rounding of
+# the logarithms they are computed from; see "Bounds on the probabilities of
+# a law" below). (d) An operation of several
 # leaves (.bt_R2_guard_boxed()): its operands are inside the inner range,
 # the operand of a square root or a positive power also inside the preimage
 # of the range at the cost of its own bound, and on boxes of the leaves at a
@@ -122,7 +125,8 @@
 # supremum at the worst corner of B (.bt_R2_conditional_mass(), from the
 # monotonicity of each family's probabilities in its parameters, checked on
 # grids in the tests; a truncated law divided by a lower bound on the mass
-# its truncation retains, .bt_R2_retained_log_mass()). The parameters'
+# its truncation retains, .bt_R2_retained_log_mass(); all of them bounds
+# that include the rounding of their logarithms). The parameters'
 # expressions pass the common gate, which is charged to the leaf's 'extra'.
 
 # The prior probability, per coefficient, at or below which a difference
@@ -161,46 +165,212 @@
 # real analysis establishes).
 .bt_R2_gate_positive <- list(lo = 2^-1022, hi = .Machine$double.xmax, zero = FALSE)
 
-# Upper bounds on the tails of the unit-rate G ~ Gamma(k, 1) below and above
-# y = exp(log_y), and of X ~ Gamma(k, rate r) at x (y = x r): pgamma()
-# scales x by the rate first, and x r can underflow (pgamma(2^-1021, 0.01,
-# rate = 1e-100) is 0, while P(X < 2^-1021) is 8.5e-5), so the bounds take
-# the logarithm. Below the normal range P(G < y) <= y^k / Gamma(k + 1) (the
-# density of G is at most u^(k - 1) / Gamma(k)); the upper tail decreases, so
-# above that range its value at a smaller argument bounds it.
-.bt_R2_gamma_lower_log <- function(log_y, k){
+# ---------------------------------------------------------------------------
+# Bounds on the probabilities of a law. Every probability that the guard
+# takes from a law is an upper bound, and every mass that a truncation
+# retains a lower bound, that includes the rounding of the numbers it is
+# computed from: the argument of a library function (a standardized value
+# (q - location) / scale, a scaled value q rate, a logarithm) is enclosed in
+# the reals (.bt_R2_enclose(), .bt_R2_down(), .bt_R2_up()), the function is
+# evaluated at the end of the enclosure that makes the probability larger
+# (or smaller), and a logarithm L of a probability or a density that it
+# returns is taken within .bt_R2_log_allowance(L) of the exact one. Two such
+# logarithms of magnitude |L| differ by that allowance, about 2^-46 |L|, so a
+# difference of distribution functions where a truncation retains little
+# mass (normal(-1e4, 1) T(0,): |log C| = 5e7, an allowance of 7e-7) bounds
+# only boxes of a larger relative probability; a narrower box cancels (its
+# probability 1e-9 computed as 1e-14 at fb148a5f) and is bounded by its width
+# times the largest density, with the same allowance on the density.
 
-  if(is.na(log_y) || log_y > 700){
-    return(1)
-  }
-  if(log_y == -Inf){
-    return(0)
-  }
-  if(log_y < -700){
-    return(min(1, exp(k * log_y - lgamma(k + 1))))
-  }
-
-  min(1, stats::pgamma(exp(log_y) * (1 + 2^-40), k))
+# The allowance of a logarithm L of a probability or a density that a library
+# function (pnorm(), pt() through pbeta(), pgamma(), pbeta(), log(), exp(),
+# lgamma()) computes at a double argument, or that a few operations combine
+# from such numbers: 64 units of 2^-52 (|L| + 1), with 'magnitude' the sum of
+# the magnitudes of the terms where they can cancel. It covers a few units in
+# the last place of the logarithm or of its terms for the library (their tail
+# series and continued fractions, whose relative accuracy is a few units)
+# and for each rounded operation.
+.bt_R2_log_ulps <- 64
+.bt_R2_log_allowance <- function(L, magnitude = abs(L)){
+  if(is.infinite(L)) 0 else .bt_R2_log_ulps * 2^-52 * (magnitude + 1)
 }
 
-.bt_R2_gamma_upper_log <- function(log_y, k){
-
-  if(is.na(log_y) || log_y < -700){
-    return(1)
-  }
-  if(log_y == Inf){
-    return(0)
-  }
-
-  min(1, stats::pgamma(exp(min(log_y, 700)) * (1 - 2^-40), k, lower.tail = FALSE))
+# exp() of an upper bound L on a logarithm, rounded up (with the allowance
+# of the difference of terms of total magnitude 'magnitude' that L is).
+.bt_R2_exp_up <- function(L, magnitude = abs(L)){
+  exp(L + .bt_R2_log_allowance(L, magnitude))
 }
 
+# The enclosure c(lo, hi) of the real value of a few rounded operations whose
+# double is 'value' and whose terms have total magnitude 'magnitude': 16
+# units of 2^-52 of the magnitude and 2^-1060 (the error of a result in the
+# subnormal range); an infinite value is exact (an infinite operand).
+.bt_R2_enclose <- function(value, magnitude = abs(value)){
+  if(is.na(value) || is.infinite(value)){
+    return(c(value, value))
+  }
+  e <- 2^-48 * magnitude + 2^-1060
+  c(value - e, value + e)
+}
+
+# The lower and the upper end of the enclosure of the real value of one or
+# two rounded operations (a product, a quotient, a library log() or exp()) of
+# double 'x'; an infinite double from an overflow is at least the largest
+# double in magnitude, a genuine infinity keeps an infinite end on its side.
+.bt_R2_down <- function(x){
+  if(is.na(x) || x == -Inf) return(x)
+  if(x == Inf) return(.Machine$double.xmax * (1 - 2^-48))
+  x - abs(x) * 2^-48 - 2^-1060
+}
+
+.bt_R2_up <- function(x){
+  if(is.na(x) || x == Inf) return(x)
+  if(x == -Inf) return(-.Machine$double.xmax * (1 - 2^-48))
+  x + abs(x) * 2^-48 + 2^-1060
+}
+
+# The enclosures of the standardized value (q - location) / scale (scale >
+# 0), of (log(q) - location) / scale (q > 0), and of the logarithms log(x r)
+# and log(s / q) of positive doubles (from their logarithms, so that x r can
+# be out of range: pgamma(2^-1021, 0.01, rate = 1e-100) is 0, while the
+# probability is 8.5e-5).
+.bt_R2_standardized <- function(q, location, scale){
+  if(is.infinite(q)) return(c(q, q))
+  d <- q - location
+  c(.bt_R2_down(.bt_R2_down(d) / scale), .bt_R2_up(.bt_R2_up(d) / scale))
+}
+
+.bt_R2_log_standardized <- function(q, location, scale){
+  if(q == Inf) return(c(Inf, Inf))
+  log_q <- log(q)
+  d <- .bt_R2_enclose(log_q - location, abs(log_q) + abs(location))
+  c(.bt_R2_down(d[[1L]] / scale), .bt_R2_up(d[[2L]] / scale))
+}
+
+.bt_R2_log_product <- function(x, r){
+  if(!(x > 0)) return(c(-Inf, -Inf))
+  if(x == Inf) return(c(Inf, Inf))
+  .bt_R2_enclose(log(x) + log(r), abs(log(x)) + abs(log(r)))
+}
+
+.bt_R2_log_quotient <- function(s, q){
+  if(!(q > 0)) return(c(Inf, Inf))
+  if(q == Inf) return(c(-Inf, -Inf))
+  .bt_R2_enclose(log(s) - log(q), abs(log(s)) + abs(log(q)))
+}
+
+# A bound on log(exp(x) - exp(y)) for log probabilities y < x: an upper bound
+# ('upper') from an upper bound x of the larger and a lower bound y of the
+# smaller probability, a lower bound from the reverse; -Inf where they do not
+# separate.
+.bt_R2_log_difference <- function(x, y, upper){
+
+  if(is.na(x) || is.na(y) || x == -Inf || !(y < x)){
+    return(-Inf)
+  }
+  if(y == -Inf){
+    return(x)
+  }
+  t <- y - x
+  rest <- if(t > -log(2)) log(-expm1(t)) else log1p(-exp(t))
+  value <- x + rest
+  e <- .bt_R2_log_allowance(value, abs(x) + abs(rest) + abs(t))
+
+  if(upper) min(0, value + e) else value - e
+}
+
+# Bounds c(lo, hi) on log P(Z <= z) ('lower') or log P(Z >= z) of a standard
+# law (.bt_R2_standard_log_p()) for z in the enclosure 'z'.
+.bt_R2_standard_log_tail <- function(z, standard, df, lower){
+
+  at <- function(x, up){
+    L <- .bt_R2_standard_log_p(x, standard, df, lower)
+    if(up) min(0, L + .bt_R2_log_allowance(L)) else L - .bt_R2_log_allowance(L)
+  }
+
+  if(lower) c(at(z[[1L]], FALSE), at(z[[2L]], TRUE)) else c(at(z[[2L]], FALSE), at(z[[1L]], TRUE))
+}
+
+# An upper bound on the logarithm of the largest standard density on the
+# enclosure 'z' (unimodal at 0).
+.bt_R2_standard_log_density_sup <- function(z, standard, df){
+
+  nearest <- if(z[[1L]] <= 0 && z[[2L]] >= 0) 0 else if(z[[1L]] > 0) z[[1L]] else z[[2L]]
+  L <- .bt_R2_standard_log_d(nearest, standard, df)
+
+  L + .bt_R2_log_allowance(L)
+}
+
+# Bounds c(lo, hi) on log P(G <= y) ('lower') or log P(G >= y) of G ~
+# Gamma(k, 1) for y in exp() of the enclosure 'log_y'. The lower tail
+# increases in y, so its upper bound is taken at the largest y (moved up)
+# and its lower bound at the smallest (moved down), the upper tail the
+# reverse. Below exp(-700), where y is not a normal double, y^k e^-y /
+# Gamma(k + 1) <= P(G <= y) <= y^k / Gamma(k + 1) (the density of G is between
+# u^(k - 1) e^-y / Gamma(k) and u^(k - 1) / Gamma(k) on [0, y]).
+.bt_R2_gamma_log_tail <- function(log_y, k, lower){
+
+  at <- function(l, up){
+    if(is.na(l)) return(if(up) 0 else -Inf)
+    if(l == -Inf) return(if(lower) -Inf else 0)
+    if(l == Inf) return(if(lower) 0 else -Inf)
+    if(l < -700){
+      small <- k * l - lgamma(k + 1)
+      e <- .bt_R2_log_allowance(small, abs(k * l) + abs(lgamma(k + 1)))
+      if(lower){
+        return(if(up) min(0, small + e) else small - exp(l) - e)
+      }
+      return(if(up) 0 else .bt_R2_log_difference(0, small + e, FALSE))
+    }
+    if(l > 709){
+      # (y above exp(709): the lower tail's lower bound and the upper tail's
+      # upper bound at the smaller argument exp(709))
+      if(lower && up) return(0)
+      if(!lower && !up) return(-Inf)
+      L <- stats::pgamma(exp(709), k, lower.tail = lower, log.p = TRUE)
+    }else{
+      y <- exp(l)
+      # (the argument moved to the side that enlarges the bounded tail, or
+      # shrinks it for a lower bound)
+      L <- stats::pgamma(if(up == lower) .bt_R2_up(y) else max(0, .bt_R2_down(y)), k, lower.tail = lower,
+                         log.p = TRUE)
+    }
+    if(up) min(0, L + .bt_R2_log_allowance(L)) else L - .bt_R2_log_allowance(L)
+  }
+
+  if(lower) c(at(log_y[[1L]], FALSE), at(log_y[[2L]], TRUE)) else c(at(log_y[[2L]], FALSE), at(log_y[[1L]], TRUE))
+}
+
+# An upper bound on the probability that X ~ Gamma(k, rate r) is at most x.
 .bt_R2_gamma_lower <- function(x, k, r){
-  if(!(x > 0)) 0 else .bt_R2_gamma_lower_log(log(x) + log(r), k)
+  min(1, exp(.bt_R2_gamma_log_tail(.bt_R2_log_product(x, r), k, TRUE)[[2L]]))
 }
 
-.bt_R2_gamma_upper <- function(x, k, r){
-  if(!(x > 0)) 1 else .bt_R2_gamma_upper_log(log(x) + log(r), k)
+# An upper bound on the largest value of m log(y) - y - lgamma(k) for y in
+# exp() of the enclosure 'log_y' (the logarithm of the density of Gamma(k,
+# 1) with m = k - 1, and of other laws of a Gamma variable): unimodal at y =
+# m for m > 0, decreasing otherwise. The rounding of m from the shapes, of
+# log(y) and of lgamma() is in the allowance of the terms' magnitude.
+.bt_R2_gamma_log_density_sup <- function(log_y, m, k){
+
+  value <- function(y){
+    if(y == Inf){
+      return(-Inf)
+    }
+    if(y == 0){
+      return(if(m > 0) -Inf else if(m < 0) Inf else -lgamma(k) + .bt_R2_log_allowance(lgamma(k)))
+    }
+    log_y <- log(y)
+    L <- (if(m == 0) 0 else m * log_y) - y - lgamma(k)
+    L + .bt_R2_log_allowance(L, abs(m * log_y) + y + abs(lgamma(k)))
+  }
+  y_lo <- if(log_y[[1L]] == -Inf) 0 else max(0, .bt_R2_down(exp(log_y[[1L]])))
+  y_hi <- if(log_y[[2L]] == Inf) Inf else .bt_R2_up(exp(log_y[[2L]]))
+  if(m > 0 && y_lo <= m && m <= y_hi){
+    return(value(m))
+  }
+
+  max(value(y_lo), value(y_hi))
 }
 
 # An upper bound on the probability that JAGS's gamma sampler (rgamma() of
@@ -211,7 +381,9 @@
 # smallest normal (2^-1021 with the rounding of exp()), whatever the rate:
 # P(U < 2^-1021) <= 2^(-1021 k) / Gamma(k + 1), times 4 for the granularity of
 # the uniforms of JAGS's generators (32 bits: P(V < t) <= t + 2^-32 <= 3 t
-# wherever V can be below t) and its acceptance step. For k >= 1 (algorithm
+# wherever V can be below t) and its acceptance step (the factor 4 instead of
+# 3 also covers the rounding of exp() of the exponent, a relative error below
+# 2^-40 for the exponents above the smallest double). For k >= 1 (algorithm
 # GD) it is below 2^-1021. JAGS's other samplers that the guard certifies do
 # not draw a Gamma variable: rexp() multiplies a unit exponential that is at
 # least 2^-33 (no underflow), rbeta() (Cheng's algorithms BB and BC) returns
@@ -583,7 +755,9 @@
 # when the Gamma variables of a ratio underflow, and for a Gamma prior the
 # underflow of its sampler, .bt_R2_gamma_sampler_underflow()>, name = <its
 # node>, offset = <the absolute widening of its double, for a location-scale
-# prior .bt_R2_location_offset() of its location>).
+# prior .bt_R2_location_offset() of its location>, log_retained = <for a
+# prior, the lower bound on the log mass its truncation retains,
+# .bt_R2_law_log_retained()>).
 
 .bt_R2_leaf <- function(prior = NULL, points = NULL, opaque = NULL, dep, ulps = 0L, extra = 0, name = NULL,
                         conditional = NULL, offset = 0){
@@ -596,8 +770,11 @@
       offset <- offset + .bt_R2_location_offset(location)
     }
   }
+  # (the lower bound on the mass that its truncation retains,
+  # .bt_R2_law_log_retained(), computed once for .bt_R2_law_mass())
+  log_retained <- if(!is.null(prior)) .bt_R2_law_log_retained(prior)
   list(prior = prior, points = points, opaque = opaque, conditional = conditional, dep = dep, ulps = ulps,
-       extra = extra, name = name, offset = offset)
+       extra = extra, name = name, offset = offset, log_retained = log_retained)
 }
 
 # The independently drawn priors that the leaf 'leaf' depends on (with the
@@ -717,47 +894,264 @@
   if(length(boxes) >= 2L) boxes
 }
 
-# The largest density of the continuous prior 'prior' (with the log mass
-# 'log_C' of its truncation) on [a, b]: at the ends and at the mode when it
-# lies inside, for the families whose densities are unimodal, monotone or
-# U-shaped there; Inf when that is not established.
-.bt_R2_law_density_sup <- function(prior, a, b, log_C){
+# Bounds c(lo, hi) on the logarithm of P(X <= q) ('lower') or P(X >= q) of the
+# untruncated law of the continuous prior 'prior' with numeric parameters
+# (.bt_R2_numeric_continuous_prior()); c(-Inf, 0) where they are not
+# established (a library warning, a family without a bound). The argument
+# of each tail function is the enclosure of its standardized or scaled
+# value in the reals: (q - location) / scale for the normal, t and Laplace
+# laws (JAGS's ddexp() with the rate 1 / scale), (log(q) - meanlog) / sdlog
+# for the lognormal law, log(q rate) for the gamma and exponential laws,
+# log(scale / q) for the inverse gamma law (P(X <= q) = P(G >= scale / q),
+# G ~ Gamma(shape, 1)), q itself for the beta law and the exact ratio for the
+# uniform law; the nonlocal laws by their radial Gamma variable
+# (.bt_R2_nonlocal_log_tail()).
+.bt_R2_law_log_tail <- function(prior, q, lower){
+
+  unknown <- c(-Inf, 0)
+  if(is.na(q)){
+    return(unknown)
+  }
+  p <- prior$parameters
+  # (a law on the positive reals, or on [0, 1], beyond an end of its support)
+  outside <- function(below) if(below == lower) c(-Inf, -Inf) else c(0, 0)
+  out <- tryCatch(switch(
+    prior$distribution,
+    normal    = .bt_R2_standard_log_tail(.bt_R2_standardized(q, p[["mean"]], p[["sd"]]), "normal", Inf, lower),
+    t         = .bt_R2_standard_log_tail(.bt_R2_standardized(q, p[["location"]], p[["scale"]]), "t", p[["df"]],
+                                         lower),
+    laplace   = .bt_R2_standard_log_tail(.bt_R2_standardized(q, p[["location"]], p[["scale"]]), "laplace", Inf,
+                                         lower),
+    lognormal = if(q <= 0) outside(TRUE) else
+      .bt_R2_standard_log_tail(.bt_R2_log_standardized(q, p[["meanlog"]], p[["sdlog"]]), "normal", Inf, lower),
+    gamma     = if(q <= 0) outside(TRUE) else
+      .bt_R2_gamma_log_tail(.bt_R2_log_product(q, p[["rate"]]), p[["shape"]], lower),
+    exp       = if(q <= 0) outside(TRUE) else .bt_R2_gamma_log_tail(.bt_R2_log_product(q, p[["rate"]]), 1, lower),
+    invgamma  = if(q <= 0) outside(TRUE) else
+      .bt_R2_gamma_log_tail(.bt_R2_log_quotient(p[["scale"]], q), p[["shape"]], !lower),
+    beta      = {
+      if(q <= 0){
+        outside(TRUE)
+      }else if(q >= 1){
+        outside(FALSE)
+      }else{
+        L <- stats::pbeta(q, p[["alpha"]], p[["beta"]], lower.tail = lower, log.p = TRUE)
+        c(L - .bt_R2_log_allowance(L), min(0, L + .bt_R2_log_allowance(L)))
+      }
+    },
+    uniform   = {
+      # (the exact fraction (q - a) / (b - a), or (b - q) / (b - a), rounded
+      # outwards)
+      a <- p[["a"]]
+      b <- p[["b"]]
+      if(q <= a){
+        outside(TRUE)
+      }else if(q >= b){
+        outside(FALSE)
+      }else{
+        numerator <- if(lower) q - a else b - q
+        width <- b - a
+        log(c(max(0, .bt_R2_down(.bt_R2_down(numerator) / .bt_R2_up(width))),
+              min(1, .bt_R2_up(.bt_R2_up(numerator) / .bt_R2_down(width)))))
+      }
+    },
+    moment    = ,
+    invmoment = .bt_R2_nonlocal_log_tail(prior, q, lower),
+    NULL
+  ), warning = function(w) NULL, error = function(e) NULL)
+  if(length(out) != 2L || anyNA(out)){
+    return(unknown)
+  }
+
+  c(min(0, out[[1L]]), min(0, out[[2L]]))
+}
+
+# The enclosure of the logarithm of the radial Gamma variable of a nonlocal
+# prior at q (.bt_R2_nonlocal_log_tail()): d^2 / (2 tau) for a moment prior
+# and (tau / d^2)^order for an inverse moment prior, d = |q - location|.
+.bt_R2_nonlocal_log_radial <- function(q, location, tau, order, inverse){
+
+  if(is.infinite(q)){
+    log_d <- c(Inf, Inf)
+  }else{
+    d <- abs(q - location)
+    lo <- .bt_R2_down(d)
+    log_d <- c(if(lo > 0) .bt_R2_down(log(lo)) else -Inf, .bt_R2_up(log(.bt_R2_up(d))))
+  }
+  if(inverse){
+    value <- order * (log(tau) - 2 * rev(log_d))
+    magnitude <- order * (abs(log(tau)) + 2 * abs(rev(log_d)))
+  }else{
+    value <- 2 * log_d - log(2) - log(tau)
+    magnitude <- 2 * abs(log_d) + log(2) + abs(log(tau))
+  }
+
+  c(.bt_R2_enclose(value[[1L]], magnitude[[1L]])[[1L]], .bt_R2_enclose(value[[2L]], magnitude[[2L]])[[2L]])
+}
+
+# Bounds on the log tails of a moment or inverse moment prior (BayesTools'
+# nonlocal laws: the sign of X - location is +-1 with probability 1/2 and
+# the radial variable r of the distance, .bt_R2_nonlocal_log_radial(), is
+# Gamma(order + 1/2, 1) for a moment prior and Gamma(df / (2 order), 1) for
+# an inverse moment prior, src/nonlocal/BTNonlocalCore.cc). The tail beyond
+# q on the side of q is P(r >= r_q) / 2 for a moment prior (r grows with the
+# distance) and P(r <= r_q) / 2 for an inverse moment prior; the other tail
+# is 1 minus it.
+.bt_R2_nonlocal_log_tail <- function(prior, q, lower){
 
   p <- prior$parameters
-  mode <- switch(
+  location <- p[["location"]]
+  inverse <- identical(prior$distribution, "invmoment")
+  shape <- if(inverse) p[["df"]] / p[["order"]] / 2 else p[["order"]] + 0.5
+  if(is.infinite(q)){
+    return(if((q < 0) == lower) c(-Inf, -Inf) else c(0, 0))
+  }
+  half <- .bt_R2_enclose(-log(2))
+  if(q == location){
+    return(half)
+  }
+  log_r <- .bt_R2_nonlocal_log_radial(q, location, p[["tau"]], p[["order"]], inverse)
+  far <- .bt_R2_gamma_log_tail(log_r, shape, inverse)
+  far <- c(.bt_R2_enclose(far[[1L]] + half[[1L]], abs(far[[1L]]) + 1)[[1L]],
+           .bt_R2_enclose(far[[2L]] + half[[2L]], abs(far[[2L]]) + 1)[[2L]])
+  if((q < location) == lower){
+    return(far)
+  }
+
+  c(.bt_R2_log_difference(0, far[[2L]], FALSE), .bt_R2_log_difference(0, far[[1L]], TRUE))
+}
+
+# A lower bound on the logarithm of the mass that the truncation of the
+# numeric prior 'prior' retains of its untruncated law, P(lower <= X <=
+# upper) (0 without one): the larger of the differences of the distribution
+# function and of the survival function at its ends, and of 1 minus both
+# outer tails; -Inf where it is not established.
+.bt_R2_law_log_retained <- function(prior){
+
+  natural <- .bt_R2_family_support(prior)
+  lower <- prior$truncation[["lower"]]
+  upper <- prior$truncation[["upper"]]
+  if(lower <= natural[[1L]] && upper >= natural[[2L]]){
+    return(0)
+  }
+  F_lower <- .bt_R2_law_log_tail(prior, lower, TRUE)
+  F_upper <- .bt_R2_law_log_tail(prior, upper, TRUE)
+  S_lower <- .bt_R2_law_log_tail(prior, lower, FALSE)
+  S_upper <- .bt_R2_law_log_tail(prior, upper, FALSE)
+  # (1 - P(X < lower) - P(X > upper), its rounding a few units of 2^-53)
+  middle <- 1 - exp(F_lower[[2L]]) - exp(S_upper[[2L]])
+  middle <- if(middle > 2^-40) log(middle - 2^-50) - 2^-50 else -Inf
+
+  max(.bt_R2_log_difference(F_upper[[1L]], F_lower[[2L]], FALSE),
+      .bt_R2_log_difference(S_lower[[1L]], S_upper[[2L]], FALSE), middle)
+}
+
+# An upper bound on the logarithm of the largest density of the untruncated
+# law of the numeric prior 'prior' on [a, b] (a < b); Inf where it is not
+# established. The standardized or scaled enclosure of the interval
+# (.bt_R2_law_log_tail()) and the shape of each density: the standard
+# densities of the location-scale laws are unimodal at 0; a lognormal
+# density is at most the largest normal density of its log scale over (a
+# sdlog) and at most its value at the mode; the gamma, exponential and inverse gamma densities are r g(y) with
+# g of the form of .bt_R2_gamma_log_density_sup(), y = x r (inverse gamma:
+# y^(shape + 1) e^-y / (Gamma(shape) scale), y = scale / x); a beta density is
+# unimodal, monotone or U-shaped (its ends and its mode); the nonlocal
+# densities are, in their radial variable r, r^order e^-r / (Gamma(order +
+# 1/2) sqrt(2 tau)) (moment) and order tau^(-1/2) r^(s + 1 / (2 order)) e^-r /
+# Gamma(s), s = df / (2 order) (inverse moment).
+.bt_R2_law_log_density_sup <- function(prior, a, b){
+
+  p <- prior$parameters
+  location_scale <- function(location, scale, standard, df){
+    z <- c(.bt_R2_standardized(a, location, scale)[[1L]], .bt_R2_standardized(b, location, scale)[[2L]])
+    L <- .bt_R2_standard_log_density_sup(z, standard, df)
+    L - log(scale) + .bt_R2_log_allowance(L, abs(L) + abs(log(scale)))
+  }
+  shift <- function(L, constant) L + constant + .bt_R2_log_allowance(L, abs(L) + abs(constant))
+  out <- tryCatch(switch(
     prior$distribution,
-    normal    = p[["mean"]],
-    t         = p[["location"]],
-    laplace   = p[["location"]],
-    lognormal = exp(p[["meanlog"]] - p[["sdlog"]]^2),
-    gamma     = if(p[["shape"]] >= 1) (p[["shape"]] - 1) / p[["rate"]] else NA_real_,
-    invgamma  = p[["scale"]] / (p[["shape"]] + 1),
-    beta      = if(p[["alpha"]] > 1 && p[["beta"]] > 1) (p[["alpha"]] - 1) / (p[["alpha"]] + p[["beta"]] - 2) else NA_real_,
-    exp       = NA_real_,
-    uniform   = NA_real_,
-    return(Inf)
-  )
-  points <- c(a, b, if(!is.na(mode) && mode > a && mode < b) mode)
-  density <- suppressWarnings(exp(.prior_simple_base_d(prior, points, log = TRUE) - log_C))
-  if(anyNA(density)){
+    normal    = location_scale(p[["mean"]], p[["sd"]], "normal", Inf),
+    t         = location_scale(p[["location"]], p[["scale"]], "t", p[["df"]]),
+    laplace   = location_scale(p[["location"]], p[["scale"]], "laplace", Inf),
+    lognormal = {
+      # (the density at the mode exp(meanlog - sdlog^2) is exp(-meanlog +
+      # sdlog^2 / 2) / (sdlog sqrt(2 pi)), the largest on any interval)
+      meanlog <- p[["meanlog"]]
+      sdlog <- p[["sdlog"]]
+      top <- -meanlog + sdlog^2 / 2 - log(sdlog) - log(2 * pi) / 2
+      top <- top + .bt_R2_log_allowance(top, abs(meanlog) + sdlog^2 / 2 + abs(log(sdlog)) + 1)
+      if(!(a > 0)){
+        top
+      }else{
+        z <- c(.bt_R2_log_standardized(a, meanlog, sdlog)[[1L]], .bt_R2_log_standardized(b, meanlog, sdlog)[[2L]])
+        min(top, shift(.bt_R2_standard_log_density_sup(z, "normal", Inf), -.bt_R2_down(log(a)) - log(sdlog)))
+      }
+    },
+    gamma     = ,
+    exp       = {
+      k <- if(identical(prior$distribution, "exp")) 1 else p[["shape"]]
+      log_y <- c(.bt_R2_log_product(a, p[["rate"]])[[1L]], .bt_R2_log_product(b, p[["rate"]])[[2L]])
+      shift(.bt_R2_gamma_log_density_sup(log_y, k - 1, k), log(p[["rate"]]))
+    },
+    invgamma  = {
+      k <- p[["shape"]]
+      log_y <- c(.bt_R2_log_quotient(p[["scale"]], b)[[1L]], .bt_R2_log_quotient(p[["scale"]], a)[[2L]])
+      shift(.bt_R2_gamma_log_density_sup(log_y, k + 1, k), -log(p[["scale"]]))
+    },
+    beta      = {
+      alpha <- p[["alpha"]]
+      beta <- p[["beta"]]
+      mode <- if(alpha > 1 && beta > 1) (alpha - 1) / (alpha + beta - 2)
+      # (the mode where it can lie inside, with a margin for its rounding)
+      inside <- !is.null(mode) && a <= mode * (1 + 2^-40) && mode * (1 - 2^-40) <= b
+      L <- max(stats::dbeta(c(a, b, if(inside) mode), alpha, beta, log = TRUE))
+      L + .bt_R2_log_allowance(L)
+    },
+    uniform   = {
+      L <- -log(.bt_R2_down(p[["b"]] - p[["a"]]))
+      L + .bt_R2_log_allowance(L)
+    },
+    moment    = ,
+    invmoment = {
+      location <- p[["location"]]
+      inverse <- identical(prior$distribution, "invmoment")
+      radial <- function(x) .bt_R2_nonlocal_log_radial(x, location, p[["tau"]], p[["order"]], inverse)
+      ends <- rbind(radial(a), radial(b))
+      log_r <- c(min(ends[, 1L]), max(ends[, 2L]))
+      # (an interval around the location reaches the distance 0)
+      if(a < location && b > location){
+        log_r <- if(inverse) c(log_r[[1L]], Inf) else c(-Inf, log_r[[2L]])
+      }
+      if(inverse){
+        s <- p[["df"]] / p[["order"]] / 2
+        shift(.bt_R2_gamma_log_density_sup(log_r, s + 1 / (2 * p[["order"]]), s), log(p[["order"]]) - log(p[["tau"]]) / 2)
+      }else{
+        shift(.bt_R2_gamma_log_density_sup(log_r, p[["order"]], p[["order"]] + 0.5), -log(2 * p[["tau"]]) / 2)
+      }
+    },
+    Inf
+  ), warning = function(w) Inf, error = function(e) Inf)
+  if(length(out) != 1L || is.na(out)){
     return(Inf)
   }
 
-  max(density)
+  out
 }
 
 # An upper bound on the probability that the leaf 'leaf' is drawn in [x1,
-# x2]: the tail probability where the interval reaches an end of the support
-# (the tail functions are accurate there; a Gamma law's from the logarithm
-# of its scaled argument, .bt_R2_gamma_lower()); inside, the smaller of the
-# difference of the distribution function (with a relative error allowance
-# of 64 eps of the tail probabilities) and the width times the largest
-# density (sharp for narrow boxes, where the difference cancels). A point of
-# a finite support or an opaque law inside the box counts with probability 1.
-# A conditional law is bounded given the parameter box of its row 'row'
-# (.bt_R2_conditional_mass()), or else by the largest over the branches of
-# its parameters of the smallest over the branch's rows of the row's
-# exclusion mass plus that bound.
+# x2]. A declared prior: its interval probability P(a <= X <= b) of the
+# untruncated law, bounded by the differences of the distribution function
+# and of the survival function (.bt_R2_law_log_tail(),
+# .bt_R2_log_difference()) and by the width times the largest density
+# (.bt_R2_law_log_density_sup(), sharp for narrow boxes, where the
+# differences cancel), divided by a lower bound on the mass its truncation
+# retains (.bt_R2_law_log_retained(), the leaf's 'log_retained'), rounded up,
+# and 2^-1000 added for a probability below the double range; 1 where the
+# retained mass is not established. A point of a finite support or an
+# opaque law inside the box counts with probability 1. A conditional law is
+# bounded given the parameter box of its row 'row' (.bt_R2_conditional_mass()),
+# or else by the largest over the branches of its parameters of the smallest
+# over the branch's rows of the row's exclusion mass plus that bound.
 .bt_R2_law_mass <- function(leaf, x1, x2, row = NULL){
 
   if(!is.null(leaf$points)){
@@ -782,30 +1176,23 @@
     return(0)
   }
   prior <- leaf$prior
-  mass <- tryCatch(suppressWarnings({
-    log_C <- if(.is_prior_default_range(prior)) 0 else .prior_simple_log_C(prior)
-    cdf_mass <- exp(.prior_simple_log_interval_mass(prior, a, b) - log_C)
-    if(a <= support[[1L]] || b >= support[[2L]]){
-      cdf_mass
-    }else{
-      tails <- c(exp(.prior_simple_base_p(prior, a, log.p = TRUE) - log_C),
-                 exp(.prior_simple_base_p(prior, b, lower.tail = FALSE, log.p = TRUE) - log_C))
-      slack <- 64 * .Machine$double.eps * min(1, max(tails))
-      width <- .bt_double_step(b - a, TRUE)
-      min(cdf_mass + slack, width * .bt_R2_law_density_sup(prior, a, b, log_C), na.rm = TRUE)
-    }
-  }), error = function(e) NA_real_)
-  if(length(mass) != 1L || is.na(mass)){
-    mass <- 1
+  log_retained <- if(!is.null(leaf$log_retained)) leaf$log_retained else .bt_R2_law_log_retained(prior)
+  if(!(log_retained > -Inf)){
+    return(1)
   }
-  if(identical(prior$distribution, "gamma") && isTRUE(.is_prior_default_range(prior))){
-    # (pgamma() scales its argument by the rate first, which can underflow)
-    k <- prior$parameters[["shape"]]
-    r <- prior$parameters[["rate"]]
-    mass <- min(mass, .bt_R2_gamma_lower(b, k, r * (1 + 2^-40)), .bt_R2_gamma_upper(a, k, r * (1 - 2^-40)))
+  F_a <- .bt_R2_law_log_tail(prior, a, TRUE)
+  F_b <- .bt_R2_law_log_tail(prior, b, TRUE)
+  S_a <- .bt_R2_law_log_tail(prior, a, FALSE)
+  S_b <- .bt_R2_law_log_tail(prior, b, FALSE)
+  log_interval <- min(.bt_R2_log_difference(F_b[[2L]], F_a[[1L]], TRUE),
+                      .bt_R2_log_difference(S_a[[2L]], S_b[[1L]], TRUE))
+  log_width <- log(.bt_R2_up(b - a)) + .bt_R2_law_log_density_sup(prior, a, b)
+  log_mass <- min(log_interval, log_width, na.rm = TRUE) - log_retained
+  if(is.na(log_mass)){
+    return(1)
   }
 
-  min(1, max(0, mass))
+  min(1, .bt_R2_exp_up(log_mass, abs(log_mass) + 2 * abs(log_retained)) + 2^-1000)
 }
 
 # ---------------------------------------------------------------------------
@@ -870,15 +1257,22 @@
 # location-scale law: P(x <= b) = F((b - mu) / s) is largest at the smallest
 # location and an end of the scales, P(x >= a) at the largest location and an
 # end of the scales, and P(a <= x <= b) <= (b - a) f_0(0) / s whatever the
-# location (f_0(0) the largest standard density).
+# location (f_0(0) the largest standard density). The standardized ends are
+# rounded towards the larger tail and the logarithms of the tails and of the
+# width bound carry their allowances (.bt_R2_standard_log_tail()).
 .bt_R2_location_scale_log_mass <- function(a, b, location, scales, standard, df){
 
-  log_p <- function(z, lower) .bt_R2_standard_log_p(z, standard, df, lower)
-  lower <- if(is.finite(b)) max(log_p((b - location[[1L]]) / scales[[1L]], TRUE),
-                                log_p((b - location[[1L]]) / scales[[2L]], TRUE)) else 0
-  upper <- if(is.finite(a)) max(log_p((a - location[[2L]]) / scales[[1L]], FALSE),
-                                log_p((a - location[[2L]]) / scales[[2L]], FALSE)) else 0
-  width <- log(b - a) + .bt_R2_standard_log_d(0, standard, df) - log(scales[[1L]])
+  tail_up <- function(q, mu, s, lower){
+    .bt_R2_standard_log_tail(.bt_R2_standardized(q, mu, s), standard, df, lower)[[2L]]
+  }
+  lower <- if(is.finite(b)) max(tail_up(b, location[[1L]], scales[[1L]], TRUE),
+                                tail_up(b, location[[1L]], scales[[2L]], TRUE)) else 0
+  upper <- if(is.finite(a)) max(tail_up(a, location[[2L]], scales[[1L]], FALSE),
+                                tail_up(a, location[[2L]], scales[[2L]], FALSE)) else 0
+  log_width <- log(.bt_R2_up(b - a))
+  log_f0 <- .bt_R2_standard_log_d(0, standard, df)
+  width <- log_width + log_f0 - log(scales[[1L]])
+  width <- width + .bt_R2_log_allowance(width, abs(log_width) + abs(log_f0) + abs(log(scales[[1L]])))
 
   min(0, lower, upper, width)
 }
@@ -894,38 +1288,38 @@
 # derivative is that of d1 f(d1 / s) - d2 f(d2 / s) with 0 < d1 < d2 the
 # distances to the ends, which changes once for the normal, t and Laplace
 # densities), so its smallest value over the box is at a corner (verified on
-# grids in the tests). At a corner it is the difference of two tails in
-# logarithms where that is well conditioned, else at least the width of the
-# standardized interval times the smaller density at its ends.
+# grids in the tests). At a corner, over the standardized interval rounded
+# inwards (whose mass is at most the true one), it is the largest of the
+# differences of the distribution and of the survival function and of 1
+# minus both outer tails, from bounds on their logarithms that carry their
+# allowances (.bt_R2_standard_log_tail(), .bt_R2_log_difference()), and of
+# the width of that interval times the smaller density at its ends.
 .bt_R2_retained_log_mass <- function(lower, upper, location, scales, standard, df){
 
   if(lower == -Inf && upper == Inf){
     return(0)
   }
-  log_p <- function(z, lower_tail) .bt_R2_standard_log_p(z, standard, df, lower_tail)
-  # (log(exp(a) - exp(b)) for b < a, -Inf where it cancels)
-  difference <- function(a, b){
-    ratio <- exp(b - a)
-    if(is.na(ratio) || ratio > 1 - 1e-6) -Inf else a + log1p(-ratio)
-  }
+  tail <- function(z, lower_tail) .bt_R2_standard_log_tail(c(z, z), standard, df, lower_tail)
   corner <- function(mu, s){
-    zl <- (lower - mu) / s
-    zu <- (upper - mu) / s
+    zl <- .bt_R2_standardized(lower, mu, s)[[2L]]
+    zu <- .bt_R2_standardized(upper, mu, s)[[1L]]
     if(is.na(zl) || is.na(zu) || !(zl < zu)){
       return(-Inf)
     }
-    tails <- if(zl >= 0){
-      difference(log_p(zl, FALSE), log_p(zu, FALSE))
-    }else if(zu <= 0){
-      difference(log_p(zu, TRUE), log_p(zl, TRUE))
-    }else{
-      middle <- 1 - exp(log_p(zl, TRUE)) - exp(log_p(zu, FALSE))
-      if(middle > 1e-6) log(middle) else -Inf
-    }
+    F_l <- tail(zl, TRUE)
+    F_u <- tail(zu, TRUE)
+    S_l <- tail(zl, FALSE)
+    S_u <- tail(zu, FALSE)
+    # (1 - P(Z < zl) - P(Z > zu), its rounding a few units of 2^-53)
+    middle <- 1 - exp(F_l[[2L]]) - exp(S_u[[2L]])
+    middle <- if(middle > 2^-40) log(middle - 2^-50) - 2^-50 else -Inf
     width <- if(is.finite(zu - zl)){
-      log(zu - zl) + min(.bt_R2_standard_log_d(zl, standard, df), .bt_R2_standard_log_d(zu, standard, df))
+      log_width <- log(.bt_R2_down(zu - zl))
+      log_d <- min(.bt_R2_standard_log_d(zl, standard, df), .bt_R2_standard_log_d(zu, standard, df))
+      log_width + log_d - .bt_R2_log_allowance(log_width + log_d, abs(log_width) + abs(log_d))
     }else -Inf
-    max(tails, width)
+    max(.bt_R2_log_difference(S_l[[1L]], S_u[[2L]], FALSE), .bt_R2_log_difference(F_u[[1L]], F_l[[2L]], FALSE),
+        middle, width)
   }
   logs <- c(corner(location[[1L]], scales[[1L]]), corner(location[[1L]], scales[[2L]]),
             corner(location[[2L]], scales[[1L]]), corner(location[[2L]], scales[[2L]]))
@@ -933,7 +1327,7 @@
     return(-Inf)
   }
 
-  min(logs) - 1e-9
+  min(logs)
 }
 
 # An upper bound on sup over the parameters of the row 'row' of P(x in [x1,
@@ -945,7 +1339,8 @@
 #   and scale s in [s1, s2]: .bt_R2_location_scale_log_mass(), divided under
 #   a truncation by a lower bound on the retained mass
 #   (.bt_R2_retained_log_mass(); no bound where it can vanish);
-# - a lognormal law is its normal law on the logarithms of the ends;
+# - a lognormal law is its normal law on the logarithms of the ends (rounded
+#   outwards by 2^-40 of their magnitude, which covers log());
 # - a gamma law with shape k in [k1, k2] and rate r in [r1, r2]: P(x <= b)
 #   decreases in k and increases in r (largest at k1, r2), P(x >= a) is
 #   largest at k2, r1, for k1 >= 1 the density is at most r2 times the
@@ -957,8 +1352,13 @@
 #   b2 (in logarithms, so that b / c can be out of range);
 # - a beta law with shapes alpha and beta: P(x <= b) decreases in alpha and
 #   increases in beta (largest at alpha1, beta2), P(x >= a) at alpha2, beta1.
-# The result is the smallest of these bounds, with a relative allowance for
-# the rounding of its arithmetic.
+# The tails are bounds on their logarithms with their allowances
+# (.bt_R2_standard_log_tail(), .bt_R2_gamma_log_tail()), turned into
+# probabilities rounded up (.bt_R2_exp_up(), with the allowance of a
+# difference of the logarithms of a truncation); the result is the smallest
+# of these bounds, with a relative allowance of 1e-9 for the rounding of the
+# products of the width bound and the sums, and 2^-1000 for a probability
+# below the double range.
 .bt_R2_conditional_mass <- function(law, row, x1, x2){
 
   support <- .bt_R2_leaf_support(list(conditional = law))
@@ -974,21 +1374,23 @@
       scales <- .bt_R2_conditional_scales(ranges)
       retained <- .bt_R2_retained_log_mass(law$truncation[[1L]], law$truncation[[2L]], ranges$location, scales,
                                            law$standard, law$df)
-      if(retained == -Inf) 1 else
-        exp(.bt_R2_location_scale_log_mass(a, b, ranges$location, scales, law$standard, law$df) - retained)
+      if(retained == -Inf) 1 else{
+        log_mass <- .bt_R2_location_scale_log_mass(a, b, ranges$location, scales, law$standard, law$df)
+        .bt_R2_exp_up(log_mass - retained, abs(log_mass) + abs(retained))
+      }
     },
     lognormal = {
       scales <- .bt_R2_conditional_scales(ranges)
       # (the logarithms of the ends rounded outwards)
-      exp(.bt_R2_location_scale_log_mass(if(a > 0) log(a) * (1 - sign(log(a)) * 2^-40) else -Inf,
-                                         if(is.finite(b)) log(b) * (1 + sign(log(b)) * 2^-40) else Inf,
-                                         ranges$location, scales, "normal", Inf))
+      .bt_R2_exp_up(.bt_R2_location_scale_log_mass(if(a > 0) log(a) * (1 - sign(log(a)) * 2^-40) else -Inf,
+                                                   if(is.finite(b)) log(b) * (1 + sign(log(b)) * 2^-40) else Inf,
+                                                   ranges$location, scales, "normal", Inf))
     },
     gamma = {
       k <- ranges$shape
       rates <- ranges$rate * c(1 - 2^-40, 1 + 2^-40)
-      lower_tail <- if(is.finite(b)) .bt_R2_gamma_lower(b, k[[1L]], rates[[2L]]) else 1
-      upper_tail <- if(a > 0) .bt_R2_gamma_upper(a, k[[2L]], rates[[1L]]) else 1
+      lower_tail <- if(is.finite(b)) exp(.bt_R2_gamma_log_tail(.bt_R2_log_product(b, rates[[2L]]), k[[1L]], TRUE)[[2L]]) else 1
+      upper_tail <- if(a > 0) exp(.bt_R2_gamma_log_tail(.bt_R2_log_product(a, rates[[1L]]), k[[2L]], FALSE)[[2L]]) else 1
       width <- if(k[[1L]] >= 1) (b - a) * stats::dgamma(k[[1L]] - 1, k[[1L]], rate = 1) * rates[[2L]] else 1
       sampler <- if(a <= 2^-1021 / rates[[1L]] * (1 + 2^-40)) .bt_R2_gamma_sampler_underflow(k[[1L]]) else 0
       min(1, lower_tail, upper_tail, width) + sampler
@@ -996,13 +1398,17 @@
     invgamma = {
       shape <- ranges$shape
       scale <- ranges$scale * c(1 - 2^-40, 1 + 2^-40)
-      lower_tail <- if(is.finite(b)) .bt_R2_gamma_upper_log(log(scale[[1L]]) - log(b) - 2^-40, shape[[2L]]) else 1
-      upper_tail <- if(a > 0) .bt_R2_gamma_lower_log(log(scale[[2L]]) - log(a) + 2^-40, shape[[1L]]) else 1
+      lower_tail <- if(is.finite(b)) exp(.bt_R2_gamma_log_tail(.bt_R2_log_quotient(scale[[1L]], b), shape[[2L]], FALSE)[[2L]]) else 1
+      upper_tail <- if(a > 0) exp(.bt_R2_gamma_log_tail(.bt_R2_log_quotient(scale[[2L]], a), shape[[1L]], TRUE)[[2L]]) else 1
       min(1, lower_tail, upper_tail)
     },
     beta = {
-      lower_tail <- if(b < 1) stats::pbeta(b, ranges$alpha[[1L]], ranges$beta[[2L]]) else 1
-      upper_tail <- if(a > 0) stats::pbeta(a, ranges$alpha[[2L]], ranges$beta[[1L]], lower.tail = FALSE) else 1
+      tail <- function(q, alpha, beta, lower){
+        L <- stats::pbeta(q, alpha, beta, lower.tail = lower, log.p = TRUE)
+        .bt_R2_exp_up(L)
+      }
+      lower_tail <- if(b < 1) tail(b, ranges$alpha[[1L]], ranges$beta[[2L]], TRUE) else 1
+      upper_tail <- if(a > 0) tail(a, ranges$alpha[[2L]], ranges$beta[[1L]], FALSE) else 1
       min(1, lower_tail, upper_tail)
     }
   )), error = function(e) NA_real_)
@@ -1010,7 +1416,7 @@
     return(1)
   }
 
-  min(1, mass * (1 + 1e-9))
+  min(1, mass * (1 + 1e-9) + 2^-1000)
 }
 
 # An upper bound, given the parameters of the row 'row', on the probability
@@ -1018,12 +1424,15 @@
 # a (|location| + 2 |x|) + b of the point x (a = 2^-52, b = 2^-1074, rounded
 # up), the band in which JAGS's double of the draw can fall on the other side
 # of x (.bt_R2_location_offset()): the conditional bound of that interval
-# (.bt_R2_conditional_mass()), or 2 w f(t) at most 2 (a f0(1) + (3 a |x| + a
-# w + b) f0(0) / s1) / M, since |location| <= |t - location| + |t| and |z|
-# f0(z) is at most f0(1) for the normal, t and Laplace laws (M a lower bound
-# on the retained mass of a truncation, .bt_R2_retained_log_mass()). Far from
-# the location the band is a few units of |x|; near it the bound is about
-# 1e-16 whatever the scale.
+# (.bt_R2_conditional_mass(), its ends rounded outwards), or 2 w f(t) at most
+# 2 (a f0(1) + (3 a |x| + a w + b) f0(0) / s1) / M, since |location| <= |t -
+# location| + |t| and |z| f0(z) is at most f0(1) for the normal, t and
+# Laplace laws (M a lower bound on the retained mass of a truncation,
+# .bt_R2_retained_log_mass(); the factor 1 + 1e-9 covers the rounding of
+# exp() of the densities at 0 and 1 and of M, whose logarithms are at most
+# 745 in magnitude where M is a normal double). Far from the location the
+# band is a few units of |x|; near it the bound is about 1e-16 whatever the
+# scale.
 .bt_R2_location_edge <- function(law, row, x){
 
   if(!is.finite(x)){
@@ -1038,7 +1447,7 @@
   d <- function(z) exp(.bt_R2_standard_log_d(z, law$standard, law$df))
   analytic <- 2 * (a * d(1) + (3 * a * abs(x) + a * w + b) * d(0) / scales[[1L]]) * (1 + 1e-9) / exp(retained)
 
-  min(1, .bt_R2_conditional_mass(law, row, x - w, x + w), analytic, na.rm = TRUE)
+  min(1, .bt_R2_conditional_mass(law, row, .bt_R2_down(x - w), .bt_R2_up(x + w)), analytic, na.rm = TRUE)
 }
 
 # The box of the conditional leaf 'leaf' at the tail level 'p'
@@ -2671,7 +3080,8 @@
 # An upper bound on the density of the real value of the resolved expression
 # 'expr' (of the leaves 'leaves'); Inf when not established. A leaf with a
 # declared continuous prior has the largest density of its law
-# (.bt_R2_law_density_sup()); a sign, parentheses and the addition of a
+# (.bt_R2_law_log_density_sup() over its support, divided by the lower bound
+# on the mass its truncation retains, .bt_R2_law_log_retained()); a sign, parentheses and the addition of a
 # constant keep it; a constant factor c divides it by |c| and a constant
 # divisor multiplies it by |c| (the extreme magnitudes of their enclosures);
 # abs() at most doubles it; and a sum or difference of independent operands
@@ -2685,11 +3095,12 @@
       return(Inf)
     }
     support <- .bt_R2_leaf_support(leaf)
-    density <- tryCatch(suppressWarnings({
-      log_C <- if(.is_prior_default_range(leaf$prior)) 0 else .prior_simple_log_C(leaf$prior)
-      .bt_R2_law_density_sup(leaf$prior, support[[1L]], support[[2L]], log_C)
-    }), error = function(e) Inf)
-    return(if(length(density) == 1L && !is.na(density)) density * (1 + 2^-40) else Inf)
+    log_retained <- if(!is.null(leaf$log_retained)) leaf$log_retained else .bt_R2_law_log_retained(leaf$prior)
+    log_density <- .bt_R2_law_log_density_sup(leaf$prior, support[[1L]], support[[2L]]) - log_retained
+    if(is.na(log_density) || !(log_retained > -Inf)){
+      return(Inf)
+    }
+    return(.bt_R2_exp_up(log_density, abs(log_density) + 2 * abs(log_retained)))
   }
   operation <- .bt_R2_operation(expr)
   if(is.null(operation) || length(.bt_R2_expression_leaves(expr, leaves)) == 0L){

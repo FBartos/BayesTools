@@ -1804,6 +1804,17 @@ one unit in the last place where inexact, the library functions (`exp()`,
 `log()`, `pow()`, `ilogit()`) and each draw by four, and a location-scale
 draw also by `2^-52` times its location (JAGS draws `location + scale z`:
 `normal(-1e5, 1) T(0, )` is exactly zero with probability about `7e-7`).
+Every probability taken from a declared law is an upper bound that
+includes the rounding of the logarithms it is computed from
+(`.bt_R2_exp_up()`, `.bt_R2_log_difference()`): a box's probability is the
+smaller of the difference of its outward-rounded distribution functions
+(both tails) and its width times a bound on the density, divided by a lower
+bound on a truncated law's retained mass, and 1 where no bound is
+established. JAGS's generator is not modelled, so a far truncation whose
+band `[end, end + 2^-52 |location|]` holds more than the budget is refused
+even where the generator does not reach it: truncated at zero, a normal fits
+up to `|location| / scale` of about 67 and a Laplace up to about 4500,
+while a t holds about `(df + 1) 2^-52` there at any location.
 Gamma laws are bounded in logarithms, with the underflow of JAGS's sampler
 at shapes below one (`.bt_R2_gamma_sampler_underflow()`). A node's bound is
 the smallest of four tiers: (a) its enclosure over the whole support, (b) a

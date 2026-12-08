@@ -648,6 +648,18 @@ test_that("every acceptance passes the common gate of the emitted expression", {
   # about 4e-303 (at 654172a3 the guard's bound was 0)
   refused(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(-1e5, 1), list(0, Inf))), "far truncation")
   compulsory(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(1, 1), list(0, Inf))), "truncation")
+  # the same band [0, 2^-52 1e4] of normal(-1e4, 1) T(0,) has probability
+  # 2.2e-8 (JAGS's draw -1e4 + y is 0 where y is within half a unit of 1e4),
+  # also mirrored; fb148a5f bounded it by 4.7e-13 and fitted both, its
+  # difference of logarithms of magnitude 5e7 having cancelled
+  refused(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(-1e4, 1), list(0, Inf))), "far truncation 1e4")
+  refused(.dil_multiplier_fit(NULL, coefficient = prior("normal", list(1e4, 1), list(-Inf, 0))), "mirrored")
+  # near truncations stay: half-normal, half-t, half-Cauchy, a normal
+  # truncated three scales beyond its location
+  for(coefficient in list(prior("normal", list(0, 1), list(0, Inf)), prior("t", list(0, 1, 3), list(0, Inf)),
+                          prior("cauchy", list(0, 1), list(0, Inf)), prior("normal", list(-3, 1), list(0, Inf)))){
+    compulsory(.dil_multiplier_fit(NULL, coefficient = coefficient), paste(format(coefficient), collapse = " "))
+  }
 
   # the branches of a mixture parameter, each certified ("has several
   # branches" at 654172a3)
@@ -669,6 +681,46 @@ test_that("every acceptance passes the common gate of the emitted expression", {
   expect_lt(abs(exp(.dil_fit_table(offset)$log_slab[[4L]]) - 0.02553253), 1e-8)
   compulsory(.dil_multiplier_fit(NULL, prior_list = list(s = u(1, 2)), coefficient = prior("point", list(expression(s)))),
              "point(s)")
+})
+
+test_that("the guard's interval probabilities bound those of far truncations from above", {
+
+  # (fb148a5f took them as differences of logarithms of tails, which cancel
+  # where a truncation retains little mass: 1.4e-14 for the probability 1e-9
+  # of [1e-13, 2e-13] under normal(-1e4, 1) T(0,).) Rigorous lower bounds of
+  # the true probabilities: for X ~ normal(mu, s) T(0,) with mu < 0 and 0 <=
+  # x1 < x2, the density decreases and the retained mass is at most s
+  # phi(z0) / -mu (Mills' ratio, z0 = -mu / s), so log P(x1 <= X <= x2) >=
+  # log(x2 - x1) + log(z0 / s) - x2 (x2 - 2 mu) / (2 s^2); the same law
+  # given its location and scale as a conditional law; Laplace(mu, s) T(0,)
+  # is exponential with rate 1 / s on [0, Inf), P = exp(-x1 / s) (1 -
+  # exp(-(x2 - x1) / s)). Boxes at the end of the support and inside it.
+  widths <- 10^-c(15, 13, 11, 9, 7, 5, 3, 1, 0)
+  for(location in c(-10, -100, -1e3, -1e4, -1e5)){
+    for(scale in c(0.1, 1, 10)){
+      z0 <- -location / scale
+      normal <- .bt_R2_leaf(prior("normal", list(location, scale), list(0, Inf)), dep = "x")
+      laplace <- .bt_R2_leaf(prior("laplace", list(location, scale), list(0, Inf)), dep = "x")
+      law <- list(family = "location_scale", standard = "normal", df = Inf, truncation = c(0, Inf))
+      row <- list(level = 0, tail = 0, ranges = list(location = c(location, location), precision = rep(1 / scale^2, 2)))
+      ratios <- NULL
+      for(x1 in c(0, 1e-10, scale / z0)){
+        for(width in widths){
+          # (the width of the box of doubles, x1 + width rounded)
+          x2 <- x1 + width
+          width <- x2 - x1
+          normal_lower <- exp(log(width) + log(z0 / scale) - x2 * (x2 - 2 * location) / (2 * scale^2)) * (1 - 1e-9)
+          laplace_lower <- exp(-x1 / scale) * -expm1(-width / scale) * (1 - 1e-9)
+          ratios <- rbind(ratios, c(normal = .bt_R2_law_mass(normal, x1, x2) / normal_lower,
+                                    conditional = .bt_R2_conditional_mass(law, row, x1, x2) / normal_lower,
+                                    laplace = .bt_R2_law_mass(laplace, x1, x2) / laplace_lower))
+        }
+      }
+      for(name in colnames(ratios)){
+        expect_gte(min(ratios[, name]), 1, label = paste(name, location, scale, "smallest ratio to the lower bound"))
+      }
+    }
+  }
 })
 
 test_that("the conditional bounds hold over grids of their parameter boxes", {
