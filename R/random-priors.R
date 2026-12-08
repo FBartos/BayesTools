@@ -436,15 +436,19 @@
 #' mean-centered. A block's own `random_block(parameterization =
 #' "mean_centered")` request outranks the top-level default: when a block that
 #' requests it has nothing left to absorb and no parent, the blocks left to
-#' the default that come before it in this order are tried one at a time, and
-#' the first whose leaving out lets every such request be met is compiled
-#' noncentered (`~ x + (1 | k) + ar1(t | h)` with a request on `h` compiles
-#' `k` noncentered and mean-centers `h` around the intercept); when no single
-#' block does, the request is refused. Then a block left out for having
-#' nothing to absorb is added back, the first in this order first, whenever
-#' every block can be
+#' the default that come before it in this order are tried one at a time,
+#' each by translating all blocks again without that block alone, and the
+#' first whose leaving out lets every such request be met is compiled
+#' noncentered (`~ x + (1 | k) + ar1(t | h)` with a request on `h` compiles `k`
+#' noncentered and mean-centers `h` around the intercept); when no single
+#' block does, the request is refused. The model is then the one of a
+#' `random_block(parameterization = "noncentered")` request on that block,
+#' unless the step below adds it back. Then a block left out for having
+#' nothing to absorb is added back, the first in this order first (a block
+#' left out for a request last), whenever every block can be
 #' mean-centered with it (it may, for example, become the parent of a
-#' remaining nested block), until none can be added. No block that was left
+#' remaining nested block), until none can be added; the model is then the
+#' one of noncentered requests on the blocks that stay out. No block that was left
 #' out can then be added on its own, but there is no joint search: left-out
 #' blocks that could only be mean-centered together stay noncentered, while
 #' `random_block()` requests of them all may compile. Ties go by this order:

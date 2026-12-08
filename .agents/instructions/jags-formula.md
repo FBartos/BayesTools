@@ -2297,17 +2297,30 @@ cannot be mean-centered falls back and the rest are translated again without
 it, until all remaining blocks can be. An explicit block-level
 `"mean_centered"` request outranks blocks that are mean-centered only by the
 default: when the translation stops at an explicit block that has nothing to
-absorb and no parent, the default blocks before it in translation order are
-left out one at a time, in that order, and the first whose leaving out lets
-the translation finish without refusing an explicit block falls back and
-joins the blocks left out for having nothing to absorb (`~ x + (1 | k) +
-ar1(t | h)` with `h` explicit: `k` falls back and `h` absorbs the
-intercept; the add-back step below records for `k` that mean-centering it as
-well would leave `h` no fixed term). When no single default block does, the explicit block is refused
-as before, as are an explicit rank-deficient block and an explicit block
-whose terms another explicit block takes; models that compiled without this
-step are unchanged. Then each block left out for having
-nothing to absorb is added back, the first in translation order first,
+absorb and no parent, the default blocks before it in the translation order
+of the blocks that remain are tried one at a time, in that order, each by
+translating all blocks again without that block alone, and the first whose
+leaving out lets the translation finish without refusing an explicit block
+falls back (the rescued block). The planner then continues from that
+translation alone, exactly as for an explicit noncentered request on the
+rescued block, except that the add-back step below tries the rescued block
+too, after the others; so a rescue compiles the model of an explicit
+noncentered request on the rescued block, or, when the rescued block is
+added back, of explicit noncentered requests on the blocks that stay out
+(`.expect_rescue_identity()` in the tests). In `~ x + (1 | k) + ar1(t | h)`
+with `h` explicit, `k` falls back and `h` absorbs the intercept. In `~ x +
+v + re(0 + x | g, name = 'a') + re(1 + x | h, name = 'e') + re(1 + x + v |
+k, name = 'b') + re(0 + x + v | g, name = 'c0')` with `e` explicit, leaving
+out `a` lets `b` take every term, `c0` falls back, and `a` is added back as
+the parent of `e`. When no single
+default block does, the explicit block is refused as before, as are an
+explicit rank-deficient block and an explicit block whose terms another
+explicit block takes; there is no joint search, so `~ x + (1 + x | k) + (1
+| q) + (1 + x | g) + (1 | sub)` with only `sub` explicit is refused, as it
+is with `k` explicitly noncentered. Models that compiled without this step
+are unchanged. Then each block left out for having
+nothing to absorb is added back, the first in translation order (of the
+blocks other than the rescued one) first,
 whenever every block of the enlarged set can be mean-centered (it may take
 the terms of a remaining block that becomes its child), repeated until none
 can be added. So no block that was left out can be added on its own; there

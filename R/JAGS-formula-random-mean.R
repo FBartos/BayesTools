@@ -176,20 +176,25 @@
 #    order), until every remaining block can be mean-centered;
 # 2. when this stops at a block that requests mean centering itself and has
 #    nothing to absorb and no parent, an explicit request outranks the
-#    default: the default blocks before it in translation order are left out
-#    one at a time, in that order, and the first after whose leaving out step
-#    1 ends without stopping at a block that requests mean centering itself
-#    is compiled noncentered and joins the blocks left out for having nothing
-#    to absorb; when none does, the stopped block is refused as usual, as is
-#    a block that requests mean centering itself and has a rank-deficient
-#    design;
+#    default: the default blocks before it in the translation order of the
+#    blocks that remain are tried one at a time, in that order, each by
+#    running step 1 again on all blocks but that one. The first for which
+#    step 1 then ends without stopping at a block that requests mean
+#    centering itself is rescued: the planner continues from that run alone,
+#    exactly as when the rescued block requests noncentered itself, except
+#    that step 3 also tries the rescued block, after the others. When none
+#    is, the stopped block is refused as usual, as is a block that requests
+#    mean centering itself and has a rank-deficient design;
 # 3. a block left out for having nothing to absorb is added back, the first
-#    in translation order first, when every block of the enlarged set can be
-#    mean-centered (it may become the parent of a remaining block or take its
-#    terms), until none can be added. The reason recorded for a block that
-#    stays out is that of the last enlarged set: the block it would leave
-#    without a fixed term to absorb (for a block left out in step 2, the
-#    stopped block when no other block comes first).
+#    in translation order (of the blocks other than the rescued one) first,
+#    when every block of the enlarged set can be mean-centered (it may become
+#    the parent of a remaining block or take its terms), until none can be
+#    added. The reason recorded for a block that stays out is that of the
+#    last enlarged set: the block it would leave without a fixed term to
+#    absorb.
+# So a rescue compiles the model of an explicit noncentered request on the
+# rescued block, or, when step 3 adds the rescued block back, the model of
+# explicit noncentered requests on the blocks that stay out.
 # No block that was left out can then be added on its own; there is no joint
 # search, so several left-out blocks that could only be added together stay
 # out (a larger set of explicit requests may compile), and step 2 leaves out
@@ -200,6 +205,7 @@
 .bt_random_effect_mean_fallbacks <- function(blocks, fixed){
 
   default <- vapply(blocks, function(block) isTRUE(block$centering$default), logical(1))
+  translation_order <- function(set) set[.bt_random_effect_mean_order(lapply(blocks[set], `[[`, "term"))]
   # step 1 from the blocks 'kept': the blocks that remain, the reasons of the
   # default blocks left out, those left out for having nothing to absorb, and
   # the failure of the block requesting mean centering itself that it stopped
@@ -225,35 +231,37 @@
   }
   step <- leave_out(seq_along(blocks))
 
+  # step 2: each candidate is tried against all blocks, so that the planner
+  # continues as for an explicit noncentered request on the rescued block
+  rescued <- integer()
   stopped <- step$stopped
   if(!is.null(stopped)){
-    retry <- NULL
     if(identical(stopped$kind, "absorb")){
-      order <- step$kept[.bt_random_effect_mean_order(lapply(blocks[step$kept], `[[`, "term"))]
+      order <- translation_order(step$kept)
       before <- order[seq_len(match(stopped$block, order) - 1L)]
       for(block in before[default[before]]){
-        retry <- leave_out(setdiff(step$kept, block))
+        retry <- leave_out(setdiff(seq_along(blocks), block))
         if(is.null(retry$stopped)){
+          rescued <- block
+          # step 3 replaces the reason when it tries the block
+          retry$fallbacks[[as.character(block)]] <- paste0(
+            "mean-centering it as well would leave the mean-centered block '", stopped$block_name,
+            "' no fixed term to absorb and no mean-centered parent block")
+          step <- retry
           break
         }
-        retry <- NULL
       }
     }
-    if(is.null(retry)){
+    if(length(rescued) == 0L){
       stop(stopped$refusal, call. = FALSE)
     }
-    step$fallbacks[[as.character(block)]] <- paste0(
-      "mean-centering it as well would leave the mean-centered block '", stopped$block_name,
-      "' no fixed term to absorb and no mean-centered parent block")
-    step <- list(kept = retry$kept, fallbacks = c(step$fallbacks, retry$fallbacks),
-                 absorb_nothing = c(step$absorb_nothing, block, retry$absorb_nothing))
   }
   kept <- step$kept
   fallbacks <- step$fallbacks
-  absorb_nothing <- step$absorb_nothing
 
-  order <- .bt_random_effect_mean_order(lapply(blocks, `[[`, "term"))
-  candidates <- order[order %in% absorb_nothing]
+  # step 3, the rescued block after the others
+  order <- translation_order(setdiff(seq_along(blocks), rescued))
+  candidates <- c(order[order %in% step$absorb_nothing], rescued)
   repeat{
     added <- NULL
     for(block in candidates){
