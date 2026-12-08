@@ -98,8 +98,10 @@ allocation across named random-effect blocks.}
 \code{"noncentered"}, \code{"centered"}, \code{"mean_centered"}, or \code{"auto"}. The
 top-level value is inherited by blocks without an explicit
 \code{random_block()} override; a top-level \code{"mean_centered"} compiles the
-blocks that cannot be mean-centered noncentered, while a block's own
-\code{"mean_centered"} is refused there (see the parameterization section).
+blocks that cannot be mean-centered, and the structured blocks \code{cs()},
+\code{hcs()}, \code{ar1()}, and \code{har()}, noncentered, while a block's own
+\code{"mean_centered"} is refused for the former and mean-centers the latter
+(see the parameterization section).
 The top-level default \code{NULL} declares no parameterization: the blocks
 are compiled noncentered, as under \code{"noncentered"}, unless a sampler
 policy of \code{\link[=JAGS_fit]{JAGS_fit()}} (\code{sampler_policy}) fills it, which an explicit
@@ -690,7 +692,9 @@ without their own \code{parameterization} that can be mean-centered and
 compiles the others noncentered (a marginalized block stays marginalized),
 including the blocks whose SDs or SD multipliers can be zero and those with
 a \code{multiply_by} parameter that is not established to be nonzero (see
-above).
+above). It also compiles the structured blocks \code{cs()}, \code{hcs()}, \code{ar1()},
+and \code{har()} noncentered, which usually mix better that way; their own
+\code{random_block(parameterization = "mean_centered")} mean-centers them.
 Blocks are translated coarser groupings first (a block before the blocks
 nested in it), then in formula order. Once the SDs and structure of each
 block are checked, the first block in this order that has nothing left to

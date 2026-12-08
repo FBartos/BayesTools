@@ -2284,7 +2284,15 @@ zero, an inclusion gate, an external SD source, or a budget fixed share at
 one), CAR or known group covariance (all decided when the block resolves its
 parameterization), or a rank-deficient design or nothing to absorb (decided
 by `.bt_random_effect_mean_fallbacks()` for the blocks that pass those
-checks). The first block in translation order that
+checks). The default also compiles the structured blocks `cs`, `hcs`,
+`ar1`, and `har` noncentered when they pass the first checks, with the
+reason `"default noncentered parameterization: <structure>"`
+(`.bt_random_effect_mean_default_structure_reason()`): their mean-centered
+conditionals mixed far worse than their noncentered latents (glmmBMA's
+sleepstudy runs), so they never enter the planner, which can then give
+their absorbable terms to other blocks. Their own `random_block()` request
+still mean-centers them (unlike CAR, which it refuses); the parameterization
+changes only the sampling, not the model. The first block in translation order that
 cannot be mean-centered falls back and the rest are translated again without
 it, until all remaining blocks can be; then each block left out for having
 nothing to absorb is added back, the first in translation order first,
@@ -2365,7 +2373,10 @@ the LKJ factor, the CS prefix recurrence, and the AR(1) recurrence. Free LKJ pri
 `dbt_lkj_cpc` nodes, so their bounded slice samplers evaluate the model only
 inside `(0, 1)`. Bridge sampling compares the persisted translation by
 identity when it rebuilds the design. CAR blocks and known group covariance
-are not mean-centered; `auto` never resolves to it.
+are not mean-centered; `auto` never resolves to it. A design saved while the
+default still mean-centered structured blocks records them with origin
+`"default"` and resolution `"mean_centered"`, and its rebuilds replay that
+record like any other.
 
 Random-effect catalog names use `(formula) owner: quantity(arguments)`.
 Parentheses contain coefficient or parameter names; square brackets contain

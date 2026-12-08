@@ -425,7 +425,9 @@
 #' compiles the others noncentered (a marginalized block stays marginalized),
 #' including the blocks whose SDs or SD multipliers can be zero and those with
 #' a `multiply_by` parameter that is not established to be nonzero (see
-#' above).
+#' above). It also compiles the structured blocks `cs()`, `hcs()`, `ar1()`,
+#' and `har()` noncentered, which usually mix better that way; their own
+#' `random_block(parameterization = "mean_centered")` mean-centers them.
 #' Blocks are translated coarser groupings first (a block before the blocks
 #' nested in it), then in formula order. Once the SDs and structure of each
 #' block are checked, the first block in this order that has nothing left to
@@ -477,8 +479,10 @@
 #'   `"noncentered"`, `"centered"`, `"mean_centered"`, or `"auto"`. The
 #'   top-level value is inherited by blocks without an explicit
 #'   `random_block()` override; a top-level `"mean_centered"` compiles the
-#'   blocks that cannot be mean-centered noncentered, while a block's own
-#'   `"mean_centered"` is refused there (see the parameterization section).
+#'   blocks that cannot be mean-centered, and the structured blocks `cs()`,
+#'   `hcs()`, `ar1()`, and `har()`, noncentered, while a block's own
+#'   `"mean_centered"` is refused for the former and mean-centers the latter
+#'   (see the parameterization section).
 #'   The top-level default `NULL` declares no parameterization: the blocks
 #'   are compiled noncentered, as under `"noncentered"`, unless a sampler
 #'   policy of [JAGS_fit()] (`sampler_policy`) fills it, which an explicit
