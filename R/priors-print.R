@@ -209,9 +209,13 @@ print.selection_model <- function(x, ...){
     return(paste0("R2 gated(", round_value(null), "; ", slab, if(!is.null(dilution)) paste0("; ", dilution),
                   if(removes) "; remove", ")"))
   }
+  # with a spike-and-slab total the Beta law is the slab, given that the
+  # budget is included (the full-model total is zero under the spike)
+  spike <- if(!is.null(x$gates$spike)) paste0(" given that the budget is included (excluded by the spike with ",
+    "probability ", round_value(.bt_R2_spike_off(x$gates)), ")")
   paste0("R2 gated budget '", x$name, "': R2 = 0 with probability ", round_value(null),
     if(empty) " (no declared term of the budget is in the formula)",
-    ", R2 ~ ", slab, " in the full model", if(!is.null(dilution)) paste0(", ", dilution),
+    ", R2 ~ ", slab, " in the full model", spike, if(!is.null(dilution)) paste0(", ", dilution),
     if(removes) ", the shares of closed and absent terms removed")
 }
 

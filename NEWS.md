@@ -44,6 +44,7 @@
 - `plot_prior_list()` draws a gated `prior_R2()` term in the window that `plot()` uses for it
 - `as_marginal_inference()` Bayes factors of marginals that add a `prior_R2()` term to the intercept stop with a classed condition instead of an internal error
 - `as_marginal_inference()` prior densities of marginals with a gated `prior_R2()` term keep the term's atom at zero
+- Printed `prior_R2()` terms are marked as gated only where a gate or the spike can close them, and a spike-and-slab total prints its Beta law as the law given that the budget is included
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
 - A `multiply_by` attribute on a random-effect correlation, allocation weight or inclusion prior, or prior component is refused instead of ignored; saved fits replay as fitted
 - Prior densities and probabilities of `prior_ordered()` levels whose allocation concentrations give Beta shares with shapes that sum to 2 only up to rounding (e.g., `c(0.4, 1.6)`)

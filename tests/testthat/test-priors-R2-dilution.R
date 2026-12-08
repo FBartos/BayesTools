@@ -1606,5 +1606,6 @@ test_that("prints name the base law and the exponent", {
   expect_false(any(grepl("dilution", capture.output(print(.dil_budget(dilution = 0))), fixed = TRUE)))
   d <- R2_oracle_pair(60, 0.9, seed = 121)
   core <- .dil_bind(~ x1 + x2, d, budget)$prior_list$mu_R2
-  expect_identical(print(core, silent = TRUE), "R2 gated budget 'R2': R2 = 0 with probability 0.5, R2 ~ Beta(1.5, 2) in the full model, dilution 0.5")
+  expect_identical(print(core, silent = TRUE), paste0("R2 gated budget 'R2': R2 = 0 with probability 0.5, R2 ~ Beta(1.5, 2) in the full model ",
+    "given that the budget is included (excluded by the spike with probability 0.5), dilution 0.5"))
 })

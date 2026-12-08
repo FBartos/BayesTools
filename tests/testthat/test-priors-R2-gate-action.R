@@ -1019,15 +1019,23 @@ test_that("a budget whose terms are all absent or excluded is the empty configur
   expect_equal(full[["prior"]], stats::pbeta(0.4, 2, 3, lower.tail = FALSE), tolerance = 1e-10)
   expect_lt(abs(full[["posterior"]] - full[["prior"]]), 4 * sqrt(full[["prior"]] * (1 - full[["prior"]]) / nrow(draws)))
 
-  # print(): the realized total is zero with probability 1, also with a spike;
-  # lpdf() has no continuous part and no warning
+  # print(): the realized total is zero with probability 1, also with a spike
+  # (the Beta law is then the law given that the budget is included, with the
+  # spike probability beside it); lpdf() has no continuous part and no warning
+  spiked <- ", R2 ~ Beta(2, 3) in the full model given that the budget is included (excluded by the spike with probability 0.65),"
   for(total in list(prior("beta", list(2, 3)), .R2_action_spike(0.35, prior("beta", list(2, 3))))){
     core <- .R2_action_bind(prior_R2(terms = c("f", "z"), total = total), formula = ~ x, extra = extra)$mu_R2
-    expect_output(print(core), paste0("R2 = 0 with probability 1 (no declared term of the budget is in the formula), ",
-                                      "R2 ~ Beta(2, 3) in the full model"), fixed = TRUE)
+    expect_output(print(core), paste0("R2 = 0 with probability 1 (no declared term of the budget is in the formula)",
+                                      if(is.prior.spike_and_slab(total)) spiked else ", R2 ~ Beta(2, 3) in the full model,",
+                                      " the shares of closed and absent terms removed"), fixed = TRUE)
     expect_no_warning(value <- lpdf(core, c(0.3, NA)))
     expect_identical(value, c(-Inf, NA_real_))
   }
+  # the complete spiked core
+  core <- .R2_action_bind(prior_R2(terms = c("x", "z"), total = .R2_action_spike(0.35, prior("beta", list(2, 3)))),
+                          formula = ~ x + z)$mu_R2
+  expect_output(print(core), paste0("R2 gated budget 'R2': R2 = 0 with probability 0.65", spiked,
+                                    " the shares of closed and absent terms removed"), fixed = TRUE)
 })
 
 test_that("a full-model total of 1 gives zero where no unit is open and a classed error where one is open", {
