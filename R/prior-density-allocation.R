@@ -154,10 +154,7 @@
 # end's rounding by |b_o| and adds a unit, and exp(a_o) and a product:
 # (|b_o| + 4) eps |top|. Where any of these intermediates or the end is
 # subnormal, zero or not finite, the end is not represented to that rounding,
-# and the leaf is refused with a numerical condition. 'top_form' is the exact
-# form of the end, t sqrt(k) mapped by the output (.prior_exact_form()), which
-# certifies it where error-free arithmetic reaches it
-# (.prior_beta_product_power()).
+# and the leaf is refused with a numerical condition.
 .prior_allocation_point_map <- function(point, scale, output){
 
   t <- abs(point)
@@ -186,11 +183,7 @@
       "in double arithmetic) or an intermediate of it is subnormal, zero or not finite"
     ), error = TRUE)
   }
-  form <- .prior_exact_form(0, c(t, scale), c(2L, 1L))
-  if(!is.null(output)){
-    form <- .prior_exact_form_transform(form, "exp_lin", output)
-  }
-  list(a = map$a, b = map$b, top = top, top_rounding = rounding * top, top_form = form)
+  list(a = map$a, b = map$b, top = top, top_rounding = rounding * top)
 }
 
 # The ends of the supports of the leaves of point scales times shares at which
@@ -292,13 +285,10 @@
 
   if(identical(multiplier$type, "point")){
     weights <- c(source = multiplier$location)
-    route <- .prior_density_route_linear(list(source = leaf$prior), weights, NULL, n_grid)
-    if(identical(route$type, "scalar")){
-      # its bounds q m are images of the scale prior's truncation bounds, where
-      # the complete law can jump (.prior_density_route_corners())
-      route$bound_images <- TRUE
-    }
-    return(transformed(route, .prior_linear_combination_support_hull(list(source = leaf$prior), weights)))
+    return(transformed(
+      .prior_density_route_linear(list(source = leaf$prior), weights, NULL, n_grid),
+      .prior_linear_combination_support_hull(list(source = leaf$prior), weights)
+    ))
   }
 
   spec <- .prior_scale_product_spec(
@@ -349,7 +339,7 @@
 
   map <- .prior_allocation_point_map(point, scale, output)
   list(type = "beta_product_power",
-       spec = .prior_beta_product_power(law, map$a, map$b, map$top, map$top_rounding, map$top_form),
+       spec = .prior_beta_product_power(law, map$a, map$b, map$top, map$top_rounding),
        n_grid = n_grid)
 }
 
@@ -455,56 +445,13 @@
   c(lower, upper)
 }
 
-# The stored grid of the continuous part of an allocation product: the
-# equally spaced values 'x' and their route densities 'y' (finite) on the
-# spacing 'dx' of the display grid, with 'certified' (per value, from the
-# route density's certificates, .prior_density_route_certified()). The values
-# are those of the earlier display grid, which resampled the knots onto
-# seq(min(x), max(x), by = dx) (the plotted range is the range of the stored
-# values, so plots keep it), and each holds the route density there, the
-# batched quadrature that plotted curves evaluate (the ordinate itself where
-# its integrand is singular), without the rescaling by the grid's rectangle
-# sum that made the heights of a density infinite at zero 0.12 to 0.86 of the
-# exact ones. 'certified' marks the values that meet the acceptance criterion
-# of the exact ordinate (a relative error estimate of at most 1e-4); the
-# others are display estimates. A value at which the density is infinite, or
-# whose ordinate is refused without a display estimate, is left out, as the
-# plotted curve leaves it out; a refused ordinate with a display estimate
-# stores that estimate, the plotted value, which is not certified.
-.prior_allocation_stored_grid <- function(route, x, y, certified, dx){
-
-  x_min <- min(x)
-  x_max <- max(x)
-  if(!is.finite(dx) || dx <= 0 || x_min == x_max){
-    first <- which.min(x)
-    return(list(x = x_min, y = y[first], certified = certified[first]))
-  }
-  grid <- seq(x_min, x_max, by = dx)
-  if(length(grid) < 2L){
-    grid <- seq(x_min, x_max, length.out = 2L)
-  }
-  known <- match(grid, x)
-  values <- y[known]
-  marks <- certified[known]
-  missing_values <- is.na(known)
-  if(any(missing_values)){
-    evaluated <- .prior_density_route_density(route, grid[missing_values], certify = TRUE)
-    values[missing_values] <- as.numeric(evaluated)
-    marks[missing_values] <- attr(evaluated, "certified")
-  }
-  kept <- is.finite(values)
-  list(x = grid[kept], y = values[kept], certified = marks[kept])
-}
-
 # The prior density of T M ('prior_linear_density' with the atoms of the point
 # products and the route density of the continuous part on at most 256 values
-# of its numerical range, .prior_allocation_stored_grid(): y * mass are the
-# densities of the route at the stored x, without rescaling, and 'certified'
-# marks those that meet the acceptance criterion of the exact ordinate, while
-# ordinates, heights and probabilities read the route itself). 'multipliers'
-# are point and share components (.prior_allocation_point(), .prior_allocation_share()) with
-# probabilities summing to one. NULL when the scale prior has a leaf without
-# a structural density.
+# of its numerical range; the grid is a display representation, since
+# ordinates, heights and probabilities use the route). 'multipliers' are
+# point and share components (.prior_allocation_point(),
+# .prior_allocation_share()) with probabilities summing to one. NULL when the
+# scale prior has a leaf without a structural density.
 .prior_allocation_product_density <- function(source_prior, multipliers,
                                               n_grid = .prior_linear_density_default_grid(),
                                               tail_prob = .prior_linear_density_tail_prob(),
@@ -533,7 +480,8 @@
   )
   continuous_mass <- max(0, 1 - sum(points$p))
   size <- min(max(16L, n_grid), 256L)
-  density <- NULL
+  densities <- list()
+  dx <- NA_real_
   if(continuous_mass > 0){
     limits <- .prior_allocation_product_range(arguments, tail_prob)
     if(isTRUE(square)){
@@ -549,14 +497,14 @@
     # (squared for a variance: (sqrt(3))^2 is one unit in the last place
     # below 3), not at the leaf's own end. At or short of an end where the
     # density is infinite, the last knot took the density next to it (about
-    # 1e13), which then dominated the earlier rectangle-sum rescaling of the
-    # grid (the stored heights fell to 1e-8 to 1e-12 of the density). The last
-    # knot is the largest such end, whose infinite density leaves it out of
-    # the grid; past the end the density is 0 and the range is kept. An
-    # interior knot at or up to 16 units of eps below the singular end of
-    # another leaf (a mixture of point scales: the grid of 0.6 and 1 times
-    # sqrt(3 S), S ~ Beta(1, 0.3), hits 0.6 sqrt(3)) is that end, and leaves
-    # the grid as well (above an end, that leaf adds 0).
+    # 1e13), and the grid, renormalized by its rectangle sum, fell to 1e-8 to
+    # 1e-12 of the density. The last knot is then the largest such end, whose
+    # infinite density leaves it out of the grid; past the end the density is
+    # 0 and the range is kept. An interior knot at or up to 16 units of eps
+    # below the singular end of another leaf (a mixture of point scales: the
+    # grid of 0.6 and 1 times sqrt(3 S), S ~ Beta(1, 0.3), hits 0.6 sqrt(3),
+    # and the stored height at the SD 0.5 fell to 1.25e-9 of 0.22) is that
+    # end, and leaves the grid as well (above an end, that leaf adds 0).
     ends <- .prior_allocation_singular_ends(arguments, n_grid)
     if(length(ends) > 0L && x[size] <= max(ends)){
       x[size] <- max(ends)
@@ -564,51 +512,36 @@
     for(end in ends){
       x[x <= end & end - x <= 16 * .Machine$double.eps * end] <- end
     }
-    y <- .prior_density_route_density(route, x, certify = TRUE)
-    certified <- attr(y, "certified")
-    y <- as.numeric(y)
+    y <- .prior_density_route_density(route, x)
     y[x %in% ends] <- Inf
     if(!is.finite(y[1L])){
       # an infinite density at the lower bound (e.g. a variance at zero):
       # the grid starts just above it, so the plotted range keeps the bound
       x[1L] <- x[1L] + dx * 1e-3
-      first <- .prior_density_route_density(route, x[1L], certify = TRUE)
-      y[1L] <- as.numeric(first)
-      certified[1L] <- attr(first, "certified")
+      y[1L] <- .prior_density_route_density(route, x[1L])
     }
-    # the knots whose values the plotted curve drops (an infinite density, or
-    # a refused ordinate without a display estimate) leave the grid
     finite <- is.finite(y)
     product_kernel <- any(vapply(multipliers, function(multiplier){
       identical(multiplier$type, "share_product")
     }, logical(1)))
-    if(product_kernel && sum(finite) < size / 2 || !any(finite)){
+    if(product_kernel && sum(finite) < size / 2){
       # a curve of a few knots (e.g. per-value ordinates whose quadratures
       # exceed a small evaluation budget) is not a display of the density
-      # (laws of two shares; one-share displays keep their earlier result),
-      # and a grid without any value is none (the variance of T sqrt(S),
-      # T, S ~ Beta(1, 0.2), at n_grid = 64): a classed error
-      # (BayesTools_numerical_unavailable) instead of a failure of the grid
-      .prior_numerical_signal(
-        operation = "density", family = "allocation product", requested_scale = "display grid",
-        indices = which(!finite), error = TRUE,
-        reason = paste0(
-          "It was resolved at only ", sum(finite), " of its ", size,
-          " display values with the evaluation budget n_grid = ", n_grid, ". Increase 'n_grid'"
-        )
-      )
+      # (laws of two shares; one-share displays keep their earlier result)
+      stop(paste0(
+        "The allocation product prior density is unavailable: it was resolved at only ", sum(finite),
+        " of its ", size, " display values with the evaluation budget n_grid = ", n_grid,
+        ". Increase 'n_grid'."
+      ), call. = FALSE)
     }
-    density <- .prior_allocation_stored_grid(route, x[finite], y[finite], certified[finite], dx)
-    density$y <- density$y / continuous_mass
-    density$mass <- continuous_mass
+    densities[[1L]] <- list(x = x[finite], y = y[finite], mass = continuous_mass)
   }
-  out <- list(
-    density = density,
-    points  = .prior_linear_density_aggregate_points(points),
-    n_grid  = size
+  out <- .prior_linear_density_coalesce(
+    densities = densities,
+    points    = points,
+    dx        = dx,
+    n_grid    = size
   )
-  class(out) <- c("prior_linear_density", "prior_density")
-  out <- .prior_linear_density_normalize(out)
   attr(out, "adaptive_evaluation") <- list(
     kind      = "allocation_product",
     arguments = arguments

@@ -61,12 +61,6 @@
 - Prior densities, stored and plotted densities, point hypotheses, and region probabilities next to the end of the support of random-effect SDs and variances allocated from a point scale prior
 - `mix_posteriors()` mixes formula coefficients when a model without the formula has prior weight zero or is removed by `on_failure = "drop"`
 - `JAGS_fit()` accepts a random-effect SD source that is a node of another formula or a parameter shared by the random effects of several formulas
-- The stored density grid (`density$y`) of allocated random-effect SDs and variances holds the density at the grid values, and `density$certified` marks the exact ones
-- Prior density ordinates and point hypotheses of allocated random-effect SDs and variances and of ordered factor levels are no longer refused at and next to images of the bounds of their scale or total prior where the density has one value there
-- `parameter_prior_density()` returns the prior of the variance proportions of a gated allocation whose scale prior is a point at zero
-- Plotted prior densities that are infinite at a bound of their support, such as allocated random-effect variances at 0, draw the area next to the bound with its probability instead of overstating it
-- Plotted prior densities of allocated random-effect SDs and variances with three or more shares stay inside their support, reach its tail, and keep their heights next to its ends
-- `prior_density_ordinate()` of a transformed prior takes the one-sided limit only at the image of a support end, not at neighbouring values, which are served from their side or refused when their side cannot be decided
 
 # version 0.5.0
 ### Breaking changes

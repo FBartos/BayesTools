@@ -151,55 +151,15 @@
 
 # Point statements on a variance, evaluated through its standard deviation:
 # the table shows the variance statements, and the prior and posterior
-# densities on the variance scale. The prior is classified at the variance
-# as written, in the variance unit, with the Jacobian of the square
-# (.prior_density_ordinate_anchored()): the SD double sqrt(v) need not be the
-# image of v (the variance 3 is an exact image of a truncation bound, while
-# no double is its SD sqrt(3)). Written variances that share one rounded SD
-# (2.9999999999999991 and 2.9999999999999987 for V = 3 Beta(2, 0.2)) each get
-# their own prior density: the statements are evaluated in groups whose SDs
-# are distinct (the k-th statement on each SD in group k), as separate calls
-# would evaluate them, and their rows are bound in statement order.
+# densities on the variance scale.
 .hypothesis_model_plan_random_sd_points <- function(plan, hypothesis, values,
                                                     backend, ...) {
 
-  sd_values  <- sqrt(values)
-  key        <- match(sd_values, unique(sd_values))
-  occurrence <- vapply(seq_along(key), function(i) sum(key[seq_len(i)] == key[[i]]), integer(1))
-  if (all(occurrence == 1L)) {
-    return(.hypothesis_model_plan_random_sd_points_distinct(
-      plan = plan, hypothesis = hypothesis, values = values, backend = backend, ...
-    ))
-  }
-  groups  <- unname(split(seq_along(values), occurrence))
-  results <- lapply(groups, function(statements) {
-    part <- hypothesis
-    part[["statements"]] <- hypothesis[["statements"]][statements]
-    .hypothesis_model_plan_random_sd_points_distinct(
-      plan = plan, hypothesis = part, values = values[statements], backend = backend, ...
-    )
-  })
-  .hypothesis_model_bind_parameter_results(results, groups, hypothesis, backend)
-}
-
-# Point statements on a variance whose SD doubles are distinct
-# (.hypothesis_model_plan_random_sd_points()).
-.hypothesis_model_plan_random_sd_points_distinct <- function(plan, hypothesis, values,
-                                                             backend, ...) {
-
   evaluation <- plan[["evaluation"]]
-  posterior  <- evaluation[["samples"]][[evaluation[["parameter"]]]]
-  sd_law     <- posterior_metadata(posterior, "prior_density")
-  if (!is.null(sd_law) && !is.null(plan[["prior_density"]])) {
-    attr(sd_law, "ordinate_anchors") <- list(
-      values = sqrt(values), written = values, law = plan[["prior_density"]]
-    )
-    posterior_metadata(posterior, "prior_density") <- sd_law
-  }
   out <- tryCatch(.hypothesis_model_plan_random_evaluate(
     plan       = plan,
     backend    = backend,
-    posterior  = posterior,
+    posterior  = evaluation[["samples"]][[evaluation[["parameter"]]]],
     parameter  = evaluation[["parameter"]],
     hypothesis = .hypothesis_model_plan_sd_hypothesis(hypothesis, evaluation[["parameter"]]),
     values     = sqrt(values),

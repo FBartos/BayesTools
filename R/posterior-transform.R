@@ -642,7 +642,7 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
     map$arguments,
     n_grid = density$n_grid
   )
-  for(attribute in c("product_grid_resolution", "provenance_unavailable", "upper_tail_probability")){
+  for(attribute in c("product_grid_resolution", "provenance_unavailable")){
     attr(out, attribute) <- attr(density, attribute, exact = TRUE)
   }
   if(is.list(adaptive)){

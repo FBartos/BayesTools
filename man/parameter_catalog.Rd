@@ -320,10 +320,8 @@ coordinates under the fitted prior, whose \code{multiply_by} scales enter only
 the linear predictor; structural levels are point masses at their fixed
 value), one-to-one transformations, Dirichlet allocation marginals, and
 allocation-derived component SDs. Variance proportions are conditional on
-an active allocation. They describe the relative gated weights, so their
-prior law is the same under every accepted scale prior, owned or external,
-including a point at zero (whose SDs, variances and totals are the point 0).
-A shared parent inclusion gate cancels from
+an active allocation. They describe the relative gated weights and hence
+can remain defined at a zero external scale. A shared parent inclusion gate cancels from
 that conditional law, leaving the Dirichlet marginal
 \code{Beta(alpha_i, sum(alpha) - alpha_i)}. Independently gated components keep the mixed measure
 over the realized active set: atoms at 0 and 1, and a Beta mixture over
@@ -341,60 +339,14 @@ probabilities are evaluated on that prior's structural route (bounded-logit
 correlations on the refined numerical grid). Its stored grid
 (\code{density$x}, \code{density$y} and \code{density$mass}) is a display representation
 normalized to the continuous mass, not a table of heights: read heights with
-\code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. An allocated SD, total or variance whose terms
-have at most two independent allocation shares stores instead the density
-of its structural route at the grid values, without rescaling:
-\code{density$y * density$mass} is the density at \code{density$x}, and the logical
-\code{density$certified} marks the values at which it meets the acceptance
-criterion of an exact ordinate (a relative error estimate of at most 1e-4);
-the other values are display estimates. Only values whose source value
-error-free arithmetic shows to be exact can be certified: a value reached
-through a rounded inverse of a transformation (a variance whose square root
-is no double, the variance 0.1 among them, or a value mapped through
-\code{exp()}, \code{tanh()} or a power) stores a display estimate, and its exact
-ordinate, where \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} gives one, comes from a bound of
-the density over every value the exact inverse can take.
-Values at which the density is infinite (e.g. a
-variance at 0, where the grid starts just above 0) are left out of the
-grid, as are values whose ordinate is refused without a display estimate;
-a refused ordinate with a display estimate stores that estimate, as plotted
-curves draw it. The exception is an allocated SD, total or
+\code{\link[=prior_density_ordinate]{prior_density_ordinate()}}. The exception is an allocated SD, total or
 variance with a term of three or more independent allocation shares: its
 stored grid is a plotting grid whose heights are lattice cell masses over
 their cell widths (per unit of the continuous mass), not renormalized over
-the grid, none of them certified (no certificates: display heights, within
-about 1e-2 relative of the density, also next to an end of the support).
-Its values stay inside the support (the last one at most the largest
-double inside it, decided by exact arithmetic also at an end that is no
-double, such as the SD end \code{sqrt(42)}, where the end's square is a product
-of at most 16 factors: the upper end of the scale prior and a constant
-multiplier of the quantity, each counted twice, and each share's k, so up
-to 12 shares; with
-more factors the last value can lie further below the end, 4276 doubles
-below the largest one inside it for 13 shares \code{Beta(2, 0.001)} with
-k = 2, and the probability above it is reported as below) and reach up
-to where at most
-\code{tail_prob} of the probability lies above them, or to the largest double
-below an end at which the density is infinite (e.g. a point scale times
-three shares whose second Beta parameters sum to less than 1). There the
-range cannot always meet \code{tail_prob}: with three shares \code{Beta(2, 0.01)},
-about a third of the probability lies above the largest double below the
-end; the reason of the ordinate then gives bounds of the probability above
-the last value, as does its provenance (\code{upper_tail_probability}). Next
-to a finite end the values are spaced
-geometrically, with heights from a finer lattice of the distance to the
-end, and values whose height that lattice does not resolve to 1e-2 are
-left out, as are values anywhere whose height lies within the rounding
-error of the lattice's convolutions beyond 1e-2 of it (the reason of the
-ordinate says how many). Its exact continuous
-ordinate is unavailable:
+the grid. Its exact continuous ordinate is unavailable:
 \code{\link[=prior_density_ordinate]{prior_density_ordinate()}} returns \code{unknown} (not exact) with the plotting
 grid's approximate height as \code{log_density}, while its atom probabilities
-are exact. Plotted curves of these densities add values spaced
-geometrically away from a bound of their support at which the displayed
-density is infinite (e.g. a variance at 0), so that the area under the
-drawn line next to the bound holds its probability; curves of densities
-finite at their displayed bounds get no such values.
+are exact.
 Allocated SDs are the scale
 prior T times an independent multiplier of the fitted model. T is the
 \code{sd} prior of the allocation or, for an external scalar
@@ -432,38 +384,7 @@ allocation is the scale prior times the gate). The SD components and totals
 of nested allocations multiply the scale prior by the shares of their
 levels; products of two shares (after the exact reduction of
 Beta(a, b) x Beta(a + b, c) to Beta(a, b + c)) are exact as well, through
-the density of the logarithm of the product of the two shares. With a
-truncated scale prior, the density can jump at the image of a truncation
-bound q, in the units of the quantity: q times an end of a share's support
-or a point multiplier (q sqrt(k) for an SD, q^2 k for a variance). An image
-is exact where error-free arithmetic proves it a double (products, squares
-and integer powers, sums, reciprocals and affine maps, at any magnitude of
-the operands; e.g. the SDs 1 and 2 and the variances 1 and 4 of a
-\code{U(1, 2)} scale times the square root of one share). There the ordinate
-classifies the complete law (all its gate configurations and mixture
-components) from its one-sided limits and its support intervals: with
-support on one side only (an end of an interval, also next to a gap
-between intervals) it is the limit from that side; with support on both
-sides it is the mean of the two limits where they agree within the
-tolerance of exact ordinates (a relative 1e-4, with their error estimates),
-so a jump smaller than that is not distinguished from continuity, and is
-refused otherwise, with a reason that names the jump and both limits (a
-pole on one side included). A density is zero beyond an image only past
-the outer end of the support of the complete law, and the values next to
-an exact image are served from their side, unless a transformation's
-rounded inverse reaches the image itself where the density jumps, has a
-pole, a zero limit or a singular share density (then refused). An image
-certified not to be a double (e.g. \code{sqrt(3)} for q = 1 and k = 3) and an
-image without such a proof (through \code{exp()} or \code{tanh()}, or beyond the
-range of doubles) refuse their double and the values next to it, with
-reasons that say which. Each refused ordinate records a condition of
-classes \code{BayesTools_numerical_unavailable} and
-\code{BayesTools_numerical_condition} (\code{provenance$numerical_condition}), and a
-point hypothesis there stops with \code{BayesTools_inexact_ordinate}; stored
-grids and plotted curves take the ordinate at such a value, or the mean of
-the limits of a refused jump (not certified). A point hypothesis on a
-variance or SD of a fitted model classifies the prior at the written value
-in the written unit (e.g. \code{var(group[a]) = 3}), as these laws do. Products of
+the density of the logarithm of the product of the two shares. Products of
 three or more shares are densities without such provenance, returned for
 plotting only (heights, region probabilities and point hypotheses are
 unavailable, and their ordinates name the reason); their atoms stay exact.

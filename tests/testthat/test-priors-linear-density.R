@@ -3697,23 +3697,15 @@ test_that("a positive point scale times two shares evaluates the product kernel 
   expect_equal(at(route(1, .65, .7, 2, square = TRUE), 0),
                list(behavior = "regular", log_density = -lbeta(2, 1.3) - log(2 * .7^2 * 2), exact = TRUE), tolerance = 1e-14)
   expect_identical(at(route(.05, .05, 1, 1), 0)$behavior, "infinite")
-  # the upper end t sqrt(k): 1 sqrt(1) = 1 is a double, certified by
-  # error-free arithmetic, where the ordinate is the limit from inside (Q ~
-  # Beta(0.1, 0.1) infinite, Beta(1, 1.3) zero, Beta(0.5, 1) the regular 0.5);
-  # 1 sqrt(2) is irrational, and its double is refused; zero clearly above
-  # either end, and the regular limit of Beta(0.5, 1) a relative 1e-9 below it
-  for(end in list(list(.05, .05, "infinite"), list(.5, .65, "zero"), list(.25, .5, "regular"))){
-    expect_identical(at(route(end[[1L]], end[[2L]], 1, 1), 1)[c("behavior", "exact")],
-                     list(behavior = end[[3L]], exact = TRUE), label = end[[1L]])
-    irrational <- ordinate(route(end[[1L]], end[[2L]], 1, 2), sqrt(2))
-    expect_false(irrational$exact, label = end[[1L]])
-    expect_match(irrational$reason, "certified not to be a double", fixed = TRUE)
-    for(k in c(1, 2)){
-      expect_identical(at(route(end[[1L]], end[[2L]], 1, k), sqrt(k) * (1 + 1e-15))[c("behavior", "exact")],
-                       list(behavior = "zero", exact = TRUE), label = paste(end[[1L]], k))
-    }
+  # the upper end t sqrt(k) is computed in double arithmetic and within its
+  # rounding (4 eps) of itself: refused there, zero clearly above it, and the
+  # regular limit of Beta(0.5, 1) a relative 1e-9 below it
+  for(shape in list(c(.05, .05), c(.5, .65), c(.25, .5))){
+    expect_identical(at(route(shape[1L], shape[2L], 1, 1), 1)[c("behavior", "exact")],
+                     list(behavior = "unknown", exact = FALSE), label = shape[1L])
+    expect_identical(at(route(shape[1L], shape[2L], 1, 1), 1 + 1e-15)[c("behavior", "exact")],
+                     list(behavior = "zero", exact = TRUE), label = shape[1L])
   }
-  expect_equal(at(route(.25, .5, 1, 1), 1)$log_density, log(.5), tolerance = 1e-14)
   expect_equal(at(route(.25, .5, 1, 1), 1 - 1e-9),
                list(behavior = "regular", log_density = stats::dbeta(1, .5, 1, log = TRUE), exact = TRUE), tolerance = 1e-8)
 })
@@ -3770,8 +3762,8 @@ test_that("nonsingular point-scale displays are the route density on the whole g
 
   # Without a singular end (at 0 or at the upper end) the stored grid of a
   # point scale 1 times one share Beta(1, b) or two shares Beta(1, b) x
-  # Beta(1.5, b) is the route density at every knot (y * mass, without a
-  # rescaling), including the knots next to both ends.
+  # Beta(1.5, b) is the route density at every knot up to the constant of its
+  # rectangle normalization, including the knots next to both ends.
   for(k in c(3, .37, 2)) for(b in c(1, 2)) for(two in c(FALSE, TRUE)) for(square in c(TRUE, FALSE)){
     info <- paste(k, b, two, square)
     multiplier <- if(two) .prior_allocation_share_product(c(1, 1.5), c(b, b), k, 1) else .prior_allocation_share(1, b, k, 1)
@@ -3780,11 +3772,10 @@ test_that("nonsingular point-scale displays are the route density on the whole g
     grid <- density$density
     exact <- .prior_density_route_density(route, grid$x)
     positive <- exact > 0
-    expect_lt(max(abs(grid$y[positive] * grid$mass / exact[positive] - 1)), 1e-12, label = info)
+    ratio <- grid$y[positive] / exact[positive]
+    expect_lt(max(ratio) / min(ratio) - 1, 1e-12, label = info)
     expect_true(all(grid$y[!positive] == 0), label = info)
-    # the grid covers the probability of its interval (in place of the
-    # earlier check of the rectangle normalization's constant)
-    expect_stored_grid_coverage(density, info)
+    expect_true(all(ratio * grid$mass > .5 & ratio * grid$mass < 2), label = info)
   }
 
   # a posterior plot with the prior overlays the density of the point-scale
@@ -3821,13 +3812,10 @@ test_that("the point-scale leaf compares values with its physical upper end and 
   # ordinate returned a finite 2.66e13 as regular, and for k = 0.001 a variance
   # above the hull rounded to the endpoint's logarithm and was infinite. The
   # hull, the ordinate and the plotted density use the end sqrt(k) (k)
-  # computed in double arithmetic. Where error-free arithmetic certifies the
-  # end as a double (the variance end k of t = 1, the SD end sqrt(1)), its
-  # ordinate is the limit from inside; the irrational SD ends sqrt(2),
-  # sqrt(0.001) and sqrt(1e100) (no double of these k is a square of a
-  # rational) are within their rounding and refused. A relative 1e-9 on
-  # either side the values are resolved (zero above; within 1e-6 of the end's
-  # limit below for b = 0.5), and the plotted density draws the end's limit.
+  # computed in double arithmetic; the end itself is within its rounding and
+  # refused, a relative 1e-9 on either side the values are resolved (zero
+  # above; within 1e-6 of the end's limit below for b = 0.5), and the plotted
+  # density draws the end's limit.
   leaf <- function(b, k, square){
     .prior_allocation_leaf_route(list(point = 1), .prior_allocation_share_product(c(.25, .75), c(b, b), k, 1),
                                  1024L, if(square) list(a = 0, b = 2))
@@ -3839,15 +3827,9 @@ test_that("the point-scale leaf compares values with its physical upper end and 
     expect_identical(.prior_beta_product_power_hull(route$spec), c(0, top), info = info)
     values <- top * (1 + c(-1e-9, 0, 1e-9))
     results <- lapply(values, function(value) .prior_density_route_ordinate(route, value))
-    exact_end <- square || k == 1
-    end_behavior <- if(!exact_end) "unknown" else if(b < .5) "infinite" else "regular"
-    expect_identical(vapply(results, `[[`, character(1), "behavior"), c("regular", end_behavior, "zero"), info = info)
-    expect_identical(vapply(results, `[[`, logical(1), "exact"), c(TRUE, exact_end, TRUE), info = info)
-    if(!exact_end){
-      expect_match(results[[2L]]$reason, "within the rounding of the upper end", fixed = TRUE)
-    }else if(b == .5){
-      expect_lt(abs(results[[2L]]$log_density - (log(.5 / top) - if(square) log(2) else 0)), 1e-12, label = info)
-    }
+    expect_identical(vapply(results, `[[`, character(1), "behavior"), c("regular", "unknown", "zero"), info = info)
+    expect_identical(vapply(results, `[[`, logical(1), "exact"), c(TRUE, FALSE, TRUE), info = info)
+    expect_match(results[[2L]]$reason, "within the rounding of the upper end", fixed = TRUE)
     plotted <- .prior_density_route_density(route, values)
     if(b < .5){
       expect_true(is.finite(plotted[1L]) && plotted[2L] == Inf && plotted[3L] == 0, label = info)
@@ -3944,9 +3926,7 @@ test_that("a point scale times shares refuses values within the margin of its en
   # that rounding has no side of the end, and a value below it whose density
   # moves by more than 1e-4 over the rounding of its mapped argument (here
   # within about 0.7 * 4 eps / 1e-4, h ~ (-u)^-0.7) has no density resolved to
-  # 1e-4; both are refused with a numerical reason, unless error-free
-  # arithmetic certifies the end as a double (18.75 = 2.5^2 3), whose rounding
-  # is then zero. The double end 1.0800000000000001 of
+  # 1e-4; both are refused with a numerical reason. The double end 1.0800000000000001 of
   # t = 0.6, k = 3 lies above the exact end 1.07999999999999992006..., where
   # the next double below had a regular density and a Bayes factor of 8.3e10
   # (one share and two). References: mpmath at 85 digits of
@@ -3968,27 +3948,12 @@ test_that("a point scale times shares refuses values within the margin of its en
     expect_identical(status$condition, "BayesTools_inexact_ordinate", label = value)
   }
   side <- "within the rounding of the upper end of the prior support"
-  # the double nearest to an irrational end (0.6^2 3, sqrt(0.37)), and the
-  # doubles within its rounding below it, are refused as images certified not
-  # to be a double
-  inexact <- "certified not to be a double"
   near <- "changes its density by more than a relative 1e-4"
   variance <- .prior_allocation_product_density(prior("point", list(2.5)), list(.prior_allocation_share(1, .3, 3, 1)),
                                                 square = TRUE)
-  # the end t^2 k = 18.75 is a double, certified by error-free arithmetic: its
-  # ordinate is the limit from inside (infinite), the next double above it is
-  # outside the support, and the doubles below it are resolved (reference
-  # 0.3 (1 - u)^-0.7 / 18.75, 1 - u = (18.75 - y) / 18.75 from the exact
-  # difference 18.75 - y)
-  at_end <- prior_density_ordinate(variance, 18.75)
-  expect_identical(at_end[c("behavior", "exact")], list(behavior = "infinite", exact = TRUE))
-  next_above <- prior_density_ordinate(variance, 18.750000000000007)
-  expect_identical(next_above[c("behavior", "log_density", "exact")], list(behavior = "zero", log_density = -Inf, exact = TRUE))
-  for(y in c(18.749999999999982, 18.75 - 2^-48)){
-    next_below <- prior_density_ordinate(variance, y)
-    expect_true(next_below$exact, label = y)
-    expect_lt(abs(next_below$log_density - (log(.3) - .7 * log((18.75 - y) / 18.75) - log(18.75))), 1e-12, label = y)
-  }
+  refused(variance, 18.75, "unknown", side)
+  refused(variance, 18.750000000000007, "unknown", side)
+  refused(variance, 18.749999999999982, "regular", near)
   above <- prior_density_ordinate(variance, 18.75 * (1 + 1e-12))
   expect_identical(above$behavior, "zero")
   expect_true(above$exact)
@@ -4000,7 +3965,7 @@ test_that("a point scale times shares refuses values within the margin of its en
   for(two in c(FALSE, TRUE)){
     multiplier <- if(two) .prior_allocation_share_product(c(.25, .75), c(.3, .3), 3, 1) else .prior_allocation_share(1, .3, 3, 1)
     rounded <- .prior_allocation_product_density(prior("point", list(.6)), list(multiplier), square = TRUE)
-    refused(rounded, 1.0799999999999998, "unknown", inexact)
+    refused(rounded, 1.0799999999999998, "unknown", side)
     refused(rounded, 1.0800000000000001, "unknown", side)
   }
   rounded <- .prior_allocation_product_density(prior("point", list(.6)), list(.prior_allocation_share(1, .3, 3, 1)),
@@ -4017,7 +3982,7 @@ test_that("a point scale times shares refuses values within the margin of its en
 
   # the SD end sqrt(0.37) is half a unit in the last place above its double
   sd <- .prior_allocation_product_density(prior("point", list(1)), list(.prior_allocation_share(1, .3, .37, 1)))
-  refused(sd, sqrt(.37), "unknown", inexact)
+  refused(sd, sqrt(.37), "unknown", side)
   refused(sd, 0.6082762530298214, "regular", near)
   refused(sd, 0.6082762530298208, "regular", near)
   ordinate <- prior_density_ordinate(sd, 0.6082762524215457)
@@ -4053,33 +4018,25 @@ test_that("a point scale times shares refuses values within the margin of its en
   }
 
   # the image of a bound of a scale prior within its rounding of the share's
-  # end: exp(1) on [1, Inf) times sqrt(3 S) next to the SD sqrt(3), whose
-  # image 0.99999999999999989 of the bound 1 lies one unit in the last place
-  # below the share's end, and U[0.9, 1] times sqrt(1e20 S_1 S_2) at the SD
+  # end: exp(1) on [1, Inf) times sqrt(3 S) at the SD sqrt(3), whose image
+  # 0.99999999999999989 of the bound 1 lies one unit in the last place below
+  # the share's end, and U[0.9, 1] times sqrt(1e20 S_1 S_2) at the SD
   # 10000000000.000002, whose log image of the bound 1 lies 4.4e-16 above the
   # end 0 of the law, where a certificate had admitted a flat integrand that
-  # the rounded factor argument kept positive (the reviewer's cert.R). The
-  # corner 1 * sqrt(3 * 1) is irrational: no double is the image, so the
-  # double sqrt(3) nearest to it is refused as well, as are the doubles next
-  # to it.
+  # the rounded factor argument kept positive (the reviewer's cert.R)
   for(b in c(.5, 2)){
     density <- .prior_allocation_product_density(prior("exp", list(1), list(1, Inf)),
                                                  list(.prior_allocation_share(1, b, 3, 1)), n_grid = 1024)
-    # sqrt(3) and the doubles next to it (spacing 2^-52 in [1, 2))
-    for(x in sqrt(3) + c(-1, 0, 1) * 2^-52){
-      ordinate <- prior_density_ordinate(density, x)
-      expect_false(ordinate$exact, label = paste(b, x))
-      expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE, label = paste(b, x))
-    }
+    ordinate <- prior_density_ordinate(density, sqrt(3))
+    expect_false(ordinate$exact, label = b)
+    expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE, label = b)
   }
   density <- .prior_allocation_product_density(prior("uniform", list(.9, 1)),
                                                list(.prior_allocation_share_product(c(.25, .75), c(.3, .3), 1e20, 1)),
                                                n_grid = 1024)
-  # the image 1 sqrt(1e20) = 1e10 of the bound 1 is a double, certified by
-  # error-free arithmetic, and the outer end of the support: the next double
-  # above it is outside the support
   ordinate <- prior_density_ordinate(density, 10000000000.000002)
-  expect_identical(ordinate[c("behavior", "log_density", "exact")], list(behavior = "zero", log_density = -Inf, exact = TRUE))
+  expect_false(ordinate$exact)
+  expect_match(ordinate$reason, "image of a truncation bound of the scale prior", fixed = TRUE)
 })
 
 test_that("the rounding of a point scale's end, carried through the density, refuses unresolved ordinates", {
@@ -4114,17 +4071,18 @@ test_that("the rounding of a point scale's end, carried through the density, ref
   # k = 1 and a Beta(1, 0.3) share at t (1 - 2^-m) (SD) and t^2 (1 - 2^-m)
   # (variance) are exact and the closed forms
   # log(0.6) + log1p(-2^-m) - log(t) - 0.7 log(2^(1 - m) - 2^(-2 m)) and
-  # log(0.3) + 0.7 m log(2) - 2 log(t) for m = 31 to 40 (the ends t and t^2
-  # are doubles, certified by error-free arithmetic, so their rounding is
-  # zero); at the irrational SD end t sqrt(2), 2^-38 below it, the rounding
-  # 4 eps of the end moves h ~ (-u)^-0.7 by 1.7e-4 and the ordinate is refused
+  # log(0.3) + 0.7 m log(2) - 2 log(t) for m = 31 to 37; at m = 38 the
+  # rounding 4 eps of the end moves h ~ (-u)^-0.7 by 1.7e-4 and the ordinate
+  # is refused
   t <- 2^-481
-  refused(leaf(t, .prior_allocation_share(1, .3, 2, 1), FALSE),
-          leaf(t, .prior_allocation_share(1, .3, 2, 1), FALSE)$spec$top * (1 - 2^-38))
   for(square in c(FALSE, TRUE)){
     route <- leaf(t, .prior_allocation_share(1, .3, 1, 1), square)
-    for(m in 31:40){
+    for(m in 31:38){
       value <- if(square) t^2 * (1 - 2^-m) else t * (1 - 2^-m)
+      if(m == 38){
+        refused(route, value)
+        next
+      }
       expected <- if(square) log(.3) + .7 * m * log(2) - 2 * log(t) else
         log(.6) + log1p(-2^-m) - log(t) - .7 * log(2^(1 - m) - 2^(-2 * m))
       ordinate <- .prior_density_route_ordinate(route, value)
@@ -4230,13 +4188,10 @@ test_that("point-scale regions refuse collapsed and unresolved intervals instead
   expect_gt(wide$absolute_error, 0)
   # next to the end 18.75 of t = 2.5, k = 3 and a Beta(1, 0.3) share, the
   # tail above 18.749999999999982 was 11% high (3.45e-5 against 3.11e-5) with
-  # an error of 0; the end is a double, certified by error-free arithmetic, and
-  # the tail is (1 - u)^0.3 with 1 - u = (18.75 - y) / 18.75 (an exact
-  # difference), while next to the end 0.6^2 3, which is no double, it is refused
+  # an error of 0
   near <- region(route(1, 2.5, .3, 3), 18.749999999999982, Inf)
-  expect_true(near$converged)
-  expect_lt(abs(near$probability / ((18.75 - 18.749999999999982) / 18.75)^.3 - 1), 1e-10)
-  expect_error(region(route(1, .6, .3, 3), 1.0799999999999998, Inf), class = "BayesTools_numerical_condition")
+  expect_false(near$converged)
+  expect_true(is.na(near$probability))
   # a probability below .Machine$double.xmin / 1e-4 is not carried to the
   # tolerance: the variance S, S ~ Beta(2, 1) (P(S < y) = y^2), on
   # (0, 1e-161) was 1.2% low and on (0, 1.9e-162) zero, both converged with an
@@ -4468,12 +4423,7 @@ test_that("two-share allocated SDs end their hull at 2 sqrt(k) and check bound i
   # ordinate or a region endpoint whose image of the bound 2 lies within its
   # band of the end 0 of the law is refused before the hull certifies
   # anything, on the SD and, after inversion, on the variance; values clearly
-  # above the end are zero. The images 2 sqrt(k) = 2^(1 + power / 2) and 4 k
-  # of the bound 2 are doubles, certified by error-free arithmetic: values
-  # above them are zero (an ordinate; a region with that endpoint is still
-  # refused), and the value between the rounded end and the end, a neighbour
-  # served from its side, has a density (6.9e-75 at k = 2^300) that the
-  # quadrature does not resolve, so it is refused with a classed condition.
+  # above the end are zero.
   region <- function(route, lower){
     .prior_density_route_region(route, list(intervals = .prior_region_intervals(lower, Inf),
                                             contains = function(v) v > lower))
@@ -4493,14 +4443,9 @@ test_that("two-share allocated SDs end their hull at 2 sqrt(k) and check bound i
     if(square) rounded <- rounded^2
     for(x in c((rounded + end) / 2, end * (1 + 2^-50))){
       ordinate <- prior_density_ordinate(density, x)
-      if(x > end){
-        expect_true(ordinate$exact, label = paste(info, x))
-        expect_identical(ordinate$log_density, -Inf, label = paste(info, x))
-      }else{
-        expect_false(ordinate$exact, label = paste(info, x))
-        expect_identical(prior_ordinate_status(density, x)$condition, "BayesTools_inexact_ordinate",
-                         label = paste(info, x))
-      }
+      expect_false(ordinate$exact, label = paste(info, x))
+      expect_match(prior_ordinate_status(density, x)$reason, "image of a truncation bound of the scale prior",
+                   fixed = TRUE, label = paste(info, x))
       expect_error(region(route, x), class = "BayesTools_numerical_condition", label = paste(info, x))
     }
     above <- end * (1 + 1e-9)
@@ -4669,9 +4614,7 @@ test_that("display densities of two-share laws singular at a product of one are 
   # ordinates, whose rules need more than 16 evaluations); one-share laws keep
   # their earlier results at small budgets: for Gamma(2, 2) times the square
   # root of an arcsine share at 16 to 64, origin/development (ed857748) gives a
-  # curve of one knot at 0 and continuous mass 1, without atoms; the knot now
-  # holds the exact density there (the rectangle sum of the earlier grid made
-  # its height 1)
+  # curve of one knot at 0 of height 1 and continuous mass 1, without atoms
   expect_error(
     .prior_allocation_product_density(prior("beta", list(.5, .5)),
                                       list(.prior_allocation_share_product(c(1, 2), c(1, 1), 1, 1)), n_grid = 16L),
@@ -4681,11 +4624,8 @@ test_that("display densities of two-share laws singular at a product of one are 
     small <- .prior_allocation_product_density(prior("gamma", list(2, 2)), list(.prior_allocation_share(.5, .5, 1, 1)),
                                                n_grid = n_grid)
     expect_s3_class(small, "prior_linear_density")
-    expect_identical(small$density[c("x", "mass")], list(x = 0, mass = 1), info = as.character(n_grid))
-    ordinate <- prior_density_ordinate(small, 0)
-    expect_true(ordinate$exact, info = as.character(n_grid))
-    expect_lt(abs(small$density$y / exp(ordinate$log_density) - 1), 1e-10, label = n_grid)
-    expect_identical(nrow(small$points), 0L, info = as.character(n_grid))
+    expect_identical(small$density, list(x = 0, y = 1, mass = 1), info = n_grid)
+    expect_identical(nrow(small$points), 0L, info = n_grid)
   }
 })
 
@@ -4910,9 +4850,8 @@ test_that("plotted curves keep the edge at an output-transformed bound that roun
   # support: (0.1 + 0.3 - 0.1) / 0.3 is 1.0000000000000002, so the route density
   # of 0.1 + 0.3 U is 0 at its upper bound 0.4, as it is for sqrt(5 B) at
   # sqrt(5). The plotted value at the bound is the one-sided limit inside the
-  # support, which prior_density_ordinate() returns there or, where it refuses
-  # the bound's double, keeps with the refusal, and the edge (bound, f),
-  # (bound, 0) follows. References: the closed forms (1 / b
+  # support that prior_density_ordinate() returns (it matches the endpoint), and
+  # the edge (bound, f), (bound, 0) follows. References: the closed forms (1 / b
   # for a + b U, 2 y / c for sqrt(c B)) and the ordinate, tolerance 1e-12.
   u01 <- prior("uniform", list(0, 1))
   b11 <- prior("beta", list(1, 1))
@@ -4955,27 +4894,13 @@ test_that("plotted curves keep the edge at an output-transformed bound that roun
   curve <- .edge_curve(shifted(.1, .3))
   expect_equal(curve$y[-c(1L, length(curve$y))], rep(1 / .3, length(curve$y) - 2L), tolerance = 1e-12)
 
-  # The upper bound of sqrt(c B) is exp(a) for the rounded a = log(c) / 2,
-  # whose computed double lies within the rounding of exp() on an open side:
-  # its ordinate is refused, and keeps the regular limit at the end, which the
-  # plot draws as the edge (the ordinate of a certified double is that limit)
-  expect_edge_limit <- function(density, bound, y){
-    at_bound <- prior_density_ordinate(density, bound)
-    if(isTRUE(at_bound$exact)){
-      expect_equal(y, exp(at_bound$log_density), tolerance = 1e-12)
-    }else{
-      expect_s3_class(at_bound$provenance$numerical_condition, "BayesTools_numerical_unavailable")
-      expect_equal(y, exp(at_bound$provenance$end_limit), tolerance = 1e-12)
-    }
-  }
-
   # sqrt(5 B): the density 2 y / 5 on (0, sqrt(5)) is 0 at the lower bound (no
   # edge there) and 2 / sqrt(5) at the upper bound
   curve <- .edge_curve(root(5))
   n <- length(curve$x)
   expect_equal(curve$x[(n - 1L):n], rep(sqrt(5), 2L), tolerance = 1e-14)
   expect_equal(curve$y[n - 1L], 2 / sqrt(5), tolerance = 1e-12)
-  expect_edge_limit(root(5), curve$x[n], curve$y[n - 1L])
+  expect_equal(curve$y[n - 1L], ordinate(root(5), sqrt(5)), tolerance = 1e-12)
   expect_identical(curve$y[n], 0)
   expect_identical(curve$x[1L], 0)
   expect_identical(curve$y[1L], 0)
@@ -4989,7 +4914,7 @@ test_that("plotted curves keep the edge at an output-transformed bound that roun
     n <- length(curve$x)
     expect_equal(curve$x[(n - 1L):n], rep(sqrt(c), 2L), tolerance = 1e-14)
     expect_equal(curve$y[n - 1L], 2 / sqrt(c), tolerance = 1e-12)
-    expect_edge_limit(density, curve$x[n], curve$y[n - 1L])
+    expect_equal(curve$y[n - 1L], ordinate(density, curve$x[n]), tolerance = 1e-12)
     expect_identical(curve$y[n], 0)
     expect_identical(curve$y[1L], 0)
     expect_gt(curve$x[2L], 0)
@@ -6520,66 +6445,53 @@ test_that("the product grid does not depend on the unit of its terms", {
   }
 })
 
-test_that("a two-term convolution ordinate takes the one-sided limit only at the exact ends of its support", {
+test_that("a two-term convolution ordinate matches the ends of its support by the endpoint convention", {
 
-  # The upper end of 0.1 A + 0.2 B with A, B on [0, 1] is the exact sum
-  # 0.30000000000000001665 of the doubles 0.1 and 0.2, the midpoint of the
-  # doubles 0.3 and 0.1 + 0.2 = 0.30000000000000004, so neither is the end:
-  # the second lies outside the support (density zero), the first inside it,
-  # 2.8e-17 below the end, where the density of the uniform pair is
-  # 1.39e-15 (it vanishes linearly at the end) and the quadrature, whose
-  # breakpoints round by more than that distance, cannot resolve it (it gave
-  # 1.15e-15): it is refused with a classed condition. e7bc232b took both
-  # doubles as the end and served the limit 0 for the uniform pair.
   beta <- prior("beta", list(.5, .5))
   uniform <- prior("uniform", list(0, 1))
   pair <- function(term, weights) .prior_linear_combination_density(list(a = term, b = term), weights)
   beta_pair <- pair(beta, c(a = .1, b = .2))
   uniform_pair <- pair(uniform, c(a = .1, b = .2))
 
-  for(law in list(beta_pair, uniform_pair)){
-    beyond <- prior_density_ordinate(law, .1 + .2)
-    expect_identical(beyond$behavior, "zero")
-    expect_true(beyond$exact)
-    expect_match(beyond$reason, "outside the prior support", fixed = TRUE)
-    inside <- prior_density_ordinate(law, .3)
-    expect_false(inside$exact)
-    expect_s3_class(inside$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  # the double 0.3 beside the computed end 0.1 + 0.2 is that end, not an inner meeting
+  for(value in c(.1 + .2, .3)){
+    infinite_ends <- prior_density_ordinate(beta_pair, value)
+    expect_identical(infinite_ends$behavior, "unknown")
+    expect_false(infinite_ends$exact)
+    vanishing_ends <- prior_density_ordinate(uniform_pair, value)
+    expect_identical(vanishing_ends$behavior, "zero")
+    expect_true(vanishing_ends$exact)
+    expect_identical(vanishing_ends$log_density, -Inf)
   }
-  expect_identical(as.numeric(.prior_linear_density_height(uniform_pair, .1 + .2)), 0)
+  # the unclassified positive limit is refused instead of returned as Inf
+  expect_error(.prior_linear_density_height(beta_pair, .3),
+               "did not converge within the documented grid-refinement error criterion|remains outside the numerical approximation range")
+  expect_identical(as.numeric(.prior_linear_density_height(uniform_pair, .3)), 0)
   # interior values are unchanged
   expect_identical(prior_density_ordinate(beta_pair, .15)$behavior, "regular")
   expect_equal(as.numeric(.prior_linear_density_height(uniform_pair, .15)), 5, tolerance = 1e-9)
 
-  # the end of 0.1 A + 0.7 B is 0.79999999999999996114, between 0.1 + 0.7
-  # (2.8e-17 inside) and 0.8 (8.3e-17 outside): 0.8 has the density zero
-  # outside the support, and 0.1 + 0.7 is refused as above
+  # the support guard uses the same convention: 0.1 + 0.7 is the double below 0.8
   beta_wide <- pair(beta, c(a = .1, b = .7))
   uniform_wide <- pair(uniform, c(a = .1, b = .7))
   expect_identical(.1 + .7 == .8, FALSE)
-  for(law in list(beta_wide, uniform_wide)){
-    above <- prior_density_ordinate(law, .8)
-    expect_identical(above$behavior, "zero")
-    expect_true(above$exact)
-    expect_match(above$reason, "outside the prior support", fixed = TRUE)
-    below <- prior_density_ordinate(law, .1 + .7)
-    expect_false(below$exact)
-    expect_s3_class(below$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  for(value in c(.1 + .7, .8)){
+    end <- prior_density_ordinate(beta_wide, value)
+    expect_identical(end$behavior, "unknown")
+    expect_false(grepl("outside the prior support", end$reason, fixed = TRUE))
+    zero_end <- prior_density_ordinate(uniform_wide, value)
+    expect_identical(zero_end$behavior, "zero")
+    expect_false(grepl("outside the prior support", zero_end$reason, fixed = TRUE))
   }
   outside <- prior_density_ordinate(beta_wide, .8 + 1e-6)
   expect_identical(outside$behavior, "zero")
   expect_match(outside$reason, "outside the prior support", fixed = TRUE)
-  # 1e-10 inside the end, beyond the rounding of the quadrature, the density
-  # of the uniform pair is the closed form (m - x) / 0.07 at the end m
-  inside <- prior_density_ordinate(uniform_wide, .8 - 1e-10)
-  expect_true(inside$exact)
-  expect_equal(exp(inside$log_density), (.1 + .7 - (.8 - 1e-10)) / .07, tolerance = 1e-4)
 
   # the batched plan takes the same classification
   spec <- .prior_density_route_linear(list(a = uniform, b = uniform), c(a = .1, b = .7), NULL, 128L)$spec
   plan <- .prior_convolution_density_plan(spec, c(.4, .8, .1 + .7, .9))
-  expect_identical(plan$zero, c(FALSE, TRUE, FALSE, TRUE))
-  expect_identical(plan$special, c(FALSE, FALSE, TRUE, FALSE))
+  expect_identical(plan$zero, c(FALSE, FALSE, FALSE, TRUE))
+  expect_identical(plan$special, c(FALSE, TRUE, TRUE, FALSE))
 })
 
 test_that("convolution breakpoints keep the images of support bounds beside a singular bound", {

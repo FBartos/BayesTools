@@ -39,43 +39,6 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
          limits = stats::dnorm(c(-1, 2)) / normal_mass),
     list(prior = prior("exp", list(2)), bounds = 0, limits = 2)
   )
-  # The computed bound o + w b is the end where it is its exact image or the
-  # double nearest to it, and otherwise an ordinary value on the side that
-  # exact arithmetic decides: inside, a positive limit is its ordinate; outside,
-  # the density is zero; inside at a zero limit, the density is positive (a
-  # power of the distance from the end) and refused. The sides from 60-digit
-  # arithmetic of the doubles: the computed upper bounds of 0.15 + 0.1 S and
-  # 0.15 + 1.3 S, S ~ U(1, 3), lie 5.6e-17 and 5.8e-16 above the end and are
-  # not the doubles nearest to it ('outside_bounds'); the computed upper
-  # bounds o + w of Beta(1, 3), whose limit there is zero, lie 2.8e-17 to
-  # 8.3e-17 inside it for the (w, o) of 'inside_zero_bounds'. A log source's
-  # rounded bound log(b) maps to a computed image o + w log(b) whose side the
-  # double-double enclosure of the end o + w ln(b) decides: of the 96 such
-  # images of U(5, 9) and U(1, 3) below, 58 are doubles nearest to their end
-  # and take its limit, and the 38 of 'log_outside' (bound b, then (w, o))
-  # lie outside and are not nearest, so their density is zero (60-digit
-  # arithmetic; 9.9e-17 outside for log(5) under (-0.3, -0.35)). A refusal is
-  # still accepted for them, as log() may round differently elsewhere.
-  # (Development took the double next to a computed bound as that bound and
-  # served the limit at all of them; 8cce5fd1 refused most.)
-  key <- function(distribution, w, o, bound) sprintf("%s %g %g %g", distribution, w, o, bound)
-  log_outside <- list(
-    `3` = list(c(-.7, .7), c(-.3, .1), c(-.3, .2), c(-.1, .1), c(-.1, .2), c(-.1, .7),
-               c(.1, -.35), c(.1, .1), c(.1, .7), c(.3, -.35), c(.7, .2), c(.7, .7),
-               c(1.3, -.35), c(1.3, .1)),
-    `5` = list(c(-1.3, .1), c(-1.3, .2), c(-1.3, .7), c(-.3, -.35), c(-.3, .1), c(-.3, .2),
-               c(-.3, .7), c(.1, .2), c(.3, -.35), c(1.3, -.35)),
-    `9` = list(c(-1.3, .7), c(-.3, -.35), c(-.3, .1), c(-.3, .2), c(-.3, .7), c(-.1, .1),
-               c(-.1, .2), c(-.1, .7), c(.1, -.35), c(.1, .2), c(.3, -.35), c(.7, -.35),
-               c(.7, .1), c(1.3, .2))
-  )
-  outside_bounds <- c(key("uniform", .1, .15, 3), key("uniform", 1.3, .15, 3),
-                      unlist(lapply(names(log_outside), function(b){
-                        vapply(log_outside[[b]], function(wo) key("uniform", wo[1L], wo[2L], log(as.numeric(b))),
-                               character(1))
-                      })))
-  inside_zero_bounds <- c(key("beta", .1, .7, 1), key("beta", .3, .15, 1), key("beta", 1.3, .15, 1),
-                          key("beta", 1.3, .2, 1), key("beta", -.7, .15, 1))
   expect_bound_limits <- function(source, w, o, log_source = FALSE){
     density <- affine(source$prior, w, o, if(log_source) "log")
     positive <- source$bounds > 0
@@ -86,20 +49,13 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
     for(i in seq_along(bounds)){
       value <- mapped[i]
       label <- sprintf("%s, w = %g, o = %g, bound %g", source$prior$distribution, w, o, bounds[i])
-      case <- key(source$prior$distribution, w, o, bounds[i])
       ordinate <- prior_density_ordinate(density, value)
       expect_identical(ordinate$method, "scalar_affine", info = label)
-      if(log_source && bounds[i] != 0 && !isTRUE(ordinate$exact)){
-        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
-      }else if(limits[i] > 0 && !case %in% outside_bounds){
-        expect_true(ordinate$exact, info = label)
+      expect_true(ordinate$exact, info = label)
+      if(limits[i] > 0){
         expect_identical(ordinate$behavior, "regular", info = label)
         expect_equal(exp(ordinate$log_density), limits[i] / abs(w), tolerance = 1e-12, info = label)
-      }else if(limits[i] == 0 && case %in% inside_zero_bounds){
-        expect_false(ordinate$exact, info = label)
-        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
       }else{
-        expect_true(ordinate$exact, info = label)
         expect_identical(ordinate$behavior, "zero", info = label)
         expect_identical(ordinate$log_density, -Inf, info = label)
       }
@@ -352,46 +308,5 @@ test_that("two-term convolution regions integrate over the term without a 1/x^2 
         }
       }
     }
-  }
-})
-
-# The whole grid of "stored display estimates whose ordinates are refused are
-# marked and agree with an independent value"
-# (test-prior-density-allocation-edges.R), whose unit test keeps the three
-# disputed values through the route's certification and storage helpers.
-test_that("stored grids of a variance with refused ordinates agree with an independent value (whole grid)", {
-
-  # V = 3 T^2 S_1 S_2, T ~ Beta(2, 0.49), shares Beta(2, 1) and Beta(3, 1)
-  # (2 min to build): every stored height within the plotting resolution 1e-3
-  # of the independent reference, the certified ones within the tolerance
-  # 1e-4 of exact ordinates. The reference does not call the package:
-  # P = S_1 S_2 has the density 6 p (1 - p), so
-  # f(v) = int_{sqrt(v/3)}^1 f_P(v / (3 t^2)) / (3 t^2) f_T(t) dt, integrated in
-  # u with 1 - t = (1 - sqrt(v/3)) u^(1/0.49), which removes the singularity of
-  # f_T at 1 (a 50-digit mpmath integration agrees to 1.1e-10 relative,
-  # .work/tmp/alloc-edges/fix1/item7/hp_beta049.py).
-  reference <- function(v){
-    span <- 1 - sqrt(v / 3)
-    integrand <- function(u){
-      t <- 1 - span * u^(1 / .49)
-      p <- v / (3 * t^2)
-      6 * p * (1 - p) / (3 * t^2) * t * span^.49 / (.49 * beta(2, .49))
-    }
-    stats::integrate(integrand, 0, 1, rel.tol = 1e-12)$value
-  }
-  density <- BayesTools:::.prior_allocation_product_density(
-    prior("beta", list(2, .49)),
-    list(BayesTools:::.prior_allocation_share_product(c(2, 3), c(1, 1), 3, 1)), square = TRUE, tail_prob = .001)
-  grid <- density$density
-  expect_length(grid$certified, length(grid$x))
-  stored <- grid$y * grid$mass
-  positive <- which(grid$x > 0)
-  relative <- vapply(positive, function(i) stored[i] / reference(grid$x[i]) - 1, numeric(1))
-  expect_lt(max(abs(relative)), 1e-3)
-  expect_lt(max(c(0, abs(relative[grid$certified[positive]]))), 1e-4)
-  for(value in c(0.011764703970855141, 0.99999983752268695, 2.9999995125680607)){
-    knot <- which(grid$x == value)
-    expect_length(knot, 1L)
-    expect_false(grid$certified[knot], label = paste("certified at", value))
   }
 })

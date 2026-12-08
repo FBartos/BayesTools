@@ -2672,12 +2672,8 @@
 # multiplier's support (.prior_scale_product_image_position()) is no jump
 # inside it and has no band; an image within its band of an end leaves the
 # side of the jump open, and the ordinate is refused with a numerical
-# condition, unless the requested 'value' decides the side by its exact
-# comparison with an exact corner (.prior_scale_product_image_position(); the
-# vertex 1 - 2^-53 of a U(1, 2) scale times sqrt(S), S ~ U(0, 1), whose
-# density is the value itself); the band of such an image is counted as for
-# an image inside the support.
-.prior_scale_product_location_error <- function(spec, distance, setup, value = NULL){
+# condition.
+.prior_scale_product_location_error <- function(spec, distance, setup){
 
   if(length(setup$bounds) == 0L){
     return(0)
@@ -2689,11 +2685,9 @@
     return(0)
   }
   width <- .prior_scale_product_image_width(spec, distance, bounds, images)
-  position <- .prior_scale_product_image_position(
-    spec, images, width, if(is.null(value)) NULL else rep(value, length(images)), bounds
-  )
+  position <- .prior_scale_product_image_position(spec, images, width)
   .prior_scale_product_image_refusal(position)
-  inside <- which(position %in% c("inside", "resolved"))
+  inside <- which(position == "inside")
   lower <- pmax(images - width, spec$bounds[1L])
   upper <- pmin(images + width, spec$bounds[2L])
   sum(vapply(inside, function(i){
@@ -2705,44 +2699,21 @@
 # multiplier's support, with the image's band 'width' as the margin
 # (.prior_density_critical_position()): "margin" within the band of an end,
 # where the side of the jump is open; otherwise "beyond" an end (the jump
-# lies outside the support) or "inside" (NA for NA images). With the
-# requested values 'value' and the factor bounds 'bounds' of the images, an
-# image within the band of an end e whose corner c = c_0 + w q m(e) is exact
-# (.prior_scale_product_corners()) is placed by the exact comparison of the
-# value with the corner: the exact image s* of the bound q has
-# m(s*) - m(e) = (value - c) / (w q), with the map increasing, so
-# sign(s* - e) = sign(value - c) sign(w) sign(q); such an image is
-# "resolved" (inside the support) or "beyond".
-.prior_scale_product_image_position <- function(spec, images, width, value = NULL, bounds = NULL){
+# lies outside the support) or "inside" (NA for NA images).
+.prior_scale_product_image_position <- function(spec, images, width){
 
   margin <- rep(FALSE, length(images))
   beyond <- rep(FALSE, length(images))
-  resolved <- rep(FALSE, length(images))
-  corners <- NULL
   for(side in c(-1, 1)){
     end <- spec$bounds[if(side > 0) 2L else 1L]
     if(!is.finite(end)){
       next
     }
     position <- side * .prior_density_critical_position(images, end, width)
-    open <- which(!is.na(position) & position == 0)
-    if(length(open) > 0L && !is.null(value)){
-      if(is.null(corners)){
-        corners <- .prior_scale_product_corners(spec)
-        corners <- corners[corners$exact, , drop = FALSE]
-      }
-      for(i in open){
-        corner <- corners$value[corners$bound == bounds[i] & corners$end == end]
-        if(length(corner) == 1L && value[i] != corner){
-          position[i] <- side * sign(value[i] - corner) * sign(spec$scale) * sign(bounds[i])
-          resolved[i] <- position[i] < 0
-        }
-      }
-    }
     margin <- margin | (!is.na(position) & position == 0)
     beyond <- beyond | (!is.na(position) & position > 0)
   }
-  out <- ifelse(margin, "margin", ifelse(beyond, "beyond", ifelse(resolved, "resolved", "inside")))
+  out <- ifelse(margin, "margin", ifelse(beyond, "beyond", "inside"))
   out[is.na(images)] <- NA_character_
   out
 }
@@ -2754,23 +2725,19 @@
 # (.prior_scale_product_image_refusal()). It runs before anything is
 # certified from the support hull, whose end is the image of a bound computed
 # in double arithmetic: next to it a value can lie on either side of the
-# exact end, unless the requested values 'value' (aligned with 'distance')
-# decide it against an exact corner (.prior_scale_product_image_position()).
-.prior_scale_product_check_images <- function(spec, distance, value = NULL){
+# exact end.
+.prior_scale_product_check_images <- function(spec, distance){
 
   bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
-  keep <- which(is.finite(distance) & distance != 0)
-  pairs <- expand.grid(index = keep, bound = bounds[is.finite(bounds) & bounds != 0])
+  pairs <- expand.grid(distance = distance[is.finite(distance) & distance != 0],
+                       bound = bounds[is.finite(bounds) & bounds != 0])
   if(nrow(pairs) == 0L){
     return(invisible(NULL))
   }
-  pairs$distance <- distance[pairs$index]
   images <- .prior_scale_product_map_inverse(spec, pairs$distance / pairs$bound)
   images[!is.finite(images)] <- NA_real_
   width <- .prior_scale_product_image_width(spec, pairs$distance, pairs$bound, images)
-  .prior_scale_product_image_refusal(.prior_scale_product_image_position(
-    spec, images, width, if(is.null(value)) NULL else value[pairs$index], pairs$bound
-  ))
+  .prior_scale_product_image_refusal(.prior_scale_product_image_position(spec, images, width))
 }
 
 # The numerical condition of images of the factor's bounds within their band
@@ -2979,14 +2946,11 @@
 
 # The integrand in a part shared by all distances (the mapped multiplier, its
 # log density and the log Jacobian) and a part combining it with the distance
-# (as .prior_conditional_normal_integrand_parts()). 'limits' are the factor's
-# bounds whose images are the multiplier's ends at the one distance of an
-# exact corner (.prior_scale_product_corner_ordinate(),
-# .prior_scale_product_limit_arguments()).
-.prior_scale_product_integrand_parts <- function(spec, limits = NULL){
+# (as .prior_conditional_normal_integrand_parts()).
+.prior_scale_product_integrand_parts <- function(spec){
 
   if(.prior_beta_product_is(spec$multiplier)){
-    return(.prior_scale_product_law_integrand_parts(spec, limits))
+    return(.prior_scale_product_law_integrand_parts(spec))
   }
   factor_lpdf <- .prior_simple_lpdf_evaluator(spec$factor, purpose = "natural_integral")
   multiplier_lpdf <- .prior_simple_lpdf_evaluator(spec$multiplier, purpose = "natural_integral")
@@ -2999,7 +2963,6 @@
       argument[lost] <- sign(distance[lost]) * sign(shared$mapped[lost]) *
         exp(log(abs(distance[lost])) - log(abs(shared$mapped[lost])))
     }
-    argument <- .prior_scale_product_limit_arguments(argument, limits)
     if(any(active & (!is.finite(argument) | (distance != 0 & !.prior_density_full_precision(argument))))){
       .prior_numerical_signal("scale-product kernel", "declared", "full precision",
         which(active & (!is.finite(argument) | (distance != 0 & !.prior_density_full_precision(argument)))),
@@ -3065,7 +3028,7 @@
 # representable start of the scan) every node is evaluated, and an argument
 # that is not a normal double or whose log density lost its range stops the
 # quadrature, as for a Beta share.
-.prior_scale_product_law_integrand_parts <- function(spec, limits = NULL){
+.prior_scale_product_law_integrand_parts <- function(spec){
 
   factor_lpdf <- .prior_simple_lpdf_evaluator(spec$factor, purpose = "natural_integral")
   log_scale <- log(abs(spec$scale))
@@ -3082,7 +3045,7 @@
     active <- shared$log_density > -Inf & distance != 0
     log_argument <- log(abs(distance)) - shared$log_mapped
     beyond <- active & log_argument > cap_of(distance, "log_argument")
-    argument <- .prior_scale_product_limit_arguments(sign(distance) * exp(log_argument), limits)
+    argument <- sign(distance) * exp(log_argument)
     inside <- active & !beyond
     if(any(inside & !.prior_density_full_precision(argument))){
       .prior_numerical_signal("scale-product kernel", "declared", "full precision",
@@ -3116,34 +3079,6 @@
     log_value = evaluate,
     omitted = omitted
   )
-}
-
-# The factor arguments t = d / m(s) at the distance d of an exact corner, the
-# image q m(e) of a truncation bound q of the factor at an end e of the
-# multiplier's support where the curve L m(s) = d passes into the support
-# (.prior_scale_product_corner_ordinate()): at the corner itself every s of
-# the multiplier's support has t on the inner side of q, and t reaches q only
-# at s = e, so an argument that its rounding (and the rounding of the corner
-# d) puts outside q by at most the relative band 'limits$band' is q itself,
-# where the factor's density is its one-sided limit from inside the support.
-# 'limits' has the bound, its side (-1 lower, 1 upper) and the band; NULL
-# leaves the arguments as they are.
-.prior_scale_product_limit_arguments <- function(argument, limits){
-
-  if(is.null(limits)){
-    return(argument)
-  }
-  for(i in seq_len(nrow(limits))){
-    bound <- limits$bound[i]
-    band <- limits$band[i] * abs(bound)
-    near <- if(limits$side[i] < 0){
-      !is.na(argument) & argument < bound & argument >= bound - band
-    }else{
-      !is.na(argument) & argument > bound & argument <= bound + band
-    }
-    argument[near] <- bound
-  }
-  argument
 }
 
 # The cap of the factor argument of a scale product over the law of log(S_1
@@ -3575,19 +3510,13 @@
 # factor's density where it varies near zero (for a gamma(2, 4) factor and a
 # lognormal multiplier, by 1.4e-4 relative at 1e-320 and 7e-2 at 4.9e-324).
 # Such a value has no ordinate value, whichever route reaches the leaf
-# (products, ordered levels, allocations, transformations, log images). A
-# value that is the double of a corner of the support which no double is
-# (.prior_scale_product_corners(): the SD sqrt(3) of a U(1, 2) scale times
-# sqrt(3 S)) is refused with a numerical condition, as are the doubles next
-# to the corners, unless 'forced': a transformation whose image of the corner
-# is exact (the variance 3 of that SD) takes the limit at the corner through
-# its double (.prior_density_route_one_sided()).
-.prior_scale_product_ordinate <- function(spec, value, n_grid, forced = FALSE){
+# (products, ordered levels, allocations, transformations, log images).
+.prior_scale_product_ordinate <- function(spec, value, n_grid){
 
   provenance <- .prior_scale_product_provenance(spec)
   hull <- .prior_scale_product_hull(spec)
   if(value < hull[1L] || value > hull[2L]){
-    images <- tryCatch(.prior_scale_product_check_images(spec, (value - spec$offset) / spec$scale, value),
+    images <- tryCatch(.prior_scale_product_check_images(spec, (value - spec$offset) / spec$scale),
                        BayesTools_numerical_condition = function(condition) condition)
     if(inherits(images, "BayesTools_numerical_condition")){
       provenance$numerical_condition <- images
@@ -3607,14 +3536,6 @@
   }
   if(value == spec$offset){
     return(.prior_scale_product_offset_ordinate(spec, value, n_grid, provenance))
-  }
-  corners <- .prior_scale_product_corners(spec)
-  corners <- corners[corners$value == value, , drop = FALSE]
-  if(nrow(corners) > 0L){
-    if(!forced && !all(corners$exact)){
-      return(.prior_density_corner_refusal(value, "scale_mixture", provenance, "inexact"))
-    }
-    return(.prior_scale_product_corner_ordinate(spec, value, corners, n_grid, provenance))
   }
   if(value == hull[1L] || value == hull[2L]){
     return(.prior_density_ordinate_result(
@@ -3636,22 +3557,13 @@
     ))
   }
   distance <- (value - spec$offset) / spec$scale
-  .prior_scale_product_quadrature_ordinate(
-    spec, value, distance, n_grid, .prior_scale_product_breakpoint_setup(spec),
-    .prior_scale_product_integrand_parts(spec), provenance
-  )
-}
-
-# The scale-product ordinate at 'value' from the quadrature over the
-# multiplier at the standardized distance 'distance', with the break-point
-# 'setup' and the integrand 'parts'; a numerical condition refuses it.
-.prior_scale_product_quadrature_ordinate <- function(spec, value, distance, n_grid, setup, parts,
-                                                     provenance){
-
+  integrand <- .prior_scale_product_integrand(spec)
+  parts <- .prior_scale_product_integrand_parts(spec)
+  setup <- .prior_scale_product_breakpoint_setup(spec)
   integral <- tryCatch({
-    location_error <- .prior_scale_product_location_error(spec, distance, setup, value)
+    location_error <- .prior_scale_product_location_error(spec, distance, setup)
     .prior_conditional_normal_quadrature(
-      function(multiplier) parts$value(parts$shared(multiplier), distance),
+      function(multiplier) integrand(multiplier, distance),
       .prior_scale_product_breakpoints(spec, distance, setup), n_grid,
       zero_message = "zero ordinate for a structurally positive density",
       kind = "scale_mixture",
@@ -3671,219 +3583,6 @@
     ))
   }
   .prior_density_quadrature_ordinate(value, integral, "scale_mixture", provenance)
-}
-
-# The corners of the support of c + w L m(s): the values c + w (q m(e)),
-# computed as .prior_scale_product_term_range() computes the ends of the
-# hull, of the finite nonzero truncation bounds q of the factor L and the ends
-# e of the multiplier's support with a finite nonzero m(e), at which the image
-# s_q = m^-1(d / q) of q is the end e. With the map increasing, the product
-# moves by sign(m(e)) and by sign(q) as L and s move from q and e into the
-# support; where these directions differ ('crossing') the curve L m(s) = d
-# passes into the support, the density is continuous at the corner and its
-# integrand runs up to the end e (the image of the lower bound 1 of a U(1, 2)
-# scale at the end 1 of a share, the SD 1 of T sqrt(S)); otherwise the support
-# lies on one side of the corner near it (an end of the hull, the SD 2).
-# 'form' is the corner's exact form (.prior_scale_product_corner_form()) and
-# 'status' its certificate (.prior_exact_form_value()): "exact" where the
-# double 'value' is the corner itself (then 'value' is the certified double),
-# "inexact" where no double is (the SD sqrt(3) of a U(1, 2) scale times
-# sqrt(3 S) is irrational), "uncertified" without an error-free proof (an
-# image through exp()), and "overflow" beyond the range; 'exact' marks the
-# first.
-.prior_scale_product_corners <- function(spec){
-
-  factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
-  mapped <- .prior_scale_product_map(spec, spec$bounds)
-  corners <- expand.grid(bound_side = 1:2, end_side = 1:2)
-  corners$bound <- factor_bounds[corners$bound_side]
-  corners$end <- spec$bounds[corners$end_side]
-  corners$mapped <- mapped[corners$end_side]
-  corners <- corners[is.finite(corners$bound) & corners$bound != 0 &
-                       is.finite(corners$mapped) & corners$mapped != 0, , drop = FALSE]
-  corners$product <- corners$bound * corners$mapped
-  corners$value <- spec$offset + spec$scale * corners$product
-  inward <- function(side) ifelse(side == 1L, 1, -1)
-  corners$crossing <- sign(corners$mapped) * inward(corners$bound_side) !=
-    sign(corners$bound) * inward(corners$end_side)
-  forms <- lapply(seq_len(nrow(corners)), function(i){
-    .prior_scale_product_corner_form(spec, corners$bound[i], corners$end[i])
-  })
-  certified <- lapply(forms, .prior_exact_form_value)
-  corners$status <- vapply(certified, `[[`, character(1), "status")
-  corners$exact <- corners$status == "exact"
-  corners$value[corners$exact] <- vapply(certified[corners$exact], `[[`, numeric(1), "value")
-  corners$form <- forms
-  corners
-}
-
-# The exact form (.prior_exact_form()) of the corner c + w q m(e) of a scale
-# product: m(e) = e for the identity map, sqrt(k e) for the square-root map
-# and sqrt(k) at the end u = 0 of the law of log(S_1 S_2) (exp((log(k) + u) /
-# 2) elsewhere, which no error-free arithmetic reaches).
-.prior_scale_product_corner_form <- function(spec, bound, end){
-
-  root <- if(is.null(spec$map)){
-    list(base = end, halves = 2L)
-  }else if(identical(spec$map$type, "sqrt")){
-    list(base = c(spec$map$scale, end), halves = c(1L, 1L))
-  }else if(end == 0){
-    list(base = spec$map$scale, halves = 1L)
-  }
-  if(is.null(root)){
-    return(.prior_exact_form_uncertified())
-  }
-  .prior_exact_form(spec$offset, c(spec$scale, bound, root$base), c(2L, 2L, root$halves))
-}
-
-# The ends of the support hull of a scale product (.prior_scale_product_hull())
-# as corner records (.prior_density_route_support_ends()): a corner where the
-# end is one (with its certificate), and otherwise the double end (the offset,
-# or an infinite end).
-.prior_scale_product_support_ends <- function(spec){
-
-  hull <- .prior_scale_product_hull(spec)
-  corners <- .prior_scale_product_corners(spec)
-  computed <- spec$offset + spec$scale * corners$product
-  end <- function(value){
-    match <- which(computed == value | corners$value == value)
-    if(length(match) > 0L){
-      i <- match[order(corners$status[match] != "exact")][1L]
-      return(.prior_corner_records(corners$value[i], corners$status[i], form = corners$form[i]))
-    }
-    .prior_corner_records(value, "exact", form = list(.prior_exact_form(value)))
-  }
-  list(lower = end(hull[1L]), upper = end(hull[2L]))
-}
-
-# The one-sided limits from inside the support of the factor's density at its
-# bound q and of the multiplier's density at its end e (the maps are smooth
-# and increasing there, so the density of s classifies m(s)): the law of
-# U = log(S_1 S_2) behaves as (-u)^(b_1 + b_2 - 1) at u = 0
-# (.prior_beta_product_breakpoint_setup()).
-.prior_scale_product_corner_behaviors <- function(spec, bound, end){
-
-  factor <- .prior_density_ordinate_continuous_behavior(.prior_density_ordinate_primitive(spec$factor, bound))
-  multiplier <- if(.prior_beta_product_is(spec$multiplier)){
-    power <- sum(spec$multiplier$beta) - 1
-    if(power > 0) "zero" else if(power < 0) "infinite" else "regular"
-  }else{
-    .prior_density_ordinate_continuous_behavior(.prior_density_ordinate_primitive(spec$multiplier, end))
-  }
-  c(factor = factor, multiplier = multiplier)
-}
-
-# The relative band of the rounding of the factor argument d / m(s) next to
-# the bound q at the distance d of a corner (.prior_scale_product_limit_arguments()):
-# d = q m(e) and m(s) are each two roundings, the division one, so 16 units of
-# eps cover a direct map; the law of log(S_1 S_2) places the argument by
-# exp(log(d) - (log(k) + u) / 2), whose logarithms round by eps times their
-# magnitudes (.prior_scale_product_image_width()).
-.prior_scale_product_corner_band <- function(spec, distance, bound){
-
-  eps <- .Machine$double.eps
-  if(!is.null(spec$map) && identical(spec$map$type, "sqrt_exp")){
-    return(8 * eps * (1 + abs(log(abs(distance))) + abs(log(abs(bound))) + abs(log(spec$map$scale))))
-  }
-  rep(16 * eps, length(bound))
-}
-
-# The ordinate at a value that equals, in double arithmetic, a corner of the
-# support (.prior_scale_product_corners()): the one-sided limit of the density
-# from inside the support. Near a corner (q, e) the integrand over s behaves
-# as (e - s)^(a - 1) (t - q)^(b - 1) with the powers a and b of the
-# multiplier's and the factor's densities there, and t - q of the order of
-# e - s, so the limit is established where one of them is finite (a or b at
-# least 1). At an end of the hull the support shrinks to the corner and the
-# limit is zero (the probability next to the corner falls as its width to the
-# power a + b - 1 > 0, and so does the density). At a crossing corner the
-# integrand runs up to e, and the limit is the quadrature at the corner's
-# distance q m(e) with the image of q fixed at e: q leaves the protected
-# images and the location error (the image within its band of e left the side
-# of the jump open, .prior_scale_product_location_error()), and the factor
-# arguments that round outside q are q (.prior_scale_product_limit_arguments());
-# the factor's density must be finite at q, since its singularity there would
-# sit at the end e, which the quadrature does not treat as singular. Other
-# cases (both densities infinite or unclassified, a value at corners of both
-# kinds or at an interior corner of the first kind, which positive scales and
-# shares do not have) are not classified. This is the limit of one leaf; where
-# the leaf is part of a mixture or transformation, the route classifies the
-# complete law from its one-sided limits (.prior_density_route_corner_rule()).
-# The corner is matched exactly (the values next to it are served from their
-# side, .prior_scale_product_image_position()); a transformation that reaches
-# it only through its rounded inverse uses the limit there only where both
-# densities are finite at the corner ('smooth_corner': the density then moves
-# by O(eps) relative within the rounding; with the multiplier's density
-# infinite as (e - s)^(b - 1), b < 1, it moves by O(eps^b), half of its value
-# for a Beta(1, 0.02) share) and refuses otherwise
-# (.prior_density_ordinate_bound_image_transform()), which the provenance's
-# 'bound_image_limit' (the value) marks.
-.prior_scale_product_corner_ordinate <- function(spec, value, corners, n_grid, provenance){
-
-  provenance$structural_regularity <- "scale_mixture_bound_image_limit"
-  provenance$bound_image_limit <- value
-  unknown <- function(reason){
-    .prior_density_ordinate_result(
-      value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
-      method = "unsupported_provenance", reason = reason, provenance = provenance
-    )
-  }
-  behaviors <- vapply(seq_len(nrow(corners)), function(i){
-    .prior_scale_product_corner_behaviors(spec, corners$bound[i], corners$end[i])
-  }, character(2))
-  finite <- matrix(behaviors %in% c("regular", "zero"), nrow = 2L)
-  if(!all(finite[1L, ] | finite[2L, ])){
-    return(unknown(paste0(
-      "The limit at the image of a truncation bound of the scale prior, where the densities of the ",
-      "scale prior and of the multiplier are both infinite or not classified, is not structurally classified."
-    )))
-  }
-  if(!any(corners$crossing)){
-    hull <- .prior_scale_product_hull(spec)
-    if(value != hull[1L] && value != hull[2L]){
-      return(unknown("The limit at an interior image of a truncation bound of the scale prior is not structurally classified."))
-    }
-    return(.prior_density_ordinate_result(
-      value       = value,
-      behavior    = "zero",
-      log_density = -Inf,
-      exact       = TRUE,
-      method      = "scale_mixture",
-      reason      = paste0(
-        "The one-sided limit of the density from inside the support at the image of a truncation ",
-        "bound of the scale prior, an end of the support, is zero."
-      ),
-      provenance  = provenance
-    ))
-  }
-  if(!all(corners$crossing) || length(unique(corners$product)) > 1L){
-    return(unknown("The limit at several images of truncation bounds of the scale prior is not structurally classified."))
-  }
-  if(!all(finite[1L, ])){
-    return(unknown(paste0(
-      "The limit at the image of a truncation bound of the scale prior at which its density is ",
-      "infinite is not structurally classified."
-    )))
-  }
-  if(!.prior_density_affine_full_precision(value, spec$offset, spec$scale)){
-    return(.prior_density_ordinate_imprecise(
-      value, "The distance of the requested value from the product's offset",
-      "scale_mixture", provenance
-    ))
-  }
-  distance <- corners$product[1L]
-  provenance$smooth_corner <- all(finite)
-  limits <- data.frame(
-    bound = corners$bound,
-    side  = ifelse(corners$bound_side == 1L, -1, 1),
-    band  = .prior_scale_product_corner_band(spec, distance, corners$bound)
-  )
-  setup <- .prior_scale_product_breakpoint_setup(spec)
-  setup$targets <- setup$targets[!setup$targets %in% corners$bound]
-  setup$bounds <- setup$bounds[!setup$bounds %in% corners$bound]
-  .prior_scale_product_quadrature_ordinate(
-    spec, value, distance, n_grid, setup, .prior_scale_product_integrand_parts(spec, limits), provenance
-  )
 }
 
 # The offset c of c + w * L * s: with f_L and f_s the declared densities at
@@ -4163,12 +3862,9 @@
   spec$offset + range(spec$weight * spec$bounds) + range(spec$other * second_bounds)
 }
 
-# Exponent p of a simple continuous prior's density at a finite support bound
-# (a density ~ distance^(p - 1) there): 1 when positive and finite, the shape
-# of a gamma density at 0 and of a beta density at 0 or 1 when it vanishes or
-# is infinite there, 2 for another vanishing density (any value above 1
-# classifies alike; such a density, as a log-normal one at 0, vanishes faster
-# than any power), NA otherwise.
+# Exponent of a simple continuous prior's density at a finite support bound:
+# 1 when positive and finite, 2 (any value above 1 classifies alike) when it
+# vanishes, the shape of an infinite gamma or beta density, NA otherwise.
 .prior_density_bound_exponent <- function(prior, bound){
 
   behavior <- .prior_density_ordinate_continuous_behavior(
@@ -4177,21 +3873,23 @@
   if(identical(behavior, "regular")){
     return(1)
   }
-  if(!behavior %in% c("zero", "infinite")){
+  if(identical(behavior, "zero")){
+    return(2)
+  }
+  if(!identical(behavior, "infinite")){
     return(NA_real_)
   }
   parameters <- prior$parameters
-  shape <- if(identical(prior$distribution, "gamma") && bound == 0){
-    parameters$shape
-  }else if(identical(prior$distribution, "beta") && bound == 0){
-    parameters$alpha
-  }else if(identical(prior$distribution, "beta") && bound == 1){
-    parameters$beta
+  if(identical(prior$distribution, "gamma") && bound == 0){
+    return(parameters$shape)
   }
-  if(is.numeric(shape) && length(shape) == 1L && is.finite(shape)){
-    return(shape)
+  if(identical(prior$distribution, "beta") && bound == 0){
+    return(parameters$alpha)
   }
-  if(identical(behavior, "zero")) 2 else NA_real_
+  if(identical(prior$distribution, "beta") && bound == 1){
+    return(parameters$beta)
+  }
+  NA_real_
 }
 
 # Quadrature settings of a two-term convolution over the first term: its
@@ -4262,196 +3960,42 @@
   .prior_density_affine_full_precision(x, spec$offset, c(spec$weight, spec$other))
 }
 
-# Meeting points c + w_A a + w_B b of finite support bounds of both terms
-# (their computed doubles).
+# Meeting points c + w_A a + w_B b of finite support bounds of both terms.
 .prior_convolution_meeting_points <- function(spec){
 
-  vapply(.prior_convolution_meetings(spec), `[[`, numeric(1), "value")
-}
-
-# The meeting points of finite support bounds a of the first term and b of
-# the second (.prior_convolution_meeting_points()) with their certificates:
-# 'value' (the computed double), 'expansion' (the exact number
-# c + w_A a + w_B b as an expansion, .prior_exact_affine_expansion(); NULL out
-# of its range), 'exponent' (p_A + p_B - 1 from the exponents of the terms'
-# densities there, .prior_density_bound_exponent(); NA when unclassified),
-# 'magnitude' (|p_A - 1| + |p_B - 1| + 1, at least |exponent|, with 1 for an
-# unclassified term), 'scale' (|c| + |w_A a| + |w_B b|, the magnitude of the
-# arithmetic that places the point) and 'end' ("lower", "upper" or "" for a
-# point that is an end of the support hull).
-.prior_convolution_meetings <- function(spec){
-
   second_bounds <- unlist(spec$second$truncation[c("lower", "upper")], use.names = FALSE)
-  first <- spec$weight * spec$bounds
-  second <- spec$other * second_bounds
-  pairs <- expand.grid(i = which(is.finite(spec$bounds)), j = which(is.finite(second_bounds)))
-  lapply(seq_len(nrow(pairs)), function(k){
-    a <- spec$bounds[pairs$i[k]]
-    b <- second_bounds[pairs$j[k]]
-    p_a <- .prior_density_bound_exponent(spec$first, a)
-    p_b <- .prior_density_bound_exponent(spec$second, b)
-    power <- function(p) if(is.na(p)) 1 else abs(p - 1)
-    end <- if(first[pairs$i[k]] == min(first) && second[pairs$j[k]] == min(second)) "lower" else
-      if(first[pairs$i[k]] == max(first) && second[pairs$j[k]] == max(second)) "upper" else ""
-    list(
-      value     = spec$offset + spec$weight * a + spec$other * b,
-      expansion = .prior_exact_affine_expansion(spec$offset, c(spec$weight, spec$other), c(a, b)),
-      exponent  = p_a + p_b - 1,
-      magnitude = power(p_a) + power(p_b) + 1,
-      scale     = abs(spec$offset) + abs(spec$weight * a) + abs(spec$other * b),
-      end       = end
-    )
-  })
+  first_bounds <- spec$bounds[is.finite(spec$bounds)]
+  second_bounds <- second_bounds[is.finite(second_bounds)]
+  as.vector(outer(first_bounds, second_bounds, function(a, b){
+    spec$offset + spec$weight * a + spec$other * b
+  }))
 }
 
-# The ends of the support hull of a convolution with their certificates (as
-# .prior_density_route_ends()): an end where both terms' bounds are finite is
-# their meeting point, exact where its expansion is one double, and otherwise
-# the computed hull within the rounding of its three operations.
-.prior_convolution_ends <- function(spec){
+# A value that matches an end of the support hull counts as that end (the
+# endpoint convention of the meeting points), not as a value beyond it.
+.prior_convolution_hull_end <- function(hull, value){
 
-  hull <- .prior_convolution_hull(spec)
-  value <- hull
-  exact <- is.infinite(hull)
-  error <- ifelse(exact, 0, NA_real_)
-  for(meeting in .prior_convolution_meetings(spec)){
-    i <- match(meeting$end, c("lower", "upper"))
-    if(is.na(i)){
-      next
-    }
-    if(!is.null(meeting$expansion) && length(meeting$expansion) <= 1L){
-      value[i] <- if(length(meeting$expansion) == 0L) 0 else meeting$expansion
-      exact[i] <- TRUE
-      error[i] <- 0
-    }else{
-      error[i] <- 2 * .Machine$double.eps * (meeting$scale + abs(hull[i]))
-    }
-  }
-  list(value = value, exact = exact, error = error)
-}
-
-# The relation of the double 'value' to the support and the meeting points of
-# a convolution ('meetings', .prior_convolution_meetings()):
-#   "outside"  beyond an end of the support, decided exactly (the expansion of
-#              the end, or beyond its rounding band);
-#   "point"    equal to the meeting points 'index' (their exact numbers);
-#   "near"     within the distance D_min of an end of the support or of an
-#              inner meeting point where the density is infinite or not
-#              classified (exponent <= 0 or NA), with no exact value;
-#   "ordinary" elsewhere.
-# The one-sided limit applies at an end's exact value only: a neighbouring
-# double is an ordinary value on the side its comparison with the expansion
-# decides. Near such a point the quadrature has no relative accuracy: it
-# integrates over the first term's support between images of the bounds
-# (.prior_convolution_breakpoints()) placed by arithmetic that rounds by about
-# delta = 2 eps (|x| + |c| + |w_A a| + |w_B b|) in the value's units, and a
-# density that behaves as |x - m|^e at the distance D from the point varies over
-# that rounding by about (|e| + 1) 2 delta / D relatively (with a two-sided
-# singularity, the sum of the terms' powers bounds |e|,
-# .prior_convolution_meetings()); D_min keeps that below the tolerance of exact
-# ordinates (.prior_density_structural_clearance()). Between these points the
-# density is smooth: each term's density is smooth inside its support, and the
-# convolution integral over an interval whose ends move smoothly with x is.
-# Inner meeting points with exponent > 0 are continuous kinks whose added
-# variation (2 delta)^e is below the tolerance.
-.prior_convolution_relation <- function(spec, value, meetings = .prior_convolution_meetings(spec)){
-
-  eps <- .Machine$double.eps
-  hull <- .prior_convolution_hull(spec)
-  relation <- function(relation, index = integer(), distance = NA_real_){
-    list(relation = relation, index = index, distance = distance)
-  }
-  positions <- lapply(meetings, function(meeting){
-    if(!is.null(meeting$expansion) && is.finite(value)){
-      .prior_exact_expansion_position(meeting$expansion, value)
-    }
-  })
-  # ends of the support: decided by the expansion of the meeting point, and
-  # otherwise against the computed hull beyond its rounding band
-  for(i in 1:2){
-    if(!is.finite(hull[i])){
-      next
-    }
-    outward <- if(i == 1L) -1 else 1
-    k <- which(vapply(meetings, `[[`, character(1), "end") == c("lower", "upper")[i])
-    position <- if(length(k) == 1L) positions[[k]]
-    if(!is.null(position)){
-      if(position$sign == outward){
-        return(relation("outside"))
-      }
-      next
-    }
-    band <- 16 * eps * (abs(hull[i]) + if(length(k) == 1L) meetings[[k]]$scale else 0)
-    if(outward * (value - hull[i]) > band){
-      return(relation("outside"))
-    }
-  }
-  equal <- which(vapply(seq_along(meetings), function(k){
-    position <- positions[[k]]
-    if(is.null(position)) meetings[[k]]$value == value else position$sign == 0
-  }, logical(1)))
-  if(length(equal) > 0L){
-    return(relation("point", equal))
-  }
-  for(k in seq_along(meetings)){
-    meeting <- meetings[[k]]
-    exponent <- meeting$exponent
-    if(!nzchar(meeting$end) && !is.na(exponent) && exponent > 0){
-      next
-    }
-    distance <- abs(value - meeting$value)
-    delta <- 2 * eps * (abs(value) + meeting$scale)
-    if(!.prior_density_structural_clearance(distance, delta, meeting$magnitude)){
-      return(relation("near", k, distance))
-    }
-  }
-  relation("ordinary")
-}
-
-# Whether a density that behaves as a power of magnitude at most 'magnitude'
-# (|x - x0|^(-a) or ^a) at a structural point varies by less than the
-# tolerance of exact ordinates (.prior_linear_density_refinement_tolerance())
-# over an interval of half-width 'delta' at the distance 'distance' from that
-# point: the relative variation is about (a + 1) 2 delta / D, and D must be at
-# least D_min = (a + 1) 2 delta / tolerance.
-.prior_density_structural_clearance <- function(distance, delta, magnitude){
-
-  tolerance <- .prior_linear_density_refinement_tolerance()$relative
-  is.finite(distance) && distance > 0 && (magnitude + 1) * 2 * delta < tolerance * distance
-}
-
-# The refusal of a convolution ordinate at a value within D_min of a structural
-# point (.prior_convolution_relation()), with a numerical condition.
-.prior_convolution_near_refusal <- function(value, distance, provenance){
-
-  reason <- paste0(
-    "The requested value lies ", format(signif(distance, 3L)), " from a point where the support bounds of the ",
-    "terms meet, closer than the quadrature can resolve the density to the tolerance of exact ordinates ",
-    "(a relative 1e-4)"
-  )
-  provenance$numerical_condition <- .prior_numerical_condition(
-    "convolution meeting point", "convolution", "full precision", 1L, reason, error = TRUE
-  )
-  .prior_density_ordinate_result(
-    value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
-    method = "convolution", reason = paste0(reason, "."), provenance = provenance
-  )
+  isTRUE(.prior_density_ordinate_endpoint_matches(hull[1L], value)) ||
+    isTRUE(.prior_density_ordinate_endpoint_matches(hull[2L], value))
 }
 
 # Batched plan of the convolution density at the values 'x' (as
-# .prior_conditional_normal_density_plan()): values outside the support have
-# a zero density ('zero'), and meeting points of support bounds and values
-# near them are classified by the ordinate (.prior_convolution_relation()).
-# The integrand is singular where either term's density is infinite at a
-# finite bound.
+# .prior_conditional_normal_density_plan()): values outside the support hull
+# have a zero density ('zero'), and meeting points of support bounds are
+# classified by the ordinate. The integrand is singular where either term's
+# density is infinite at a finite bound.
 .prior_convolution_density_plan <- function(spec, x){
 
-  meetings <- .prior_convolution_meetings(spec)
-  relations <- vapply(x, function(value){
-    if(is.na(value)) "ordinary" else .prior_convolution_relation(spec, value, meetings)$relation
-  }, character(1))
-  zero <- relations == "outside"
-  special <- relations %in% c("point", "near")
+  hull <- .prior_convolution_hull(spec)
+  zero <- x < hull[1L] | x > hull[2L]
+  beyond <- which(zero)
+  zero[beyond] <- !vapply(x[beyond], function(value) .prior_convolution_hull_end(hull, value), logical(1))
+  special <- rep(FALSE, length(x))
+  for(meeting in .prior_convolution_meeting_points(spec)){
+    special <- special | vapply(x, function(value){
+      isTRUE(.prior_density_ordinate_endpoint_matches(meeting, value))
+    }, logical(1))
+  }
   # values without full precision take the ordinate, which has no value there
   special <- (special | !.prior_convolution_full_precision(spec, x)) & !zero
   setup <- .prior_convolution_breakpoint_setup(spec)
@@ -4473,6 +4017,7 @@
 .prior_convolution_ordinate <- function(spec, value, n_grid){
 
   provenance <- .prior_convolution_provenance(spec)
+  hull <- .prior_convolution_hull(spec)
   result <- function(behavior, log_density, method = "convolution", reason = NULL,
                      exact = TRUE){
     .prior_density_ordinate_result(
@@ -4480,18 +4025,24 @@
       exact = exact, method = method, reason = reason, provenance = provenance
     )
   }
-  meetings <- .prior_convolution_meetings(spec)
-  position <- .prior_convolution_relation(spec, value, meetings)
-  if(identical(position$relation, "outside")){
+  at_end <- .prior_convolution_hull_end(hull, value)
+  if((value < hull[1L] || value > hull[2L]) && !at_end){
     return(result("zero", -Inf, reason = "The requested value is outside the prior support."))
   }
 
-  # meeting points of finite bounds of both terms at the value
-  at_end <- FALSE
+  # meeting points of finite bounds of both terms
+  second_bounds <- unlist(spec$second$truncation[c("lower", "upper")], use.names = FALSE)
+  first_bounds <- spec$bounds[is.finite(spec$bounds)]
+  second_bounds <- second_bounds[is.finite(second_bounds)]
   exponent <- Inf
-  for(k in if(identical(position$relation, "point")) position$index else integer()){
-    at_end <- at_end || nzchar(meetings[[k]]$end)
-    exponent <- min(exponent, meetings[[k]]$exponent, na.rm = FALSE)
+  for(a in first_bounds){
+    for(b in second_bounds){
+      meeting <- spec$offset + spec$weight * a + spec$other * b
+      if(isTRUE(.prior_density_ordinate_endpoint_matches(meeting, value))){
+        exponent <- min(exponent, .prior_density_bound_exponent(spec$first, a) +
+                          .prior_density_bound_exponent(spec$second, b) - 1, na.rm = FALSE)
+      }
+    }
   }
   if(is.na(exponent)){
     return(result("unknown", NA_real_, method = "unsupported_provenance", exact = FALSE,
@@ -4519,9 +4070,6 @@
       value, "The distance of the requested value from the convolution's offset",
       "convolution", provenance
     ))
-  }
-  if(identical(position$relation, "near")){
-    return(.prior_convolution_near_refusal(value, position$distance, provenance))
   }
   distance <- value - spec$offset
   integrand <- .prior_convolution_integrand(spec)
@@ -5776,17 +5324,6 @@
         points, extra, transformation, transformation_arguments, transformed_x_range
       )
     }
-    # log-spaced values next to a bound with an infinite displayed density
-    # (none for a density finite at its displayed bounds, whose plotted values
-    # stay as they were)
-    singular <- .prior_linear_density_singular_edge_values(
-      route, dist, structural, points$raw, transformation, transformation_arguments
-    )
-    if(length(singular) > 0L){
-      points <- .prior_linear_density_add_display_values(
-        points, singular, transformation, transformation_arguments, transformed_x_range
-      )
-    }
 
     # a support bound with a positive density inside it repeats its value with
     # density 0 on its outer side (the vertical edge of density.prior()); a
@@ -5939,9 +5476,7 @@
 # inside it would repeat the value at the bound and is added only where the
 # density at the bound is numerically unavailable. An infinite density stays
 # off the plotted grid without an extra nearby point whose arbitrary height
-# would dominate the display scale; the values between the nearest plotted
-# value and the regular grid are those of
-# .prior_linear_density_singular_edge_values().
+# would dominate the display scale.
 .prior_linear_density_display_values <- function(route, dist, raw){
 
   raw <- raw[is.finite(raw)]
@@ -5965,151 +5500,6 @@
   unique(values[is.finite(values) & values >= limits[1L] & values <= limits[2L]])
 }
 
-# Raw values to plot next to each finite support bound of the complete law at
-# which the displayed density (after the Jacobian of the plot's
-# 'transformation') is infinite. The bounds are those of the structural route
-# that no other piece of the law covers from outside
-# (.prior_density_route_support_intervals(); a pole of a mixture component
-# inside another component's support is not one), or those that a density
-# without a route declares in its 'singular_bounds' attribute (list(lower,
-# upper)), within one spacing of the range of the raw plotting values 'raw'.
-# The displayed density at a bound is infinite where the batched route density
-# is (no per-value ordinate is evaluated) and the Jacobian there is finite and
-# nonzero; where the Jacobian is not (exp_lin at a source bound 0), it is the
-# limit of the transformed route at the bound's image, so that the uniform
-# square root of a Beta(0.5, 1) variable gets no values, and a density
-# without a route gets none. From the displayed distance 'start' of the
-# nearest plotted value inside the support, the values step away from the
-# bound's image by the factor 1.5 up to two displayed spacings (a grid
-# without a route resolves its rise with its own log-spaced values, between
-# which these are interpolated), so that every drawn segment over the first
-# two spacings spans a ratio of at most 1.5 of distances from the bound: the
-# trapezoid over [d, 1.5 d] of a density proportional to d^(g - 1) is within
-# 2.8% of its integral for every 0 < g <= 1 (1% for g = 1/2), where the
-# straight segment from the value next to the bound to the first equally
-# spaced value overstated the probability of that segment up to 23 times. No
-# value comes closer to the bound than the plotted values already are (whose
-# height would then dominate the vertical axis), so the mass between the
-# bound and 'start' stays undrawn. Empty without such a bound, so that
-# densities finite at their displayed bounds keep their plotted values.
-.prior_linear_density_singular_edge_values <- function(route, dist, structural, raw,
-                                                        transformation = NULL,
-                                                        transformation_arguments = NULL){
-
-  raw <- sort(unique(raw[is.finite(raw)]))
-  if(length(raw) < 2L){
-    return(numeric())
-  }
-  limits  <- range(raw)
-  display <- function(values){
-    if(is.null(transformation)) return(values)
-    suppressWarnings(.density.prior_transformation_x(values, transformation, transformation_arguments))
-  }
-  shown   <- display(raw)
-  spacing <- stats::median(diff(raw))
-  bounds  <- if(structural){
-    .prior_density_route_display_points(route)[c("lower", "upper")]
-  }else{
-    attr(dist, "singular_bounds", exact = TRUE)
-  }
-  near <- function(values){
-    values <- unique(values)
-    values[is.finite(values) & values >= limits[1L] - spacing & values <= limits[2L] + spacing]
-  }
-  bounds <- list(lower = near(bounds$lower), upper = near(bounds$upper))
-  if(structural && length(c(bounds$lower, bounds$upper)) > 0L){
-    # bounds of the complete law: no piece covers a lower bound from below or
-    # an upper bound from above
-    pieces <- .prior_density_route_support_intervals(route)
-    bounds$lower <- bounds$lower[!vapply(bounds$lower, function(bound){
-      any(pieces[, 1L] < bound & pieces[, 2L] >= bound)
-    }, logical(1))]
-    bounds$upper <- bounds$upper[!vapply(bounds$upper, function(bound){
-      any(pieces[, 1L] <= bound & pieces[, 2L] > bound)
-    }, logical(1))]
-    bounds <- list(lower = .prior_linear_density_singular_bounds(route, bounds$lower, transformation,
-                                                                 transformation_arguments),
-                   upper = .prior_linear_density_singular_bounds(route, bounds$upper, transformation,
-                                                                 transformation_arguments))
-  }else if(!is.null(transformation)){
-    # a declared bound with a regular Jacobian is singular on the displayed
-    # scale as well; the displayed limit elsewhere is not known
-    regular <- function(values) values[.prior_linear_density_regular_jacobian(values, transformation,
-                                                                             transformation_arguments)]
-    bounds <- list(lower = regular(bounds$lower), upper = regular(bounds$upper))
-  }
-  ratio <- 1.5
-  values <- numeric()
-  for(side in c(1, -1)){
-    for(bound in if(side > 0) bounds$lower else bounds$upper){
-      inside <- side * (raw - bound) > 0
-      image <- display(bound)
-      distance <- abs(shown[inside] - image)
-      distance <- distance[is.finite(distance)]
-      displayed_spacing <- stats::median(abs(diff(shown[is.finite(shown)])))
-      if(length(distance) == 0L || !is.finite(image) || min(distance) >= 2 * displayed_spacing){
-        next
-      }
-      start <- min(distance)
-      steps <- start * ratio^seq_len(floor(log(2 * displayed_spacing / start) / log(ratio)))
-      direction <- sign(shown[inside][which.min(abs(shown[inside] - image))] - image)
-      steps <- image + direction * steps
-      values <- c(values, if(is.null(transformation)) steps else suppressWarnings(
-        .density.prior_transformation_inv_x(steps, transformation, transformation_arguments)
-      ))
-    }
-  }
-  values[is.finite(values) & values >= limits[1L] & values <= limits[2L]]
-}
-
-# The candidate support 'bounds' (raw values) of a structural route at which
-# the displayed density is infinite: the batched route density at the bound
-# (also infinite at the top of a point scale times a share singular at 1,
-# whose ordinate is refused there) where the plot's transformation has a
-# finite nonzero Jacobian there, and otherwise the density of the
-# transformed route at the bound's image, the structural limit of its
-# ordinate (.prior_density_route_transform_density()).
-.prior_linear_density_singular_bounds <- function(route, bounds, transformation, transformation_arguments){
-
-  if(length(bounds) == 0L){
-    return(bounds)
-  }
-  density <- function(route, values){
-    tryCatch(suppressWarnings(.prior_density_route_density(route, values)),
-             error = function(e) rep(NA_real_, length(values)))
-  }
-  infinite <- density(route, bounds)
-  infinite <- !is.na(infinite) & infinite == Inf
-  if(is.null(transformation)){
-    return(bounds[infinite])
-  }
-  regular <- .prior_linear_density_regular_jacobian(bounds, transformation, transformation_arguments)
-  singular <- regular & infinite
-  degenerate <- !regular
-  if(any(degenerate) && is.character(transformation) && length(transformation) == 1L){
-    transformed <- list(type = "transform", source = route, transformation = transformation,
-                        arguments = transformation_arguments)
-    images <- suppressWarnings(.density.prior_transformation_x(bounds[degenerate], transformation,
-                                                               transformation_arguments))
-    limit <- rep(NA_real_, length(images))
-    limit[is.finite(images)] <- density(transformed, images[is.finite(images)])
-    singular[degenerate] <- !is.na(limit) & limit == Inf
-  }
-  bounds[singular]
-}
-
-# Whether the Jacobian of the plot's transformation is finite and nonzero at
-# the raw values.
-.prior_linear_density_regular_jacobian <- function(values, transformation, transformation_arguments){
-
-  jacobian <- tryCatch(suppressWarnings(do.call(
-    .density.prior_transformation_functions(transformation)$jac,
-    c(list(x = values), transformation_arguments)
-  )), error = function(e) rep(NA_real_, length(values)))
-  if(length(jacobian) == 1L) jacobian <- rep(jacobian, length(values))
-  !is.na(jacobian) & is.finite(jacobian) & jacobian != 0
-}
-
 # Finite support bounds of the continuous density at which a plotted curve
 # drops to zero (the edge of density.prior()): bounds of the structural route
 # (or, for a curve interpolated from a numerical grid, the exact support hull of
@@ -6123,13 +5513,10 @@
 # edge bounds strictly inside the range, which the plotted values must include;
 # 'tolerance' matches a bound to the nearest plotted value. A mapped bound
 # whose inverse image rounds just outside the source support has the route
-# density 0; where the bound is the double nearest to the image of a regular
-# end, the ordinate takes the one-sided limit inside the support there
-# (.prior_density_ordinate_end_match()), and where its ordinate is refused
-# because it lies within the rounding of that image on an open side, the
-# plot draws the end's limit at it, so such a bound is an edge when that
-# limit is positive, and 'snap' lists these bounds and their limits, the
-# plotted values at them.
+# density 0; the density there is the one-sided limit inside the support that
+# the ordinate takes (.prior_density_ordinate_endpoint_matches()), so such a
+# bound is an edge when that limit is positive, and 'snap' lists these bounds
+# and their limits, the plotted values at them.
 .prior_linear_density_edge_bounds <- function(route, dist, structural, raw, evaluate){
 
   none <- list(lower = numeric(), upper = numeric(), interior = numeric(), tolerance = 0,
@@ -6157,21 +5544,18 @@
     if(length(out) == length(values)) out else rep(NA_real_, length(values))
   }
   # the one-sided limit inside the support at bounds where the route density
-  # is 0: the continuous density of the route's ordinate, or, where the bound
-  # lies within the rounding of a rounded end image on an open side (its
-  # ordinate refused), the end's regular limit that the refusal keeps
-  # (.prior_density_ordinate_side_refusal())
+  # is 0: the continuous density of the route's ordinate
   limit <- function(bounds){
     vapply(bounds, function(bound){
       if(!structural){
         return(NA_real_)
       }
-      tryCatch(suppressWarnings({
-        ordinate <- .prior_density_route_ordinate(route, bound)
-        height <- .prior_density_ordinate_height_value(ordinate)
-        end_limit <- ordinate$provenance$end_limit
-        if(is.na(height) && is.numeric(end_limit) && length(end_limit) == 1L) exp(end_limit) else height
-      }), error = function(e) NA_real_)
+      tryCatch(
+        suppressWarnings(.prior_density_ordinate_height_value(
+          .prior_density_route_ordinate(route, bound)
+        )),
+        error = function(e) NA_real_
+      )
     }, numeric(1))
   }
   edge <- function(bounds, side){

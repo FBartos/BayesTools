@@ -5264,121 +5264,13 @@ test_that("shared-gate proportions use their declared conditional Dirichlet prio
   expect_equal(.prior_linear_density_point_mass(density, 0), 0)
   expect_equal(.prior_linear_density_point_mass(density, 1), 0)
 
-  # gates that never open leave no law (a point-zero scale keeps it, below)
   for(unavailable in list(make_fit(probability = 0),
-                          make_fit(independent = TRUE, probability = 0))){
+                          make_fit(independent = TRUE, probability = 0),
+                          make_fit(scale_prior = prior("point", list(location = 0))))){
     selection <- parameter_catalog_resolve(
       parameter_catalog(unavailable), "split: var_prop(study)", "mu"
     )
     expect_null(parameter_prior_density(unavailable, selection))
-  }
-})
-
-test_that("a gated variance share keeps its prior law at a point-zero scale", {
-
-  # var_prop is a function of the weights and gates alone, so at a point(0)
-  # scale (owned, nested or independent, and external) its law is the law at
-  # point(1), under either gate action: ordinates, region probabilities and
-  # atoms are identical, and prior draws (w ~ Beta(2, 3), gates ~
-  # Bernoulli(1/2), scale 0) agree within 4 MC SD, both in the fraction of
-  # draws at which the share is defined (some gate of its split open, and the
-  # parent gate of a nested split: 0.75 for two gates, 0.375 with the parent
-  # gate, 0.5 for the parent gate alone) and in the law of the defined draws.
-  # The SDs, variances and totals at a point(0) scale stay an atom at 0 of
-  # probability 1.
-  make_fit <- function(kind, location, n, gate_action = "remove"){
-    external <- identical(kind, "external")
-    independent <- kind %in% c("independent", "external")
-    gated <- !identical(kind, "nested")
-    scale_prior <- prior("point", list(location = location))
-    split <- random_variance_allocation(
-      name = "split", terms = c(study = "study", esid = "esid"),
-      parent = if(!independent) allocation_ref("root", "component"),
-      sd = if(independent && !external) scale_prior,
-      sd_source = if(external) random_sd_source("tau"),
-      weights = prior("dirichlet", list(alpha = c(2, 3))),
-      inclusion = if(gated) list(study = prior("spike", list(location = .5)),
-                                 esid = prior("spike", list(location = .5))),
-      gate_action = gate_action
-    )
-    allocations <- if(independent) list(split) else list(
-      random_variance_allocation(name = "root", terms = c(component = "both"), sd = scale_prior,
-                                 inclusion = list(component = prior("spike", list(location = .5)))),
-      split)
-    result <- JAGS_formula(
-      formula = ~ 1 + random(1 | study, name = "study", covariance = "diag") +
-        random(1 | esid, name = "esid", covariance = "diag"),
-      parameter = "mu",
-      data = data.frame(study = factor(c("a", "a", "b", "b")), esid = factor(seq_len(4L))),
-      prior_list = list(intercept = prior("normal", list(0, 1))),
-      prior_random = prior_random(allocation = allocations))
-    design <- result$formula_design
-    allocation <- design$random_allocations$split
-    gates <- .bt_random_effect_summary_allocation_gate_names(allocation)
-    if(!independent){
-      gates <- c(gates, .bt_random_effect_summary_allocation_gate_names(design$random_allocations$root))
-    }
-    source_name <- if(external) "tau" else if(independent) allocation$source$name else
-      design$random_allocations$root$source$name
-    set.seed(1)
-    w <- stats::rbeta(n, 2, 3)
-    samples <- cbind(0, w, 1 - w, matrix(stats::rbinom(n * length(gates), 1, .5), n), location)
-    colnames(samples) <- c("mu_intercept", paste0(allocation$weight_name, "[", 1:2, "]"), gates, source_name)
-    prior_list <- result$prior_list
-    if(external) prior_list$tau <- scale_prior
-    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), prior_list = prior_list,
-                                formula_design = list(mu = design))
-  }
-  select <- function(fit, alias) parameter_catalog_resolve(parameter_catalog(fit), alias, "mu")
-  region <- function(bounds) list(intervals = matrix(bounds, 1L),
-                                  indicator = function(x) x > bounds[[1L]] & x <= bounds[[2L]])
-  laws <- function(density){
-    list(
-      ordinates = vapply(c(.1, .4, .9), function(value) prior_density_ordinate(density, value)$log_density, numeric(1)),
-      exact     = vapply(c(.1, .4, .9), function(value) prior_density_ordinate(density, value)$exact, logical(1)),
-      atoms     = vapply(c(0, 1), function(value) .prior_linear_density_point_mass(density, value), numeric(1)),
-      regions   = vapply(list(c(0, .3), c(.3, .7)), function(bounds){
-        as.numeric(.prior_linear_density_region_probability(density, region(bounds)))
-      }, numeric(1))
-    )
-  }
-
-  defined_fraction <- c(nested = .5, nested_gated = .375, independent = .75, external = .75)
-  cases <- expand.grid(kind = names(defined_fraction), gate_action = c("remove", "redistribute"),
-                       stringsAsFactors = FALSE)
-  cases <- cases[cases$kind != "nested" | cases$gate_action == "remove", , drop = FALSE]
-  for(i in seq_len(nrow(cases))){
-    kind <- cases$kind[[i]]
-    zero <- make_fit(kind, 0, 20000L, cases$gate_action[[i]])
-    one <- make_fit(kind, 1, 2L, cases$gate_action[[i]])
-    for(component in c("study", "esid")){
-      alias <- paste0("split: var_prop(", component, ")")
-      info <- paste(kind, cases$gate_action[[i]], component)
-      density <- parameter_prior_density(zero, select(zero, alias))
-      expect_s3_class(density, "prior_linear_density")
-      law <- laws(density)
-      expect_identical(law, laws(parameter_prior_density(one, select(one, alias))), info = info)
-      expect_true(all(law$exact), info = info)
-      expect_equal(law$atoms, if(identical(kind, "nested")) c(0, 0) else c(1, 1) / 3,
-                   tolerance = 1e-12, info = info)
-
-      draws <- as.numeric(parameter_draws(zero, select(zero, alias))[[1L]][, 1L])
-      fraction <- defined_fraction[[kind]]
-      expect_lte(abs(mean(!is.na(draws)) - fraction), 4 * sqrt(fraction * (1 - fraction) / length(draws)),
-                 label = info)
-      draws <- draws[!is.na(draws)]
-      observed <- c(mean(draws == 0), mean(draws > 0 & draws <= .3),
-                    mean(draws > .3 & draws <= .7), mean(draws == 1))
-      expected <- c(law$atoms[[1L]], law$regions, law$atoms[[2L]])
-      expect_true(all(abs(observed - expected) <= 4 * sqrt(expected * (1 - expected) / length(draws))),
-                  info = info)
-    }
-    for(alias in c("split: sd_total", "split: var_total", "study: sd(intercept)", "study: var(intercept)")){
-      info <- paste(kind, alias)
-      density <- parameter_prior_density(zero, select(zero, alias))
-      expect_equal(.prior_linear_density_point_mass(density, 0), 1, tolerance = 1e-12, info = info)
-      expect_true(all(as.numeric(parameter_draws(zero, select(zero, alias))[[1L]][, 1L]) == 0), info = info)
-    }
   }
 })
 
@@ -7008,42 +6900,4 @@ test_that("a fitted-scale correlation keeps its exact support whatever the SD pr
     expect_true(support$exact)
     expect_equal(support$bounds, c(-1, 1))
   }
-})
-
-test_that("a scaled square root whose scaled source leaves the double range keeps the former representation", {
-
-  # sqrt(s X) for X ~ U(b, 2 b): density 2 y / (s b) on [sqrt(s b), sqrt(2 s b)].
-  # Since 5ac32356 the catalog builds it from the product s X, which for
-  # s = 2^700, b = 2^400 overflows (the build was refused) and for
-  # s = 2^-600, b = 2^-600 underflows (an unclassed error); development
-  # served both through exp_lin(a = log(s) / 2, b = 1 / 2) of X. Interior
-  # values are exact again; at the images of the ends (beyond the range of
-  # the double-double enclosures) a value is decided or refused with a
-  # classed condition.
-  for(case in list(c(700, 400), c(-600, -600))){
-    s <- 2^case[1]
-    b <- 2^case[2]
-    law <- .bt_parameter_prior_density_transformed(prior("uniform", list(b, 2 * b)),
-                                                   list(type = "sqrt_scale", scale = s), 64L,
-                                                   .prior_linear_density_tail_prob())
-    end <- 2^((case[1] + case[2]) / 2)
-    y <- 1.25 * end
-    ordinate <- prior_density_ordinate(law, y)
-    expect_true(ordinate$exact, label = paste(case, collapse = " "))
-    # 2 y / s / b in this order: s b itself over- or underflows
-    expect_lt(abs(exp(ordinate$log_density) / (2 * y / s / b) - 1), 1e-10)
-    lower <- prior_density_ordinate(law, end)
-    if(!isTRUE(lower$exact)){
-      expect_s3_class(lower$provenance$numerical_condition, "BayesTools_numerical_unavailable")
-    }else{
-      expect_lt(abs(exp(lower$log_density) / (2 / sqrt(s) / sqrt(b)) - 1), 1e-10)
-    }
-  }
-  # an ordinary scale keeps the product form (an interior value, x = 1)
-  law <- .bt_parameter_prior_density_transformed(prior("uniform", list(.3, 1.7)),
-                                                 list(type = "sqrt_scale", scale = .7), 64L,
-                                                 .prior_linear_density_tail_prob())
-  ordinate <- prior_density_ordinate(law, sqrt(.7))
-  expect_true(ordinate$exact)
-  expect_lt(abs(exp(ordinate$log_density) / (2 * sqrt(.7) / (.7 * 1.4)) - 1), 1e-10)
 })

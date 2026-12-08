@@ -693,78 +693,13 @@ place per route kind applies it:
   (`.prior_density_quadrature_ordinate()`: the log image of a half-Cauchy
   product was 1.2e-2 off at z = 370), whose plotted value keeps the
   estimate; the log image of a scale product: `e^z`;
-- endpoint matching (`.prior_density_ordinate_end_match()`): a transformation
-  takes the one-sided limit inside the support at the image of a source
-  support end, and only there. An image certified exact by error-free
-  arithmetic matches by equality only; its neighbouring doubles are ordinary
-  values on the side that exact comparison decides (Beta(2, 0.2) under sqrt
-  and then lin(-0.5) at 0.5 - 2^-53 has the density 1.6e12, not the infinite
-  limit at 0.5). A rounded image (the log of a bound, exp(a) for a rounded a)
-  lies in an enclosure: first the computed double within its error, then the
-  midpoint-radius double-double enclosure of the end's exact form
-  (`R/prior-density-double-double.R`: o + s b or o + s log(b) of a scalar
-  leaf's bound b, carried through `lin`, `exp` and `exp_lin` by
-  `.prior_dd_transform()`; rigorous radii below about 2^-90 relative for
-  magnitudes in [2^-300, 2^300], no enclosure outside that range). The error
-  of the computed double adds the absolute rounding of results below the
-  normal range (`.prior_density_underflow_error()`, also in the halfwidth
-  of rounded inverses): 2^-1074 log(X), X ~ U(1, 2), ends at 2^-1074 log(2),
-  computed as 2^-1074, where a relative bound vanishes. Both doubles next to
-  a midpoint are nearest to it (equally near): the written end 0.3 of
-  0.1 + 2 X, X truncated below at 0.1, takes the limit, as released, and so
-  does 2 + 2^-51 for the end 2 + 2^-52 of 2^-53 + U(0, 1) under lin(0, 2). The
-  double nearest to every point of the enclosure stands for the end where the
-  limit is regular and varies by at most the tolerance of exact ordinates up
-  to the end, a zero or infinite end decides its side exactly or refuses,
-  doubles beyond the enclosure and nearest to neither of its ends are
-  outside (zero) or inside (regular), and a double the enclosure leaves open
-  (inside it, or nearest to only one end, where the image can lie next to a
-  midpoint between doubles: (0.7 + 3 * 1.1)^2 = 16 + 2^-49 + 2^-104) is
-  placed by exact products where they exist and refused with the classed
-  condition otherwise. So log(3) for S ~ U(1, 3) is the nearest double to the end (the
-  limit 1.5), the computed image -0x1.d62ff8cd26db3p-3 of 0.1 - 0.3 log(S)
-  lies 1.7e-17 outside it (zero; development served the limit 5 there and at
-  three doubles below), the computed bound exp(log(c) / 2) of
-  exp_lin(a = log(c) / 2, b = 1/2) of B, c = 2, ..., 30, is the nearest
-  double, and o - 2.9 log(S) with o = 2^-1074 (no exact expansion with a
-  subnormal term; the offset enters the radius) has its computed image
-  2.9e-16 outside the support and the end nearest to the double above it.
-  A value is placed against both ends (`.prior_density_ordinate_end_match()`):
-  outside either is outside, open against either is undecided, and inside
-  needs both (Y = X - 1, X ~ U(1, 1 + 2^-52), whose band of the upper end
-  also holds the lower end's image). The end of a mixture's hull
-  (`.prior_density_route_mixture_ends()`) is that of the component that
-  reaches farthest, chosen by comparing the components' enclosures (coarse,
-  then double-double): where one component (or several with the same exact
-  end) lies beyond every other's enclosure it carries that component's exact
-  form and its limit weighted by the component's share; otherwise the end
-  lies in the union of the candidates' enclosures, within which a value is
-  undecided ((1 + 2^-52) U(0.5, 1 - 2^-53) - 1 ends at 2^-53 - 2^-105,
-  computed 0, beyond U(-0.5, 2^-54); taking the larger computed end gave an
-  exact zero inside the first). `exp` of a log
-  source's end n log(b) with an integer n is the power b^n, certified by exact
-  products; `exp_lin` maps an end L to exp(a) L^b, no power of the bound, and
-  with a = 0 an end L to sqrt(L) (b = 1/2) or an integer power L^b, placed
-  against a value by exact products (`.prior_exact_root_position()`,
-  `.prior_exact_power_position()`): L is the end's double where it is exact,
-  and otherwise o + s x of a scalar source's bound x (its 'affine' ends,
-  `.prior_density_route_ends()`), whose one-sided limit
-  (`.prior_density_ordinate_affine_end_limit()`) stands in for the source
-  ordinate at the rounded double (sqrt(3 X), X ~ U(0, 0.7)); an integer
-  power |b| <= 4 of o + s x with o != 0 is placed by exact expansion products
-  (`.prior_exact_affine_power_position()`), and other powers of it stay
-  rounded images. The catalog's square-root and
-  square transforms are therefore `exp_lin` with a = 0 of the scaled source
-  (sqrt(s x), (s x)^2), not exp(log(s) / 2) x^(1/2), whose end exp(a) for a
-  rounded a is certified only through its double-double enclosure; where a
-  scaled support end s b is not a normal double (s = 2^700 with b = 2^400,
-  s = 2^-600 with b = 2^-600) the square root is exp_lin(a = log(s) / 2,
-  b = 1/2) of x, whose interior values are exact.
-  Any other value is classified by its inverse image; one decided inside
-  whose computed inverse rounds onto or beyond the end (0.15 - 0.3 S,
-  S ~ U(1, 3), at 8.3e-17 inside its lower end) takes a regular end's limit
-  where it varies by at most that tolerance between the value and the end,
-  and is refused otherwise.
+- endpoint matching: the neighbouring double of an endpoint counts as the
+  endpoint only when both are at full precision (the smallest subnormal is
+  not the bound 0). The scalar affine map and its log source match a bound of
+  their mapped support the same way (a bound whose inverse image rounds just
+  outside the source support, as `exp(log(upper))` can, has the one-sided limit
+  inside the support as its ordinate, not the density 0 outside it); any other
+  value is classified by its inverse image.
 Safe without the rule: the `exp` output transformation (`log(y)` of a
 positive double is finite and 0 or at least 1.1e-16 in absolute value),
 closed-form Gaussian sums, the truncated-normal convolution and Gaussian
@@ -1047,8 +982,7 @@ resolve is refused with a numerical condition that names the cause, not
 computed (R2): (a) a value within the margin of a critical value, a singular
 or bounded end of the support or the image of a truncation bound of the scale
 prior, where the density jumps, kinks or diverges, and a region with an
-endpoint there (a value that is exactly a corner of the support takes its
-one-sided limit, below); (b) a region whose distinct endpoints coincide after a
+endpoint there; (b) a region whose distinct endpoints coincide after a
 transform; (c) a piece too narrow to integrate whose contribution has no
 valid bound; (d) a positive region probability below
 .Machine$double.xmin / 1e-4, or one computed as zero, where the rounding of
@@ -1086,8 +1020,8 @@ margins (the image bands and the refusals above), not by that field.
 An image clearly beyond an end of the multiplier's support is no jump inside
 it and is neither protected nor banded; an image within its band of an end
 refuses the ordinate and a region with an endpoint whose image it is (the
-image of the bound 1 of an exponential scale on [1, Inf) times sqrt(3 S) next
-to the SD sqrt(3), one unit in the last place below the share's end, and the
+image of the bound 1 of an exponential scale on [1, Inf) times sqrt(3 S) at
+the SD sqrt(3), one unit in the last place below the share's end, and the
 log image 4.4e-16 above the end 0 of the law of two shares with U[0.9, 1] and
 k = 1e20, where the integrand's rounded argument kept a flat piece
 positive). The images are checked before the support hull certifies
@@ -1096,132 +1030,7 @@ image of a bound in double arithmetic and next to which a value can lie on
 either side of the exact end; the two-share map ends at the physical sqrt(k)
 (not exp(log(k) / 2), a few units in the last place below it, which put the
 hull's end of T ~ U(1, 2) with k = 2^300 below values of the support, whose
-ordinates and upper tails were certified zero). A value that equals, in
-double arithmetic, a corner of the support c + w (q m(e)), with a finite
-nonzero truncation bound q of the scale prior and an end e of the
-multiplier's support with a finite nonzero m(e), computed as the hull's ends
-are (the SD 1 and 2 of T sqrt(S) with T ~ U(1, 2)), takes the one-sided
-limit of the density from inside the support
-(`.prior_scale_product_corner_ordinate()`) where the complete law admits the
-corner (below; not the SD sqrt(3) of exp(1) on [1, Inf) times sqrt(3 S),
-whose corner is irrational and refused). Near a corner
-the integrand behaves as (e - s)^(a - 1) (t - q)^(b - 1) with t - q of the
-order of e - s, so the limit is established where one of the two densities
-is finite there (a or b at least 1): at an end of the hull it is 0, and at a
-corner where the curve L m(s) = d enters the support (the image of a lower
-bound at the upper end of a share) the density is continuous and the limit
-is the quadrature at the corner's distance q m(e) with the image of q fixed
-at e (q leaves the protected images and the location error, and a factor
-argument that rounds outside q by at most 16 eps, or the logarithmic width
-of the law's images, is q). Where both densities are infinite or
-unclassified, where the scale prior's density is infinite at q of an
-entering corner, or at a value that is several corners of different kinds,
-the ordinate stays unknown. A value next to an exact corner is on a known
-side (the comparison is exact) and is served from it: the leaf's image
-position counts the margin as resolved by the exact corner
-(`.prior_scale_product_image_position()`), so U(1, 2) times sqrt(U(0, 1))
-has the density 1 - 2^-53 at its vertex 1 - 2^-53 (the plotted peak). A
-refusal next to an exact corner whose own cause records no numerical
-condition (a quadrature rejected by its diagnostics: U(1, 2) sqrt(U(0, 1))
-at 2 - 2^-52) records the classed bound-image condition
-(`.prior_density_route_neighbour_condition()`). A
-transformation takes the limit at the exact image of the corner in its own
-units; a value whose rounded inverse map reaches the source corner itself
-(the variance 1 - 2^-53 has the SD 1) uses the source's limit only where it
-is exact and regular and, for a scale product, both densities are finite at
-the corner (`smooth_corner`: the density moves by O(eps) relative within
-the rounding; with the share density infinite as (1 - s)^(b - 1) it moves by
-O(eps^b), half of it for a Beta(1, 0.02) share), and a value whose inverse
-crosses the corner is refused with a numerical condition (the side is
-re-derived through rounding); exp(2 log(4)), one unit in the last place below
-16, is not the end of the variance of SDs that end at 4. Away from corners
-as well, an ordinate evaluated at the computed inverse of a named
-transformation (`lin`, `exp`, `exp_lin`, `tanh`) or of a scalar affine leaf
-is exact only where the source density varies by at most 1e-4 relative over
-the rounding interval of the inverse (a half-width bounded from the map,
-e.g. eps |s| (1 + 4 eps) for `lin`, measured at the interval's ends inside
-the source support, with the Jacobian of `exp_lin`), and is refused with a
-numerical condition otherwise (`.prior_density_ordinate_rounded_inverse()`;
-sqrt(B) - 0.5, B ~ Beta(2, 0.2), was 20% off at 0x1.ffffffffffffdp-2, whose
-inverse rounds towards the pole; inverses that are exact keep their
-ordinates). A numerical leaf (scale and ordered products, convolutions,
-conditional normals, the two-share power) has no closed-form bound: its
-interval is checked at its ends and midpoint, which bounds it only under the
-structural assumption that the density is smooth between the leaf's
-structural points (support and truncation ends, images of the components'
-ends and atoms, meetings, poles) with power-law behaviour at them, so an
-interval within D_min of such a point is refused, D_min making
-(a + 1) 2 delta / D_min fall below the tolerance for the largest exponent
-magnitude a among the components. The inner point of that check is the
-source ordinate already served at the computed inverse, and a scale product
-evaluates the ends in one batched quadrature at a relative error of 1e-6,
-which widens the range (`.prior_density_route_numerical_interval_bound()`);
-only its batched values are certified against the ordinates' acceptance
-criterion, so every other point (and every point of a convolution or a
-conditional normal) takes its exact ordinate. A two-term convolution
-of bounded densities with at most k modes (the unimodal families, gamma and
-Beta with shapes of at least 1, the moment families with k = 2) is
-Lipschitz with L = 2 min(k_A, k_B) sup f_A sup f_B / (|w_A| |w_B|), from
-|f(x + d) - f(x)| <= |d| sup f_A' TV(f_B') and TV <= 2 k sup; its interval
-is bounded by f(s) -+ L r from one exact ordinate, also at its continuous
-junctions (`.prior_convolution_interval_bound()`: exp(U + V) at exp(1),
-where the interval holds the kink, serves 1 / e). A term with an infinite
-density (a pole, or a cusp |x - m|^e with e < 1 at a junction) has no such
-constant and keeps the screen.
-The leaf's limit is not the ordinate of the complete law, whose mixture
-components (gate configurations, point multipliers) and transformation can
-jump at the same image (`.prior_density_route_corner_ordinate()`). The
-corners of a route are taken in its own units: the scale-product corners,
-the images m q of a scale bound q under a positive point multiplier m
-(scalar leaves marked `bound_images`), a + b c of an affine map and the
-declared square of the SD's image for a variance (q^2 k, not the rounded
-square of q sqrt(k)). Each corner has an exact form, an offset plus a
-product of powers base^(halves / 2) (`.prior_exact_form()`), evaluated by
-error-free arithmetic on operands normalized by powers of two with their
-exponents kept apart (TwoProduct, TwoSum, integer powers by binary
-exponentiation with exponents kept as doubles, so that X^(2^31) has a form
-and exponents beyond 2^53 are uncertified, reciprocals by an exact check of the quotient, square roots by an
-exact check of the root; affine and `exp_lin` maps with 2b integral
-transform the form), so that a corner that is a normal double is certified
-whatever the size of its operands (V = 2^-600 T^2 S, T ~ U(2^600, 2^601),
-has the corners 2^600 and 2^602; scales 2^995 and 2^-940; the cube 8 of 2).
-Three outcomes stay apart, in code and in the reasons: "exact" (the double
-is the corner), "inexact" (certified not to be a double: its double and the
-band refuse) and "uncertified" (no error-free proof: `exp()`, `tanh()`, an
-underflowing intermediate, or a value whose exact form lies below the
-normal range, which is decided before rounding: 2^-1022 (1 - 2^-53) rounds up
-to the smallest normal double; the same refusal, saying so); an "overflow" corner
-is beyond every finite value and no corner, and nonfinite or zero corners
-never enter a proximity comparison. Support is read from the support
-intervals of the complete law (`.prior_density_route_support_intervals()`,
-a gap between intervals is outside), not from a component's hull: at the
-double of an exact corner each side has support only where an interval of
-the complete law reaches it (`.prior_density_route_local_support()`); the
-one-sided limits of the complete law (`.prior_density_route_one_sided()`,
-with their relative error estimates) give the ordinate: the limit from the
-side with support (an end of an interval, also next to a gap: T / 4 and T
-with T ~ U(1, 2) have the inward limits 2 and 0.5 at 0.5 and 1), and with
-support on both sides their mean (L + R) / 2 where
-|L - R| / 2 + e_L L + e_R R <= 1e-4 max(L, R), all computed relative to the
-larger log height so that heights near the range of doubles neither
-overflow nor underflow (the continuous junction of (1/3) U(1, 1.125) +
-(2/3) U(1.125, 1.375) scaled by 2^-1022 has the height 1.198e308; the sum
-L + R overflowed to an exact infinite one) (a jump below the tolerance is
-not distinguished from continuity: weight 2e-5 on T and the rest on
-T sqrt(U(0, 1)) has the exact ordinate 0.99999 at 1), and otherwise a
-refusal with a numerical condition that names the jump and both limits (the
-selected SD of two gates under `"redistribute"` with T ~ U(1, 2) jumps from
-0.25 to 0.5 at 1; a pole on one side and a finite limit on the other is
-named so, and a leaf's own end classifier does not hide this diagnosis). An
-exact zero beyond a value needs the outer end of the complete law's
-interval it lies beyond, with an exact end: an end of one component inside
-the support of the complete law certifies nothing (U(1, 2) and
-U(1, 2 + 2^-49) doubled has the density 0.24999999999999956 at 4 + 2^-50);
-within a component, a value beyond its own exact end is outside it (point
-multipliers 1 and 0.5 of a U(1, 2) scale, with probabilities 0.4 and 0.2,
-give the density 0.4 on [0.5, 2], and the doubles next to 1 read 0.8 when
-the ending piece was counted).
-A piece narrower than 4096 units of the resolution of its ends (a
+ordinates and upper tails were certified zero). A piece narrower than 4096 units of the resolution of its ends (a
 protected image a few units from its neighbour or from the share's end 1) is
 not integrated but bounded like a band (by the multiplier's probability of
 it in regions); a total that is zero only because its mass lies in such
@@ -1441,35 +1250,8 @@ support, so the point as far inside would repeat it and is added only where
 the density at the bound is numerically unavailable) and the parabola vertex
 at each interior local maximum.
 An infinite boundary density is omitted without adding a nearby interior
-point (closer than the plotted values already are) or a zero-height edge, and
-structural ordinates retain the infinite limit. Next to such a bound the
-plotted values step away from it by the factor 1.5 in displayed distance,
-from the nearest plotted value inside the support up to two displayed
-spacings (`.prior_linear_density_singular_edge_values()`). The bound is a
-bound of the complete law's support (one that no other piece of the law
-covers from outside, `.prior_density_route_support_intervals()`; a pole of a
-mixture component inside another component's support gets no values) at
-which the displayed density, after the Jacobian of the plot's
-transformation, is infinite: the batched route density, with no per-value
-ordinate, where the Jacobian at the bound is finite and nonzero, and the
-limit of the transformed route at the bound's image where it is not
-(`exp_lin` at a source bound 0: the square root of Beta(0.5, 1) is uniform
-and gets no values). A grid without a route declares its bounds in its
-`singular_bounds` attribute, used where the Jacobian is regular; it
-resolves the rise with its own log-spaced values (below), which the plot
-interpolates linearly. Every drawn
-segment there then spans a ratio of at most 1.5 of distances from the bound,
-whose trapezoid is within 2.8% of the integral of a density d^(g - 1),
-0 < g <= 1; a straight segment from the value next to the bound to the first
-equally spaced value overstated its probability up to 23 times (Gamma(2, 2)
-scale, Beta(0.5, 0.5) shares, a 0.3 gate). The mass between the bound and
-the first plotted value stays undrawn. Densities finite at their displayed
-bounds get no such value, and their plot data are those of 48862e58 bit for
-bit, except where the corner rule resolves a bound's density that was
-unavailable there: `U(1, 2) sqrt(U(0, 1))` on [0, 2] with 64 values has the
-limit 0 at 2, no longer the value 1e-6 inside it, and so 62 equally spaced
-values instead of 61 (the parabola vertex at the peak 1 then falls one unit
-in the last place below that corner and is refused with a curve warning).
+point or a zero-height edge; finite displayed heights come from the regular
+display grid, while structural ordinates retain the infinite limit.
 Every plotted curve (closed forms, quadrature leaves, and the interpolated
 numerical grid, whose bounds are those of the exact support hull of its
 provenance) leaves a finite support bound of the continuous density by the
@@ -1485,12 +1267,10 @@ bound mapped to -Inf is dropped with it; `exp_lin` takes its analytic limits
 at a source value 0). A mapped bound (an output-transformed one, or a scalar
 affine one with an offset) whose inverse image rounds just outside the source
 support has the route density 0; its plotted value is the one-sided limit the
-ordinate takes there (`.prior_density_ordinate_end_match()`) or, where the
-ordinate refuses the bound because it lies on an open side within the
-rounding of the end's image, the end's regular limit that the refusal keeps
-(`provenance$end_limit`, a value of the end, not of the double), and the
-bound is an edge when that limit is positive. Only the plotted value at such
-a bound changes: the route density, which grids use, stays 0.
+ordinate takes there
+(`.prior_density_ordinate_endpoint_matches()`), and the bound is an edge when
+that limit is positive. Only the plotted value at such a bound changes: the
+route density, which grids use, stays 0.
 A batched value can exist where the per-value ordinate's quadrature is rejected
 by QUADPACK's flags (heavy-tailed pure scale mixtures): the plot shows it,
 while heights and point hypotheses at that value stop. Only a combination
@@ -1653,60 +1433,22 @@ transformation (affine as `lin`, `tanh`, square root and square of a
 nonnegative source as `exp_lin`, a bounded logit as a recorded custom map on
 the refined grid) and a gated variance proportion as one mixture prior of its
 atoms and Beta components (with a model-averaged, mixture scale prior as
-well). The proportion is a function of the weights and gates alone, so its
-law is the same under every accepted scale prior, a point at zero included
-(whose SDs, variances and totals are the point 0); a source without an
-accepted scale prior (`.bt_allocation_scale_prior()`) keeps no law.
-An allocated random-effect SD is its scale prior T times an
+well). An allocated random-effect SD is its scale prior T times an
 independent multiplier M of the fitted model (shares w ~ Dirichlet(a) over
 all K components of the allocation, not renormalized over active ones for
 the default `gate_action = "remove"`; see below for `"redistribute"`), and
 its density is the `allocation_product` measure
-(`R/prior-density-allocation.R`; its stored grid of at most 256 values,
-refused with `BayesTools_numerical_unavailable` when fewer than half of
-its values resolve within the budget `n_grid` (laws of two shares) or none
-does (the variance of T sqrt(S), T, S ~ Beta(1, 0.2), at `n_grid = 64`
-failed in `seq()`), holds the route density at its values, y * mass, the batched
-quadrature that plotted curves evaluate (the ordinate itself where the
-integrand is singular); it is not rescaled by its rectangle sum, which on the
-linear grid made the heights of densities infinite at zero 0.12 to 0.86 of
-the exact ones. The logical `certified`, aligned with x, marks the values
-that meet the acceptance criterion of an exact ordinate, a relative error
-estimate of at most 1e-4 (`.prior_density_route_certified()`): a batched
-scale-product value whose relative quadrature error plus kernel error plus
-location error is within it, without a margin refusal and away from the
-bands of corners, hull ends and 0; elsewhere (corners, hull ends, values not
-batched, closed-form leaves) an exact per-value ordinate that the stored
-value matches within 1e-4; a mixture where every component is certified and
-a transformation where its source is and the source density varies by at
-most 1e-4 over the rounding interval of the computed inverse
-(`.prior_density_route_inverse_certified()`, the rule of rounded inverses
-below). A stored zero is certified only at a structural zero (an ordinate of
-behavior zero), and an underflowed or subnormal height never (equal weights
-on sqrt(B) / 4 and sqrt(B), B ~ Beta(2000, 1), certified 50 zeros of
-positive densities). The other values are display
-estimates, and the lattice grids of three or more shares certify none (a
-Gamma(7, 20) scale on [0.13, 0.41] times a two-share variance stored
-8.0243011240292e-8 at x = 0.50393255924863, within 5e-12 of the
-reference, where the ordinate is 1.9e-8 off). At a value that is a corner,
-the stored and plotted height is the ordinate there
-(`.prior_density_route_corner_values()`): its exact value (certified), or
-the display value of a refused jump, the mean of its limits (not
-certified); never the sum of the inclusive end densities of two leaves
-(weights 1/3 and 2/3 on T / 2 and T are 2/3 through 1, not 4/3). A value at which
-the density is infinite, or whose ordinate is refused without a display
-estimate, leaves the grid, as it leaves the plotted curve; a refused ordinate
-with a display estimate stores that estimate. The values are those of the
-earlier display grid (seq(min, max, by = spacing) of the knots that
-resolved), so plotted ranges are unchanged; heights and probabilities come
-from the route; where the range of a point scale t times shares, t sqrt(k) or
-its square, stops at or short of the leaf's end `top` (for one share and for
-two) and the density is infinite there, the last value is that end and leaves
-the grid (a value next to the end, (sqrt(3))^2 one unit in the last place
-below 3, took a height of about 1e13 that the earlier rescaling turned into
-1e-12 of every other height), as does an interior value at or up to 16 units
-of eps below the singular end of another leaf (a mixture of point scales 0.6
-and 1 hits 0.6 sqrt(3)): M is
+(`R/prior-density-allocation.R`; its stored grid of at most 256 values is a
+display representation normalized to the continuous mass, refused when fewer
+than half of its values resolve within the budget `n_grid`; heights come from
+the route; where the range of a point scale t times shares, t sqrt(k) or its
+square, stops at or short of the leaf's end `top` (for one share and for two)
+and the density is infinite there, the last value is that end and leaves the
+grid (a value next to the end, (sqrt(3))^2 one unit in the last place below
+3, took a height of about 1e13 that the normalization turned into 1e-12 of
+every other height), as does an interior value at or up to 16 units of eps
+below the singular end of another leaf (a mixture of point scales 0.6 and 1
+hits 0.6 sqrt(3)): M is
 a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
 with every component active or a gate-only chain) and mapped shares
@@ -1799,76 +1541,11 @@ are convolved by the padded FFT, and X = exp(a + b Z) (b = 1 for the SD, 2 for
 the variance, built from the lattice directly) has at a cell centre the cell
 mass over the cell's physical width, interpolated in z onto equally spaced
 display values from 1e-3 spacings above 0 (plus 64 log-spaced values below the
-second where the lower quantile lies far below it; where the density is
-infinite at 0, log-spaced values at ratios of at most 1.02 below the 64th, so
-that the linear interpolation of the plotted curve is within 1e-4 relative
-of the density near 0, where equally spaced values from the second missed it
-by 1e-3 ten spacings from 0; the grid declares that bound as
-`singular_bounds` for the plotted curve: x^(r - 1) log(1 / x)^(j - 1) with r the smallest of the
-exponent of T and 2 alpha_i of the shares and j its multiplicity, infinite
-for the SD when r < 1 or r = 1 < j, for the variance when r < 2 or
-r = 2 and j > 1). The values stay inside the support: its upper end is the
-largest end of its pieces, a term with a leaf of T (a positive point, or the
-upper truncation or family end of a continuous leaf, times sqrt(k_i) of the
-shares; none where a leaf is unbounded), which the last cells passed by up
-to a step (a point scale 1 times three Beta(2, 0.2) shares had heights at
-1.0004855 for the SD and 1.0009713 for the variance). The last value is
-the largest double inside the support, decided by exact expansion
-arithmetic (Shewchuk's expansions, `.prior_exact_power_excess()`,
-`.prior_exact_largest_below()`) on the product Q = s^2 t^2 k_1 ... k_n of
-doubles: x^2 < Q for the SD, x < Q for the variance (k = 2, 3, 7: the SD end
-sqrt(42) is no double, and the last value is the largest double whose
-square is below 42; the round-2 rule left it 1610 doubles lower), and the
-distances of values to an end that is no double come from the exact excess
-Q - x^2 (relative error within (2 (n + 2) + 10) eps). Where the expansion is
-unavailable (a factor that is not a positive double, more than 16 factors)
-the last value lies 4 (n + 2) eps (relative, n factors) below the computed
-end, twice its rounding error. Below the end the logarithm of a piece is its
-end minus the sum of its factors' independent nonnegative deficits, each
-with a density ~ v^(g - 1) (g = b_i of a share, the exponent of a continuous
-leaf at its end), so the density there is ~ (end - x)^(G - 1), G = sum of g,
-infinite for G < 1 (that example: (1 - x)^(-0.4)), finite for G = 1 and zero
-for G > 1. The upper end of the display range comes from the masses of the
-same deficit lattices (`.bt_parameter_prior_density_share_product_upper_limit()`):
-the deficit below which at most half of `tail_prob` of the continuous
-probability lies, which is the probability above the last value, or the
-last double below a singular end (three Beta(2, 0.01) shares of a nested
-allocation left at least 84.9% above the coarse lattice's quantile 0.9976);
-a singular end is declared in `singular_bounds$upper`. Where the last value
-lies below the value the rule asks for (the rule is resolved nowhere inside
-the support, or the values next to it are left out), bounds of the
-probability above it are reported where they do not show it within the
-tail: a piece lies above a value at its distance d_i when its n deficits sum
-below d_i, which each below d_i / n allows and which needs each below d_i
-(`.bt_parameter_prior_density_share_product_tail_bounds()`); the reason
-states them and the law carries them as `upper_tail_probability` (lower,
-upper, the last value and the allowed tail), copied into the ordinate's
-provenance (three Beta(2, 0.01) shares with k = 2, 3, 7: between 0.338 and
-0.350 above the last SD value, so the range cannot meet `tail_prob`). Next to every finite
-end, within 64 steps, values are log-spaced from the 64th value from the end
-and their heights come from lattices of the deficits alone, 4096 and 8192
-cells of nested windows [0, w), w shrinking 16-fold, each exact for sums
-below w since every deficit is nonnegative, read at 128 cells and more from
-0 (`.bt_parameter_prior_density_share_product_end_height()`); a height is
-kept where the two resolutions and the readings at the value plus and minus
-its coordinate uncertainty agree to 1e-2 relative, and its value is left out
-otherwise, which the reason of the ordinate counts. Agreement between
-resolutions does not bound the FFT rounding of small cells: every lattice
-and deficit convolution carries a normwise bound of the rounding error of
-each entry, 32 log2(M) eps (||a||_2 ||b||_1 + ||a||_1 ||b||_2) per
-convolution of length M plus the propagated error (Higham, 2002, Theorem
-24.2; `.bt_parameter_prior_density_convolution_roundoff()`), and a height
-whose bound exceeds 1e-2 of it is left out anywhere on the grid and counted
-in the reason (four Beta(10000, 1) shares, -2 log(SD) ~ Gamma(4, 10000),
-kept a height 24% low at 0.99761, 1e-13 of the mode). These display heights
-are within about 1e-2 relative of the density (1.1e-3 against the
-reviewer's independent log-deficit convolution at 165 coordinates next to
-ends with G below, at and above 1, review2/probes-sol/lattice-reference.py);
-they are not certified and not renormalized, and the continuous mass and the
-atoms come from the declared weights (a purely atomic term, a point T
-without shares, enters the atoms and not the lattice). Its ordinates are
-`unknown` with the reason recorded (`provenance_unavailable`, which states
-the display accuracy), refused for heights and point hypotheses; their
+second where the lower quantile lies far below it); the heights are not
+renormalized, and the continuous mass and the atoms come from the declared
+weights (a purely atomic term, a point T without shares, enters the atoms and
+not the lattice). Its ordinates are `unknown` with the reason recorded
+(`provenance_unavailable`), refused for heights and point hypotheses; their
 atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
 the product of per-level multiplier laws (the levels have their own weights
 and gates, so they are independent): a redistributing component is 0 with
