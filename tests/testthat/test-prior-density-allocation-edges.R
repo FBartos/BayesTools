@@ -1855,6 +1855,35 @@ test_that("the side against an end image is decided from its double-double enclo
   }
 })
 
+test_that("a power of an offset end next to a midpoint between doubles is placed exactly", {
+
+  # (0.7 + 3 X)^2, X ~ U(0, 1.1): the upper end (0.7 + 3 * 1.1)^2 of the
+  # doubles is 16 + 2^-49 + 2^-104 (exact rationals), 2^-104 above the
+  # midpoint between 16 and 16 + 2^-48, so 16 + 2^-48 is the double nearest
+  # to it and takes the limit 1 / (3.3 * 2 * 4), 16 lies inside and
+  # 16 + 2^-47 outside. The double-double enclosure of the end holds the
+  # midpoint (its radius covers the dropped 2^-104), and placed the nearest
+  # double outside as an exact zero; the end is now placed by exact
+  # products. 8cce5fd1 refused all three, and development served
+  # 16 + 2^-47, outside the support, as the limit.
+  law <- .prior_linear_combination_density(list(o = prior("point", list(.7)), x = prior("uniform", list(0, 1.1))),
+                                           c(o = 1, x = 3), n_grid = 64, output_transformation = "exp_lin",
+                                           output_transformation_arguments = list(a = 0, b = 2))
+  height <- function(y) 1 / (3 * 1.1) / 2 / sqrt(y)
+  expect_exact_value(law, 16, height(16), "16")
+  expect_exact_value(law, 16 + 2^-48, height(16), "16 + 2^-48")
+  expect_exact_value(law, 16 + 2^-47, 0, "16 + 2^-47")
+  position <- .prior_exact_affine_power_position(.7, 3, 1.1, 2, 16 + 2^-48)
+  expect_identical(position$sign, 1)
+  expect_true(position$nearest)
+  expect_false(.prior_exact_affine_power_position(.7, 3, 1.1, 2, 16)$nearest)
+  # a negative power: (0.7 + 3 * 1.1)^-1 lies below 1/4 by 2^-56 - 2^-110 + ...,
+  # above the midpoint between 1/4 - 2^-55 and 1/4, so 1/4 is nearest
+  inverse <- .prior_exact_affine_power_position(.7, 3, 1.1, -1, 1 / 4)
+  expect_identical(inverse$sign, 1)
+  expect_true(inverse$nearest)
+})
+
 test_that("ordinary support-end hypotheses keep their Bayes factors", {
 
   # A compiled log-intercept formula with S ~ U(1, 3), tested at log(3) (the

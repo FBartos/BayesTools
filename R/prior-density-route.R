@@ -2032,6 +2032,65 @@
   list(sign = side, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
+# The position of the double 'value' against the integer power E^n of the
+# exact positive number E = offset + scale L of the doubles offset, scale
+# and L, with 1 <= |n| <= 4, as .prior_exact_power_position(): E^k from
+# exact products of expansions (Scale-Expansion of each term, summed), for
+# n > 0 the expansion of E^n, for n = -k the sign of value E^k - 1 and its
+# size against h E^k. The double-double enclosure of E^n cannot decide a
+# value next to a midpoint between doubles: (0.7 + 3 * 1.1)^2 =
+# 16 + 2^-49 + 2^-104 lies 2^-104 above the midpoint between 16 and
+# 16 + 2^-48, within the enclosure's radius. Each product is of terms within
+# [2^-400, 2^400], where TwoProduct is exact; NULL where a value is no
+# positive normal double, E is not positive, or a term leaves that range (no
+# decision).
+.prior_exact_affine_power_position <- function(offset, scale, L, n, value){
+
+  if(!.prior_density_full_precision(value) || value <= 0 || !is.finite(n) || n != round(n) ||
+     abs(n) < 1 || abs(n) > 4){
+    return(NULL)
+  }
+  base <- .prior_exact_affine_expansion(offset, scale, L)
+  if(is.null(base) || length(base) == 0L || base[length(base)] <= 0){
+    return(NULL)
+  }
+  multiply <- function(x, y){
+    if(is.null(x) || is.null(y) || any(abs(c(x, y)) < 2^-400 | abs(c(x, y)) > 2^400)){
+      return(NULL)
+    }
+    out <- numeric()
+    for(term in y){
+      out <- .prior_exact_expansion_sum(out, .prior_exact_expansion_scale(x, term))
+    }
+    out
+  }
+  power <- base
+  for(j in seq_len(abs(n) - 1L)){
+    power <- multiply(power, base)
+  }
+  if(is.null(power)){
+    return(NULL)
+  }
+  if(n > 0){
+    return(.prior_exact_expansion_position(power, value))
+  }
+  scaled <- multiply(power, value)
+  if(is.null(scaled)){
+    return(NULL)
+  }
+  difference <- .prior_exact_expansion_sum(scaled, -1)
+  if(length(difference) == 0L){
+    return(list(sign = 0, nearest = TRUE))
+  }
+  side <- sign(difference[length(difference)])
+  gap <- multiply(power, abs(value - .prior_exact_adjacent(value, -side)) / 2)
+  if(is.null(gap)){
+    return(NULL)
+  }
+  excess <- .prior_exact_expansion_sum(side * difference, -gap)
+  list(sign = side, nearest = length(excess) == 0L || excess[length(excess)] < 0)
+}
+
 # The position of the double 'value' against the square root of the exact
 # positive number offset + scale L of the doubles offset, scale and L (the
 # double L itself by default), as .prior_exact_expansion_position(): the sign

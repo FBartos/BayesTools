@@ -2334,12 +2334,14 @@ prior_density_has_provenance <- function(x){
 # - the image of an end that is rounded stands for the end at the double
 #   nearest to it where that double is certified (by an expansion of the
 #   image, .prior_exact_affine_expansion(), or as nearest to both ends of an
-#   enclosure of it) and the limit is then regular and varies over the
-#   interval of the exact inverse by at most the tolerance of exact ordinates;
-#   at an end with a zero or infinite limit the side of that double is
-#   decided exactly where an expansion of the image exists, and refused
-#   otherwise, as are the other doubles within the rounding of a rounded
-#   image whose side is open, the uncertified computed image among them.
+#   enclosure of it: the computed double within its error, then the
+#   double-double enclosure of the end's exact form, .prior_dd_transform())
+#   and the limit is then regular and varies over the interval of the exact
+#   inverse by at most the tolerance of exact ordinates; at an end with a
+#   zero or infinite limit the side of that double is decided exactly where
+#   an expansion or an enclosure of the image decides it. Doubles beyond the
+#   enclosure lie on the side it decides, and a double whose side the
+#   enclosures leave open is refused.
 
 # Support ends of a transformation's source and their images in the value's
 # units: 'source' (lower, upper) with 'source_exact' (whether each double is
@@ -2352,14 +2354,20 @@ prior_density_has_provenance <- function(x){
 # integer is placed against a value by 'image_position' where L^b is no
 # double: an exact end, or a rounded one whose exact form offset + scale x of
 # a scalar source's bound x is known ('source_affine', list(bound, offset,
-# scale, limit)), for an integer b only with offset 0, with that limit as
-# 'image_limit'. Where the source ends are offset + scale log(b) of the bounds b
+# scale, limit)), for an integer b with an offset only for |b| <= 4, with
+# that limit as 'image_limit'. Where the source ends are offset + scale log(b) of the bounds b
 # of a log source ('source_log', list(bound, offset, scale)) and the map is
 # exp, the image is the power b^n (.prior_density_ordinate_log_power()):
 # exact where that power is a double, and otherwise placed against a value by
 # 'image_position' (a function of the value, .prior_exact_power_position()),
 # with 'image_limit' the source's one-sided limit at that end (source_log's
 # 'limit'), which the source ordinate at the rounded double does not give.
+# 'source_form' holds lazy double-double enclosures of rounded source ends
+# (.prior_dd_lazy()), 'source_limit' their one-sided limits (functions) and
+# 'source_ambiguous' whether an end is a mixture's undecided hull; a rounded
+# image gets the enclosure of its exact form ('image_form', through
+# .prior_dd_transform()), the source's limit as 'image_limit' and
+# 'image_ambiguous'.
 .prior_density_ordinate_end_images <- function(source, source_exact, transformation, arguments,
                                                source_error = NULL, source_log = NULL, source_affine = NULL,
                                                source_form = NULL, source_limit = NULL, source_ambiguous = NULL){
@@ -2386,9 +2394,10 @@ prior_density_has_provenance <- function(x){
   position <- list(NULL, NULL)
   limit <- list(NULL, NULL)
   # exp_lin with a = 0 maps a positive end L to L^b: a value is placed
-  # against sqrt(L) (b = 1/2) or the integer power L^b (at most 15 factors)
-  # by exact products where that image is no double
-  # (.prior_exact_root_position(), .prior_exact_power_position()). L is the
+  # against sqrt(L) (b = 1/2) or the integer power L^b (at most 15 factors;
+  # with an offset, |b| <= 4) by exact products where that image is no double
+  # (.prior_exact_root_position(), .prior_exact_power_position(),
+  # .prior_exact_affine_power_position()). L is the
   # end's double where it is exact, and otherwise offset + scale x of the
   # scalar source's bound x, whose one-sided limit the source ordinate at the
   # rounded double does not give
@@ -2424,6 +2433,13 @@ prior_density_has_provenance <- function(x){
           factors <- abs(factors)
           b <- b
           function(value) .prior_exact_power_position(factors, b, value)
+        })
+      }else if(is.finite(b) && b == round(b) && abs(b) >= 1 && abs(b) <= 4 && length(factors) == 2L){
+        local({
+          factors <- factors
+          offset <- offset
+          b <- b
+          function(value) .prior_exact_affine_power_position(offset, factors[1L], factors[2L], b, value)
         })
       })
       if(!source_exact[i] && !is.null(position[[i]])){
@@ -2675,8 +2691,8 @@ prior_density_has_provenance <- function(x){
 # the error bound of the computed image (.prior_density_ordinate_end_image()).
 # The value is nearest where it is the double nearest to both ends of the
 # enclosure (and so to the image), with its side where both ends decide it;
-# otherwise a value on one side of both ends is on that side, and a value
-# inside the enclosure is undecided. Without an enclosure every value within
+# otherwise a value on one side of both ends and nearest to neither is on
+# that side, and any other value is undecided. Without an enclosure every value within
 # the band, the computed image included, is undecided, and a value beyond the
 # band is "far": its side is left to the source's own classification at the
 # inverse.
@@ -2747,10 +2763,16 @@ prior_density_has_provenance <- function(x){
     }
     decided <- signs[1L] == signs[2L] && signs[1L] != 0
     side <- if(decided) side_of(signs[1L]) else NA_character_
-    if(all(vapply(positions, `[[`, logical(1), "nearest"))){
+    nearest <- vapply(positions, `[[`, logical(1), "nearest")
+    if(all(nearest)){
       return(list(state = "nearest", side = side))
     }
-    if(decided){
+    # a value nearest to one end of the enclosure is the double nearest to
+    # the image wherever the image lies near that end, also when both ends
+    # lie on one side of it: (0.7 + 3 * 1.1)^2 = 16 + 2^-49 + 2^-104 has the
+    # enclosure 16 + 2^-49 -+ r, r >= 2^-104, below 16 + 2^-48, which is
+    # still nearest to the image
+    if(decided && !any(nearest)){
       return(list(state = side, near = near))
     }
     list(state = "undecided")
