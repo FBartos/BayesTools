@@ -23,7 +23,7 @@ test_that("model strips preserve posterior masses and declared tie and row order
   probabilities["model_1"] <- 0.5 - 1e-10
   data <- .model_probability_plot_data(
     probabilities, fixture$cells, TRUE, c(loc = "Dose (mg)"), TRUE,
-    fixture$col, c(adjustment = "Selection model")
+    fixture$col, c(adjustment = "Selection model"), separator_probability = 0
   )
   first_row <- data$cells[data$cells$row == "tau", ]
   models <- c("model_1", "model_3", "model_2")
@@ -33,6 +33,18 @@ test_that("model strips preserve posterior masses and declared tie and row order
   expect_identical(first_row$xmin, ends[1:3])
   expect_identical(first_row$xmax, ends[2:4])
   expect_identical(data$boundaries$xmin, rep(ends[2:3], 4L))
+  # Separators are half-transparent strokes composited over their neighbouring fills:
+  # grey between white and black, pale between two black fills.
+  expect_identical(data$boundaries$colour[1:2], c("#7D8388", "#929292"))
+  expect_true(all(grepl("^#[[:xdigit:]]{6}$", data$boundaries$colour)))
+  # Axis ticks mark every model split; separators are opt-in and bound the models
+  # with at least the requested probability.
+  expect_identical(data$model_ticks, ends[2:3])
+  args <- list(probabilities, fixture$cells, TRUE, NULL, TRUE, fixture$col, NULL)
+  expect_identical(nrow(do.call(.model_probability_plot_data, args)$boundaries), 0L)
+  wide <- do.call(.model_probability_plot_data, c(args, separator_probability = 0.3))
+  expect_identical(wide$boundaries$xmin, rep(ends[2], 4L))
+  expect_identical(do.call(.model_probability_plot_data, c(args, model_ticks = FALSE))$model_ticks, numeric())
   expect_identical(data$rows$row, c("tau", "mu", "loc", "bias"))
   expect_identical(data$rows$label, c("Heterogeneity", "Effect", "Dose (mg)", "Publication bias"))
   expect_identical(data$runs$label, c("Components", "Location", "Components"))
@@ -48,6 +60,30 @@ test_that("model strips preserve posterior masses and declared tie and row order
   expect_identical(ascending$cells$model, c("model_3", "model_2", "model_1"))
   expect_identical(ascending$cells$xmax, c(0.25, 0.5, 1))
   expect_identical(names(ascending$palette), c("excluded", "adjustment"))
+  # The larger neighbour decides: 0.25 | 0.25 is omitted, 0.25 | 0.5 is kept at the exact threshold.
+  ascending_args <- list(fixture$probabilities, one_row, FALSE, NULL, FALSE, fixture$col, NULL)
+  threshold <- do.call(.model_probability_plot_data, c(ascending_args, separator_probability = 0.5))
+  expect_identical(threshold$boundaries$xmin, 0.5)
+  # A stroke over a translucent fill stays translucent; its background is unknown.
+  ascending_args[[6L]] <- c(fixture$col, excluded = "#FFFFFF80")
+  translucent <- do.call(.model_probability_plot_data, c(ascending_args, separator_probability = 0))
+  expect_identical(translucent$boundaries$xmin, c(0.25, 0.5))
+  expect_match(translucent$boundaries$colour[1L], "^#[[:xdigit:]]{6}$")
+  expect_identical(translucent$boundaries$colour[2L], "#68747E80")
+  # A threshold that selects no separator, and a single model, give the empty boundary set.
+  none <- do.call(.model_probability_plot_data, c(ascending_args, separator_probability = 1))
+  only_cell <- one_row[1L, ]
+  only_cell$model <- "only"
+  single <- .model_probability_plot_data(c(only = 1), only_cell, FALSE, NULL, TRUE, fixture$col, NULL,
+                                         separator_probability = 0)
+  omitted <- do.call(.model_probability_plot_data, ascending_args)
+  expect_identical(none$boundaries, omitted$boundaries)
+  expect_identical(lapply(single$boundaries, class), lapply(omitted$boundaries, class))
+  expect_identical(nrow(single$boundaries), 0L)
+  # Pale or dark strokes follow the released brightness rule at the cutoff.
+  ascending_args[[6L]] <- c(excluded = "#1B02CA78", adjustment = "#1B02CA78")
+  cutoff <- do.call(.model_probability_plot_data, c(ascending_args, separator_probability = 0))
+  expect_identical(cutoff$boundaries$colour, rep("#68747E80", 2L))
 })
 
 test_that("the public model probability plot dispatches and preserves row count", {
@@ -61,6 +97,7 @@ test_that("the public model probability plot dispatches and preserves row count"
   expect_s3_class(p, "ggplot")
   expect_identical(attr(p, "n_rows", exact = TRUE), 3L)
   expect_identical(p$theme$legend.position, "top")
+  expect_identical(p$scales$get_scales("x")$minor_breaks, c(0.5, 0.75))
   built <- ggplot2::ggplot_build(p)
   expect_identical(nrow(built$layout$layout), 3L)
   separators <- built$data[[4L]]
@@ -206,6 +243,10 @@ test_that("the public model probability plot rejects invalid inputs", {
   cells <- fixture$cells
   expect_error(plot_model_probabilities(probabilities * 0.8, cells),
                "The 'model_probabilities' argument must sum to one.", fixed = TRUE)
+  expect_error(plot_model_probabilities(probabilities, cells, separator_probability = 1.5),
+               "separator_probability", fixed = TRUE)
+  expect_error(plot_model_probabilities(probabilities, cells, model_ticks = NA),
+               "model_ticks", fixed = TRUE)
   expect_error(plot_model_probabilities(unname(probabilities), cells),
                "The 'model_probabilities' argument must have unique, nonempty names.", fixed = TRUE)
   expect_error(plot_model_probabilities(probabilities, cells[-1L, ]),
@@ -265,8 +306,16 @@ test_that("the model probability matrix renders in both graphics backends", {
   vdiffr::write_svg(function(){
     plot_model_probabilities(
       fixture$probabilities, cells, labels = c(loc = "Dose (mg)"), group_labels = TRUE,
-      col = fixture$col, state_labels = c(adjustment = "Selection model"), legend = TRUE
+      col = fixture$col, state_labels = c(adjustment = "Selection model"), legend = TRUE,
+      separator_probability = 0
     )
   }, svg, "model probabilities base")
   expect_snapshot_file(svg, "model-probabilities-base.svg", compare = .compare_model_legend_svg)
+
+  # Model splits away from the probability ticks draw as shorter ggplot minor ticks.
+  splits <- data.frame(model = c("a", "b", "c"), row = "mu", label = "Effect",
+                       state = c("positive", "positive", "excluded"))
+  vdiffr::expect_doppelganger("model split ticks ggplot", plot_model_probabilities(
+    c(a = 0.45, b = 0.35, c = 0.2), splits, plot_type = "ggplot"
+  ))
 })
