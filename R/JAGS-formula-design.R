@@ -1060,8 +1060,20 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' [prior_random()]), and keep the rebuilt design only if its fixed
 #' and random-effect designs have the carried column names and the same coding
 #' of their variables (codes, factor levels and contrasts, including the
-#' contrasts recorded for logical predictors), up to the order of the terms;
+#' contrasts recorded for logical predictors), up to the order of the terms,
+#' and its random-effect blocks the carried covariance structures;
 #' otherwise they stop with an error of class \code{BayesTools_refit_required}.
+#' A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
+#' \code{car()} block keeps the latent layout its draws were sampled with:
+#' dense (a standardized latent effect for every group and index level) or
+#' group-local (for the observed group and index cells only), whatever layout
+#' the supplied parameterization and monitoring would give a new fit. A block
+#' sampled group-local that the inputs compile mean-centered or centered, or
+#' whose data observe other cells, stops with an error of class
+#' \code{BayesTools_refit_required}. Draws without a design are compiled from
+#' the inputs: the standardized latent effects of such a block that the draws
+#' hold must be exactly those of the compiled layout, and draws with other
+#' ones stop with an error of class \code{BayesTools_refit_required}.
 #' The \code{expression()} terms of \code{formula} must be those that bridge
 #' sampling would match (see [JAGS_bridgesampling()]: the same terms, in order,
 #' with the same numeric constants whatever their notation), which are kept as
@@ -1139,8 +1151,9 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # the design of JAGS_fit(): JAGS_formula() and the finalized expressions.
   # Draws that carry a design of 'parameter' (stored draws, possibly from
   # BayesTools 0.5.0 or earlier) rebuild that design (its coding, the
-  # contrasts of its logical predictors, and the parameterizations the
-  # top-level mean-centering default gave its blocks), without the notice of a first
+  # contrasts of its logical predictors, the parameterizations the
+  # top-level mean-centering default gave its blocks, and the latent layouts
+  # of its structured blocks), without the notice of a first
   # compilation, and keep their coefficients only if the rebuilt design has
   # the carried columns, their coding, and their expression() terms
   # (.bt_formula_rebuilt_design_check(); the standardization and the grouping
@@ -1182,6 +1195,11 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     # (.bt_formula_point_finalize())
     output$formula_design$point_expression_owner <- carried_design$point_expression_owner
   }
+  # the latents of each structured block are those of its latent layout (of
+  # draws without a design: compiled from the supplied inputs, which cannot be
+  # checked against a record)
+  .bt_random_effect_check_draws_latent_cells(output$formula_design, draw_names, parameter,
+                                             "JAGS_formula_draws()")
   formula_design <- if(is.list(formula_design)) formula_design else list()
   formula_design[[parameter]] <- .bt_formula_expression_finalize_design(
     design = output$formula_design,

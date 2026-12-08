@@ -384,6 +384,11 @@
 # - random_compile_modes: the compile mode ("sampled" or "marginalized") of
 #   each stored block (named by block), which the rebuild must keep
 #   (.bt_formula_rebuild_compile_modes_check()).
+# - random_latent_layouts: the latent layout (dense or group-local, with its
+#   cells) of each stored sampled structured block (named by block;
+#   .bt_random_effect_stored_latent_layout()), which the rebuild keeps or
+#   refuses (.bt_random_effect_rebuild_group_local()): the stored latents mean
+#   their effects only under it.
 .bt_formula_rebuild_state <- function(formula, design, context){
 
   fitted_coding <- .bt_formula_design_coding(design)
@@ -408,6 +413,9 @@
   random_default_parameterizations <- lapply(random_effects, .bt_random_effect_default_resolution)
   names(random_default_parameterizations) <- names(random_logical_contrasts)
   random_default_parameterizations <- Filter(Negate(is.null), random_default_parameterizations)
+  random_latent_layouts <- lapply(random_effects, .bt_random_effect_stored_latent_layout)
+  names(random_latent_layouts) <- names(random_logical_contrasts)
+  random_latent_layouts <- Filter(Negate(is.null), random_latent_layouts)
 
   list(
     coding                   = fitted_coding,
@@ -420,7 +428,8 @@
     random_sd_multipliers    = .bt_formula_design_random_sd_multipliers(design),
     no_intercept             = isTRUE(design$no_intercept),
     random_default_parameterizations = random_default_parameterizations,
-    random_compile_modes     = .bt_random_effects_compile_modes_from_terms(random_effects)
+    random_compile_modes     = .bt_random_effects_compile_modes_from_terms(random_effects),
+    random_latent_layouts    = random_latent_layouts
   )
 }
 
@@ -477,8 +486,10 @@
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
 # and every random-effect block (matched by name) keeps its columns, in order,
-# their coding, and the multipliers of their SDs; otherwise they refuse with
-# BayesTools_refit_required. The expression() terms of the supplied 'formula'
+# their coding, its covariance structure, and the multipliers of their SDs
+# (the compiler keeps its latent layout, .bt_random_effect_rebuild_group_local());
+# otherwise they refuse with BayesTools_refit_required. The expression() terms
+# of the supplied 'formula'
 # must be the stored ones by the rule of bridge sampling
 # (.bt_formula_expression_terms_match(): the same text or tokens with the same
 # constants as JAGS reads them, or for a design saved before the record of the rendering, the
@@ -542,7 +553,22 @@
       "design of '", stored$parameter, "'."
     )
   }
+  structure <- function(random_term){
+    tryCatch(.bt_random_effect_structure(random_term), error = function(error) NULL)
+  }
   for(i in seq_along(stored_random)){
+    # the structure decides what the latents of a block mean (an AR(1) and a
+    # CS block of the same index have the same columns and SD and correlation
+    # parameters)
+    if(!identical(structure(stored_random[[i]]), structure(rebuilt_random[[i]]))){
+      .bt_stop_refit_required(
+        context, ": the formula inputs give random-effect block '", stored_random[[i]]$block_name,
+        "' of '", stored$parameter, "' the covariance structure '", structure(rebuilt_random[[i]]),
+        "', but the draws were sampled with '", structure(stored_random[[i]]), "', so its random ",
+        "effects would be read as other effects. Supply the formula the draws were fitted with, ",
+        "or draws that carry no design of '", stored$parameter, "'."
+      )
+    }
     if(!identical(stored_random[[i]]$sd_multiply_by, rebuilt_random[[i]]$sd_multiply_by)){
       .bt_stop_refit_required(
         context, ": the formula inputs give random-effect block '",

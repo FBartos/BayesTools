@@ -840,8 +840,9 @@ otherwise it stops with `BayesTools_formula_transform_unavailable`
 its columns and basis up to the order of the terms
 (`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
 codes, recorded contrasts and factor levels; each random block, matched by
-name, its columns in order and their contrasts), otherwise
-`BayesTools_refit_required`. It does not check the standardization or the
+name, its columns in order and their contrasts, and its covariance structure,
+since an `ar1()` and a `cs()` block of one index share their columns and
+parameters), otherwise `BayesTools_refit_required`. It does not check the standardization or the
 grouping-factor levels; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
@@ -852,6 +853,33 @@ differing compile metadata (`.bt_JAGS_bridge_random_design_mismatch()`,
 whose message names the route). The bridge comparison compares the effective
 codes of factors and logicals (and modes only when both designs record one),
 then the remaining scale metadata.
+
+A sampled structured block (`cs`, `hcs`, `ar1`, `har`, `car`) has one of two
+latent layouts: dense (a standardized latent per group and column) or
+group-local (`latent_layout`: only the observed cells, chosen by the compiler
+for a noncentered block whose coefficients are not monitored when it is sparse
+enough or the dense one exceeds the complexity limits). Both name their latents
+`<stem>_xRE_Zx[group,column]`, but group-local latents are innovations across
+the gaps of their group, so the layout belongs to the draws. Every rebuild for
+existing draws (bridge sampling with formula inputs, `JAGS_formula_draws()` on
+draws that carry a design) keeps each stored block's layout, recorded in the
+rebuild state (`random_latent_layouts`), whatever the supplied
+parameterization, monitoring, or complexity limits would choose: a dense block
+stays dense, and a group-local block keeps its cells when the rebuilt block is
+noncentered and its data observe them
+(`.bt_random_effect_rebuild_group_local()`). Otherwise (a mean-centered or
+centered request, other observed cells) the rebuild stops with
+`BayesTools_refit_required` naming the block and both layouts; bridge sampling
+reports it as a formula-input mismatch, as it reports any rebuild failure, and
+its comparison of the latent layout and parameterization is unchanged. The
+monitoring request decides no layout in a rebuild: a group-local block rebuilt
+with coefficient monitoring keeps its layout. `JAGS_formula_draws()` of draws without
+a design cannot check the compiled layout against a record: the standardized
+latents of each sampled structured block present in the draws must be exactly
+the cells of the compiled layout, and extra or missing cells stop with
+`BayesTools_refit_required` naming the block
+(`.bt_random_effect_check_draws_latent_cells()`, which also checks carried
+draws). Draws without any latent of a block are not checked.
 
 Declared: a term's columns depend only on the term and its factors' codings
 (row-wise products of contrast columns); an omitted intercept or lower-order

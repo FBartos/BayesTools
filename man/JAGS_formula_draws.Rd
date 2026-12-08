@@ -29,8 +29,20 @@ mean-centering default gave its random-effect blocks (see
 \code{\link[=prior_random]{prior_random()}}), and keep the rebuilt design only if its fixed
 and random-effect designs have the carried column names and the same coding
 of their variables (codes, factor levels and contrasts, including the
-contrasts recorded for logical predictors), up to the order of the terms;
+contrasts recorded for logical predictors), up to the order of the terms,
+and its random-effect blocks the carried covariance structures;
 otherwise they stop with an error of class \code{BayesTools_refit_required}.
+A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
+\code{car()} block keeps the latent layout its draws were sampled with:
+dense (a standardized latent effect for every group and index level) or
+group-local (for the observed group and index cells only), whatever layout
+the supplied parameterization and monitoring would give a new fit. A block
+sampled group-local that the inputs compile mean-centered or centered, or
+whose data observe other cells, stops with an error of class
+\code{BayesTools_refit_required}. Draws without a design are compiled from
+the inputs: the standardized latent effects of such a block that the draws
+hold must be exactly those of the compiled layout, and draws with other
+ones stop with an error of class \code{BayesTools_refit_required}.
 The \code{expression()} terms of \code{formula} must be those that bridge
 sampling would match (see \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}: the same terms, in order,
 with the same numeric constants whatever their notation), which are kept as

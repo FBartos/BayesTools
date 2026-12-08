@@ -178,6 +178,118 @@
   )
 }
 
+# The latent layout of a sampled structured block ('layout': its group-local
+# layout, NULL for the dense one): the cells of its standardized latents
+# '<stem>_xRE_Zx[group,column]'. Both layouts name the latents by group and
+# global column, but a group-local latent is an innovation across the gaps
+# between the observed cells of its group, so latents sampled under one layout
+# mean other effects under the other. The record is what a rebuild for
+# existing draws keeps (.bt_formula_rebuild_state()).
+.bt_random_effect_latent_layout_record <- function(layout, n_groups, n_columns){
+
+  if(is.null(layout)){
+    return(list(type = "dense", n_cells = n_groups * n_columns))
+  }
+  list(
+    type = "group_local",
+    n_cells = layout$n_local,
+    n_groups = layout$n_groups,
+    global_n_columns = layout$global_n_columns,
+    group_columns = layout$group_columns,
+    column_coordinates = layout$column_coordinates
+  )
+}
+
+# The latent layout of a stored random-effect block, NULL for a block without
+# one (a marginalized block, a block that is not structured).
+.bt_random_effect_stored_latent_layout <- function(random_term){
+
+  structure <- tryCatch(.bt_random_effect_structure(random_term), error = function(error) NULL)
+  if(is.null(structure) || !structure %in% c("cs", "hcs", "ar1", "car", "har") ||
+     identical(.bt_random_effect_term_compile_mode(random_term), "marginalized")){
+    return(NULL)
+  }
+
+  .bt_random_effect_latent_layout_record(random_term$latent_layout,
+                                         length(random_term$group_levels), random_term$n_columns)
+}
+
+.bt_random_effect_latent_layout_label <- function(record){
+
+  paste0(if(identical(record$type, "dense")) "the dense" else "the group-local",
+         " latent layout (", record$n_cells, " latent cells)")
+}
+
+# Whether a structured block rebuilt for existing draws (the rebuild state
+# 'rebuild', .bt_formula_rebuild_state()) is compiled with its group-local
+# layout ('layout', NULL when its design has none): the layout the draws were
+# sampled with ('stored', .bt_random_effect_latent_layout_record()), whatever
+# the supplied inputs would choose. A dense layout stays dense; a group-local
+# layout is kept when the rebuilt block is sampled noncentered and its data
+# observe the stored cells, and is refused otherwise (BayesTools_refit_required).
+.bt_random_effect_rebuild_group_local <- function(stored, layout, parameterization,
+                                                  n_groups, n_columns, block_name, rebuild){
+
+  if(identical(stored$type, "dense")){
+    return(FALSE)
+  }
+  candidate <- .bt_random_effect_latent_layout_record(layout, n_groups, n_columns)
+  noncentered <- identical(parameterization, "noncentered")
+  if(noncentered && identical(candidate, stored)){
+    return(TRUE)
+  }
+  rebuilt <- if(noncentered){
+    paste0("the supplied data give it ", .bt_random_effect_latent_layout_label(candidate),
+           if(identical(candidate$type, "group_local")) " of other cells")
+  }else{
+    paste0("the supplied inputs compile it ", gsub("_", "-", parameterization, fixed = TRUE),
+           ", with ", .bt_random_effect_latent_layout_label(
+             .bt_random_effect_latent_layout_record(NULL, n_groups, n_columns)))
+  }
+  .bt_stop_refit_required(
+    rebuild$context, ": random-effect block '", block_name, "' of '", rebuild$parameter,
+    "' was sampled with ", .bt_random_effect_latent_layout_label(stored), ", but ", rebuilt,
+    ", under which its latents mean other effects. Supply the formula inputs the draws ",
+    "were fitted with, or refit the model."
+  )
+}
+
+# Draws evaluated through a formula design hold, for each sampled structured
+# block, either none of its standardized latents or exactly the cells of its
+# latent layout: latents of other cells were sampled with another layout
+# (JAGS_formula_draws(), whose design of draws without one is compiled from
+# the supplied inputs). Refuses with BayesTools_refit_required otherwise.
+.bt_random_effect_check_draws_latent_cells <- function(design, draw_names, parameter, context){
+
+  for(random_term in .bt_formula_design_random_effects(design)){
+    record <- .bt_random_effect_stored_latent_layout(random_term)
+    if(is.null(record)){
+      next
+    }
+    present <- draw_names[startsWith(draw_names, paste0(random_term$parameter_stem, "_xRE_Zx["))]
+    if(length(present) == 0L){
+      next
+    }
+    expected <- as.vector(.bt_random_effect_latent_names(
+      random_term, length(random_term$group_levels), random_term$n_columns
+    ))
+    extra <- length(setdiff(present, expected))
+    missing <- length(setdiff(expected, present))
+    if(extra > 0L || missing > 0L){
+      .bt_stop_refit_required(
+        context, ": the draws hold ", length(present), " latent cells of random-effect block '",
+        random_term$block_name, "' of '", parameter, "' (", extra, " outside and ", missing,
+        " missing from ", .bt_random_effect_latent_layout_label(record), " that the supplied inputs ",
+        "compile), so they were sampled with another latent layout and would be read as other ",
+        "effects. Supply the formula inputs the draws were sampled with (the parameterization and ",
+        "monitoring of the block decide its layout), or draws that carry their formula design."
+      )
+    }
+  }
+
+  invisible(TRUE)
+}
+
 # Validate rho against the full global covariance dimension.
 .bt_random_effect_structured_local_check_rho <- function(structure, rho,
                                                          global_n_columns){
