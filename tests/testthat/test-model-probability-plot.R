@@ -60,6 +60,16 @@ test_that("model strips preserve posterior masses and declared tie and row order
   expect_identical(ascending$cells$model, c("model_3", "model_2", "model_1"))
   expect_identical(ascending$cells$xmax, c(0.25, 0.5, 1))
   expect_identical(names(ascending$palette), c("excluded", "adjustment"))
+  # The larger neighbour decides: 0.25 | 0.25 is omitted, 0.25 | 0.5 is kept at the exact threshold.
+  ascending_args <- list(fixture$probabilities, one_row, FALSE, NULL, FALSE, fixture$col, NULL)
+  threshold <- do.call(.model_probability_plot_data, c(ascending_args, separator_probability = 0.5))
+  expect_identical(threshold$boundaries$xmin, 0.5)
+  # A stroke over a translucent fill stays translucent; its background is unknown.
+  ascending_args[[6L]] <- c(fixture$col, excluded = "#FFFFFF80")
+  translucent <- do.call(.model_probability_plot_data, c(ascending_args, separator_probability = 0))
+  expect_identical(translucent$boundaries$xmin, c(0.25, 0.5))
+  expect_match(translucent$boundaries$colour[1L], "^#[[:xdigit:]]{6}$")
+  expect_identical(translucent$boundaries$colour[2L], "#68747E80")
 })
 
 test_that("the public model probability plot dispatches and preserves row count", {

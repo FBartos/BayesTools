@@ -4,9 +4,10 @@
 - An independent prior on an interaction codes all its factors by level also when they have main effects (`~ g * h`)
 - `hypothesis_BF()` on a fitted model tests each quantity within its inclusion event by default (`conditional = TRUE`) and names the event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about tests on the full ensemble is removed
 - The conditional marginal means of `as_marginal_inference()` with the rule `"OR"` equal the averaged ones for levels with a contributing parameter that has no null component
+- `plot_model_probabilities()` draws the dotted separators between models only with `separator_probability`, around the models with at least that probability
 
 ### Features
-- `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`) and draws the dotted separators within rows only around models with at least `separator_probability` (none by default)
+- `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
