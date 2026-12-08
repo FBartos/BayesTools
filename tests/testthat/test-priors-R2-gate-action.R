@@ -1853,3 +1853,26 @@ test_that("the averaged prior density of a marginal at a level keeps the atom of
     expect_lt(abs(grid_density(marginal$averaged$mu_z[["1SD"]]) - expected), 5e-4, label = paste("always open", action))
   }
 })
+
+test_that("the linear predictor replays from monitored coefficients and from all primitives alike, under both actions", {
+
+  skip_if_not_installed("rjags")
+  data <- .R2_action_fit_data()
+  for(action in c("remove", "redistribute")){
+    budget <- prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(0.4))), gate_action = action, model = R2_model(sigma = 1))
+    fit <- JAGS_fit("model { for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = data$w, N = nrow(data)),
+                    prior_list = list(), formula_list = list(mu = ~ x + z), formula_data_list = list(mu = data),
+                    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), R2 = budget)),
+                    chains = 1L, adapt = 100L, burnin = 100L, sample = 100L, seed = 421L, silent = TRUE)
+    nodes <- JAGS_deterministic_nodes(fit)
+    predictor <- nodes$node[nodes$family == "linear_predictor"]
+    draws <- as.matrix(coda::as.mcmc.list(fit))
+    primitives <- JAGS_evaluate_deterministic(fit, draws = draws, nodes = predictor)
+    expect_identical(dim(primitives), c(100L, nrow(data)), info = action)
+    monitored <- draws[, c("mu_intercept", "mu_x", "mu_z"), drop = FALSE]
+    for(select in list(predictor, NULL)){
+      replayed <- JAGS_evaluate_deterministic(fit, draws = monitored, nodes = select)
+      expect_equal(replayed, primitives, tolerance = 1e-12, info = action)
+    }
+  }
+})

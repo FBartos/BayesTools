@@ -927,6 +927,13 @@ is.prior.R2_budget <- function(x){
 # draws (for the coefficient evaluator).
 .bt_R2_unit_open_values <- function(gating, lookup, n){
 
+  # NULL when an indicator or gate is not available (a replay from monitored
+  # coefficients), so that the caller does not recompute the coefficients
+  gates <- unique(gating$unit_gate[!is.na(gating$unit_gate) & gating$unit_gate > 0L])
+  needed <- c(gating$indicator, unlist(gating$gate_names[gates]))
+  if(any(vapply(needed, function(name) is.null(.bt_deterministic_lookup_value(lookup, name)), logical(1)))){
+    return(NULL)
+  }
   indicator <- if(!is.null(gating$indicator)) .bt_deterministic_lookup_value(lookup, gating$indicator) else rep(1, n)
   vapply(seq_along(gating$unit_gate), function(u){
     gate <- gating$unit_gate[[u]]

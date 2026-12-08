@@ -2371,11 +2371,21 @@ is.R2_budget <- function(x){
 .bt_dnode_R2_coefficient_evaluate <- function(node, lookup){
 
   spec <- node$spec
+  # the open flags of the units, where the coefficients read them (the guard
+  # below, the allocation of a gated budget, the single unit under "remove");
+  # NULL, the coefficients not recomputed, when they are not available (a
+  # replay from monitored coefficients)
+  needs_open <- !is.null(spec$gating) &&
+    (.bt_R2_variance_guarded(spec) || spec$n_units > 1L || .bt_R2_single_unit_gated(spec))
+  open_flags <- if(needs_open) .bt_R2_unit_open_values(spec$gating, lookup, lookup$n)
+  if(needs_open && is.null(open_flags)){
+    return(NULL)
+  }
   # the variance of the budget (R/priors-R2-random.R); under "remove" a total
   # of 1 is valid where every unit of the term is closed
   # (.bt_R2_variance_guarded())
   open <- if(.bt_R2_variance_guarded(spec)){
-    matrix(.bt_R2_unit_open_values(spec$gating, lookup, lookup$n), nrow = lookup$n)[, spec$units, drop = FALSE]
+    matrix(open_flags, nrow = lookup$n)[, spec$units, drop = FALSE]
   }
   W <- .bt_R2_variance_source_values(.bt_R2_term_variance_source(spec), lookup, open = open)
   if(is.null(W)){
@@ -2406,7 +2416,7 @@ is.R2_budget <- function(x){
     if(!is.null(spec$gating)){
       # the allocation of a gated budget is redistributed over the open units,
       # or under "remove" keeps the normalization over all units
-      open <- matrix(.bt_R2_unit_open_values(spec$gating, lookup, lookup$n), nrow = lookup$n)
+      open <- matrix(open_flags, nrow = lookup$n)
       eta <- open * eta
       if(!identical(spec$gating$gate_action, "remove")){
         eta_sum <- rowSums(eta)
@@ -2417,7 +2427,7 @@ is.R2_budget <- function(x){
   }else if(.bt_R2_single_unit_gated(spec)){
     # under "remove" the open flag of the single unit (the full-model total
     # is the variance source)
-    allocation <- matrix(.bt_R2_unit_open_values(spec$gating, lookup, lookup$n), nrow = lookup$n, ncol = 1L)
+    allocation <- matrix(open_flags, nrow = lookup$n, ncol = 1L)
   }else{
     allocation <- matrix(1, nrow = lookup$n, ncol = 1L)
   }
