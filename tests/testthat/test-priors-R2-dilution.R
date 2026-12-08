@@ -723,6 +723,41 @@ test_that("the guard's interval probabilities bound those of far truncations fro
   }
 })
 
+test_that("a standard tail that the library computes with a warning establishes no bound", {
+
+  # (fe4ddac8 used such a value in a conditional law: with a warning and log
+  # P = -50 at every argument it bounded P(1 <= x <= 1e6) = 0.16 of normal(0,
+  # 1) by 2e-22)
+  untruncated <- stats::pnorm(-1)
+  local_mocked_bindings(.bt_R2_standard_log_p = function(z, standard, df, lower){
+    warning("full precision may not have been achieved")
+    -50
+  })
+  expect_identical(.bt_R2_standard_log_tail(c(1, 2), "normal", Inf, TRUE), c(-Inf, 0))
+  row <- list(level = 0, tail = 0, ranges = list(location = c(0, 0), precision = c(1, 1)))
+  for(truncation in list(c(-Inf, Inf), c(0, Inf))){
+    law <- list(family = "location_scale", standard = "normal", df = Inf, truncation = truncation)
+    expect_gte(.bt_R2_conditional_mass(law, row, 1, 1e6), untruncated / if(truncation[[1L]] == 0) 0.5 else 1,
+               label = paste("truncation", paste(truncation, collapse = " ")))
+  }
+  expect_gte(.bt_R2_law_mass(.bt_R2_leaf(prior("normal", list(0, 1)), dep = "x"), 1, 1e6), untruncated)
+})
+
+test_that("a Gamma tail that the library computes with a warning establishes no bound", {
+
+  # (as for the standard tails: P(1 <= x <= 1e6) = 0.74 of Gamma(2, 1),
+  # bounded by 2e-22 at fe4ddac8)
+  exact <- stats::pgamma(1, 2, lower.tail = FALSE)
+  local_mocked_bindings(pgamma = function(q, shape, rate = 1, scale = 1 / rate, lower.tail = TRUE, log.p = FALSE){
+    warning("full precision may not have been achieved")
+    -50
+  }, .package = "stats")
+  expect_identical(.bt_R2_gamma_log_tail(c(0, 0), 2, TRUE), c(-Inf, 0))
+  expect_gte(.bt_R2_conditional_mass(list(family = "gamma", truncation = c(0, Inf)),
+                                     list(level = 0, tail = 0, ranges = list(shape = c(2, 2), rate = c(1, 1))), 1, 1e6),
+             exact)
+})
+
 test_that("the conditional bounds hold over grids of their parameter boxes", {
 
   # (the bounds take the worst corner of a parameter box, from the

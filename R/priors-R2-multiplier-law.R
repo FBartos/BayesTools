@@ -294,11 +294,15 @@
 }
 
 # Bounds c(lo, hi) on log P(Z <= z) ('lower') or log P(Z >= z) of a standard
-# law (.bt_R2_standard_log_p()) for z in the enclosure 'z'.
+# law (.bt_R2_standard_log_p()) for z in the enclosure 'z'; a library warning,
+# an error or a value that is not a number establishes nothing (the bounds
+# -Inf and 0).
 .bt_R2_standard_log_tail <- function(z, standard, df, lower){
 
   at <- function(x, up){
-    L <- .bt_R2_standard_log_p(x, standard, df, lower)
+    L <- tryCatch(.bt_R2_standard_log_p(x, standard, df, lower), warning = function(w) NA_real_,
+                  error = function(e) NA_real_)
+    if(is.na(L)) return(if(up) 0 else -Inf)
     if(up) min(0, L + .bt_R2_log_allowance(L)) else L - .bt_R2_log_allowance(L)
   }
 
@@ -321,9 +325,13 @@
 # and its lower bound at the smallest (moved down), the upper tail the
 # reverse. Below exp(-700), where y is not a normal double, y^k e^-y /
 # Gamma(k + 1) <= P(G <= y) <= y^k / Gamma(k + 1) (the density of G is between
-# u^(k - 1) e^-y / Gamma(k) and u^(k - 1) / Gamma(k) on [0, y]).
+# u^(k - 1) e^-y / Gamma(k) and u^(k - 1) / Gamma(k) on [0, y]). A library
+# warning, an error or a value that is not a number establishes nothing (the
+# bounds -Inf and 0).
 .bt_R2_gamma_log_tail <- function(log_y, k, lower){
 
+  tail <- function(y) tryCatch(stats::pgamma(y, k, lower.tail = lower, log.p = TRUE),
+                               warning = function(w) NA_real_, error = function(e) NA_real_)
   at <- function(l, up){
     if(is.na(l)) return(if(up) 0 else -Inf)
     if(l == -Inf) return(if(lower) -Inf else 0)
@@ -341,14 +349,14 @@
       # upper bound at the smaller argument exp(709))
       if(lower && up) return(0)
       if(!lower && !up) return(-Inf)
-      L <- stats::pgamma(exp(709), k, lower.tail = lower, log.p = TRUE)
+      L <- tail(exp(709))
     }else{
       y <- exp(l)
       # (the argument moved to the side that enlarges the bounded tail, or
       # shrinks it for a lower bound)
-      L <- stats::pgamma(if(up == lower) .bt_R2_up(y) else max(0, .bt_R2_down(y)), k, lower.tail = lower,
-                         log.p = TRUE)
+      L <- tail(if(up == lower) .bt_R2_up(y) else max(0, .bt_R2_down(y)))
     }
+    if(is.na(L)) return(if(up) 0 else -Inf)
     if(up) min(0, L + .bt_R2_log_allowance(L)) else L - .bt_R2_log_allowance(L)
   }
 
@@ -1371,7 +1379,8 @@
 # difference of the logarithms of a truncation); the result is the smallest
 # of these bounds, with a relative allowance of 1e-9 for the rounding of the
 # products of the width bound and the sums, and 2^-1000 for a probability
-# below the double range.
+# below the double range; 1 where a library warning, an error or a value that
+# is not a number leaves it unestablished.
 .bt_R2_conditional_mass <- function(law, row, x1, x2){
 
   support <- .bt_R2_leaf_support(list(conditional = law))
@@ -1381,7 +1390,7 @@
     return(0)
   }
   ranges <- row$ranges
-  mass <- tryCatch(suppressWarnings(switch(
+  mass <- tryCatch(switch(
     law$family,
     location_scale = {
       scales <- .bt_R2_conditional_scales(ranges)
@@ -1418,13 +1427,13 @@
     beta = {
       tail <- function(q, alpha, beta, lower){
         L <- stats::pbeta(q, alpha, beta, lower.tail = lower, log.p = TRUE)
-        .bt_R2_exp_up(L)
+        if(is.na(L)) 1 else .bt_R2_exp_up(L)
       }
       lower_tail <- if(b < 1) tail(b, ranges$alpha[[1L]], ranges$beta[[2L]], TRUE) else 1
       upper_tail <- if(a > 0) tail(a, ranges$alpha[[2L]], ranges$beta[[1L]], FALSE) else 1
       min(1, lower_tail, upper_tail)
     }
-  )), error = function(e) NA_real_)
+  ), warning = function(w) NA_real_, error = function(e) NA_real_)
   if(length(mass) != 1L || is.na(mass)){
     return(1)
   }

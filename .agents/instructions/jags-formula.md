@@ -1810,7 +1810,8 @@ includes the rounding of the logarithms it is computed from
 smaller of the difference of its outward-rounded distribution functions
 (both tails) and its width times a bound on the density, divided by a lower
 bound on a truncated law's retained mass, and 1 where no bound is
-established. JAGS's generator is not modelled, so a far truncation whose
+established (a library warning, error or `NaN` in a tail establishes
+none). JAGS's generator is not modelled, so a far truncation whose
 band `[end, end + 2^-52 |location|]` holds more than the budget is refused
 even where the generator does not reach it: truncated at zero, a normal fits
 up to `|location| / scale` of about 67 and a Laplace up to about 4500,
