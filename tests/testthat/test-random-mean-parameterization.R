@@ -714,11 +714,11 @@ test_that("an explicit mean-centering request outranks blocks that only the top-
 })
 
 # A small hcs fit, whose block 'g' takes 'parameterization' (NULL: the
-# top-level mean-centering default). The data inform the group effects well
-# enough that the mean-centered block mixes too.
-.mean_structured_fit <- function(parameterization = NULL, chains = 2, sample = 2000){
+# top-level mean-centering default). The default data inform the group
+# effects well enough that the mean-centered block mixes too.
+.mean_structured_fit <- function(parameterization = NULL, chains = 2, sample = 2000,
+                                 data = .mean_structured_data(12L, 6L)){
 
-  data <- .mean_structured_data(12L, 6L)
   unit <- prior("normal", list(0, 1))
   JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
     formula_list = list(mu = ~ x + hcs(h | g)), formula_data_list = list(mu = data),
@@ -1639,39 +1639,39 @@ test_that("a bridge rebuild replays the fitted parameterization with either spel
   }
 })
 
-test_that("a rebuild replays a structured block that an earlier top-level mean-centering default mean-centered", {
+test_that("a rebuild replays the resolution saved for a structured block under the top-level mean-centering default", {
 
   skip_if_not_installed("rjags")
   skip_if_not_installed("bridgesampling")
-  data <- .mean_structured_data(12L, 6L)
+  data <- .mean_structured_data(4L, 2L)
   unit <- prior("normal", list(0, 1))
   sd <- prior("normal", list(0, 1), list(0, Inf))
+  formula <- ~ x + hcs(h | g)
+  priors <- list(intercept = unit, x = unit)
   default <- prior_random(sd = sd, parameterization = "mean_centered")
-  formula_args <- list(formula_list = list(mu = ~ x + hcs(h | g)), formula_data_list = list(mu = data),
-                       formula_prior_list = list(mu = list(intercept = unit, x = unit)),
-                       formula_random_prior_list = list(mu = default))
+  inputs <- list(default = default, undeclared = prior_random(sd = sd))
+  compile <- function(random) JAGS_formula(formula, "mu", data, prior_list = priors, prior_random = random)
+  model <- function(parameterization){
+    compile(prior_random(sd = sd, g = random_block(parameterization = parameterization)))$formula_syntax
+  }
+  # a fresh compilation of the default is noncentered
+  expect_identical(.mean_resolutions(compile(default))$g[["resolved"]], "noncentered")
+
   # the record of a fit saved before the default compiled structured blocks
   # noncentered (BayesTools 0.5.0.9037): the default mean-centered the block,
-  # in the model of an explicit request
-  fit <- .mean_structured_fit("mean_centered", chains = 1, sample = 300)
-  design <- attr(fit, "formula_design")
+  # in the model of an explicit request; and a fit saved now
+  legacy <- .mean_structured_fit("mean_centered", chains = 1, sample = 200, data = data)
+  design <- attr(legacy, "formula_design")
   design$mu$random_effects[[1L]]$parameterization_origin <- "default"
   design$mu$random_effects[[1L]]$parameterization_reason <- .mean_default_reason
-  attr(fit, "formula_design") <- design
-  fitted <- .mean_resolutions(list(formula_design = design$mu))
-  expect_identical(fitted$g, c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason))
+  attr(legacy, "formula_design") <- design
+  records <- list(
+    legacy = list(fit = legacy, syntax = model("mean_centered"),
+                  resolution = c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason)),
+    current = list(fit = .mean_structured_fit(chains = 1, sample = 200, data = data), syntax = model("noncentered"),
+                   resolution = c(requested = "mean_centered", resolved = "noncentered",
+                                  reason = .mean_structured_reason("hcs"))))
 
-  # a fresh compilation of the default is now noncentered
-  compile <- function(random){
-    JAGS_formula(formula_args$formula_list$mu, "mu", data, prior_list = formula_args$formula_prior_list$mu,
-                 prior_random = random)
-  }
-  expect_identical(.mean_resolutions(compile(default))$g[["resolved"]], "noncentered")
-  fitted_syntax <- compile(prior_random(sd = sd, g = random_block(parameterization = "mean_centered")))$formula_syntax
-
-  # the draw carrier, with the default or an undeclared parameterization,
-  # replays the fitted resolution and reason: the fitted syntax and design,
-  # and the same predictions
   original <- BayesTools:::.bt_JAGS_formula_compile
   compiled <- list()
   testthat::local_mocked_bindings(
@@ -1682,25 +1682,53 @@ test_that("a rebuild replays a structured block that an earlier top-level mean-c
     },
     .package = "BayesTools"
   )
-  draws <- suppressWarnings(as.matrix(coda::as.mcmc(fit)))
-  attr(draws, "formula_design") <- design
-  attr(draws, "prior_list") <- attr(fit, "prior_list")
-  for(random in list(default = default, undeclared = prior_random(sd = sd))){
-    compiled <- list()
-    carrier <- JAGS_formula_draws(draws, formula_args$formula_list$mu, "mu", data,
-                                  formula_args$formula_prior_list$mu, prior_random = random)
-    expect_identical(compiled[[1L]]$formula_syntax, fitted_syntax)
-    expect_identical(.mean_resolutions(compiled[[1L]]), fitted)
-    expect_identical(attr(carrier, "formula_design")$mu, design$mu)
-    expect_identical(JAGS_evaluate_formula(carrier, parameter = "mu", formula_target = "conditional"),
-                     JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional"))
-  }
+  for(record in names(records)){
+    fit <- records[[record]]$fit
+    design <- attr(fit, "formula_design")
+    expect_identical(.mean_resolutions(list(formula_design = design$mu))$g, records[[record]]$resolution,
+                     label = record)
+    expect_identical(design$mu$random_effects[[1L]]$parameterization_origin, "default", label = record)
 
-  # bridge sampling with the supplied formula inputs gives the estimate of
-  # the stored design
-  stored <- .mean_bridge_logml(fit, data$y)
-  expect_true(is.finite(stored))
-  expect_identical(.mean_bridge_logml(fit, data$y, formula_args), stored)
+    # the draw carrier, with the default or an undeclared parameterization,
+    # replays the saved resolution and reason: the saved syntax and design,
+    # and the same predictions
+    draws <- suppressWarnings(as.matrix(coda::as.mcmc(fit)))
+    attr(draws, "formula_design") <- design
+    attr(draws, "prior_list") <- attr(fit, "prior_list")
+    for(input in names(inputs)){
+      label <- paste(record, input)
+      compiled <- list()
+      carrier <- JAGS_formula_draws(draws, formula, "mu", data, priors, prior_random = inputs[[input]])
+      expect_identical(compiled[[1L]]$formula_syntax, records[[record]]$syntax, label = label)
+      expect_identical(.mean_resolutions(compiled[[1L]])$g, records[[record]]$resolution, label = label)
+      expect_identical(attr(carrier, "formula_design")$mu, design$mu, label = label)
+      expect_identical(JAGS_evaluate_formula(carrier, parameter = "mu", formula_target = "conditional"),
+                       JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional"), label = label)
+    }
+
+    # bridge sampling with the supplied formula inputs rebuilds the saved
+    # design and gives the estimate of the stored one, conditional on the
+    # random effects and with g marginalized
+    for(marginal in c(FALSE, TRUE)){
+      stored <- .mean_bridge_logml(fit, data$y, marginal = marginal)
+      expect_true(is.finite(stored), label = paste(record, marginal))
+      for(input in names(inputs)){
+        label <- paste(record, input, if(marginal) "marginal" else "conditional")
+        compiled <- list()
+        rebuilt <- .mean_bridge_logml(fit, data$y, list(
+          formula_list = list(mu = formula), formula_data_list = list(mu = data),
+          formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = inputs[[input]])),
+          marginal = marginal)
+        expect_identical(rebuilt, stored, label = label)
+        expect_identical(compiled[[1L]]$formula_syntax, records[[record]]$syntax, label = label)
+        expect_identical(.mean_resolutions(compiled[[1L]])$g, records[[record]]$resolution, label = label)
+        # the rebuilt block records and design (JAGS_fit() completes the
+        # formula scaling of the stored design afterwards)
+        expect_identical(compiled[[1L]]$formula_design$random_effects, design$mu$random_effects, label = label)
+        expect_identical(compiled[[1L]]$formula_design$model_matrix, design$mu$model_matrix, label = label)
+      }
+    }
+  }
 })
 
 test_that("a block compiled again for the top-level mean-centering default warns once, and with new warnings", {
