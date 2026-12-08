@@ -1910,10 +1910,16 @@ test_that("the realized total under 'remove' is the open share S first, r S / (1
   share <- paste0("((mu_R2_gate * prior_par_eta_mu_R2_allocation[1]) / (", eta, " + step(-", eta, ")))")
   expect_identical(line, paste0("mu_R2 <- mu_R2_variable * ", share, " / (1 - mu_R2_variable + mu_R2_variable * ", share,
                                 " + step(-", share, "))"))
+  # (the line as a deterministic node of a model whose only stochastic node is
+  # observed; its inputs are data, so every draw is the same value)
   evaluate <- function(state, scale){
-    model <- rjags::jags.model(textConnection(paste0("model {\n", line, "\n}")), n.chains = 1L, quiet = TRUE,
-      data = list(mu_R2_variable = state[[1L]], prior_par_eta_mu_R2_allocation = scale * state[2:3], mu_R2_gate = state[[4L]]))
-    as.numeric(rjags::coda.samples(model, "mu_R2", n.iter = 1L, progress.bar = "none")[[1L]])
+    fit <- JAGS_fit(paste0("model {\n  y ~ dnorm(0, 1)\n  ", line, "\n}"), prior_list = list(), add_parameters = "mu_R2",
+                    data = list(y = 0, mu_R2_variable = state[[1L]], prior_par_eta_mu_R2_allocation = scale * state[2:3],
+                                mu_R2_gate = state[[4L]]),
+                    chains = 1L, adapt = 50L, burnin = 50L, sample = 100L, seed = 1L, silent = TRUE)
+    value <- unique(as.numeric(as.matrix(coda::as.mcmc.list(fit))[, "mu_R2"]))
+    expect_length(value, 1L)
+    value
   }
   for(scale in c(2^-1010, 1, 2^500)){
     jags <- apply(states, 1L, evaluate, scale = scale)
