@@ -368,8 +368,12 @@ is.prior.R2_budget <- function(x){
   }
   # (the doubles: the Gamma pieces of an open configuration underflow, and the
   # ratio of an open unit rounds to 0 or to 1, with probability above tau;
-  # .bt_R2_core_allocation_laws())
+  # .bt_R2_core_allocation_laws(); the slab variable and the realized total
+  # where a unit is open are zero-free only when their underflow is at most
+  # tau, .bt_R2_core_slab_underflow(), and else not established to be)
   pieces <- .bt_R2_core_allocation_laws(core, unit_zero, unit_one, unit_inside)
+  slab <- .bt_R2_core_slab_underflow(core, budget_zero)
+  slab_zero <- function(bound) if(bound > .bt_R2_tau) NA else FALSE
   unit_underflow <- pieces$underflow
   unit_one <- unit_one | pieces$rounds_one
   eta_zero <- pieces$eta_zero
@@ -398,8 +402,9 @@ is.prior.R2_budget <- function(x){
     open       = law(nodes$open, open_zero, lapply(open_zero, binary)),
     indicator  = law(nodes$indicator, indicator_zero, list(binary(indicator_zero))),
     inclusion  = law(nodes$inclusion, FALSE, list(unit)),
-    total      = law(nodes$total, budget_zero, list(unit)),
-    variable   = law(nodes$variable, identical(core$convention, "linked") && budget_zero, list(unit)),
+    total      = law(nodes$total, if(budget_zero) TRUE else slab_zero(slab$open), list(unit)),
+    variable   = law(nodes$variable, if(identical(core$convention, "linked") && budget_zero) TRUE else
+      slab_zero(slab$variable), list(unit)),
     allocation = law(nodes$allocation, allocation_zero, lapply(seq_len(core$n_units), function(u){
       allocation_support(unit_zero[[u]] || unit_underflow[[u]], unit_one[[u]], unit_inside[[u]])
     }), coordinates = pieces$allocation),
@@ -412,6 +417,58 @@ is.prior.R2_budget <- function(x){
   names(laws) <- vapply(names(laws), function(field) .bt_jags_parameter_base(nodes[[field]][[1L]]), character(1))
 
   laws
+}
+
+# Upper bounds on the probability that the slab variable of a core is zero
+# or subnormal in double precision: list(open = <where a unit is open, the
+# largest over the open configurations of positive probability,
+# .bt_R2_core_open_patterns()>, variable = <also where none is open, when
+# 'budget_zero' says that can happen>). The linked variable open_eta /
+# (open_eta + H) (.bt_R2_core_syntax(); Beta(A_open, b) in the reals with
+# A_open the total shape of the open units) is below 2^-1022 only when its
+# real value is below 2^-1020 (a few rounding errors) or an open Gamma
+# coordinate leaves its law by an underflow of the sampler
+# (.bt_R2_gamma_sampler_underflow(); R2_dirichlet(0.01) gave 0 on 6 of 20,000
+# draws of 654172a3); with no unit open it is exactly 0. The Beta draw of the
+# other conventions (with the shapes of the configuration under
+# "conditioning") is below 2^-1022 only where its real value is (rbeta(),
+# .bt_R2_gamma_sampler_underflow()). Without enumerated configurations the
+# smallest open total (one unit; the fixed total) and the smallest shapes
+# (rescaled over all units) bound every configuration.
+.bt_R2_core_slab_underflow <- function(core, budget_zero){
+
+  x <- 2^-1020
+  alpha <- core$unit_alpha
+  fixed_total <- identical(core$concentration, "fixed_total")
+  A <- if(fixed_total) core$fixed_total else core$A_reference
+  bound <- function(A_open, shapes){
+    switch(
+      core$convention,
+      linked       = stats::pbeta(x, A_open, core$b) +
+        sum(vapply(shapes, .bt_R2_gamma_sampler_underflow, numeric(1))),
+      conditioning = stats::pbeta(x, core$a - (A - A_open), core$b + (A - A_open)),
+      stats::pbeta(x, core$a, core$b)
+    )
+  }
+  patterns <- .bt_R2_core_open_patterns(core)
+  if(is.null(patterns)){
+    open <- bound(if(fixed_total) core$fixed_total else min(alpha),
+                  if(fixed_total) alpha * core$fixed_total / sum(alpha) else alpha)
+  }else{
+    open <- 0
+    for(r in seq_len(nrow(patterns))){
+      units <- patterns[r, ] > 0
+      if(any(units)){
+        shapes <- if(fixed_total) alpha[units] * core$fixed_total / sum(alpha[units]) else alpha[units]
+        open <- max(open, bound(sum(shapes), shapes))
+      }
+    }
+  }
+  # (with no unit open the Beta draw of the other conventions has the
+  # shapes a and b)
+  closed <- if(budget_zero && !identical(core$convention, "linked")) stats::pbeta(x, core$a, core$b) else 0
+
+  list(open = min(1, open), variable = min(1, max(open, closed)))
 }
 
 # The open configurations of the units of a core that have positive
@@ -474,12 +531,12 @@ is.prior.R2_budget <- function(x){
   underflow <- rep(FALSE, n)
   rounds_one <- rep(FALSE, n)
   eta_zero <- rep(FALSE, n)
+  underflow_of <- function(shapes) sum(vapply(shapes, .bt_R2_gamma_sampler_underflow, numeric(1)))
   if(is.null(patterns) || nrow(patterns) == 0L){
     # (the configurations are not enumerated: the bounds of the largest rest)
     for(u in seq_len(n)){
       shape <- if(fixed_total) NA_real_ else alpha[[u]]
-      bound <- if(is.na(shape)) 1 else stats::pgamma(N, shape, 1) + sum(stats::pgamma(N, alpha, 1)) +
-        stats::pbeta(2 * N, shape, sum(alpha) - shape)
+      bound <- if(is.na(shape)) 1 else underflow_of(alpha) + stats::pbeta(2 * N, shape, sum(alpha[-u]))
       underflow[[u]] <- bound > tau
       rounds_one[[u]] <- unit_inside[[u]]
       eta_zero[[u]] <- if(bound > tau) NA else FALSE
@@ -498,7 +555,8 @@ is.prior.R2_budget <- function(x){
       shapes <- if(fixed_total && any(open)) ifelse(open, alpha * core$fixed_total / sum(alpha[open]), alpha) else alpha
       eta_components[[branches[[r]]]] <- .bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(
         prior("gamma", list(shapes[[u]], 1)), dep = dep)))
-      eta_underflow <- stats::pgamma(N, shapes[[u]], 1)
+      # (the unit-rate draw of the sampler, .bt_R2_gamma_sampler_underflow())
+      eta_underflow <- underflow_of(shapes[[u]])
       if(eta_underflow > tau) eta_zero[[u]] <- NA
       allocation_components[[branches[[r]]]] <- if(!open[[u]]){
         .bt_R2_component(0)
@@ -506,12 +564,20 @@ is.prior.R2_budget <- function(x){
         if(eta_underflow > tau) underflow[[u]] <- TRUE
         .bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(points = 1, dep = dep, extra = eta_underflow)))
       }else{
-        rest <- sum(shapes[open]) - shapes[[u]]
-        extra <- sum(stats::pgamma(N, shapes[open], 1))
+        # (the shapes of the other open units summed directly: a difference of
+        # the total and the unit's shape can cancel, c(1e16, 0.01) giving 0)
+        rest <- sum(shapes[open & seq_len(n) != u])
+        extra <- underflow_of(shapes[open])
+        ratio <- tryCatch(prior("beta", list(shapes[[u]], rest)), error = function(e) NULL)
+        if(is.null(ratio) || !is.finite(rest)){
+          .bt_R2_unavailable(paste0(
+            "The allocation coordinate '", nodes$allocation[[u]], "' of the R-squared budget '", core$name,
+            "' is not established in double precision: its Beta(", format(shapes[[u]]), ", ", format(rest), ") law ",
+            "of the open units is not a valid law. Choose allocation concentrations of more similar magnitude."))
+        }
         if(stats::pbeta(2 * N, shapes[[u]], rest) + extra > tau) underflow[[u]] <- TRUE
         if(stats::pbeta(2^-52, rest, shapes[[u]]) + extra > tau) rounds_one[[u]] <- TRUE
-        .bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(prior("beta", list(shapes[[u]], rest)), dep = dep,
-                                                            ulps = sum(open) + 3L, extra = extra)))
+        .bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(ratio, dep = dep, ulps = sum(open) + 3L, extra = extra)))
       }
     }
     allocation[[u]] <- list(continuous = FALSE, components = allocation_components, choice = choice)
