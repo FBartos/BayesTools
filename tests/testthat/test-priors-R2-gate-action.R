@@ -1690,3 +1690,38 @@ test_that("a saved gate law without the carried complement takes 1 - pi, as the 
   expect_identical(density$x, c(0, 1))
   expect_identical(density$p, c(1 - 0.8, 0.8))
 })
+
+test_that("conditioning on a term that no gate or spike closes takes every draw with a warning, under both actions", {
+
+  warned <- function(fit, term){
+    messages <- character()
+    mixed <- withCallingHandlers(as_mixed_posteriors(fit, term, conditional = term),
+      warning = function(w){
+        messages <<- c(messages, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      })
+    list(n = length(mixed[[term]]), messages = messages)
+  }
+  always_open <- paste0("is not a conditional parameter. All samples are assumed to come from the conditional posterior distribution.")
+  cases <- list(
+    partial_remove = list(prior_R2(c("x", "z"), model = R2_model(sigma = 1)), ~ x, "mu_x"),
+    partially_gated_remove = list(prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(0.4))), model = R2_model(sigma = 1)),
+                                  ~ x + z, "mu_z"),
+    partially_gated_redistribute = list(prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(0.4))),
+                                                 gate_action = "redistribute", model = R2_model(sigma = 1)), ~ x + z, "mu_z"))
+  for(case in names(cases)){
+    fit <- .R2_action_prior_fit(cases[[case]][[1L]], formula = cases[[case]][[2L]], n = 1000L, seed = 1234L)$fit
+    result <- warned(fit, cases[[case]][[3L]])
+    expect_identical(result$n, 1000L, info = case)
+    expect_identical(result$messages, paste0("The parameter '", cases[[case]][[3L]], "' ", always_open), info = case)
+  }
+  # a closable term still conditions: the draws where it is open
+  for(action in c("remove", "redistribute")){
+    stub <- .R2_action_prior_fit(prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(0.4))), gate_action = action,
+                                          model = R2_model(sigma = 1)), formula = ~ x + z, n = 1000L, seed = 1234L)
+    result <- warned(stub$fit, "mu_x")
+    expect_identical(result$messages, character(), info = action)
+    expect_identical(result$n, sum(stub$draws[, "mu_R2_gate"] == 1), info = action)
+    expect_lt(result$n, 1000L)
+  }
+})
