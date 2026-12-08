@@ -18,7 +18,7 @@ models. Each row uses colour to show the supplied state of each model."><meta na
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9036</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9037</span>
       </span>
     </div>
 
@@ -79,6 +79,8 @@ models. Each row uses colour to show the supplied state of each model.</p>
 <span>  group_labels <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  labels <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  decreasing <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  <span class="va">separator_probability</span>,</span>
+<span>  model_ticks <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  col <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  legend <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  legend_position <span class="op">=</span> <span class="st">"bottom"</span>,</span>
@@ -127,6 +129,17 @@ by row ID.</p></dd>
 <dd><p>Whether to sort models from highest to lowest probability.
 Set to <code>FALSE</code> to sort from lowest to highest. Ties retain the order in
 <code>model_probabilities</code>.</p></dd>
+
+
+<dt id="arg-separator-probability">separator_probability<a class="anchor" aria-label="anchor" href="#arg-separator-probability"></a></dt>
+<dd><p>Minimum posterior probability of a model whose
+boundaries with its neighbours are drawn as dotted separators within the
+rows, for example <code>0</code> for all models. Omit it to draw no separators.</p></dd>
+
+
+<dt id="arg-model-ticks">model_ticks<a class="anchor" aria-label="anchor" href="#arg-model-ticks"></a></dt>
+<dd><p>Whether to mark each boundary between models with a tick
+on the probability axis, half as long as the axis ticks.</p></dd>
 
 
 <dt id="arg-col">col<a class="anchor" aria-label="anchor" href="#arg-col"></a></dt>
