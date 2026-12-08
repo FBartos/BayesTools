@@ -1860,7 +1860,13 @@ each Gamma variable (a fixed share a number, one share `1` with that
 underflow); totals `normal(0, 1)`, half-normal and `normal(0, tau)` pass,
 a total refused as a scalar prior (`lognormal(705, 2)`, `gamma(0.01, 1)`)
 or an allocation `dirichlet(0.01)` is refused naming that node, and a
-total with a structural zero keeps its role. A node's bound is
+total with a structural zero keeps its role. A coefficient of a
+`prior_regularized()` term has the law of the statement its emitter writes
+(`.bt_R2_regularized_law()`, `.bt_regularized_jags()`): a conditional
+normal law with the precision expression of its global, local and slab
+scales, or a Laplace law with the rate expression (lasso), the scales
+resolved in the compilation context; each coordinate of a factor term is
+gated separately. A node's bound is
 the smallest of four tiers: (a) its enclosure over the whole support, (b) a
 union bound over the factors of a product or quotient, (c) branch and bound
 over the declared law of its single leaf, (d) through its operands

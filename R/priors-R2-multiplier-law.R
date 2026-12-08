@@ -2562,6 +2562,9 @@
   if(is.null(prior) || !is.null(attr(prior, "multiply_by", exact = TRUE))){
     return(.bt_R2_node_undecided("a node whose prior does not establish its law"))
   }
+  if(is.prior.regularized_term(prior)){
+    return(.bt_R2_regularized_law(prior, dep, coordinate, node))
+  }
   point <- .bt_random_effect_point_location(prior)
   if(!is.null(point)){
     return(number(point))
@@ -2644,6 +2647,45 @@
   .bt_R2_node_undecided(if(.bt_prior_has_expression(prior)){
     "a node whose prior has expression parameters, so its law is not established"
   }else "a node whose prior does not establish its law")
+}
+
+# The law of the coefficient 'node' (its coordinate 'coordinate' for a
+# factor term) of the regularized term prior 'prior', drawn independently of
+# the other priors but 'dep' and the scales of its group: the conditional
+# leaf (.bt_R2_conditional_law()) of the statement its emitter writes
+# (.bt_regularized_jags()), a normal law of location zero and the precision
+# expression of its global, local, variance and slab scales (ridge,
+# horseshoe, group and slab variants), or a Laplace law of location zero and
+# the rate expression of its scales (lasso), the scales being nodes of the
+# model resolved in the compilation context. Undecided where the statement
+# is not one of these.
+.bt_R2_regularized_law <- function(prior, dep, coordinate, node){
+
+  undecided <- .bt_R2_node_undecided("a node whose regularized prior does not establish its law")
+  base <- if(is.null(node)) NULL else .bt_jags_parameter_base(node)
+  if(is.null(base) || is.na(base) || (is.prior.factor(prior) && length(coordinate) != 1L)){
+    return(undecided)
+  }
+  statements <- tryCatch(strsplit(.bt_regularized_jags(prior, base), "\n", fixed = TRUE)[[1L]],
+                         error = function(e) NULL)
+  target <- if(is.prior.factor(prior)) paste0(base, "[", coordinate, "]") else base
+  line <- statements[startsWith(trimws(statements), paste0(target, " ~ "))]
+  if(length(line) != 1L){
+    return(undecided)
+  }
+  law <- tryCatch(.bt_R2_multiplier_parse(sub("^[^~]*~[[:space:]]*", "", trimws(line))), error = function(e) NULL)
+  if(!is.call(law) || length(law) != 3L || !identical(law[[2L]], 0) ||
+     !as.character(law[[1L]]) %in% c("dnorm", "ddexp")){
+    return(undecided)
+  }
+  normal <- identical(as.character(law[[1L]]), "dnorm")
+  scale <- stats::setNames(list(law[[3L]]), if(normal) "precision" else "rate")
+  conditional <- list(family = "location_scale", standard = if(normal) "normal" else "laplace", df = Inf,
+                      parameters = c(list(location = 0), scale), positive = names(scale),
+                      truncation = c(-Inf, Inf), resolved = FALSE)
+  owner <- if(length(dep) == 1L && !is.na(dep)) dep else node
+
+  .bt_R2_leaf_law(.bt_R2_leaf(conditional = conditional, dep = owner, name = node))
 }
 
 # The laws of the components that JAGS draws besides each reached component
@@ -4396,14 +4438,25 @@
         times, ")"))
     })
   }else{
-    coefficient <- .bt_R2_prior_node_law(prior, .bt_R2_multiplier_entry_deps(entry, prior), node = entry)
-    if(identical(coefficient$kind, "undecided")){
-      return(list(reason = paste0("the law of its coefficient's prior is not established in double precision (",
-                                  sub("^a node whose ", "", coefficient$reason), ")")))
+    # (the coordinates of a regularized factor term have their own scales)
+    coordinates <- if(is.prior.regularized_term(prior) && is.prior.factor(prior)){
+      as.list(seq_len(prior$regularization$dimension))
+    }else list(NULL)
+    given <- list()
+    coefficients <- list()
+    for(coordinate in coordinates){
+      name <- paste0(".bt_coefficient", if(!is.null(coordinate)) paste0("_", coordinate))
+      node <- if(is.null(coordinate)) entry else paste0(entry, "[", coordinate, "]")
+      coefficient <- .bt_R2_prior_node_law(prior, .bt_R2_multiplier_entry_deps(entry, prior), coordinate, node)
+      if(identical(coefficient$kind, "undecided")){
+        return(list(reason = paste0("the law of its coefficient's prior is not established in double precision (",
+                                    sub("^a node whose ", "", coefficient$reason), ")")))
+      }
+      given[[name]] <- coefficient
+      coefficients[[length(coefficients) + 1L]] <- list(expr = as.name(name), quantity = paste0(
+        "the coefficient ", if(!is.null(coordinate)) paste0("'", node, "' "), "of the term (its prior's draw", times,
+        ")"))
     }
-    given <- list(.bt_coefficient = coefficient)
-    coefficients <- list(list(expr = quote(.bt_coefficient),
-                              quantity = paste0("the coefficient of the term (its prior's draw", times, ")")))
   }
   multipliers <- if(is.null(multiplier)) list(NULL) else if(is.numeric(multiplier)) as.list(unique(multiplier)) else
     list(.bt_R2_multiplier_parse(multiplier))
@@ -4417,7 +4470,7 @@
       # (the parameters of the coefficient's prior, or of the ordered total)
       node <- intersect(names(resolved$undecided), names(given))[[1L]]
       return(list(reason = paste0(
-        "the law of its ", if(identical(node, ".bt_coefficient")) "coefficient's prior" else
+        "the law of its ", if(startsWith(node, ".bt_coefficient")) "coefficient's prior" else
           paste0("ordered prior's ", if(startsWith(node, .prior_ordered_total_name(entry))) "total" else "node", " '",
                  node, "'"), " is not established in double precision (",
         sub("^a node whose ", "", resolved$undecided[[node]]), ")")))

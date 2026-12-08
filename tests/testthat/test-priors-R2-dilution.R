@@ -3041,11 +3041,12 @@ test_that("prints name the base law and the exponent", {
   d
 }
 # the formula binding with the prior 'coefficient' of the term 'term' (none
-# when NULL) and the intercept prior 'intercept'; the condition of a refusal
-.dil_guard_bind <- function(coefficient, term = "q", intercept = prior("normal", list(0, 1))){
+# when NULL), the intercept prior 'intercept' and the further formula priors
+# 'priors'; the condition of a refusal
+.dil_guard_bind <- function(coefficient, term = "q", intercept = prior("normal", list(0, 1)), priors = list()){
   budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
                      dilution = 2)
-  priors <- list(intercept = intercept, R2 = budget)
+  priors <- c(list(intercept = intercept, R2 = budget), priors)
   if(!is.null(coefficient)) priors[[term]] <- coefficient
   formula <- stats::as.formula(paste("~ x + z +", term))
   tryCatch(JAGS_formula(formula, "mu", .dil_guard_data(), priors), error = identity)
@@ -3243,4 +3244,31 @@ test_that("the coefficients of an ordered term have the law of their emitted pro
   draws <- as.matrix(rjags::coda.samples(model, "mu_f", n.iter = 1e5, progress.bar = "none"))
   expect_identical(dim(draws), c(1e5L, 2L))
   expect_true(all(is.finite(draws) & abs(draws) >= 2^-1022))
+})
+
+test_that("the coefficients of a regularized term have the law of their emitted statement", {
+
+  # (a regularized coefficient is drawn by dnorm() or ddexp() with the
+  # precision or rate expression of its global, local and slab scales; at
+  # a48f1ca6 these had no law and the compulsory terms were refused, while
+  # 180a6e60 fitted them)
+  regularized <- function(family, scale, terms = "q", ...){
+    list(reg = prior_regularized(family, scale, terms = terms, ...))
+  }
+  twin <- .dil_table(.dil_guard_bind(prior("normal", list(0, 1))))
+  for(priors in list(regularized("horseshoe", 1), regularized("ridge", prior("uniform", list(0.2, 0.3))),
+                     regularized("lasso", prior("uniform", list(0.2, 0.3))),
+                     regularized("horseshoe", 1, slab_scale = 2))){
+    table <- .dil_table(.dil_guard_bind(NULL, priors = priors))
+    expect_identical(table$geometry$compulsory_terms, "q")
+    expect_equal(table$log_slab, twin$log_slab, tolerance = 1e-12)
+  }
+  expect_equal(twin$log_slab[[4L]], -5.90015, tolerance = 1e-6)
+  table <- .dil_table(.dil_guard_bind(NULL, term = "g", priors = regularized("horseshoe", 1, terms = "g")))
+  expect_identical(table$geometry$compulsory_terms, "g")
+
+  # a scale whose precision overflows is refused
+  condition <- .dil_guard_bind(NULL, priors = regularized("horseshoe", 1e-300))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), "exp(-2 * (log(1e-300) + log(mu_q_local_1)))", fixed = TRUE)
 })
