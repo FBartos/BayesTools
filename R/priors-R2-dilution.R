@@ -1119,7 +1119,8 @@
     null <- off
   }
 
-  list(budget = budget, null = null, open = open, closed = closed)
+  list(budget = budget, null = .bt_R2_closed_probability(budget, null), open = open,
+       closed = .bt_R2_closed_probability(open, closed))
 }
 
 # Whether the term 'term' of a diluted core can be the only open term, and

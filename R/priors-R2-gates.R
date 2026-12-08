@@ -93,18 +93,32 @@
   if(identical(law$type, "beta")) law$b / (law$a + law$b) else 1 - law$p
 }
 
+# The closed probability of a pair (p, q): 1 - p where that is the closed
+# probability to working precision (p at most one half, or 1 - p equal to q;
+# the values of earlier versions), and the closed form q where it keeps what
+# 1 - p rounds away (as .bt_R2_log_closed() on the log scale).
+.bt_R2_closed_probability <- function(p, q){
+  ifelse(p <= 1 / 2 | q == 1 - p, 1 - p, q)
+}
+
 # The probability that the spike of a spike-and-slab total is selected (the
 # closed side of its inclusion law); 0 without a spike.
 .bt_R2_spike_off <- function(gates){
-  if(is.null(gates$spike)) 0 else .bt_R2_law_q(gates$spike)
+  if(is.null(gates$spike)) 0 else .bt_R2_closed_probability(gates$spike$p, .bt_R2_law_q(gates$spike))
 }
 
 # The closed probabilities of the gates of a gate law ('pi_closed', from the
 # closed forms of the gate laws; b / (a + b) for a shared rate, 1 - pi for a
 # fixed law saved before the pair was stored).
 .bt_R2_gate_pi_closed <- function(law){
-  if(!is.null(law$pi_closed)) return(law$pi_closed)
-  if(identical(law$type, "shared")) rep(law$b / (law$a + law$b), length(law$pi)) else 1 - law$pi
+  pi_closed <- if(!is.null(law$pi_closed)){
+    law$pi_closed
+  }else if(identical(law$type, "shared")){
+    rep(law$b / (law$a + law$b), length(law$pi))
+  }else{
+    1 - law$pi
+  }
+  .bt_R2_closed_probability(law$pi, pi_closed)
 }
 
 # The log closed probabilities of gates from their pairs (p, q): log1p(-p)
@@ -292,7 +306,8 @@
     null <- off_spike
   }
 
-  list(budget = budget, null = null, open = open, closed = closed)
+  list(budget = budget, null = .bt_R2_closed_probability(budget, null), open = open,
+       closed = .bt_R2_closed_probability(open, closed))
 }
 
 # The core prior of a gated or spiked budget: the prior-list entry of its
