@@ -615,6 +615,40 @@ test_that("the top-level mean-centering default compiles structured blocks nonce
                    c(requested = "centered", resolved = "centered", reason = "explicit centered parameterization"))
 })
 
+test_that("a structured block under the top-level mean-centering default keeps the reason that mean centering is unavailable", {
+
+  # these reasons come before that of the structure
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  unit <- prior("normal", list(0, 1))
+  data <- .mean_structured_data()
+  compile <- function(random, model_prior_list = NULL){
+    BayesTools:::.bt_JAGS_formula_compile(~ x + (1 | f) + cs(h | g), "mu", data,
+      prior_list = list(intercept = unit, x = unit), prior_random = random, model_prior_list = model_prior_list)
+  }
+  scaled <- sd
+  attr(scaled, "multiply_by") <- "tau"
+  cases <- list(
+    zero_atom = list(prior_random(sd = sd, parameterization = "mean_centered",
+      g = random_block(sd = prior("point", list(0)))), NULL, "SD prior with an atom at zero"),
+    external_sd = list(prior_random(sd = sd, parameterization = "mean_centered",
+      g = random_block(sd_source = random_sd_source("tau"))), NULL,
+      "external SD source without a positive-support contract"),
+    gated_allocation = list(prior_random(random_variance_allocation(name = "total", sd = sd,
+      inclusion = list(g = prior("spike", list(0.25)))), parameterization = "mean_centered"), NULL,
+      "variance-allocation inclusion gate"),
+    zero_multiplier = list(prior_random(sd = sd, parameterization = "mean_centered", g = random_block(sd = scaled)),
+      list(tau = prior("point", list(0))),
+      "the prior of its SD multiplier 'tau' ('multiply_by') has an atom at zero, so its SDs can be exactly zero"),
+    unknown_multiplier = list(prior_random(sd = sd, parameterization = "mean_centered", g = random_block(sd = scaled)),
+      NULL, paste0("the support of its SD multiplier 'tau' ('multiply_by') could not be established, so its SDs ",
+                   "may be exactly zero")))
+  for(case in names(cases)){
+    result <- compile(cases[[case]][[1L]], cases[[case]][[2L]])
+    expect_identical(.mean_resolutions(result)$g, c(requested = "mean_centered", resolved = "noncentered",
+      reason = paste0("mean centering unavailable: ", cases[[case]][[3L]])), label = case)
+  }
+})
+
 # groups g observed at three ordered indices t four times, the halves h of
 # each group's observations (nested in g), and the crossed factors k and q
 .mean_nested_crossed_data <- function(){
