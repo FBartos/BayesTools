@@ -1876,18 +1876,25 @@ test_that("a rebuild replays the resolution saved for a structured block under t
 
   # the record of a fit saved before the default compiled structured blocks
   # noncentered (BayesTools 0.5.0.9037): the default mean-centered the block,
-  # in the model of an explicit request; and a fit saved now
+  # in the model of an explicit request; and a fit saved now, whose record
+  # carries a reason that no compilation gives, so that only a replay of the
+  # saved record returns it
   legacy <- .mean_structured_fit("mean_centered", chains = 1, sample = 200, data = data)
   design <- attr(legacy, "formula_design")
   design$mu$random_effects[[1L]]$parameterization_origin <- "default"
   design$mu$random_effects[[1L]]$parameterization_reason <- .mean_default_reason
   attr(legacy, "formula_design") <- design
+  current <- .mean_structured_fit(chains = 1, sample = 200, data = data)
+  design <- attr(current, "formula_design")
+  expect_identical(design$mu$random_effects[[1L]]$parameterization_reason, .mean_structured_reason("hcs"))
+  saved_reason <- paste0(.mean_structured_reason("hcs"), " (as saved)")
+  design$mu$random_effects[[1L]]$parameterization_reason <- saved_reason
+  attr(current, "formula_design") <- design
   records <- list(
     legacy = list(fit = legacy, syntax = model("mean_centered"),
                   resolution = c(requested = "mean_centered", resolved = "mean_centered", reason = .mean_default_reason)),
-    current = list(fit = .mean_structured_fit(chains = 1, sample = 200, data = data), syntax = model("noncentered"),
-                   resolution = c(requested = "mean_centered", resolved = "noncentered",
-                                  reason = .mean_structured_reason("hcs"))))
+    current = list(fit = current, syntax = model("noncentered"),
+                   resolution = c(requested = "mean_centered", resolved = "noncentered", reason = saved_reason)))
 
   original <- BayesTools:::.bt_JAGS_formula_compile
   compiled <- list()
