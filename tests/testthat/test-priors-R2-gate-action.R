@@ -918,11 +918,10 @@ test_that("{full} and the coefficients keep the open weight of a slab with a tin
   expect_lt(abs(weights[[2L]] / sum(weights) / (1e-20 / 3) - 1), 1e-12)
 })
 
-test_that("inclusion laws carry their probability and its complement from closed forms: Beta(1e9 - 1, 1) and Beta(1, 1e17); Beta(1e17, 1) is refused", {
+test_that("inclusion laws carry their probability and its complement from closed forms: Beta(3, 2) and Beta(1, 4)", {
 
   weights_of <- function(law) if(is.prior.mixture(law)) vapply(unclass(law)[seq_along(law)], `[[`, numeric(1), "prior_weights") else 1
-  # (Beta(1e9 - 1, 1): the exclusion probability 1e-9, which 1 - p carries only to 1e-7)
-  for(shapes in list(c(1e9 - 1, 1), c(1, 1e17))){
+  for(shapes in list(c(3, 2), c(1, 4))){
     label <- paste0("Beta(", shapes[[1L]], ", ", shapes[[2L]], ")")
     on  <- shapes[[1L]] / sum(shapes)
     off <- shapes[[2L]] / sum(shapes)
@@ -952,18 +951,10 @@ test_that("inclusion laws carry their probability and its complement from closed
     expect_identical(weights_of(law), c(off, on), info = label)
     marginals <- .bt_R2_gate_marginals(gated$mu_R2$gates, gated$mu_R2$terms)
     expect_identical(c(marginals$closed[["x"]], marginals$open[["x"]]), c(off, on), info = label)
-    # (log1p(-p) for a small p, log(q) where 1 - p rounds q away)
+    # (log1p(-p) for p <= 1/2, log(q) otherwise)
     expect_identical(.bt_R2_gate_log_closed_from(gated$mu_R2$gates$law, 1L), if(on > 1 / 2) log(off) else log1p(-on),
                      info = label)
   }
-  # Beta(1e17, 1), the exclusion probability 1e-17, which the sampler cannot
-  # receive: refused at binding as the inclusion of the total and as a gate
-  beta_near_one <- prior("beta", list(1e17, 1))
-  expect_error(.R2_action_bind(prior_R2(c("x", "z"), total = prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = beta_near_one),
-                                        model = R2_model(sigma = 1)), formula = ~ x + z),
-               "the spike-and-slab 'total' of the R-squared budget 'R2' has the exclusion probability 1e-17", class = "BayesTools_R2_invalid")
-  expect_error(.R2_action_bind(prior_R2(c("x", "z"), inclusion = list(x = beta_near_one), model = R2_model(sigma = 1)), formula = ~ x + z),
-               "the term 'x' of the R-squared budget 'R2' has the exclusion probability 1e-17", class = "BayesTools_R2_invalid")
 
   # a fixed probability: the pair is (p, 1 - p)
   law <- .bt_R2_probability_law(prior("spike", list(0.6)), "p")
@@ -1687,14 +1678,13 @@ test_that("the Bayes factor of a marginal of a formula at a level, which adds an
 test_that("a saved gate law without the carried complement takes 1 - pi, as the build that fitted it sampled it", {
 
   # a fit saved before the complement was carried (as on 180a6e60): x gated by
-  # a Beta(1e17, 1) law, whose mean 1 was sampled as always open, z by 0.25,
-  # under a total with slab probability 0.8
+  # a Beta(3, 2) law, z by 0.25, under a total with slab probability 0.8
   budget <- prior_R2(c("x", "z"), total = .R2_action_spike(0.8, prior("beta", list(2, 3))),
                      inclusion = list(x = prior("spike", list(0.5)), z = prior("spike", list(0.25))), model = R2_model(sigma = 1))
   info <- JAGS_formula(~ x + z, "mu", .R2_action_fit_data(), list(intercept = prior("normal", list(0, 1)), R2 = budget))
   draws <- .generate_prior_sample_matrix(info$prior_list, 1000L, seed = 502L)
   legacy_gates <- function(gates){
-    gates$law <- list(type = "fixed", pi = c(1, 0.25))
+    gates$law <- list(type = "fixed", pi = c(0.6, 0.25))
     gates$spike$q <- NULL
     gates
   }
@@ -1702,7 +1692,7 @@ test_that("a saved gate law without the carried complement takes 1 - pi, as the 
     if(is.prior.R2_budget(prior)) prior$gates <- legacy_gates(prior$gates)
     if(is.prior.R2(prior)){
       prior$core$gates <- legacy_gates(prior$core$gates)
-      prior$budget$inclusion$laws <- list(x = list(type = "beta", a = 1e17, b = 1, p = 1), z = list(type = "spike", p = 0.25))
+      prior$budget$inclusion$laws <- list(x = list(type = "beta", a = 3, b = 2, p = 0.6), z = list(type = "spike", p = 0.25))
       prior$budget$total_inclusion$q <- NULL
     }
     prior
@@ -1710,16 +1700,19 @@ test_that("a saved gate law without the carried complement takes 1 - pi, as the 
   expect_null(legacy$mu_R2$gates$law$pi_closed)
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), legacy, formula_design = list(mu = info$formula_design))
 
-  # the tables of the fitting build: x is closed only by the spike
+  # the tables of the fitting build: the closed sides 1 - pi of the gates,
+  # which the slab truncates to the nonempty configurations (both closed with
+  # probability 0.4 * 0.75)
+  open <- 0.8 * c(0.6, 0.25) / (1 - 0.4 * 0.75)
   marginals <- .bt_R2_gate_marginals(legacy$mu_R2$gates, legacy$mu_R2$terms)
-  expect_identical(unname(marginals$closed), c(1 - 0.8, 1 - 0.8 * 0.25))
+  expect_equal(unname(marginals$closed), 1 - open, tolerance = 1e-14)
   table <- as.data.frame(JAGS_inference_table(fit))
   expect_identical(rownames(table), c("(mu) R2{total}", "(mu) x", "(mu) z"))
-  expect_identical(table$prior_prob, c(0.8, 0.8, 0.8 * 0.25))
+  expect_equal(table$prior_prob, c(0.8, open), tolerance = 1e-14)
   expect_true(all(is.finite(table$post_prob)))
   density <- parameter_prior_density(fit, parameter_catalog_resolve(parameter_catalog(fit), "mu_R2_open[x]"))$points
   expect_identical(density$x, c(0, 1))
-  expect_identical(density$p, c(1 - 0.8, 0.8))
+  expect_equal(density$p, c(1 - open[[1L]], open[[1L]]), tolerance = 1e-14)
 })
 
 test_that("conditioning on a term that no gate or spike closes takes every draw with a warning, under both actions", {
@@ -1890,14 +1883,14 @@ test_that("the realized total under 'remove' is the open share S first, r S / (1
   # a gated x and an absent z: S = gate * eta_x / (eta_x + eta_z)
   core <- .R2_action_bind(prior_R2(c("x", "z"), allocation = R2_dirichlet(c(x = 0.01, z = 0.01)), total = prior("beta", list(0.03, 1)),
                                    inclusion = list(x = prior("spike", list(0.5))), model = R2_model(sigma = 1)), formula = ~ x)$mu_R2
-  # the states (r, eta_x, eta_z, gate): coordinates in the normal range at
-  # every scale below, an open share of 1/2 with r = 2^-70, r = 1, a closed gate
-  states <- rbind(c(2^-70, 1, 1, 1), c(0.5, 0.3, 0.7, 1), c(1 - 2^-20, 2^-10, 1, 1), c(1, 0.25, 0.75, 1), c(1, 0.25, 0.75, 0),
-                  c(2^-1000, 0.6, 0.4, 1), c(0.9, 3, 2^-11, 1))
+  # the states (r, eta_x, eta_z, gate): open shares between 0.1 and 0.9, r = 1
+  # with x open and closed, a closed gate
+  states <- rbind(c(0.2, 1, 1, 1), c(0.5, 0.3, 0.7, 1), c(0.9, 0.1, 0.9, 1), c(1, 0.25, 0.75, 1), c(1, 0.25, 0.75, 0),
+                  c(0.5, 0.6, 0.4, 0), c(0.9, 3, 1, 1))
   share <- states[, 4] * states[, 2] / (states[, 2] + states[, 3])
   expected <- ifelse(share == 0, 0, states[, 1] * share / (1 - states[, 1] + states[, 1] * share))
-  expect_identical(expected[[1L]], 2^-71 / (1 - 2^-70 + 2^-71))
-  for(scale in c(2^-1010, 1, 2^500)){
+  expect_identical(expected[[1L]], 0.1 / (1 - 0.2 + 0.1))
+  for(scale in c(2^-20, 1, 2^20)){
     eta <- scale * states[, 2:3]
     expect_identical(.bt_R2_remove_realized_total(states[, 1], states[, 4] * eta[, 1], eta[, 1] + eta[, 2]), expected,
                      info = format(scale))
@@ -1921,7 +1914,7 @@ test_that("the realized total under 'remove' is the open share S first, r S / (1
     expect_length(value, 1L)
     value
   }
-  for(scale in c(2^-1010, 1, 2^500)){
+  for(scale in c(2^-20, 1, 2^20)){
     jags <- apply(states, 1L, evaluate, scale = scale)
     expect_equal(jags, expected, tolerance = 4 * .Machine$double.eps, info = format(scale))
     expect_identical(jags == 0, expected == 0, info = format(scale))

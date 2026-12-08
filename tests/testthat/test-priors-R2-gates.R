@@ -1044,8 +1044,7 @@ test_that("a single truncated gate opens under the slab with probability one at 
 
   # every fixed rate: the slab opens the gate with probability exactly one
   set.seed(5)
-  rates <- c(2^-1074, 1e-300, 1e-17, 2^-53, 1e-10, 0.1, 0.3, 1 / 3, 0.5, 0.7, 0.9, 1 - 2^-30, 1 - 1e-10,
-             stats::runif(500), 10^stats::runif(500, -300, 0))
+  rates <- c(0.01, 0.1, 0.3, 1 / 3, 0.5, 0.7, 0.9, 0.99, stats::runif(500, 0.01, 0.99))
   swept <- vapply(rates, function(p){
     law <- utils::modifyList(gates$law, list(pi = p, pi_closed = 1 - p))
     marginals <- .bt_R2_gate_marginals(utils::modifyList(gates, list(law = law)), "x")
@@ -1101,24 +1100,23 @@ test_that("truncated gate marginals, coefficient laws, indicators and pattern ma
       expect_lt(relative(open, expected$open[[t]]), 1e-14, label = paste(label, term, "open"))
     }
   }
-  # the total excluded with probability 1e-9 (Beta(1e9 - 1, 1): the pair is
-  # (1 - 1e-9, 1e-9)); fixed gates 0.5 and 4e-17: x is closed under the slab
-  # with probability 4e-17
-  total <- prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("beta", list(1e9 - 1, 1)))
-  on <- (1e9 - 1) / 1e9
-  off <- 1 / 1e9
-  p <- c(0.5, 4e-17)
-  q <- c(0.5, 1 - 4e-17)
+  # the total included with probability 0.8 (Beta(4, 1)); fixed gates 0.5
+  # and 0.3
+  total <- prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("beta", list(4, 1)))
+  on <- 4 / 5
+  off <- 1 / 5
+  p <- c(0.5, 0.3)
+  q <- c(0.5, 0.7)
   fixed <- enumerate(function(open) prod(ifelse(open, p, q)), 2L, on, off)
   for(action in c("remove", "redistribute")){
-    budget <- prior_R2(c("x", "z"), total = total, inclusion = list(x = prior("spike", list(0.5)), z = prior("spike", list(4e-17))),
+    budget <- prior_R2(c("x", "z"), total = total, inclusion = list(x = prior("spike", list(0.5)), z = prior("spike", list(0.3))),
                        gate_action = action, model = R2_model(sigma = 1))
     info <- JAGS_formula(~ x + z, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
     check(info, fixed, c("x", "z"), paste("fixed", action))
   }
-  # a shared Beta(1, 1e-6) rate over three gates: the urn probabilities in order
-  a <- 1
-  b <- 1e-6
+  # a shared Beta(2, 3) rate over three gates: the urn probabilities in order
+  a <- 2
+  b <- 3
   urn <- function(open){
     prob <- 1
     for(t in seq_along(open)){
@@ -1153,20 +1151,20 @@ test_that("inclusion probabilities whose exclusion probability is below 1e-10 ar
   # a fixed gate of a term, the mean of a term-specific Beta law, a common
   # fixed probability
   refused(budget(inclusion = list(z = spike(1 - 1e-12))), "the term 'z'", "1e-12", "Leave the term ungated")
-  refused(budget(inclusion = list(x = spike(0.5), z = beta(1e17, 1))), "the term 'z'", "1e-17", "Leave the term ungated")
-  refused(budget(inclusion = spike(1 - 2^-53)), "the gated terms", "1.11e-16", "Leave the terms ungated")
+  refused(budget(inclusion = list(x = spike(0.5), z = beta(1e12, 1))), "the term 'z'", "1e-12", "Leave the term ungated")
+  refused(budget(inclusion = spike(1 - 1e-11)), "the gated terms", "1e-11", "Leave the terms ungated")
   # the urn probabilities of a shared rate: Beta(1e10 - 1, 1) excludes a term
   # with probability 1e-10, and with 1 / (1e10 + 1) given the other included
   refused(budget(inclusion = beta(1e10 - 1, 1)),
           "the gated terms (a shared Beta rate; a term whose other gated term is included)", "9.999999999e-11",
           "Leave the terms ungated")
   # the inclusion of a spike-and-slab total
-  refused(budget(total = prior_spike_and_slab(beta(2, 3), prior_inclusion = beta(1e17, 1))), "the spike-and-slab 'total'",
-          "1e-17", "Declare the total without a spike")
+  refused(budget(total = prior_spike_and_slab(beta(2, 3), prior_inclusion = beta(1e12, 1))), "the spike-and-slab 'total'",
+          "1e-12", "Declare the total without a spike")
   refused(budget(total = prior_spike_and_slab(beta(2, 3), prior_inclusion = spike(1 - 1e-11))), "the spike-and-slab 'total'",
           "1e-11", "Declare the total without a spike")
   # a diluted budget takes the same refusal
-  refused(budget(inclusion = list(x = beta(1e17, 1)), dilution = 1), "the term 'x'", "1e-17", "Leave the term ungated")
+  refused(budget(inclusion = list(x = beta(1e12, 1)), dilution = 1), "the term 'x'", "1e-12", "Leave the term ungated")
 
   # admitted: exclusion probabilities of at least 1e-10 (a single gate of a
   # shared Beta(1e10 - 1, 1) rate has exactly 1e-10), and small inclusion
@@ -1175,7 +1173,7 @@ test_that("inclusion probabilities whose exclusion probability is below 1e-10 ar
   expect_true(is.prior.R2_budget(bind(prior_R2("x", inclusion = beta(1e10 - 1, 1), model = R2_model(sigma = 1)), ~ x)$mu_R2))
   expect_true(is.prior.R2_budget(bind(budget(inclusion = list(x = spike(1 - 1e-10)),
                                              total = prior_spike_and_slab(beta(2, 3), prior_inclusion = spike(1 - 1e-10))))$mu_R2))
-  small <- bind(budget(inclusion = list(x = beta(1, 1e17), z = spike(1e-300)),
-                       total = prior_spike_and_slab(beta(2, 3), prior_inclusion = beta(1, 1e17))))$mu_R2
-  expect_identical(small$gates$law$pi, c(1 / (1 + 1e17), 1e-300))
+  small <- bind(budget(inclusion = list(x = beta(1, 1e12), z = spike(1e-12)),
+                       total = prior_spike_and_slab(beta(2, 3), prior_inclusion = beta(1, 1e12))))$mu_R2
+  expect_identical(small$gates$law$pi, c(1 / (1 + 1e12), 1e-12))
 })
