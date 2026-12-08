@@ -23,7 +23,7 @@ test_that("model strips preserve posterior masses and declared tie and row order
   probabilities["model_1"] <- 0.5 - 1e-10
   data <- .model_probability_plot_data(
     probabilities, fixture$cells, TRUE, c(loc = "Dose (mg)"), TRUE,
-    fixture$col, c(adjustment = "Selection model")
+    fixture$col, c(adjustment = "Selection model"), separator_probability = 0
   )
   first_row <- data$cells[data$cells$row == "tau", ]
   models <- c("model_1", "model_3", "model_2")
@@ -37,6 +37,14 @@ test_that("model strips preserve posterior masses and declared tie and row order
   # grey between white and black, pale between two black fills.
   expect_identical(data$boundaries$colour[1:2], c("#7D8388", "#929292"))
   expect_true(all(grepl("^#[[:xdigit:]]{6}$", data$boundaries$colour)))
+  # Axis ticks mark every model split; separators are opt-in and bound the models
+  # with at least the requested probability.
+  expect_identical(data$model_ticks, ends[2:3])
+  args <- list(probabilities, fixture$cells, TRUE, NULL, TRUE, fixture$col, NULL)
+  expect_identical(nrow(do.call(.model_probability_plot_data, args)$boundaries), 0L)
+  wide <- do.call(.model_probability_plot_data, c(args, separator_probability = 0.3))
+  expect_identical(wide$boundaries$xmin, rep(ends[2], 4L))
+  expect_identical(do.call(.model_probability_plot_data, c(args, model_ticks = FALSE))$model_ticks, numeric())
   expect_identical(data$rows$row, c("tau", "mu", "loc", "bias"))
   expect_identical(data$rows$label, c("Heterogeneity", "Effect", "Dose (mg)", "Publication bias"))
   expect_identical(data$runs$label, c("Components", "Location", "Components"))
@@ -65,6 +73,7 @@ test_that("the public model probability plot dispatches and preserves row count"
   expect_s3_class(p, "ggplot")
   expect_identical(attr(p, "n_rows", exact = TRUE), 3L)
   expect_identical(p$theme$legend.position, "top")
+  expect_identical(p$scales$get_scales("x")$minor_breaks, c(0.5, 0.75))
   built <- ggplot2::ggplot_build(p)
   expect_identical(nrow(built$layout$layout), 3L)
   separators <- built$data[[4L]]
@@ -210,6 +219,10 @@ test_that("the public model probability plot rejects invalid inputs", {
   cells <- fixture$cells
   expect_error(plot_model_probabilities(probabilities * 0.8, cells),
                "The 'model_probabilities' argument must sum to one.", fixed = TRUE)
+  expect_error(plot_model_probabilities(probabilities, cells, separator_probability = 1.5),
+               "separator_probability", fixed = TRUE)
+  expect_error(plot_model_probabilities(probabilities, cells, model_ticks = NA),
+               "model_ticks", fixed = TRUE)
   expect_error(plot_model_probabilities(unname(probabilities), cells),
                "The 'model_probabilities' argument must have unique, nonempty names.", fixed = TRUE)
   expect_error(plot_model_probabilities(probabilities, cells[-1L, ]),
@@ -269,8 +282,16 @@ test_that("the model probability matrix renders in both graphics backends", {
   vdiffr::write_svg(function(){
     plot_model_probabilities(
       fixture$probabilities, cells, labels = c(loc = "Dose (mg)"), group_labels = TRUE,
-      col = fixture$col, state_labels = c(adjustment = "Selection model"), legend = TRUE
+      col = fixture$col, state_labels = c(adjustment = "Selection model"), legend = TRUE,
+      separator_probability = 0
     )
   }, svg, "model probabilities base")
   expect_snapshot_file(svg, "model-probabilities-base.svg", compare = .compare_model_legend_svg)
+
+  # Model splits away from the probability ticks draw as shorter ggplot minor ticks.
+  splits <- data.frame(model = c("a", "b", "c"), row = "mu", label = "Effect",
+                       state = c("positive", "positive", "excluded"))
+  vdiffr::expect_doppelganger("model split ticks ggplot", plot_model_probabilities(
+    c(a = 0.45, b = 0.35, c = 0.2), splits, plot_type = "ggplot"
+  ))
 })
