@@ -522,6 +522,26 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
     }
   }
 
+  # o + w 3 of S ~ U(1, 3) rounds twice. The computed lower bounds of
+  # 0.15 - 0.3 S and 0.7 - 0.3 S lie 8.3e-17 and 5.6e-17 inside the ends and
+  # are not their nearest doubles (60-digit arithmetic): their inverses round
+  # onto the end 3, and they take the limit inside, 0.5 / 0.3 (6f3a3cec
+  # refused them). The computed upper bounds of 0.15 + 0.1 S and
+  # 0.15 + 1.3 S lie 5.6e-17 and 5.8e-16 outside and are not the nearest
+  # doubles: zero (development served the limit)
+  for(o in c(.15, .7)){
+    ordinate <- prior_density_ordinate(affine(prior("uniform", list(1, 3)), -.3, o), o + -.3 * 3)
+    label <- sprintf("w = -0.3, o = %g", o)
+    expect_true(ordinate$exact, info = label)
+    expect_identical(ordinate$behavior, "regular", info = label)
+    expect_equal(exp(ordinate$log_density), .5 / .3, tolerance = 1e-12, info = label)
+  }
+  for(w in c(.1, 1.3)){
+    ordinate <- prior_density_ordinate(affine(prior("uniform", list(1, 3)), w, .15), .15 + w * 3)
+    expect_true(ordinate$exact, info = sprintf("w = %g", w))
+    expect_identical(ordinate$log_density, -Inf, info = sprintf("w = %g", w))
+  }
+
   # a mixture slab keeps its own bounds: each component is matched against
   # its own support
   mixture <- prior_mixture(
@@ -876,6 +896,23 @@ test_that("composed named-transform boundary limits use source provenance", {
   beyond <- prior_density_ordinate(endpoints[[1L]]$density, 4 + 2 * .Machine$double.eps * 4)
   expect_true(beyond$exact)
   expect_identical(beyond$behavior, "zero")
+  # the doubles one and two units in the last place inside the nearest
+  # doubles 0.01^2 and 0.01^-2 lie inside the support (decided by exact
+  # products) and their inverses round onto the end: the limit there
+  # (6f3a3cec refused them; development served the limit)
+  ulp <- function(x) 2^(floor(log2(abs(x))) - 52)
+  for(case in list(list(density = endpoints[[1L]]$density, n = 2, direction = 1),
+                   list(density = endpoints[[2L]]$density, n = -2, direction = -1))){
+    endpoint <- .01^case$n
+    limit <- stats::dlnorm(.01) / (normalizer * abs(case$n)) * .01^(1 - case$n)
+    for(k in 1:2){
+      value <- endpoint + case$direction * k * ulp(endpoint)
+      ordinate <- prior_density_ordinate(case$density, value)
+      expect_true(ordinate$exact, label = sprintf("%a", value))
+      expect_identical(ordinate$behavior, "regular", label = sprintf("%a", value))
+      expect_lt(abs(exp(ordinate$log_density) / limit - 1), 1e-10, label = sprintf("%a", value))
+    }
+  }
 
   # exp_lin maps the end L of a log source to exp(a) L^b, which is no power of
   # the bound: (log S)^2 for S ~ U(2, 3) has the support ((log 2)^2, (log 3)^2)

@@ -39,6 +39,28 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
          limits = stats::dnorm(c(-1, 2)) / normal_mass),
     list(prior = prior("exp", list(2)), bounds = 0, limits = 2)
   )
+  # The computed bound o + w b is the end where it is its exact image or the
+  # double nearest to it, and otherwise an ordinary value on the side that
+  # exact arithmetic decides: inside, a positive limit is its ordinate; outside,
+  # the density is zero; inside at a zero limit, the density is positive (a
+  # power of the distance from the end) and refused. The sides from 60-digit
+  # arithmetic of the doubles: the computed upper bounds of 0.15 + 0.1 S and
+  # 0.15 + 1.3 S, S ~ U(1, 3), lie 5.6e-17 and 5.8e-16 above the end and are
+  # not the doubles nearest to it ('outside_bounds'); the computed upper
+  # bounds o + w of Beta(1, 3), whose limit there is zero, lie 2.8e-17 to
+  # 8.3e-17 inside it for the (w, o) of 'inside_zero_bounds'. A log source's
+  # rounded bound log(b) maps to a computed image that stands for the end only
+  # where it is certified as the nearest double (test-prior-density-ordinate.R),
+  # is zero where its side is decided outside (the images of log(5) under
+  # (-0.3, -0.35) and of log(3) under (0.1, 0.7) and (-0.1, 0.7) lie 9.9e-17,
+  # 7.0e-17 and 7.0e-17 outside and are not the nearest doubles), and is
+  # refused otherwise. (Development took the double next to a computed bound
+  # as that bound and served the limit at all of them.)
+  key <- function(distribution, w, o, bound) sprintf("%s %g %g %g", distribution, w, o, bound)
+  outside_bounds <- c(key("uniform", .1, .15, 3), key("uniform", 1.3, .15, 3), key("uniform", -.3, -.35, log(5)),
+                      key("uniform", .1, .7, log(3)), key("uniform", -.1, .7, log(3)))
+  inside_zero_bounds <- c(key("beta", .1, .7, 1), key("beta", .3, .15, 1), key("beta", 1.3, .15, 1),
+                          key("beta", 1.3, .2, 1), key("beta", -.7, .15, 1))
   expect_bound_limits <- function(source, w, o, log_source = FALSE){
     density <- affine(source$prior, w, o, if(log_source) "log")
     positive <- source$bounds > 0
@@ -49,13 +71,20 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
     for(i in seq_along(bounds)){
       value <- mapped[i]
       label <- sprintf("%s, w = %g, o = %g, bound %g", source$prior$distribution, w, o, bounds[i])
+      case <- key(source$prior$distribution, w, o, bounds[i])
       ordinate <- prior_density_ordinate(density, value)
       expect_identical(ordinate$method, "scalar_affine", info = label)
-      expect_true(ordinate$exact, info = label)
-      if(limits[i] > 0){
+      if(log_source && bounds[i] != 0 && !isTRUE(ordinate$exact)){
+        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+      }else if(limits[i] > 0 && !case %in% outside_bounds){
+        expect_true(ordinate$exact, info = label)
         expect_identical(ordinate$behavior, "regular", info = label)
         expect_equal(exp(ordinate$log_density), limits[i] / abs(w), tolerance = 1e-12, info = label)
+      }else if(limits[i] == 0 && case %in% inside_zero_bounds){
+        expect_false(ordinate$exact, info = label)
+        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
       }else{
+        expect_true(ordinate$exact, info = label)
         expect_identical(ordinate$behavior, "zero", info = label)
         expect_identical(ordinate$log_density, -Inf, info = label)
       }

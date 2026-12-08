@@ -713,7 +713,11 @@ place per route kind applies it:
   o = 2^-1074 rounds it 2.9e-16 outside the support. `exp` of a log
   source's end n log(b) with an integer n is the power b^n, certified by exact
   products; `exp_lin` maps an end L to exp(a) L^b, no power of the bound.
-  Any other value is classified by its inverse image.
+  Any other value is classified by its inverse image; one decided inside
+  whose computed inverse rounds onto or beyond the end (0.15 - 0.3 S,
+  S ~ U(1, 3), at 8.3e-17 inside its lower end) takes a regular end's limit
+  where it varies by at most that tolerance between the value and the end,
+  and is refused otherwise.
 Safe without the rule: the `exp` output transformation (`log(y)` of a
 positive double is finite and 0 or at least 1.1e-16 in absolute value),
 closed-form Gaussian sums, the truncated-normal convolution and Gaussian

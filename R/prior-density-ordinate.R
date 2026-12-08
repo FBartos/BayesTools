@@ -2641,7 +2641,9 @@ prior_density_has_provenance <- function(x){
 # computed inverse ('inverse'(): a source value, or a result that refuses
 # it), checked over the interval of the exact inverse
 # (.prior_density_ordinate_rounded_inverse()); a value whose side is decided
-# inside needs its computed inverse strictly inside the source's support.
+# inside and whose computed inverse rounds onto or beyond the end takes a
+# regular end's limit where it is right to the tolerance over the distance
+# of the exact inverse from the end, and is refused otherwise.
 # 'wrap' (source, s) gives the transformed result of the source ordinate at
 # s, 'support' the source's support ends.
 .prior_density_ordinate_through_ends <- function(value, match, inverse, classifier, wrap, bound,
@@ -2682,26 +2684,37 @@ prior_density_has_provenance <- function(x){
   if(is.list(source_value)){
     return(source_value)
   }
-  if(identical(relation, "nearest")){
+  # the end's regular limit for a value whose exact inverse lies inside the
+  # support (by the convention at the nearest double, or decided exactly)
+  # and within the rounding of the computed inverse 'source_value' (and of
+  # the end within its enclosure about its double): right to the tolerance
+  # where the bound of the source density between the end and that distance
+  # from it shows it; NULL where the end's limit is not regular
+  regular_limit <- function(){
     source <- end_limit()
-    behavior <- .prior_density_ordinate_continuous_behavior(source)
-    if(isTRUE(source$exact) && identical(behavior, "regular") && is.finite(source$log_density)){
-      result <- wrap(source, match$source)
-      if(!isTRUE(result$exact)){
-        return(result)
-      }
-      # the exact inverse lies within the rounding of the computed one, and
-      # the end within its enclosure about its double
-      delta <- .prior_density_inverse_halfwidth(transformation, arguments, value, source_value) + match$error
-      variation <- if(is.na(delta)) Inf else .prior_density_inverse_variation(
-        bound, source, match$source, abs(source_value - match$source) + delta, source_log_jacobian, support,
-        established = TRUE
-      )
-      if(variation <= .prior_linear_density_refinement_tolerance()$relative){
-        return(result)
-      }
-      provenance$source <- source$provenance
-      return(.prior_density_inverse_refusal(value, method, provenance, variation))
+    if(!(isTRUE(source$exact) && is.finite(source$log_density) &&
+         identical(.prior_density_ordinate_continuous_behavior(source), "regular"))){
+      return(NULL)
+    }
+    result <- wrap(source, match$source)
+    if(!isTRUE(result$exact)){
+      return(result)
+    }
+    delta <- .prior_density_inverse_halfwidth(transformation, arguments, value, source_value) + match$error
+    variation <- if(is.na(delta)) Inf else .prior_density_inverse_variation(
+      bound, source, match$source, abs(source_value - match$source) + delta, source_log_jacobian, support,
+      established = TRUE
+    )
+    if(variation <= .prior_linear_density_refinement_tolerance()$relative){
+      return(result)
+    }
+    provenance$source <- source$provenance
+    .prior_density_inverse_refusal(value, method, provenance, variation)
+  }
+  if(identical(relation, "nearest")){
+    limit <- regular_limit()
+    if(!is.null(limit)){
+      return(limit)
     }
     if(identical(match$side, "outside")){
       return(outside())
@@ -2713,7 +2726,13 @@ prior_density_has_provenance <- function(x){
   }
   if(identical(relation, "inside") &&
      !(if(match$upper) source_value < match$source else source_value > match$source)){
-    return(.prior_density_ordinate_side_refusal(value, method, provenance))
+    # the computed inverse rounds onto or beyond the end although the exact
+    # one lies inside: a regular end's limit within the tolerance (the
+    # computed lower bound 0.15 - 0.3 S of S ~ U(1, 3) lies 8.3e-17 inside
+    # the end and is not its nearest double; its inverse rounds to 3), and
+    # otherwise the refusal
+    limit <- regular_limit()
+    return(if(is.null(limit)) .prior_density_ordinate_side_refusal(value, method, provenance) else limit)
   }
   source <- classifier(source_value)
   .prior_density_ordinate_rounded_inverse(

@@ -436,21 +436,17 @@ test_that("an image of a truncation bound is classified from both sides of the c
 
   # two pieces whose jumps cancel: the point multipliers 1 (0.4) and 0.5 (0.2)
   # give the density 0.4 on [0.5, 2] (the variance 0.2 at 1); the doubles
-  # next to 1 counted the piece that ends there (0.8 and 0.4). The variance
-  # next to 1 is reached through the rounded square root, whose interval lies
-  # within D_min of the corner 1 of the numerical leaf, and is refused
-  # (e7bc232b served it; development served 0.4)
+  # next to 1 counted the piece that ends there (0.8 and 0.4). Each piece of
+  # the variance lies on a known side of its end 1 (the exact image of the
+  # bound), and the square root of each neighbour rounds onto 1: the piece's
+  # limit there, 0.2, is its density to the tolerance (6f3a3cec refused the
+  # neighbours as of an open side; development served 0.4)
   cancelling <- list(.prior_allocation_point(0, .4), .prior_allocation_point(1, .4), .prior_allocation_point(.5, .2))
   for(square in c(FALSE, TRUE)){
     density <- .prior_allocation_product_density(scale, cancelling, square = square)
     for(x in c(adjacent_doubles(1)[1L], 1, adjacent_doubles(1)[2L])){
       ordinate <- prior_density_ordinate(density, x)
-      if(square && x != 1){
-        expect_false(ordinate$exact, label = paste(square, x))
-        expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
-      }else{
-        expect_true(ordinate$exact, label = paste(square, x))
-      }
+      expect_true(ordinate$exact, label = paste(square, x))
       expect_exact_ordinate_right(ordinate, if(square) .2 else .4, paste(square, x))
     }
   }
