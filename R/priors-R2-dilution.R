@@ -351,16 +351,33 @@
           "double precision, or set 'dilution' = 0.")))
     }
   }
+  # (the law of the character multiplier that decided the role of the term's
+  # prior 'prior', a point location folded in, recorded for rebuilds)
+  record <- function(prior){
+    if(is.null(context) || isTRUE(context$legacy)){
+      return(NULL)
+    }
+    multiplier <- .bt_formula_multiplier_value(attr(.bt_R2_dilution_point_fold(prior), "multiply_by", exact = TRUE))
+    if(is.character(multiplier)){
+      multipliers[[multiplier]] <<- .bt_R2_dilution_multiplier_law(multiplier, context)
+    }
+  }
   for(term in model_terms){
     prior <- prior_list[[term]]
     if(identical(term, "intercept")){
       # a nondegenerate intercept (a spike-and-slab one included) is present in
-      # every configuration; a known constant contributes no direction (an
-      # intercept prior has no multiplier, so its role is that of its prior)
-      role <- .bt_R2_dilution_prior_role(prior)
+      # every configuration; a known constant (a point prior at a number or at
+      # an observed location) contributes no direction, a point prior at a
+      # location that varies is a compulsory direction (an intercept prior has
+      # no multiplier, so its role is that of its prior)
+      role <- .bt_R2_dilution_prior_role(prior, context, entry = entry_of(term))
+      if(identical(as.vector(role), "undecided")){
+        refuse_undecided(term, role)
+      }
       if(identical(role, "compulsory")){
         guard(term, prior, role)
       }
+      record(prior)
       intercept <- !role %in% c("zero", "constant")
       next
     }
@@ -391,13 +408,10 @@
     if(role %in% c("constant", "compulsory")){
       guard(term, prior, role)
     }
-    law <- NULL
-    if(!is.null(context) && !isTRUE(context$legacy)){
+    law <- record(prior)
+    if(!is.null(law)){
       # (the multiplier that decided the role, a point location folded in)
       multiplier <- .bt_formula_multiplier_value(attr(.bt_R2_dilution_point_fold(prior), "multiply_by", exact = TRUE))
-      if(is.character(multiplier)){
-        law <- multipliers[[multiplier]] <- .bt_R2_dilution_multiplier_law(multiplier, context)
-      }
     }
     if(identical(role, "owner")){
       owners <- c(owners, if(identical(law$law, "owner")){

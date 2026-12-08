@@ -3184,14 +3184,16 @@ test_that("a mixture node charges the other components that JAGS draws on every 
 })
 
 # the fit of the formula of .dil_guard_bind() with the declared priors
-# 'prior_list' of the model; the condition of a refusal
-.dil_guard_fit <- function(coefficient, term = "q", prior_list = NULL, intercept = prior("normal", list(0, 1))){
+# 'prior_list' and the further data 'data' of the model; the condition of a
+# refusal
+.dil_guard_fit <- function(coefficient, term = "q", prior_list = NULL, intercept = prior("normal", list(0, 1)),
+                           data = list()){
   budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
                      dilution = 2)
   priors <- list(intercept = intercept, R2 = budget)
   priors[[term]] <- coefficient
   tryCatch(JAGS_fit(
-    "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = rep(0, 80)), prior_list = prior_list,
+    "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = c(list(y = rep(0, 80)), data), prior_list = prior_list,
     formula_list = list(mu = stats::as.formula(paste("~ x + z +", term))), formula_data_list = list(mu = .dil_guard_data()),
     formula_prior_list = list(mu = priors), chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854,
     silent = TRUE), error = identity)
@@ -3271,4 +3273,30 @@ test_that("the coefficients of a regularized term have the law of their emitted 
   condition <- .dil_guard_bind(NULL, priors = regularized("horseshoe", 1e-300))
   expect_s3_class(condition, "BayesTools_R2_unavailable")
   expect_match(conditionMessage(condition), "exp(-2 * (log(1e-300) + log(mu_q_local_1)))", fixed = TRUE)
+})
+
+test_that("an intercept point prior at an observed location is a known constant", {
+
+  # (at a48f1ca6 the intercept's role ignored the model data and refused
+  # point(k) with an observed k; 180a6e60 made it a compulsory direction)
+  twin <- .dil_fit_table(.dil_guard_fit(prior("normal", list(0, 1)), intercept = prior("point", list(2))))
+  fit <- .dil_guard_fit(prior("normal", list(0, 1)), intercept = prior("point", list(expression(k))),
+                        data = list(k = 2))
+  expect_identical(.dil_fit_table(fit), twin)
+  expect_false(twin$geometry$intercept)
+  expect_equal(twin$log_slab[[4L]], -5.92067, tolerance = 1e-6)
+  # the fit records the law of the location, which a rebuild replays
+  expect_identical(attr(fit, "prior_list")$mu_R2$gates$dilution$multipliers, list(k = list(law = "constant", value = 2)))
+
+  # a location that varies is a compulsory direction, guarded
+  twin <- .dil_fit_table(.dil_guard_fit(prior("normal", list(0, 1))))
+  fit <- .dil_guard_fit(prior("normal", list(0, 1)), intercept = prior("point", list(expression(s))),
+                        prior_list = list(s = prior("uniform", list(1, 2))))
+  expect_identical(.dil_fit_table(fit)[c("geometry", "log_slab")], twin[c("geometry", "log_slab")])
+  expect_true(twin$geometry$intercept)
+  expect_equal(twin$log_slab[[4L]], -5.90015, tolerance = 1e-6)
+  condition <- .dil_guard_fit(prior("normal", list(0, 1)), intercept = prior("point", list(expression(s))),
+                              prior_list = list(s = prior("uniform", list(1e-320, 2e-320))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), "needs the term 'intercept' to be present on every draw", fixed = TRUE)
 })

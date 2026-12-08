@@ -1767,7 +1767,10 @@ zero with positive probability makes the term another inclusion owner
 (refused). A point coefficient at an expression location is the point 1
 with that location folded into its multiplier
 (`.bt_R2_dilution_point_fold()`), so `point(k)` with observed `k = 2` is a
-known offset and `point(s)` with `s ~ U(1, 2)` a compulsory direction. A
+known offset and `point(s)` with `s ~ U(1, 2)` a compulsory direction; the
+intercept's role takes the same context, so an intercept `point(k)` with
+observed `k` has the table of `point(2)` (no intercept direction) and one
+at a varying location is a compulsory, guarded direction. A
 varying coefficient stays compulsory under a nonzero
 multiplier when the two are independent (disjoint declared priors), or when
 its prior is continuous given its parameters and the multiplier does not
