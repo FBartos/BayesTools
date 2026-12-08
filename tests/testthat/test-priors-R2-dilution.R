@@ -3391,4 +3391,11 @@ test_that("a t prior with expression degrees of freedom integrates its bounds ov
   condition <- .dil_guard_fit(prior_factor("mt", list(0, 1, expression(nu)), contrast = "orthonormal"), term = "g",
                               prior_list = list(nu = prior("uniform", list(2, 10))))
   expect_match(conditionMessage(condition), "is not supported for a term outside a diluted budget", fixed = TRUE)
+  # a scale whose precision overflows is out of range, not unsupported
+  condition <- .dil_guard_fit(prior("t", list(0, 1e-300, expression(nu))),
+                              prior_list = list(nu = prior("uniform", list(2, 10))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), paste0(
+    "the law of its coefficient's prior is not established in double precision (prior's parameters are not finite ",
+    "doubles). Rescale the term"), fixed = TRUE)
 })

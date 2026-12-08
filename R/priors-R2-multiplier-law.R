@@ -3004,7 +3004,13 @@
   }
   number <- function(value) is.numeric(value) && length(value) == 1L && is.finite(value)
   family <- prior$distribution
-  precision <- function(scale) read(tryCatch(.JAGS_parameter_to_precision(scale, family), error = function(e) NULL))
+  # (a numeric scale whose precision is not a finite nonzero double is
+  # refused by the prior syntax, .JAGS_parameter_to_precision())
+  precision <- function(scale){
+    value <- tryCatch(.JAGS_parameter_to_precision(scale, family), error = function(e) NULL)
+    if(is.null(value) && is.numeric(scale)) nonfinite <<- TRUE
+    read(value)
+  }
   default <- vector || isTRUE(.is_prior_default_range(prior))
   location_scale <- function(standard, location, scale, df = Inf){
     list(family = "location_scale", standard = standard, df = df,
