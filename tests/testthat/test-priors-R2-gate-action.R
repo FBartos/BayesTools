@@ -1725,3 +1725,15 @@ test_that("conditioning on a term that no gate or spike closes takes every draw 
     expect_lt(result$n, 1000L)
   }
 })
+
+test_that("the print label marks a term as gated only where a gate or the spike closes it, under both actions", {
+
+  for(action in c("remove", "redistribute")){
+    prior_list <- .R2_action_bind(prior_R2(c("x", "z"), inclusion = list(x = prior("spike", list(0.5))), gate_action = action,
+                                           model = R2_model(sigma = 1)), formula = ~ x + z)
+    expect_identical(print(prior_list$mu_z, short_name = TRUE, silent = TRUE), "R2 exact(1, 1; 1 of 2)", info = action)
+    expect_identical(print(prior_list$mu_x, short_name = TRUE, silent = TRUE), "R2 exact(1, 1; 1 of 2) gated", info = action)
+    expect_false(grepl("included with probability", print(prior_list$mu_z, silent = TRUE), fixed = TRUE), info = action)
+    expect_true(grepl("included with probability 0.5", print(prior_list$mu_x, silent = TRUE), fixed = TRUE), info = action)
+  }
+})

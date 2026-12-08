@@ -176,9 +176,9 @@ print.selection_model <- function(x, ...){
   }else{
     "1 of 1"
   }
-  # (under "remove" a term that no gate or spike closes is always included)
-  closable <- !is.null(x$core) && !(.bt_R2_removes(x$core) && !.bt_R2_core_term_can_close(x$core, x$term))
-  gated <- if(closable) paste0(", included with probability ",
+  # (a term that no gate or spike closes is always included, under either
+  # gate_action)
+  gated <- if(.bt_R2_term_closable(x)) paste0(", included with probability ",
     round_value(.bt_R2_gate_marginals(x$core$gates, x$core$terms)$open[[x$term]]))
   if(short_name){
     return(paste0("R2 ", law, "(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), "; ", share, ")",
