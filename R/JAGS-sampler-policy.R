@@ -71,7 +71,8 @@
 # Rule 'mean_centered' (whole-model mean-centering): a formula whose
 # prior_random() declares no top-level 'parameterization' is compiled as under
 # prior_random(parameterization = "mean_centered"): its blocks without their
-# own random_block(parameterization = ) are mean-centered where they can be
+# own random_block(parameterization = ) are mean-centered where they can be,
+# except structured blocks (.bt_random_effect_mean_default_structure_reason()),
 # and noncentered otherwise, with the reason recorded in the formula design.
 .bt_sampler_policy_rule_mean_centered <- function(){
 

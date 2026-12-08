@@ -595,12 +595,17 @@ test_that("the top-level mean-centering default compiles structured blocks nonce
   # a structured and an unstructured block on the same grouping factor, in
   # either formula order: the unstructured block takes the intercept
   for(formula in list(~ x + (1 | g) + hcs(h | g), ~ x + hcs(h | g) + (1 | g))){
-    resolutions <- .mean_resolutions(compile(formula, default))
-    structures <- vapply(compile(formula, default)$formula_design$random_effects, `[[`, character(1),
-                         "formula_structure")
+    label <- deparse(formula)
+    result <- compile(formula, default)
+    resolutions <- .mean_resolutions(result)
+    structures <- vapply(result$formula_design$random_effects, `[[`, character(1), "formula_structure")
     expect_identical(unname(resolutions[structures == "hcs"]), list(c(requested = "mean_centered",
-      resolved = "noncentered", reason = .mean_structured_reason("hcs"))))
-    expect_identical(unname(resolutions[structures != "hcs"]), list(mean_default))
+      resolved = "noncentered", reason = .mean_structured_reason("hcs"))), label = label)
+    expect_identical(unname(resolutions[structures != "hcs"]), list(mean_default), label = label)
+    translations <- lapply(result$formula_design$random_effects, `[[`, "mean_translation")
+    expect_null(translations[[which(structures == "hcs")]], label = label)
+    expect_identical(translations[[which(structures != "hcs")]]$absorbed_terms, "intercept", label = label)
+    .expect_mean_translation_identity(result)
   }
 
   # the heterogeneous aliases of re() resolve to hcs and har
