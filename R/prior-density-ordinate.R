@@ -1253,7 +1253,7 @@ prior_density_has_provenance <- function(x){
       .prior_density_ordinate_wrap(source = source, value = value, log_jacobian = log(abs(scale)),
                                    method = "scalar_affine", provenance = provenance)
     },
-    bound = function(lo, hi) .prior_density_scalar_interval_bound(prior, 0, 1, source_transform, lo, hi),
+    bound = function(lo, hi, at = NULL) .prior_density_scalar_interval_bound(prior, 0, 1, source_transform, lo, hi),
     transformation = "lin", arguments = arguments, method = "scalar_affine", provenance = provenance,
     support = ends$source
   )
@@ -1331,7 +1331,7 @@ prior_density_has_provenance <- function(x){
       }
       exponential <- exp(value)
       variation <- .prior_density_inverse_variation(
-        function(lo, hi) .prior_density_prior_interval_bound(prior, lo, hi), source, original_value,
+        function(lo, hi, at = NULL) .prior_density_prior_interval_bound(prior, lo, hi), source, original_value,
         abs(exponential - original_value) + 2 * .Machine$double.eps * exponential,
         support = c(lower, upper), established = TRUE
       )
@@ -1360,7 +1360,7 @@ prior_density_has_provenance <- function(x){
     if(isTRUE(source$exact) && behavior %in% c("regular", "zero", "infinite") &&
        !(identical(behavior, "regular") && !is.finite(source$log_density))){
       variation <- .prior_density_inverse_variation(
-        function(lo, hi) .prior_density_prior_interval_bound(prior, lo, hi),
+        function(lo, hi, at = NULL) .prior_density_prior_interval_bound(prior, lo, hi),
         source, original_value, 2 * .Machine$double.eps * original_value
       )
       if(variation > .prior_linear_density_refinement_tolerance()$relative){
@@ -3477,7 +3477,8 @@ prior_density_has_provenance <- function(x){
 # computed inverse 'source_value' (where the source ordinate is 'source')
 # over the interval of the exact inverse (half-width 'delta' about it; its
 # ends are the doubles at or beyond s -+ delta, .prior_double_beyond()):
-# 'bound' (lo, hi) bounds the source density over [lo, hi]
+# 'bound' (lo, hi, at) bounds the source density over [lo, hi], given its
+# regular source ordinate 'at' at the computed inverse
 # (.prior_density_route_interval_bound(); log scale, NULL when it cannot),
 # the part of the log Jacobian that depends on the source value,
 # 'source_log_jacobian' (s) (the power map's (b - 1) log(s)), is monotone and
@@ -3520,7 +3521,13 @@ prior_density_has_provenance <- function(x){
   if(identical(behavior, "infinite") || !is.function(bound)){
     return(Inf)
   }
-  range <- bound(ends[1L], ends[2L])
+  # the source ordinate at the computed inverse is a known value of the
+  # density inside the interval (.prior_density_route_interval_bound())
+  at <- if(identical(behavior, "regular") && is.finite(source$log_density) &&
+           ends[1L] <= source_value && source_value <= ends[2L]){
+    list(value = source_value, log_density = source$log_density)
+  }
+  range <- bound(ends[1L], ends[2L], at = at)
   if(is.null(range) || is.na(range$lower) || is.na(range$upper) || range$upper == Inf){
     return(Inf)
   }

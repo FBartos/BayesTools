@@ -1894,30 +1894,67 @@ test_that("ordinary support-end hypotheses keep their Bayes factors", {
   expect_equal(as.numeric(Savage_Dickey_BF(draws, .3, silent = TRUE)), 1.6720375520, tolerance = 1e-9)
 })
 
-test_that("a rounded inverse near a structural point of a numerical leaf is refused", {
+test_that("a rounded inverse at a continuous junction of a convolution is certified", {
 
-  # A numerical leaf has no closed-form critical points, so its density over
-  # the interval of a rounded inverse is bounded from its values at the ends
-  # and the midpoint only at a distance D_min from the leaf's structural
-  # points (ends, kinks and poles), where a power of the distance varies over
-  # the interval by less than the tolerance of exact ordinates. Under exp(),
-  # the sum X = A + B of two U(0, 1) terms (a convolution, triangular on
+  # The density of a convolution X = A + B of terms with bounded densities is
+  # Lipschitz continuous, so over the interval of a rounded inverse it is
+  # bounded from one exact ordinate (R33), also at the meeting points of the
+  # terms' bounds. Under exp(), the sum of two U(0, 1) terms (triangular on
   # [0, 2] with its kink at 1) is reached through the rounded logarithm: at
-  # exp(1) the interval of the inverse contains the kink, at exp(1 + 1e-12)
-  # it lies within D_min = 1.8e-11 of it (e7bc232b served that value as
-  # exact), and 1e-13 below the image of the end 2 it lies within D_min of
-  # the end. All are refused with a classed condition. Away from these points
-  # the density f_X(log(y)) / y is served (closed form).
+  # the double exp(1) the interval of the inverse contains the kink, and
+  # exp(1 + 1e-12) lies 1e-12 from it; both take the closed form
+  # f_X(log(y)) / y (references at 60 digits), and 8cce5fd1 refused them.
+  # 1e-13 below the image of the end 2 the density (1.35e-14) varies over the
+  # interval by more than the tolerance and stays refused (development served
+  # 1.3522711274412263e-14, a relative 5.7e-4 off).
   uniform <- prior("uniform", list(0, 1))
   sum_law <- .prior_linear_combination_density(list(a = uniform, b = uniform), c(a = 1, b = 1))
   exponential <- transformed_law(sum_law, c(0, 2), "exp", NULL)
-  for(y in c(exp(1), exp(1 + 1e-12), exp(2 - 1e-13))){
+  references <- c("0x1.5bf0a8b145769p+1" = 0.3678794411714423215955238,
+                  "0x1.5bf0a8b146f53p+1" = 0.3678794411707064848278471)
+  for(hex in names(references)){
+    y <- as.numeric(hex)
     ordinate <- prior_density_ordinate(exponential, y)
-    expect_false(ordinate$exact, label = sprintf("%a", y))
-    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+    expect_true(ordinate$exact, label = hex)
+    expect_lt(abs(exp(ordinate$log_density) / references[[hex]] - 1), 1e-12, label = hex)
   }
+  expect_identical(sprintf("%a", exp(1)), "0x1.5bf0a8b145769p+1")
+  expect_identical(sprintf("%a", exp(1 + 1e-12)), "0x1.5bf0a8b146f53p+1")
+  near_end <- prior_density_ordinate(exponential, exp(2 - 1e-13))
+  expect_false(near_end$exact)
+  expect_s3_class(near_end$provenance$numerical_condition, "BayesTools_numerical_unavailable")
   for(x in c(.5, 1 + 1e-9, 1.25, 1.75)){
     expect_exact_value(exponential, exp(x), (1 - abs(1 - x)) / exp(x), label = x)
+  }
+
+  # the public Bayes factor of the compiled formula intercept + x (both
+  # U(0, 1)) at x = 1 under exp(), at exp(1): development's 1.6349411303
+  formula <- ~ x
+  compiled <- JAGS_formula(formula, parameter = "ls", data = data.frame(x = c(-1, 0, 1)),
+                           prior_list = list(intercept = uniform, x = uniform))
+  draws <- cbind(ls_intercept = seq(.05, .95, length.out = 240), ls_x = seq(.15, .83, length.out = 240)^1.6)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                     formula_design = list(ls = compiled$formula_design))
+  samples <- as_mixed_posteriors(fit, parameters = c("ls_intercept", "ls_x"), n_prior_samples = 1024)
+  marginal <- marginal_posterior(samples, "ls_x", formula = ~ x, prior_samples = TRUE, transformation = "exp")
+  ordinate <- prior_density_ordinate(posterior_metadata(marginal[["1SD"]], "prior_density"), exp(1))
+  expect_true(ordinate$exact)
+  expect_lt(abs(exp(ordinate$log_density) / 0.3678794411714423215955238 - 1), 1e-12)
+  bf <- suppressWarnings(Savage_Dickey_BF(marginal, null_hypothesis = exp(1), silent = TRUE)[["1SD"]])
+  expect_equal(as.numeric(bf), 1.6349411303, tolerance = 1e-9)
+
+  # a term with an infinite density has no Lipschitz constant, and next to a
+  # junction where the density is steep the structural screen keeps its
+  # refusal: A ~ Beta(0.5, 1) with U(0, 1) has the cusp 1 - sqrt(x - 1) at 1,
+  # and with B ~ Beta(1, 0.5) the pole at 1
+  for(other in list(uniform, prior("beta", list(1, .5)))){
+    steep <- transformed_law(.prior_linear_combination_density(list(a = prior("beta", list(.5, 1)), b = other),
+                                                               c(a = 1, b = 1)), c(0, 2), "exp", NULL)
+    for(y in c(exp(1), exp(1 + 1e-12))){
+      ordinate <- prior_density_ordinate(steep, y)
+      expect_false(ordinate$exact, label = sprintf("%a", y))
+      expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+    }
   }
 
   # the variance of an allocation (a scale product of the SD, reached through

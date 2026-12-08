@@ -1411,7 +1411,7 @@
           transformation    = route$transformation,
           arguments         = route$arguments,
           value             = value,
-          bound             = function(lo, hi) .prior_density_route_interval_bound(route$source, lo, hi),
+          bound             = function(lo, hi, at = NULL) .prior_density_route_interval_bound(route$source, lo, hi, at),
           source_ends       = .prior_density_route_ends(route$source)
         )
       }else{
@@ -4267,12 +4267,18 @@
 # (.prior_beta_product_power_interval_bound()) and named transformations of
 # these (.prior_density_route_transform_interval_bound()). The numerical
 # leaves have no closed-form critical points
-# (.prior_density_route_numerical_interval_bound()); NULL for an unknown
-# route.
-.prior_density_route_interval_bound <- function(route, lo, hi){
+# (.prior_density_route_numerical_interval_bound()), except that a
+# convolution of two terms with bounded densities is Lipschitz continuous
+# (.prior_convolution_interval_bound()); NULL for an unknown route. 'at'
+# (NULL or a list of 'value' and 'log_density') is the route's exact regular
+# ordinate at a value in [lo, hi] that the caller has already evaluated
+# (the source ordinate that a rounded inverse serves), which the leaves use
+# in place of an evaluation of their own.
+.prior_density_route_interval_bound <- function(route, lo, hi, at = NULL){
 
   switch(
     route$type,
+    "convolution" = .prior_convolution_interval_bound(route, lo, hi, at),
     "atom"      = .prior_density_atom_interval_bound(route$locations[route$probability > 0], lo, hi),
     "scalar"    = .prior_density_scalar_interval_bound(route$prior, route$offset, route$scale,
                                                        route$source_transform, lo, hi),
@@ -4341,6 +4347,87 @@
     return(NULL)
   }
   list(lower = min(values), upper = max(values))
+}
+
+# The range of the density of a convolution leaf c + w_A A + w_B B over
+# [lo, hi] (.prior_density_route_interval_bound()) from its Lipschitz
+# constant: f(x) = int f_A'(a) f_B'(x - c - a) da for the densities of
+# A' = w_A A and B' = w_B B, so
+#   |f(x + d) - f(x)| <= sup f_A' int |f_B'(t + d) - f_B'(t)| dt <= |d| sup f_A' TV(f_B')
+# and symmetrically, where TV is the total variation (its jumps at truncation
+# bounds included). A density with k modes on the line has TV <= 2 k sup, and
+# sup f_A' = sup f_A / |w_A|, TV(f_B') = TV(f_B) / |w_B|, so the constant is
+#   L = 2 min(k_A, k_B) sup f_A sup f_B / (|w_A| |w_B|),
+# with the suprema bounded rigorously (.prior_density_interval_log_supremum()).
+# Qualify the terms whose densities are bounded and have at most k modes:
+# the normal, lognormal, t, Laplace, inverse gamma, exponential and uniform
+# densities, gamma with a shape of at least 1 and Beta with both shapes at
+# least 1 (k = 1; a truncation keeps a density unimodal) and the moment and
+# inverse-moment densities (k = 2). A gamma shape or a Beta shape below 1
+# has an infinite density at its bound and other families are not listed:
+# they keep the structural screen (.prior_density_route_numerical_interval_bound()).
+# The bound holds at every value, so it certifies the continuous junctions
+# of such convolutions (the meeting points of the terms' bounds inside the
+# support, where the density has a kink, as U(0, 1) + U(0, 1) at 1, or
+# vanishes to an order of at least 1), where the screen refuses; next to a
+# junction where a term's density is infinite (a pole of the convolution, or
+# a cusp |x - m|^e with e < 1) no constant exists and the screen keeps its
+# refusal. From the exact regular ordinate f(s) at a value s of the interval
+# ('at', or the midpoint evaluated here), f lies within f(s) (1 -+ r) with
+# r = L max(s - lo, hi - s) / f(s); the bound is used where it is within the
+# tolerance of exact ordinates, and the structural screen otherwise.
+.prior_convolution_interval_bound <- function(route, lo, hi, at = NULL){
+
+  fallback <- function() .prior_density_route_numerical_interval_bound(route, lo, hi)
+  log_lipschitz <- .prior_convolution_log_lipschitz(route$spec)
+  if(is.na(log_lipschitz)){
+    return(fallback())
+  }
+  if(is.null(at) || !(at$value >= lo && at$value <= hi)){
+    middle <- lo / 2 + hi / 2
+    height <- .prior_density_route_certified(route, middle)
+    if(!isTRUE(attr(height, "certified")) || !is.finite(height) || !(height > 0)){
+      return(fallback())
+    }
+    at <- list(value = middle, log_density = log(as.numeric(height)))
+  }
+  if(!is.finite(at$log_density)){
+    return(fallback())
+  }
+  # the distance of the farthest end, rounded upward
+  reach <- max(at$value - lo, hi - at$value) * (1 + 4 * .Machine$double.eps)
+  ratio <- exp(log_lipschitz + log(reach) - at$log_density)
+  if(!(ratio < 1)){
+    return(fallback())
+  }
+  range <- list(lower = at$log_density + log1p(-ratio), upper = at$log_density + log1p(ratio))
+  if(expm1(range$upper - range$lower) > .prior_linear_density_refinement_tolerance()$relative){
+    return(fallback())
+  }
+  range
+}
+
+# The logarithm of the Lipschitz constant of the density of a convolution
+# leaf (.prior_convolution_interval_bound()); NA where a term does not
+# qualify.
+.prior_convolution_log_lipschitz <- function(spec){
+
+  modes <- function(prior){
+    switch(prior$distribution,
+           "normal" = , "lognormal" = , "t" = , "laplace" = , "invgamma" = , "exp" = , "uniform" = 1,
+           "gamma" = if(prior$parameters$shape >= 1) 1 else NA_real_,
+           "beta" = if(prior$parameters$alpha >= 1 && prior$parameters$beta >= 1) 1 else NA_real_,
+           "moment" = , "invmoment" = 2,
+           NA_real_)
+  }
+  k <- c(modes(spec$first), modes(spec$second))
+  log_sup <- c(.prior_density_interval_log_supremum(spec$first, -Inf, Inf),
+               .prior_density_interval_log_supremum(spec$second, -Inf, Inf))
+  log_weights <- log(abs(c(spec$weight, spec$other)))
+  if(anyNA(k) || anyNA(log_sup) || !all(is.finite(c(log_sup, log_weights)))){
+    return(NA_real_)
+  }
+  log(2 * min(k)) + sum(log_sup) - sum(log_weights)
 }
 
 # The structural points of a numerical leaf (.prior_density_route_numerical_interval_bound()),
