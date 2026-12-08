@@ -173,36 +173,84 @@
 # 1. the first such block in translation order that has a rank-deficient
 #    design or nothing to absorb is compiled noncentered and the others are
 #    translated again without it (leaving it out can change the translation
-#    order), until every remaining block can be mean-centered; a block that
-#    requests mean centering itself is refused as usual;
-# 2. a block left out for having nothing to absorb is added back, the first
+#    order), until every remaining block can be mean-centered;
+# 2. when this stops at a block that requests mean centering itself and has
+#    nothing to absorb and no parent, an explicit request outranks the
+#    default: the default blocks before it in translation order are left out
+#    one at a time, in that order, and the first after whose leaving out step
+#    1 ends without stopping at a block that requests mean centering itself
+#    is compiled noncentered and joins the blocks left out for having nothing
+#    to absorb; when none does, the stopped block is refused as usual, as is
+#    a block that requests mean centering itself and has a rank-deficient
+#    design;
+# 3. a block left out for having nothing to absorb is added back, the first
 #    in translation order first, when every block of the enlarged set can be
 #    mean-centered (it may become the parent of a remaining block or take its
-#    terms), until none can be added.
+#    terms), until none can be added. The reason recorded for a block that
+#    stays out is that of the last enlarged set: the block it would leave
+#    without a fixed term to absorb (for a block left out in step 2, the
+#    stopped block when no other block comes first).
 # No block that was left out can then be added on its own; there is no joint
 # search, so several left-out blocks that could only be added together stay
-# out (a larger set of explicit requests may compile). Ties go by translation
-# order: a fixed term that several blocks can absorb goes to the first, and a
-# parent links one child, the first. The blocks that remain are mean-centered
-# exactly as when each of them requests it with random_block().
+# out (a larger set of explicit requests may compile), and step 2 leaves out
+# a single default block. Ties go by translation order: a fixed term that
+# several blocks can absorb goes to the first, and a parent links one child,
+# the first. The blocks that remain are mean-centered exactly as when each of
+# them requests it with random_block().
 .bt_random_effect_mean_fallbacks <- function(blocks, fixed){
 
   default <- vapply(blocks, function(block) isTRUE(block$centering$default), logical(1))
-  fallbacks <- list()
-  absorb_nothing <- integer()
-  kept <- seq_along(blocks)
-  repeat{
-    failure <- .bt_random_effect_mean_specs(blocks[kept], fixed, fallback = default[kept])$failure
-    if(is.null(failure)){
-      break
+  # step 1 from the blocks 'kept': the blocks that remain, the reasons of the
+  # default blocks left out, those left out for having nothing to absorb, and
+  # the failure of the block requesting mean centering itself that it stopped
+  # at (NULL when it did not stop)
+  leave_out <- function(kept){
+    fallbacks <- list()
+    absorb_nothing <- integer()
+    repeat{
+      failure <- .bt_random_effect_mean_specs(blocks[kept], fixed, fallback = default[kept],
+                                              report_explicit = TRUE)$failure
+      if(!is.null(failure)){
+        failure$block <- kept[[failure$block]]
+      }
+      if(is.null(failure) || !default[[failure$block]]){
+        return(list(kept = kept, fallbacks = fallbacks, absorb_nothing = absorb_nothing, stopped = failure))
+      }
+      fallbacks[[as.character(failure$block)]] <- failure$reason
+      if(identical(failure$kind, "absorb")){
+        absorb_nothing <- c(absorb_nothing, failure$block)
+      }
+      kept <- setdiff(kept, failure$block)
     }
-    block <- kept[[failure$block]]
-    fallbacks[[as.character(block)]] <- failure$reason
-    if(identical(failure$kind, "absorb")){
-      absorb_nothing <- c(absorb_nothing, block)
-    }
-    kept <- kept[-failure$block]
   }
+  step <- leave_out(seq_along(blocks))
+
+  stopped <- step$stopped
+  if(!is.null(stopped)){
+    retry <- NULL
+    if(identical(stopped$kind, "absorb")){
+      order <- step$kept[.bt_random_effect_mean_order(lapply(blocks[step$kept], `[[`, "term"))]
+      before <- order[seq_len(match(stopped$block, order) - 1L)]
+      for(block in before[default[before]]){
+        retry <- leave_out(setdiff(step$kept, block))
+        if(is.null(retry$stopped)){
+          break
+        }
+        retry <- NULL
+      }
+    }
+    if(is.null(retry)){
+      stop(stopped$refusal, call. = FALSE)
+    }
+    step$fallbacks[[as.character(block)]] <- paste0(
+      "mean-centering it as well would leave the mean-centered block '", stopped$block_name,
+      "' no fixed term to absorb and no mean-centered parent block")
+    step <- list(kept = retry$kept, fallbacks = c(step$fallbacks, retry$fallbacks),
+                 absorb_nothing = c(step$absorb_nothing, block, retry$absorb_nothing))
+  }
+  kept <- step$kept
+  fallbacks <- step$fallbacks
+  absorb_nothing <- step$absorb_nothing
 
   order <- .bt_random_effect_mean_order(lapply(blocks, `[[`, "term"))
   candidates <- order[order %in% absorb_nothing]
@@ -237,7 +285,10 @@
 # the first block in translation order that cannot be mean-centered is
 # returned as list(failure = list(block = <position>, block_name = , kind =
 # "rank" or "absorb", reason = )) when it is marked, and refused otherwise.
-.bt_random_effect_mean_specs <- function(blocks, fixed, fallback = logical(length(blocks))){
+# With 'report_explicit', an unmarked block is reported as well, with the
+# message of its refusal ('refusal').
+.bt_random_effect_mean_specs <- function(blocks, fixed, fallback = logical(length(blocks)),
+                                         report_explicit = FALSE){
 
   n_blocks <- length(blocks)
   terms <- lapply(blocks, `[[`, "term")
@@ -254,12 +305,13 @@
     Z <- unname(as.matrix(term$model_matrix))
     stem <- term$parameter_stem
     if(qr(Z)$rank < ncol(Z)){
-      if(fallback[[b]]){
+      refusal <- paste0("Mean-centered parameterization is unavailable for random-effect block '",
+                        term$block_name, "': its random-effect design is rank deficient.")
+      if(fallback[[b]] || report_explicit){
         return(list(failure = list(block = b, block_name = term$block_name, kind = "rank",
-                                   reason = "rank-deficient random-effect design")))
+                                   reason = "rank-deficient random-effect design", refusal = refusal)))
       }
-      stop("Mean-centered parameterization is unavailable for random-effect block '",
-           term$block_name, "': its random-effect design is rank deficient.", call. = FALSE)
+      stop(refusal, call. = FALSE)
     }
     ones <- which(colSums(Z != 1) == 0L)
 
@@ -325,7 +377,12 @@
       break
     }
     if(length(constant$terms) == 0L && length(group$terms) == 0L && is.null(parent)){
-      if(fallback[[b]]){
+      refusal <- paste0(
+        "Mean-centered parameterization is unavailable for random-effect block '",
+        term$block_name, "': its random-effect design spans no fixed term that another ",
+        "mean-centered block does not already absorb, and no mean-centered parent block. ",
+        "Use parameterization = \"centered\" or \"noncentered\" for this block.")
+      if(fallback[[b]] || report_explicit){
         # the finest parent that is already linked to another block
         taken <- done[linked[done]]
         taken <- taken[order(-vapply(terms[taken], `[[`, numeric(1), "n_groups"))]
@@ -338,13 +395,9 @@
         }
         return(list(failure = list(block = b, block_name = term$block_name, kind = "absorb", reason = paste0(
           "its random-effect design spans no fixed term that an earlier mean-centered block ",
-          "does not already absorb, and ", reason))))
+          "does not already absorb, and ", reason), refusal = refusal)))
       }
-      stop("Mean-centered parameterization is unavailable for random-effect block '",
-           term$block_name, "': its random-effect design spans no fixed term that another ",
-           "mean-centered block does not already absorb, and no mean-centered parent block. ",
-           "Use parameterization = \"centered\" or \"noncentered\" for this block.",
-           call. = FALSE)
+      stop(refusal, call. = FALSE)
     }
 
     residual_term <- NULL

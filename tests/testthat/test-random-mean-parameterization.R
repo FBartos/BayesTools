@@ -418,13 +418,20 @@ test_that("the top-level mean-centering default compiles noncentered the blocks 
   .expect_same_mean_model(default, compile(prior_random(sd = sd, g = random_block(parameterization = "mean_centered"))))
   .expect_mean_translation_identity(default)
 
-  # an explicit request on the second block is still refused, also with the
-  # top-level default
+  # an explicit request on the second block outranks the top-level default:
+  # g is compiled noncentered (the model of its explicit noncentered request)
+  # and h takes the intercept; with explicit requests on both, h is refused
+  requested <- compile(prior_random(sd = sd, parameterization = "mean_centered",
+    h = random_block(parameterization = "mean_centered")))
+  expect_identical(.mean_resolutions(requested)$g, c(requested = "mean_centered", resolved = "noncentered",
+    reason = paste0("mean centering unavailable: mean-centering it as well would leave the mean-centered ",
+                    "block 'h' no fixed term to absorb and no mean-centered parent block")))
+  expect_identical(requested$formula_design$random_effects[[2L]]$mean_translation$absorbed_terms, "intercept")
+  .expect_same_mean_model(requested, compile(prior_random(sd = sd, parameterization = "mean_centered",
+    g = random_block(parameterization = "noncentered"), h = random_block(parameterization = "mean_centered"))))
   refusal <- paste0("Mean-centered parameterization is unavailable for random-effect block 'h': its random-effect ",
     "design spans no fixed term that another mean-centered block does not already absorb, and no ",
     "mean-centered parent block. Use parameterization = \"centered\" or \"noncentered\" for this block.")
-  expect_error(compile(prior_random(sd = sd, parameterization = "mean_centered",
-    h = random_block(parameterization = "mean_centered"))), refusal, fixed = TRUE)
   expect_error(compile(prior_random(sd = sd, g = random_block(parameterization = "mean_centered"),
     h = random_block(parameterization = "mean_centered"))), refusal, fixed = TRUE)
 
@@ -606,6 +613,70 @@ test_that("the top-level mean-centering default compiles structured blocks nonce
   # an explicit top-level value covers structured blocks as before
   expect_identical(.mean_resolutions(compile(~ x + hcs(h | g), prior_random(sd = sd, parameterization = "centered")))$g,
                    c(requested = "centered", resolved = "centered", reason = "explicit centered parameterization"))
+})
+
+# groups g observed at three ordered indices t four times, the halves h of
+# each group's observations (nested in g), and the crossed factors k and q
+.mean_nested_crossed_data <- function(){
+
+  data <- expand.grid(t = 1:3, rep = 1:4, g = factor(1:4))
+  data$h <- interaction(data$g, (data$rep - 1L) %% 2L, drop = TRUE)
+  data$k <- factor((data$rep - 1L) %% 3L)
+  data$q <- factor((data$t + data$rep) %% 2L)
+  data$x <- ((seq_len(nrow(data)) * 7L) %% 11L - 5) / 5
+  data
+}
+
+test_that("an explicit mean-centering request outranks blocks that only the top-level default mean-centers", {
+
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  unit <- prior("normal", list(0, 1))
+  data <- .mean_nested_crossed_data()
+  compile <- function(formula, random){
+    JAGS_formula(formula, "mu", data, prior_list = list(intercept = unit, x = unit), prior_random = random)
+  }
+  block <- function(parameterization) random_block(parameterization = parameterization)
+  requested <- prior_random(sd = sd, parameterization = "mean_centered", h = block("mean_centered"))
+  refusal <- function(name) paste0("Mean-centered parameterization is unavailable for random-effect block '", name,
+    "': its random-effect design spans no fixed term that another mean-centered block does not already ",
+    "absorb, and no mean-centered parent block. Use parameterization = \"centered\" or \"noncentered\" for ",
+    "this block.")
+
+  # h (nested in the structured g, crossed with k) requests mean centering;
+  # the default block k comes first and would take the intercept (and x), so
+  # it is compiled noncentered, with or without g, and h takes the intercept
+  formulas <- list(~ x + ar1(t | g) + (1 | k) + ar1(t | h), ~ x + ar1(t | g) + us(1 + x | k) + ar1(t | h),
+                   ~ x + ar1(t | g) + (1 | k) + hcs(t | h), ~ x + (1 | k) + ar1(t | h))
+  for(formula in formulas){
+    label <- deparse(formula)
+    result <- compile(formula, requested)
+    resolutions <- .mean_resolutions(result)
+    expect_identical(resolutions$h, c(requested = "mean_centered", resolved = "mean_centered",
+      reason = "explicit hierarchical centering around absorbed fixed terms"), label = label)
+    expect_identical(resolutions$k, c(requested = "mean_centered", resolved = "noncentered", reason = paste0(
+      "mean centering unavailable: mean-centering it as well would leave the mean-centered block 'h' no fixed ",
+      "term to absorb and no mean-centered parent block")), label = label)
+    if(!is.null(resolutions$g)){
+      expect_identical(resolutions$g[["reason"]], .mean_structured_reason("ar1"), label = label)
+    }
+    blocks <- stats::setNames(result$formula_design$random_effects,
+                              vapply(result$formula_design$random_effects, `[[`, character(1), "block_name"))
+    expect_identical(blocks$k$parameterization_origin, "default", label = label)
+    expect_null(blocks$k$mean_translation, label = label)
+    expect_identical(blocks$h$mean_translation$absorbed_terms, "intercept", label = label)
+    .expect_mean_translation_identity(result)
+    # the model of an explicit noncentered request on k
+    .expect_same_mean_model(result, compile(formula, prior_random(sd = sd, parameterization = "mean_centered",
+      h = block("mean_centered"), k = block("noncentered"))))
+  }
+
+  # leaving out k lets q take the intercept and x, and leaving out q lets k
+  # take the intercept: no single default block helps, and h is refused
+  expect_error(compile(~ x + (1 | k) + us(1 + x | q) + ar1(t | h), requested), refusal("h"), fixed = TRUE)
+  # explicit requests on k and h: q takes the intercept first, and leaving q
+  # out lets k take it but leaves h nothing, so k is refused as before
+  expect_error(compile(~ x + (1 | q) + (1 | k) + ar1(t | h), prior_random(sd = sd, parameterization = "mean_centered",
+    k = block("mean_centered"), h = block("mean_centered"))), refusal("k"), fixed = TRUE)
 })
 
 # A small hcs fit, whose block 'g' takes 'parameterization' (NULL: the

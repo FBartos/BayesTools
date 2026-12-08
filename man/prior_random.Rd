@@ -700,8 +700,15 @@ nested in it), then in formula order. Once the SDs and structure of each
 block are checked, the first block in this order that has nothing left to
 absorb or a rank-deficient design is compiled noncentered and the others
 are translated again without it, until every remaining block can be
-mean-centered; then a block left out for having nothing to absorb is added
-back, the first in this order first, whenever every block can be
+mean-centered. A block's own \code{random_block(parameterization = "mean_centered")} request outranks the top-level default: when a block that
+requests it has nothing left to absorb and no parent, the blocks left to
+the default that come before it in this order are tried one at a time, and
+the first whose leaving out lets every such request be met is compiled
+noncentered (\code{~ x + (1 | k) + ar1(t | h)} with a request on \code{h} compiles
+\code{k} noncentered and mean-centers \code{h} around the intercept); when no single
+block does, the request is refused. Then a block left out for having
+nothing to absorb is added back, the first in this order first, whenever
+every block can be
 mean-centered with it (it may, for example, become the parent of a
 remaining nested block), until none can be added. No block that was left
 out can then be added on its own, but there is no joint search: left-out
