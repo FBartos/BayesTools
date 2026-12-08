@@ -3062,7 +3062,8 @@
 # its certified corners establish, the meeting of the bounds of a
 # convolution's terms where its sum is exact, and the exact images of exact
 # ends through transformations (.prior_density_ordinate_end_image()); the
-# hull of a mixture is exact where each component that attains it is. The
+# hull of a mixture is the end of the component that reaches farthest
+# (.prior_density_route_mixture_ends()). The
 # errors of rounded ends are those of the scalar leaf's images and of their
 # transformations, the rounding of a convolution's meeting point and of a
 # point-scale power's top ('top_rounding'). Other leaves (ordered and
@@ -3153,22 +3154,7 @@
       convolution <- .prior_convolution_ends(route$spec)
       ends(convolution$value, convolution$exact, convolution$error)
     }),
-    "mixture" = {
-      parts <- lapply(route$components[route$weights > 0], .prior_density_route_ends)
-      if(length(parts) == 0L){
-        return(ends(c(-Inf, Inf), c(TRUE, TRUE)))
-      }
-      side <- function(i, pick){
-        values <- vapply(parts, function(part) part$value[i], numeric(1))
-        attained <- values == pick(values)
-        list(value = pick(values),
-             exact = all(vapply(parts[attained], function(part) part$exact[i], logical(1))),
-             error = max(vapply(parts[attained], function(part) part$error[i], numeric(1))))
-      }
-      lower <- side(1L, min)
-      upper <- side(2L, max)
-      ends(c(lower$value, upper$value), c(lower$exact, upper$exact), c(lower$error, upper$error))
-    },
+    "mixture" = .prior_density_route_mixture_ends(route),
     "transform" = {
       arguments <- .prior_density_route_transform_arguments(route)
       if(is.null(arguments) || !route$transformation %in% c("lin", "exp", "exp_lin", "tanh")){
@@ -3209,8 +3195,8 @@
 # double-double enclosure 'form' (a function, .prior_dd_lazy(), or NULL), its
 # one-sided 'limit' (a function giving the route's ordinate limit at a rounded
 # end, or NULL), its identity 'key' (equal keys denote the same exact number;
-# NA where none is known) and whether it is 'ambiguous' (an end whose
-# farthest candidate is not certified).
+# NA where none is known) and whether it is 'ambiguous' (a mixture hull whose
+# farthest component is not certified, .prior_density_route_mixture_ends()).
 .prior_density_route_end_list <- function(value, exact, error = ifelse(exact, 0, NA_real_)){
 
   infinite <- is.infinite(value)
@@ -3263,6 +3249,176 @@
       source = limit$provenance
     ))
   }
+}
+
+# The support ends of a finite mixture (.prior_density_route_end_list()):
+# on each side the end of the positive-weight component that reaches
+# farthest. The ends of the components are compared through their
+# enclosures, first the coarse ones (the double within its error) and then
+# the double-double ones (.prior_dd_ends()), because a component whose
+# computed end is nearer can reach farther: of (1 + 2^-52) U(0.5, 1 - 2^-53) - 1
+# and U(-0.5, 2^-54) the first ends at 2^-53 - 2^-105, computed 0, the
+# second at 2^-54. The hull's end is certified where one component (or
+# several with the same exact end) lies beyond every other's enclosure; it
+# then carries that component's certificates, exact form and limit (weighted
+# by the component's share, the others being zero there). Otherwise the end
+# lies somewhere in the union of the candidates' enclosures, of which its
+# 'value' and 'error' are a midpoint and half-width: it is 'ambiguous', and a
+# value within that union is undecided.
+.prior_density_route_mixture_ends <- function(route){
+
+  ends <- .prior_density_route_end_list
+  positive <- which(route$weights > 0)
+  if(length(positive) == 0L){
+    return(ends(c(-Inf, Inf), c(TRUE, TRUE)))
+  }
+  parts <- lapply(route$components[positive], .prior_density_route_ends)
+  sides <- lapply(1:2, function(i) .prior_density_route_mixture_end(route, positive, parts, i))
+  out <- ends(vapply(sides, `[[`, numeric(1), "value"), vapply(sides, `[[`, logical(1), "exact"),
+              vapply(sides, `[[`, numeric(1), "error"))
+  out$form <- lapply(sides, `[[`, "form")
+  out$limit <- lapply(sides, `[[`, "limit")
+  out$key <- vapply(sides, `[[`, character(1), "key")
+  out$ambiguous <- vapply(sides, `[[`, logical(1), "ambiguous")
+  # the exact forms of the selected components, per end
+  for(kind in c("affine", "log")){
+    if(any(vapply(sides, function(side) !is.null(side[[kind]]), logical(1)))){
+      field <- function(name) vapply(sides, function(side){
+        if(is.null(side[[kind]])) NA_real_ else as.numeric(side[[kind]][[name]])
+      }, numeric(1))
+      out[[kind]] <- list(bound = field("bound"), offset = field("offset"), scale = field("scale"),
+                          limit = out$limit)
+    }
+  }
+  out
+}
+
+# One end of a mixture's hull (.prior_density_route_mixture_ends()): 'i' 1
+# for the lower end, 2 for the upper; 'parts' the ends of the components
+# 'positive' (indices into route$components).
+.prior_density_route_mixture_end <- function(route, positive, parts, i){
+
+  direction <- if(i == 2L) 1 else -1
+  value <- vapply(parts, function(part) part$value[i], numeric(1))
+  # the side as component j gives it
+  plain <- function(j){
+    part <- parts[[j]]
+    exact_form <- function(kind){
+      form <- part[[kind]]
+      if(!is.null(form)){
+        list(bound = form$bound[i], offset = rep_len(form$offset, 2L)[i], scale = rep_len(form$scale, 2L)[i])
+      }
+    }
+    list(value = part$value[i], exact = part$exact[i], error = part$error[i], form = part$form[[i]],
+         limit = part$limit[[i]], key = part$key[i], ambiguous = isTRUE(part$ambiguous[i]),
+         affine = exact_form("affine"), log = exact_form("log"))
+  }
+  if(any(direction * value == Inf)){
+    return(list(value = direction * Inf, exact = TRUE, error = 0, form = NULL, limit = NULL,
+                key = sprintf("exact %a", direction * Inf), ambiguous = FALSE))
+  }
+  # the coarse enclosures, oriented so that farther is larger: an end of
+  # unknown error within 16 units of eps (the band of
+  # .prior_density_ordinate_end_side())
+  unknown <- vapply(parts, function(part) is.na(part$error[i]), logical(1))
+  coarse <- lapply(seq_along(parts), function(j){
+    error <- if(unknown[j]) 16 * .Machine$double.eps * abs(value[j]) else parts[[j]]$error[i]
+    enclosure <- if(error == 0) c(value[j], value[j]) else
+      c(.prior_double_beyond(value[j], error, -1), .prior_double_beyond(value[j], error, 1))
+    sort(direction * enclosure)
+  })
+  far <- vapply(coarse, `[`, numeric(1), 2L)
+  near <- vapply(coarse, `[`, numeric(1), 1L)
+  best <- which.max(far)
+  contenders <- which(far >= near[best])
+  group <- best
+  certified <- length(contenders) == 1L
+  if(!certified && all(vapply(contenders, function(j) parts[[j]]$exact[i], logical(1))) &&
+     all(value[contenders] == value[best])){
+    # one exact end that several components reach
+    group <- contenders
+    certified <- TRUE
+  }
+  if(!certified){
+    # the double-double enclosures of the contenders (an exact end as itself,
+    # an end without a form as its coarse enclosure), oriented
+    fine <- lapply(contenders, function(j){
+      form <- parts[[j]]$form[[i]]
+      enclosure <- if(parts[[j]]$exact[i]) .prior_dd_number(value[j]) else if(is.function(form)) form()
+      if(is.null(enclosure)){
+        return(list(near = near[j], far = far[j], point = FALSE))
+      }
+      oriented <- .prior_dd_ends(enclosure)
+      if(direction < 0){
+        oriented <- list(-oriented[[2L]], -oriented[[1L]])
+      }
+      list(near = oriented[[1L]], far = oriented[[2L]], point = enclosure$radius == 0, terms = direction * enclosure$terms)
+    })
+    compare <- function(a, b){
+      difference <- .prior_exact_expansion_sum(a, -b)
+      if(length(difference) == 0L) 0 else sign(difference[length(difference)])
+    }
+    top <- 1L
+    for(k in seq_along(fine)[-1L]){
+      if(compare(fine[[k]]$far, fine[[top]]$far) > 0) top <- k
+    }
+    best <- contenders[top]
+    group <- best
+    certified <- TRUE
+    for(k in seq_along(fine)[-top]){
+      if(compare(fine[[k]]$far, fine[[top]]$near) < 0){
+        next
+      }
+      same_key <- !is.na(parts[[contenders[k]]]$key[i]) && identical(parts[[contenders[k]]]$key[i], parts[[best]]$key[i])
+      same_point <- fine[[k]]$point && fine[[top]]$point && compare(fine[[k]]$terms, fine[[top]]$terms) == 0
+      if(same_key || same_point){
+        group <- c(group, contenders[k])
+      }else{
+        certified <- FALSE
+      }
+    }
+  }
+  if(certified){
+    out <- plain(best)
+    out$ambiguous <- any(vapply(group, function(j) isTRUE(parts[[j]]$ambiguous[i]), logical(1)))
+    if(!out$exact){
+      # the mixture's limit at the end: the components that reach it at their
+      # limits, the others zero there
+      out$limit <- local({
+        group <- group
+        end <- out$value
+        function(){
+          results <- vector("list", length(route$components))
+          for(k in seq_along(route$components)){
+            j <- match(k, positive)
+            result <- if(!is.na(j) && j %in% group){
+              limit <- parts[[j]]$limit[[i]]
+              if(is.function(limit)) limit()
+            }else{
+              .prior_density_ordinate_result(
+                value = end, behavior = "zero", log_density = -Inf, exact = TRUE, method = "finite_mixture",
+                reason = "The end lies beyond the support of this component.", provenance = list(kind = "support_end")
+              )
+            }
+            if(is.null(result)){
+              return(NULL)
+            }
+            results[[k]] <- result
+          }
+          .prior_density_ordinate_combine(results, route$weights, end, provenance_extra = route$provenance_extra)
+        }
+      })
+    }else{
+      out$limit <- NULL
+    }
+    return(out)
+  }
+  # the union of the contenders' coarse enclosures
+  union <- sort(direction * c(max(near[contenders]), max(far[contenders])))
+  midpoint <- union[1L] / 2 + union[2L] / 2
+  error <- .prior_dd_up(max(union[2L] - midpoint, midpoint - union[1L]) + 2 * .Machine$double.eps * abs(midpoint))
+  list(value = midpoint, exact = FALSE, error = if(any(unknown[contenders])) NA_real_ else error,
+       form = NULL, limit = NULL, key = NA_character_, ambiguous = TRUE)
 }
 
 # Whether the values 'x' are representable at full double precision: finite

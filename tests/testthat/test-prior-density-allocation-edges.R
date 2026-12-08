@@ -1719,6 +1719,56 @@ test_that("the side of a value is established against both support ends", {
   }
 })
 
+test_that("the hull of a mixture is taken from the enclosures of its components' ends", {
+
+  # The model mixture of x in {U(0.5, 1 - 2^-53), 0} and z in {-1, U(-0.5, 2^-54)},
+  # (1 + 2^-52) x + z, doubled: the row (U, -1) ends at
+  # (1 + 2^-52)(1 - 2^-53) - 1 = 2^-53 - 2^-105, computed 0 (error 2.2e-16),
+  # the row (0, U) at 2^-54 exactly. 8cce5fd1 took the larger computed end,
+  # 2^-54, and served the double 2 (2^-54 + 2^-106) = 0x1.0000000000001p-53,
+  # inside the first row, as an exact zero; the truth there is 0.5 (1 + 2^-104)
+  # (mpmath at 60 digits: weight 1/2 of the
+  # first row's density 1 / (1/2 - 2^-105), halved by the doubling). The ends' exact forms
+  # now decide which component reaches farthest.
+  context <- .prior_density_model_mixture_context(
+    list(x = list(prior("uniform", list(.5, 1 - 2^-53)), prior("point", list(0))),
+         z = list(prior("point", list(-1)), prior("uniform", list(-.5, 2^-54)))),
+    c("x", "z"))
+  law <- .prior_density_from_context(context, c(x = 1 + 2^-52, z = 1), output_transformation = "lin",
+                                     output_transformation_arguments = list(a = 0, b = 2))
+  y <- 2^-53 + 2^-105
+  expect_identical(sprintf("%a", y), "0x1.0000000000001p-53")
+  expect_exact_value(law, y, 0.5)
+  # the image 2^-52 - 2^-104 of the hull's end is itself a double: the limit
+  # there, zero one double beyond it
+  expect_exact_value(law, 2^-52 - 2^-104, 0.5)
+  expect_exact_value(law, 2^-52, 0)
+
+  # where the enclosures overlap, the end is ambiguous: an end computed 0
+  # within 2.2e-16 and an exact end 2^-54 leave the hull's end in
+  # [2^-54, 2.2e-16], and no component's limit applies there
+  parts <- list(
+    .prior_density_route_end_list(c(-.5, 0), c(TRUE, FALSE), c(0, 2^-52)),
+    .prior_density_route_end_list(c(-.5, 2^-54), c(TRUE, TRUE))
+  )
+  route <- list(type = "mixture", components = list(NULL, NULL), weights = c(.5, .5))
+  end <- .prior_density_route_mixture_end(route, 1:2, parts, 2L)
+  expect_true(end$ambiguous)
+  expect_false(end$exact)
+  expect_lte(end$value - end$error, 2^-54)
+  expect_gte(end$value + end$error, 2^-52)
+  images <- .prior_density_ordinate_end_images(c(-.5, end$value), c(TRUE, FALSE), "lin", list(a = 0, b = 1),
+                                               c(0, end$error), source_ambiguous = c(FALSE, TRUE))
+  for(value in c(2^-54, 2^-53, 2^-52)){
+    expect_identical(.prior_density_ordinate_end_match(images, "lin", list(a = 0, b = 1), value)$relation,
+                     "undecided", label = value)
+  }
+  # beyond the union the source's own classification decides (no relation)
+  # or the value is outside
+  beyond <- .prior_density_ordinate_end_match(images, "lin", list(a = 0, b = 1), 2^-51)
+  expect_true(is.null(beyond) || identical(beyond$relation, "outside"))
+})
+
 test_that("the side against an end image is decided from its double-double enclosure", {
 
   # The images of support ends that are no double (log(3), exp(a) for
