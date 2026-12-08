@@ -1050,6 +1050,85 @@ test_that("square-root and square transforms of the catalog are certified at the
   }
 })
 
+test_that("square roots and powers of a scaled source are certified at ends whose scaled bound rounds", {
+
+  # Y = Z^p with Z = o + s X, X ~ U(lo, hi), has the density
+  # |1 / p| y^(1/p - 1) / w (w = |s| (hi - lo)) between the images of the ends
+  # of Z, and the limit |1 / p| E^(1 - p) / w at the image of an end E. Where
+  # the product s x of a bound x rounds, the end is o + s x exactly, and a
+  # value is placed against its square root or power by exact products. The
+  # classes of the doubles next to the computed image (the limit at the
+  # nearest double, the density inside, 0 outside) come from exact rational
+  # arithmetic. 2c99f3f1 refused all of these doubles; development served
+  # the limit outside, at 1 ulp above (3 * 0.7)^2 among others
+  ulp <- function(x) 2^(floor(log2(abs(x))) - 52)
+  catalog <- function(type, s, hi){
+    BayesTools:::.bt_parameter_prior_density_transformed(
+      prior("uniform", list(0, hi)), list(type = type, scale = s), n_grid = 64,
+      tail_prob = BayesTools:::.prior_linear_density_tail_prob()
+    )
+  }
+  combination <- function(o, s, lo, hi, p){
+    priors <- list(x = prior("uniform", list(lo, hi)))
+    weights <- c(x = s)
+    if(o != 0){
+      priors <- c(list(o = prior("point", list(o))), priors)
+      weights <- c(o = 1, weights)
+    }
+    BayesTools:::.prior_linear_combination_density(
+      priors, weights, n_grid = 64,
+      output_transformation = "exp_lin", output_transformation_arguments = list(a = 0, b = p)
+    )
+  }
+  power <- function(z, p) if(p == .5) sqrt(z) else if(p == 2) z * z else 1 / z
+  cases <- list(
+    list(o = 0, s = 3, lo = 0, hi = .7, p = .5, end = 2L, type = "sqrt_scale",
+         classes = c("inside", "inside", "limit", "zero", "zero")),
+    list(o = 0, s = 3, lo = 0, hi = .7, p = 2, end = 2L, type = "square",
+         classes = c("inside", "inside", "inside", "limit", "zero")),
+    list(o = 0, s = 5, lo = 0, hi = .3, p = .5, end = 2L, type = "sqrt_scale",
+         classes = c("inside", "inside", "limit", "zero", "zero")),
+    list(o = 0, s = .3, lo = 0, hi = 2.9, p = 2, end = 2L, type = "square",
+         classes = c("inside", "limit", "zero", "zero", "zero")),
+    list(o = 0, s = 7, lo = 0, hi = 1.1, p = .5, end = 2L, type = "sqrt_scale",
+         classes = c("inside", "inside", "limit", "zero", "zero")),
+    list(o = .1, s = 3, lo = 0, hi = .7, p = .5, end = 2L,
+         classes = c("inside", "inside", "inside", "limit", "zero")),
+    list(o = 0, s = .3, lo = .1, hi = 2.9, p = -1, end = 1L,
+         classes = c("inside", "inside", "limit", "zero", "zero")),
+    list(o = 0, s = -3, lo = -.7, hi = -.1, p = .5, end = 2L,
+         classes = c("inside", "inside", "limit", "zero", "zero"))
+  )
+  for(case in cases){
+    density <- if(is.null(case$type)){
+      combination(case$o, case$s, case$lo, case$hi, case$p)
+    }else{
+      catalog(case$type, case$s, case$hi)
+    }
+    width <- abs(case$s) * (case$hi - case$lo)
+    exact_ends <- sort(c(case$o + case$s * case$lo, case$o + case$s * case$hi))
+    end <- power(exact_ends[case$end], case$p)
+    limit <- abs(1 / case$p) * exact_ends[case$end]^(1 - case$p) / width
+    for(k in -2:2){
+      value <- end + k * ulp(end)
+      label <- sprintf("(%g + %g X)^%g, X ~ U(%g, %g), at %a", case$o, case$s, case$p, case$lo, case$hi, value)
+      ordinate <- prior_density_ordinate(density, value)
+      expect_true(ordinate$exact, label = label)
+      expected <- switch(
+        case$classes[k + 3L],
+        "limit"  = limit,
+        "inside" = abs(1 / case$p) * value^(1 / case$p - 1) / width,
+        "zero"   = 0
+      )
+      if(expected == 0){
+        expect_identical(ordinate$log_density, -Inf, label = label)
+      }else{
+        expect_lt(abs(exp(ordinate$log_density) / expected - 1), 1e-10, label = label)
+      }
+    }
+  }
+})
+
 test_that("unsupported transformations, convolutions, and products stay unknown", {
 
   custom_identity <- list(

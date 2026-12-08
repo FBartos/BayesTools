@@ -1987,8 +1987,10 @@
   list(sign = -above, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
-# The position of the double 'value' against the integer power b^n (1 <= |n|
-# <= 15) of a positive double b, as .prior_exact_expansion_position(): for
+# The position of the double 'value' against the integer power b^n of a
+# positive double b, or of the product b of several (b = c(s, x) for (s x)^n),
+# with 1 <= |n| and at most 15 factors in all (length(b) |n|), as
+# .prior_exact_expansion_position(): for
 # n > 0 against the expansion of the product b^n; for n = -k from the sign of
 # value b^k - 1 (the sign of value - b^-k) and the comparison of its size with
 # h b^k, where h is half the gap from value to its neighbour toward the power
@@ -2030,19 +2032,30 @@
   list(sign = side, nearest = length(excess) == 0L || excess[length(excess)] < 0)
 }
 
-# The position of the double 'value' against the square root of the positive
-# double L, as .prior_exact_expansion_position(): the sign of value^2 - L (the
-# sign of value - sqrt(L)), and 'nearest' where sqrt(L) does not lie beyond the
-# midpoint m = value - s h between value and its neighbour toward sqrt(L) (s
-# that sign, h half the gap), from the sign of m^2 - L = value^2 - 2 s h value
-# + h^2 - L, whose products are exact. NULL where a value is no positive normal
-# double or a product leaves the normal range (no decision).
-.prior_exact_root_position <- function(L, value){
+# The position of the double 'value' against the square root of the exact
+# positive number offset + scale L of the doubles offset, scale and L (the
+# double L itself by default), as .prior_exact_expansion_position(): the sign
+# of value^2 - offset - scale L (the sign of value - sqrt(offset + scale L)),
+# and 'nearest' where the root does not lie beyond the midpoint m = value - s h
+# between value and its neighbour toward it (s that sign, h half the gap),
+# from the sign of m^2 - offset - scale L = value^2 - 2 s h value + h^2 -
+# offset - scale L, whose products are exact. NULL where a value is no
+# positive normal double, the number is not positive, or a product leaves the
+# normal range (no decision).
+.prior_exact_root_position <- function(L, value, offset = 0, scale = 1){
 
-  if(!.prior_density_full_precision(value) || value <= 0 || !is.finite(L) || L <= 0){
+  if(!.prior_density_full_precision(value) || value <= 0 || !all(is.finite(c(L, offset, scale)))){
     return(NULL)
   }
-  difference <- .prior_exact_affine_expansion(-L, value, value)
+  end <- .prior_exact_affine_expansion(offset, scale, L)
+  if(is.null(end) || length(end) == 0L || end[length(end)] <= 0){
+    return(NULL)
+  }
+  # value^2 - offset - scale L plus the products of 'b' and 'e'
+  square <- function(b = numeric(), e = numeric()){
+    .prior_exact_affine_expansion(-offset, c(value, -scale, b), c(value, L, e))
+  }
+  difference <- square()
   if(is.null(difference)){
     return(NULL)
   }
@@ -2051,7 +2064,7 @@
   }
   side <- sign(difference[length(difference)])
   h <- abs(value - .prior_exact_adjacent(value, -side)) / 2
-  midpoint <- .prior_exact_affine_expansion(-L, c(value, -2 * side * h, h), c(value, value, h))
+  midpoint <- square(c(-2 * side * h, h), c(value, h))
   if(is.null(midpoint)){
     return(NULL)
   }
@@ -2622,7 +2635,8 @@
   }
   ends <- .prior_density_route_ends(route$source)
   match <- .prior_density_ordinate_end_match(
-    .prior_density_ordinate_end_images(ends$value, ends$exact, route$transformation, arguments, ends$error),
+    .prior_density_ordinate_end_images(ends$value, ends$exact, route$transformation, arguments, ends$error,
+                                       source_affine = ends$affine),
     route$transformation, arguments, value
   )
   if(!is.null(match) && match$relation %in% c("end", "nearest")){
@@ -3053,7 +3067,9 @@
 # errors of rounded ends are those of the scalar leaf's images and of their
 # transformations, the rounding of a convolution's meeting point and of a
 # point-scale power's top ('top_rounding'). Other leaves (ordered and
-# log-scale products) have rounded finite ends of unknown error.
+# log-scale products) have rounded finite ends of unknown error. A scalar
+# leaf also gives its ends' exact form: 'log' (offset + scale log(b)) or
+# 'affine' (offset + scale b) of its bounds b, with their one-sided limits.
 .prior_density_route_ends <- function(route){
 
   ends <- function(value, exact, error = ifelse(exact, 0, NA_real_)){
@@ -3084,6 +3100,22 @@
           scale  = route$scale,
           limit  = lapply(bounds, function(bound){
             function() .prior_density_ordinate_log_end_limit(route$prior, bound, route$offset, route$scale)
+          })
+        )
+      }else if(is.prior.simple(route$prior) && !is.prior.discrete(route$prior) && !is.prior.point(route$prior)){
+        # the ends offset + scale b of the bounds b, whose square roots and
+        # powers under exp_lin with a = 0 are placed against a value by exact
+        # products where an end is rounded (.prior_density_ordinate_end_images()),
+        # with the one-sided limit of the density at each
+        # (.prior_density_ordinate_affine_end_limit(), which a value at the
+        # exact image of an end takes)
+        bounds <- .prior_density_ordinate_prior_support_bounds(route$prior)[order]
+        out$affine <- list(
+          bound  = bounds,
+          offset = route$offset,
+          scale  = route$scale,
+          limit  = lapply(bounds, function(bound){
+            function() .prior_density_ordinate_affine_end_limit(route$prior, bound, route$offset, route$scale)
           })
         )
       }
@@ -3120,7 +3152,7 @@
       }
       source <- .prior_density_route_ends(route$source)
       images <- .prior_density_ordinate_end_images(source$value, source$exact, route$transformation, arguments,
-                                                   source$error, source$log)
+                                                   source$error, source$log, source$affine)
       image <- images$image
       exact <- images$image_exact
       error <- images$image_error

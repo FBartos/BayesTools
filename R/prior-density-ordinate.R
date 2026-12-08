@@ -2348,9 +2348,12 @@ prior_density_has_provenance <- function(x){
 # with source +- d doubles where it is the enclosure of a logarithm: 0 where
 # exact, NA where not known), and their 'image' with 'image_exact' and
 # 'image_error' (.prior_density_ordinate_end_image()), aligned with the
-# source ends. An exact positive end L under exp_lin with a = 0 and b = 1/2
-# or an integer is placed against a value by 'image_position' where L^b is no
-# double. Where the source ends are offset + scale log(b) of the bounds b
+# source ends. A positive end L under exp_lin with a = 0 and b = 1/2 or an
+# integer is placed against a value by 'image_position' where L^b is no
+# double: an exact end, or a rounded one whose exact form offset + scale x of
+# a scalar source's bound x is known ('source_affine', list(bound, offset,
+# scale, limit)), for an integer b only with offset 0, with that limit as
+# 'image_limit'. Where the source ends are offset + scale log(b) of the bounds b
 # of a log source ('source_log', list(bound, offset, scale)) and the map is
 # exp, the image is the power b^n (.prior_density_ordinate_log_power()):
 # exact where that power is a double, and otherwise placed against a value by
@@ -2358,7 +2361,7 @@ prior_density_has_provenance <- function(x){
 # with 'image_limit' the source's one-sided limit at that end (source_log's
 # 'limit'), which the source ordinate at the rounded double does not give.
 .prior_density_ordinate_end_images <- function(source, source_exact, transformation, arguments,
-                                               source_error = NULL, source_log = NULL){
+                                               source_error = NULL, source_log = NULL, source_affine = NULL){
 
   source_exact <- unname(as.logical(source_exact)) | !is.finite(source)
   if(is.null(source_error)){
@@ -2370,29 +2373,50 @@ prior_density_has_provenance <- function(x){
   })
   position <- list(NULL, NULL)
   limit <- list(NULL, NULL)
-  # exp_lin with a = 0 maps an exact positive end L to L^b: a value is placed
-  # against sqrt(L) (b = 1/2) or the integer power L^b (1 <= |b| <= 15) by
-  # exact products where that image is no double
-  # (.prior_exact_root_position(), .prior_exact_power_position())
+  # exp_lin with a = 0 maps a positive end L to L^b: a value is placed
+  # against sqrt(L) (b = 1/2) or the integer power L^b (at most 15 factors)
+  # by exact products where that image is no double
+  # (.prior_exact_root_position(), .prior_exact_power_position()). L is the
+  # end's double where it is exact, and otherwise offset + scale x of the
+  # scalar source's bound x, whose one-sided limit the source ordinate at the
+  # rounded double does not give
   if(identical(transformation, "exp_lin") && isTRUE(arguments$a == 0)){
     b <- arguments$b
     for(i in 1:2){
       end <- unname(as.numeric(source[i]))
-      if(images[[i]]$exact || !source_exact[i] || !is.finite(end) || end <= 0){
+      if(images[[i]]$exact || !is.finite(end) || end <= 0){
+        next
+      }
+      if(source_exact[i]){
+        offset <- 0
+        factors <- end
+      }else if(!is.null(source_affine) && is.finite(source_affine$bound[i])){
+        offset <- source_affine$offset
+        factors <- c(source_affine$scale, source_affine$bound[i])
+      }else{
         next
       }
       position[i] <- list(if(isTRUE(b == 1 / 2)){
         local({
-          end <- end
-          function(value) .prior_exact_root_position(end, value)
+          factors <- factors
+          offset <- offset
+          if(length(factors) == 1L){
+            function(value) .prior_exact_root_position(factors, value)
+          }else{
+            function(value) .prior_exact_root_position(factors[2L], value, offset, factors[1L])
+          }
         })
-      }else if(is.finite(b) && b == round(b) && abs(b) >= 1 && abs(b) <= 15){
+      }else if(is.finite(b) && b == round(b) && abs(b) >= 1 && offset == 0 &&
+               length(factors) * abs(b) <= 15){
         local({
-          end <- end
+          factors <- abs(factors)
           b <- b
-          function(value) .prior_exact_power_position(end, b, value)
+          function(value) .prior_exact_power_position(factors, b, value)
         })
       })
+      if(!source_exact[i] && !is.null(position[[i]])){
+        limit[i] <- list(source_affine$limit[[i]])
+      }
     }
   }
   power <- .prior_density_ordinate_log_power(source_log, transformation, arguments)
@@ -2828,6 +2852,35 @@ prior_density_has_provenance <- function(x){
   )
 }
 
+# The one-sided limit at the end offset + scale b of a scalar source
+# offset + scale X, X ~ prior, at the support bound b of the prior: the
+# prior's limit at b (.prior_density_ordinate_primitive()) times the Jacobian
+# 1 / |scale|. A rounded end's double lies off the end and need not give this
+# limit (it may round outside the support), so an exact image of the end
+# (its square root or power under exp_lin with a = 0,
+# .prior_density_ordinate_end_images()) takes it instead. NULL for other
+# priors.
+.prior_density_ordinate_affine_end_limit <- function(prior, bound, offset, scale){
+
+  if(!is.prior.simple(prior) || is.prior.discrete(prior) || is.prior.point(prior) ||
+     !is.finite(bound) || !is.finite(scale) || scale == 0){
+    return(NULL)
+  }
+  provenance <- list(
+    kind   = "scalar_affine",
+    offset = unname(offset),
+    scale  = unname(scale),
+    source = .prior_density_ordinate_prior_definition_provenance(prior)
+  )
+  .prior_density_ordinate_wrap(
+    source       = .prior_density_ordinate_primitive(prior, bound),
+    value        = offset + scale * bound,
+    log_jacobian = log(abs(scale)),
+    method       = "scalar_affine",
+    provenance   = provenance
+  )
+}
+
 # The hull (lower, upper) of the supports of the continuous components of a
 # prior: the truncation bounds of a simple continuous prior, the extremes over
 # a mixture's or spike-and-slab's continuous components; NULL without one.
@@ -2900,7 +2953,7 @@ prior_density_has_provenance <- function(x){
     }
     ends <- if(!is.null(source_ends)){
       .prior_density_ordinate_end_images(source_ends$value, source_ends$exact, transformation, arguments,
-                                         source_ends$error, source_ends$log)
+                                         source_ends$error, source_ends$log, source_ends$affine)
     }
     .prior_density_ordinate_through_ends(
       value, .prior_density_ordinate_end_match(ends, transformation, arguments, value), inverse, classifier,
