@@ -2624,6 +2624,13 @@
       if(all(vapply(branches, function(branch) identical(branch$kind, "law") && is.null(branch$choice) &&
                     length(branch$components) == 1L, logical(1)))){
         components <- lapply(branches, function(branch) branch$components[[1L]])
+        # (JAGS draws every component on every iteration and multiplies the
+        # ones that are not selected by zero, .bt_R2_mixture_siblings())
+        siblings <- .bt_R2_mixture_siblings(prior, reached, dep, coordinate, node)
+        if(is.character(siblings)){
+          return(.bt_R2_node_undecided(siblings))
+        }
+        for(i in seq_along(components)) components[[i]]$siblings <- siblings[[i]]
         names(components) <- paste0("component", seq_along(components))
         return(.bt_R2_node_law(components, choice = paste0(if(is.na(dep)) node else dep, ":indicator")))
       }
@@ -2637,6 +2644,130 @@
   .bt_R2_node_undecided(if(.bt_prior_has_expression(prior)){
     "a node whose prior has expression parameters, so its law is not established"
   }else "a node whose prior does not establish its law")
+}
+
+# The laws of the components that JAGS draws besides each reached component
+# 'reached' (.bt_random_effect_reached_components()) of the mixture or
+# spike-and-slab prior 'prior' (of the node 'node' or its coordinate
+# 'coordinate', drawn independently of the other priors but 'dep'): the
+# emitter writes a mixture node as the sum of every component times its
+# indicator, c_1 * (indicator == 1) + c_2 * (indicator == 2) + ..., with
+# every component drawn on every iteration (also those of weight zero), and
+# a spike-and-slab node as its slab variable times its 0/1 indicator
+# (.bt_dnode_prior_mixture_emit()), so a component that is not selected
+# makes the node NaN (Inf * 0) where its draw is not finite: per reached
+# component, the laws of the other drawn components (of a mixture, every
+# other component; of the spike of a spike-and-slab prior, the slab; of its
+# slab, none), each one leaf or number (.bt_R2_siblings_charge()). Or why
+# not established: a component whose law is not, and a publication-bias
+# mixture, whose emitter writes other nodes.
+.bt_R2_mixture_siblings <- function(prior, reached, dep, coordinate, node){
+
+  if(inherits(prior, "prior.bias_mixture")){
+    return("a node of a publication-bias mixture, whose components are other nodes")
+  }
+  base <- if(length(dep) == 1L && !is.na(dep)) dep else if(!is.null(node)) node else "mixture"
+  law_of <- function(component, suffix){
+    law <- .bt_R2_prior_node_law(component, paste0(base, ":", suffix), coordinate,
+                                 if(!is.null(node)) paste0(node, "_", suffix))
+    if(identical(law$kind, "law") && is.null(law$choice) && length(law$components) == 1L){
+      return(law)
+    }
+    paste0("a node whose prior's component '", suffix, "', which JAGS draws on every iteration, has no ",
+           "established law", if(identical(law$kind, "undecided")) paste0(" (", sub("^a node whose ", "", law$reason), ")"))
+  }
+  if(is.prior.spike_and_slab(prior)){
+    state <- .get_spike_and_slab_inclusion_state(prior)
+    kinds <- c(if(!identical(state, 1)) "null", if(!identical(state, 0)) "alternative")
+    slab <- law_of(.get_spike_and_slab_variable(prior), "variable")
+    if(is.character(slab)){
+      return(slab)
+    }
+    return(lapply(kinds, function(kind) if(identical(kind, "null")) list(slab) else list()))
+  }
+  components <- unclass(prior)
+  laws <- list()
+  for(k in seq_along(components)){
+    laws[[k]] <- law_of(components[[k]], paste0("component_", k))
+    if(is.character(laws[[k]])){
+      return(laws[[k]])
+    }
+  }
+  indices <- .posterior_support_positive_prior_indices(prior)
+  if(length(indices) != length(reached)){
+    return("a node whose mixture components are not established")
+  }
+
+  lapply(indices, function(r) laws[-r])
+}
+
+# The range of the common gate (.bt_R2_gate()) that only a draw that is not
+# finite leaves: the other components of a mixture node
+# (.bt_R2_siblings_charge()) make it NaN only then.
+.bt_R2_gate_finite <- list(lo = 0, hi = .Machine$double.xmax, zero = TRUE)
+
+# An upper bound on the probability that one of the other drawn components
+# 'siblings' of a mixture node (.bt_R2_mixture_siblings()) is not finite, so
+# that the node is NaN: the sum of their common gates (.bt_R2_gate()) with
+# the range .bt_R2_gate_finite, each resolved in the compilation context
+# 'context' below the depth 'depth' (.bt_R2_resolve(); a sibling whose value
+# is itself selected among components, the sum over them). Without a
+# context (NULL), NA for a component of the nodes of the model or of a
+# conditional law. Or why not established.
+.bt_R2_siblings_charge <- function(siblings, context = NULL, depth = 0L){
+
+  charge <- 0
+  for(k in seq_along(siblings)){
+    law <- siblings[[k]]
+    if(is.null(context)){
+      for(component in law$components){
+        if(is.numeric(component$expr)){
+          next
+        }
+        if(length(setdiff(all.vars(component$expr), names(component$leaves))) > 0L ||
+           any(vapply(component$leaves, function(leaf) !is.null(leaf$conditional), logical(1)))){
+          return(NA_real_)
+        }
+        charge <- charge + .bt_R2_gate(component$expr, component$leaves, root = .bt_R2_gate_finite)$mass
+      }
+    }else{
+      name <- paste0(".bt_sibling_", depth, "_", k)
+      context$given_laws[[name]] <- law
+      resolved <- .bt_R2_resolve(as.name(name), context, depth + 1L)
+      if(!is.null(resolved$undecided)){
+        return(paste0("a node whose prior's component that JAGS draws on every iteration is an expression of '",
+                      names(resolved$undecided)[[1L]], "', which is ", resolved$undecided[[1L]]))
+      }
+      # (a sibling selected among its own components: the sum over them)
+      charge <- charge + sum(vapply(resolved$assignments, function(a){
+        if(is.numeric(a$expr)) 0 else .bt_R2_gate(a$expr, a$leaves, root = .bt_R2_gate_finite)$mass
+      }, numeric(1)))
+    }
+  }
+
+  min(1, charge)
+}
+
+# The component 'component' of a node with the probability 'charge' that
+# another drawn component makes it NaN (.bt_R2_siblings_charge()) added to
+# the 'extra' of its first leaf, a number becoming a one-point leaf of the
+# dependency 'dep'; NULL when it has neither.
+.bt_R2_component_charged <- function(component, charge, dep){
+
+  component$siblings <- NULL
+  if(charge <= 0){
+    return(component)
+  }
+  if(is.numeric(component$expr) && length(component$expr) == 1L){
+    return(.bt_R2_component(as.name("x"), list(x = .bt_R2_leaf(points = component$expr, dep = dep, extra = charge))))
+  }
+  first <- intersect(all.vars(component$expr), names(component$leaves))
+  if(length(first) == 0L){
+    return(NULL)
+  }
+  component$leaves[[first[[1L]]]]$extra <- min(1, component$leaves[[first[[1L]]]]$extra + charge)
+
+  component
 }
 
 # The law of the node 'node' whose continuous prior 'prior' has expression
@@ -3002,6 +3133,9 @@
         failed[[names(laws)[[i]]]] <- "a node whose law is not established in every branch of its indicator"
         next
       }
+      # (the other components that JAGS draws, .bt_R2_mixture_siblings())
+      siblings <- component$siblings
+      component$siblings <- NULL
       if(length(setdiff(all.vars(component$expr), names(component$leaves))) > 0L){
         nested <- .bt_R2_resolve(component$expr, context, depth + 1L, fixed = component$leaves)
         if(!is.null(nested$undecided) || length(nested$assignments) != 1L){
@@ -3026,6 +3160,16 @@
       }
       if(names(laws)[[i]] %in% names(failed)){
         next
+      }
+      if(length(siblings) > 0L){
+        charge <- .bt_R2_siblings_charge(siblings, context, depth)
+        component <- if(is.character(charge)) NULL else
+          .bt_R2_component_charged(component, charge, paste0(names(laws)[[i]], ":siblings"))
+        if(is.null(component)){
+          failed[[names(laws)[[i]]]] <- if(is.character(charge)) charge else
+            "a node whose mixture component is not established"
+          next
+        }
       }
       # (the leaves of each component get names of their own, and a label in
       # messages: the node itself, or the variable of the node it is part of)
@@ -3144,15 +3288,27 @@
 # its leaves, .bt_R2_component()) can be exactly zero in double precision:
 # TRUE when one is zero with positive probability in the reals, FALSE when
 # for each the probability that its double is zero, subnormal or not finite
-# is at most .bt_R2_tau (the common gate, .bt_R2_gate()), NA otherwise (also for a
-# component of nodes of the model or a conditional law, which need the
-# compilation context).
+# is at most .bt_R2_tau (the common gate, .bt_R2_gate(), with the other
+# components that JAGS draws of a mixture node charged,
+# .bt_R2_siblings_charge()), NA otherwise (also for a component of nodes of
+# the model or a conditional law, which need the compilation context).
 .bt_R2_components_zero <- function(components){
 
   if(is.null(components) || length(components) == 0L){
     return(NA)
   }
   flags <- vapply(components, function(component){
+    # (the other components that JAGS draws, .bt_R2_mixture_siblings())
+    if(length(component$siblings) > 0L){
+      charge <- .bt_R2_siblings_charge(component$siblings)
+      if(!is.numeric(charge) || is.na(charge)){
+        return(NA)
+      }
+      component <- .bt_R2_component_charged(component, charge, "siblings")
+      if(is.null(component)){
+        return(NA)
+      }
+    }
     if(length(setdiff(all.vars(component$expr), names(component$leaves))) > 0L ||
        any(vapply(component$leaves, function(leaf) !is.null(leaf$conditional), logical(1)))){
       return(NA)

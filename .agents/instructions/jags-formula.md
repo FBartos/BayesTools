@@ -1841,7 +1841,17 @@ through `rgamma(df / 2)`, divided by a quarter for a truncation drawn by
 rejection; `t(0, 1, 0.04)` is infinite in 34 of 1e8 draws and is refused on
 every path, numeric, conditional, truncated, intercept and factor, while
 `df = 0.1` passes; a refusal the underflow dominates names the degrees of
-freedom). A node's bound is
+freedom). A node that the emitter writes as the sum of its components
+times their indicators (a mixture prior, also of a factor or a hierarchical
+parameter, `c_1 * (indicator == 1) + ...`; a spike-and-slab node, its slab
+times its indicator; the PET, PEESE and composed weight-function nodes of a
+publication-bias mixture, times `equals(bias_indicator, k)`) draws every
+component on every iteration, and an unselected one that is not finite
+makes it NaN: each branch is charged the probability that another drawn
+component is not finite (`.bt_R2_mixture_siblings()`,
+`.bt_R2_siblings_charge()`), so a mixture of `lognormal(695.6, 2)` and
+`lognormal(695.6, 2.0000001)`, NaN with probability `1.33e-12`, is refused
+and the pair at 695 passes. A node's bound is
 the smallest of four tiers: (a) its enclosure over the whole support, (b) a
 union bound over the factors of a product or quotient, (c) branch and bound
 over the declared law of its single leaf, (d) through its operands

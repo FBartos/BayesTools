@@ -3121,3 +3121,61 @@ test_that("the charge of the t sampler bounds the infinite draws of JAGS", {
   expect_gt(interval[[1L]], law)
   expect_lte(interval[[2L]], .bt_R2_leaf(prior("t", list(0, 1, 0.02)), dep = "q")$extra)
 })
+
+test_that("a mixture node charges the other components that JAGS draws on every iteration", {
+
+  # (the emitter writes c_1 * (indicator == 1) + c_2 * (indicator == 2) and
+  # a spike-and-slab node as its slab times its indicator, every component
+  # drawn on every iteration, so an unselected component that is not finite
+  # makes the coefficient NaN; at a48f1ca6 the guard bounded the selected
+  # component only and accepted the pair below, whose coefficient is NaN
+  # with probability 1.33e-12)
+  pair <- function(m) prior_mixture(list(prior("lognormal", list(m, 2)), prior("lognormal", list(m, 2.0000001))),
+                                    is_null = c(FALSE, FALSE))
+  overflow <- function(m, s) stats::pnorm(log(.Machine$double.xmax), m, s, lower.tail = FALSE)
+  condition <- .dil_guard_bind(pair(695.6))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  bound <- as.numeric(sub(".*with prior probability up to ([0-9.e+-]+) \\(above 1e-12\\).*", "\\1",
+                          conditionMessage(condition)))
+  expect_gte(bound, 1 - (1 - overflow(695.6, 2)) * (1 - overflow(695.6, 2.0000001)))
+  expect_identical(.dil_table(.dil_guard_bind(pair(695)))$geometry$compulsory_terms, "q")
+  # the coordinates of a factor mixture, emitted as the same sum
+  factor_pair <- function(m) prior_mixture(list(prior_factor("lognormal", list(m, 2), contrast = "treatment"),
+                                                prior_factor("lognormal", list(m, 2.0000001), contrast = "treatment")),
+                                           is_null = c(FALSE, FALSE))
+  expect_s3_class(.dil_guard_bind(factor_pair(695.6), term = "g"), "BayesTools_R2_unavailable")
+  expect_identical(.dil_table(.dil_guard_bind(factor_pair(695), term = "g"))$geometry$compulsory_terms, "g")
+  # without the compilation context (.bt_law_prior(), .bt_R2_components_zero())
+  expect_identical(.bt_R2_components_zero(.bt_law_prior(pair(695.6), "w", "w")$components), NA)
+  expect_false(.bt_R2_components_zero(.bt_law_prior(pair(695), "w", "w")$components))
+
+  # the charge of each branch: the non-finite probability of the other
+  # drawn components (a node of the model, resolved in its context)
+  extras <- function(prior){
+    resolved <- .bt_R2_resolve(quote(m), list(prior_list = list(m = prior), data = list()))
+    vapply(resolved$assignments, function(a) sum(vapply(a$leaves, `[[`, numeric(1), "extra")), numeric(1))
+  }
+  mixture <- extras(prior_mixture(list(prior("normal", list(0, 1)), prior("lognormal", list(695.6, 2))),
+                                  is_null = c(FALSE, FALSE)))
+  expect_gte(mixture[[1L]], overflow(695.6, 2))
+  expect_lt(mixture[[1L]], 1.1 * overflow(695.6, 2))
+  expect_lt(mixture[[2L]], 1e-300)
+  # the spike of a spike-and-slab node is its slab times zero
+  spike <- extras(prior_spike_and_slab(prior("lognormal", list(700, 2))))
+  expect_gte(spike[[1L]], overflow(700, 2))
+  expect_lt(spike[[1L]], 1.1 * overflow(700, 2))
+  expect_identical(spike[[2L]], 0)
+  # the PET term of a publication-bias mixture is its source times
+  # equals(bias_indicator, k), the source drawn in every branch
+  bias <- prior_mixture(list(prior_none(), prior_PET("lognormal", list(700, 2))), components = c("null", "alternative"))
+  resolved <- .bt_R2_resolve(quote(PET), list(prior_list = list(bias = bias), data = list()))
+  pet <- vapply(resolved$assignments, function(a) sum(vapply(a$leaves, `[[`, numeric(1), "extra")), numeric(1))
+  expect_gte(pet[[1L]], overflow(700, 2))
+  expect_lt(pet[[1L]], 1.1 * overflow(700, 2))
+  expect_identical(pet[[2L]], 0)
+  # an ordinary hierarchical mixture keeps its decision
+  fit <- .dil_multiplier_fit(NULL, prior_list = list(tau = prior_mixture(list(prior("uniform", list(1, 2)),
+                                                                              prior("uniform", list(2, 3))))),
+                             coefficient = prior("normal", list(0, expression(tau))))
+  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
+})

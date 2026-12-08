@@ -132,6 +132,30 @@
        components = components, choice = if(!is.null(components)) choice)
 }
 
+# The coordinate law 'law' of one branch of a node that the emitter writes as
+# the sum of the draws of every branch times its indicator, with the laws of
+# the other drawn coordinates 'others' as the siblings of its component
+# (.bt_R2_mixture_siblings(), .bt_R2_siblings_charge(): a draw of another
+# branch that is not finite makes the node NaN); numbers are finite and add
+# nothing; its components are not established when those of another are not.
+.bt_law_with_siblings <- function(law, others){
+
+  number <- function(other) length(other$components) == 1L && is.null(other$choice) &&
+    is.numeric(other$components[[1L]]$expr)
+  others <- Filter(Negate(number), others)
+  if(length(others) == 0L || length(law$components) != 1L || !is.null(law$choice)){
+    return(law)
+  }
+  if(any(vapply(others, function(other) length(other$components) == 0L, logical(1)))){
+    law$components <- NULL
+    law$choice <- NULL
+    return(law)
+  }
+  law$components[[1L]]$siblings <- lapply(others, function(other) .bt_R2_node_law(other$components, other$choice))
+
+  law
+}
+
 # The coordinate law 'law' times the nonzero number 'factor'.
 .bt_law_scale <- function(law, factor){
 
@@ -288,9 +312,14 @@
   put <- function(name, coordinate_laws, dim = length(coordinate_laws)){
     laws[[name]] <<- .bt_law_node(coordinate_laws, dim)
   }
+  # (the emitter writes a public node as sum_k <node>_component_k *
+  # equals(bias_indicator, k), every branch drawn on every iteration: each
+  # branch carries the draws of the others, .bt_law_with_siblings())
   union_over <- function(branch_laws){
     lapply(seq_along(branch_laws[[reachable[[1L]]]]), function(i){
-      .bt_law_union(lapply(branch_laws[reachable], `[[`, i), choice, branch_names)
+      .bt_law_union(lapply(reachable, function(r){
+        .bt_law_with_siblings(branch_laws[[r]][[i]], lapply(branch_laws[-r], `[[`, i))
+      }), choice, branch_names)
     })
   }
 
@@ -398,9 +427,11 @@
       }
       source <- .bt_law_prior(priors[[which(is_term)]], paste0(parameter, ":", term))
       put(paste0(term, "_1"), list(source))
-      # the term is its source in its own branch and zero in the others
-      put(term, list(.bt_law_union(lapply(reachable, function(k) if(k == which(is_term)) source else .bt_law_point(0)),
-                                   choice, branch_names)))
+      # the term is its source in its own branch and zero in the others, its
+      # source times equals(bias_indicator, k), drawn on every iteration
+      put(term, list(.bt_law_union(lapply(reachable, function(k){
+        if(k == which(is_term)) source else .bt_law_with_siblings(.bt_law_point(0), list(source))
+      }), choice, branch_names)))
     }
   }
 
