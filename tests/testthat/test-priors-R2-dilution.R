@@ -3028,7 +3028,8 @@ test_that("prints name the base law and the exponent", {
 })
 
 # the data of the coefficient guard checks: a budget over x and z, and the
-# terms q, an ordered factor f and a factor g outside it
+# terms q, ordered factors f (three levels) and h (two) and a factor g
+# outside it
 .dil_guard_data <- function(){
   set.seed(28)
   d <- data.frame(x = stats::rnorm(80))
@@ -3036,6 +3037,7 @@ test_that("prints name the base law and the exponent", {
   d$q <- d$x - d$z + stats::rnorm(80, sd = 0.35)
   d$f <- ordered(rep(c("lo", "mid", "hi"), length.out = 80), levels = c("lo", "mid", "hi"))
   d$g <- factor(rep(c("a", "b", "c"), length.out = 80))
+  d$h <- ordered(rep(c("a", "b"), length.out = 80), levels = c("a", "b"))
   d
 }
 # the formula binding with the prior 'coefficient' of the term 'term' (none
@@ -3178,4 +3180,67 @@ test_that("a mixture node charges the other components that JAGS draws on every 
                                                                               prior("uniform", list(2, 3))))),
                              coefficient = prior("normal", list(0, expression(tau))))
   expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "q")
+})
+
+# the fit of the formula of .dil_guard_bind() with the declared priors
+# 'prior_list' of the model; the condition of a refusal
+.dil_guard_fit <- function(coefficient, term = "q", prior_list = NULL, intercept = prior("normal", list(0, 1))){
+  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
+                     dilution = 2)
+  priors <- list(intercept = intercept, R2 = budget)
+  priors[[term]] <- coefficient
+  tryCatch(JAGS_fit(
+    "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = rep(0, 80)), prior_list = prior_list,
+    formula_list = list(mu = stats::as.formula(paste("~ x + z +", term))), formula_data_list = list(mu = .dil_guard_data()),
+    formula_prior_list = list(mu = priors), chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854,
+    silent = TRUE), error = identity)
+}
+
+test_that("the coefficients of an ordered term have the law of their emitted product", {
+
+  # (each level's coefficient is the total times its Dirichlet share, drawn
+  # as a ratio of Gamma variables; at a48f1ca6 no ordered prior had a law and
+  # every compulsory ordered term was refused, while 180a6e60 fitted them)
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  normal_table <- .dil_table(.dil_guard_bind(prior_ordered(prior("normal", list(0, 1))), term = "f"))
+  expect_identical(normal_table$geometry$compulsory_terms, "f")
+  expect_identical(.dil_table(.dil_guard_bind(prior_ordered(half), term = "f"))$geometry$compulsory_terms, "f")
+  fit <- .dil_guard_fit(prior_ordered(prior("normal", list(0, expression(tau)))), term = "f",
+                        prior_list = list(tau = half))
+  expect_identical(.dil_fit_table(fit)$geometry$compulsory_terms, "f")
+  # two levels: one share, 1 = eta / eta
+  expect_identical(.dil_table(.dil_guard_bind(prior_ordered(prior("normal", list(0, 1))), term = "h"))$geometry$
+                     compulsory_terms, "h")
+
+  # a total that would be refused as a scalar prior is refused, naming it
+  for(total in list(prior("lognormal", list(705, 2)), prior("gamma", list(0.01, 1)))){
+    condition <- .dil_guard_bind(prior_ordered(total), term = "f")
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_match(conditionMessage(condition), paste0(
+      "but the coefficient 'mu_f[1]' of the term (its ordered prior's total times its allocation), with the factor ",
+      "'mu_f_ordered_total' taking values in [0, Inf], can be exactly zero"), fixed = TRUE)
+    expect_s3_class(.dil_guard_bind(total), "BayesTools_R2_unavailable")
+  }
+  # and an allocation whose Gamma variables underflow, naming its share
+  condition <- .dil_guard_bind(prior_ordered(prior("normal", list(0, 1)),
+                                             allocation = prior("dirichlet", list(c(0.01, 0.01)))), term = "f")
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), "with the factor 'mu_f_ordered_alloc_f_1[1]' taking values in [0, 1]",
+               fixed = TRUE)
+  # a total with a structural zero keeps its role
+  expect_identical(.dil_table(.dil_guard_bind(prior_ordered(prior("spike", list(0))), term = "f"))$geometry$
+                     compulsory_terms, character())
+  expect_match(conditionMessage(.dil_guard_bind(prior_ordered(prior_spike_and_slab(prior("normal", list(0, 1)))),
+                                                term = "f")),
+               "the prior of the term 'f' can also exclude terms", fixed = TRUE)
+
+  # the emitted model, drawn forward: no level coefficient is zero,
+  # subnormal or not finite
+  output <- .dil_guard_bind(prior_ordered(prior("normal", list(0, 1))), term = "f")
+  syntax <- JAGS_add_priors("model{}", output$prior_list["mu_f"])
+  model <- rjags::jags.model(textConnection(syntax), n.chains = 1, n.adapt = 0, quiet = TRUE,
+                             inits = list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = 3))
+  draws <- as.matrix(rjags::coda.samples(model, "mu_f", n.iter = 1e5, progress.bar = "none"))
+  expect_identical(dim(draws), c(1e5L, 2L))
+  expect_true(all(is.finite(draws) & abs(draws) >= 2^-1022))
 })

@@ -1851,7 +1851,16 @@ makes it NaN: each branch is charged the probability that another drawn
 component is not finite (`.bt_R2_mixture_siblings()`,
 `.bt_R2_siblings_charge()`), so a mixture of `lognormal(695.6, 2)` and
 `lognormal(695.6, 2.0000001)`, NaN with probability `1.33e-12`, is refused
-and the pair at 695 passes. A node's bound is
+and the pair at 695 passes. Each coefficient of an ordered term is gated
+as its emitter writes it (`.bt_R2_ordered_coefficients()`): the total of
+its slice, with the law of the total's prior, times the share of each
+ordered factor, a Dirichlet coordinate `eta_k / sum(eta)` with its Beta
+marginal, the rounding of the sum and the quotient and the underflow of
+each Gamma variable (a fixed share a number, one share `1` with that
+underflow); totals `normal(0, 1)`, half-normal and `normal(0, tau)` pass,
+a total refused as a scalar prior (`lognormal(705, 2)`, `gamma(0.01, 1)`)
+or an allocation `dirichlet(0.01)` is refused naming that node, and a
+total with a structural zero keeps its role. A node's bound is
 the smallest of four tiers: (a) its enclosure over the whole support, (b) a
 union bound over the factors of a product or quotient, (c) branch and bound
 over the declared law of its single leaf, (d) through its operands

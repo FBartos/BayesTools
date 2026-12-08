@@ -4309,6 +4309,61 @@
   min(hi) < max(lo)
 }
 
+# The coefficients of the ordered prior 'prior' (bound to its formula's
+# levels) of the entry 'entry', as the emitter writes them
+# (.prior_ordered_coefficient_expression(), .bt_dnode_ordered_*_emit()):
+# list(expressions = <per coefficient, the total (of its slice) times the
+# coordinate of each ordered factor's allocation, a fixed share a number>,
+# given = <the laws of their nodes, by name (the given laws of
+# .bt_R2_resolve())>). Each slice of the total has the law of the total's
+# prior (.bt_R2_prior_node_law(), its own node); a coordinate k of a
+# Dirichlet allocation is eta_k / sum(eta) with eta_j ~ Gamma(alpha_j, 1),
+# the Beta(alpha_k, sum(alpha) - alpha_k) marginal with the rounding of the
+# sum and the quotient and the underflow of each Gamma variable
+# (.bt_R2_gamma_sampler_underflow(); 0 / 0 where all underflow), and of one
+# coordinate the number 1 with that underflow; the allocations are drawn
+# independently of the total and of each other. Or why not established: an
+# ordered prior that is not bound, or a Dirichlet allocation without numeric
+# positive concentrations.
+.bt_R2_ordered_coefficients <- function(prior, entry){
+
+  metadata <- attr(prior, "ordered_metadata", exact = TRUE)
+  if(is.null(metadata) || is.null(entry)){
+    return("a node whose ordered prior is not bound to the levels of its formula")
+  }
+  total <- .prior_ordered_total_name(entry)
+  slices <- if(metadata$theta_dim == 1L) total else paste0(total, "[", seq_len(metadata$theta_dim), "]")
+  given <- list()
+  for(s in seq_along(slices)){
+    given[[slices[[s]]]] <- .bt_R2_prior_node_law(prior$total, slices[[s]], if(metadata$theta_dim > 1L) s,
+                                                  slices[[s]])
+  }
+  for(record in metadata$allocations){
+    if(!identical(record$spec$type, "dirichlet")){
+      next
+    }
+    alpha <- record$spec$alpha
+    if(!is.numeric(alpha) || length(alpha) < 1L || !all(is.finite(alpha) & alpha > 0)){
+      return("a node whose ordered prior's allocation has no numeric positive concentrations")
+    }
+    K <- length(alpha)
+    extra <- sum(vapply(alpha, .bt_R2_gamma_sampler_underflow, numeric(1)))
+    for(k in seq_len(K)){
+      node <- paste0(record$node, "[", k, "]")
+      leaf <- if(K > 1L){
+        .bt_R2_leaf(prior("beta", list(alpha[[k]], sum(alpha) - alpha[[k]])), dep = record$node, ulps = K + 2L,
+                    extra = extra, name = node)
+      }else .bt_R2_leaf(points = 1, dep = record$node, extra = extra, name = node)
+      given[[node]] <- .bt_R2_leaf_law(leaf)
+    }
+  }
+  expressions <- lapply(seq_along(metadata$slice_index), function(i){
+    .bt_R2_multiplier_parse(.prior_ordered_coefficient_expression(prior, entry, i))
+  })
+
+  list(expressions = expressions, given = given)
+}
+
 # The guard of the coefficient of a term whose role counts in the design
 # (.bt_R2_dilution_design(): an offset, "constant", or a compulsory
 # direction, "compulsory"): its prior 'prior' (without the multiplier) times
@@ -4324,24 +4379,48 @@
   if(is.null(context) || isTRUE(context$legacy) || !is.null(context$stored)){
     return(NULL)
   }
-  coefficient <- .bt_R2_prior_node_law(prior, .bt_R2_multiplier_entry_deps(entry, prior), node = entry)
-  if(identical(coefficient$kind, "undecided")){
-    return(list(reason = paste0("the law of its coefficient's prior is not established in double precision (",
-                                sub("^a node whose ", "", coefficient$reason), ")")))
+  times <- if(!is.null(multiplier)) paste0(" times its multiplier '", paste(format(multiplier, digits = 15),
+                                                                            collapse = "', '"), "'")
+  if(is.prior.ordered(prior)){
+    # (each level's coefficient as its emitter writes it, of the laws of the
+    # total and the allocations, .bt_R2_ordered_coefficients())
+    ordered <- .bt_R2_ordered_coefficients(prior, entry)
+    if(is.character(ordered)){
+      return(list(reason = paste0("the law of its ordered prior is not established in double precision (",
+                                  sub("^a node whose ", "", ordered), ")")))
+    }
+    given <- ordered$given
+    coefficients <- lapply(seq_along(ordered$expressions), function(i){
+      list(expr = ordered$expressions[[i]], quantity = paste0(
+        "the coefficient '", entry, "[", i, "]' of the term (its ordered prior's total times its allocation",
+        times, ")"))
+    })
+  }else{
+    coefficient <- .bt_R2_prior_node_law(prior, .bt_R2_multiplier_entry_deps(entry, prior), node = entry)
+    if(identical(coefficient$kind, "undecided")){
+      return(list(reason = paste0("the law of its coefficient's prior is not established in double precision (",
+                                  sub("^a node whose ", "", coefficient$reason), ")")))
+    }
+    given <- list(.bt_coefficient = coefficient)
+    coefficients <- list(list(expr = quote(.bt_coefficient),
+                              quantity = paste0("the coefficient of the term (its prior's draw", times, ")")))
   }
-  quantity <- paste0("the coefficient of the term (its prior's draw", if(!is.null(multiplier)) paste0(
-    " times its multiplier '", paste(format(multiplier, digits = 15), collapse = "', '"), "'"), ")")
   multipliers <- if(is.null(multiplier)) list(NULL) else if(is.numeric(multiplier)) as.list(unique(multiplier)) else
     list(.bt_R2_multiplier_parse(multiplier))
-  context$given_laws <- list(.bt_coefficient = coefficient)
-  for(m in multipliers){
-    expr <- if(is.null(m)) quote(.bt_coefficient) else call("*", if(is.numeric(m)) m else call("(", m),
-                                                             quote(.bt_coefficient))
+  context$given_laws <- given
+  for(coefficient in coefficients) for(m in multipliers){
+    quantity <- coefficient$quantity
+    draw <- if(is.symbol(coefficient$expr)) coefficient$expr else call("(", coefficient$expr)
+    expr <- if(is.null(m)) coefficient$expr else call("*", if(is.numeric(m)) m else call("(", m), draw)
     resolved <- .bt_R2_resolve(expr, context)
-    if(".bt_coefficient" %in% names(resolved$undecided)){
-      # (the parameters of the coefficient's prior)
-      return(list(reason = paste0("the law of its coefficient's prior is not established in double precision (",
-                                  sub("^a node whose ", "", resolved$undecided[[".bt_coefficient"]]), ")")))
+    if(any(names(given) %in% names(resolved$undecided))){
+      # (the parameters of the coefficient's prior, or of the ordered total)
+      node <- intersect(names(resolved$undecided), names(given))[[1L]]
+      return(list(reason = paste0(
+        "the law of its ", if(identical(node, ".bt_coefficient")) "coefficient's prior" else
+          paste0("ordered prior's ", if(startsWith(node, .prior_ordered_total_name(entry))) "total" else "node", " '",
+                 node, "'"), " is not established in double precision (",
+        sub("^a node whose ", "", resolved$undecided[[node]]), ")")))
     }
     if(!is.null(resolved$undecided)){
       return(list(reason = paste0(quantity, " is an expression of ", paste0(
