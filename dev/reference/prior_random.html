@@ -23,7 +23,7 @@ materialized as columns in data before they are referenced by a formula."><meta 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9038</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9039</span>
       </span>
     </div>
 
@@ -187,8 +187,10 @@ allocation across named random-effect blocks.</p></dd>
 <code>"noncentered"</code>, <code>"centered"</code>, <code>"mean_centered"</code>, or <code>"auto"</code>. The
 top-level value is inherited by blocks without an explicit
 <code>random_block()</code> override; a top-level <code>"mean_centered"</code> compiles the
-blocks that cannot be mean-centered noncentered, while a block's own
-<code>"mean_centered"</code> is refused there (see the parameterization section).
+blocks that cannot be mean-centered, and the structured blocks <code>cs()</code>,
+<code>hcs()</code>, <code>ar1()</code>, and <code>har()</code>, noncentered, while a block's own
+<code>"mean_centered"</code> is refused for the former and mean-centers the latter
+(see the parameterization section).
 The top-level default <code>NULL</code> declares no parameterization: the blocks
 are compiled noncentered, as under <code>"noncentered"</code>, unless a sampler
 policy of <code><a href="JAGS_fit.html">JAGS_fit()</a></code> (<code>sampler_policy</code>) fills it, which an explicit
@@ -804,16 +806,30 @@ without their own <code>parameterization</code> that can be mean-centered and
 compiles the others noncentered (a marginalized block stays marginalized),
 including the blocks whose SDs or SD multipliers can be zero and those with
 a <code>multiply_by</code> parameter that is not established to be nonzero (see
-above).
+above). It also compiles the structured blocks <code>cs()</code>, <code>hcs()</code>, <code>ar1()</code>,
+and <code>har()</code> noncentered, which usually mix better that way; their own
+<code>random_block(parameterization = "mean_centered")</code> mean-centers them.
 Blocks are translated coarser groupings first (a block before the blocks
 nested in it), then in formula order. Once the SDs and structure of each
 block are checked, the first block in this order that has nothing left to
 absorb or a rank-deficient design is compiled noncentered and the others
 are translated again without it, until every remaining block can be
-mean-centered; then a block left out for having nothing to absorb is added
-back, the first in this order first, whenever every block can be
+mean-centered. A block's own <code>random_block(parameterization = "mean_centered")</code> request outranks the top-level default: when a block that
+requests it has nothing left to absorb and no parent, the blocks left to
+the default that come before it in this order are tried one at a time,
+each by translating all blocks again without that block alone, and the
+first whose leaving out lets every such request be met is compiled
+noncentered, with a reason that names the block whose request it yields
+to (<code>~ x + (1 | k) + ar1(t | h)</code> with a request on <code>h</code> compiles <code>k</code>
+noncentered and mean-centers <code>h</code> around the intercept); when no single
+block does, the request is refused. The model is then the one of a
+<code>random_block(parameterization = "noncentered")</code> request on that block,
+unless the step below adds it back. Then a block left out for having
+nothing to absorb is added back, the first in this order first (a block
+left out for a request last), whenever every block can be
 mean-centered with it (it may, for example, become the parent of a
-remaining nested block), until none can be added. No block that was left
+remaining nested block), until none can be added; the model is then the
+one of noncentered requests on the blocks that stay out. No block that was left
 out can then be added on its own, but there is no joint search: left-out
 blocks that could only be mean-centered together stay noncentered, while
 <code>random_block()</code> requests of them all may compile. Ties go by this order:
@@ -823,7 +839,14 @@ mean-centers <code>g</code> and <code>g_h</code>, and the reason recorded for <c
 parent block is already linked). The resulting blocks are
 mean-centered exactly as <code>random_block(parameterization = "mean_centered")</code>
 requests of their own would mean-center them, so the two specifications
-compile the same model. The fitted random-effect
+compile the same model. The noncentered default of structured blocks
+yields to these requests: when the steps above refuse a request, they are
+run once more with the structured blocks left to the default treated like
+the other blocks, and that result is used when it refuses no request; a
+structured block it mean-centers records the block it yields to
+(<code>~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h)</code>, with <code>h</code> nested in
+<code>g</code> and a request on <code>h</code>, mean-centers <code>g</code> around the intercept as the
+parent of <code>h</code>). The fitted random-effect
 metadata records <code>"mean_centered"</code> as requested for every such block, its
 resolved parameterization, that the request came from the top-level
 default (<code>parameterization_origin = "default"</code>; <code>"explicit"</code> for other
