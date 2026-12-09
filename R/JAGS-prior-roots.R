@@ -229,7 +229,8 @@
 # kind "law", with the law of the coordinate 'index' (.bt_jags_node_index())
 # that the core emits (.bt_R2_core_node_laws()). The Dirichlet allocation of
 # an ordered prior is drawn independently of its total: its laws depend on
-# "<parameter>:<allocation node>". NULL when 'prior' generates no such node.
+# the allocation node as the model emits it (shared by the terms of one
+# allocation 'id'). NULL when 'prior' generates no such node.
 .bt_prior_generated_node <- function(prior, parameter, base, index = NULL){
 
   nested <- function(sub_prior, sub_parameter){
@@ -291,7 +292,7 @@
     for(record in attr(prior, "ordered_metadata", exact = TRUE)$allocations){
       if(identical(record$spec$type, "dirichlet") &&
          base %in% c(record$node, .JAGS_prior_dirichlet_eta_name(record$node))){
-        return(dirichlet(record$spec$alpha, ratio = identical(base, record$node), dep = paste0(parameter, ":", record$node)))
+        return(dirichlet(record$spec$alpha, ratio = identical(base, record$node), dep = record$node))
       }
     }
     return(NULL)

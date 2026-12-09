@@ -110,7 +110,9 @@ spike-and-slab or ordered prior, set the attribute on that prior itself; a
 prior nested in it (a mixture component, the slab, spike or inclusion prior,
 the total or the allocation of an ordered prior) carrying one is refused with
 class \code{BayesTools_formula_multiplier_placement} (same parent; fields
-\code{term} and \code{placement}). The same attribute \code{m} on a random-effect SD
+\code{term} and \code{placement}), as is one on a
+\code{prior_regularized()} declaration, whose term priors do not carry
+it. The same attribute \code{m} on a random-effect SD
 prior states the SD in units of the multiplier: the random effects have the
 SD \code{m * sd}, and the SD parameter keeps its declared prior (see
 \code{\link[=prior_random]{prior_random()}}).}

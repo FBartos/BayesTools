@@ -1800,7 +1800,8 @@ refused (with it the coefficient of `q` is 1). A mixture whose branches
 differ in value keeps its dependence on its own node (the choice of the
 branch), so `"mu_q"` and `"1 / mu_q"` on a mixture of points are refused
 the same way; the Dirichlet allocation of an ordered term is a node of its
-own (`<entry>:<allocation node>`). Constancy is decided apart
+own, as the model emits it, so terms that share an allocation `id` share
+that node. Constancy is decided apart
 from zero: a nonzero multiplier whose constancy is not established
 (`"s / (2 * s)"`, `"s / s"`) refuses a point coefficient, whose role it
 would decide. Roles are properties of the real-valued model: a continuous
@@ -1814,26 +1815,16 @@ Roles are not checked in the double-precision arithmetic of the model:
 JAGS draws the coefficient of a term whose role counts (an offset or a
 compulsory direction, the intercept included) from the declared laws, and a
 difference from the reals below the precision of doubles is immaterial next
-to Monte Carlo error. The exception is a truncation that keeps a negligible
-share of its law, which JAGS draws by inverting its distribution function at
-a probability rounded to double precision, so that it can return the bound,
-zero or an infinite value (`t(0, 1, 3) T(0, 1e-12)` is exactly zero on 15
-of 1e5 draws, `t(0, 1, 0.5) T(1e33, )` infinite on every draw). A truncated
-continuous prior with numeric parameters that keeps less than `1e-8` of its
-untruncated mass, whether the coefficient's prior (a mixture component, an
-ordered total or a vector marginal included) or a prior that its multiplier
-names, is refused there with `BayesTools_R2_unavailable`
-(`.bt_R2_dilution_truncation_refusal()`, the mass from the family's
-distribution function on the tail away from the bulk), naming the prior and
-its kept mass, with the remedy to state the prior on the scale of its
-interval; priors with expression parameters are not checked. A node whose
+to Monte Carlo error. A node whose
 prior has expression parameters (`.bt_R2_conditional_law()`: normal, t,
 Laplace, lognormal, gamma, exponential, inverse gamma and beta, also
 truncated, and a coordinate of a multivariate normal, t or Cauchy prior)
 has its family's law given them, continuous when its scale, shape, rate and
 degrees of freedom are positive with probability one. Regularized terms
-are compulsory directions by their structure. A multiplier node that is a
-coefficient of an ordered term (`"mu_f[1]"`) has the law of its total times
+are compulsory directions unless the global scale of their group can be
+zero, which makes them another inclusion owner. A multiplier node that is a
+coefficient of an ordered term (`"mu_f[1]"`, and the scalar node `"mu_h"` of
+a two-level ordered factor) has the law of its total times
 its share (`.bt_R2_ordered_node_law()`: a fixed weight, or the Beta marginal
 of a Dirichlet allocation with numeric parameters). Generated nodes carry the
 laws their emitter fixes (allocation pieces Gamma, allocations Beta,
@@ -1860,8 +1851,10 @@ named as printed, another operation such as `max()`), and in
 `JAGS_formula()` alone, which knows neither the model data nor the priors of
 the fit, so does a node that its formula does not declare. `JAGS_fit()`
 binds a formula after the formulas whose declared priors own or generate a
-node of its multipliers or of the expression locations of its point priors
-(`.bt_formula_fixed_references()`). The table
+node of its multipliers, and, in a formula with a diluted budget, of the
+expression locations of the point priors it uses after its term defaults
+are resolved (`.bt_formula_fixed_references()`); a point location of a
+formula without a diluted budget orders nothing. The table
 records the laws (`multipliers`), which a rebuild of the fitted design
 replays (`.bt_formula_rebuild_state()`); a design saved before they were
 recorded keeps the earlier role (any character multiplier an uncertain
@@ -2541,8 +2534,9 @@ bound priors of a formula compiled after it and neither the order of
 `formula_list` nor a cycle of formulas whose blocks name each other's
 coefficients changes a decision (the result and the model text keep the
 order of `formula_list`). A formula's fixed terms are bound after those of
-the formulas its term multipliers and point locations name (`.bt_formula_fixed_waves()`, which
-can decide a dilution role); formulas on a cycle of such references are
+the formulas its term multipliers name, and in a formula with a diluted
+budget the point locations it uses (`.bt_formula_fixed_waves()`, which can
+decide a dilution role); formulas on a cycle of such references are
 bound in one wave from each other's declarations (with `prior_none()` as a
 point at zero, `.bt_formula_declared_priors()`). The blocks then compile in
 `.bt_formula_compile_order()` (after the formulas whose coefficients they

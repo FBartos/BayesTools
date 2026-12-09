@@ -548,6 +548,10 @@ test_that("JAGS_formula refuses a multiplier on a regularization declaration", {
   expect_error(JAGS_formula(~ 1 + f, "mu", data, list(intercept = unit, f = declaration)),
                "The 'multiply_by' attribute 2 on the regularization declaration 'f'", fixed = TRUE,
                class = "BayesTools_formula_multiplier_placement")
+  # an empty multiplier
+  attr(declaration, "multiply_by") <- numeric(0)
+  expect_error(JAGS_formula(~ 1 + f, "mu", data, list(intercept = unit, f = declaration)),
+               class = "BayesTools_formula_multiplier_placement")
 })
 
 test_that("JAGS_formula stores exact fitted formula design metadata", {

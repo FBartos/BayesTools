@@ -489,29 +489,31 @@
 }
 
 # The other formulas of 'parameters' whose nodes the fixed-term priors of
-# each formula name in a 'multiply_by' multiplier or in the location of a
-# point prior (also inside an expression, and in a component, a slab or an
-# ordered total), which can decide the dilution role of the term
-# (.bt_R2_dilution_multiplier_law()): a node "<other>_<term>", or a node that
-# the declared priors of the other formula generate (.bt_prior_node_owner(),
-# such as the Gamma scale 'prior_par_s_<other>_<term>' of a multivariate t
-# prior, also of a term prior that a default fills, read from the formulas
+# each formula name in a 'multiply_by' multiplier, or, in a formula with a
+# diluted R-squared budget, in the location of a point prior that it uses
+# (.bt_formula_dilution_point_texts()), which can decide the dilution role of
+# the term (.bt_R2_dilution_multiplier_law()): a node "<other>_<term>", in a
+# formula with a diluted budget also a Gamma piece of a Dirichlet allocation
+# of the other formula ("prior_par_eta_<other>_..."), or a node that the
+# declared priors of the other formula generate (.bt_prior_node_owner(), such
+# as the Gamma scale 'prior_par_s_<other>_<term>' of a multivariate t prior,
+# also of a term prior that a default fills, read from the formulas
 # 'formula_list' and their data 'formula_data_list').
 .bt_formula_fixed_references <- function(parameters, formula_prior_list, formula_list = NULL,
                                          formula_data_list = NULL){
 
   references <- lapply(parameters, function(parameter){
-    multipliers <- c(.bt_prior_random_multiplier_names(formula_prior_list[[parameter]]),
-                     .bt_prior_point_location_texts(formula_prior_list[[parameter]]))
+    points <- .bt_formula_dilution_point_texts(formula_prior_list[[parameter]], formula_list[[parameter]],
+                                               formula_data_list[[parameter]])
+    multipliers <- c(.bt_prior_random_multiplier_names(formula_prior_list[[parameter]]), points)
     nodes <- unique(as.character(unlist(lapply(multipliers, function(multiplier){
       parsed <- tryCatch(str2lang(multiplier), error = function(condition) NULL)
       if(is.null(parsed)) character() else all.vars(parsed)
     }), use.names = FALSE)))
     others <- setdiff(parameters, parameter)
     others[vapply(others, function(other){
-      # (a node of the other formula, or a Gamma piece of one of its
-      # Dirichlet allocations, prior_par_eta_<node>)
-      if(any(startsWith(nodes, paste0(other, "_")) | startsWith(nodes, .JAGS_prior_dirichlet_eta_name(paste0(other, "_"))))){
+      if(any(startsWith(nodes, paste0(other, "_"))) ||
+         (!is.null(points) && any(startsWith(nodes, .JAGS_prior_dirichlet_eta_name(paste0(other, "_")))))){
         return(TRUE)
       }
       declared <- .bt_formula_declared_priors(formula_prior_list[other], parameter, formula_list, formula_data_list)
@@ -568,6 +570,40 @@
   nested <- if(is.list(x)) unlist(lapply(unclass(x), .bt_prior_random_multiplier_names, depth = depth + 1L),
                                    use.names = FALSE)
   unique(c(if(is.character(multiply_by)) multiply_by, nested))
+}
+
+# The expression locations of the point priors that the formula 'formula'
+# on the data 'data' uses among its declared fixed-term priors 'declared'
+# (.bt_prior_point_location_texts(): the term priors, the term defaults that
+# fill terms, and the budgets), when the formula has a diluted R-squared
+# budget, whose design they can decide; NULL without one. A budget without
+# 'terms' takes every term without a prior of its own, so that the defaults
+# fill none; a budget with 'terms' takes those.
+.bt_formula_dilution_point_texts <- function(declared, formula, data){
+
+  if(!is.list(declared) || is.prior(declared) || is.null(names(declared))){
+    return(NULL)
+  }
+  budgets <- Filter(is.R2_budget, declared)
+  if(!any(vapply(budgets, function(budget) .bt_R2_budget_dilution(budget) > 0, logical(1)))){
+    return(NULL)
+  }
+  defaults <- c("__default_factor", "__default_continuous")
+  if(any(vapply(budgets, function(budget) is.null(budget$terms), logical(1)))){
+    used <- declared[!names(declared) %in% defaults]
+  }else{
+    # (the defaults fill the terms of the budgets as well, which are the
+    # budgets'; a default that remains fills no term when the terms are
+    # established)
+    used <- .bt_formula_fill_default_priors(declared, formula, data)
+    taken <- gsub(":", "__xXx__", unlist(lapply(budgets, `[[`, "terms"), use.names = FALSE), fixed = TRUE)
+    used <- used[!names(used) %in% intersect(setdiff(names(used), names(declared)), taken)]
+    if(!is.null(.bt_formula_fixed_term_types(formula, data))){
+      used <- used[!names(used) %in% defaults]
+    }
+  }
+
+  as.character(.bt_prior_point_location_texts(used))
 }
 
 # The expression locations of the point priors anywhere in 'x' (a prior or a

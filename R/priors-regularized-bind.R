@@ -112,7 +112,9 @@
   if(is.null(multiply_by)){
     return(invisible(NULL))
   }
-  value <- if(is.numeric(multiply_by)) .JAGS_prior_number(multiply_by[[1L]]) else paste0("'", multiply_by[[1L]], "'")
+  value <- if(length(multiply_by) == 0L) "of length zero" else if(is.numeric(multiply_by)){
+    .JAGS_prior_number(multiply_by[[1L]])
+  }else paste0("'", multiply_by[[1L]], "'")
   stop(structure(
     list(
       message = paste0(

@@ -196,17 +196,15 @@
   }
 }
 
-# The nodes "<entry>:<allocation node>" of the Dirichlet allocations of the
-# ordered prior 'prior' of the entry 'entry' (.bt_prior_generated_node()),
-# on which its coefficients depend besides its total; none for another prior.
+# The nodes of the Dirichlet allocations of the ordered prior 'prior' of the
+# entry 'entry', as the model emits them (.bt_prior_generated_node()), on
+# which its coefficients depend besides its total; none for another prior.
 .bt_R2_ordered_allocation_deps <- function(entry, prior){
 
   if(is.null(entry) || !is.prior.ordered(prior) || is.null(attr(prior, "ordered_metadata", exact = TRUE))){
     return(character())
   }
-  nodes <- vapply(.prior_ordered_dirichlet_records(prior), function(record) as.character(record$node), character(1))
-
-  paste0(entry, ":", nodes)
+  vapply(.prior_ordered_dirichlet_records(prior), function(record) as.character(record$node), character(1))
 }
 
 # The law of the coefficient of the prior 'prior' (its multiplier aside):
@@ -433,11 +431,8 @@
 # the retained terms 'budget_terms'): the compulsory columns, the gated blocks
 # (in gate order) and the always-open blocks of a spiked budget, as column
 # indices of the model matrix. Refuses another inclusion owner of the formula,
-# a term whose coefficient has no established law in the compilation context
-# 'context' (.bt_R2_dilution_prior_role()), and a term (the intercept
-# included) whose role counts (an offset or a compulsory direction) but whose
-# coefficient depends on a truncation that keeps a negligible share of its
-# law (.bt_R2_dilution_truncation_refusal()); 'multipliers' records the laws
+# and a term whose coefficient has no established law in the compilation
+# context 'context' (.bt_R2_dilution_prior_role()); 'multipliers' records the laws
 # of the character multipliers and point locations that decided a role, each
 # resolved once (.bt_R2_dilution_law_cache()). Terms of another R-squared
 # budget keep their structural role.
@@ -487,25 +482,6 @@
       "Dilution of the R-squared budget '", budget$name, "' needs to know whether the term '", label(term),
       "' ", question, ", but ", subject, " is ", attr(role, "reason"), ". ", remedy, "; or set 'dilution' = 0."))
   }
-  # (the coefficient of a term whose role counts must be drawn from its
-  # declared law: a truncation that keeps a negligible share of it is refused,
-  # .bt_R2_dilution_truncation_refusal(); a point location is folded into the
-  # multiplier)
-  check_truncation <- function(term, prior){
-    folded <- .bt_R2_dilution_point_fold(prior)
-    multiplier <- .bt_formula_multiplier_value(attr(folded, "multiply_by", exact = TRUE))
-    attr(folded, "multiply_by") <- NULL
-    refusal <- .bt_R2_dilution_truncation_refusal(folded, if(is.character(multiplier)) law_of(multiplier), context)
-    if(!is.null(refusal)){
-      .bt_R2_unavailable(paste0(
-        "Dilution of the R-squared budget '", budget$name, "' needs the role of the term '", label(term),
-        "', but its coefficient depends on the truncated prior ", .bt_R2_truncated_prior_text(refusal$prior),
-        ", which keeps ", format(refusal$mass, digits = 3), " of its untruncated mass (less than ",
-        format(.bt_R2_truncation_min_mass),
-        "), too little for JAGS to draw it from its law. State the prior on the scale of its interval, or set ",
-        "'dilution' = 0."))
-    }
-  }
   for(term in model_terms){
     prior <- prior_list[[term]]
     if(identical(term, "intercept")){
@@ -517,9 +493,6 @@
       role <- .bt_R2_dilution_prior_role(prior, context, entry = entry_of(term), law_of = law_of)
       if(identical(as.vector(role), "undecided")){
         refuse_undecided(term, role)
-      }
-      if(identical(role, "compulsory")){
-        check_truncation(term, prior)
       }
       intercept <- !role %in% c("zero", "constant")
       next
@@ -547,9 +520,6 @@
     if(identical(as.vector(role), "undecided")){
       refuse_undecided(term, role)
     }
-    if(role %in% c("constant", "compulsory")){
-      check_truncation(term, prior)
-    }
     if(identical(role, "owner")){
       multiplier <- decided_multiplier(prior)
       law <- if(is.character(multiplier)) law_of(multiplier)
@@ -574,11 +544,7 @@
     compulsory_columns = c(if(intercept) which(terms_indexes == 0), unlist(lapply(compulsory, columns_of), use.names = FALSE)),
     blocks             = lapply(stats::setNames(c(gates$gated, always_open), c(gates$gated, always_open)), columns_of),
     always_open        = always_open,
-    # (the laws as recorded for rebuilds, without the truncated priors of
-    # their leaves)
-    multipliers        = if(replayed) lapply(environment(law_of)$laws, function(law){
-      law[setdiff(names(law), "truncated")]
-    })
+    multipliers        = if(replayed) environment(law_of)$laws
   )
 }
 

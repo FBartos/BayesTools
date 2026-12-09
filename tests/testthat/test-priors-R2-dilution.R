@@ -2266,40 +2266,6 @@ test_that("prints name the base law and the exponent", {
     silent = TRUE), error = identity)
 }
 
-test_that("a truncation that keeps a negligible share of its prior is refused where the role counts", {
-
-  # (JAGS draws a truncated law by inverting its distribution function at a
-  # rounded probability: t(0, 1, 3) T(0, 1e-12) is exactly zero on 15 of 1e5
-  # draws, t(0, 1, 0.5) T(1e33, ) infinite on every draw)
-  kept <- function(condition){
-    as.numeric(sub(".*, which keeps ([0-9.e+-]+) of its untruncated mass.*", "\\1", conditionMessage(condition)))
-  }
-  expect_refused <- function(condition, printed){
-    expect_s3_class(condition, "BayesTools_R2_unavailable")
-    expect_match(conditionMessage(condition), paste0(
-      "Dilution of the R-squared budget 'R2' needs the role of the term 'q', but its coefficient depends on the ",
-      "truncated prior ", printed, ", which keeps "), fixed = TRUE)
-    expect_match(conditionMessage(condition), paste0(
-      " of its untruncated mass (less than 1e-08), too little for JAGS to draw it from its law. State the prior on ",
-      "the scale of its interval, or set 'dilution' = 0."), fixed = TRUE)
-  }
-  # the coefficient's own prior: the mass is about the density at 0 times
-  # the width of the interval
-  condition <- .dil_role_bind(prior("t", list(0, 1, 3), list(0, 1e-12)))
-  expect_refused(condition, "Student-t(0, 1, 3)[0, 1e-12]")
-  expect_lt(abs(kept(condition) / (1e-12 * stats::dt(0, 3)) - 1), 1e-2)
-  # a prior that the multiplier names: the upper tail of the t law with 0.5
-  # degrees of freedom is 2 gamma(0.75) 0.5^0.75 / (sqrt(pi / 2) gamma(0.25))
-  # x^-0.5 to a relative O(x^-2)
-  condition <- .dil_multiplier_fit("s", prior_list = list(s = prior("t", list(0, 1, 0.5), list(1e33, Inf))))
-  expect_refused(condition, "Student-t(0, 1, 0.5)[1e+33, Inf]")
-  tail <- 2 * gamma(0.75) * 0.5^0.75 / (sqrt(pi / 2) * gamma(0.25)) * 1e33^-0.5
-  expect_lt(abs(kept(condition) / tail - 1), 1e-2)
-  # a truncation that keeps an ordinary share is drawn from its law
-  control <- .dil_role_bind(prior("t", list(0, 1, 3), list(0.5, 0.5001)))
-  expect_identical(.dil_table(control)$geometry$compulsory_terms, "q")
-})
-
 test_that("the priors of terms outside the budget have their roles", {
 
   # (the tables equal that of a normal prior)
@@ -2412,6 +2378,15 @@ test_that("a prior whose law the role rules do not establish is refused naming i
   expect_s3_class(condition, "BayesTools_R2_unavailable")
   expect_identical(conditionMessage(condition), .dil_multiplier_message(
     "s", "a node whose prior, Bernoulli(p), does not establish its law given its expression parameters"))
+  # (the term's own prior: a mixture with a Bernoulli component whose
+  # probability is an expression)
+  condition <- .dil_role_fit(prior_mixture(list(prior("bernoulli", list(expression(p))), prior("normal", list(0, 1)))),
+                             prior_list = list(p = prior("beta", list(1, 1))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), paste0(
+    "Dilution of the R-squared budget 'R2' needs to know whether the term 'q' can be exactly zero, but its prior, ",
+    "Bernoulli(p), is a prior whose law the dilution does not establish. Give the term another prior; or set ",
+    "'dilution' = 0."))
 })
 
 test_that("a term's role follows the values its prior can take, against single-point and literal controls", {
@@ -2550,7 +2525,30 @@ test_that("a multiplier or point location from another formula binds in either o
     expect_s3_class(condition, "BayesTools_R2_unavailable")
     expect_match(conditionMessage(condition), "the multiplier 'eta_R2_allocation[1]' of the term 'q', which can be zero",
                  fixed = TRUE, info = info)
+    # a point location of a formula without a diluted budget orders no
+    # binding: the diluted formula binds after the formula whose allocation it
+    # names (b04f18b4 bound both in one wave and refused the allocation)
+    cycle <- c(plain, list(q = prior("point", list(expression(mu_intercept)))))
+    expect_identical(.dil_fit_table(fit(scaled("eta_R2_allocation[1]"), ~ x + z + q, cycle, order)), twin,
+                     info = info)
+    # two ordered terms that share an allocation share its node: their first
+    # coefficients are equal, so their ratio does not establish a constant
+    # (b04f18b4 took it as compulsory)
+    ordered <- prior_ordered(prior("point", list(1)), id = "shape")
+    shape <- list(f = ordered, x = normal, "f:x" = ordered)
+    condition <- fit(scaled("eta_f[1] / eta_f__xXx__x[1]"), ~ f + x + f:x, shape, order)
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_match(conditionMessage(condition), paste0(
+      "multiplier 'eta_f[1] / eta_f__xXx__x[1]' ('multiply_by') is an expression whose value the laws of its nodes ",
+      "establish to be nonzero but not to be constant or to vary"), fixed = TRUE, info = info)
   }
+  # without a diluted budget a point location names no formula to bind first,
+  # so the formulas compile once each, as without it
+  references <- .bt_formula_fixed_references(
+    c("mu", "eta"), list(mu = list(intercept = normal, q = prior("point", list(expression(eta_x)))),
+                         eta = list(intercept = normal, x = normal)),
+    list(mu = ~ q, eta = ~ x), list(mu = data, eta = data))
+  expect_identical(references, list(mu = character(), eta = character()))
 })
 
 test_that("a multiplier that is a coefficient of an ordered term is its total times its share", {
@@ -2560,8 +2558,10 @@ test_that("a multiplier that is a coefficient of an ordered term is its total ti
   normal <- prior("normal", list(0, 1))
   budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
                      dilution = 2)
-  bind <- function(q, ordered){
-    JAGS_formula(~ x + z + q + f, "mu", data, list(intercept = normal, R2 = budget, q = q, f = ordered))
+  bind <- function(q, ordered, factor = "f"){
+    priors <- list(intercept = normal, R2 = budget, q = q)
+    priors[[factor]] <- ordered
+    JAGS_formula(stats::as.formula(paste("~ x + z + q +", factor)), "mu", data, priors)
   }
   scaled <- function(multiplier) structure(prior("point", list(1)), multiply_by = multiplier)
   twin <- .dil_table(bind(normal, prior_ordered(prior("gamma", list(2, 1)))))
@@ -2573,6 +2573,16 @@ test_that("a multiplier that is a coefficient of an ordered term is its total ti
       expect_identical(table[setdiff(names(table), "multipliers")], twin[setdiff(names(twin), "multipliers")],
                        info = multiplier)
     }
+  }
+  # the coefficient of a two-level ordered factor is the scalar node "mu_h"
+  # (b04f18b4 refused it)
+  ordered <- prior_ordered(prior("gamma", list(2, 1)))
+  twin <- .dil_table(bind(normal, ordered, "h"))
+  expect_identical(twin$geometry$compulsory_terms, c("q", "h"))
+  for(multiplier in c("mu_h", "mu_h_ordered_total")){
+    table <- .dil_table(bind(scaled(multiplier), ordered, "h"))
+    expect_identical(table[setdiff(names(table), "multipliers")], twin[setdiff(names(twin), "multipliers")],
+                     info = multiplier)
   }
 })
 

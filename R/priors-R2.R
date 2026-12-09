@@ -264,8 +264,11 @@
 #' terms start in different maximal nonsingular configurations, so that
 #' convergence diagnostics show whether the chains move between them.
 #' Dilution is currently available only for a budget that is the only
-#' inclusion owner of its formula (no other gated or spiked budget, no term
-#' prior with a point mass at zero) and in formulas without random effects.
+#' inclusion owner of its formula (no other gated or spiked budget, no slope
+#' whose prior makes it exactly zero with a probability strictly between 0
+#' and 1) and in formulas without random effects; a slope whose prior is zero
+#' on every draw closes its term, and a spike-and-slab intercept stays a
+#' compulsory intercept.
 #' A term prior that takes the same nonzero value in every branch (a mixture
 #' of equal points, an ordered prior with a point total and a fixed
 #' allocation) is a known offset, one that is zero in every branch closes the
@@ -285,11 +288,12 @@
 #' (\code{"s / (2 * s)"}), a multiplier that shares a node with a varying
 #' coefficient, or in \code{JAGS_formula()} alone, which knows neither the
 #' model data nor the priors of the fit, a node that the formula does not
-#' declare. A term outside the budget whose coefficient depends on a
-#' truncated prior with numeric parameters that keeps less than \code{1e-8}
-#' of its untruncated mass is refused as well, because JAGS cannot draw
-#' such a truncation from its law; state that prior on the scale of its
-#' interval instead.
+#' declare. Under dilution, a term prior or multiplier whose law the
+#' declared priors do not establish is refused with
+#' \code{BayesTools_R2_unavailable} (such as a Bernoulli prior whose
+#' probability is an expression, the realized total or a transformed share
+#' of another budget, or a regularized coefficient of another formula); give
+#' the term another prior, or set \code{dilution = 0}.
 #'
 #' Dilution acts between terms, not within one. The columns of one term (the
 #' contrasts of a factor, the columns of an interaction) do not penalize one

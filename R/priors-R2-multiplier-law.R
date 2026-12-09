@@ -27,103 +27,12 @@
 # The roles are not checked in the double-precision arithmetic of the model:
 # JAGS computes the coefficient from the declared laws, and a difference from
 # the reals below the precision of doubles is immaterial next to Monte Carlo
-# error. The exception is a truncation that keeps a negligible share of its
-# law (.bt_R2_dilution_truncation_refusal()), which JAGS does not draw from
-# the declared law.
-
-# ---------------------------------------------------------------------------
-# Truncations that keep a negligible share of their law.
-
-# The smallest share of its untruncated mass that a truncated continuous
-# prior with numeric parameters keeps where its draws decide a dilution role.
-.bt_R2_truncation_min_mass <- 1e-8
-
-# The share of its untruncated mass that the truncation of the continuous
-# prior 'prior' with numeric parameters keeps, from the family's
-# distribution function in R on the tail away from the bulk (the upper tails
-# for a truncation above the median), where the difference of the two
-# probabilities is accurate; 1 for an untruncated prior.
-.bt_R2_truncation_kept_mass <- function(prior){
-
-  lower <- prior$truncation[["lower"]]
-  upper <- prior$truncation[["upper"]]
-  if(is.infinite(lower) && is.infinite(upper)){
-    return(1)
-  }
-  p <- function(q, lower_tail) suppressWarnings(.prior_simple_base_p(prior, q, lower.tail = lower_tail))
-  if(isTRUE(p(lower, TRUE) > 0.5)) p(lower, FALSE) - p(upper, FALSE) else p(upper, TRUE) - p(lower, TRUE)
-}
-
-# The truncated continuous priors with numeric parameters among the laws of
-# the prior 'prior' of a coefficient: the prior itself, the reached
-# components of a mixture or spike-and-slab prior, the total of an ordered
-# prior, the marginal of a vector or factor prior.
-.bt_R2_truncated_priors <- function(prior){
-
-  if(is.null(prior) || !is.prior(prior)){
-    return(list())
-  }
-  if(is.prior.ordered(prior)){
-    return(.bt_R2_truncated_priors(prior$total))
-  }
-  if(is.prior.mixture(prior) || is.prior.spike_and_slab(prior)){
-    reached <- .bt_random_effect_reached_components(prior)
-    return(do.call(c, c(list(list()), lapply(reached, .bt_R2_truncated_priors))))
-  }
-  marginal <- .bt_R2_multiplier_marginal_prior(prior)
-  if(!is.null(marginal)){
-    prior <- marginal
-  }
-  if(.bt_R2_numeric_continuous_prior(prior) && any(is.finite(unlist(prior$truncation[c("lower", "upper")])))){
-    return(list(prior))
-  }
-
-  list()
-}
-
-# Why the coefficient of a term whose dilution role counts (an offset or a
-# compulsory direction) cannot be drawn from its declared law: its prior
-# 'prior' (without the multiplier), or a prior that its character multiplier
-# names (the leaves of its law 'law', .bt_R2_dilution_multiplier_law(), with
-# a numeric continuous prior), is a
-# truncated continuous prior with numeric parameters that keeps less than
-# .bt_R2_truncation_min_mass of its untruncated mass, or a mass that is not a
-# positive finite number. JAGS draws such a truncation by inverting the
-# distribution function at a probability rounded to double precision, which
-# can return the bound, zero or an infinite value instead of a draw of the
-# truncated law (t(0, 1, 3) T(0, 1e-12) is exactly zero on 15 of 1e5 draws,
-# t(0, 1, 0.5) T(1e33, ) infinite on every draw). Priors with expression
-# parameters are not checked. Returns list(prior, mass) of the first such
-# prior, or NULL; rebuilds replay the fitted roles and are not checked.
-.bt_R2_dilution_truncation_refusal <- function(prior, law, context){
-
-  if(is.null(context) || isTRUE(context$legacy) || !is.null(context$stored)){
-    return(NULL)
-  }
-  for(candidate in c(.bt_R2_truncated_priors(prior), law$truncated)){
-    mass <- .bt_R2_truncation_kept_mass(candidate)
-    if(!(is.finite(mass) && mass >= .bt_R2_truncation_min_mass)){
-      return(list(prior = candidate, mass = mass))
-    }
-  }
-
-  NULL
-}
+# error.
 
 # The prior 'prior' as print() writes it, on one line.
 .bt_R2_prior_text <- function(prior){
   tryCatch(trimws(gsub("\\s*\n\\s*", " ", paste(print(prior, silent = TRUE), collapse = "\n"))),
            error = function(e) prior$distribution)
-}
-
-# The truncated simple prior 'prior' with numeric parameters as its family
-# and its interval, the bounds to three significant digits (print() rounds
-# them to two decimals, T(0, 1e-12) to [0, 0]).
-.bt_R2_truncated_prior_text <- function(prior){
-  family <- tryCatch(.bt_R2_prior_text(prior(prior$distribution, prior$parameters)),
-                     error = function(e) prior$distribution)
-  bounds <- vapply(prior$truncation[c("lower", "upper")], format, character(1), digits = 3)
-  paste0(family, "[", bounds[[1L]], ", ", bounds[[2L]], "]")
 }
 
 # ---------------------------------------------------------------------------
@@ -726,7 +635,8 @@
 # times one share per ordered factor (.prior_ordered_coefficient_expression()),
 # by the branches of the total's law: a fixed share is its number, a share of
 # a Dirichlet allocation with numeric concentrations its Beta marginal, drawn
-# independently of the total ("<dep>:<allocation node>",
+# independently of the total and depending on the allocation node as the
+# model emits it (shared by the terms of one allocation 'id',
 # .bt_prior_generated_node()). Undecided without bound metadata or for
 # another allocation.
 .bt_R2_ordered_node_law <- function(prior, dep, coordinate, node){
@@ -734,6 +644,10 @@
   metadata <- attr(prior, "ordered_metadata", exact = TRUE)
   undecided <- .bt_R2_node_undecided(paste0("a node whose prior, ", .bt_R2_prior_text(prior),
                                             ", does not establish its law"))
+  # (the coefficient of a two-level ordered factor is the scalar node "mu_h")
+  if(is.null(coordinate) && identical(as.integer(metadata$coefficient_dim), 1L)){
+    coordinate <- 1L
+  }
   if(is.null(metadata) || length(coordinate) != 1L || is.na(coordinate) || coordinate > metadata$coefficient_dim){
     return(undecided)
   }
@@ -754,7 +668,7 @@
              all(is.finite(alpha) & alpha > 0)){
       name <- paste0(".bt_share_", length(shares) + 1L)
       shares[[name]] <- .bt_R2_leaf(prior("beta", list(alpha[[increment]], sum(alpha[-increment]))),
-                                    dep = if(is.na(dep)) NA_character_ else paste0(dep, ":", allocation$node))
+                                    dep = if(is.na(dep)) NA_character_ else allocation$node)
       factors <- c(factors, list(as.name(name)))
     }else{
       return(undecided)
@@ -1066,9 +980,7 @@
 # "owner" (zero with positive probability), "undecided" (with its 'reason')
 # or "legacy", deps = <the declared priors an uncertain or nonzero
 # multiplier depends on, the priors of the indicators that select among the
-# components of its nodes among them>, truncated = <the truncated continuous
-# priors with numeric parameters of its leaves, for
-# .bt_R2_dilution_truncation_refusal()>), in the real-valued model (the
+# components of its nodes among them>), in the real-valued model (the
 # header of this file): the laws of its nodes (.bt_R2_multiplier_node_law()),
 # joined over the branches of the indicators that select among their
 # components (zero when it is zero in some branch, varying when it varies in
@@ -1102,10 +1014,6 @@
                                   collapse = ", and of "))))
   }
   states <- lapply(resolved$assignments, function(a) .bt_R2_real_state(a$expr, a$leaves))
-  truncated <- list()
-  for(assignment in resolved$assignments){
-    for(leaf in assignment$leaves) truncated <- c(truncated, .bt_R2_truncated_priors(leaf$prior))
-  }
   unknown <- list(law = "undecided", reason = if(node){
     "a node whose law does not establish whether it can be zero"
   }else "an expression whose value the laws of its nodes do not establish to be nonzero or to be zero")
@@ -1119,19 +1027,19 @@
   if(all(constant %in% TRUE)){
     values <- vapply(states, `[[`, numeric(1), "value")
     if(all(values == 0)){
-      return(list(law = "zero", value = 0, truncated = truncated))
+      return(list(law = "zero", value = 0))
     }
     if(length(unique(values)) == 1L){
-      return(list(law = "constant", value = values[[1L]], truncated = truncated))
+      return(list(law = "constant", value = values[[1L]]))
     }
   }
   if(any(zero %in% TRUE)){
-    return(list(law = "owner", truncated = truncated))
+    return(list(law = "owner"))
   }
   if(all(zero %in% FALSE)){
     values <- unlist(lapply(states[constant %in% TRUE], `[[`, "value"))
     varies <- any(constant %in% FALSE) || length(unique(values)) > 1L
-    return(list(law = if(varies) "uncertain" else "nonzero", deps = deps, truncated = truncated))
+    return(list(law = if(varies) "uncertain" else "nonzero", deps = deps))
   }
 
   unknown
