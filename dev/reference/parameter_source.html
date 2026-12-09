@@ -22,7 +22,7 @@ of creating a prior-owned total SD parameter."><meta name="robots" content="noin
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9042</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9043</span>
       </span>
     </div>
 
@@ -157,6 +157,27 @@ fitted mapping) suffice.</p>
 <p>A <code>values</code> function without <code>inputs</code> stops with an error of class
 <code>BayesTools_missing_source_inputs</code> (also <code>BayesTools_parameter_source</code>),
 also when a source object without declared inputs is used.</p>
+<p>A source whose node a declared prior of <code><a href="JAGS_fit.html">JAGS_fit()</a></code> owns (a
+parameter of <code>prior_list</code> or a coefficient of a formula, an element of a
+vector, factor or ordered prior, or a node that a prior generates, such as
+the slab <code>tau_variable</code> of a spike and slab, the component
+<code>tau_component_2</code> of a mixture, the total <code>eta_f_ordered_total</code> of an
+ordered prior, the global or local scale of a regularized prior, a node of
+an R-squared budget such as <code>eta_R2_gate</code>, the scale <code>prior_par_s_tau</code> of a
+multivariate t prior, or the publication weights <code>omega</code> of a selection
+prior) must have support in \([0, \infty)\) for every component
+it reaches under that prior; a coordinate of an ordered prior has the
+support of its total times its shares, and a node that a prior generates
+has, by coordinate, the support that the prior writes. A prior that admits
+negative values, such as an untruncated normal or the Normal latent
+coordinates of a multivariate t prior, or whose support cannot be
+established, such as a point at an expression, is refused before sampling
+with an error of class <code>BayesTools_random_sd_source_support</code> (also
+<code>BayesTools_random_effects_error</code>; fields <code>source</code>, <code>owner</code> and <code>prior</code>).
+Truncate such a prior at zero. A source that no declared prior owns (a
+node defined in the model syntax, the output of a formula) is not checked;
+its values must be nonnegative, and <code>positive</code> declares whether they can
+be zero.</p>
     </div>
 
   </div>

@@ -19,7 +19,7 @@ bounds of parameters based on a list of prior distributions."><meta name="robots
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9042</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9043</span>
       </span>
     </div>
 
@@ -116,6 +116,14 @@ allowed. Must be supplied whenever <code>add_parameters</code> is non-empty.</p>
     <p><code>JAGS_bridgesampling_posterior</code> returns a matrix of
 posterior samples with 'lb' and 'ub' attributes carrying the
 lower and upper boundaries.</p>
+    </div>
+    <div id="details">
+    <h2>Details</h2>
+    <p>A prior with a parameter expression (also as a component of a
+mixture or spike-and-slab prior) is refused, after the checks of the
+arguments (including the names of <code>prior_list</code>), with an error of class <code>BayesTools_marglik_prior_expression</code>
+(parent <code>BayesTools_marglik_input</code>) whose field <code>parameters</code> names
+the offending <code>prior_list</code> entries, as in <code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code>.</p>
     </div>
 
   </div>
