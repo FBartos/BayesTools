@@ -490,9 +490,10 @@ test_that("a rebuild keeps the draws when the inputs give the fitted budget", {
   same(children, ~ x + (1 | g) + (1 | h), data, budget(random = R2_random(weights = 1)), prior_random())
 
   # unweighted rows of a balanced design in another order: the zero entries
-  # of its metric are rounding noise, compared as correlations
+  # of its metric are rounding noise (x2 in tenths, which binary sums round),
+  # compared as correlations
   set.seed(2)
-  balanced <- expand.grid(f = factor(c("a", "b", "c")), x2 = c(-1.5, -0.5, 0.5, 1.5), replicate = 1:2)
+  balanced <- expand.grid(f = factor(c("a", "b", "c")), x2 = c(-0.3, -0.1, 0.1, 0.3), replicate = 1:2)
   balanced$x <- stats::rnorm(nrow(balanced))
   unweighted <- list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(model = R2_model(sigma = 1)))
   for(balanced_formula in list(~ x + f, ~ f * x2)){
