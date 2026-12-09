@@ -2026,13 +2026,19 @@ constants of the design's formula scale, which the fitted-scale view keeps,
 the scalar JAGS data `fit$data` and the point priors); an original-scale SD of a
 scaled block that combines columns of different multipliers is read from the
 effective covariance `M diag(m) Sigma diag(m) M'` (route `"effective"`,
-`.apply_random_sd_unscale(apply_modifiers = TRUE)`; it needs the multipliers
-of the columns its row combines, and a row of one column multiplies its
-declared SD), as are the applied
-correlations of such a block (the signed effective covariance); the other
+`.apply_random_sd_unscale(apply_modifiers = TRUE)`; a row of one column
+multiplies its declared SD), as are the applied
+correlations of such a block (the signed effective covariance). An SD,
+variance or correlation takes its declarations, gating and the multipliers
+it requires of supplied draws (checked before the other coordinates) from
+the columns its own rows combine; a block without a modifier builds no map,
+and a modified block without one refuses its applied original-scale
+quantities (`BayesTools_formula_transform_unavailable`). The other
 applied correlations are the declared ones times the signs of the multipliers
 of the pair (`modifier$sign`), and a correlation whose multiplier product is
-certified positive from the declarations has no modifier; a multiple
+certified positive from the declarations has no modifier (on the original
+scale, only when the declared route reads its multipliers: one that is JAGS
+data keeps the effective route); a multiple
 correlation (`cor_total`, sign invariant) has none on the fitted scale and is
 read from the effective covariance where the original scale mixes columns. A
 coordinate quantity whose dependencies are all declared multiplied columns

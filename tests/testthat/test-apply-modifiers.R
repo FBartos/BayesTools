@@ -34,13 +34,13 @@ am_scaled <- function(prior, multiplier){
 am_sd_prior <- function() prior("normal", list(0, 1), list(0, Inf))
 
 am_fit <- function(formula, priors, random = NULL, prior_list = NULL, seed = 1L, add_parameters = NULL, data = NULL,
-                   chains = 1L){
+                   chains = 1L, formula_data = am_data$data){
 
   if(is.null(prior_list)) prior_list <- list(sigma = prior("normal", list(0, 2), list(0, Inf)))
   suppressWarnings(suppressMessages(JAGS_fit(
     model_syntax = "model{\nfor(i in 1:N){\n  y[i] ~ dnorm(mu[i], 1/pow(sigma, 2))\n}\n}",
     data = c(list(y = am_data$y, N = am_data$n), data), prior_list = prior_list,
-    formula_list = list(mu = formula), formula_data_list = list(mu = am_data$data),
+    formula_list = list(mu = formula), formula_data_list = list(mu = formula_data),
     formula_prior_list = list(mu = priors), formula_scale_list = list(mu = list(x = TRUE)),
     formula_random_prior_list = if(!is.null(random)) list(mu = random),
     add_parameters = add_parameters,
@@ -269,6 +269,23 @@ test_that("a multiplier reads the data constants of the fit on both predictor sc
     expect_error(parameter_draws(fit, am_resolve(fit, "mu_z", scale, TRUE), model_samples = samples),
                  class = "BayesTools_apply_modifiers_unavailable")
   }
+
+  # an original-scale correlation of a block whose intercept SD is in units of
+  # the data 'j' and whose slope SD is doubled: the effective covariance (SDs
+  # 1.5 * s0 and 2 * s1) mapped to e0 - c * e1 and e1 / sd(x)
+  fit <- am_fit(~ x + (1 + x | g), list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1))),
+    prior_random(g = random_block(sd = am_sd_prior(), terms = list(
+      intercept = am_scaled(am_sd_prior(), "j"), x = am_scaled(am_sd_prior(), 2)))), data = list(j = 1.5))
+  scale_x <- attr(fit, "formula_scale")$mu$mu_x
+  c_x <- scale_x$mean / scale_x$sd
+  e0 <- 1.5 * am_draws(fit, "(mu) sd(intercept)", FALSE)
+  e1 <- 2 * am_draws(fit, "(mu) sd(x)", FALSE)
+  rho <- am_draws(fit, "(mu) cor(intercept,x)", FALSE)
+  var_intercept <- e0^2 + c_x^2 * e1^2 - 2 * c_x * e0 * e1 * rho
+  covariance <- (e0 * e1 * rho - c_x * e1^2) / scale_x$sd
+  am_expect_close(am_draws(fit, "(mu) cor(intercept,x)", TRUE, TRUE),
+                  covariance / (sqrt(var_intercept) * e1 / scale_x$sd), 1e-10)
+  am_expect_close(am_draws(fit, "(mu) sd(intercept)", TRUE, TRUE), sqrt(var_intercept), 1e-10)
 })
 
 test_that("two formulas apply their own multipliers", {
@@ -385,6 +402,97 @@ test_that("the original-scale SDs of a diagonal block with two multipliers are t
   am_expect_close(am_draws(fit, "(mu) sd(x)", TRUE, TRUE), 2 * s1 / scale_x$sd, 1e-10)
 })
 
+test_that("an original-scale SD reads only the multipliers of the columns its row combines", {
+
+  # only x is standardized: the original intercept row combines the intercept
+  # and x columns (SDs s0 and 2 * s1), and the multiplier 's' of z is unrelated
+  random <- prior_random(g = random_block(sd = am_sd_prior(), terms = list(
+    x = am_scaled(am_sd_prior(), 2), z = am_scaled(am_sd_prior(), "s"))))
+  priors <- list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1)))
+  prior_list <- list(sigma = prior("normal", list(0, 2), list(0, Inf)), s = prior("gamma", list(2, 2)))
+  formulas <- list(us = ~ x + z + (1 + x + z | g), diag = ~ x + z + diag(1 + x + z | g))
+  for(covariance in names(formulas)){
+    fit <- am_fit(formulas[[covariance]], priors, random, prior_list = prior_list)
+    scale_x <- attr(fit, "formula_scale")$mu$mu_x
+    c_x <- scale_x$mean / scale_x$sd
+    s0 <- am_draws(fit, "(mu) sd(intercept)", FALSE)
+    s1 <- am_draws(fit, "(mu) sd(x)", FALSE)
+    correlated <- "(mu) cor(intercept,x)" %in% parameter_catalog(fit, transform_scaled = FALSE)$quantities$canonical_name
+    expect_identical(correlated, covariance == "us")
+    rho <- if(correlated) am_draws(fit, "(mu) cor(intercept,x)", FALSE) else 0
+    var_intercept <- s0^2 + c_x^2 * (2 * s1)^2 - 2 * c_x * s0 * 2 * s1 * rho
+    am_expect_close(am_draws(fit, "(mu) var(intercept)", TRUE, TRUE), var_intercept, 1e-10)
+    am_expect_close(am_draws(fit, "(mu) sd(intercept)", TRUE, TRUE), sqrt(var_intercept), 1e-10)
+
+    # from a complete supplied matrix and from one without 's'; the SD of z
+    # needs 's', and its refusal names it
+    samples <- am_posterior(fit)
+    without_s <- samples[, colnames(samples) != "s", drop = FALSE]
+    supplied <- function(name, samples){
+      as.numeric(as.matrix(parameter_draws(fit, am_resolve(fit, name, TRUE, TRUE), model_samples = samples)))
+    }
+    am_expect_close(supplied("(mu) sd(intercept)", samples), sqrt(var_intercept), 1e-10)
+    am_expect_close(supplied("(mu) var(intercept)", without_s), var_intercept, 1e-10)
+    expect_error(supplied("(mu) sd(z)", without_s), "'s'", class = "BayesTools_apply_modifiers_missing")
+  }
+})
+
+test_that("an original-scale correlation reads only the multipliers of its two rows", {
+
+  # a gated multiplier 't' on the intercept SD, -1 on that of the
+  # standardized x and a positive 's' on that of z: the original rows of x and
+  # z combine only their own columns, so cor(x,z) is the declared one times -1
+  # on both scales
+  fit <- am_fit(~ x + z + (1 + x + z | g),
+    list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1))),
+    prior_random(g = random_block(sd = am_sd_prior(), parameterization = "noncentered", terms = list(
+      intercept = am_scaled(am_sd_prior(), "t"), x = am_scaled(am_sd_prior(), "d"), z = am_scaled(am_sd_prior(), "s")))),
+    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), d = prior("point", list(-1)),
+      s = prior("gamma", list(2, 2)),
+      t = prior_spike_and_slab(prior("normal", list(1, 0.1)), prior_inclusion = prior("beta", list(1, 1)))))
+  declared <- am_draws(fit, "(mu) cor(x,z)", FALSE)
+  for(scale in c(TRUE, FALSE)){
+    am_expect_close(am_draws(fit, "(mu) cor(x,z)", scale, TRUE), -declared, 1e-10)
+    expect_error(am_draws(fit, "(mu) cor(intercept,x)", scale, TRUE), class = "BayesTools_apply_modifiers_gated")
+  }
+  # supplied draws without the gated multiplier serve it; without 's', which
+  # it needs, it is refused by name
+  samples <- am_posterior(fit)
+  supplied <- function(samples){
+    parameter_draws(fit, am_resolve(fit, "(mu) cor(x,z)", TRUE, TRUE), model_samples = samples)
+  }
+  without_t <- samples[, !grepl("^t($|_)", colnames(samples)), drop = FALSE]
+  am_expect_close(as.numeric(as.matrix(supplied(without_t))), -declared, 1e-10)
+  expect_error(supplied(samples[, colnames(samples) != "s", drop = FALSE]), "'s'", class = "BayesTools_apply_modifiers_missing")
+})
+
+test_that("a block without an original-scale map stops only its applied quantities", {
+
+  # `x:f:f2` without its margins makes the block design linearly dependent:
+  # the applied original-scale catalog builds for a fit without modifiers and
+  # for one with a modifier only on a fixed slope; a block with a modifier
+  # refuses its quantities that need the map
+  data <- am_data$data
+  data$f2 <- factor(rep(c("u", "v"), each = 30L))
+  formula <- ~ 1 + x + diag(1 + x + f + x:f:f2 | g)
+  attr(formula, "coding") <- "R"
+  plain <- prior("normal", list(0, 1))
+  for(multiplier in list(NULL, 2)){
+    fit <- am_fit(formula, list(intercept = plain, x = if(is.null(multiplier)) plain else am_scaled(plain, multiplier)),
+                  prior_random(sd = am_sd_prior()), formula_data = data)
+    catalog <- parameter_catalog(fit, apply_modifiers = TRUE)
+    expect_identical(nrow(catalog$quantities), nrow(parameter_catalog(fit)$quantities))
+    expect_identical(nrow(catalog$quantities), 23L)
+    am_expect_close(am_draws(fit, "mu_x", TRUE, TRUE), if(is.null(multiplier)) am_draws(fit, "mu_x") else 2 * am_draws(fit, "mu_x"))
+  }
+  fit <- am_fit(formula, list(intercept = plain, x = plain),
+    prior_random(g = random_block(sd = am_sd_prior(), terms = list(intercept = am_scaled(am_sd_prior(), 2)))),
+    formula_data = data)
+  catalog <- parameter_catalog(fit, apply_modifiers = TRUE)
+  expect_identical(nrow(catalog$quantities), 23L)
+  expect_error(am_draws(fit, "(mu) sd(intercept)", TRUE, TRUE), class = "BayesTools_formula_transform_unavailable")
+})
+
 test_that("allocated SDs and variances are |m| * sd and m^2 * var, and the shares are unchanged", {
 
   fit <- am_fit(~ x + random(1 | g, name = "g", covariance = "diag") + random(1 | f, name = "f", covariance = "diag"),
@@ -495,11 +603,12 @@ test_that("applied correlations are those of the signed effective covariance", {
   expect_match(catalog$quantities$display_scale[catalog$quantities$canonical_name == correlation(fit, FALSE)],
                "* sign(s)", fixed = TRUE)
 
-  # a multiplier with an atom at zero: refused as its SD is
+  # a multiplier with an atom at zero: refused as its SD is, saying why
   fit <- signed_fit(am_scaled(am_sd_prior(), "s"), am_sd_prior(), list(
     s = prior_spike_and_slab(prior("normal", list(1, 0.1)), prior_inclusion = prior("beta", list(1, 1)))))
   for(scale in c(TRUE, FALSE)){
-    expect_error(am_draws(fit, correlation(fit, scale), scale, TRUE), class = "BayesTools_apply_modifiers_gated")
+    expect_error(am_draws(fit, correlation(fit, scale), scale, TRUE), "'s'.*undefined where an SD of its pair is zero",
+                 class = "BayesTools_apply_modifiers_gated")
   }
 
   # a multiple correlation sqrt(r' R_ff^-1 r) does not change sign: the

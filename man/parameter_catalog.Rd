@@ -87,12 +87,18 @@ expression is evaluated per draw; a multiplier reads the draws and the
 constants of the fit (its scalar data and point priors) on both
 predictor scales. On the original scale, an SD that
 combines fitted columns with different multipliers is that of the
-effective covariance \verb{M diag(m) Sigma diag(m) M'}. Correlations are those
+effective covariance \verb{M diag(m) Sigma diag(m) M'}; an SD or correlation
+needs only the multipliers of the columns its rows combine. Correlations
+are those
 of the signed effective covariance (on the fitted scale the declared
 correlation times the signs of the multipliers of the pair; a multiple
 correlation \code{cor_total} stays nonnegative), and are the
 declared ones when the multipliers are certified positive from their
-declarations or the pair has one multiplier; variance and allocation
+declarations or the pair has one multiplier (such a correlation has no
+modifier, so \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} and \code{parameter_transform()}
+serve it exactly). An applied original-scale quantity of a block whose
+original-scale map is not identified is refused (class
+\code{BayesTools_formula_transform_unavailable}); variance and allocation
 shares, quantities without a modifier, the intercepts, R-squared
 quantities, indicators and inclusion quantities are unchanged. Identifiers, names and aliases are those of the declared
 catalog; the display scale of an applied quantity names its multiplier.

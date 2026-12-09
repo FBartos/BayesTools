@@ -354,6 +354,13 @@
     # the SD leaves of a block with an external SD source are not draws
     for(sd_col in if(!external) group$leaf_names){
       column_index <- which(group$leaf_names_by_column == sd_col)
+      # (a column that combines one whose multiplier the draws lack is
+      # unavailable, not missing: a quantity that needs it is refused by name)
+      if(any(column_index %in% effective_unavailable)){
+        posterior[, sd_col] <- NA_real_
+        unavailable_leaves <- c(unavailable_leaves, sd_col)
+        next
+      }
       if(!all(multiplier_rows[column_index])){
         if(identical(shared_leaf, "stop")){
           .random_sd_multiplier_sd_stop(prefix, sd_col, block = group_key,

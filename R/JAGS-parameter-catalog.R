@@ -344,12 +344,18 @@
 #'   constants of the fit (its scalar data and point priors) on both
 #'   predictor scales. On the original scale, an SD that
 #'   combines fitted columns with different multipliers is that of the
-#'   effective covariance `M diag(m) Sigma diag(m) M'`. Correlations are those
+#'   effective covariance `M diag(m) Sigma diag(m) M'`; an SD or correlation
+#'   needs only the multipliers of the columns its rows combine. Correlations
+#'   are those
 #'   of the signed effective covariance (on the fitted scale the declared
 #'   correlation times the signs of the multipliers of the pair; a multiple
 #'   correlation `cor_total` stays nonnegative), and are the
 #'   declared ones when the multipliers are certified positive from their
-#'   declarations or the pair has one multiplier; variance and allocation
+#'   declarations or the pair has one multiplier (such a correlation has no
+#'   modifier, so [parameter_mixed_posterior()] and `parameter_transform()`
+#'   serve it exactly). An applied original-scale quantity of a block whose
+#'   original-scale map is not identified is refused (class
+#'   `BayesTools_formula_transform_unavailable`); variance and allocation
 #'   shares, quantities without a modifier, the intercepts, R-squared
 #'   quantities, indicators and inclusion quantities are unchanged. Identifiers, names and aliases are those of the declared
 #'   catalog; the display scale of an applied quantity names its multiplier.
@@ -962,6 +968,23 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }
 
   key <- quantities$extraction_key[[1L]]
+  # the draws of the multipliers of an applied quantity evaluated from the
+  # effective covariance of its block, chains in order
+  # (.apply_random_sd_unscale(), which leaves the columns of a multiplier
+  # the draws lack unavailable): a multiplier the quantity needs is refused
+  # by name before the coordinates are validated, and the multipliers of the
+  # block are read from them alone
+  modifier_state <- NULL
+  if(apply_modifiers && identical(key$modifier$route, "effective") && length(key$modifier$nodes) > 0L){
+    modifier_state <- .bt_apply_modifiers_state(object, key$modifier$nodes, model_samples)
+    found <- c(colnames(modifier_state), .bt_parameter_coordinates_base(colnames(modifier_state)))
+    if(!all(key$modifier$nodes %in% found)){
+      .bt_apply_modifiers_missing_stop(paste0("quantity '", quantities$canonical_name, "' is"),
+                                       setdiff(key$modifier$nodes, found))
+    }
+    block_multipliers <- .bt_random_effect_sd_multiplier_parameters(.bt_parameter_catalog_find_random_term(object, key))
+    key$dependencies <- key$dependencies[!.bt_parameter_coordinates_base(key$dependencies) %in% block_multipliers]
+  }
   dependencies <- if(identical(quantities$definedness, "positive_block_variance")){
     term <- .bt_parameter_catalog_find_random_term(object, key)
     allocation <- .bt_parameter_catalog_find_allocation(object, key, term)
@@ -976,19 +999,6 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       model_samples,
       .bt_parameter_draw_present_dependencies(object, key, model_samples)
     )
-  }
-  # the draws of the multipliers of an applied SD evaluated from the
-  # effective covariance of its block, chains in order
-  # (.apply_random_sd_unscale(), which leaves the columns of a multiplier
-  # the draws lack unavailable: refused here when the quantity needs one)
-  modifier_state <- NULL
-  if(apply_modifiers && identical(key$modifier$route, "effective") && length(key$modifier$nodes) > 0L){
-    modifier_state <- .bt_apply_modifiers_state(object, key$modifier$nodes, model_samples)
-    found <- c(colnames(modifier_state), .bt_parameter_coordinates_base(colnames(modifier_state)))
-    if(!all(key$modifier$nodes %in% found)){
-      .bt_apply_modifiers_missing_stop(paste0("quantity '", quantities$canonical_name, "' is"),
-                                       setdiff(key$modifier$nodes, found))
-    }
   }
   position <- 0L
   out <- vector("list", length(dependencies))

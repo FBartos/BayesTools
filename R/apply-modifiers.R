@@ -404,14 +404,12 @@
       multiplier <- if(is.prior(allocation$source$prior)) .bt_random_sd_prior_multiply_by(allocation$source$prior)
       declarations <- if(is.null(multiplier)) list() else list(.bt_apply_modifiers_declaration(multiplier))
     }else{
-      if(is.null(random_term) || !is.list(random_term$sd_multiply_by)){
+      record <- .bt_apply_modifiers_block_record(random_term)
+      if(is.null(record)){
         return(NULL)
       }
       leaf <- .bt_apply_modifiers_sd_leaf(random_term, key)
       leaf_columns <- which(random_term$sd_parameter_names %in% leaf)
-      record <- lapply(random_term$sd_multiply_by, function(multiplier){
-        if(is.null(multiplier)) list(type = "constant", value = 1) else .bt_apply_modifiers_declaration(multiplier)
-      })
       declarations <- unique(record[leaf_columns])
       if(length(declarations) > 1L){
         undefined <- "its SD parameter is shared by columns of different 'multiply_by' multipliers"
@@ -432,30 +430,27 @@
     # fitted scale (and in a block that the original scale leaves unchanged)
     # the declared correlation times the signs of the multipliers of its two
     # sides ('sign'); on the original scale of a scaled block read from the
-    # effective covariance. Unchanged when the product of the multipliers is
-    # certified positive from their declarations (one multiplier, or each
-    # positive), and refused where one is gated.
+    # effective covariance, with the multipliers of the columns that the two
+    # rows of the pair combine. Unchanged when the product of the multipliers
+    # is certified positive from their declarations (one multiplier, or each
+    # positive; below), and refused where one is gated.
     random_term <- .bt_parameter_catalog_find_random_term(fit, key)
-    if(!is.list(random_term$sd_multiply_by)){
+    record <- .bt_apply_modifiers_block_record(random_term)
+    if(is.null(record)){
       return(NULL)
     }
-    record <- lapply(random_term$sd_multiply_by, function(multiplier){
-      if(is.null(multiplier)) list(type = "constant", value = 1) else .bt_apply_modifiers_declaration(multiplier)
-    })
     row <- if(!identical(key$evaluator, "rho")) .bt_random_effect_correlation_rows(random_term)[[key$index]]
     columns <- if(is.null(row)) list(seq_along(record), seq_along(record)) else lapply(row$elements, `[[`, "columns")
     sides <- lapply(columns, function(side) unique(record[side]))
     declarations <- unique(unlist(sides, recursive = FALSE))
     combined <- if(identical(predictor_scale, "original")){
-      .bt_apply_modifiers_combined_columns(fit, parameter, random_term, .bt_apply_modifiers_sd_leaf(random_term, list(index = 1L)))
+      .bt_apply_modifiers_combined_columns(fit, parameter, random_term,
+                                           .bt_apply_modifiers_sd_leaf(random_term, list(index = 1L)),
+                                           rows = unique(unlist(columns)))
     }
-    # (a multiple correlation sqrt(r' R_ff^-1 r) is invariant to the signs of
-    # its coordinates: unchanged unless the original scale mixes columns)
-    sign_free <- (identical(row$type, "total") && is.null(combined)) || length(declarations) == 1L ||
-      all(vapply(declarations, .bt_apply_modifiers_positive, logical(1), fit = fit, context = context))
     if(!is.null(combined)){
       route <- "effective"
-      declarations <- unique(record)
+      declarations <- unique(record[combined])
     }else if(any(lengths(sides) > 1L)){
       undefined <- "a side of the correlation combines columns of different 'multiply_by' multipliers"
     }
@@ -465,22 +460,33 @@
   }
   # (a multiplier of 1 is no modifier; an effective quantity of several
   # multipliers names each of them, also 1)
-  is_one <- vapply(declarations, function(declaration){
-    identical(declaration$type, "constant") && identical(declaration$value, 1)
-  }, logical(1))
+  is_one <- vapply(declarations, .bt_apply_modifiers_is_one, logical(1))
   if(all(is_one)){
     return(NULL)
   }
-  if(!identical(route, "effective") || length(declarations) == 1L){
-    declarations <- declarations[!is_one]
-  }
-
   states <- Filter(function(declaration) identical(declaration$type, "state"), declarations)
   laws <- lapply(states, function(declaration){
     tryCatch(.bt_R2_dilution_multiplier_law(declaration$name, context),
              error = function(e) list(law = "undecided", reason = conditionMessage(e)))
   })
   names(laws) <- vapply(states, `[[`, character(1), "name")
+  if(correlation){
+    # (a multiple correlation sqrt(r' R_ff^-1 r) is invariant to the signs of
+    # its coordinates: unchanged unless the original scale mixes columns. The
+    # declared original-scale correlation reads its multipliers from the
+    # draws and the retained state constants: a pair with a data constant
+    # keeps the effective route)
+    readable <- vapply(states, function(declaration){
+      .bt_parameter_coordinates_base(declaration$name) %in% c(names(attr(fit, "prior_list", exact = TRUE)),
+        names(.bt_formula_state_constants(.bt_apply_modifiers_formula_scale(fit, parameter))))
+    }, logical(1))
+    sign_free <- (identical(row$type, "total") && is.null(combined)) || length(declarations) == 1L ||
+      (all(vapply(declarations, .bt_apply_modifiers_positive, logical(1), fit = fit, laws = laws)) &&
+       (is.null(combined) || all(readable)))
+  }
+  if(!identical(route, "effective") || length(declarations) == 1L){
+    declarations <- declarations[!is_one]
+  }
   constants <- unlist(lapply(declarations, function(declaration){
     if(identical(declaration$type, "constant")) declaration$value
   }))
@@ -521,14 +527,14 @@
 
 # Whether the multiplier 'declaration' is certified positive from its
 # declaration: a positive number, or a parameter or expression whose declared
-# law is a positive constant, or nonzero with probability one with a declared
-# prior of nonnegative support.
-.bt_apply_modifiers_positive <- function(declaration, fit, context){
+# law ('laws', by name) is a positive constant, or nonzero with probability
+# one with a declared prior of nonnegative support.
+.bt_apply_modifiers_positive <- function(declaration, fit, laws){
 
   if(identical(declaration$type, "constant")){
     return(declaration$value > 0)
   }
-  law <- tryCatch(.bt_R2_dilution_multiplier_law(declaration$name, context), error = function(e) NULL)
+  law <- laws[[declaration$name]]
   if(identical(law$law, "constant")){
     return(law$value > 0)
   }
@@ -536,6 +542,26 @@
   support <- if(is.prior(prior)) .posterior_support_from_prior(prior)
 
   isTRUE(law$law %in% c("nonzero", "uncertain")) && isTRUE(support$bounds[1L] >= 0)
+}
+
+# Whether a multiplier declaration is the number 1 (no multiplier).
+.bt_apply_modifiers_is_one <- function(declaration){
+
+  identical(declaration$type, "constant") && identical(declaration$value, 1)
+}
+
+# The multiplier declarations of the columns of a random-effect block (the
+# number 1 for a column without one), or NULL for a block without a modifier.
+.bt_apply_modifiers_block_record <- function(random_term){
+
+  if(!is.list(random_term$sd_multiply_by)){
+    return(NULL)
+  }
+  record <- lapply(random_term$sd_multiply_by, function(multiplier){
+    if(is.null(multiplier)) list(type = "constant", value = 1) else .bt_apply_modifiers_declaration(multiplier)
+  })
+
+  if(all(vapply(record, .bt_apply_modifiers_is_one, logical(1)))) NULL else record
 }
 
 # The SD leaf of the SD or variance quantity of 'key' in its block.
@@ -551,11 +577,13 @@
 }
 
 # The columns of a scaled block (of formula 'parameter') that the
-# original-scale coefficients of the columns of the SD leaf 'leaf' combine
-# (the nonzero entries of their rows of the map from the fitted to the
-# original coefficients, .random_sd_unscale_matrix()); NULL for a block that
-# the original predictor scale leaves unchanged.
-.bt_apply_modifiers_combined_columns <- function(fit, parameter, random_term, leaf){
+# original-scale coefficients of the columns of the SD leaf 'leaf' (or of the
+# block columns 'rows') combine (the nonzero entries of their rows of the map
+# from the fitted to the original coefficients, .random_sd_unscale_matrix());
+# NULL for a block that the original predictor scale leaves unchanged. A block
+# without that map (an unidentified design) combines all its columns: the
+# extraction of its quantities raises the classed refusal of the map.
+.bt_apply_modifiers_combined_columns <- function(fit, parameter, random_term, leaf, rows = NULL){
 
   scale <- .bt_apply_modifiers_formula_scale(fit, parameter)
   if(is.null(scale) || length(scale) == 0L){
@@ -569,14 +597,17 @@
   }
   group <- group[[1L]]
   design <- attr(fit, "formula_design", exact = TRUE)[[parameter]]
-  M <- .random_sd_unscale_matrix(
+  M <- tryCatch(.random_sd_unscale_matrix(
     column_terms = group$column_terms, formula_scale = scale, prefix = parameter,
     random_term = random_term, source_data = design$source_data
-  )
+  ), BayesTools_formula_transform_unavailable = function(e) NULL)
+  if(is.null(M)){
+    return(seq_along(group$leaf_names_by_column))
+  }
   if(ncol(M) != length(group$leaf_names_by_column)){
     stop("Internal error: the original-scale map of a random-effect block disagrees with its SD columns.", call. = FALSE)
   }
-  rows <- which(group$leaf_names_by_column == leaf)
+  if(is.null(rows)) rows <- which(group$leaf_names_by_column == leaf)
 
   which(colSums(M[rows, , drop = FALSE] != 0) > 0L)
 }
@@ -661,12 +692,17 @@
   if(is.null(modifier) || !isTRUE(modifier$gated)){
     return(invisible(TRUE))
   }
+  # (a correlation names its gated multipliers, the others their label)
+  correlation <- isTRUE(quantity$extraction_key[[1L]]$evaluator %in% c("correlation", "rho"))
+  gated <- names(Filter(function(law) isTRUE(law$law %in% c("zero", "owner")), modifier$laws))
   stop(.bt_apply_modifiers_condition(
     paste0(
       "The applied quantity '", quantity$canonical_name, "' is unavailable: its 'multiply_by' multiplier ",
-      modifier$label, " is zero with positive prior probability (a gated multiplier), so the applied ",
-      "quantity has an atom at zero that its declared prior does not describe. Use the declared ",
-      "quantity ('apply_modifiers = FALSE')."
+      if(correlation && length(gated)) paste0("'", gated, "'", collapse = ", ") else modifier$label,
+      " is zero with positive prior probability (a gated multiplier). ",
+      if(correlation) "The applied correlation is undefined where an SD of its pair is zero. " else
+        "The applied quantity has an atom at zero that its declared prior does not describe. ",
+      "Use the declared quantity ('apply_modifiers = FALSE')."
     ),
     class = "BayesTools_apply_modifiers_gated",
     parameter = quantity$canonical_name,
