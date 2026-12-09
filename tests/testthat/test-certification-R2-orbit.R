@@ -31,7 +31,10 @@ skip_if_not_installed("bridgesampling")
 # declarations in models compiled directly, with the record the package
 # reads; a core that an observed sum or dsum constrains is declined and the
 # sum's sampler keeps all its parents. Threaded chains give the draws of
-# serial chains.
+# one-chain models with the same seeds. A JAGS_extend() call whose extension
+# fails returns the input fit with its record, and an automatic extension
+# that continues the model keeps its decisions across a fit nested in the
+# report callback.
 
 .orbit_cert_bound <- 4.5
 
@@ -735,38 +738,44 @@ test_that("the factory declines declarations it cannot verify and records why", 
   expect_identical(.orbit_cert_moves(.bt_r2_orbit_take(first$generation)), 21)
 })
 
-test_that("threaded chains give the draws, end states and counters of serial chains", {
+test_that("threaded chains give the draws, end states and counters of one-chain models", {
 
   # one owner serves every chain, concurrently on a threaded build: four
   # seeded chains of a hand-written core with a != A (slice steps of S)
+  # against four one-chain models compiled with the same seeds, a serial
+  # reference on every backend (JAGS built with GCD, on macOS, reports one
+  # thread and still runs the chains in parallel)
   expect_true(.BayesTools_load_module(quiet = TRUE))
   syntax <- paste0("model{\n", paste0("  ", c(
     "r ~ dbeta(1.5, 2)", "eta[1] ~ dgamma(0.5, 1)", "eta[2] ~ dgamma(1, 1)", "eta[3] ~ dgamma(2, 1)",
     "for(u in 1:3){ g[u] ~ dbern(0.5) }", "W_o <- r / (1 - r) * inprod(g, eta) / sum(eta)",
     "realized <- W_o / (1 + W_o)", "y ~ dnorm(realized, 100)",
     "m ~ dbt_r2_orbit(r, eta[1:3], c(g[1], g[2], g[3]), c(1.5, 2), c(0.5, 1, 2), 1)"), collapse = "\n"), "\n}\n")
-  run <- function(threads){
+  run <- function(seeds, threads){
     connection <- textConnection(syntax)
     on.exit(close(connection))
-    inits <- lapply(1:4, function(k) list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = 100L + k))
+    inits <- lapply(seeds, function(seed) list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = seed))
     generation <- .bt_r2_orbit_reset()
-    model <- rjags::jags.model(connection, data = list(y = 0.3, m = 0), inits = inits, n.chains = 4L,
+    model <- rjags::jags.model(connection, data = list(y = 0.3, m = 0), inits = inits, n.chains = length(seeds),
                                n.threads = threads, n.adapt = 0L, quiet = TRUE)
     draws <- rjags::coda.samples(model, c("r", "eta", "g"), n.iter = 2000L, progress.bar = "none")
-    list(threads = rjags::nthread(model), draws = draws, state = model$state(internal = TRUE),
-         report = .bt_r2_orbit_take(generation))
+    list(draws = draws, state = model$state(internal = TRUE), report = .bt_r2_orbit_take(generation))
   }
-  serial   <- run(1L)
-  threaded <- run(4L)
-  if(threaded$threads < 2L){
-    skip("The JAGS backend runs the chains on one thread.")
+  seeds <- 100L + 1:4
+  threaded <- run(seeds, 4L)
+  single <- lapply(seeds, run, threads = 1L)
+  expect_identical(threaded$report$status, "owned")
+  expect_gt(threaded$report$moves_orbit, 0)
+  expect_gt(threaded$report$evaluations, 0)
+  for(k in seq_along(seeds)){
+    expect_identical(threaded$draws[[k]], single[[k]]$draws[[1L]], label = paste("draws of chain", k))
+    expect_identical(threaded$state[[k]], single[[k]]$state[[1L]], label = paste("end state of chain", k))
+    expect_identical(single[[k]]$report$status, "owned")
   }
-  expect_identical(serial$report$status, "owned")
-  expect_gt(serial$report$moves_orbit, 0)
-  expect_gt(serial$report$evaluations, 0)
-  expect_identical(threaded$draws, serial$draws)
-  expect_identical(threaded$state, serial$state)
-  expect_identical(threaded$report, serial$report)
+  for(count in .bt_r2_orbit_counts){
+    expect_identical(threaded$report[[count]], sum(vapply(single, function(one) one$report[[count]], numeric(1))),
+                     label = count)
+  }
 })
 
 test_that("a core that an observed sum or dsum constrains is declined, and the sum's sampler keeps its parents", {
