@@ -921,7 +921,9 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
 # of the component's exact support as the prior ordinate reads it).
 .Savage_Dickey_BF.component_nulls <- function(plan, null_hypothesis){
 
-  mapply(.posterior_support_null_value, plan$bounds, null_hypothesis, plan$rounding)
+  vapply(seq_along(plan$bounds), function(i){
+    .posterior_support_null_value(plan$bounds[[i]], null_hypothesis, plan$rounding[[i]])
+  }, numeric(1))
 }
 
 .Savage_Dickey_BF.component_contains <- function(plan, null_hypothesis){
