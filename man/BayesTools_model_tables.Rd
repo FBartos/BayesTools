@@ -46,10 +46,10 @@ runjags_estimates_table(
   keep_formulas = NULL,
   return_samples = FALSE,
   transform_scaled = FALSE,
-  apply_modifiers = FALSE,
   remove_diagnostics = FALSE,
   diagnostic_columns = getOption("BayesTools.JAGS_estimates_diagnostic_columns", if
     (remove_diagnostics) "none" else "all"),
+  apply_modifiers = FALSE,
   random_effects_summary = c("standard", "full", "raw", "none"),
   simplify_names = FALSE,
   random_effects_metadata = FALSE,
@@ -90,10 +90,10 @@ JAGS_estimates_table(
   keep_formulas = NULL,
   return_samples = FALSE,
   transform_scaled = FALSE,
-  apply_modifiers = FALSE,
   remove_diagnostics = FALSE,
   diagnostic_columns = getOption("BayesTools.JAGS_estimates_diagnostic_columns", if
     (remove_diagnostics) "none" else "all"),
+  apply_modifiers = FALSE,
   random_effects_summary = c("standard", "full", "raw", "none"),
   simplify_names = FALSE,
   random_effects_metadata = FALSE,
@@ -334,15 +334,6 @@ retains the identifiable summaries. Estimated marginal means of
 predictions at the stated predictor values, which do not depend on the
 standardization, and are not changed. Defaults to \code{FALSE}.}
 
-\item{apply_modifiers}{whether the reported quantities have the formula
-modifiers of their priors (\code{multiply_by}) applied: a coefficient
-\code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
-declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
-applied quantities arrive in a later version: \code{TRUE} is refused for
-a fit or samples that declare a modifier (class
-\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
-without one give the declared table. Defaults to \code{FALSE}.}
-
 \item{remove_diagnostics}{whether to exclude MCMC diagnostics (MCMC error,
 ESS, R-hat) from the output table. Defaults to \code{FALSE}. Setting to
 \code{TRUE} will exclude diagnostics columns regardless of the
@@ -355,6 +346,15 @@ estimates tables. Can be \code{"all"}, \code{"none"}, \code{TRUE},
 \code{"R_hat"}. Defaults to the
 \code{BayesTools.JAGS_estimates_diagnostic_columns} option, or all
 diagnostics unless \code{remove_diagnostics = TRUE}.}
+
+\item{apply_modifiers}{whether the reported quantities have the formula
+modifiers of their priors (\code{multiply_by}) applied: a coefficient
+\code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
+declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
+applied quantities arrive in a later version: \code{TRUE} is refused for
+a fit or samples that declare a modifier (class
+\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
+without one give the declared table. Defaults to \code{FALSE}.}
 
 \item{random_effects_summary}{random-effect reporting mode for JAGS estimates
 tables. \code{"standard"} replaces raw implementation parameters with the
