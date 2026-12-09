@@ -486,8 +486,10 @@
 # in the term), and the coding of its variables (the effective codes of the
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
-# and every random-effect block (matched by name) keeps its columns, in order,
-# their coding, its covariance structure, and the multipliers of their SDs
+# every coefficient prior outside the R-squared budgets keeps its multiplier
+# ('multiply_by'), and every random-effect block (matched by name) keeps its
+# columns, in order, their coding, its group levels in their order, its
+# covariance structure, and the multipliers of their SDs
 # (the compiler keeps its latent layout, .bt_random_effect_rebuild_group_local());
 # otherwise they refuse with BayesTools_refit_required. The expression() terms
 # of the supplied 'formula'
@@ -497,9 +499,8 @@
 # deparse() text the fit used); other terms are a supplied formula that is not
 # the fitted one, refused as bridge sampling refuses it
 # (.bt_stop_formula_input_mismatch()).
-# Only the designs are compared: the standardization of the predictors and the
-# levels of the grouping factors come from the supplied inputs, which must be
-# those the draws were fitted with.
+# The budgets and the standardization of the predictors are compared by the
+# caller (.bt_formula_rebuilt_R2_budget_check(), JAGS_formula_draws()).
 .bt_formula_rebuilt_design_check <- function(stored, rebuilt, context, formula = NULL){
 
   by_name <- function(x){

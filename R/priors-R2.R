@@ -2140,7 +2140,7 @@ is.R2_budget <- function(x){
     return(NULL)
   }
   scaled <- weights / max(weights)
-  if(!all(scaled > 0 & is.finite(scaled))){
+  if(any(scaled == 0)){
     stop_weights(paste0(owner, " has weights from ", format(min(weights)), " to ", format(max(weights)),
       ", a ratio that double-precision numbers cannot carry. Remove the rows with negligible weights."))
   }

@@ -915,27 +915,26 @@ model they were fitted with: a rebuild evaluates existing draws, so inputs that
 only spell that model otherwise (another prior of a sampled SD or correlation,
 another parameterization) are accepted and exact
 (`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
-codes, recorded contrasts and factor levels; each random block, matched by
+codes, recorded contrasts and factor levels; each coefficient prior outside
+the budgets its `multiply_by`; each random block, matched by
 name, its columns in order and their contrasts, and, by the bridge's
 comparisons restricted to what the draws mean
 (`.bt_random_effect_rebuilt_block_differs(rebuild = TRUE)`), its grouping
-variable, SD sources and multipliers, correlation settings and known group
+variable, group levels in their order, SD sources and multipliers, correlation settings and known group
 covariance; and the covariance structure when either is `cs`, `hcs`, `ar1`,
 `har` or `car`, since an `ar1()` and a `cs()` block of one index share their
 columns and parameters), otherwise `BayesTools_refit_required`. The same
-refusal covers the constants that the `prior_R2()` budgets of a carried design
-took from the data rows and their weights
-(`.bt_formula_rebuilt_R2_constants_check()`: each term's metric and
-coefficient map and unit shapes on its bound prior, the second moments of the
-owned random-effect SDs in `sd_binding$R2`, and a diluted budget's log
-determinants and slab law, to a relative `1e-8` so that reordered rows and
-proportionally rescaled weights pass, by term, block and gate configuration
-whatever the order of the terms), and, in their stored order, the units of
-each budget, the blocks of each children weight (the `units` of the
-`R2_budget` attribute of its allocation, core or children entry) and the
-gates of a core (`gates$gated`), since the draws hold those coordinates by
-position: a formula that lists a budget's terms or owned blocks in another
-order is refused, one without a budget keeps accepting reordered terms. The SD record
+refusal keeps every `prior_R2()` budget as fitted
+(`.bt_formula_rebuilt_R2_budget_check()`): its R-squared priors and the
+`sd_binding$R2` of the blocks it owns are compared as whole records, numbers
+to a relative `1e-8` (a matrix as a whole, a logarithm by its difference) and
+the rest exactly, without the row weights themselves, the dilution
+diagnostics, callbacks, environments and source references, a field an
+earlier version did not record read as absent (only a non-default gate action
+is recorded), so reordered rows and proportionally rescaled weights pass and
+another total, allocation, gate, law, `sigma`, data constant, or order of a
+budget's terms or owned blocks is refused; a formula without a budget keeps
+accepting reordered terms. The SD record
 of a one-column block is the kind of its own SD or the name, shape, declared
 `inputs` and `values` of an external source, since `id()` names its own SD by
 the structure: a one-column `diag()`, `us()` or `id()` block is one block, and
@@ -964,16 +963,16 @@ integers is the same rows), and row names that are not the fitted ones in
 another order (rows that agree in every shared column cannot be told apart
 without their row names; `fitted_rows` is the route for other orders; other
 row names, automatic ones included, carry no information), otherwise the
-refusal names evaluation through the carried design with `fitted_rows`. A
-rebuild compares what the draws mean, not the prior distributions: the
+refusal names evaluation through the carried design with `fitted_rows`.
+Outside the budgets, a rebuild compares what the draws mean, not the prior
+distributions: the
 returned draws carry the supplied priors, so bridge sampling them is valid
 only with the fitted priors (bridge-sample the fit, or give
 `JAGS_bridgesampling()` the formula inputs with the fit, which compares the
 priors). The refusals name only the inputs the draws were fitted with,
 since draws without a design are evaluated under the supplied inputs
-unchecked. The check does not cover the standardization or the grouping-factor
-levels and their order; the caller supplies the `formula_scale` and data the
-draws were fitted with. Every rebuild keeps the stored compile mode of each
+unchecked. `JAGS_formula_draws()` also refuses another standardization (the
+centres and scales of each formula, to a relative `1e-8`). Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
 a block the fit marginalized, or the reverse, is refused when the modes are
 resolved, before any block or the mean-centering planner is compiled

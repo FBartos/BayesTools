@@ -1064,8 +1064,11 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' fixed and random-effect designs have the carried column names and the same
 #' coding of their variables (codes, factor levels and contrasts, including
 #' the contrasts recorded for logical predictors), up to the order of the
-#' terms (except for a [prior_R2()] budget, see below), and its random-effect
-#' blocks the carried grouping variables, SD
+#' terms (except for a [prior_R2()] budget, see below), its coefficient priors
+#' the carried multipliers (\code{multiply_by}), its standardized predictors
+#' the carried centres and scales (up to a relative difference of
+#' \code{1e-8}), and its random-effect
+#' blocks the carried grouping variables, group levels in their order, SD
 #' sources (by their binding: an external source by its name, shape, and
 #' declared \code{inputs}), correlation settings (fixed correlations with
 #' their scale, but not the prior of a sampled correlation), known covariances
@@ -1082,22 +1085,21 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' design and \code{fitted_rows}, see [JAGS_evaluate_formula()]); rows that
 #' agree in every column both data sets hold cannot be told apart without
 #' their row names, so \code{fitted_rows} is the route for other orders.
-#' The [prior_R2()] budgets of the rebuilt design must have the constants that
-#' the fit took from the data rows and their weights (the metric and coefficient map of each term,
-#' the shapes of the units, the second moments of the random-effect SDs a
-#' budget owns, and the dilution table), up to a relative difference of
-#' \code{1e-8}, so that reordered rows and proportionally rescaled weights
-#' are accepted. The draws hold the shares and gates of a budget by position,
-#' so the formula must also list the terms of a budget, and the random-effect
-#' blocks it owns, in the order of the fitted formula.
+#' A rebuild keeps the fitted [prior_R2()] budgets: each budget must have its
+#' fitted total, allocation, gates, law, model (with its residual scale
+#' \code{sigma}), terms and owned random-effect blocks in the order of the
+#' fitted formula, and the constants the fit took from the data rows and their
+#' weights, with numbers equal up to a relative difference of \code{1e-8}, so
+#' that reordered rows and proportionally rescaled weights are accepted.
 #' Otherwise the draws stop with an error of class
 #' \code{BayesTools_refit_required}. A rebuilt source with the name, shape,
 #' and declared \code{inputs} of a fitted \code{parameter_source(values = )}
 #' source of the same block or variance allocation keeps the fitted
 #' \code{values} function; the supplied one is not used. Draws without a
 #' design have no fitted function: the supplied one is used, and it must be
-#' the function the draws were fitted with. A rebuild compares what the draws
-#' mean, not the prior distributions: the returned draws carry the supplied
+#' the function the draws were fitted with. Outside the [prior_R2()] budgets, a
+#' rebuild compares what the draws mean, not the prior distributions: the
+#' returned draws carry the supplied
 #' priors, so bridge sampling them is valid only with the fitted priors
 #' (bridge-sample the fit, or give [JAGS_bridgesampling()] the formula inputs
 #' with the fit, which compares the priors).
@@ -1135,10 +1137,7 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' An explicit \code{"coding"} attribute of \code{formula} that does not give
 #' the carried coding stops with an error of class
 #' \code{BayesTools_formula_transform_unavailable} with reason
-#' \code{"coding_mismatch"}. The check does not cover the standardization of
-#' the predictors or the levels of the grouping factors of random effects and
-#' their order: supply the \code{formula_scale} and \code{data} the draws were
-#' fitted with.
+#' \code{"coding_mismatch"}.
 #' @param data data.frame the formula is fitted to: it determines the factor
 #' levels and the standardization of the design.
 #' @param model_data optional named list of the JAGS model data of the fit, as
@@ -1204,9 +1203,10 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # of its structured blocks), without the notice of a first
   # compilation, with the fitted SD callbacks
   # (.bt_formula_rebuild_fitted_source_values()), and keep their coefficients
-  # only if the rebuilt design has the carried columns, their coding, block
-  # properties, and expression() terms (.bt_formula_rebuilt_design_check();
-  # the standardization and the grouping levels come from the caller). The
+  # only if the rebuilt design has the carried columns, their coding and
+  # multipliers, block properties (with the group levels), and expression()
+  # terms (.bt_formula_rebuilt_design_check()), the carried R-squared budgets,
+  # and the carried standardization. The
   # expression() terms are then those the
   # draws were fitted with (a fit saved before wrote the rounded text of the
   # supplied terms). An undeclared top-level random-effect parameterization
