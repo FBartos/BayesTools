@@ -696,8 +696,10 @@ without one compiles as without a policy. A caller's `sampler_blocks`,
 sampler embeds for the core's nodes and any declared block containing one.
 A fit under a policy stores `attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
 `choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
-row per core declared under `r2_orbit` with the formula `parameter`, the
-core's prior name as `target`, `value = "orbit"`, `replaced = NA` and the
+row per core declared under `r2_orbit` with the formula `parameter` that owns
+it (`NA` for a budget bound outside the fit's formulas, such as the priors of
+a `JAGS_formula()` output passed to `JAGS_fit()`; the declaration stores the
+same), the core's prior name as `target`, `value = "orbit"`, `replaced = NA` and the
 number of units in `reason`, then one row per sampled block that took a
 filled parameterization, in design order; `rules` names `r2_orbit` only when
 it declared a core) and `ignored`; error fits keep it too. A choice of a rule is traced through
@@ -720,11 +722,13 @@ Restarts reuse the compiled model call, so the rule set is read once per
 `JAGS_fit()` call. `.bt_sampler_policy_fit_record()` checks a record before
 the bridge rebuild and the extension use the fit, with
 `BayesTools_refit_required` when it fails: the outer shape, character
-`choices` columns without `NA` in `rule`, `parameter`, `target` and `value`,
-each `choices$rule` in `rules`, `ignored` within the five argument names
-(`.bt_sampler_policy_ignorable`), each `r2_orbit` row naming a formula with
-a fitted design and a core of `attr(fit, "sampler_declarations")$r2_orbit`
-with `value = "orbit"`, and each other choice row naming a sampled block
+`choices` columns without `NA` in `rule`, `target` and `value` nor in the
+`parameter` of a row of another rule than `r2_orbit`, each `choices$rule` in
+`rules`, `ignored` within the five argument names
+(`.bt_sampler_policy_ignorable`), each `r2_orbit` row naming the pair of
+formula and core of one declaration of
+`attr(fit, "sampler_declarations")$r2_orbit` (its formula `NA` or with a
+fitted design) with `value = "orbit"`, and each other choice row naming a sampled block
 of the fitted design of `parameter` with `parameterization_origin =
 "default"` and `parameterization_resolved` equal to `value`.
 

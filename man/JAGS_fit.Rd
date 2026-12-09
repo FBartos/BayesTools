@@ -591,7 +591,9 @@ policy, the \code{rules} that applied, the \code{choices} the rules made
 \code{parameter}, the \code{target} block or parameter, the chosen
 \code{value}, the value it \code{replaced}, and the \code{reason}; no rows
 when no rule made a choice; a budget that the R-squared rule applied to
-has the \code{rule} \code{"r2_orbit"}, its prior name as \code{target}, the
+has the \code{rule} \code{"r2_orbit"}, the formula that owns it as
+\code{parameter} (\code{NA} for a budget bound outside the fit's
+formulas), its prior name as \code{target}, the
 \code{value} \code{"orbit"} and nothing \code{replaced}) and the sampler
 arguments that \code{"jags"} \code{ignored}. Nothing that extends or rebuilds a fit applies a rule:
 \code{JAGS_extend()} keeps the record with the compiled model, and the

@@ -76,14 +76,16 @@
 # nodes, the record stored as attr(fit, "sampler_declarations"), and whether a
 # marker was emitted (the fit then requires the BayesTools JAGS module). With
 # 'r2_orbit' (the policy rule "r2_orbit") the eligible budget cores are
-# declared for the orbit sampler (R/JAGS-sampler-r2-orbit.R); a prior list
-# without one declares nothing. Without gates, blocks and orbit declarations
-# the text and data are returned unchanged.
+# declared for the orbit sampler (R/JAGS-sampler-r2-orbit.R), each with the
+# formula of 'formula_parameters' (the fit's formulas) that owns it; a prior
+# list without one declares nothing. Without gates, blocks and orbit
+# declarations the text and data are returned unchanged.
 .bt_sampler_declarations <- function(model_text, data, prior_list, add_parameters,
-                                     sampler_gates = FALSE, sampler_blocks = NULL, r2_orbit = FALSE){
+                                     sampler_gates = FALSE, sampler_blocks = NULL, r2_orbit = FALSE,
+                                     formula_parameters = character()){
 
   .bt_check_sampler_declaration_arguments(sampler_gates, sampler_blocks)
-  orbit <- if(isTRUE(r2_orbit)) .bt_sampler_r2_orbit_declarations(prior_list)
+  orbit <- if(isTRUE(r2_orbit)) .bt_sampler_r2_orbit_declarations(prior_list, formula_parameters)
   r2_orbit <- NROW(orbit) > 0L
   if(!isTRUE(sampler_gates) && is.null(sampler_blocks) && !r2_orbit){
     return(list(model = model_text, data = data, declarations = NULL, uses_module = FALSE))
@@ -124,7 +126,7 @@
       gates = gates$declared[, c("marker", "node", "active", "prior", "branch")],
       blocks = blocks$declared[, c("marker", "node", "block", "prior")],
       declined = rbind(gates$declined, blocks$declined),
-      r2_orbit = if(r2_orbit) orbit[, c("id", "marker", "prior", "total", "units")]
+      r2_orbit = if(r2_orbit) orbit[, .bt_r2_orbit_declared]
     ),
     uses_module = length(markers) > 0L
   )

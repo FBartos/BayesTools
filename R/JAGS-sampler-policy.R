@@ -205,22 +205,20 @@
 # what the block would have had without the policy, 'reason' the reason the
 # formula design records. Then one row per budget core declared to the orbit
 # sampler ('r2_orbit', the declarations of attr(fit, "sampler_declarations"),
-# NULL without any; 'prior_list' the combined prior list): its formula
-# 'parameter', the core's prior name as 'target', 'value' "orbit", nothing
-# 'replaced' (the core keeps its other samplers) and the eligibility as
-# 'reason'. Whether the factory owned the core is recorded with the
-# declaration.
-.bt_sampler_policy_choices <- function(policy, formula_random_prior_list, formula_design,
-                                       r2_orbit = NULL, prior_list = NULL){
+# NULL without any): the formula 'parameter' that owns it (NA for a budget
+# bound outside the fit's formulas), the core's prior name as 'target',
+# 'value' "orbit", nothing 'replaced' (the core keeps its other samplers) and
+# the eligibility as 'reason'. Whether the factory owned the core is recorded
+# with the declaration.
+.bt_sampler_policy_choices <- function(policy, formula_random_prior_list, formula_design, r2_orbit = NULL){
 
   choices <- .bt_sampler_policy_choices_table()
   fills <- .bt_sampler_policy_fills(policy$rules)
   orbit_rule <- fills$rules[["r2_orbit"]]
   if(!is.null(orbit_rule)){
     for(i in seq_len(NROW(r2_orbit))){
-      core <- prior_list[[r2_orbit$prior[[i]]]]
       choices[nrow(choices) + 1L, ] <- list(
-        orbit_rule, core$parameter, r2_orbit$prior[[i]], "orbit", NA_character_,
+        orbit_rule, r2_orbit$parameter[[i]], r2_orbit$prior[[i]], "orbit", NA_character_,
         paste0("gate_action = \"remove\" with ", r2_orbit$units[[i]], " units")
       )
     }
@@ -267,15 +265,16 @@
 
 # The sampler policy record of a fit (NULL for a fit without a policy),
 # checked: its fields; the 'choices' columns are character vectors, without
-# NA in 'rule', 'parameter', 'target' and 'value', and each choice names a
-# rule of the record; 'ignored' names sampler arguments. With the fitted
-# formula designs 'formula_designs' (by parameter), each choice of the rule
-# "r2_orbit" must name a formula with a fitted design and a budget core that
-# the fit declared to the orbit sampler, and each other choice a sampled
-# block of the design of its parameter whose parameterization came from the
-# top-level default and resolved to the recorded value. A record that fails
-# asks for a refit. It is never executed: its rules may be unknown to this
-# version.
+# NA in 'rule', 'target' and 'value' nor in the 'parameter' of a choice of a
+# rule other than "r2_orbit", and each choice names a rule of the record;
+# 'ignored' names sampler arguments. With the fitted formula designs
+# 'formula_designs' (by parameter), each choice of the rule "r2_orbit" must
+# name the pair of formula and budget core of one of the fit's orbit
+# declarations (a formula NA or with a fitted design), and each other choice
+# a sampled block of the design of its parameter whose parameterization came
+# from the top-level default and resolved to the recorded value. A record
+# that fails asks for a refit. It is never executed: its rules may be
+# unknown to this version.
 .bt_sampler_policy_fit_record <- function(fit, formula_designs = NULL){
 
   record <- attr(fit, "sampler_policy", exact = TRUE)
@@ -294,7 +293,8 @@
       is.character(record$rules) && !anyNA(record$rules) &&
       is.data.frame(choices) && identical(names(choices), names(.bt_sampler_policy_choices_table())) &&
       all(vapply(choices, column, logical(1))) &&
-      !any(vapply(choices[c("rule", "parameter", "target", "value")], anyNA, logical(1))) &&
+      !any(vapply(choices[c("rule", "target", "value")], anyNA, logical(1))) &&
+      !anyNA(choices$parameter[choices$rule != "r2_orbit"]) &&
       all(choices$rule %in% record$rules) &&
       is.character(record$ignored) && all(record$ignored %in% .bt_sampler_policy_ignorable)
   }
@@ -332,14 +332,17 @@
   }, logical(1))
 }
 
-# Whether each orbit choice of a record ('choices', rule "r2_orbit") names a
-# formula with a fitted design ('formula_designs', by parameter) and a budget
-# core of the fit's orbit declarations ('declared'), with the value "orbit".
+# Whether each orbit choice of a record ('choices', rule "r2_orbit") names the
+# formula and budget core of one of the fit's orbit declarations ('declared'),
+# with the value "orbit"; a formula that is not NA must have a fitted design
+# ('formula_designs', by parameter).
 .bt_sampler_policy_orbit_fitted <- function(choices, formula_designs, declared){
 
   vapply(seq_len(nrow(choices)), function(i){
-    inherits(formula_designs[[choices$parameter[[i]]]], "BayesTools_formula_design") &&
-      identical(choices$value[[i]], "orbit") &&
-      isTRUE(choices$target[[i]] %in% declared$prior)
+    parameter <- choices$parameter[[i]]
+    row <- which(declared$prior == choices$target[[i]])
+    identical(choices$value[[i]], "orbit") && length(row) == 1L &&
+      identical(declared$parameter[row], parameter) &&
+      (is.na(parameter) || inherits(formula_designs[[parameter]], "BayesTools_formula_design"))
   }, logical(1))
 }

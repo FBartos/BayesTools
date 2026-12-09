@@ -482,6 +482,7 @@ test_that("rebuilds read the fitted design, and a record is checked, never execu
     columns          = replace(record, "choices", list(data.frame(rule = character()))),
     unknown_rule     = within(record, choices$rule <- c("future_rule", "future_rule")),
     missing_target   = within(record, choices$target[2L] <- NA_character_),
+    missing_formula  = within(record, choices$parameter[2L] <- NA_character_),
     list_reason      = within(record, choices$reason <- list(7, 42)),
     factor_value     = within(record, choices$value <- factor(choices$value)),
     matrix_value     = within(record, choices$value <- cbind(choices$value, c("centered", "centered"))),

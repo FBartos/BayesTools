@@ -245,6 +245,20 @@ test_that("the declaration names the total, every Gamma coordinate, the open fla
   expect_match(.orbit_lines(absent$model), "c(1, 1, 0), c(1, 1), c(1, 1, 1), 1)", fixed = TRUE)
 })
 
+# two formulas with an eligible budget each, and one whose budget has one unit
+.orbit_two_arguments <- list(
+  model_syntax = "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i] + nu[i] + lambda[i], 1)\n  }\n}\n",
+  data = list(y = .orbit_data$y, N = 20L),
+  formula_list = list(mu = ~ x1 + x2, nu = ~ x2 + x3, lambda = ~ x1),
+  formula_data_list = list(mu = .orbit_data, nu = .orbit_data, lambda = .orbit_data),
+  formula_prior_list = list(
+    mu  = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5)))),
+    nu  = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(terms = c("x1", "x2", "x3"))),
+    lambda = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5))))
+  ),
+  chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1
+)
+
 test_that("the policy record has one choice per declared core, and the declaration is recorded", {
 
   skip_if_not_installed("rjags")
@@ -257,25 +271,15 @@ test_that("the policy record has one choice per declared core, and the declarati
     ignored = character()
   ))
   declared <- attr(gated$fit, "sampler_declarations", exact = TRUE)$r2_orbit
-  expect_identical(declared[c("id", "marker", "prior", "total", "units")],
-                   data.frame(id = 1L, marker = "BayesTools_orbit_1", prior = "mu_R2", total = "mu_R2_variable",
-                              units = 3L, stringsAsFactors = FALSE))
+  expect_identical(declared[c("id", "marker", "parameter", "prior", "total", "units")],
+                   data.frame(id = 1L, marker = "BayesTools_orbit_1", parameter = "mu", prior = "mu_R2",
+                              total = "mu_R2_variable", units = 3L, stringsAsFactors = FALSE))
   # (no backend ran: no decision)
   expect_identical(declared$status, "not reported")
 
   # two formulas with an eligible budget each, and one whose budget has one unit
-  two <- .orbit_capture("default", list(
-    model_syntax = "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i] + nu[i] + lambda[i], 1)\n  }\n}\n",
-    data = list(y = .orbit_data$y, N = 20L),
-    formula_list = list(mu = ~ x1 + x2, nu = ~ x2 + x3, lambda = ~ x1),
-    formula_data_list = list(mu = .orbit_data, nu = .orbit_data, lambda = .orbit_data),
-    formula_prior_list = list(
-      mu  = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5)))),
-      nu  = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(terms = c("x1", "x2", "x3"))),
-      lambda = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5))))
-    ),
-    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1
-  ))
+  two <- .orbit_capture("default", .orbit_two_arguments)
+  expect_identical(attr(two$fit, "sampler_declarations", exact = TRUE)$r2_orbit$parameter, c("mu", "nu"))
   record <- attr(two$fit, "sampler_policy", exact = TRUE)
   expect_identical(record$rules, "r2_orbit")
   expect_identical(record$choices$parameter, c("mu", "nu"))
@@ -366,12 +370,41 @@ test_that("an orbit choice of a record is checked against the fitted designs and
   unruled <- fit
   attr(unruled, "sampler_policy")$rules <- character()
   expect_error(check(unruled), "malformed", class = "BayesTools_refit_required")
+
+  # two budgets: each choice names its formula and its budget together, so
+  # the targets exchanged between the two formulas fail
+  two <- .orbit_capture("default", .orbit_two_arguments)$fit
+  two_designs <- attr(two, "formula_design", exact = TRUE)
+  expect_identical(check(two, two_designs), attr(two, "sampler_policy", exact = TRUE))
+  swapped <- two
+  attr(swapped, "sampler_policy")$choices$target <- rev(attr(two, "sampler_policy")$choices$target)
+  expect_error(check(swapped, two_designs), "fitted formula designs", class = "BayesTools_refit_required")
+
+  # the syntax, data and priors of JAGS_formula() passed to JAGS_fit(): no
+  # formula of the fit owns the budget, so its formula is NA, and the record
+  # passes without formula designs
+  spec <- JAGS_formula(~ x1 + x2, "mu", .orbit_data[c("x1", "x2")],
+                       list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5)))))
+  assembled <- .orbit_capture("default", list(
+    model_syntax = paste0("model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], 1)\n  }\n", spec$formula_syntax, "\n}\n"),
+    data = c(list(y = .orbit_data$y, N = 20L), spec$data), prior_list = spec$prior_list,
+    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1))$fit
+  assembled_record <- attr(assembled, "sampler_policy", exact = TRUE)
+  expect_identical(assembled_record$choices$parameter, NA_character_)
+  expect_identical(assembled_record$choices$target, "mu_R2")
+  expect_identical(attr(assembled, "sampler_declarations", exact = TRUE)$r2_orbit$parameter, NA_character_)
+  no_designs <- BayesTools:::.bt_JAGS_bridge_formula_design_list(attr(assembled, "formula_design", exact = TRUE))
+  expect_identical(check(assembled, no_designs), assembled_record)
+  named <- assembled
+  attr(named, "sampler_policy")$choices$parameter <- "mu"
+  expect_error(check(named, no_designs), "fitted formula designs", class = "BayesTools_refit_required")
 })
 
 test_that("the record of a fit sums the counters of workers and runs and keeps the latest decision", {
 
-  declared <- data.frame(id = 1:2, marker = paste0("BayesTools_orbit_", 1:2), prior = c("mu_R2", "nu_R2"),
-                         total = c("mu_R2_variable", "nu_R2_variable"), units = c(3L, 2L), stringsAsFactors = FALSE)
+  declared <- data.frame(id = 1:2, marker = paste0("BayesTools_orbit_", 1:2), parameter = c("mu", "nu"),
+                         prior = c("mu_R2", "nu_R2"), total = c("mu_R2_variable", "nu_R2_variable"),
+                         units = c(3L, 2L), stringsAsFactors = FALSE)
   report <- function(proposals, accepted, status = c("owned", "declined"), reason = c(NA, "x"),
                      embedded = c("a", NA), claimed = c(4L, 0L)){
     out <- data.frame(id = 1:2, status = status, reason = reason, embedded = embedded,

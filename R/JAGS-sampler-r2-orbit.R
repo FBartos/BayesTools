@@ -22,8 +22,11 @@
 }
 
 # The declarations of the cores of a prior list: one row per core that
-# removes and has at least two units, with its marker statement.
-.bt_sampler_r2_orbit_declarations <- function(prior_list){
+# removes and has at least two units, with its marker statement and the
+# formula that owns it ('parameter': one of the fit's 'formula_parameters',
+# NA for a budget bound outside them, such as the prior list of a
+# JAGS_formula() output passed to JAGS_fit()).
+.bt_sampler_r2_orbit_declarations <- function(prior_list, formula_parameters = character()){
 
   rows <- list()
   for(name in names(prior_list)){
@@ -42,15 +45,19 @@
       paste(open, collapse = ", "), "), c(", num(core$a), ", ", num(core$b), "), c(",
       paste(vapply(core$unit_alpha, num, character(1)), collapse = ", "), "), ", k, ")"
     )
-    rows[[k]] <- data.frame(id = k, marker = marker, prior = name, total = nodes$variable,
+    parameter <- if(isTRUE(core$parameter %in% formula_parameters)) core$parameter else NA_character_
+    rows[[k]] <- data.frame(id = k, marker = marker, parameter = parameter, prior = name, total = nodes$variable,
                             units = core$n_units, line = line, stringsAsFactors = FALSE)
   }
   if(length(rows) == 0L){
-    return(data.frame(id = integer(), marker = character(), prior = character(), total = character(),
-                      units = integer(), line = character(), stringsAsFactors = FALSE))
+    return(data.frame(id = integer(), marker = character(), parameter = character(), prior = character(),
+                      total = character(), units = integer(), line = character(), stringsAsFactors = FALSE))
   }
   do.call(rbind, rows)
 }
+
+# The columns of a declaration in the record of a fit.
+.bt_r2_orbit_declared <- c("id", "marker", "parameter", "prior", "total", "units")
 
 # Before a model is compiled: drops the decisions and counters of an earlier
 # model of this process.
@@ -119,7 +126,7 @@
 # counters of the run ('report').
 .bt_r2_orbit_record <- function(declared, report){
 
-  record <- declared[, c("id", "marker", "prior", "total", "units")]
+  record <- declared[, .bt_r2_orbit_declared]
   matched <- if(is.null(report)) rep(NA_integer_, nrow(record)) else match(record$id, report$id)
   pick <- function(field, missing) if(is.null(report)) rep(missing, nrow(record)) else report[[field]][matched]
   record$status <- ifelse(is.na(matched), "not reported", pick("status", NA_character_))

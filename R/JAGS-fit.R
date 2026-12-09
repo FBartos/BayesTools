@@ -408,7 +408,9 @@
 #'   \code{parameter}, the \code{target} block or parameter, the chosen
 #'   \code{value}, the value it \code{replaced}, and the \code{reason}; no rows
 #'   when no rule made a choice; a budget that the R-squared rule applied to
-#'   has the \code{rule} \code{"r2_orbit"}, its prior name as \code{target}, the
+#'   has the \code{rule} \code{"r2_orbit"}, the formula that owns it as
+#'   \code{parameter} (\code{NA} for a budget bound outside the fit's
+#'   formulas), its prior name as \code{target}, the
 #'   \code{value} \code{"orbit"} and nothing \code{replaced}) and the sampler
 #'   arguments that \code{"jags"} \code{ignored}. Nothing that extends or rebuilds a fit applies a rule:
 #'   \code{JAGS_extend()} keeps the record with the compiled model, and the
@@ -1228,7 +1230,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     add_parameters = add_parameters,
     sampler_gates = sampler_gates,
     sampler_blocks = sampler_blocks,
-    r2_orbit = .bt_r2_orbit_enabled(policy)
+    r2_orbit = .bt_r2_orbit_enabled(policy),
+    formula_parameters = names(formula_design_info)
   )
   # Package and readout markers are terminal. Gate analysis above concerns
   # dependencies in the scientific model.
@@ -1593,7 +1596,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   if(!is.null(policy)){
     attr(fit, "sampler_policy") <- .bt_sampler_policy_record(
       policy, .bt_sampler_policy_choices(policy, formula_random_prior_list, formula_design_info,
-                                         sampler_declarations$declarations$r2_orbit, prior_list))
+                                         sampler_declarations$declarations$r2_orbit))
   }
   if(!inherits(fit, "error")){
     attr(fit, "adaptation") <- adaptation

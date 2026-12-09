@@ -292,38 +292,6 @@ test_that("a model that reads the full-model R-squared keeps its posterior with 
   .orbit_cert_partition(record, "guard")
 })
 
-test_that("a core that an observed sum constrains is declined, and the sum's sampler keeps its parents", {
-
-  # total = r + h observed at 1 with h ~ N(1 - r, 1/4): on the constraint h's
-  # density is at its mode for every r, so r keeps its prior Beta(2, 3)
-  # (mean 0.4, SD 0.2); JAGS samples r and h jointly (bugs::RealDSum)
-  fit <- JAGS_fit(
-    model_syntax = "model{\n  h ~ dnorm(1 - mu_R2_full, 4)\n  total ~ dsum(mu_R2_full, h)\n}\n",
-    data = list(total = 1), add_parameters = "h",
-    formula_list = list(mu = ~ x1 + x2), formula_data_list = list(mu = .orbit_cert_data[c("x1", "x2")]),
-    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)),
-                                        R2 = prior_R2(total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.5))))),
-    prior_list = list(sigma = prior("spike", list(1))),
-    chains = 2, adapt = 300, burnin = 300, sample = 3000, seed = 61, silent = TRUE, sampler_policy = "default")
-  expect_false(inherits(fit, "error"))
-  control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, sample_extend = 3000,
-                  restarts = 1, max_extend = 1)
-  extended <- JAGS_extend(fit, autofit_control = control, silent = TRUE)
-  for(name in c("fit", "extension")){
-    current <- list(fit = fit, extension = extended)[[name]]
-    sum_nodes <- .orbit_cert_nodes(current$samplers$Node[current$samplers$Sampler == "bugs::RealDSum"])
-    expect_setequal(sum_nodes, c("mu_R2_variable", "h"))
-    record <- attr(current, "sampler_declarations")$r2_orbit
-    expect_identical(record$status, "declined", label = name)
-    expect_identical(record$reason, "a node of the core is a parent of an observed dsum", label = name)
-    expect_identical(record$proposals, 0, label = name)
-    # the draws of this run: their spread in each chain and their mean
-    series <- lapply(current$mcmc, function(chain) utils::tail(as.numeric(as.matrix(chain)[, "mu_R2_full"]), 3000L))
-    expect_true(all(vapply(series, stats::sd, numeric(1)) > 0.15), label = name)
-    expect_lt(abs(.orbit_cert_z(series, 0.4)), .orbit_cert_bound, label = name)
-  }
-})
-
 # A fit without its policy record and without the session identifier of its
 # parameter map (process ID and time), the only stamp of a fit.
 .orbit_cert_comparable <- function(fit){
@@ -677,4 +645,60 @@ test_that("the factory declines declarations it cannot verify and records why", 
   expect_identical(skipped$status, "owned")
   expect_identical(skipped$skipped, 50)
   expect_identical(skipped$proposals, 0)
+})
+
+test_that("a core that an observed sum constrains is declined, and the sum's sampler keeps its parents", {
+
+  # total = r + h observed at 1 with h ~ N(1 - r, 1/4): on the constraint h's
+  # density is at its mode for every r, so r keeps its prior Beta(2, 3)
+  # (mean 0.4, SD 0.2); JAGS samples r and h jointly (bugs::RealDSum)
+  fit <- JAGS_fit(
+    model_syntax = "model{\n  h ~ dnorm(1 - mu_R2_full, 4)\n  total ~ dsum(mu_R2_full, h)\n}\n",
+    data = list(total = 1), add_parameters = "h",
+    formula_list = list(mu = ~ x1 + x2), formula_data_list = list(mu = .orbit_cert_data[c("x1", "x2")]),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)),
+                                        R2 = prior_R2(total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.5))))),
+    prior_list = list(sigma = prior("spike", list(1))),
+    chains = 2, adapt = 300, burnin = 300, sample = 3000, seed = 61, silent = TRUE, sampler_policy = "default")
+  expect_false(inherits(fit, "error"))
+  control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, sample_extend = 3000,
+                  restarts = 1, max_extend = 1)
+  extended <- JAGS_extend(fit, autofit_control = control, silent = TRUE)
+  for(name in c("fit", "extension")){
+    current <- list(fit = fit, extension = extended)[[name]]
+    sum_nodes <- .orbit_cert_nodes(current$samplers$Node[current$samplers$Sampler == "bugs::RealDSum"])
+    expect_setequal(sum_nodes, c("mu_R2_variable", "h"))
+    record <- attr(current, "sampler_declarations")$r2_orbit
+    expect_identical(record$status, "declined", label = name)
+    expect_identical(record$reason, "a node of the core is a parent of an observed dsum", label = name)
+    expect_identical(record$proposals, 0, label = name)
+    # the draws of this run: their spread in each chain and their mean
+    series <- lapply(current$mcmc, function(chain) utils::tail(as.numeric(as.matrix(chain)[, "mu_R2_full"]), 3000L))
+    expect_true(all(vapply(series, stats::sd, numeric(1)) > 0.15), label = name)
+    expect_lt(abs(.orbit_cert_z(series, 0.4)), .orbit_cert_bound, label = name)
+  }
+})
+
+test_that("a fit assembled from JAGS_formula() output owns its core and extends", {
+
+  # the syntax, data and priors of JAGS_formula() passed to JAGS_fit(): no
+  # formula design is stored, and the budget's formula is recorded as NA
+  spec <- JAGS_formula(~ x1 + x2, "mu", .orbit_cert_data[c("x1", "x2")],
+                       list(intercept = prior("normal", list(0, 2)),
+                            R2 = prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)))))
+  fit <- JAGS_fit(
+    model_syntax = paste0("model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], 1)\n  }\n", spec$formula_syntax, "\n}\n"),
+    data = c(list(y = .orbit_cert_data$y, N = nrow(.orbit_cert_data)), spec$data), prior_list = spec$prior_list,
+    chains = 1, adapt = 200, burnin = 100, sample = 120, seed = 64, silent = TRUE, sampler_policy = "default")
+  expect_false(inherits(fit, "error"))
+  expect_identical(attr(fit, "sampler_policy")$choices$parameter, NA_character_)
+  orbit <- attr(fit, "sampler_declarations")$r2_orbit
+  expect_identical(orbit$status, "owned")
+  control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, sample_extend = 60,
+                  restarts = 1, max_extend = 1)
+  extended <- JAGS_extend(fit, autofit_control = control, silent = TRUE)
+  expect_false(inherits(extended, "error"))
+  expect_identical(nrow(as.matrix(extended$mcmc)), 180L)
+  expect_identical(attr(extended, "sampler_policy"), attr(fit, "sampler_policy"))
+  expect_gt(.orbit_cert_moves(attr(extended, "sampler_declarations")$r2_orbit), .orbit_cert_moves(orbit))
 })
