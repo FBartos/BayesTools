@@ -484,11 +484,13 @@ test_that("applied correlations are those of the signed effective covariance", {
   }
 
   # a multiplier whose prior has both signs: the declared correlation times
-  # its sign
+  # its sign per draw (the supplied draws of 's' alternate in sign)
   fit <- signed_fit(am_scaled(am_sd_prior(), "s"), am_sd_prior(), list(s = prior("normal", list(-1, 0.4))))
-  s <- am_posterior(fit)[, "s"]
-  expect_true(any(s < 0))
-  am_expect_close(am_draws(fit, correlation(fit, FALSE), FALSE, TRUE), sign(s) * am_draws(fit, correlation(fit, FALSE), FALSE))
+  samples <- am_posterior(fit)
+  samples[, "s"] <- abs(samples[, "s"]) * rep(c(-1, 1), length.out = nrow(samples))
+  expect_true(any(samples[, "s"] < 0) && any(samples[, "s"] > 0))
+  applied <- parameter_draws(fit, am_resolve(fit, correlation(fit, FALSE), FALSE, TRUE), model_samples = samples)
+  am_expect_close(as.numeric(as.matrix(applied)), sign(samples[, "s"]) * am_draws(fit, correlation(fit, FALSE), FALSE))
   catalog <- parameter_catalog(fit, transform_scaled = FALSE, apply_modifiers = TRUE)
   expect_match(catalog$quantities$display_scale[catalog$quantities$canonical_name == correlation(fit, FALSE)],
                "* sign(s)", fixed = TRUE)
