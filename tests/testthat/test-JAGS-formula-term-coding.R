@@ -1429,6 +1429,27 @@ test_that("JAGS_formula_draws() keeps the standardization the draws were fitted 
   unit <- transform(data, x = (x - mean(x)) / stats::sd(x) + 2)
   unscaled <- .tc_draws_fit(~ x + z, priors, unit)
   refused(JAGS_formula_draws(unscaled, ~ x + z, "mu", unit, priors, formula_scale = list(x = TRUE)))
+
+  # a centre is compared in units of the predictor's SD: the centre of a
+  # centred predictor is rounding noise that another order of the rows
+  # changes, and timestamps in seconds shifted by one second are another
+  # centre; the SD alone tells x from 2 x for a centred x
+  plain <- list(intercept = normal, x = normal)
+  set.seed(41)
+  for(n in c(20, 5000)){
+    centred <- data.frame(x = as.numeric(scale(stats::rnorm(n))))
+    carried <- .tc_draws_fit(~ x, plain, centred, formula_scale = list(x = TRUE))
+    kept <- JAGS_formula_draws(carried, ~ x, "mu", centred[sample(n), , drop = FALSE], plain,
+                               formula_scale = list(x = TRUE))
+    expect_lt(max(abs(JAGS_evaluate_formula(kept, parameter = "mu", data = centred[1:4, , drop = FALSE]) -
+                        JAGS_evaluate_formula(carried, parameter = "mu", data = centred[1:4, , drop = FALSE]))), 1e-10)
+  }
+  seconds <- data.frame(x = as.numeric(as.POSIXct("2025-01-01", tz = "UTC")) + 0:19)
+  carried <- .tc_draws_fit(~ x, plain, seconds, formula_scale = list(x = TRUE))
+  refused(JAGS_formula_draws(carried, ~ x, "mu", transform(seconds, x = x + 1), plain, formula_scale = list(x = TRUE)))
+  centred <- data.frame(x = -10:10)
+  carried <- .tc_draws_fit(~ x, plain, centred, formula_scale = list(x = TRUE))
+  refused(JAGS_formula_draws(carried, ~ x, "mu", transform(centred, x = 2 * x), plain, formula_scale = list(x = TRUE)))
 })
 
 test_that("unscaling rebuilds a stored design with the logical contrasts it recorded", {

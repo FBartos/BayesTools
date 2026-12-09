@@ -1243,21 +1243,30 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   if(!is.null(rebuild)){
     output$formula_design <- .bt_formula_rebuild_fitted_source_values(carried_design, output$formula_design)
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
-    # and its R-squared budgets as fitted
-    .bt_formula_rebuilt_R2_budget_check(carried_design, output$formula_design, "JAGS_formula_draws()")
-    # and the standardization of its predictors: the centres and scales of the
-    # fit, within a relative difference of 1e-8
-    scales <- function(scale) c(numeric(), unlist(scale[order(as.character(names(scale)), method = "radix")]))
-    fitted_scales <- scales(carried_design$formula_scale)
-    rebuilt_scales <- scales(output$formula_scale)
-    if(!identical(names(fitted_scales), names(rebuilt_scales)) ||
-       any(abs(fitted_scales - rebuilt_scales) > 1e-8 * pmax(abs(fitted_scales), abs(rebuilt_scales)))){
+    # and the standardization of its predictors (before the budgets, whose
+    # constants it changes): the standardized predictors of the fit, each
+    # with its centre within 1e-8 of its SD (a centred predictor has a centre
+    # of rounding noise, which other orders of the rows change) and its SD
+    # within a relative 1e-8
+    fitted_scale <- carried_design$formula_scale
+    rebuilt_scale <- output$formula_scale
+    same_scale <- setequal(names(fitted_scale), names(rebuilt_scale)) &&
+      all(vapply(names(fitted_scale), function(predictor){
+        fitted_sd <- fitted_scale[[predictor]]$sd
+        rebuilt_sd <- rebuilt_scale[[predictor]]$sd
+        sd <- max(fitted_sd, rebuilt_sd)
+        abs(fitted_scale[[predictor]]$mean - rebuilt_scale[[predictor]]$mean) <= 1e-8 * sd &&
+          abs(fitted_sd - rebuilt_sd) <= 1e-8 * sd
+      }, logical(1)))
+    if(!same_scale){
       .bt_stop_refit_required(
         "JAGS_formula_draws(): the supplied 'formula_scale' and data standardize the predictors of '", parameter,
         "' otherwise than the fit (other predictors, centres, or scales), so the coefficients of the draws would ",
         "be reinterpreted. Supply the 'formula_scale' and data the draws were fitted with."
       )
     }
+    # and its R-squared budgets as fitted
+    .bt_formula_rebuilt_R2_budget_check(carried_design, output$formula_design, "JAGS_formula_draws()")
     if(length(carried_design$transformed_terms) > 0L){
       output$formula_design$transformed_terms    <- carried_design$transformed_terms
       output$formula_design$expression_rendering <- carried_design$expression_rendering
