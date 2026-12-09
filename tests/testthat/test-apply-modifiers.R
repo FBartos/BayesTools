@@ -750,6 +750,15 @@ test_that("applied draws are refused wherever supplied draws of the fit enter", 
   expect_s3_class(JAGS_with_draws(fit, list(first = declared[[1L]])), "BayesTools_draws_view")
   expect_s3_class(marginal_estimates_table(list(mu_z = list(intercept = declared[[1L]])),
                                            list(mu_z = list(intercept = 1)), "mu_z"), "BayesTools_table")
+  # the marker is read without the values its metadata describe: an edited
+  # fitted chain with other metadata is served, an edited marked chain refused
+  chain <- coda::as.mcmc.list(fit)[[1L]]
+  posterior_metadata(chain, "support") <- list(sigma = posterior_support_attribute(c(0, Inf)))
+  chain[1L, "sigma"] <- chain[1L, "sigma"] + 0.25
+  expect_identical(as.numeric(JAGS_with_draws(fit, chain)$mcmc[[1L]][, "sigma"]), as.numeric(chain[, "sigma"]))
+  edited <- draws[[1L]]
+  edited[1L, 1L] <- edited[1L, 1L] + 0.1
+  expect_error(JAGS_with_draws(fit, edited), class = supplied)
   # a list of samples marked as applied, before it is subset to a parameter
   samples <- list(mu_z = as.numeric(as.matrix(draws)))
   posterior_metadata(samples, "apply_modifiers") <- TRUE

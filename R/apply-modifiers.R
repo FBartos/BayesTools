@@ -1093,10 +1093,12 @@
 }
 
 # Whether 'x' or an element of it (a list of any depth) records applied
-# quantities.
+# quantities. The marker is read from the metadata container without the
+# check that the metadata describe the current values (an edited chain keeps
+# what it records; the consumers of value-dependent metadata check them).
 .bt_apply_modifiers_marked <- function(x){
 
-  isTRUE(.bt_meta_get(x, "apply_modifiers")) ||
+  isTRUE(.bt_meta_container(x)[["apply_modifiers"]]) ||
     (is.list(x) && any(vapply(x, .bt_apply_modifiers_marked, logical(1))))
 }
 
