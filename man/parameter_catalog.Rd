@@ -73,9 +73,10 @@ standardized predictors (\code{FALSE}), as for \code{\link[=parameter_mixed_post
 quantities have the formula modifiers of their priors (\code{multiply_by})
 applied (\code{TRUE}) or are the declared parameters (\code{FALSE}, the default).
 With \code{TRUE}, \code{parameter_draws()} of a selection from the catalog returns
-a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}, a
-random-effect or allocated SD as \verb{|m| * sd} and a variance as
-\code{m^2 * var}, on either predictor scale. A fixed coefficient, factor cell
+a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}
+(also the total of an ordered prior and the slab value of a
+spike-and-slab), a random-effect or allocated SD as \verb{|m| * sd} and a
+variance as \code{m^2 * var}, on either predictor scale. A fixed coefficient, factor cell
 or intercept is its fitted coordinate in the catalogs of both predictor
 scales, under either value (times its multiplier under \code{TRUE}, as its
 display scale says); the original-scale coefficient with the modifiers
@@ -87,9 +88,9 @@ effective covariance \verb{M diag(m) Sigma diag(m) M'}. Correlations are those
 of the signed effective covariance (on the fitted scale the declared
 correlation times the signs of the multipliers of the pair), and are the
 declared ones when the multipliers are certified positive from their
-declarations or the pair has one multiplier; variance shares,
-quantities without a modifier, the intercepts, R-squared quantities and
-inclusion indicators are unchanged. Identifiers, names and aliases are those of the declared
+declarations or the pair has one multiplier; variance and allocation
+shares, quantities without a modifier, the intercepts, R-squared
+quantities, indicators and inclusion quantities are unchanged. Identifiers, names and aliases are those of the declared
 catalog; the display scale of an applied quantity names its multiplier.
 A multiplier that is zero with positive prior probability (certified
 from its declaration) and a saved fit whose priors declare a multiplier

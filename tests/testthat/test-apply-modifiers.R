@@ -146,6 +146,41 @@ test_that("applied fixed coefficients and factor cells are m * beta, and reprodu
                class = "BayesTools_apply_modifiers_unsupported")
 })
 
+test_that("the total of an ordered prior and the slab value of a spike-and-slab are multiplied", {
+
+  fit <- am_fit(~ x + f, list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+    f = am_scaled(prior_ordered(prior("normal", list(0, 1)), allocation = prior("dirichlet", list(alpha = c(1, 2)))), "sigma")))
+  sigma <- am_posterior(fit)[, "sigma"]
+  total <- am_draws(fit, "mu_f_ordered_total", apply_modifiers = TRUE)
+  am_expect_close(total, sigma * am_draws(fit, "mu_f_ordered_total"))
+  # the total is the effect from the first to the last level
+  am_expect_close(total, am_draws(fit, "mu_f[c]", apply_modifiers = TRUE) - am_draws(fit, "mu_f[a]", apply_modifiers = TRUE))
+  # the allocation shares stay declared
+  catalog <- parameter_catalog(fit, apply_modifiers = TRUE)
+  shares <- grep("^mu_f_ordered_allocation\\[", catalog$quantities$canonical_name, value = TRUE)
+  expect_gt(length(shares), 0L)
+  for(name in shares){
+    expect_identical(am_draws(fit, name, apply_modifiers = TRUE), am_draws(fit, name))
+  }
+
+  # the indexed totals of an interaction, one per slice
+  fit <- am_fit(~ x + g * f, list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+    g = prior_factor("normal", list(0, 1), contrast = "treatment"), f = prior_ordered(prior("normal", list(0, 1))),
+    "g:f" = am_scaled(prior_ordered(prior("normal", list(0, 1))), -2)))
+  totals <- grep("^mu_g__xXx__f_ordered_total\\[", parameter_catalog(fit)$quantities$canonical_name, value = TRUE)
+  expect_gt(length(totals), 1L)
+  for(name in totals){
+    am_expect_close(am_draws(fit, name, apply_modifiers = TRUE), -2 * am_draws(fit, name))
+  }
+
+  fit <- am_fits()$applied
+  sigma <- am_posterior(fit)[, "sigma"]
+  am_expect_close(am_draws(fit, "mu_w_variable", apply_modifiers = TRUE), sigma * am_draws(fit, "mu_w_variable"))
+  for(name in c("mu_w_indicator", "mu_w_inclusion")){
+    expect_identical(am_draws(fit, name, apply_modifiers = TRUE), am_draws(fit, name))
+  }
+})
+
 test_that("an expression multiplier is evaluated per draw, also on a mixture", {
 
   fit <- am_fits()$mixed

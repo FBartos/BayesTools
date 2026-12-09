@@ -306,9 +306,14 @@
       next
     }
     declaration <- c(.bt_apply_modifiers_declaration(multiplier), list(owner = owner))
+    # (and the coordinates in the units of the coefficients: the totals of an
+    # ordered prior and the slab values of a spike-and-slab prior)
     columns <- .prior_linear_prior_columns(owner, prior)
     if(is.prior.ordered(prior)){
-      columns <- c(columns, paste0(owner, "_ordered_total"))
+      columns <- c(columns, .prior_ordered_total_monitor_names(prior, owner))
+    }
+    if(is.prior.spike_and_slab(prior)){
+      columns <- c(columns, .prior_linear_prior_columns(paste0(owner, "_variable"), prior))
     }
     for(column in columns){
       out[[column]] <- declaration
@@ -364,8 +369,12 @@
   correlation <- FALSE
   sign_free <- FALSE
   if(identical(key$type, "coordinate") || identical(key$type, "factor_level")){
-    if(!identical(quantity$role, "fixed_coefficient") || !nzchar(parameter) ||
-       length(key$dependencies) == 0L){
+    # a fixed coefficient or factor cell, and a quantity of declared
+    # multiplied coordinates alone (the total of an ordered prior, the slab
+    # value of a spike-and-slab; not its indicator or inclusion probability)
+    if(!nzchar(parameter) || length(key$dependencies) == 0L ||
+       (!identical(quantity$role, "fixed_coefficient") &&
+        !all(key$dependencies %in% names(multipliers[[parameter]])))){
       return(NULL)
     }
     declarations <- unique(lapply(key$dependencies, function(dependency){

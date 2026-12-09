@@ -2027,8 +2027,11 @@ effective covariance `M diag(m) Sigma diag(m) M'` (route `"effective"`,
 correlations of such a block (the signed effective covariance); the other
 applied correlations are the declared ones times the signs of the multipliers
 of the pair (`modifier$sign`), and a correlation whose multiplier product is
-certified positive from the declarations has no modifier. Variance shares,
-intercepts, R2 and inclusion quantities keep their declared draws.
+certified positive from the declarations has no modifier. A coordinate
+quantity whose dependencies are all declared multiplied columns (the total of
+an ordered prior, the slab value `<term>_variable` of a spike-and-slab) is
+multiplied like its coefficients. Variance and allocation shares, intercepts,
+R2, indicators and inclusion quantities keep their declared draws.
 A fixed coefficient, factor cell or intercept is its fitted coordinate in the
 catalogs of both predictor scales (times `m` when applied; the display scale
 starts with its fitted scale); the original-scale applied coefficient, and
