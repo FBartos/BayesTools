@@ -329,6 +329,89 @@ test_that("the original-scale SDs of a block with two multipliers are those of t
                class = "BayesTools_formula_transform_unavailable")
 })
 
+test_that("the original-scale SDs of a diagonal block with two multipliers are those of the effective covariance", {
+
+  fit <- am_fit(~ x + diag(1 + x | g), list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1))),
+    prior_random(g = random_block(sd = am_sd_prior(), terms = list(
+      intercept = am_scaled(am_sd_prior(), "sigma"), x = am_scaled(am_sd_prior(), 2)))))
+  sigma <- am_posterior(fit)[, "sigma"]
+  scale_x <- attr(fit, "formula_scale")$mu$mu_x
+  c_x <- scale_x$mean / scale_x$sd
+  s0 <- am_draws(fit, "(mu) sd(intercept)", FALSE)
+  s1 <- am_draws(fit, "(mu) sd(x)", FALSE)
+  # uncorrelated columns with the SDs sigma * s0 and 2 * s1, mapped to
+  # e0 - c * e1 and e1 / sd(x)
+  var_intercept <- (sigma * s0)^2 + c_x^2 * (2 * s1)^2
+  am_expect_close(am_draws(fit, "(mu) var(intercept)", TRUE, TRUE), var_intercept, 1e-10)
+  am_expect_close(am_draws(fit, "(mu) sd(intercept)", TRUE, TRUE), sqrt(var_intercept), 1e-10)
+  am_expect_close(am_draws(fit, "(mu) sd(x)", TRUE, TRUE), 2 * s1 / scale_x$sd, 1e-10)
+})
+
+test_that("allocated SDs and variances are |m| * sd and m^2 * var, and the shares are unchanged", {
+
+  fit <- am_fit(~ x + random(1 | g, name = "g", covariance = "diag") + random(1 | f, name = "f", covariance = "diag"),
+    list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1))),
+    prior_random(random_variance_allocation(name = "tot", terms = c(g = "g", f = "f"), scale = "total_variance",
+      weights = prior("dirichlet", list(alpha = c(1.5, 2.5))), sd = am_scaled(prior("gamma", list(2, 2)), "sigma"))),
+    add_parameters = "mu__xREx__g_xRE_STDx")
+  posterior <- am_posterior(fit)
+  sigma <- posterior[, "sigma"]
+  for(scale in c(TRUE, FALSE)){
+    for(name in c("(mu) g: sd(intercept)", "(mu) f: sd(intercept)", "(mu) tot: sd_total")){
+      am_expect_close(am_draws(fit, name, scale, TRUE), sigma * am_draws(fit, name, scale))
+    }
+    for(name in c("(mu) g: var(intercept)", "(mu) f: var(intercept)", "(mu) tot: var_total")){
+      am_expect_close(am_draws(fit, name, scale, TRUE), sigma^2 * am_draws(fit, name, scale))
+    }
+    for(name in c("(mu) tot: var_prop(g)", "(mu) tot: var_prop(f)")){
+      expect_identical(am_draws(fit, name, scale, TRUE), am_draws(fit, name, scale))
+    }
+  }
+  # the applied SD is that of the latent effects in the model
+  am_expect_close(am_draws(fit, "(mu) g: sd(intercept)", TRUE, TRUE),
+                  unname(posterior[, grep("^mu__xREx__g_xRE_STDx", colnames(posterior))[1L]]))
+})
+
+test_that("an R-squared budget applies its multiplier to its coefficients and SDs", {
+
+  fit <- am_fit(~ x + z + (1 | g), list(intercept = prior("normal", list(0, 5)), R2 = prior_R2(random = R2_random())),
+    prior_random(), add_parameters = c("mu", "mu__xREx__g_xRE_STDx"))
+  posterior <- am_posterior(fit)
+  sigma <- posterior[, "sigma"]
+  for(scale in c(TRUE, FALSE)){
+    for(name in c("mu_x", "mu_z", "(mu) sd(intercept)")){
+      am_expect_close(am_draws(fit, name, scale, TRUE), sigma * am_draws(fit, name, scale))
+    }
+    expect_identical(am_draws(fit, "mu_R2", scale, TRUE), am_draws(fit, "mu_R2", scale))
+  }
+  am_expect_close(am_draws(fit, "(mu) sd(intercept)", FALSE, TRUE),
+                  unname(posterior[, grep("^mu__xREx__g_xRE_STDx", colnames(posterior))[1L]]))
+  # the applied coefficients reproduce the fixed part of the linear predictor
+  design <- attr(fit, "formula_scale")$mu$mu_x
+  data <- am_data$data
+  applied <- function(name) am_draws(fit, name, FALSE, TRUE)
+  fixed <- outer(applied("mu_intercept"), rep(1, nrow(data))) +
+    outer(applied("mu_x"), (data$x - design$mean) / design$sd) + outer(applied("mu_z"), data$z)
+  evaluated <- t(JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "fixed"))
+  expect_lt(max(abs(fixed - unname(evaluated))), 1e-10)
+})
+
+test_that("a negative number flips the support of a truncated coefficient", {
+
+  fit <- am_fit(~ x + w, list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+    w = am_scaled(prior("normal", list(0, 1), list(-Inf, 0)), -2)))
+  support <- function(apply_modifiers){
+    catalog <- parameter_catalog(fit, apply_modifiers = apply_modifiers)
+    catalog$quantities$support[[match("mu_w", catalog$quantities$canonical_name)]]$bounds
+  }
+  expect_identical(support(FALSE), c(-Inf, 0))
+  expect_identical(support(TRUE), c(0, Inf))
+  draws <- parameter_draws(fit, am_resolve(fit, "mu_w", TRUE, TRUE))
+  expect_identical(posterior_metadata(draws, "support")$mu_w$bounds, c(0, Inf))
+  expect_true(all(as.numeric(as.matrix(draws)) >= 0))
+  am_expect_close(as.numeric(as.matrix(draws)), -2 * am_draws(fit, "mu_w"))
+})
+
 test_that("applied correlations are those of the signed effective covariance", {
 
   signed_fit <- function(intercept, x, prior_list){
@@ -642,6 +725,15 @@ test_that("the prior-density memo is keyed by the switch and computes only decla
     attr(fit, "prior_list"), "mu_x", attr(fit, "formula_scale"), apply_modifiers = TRUE), "Internal error")
   expect_error(.generate_transformed_prior_densities(
     attr(fit, "prior_list"), "mu_x", attr(fit, "formula_scale")), "apply_modifiers")
+  # a declared call keeps its entry under a key that holds the switch
+  memo <- new.env(parent = emptyenv())
+  memo$entries <- list()
+  densities <- .generate_transformed_prior_densities(
+    attr(fit, "prior_list"), "mu_x", attr(fit, "formula_scale"), memo = memo, apply_modifiers = FALSE)
+  expect_true("mu_x" %in% names(densities))
+  expect_length(memo$entries, 1L)
+  key <- memo$entries[[1L]]$key
+  expect_identical(key[[length(key)]], FALSE)
 })
 
 test_that("the plan cache keys the switch identically in two processes", {

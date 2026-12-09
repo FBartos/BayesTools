@@ -2042,9 +2042,11 @@ catalogs of both predictor scales (times `m` when applied; the display scale
 starts with its fitted scale); the original-scale applied coefficient, and
 `parameter_transform()` of an applied fixed coefficient, arrive in part 2.
 A multiplier certified zero with positive prior probability from its
-declaration, a coordinate or SD leaf shared by different multipliers, and a
-saved design that does not record a declared SD multiplier are refused under
-`TRUE`. Every other function refuses `TRUE` for a fit or samples with a
+declaration and a saved design that does not record a declared SD multiplier
+are refused under `TRUE`; the zero atom of an expression multiplier is not
+certified. A coordinate or SD leaf shared by different multipliers has a
+defensive guard (`BayesTools_apply_modifiers_undefined`): no public
+declaration reaches it. Every other function refuses `TRUE` for a fit or samples with a
 modifier (`BayesTools_apply_modifiers_unsupported`) and gives the declared
 result otherwise; prior densities, transforms and gate states of applied
 selections follow the declared quantity only where no applied law is needed.

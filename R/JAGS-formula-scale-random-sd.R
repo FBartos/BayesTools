@@ -376,8 +376,7 @@
         leaf_names_by_column = group$leaf_names_by_column,
         target_columns = column_index,
         correlated = !is.null(source_cor)
-      ) || (!is.null(effective_multipliers) &&
-            length(unique(lapply(group$sd_multiply_by[column_index], function(m) if(is.null(m)) 1 else m))) > 1L)){
+      )){
         if(identical(shared_leaf, "na")){
           posterior[, sd_col] <- NA_real_
           unavailable_leaves <- c(unavailable_leaves, sd_col)

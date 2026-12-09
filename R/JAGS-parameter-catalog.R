@@ -354,9 +354,8 @@
 #'   A multiplier that is zero with positive prior probability (certified
 #'   from its declaration) and a saved fit whose priors declare a multiplier
 #'   that its design does not record are refused (classes
-#'   `BayesTools_apply_modifiers_gated` and `BayesTools_apply_modifiers_refit`),
-#'   as are a fixed coordinate or SD parameter shared by different
-#'   multipliers (`BayesTools_apply_modifiers_undefined`).
+#'   `BayesTools_apply_modifiers_gated` and `BayesTools_apply_modifiers_refit`);
+#'   the zero atom of an expression multiplier is not certified.
 #'   `parameter_prior_density()` and `parameter_transform()` of an applied
 #'   quantity, and the gate states of one whose atoms a multiplier could move,
 #'   arrive in a later version (class

@@ -97,9 +97,8 @@ catalog; the display scale of an applied quantity names its multiplier.
 A multiplier that is zero with positive prior probability (certified
 from its declaration) and a saved fit whose priors declare a multiplier
 that its design does not record are refused (classes
-\code{BayesTools_apply_modifiers_gated} and \code{BayesTools_apply_modifiers_refit}),
-as are a fixed coordinate or SD parameter shared by different
-multipliers (\code{BayesTools_apply_modifiers_undefined}).
+\code{BayesTools_apply_modifiers_gated} and \code{BayesTools_apply_modifiers_refit});
+the zero atom of an expression multiplier is not certified.
 \code{parameter_prior_density()} and \code{parameter_transform()} of an applied
 quantity, and the gate states of one whose atoms a multiplier could move,
 arrive in a later version (class

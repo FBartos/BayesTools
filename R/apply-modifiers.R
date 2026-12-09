@@ -666,7 +666,10 @@
 }
 
 # Refuses the draws of an applied quantity without a single value (an SD
-# parameter shared by columns of different multipliers).
+# parameter shared by columns of different multipliers). A defensive guard:
+# each formula term and SD prior declares one multiplier, and the
+# declarations that share an SD parameter across terms are refused when the
+# model is compiled, so only a hand-built design reaches it.
 .bt_apply_modifiers_undefined_check <- function(quantity){
 
   modifier <- quantity$extraction_key[[1L]]$modifier
