@@ -11,8 +11,9 @@
 namespace jags {
   namespace BayesTools {
 
-    // One entry per declaration id: the factory's decision and the counters
-    // of its owner (proposals, acceptances, skipped states, ...).
+    // One entry per declaration id of a compile generation: the factory's
+    // decision and the counters of its owner (proposals, acceptances,
+    // skipped states, ...).
     struct R2OrbitReport {
       std::vector<int> id, units, claimed;
       std::vector<std::string> status, reason, embedded;
@@ -20,10 +21,12 @@ namespace jags {
       std::vector<std::vector<double> > counts;
     };
 
-    // Drops every decision and counter (before a model is compiled).
-    void r2_orbit_reset();
-    // The decisions and the counters since the last report that cleared them.
-    R2OrbitReport r2_orbit_report(bool clear);
+    // Starts a compile generation (before a model is compiled) and returns
+    // it; drops the entries of models that are gone.
+    int r2_orbit_reset();
+    // The decisions and the counters of a generation since the last report
+    // that cleared them.
+    R2OrbitReport r2_orbit_report(int generation, bool clear);
   }
 }
 

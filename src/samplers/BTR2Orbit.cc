@@ -22,11 +22,13 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace jags {
@@ -40,13 +42,15 @@ namespace jags {
       // the slice steps of S per move when a != A
       constexpr int share_steps = 3;
 
-      // ---- counters and decisions, per declaration id, read by R
-      // (BayesTools_r2_orbit_report(); cleared when a model is compiled,
-      // BayesTools_r2_orbit_reset()). Each move of a chain is skipped (an
-      // open flag not 0 or 1, a state outside the domain, or a child's
-      // density not finite) or one of moves_closed, moves_open and
-      // moves_orbit; each of those is rejected_domain (a proposal outside
-      // the domain) or a proposal, which is accepted or
+      // ---- counters and decisions, per compile generation and declaration
+      // id, read by R (BayesTools_r2_orbit_report()). R starts a generation
+      // before it compiles a model (BayesTools_r2_orbit_reset()) and keeps it
+      // with the model, so a model compiled in between (a fit inside a
+      // callback of another) leaves its counters alone. Each move of a
+      // chain is skipped (an open flag not 0 or 1, a state outside the
+      // domain, or a child's density not finite) or one of moves_closed,
+      // moves_open and moves_orbit; each of those is rejected_domain (a
+      // proposal outside the domain) or a proposal, which is accepted or
       // rejected_likelihood. exact_draws counts the orbit moves with a = A,
       // evaluations and exhausted the log-density evaluations and the slice
       // steps that ran out of doublings or shrinkages.
@@ -73,12 +77,14 @@ namespace jags {
         std::string embedded;
         int units = 0;
         int claimed = 0;
+        std::shared_ptr<Counters> counters;  // the owner's; none when declined
+        bool taken = false;                  // read by R
       };
 
       struct Store {
         std::mutex mutex;
-        std::map<int, Decision> decisions;
-        std::map<int, std::shared_ptr<Counters> > counters;
+        int generation = 0;
+        std::map<std::pair<int, int>, Decision> decisions;  // by (generation, id)
       };
 
       Store &store()
@@ -91,16 +97,7 @@ namespace jags {
       {
         Store &s = store();
         const std::lock_guard<std::mutex> lock(s.mutex);
-        s.decisions[decision.id] = decision;
-      }
-
-      std::shared_ptr<Counters> counters_for(int id)
-      {
-        Store &s = store();
-        const std::lock_guard<std::mutex> lock(s.mutex);
-        std::shared_ptr<Counters> &entry = s.counters[id];
-        if (!entry) entry = std::make_shared<Counters>();
-        return entry;
+        s.decisions[std::make_pair(s.generation, decision.id)] = decision;
       }
 
       // ---- the core and its move
@@ -399,13 +396,21 @@ namespace jags {
         return true;
       }
 
+      // The id of a marker (0 when it is not a fixed scalar).
+      double marker_id(StochasticNode const *marker)
+      {
+        std::vector<double> id;
+        return marker->parents().size() == 6 && fixed_values(marker->parents()[5], 1, id) ? id[0] : 0.0;
+      }
+
       // The owner of the core that `marker` declares, or null with the reason
       // recorded in `decision`. `free` are the nodes still without a sampler,
-      // `taken` those claimed by owners made in this call.
+      // `taken` those claimed by owners made in this call, `shared` the ids
+      // of more than one marker.
       std::unique_ptr<Sampler> make_owner(StochasticNode const *marker, std::set<StochasticNode *> const &free,
                                           std::list<StochasticNode *> const &nodes,
-                                          std::set<StochasticNode *> const &taken, Graph const &graph,
-                                          SamplerFactory const *factory, Decision &decision,
+                                          std::set<StochasticNode *> const &taken, std::set<double> const &shared,
+                                          Graph const &graph, SamplerFactory const *factory, Decision &decision,
                                           std::vector<StochasticNode *> &claimed_out)
       {
         auto decline = [&decision](std::string const &reason) {
@@ -420,6 +425,8 @@ namespace jags {
           return decline("declaration: id");
         }
         decision.id = static_cast<int>(id[0]);
+        // (the record and the counters are per id)
+        if (shared.count(id[0])) return decline("declaration: the id of another declaration");
 
         auto core = std::unique_ptr<Core>(new Core());
         Core &c = *core;
@@ -553,7 +560,8 @@ namespace jags {
         } catch (std::exception const &) {
           return decline("the owner view");
         }
-        c.counters = counters_for(c.id);
+        c.counters = std::make_shared<Counters>();
+        decision.counters = c.counters;
         std::unique_ptr<Sampler> owner(new R2OrbitOwner(outer.release(), std::move(embedded), std::move(core)));
         decision.status = "owned";
         decision.reason.clear();
@@ -579,11 +587,16 @@ namespace jags {
 
       std::set<StochasticNode *> free(nodes.begin(), nodes.end());
       std::set<StochasticNode *> taken;
+      std::set<double> seen, shared;
+      for (StochasticNode const *marker : markers) {
+        if (!seen.insert(marker_id(marker)).second) shared.insert(marker_id(marker));
+      }
       try {
         for (StochasticNode const *marker : markers) {
           Decision decision;
           std::vector<StochasticNode *> claimed;
-          std::unique_ptr<Sampler> owner = make_owner(marker, free, nodes, taken, graph, this, decision, claimed);
+          std::unique_ptr<Sampler> owner = make_owner(marker, free, nodes, taken, shared, graph, this, decision,
+                                                      claimed);
           record(decision);
           if (owner) {
             taken.insert(claimed.begin(), claimed.end());
@@ -614,22 +627,30 @@ namespace jags {
 namespace jags {
   namespace BayesTools {
 
-    void r2_orbit_reset()
+    int r2_orbit_reset()
     {
       Store &s = store();
       const std::lock_guard<std::mutex> lock(s.mutex);
-      s.decisions.clear();
-      s.counters.clear();
+      // drop the entries of models that are gone (an owner no longer holds
+      // the counters) and the declines R has read
+      for (auto it = s.decisions.begin(); it != s.decisions.end();) {
+        Decision const &d = it->second;
+        const bool gone = d.counters ? d.counters.use_count() == 1 : d.taken;
+        it = gone ? s.decisions.erase(it) : std::next(it);
+      }
+      return ++s.generation;
     }
 
-    R2OrbitReport r2_orbit_report(bool clear)
+    R2OrbitReport r2_orbit_report(int generation, bool clear)
     {
       R2OrbitReport out;
       out.count_names.assign(count_names, count_names + n_counts);
       Store &s = store();
       const std::lock_guard<std::mutex> lock(s.mutex);
-      for (auto const &entry : s.decisions) {
-        Decision const &d = entry.second;
+      for (auto &entry : s.decisions) {
+        if (entry.first.first != generation) continue;
+        Decision &d = entry.second;
+        d.taken = true;
         out.id.push_back(d.id);
         out.status.push_back(d.status);
         out.reason.push_back(d.reason);
@@ -637,12 +658,9 @@ namespace jags {
         out.units.push_back(d.units);
         out.claimed.push_back(d.claimed);
         std::vector<double> values(n_counts, 0.0);
-        auto found = s.counters.find(entry.first);
-        if (found != s.counters.end()) {
-          for (int k = 0; k < n_counts; ++k) {
-            std::atomic<std::uint64_t> &counter = found->second->value[k];
-            values[k] = static_cast<double>(clear ? counter.exchange(0) : counter.load());
-          }
+        for (int k = 0; d.counters && k < n_counts; ++k) {
+          std::atomic<std::uint64_t> &counter = d.counters->value[k];
+          values[k] = static_cast<double>(clear ? counter.exchange(0) : counter.load());
         }
         out.counts.push_back(values);
       }

@@ -10,17 +10,19 @@
 #include <R_ext/Random.h>
 #include <Rmath.h>
 
+// A new compile generation (an integer).
 extern "C" SEXP BayesTools_r2_orbit_reset(void)
 {
-  jags::BayesTools::r2_orbit_reset();
-  return R_NilValue;
+  return Rf_ScalarInteger(jags::BayesTools::r2_orbit_reset());
 }
 
-// The decisions and counters as a list of columns, or NULL without any
-// decision; 'clear' sets the counters to zero.
-extern "C" SEXP BayesTools_r2_orbit_report(SEXP clear)
+// The decisions and counters of the compile generation 'generation' as a
+// list of columns, or NULL without any decision; 'clear' sets the counters
+// to zero.
+extern "C" SEXP BayesTools_r2_orbit_report(SEXP generation, SEXP clear)
 {
-  const jags::BayesTools::R2OrbitReport report = jags::BayesTools::r2_orbit_report(Rf_asLogical(clear) == TRUE);
+  const jags::BayesTools::R2OrbitReport report =
+    jags::BayesTools::r2_orbit_report(Rf_asInteger(generation), Rf_asLogical(clear) == TRUE);
   const R_xlen_t n = static_cast<R_xlen_t>(report.id.size());
   if (n == 0) return R_NilValue;
   const int n_counts = static_cast<int>(report.count_names.size());

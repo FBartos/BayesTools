@@ -543,16 +543,18 @@ test_that("a caller's sampler blocks keep their samplers, and a declared block w
 })
 
 # Hand-written declarations compiled directly with the module: the factory's
-# decision for each marker, and the counters of the moves it then runs.
+# decision for each marker, and the counters of the moves it then runs (read
+# with the model's compile generation).
 .orbit_cert_declare <- function(lines, data = list(), iterations = 50L){
   syntax <- paste0("model{\n", paste0("  ", lines, collapse = "\n"), "\n}\n")
   connection <- textConnection(syntax)
   on.exit(close(connection))
-  .bt_r2_orbit_reset()
+  generation <- .bt_r2_orbit_reset()
   model <- rjags::jags.model(connection, data = data, n.chains = 1L, n.adapt = 0L, quiet = TRUE,
                              inits = list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = 1L))
   stats::update(model, n.iter = iterations, progress.bar = "none")
-  list(report = .bt_r2_orbit_take(), samplers = rjags::list.samplers(model))
+  list(report = .bt_r2_orbit_take(generation), samplers = rjags::list.samplers(model), model = model,
+       generation = generation)
 }
 
 test_that("the factory declines declarations it cannot verify and records why", {
@@ -645,6 +647,24 @@ test_that("the factory declines declarations it cannot verify and records why", 
   expect_identical(skipped$status, "owned")
   expect_identical(skipped$skipped, 50)
   expect_identical(skipped$proposals, 0)
+
+  # two cores declared with one id: both declined (the record and the
+  # counters are per id), their nodes left to the other samplers
+  shared <- .orbit_cert_declare(c(core(), "r2 ~ dbeta(1, 1)", "for(u in 1:2){ e2[u] ~ dgamma(1, 1) }",
+                                  "y2 ~ dnorm(r2 * e2[1] / sum(e2), 100)",
+                                  "m2 ~ dbt_r2_orbit(r2, e2[1:2], c(1, 0), c(1, 1), c(1, 1), 1)"),
+                                c(data, list(y2 = 0.4, m2 = 0)))
+  expect_identical(shared$report$status, "declined")
+  expect_identical(shared$report$reason, "declaration: the id of another declaration")
+  expect_false("BayesTools::R2Orbit" %in% names(shared$samplers))
+
+  # the counters of a model compiled before another stay its own
+  first <- .orbit_cert_declare(core(), data, iterations = 45L)
+  second <- .orbit_cert_declare(core(), data, iterations = 17L)
+  stats::update(first$model, n.iter = 21L, progress.bar = "none")
+  expect_identical(.orbit_cert_moves(first$report), 45)
+  expect_identical(.orbit_cert_moves(second$report), 17)
+  expect_identical(.orbit_cert_moves(.bt_r2_orbit_take(first$generation)), 21)
 })
 
 test_that("a core that an observed sum constrains is declined, and the sum's sampler keeps its parents", {

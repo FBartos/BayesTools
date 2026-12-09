@@ -84,11 +84,12 @@
     }
     if(!is.null(probability_plan)) .bt_rjags_prepare_finite_readout()
     if(grepl("dbt_jeffreys_", model, fixed = TRUE)) .bt_rjags_prepare_improper_check()
-    # the orbit sampler's report covers this model only
-    .bt_r2_orbit_reset()
+    # the orbit sampler's report of this model, read with the model
+    generation <- .bt_r2_orbit_reset()
     connection <- textConnection(model)
     on.exit(close(connection))
     live_model <- .bt_rjags_model(connection, data, inits, silent)
+    attr(live_model, "r2_orbit_generation") <- generation
     # in the type of 'adapt' (the range checks of the callers keep an integer
     # product within the integer range)
     adapt_iterations <- adapt * if(is.integer(adapt)) as.integer(thin) else thin
@@ -225,9 +226,9 @@
     out$sampler_probabilities <- attr(draws, "sampler_probabilities", exact = TRUE)
     attr(out$mcmc, "sampler_probabilities") <- NULL
   }
-  # the decisions and counters of the orbit sampler (NULL without its
-  # declarations)
-  out$r2_orbit <- .bt_r2_orbit_take()
+  # the decisions and counters of the orbit sampler in this model (NULL
+  # without its declarations)
+  out$r2_orbit <- .bt_r2_orbit_take(attr(live_model, "r2_orbit_generation", exact = TRUE))
   out
 }
 

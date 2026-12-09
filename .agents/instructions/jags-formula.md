@@ -645,7 +645,12 @@ declaration, the decision, the embedded samplers and the move's counters
 decision is that of the latest run: an extension compiles the model again
 and the factory decides again; parallel workers of one run that decide
 differently give the status `"mixed"` with each worker's decision as the
-reason (`.bt_r2_orbit_workers()`, `.bt_r2_orbit_runs()`).
+reason (`.bt_r2_orbit_workers()`, `.bt_r2_orbit_runs()`). The native store
+keys decisions and counters by a compile generation that R starts before it
+compiles a model and keeps with it (`.bt_r2_orbit_reset()`, attribute
+`r2_orbit_generation`), so a model compiled in between, such as a fit inside a
+`runtime_report` callback, leaves another model's counters alone; markers that
+share an id are all declined.
 The posterior of the compiled model is unchanged: every likelihood child
 reads `(r, eta)` only through `(W_o, p_O)`, and the move changes only the
 coordinates these leave free (`E`, `S` at fixed `W_o`, `q_C`), drawing `E`

@@ -59,17 +59,20 @@
 # The columns of a declaration in the record of a fit.
 .bt_r2_orbit_declared <- c("id", "marker", "parameter", "prior", "total", "units")
 
-# Before a model is compiled: drops the decisions and counters of an earlier
-# model of this process.
+# Before a model is compiled: a new compile generation, under which the
+# factory records the model's decisions and counters; the caller keeps it
+# with the model (attribute "r2_orbit_generation").
 .bt_r2_orbit_reset <- function(){
-  invisible(.Call("BayesTools_r2_orbit_reset", PACKAGE = "BayesTools"))
+  .Call("BayesTools_r2_orbit_reset", PACKAGE = "BayesTools")
 }
 
-# The decisions and counters since the last call (which it clears), as a data
-# frame, or NULL without any declaration in the process's last model.
-.bt_r2_orbit_take <- function(){
+# The decisions and counters of a compile generation since the last call
+# (which clears the counters), as a data frame, or NULL without any
+# declaration in that model (or without a generation).
+.bt_r2_orbit_take <- function(generation){
 
-  report <- .Call("BayesTools_r2_orbit_report", TRUE, PACKAGE = "BayesTools")
+  if(is.null(generation)) return(NULL)
+  report <- .Call("BayesTools_r2_orbit_report", generation, TRUE, PACKAGE = "BayesTools")
   if(is.null(report)) NULL else as.data.frame(report, stringsAsFactors = FALSE)
 }
 
