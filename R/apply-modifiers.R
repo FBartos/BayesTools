@@ -542,9 +542,7 @@
 # original-scale coefficients of the columns of the SD leaf 'leaf' combine
 # (the nonzero entries of their rows of the map from the fitted to the
 # original coefficients, .random_sd_unscale_matrix()); NULL for a block that
-# the original predictor scale leaves unchanged. All columns of the block
-# when the map is not available here (the label of the modifier then names
-# every multiplier of the block).
+# the original predictor scale leaves unchanged.
 .bt_apply_modifiers_combined_columns <- function(fit, parameter, random_term, leaf){
 
   scale <- .bt_apply_modifiers_formula_scale(fit, parameter)
@@ -552,19 +550,19 @@
     return(NULL)
   }
   leaves <- .bt_random_effect_unscale_leaf_names(random_term)
-  groups <- tryCatch(.random_sd_column_unscale_groups(leaves, scale, parameter), error = function(e) NULL)
+  groups <- .random_sd_column_unscale_groups(leaves, scale, parameter)
   group <- Filter(function(group) leaf %in% group$leaf_names && !isTRUE(group$external_sd), groups)
   if(length(group) == 0L){
     return(NULL)
   }
   group <- group[[1L]]
   design <- attr(fit, "formula_design", exact = TRUE)[[parameter]]
-  M <- tryCatch(.random_sd_unscale_matrix(
+  M <- .random_sd_unscale_matrix(
     column_terms = group$column_terms, formula_scale = scale, prefix = parameter,
     random_term = random_term, source_data = design$source_data
-  ), error = function(e) NULL)
-  if(is.null(M) || ncol(M) != length(group$leaf_names_by_column)){
-    return(seq_along(group$leaf_names_by_column))
+  )
+  if(ncol(M) != length(group$leaf_names_by_column)){
+    stop("Internal error: the original-scale map of a random-effect block disagrees with its SD columns.", call. = FALSE)
   }
   rows <- which(group$leaf_names_by_column == leaf)
 

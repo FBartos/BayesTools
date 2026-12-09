@@ -238,22 +238,15 @@
     # of the declared covariance; the correlations of a column that combines
     # columns of different multipliers are read from the effective covariance,
     # with the draws of the multipliers.
-    multiplier_rows <- .random_sd_multiplier_rows_certified(M, group$sd_multiply_by)
-    multiplier_draws <- NULL
-    missing_multipliers <- character()
-    if(!all(multiplier_rows)){
-      multiplier_draws <- .random_sd_multiplier_draws(group$sd_multiply_by, multiplier_state, formula_scale)
-      missing_multipliers <- attr(multiplier_draws, "missing", exact = TRUE)
-      if(length(missing_multipliers) > 0L){
-        multiplier_draws <- NULL
-      }
-    }
-    # applied modifiers: the SDs of the effective covariance, whose columns
+    # Applied modifiers: the SDs of the effective covariance, whose columns
     # have the SDs m_j * sd_j (a leaf of columns of different multipliers
     # has no single applied SD; below). The columns that combine a column
     # whose multiplier the draws lack are unavailable (NA); the applied
     # quantity refuses the multipliers it needs before
     # (.bt_parameter_draw_quantity()).
+    multiplier_rows <- .random_sd_multiplier_rows_certified(M, group$sd_multiply_by)
+    multiplier_draws <- NULL
+    missing_multipliers <- character()
     effective_multipliers <- NULL
     effective_unavailable <- integer()
     if(apply_modifiers && !external){
@@ -264,8 +257,12 @@
       }, logical(1))
       effective_unavailable <- which(rowSums(M[, absent, drop = FALSE] != 0) > 0L)
       multiplier_rows <- rep(TRUE, length(multiplier_rows))
-      multiplier_draws <- NULL
-      missing_multipliers <- character()
+    }else if(!all(multiplier_rows)){
+      multiplier_draws <- .random_sd_multiplier_draws(group$sd_multiply_by, multiplier_state, formula_scale)
+      missing_multipliers <- attr(multiplier_draws, "missing", exact = TRUE)
+      if(length(missing_multipliers) > 0L){
+        multiplier_draws <- NULL
+      }
     }
 
     if(external){

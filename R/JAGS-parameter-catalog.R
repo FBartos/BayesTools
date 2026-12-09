@@ -529,12 +529,10 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE,
 # (a selection of either catalog of the fit) in the catalog of that fit.
 .bt_parameter_fitted_scale <- function(fit, selection){
 
+  # (the callers pass declared selections, .bt_apply_modifiers_declared_selection())
+  if(identical(.bt_parameter_selection_modifiers(selection), "applied")) stop("Internal error: an applied selection.", call. = FALSE)
   fitted  <- .bt_parameter_fitted_fit(fit)
-  catalog <- if(identical(.bt_parameter_selection_modifiers(selection), "applied")){
-    parameter_catalog(fit, transform_scaled = FALSE, apply_modifiers = TRUE)
-  }else{
-    .bt_parameter_map_catalog(parameter_map(fitted), predictor_scale = "fitted")
-  }
+  catalog <- .bt_parameter_map_catalog(parameter_map(fitted), predictor_scale = "fitted")
   fit     <- fitted
   rows    <- match(selection$quantity_id, catalog$quantities$quantity_id)
   if(anyNA(rows)){
