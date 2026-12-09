@@ -482,3 +482,38 @@ test_that("a rebuild whose data rows or weights give a budget other constants is
   refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", transform(balanced, w = v), diluted),
           "the dilution table of its gates")
 })
+
+test_that("a rebuild that lists the terms of a budget in another order is refused", {
+
+  # the draws hold the allocation, children-weight and gate coordinates of a
+  # budget by position, so another order of its terms, of the blocks of a
+  # term's random children, or of its gates would read them as other shares;
+  # the fitted order is kept (a formula without a budget keeps accepting
+  # reordered terms: test-JAGS-formula-term-coding.R)
+  check <- function(carrier, fitted, reordered, data, priors, random = NULL){
+    conditional <- function(draws){
+      JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "conditional")
+    }
+    kept <- JAGS_formula_draws(carrier, fitted, "mu", data, priors, prior_random = random)
+    expect_equal(conditional(kept), conditional(carrier), tolerance = 1e-10)
+    condition <- expect_error(JAGS_formula_draws(carrier, reordered, "mu", data, priors, prior_random = random),
+                              class = "BayesTools_refit_required")
+    expect_match(conditionMessage(condition), paste0("JAGS_formula_draws(): the supplied formula gives the ",
+      "R-squared budget 'R2' of 'mu' other constants than the fit (the order of its terms), so the draws would ",
+      "be reinterpreted. List the terms in the order of the fitted formula."), fixed = TRUE)
+  }
+  data <- .wgt_data()
+  data$h <- factor(rep(1:3, length.out = nrow(data)))
+  plain <- .wgt_priors("w")
+  check(.wgt_carrier(~ x + f, data, plain), ~ x + f, ~ f + x, data, plain)
+  owned <- .wgt_priors("w", random = R2_random())
+  check(.wgt_carrier(~ x + f + (0 + x | g), data, owned, random = prior_random()),
+        ~ x + f + (0 + x | g), ~ f + x + (0 + x | g), data, owned, prior_random())
+  check(.wgt_carrier(~ x + (0 + x | g) + (0 + x | h), data, owned, random = prior_random()),
+        ~ x + (0 + x | g) + (0 + x | h), ~ x + (0 + x | h) + (0 + x | g), data, owned, prior_random())
+  balanced <- data.frame(x1 = rep(c(-1, -1, 1, 1), 3), x2 = rep(c(-1, 1, -1, 1), 3), w = 1)
+  diluted <- list(intercept = prior("normal", list(0, 1)),
+                  R2 = prior_R2(inclusion = prior("spike", list(0.5)), gate_action = "redistribute", dilution = 1,
+                                model = R2_model(sigma = 1, weights = "w")))
+  check(.wgt_carrier(~ x1 + x2, balanced, diluted), ~ x1 + x2, ~ x2 + x1, balanced, diluted)
+})

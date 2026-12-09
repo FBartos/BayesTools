@@ -650,16 +650,20 @@
 # budget; otherwise they refuse with BayesTools_refit_required. Compared up to
 # a relative tolerance of 1e-8, so that reordered rows and proportionally
 # rescaled weights pass, and by term, block and gate configuration, whatever
-# the order of the terms.
+# the order of the terms. The draws hold the allocation, children-weight and
+# gate coordinates by position, so the order of the units, of the random
+# children of a unit and of the gates, as the budget stores them, must also
+# be the fitted one.
 .bt_formula_rebuilt_R2_constants_check <- function(stored, rebuilt, context){
 
   kinds <- c("the metric of its terms", "the shapes of its units",
-             "the second moments of the random-effect SDs it owns", "the dilution table of its gates")
+             "the second moments of the random-effect SDs it owns", "the dilution table of its gates",
+             "the order of its terms")
   constants <- function(design){
     out <- list()
     add <- function(budget, kind, key, value){
       out[[paste(budget, kind, key, sep = "\r")]] <<- list(budget = budget, kind = kinds[[kind]],
-                                                          value = as.numeric(value))
+        value = if(is.character(value)) value else as.numeric(value))
     }
     for(name in names(design$prior_list)){
       prior <- design$prior_list[[name]]
@@ -673,6 +677,14 @@
         open <- apply(table$gates, 1L, function(row) paste(sort(table$gated[row]), collapse = "+"))
         configuration <- order(open, method = "radix")
         add(prior$name, 4L, name, c(table$log_D[configuration], table$log_slab[configuration]))
+      }
+      # (the units of an allocation or core, the blocks of a children weight)
+      attribute <- attr(prior, "R2_budget", exact = TRUE)
+      if(!is.null(attribute$units)){
+        add(attribute$name, 5L, name, attribute$units)
+      }
+      if(is.prior.R2_budget(prior)){
+        add(prior$name, 5L, paste(name, "gates"), prior$gates$gated)
       }
     }
     for(random_term in .bt_formula_design_random_effects(design)){
@@ -694,11 +706,13 @@
     y <- rebuilt_constants[[key]]
     if(is.null(x) || is.null(y) || !isTRUE(all.equal(x$value, y$value, tolerance = 1e-8))){
       entry <- if(is.null(x)) y else x
+      reordered <- identical(entry$kind, kinds[[5L]])
       .bt_stop_refit_required(
-        context, ": the supplied data, weights, or priors give the R-squared budget '", entry$budget,
-        "' of '", stored$parameter, "' other constants than the fit derived from its data rows (",
-        entry$kind, "), so the draws would be reinterpreted. Supply the formula, data, and priors ",
-        "the draws were fitted with."
+        context, ": the supplied ", if(reordered) "formula gives" else "data, weights, or priors give",
+        " the R-squared budget '", entry$budget, "' of '", stored$parameter, "' other constants than the fit",
+        if(!reordered) " derived from its data rows", " (", entry$kind, "), so the draws would be ",
+        "reinterpreted. ", if(reordered) "List the terms in the order of the fitted formula." else
+          "Supply the formula, data, and priors the draws were fitted with."
       )
     }
   }

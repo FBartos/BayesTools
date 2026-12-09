@@ -909,7 +909,8 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis up to the order of the terms and gives the draws the
+its columns and basis up to the order of the terms (but a `prior_R2()` budget's
+in the fitted order, below) and gives the draws the
 model they were fitted with: a rebuild evaluates existing draws, so inputs that
 only spell that model otherwise (another prior of a sampled SD or correlation,
 another parameterization) are accepted and exact
@@ -929,7 +930,12 @@ coefficient map and unit shapes on its bound prior, the second moments of the
 owned random-effect SDs in `sd_binding$R2`, and a diluted budget's log
 determinants and slab law, to a relative `1e-8` so that reordered rows and
 proportionally rescaled weights pass, by term, block and gate configuration
-whatever the order of the terms). The SD record
+whatever the order of the terms), and, in their stored order, the units of
+each budget, the blocks of each children weight (the `units` of the
+`R2_budget` attribute of its allocation, core or children entry) and the
+gates of a core (`gates$gated`), since the draws hold those coordinates by
+position: a formula that lists a budget's terms or owned blocks in another
+order is refused, one without a budget keeps accepting reordered terms. The SD record
 of a one-column block is the kind of its own SD or the name, shape, declared
 `inputs` and `values` of an external source, since `id()` names its own SD by
 the structure: a one-column `diag()`, `us()` or `id()` block is one block, and

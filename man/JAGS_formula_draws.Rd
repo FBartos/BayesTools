@@ -33,7 +33,8 @@ hold, or another parameterization). The rebuilt design is kept only if its
 fixed and random-effect designs have the carried column names and the same
 coding of their variables (codes, factor levels and contrasts, including
 the contrasts recorded for logical predictors), up to the order of the
-terms, and its random-effect blocks the carried grouping variables, SD
+terms (except for a \code{\link[=prior_R2]{prior_R2()}} budget, see below), and its random-effect
+blocks the carried grouping variables, SD
 sources (by their binding: an external source by its name, shape, and
 declared \code{inputs}), correlation settings (fixed correlations with
 their scale, but not the prior of a sampled correlation), known covariances
@@ -55,7 +56,9 @@ the fit took from the data rows and their weights (the metric and coefficient ma
 the shapes of the units, the second moments of the random-effect SDs a
 budget owns, and the dilution table), up to a relative difference of
 \code{1e-8}, so that reordered rows and proportionally rescaled weights
-are accepted.
+are accepted. The draws hold the shares and gates of a budget by position,
+so the formula must also list the terms of a budget, and the random-effect
+blocks it owns, in the order of the fitted formula.
 Otherwise the draws stop with an error of class
 \code{BayesTools_refit_required}. A rebuilt source with the name, shape,
 and declared \code{inputs} of a fitted \code{parameter_source(values = )}
