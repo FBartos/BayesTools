@@ -65,22 +65,46 @@ test_that("Prior handling works", {
 
 test_that("a truncation keeping less than 1e-8 of the prior mass is refused", {
 
-  # N(0, 1) keeps 1.07e-8 above 5.6 and 9.55e-9 above 5.62
+  # N(0, 1) keeps 1.07e-8 above 5.6 and 9.55e-9 above 5.62, in either tail
   expect_s3_class(prior("normal", list(0, 1), list(5.6, Inf)), "prior")
-  expect_error(
+  refusal <- expect_error(
     prior("normal", list(0, 1), list(5.62, Inf)),
     paste0(
       "The truncation [5.62, Inf] of the 'normal' prior distribution (mean = 0, sd = 1) keeps ",
       "9.55e-09 of the mass of the untruncated distribution; at least 1e-08 is needed to sample it ",
-      "reliably. State the prior on the scale of the interval, for example a uniform prior on the ",
-      "interval or a distribution centred in it."
+      "reliably. State the prior on the scale of the interval, for example a distribution with most ",
+      "of its mass in it (a uniform prior if the interval is bounded)."
     ),
     fixed = TRUE, class = "BayesTools_prior_truncation_mass"
   )
-  expect_error(prior("normal", list(0, 1), list(5.62, Inf)), class = "BayesTools_prior_input")
-  # an upper tail of another family (3.6e-10) and a narrow two-sided interval (2.4e-9)
-  expect_error(prior("gamma", list(2, 1), list(25, Inf)), class = "BayesTools_prior_truncation_mass")
+  expect_s3_class(refusal, "BayesTools_prior_input")
+  expect_equal(refusal$mass, stats::pnorm(5.62, lower.tail = FALSE), tolerance = 1e-6)
+  expect_identical(refusal$threshold, 1e-8)
+  expect_s3_class(prior("normal", list(0, 1), list(-Inf, -5.6)), "prior")
+  expect_error(prior("normal", list(0, 1), list(-Inf, -5.62)), class = "BayesTools_prior_truncation_mass")
+  # a mass of exactly 1e-8 is enough
+  expect_s3_class(prior("uniform", list(0, 1e6), list(0, .01)), "prior")
+  # an upper tail of another family: Gamma(2, 1) keeps 1.67e-8 above 21 and 6.4e-9 above 22
+  expect_s3_class(prior("gamma", list(2, 1), list(21, Inf)), "prior")
+  expect_error(prior("gamma", list(2, 1), list(22, Inf)), class = "BayesTools_prior_truncation_mass")
+  # a narrow two-sided interval: 1.21e-8 and 2.4e-9
+  expect_s3_class(prior("normal", list(0, 1), list(1, 1 + 5e-8)), "prior")
   expect_error(prior("normal", list(0, 1), list(1, 1 + 1e-8)), class = "BayesTools_prior_truncation_mass")
+  # a Cauchy prior is named as print() names it
+  expect_error(prior("cauchy", list(0, 1), list(1e9, Inf)),
+               "of the 'Cauchy' prior distribution (location = 0, scale = 1) keeps", fixed = TRUE)
+  # a kept mass that cannot be computed
+  unresolved <- expect_error(
+    prior("invmoment", list(tau = 1, order = 1000, df = .Machine$double.xmin * .Machine$double.eps), list(-1, 1)),
+    "keeps a share of the mass of the untruncated distribution that cannot be computed;",
+    fixed = TRUE, class = "BayesTools_prior_truncation_mass")
+  expect_true(is.nan(unresolved$mass))
+  # a decimal comma changes the message, not the condition
+  withr::with_options(list(OutDec = ","), {
+    refusal <- expect_error(prior("normal", list(0, 1), list(5.62, Inf)),
+                            "The truncation [5,62, Inf]", fixed = TRUE, class = "BayesTools_prior_truncation_mass")
+  })
+  expect_equal(refusal$mass, stats::pnorm(5.62, lower.tail = FALSE), tolerance = 1e-6)
   # ordinary truncations
   expect_s3_class(prior("normal", list(0, 1), list(0, Inf)), "prior")
   expect_s3_class(prior("t", list(0, 1, 3), list(0.5, 0.5001)), "prior")

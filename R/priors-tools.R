@@ -824,39 +824,59 @@ is.prior.regularized_term <- function(x){
 # Refuses a continuous scalar prior with numeric parameters whose truncation
 # keeps less than .prior_truncation_min_mass of the untruncated mass, or a mass
 # that is not a positive finite number. Point, discrete and vector priors have
-# no such truncation; parameters given as expressions have no mass here.
+# no such truncation, regularized terms are not constructed with one, and
+# parameters given as expressions have no mass here.
 .check_prior_truncation_mass <- function(prior){
 
-  if(!is.prior.simple(prior) || is.prior.point(prior) || is.prior.discrete(prior) ||
-     .is_prior_expression(prior) || .is_prior_default_range(prior)){
+  # prior() runs this on every call: inherits() and the unclassed list, since
+  # each $ on the classed prior looks for a method first
+  if(!inherits(prior, "prior.simple") ||
+     inherits(prior, c("prior.point", "prior.discrete", "prior.regularized_term"))){
+    return(invisible(TRUE))
+  }
+  x      <- unclass(prior)
+  bounds <- c(x$truncation[["lower"]], x$truncation[["upper"]])
+  if((bounds[1L] == -Inf && bounds[2L] == Inf) || .is_prior_expression(x)){
     return(invisible(TRUE))
   }
 
-  lower <- prior$truncation[["lower"]]
-  upper <- prior$truncation[["upper"]]
-  mass  <- exp(.prior_simple_log_interval_mass(prior, lower, upper))
+  if(x$distribution == "moment" || x$distribution == "invmoment"){
+    # the native log mass is the faster route for the nonlocal priors
+    mass <- exp(.prior_nonlocal_log_interval_mass(x, bounds[1L], bounds[2L]))
+  }else{
+    # F(upper) - F(lower), from the upper tails above the median; its rounding
+    # error (about 1e-16) is far below the threshold
+    p <- .prior_simple_base_p(x, bounds)
+    if(isTRUE(p[1L] > .5)){
+      q    <- .prior_simple_base_p(x, bounds, lower.tail = FALSE)
+      mass <- q[1L] - q[2L]
+    }else{
+      mass <- p[2L] - p[1L]
+    }
+  }
   if(is.finite(mass) && mass >= .prior_truncation_min_mass){
     return(invisible(TRUE))
   }
 
-  # the shortest of 15 or 17 significant digits that reads back as the value
-  number <- function(x){
-    text <- format(x, digits = 15)
-    if(as.numeric(text) != x) text <- format(x, digits = 17)
-    text
+  # named as print() names it: a Cauchy prior is stored as t with df = 1
+  distribution <- x$distribution
+  parameters   <- x$parameters
+  if(distribution == "t" && parameters[["df"]] == 1){
+    distribution <- "Cauchy"
+    parameters   <- parameters[c("location", "scale")]
   }
-  parameters <- paste0(names(prior$parameters), " = ",
-                       vapply(prior$parameters, number, character(1)), collapse = ", ")
+  parameters <- paste0(names(parameters), " = ", vapply(parameters, format, character(1), digits = 15),
+                       collapse = ", ")
   kept <- if(is.na(mass)) "a share of the mass of the untruncated distribution that cannot be computed" else
     paste0(format(mass, digits = 3), " of the mass of the untruncated distribution")
   stop(structure(
     list(
       message   = paste0(
-        "The truncation [", number(lower), ", ", number(upper), "] of the '", prior$distribution,
-        "' prior distribution (", parameters, ") keeps ", kept, "; at least ",
+        "The truncation [", format(bounds[1L], digits = 15), ", ", format(bounds[2L], digits = 15),
+        "] of the '", distribution, "' prior distribution (", parameters, ") keeps ", kept, "; at least ",
         format(.prior_truncation_min_mass), " is needed to sample it reliably. ",
-        "State the prior on the scale of the interval, for example a uniform prior on the interval ",
-        "or a distribution centred in it."),
+        "State the prior on the scale of the interval, for example a distribution with most of its ",
+        "mass in it (a uniform prior if the interval is bounded)."),
       call      = NULL,
       mass      = mass,
       threshold = .prior_truncation_min_mass

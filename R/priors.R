@@ -69,7 +69,8 @@
 #' distribution. Defaults to \code{list(lower = -Inf, upper = Inf)}.
 #' The truncation is automatically set to the bounds of the support.
 #' A truncation that keeps less than \code{1e-8} of the mass of a continuous
-#' prior cannot be sampled reliably and stops with an error of class
+#' prior, or whose kept mass cannot be computed, cannot be sampled reliably
+#' and stops with an error of class
 #' \code{BayesTools_prior_truncation_mass} (parent class
 #' \code{BayesTools_prior_input}); this is not checked for priors whose
 #' parameters are expressions, nor for point, discrete, multivariate or

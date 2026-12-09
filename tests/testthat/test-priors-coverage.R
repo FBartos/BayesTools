@@ -22,6 +22,16 @@ test_that("Laplace uses a location and scale across scalar and factor priors", {
   expect_equal(mpdf(prior_factor("laplace", list(-1, 2), contrast = "treatment"), x), expected)
   expect_true(all(is.finite(range(p))))
 
+  # Conditioning above 3 leaves an exponential excess with mean 2.
+  truncated <- prior("laplace", list(-1, 2), list(3, Inf))
+  expect_equal(lpdf(truncated, 5), -log(2) - 1)
+  expect_equal(quant(truncated, .75), 3 + 2 * log(4))
+  expect_equal(ccdf(truncated, 5), exp(-1))
+  expect_equal(mean(truncated), 5)
+  set.seed(2711)
+  draws <- rng(truncated, 1000)
+  expect_true(all(draws >= 3))
+  expect_lt(abs(mean(draws) - 5), 5 * 2 / sqrt(length(draws)))
   # a truncation beyond the representable probability tail keeps too little mass
   expect_error(prior("laplace", list(-1, 2), list(2000, Inf)), class = "BayesTools_prior_truncation_mass")
 })
@@ -1333,8 +1343,58 @@ test_that("quant() handles truncated priors with optimization", {
 })
 
 
-test_that("extreme finite and far-tail truncated normal, t and Cauchy priors are refused", {
+test_that("far finite truncated normal methods remain tail-stable", {
 
+  # the farthest unit intervals that keep at least 1e-8 of the mass (1.9e-8)
+  p_left  <- prior("normal", list(0, 1), truncation = list(-6.5, -5.5))
+  p_right <- prior("normal", list(0, 1), truncation = list(5.5, 6.5))
+  probs   <- c(0, .01, .25, .5, .75, .99, 1)
+
+  q_left  <- quant(p_left, probs)
+  q_right <- quant(p_right, probs)
+
+  expect_true(all(is.finite(q_left)))
+  expect_true(all(is.finite(q_right)))
+  expect_true(all(diff(q_left) > 0))
+  expect_true(all(diff(q_right) > 0))
+  expect_equal(q_left[c(1, length(q_left))], c(-6.5, -5.5))
+  expect_equal(q_right[c(1, length(q_right))], c(5.5, 6.5))
+  expect_equal(q_left, -rev(q_right), tolerance = 1e-12)
+
+  expect_equal(cdf(p_left, q_left), probs, tolerance = 1e-10)
+  expect_equal(cdf(p_right, q_right), probs, tolerance = 1e-10)
+  expect_equal(ccdf(p_left, q_left), 1 - probs, tolerance = 1e-10)
+  expect_equal(ccdf(p_right, q_right), 1 - probs, tolerance = 1e-10)
+
+  x_left    <- c(-6.5, -6, -5.5)
+  x_right   <- c(5.5, 6, 6.5)
+  pdf_left  <- pdf(p_left, x_left)
+  pdf_right <- pdf(p_right, x_right)
+
+  expect_true(all(is.finite(pdf_left)))
+  expect_true(all(is.finite(pdf_right)))
+  expect_true(all(pdf_left > 0))
+  expect_true(all(pdf_right > 0))
+  expect_equal(pdf_left, rev(pdf_right), tolerance = 1e-12)
+  expect_equal(log(pdf_left), lpdf(p_left, x_left), tolerance = 1e-12)
+  expect_equal(log(pdf_right), lpdf(p_right, x_right), tolerance = 1e-12)
+
+  expect_equal(stats::integrate(function(x) pdf(p_left, x), -6.5, -5.5)$value, 1, tolerance = 1e-10)
+  expect_equal(stats::integrate(function(x) pdf(p_right, x), 5.5, 6.5)$value, 1, tolerance = 1e-10)
+})
+
+test_that("far-tail truncated normal, t and Cauchy priors keep their draws and tails; farther ones are refused", {
+
+  # With n = 2000 draws the median of cdf(draws) ~ U(0, 1) has SE 0.011;
+  # 0.05 is about 4.5 SE.
+  set.seed(4101)
+  for(truncation in list(c(-6.5, -5.5), c(-Inf, -5.5), c(5.5, 6.5))){
+    p <- prior("normal", list(0, 1), truncation = as.list(truncation))
+    x <- rng(p, 2000)
+    expect_true(all(is.finite(x)))
+    expect_true(all(x >= truncation[1] & x <= truncation[2]))
+    expect_lt(abs(stats::median(cdf(p, x)) - .5), .05)
+  }
   for(truncation in list(c(-40, -39), c(-Inf, -39), c(39, 40))){
     expect_error(prior("normal", list(0, 1), truncation = as.list(truncation)),
                  class = "BayesTools_prior_truncation_mass")
@@ -1345,8 +1405,27 @@ test_that("extreme finite and far-tail truncated normal, t and Cauchy priors are
   set.seed(4102)
   expect_identical(half_normal, stats::qnorm(stats::runif(5, .5, 1)))
 
+  # A truncation mass of 1.5e-8 needs the exact upper tail of stats::pt: the
+  # lower tail leaves a relative error of about 1e-8.
+  far_t <- prior("t", list(0, 1, 3), truncation = list(400, 800))
+  upper <- stats::pt(c(400, 800), 3, lower.tail = FALSE)
+  probs <- c(.1, .5, .9)
+  reference <- stats::qt(upper[1] - probs * (upper[1] - upper[2]), 3, lower.tail = FALSE)
+  expect_equal(quant(far_t, probs), reference, tolerance = 1e-10)
+  expect_equal(cdf(far_t, reference), probs, tolerance = 1e-8)
+  expect_equal(stats::integrate(function(x) pdf(far_t, x), 400, 800, rel.tol = 1e-10)$value,
+               1, tolerance = 1e-8)
+  x <- rng(far_t, 2000)
+  expect_true(all(x >= 400 & x <= 800))
   expect_error(prior("t", list(0, 1, 3), truncation = list(1e5, 2e5)),
                class = "BayesTools_prior_truncation_mass")
+
+  # Cauchy: S(x) = atan(1 / x) / pi, so the conditional median beyond x0 is
+  # 1 / tan(pi * S(x0) / 2); 3e7 keeps 1.06e-8.
+  far_cauchy <- prior("cauchy", list(0, 1), truncation = list(3e7, Inf))
+  expect_equal(quant(far_cauchy, .5), 1 / tan(pi * atan(1 / 3e7) / pi / 2), tolerance = 1e-10)
+  expect_equal(ccdf(far_cauchy, 6e7), atan(1 / 6e7) / atan(1 / 3e7), tolerance = 1e-10)
+  expect_true(all(rng(far_cauchy, 2000) >= 3e7))
   expect_error(prior("cauchy", list(0, 1), truncation = list(1e13, Inf)),
                class = "BayesTools_prior_truncation_mass")
 })

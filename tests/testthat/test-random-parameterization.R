@@ -1243,6 +1243,28 @@ test_that("random-effect specifications name allocations, contrasts and SDs cons
   )
 })
 
+test_that("a correlation prior restricted to the valid range must keep enough mass", {
+
+  # four compound-symmetry columns admit correlations above -1/3
+  data <- data.frame(id = factor(rep(1:3, each = 4)), group = factor(rep(letters[1:4], 3)))
+  compile <- function(cor){
+    JAGS_formula(~ 1 + cs(group | id), "mu", data, list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(sd = prior("exp", list(1)),
+        covariance = random_covariance(cor = cor, cor_scale = "cor")))
+  }
+  # N(-0.8, 0.05) keeps 5.1e-21 above -1/3
+  expect_warning(
+    expect_error(compile(prior("normal", list(-.8, .05))),
+                 "The truncation [-0.333333333333333, 1] of the 'normal' prior distribution (mean = -0.8, sd = 0.05) keeps 5.13e-21",
+                 fixed = TRUE, class = "BayesTools_prior_truncation_mass"),
+    "raw correlation prior was truncated to the valid correlation range.", fixed = TRUE)
+  # N(-0.3, 0.05) keeps 0.75
+  expect_warning(compiled <- compile(prior("normal", list(-.3, .05))),
+                 "raw correlation prior was truncated to the valid correlation range.", fixed = TRUE)
+  rho <- compiled$prior_list[[grep("_rho$", names(compiled$prior_list))]]
+  expect_equal(unlist(rho$truncation), c(lower = -1 / 3, upper = 1))
+})
+
 test_that("an expression point cannot exclude a zero atom", {
 
   has_zero_atom <- BayesTools:::.bt_random_effect_prior_has_zero_atom

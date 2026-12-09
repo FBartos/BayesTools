@@ -204,9 +204,11 @@ one-sided boundary behavior; do not replace valid endpoints with nearby values.
 truncation keeps less than `.prior_truncation_min_mass` (1e-8) of the
 untruncated mass, or no positive finite mass, with
 `BayesTools_prior_truncation_mass` (parent `BayesTools_prior_input`), since
-JAGS samples such a truncation by inverting a rounded probability; stored
-prior objects are not re-validated, so internal code rebuilds them with the
-family constructor, not `prior()`.
+JAGS samples such a truncation by inverting a rounded probability. The
+correlation range restriction of a structured random-effect block applies the
+same check to the restricted prior. Stored prior objects are not re-validated,
+so internal code rebuilds them with the family constructor, not `prior()`; the
+evaluator guards against an unresolved truncation mass stay for such objects.
 Moment, inverse-moment and inverse-gamma scalar density, CDF and quantile
 adapters preserve evaluation NA and NaN distinctly, including marginal methods.
 Generic truncated scalar CDF/CCDF paths preserve both missing values as well;

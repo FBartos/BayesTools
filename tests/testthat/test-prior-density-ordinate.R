@@ -3327,6 +3327,16 @@ test_that("the exp_lin zero limit of a narrow truncated gamma or beta uses the l
     expect_error(prior("gamma", list(shape = 2, rate = 1e-100), list(0, upper)),
                  class = "BayesTools_prior_truncation_mass")
   }
+  # an ordinary truncation: X ~ Gamma(2, 1) on [0, 0.5] has C = 1 / F(0.5), so
+  # f_Z(0) = 1 / (2 F(0.5))
+  square <- function(source){
+    .prior_linear_combination_density(list(x = source), c(x = 1), n_grid = 128,
+      output_transformation = "exp_lin", output_transformation_arguments = list(a = 0, b = 2))
+  }
+  limit <- prior_density_ordinate(square(prior("gamma", list(shape = 2, rate = 1), list(0, .5))), 0)
+  expect_identical(limit$behavior, "regular")
+  expect_true(limit$exact)
+  expect_equal(limit$log_density, -log(2 * stats::pgamma(.5, 2)), tolerance = 1e-12)
 
   # the coefficient of a declared provenance (also of a prior object stored
   # before such truncations were refused, which is not re-validated),
@@ -3340,6 +3350,11 @@ test_that("the exp_lin zero limit of a narrow truncated gamma or beta uses the l
     reference <- if(upper == .4) -lbeta(2, 3) - log(stats::pbeta(.4, 2, 3)) else log(2) - 2 * log(upper)
     expect_equal(coefficient, reference, tolerance = 1e-10)
   }
+  # a Gamma(2, 3) on [0, 0.5]: log C = 2 log(3) - log(Gamma(2)) - log(F(0.5))
+  gamma_provenance <- list(kind = "primitive", family = "gamma", parameters = list(shape = 2, rate = 3),
+                           truncation = list(lower = 0, upper = .5))
+  expect_equal(.prior_density_ordinate_lower_log_coefficient(gamma_provenance, 2),
+               2 * log(3) - lgamma(2) - log(stats::pgamma(.5, 2, 3)), tolerance = 1e-10)
 
   # an unresolved truncation mass gives no structural value, not an infinite one
   local_mocked_bindings(.prior_simple_log_C = function(...){

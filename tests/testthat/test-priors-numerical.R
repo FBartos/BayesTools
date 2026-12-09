@@ -177,7 +177,34 @@ test_that("inverse-moment final magnitudes retain original probability and param
   expect_error(prior("invmoment", list(tau = 1, order = 1e308, df = 1)), "'order'", fixed = TRUE)
 })
 
-test_that("far-tail and vanishing central truncations are refused; central truncations keep their quantiles", {
+test_that("far-tail and central truncations retain normalization and conditional quantiles", {
+
+  # the nearest truncations keeping at least 1e-8 of the mass (1.5e-8, 5.3e-8,
+  # 2.0e-8 and 5.2e-7); the farther ones are refused
+  gamma <- prior("gamma", list(shape = 1, rate = 1), list(lower = 18, upper = Inf))
+  expect_equal(lpdf(gamma, 19), -1, tolerance = 1e-12)
+  expect_equal(pdf(gamma, 19), exp(-1), tolerance = 1e-12)
+  expect_equal(cdf(gamma, 19), -expm1(-1), tolerance = 1e-12)
+  expect_equal(ccdf(gamma, 19), exp(-1), tolerance = 1e-12)
+  expect_equal(quant(gamma, c(0, .5, 1)), c(18, 18 + log(2), Inf), tolerance = 1e-12)
+  moment <- prior("moment", list(mode = .5), list(lower = 2.1, upper = Inf))
+  log_mass <- -log(2) + stats::pchisq(2.1^2 / .125, 3, lower.tail = FALSE, log.p = TRUE)
+  reference <- 2 * log(2.101) + stats::dnorm(2.101, sd = sqrt(.125), log = TRUE) - log(.125)
+  expect_equal(lpdf(moment, 2.101), reference - log_mass, tolerance = 1e-12)
+  expect_equal(quant(moment, .5), sqrt(.125 * stats::qchisq(log_mass, 3, lower.tail = FALSE, log.p = TRUE)),
+               tolerance = 1e-12)
+  priors <- list(
+    prior("moment", list(tau = .125), list(lower = -.0015, upper = .0015)),
+    prior("invmoment", list(tau = 1, df = 3), list(lower = -.25, upper = .25))
+  )
+  for(p in priors){
+    q <- quant(p, c(0, .25, .5, .75, 1))
+    expect_true(all(is.finite(q)))
+    expect_identical(q[c(1L, 3L, 5L)], c(p$truncation$lower, 0, p$truncation$upper))
+    expect_equal(q[2L], -q[4L], tolerance = 3e-12)
+    expect_equal(cdf(p, q[c(2L, 4L)]), c(.25, .75), tolerance = 3e-11)
+    expect_equal(cdf(p, c(NA_real_, NaN)), c(NA_real_, NaN))
+  }
 
   expect_error(prior("gamma", list(shape = 1, rate = 1), list(lower = 800, upper = Inf)),
                class = "BayesTools_prior_truncation_mass")
@@ -203,7 +230,7 @@ test_that("an unresolved truncation mass is refused at construction", {
                "equal lengths", fixed = TRUE)
 })
 
-test_that("Gamma priors with a tiny shape keep their whole support and refuse a truncation", {
+test_that("Gamma priors with a tiny shape keep their whole support; a stored truncation is refused by the evaluators", {
 
   shape <- .Machine$double.xmin * .Machine$double.eps
   # a truncation away from zero keeps a share of the mass of the order of the shape
@@ -214,6 +241,19 @@ test_that("Gamma priors with a tiny shape keep their whole support and refuse a 
   whole <- prior("gamma", list(shape = shape, rate = 1))
   expect_identical(.prior_simple_log_C(whole), 0)
   expect_identical(.prior_C(whole), 1)
+
+  # A prior object stored by an earlier version, or built by the family
+  # constructor as the provenance rebuild does, is not re-validated: the
+  # evaluators refuse its unresolved truncation mass themselves.
+  p <- .prior_gamma(parameters = list(shape = shape, rate = 1), truncation = list(lower = 1, upper = 2))
+  expect_error(lpdf(p, 1.5), class = "BayesTools_numerical_unavailable")
+  expect_error(cdf(p, 1.5), class = "BayesTools_numerical_unavailable")
+  expect_error(quant(p, .5), class = "BayesTools_numerical_unavailable")
+  expect_error(rng(p, 4), class = "BayesTools_prior_rng_unavailable")
+  expect_error(JAGS_get_inits(list(theta = p), chains = 1, seed = 631),
+               class = "BayesTools_numerical_unavailable")
+  expect_error(JAGS_marglik_priors(c(theta = 1.5), list(theta = p)),
+               class = "BayesTools_numerical_unavailable")
 })
 
 test_that("nonlocal missing pairs are explicit and unrepresentable narrow truncations are refused", {
