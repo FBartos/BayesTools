@@ -199,7 +199,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       out[[temp_parameter]] <- .bt_meta_refresh(x)
     }
     # the coefficients of a gated R-squared budget term have an atom at zero
-    if(is.prior.R2(temp_prior) && .bt_R2_term_is_gated(temp_prior)){
+    if(is.prior.R2(temp_prior) && .bt_R2_term_has_core(temp_prior)){
       out[[temp_parameter]] <- .bt_R2_set_gated_atoms(out[[temp_parameter]], original_model_samples,
                                                        temp_parameter, temp_prior,
                                                        law = .bt_R2_conditioned_law(priors, condition_event, temp_parameter))

@@ -65,7 +65,8 @@
 #'   fitted draws (the catalog `definedness`, e.g. variance proportions when
 #'   no allocation component is active), the reason; those draws are omitted,
 #'   and the prior density and atom masses are conditional on definedness.
-#'   For an R-squared term share the reason is `term_included` and
+#'   For an R-squared term share (its share of the realized total under
+#'   either `gate_action` of [prior_R2()]) the reason is `term_included` and
 #'   `omitted_undefined_draws` gives the number of closed draws.
 #'   For a within-block mean-variance share, `positive_block_variance` omits
 #'   draws where the block variance is zero. Its `omitted_undefined_draws`
@@ -365,6 +366,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   draws <- .bt_parameter_draws_from_quantities(fit, quantity, model_samples = original_sources)
   values <- unname(as.numeric(as.matrix(draws)[, 1L]))
   plan <- .bt_parameter_gate_plan(fit, quantity)
+  if(isTRUE(conditional) && !is.null(plan$event_impossible)){
+    # an inclusion event of prior probability zero in this model
+    .bt_parameter_impossible_event_stop(name, plan$event_impossible)
+  }
   if(isTRUE(conditional) && identical(plan$kind, "point")){
     # a point plan is conditioned on its own terms (or refused naming its source)
     .bt_parameter_point_event_check(name, plan)
@@ -1800,11 +1805,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   )
   restricted <- lapply(options$prior_lists, `[[`, plan$owner)
   if(length(restricted) == 0L){
-    stop(
-      "The inclusion event of '", name, "' is unavailable: it has prior ",
-      "probability zero. Use 'conditional = FALSE'.",
-      call. = FALSE
-    )
+    .bt_parameter_impossible_event_stop(name)
   }
   prior <- if(length(restricted) == 1L){
     restricted[[1L]]
@@ -1812,6 +1813,19 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     prior_mixture(restricted, is_null = rep(FALSE, length(restricted)))
   }
   .bt_parameter_with_restricted_source(fit, plan, prior)
+}
+
+# Refuses conditioning on an inclusion event of prior probability zero in this
+# model ('reason': why, when known): no draw and no prior mass lies in it. The
+# condition carries 'event_probability = 0', so that a caller that conditions
+# by default does not take it for a quantity without an inclusion event (whose
+# conditional posterior is its unconditional one).
+.bt_parameter_impossible_event_stop <- function(name, reason = NULL){
+
+  stop(errorCondition(paste0(
+    "The inclusion event of '", name, "' is unavailable: it has prior probability zero in this model",
+    if(!is.null(reason)) paste0(" (", reason, ")"), ". Use 'conditional = FALSE'."
+  ), class = "BayesTools_no_inclusion_event", call = NULL, event_probability = 0))
 }
 
 # Retain the owner's fitted coordinate binding when selecting a subset of its

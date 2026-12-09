@@ -290,14 +290,17 @@
     prior_list <- list(prior_list)
   }
 
-  # spike-and-slab entries and terms of gated R-squared budgets enter as their
-  # inclusion-weighted components
-  if(any(vapply(prior_list, function(prior) is.prior.spike_and_slab(prior) || .plot_prior_is_R2_gated_term(prior), logical(1)))){
+  # spike-and-slab entries, terms of gated R-squared budgets and the totals of
+  # their cores enter as their inclusion-weighted components
+  if(any(vapply(prior_list, function(prior) is.prior.spike_and_slab(prior) || .plot_prior_is_R2_gated_term(prior) ||
+                is.prior.R2_budget(prior), logical(1)))){
     prior_list <- do.call(c, lapply(prior_list, function(prior){
       if(is.prior.spike_and_slab(prior)){
         .plot_prior_spike_and_slab_components(prior)
       }else if(.plot_prior_is_R2_gated_term(prior)){
         .plot_prior_R2_gated_components(prior)
+      }else if(is.prior.R2_budget(prior)){
+        .plot_prior_R2_core_components(prior)
       }else{
         list(prior)
       }
@@ -387,7 +390,7 @@
 # A term of a gated R-squared budget (not yet its continuous part)
 .plot_prior_is_R2_gated_term <- function(prior){
 
-  is.prior.R2(prior) && .bt_R2_term_is_gated(prior) && !isTRUE(prior$gated_slab)
+  is.prior.R2(prior) && .bt_R2_term_has_core(prior) && !isTRUE(prior$gated_slab)
 }
 # The continuous part of a gated R-squared term and the atom at zero of the
 # closed term, as plot() of the term draws them, weighted by the term's model
@@ -409,4 +412,20 @@
   }
 
   out
+}
+# The realized total of a budget with a core, as plot() of the core draws it:
+# the components of its prior law (.bt_R2_core_total_law(): the atom at zero
+# and the Beta totals) weighted by their probabilities and the core's model
+# weight. Where the law is unavailable (the realized total of a partial or
+# gated core under "remove") the classed refusal of the law
+# (BayesTools_R2_density_unavailable) is raised, as by plot() of the core.
+.plot_prior_R2_core_components <- function(prior){
+
+  law <- .bt_R2_core_total_law(prior)
+  components <- if(is.prior.mixture(law)) unclass(law)[seq_along(law)] else list(law)
+  fractions  <- if(is.prior.mixture(law)) vapply(components, `[[`, numeric(1), "prior_weights") else 1
+
+  lapply(seq_along(components)[fractions > 0], function(k){
+    .model_probability_split_prior(prior, components[[k]], fractions[k])
+  })
 }

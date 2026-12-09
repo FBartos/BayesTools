@@ -267,7 +267,26 @@ keeps the selected quantity's prior law. Its provider entry uses the source
 unavailable for a kernel
 projection or gated configuration produces a target-local
 `BayesTools_R2_density_unavailable` refusal in both the plan and the
-eligibility table. Other quantities of the fit retain their own eligibility.
+eligibility table. Under `gate_action = "remove"` this covers the realized
+`{total}` unless its open share is 0 or 1 in every configuration; `{full}` has
+the Beta law of the total with the atom of the spike. A share is the term's
+share of the realized total under either action, undefined where its term is
+closed (`definedness = "term_included"`), with its law given the term open
+(the mixture over the open configurations, an atom at one where the term can
+be the only open term; no atom at zero). With `conditional = TRUE` `{full}`
+and a coefficient take their laws within their inclusion events (the Beta
+total and the full-model coefficient, without the atom). The event of `{full}` (and of
+the realized `{total}`) is the budget's: its slab selected and at least one
+retained unit open (`.bt_R2_core_event_node()`, the budget indicator, also
+for a budget that closes without a spike); a budget with an always-open
+retained unit and no spike has none, so its conditional `{full}` is the
+unconditional one. The empty configuration (every unit absent) is never on:
+its `{total}` is a point at zero (support `"points"`, atom mass 1, refused as
+fixed), it has no inclusion row, and `conditional = TRUE` on `{total}` or
+`{full}` is the refusal `BayesTools_no_inclusion_event` with
+`event_probability = 0` (`plan$event_impossible` of the point plan), which
+`hypothesis_BF()` does not replace by the unconditional posterior.
+Other quantities of the fit retain their own eligibility.
 
 The levels of one factor term that a budget owns (catalog levels of one
 term, formula parameter, and budget; an interaction term is one factor) are
@@ -397,8 +416,9 @@ ensemble is gone, and `conditional_omitted` is accepted and unused.
   `full_ensemble(parameter)` is not `TRUE` is planned unconditionally, and a
   random-effect quantity whose `mixed_posterior(conditional = TRUE)` stops with
   `BayesTools_no_inclusion_event` (no inclusion gate) takes its unconditional
-  posterior. Other reasons for which a quantity cannot be conditioned stay
-  refusals.
+  posterior. An event of prior probability zero (the condition carries
+  `event_probability = 0`, e.g. the empty configuration of an R² budget) and
+  other reasons for which a quantity cannot be conditioned stay refusals.
 - Conditional draws declare the share of the posterior draws of the fit in
   their event (`posterior_metadata(x, "condition")$probability`, set by
   `as_mixed_posteriors()`, `parameter_mixed_posterior()`, and the conditional
