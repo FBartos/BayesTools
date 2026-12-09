@@ -61,6 +61,15 @@ native_range_available <- function(){
   .Call("BayesTools_native_range_environment", PACKAGE = "BayesTools")$available
 }
 
+# A truncated prior with a bound in the FAR regime, built without the
+# truncation-mass check of prior(): a runtime without the range certificate
+# cannot resolve that mass, so prior() refuses there what the evaluators of
+# such a prior refuse.
+far_prior <- function(...){
+  testthat::with_mocked_bindings(prior(...), .check_prior_truncation_mass = function(prior) invisible(TRUE),
+                                 .package = "BayesTools")
+}
+
 test_that("native range eligibility exposes exact internal runtime facts", {
 
   .BayesTools_require_native_nonlocal()
@@ -142,9 +151,9 @@ test_that("finite range requests preserve the condition while recommending inspe
 
 test_that("truncated native density warnings retain original eligible vector indices", {
 
-  priors <- list(prior("invgamma", list(shape = 2, scale = 1), list(lower = 1e-310, upper = 1)),
-    prior("moment", list(tau = 1), list(lower = 0, upper = 1e200)),
-    prior("invmoment", list(tau = 1, df = 3), list(lower = 1e-200, upper = Inf)))
+  priors <- list(far_prior("invgamma", list(shape = 2, scale = 1), list(lower = 1e-310, upper = 1)),
+    far_prior("moment", list(tau = 1), list(lower = 0, upper = 1e200)),
+    far_prior("invmoment", list(tau = 1, df = 3), list(lower = 1e-200, upper = Inf)))
   values <- list(c(.5, 1e-310, 0, 1e-311, NA_real_, NaN),
     c(1, 1e200, 0, -1e200, NA_real_, NaN), c(1, 1e-200, 0, 1e-210, NA_real_, NaN))
   if(!native_range_available()){
@@ -182,8 +191,10 @@ test_that("mixed native vectors report both unavailable and certified range subs
 
 test_that("finite consumers refuse certified FAR logs while natural integration retains only tail zeros", {
 
-  p <- prior("moment", list(tau = 1), list(lower = 0, upper = 1e200))
+  p <- far_prior("moment", list(tau = 1), list(lower = 0, upper = 1e200))
   if(!native_range_available()){
+    expect_error(prior("moment", list(tau = 1), list(lower = 0, upper = 1e200)),
+                 class = "BayesTools_prior_truncation_mass")
     expect_error(.prior_simple_lpdf_evaluator(p), class = "BayesTools_numerical_unavailable")
     return(invisible(NULL))
   }
