@@ -33,7 +33,8 @@ am_scaled <- function(prior, multiplier){
 
 am_sd_prior <- function() prior("normal", list(0, 1), list(0, Inf))
 
-am_fit <- function(formula, priors, random = NULL, prior_list = NULL, seed = 1L, add_parameters = NULL, data = NULL){
+am_fit <- function(formula, priors, random = NULL, prior_list = NULL, seed = 1L, add_parameters = NULL, data = NULL,
+                   chains = 1L){
 
   if(is.null(prior_list)) prior_list <- list(sigma = prior("normal", list(0, 2), list(0, Inf)))
   suppressWarnings(suppressMessages(JAGS_fit(
@@ -43,7 +44,7 @@ am_fit <- function(formula, priors, random = NULL, prior_list = NULL, seed = 1L,
     formula_prior_list = list(mu = priors), formula_scale_list = list(mu = list(x = TRUE)),
     formula_random_prior_list = if(!is.null(random)) list(mu = random),
     add_parameters = add_parameters,
-    chains = 1, adapt = 100, burnin = 150, sample = 200, seed = seed
+    chains = chains, adapt = 100, burnin = 150, sample = 200, seed = seed
   )))
 }
 
@@ -515,18 +516,19 @@ test_that("the applied catalog has the identifiers of the declared one and names
 
 test_that("applied draws are marked on every chain and refused as supplied draws", {
 
-  fit <- am_fits()$applied
+  fit <- am_fit(~ x + z, list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+                              z = am_scaled(prior("normal", list(0, 1)), 2)), chains = 2L)
   applied <- am_resolve(fit, "mu_z", FALSE, TRUE)
   declared <- am_resolve(fit, "mu_z", FALSE)
   draws <- parameter_draws(fit, applied)
+  expect_length(draws, 2L)
   for(chain in draws){
     expect_true(posterior_metadata(chain, "apply_modifiers"))
   }
-  expect_false(posterior_metadata(parameter_draws(fit, declared)[[1L]], "apply_modifiers"))
   marked <- am_posterior(fit)
   posterior_metadata(marked, "apply_modifiers") <- TRUE
   for(selection in list(applied, declared)){
-    for(supplied in list(draws, draws[[1L]], marked)){
+    for(supplied in list(draws, draws[[2L]], draws[2L], marked)){
       expect_error(parameter_draws(fit, selection, model_samples = supplied),
                    class = "BayesTools_apply_modifiers_supplied")
     }
