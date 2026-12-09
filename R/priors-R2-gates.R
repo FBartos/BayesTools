@@ -842,11 +842,14 @@ is.prior.R2_budget <- function(x){
 }
 
 # Initial values of chain 'chain': every gate and the budget open, slab draws
-# of the full configuration. A diluted budget starts its gates in a maximal
-# supported configuration of its table (.bt_R2_dilution_maximal_rows()),
-# chain c in row ((c - 1) mod M) + 1 of the M rows; with one row (a design
-# whose full configuration is supported) every chain starts there, and no
-# starting value draws random numbers beyond those of an undiluted budget.
+# of the full configuration (the node of the total r inside the range that
+# the core's 'init_range' declares, .bt_R2_total_init_range(); the linked
+# convention, which has no such node, refuses it). A diluted budget starts
+# its gates in a maximal supported configuration of its table
+# (.bt_R2_dilution_maximal_rows()), chain c in row ((c - 1) mod M) + 1 of
+# the M rows; with one row (a design whose full configuration is supported)
+# every chain starts there, and no starting value draws random numbers
+# beyond those of an undiluted budget.
 # A restart of JAGS_fit() after a failed attempt starts every chain in the
 # first row (chain = 1, .JAGS_seeded_inits()), since a likelihood can give
 # another maximal row zero density.
@@ -871,8 +874,11 @@ is.prior.R2_budget <- function(x){
   init[[sub("\\[.*$", "", nodes$eta[[1L]])]] <- stats::rgamma(core$n_units, shape = core$shapes$alpha)
   if(identical(core$convention, "linked")){
     init[[nodes$H]] <- stats::rgamma(1, shape = core$b)
-  }else{
+  }else if(is.null(attr(core, "init_range", exact = TRUE))){
     init[[nodes$variable]] <- stats::rbeta(1, core$shapes$a, core$shapes$b)
+  }else{
+    # the declared range of the start of the total (R/JAGS-prior-inits-range.R)
+    init[[nodes$variable]] <- .JAGS_init_range_draw(.bt_R2_core_variable_prior(core), nodes$variable)
   }
 
   init

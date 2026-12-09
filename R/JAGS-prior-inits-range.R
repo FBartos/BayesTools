@@ -10,8 +10,9 @@
 # random number. On a factor prior the range applies to every coordinate of
 # the term's node (.JAGS_init_range_factor()). The prior, the model and every
 # density are unchanged: the attribute is read only where initial values are
-# drawn (.JAGS_init.simple(), .JAGS_init.factor() and the inclusion prior of
-# .JAGS_init.spike_and_slab()), and the declarations
+# drawn (.JAGS_init.simple(), .JAGS_init.factor(), the inclusion prior of
+# .JAGS_init.spike_and_slab() and the total of an R-squared budget in
+# .bt_R2_core_inits()), and the declarations
 # are checked there (.JAGS_check_inits_input()), since the attribute is set
 # after construction. Without the attribute none of this runs. Comparisons of
 # priors that must not see it remove it first (.bt_without_init_range()).
@@ -162,9 +163,10 @@
 # are not priors (R-squared budgets, random-effect blocks, allocations and
 # covariances, LKJ priors) and on a regularized group prior, which
 # JAGS_formula() checks before compiling, and on a prior that a constructor
-# turns into other parameters (the 'total' of prior_R2()). The other priors of
-# the formula inputs keep the attribute and are checked when initial values
-# are drawn.
+# turns into other parameters (a 'fixed_share' of R2_random(), a parameter
+# source given as the 'total' of prior_R2()). The other priors of the formula
+# inputs keep the attribute and are checked when initial values are drawn;
+# prior_R2() records the range of its Beta total (.bt_R2_total_init_range()).
 .JAGS_check_init_range_inputs <- function(prior_list, prior_random, parameter){
 
   walk <- function(x, label, node){
@@ -258,9 +260,121 @@
 
 # The priors in scope, as the refusals name them.
 .JAGS_init_range_scope <- paste0(
-  "it applies only to continuous scalar and factor priors and to the components of ",
-  "spike-and-slab and mixture priors."
+  "it applies only to continuous scalar and factor priors, to the components of ",
+  "spike-and-slab and mixture priors, and to the Beta 'total' of prior_R2() (the slab of a ",
+  "spike-and-slab total)."
 )
+
+# R-squared budgets ------------------------------------------------------------
+#
+# The Beta 'total' of prior_R2() (the slab of a spike-and-slab total) may carry
+# the attribute: it restricts the start of the budget's total R-squared r in
+# the model. prior_R2() checks it against the declared total and records
+# it in the budget ('total_init_range', only when given, so that a budget
+# without it is the object it was before); binding sets it on the prior-list
+# entry whose node is r, after the bound terms copied that entry
+# (.bt_R2_bind_formula()): the Beta entry of a budget without a core, whose
+# node is the total itself, or the core of a gated, spiked or incomplete
+# budget, whose node is '<total>_variable' (.bt_R2_core_inits()). Under the
+# linked convention a core has no node for r (the allocation and a Gamma node
+# determine it) and refuses the attribute. The checks there run on the law of
+# r in the model (.bt_R2_core_variable_prior()), whose shapes the convention
+# can derive from the declared ones. Under "redistribute", a budget none of
+# whose terms the formula has is not part of the model, and its range is not
+# used (.bt_R2_bind_formula()).
+.bt_R2_total_init_range <- function(total){
+
+  if(!.JAGS_init_range_found(total)){
+    return(NULL)
+  }
+  if(!is.prior.spike_and_slab(total)){
+    .bt_R2_refuse_total_start_one(attr(total, "init_range", exact = TRUE), "total")
+    .JAGS_init_range_bounds(total, "total")
+    return(attr(total, "init_range", exact = TRUE))
+  }
+
+  # a spike-and-slab total: the slab only; the budget starts with the slab
+  # selected, and its inclusion probability as without the attribute
+  slab_only <- function(where, component, carrier){
+    .JAGS_init_range_stop(
+      parameter = "total", component = component, reason = "scope",
+      init_range = attr(.JAGS_init_range_carrier(carrier), "init_range", exact = TRUE),
+      message = paste0(
+        "The prior attribute 'init_range' is unavailable for ", where, " of the spike-and-slab 'total' of ",
+        "prior_R2(): ", .JAGS_init_range_scope, " Set it on the slab, the Beta prior of the total R-squared."
+      )
+    )
+  }
+  if(!is.null(attr(total, "init_range", exact = TRUE))){
+    slab_only("the spike-and-slab prior itself", NULL, total)
+  }
+  if(.JAGS_init_range_found(.get_spike_and_slab_inclusion(total))){
+    slab_only("the inclusion prior", "inclusion prior", .get_spike_and_slab_inclusion(total))
+  }
+  roles <- attr(total, "components", exact = TRUE)
+  for(i in seq_along(total)){
+    if(!identical(roles[i], "alternative") && .JAGS_init_range_found(total[[i]])){
+      slab_only("the spike", "spike", total[[i]])
+    }
+  }
+  slab <- .get_spike_and_slab_variable(total)
+  .bt_R2_refuse_total_start_one(attr(slab, "init_range", exact = TRUE), "total", "slab")
+  .JAGS_init_range_bounds(slab, "total", "slab")
+
+  attr(slab, "init_range", exact = TRUE)
+}
+
+# A start of r fixed at one (equal bounds at 1): the model divides by 1 - r
+# (the odds r / (1 - r)), which a finite Beta density at one does not catch.
+# A fixed start at zero starts.
+.bt_R2_refuse_total_start_one <- function(init_range, parameter, component = NULL){
+
+  if(is.numeric(init_range) && is.null(dim(init_range)) && length(init_range) == 2L &&
+     !anyNA(init_range) && all(init_range == 1)){
+    .JAGS_init_range_stop(
+      parameter = parameter, component = component, reason = "support", init_range = init_range,
+      message = paste0(
+        "The prior attribute 'init_range' ", .JAGS_init_range_text(init_range), " of ",
+        .JAGS_init_range_label(parameter, component), " fixes the start of the total R-squared at one, ",
+        "where the model divides by 1 - r. The total R-squared must start below one: fix it at a value ",
+        "below one or give a range."
+      )
+    )
+  }
+
+  invisible(TRUE)
+}
+
+# The kind of a prior of a bound budget for the attribute: NULL for its total
+# where r is a node of its own (the Beta entry, or a core outside the linked
+# convention), else why it is not in scope.
+.bt_R2_init_range_kind <- function(prior){
+
+  attribute <- attr(prior, "R2_budget", exact = TRUE)
+  if(is.prior.R2(prior) || !identical(attribute$role, "total")){
+    return("an R-squared prior")
+  }
+  if(is.prior.R2_budget(prior)){
+    if(identical(prior$convention, "linked")){
+      return(paste0("the total of an R-squared budget under the 'linked' convention with gates or a ",
+                    "spike-and-slab total, which the allocation determines (it has no node of its own)"))
+    }
+    return(NULL)
+  }
+  if(is.prior.simple(prior) && identical(prior[["distribution"]], "beta")) NULL else "an R-squared prior"
+}
+
+# The law of the node '<total>_variable' of a core that its initial value is
+# drawn from (as without the attribute): the Beta law of r with every gate
+# open (the core's shapes), also for a diluted budget that starts with a gate
+# closed; with the core's attribute.
+.bt_R2_core_variable_prior <- function(core){
+
+  variable <- prior("beta", list(alpha = core$shapes$a, beta = core$shapes$b))
+  attr(variable, "init_range") <- attr(core, "init_range", exact = TRUE)
+
+  variable
+}
 
 # The kind of a prior that is not in scope, NULL for a continuous scalar prior
 # or a continuous factor prior.
@@ -277,11 +391,12 @@
   if(is.prior.spike_and_slab(prior) || is.prior.mixture(prior)){
     return("a spike-and-slab or mixture prior")
   }
-  # a bound budget: its coefficients, and its total (a scalar prior marked
-  # with the 'R2_budget' attribute)
+  # a bound budget: its coefficients and other entries, and its total (a
+  # scalar prior or a core marked with the 'R2_budget' attribute), which is in
+  # scope where r is a node of its own
   if(is.prior.R2(prior) || is.prior.R2_budget(prior) ||
      !is.null(attr(prior, "R2_budget", exact = TRUE))){
-    return("an R-squared prior")
+    return(.bt_R2_init_range_kind(prior))
   }
   if(is.prior.regularized(prior) || is.prior.regularized_term(prior)){
     return("a regularized prior")
@@ -393,6 +508,14 @@
   # a factor prior: the range of every coordinate, checked on the law of one
   if(is.prior.factor(prior)){
     prior <- .JAGS_init_range_coordinate_prior(prior)
+  }
+  # the total of a bound budget (its Beta entry, or its core: the law of its
+  # node of r), which starts below one
+  if(!is.null(attr(prior, "R2_budget", exact = TRUE))){
+    .bt_R2_refuse_total_start_one(init_range, parameter, component)
+  }
+  if(is.prior.R2_budget(prior)){
+    prior <- .bt_R2_core_variable_prior(prior)
   }
 
   range_text <- .JAGS_init_range_text(init_range)

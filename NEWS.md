@@ -7,6 +7,7 @@
 - `prior_R2()` budgets whose models can lack some terms (inclusion gates, a spike-and-slab total, terms a formula lacks or excludes) keep the prior of the full model in every model by default (`gate_action = "remove"`)
 - `prior_R2()` places `gate_action` and `dilution` before `model`; pass `model =` by name
 - `plot_model_probabilities()` draws the dotted separators between models only with `separator_probability`, around the models with at least that probability
+- `prior()` refuses a truncation that keeps less than 1e-8 of the mass of a continuous prior, and so does `JAGS_formula()` for a structured correlation prior restricted to its valid range
 
 ### Features
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
@@ -21,7 +22,7 @@
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)
 - Several unnamed random-effect terms on one grouping factor are named `g`, `g_1`, ... when no prior addresses a block by name
 - `prior_random(parameterization = "mean_centered")` mean-centers every random-effect block that can be mean-centered, except structured blocks (`cs()`, `hcs()`, `ar1()`, `har()`), and samples the others noncentered; when an explicit mean-centering request would otherwise be refused, structured blocks follow the default like the other blocks
-- `attr(prior, "init_range") <- c(lower, upper)` draws the initial values of a continuous prior initialized as one scalar node, or of every coordinate of a factor prior, from that range
+- `attr(prior, "init_range") <- c(lower, upper)` draws the initial values of a continuous prior initialized as one scalar node, of every coordinate of a factor prior, or of the total R-squared of a `prior_R2()` budget (on its Beta `total`), from that range
 - `JAGS_fit()` reports whether a failed fit could not be compiled, initialized or sampled, and names the remedies for a fit that cannot start
 - `hypothesis_BF_model()` takes `conditional` for marginal means: a statement may compare a point with a region, a call may mix point and region statements, and a combination of levels such as `g[a] = g[b]` is conditioned on the terms that contribute to it
 - `hypothesis_BF()` accepts statements with more than two hypotheses, such as `"mu < 0 vs mu = 0 vs mu > 0"`, testing each against the others; `include_pairwise = TRUE` adds the pairwise Bayes factors, and `hypothesis_parse()` reads such statements as the two-sided statements they are evaluated with

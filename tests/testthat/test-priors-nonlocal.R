@@ -532,7 +532,7 @@ test_that("nonlocal priors normalize truncation", {
   }
 
   tail_priors <- list(
-    prior("moment", list(mode = .5), truncation = list(lower = 10, upper = Inf)),
+    prior("moment", list(mode = .5), truncation = list(lower = 2, upper = Inf)),
     prior("invmoment", list(mode = .5, df = 3), truncation = list(lower = 100, upper = Inf))
   )
 

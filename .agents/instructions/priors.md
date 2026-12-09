@@ -288,6 +288,15 @@ numeric representation can be produced.
 
 Truncation is part of the distribution definition. Preserve exact support and
 one-sided boundary behavior; do not replace valid endpoints with nearby values.
+`prior()` refuses a continuous scalar prior with numeric parameters whose
+truncation keeps less than `.prior_truncation_min_mass` (1e-8) of the
+untruncated mass, or no positive finite mass, with
+`BayesTools_prior_truncation_mass` (parent `BayesTools_prior_input`), since
+JAGS samples such a truncation by inverting a rounded probability. The
+correlation range restriction of a structured random-effect block applies the
+same check to the restricted prior. Stored prior objects are not re-validated,
+so internal code rebuilds them with the family constructor, not `prior()`; the
+evaluator guards against an unresolved truncation mass stay for such objects.
 Moment, inverse-moment and inverse-gamma scalar density, CDF and quantile
 adapters preserve evaluation NA and NaN distinctly, including marginal methods.
 Generic truncated scalar CDF/CCDF paths preserve both missing values as well;
@@ -520,8 +529,9 @@ value of a continuous prior is drawn from, on the scale of its own node
 must be initialized as one scalar node through `.JAGS_init.simple()` (an entry
 of a prior list, a continuous formula coefficient, also with a fixed-scale ridge
 or lasso prior, a random-effect SD that is one node), be a continuous factor
-prior (treatment, independent, orthonormal or mean-difference contrast), or be
-the slab, inclusion prior or component of a spike-and-slab or mixture prior. A
+prior (treatment, independent, orthonormal or mean-difference contrast), be
+the slab, inclusion prior or component of a spike-and-slab or mixture prior,
+or be the Beta `total` of `prior_R2()` (see the end of this section). A
 regularized prior that supplies a group or a factor term and the components of
 a correlation mixture refuse it, as do point, ordered and R-squared factor
 priors. On a factor prior the range applies to every coordinate of the term's
@@ -547,8 +557,9 @@ coordinate, like the others. The factor-indexed SDs of `hcs` and `har` blocks
 are such an independent factor prior, built from the block's SD prior. For a
 mixed model a consumer can declare the starts of the intercept, the
 coefficients (also of factor terms) and the random-effect SDs. The priors an
-R-squared budget owns, ordered priors and regularized priors other than a
-fixed-scale ridge or lasso on a single continuous coefficient stay unavailable.
+R-squared budget owns other than its total, ordered priors and regularized
+priors other than a fixed-scale ridge or lasso on a single continuous
+coefficient stay unavailable.
 The range applies to the values handed to JAGS: JAGS' own initialization of a
 multivariate normal node can move a coordinate by a rounding error.
 `.JAGS_init_range_draw()` (`R/JAGS-prior-inits-range.R`) intersects the range
@@ -572,7 +583,8 @@ extreme tails: a start there that rounds onto a pole or overflows is refused
 when it is drawn, and another seed or a narrower range avoids it. Declarations
 are checked when initial
 values are drawn (`.JAGS_check_inits_input()`), and where an input would lose
-the attribute first, before that: the `total` of `prior_R2()`; in
+the attribute first, before that: a `parameter_source()` total of
+`prior_R2()` and the `fixed_share` of `R2_random()`; in
 `JAGS_formula()` a regularized group or factor-term prior, an unused
 `__default_factor` or `__default_continuous`, and the objects of the formula
 priors that are not priors (R-squared budgets, random-effect blocks,
@@ -589,6 +601,34 @@ others: the `prior_list` check of
 `JAGS_check_convergence()`, the formula prior metadata of bridge sampling, and
 the merging of equal prior pairs in the conditional PET-PEESE plot. Any other
 difference in the declaration remains a difference.
+
+The Beta `total` of `prior_R2()` (the slab of a spike-and-slab total) may
+carry the attribute, which restricts the start of the budget's total `r` in
+the model. `prior_R2()` checks it on the declared prior
+(`.bt_R2_total_init_range()`, parameter `total`, component `slab`) and records
+it in the budget as `total_init_range`, only when given; the spike-and-slab
+prior itself, its spike and its inclusion prior refuse it (`scope`), since the
+budget starts with the slab selected and its inclusion probability as without
+it. Binding sets it on the prior-list entry whose node is `r`, after the bound
+terms copied that entry, so that the terms (their `budget` and `core`) never
+carry it: the Beta total entry of a budget without a core (its node is the
+total, also under a convention that derives its shapes and with a random-effect
+split), or the core of a gated, spiked or incomplete budget under `"remove"`,
+whose node `<total>_variable` `.bt_R2_core_inits()` draws from the Beta law of
+`r` with every gate open (`core$shapes`, as without the attribute), restricted
+to the range, also when a diluted budget starts with a gate closed. The law
+used at initialization is `.bt_R2_core_variable_prior()`;
+`.bt_R2_init_range_kind()` decides scope. A start fixed at one is refused
+(`support`, `.bt_R2_refuse_total_start_one()`), in `prior_R2()` and on a bound
+total or core, since the model divides by `1 - r`; `c(0, 0)` starts. Under
+`"redistribute"`, a budget none of whose terms the formula has is not part of
+the model (`.bt_R2_bind_formula()` skips it) and its range is not used, so
+that a model space that also fits `~ 1` binds. A core under the linked
+convention derives `r` from the allocation and `H`, has no node to start, and
+refuses the attribute (`scope`); the refusal comes when initial values are
+drawn, as for the other priors of a budget. The allocation, fixed shares, children weights, gates, directions
+and a `parameter_source()` total keep their refusals; the source's own prior
+in `prior_list` declares the start of the source.
 
 `prior_jeffreys(type)` (`R/priors-improper.R`) is the improper prior
 `p(mu) = 1` on the real line (`"location"`) or `p(sigma) = 1 / sigma` on

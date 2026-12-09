@@ -50,7 +50,13 @@
 #' Beta prior). Other mixtures are not supported. Or an SD parameter of the
 #' model, \code{parameter_source("tau")}, whose square is the variance that
 #' the budget allocates in place of an R-squared, with or without
-#' \code{random}; see the end of the section on random effects.
+#' \code{random}; see the end of the section on random effects. The attribute
+#' \code{init_range} on the Beta prior (on the slab of a spike-and-slab
+#' total), \code{attr(total, "init_range") <- c(lower, upper)}, restricts
+#' where each chain starts the budget's total R-squared \eqn{r} in the model,
+#' without changing the prior ([JAGS_get_inits()] states its node and law).
+#' Under \code{gate_action = "redistribute"}, a budget none of whose terms the
+#' formula has is not part of the model, and its range is not used.
 #' @param allocation Dirichlet allocation of the budget of the full candidate
 #' model to its terms, from [R2_dirichlet()] (default flat: concentration 1
 #' for every term). A budget of one term has the single concentration of its
@@ -615,7 +621,16 @@
 #' \code{BayesTools_R2_unavailable}; those of an external total with
 #' \code{BayesTools_R2_source_invalid} (also \code{BayesTools_R2_invalid}) and
 #' \code{BayesTools_R2_source_unavailable} (also
-#' \code{BayesTools_R2_unavailable}). Under \code{gate_action = "remove"}, a
+#' \code{BayesTools_R2_unavailable}). An \code{init_range} attribute of the
+#' \code{total} that is malformed, outside (0, 1), of zero prior probability
+#' or fixed at one (the total R-squared must start below one), or that is set
+#' on the spike-and-slab total itself, its spike or its inclusion prior or on
+#' a \code{parameter_source()} total, stops with
+#' \code{BayesTools_init_range_invalid}; when initial values are drawn, so do
+#' the attribute on a total under the \code{"linked"} convention with gates or
+#' a spike-and-slab total (where \eqn{r} is no node of its own) and on the
+#' other priors of a budget (see [JAGS_get_inits()]). Under
+#' \code{gate_action = "remove"}, a
 #' non-default \code{convention} or \code{concentration} of \code{R2_model()}
 #' where a model with fewer units can occur (gates, a spike-and-slab total, or
 #' a term that the formula lacks or excludes) stops with
@@ -773,13 +788,15 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
   # (positional calls of the earlier signatures reach the new arguments)
   .bt_R2_check_argument_order(gate_action, dilution)
   # the total becomes the Beta shapes of the budget, or the source of an
-  # external total: its initial values cannot be declared; an improper prior
-  # is refused in each argument where it is first validated
+  # external total, whose initial value the prior of its parameter declares;
+  # an improper prior is refused in each argument where it is first validated
   .bt_refuse_nested_improper(total, "total", "an R-squared prior")
-  .JAGS_check_init_range_consumed(total, "the 'total' prior of prior_R2()", "total")
   # an external total, the square of an SD parameter of the model
   # (R/priors-R2-source.R)
   source <- if(.bt_R2_is_source_total(total)) total
+  if(!is.null(source)){
+    .JAGS_check_init_range_consumed(total, "the 'total' parameter source of prior_R2()", "total")
+  }
   shapes <- .bt_R2_validated({
     check_R2_model(model)
     if(!is.null(terms)){
@@ -795,6 +812,8 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
     gate_action <- .bt_R2_check_gate_action(gate_action)
     if(is.null(source)) .bt_R2_check_total(total) else .bt_R2_check_source_total(total, model)
   })
+  # the range of the start of r declared on the Beta total (or its slab)
+  total_init_range <- if(is.null(source)) .bt_R2_total_init_range(total)
   .bt_R2_check_source_budget(source, model, inclusion, if(dilution_supplied) dilution else 0)
   .bt_refuse_nested_improper(random, "random", "an R-squared prior")
   .bt_R2_check_random_budget(random, model, inclusion, if(dilution_supplied) dilution else 0,
@@ -837,6 +856,10 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
   # an external total likewise (R/priors-R2-source.R)
   if(!is.null(source)){
     output$source <- source
+  }
+  # and the range of the start of the total (R/JAGS-prior-inits-range.R)
+  if(!is.null(total_init_range)){
+    output$total_init_range <- total_init_range
   }
   # the action is recorded only when it removes: a budget without the field
   # (also one saved before the option) redistributes, as before
@@ -1701,6 +1724,9 @@ is.R2_budget <- function(x){
 
 .bt_R2_term_stub <- function(budget, term, declared, type){
 
+  # the range of the start of the total sets an initial value only, on the
+  # total's own entry (.bt_R2_bind_formula()): the terms do not carry it
+  budget$total_init_range <- NULL
   output <- list(
     distribution = "R2",
     parameters   = list(),
@@ -2219,6 +2245,13 @@ is.R2_budget <- function(x){
         this_prior$fixed_share_prior <- record$fixed_share_prior
       }
       prior_list[[term]] <- this_prior
+    }
+    # the range of the start of the total on the entry whose node is r (the
+    # total, or the core with its node '<total>_variable'), after the terms
+    # copied the core, so that only this entry carries it
+    # (R/JAGS-prior-inits-range.R)
+    if(!is.null(budget$total_init_range) && budget$name %in% names(prior_list)){
+      attr(prior_list[[budget$name]], "init_range") <- budget$total_init_range
     }
   }
   attr(prior_list, "R2_random_split") <- random_split
