@@ -320,11 +320,13 @@ is.prior.R2_budget <- function(x){
 # the linked slab variable, a ratio of the open coordinates) is zero exactly
 # when no unit is open, and an allocation when its unit is closed; an
 # allocation is exactly 1 when its unit is the only open unit (eta / eta) and
-# lies in the open interval (0, 1) when another unit is open with it. A
+# lies in the open interval (0, 1) when another unit is open with it (a
+# continuous part: it varies). A
 # diluted budget decides these from the rows of its configuration table that
 # have positive probability (.bt_R2_dilution_joint_rows()). The Gamma coordinates,
 # the linked H, the Beta slab variable, the Beta inclusion of a spike and the
-# shared inclusion rate (and its uniform) are continuous and never zero.
+# shared inclusion rate (and its uniform) are continuous and never zero (they
+# vary).
 .bt_R2_core_node_laws <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
@@ -374,26 +376,27 @@ is.prior.R2_budget <- function(x){
     }
     .posterior_support_new(c(0, 1), points = points, type = if(length(points) > 0L) "mixed" else "interval")
   }
-  law <- function(node, zero, support){
+  law <- function(node, zero, support, varies = NULL){
     if(length(node) == 0L){
       return(NULL)
     }
-    list(dim = length(node), zero = unname(zero), support = support)
+    list(dim = length(node), zero = unname(zero), support = support, varies = unname(varies))
   }
   laws <- list(
     gates      = law(nodes$gates, gate_zero, lapply(gate_zero, binary)),
     open       = law(nodes$open, open_zero, lapply(open_zero, binary)),
     indicator  = law(nodes$indicator, indicator_zero, list(binary(indicator_zero))),
-    inclusion  = law(nodes$inclusion, FALSE, list(unit)),
+    inclusion  = law(nodes$inclusion, FALSE, list(unit), TRUE),
     total      = law(nodes$total, budget_zero, list(unit)),
-    variable   = law(nodes$variable, identical(core$convention, "linked") && budget_zero, list(unit)),
+    variable   = law(nodes$variable, identical(core$convention, "linked") && budget_zero, list(unit),
+                     if(!identical(core$convention, "linked")) TRUE),
     allocation = law(nodes$allocation, unit_zero, lapply(seq_len(core$n_units), function(u){
       allocation_support(unit_zero[[u]], unit_one[[u]], unit_inside[[u]])
-    })),
-    eta        = law(nodes$eta, rep(FALSE, core$n_units), rep(list(positive), core$n_units)),
-    H          = law(nodes$H, FALSE, list(positive)),
-    rate       = law(nodes$rate, FALSE, list(unit)),
-    rate_u     = law(nodes$rate_u, FALSE, list(unit))
+    }), unit_inside),
+    eta        = law(nodes$eta, rep(FALSE, core$n_units), rep(list(positive), core$n_units), rep(TRUE, core$n_units)),
+    H          = law(nodes$H, FALSE, list(positive), TRUE),
+    rate       = law(nodes$rate, FALSE, list(unit), TRUE),
+    rate_u     = law(nodes$rate_u, FALSE, list(unit), TRUE)
   )
   laws <- Filter(Negate(is.null), laws)
   names(laws) <- vapply(names(laws), function(field) .bt_jags_parameter_base(nodes[[field]][[1L]]), character(1))

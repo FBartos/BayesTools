@@ -489,8 +489,9 @@
 }
 
 # The other formulas of 'parameters' whose nodes the fixed-term priors of
-# each formula name in a 'multiply_by' multiplier (also inside an
-# expression), which can decide the dilution role of the term
+# each formula name in a 'multiply_by' multiplier or in the location of a
+# point prior (also inside an expression, and in a component, a slab or an
+# ordered total), which can decide the dilution role of the term
 # (.bt_R2_dilution_multiplier_law()): a node "<other>_<term>", or a node that
 # the declared priors of the other formula generate (.bt_prior_node_owner(),
 # such as the Gamma scale 'prior_par_s_<other>_<term>' of a multivariate t
@@ -500,14 +501,17 @@
                                          formula_data_list = NULL){
 
   references <- lapply(parameters, function(parameter){
-    multipliers <- .bt_prior_random_multiplier_names(formula_prior_list[[parameter]])
+    multipliers <- c(.bt_prior_random_multiplier_names(formula_prior_list[[parameter]]),
+                     .bt_prior_point_location_texts(formula_prior_list[[parameter]]))
     nodes <- unique(as.character(unlist(lapply(multipliers, function(multiplier){
       parsed <- tryCatch(str2lang(multiplier), error = function(condition) NULL)
       if(is.null(parsed)) character() else all.vars(parsed)
     }), use.names = FALSE)))
     others <- setdiff(parameters, parameter)
     others[vapply(others, function(other){
-      if(any(startsWith(nodes, paste0(other, "_")))){
+      # (a node of the other formula, or a Gamma piece of one of its
+      # Dirichlet allocations, prior_par_eta_<node>)
+      if(any(startsWith(nodes, paste0(other, "_")) | startsWith(nodes, .JAGS_prior_dirichlet_eta_name(paste0(other, "_"))))){
         return(TRUE)
       }
       declared <- .bt_formula_declared_priors(formula_prior_list[other], parameter, formula_list, formula_data_list)
@@ -564,6 +568,24 @@
   nested <- if(is.list(x)) unlist(lapply(unclass(x), .bt_prior_random_multiplier_names, depth = depth + 1L),
                                    use.names = FALSE)
   unique(c(if(is.character(multiply_by)) multiply_by, nested))
+}
+
+# The expression locations of the point priors anywhere in 'x' (a prior or a
+# list of priors: also the components of mixtures, the spike and slab of
+# spike-and-slab priors and the totals of ordered priors), as the prior
+# syntax writes them.
+.bt_prior_point_location_texts <- function(x, depth = 0L){
+
+  if(depth > 50L || !is.list(x)){
+    return(character())
+  }
+  if(is.prior(x) && is.prior.point(x) && !is.prior.mixture(x)){
+    location <- if(.is_prior_expression(x)){
+      tryCatch(.prior_expression_to_character(x)$parameters[["location"]], error = function(e) NULL)
+    }
+    return(if(is.character(location)) location else character())
+  }
+  unique(unlist(lapply(unclass(x), .bt_prior_point_location_texts, depth = depth + 1L), use.names = FALSE))
 }
 
 # Whether the prior of an SD multiplier puts positive probability on zero,

@@ -291,6 +291,10 @@ compiled with `BayesTools_formula_multiplier_placement`
 (`BayesTools_formula_multiplier`; fields `term`, `placement`, `multiply_by`;
 `.bt_formula_nested_multiplier_placements()`), numbers, names and expressions
 alike. On the intercept prior any nested multiplier is the intercept error.
+A `multiply_by` on a `prior_regularized()` declaration is refused with the
+same class (`.bt_regularized_multiplier_stop()`, placement `"the
+regularization declaration"`): the term priors of the group carry no
+multiplier.
 
 Seeding belongs to the same contract. Initial values are drawn after
 `set.seed(seed)`; each chain's `.RNG.seed` comes from `.JAGS_chain_seeds()`
@@ -1764,7 +1768,21 @@ closes the term, a nonzero constant keeps the role (a known offset), a
 multiplier that is nonzero with probability one and not constant makes a
 constant coefficient an uncertain direction (compulsory), and one that is
 zero with positive probability makes the term another inclusion owner
-(refused). A point coefficient at an expression location is the point 1
+(refused). The role of the coefficient (`.bt_R2_dilution_coefficient_law()`)
+classifies every scalar law its prior reaches (the prior itself, the reached
+components of a mixture or spike-and-slab prior, only the slab with inclusion
+1, the total of an ordered prior; a discrete prior by its support) as zero, a
+constant, nonzero with probability one and varying, zero with a probability
+strictly between 0 and 1, or not established, and combines them
+(`.bt_R2_dilution_combine_laws()`): all zero closes the term; a zero branch
+beside a nonzero one, or a law with an atom at zero, is another inclusion
+owner; the same nonzero constant in every branch (the same coefficient vector
+for a factor) is a known offset; otherwise the term is compulsory. A law that
+is not established is refused with `BayesTools_R2_unavailable`, naming the
+prior as printed, never taken as compulsory. An ordered coefficient is its
+total times its shares: a constant when the total is a constant and the
+allocation fixed, compulsory when the total varies or a Dirichlet allocation
+varies the shares. A point coefficient at an expression location is the point 1
 with that location folded into its multiplier
 (`.bt_R2_dilution_point_fold()`), so `point(k)` with observed `k = 2` is a
 known offset and `point(s)` with `s ~ U(1, 2)` a compulsory direction; the
@@ -1778,7 +1796,11 @@ depend on the coefficient's node: given those parameters the product is
 continuous, so a `normal(0, tau)` coefficient times `"tau"` varies. The
 multiplier `"1 / mu_q"` of the
 coefficient's own node, or one whose dependence is not established, is
-refused (with it the coefficient of `q` is 1). Constancy is decided apart
+refused (with it the coefficient of `q` is 1). A mixture whose branches
+differ in value keeps its dependence on its own node (the choice of the
+branch), so `"mu_q"` and `"1 / mu_q"` on a mixture of points are refused
+the same way; the Dirichlet allocation of an ordered term is a node of its
+own (`<entry>:<allocation node>`). Constancy is decided apart
 from zero: a nonzero multiplier whose constancy is not established
 (`"s / (2 * s)"`, `"s / s"`) refuses a point coefficient, whose role it
 would decide. Roles are properties of the real-valued model: a continuous
@@ -1809,15 +1831,20 @@ prior has expression parameters (`.bt_R2_conditional_law()`: normal, t,
 Laplace, lognormal, gamma, exponential, inverse gamma and beta, also
 truncated, and a coordinate of a multivariate normal, t or Cauchy prior)
 has its family's law given them, continuous when its scale, shape, rate and
-degrees of freedom are positive with probability one. Ordered and
-regularized terms are compulsory directions by their structure (an ordered
-total with a structural zero keeps its role). Generated nodes carry the
+degrees of freedom are positive with probability one. Regularized terms
+are compulsory directions by their structure. A multiplier node that is a
+coefficient of an ordered term (`"mu_f[1]"`) has the law of its total times
+its share (`.bt_R2_ordered_node_law()`: a fixed weight, or the Beta marginal
+of a Dirichlet allocation with numeric parameters). Generated nodes carry the
 laws their emitter fixes (allocation pieces Gamma, allocations Beta,
 `exp(log_omega)` weights, the precision diagonal `1 / pow(scale, 2)` from
 its scale's law), and their zero flags come from these laws
 (`.bt_R2_components_zero()`): FALSE without a point mass at zero, TRUE for
-a coordinate that is zero, NA where the law is not established. The numbers of an expression
-are read as JAGS reads them (`.JAGS_read_number()`). The law is decided
+a coordinate that is zero, NA where the law is not established; one with a
+continuous part (a Gamma piece, the Beta slab variable or inclusion, an
+allocation share open together with another unit) varies. A constant
+is the double R computes from the expression (`str2lang()`); a last-bit
+difference from the double JAGS reads changes no role. The law is decided
 from declared structure only: a node has the law of the declared prior of
 the fit that owns it or of the node that prior generates
 (`.bt_prior_node_owner()`; one point is its constant; generated nodes carry
@@ -1833,7 +1860,8 @@ named as printed, another operation such as `max()`), and in
 `JAGS_formula()` alone, which knows neither the model data nor the priors of
 the fit, so does a node that its formula does not declare. `JAGS_fit()`
 binds a formula after the formulas whose declared priors own or generate a
-node of its multipliers (`.bt_formula_fixed_references()`). The table
+node of its multipliers or of the expression locations of its point priors
+(`.bt_formula_fixed_references()`). The table
 records the laws (`multipliers`), which a rebuild of the fitted design
 replays (`.bt_formula_rebuild_state()`); a design saved before they were
 recorded keeps the earlier role (any character multiplier an uncertain
@@ -2513,7 +2541,7 @@ bound priors of a formula compiled after it and neither the order of
 `formula_list` nor a cycle of formulas whose blocks name each other's
 coefficients changes a decision (the result and the model text keep the
 order of `formula_list`). A formula's fixed terms are bound after those of
-the formulas its term multipliers name (`.bt_formula_fixed_waves()`, which
+the formulas its term multipliers and point locations name (`.bt_formula_fixed_waves()`, which
 can decide a dilution role); formulas on a cycle of such references are
 bound in one wave from each other's declarations (with `prior_none()` as a
 point at zero, `.bt_formula_declared_priors()`). The blocks then compile in

@@ -529,6 +529,27 @@ test_that("JAGS_formula refuses a multiplier on a prior nested in the prior of a
   expect_match(result$formula_syntax, "sigma * inprod(mu_f", fixed = TRUE)
 })
 
+test_that("JAGS_formula refuses a multiplier on a regularization declaration", {
+
+  # (180a6e60 dropped it: the term priors of a group do not carry one)
+  data <- data.frame(x = c(-1, 0.5, 2, 1), f = factor(c("a", "b", "c", "a")))
+  unit <- prior("normal", list(0, 1))
+  declaration <- prior_regularized("horseshoe", 1, terms = "x")
+  attr(declaration, "multiply_by") <- "sigma"
+  condition <- expect_error(JAGS_formula(~ 1 + x, "mu", data, list(intercept = unit, reg = declaration)),
+                            class = "BayesTools_formula_multiplier_placement")
+  expect_s3_class(condition, "BayesTools_formula_multiplier")
+  expect_identical(conditionMessage(condition), paste0(
+    "The 'multiply_by' attribute 'sigma' on the regularization declaration 'reg' is not supported: the term priors ",
+    "of a regularization group do not carry a multiplier. Remove 'multiply_by' from it."))
+  # a fixed-scale declaration under the name of a factor term
+  declaration <- prior_regularized("ridge", 1)
+  attr(declaration, "multiply_by") <- 2
+  expect_error(JAGS_formula(~ 1 + f, "mu", data, list(intercept = unit, f = declaration)),
+               "The 'multiply_by' attribute 2 on the regularization declaration 'f'", fixed = TRUE,
+               class = "BayesTools_formula_multiplier_placement")
+})
+
 test_that("JAGS_formula stores exact fitted formula design metadata", {
 
   df <- data.frame(

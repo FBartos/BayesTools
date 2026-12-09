@@ -110,10 +110,18 @@ test_that("multipliers that are neither a number, a node, nor an expression are 
     condition <- expect_error(JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(multiplier)),
       class = "BayesTools_formula_multiplier_invalid", info = multiplier)
     expect_identical(condition$term, "x", info = multiplier)
+    expect_identical(condition$expression, multiplier, info = multiplier)
     expect_identical(conditionMessage(condition), paste0(
       "The 'multiply_by' attribute of the prior of the formula term 'x' must be one finite number, the name of a ",
       "model parameter, or one expression of model parameters, model data and finite numbers."), info = multiplier)
   }
+  # (the field the formula help documents; a refused number or node has none)
+  condition <- expect_error(JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors("sigma) * (2")),
+                            class = "BayesTools_formula_multiplier_invalid")
+  expect_identical(condition$expression, "sigma) * (2")
+  condition <- expect_error(JAGS_formula(~ 1 + x + f, "mu", .mx_data(), .mx_priors(Inf)),
+                            class = "BayesTools_formula_multiplier_invalid")
+  expect_null(condition$expression)
 })
 
 test_that("an expression of numbers or model data multiplies the term as written outside a diluted budget", {

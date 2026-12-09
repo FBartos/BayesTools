@@ -1473,7 +1473,8 @@
           "expression of model parameters, model data and finite numbers."
         ),
         call = NULL,
-        term = model_term
+        term = model_term,
+        expression = if(.bt_formula_multiplier_is_expression(multiply_by)) multiply_by
       ),
       class = c("BayesTools_formula_multiplier_invalid", "BayesTools_formula_multiplier",
                 "error", "condition")

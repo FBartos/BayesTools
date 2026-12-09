@@ -95,7 +95,7 @@
 .bt_law_positive_expression <- function(scale){
 
   text <- .JAGS_parameter_to_precision(scale)
-  expr <- tryCatch(.bt_R2_multiplier_parse(text), error = function(e) NULL)
+  expr <- tryCatch(str2lang(text), error = function(e) NULL)
   list(zero = FALSE, support = .posterior_support_new(c(0, Inf)), continuous = FALSE,
        components = if(!is.null(expr)) list(.bt_R2_component(expr)))
 }

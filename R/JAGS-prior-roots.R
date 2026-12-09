@@ -227,8 +227,9 @@
 # numeric positive concentrations; "generated" otherwise. The nodes of the core of an
 # R-squared budget (.bt_R2_core_nodes(), its realized total among them) are of
 # kind "law", with the law of the coordinate 'index' (.bt_jags_node_index())
-# that the core emits (.bt_R2_core_node_laws()). NULL when 'prior' generates
-# no such node.
+# that the core emits (.bt_R2_core_node_laws()). The Dirichlet allocation of
+# an ordered prior is drawn independently of its total: its laws depend on
+# "<parameter>:<allocation node>". NULL when 'prior' generates no such node.
 .bt_prior_generated_node <- function(prior, parameter, base, index = NULL){
 
   nested <- function(sub_prior, sub_parameter){
@@ -244,12 +245,11 @@
   }
   # (the Gamma variables eta[k] ~ Gamma(alpha_k, 1) and their ratios, Beta
   # marginals with the other shapes summed directly; .bt_law_continuous())
-  dirichlet <- function(alpha, ratio){
+  dirichlet <- function(alpha, ratio, dep = parameter){
     positive <- is.numeric(alpha) && length(alpha) > 0L && all(is.finite(alpha)) && all(alpha > 0)
     if(!positive){
       return(list(prior = NULL, kind = "generated"))
     }
-    dep <- parameter
     coordinates <- lapply(seq_along(alpha), function(k){
       if(ratio && length(alpha) > 1L){
         .bt_law_continuous(c(0, 1), prior("beta", list(alpha[[k]], sum(alpha[-k]))), dep = dep)
@@ -291,7 +291,7 @@
     for(record in attr(prior, "ordered_metadata", exact = TRUE)$allocations){
       if(identical(record$spec$type, "dirichlet") &&
          base %in% c(record$node, .JAGS_prior_dirichlet_eta_name(record$node))){
-        return(dirichlet(record$spec$alpha, ratio = identical(base, record$node)))
+        return(dirichlet(record$spec$alpha, ratio = identical(base, record$node), dep = paste0(parameter, ":", record$node)))
       }
     }
     return(NULL)
@@ -369,7 +369,8 @@
 # coordinate, NULL where it is not established>, coordinates = <the
 # coordinate laws, .bt_law_node()>), as list(zero = , support = ,
 # continuous = , prior = , transform = , components = , choice = ): for one
-# coordinate its law (with its exact components), for the whole node (no
+# coordinate its law (with its exact components, and whether it varies
+# when its law has a continuous part beside atoms), for the whole node (no
 # index) the union of its coordinates (continuous when all are); not
 # established (NA, NULL) for an index that is not read or lies outside the
 # node.
@@ -392,9 +393,10 @@
   continuous <- length(coordinates) == length(select) &&
     all(vapply(coordinates, function(coordinate) isTRUE(coordinate$continuous), logical(1)))
   single <- if(length(select) == 1L && length(coordinates) == 1L) coordinates[[1L]]
+  varies <- if(length(select) == 1L) isTRUE(law$varies[select])
 
   list(zero = if(any(zero %in% TRUE)) TRUE else if(anyNA(zero)) NA else FALSE,
        support = if(any(vapply(supports, is.null, logical(1)))) NULL else .posterior_support_union(supports),
-       continuous = continuous, prior = single$prior, transform = single$transform,
+       continuous = continuous, varies = varies, prior = single$prior, transform = single$transform,
        components = single$components, choice = single$choice)
 }

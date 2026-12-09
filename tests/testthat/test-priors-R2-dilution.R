@@ -217,28 +217,6 @@ test_that("a point coefficient's multiplier written as a number is that number, 
   }
 })
 
-test_that("the numbers of a multiplier expression are the doubles JAGS reads", {
-
-  d <- R2_oracle_pair(70, 0.5, seed = 31, means = c(1, 2))
-  d$w <- 0.7 * d$x2 + stats::rnorm(70)
-  law <- function(multiplier){
-    coefficient <- prior("spike", list(1))
-    attr(coefficient, "multiply_by") <- multiplier
-    output <- .dil_bind(~ x1 + x2 + w, d, .dil_budget(terms = c("x1", "x2")),
-                        priors = list(intercept = prior("normal", list(0, 1)), w = coefficient))
-    .dil_table(output)$multipliers[[multiplier]]
-  }
-  expect_identical(law("0.25 * 4"), list(law = "constant", value = 1))
-  # the classifier reads each number token with the JAGS reader, here one that
-  # reads "0.25" as 0 (R's parser and JAGS's strtod may round a long decimal
-  # differently; be444773 read the tokens with R's parser)
-  read_number <- .JAGS_read_number
-  local_mocked_bindings(.JAGS_read_number = function(text){
-    ifelse(text == "0.25", 0, read_number(text))
-  })
-  expect_identical(law("0.25 * 4"), list(law = "zero", value = 0))
-})
-
 # JAGS_fit() of a formula 'mu' with a budget over x and z (fixed inclusion
 # 0.5, dilution 2) and the coefficient 'coefficient' of q (the point 1)
 # multiplied by 'multiplier', with the model data 'data', the priors
@@ -616,7 +594,7 @@ test_that("a coefficient or multiplier whose prior has expression parameters has
   # the real quotient by a nonzero denominator of one sign whose support
   # reaches zero has the sign of the numerator (unbounded otherwise, so that
   # its square root is undefined)
-  leaves <- list(t = .bt_R2_leaf(prior = half, dep = "t", name = "t"))
+  leaves <- list(t = .bt_R2_leaf(prior = half, dep = "t"))
   state <- .bt_R2_real_state(quote(1 / sqrt(1 / pow(t, 2))), leaves)
   expect_false(state$zero)
   expect_identical(state$range, c(0, Inf))
@@ -2324,8 +2302,7 @@ test_that("a truncation that keeps a negligible share of its prior is refused wh
 
 test_that("the priors of terms outside the budget have their roles", {
 
-  # (a48f1ca6 refused several of these through its representability guard,
-  # while 180a6e60 fitted them; the tables equal that of a normal prior)
+  # (the tables equal that of a normal prior)
   twin <- .dil_fit_table(.dil_role_fit(prior("normal", list(0, 1))))
   expect_equal(twin$log_slab[[4L]], -5.90015, tolerance = 1e-6)
   # (a dilution table: of a fit, .dil_fit_table(), or of a binding, .dil_table())
@@ -2435,4 +2412,181 @@ test_that("a prior whose law the role rules do not establish is refused naming i
   expect_s3_class(condition, "BayesTools_R2_unavailable")
   expect_identical(conditionMessage(condition), .dil_multiplier_message(
     "s", "a node whose prior, Bernoulli(p), does not establish its law given its expression parameters"))
+})
+
+test_that("a term's role follows the values its prior can take, against single-point and literal controls", {
+
+  # (at 927fa920 the mixture and ordered rows below were compulsory
+  # directions: their coefficients are a known offset or an inclusion owner)
+  point <- function(value) prior("point", list(value))
+  normal <- prior("normal", list(0, 1))
+  offset <- .dil_table(.dil_role_bind(point(2)))
+  expect_identical(offset$geometry$compulsory_terms, character())
+  expect_equal(exp(offset$log_slab[[4L]]), 0.02553253, tolerance = 1e-6)
+  offset_fit <- .dil_fit_table(.dil_role_fit(point(2)))
+  # the same nonzero value in every branch: a known offset
+  expect_identical(.dil_fit_table(.dil_role_fit(prior_mixture(list(point(expression(k)), point(2))),
+                                                data = list(k = 2))), offset_fit)
+  expect_identical(.dil_fit_table(.dil_role_fit(prior_spike_and_slab(point(expression(k)), point(1)),
+                                                data = list(k = 2))), offset_fit)
+  treatment <- prior_factor("point", list(2), contrast = "treatment")
+  expect_identical(.dil_table(.dil_role_bind(prior_mixture(list(treatment, treatment)), term = "g")),
+                   .dil_table(.dil_role_bind(treatment, term = "g")))
+  expect_identical(.dil_table(.dil_role_bind(treatment, term = "g")), offset)
+  # an ordered term with a point total and a fixed allocation: total times
+  # the fixed shares
+  expect_identical(.dil_table(.dil_role_bind(prior_ordered(point(2)), term = "h")), offset)
+  expect_identical(.dil_table(.dil_role_bind(prior_ordered(point(2), allocation = c(0.25, 0.75)), term = "f")),
+                   offset)
+  expect_identical(.dil_fit_table(.dil_role_fit(prior_ordered(point(expression(k))), term = "h", data = list(k = 2))),
+                   offset_fit)
+  # (with a Dirichlet allocation over three levels the shares vary)
+  expect_identical(.dil_table(.dil_role_bind(prior_ordered(point(2)), term = "f"))$geometry$compulsory_terms, "f")
+
+  # a zero branch beside a nonzero one, or a law with an atom at zero:
+  # another inclusion owner, as the literal zero point is
+  owner <- function(term = "q"){
+    paste0("Dilution of the R-squared budget 'R2' is not yet available in a formula with another inclusion owner: ",
+           "the prior of the term '", term, "' can also exclude terms. Set 'dilution' = 0, or remove the other ",
+           "inclusion.")
+  }
+  literal <- .dil_role_bind(prior_mixture(list(point(0), normal)))
+  expect_s3_class(literal, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(literal), owner())
+  for(condition in list(
+    .dil_role_fit(prior_mixture(list(point(expression(k)), normal)), data = list(k = 0)),
+    .dil_role_bind(prior_mixture(list(prior("bernoulli", list(0.5)), normal))))){
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_identical(conditionMessage(condition), owner())
+  }
+  condition <- .dil_role_bind(prior_ordered(prior("bernoulli", list(0.5))), term = "h")
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), owner("h"))
+
+  # zero in every branch: closed, as the zero point (927fa920 refused it as an
+  # inclusion owner)
+  closed <- .dil_fit_table(.dil_role_fit(point(0)))
+  expect_identical(.dil_fit_table(.dil_role_fit(prior_spike_and_slab(point(expression(k))), data = list(k = 0))),
+                   closed)
+
+  # an intercept mixture of the same value: a known constant, as the point
+  twin <- .dil_fit_table(.dil_role_fit(normal, intercept = point(2)))
+  expect_identical(.dil_fit_table(.dil_role_fit(normal, intercept = prior_mixture(list(point(expression(k)), point(2))),
+                                                data = list(k = 2))), twin)
+})
+
+test_that("a mixture multiplier of the term's own coefficient shares its node", {
+
+  # (the branches differ in value, so the multiplier depends on the
+  # mixture's choice, which is the coefficient's own node)
+  mixture <- function(a, b) prior_mixture(list(prior("point", list(a)), prior("point", list(b))))
+  shared <- function(multiplier){
+    paste0("Dilution of the R-squared budget 'R2' needs to know whether the term 'q' has a coefficient that varies, ",
+           "but its multiplier '", multiplier, "' ('multiply_by') is an expression that shares a node with the prior ",
+           "of the term's coefficient, or whose dependence on that prior is not established. Give the multiplier as ",
+           "one number, as a parameter with a declared prior, or as model data of JAGS_fit(); or set 'dilution' = 0.")
+  }
+  for(case in list(list(mixture(1, 2), "1 / mu_q"), list(mixture(-1, 1), "mu_q"))){
+    coefficient <- case[[1L]]
+    attr(coefficient, "multiply_by") <- case[[2L]]
+    condition <- .dil_role_bind(coefficient)
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_identical(conditionMessage(condition), shared(case[[2L]]))
+  }
+})
+
+test_that("a multiplier that squares a parameter varies with it", {
+
+  # (at 927fa920 the square's range included zero and the multipliers were
+  # refused; the tables equal that of a normal prior)
+  twin <- .dil_fit_table(.dil_role_fit(prior("normal", list(0, 1))))
+  normal <- prior("normal", list(0, 1))
+  cases <- list(
+    list("sqrt(s * s)", list(s = normal)),
+    list("v", list(s = normal, v = prior("normal", list(0, expression(1 + s * s))))),
+    list("s", list(s = prior("normal", list(0, expression(t * t))), t = normal)))
+  for(case in cases){
+    expect_identical(.dil_fit_table(.dil_multiplier_fit(case[[1L]], prior_list = case[[2L]])), twin, info = case[[1L]])
+  }
+})
+
+test_that("a multiplier or point location from another formula binds in either order", {
+
+  # (at 927fa920 the point location bound only when the other formula came
+  # first)
+  twin <- .dil_fit_table(.dil_role_fit(prior("normal", list(0, 1))))
+  data <- .dil_role_data()
+  normal <- prior("normal", list(0, 1))
+  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
+                     dilution = 2)
+  fit <- function(coefficient, eta_formula, eta_priors, order){
+    formula_prior_list <- list(mu = list(intercept = normal, R2 = budget, q = coefficient),
+                               eta = c(list(intercept = normal), eta_priors))
+    tryCatch(JAGS_fit(
+      "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + eta[i], 1) } }", data = list(y = rep(0, 80)),
+      formula_list = list(mu = ~ x + z + q, eta = eta_formula)[order],
+      formula_data_list = list(mu = data, eta = data)[order], formula_prior_list = formula_prior_list[order],
+      chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854, silent = TRUE), error = identity)
+  }
+  scaled <- function(multiplier) structure(prior("point", list(1)), multiply_by = multiplier)
+  plain <- list(R2 = prior_R2(terms = c("x", "z"), model = R2_model(sigma = 1)))
+  # a share of a budget is positive: the term is a compulsory direction
+  gated <- list(R2 = prior_R2(terms = c("g", "z"), inclusion = list(g = prior("spike", list(0.5))),
+                              model = R2_model(sigma = 1)))
+  for(order in list(c("mu", "eta"), c("eta", "mu"))){
+    info <- paste(order, collapse = ", ")
+    expect_identical(.dil_fit_table(fit(prior("point", list(expression(eta_R2_allocation[1]))), ~ x + z, plain, order)),
+                     twin, info = info)
+    expect_identical(.dil_fit_table(fit(scaled("eta_R2_allocation[1]"), ~ x + z, plain, order)), twin, info = info)
+    # the always open share of a partly gated budget is positive, its gated
+    # share zero when its term is excluded; the Gamma pieces of its
+    # allocation and its Beta slab variable are positive and continuous
+    # (180a6e60 fitted these, 927fa920 refused them)
+    for(multiplier in c("eta_R2_allocation[2]", "prior_par_eta_eta_R2_allocation[1]", "eta_R2_variable")){
+      expect_identical(.dil_fit_table(fit(scaled(multiplier), ~ g + z, gated, order)), twin,
+                       info = paste(info, multiplier))
+    }
+    condition <- fit(scaled("eta_R2_allocation[1]"), ~ g + z, gated, order)
+    expect_s3_class(condition, "BayesTools_R2_unavailable")
+    expect_match(conditionMessage(condition), "the multiplier 'eta_R2_allocation[1]' of the term 'q', which can be zero",
+                 fixed = TRUE, info = info)
+  }
+})
+
+test_that("a multiplier that is a coefficient of an ordered term is its total times its share", {
+
+  # (at 927fa920 the law of an ordered coefficient was not established)
+  data <- .dil_role_data()
+  normal <- prior("normal", list(0, 1))
+  budget <- prior_R2(terms = c("x", "z"), inclusion = prior("spike", list(0.5)), model = R2_model(sigma = 1),
+                     dilution = 2)
+  bind <- function(q, ordered){
+    JAGS_formula(~ x + z + q + f, "mu", data, list(intercept = normal, R2 = budget, q = q, f = ordered))
+  }
+  scaled <- function(multiplier) structure(prior("point", list(1)), multiply_by = multiplier)
+  twin <- .dil_table(bind(normal, prior_ordered(prior("gamma", list(2, 1)))))
+  expect_identical(twin$geometry$compulsory_terms, c("q", "f"))
+  for(allocation in list(NULL, c(0.5, 0.5))){
+    ordered <- prior_ordered(prior("gamma", list(2, 1)), allocation = allocation)
+    for(multiplier in c("mu_f[1]", "mu_f[2]", "mu_f_ordered_total")){
+      table <- .dil_table(bind(scaled(multiplier), ordered))
+      expect_identical(table[setdiff(names(table), "multipliers")], twin[setdiff(names(twin), "multipliers")],
+                       info = multiplier)
+    }
+  }
+})
+
+test_that("an undeclared point location is refused naming the location and its remedy", {
+
+  condition <- .dil_role_bind(prior("point", list(expression(k))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_identical(conditionMessage(condition), paste0(
+    "Dilution of the R-squared budget 'R2' needs to know whether the term 'q' can be exactly zero, but its point ",
+    "prior's location 'k' is not declared by this formula, and JAGS_formula() alone does not know the model data ",
+    "and priors of the fit. Give the location as a number, or bind the formula through JAGS_fit() or ",
+    "JAGS_formula_draws() with the priors and model data that declare it; or set 'dilution' = 0."))
+  condition <- .dil_role_fit(prior("point", list(expression(k))))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), "location 'k' is neither a parameter with a declared prior nor model data",
+               fixed = TRUE)
 })

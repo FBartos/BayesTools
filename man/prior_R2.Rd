@@ -272,6 +272,11 @@ convergence diagnostics show whether the chains move between them.
 Dilution is currently available only for a budget that is the only
 inclusion owner of its formula (no other gated or spiked budget, no term
 prior with a point mass at zero) and in formulas without random effects.
+A term prior that takes the same nonzero value in every branch (a mixture
+of equal points, an ordered prior with a point total and a fixed
+allocation) is a known offset, one that is zero in every branch closes the
+term, and one whose law the dilution does not establish is refused naming
+the prior.
 A term whose prior has a character \code{"multiply_by"} attribute enters
 by the law of its multiplier under the declared priors: a constant (a
 point prior, an observed number of the model data of \code{JAGS_fit()},
@@ -287,9 +292,10 @@ multiplier of a point coefficient whose constancy is not established
 coefficient, or in \code{JAGS_formula()} alone, which knows neither the
 model data nor the priors of the fit, a node that the formula does not
 declare. A term outside the budget whose coefficient depends on a
-truncated prior that keeps less than \code{1e-8} of its untruncated mass
-is refused as well, because JAGS cannot draw such a truncation from its
-law; state that prior on the scale of its interval instead.
+truncated prior with numeric parameters that keeps less than \code{1e-8}
+of its untruncated mass is refused as well, because JAGS cannot draw
+such a truncation from its law; state that prior on the scale of its
+interval instead.
 
 Dilution acts between terms, not within one. The columns of one term (the
 contrasts of a factor, the columns of an interaction) do not penalize one
