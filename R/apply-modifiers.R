@@ -410,7 +410,9 @@
                      !.bt_parameter_catalog_random_rescaled_composite(key)){
         .bt_apply_modifiers_combined_columns(fit, parameter, random_term, leaf)
       }
-      if(!is.null(combined)){
+      # (a row of one column is its declared SD times its multiplier; the
+      # effective SD reads the multipliers of the columns its row combines)
+      if(length(combined) > 1L){
         route <- "effective"
         declarations <- unique(c(declarations, record[combined]))
       }
@@ -483,12 +485,7 @@
   if(sd && power == 1L && length(text) == 1L && length(states) > 0L) label <- paste0("|", label, "|")
   if(power == 2L) label <- paste0(label, "^2")
   if(correlation && !identical(route, "effective")) label <- paste0("sign(", paste(text, collapse = " * "), ")")
-  # (the effective SDs unscale the whole block, .apply_random_sd_unscale(),
-  # which reads the multipliers of all of its columns)
-  node_declarations <- if(identical(route, "effective")) c(states, Filter(function(declaration){
-    identical(declaration$type, "state")
-  }, record)) else states
-  nodes <- unique(unlist(lapply(node_declarations, function(declaration){
+  nodes <- unique(unlist(lapply(states, function(declaration){
     if(.bt_formula_multiplier_is_expression(declaration$name)){
       setdiff(all.vars(str2lang(declaration$name)), "i")
     }else declaration$name

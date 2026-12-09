@@ -979,9 +979,16 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }
   # the draws of the multipliers of an applied SD evaluated from the
   # effective covariance of its block, chains in order
-  # (.apply_random_sd_unscale())
-  modifier_state <- if(apply_modifiers && identical(key$modifier$route, "effective")){
-    .bt_apply_modifiers_state(object, key$modifier$nodes, model_samples)
+  # (.apply_random_sd_unscale(), which leaves the columns of a multiplier
+  # the draws lack unavailable: refused here when the quantity needs one)
+  modifier_state <- NULL
+  if(apply_modifiers && identical(key$modifier$route, "effective") && length(key$modifier$nodes) > 0L){
+    modifier_state <- .bt_apply_modifiers_state(object, key$modifier$nodes, model_samples)
+    found <- c(colnames(modifier_state), .bt_parameter_coordinates_base(colnames(modifier_state)))
+    if(!all(key$modifier$nodes %in% found)){
+      .bt_apply_modifiers_missing_stop(paste0("quantity '", quantities$canonical_name, "' is"),
+                                       setdiff(key$modifier$nodes, found))
+    }
   }
   position <- 0L
   out <- vector("list", length(dependencies))

@@ -2026,7 +2026,9 @@ constants of the design's formula scale, which the fitted-scale view keeps,
 the scalar JAGS data `fit$data` and the point priors); an original-scale SD of a
 scaled block that combines columns of different multipliers is read from the
 effective covariance `M diag(m) Sigma diag(m) M'` (route `"effective"`,
-`.apply_random_sd_unscale(apply_modifiers = TRUE)`), as are the applied
+`.apply_random_sd_unscale(apply_modifiers = TRUE)`; it needs the multipliers
+of the columns its row combines, and a row of one column multiplies its
+declared SD), as are the applied
 correlations of such a block (the signed effective covariance); the other
 applied correlations are the declared ones times the signs of the multipliers
 of the pair (`modifier$sign`), and a correlation whose multiplier product is

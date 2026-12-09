@@ -250,16 +250,19 @@
     }
     # applied modifiers: the SDs of the effective covariance, whose columns
     # have the SDs m_j * sd_j (a leaf of columns of different multipliers
-    # has no single applied SD; below)
+    # has no single applied SD; below). The columns that combine a column
+    # whose multiplier the draws lack are unavailable (NA); the applied
+    # quantity refuses the multipliers it needs before
+    # (.bt_parameter_draw_quantity()).
     effective_multipliers <- NULL
+    effective_unavailable <- integer()
     if(apply_modifiers && !external){
-      effective_multipliers <- .random_sd_multiplier_draws(
-        if(is.list(group$sd_multiply_by)) group$sd_multiply_by else vector("list", ncol(M)),
-        multiplier_state, formula_scale)
-      if(length(attr(effective_multipliers, "missing", exact = TRUE)) > 0L){
-        .bt_apply_modifiers_missing_stop(paste0("random-effect SDs of block '", group_key, "' are"),
-                                         attr(effective_multipliers, "missing", exact = TRUE))
-      }
+      sd_multiply_by <- if(is.list(group$sd_multiply_by)) group$sd_multiply_by else vector("list", ncol(M))
+      effective_multipliers <- .random_sd_multiplier_draws(sd_multiply_by, multiplier_state, formula_scale)
+      absent <- vapply(sd_multiply_by, function(m){
+        is.character(m) && m %in% attr(effective_multipliers, "missing", exact = TRUE)
+      }, logical(1))
+      effective_unavailable <- which(rowSums(M[, absent, drop = FALSE] != 0) > 0L)
       multiplier_rows <- rep(TRUE, length(multiplier_rows))
       multiplier_draws <- NULL
       missing_multipliers <- character()
@@ -333,9 +336,11 @@
         multiplier_columns[[group_key]] <- unavailable_columns
         attr(multiplier_columns[[group_key]], "missing") <- missing_multipliers
       }
+      if(length(unrepresented) + length(effective_unavailable) > 0L){
+        transformed_cor[, c(unrepresented, effective_unavailable), ] <- NA_real_
+        transformed_cor[, , c(unrepresented, effective_unavailable)] <- NA_real_
+      }
       if(length(unrepresented) > 0L){
-        transformed_cor[, unrepresented, ] <- NA_real_
-        transformed_cor[, , unrepresented] <- NA_real_
         unrepresented_columns[[group_key]] <- unrepresented
       }
       posterior <- .random_sd_assign_transformed_correlation(
@@ -347,6 +352,7 @@
         lkj_layout = lkj_layout
       )
     }
+    transformed_sd_by_column[, effective_unavailable] <- NA_real_
 
     # the SD leaves of a block with an external SD source are not draws
     for(sd_col in if(!external) group$leaf_names){
