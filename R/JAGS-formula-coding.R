@@ -557,12 +557,18 @@
   structure <- function(random_term){
     tryCatch(.bt_random_effect_structure(random_term), error = function(error) NULL)
   }
-  # the data rows, by the values of the variables both data sets hold
+  # the data rows, by the values of the variables both data sets hold (as
+  # text: a grouping factor read back as integers holds the same values), and
+  # by the row names of 'y' when they are those of 'x' in another order (rows
+  # that agree in every shared column are told apart only by them; other row
+  # names, also automatic ones, carry no information)
   same_rows <- function(x, y){
     values <- function(data) lapply(data[intersect(names(x), names(y))], function(column){
-      if(is.numeric(column) || is.logical(column)) as.double(column) else as.character(column)
+      as.character(if(is.numeric(column) || is.logical(column)) as.double(column) else column)
     })
-    nrow(x) == nrow(y) && identical(values(x), values(y))
+    reordered <- .row_names_info(y) > 0L && !identical(row.names(x), row.names(y)) &&
+      setequal(row.names(x), row.names(y))
+    nrow(x) == nrow(y) && identical(values(x), values(y)) && !reordered
   }
   properties <- c(grouping = "another grouping variable", sd_source = "other SD sources",
                   correlation = "other correlation settings (such as a fixed correlation)",
@@ -635,36 +641,63 @@
 }
 
 # A rebuild for existing draws evaluates them with the fitted SD callbacks: a
-# parameter_source(values = ) source of the rebuilt design with the name,
-# shape, and declared inputs of a source of the carried design ('stored')
-# takes the fitted callback. The supplied callback is neither compared nor
-# used (comparing functions cannot tell a callback built again, or written
-# otherwise, from one that computes other SDs).
+# parameter_source(values = ) source of a rebuilt block or variance allocation
+# takes the callback of the source with its name, shape, and declared inputs
+# in the matched block or allocation of the carried design ('stored'), the
+# sources of one such key paired by their order. The blocks are matched as
+# .bt_formula_rebuilt_design_check() matches them (by position in the order
+# of their names), the allocations by their label. The supplied callback is
+# neither compared nor used (comparing functions cannot tell a callback built
+# again, or written otherwise, from one that computes other SDs); a source
+# without a fitted partner keeps it.
 .bt_formula_rebuild_fitted_source_values <- function(stored, rebuilt){
 
   key <- function(source) list(source$name, source$shape, source[["inputs"]])
-  fitted <- list()
-  collect <- function(x){
-    if(inherits(x, "parameter_source")){
-      if(is.function(x$values)) fitted[[length(fitted) + 1L]] <<- x
-    }else if(is.list(x) && !is.data.frame(x)){
-      for(element in x) collect(element)
+  # 'x' with the callbacks of the fitted record 'fitted'
+  substitute <- function(fitted, x){
+    sources <- list()
+    collect <- function(x){
+      if(inherits(x, "parameter_source")){
+        if(is.function(x$values)) sources[[length(sources) + 1L]] <<- x
+      }else if(is.list(x) && !is.data.frame(x)){
+        for(element in x) collect(element)
+      }
     }
-  }
-  replace <- function(x){
-    if(inherits(x, "parameter_source")){
-      match <- Find(function(source) identical(key(source), key(x)), fitted)
-      if(is.function(x$values) && !is.null(match)) x$values <- match$values
-    }else if(is.list(x) && !is.data.frame(x)){
-      for(i in seq_along(x)) if(!is.null(x[[i]])) x[[i]] <- replace(x[[i]])
+    collect(fitted)
+    taken <- logical(length(sources))
+    replace <- function(x){
+      if(inherits(x, "parameter_source")){
+        partner <- match(TRUE, !taken & vapply(sources, function(source) identical(key(source), key(x)), logical(1)))
+        if(is.function(x$values) && !is.na(partner)){
+          taken[[partner]] <<- TRUE
+          x$values <- sources[[partner]]$values
+        }
+      }else if(is.list(x) && !is.data.frame(x)){
+        for(i in seq_along(x)) if(!is.null(x[[i]])) x[[i]] <- replace(x[[i]])
+      }
+      x
     }
-    x
+    replace(x)
   }
-  # (the SD bindings of the blocks and of the variance allocations)
-  fields <- c("random_effects", "random_allocations")
-  collect(stored[fields])
-  if(length(fitted) > 0L) for(field in fields){
-    if(!is.null(rebuilt[[field]])) rebuilt[[field]] <- replace(rebuilt[[field]])
+  block_order <- function(design){
+    order(vapply(design$random_effects, function(random_term){
+      block_name <- random_term$block_name
+      if(is.character(block_name) && length(block_name) == 1L) block_name else ""
+    }, character(1)), method = "radix")
+  }
+  stored_order <- block_order(stored)
+  rebuilt_order <- block_order(rebuilt)
+  for(k in seq_len(min(length(stored_order), length(rebuilt_order)))){
+    i <- rebuilt_order[[k]]
+    rebuilt$random_effects[[i]] <- substitute(stored$random_effects[[stored_order[[k]]]],
+                                              rebuilt$random_effects[[i]])
+  }
+  for(i in seq_along(rebuilt$random_allocations)){
+    label <- rebuilt$random_allocations[[i]]$label
+    fitted <- Find(function(allocation) identical(allocation$label, label), stored$random_allocations)
+    if(!is.null(fitted)){
+      rebuilt$random_allocations[[i]] <- substitute(fitted, rebuilt$random_allocations[[i]])
+    }
   }
   rebuilt
 }

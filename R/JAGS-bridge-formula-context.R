@@ -117,7 +117,10 @@
     formula_list = formula_list
   )
   if(length(mismatches) > 0L){
-    .bt_stop_formula_input_mismatch(mismatches)
+    .bt_stop_formula_input_mismatch(
+      mismatches,
+      class = intersect(names(mismatches)[1L], "BayesTools_refit_required")
+    )
   }
 
   fitted_context
@@ -582,6 +585,8 @@
     }
   }
 
+  # (a mismatch named "BayesTools_refit_required" keeps that class of its
+  # refusal, .bt_stop_formula_input_mismatch())
   random_mismatch <- tryCatch({
     .bt_JAGS_bridge_validate_formula_random_design(
       parameter = parameter,
@@ -589,9 +594,13 @@
       rebuilt = rebuilt
     )
     NULL
-  }, error = function(e) conditionMessage(e))
+  }, error = function(e) e)
   if(!is.null(random_mismatch)){
-    mismatches <- c(mismatches, random_mismatch)
+    detail <- conditionMessage(random_mismatch)
+    if(inherits(random_mismatch, "BayesTools_refit_required")){
+      names(detail) <- "BayesTools_refit_required"
+    }
+    mismatches <- c(mismatches, detail)
   }
   if(!.bt_JAGS_bridge_formula_scale_equal(fitted$formula_scale, rebuilt$formula_scale)){
     mismatches <- c(mismatches, paste0("formula scaling metadata differ for parameter '", parameter, "'"))

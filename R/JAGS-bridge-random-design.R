@@ -285,12 +285,13 @@
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       paste0(
-        "random-effect scale/allocation metadata differ (parameter_source(values = ) ",
-        "callbacks are compared by identity, including their environment, so inputs ",
-        "built again by the same helper differ; omit the formula inputs to use the ",
-        "stored design)"
+        "random-effect SD sources or allocations, their declared inputs, or ",
+        "parameter_source(values = ) callbacks differ (callbacks are compared by identity, ",
+        "including their environment, so inputs built again by the same helper differ; omit ",
+        "the formula inputs to use the stored design)"
       ),
-      block = block
+      block = block,
+      class = "BayesTools_refit_required"
     )
   }
   if(!identical(
@@ -644,21 +645,26 @@
 
 # The refusal of a rebuilt random-effect design that does not match the
 # fitted one, by the bridge and, for compile modes, by every rebuild
-# (.bt_formula_rebuild_compile_modes_check(); 'context' names the route).
+# (.bt_formula_rebuild_compile_modes_check(); 'context' names the route), with
+# the condition classes 'class'.
 .bt_JAGS_bridge_random_design_mismatch <- function(parameter, detail,
                                                    block = NULL,
-                                                   context = "JAGS_bridgesampling()"){
+                                                   context = "JAGS_bridgesampling()",
+                                                   class = character()){
 
-  stop(
-    context, " rebuilt formula random-effect design does not match the fitted design for parameter '",
-    parameter,
-    "'",
-    if(!is.null(block)) paste0(", block '", block, "'") else "",
-    ": ",
-    detail,
-    ". Supply the same formula, data, scaling, and prior_random() metadata used to fit the model.",
-    call. = FALSE
-  )
+  stop(errorCondition(
+    paste0(
+      context, " rebuilt formula random-effect design does not match the fitted design for parameter '",
+      parameter,
+      "'",
+      if(!is.null(block)) paste0(", block '", block, "'") else "",
+      ": ",
+      detail,
+      ". Supply the same formula, data, scaling, and prior_random() metadata used to fit the model."
+    ),
+    class = c(class, "simpleError"),
+    call = NULL
+  ))
 }
 
 .JAGS_formula_scale_list_from_fit <- function(fit, formula_parameters){

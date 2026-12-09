@@ -1071,19 +1071,27 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' of the groups (see [random_group_covariance()]), and covariance structures
 #' of their
 #' \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, and \code{car()}
-#' blocks. A one-column \code{diag()} block may be rebuilt as \code{us()} or
-#' \code{id()}; \code{id()} names its SD by the structure, so the draws are
-#' then evaluated through the monitored coefficients of the block. A block
+#' blocks. A one-column \code{diag()}, \code{us()}, or \code{id()} block may
+#' be rebuilt as another of them; \code{id()} names its SD by the structure,
+#' so a block rebuilt as \code{id()} or from \code{id()} is evaluated through
+#' the monitored coefficients of the block. A block
 #' whose SDs are read from the draws per fitted row (a row-shaped
 #' [parameter_source()] without \code{values}) also needs \code{data} with the
 #' fitted rows in their order (evaluate other rows from the draws with their
-#' design and \code{fitted_rows}, see [JAGS_evaluate_formula()]). Otherwise
-#' the draws stop with an error of class \code{BayesTools_refit_required}. A
-#' rebuilt source with the name, shape, and declared \code{inputs} of a
-#' fitted \code{parameter_source(values = )} source keeps the fitted
+#' design and \code{fitted_rows}, see [JAGS_evaluate_formula()]); rows that
+#' agree in every column both data sets hold cannot be told apart without
+#' their row names, so \code{fitted_rows} is the route for other orders.
+#' Otherwise the draws stop with an error of class
+#' \code{BayesTools_refit_required}. A rebuilt source with the name, shape,
+#' and declared \code{inputs} of a fitted \code{parameter_source(values = )}
+#' source of the same block or variance allocation keeps the fitted
 #' \code{values} function; the supplied one is not used. Draws without a
 #' design have no fitted function: the supplied one is used, and it must be
-#' the function the draws were fitted with.
+#' the function the draws were fitted with. A rebuild compares what the draws
+#' mean, not the prior distributions: the returned draws carry the supplied
+#' priors, so bridge sampling them is valid only with the fitted priors
+#' (bridge-sample the fit, or give [JAGS_bridgesampling()] the formula inputs
+#' with the fit, which compares the priors).
 #' A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
 #' \code{car()} block keeps the latent layout its draws were sampled with:
 #' dense (a standardized latent effect for every group and index level) or

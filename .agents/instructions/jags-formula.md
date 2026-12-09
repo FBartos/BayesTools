@@ -853,24 +853,37 @@ columns and parameters), otherwise `BayesTools_refit_required`. The SD record
 of a one-column block is the kind of its own SD or the name, shape, declared
 `inputs` and `values` of an external source, since `id()` names its own SD by
 the structure: a one-column `diag()`, `us()` or `id()` block is one block, and
-an `id()` relabel is evaluated through monitored coefficients (latents alone
-stop with `BayesTools_refit_monitoring`). The correlation record keeps the
+a relabel to or from `id()` is evaluated through monitored coefficients
+(latents alone stop with `BayesTools_refit_monitoring`). The correlation record keeps the
 type, structure, unit columns, rho and parameter names, a fixed correlation as
 a number with its `rho_scale`, and the CAR fields; it leaves out `eta`, the
 prior and sample names, primitives, bounds, the `rho_scale` of a sampled
 correlation (the draws hold the correlation, which both scale directions read
 exactly) and the node names a centered compilation
 derives. Before the check, each rebuilt `parameter_source(values = )` source
-with the name, shape and declared `inputs` of a carried one takes the fitted
-callback (`.bt_formula_rebuild_fitted_source_values()`): comparing functions
-cannot tell a callback built again, or written otherwise, from one that
-computes other SDs. Draws without a design use the supplied callback, which
-the caller keeps; bridge sampling compares callbacks by identity, environment
-included. A block that reads its SDs per fitted row from the draws (a
-row-shaped source without `values`) also needs the fitted rows in their order:
-the supplied data must hold the fitted data's values in the variables both
-have, otherwise the refusal names evaluation through the carried design with
-`fitted_rows`. The refusals name only the inputs the draws were fitted with,
+takes the callback of the carried source with its name, shape and declared
+`inputs` in the matched block (matched as the check matches them) or
+allocation (by its label), the sources of one key paired by their order
+(`.bt_formula_rebuild_fitted_source_values()`); a source without a fitted
+partner keeps the supplied callback. Comparing functions cannot tell a
+callback built again, or written otherwise, from one that computes other SDs.
+Draws without a design use the supplied callback, which the caller keeps;
+bridge sampling compares callbacks by identity, environment included, and
+refuses another callback object with `BayesTools_refit_required`. A block that
+reads its SDs per fitted row from the draws (a row-shaped source without
+`values`) also needs the fitted rows in their order: the supplied data must
+hold the fitted data's values in the variables both have (compared as text,
+numbers and logicals as doubles first, so a grouping factor read back as
+integers is the same rows), and row names that are not the fitted ones in
+another order (rows that agree in every shared column cannot be told apart
+without their row names; `fitted_rows` is the route for other orders; other
+row names, automatic ones included, carry no information), otherwise the
+refusal names evaluation through the carried design with `fitted_rows`. A
+rebuild compares what the draws mean, not the prior distributions: the
+returned draws carry the supplied priors, so bridge sampling them is valid
+only with the fitted priors (bridge-sample the fit, or give
+`JAGS_bridgesampling()` the formula inputs with the fit, which compares the
+priors). The refusals name only the inputs the draws were fitted with,
 since draws without a design are evaluated under the supplied inputs
 unchecked. The check does not cover the standardization or the grouping-factor
 levels and their order; the caller supplies the `formula_scale` and data the
