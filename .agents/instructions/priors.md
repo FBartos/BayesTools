@@ -70,6 +70,14 @@ rescale them.
 A gated or spiked R² budget has one gate law, read through
 `.bt_R2_gate_marginals()`, `.bt_R2_core_states()`, `.bt_R2_core_rate_law()`
 and `.bt_R2_core_draws()`; consumers do not reconstruct it from `gates$law`.
+The sampler receives each inclusion probability as a double, `dbern(p)`, so
+binding refuses (`BayesTools_R2_invalid`, `.bt_R2_check_exclusion()`) an
+inclusion prior of a gate or of a spike-and-slab total whose exclusion
+probability is below 1e-10 (strictly: 1e-10 is admitted; a computed closed
+form that underflows to zero counts as below), and, where a spike-and-slab
+total truncates gates over all terms of an undiluted budget, a truncated
+conditional whose closed side falls below 1e-10 (a diluted budget keeps the
+limits of its table below). Small inclusion probabilities have no limit.
 With `dilution` > 0 the binding stores the exact configuration table
 (`gates$dilution`, `R/priors-R2-dilution.R`): the base law under the spike,
 the tilted slab law q0 D^omega / Z, aggregated only after weighting complete
@@ -82,6 +90,86 @@ multiplies it, and a positive row whose weight overflows is refused. Joint
 rows carry log probabilities: a row has mass when its log probability is
 finite, and conditionals over joint rows are normalized in log space.
 Structural gates are those whose positive-mass rows never vary.
+
+`prior_R2(gate_action = )` decides what a model without some units of the
+budget (closed gates, the selected spike, terms that the formula lacks or
+excludes) does with their shares. `"remove"` (the default; stored on the
+core as `gate_action`, absent for `"redistribute"`, so a budget without the
+field is read as `"redistribute"` through `.bt_R2_gate_action()`) keeps the
+full-model prior in every model: every unit has a Gamma coordinate,
+`allocation[u] = open[u] eta[u] / sum(eta)` over all units, the coefficients
+read `W` of the full-model total `<budget>_variable` through a variance-source
+record, `<budget>_full` is `r` (times the spike indicator) and the realized
+total `<budget>` is `r S / (1 - r + r S)`. A coefficient of a single gated
+unit reads `<budget>_variable` and its open flag, not the realized total, so
+a replay from the primitive coordinates (gates, indicator, variable, Gamma
+coordinates) is exact. An absent term is a unit that is
+never open (`.bt_R2_absent_units()`; a kernel unit carries `d alpha`), so a
+budget without gates whose formula lacks a term is a core without gates; a
+budget whose terms the formula all lacks or excludes is bound as the empty
+configuration (total `0 * <budget>_variable`, every allocation 0), whose
+bridge-sampled marginal likelihood is that of the model without the budget.
+Under R coding a retained term whose columns differ from its columns in the
+full candidate formula (its margins absent) is refused
+(`.bt_R2_check_retained_designs()`, `BayesTools_R2_coding_conflict`), and a
+candidate design that cannot be built is `BayesTools_R2_invalid`
+(`.bt_R2_candidate_design()`). The node `<budget>_full` is reserved only where
+a core emits it (`.bt_R2_check_full_node()`); a budget without a core has
+`{full}` as a catalog alias of its total (extraction key `R2_full`).
+`"redistribute"` is the model of BayesTools 0.5.0 and compiles to the same
+text (a computed constant may print with another last digit); a budget whose
+units are all present and ungated compiles to the same text under either
+action. Under `"remove"` the linked and conditioning
+conventions and `fixed_total` are refused at construction when gates or a
+spike can close a unit and at binding when a term is absent
+(`BayesTools_R2_gate_action_conflict`); a random split with an absent term is
+`BayesTools_R2_random_unavailable`. The marginal law of the coefficient of a
+closable term over its gate mixes its law given an open gate (the slab; under
+`"remove"` the full-model law) with an atom at zero whose mass is the closed
+probability that `.bt_R2_core_term_inclusion()` carries beside the open one.
+Under `"remove"`, the variance ratio `r / (1 - r)` of a closable unit is evaluated as
+`r / (1 - r + step(-open))` (`.bt_R2_variance_source_emit()`), so a closed
+unit, whose allocation is zero, gets zero coefficients even where the total
+rounds to 1; an open unit with `r = 1` is an invalid state. A share is the term's share of the realized
+total under either action, with the law of `.bt_R2_core_share_law()` given
+the term open (the Gamma coordinates are independent of the gates, and
+`"remove"` keeps the inherited concentrations); `{full}` is the Beta total with the spike's
+atom; their laws given the inclusion event (`conditional = TRUE`) drop the
+atom; the open and closed weights are carried separately, so a tiny slab
+keeps its relative tail. The inclusion event of `{full}` and of the realized
+total is the budget's, the slab selected and at least one retained unit open
+(`.bt_R2_core_event_node()`: the budget indicator, which every non-empty
+configuration has whenever the budget can close; NULL for the empty
+configuration, `.bt_R2_core_empty()`). The realized total has a law only when
+the open share is 0 or 1 in every configuration (no unit can close, or the
+whole budget opens and closes together; the point zero for the empty
+configuration, whose total has point support, no inclusion row or
+`budget_inclusion` quantity, and an inclusion event of probability zero, so
+`conditional = TRUE` on `{total}` or `{full}` is
+`BayesTools_no_inclusion_event`; its `{full}` keeps the declared law and the
+spike's atom). `mix_posteriors()` mixes the total of the empty configuration
+as a point at zero, as for a model without the budget. Any other core in a
+mixture of the total (a partial ungated budget under `"remove"`, a gated or
+spiked budget under either action) is refused with `BayesTools_R2_unavailable`
+(`.mix_posteriors_R2_unavailable()`, its message naming the remedies); the
+core of a model with neither prior nor posterior probability (prior weight
+zero, or masked by conditional averaging) is dropped before that check, as
+the model takes no part in the mixture; the total stays declared, so that it
+mixes as zero when no active model has the budget. A requested share
+(`<name>[share: <term>]`, `<parameter>_<name>_allocation[<term>]`) is a
+catalog quantity, not a prior-list parameter, and is refused with
+`BayesTools_R2_unavailable` (`.mix_posteriors_R2_share_unavailable()`, which
+only refines the error). The name is read in the catalogs of the active fits
+where it resolves (else of all fits; a fit whose catalog errors is skipped):
+one share in all of them is refused as that share, different shares as an
+ambiguous name listing their labels, and another quantity in any of them
+keeps the generic missing-parameter error. Where the prior lists hold the
+vector `<parameter>_<name>_allocation`, it mixes as the backend allocation
+(absent units included under `"remove"`). The scalar law of the realized total
+of a partial ungated `"remove"` model is a follow-up. A budget with an external total
+whose terms the formula all lacks or excludes stays unbound, after the split,
+dilution and absent-term checks (`.bt_R2_absent_units()`) that apply when it
+retains a term.
 
 An R² budget with `random = R2_random()` (`R/priors-R2-random.R`, stage 1:
 single models) owns the random-effect SDs of its formula. Before

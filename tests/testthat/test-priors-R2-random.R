@@ -236,18 +236,19 @@ test_that("named concentrations of a split must name its units in every formula"
     R2 = prior_R2(terms = c("x", "z"), allocation = R2_dirichlet(c(x = 2, z = 1, bogus = 3)), random = R2_random()))),
     "must be named by the units", class = "BayesTools_R2_invalid")
   # declared terms that the formula lacks or excludes are valid names whose
-  # concentrations are unused, with or without random effects
+  # concentrations are unused, with or without random effects (under
+  # gate_action = "redistribute"; "remove" refuses absent terms of a split)
   declared <- prior_R2(terms = c("x", "z"), allocation = R2_dirichlet(c(z = 3, random_intercept = 4, x = 2)),
-                       random = R2_random())
+                       gate_action = "redistribute", random = R2_random())
   result <- .R2_random_compile(~ x + (1 | g), budget = declared)
   expect_identical(attr(result$prior_list$mu_R2_allocation, "R2_budget")$units, c("x", "random_intercept"))
   expect_identical(result$prior_list$mu_R2_allocation$parameters$alpha, c(2, 4))
   result <- JAGS_formula(~ x + z + (1 | g), "mu", data, list(intercept = prior("normal", list(0, 1)),
     z = prior("spike", list(0)), R2 = prior_R2(allocation = R2_dirichlet(c(x = 2, z = 3, random_intercept = 4)),
-                                                random = R2_random())), prior_random = prior_random())
+                                                gate_action = "redistribute", random = R2_random())), prior_random = prior_random())
   expect_identical(result$prior_list$mu_R2_allocation$parameters$alpha, c(2, 4))
   result <- JAGS_formula(~ x, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(
-    terms = c("x", "z"), allocation = R2_dirichlet(c(z = 3, x = 2)), random = R2_random())))
+    terms = c("x", "z"), allocation = R2_dirichlet(c(z = 3, x = 2)), gate_action = "redistribute", random = R2_random())))
   expect_null(result$prior_list$mu_R2_allocation)
   # names that match the units are matched by name
   result <- .R2_random_compile(~ x + z + (0 + x | g), budget = prior_R2(allocation = R2_dirichlet(c(z = 1, x = 2)),

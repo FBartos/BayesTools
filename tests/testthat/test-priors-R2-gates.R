@@ -22,7 +22,7 @@ skip_if_not_test_profile("unit")
 test_that("prior_R2() accepts spike-and-slab totals and inclusion gates and validates them", {
 
   budget <- .R2_gate_budget(total = .R2_spike(0.6))
-  expect_identical(budget$total_inclusion, list(type = "spike", p = 0.6))
+  expect_identical(budget$total_inclusion, list(type = "spike", p = 0.6, q = 1 - 0.6))
   expect_identical(budget$inclusion$form, "common")
   expect_output(print(budget), "spike:      zero signal in the budget with probability 0.4", fixed = TRUE)
   expect_output(print(budget), "shared rate ~ Beta(1, 1) (beta-binomial model prior)", fixed = TRUE)
@@ -642,6 +642,9 @@ test_that("gate shapes keep tiny rates and conditioned supports drop impossible 
 
 test_that("gate probabilities stay exact for tiny probabilities and huge rate shapes", {
 
+  # the total laws of the redistributing model (under "remove" the realized
+  # total of a budget whose terms can close has no law)
+
   set.seed(3)
   data <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20))
   bind <- function(budget, formula = ~ x + z){
@@ -650,13 +653,13 @@ test_that("gate probabilities stay exact for tiny probabilities and huge rate sh
   # two gates with probability p under a spike-and-slab total with weight 1/2:
   # each term is open with probability p / (1 - (1 - p)^2) / 2 -> 1/4
   for(p in c(1e-16, 2^-54, 1e-20)){
-    core <- bind(prior_R2(total = .R2_spike(0.5), inclusion = prior("spike", list(p))))
+    core <- bind(prior_R2(gate_action = "redistribute", total = .R2_spike(0.5), inclusion = prior("spike", list(p))))
     marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
     expect_equal(unname(marginals$open), c(1, 1) / (4 - 2 * p), tolerance = 1e-14)
     expect_equal(mcdf(core, c(0, 1)), c(0.5, 1))
   }
   # a shared rate concentrated at 1/2: one gate open with probability 1/2
-  core <- bind(prior_R2(total = .R2_spike(0.5), inclusion = prior("beta", list(1e16, 1e16))), ~ x)
+  core <- bind(prior_R2(gate_action = "redistribute", total = .R2_spike(0.5), inclusion = prior("beta", list(1e16, 1e16))), ~ x)
   expect_equal(.bt_R2_gate_configuration_probability(utils::modifyList(core$gates, list(truncated = FALSE)),
     matrix(FALSE, 1, 1)), 0.5)
   # a shared rate near zero, Beta(1, 1e20): each singleton of two gates has
@@ -664,7 +667,7 @@ test_that("gate probabilities stay exact for tiny probabilities and huge rate sh
   gates <- list(K = 2L, law = list(type = "shared", a = 1, b = 1e20), truncated = FALSE)
   singleton <- .bt_R2_gate_configuration_probability(gates, matrix(c(TRUE, FALSE), 1L))
   expect_equal(singleton / 1e-20, 1, tolerance = 1e-12)
-  core <- bind(prior_R2(total = .R2_spike(0.5), inclusion = prior("beta", list(1, 1e20))))
+  core <- bind(prior_R2(gate_action = "redistribute", total = .R2_spike(0.5), inclusion = prior("beta", list(1, 1e20))))
   expect_equal(unname(.bt_R2_gate_marginals(core$gates, core$terms)$open), c(0.25, 0.25), tolerance = 1e-12)
   rate <- .bt_R2_core_rate_law(core)
   expect_true(all(is.finite(vapply(rate, function(component) component$prior_weights, numeric(1)))))
@@ -680,12 +683,14 @@ test_that("gate probabilities stay exact for tiny probabilities and huge rate sh
 
 test_that("gated totals and coefficients keep their quantiles near zero and their variance", {
 
+  # the total and coefficient laws of the redistributing model
+
   data <- data.frame(x = rep(c(-1, 1), 8), z = rep(c(-1, -1, 1, 1), 4))
   bind <- function(budget, formula = ~ x){
     JAGS_formula(formula, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))$prior_list
   }
   # one gate with probability 1/2 and a Beta(0.01, 1) total: F(r) = 1/2 + r^0.01 / 2
-  priors <- bind(prior_R2(total = prior("beta", list(0.01, 1)), inclusion = prior("spike", list(0.5)),
+  priors <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(0.01, 1)), inclusion = prior("spike", list(0.5)),
     model = R2_model(sigma = 1)))
   expect_equal(log(mquant(priors$mu_R2, 0.75)), -100 * log(2), tolerance = 1e-10)
   # the coefficient (unit design variance): P(X <= q) = 3/4 + q^0.02 / 4 for small q > 0
@@ -694,20 +699,20 @@ test_that("gated totals and coefficients keep their quantiles near zero and thei
   expect_equal(mcdf(priors$mu_x, q), 0.8, tolerance = 1e-10)
   expect_equal(log(-mquant(priors$mu_x, 0.2)), 50 * log(0.2), tolerance = 1e-8)
   # a gated term beside an ungated term leaves the total a Beta(1e9, 2)
-  priors <- bind(prior_R2(total = prior("beta", list(1e9, 2)), inclusion = list(z = prior("spike", list(0.5)))), ~ x + z)
+  priors <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(1e9, 2)), inclusion = list(z = prior("spike", list(0.5)))), ~ x + z)
   expect_gt(var(priors$mu_R2), 0)
-  concentrated <- bind(prior_R2(total = prior("beta", list(1e105, 1e105)),
+  concentrated <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(1e105, 1e105)),
     inclusion = list(z = prior("spike", list(0.5)))), ~ x + z)
   expect_equal(var(concentrated$mu_R2) / (0.25 / (2e105 + 1)), 1, tolerance = 1e-10)
   # three gated terms beside an ungated one: the merged states keep one Beta
   # component whatever the rounding of its weight
   three <- JAGS_formula(~ x + z1 + z2 + z3, "mu", data.frame(x = rep(c(-1, 1), 8), z1 = rep(c(-1, -1, 1, 1), 4),
       z2 = rep(c(1, -1, -1, 1), 4), z3 = rep(c(-1, -1, -1, -1, 1, 1, 1, 1), 2)),
-    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(total = prior("beta", list(1e105, 1e105)),
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(gate_action = "redistribute", total = prior("beta", list(1e105, 1e105)),
       inclusion = list(z1 = prior("spike", list(0.1)), z2 = prior("spike", list(0.1)), z3 = prior("spike", list(0.1))))))$prior_list
   expect_equal(var(three$mu_R2) / (0.25 / (2e105 + 1)), 1, tolerance = 1e-10)
   # subnormal shapes keep the variance of the Beta total (1/4 up to 2e-310)
-  subnormal <- bind(prior_R2(total = prior("beta", list(1e-310, 1e-310)),
+  subnormal <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(1e-310, 1e-310)),
     inclusion = list(z = prior("spike", list(0.5)))), ~ x + z)
   expect_equal(var(subnormal$mu_R2), 0.25)
   # shapes whose sum is not a double are refused
@@ -716,14 +721,14 @@ test_that("gated totals and coefficients keep their quantiles near zero and thei
   expect_equal(.bt_R2_log_fraction(c(1, 1e300, 1e-300), c(1, 1e300, 1)), c(log(0.5), log(0.5), log(1e-300) - log1p(1e-300)))
   # a quantile in the subnormal range: 0.5 Beta(0.01, 1) + 0.5 Beta(0.02, 1)
   # at 0.00032, i.e. t + t^2 = 2 p with t = r^0.01
-  linked <- bind(prior_R2(total = prior("beta", list(0.02, 1)), allocation = R2_dirichlet(0.01),
+  linked <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(0.02, 1)), allocation = R2_dirichlet(0.01),
     inclusion = list(z = prior("spike", list(0.5))), model = R2_model(convention = "linked")), ~ x + z)
   # (a subnormal double has about four significant digits there)
   t <- (-1 + sqrt(1 + 8 * 0.00032)) / 2
   expect_equal(log(mquant(linked$mu_R2, 0.00032)), 100 * log(t), tolerance = 1e-5)
   # a quantile next to one: 0.75 Beta(1, 0.02) + 0.25 Beta(4, 0.02) at 0.52
   # is about 1 - 0.655 2^-53, whose nearest double is 1 - 2^-53
-  upper <- bind(prior_R2(total = prior("beta", list(4, 0.02)), allocation = R2_dirichlet(c(x = 1, z = 3)),
+  upper <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(4, 0.02)), allocation = R2_dirichlet(c(x = 1, z = 3)),
     inclusion = list(z = prior("spike", list(0.25))), model = R2_model(convention = "linked")), ~ x + z)
   expect_identical(mquant(upper$mu_R2, 0.52), 1 - 2^-53)
   # (and at 0.525 about 1 - 0.388 2^-53, whose nearest double is 1)
@@ -734,22 +739,22 @@ test_that("gated totals and coefficients keep their quantiles near zero and thei
   # a complement root below the double range: 0.25 Beta(5, 0.02) + 0.75
   # Beta(1, 4.02) at 1 - 1e-8 has log(1 - q) of about -854, so the nearest
   # double is 1 (not a refusal)
-  conditioned <- bind(prior_R2(total = prior("beta", list(5, 0.02)), allocation = R2_dirichlet(c(x = 1, z = 4)),
+  conditioned <- bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(5, 0.02)), allocation = R2_dirichlet(c(x = 1, z = 4)),
     inclusion = list(z = prior("spike", list(0.25))), model = R2_model(convention = "conditioning")), ~ x + z)
   expect_identical(mquant(conditioned$mu_R2, c(1 - 1e-8, 1 - 1e-12)), c(1, 1))
   # a continuous part of 1e-20 keeps the upper end of the total
-  tiny <- bind(prior_R2(inclusion = prior("spike", list(1e-20))))
+  tiny <- bind(prior_R2(gate_action = "redistribute", inclusion = prior("spike", list(1e-20))))
   expect_identical(mquant(tiny$mu_R2, 1), 1)
   expect_equal(var(priors$mu_R2) / (1e9 * 2 / ((1e9 + 2)^2 * (1e9 + 3))), 1, tolerance = 1e-8)
   # a coefficient scale of 1e20 (design values of 1e-20): Beta(1, 1) total,
   # P(X <= q) = 3/4 + (q^2 / (1 + q^2)) / 4 for q > 0 with unit sigma
   huge <- JAGS_formula(~ x, "mu", data.frame(x = rep(c(-1e-20, 1e-20), 8)),
-    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5)),
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(gate_action = "redistribute", inclusion = prior("spike", list(0.5)),
       model = R2_model(sigma = 1))))$prior_list
   expect_equal(mquant(huge$mu_x, 0.8), 1e20 * sqrt(0.2 / 0.8), tolerance = 1e-8)
   # one gate with probability 1/4 and a Beta(2, 3) total (mean 0.4, variance
   # 0.04): 0.25 * 0.04 + 0.25 * 0.75 * 0.4^2
-  expect_equal(var(bind(prior_R2(total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.25))))$mu_R2),
+  expect_equal(var(bind(prior_R2(gate_action = "redistribute", total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.25))))$mu_R2),
     0.25 * 0.04 + 0.25 * 0.75 * 0.4^2, tolerance = 1e-12)
 })
 
@@ -978,27 +983,37 @@ test_that("formula atoms of R2 coefficients combined with expression priors are 
 test_that("prior overlays and prior-list plots keep the atom of a gated factor term", {
 
   data <- .R2_gate_data()
-  info <- JAGS_formula(~ x + f, "mu", data, list(intercept = prior("normal", list(0, 1)),
-    Signal = prior_R2(inclusion = prior("point", list(0.6)),
-      model = R2_model(law = "exact", sigma = 1, contrast = "orthonormal"))))
-  priors <- info$prior_list
-  prior <- priors$mu_f
-  # the term is closed with the probability of its closed gate
-  expect_equal(.bt_R2_marginal_spec(prior)$atom, 0.4, tolerance = 1e-12)
+  gated_factor <- function(...){
+    JAGS_formula(~ x + f, "mu", data, list(intercept = prior("normal", list(0, 1)),
+      Signal = prior_R2(inclusion = prior("point", list(0.6)), ...,
+        model = R2_model(law = "exact", sigma = 1, contrast = "orthonormal"))))
+  }
   spikes <- function(plot){
     layers <- ggplot2::ggplot_build(plot)$data
     masses <- lapply(layers, function(layer) if("yend" %in% names(layer)) unique(layer$yend) / plot$bt_scale_y2_state$scale_y2)
     list(n = length(layers), masses = unlist(masses), at = unlist(lapply(layers, function(layer) if("yend" %in% names(layer)) unique(layer$x))))
   }
 
-  # a list of the term plots as the term itself: its continuous part and the atom
-  standalone <- plot(prior, plot_type = "ggplot", n_points = 40L)
-  listed <- plot_prior_list(list(prior), plot_type = "ggplot", n_points = 40L)
-  expect_equal(ggplot2::ggplot_build(listed)$data, ggplot2::ggplot_build(standalone)$data)
-  expect_identical(spikes(listed)$at, 0)
-  expect_equal(spikes(listed)$masses, 0.4, tolerance = 1e-12)
+  # a list of the term plots as the term itself: its continuous part and the
+  # atom in the window of plot() of the term, under both gate actions (the
+  # default first, whose full-model coefficient law differs)
+  for(action in list(NULL, "redistribute")){
+    info <- if(is.null(action)) gated_factor() else gated_factor(gate_action = action)
+    prior <- info$prior_list$mu_f
+    # the term is closed with the probability of its closed gate
+    expect_equal(.bt_R2_marginal_spec(prior)$atom, 0.4, tolerance = 1e-12)
+    standalone <- plot(prior, plot_type = "ggplot", n_points = 40L)
+    listed <- plot_prior_list(list(prior), plot_type = "ggplot", n_points = 40L)
+    expect_equal(ggplot2::ggplot_build(listed)$data, ggplot2::ggplot_build(standalone)$data)
+    expect_equal(ggplot2::ggplot_build(listed)$layout$panel_params[[1]]$x.range,
+                 ggplot2::ggplot_build(standalone)$layout$panel_params[[1]]$x.range)
+    expect_identical(spikes(listed)$at, 0)
+    expect_equal(spikes(listed)$masses, 0.4, tolerance = 1e-12)
+  }
 
   # the posterior overlay of a level draws the prior atom and the posterior atom
+  info <- gated_factor()
+  priors <- info$prior_list
   samples <- .generate_prior_sample_matrix(priors, 300L, seed = 3)
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), priors,
                                      formula_design = list(mu = info$formula_design))
@@ -1009,4 +1024,170 @@ test_that("prior overlays and prior-list plots keep the atom of a gated factor t
   expect_identical(overlay$n, 4L)
   expect_identical(overlay$at, c(0, 0))
   expect_equal(overlay$masses, c(0.4, closed), tolerance = 1e-12)
+})
+
+test_that("a single truncated gate opens under the slab with probability one at every fixed rate, also in the inference table", {
+
+  data <- .R2_gate_data()
+  budget <- prior_R2("x", total = .R2_spike(0.6), inclusion = prior("spike", list(0.3)), model = R2_model(sigma = 1))
+  info <- JAGS_formula(~ x, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+  gates <- info$prior_list$mu_R2$gates
+  expect_true(gates$truncated)
+  # x is included exactly when the budget is: prior probability 0.6 in both rows
+  draws <- .generate_prior_sample_matrix(info$prior_list, 1000L, seed = 1L)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
+                                     formula_design = list(mu = info$formula_design))
+  table <- as.data.frame(JAGS_inference_table(fit))
+  expect_identical(rownames(table), c("(mu) R2{total}", "(mu) x"))
+  expect_lt(max(abs(table$prior_prob - 0.6)), 1e-12)
+  expect_lt(abs(table$post_prob[[2L]] - table$post_prob[[1L]]), 1e-12)
+
+  # every fixed rate: the slab opens the gate with probability one
+  set.seed(5)
+  rates <- c(0.01, 0.1, 0.3, 1 / 3, 0.5, 0.7, 0.9, 0.99, stats::runif(500, 0.01, 0.99))
+  swept <- vapply(rates, function(p){
+    law <- utils::modifyList(gates$law, list(pi = p, pi_closed = 1 - p))
+    marginals <- .bt_R2_gate_marginals(utils::modifyList(gates, list(law = law)), "x")
+    c(conditional = .bt_R2_gate_truncated_probabilities(law, 1L), open = marginals$open[["x"]],
+      closed = marginals$closed[["x"]])
+  }, numeric(3))
+  expect_lt(max(abs(swept["conditional", ] - 1)), 1e-12)
+  expect_lt(max(abs(swept["open", ] - 0.6)), 1e-12)
+  expect_lt(max(abs(swept["closed", ] - 0.4)), 1e-12)
+})
+
+test_that("truncated gate marginals, coefficient laws, indicators and pattern masses equal the enumeration of the configurations", {
+
+  data <- .R2_gate_data()
+  stub <- function(info){
+    draws <- .generate_prior_sample_matrix(info$prior_list, 500L, seed = 1L)
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
+                                formula_design = list(mu = info$formula_design))
+  }
+  # the gate configurations of K terms under the slab (the empty one removed,
+  # probability(open) for the others) and the closed and open probabilities
+  # of each term under a spiked total with the pair (on, off)
+  enumerate <- function(probability, K, on, off){
+    configurations <- as.matrix(expand.grid(rep(list(c(FALSE, TRUE)), K)))
+    w <- apply(configurations, 1L, probability)
+    w[rowSums(configurations) == 0] <- 0
+    w <- w / sum(w)
+    list(configurations = configurations, w = w, pattern = on * w + off * (rowSums(configurations) == 0),
+         closed = off + on * colSums(w * !configurations), open = on * colSums(w * configurations))
+  }
+  relative <- function(actual, expected) max(abs(actual / expected - 1))
+  weights_of <- function(law) vapply(unclass(law)[seq_along(law)], `[[`, numeric(1), "prior_weights")
+  check <- function(info, expected, terms, label){
+    core <- info$prior_list$mu_R2
+    expect_true(core$gates$truncated, info = label)
+    marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
+    expect_lt(relative(unname(marginals$closed), expected$closed), 1e-14, label = paste(label, "closed"))
+    expect_lt(relative(unname(marginals$open), expected$open), 1e-14, label = paste(label, "open"))
+    expect_lt(relative(.bt_R2_gate_configuration_probability(core$gates, expected$configurations)[expected$w > 0],
+                       expected$w[expected$w > 0]), 1e-14, label = paste(label, "configurations"))
+    patterns <- apply(expected$configurations, 1L, function(open) .bt_R2_pattern_mass(core, stats::setNames(open, terms)))
+    expect_lt(relative(patterns, expected$pattern), 1e-14, label = paste(label, "patterns"))
+    fit <- stub(info)
+    catalog <- parameter_catalog(fit)
+    for(t in seq_along(terms)){
+      term <- terms[[t]]
+      inclusion <- .bt_R2_core_term_inclusion(core, term)
+      law <- weights_of(.bt_R2_gated_coefficient_law(info$prior_list, list(type = "coordinate", dependencies = paste0("mu_", term))))
+      indicator <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, paste0("mu_R2_open[", term, "]")))$points
+      closed <- c(inclusion$closed, law[[1L]], .bt_R2_pattern_mass(core, stats::setNames(FALSE, term)), indicator$p[indicator$x == 0])
+      open <- c(inclusion$open, law[[2L]], .bt_R2_pattern_mass(core, stats::setNames(TRUE, term)), indicator$p[indicator$x == 1])
+      expect_lt(relative(closed, expected$closed[[t]]), 1e-14, label = paste(label, term, "closed"))
+      expect_lt(relative(open, expected$open[[t]]), 1e-14, label = paste(label, term, "open"))
+    }
+  }
+  # the total included with probability 0.8 (Beta(4, 1)); fixed gates 0.5
+  # and 0.3
+  total <- prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("beta", list(4, 1)))
+  on <- 4 / 5
+  off <- 1 / 5
+  p <- c(0.5, 0.3)
+  q <- c(0.5, 0.7)
+  fixed <- enumerate(function(open) prod(ifelse(open, p, q)), 2L, on, off)
+  for(action in c("remove", "redistribute")){
+    budget <- prior_R2(c("x", "z"), total = total, inclusion = list(x = prior("spike", list(0.5)), z = prior("spike", list(0.3))),
+                       gate_action = action, model = R2_model(sigma = 1))
+    info <- JAGS_formula(~ x + z, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+    check(info, fixed, c("x", "z"), paste("fixed", action))
+  }
+  # a shared Beta(2, 3) rate over three gates: the urn probabilities in order
+  a <- 2
+  b <- 3
+  urn <- function(open){
+    prob <- 1
+    for(t in seq_along(open)){
+      s <- sum(open[seq_len(t - 1L)])
+      prob <- prob * (if(open[[t]]) a + s else b + (t - 1 - s)) / (a + b + (t - 1))
+    }
+    prob
+  }
+  # (three continuous terms: the coefficient law of a term is that of a scalar)
+  data$w <- stats::rnorm(nrow(data))
+  shared <- enumerate(urn, 3L, on, off)
+  budget <- prior_R2(c("x", "z", "w"), total = total, inclusion = prior("beta", list(a, b)), model = R2_model(sigma = 1))
+  info <- JAGS_formula(~ x + z + w, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))
+  check(info, shared, c("x", "z", "w"), "shared")
+})
+
+test_that("inclusion probabilities whose exclusion probability is below 1e-10 are refused at binding", {
+
+  data <- .R2_gate_data()
+  bind <- function(budget, formula = ~ x + z){
+    JAGS_formula(formula, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))$prior_list
+  }
+  spike <- function(p) prior("spike", list(p))
+  beta <- function(a, b) prior("beta", list(a, b))
+  budget <- function(...) prior_R2(c("x", "z"), ..., model = R2_model(sigma = 1))
+  refused <- function(declared, what, q, remedy){
+    expect_error(bind(declared), paste0(
+      "The inclusion prior of ", what, " of the R-squared budget 'R2' has the exclusion probability ", q, ", below 1e-10: ",
+      "the sampler receives the inclusion probability as a double, which cannot carry an exclusion probability this small. ",
+      remedy, ", or use an exclusion probability of at least 1e-10."), fixed = TRUE, class = "BayesTools_R2_invalid")
+  }
+  # a fixed gate of a term, the mean of a term-specific Beta law, a common
+  # fixed probability
+  refused(budget(inclusion = list(z = spike(1 - 1e-12))), "the term 'z'", "9.999778783e-13", "Leave the term ungated")
+  refused(budget(inclusion = list(x = spike(0.5), z = beta(1e12, 1))), "the term 'z'", "1e-12", "Leave the term ungated")
+  refused(budget(inclusion = spike(1 - 1e-11)), "the gated terms", "1.000000083e-11", "Leave the terms ungated")
+  # a Beta law whose exclusion b / (a + b) underflows to zero
+  refused(budget(inclusion = list(x = beta(1e220, 1e-120))), "the term 'x'", "0", "Leave the term ungated")
+  # the urn probabilities of a shared rate: Beta(1e10 - 1, 1) excludes a term
+  # with probability 1e-10, and with 1 / (1e10 + 1) given the other included
+  refused(budget(inclusion = beta(1e10 - 1, 1)),
+          "the gated terms (a shared Beta rate; a term whose other gated term is included)", "9.999999999e-11",
+          "Leave the terms ungated")
+  # (the refusal keeps its class with a decimal comma)
+  withr::with_options(list(OutDec = ","), expect_error(bind(budget(inclusion = beta(1e10 - 1, 1))),
+    "has the exclusion probability 9,999999999e-11, below 1e-10", fixed = TRUE, class = "BayesTools_R2_invalid"))
+  # the inclusion of a spike-and-slab total
+  refused(budget(total = prior_spike_and_slab(beta(2, 3), prior_inclusion = beta(1e12, 1))), "the spike-and-slab 'total'",
+          "1e-12", "Declare the total without a spike")
+  refused(budget(total = prior_spike_and_slab(beta(2, 3), prior_inclusion = spike(1 - 1e-11))), "the spike-and-slab 'total'",
+          "1.000000083e-11", "Declare the total without a spike")
+  # under the slab of a spiked total over gates of all terms, the truncated
+  # conditional that the sampler receives: x is excluded with 1e-9 and z
+  # included with 1e-9, so x is excluded given the slab with about 1e-18
+  expect_error(bind(budget(inclusion = list(x = beta(1e9 - 1, 1), z = spike(1e-9)),
+                           total = prior_spike_and_slab(beta(2, 3), prior_inclusion = spike(0.5)))), paste0(
+    "The inclusion prior of the term 'x' of the R-squared budget 'R2' has the exclusion probability 1.000000001e-18 under the ",
+    "slab of the spike-and-slab 'total', below 1e-10: the sampler receives the inclusion probability as a double, which cannot ",
+    "carry an exclusion probability this small. Leave a term ungated, declare the total without a spike, or use an exclusion ",
+    "probability of at least 1e-10."), fixed = TRUE, class = "BayesTools_R2_invalid")
+  # a diluted budget takes the same refusal
+  refused(budget(inclusion = list(x = beta(1e12, 1)), dilution = 1), "the term 'x'", "1e-12", "Leave the term ungated")
+
+  # admitted: exclusion probabilities of at least 1e-10 (a single gate of a
+  # shared Beta(1e10 - 1, 1) rate has exactly 1e-10), and small inclusion
+  # probabilities without a limit
+  expect_true(bind(budget(inclusion = list(x = beta(1e10 - 1, 1))))$mu_R2$gates$law$pi_closed == 1e-10)
+  expect_true(is.prior.R2_budget(bind(prior_R2("x", inclusion = beta(1e10 - 1, 1), model = R2_model(sigma = 1)), ~ x)$mu_R2))
+  expect_true(is.prior.R2_budget(bind(budget(inclusion = list(x = spike(1 - 1e-10)),
+                                             total = prior_spike_and_slab(beta(2, 3), prior_inclusion = spike(1 - 1e-10))))$mu_R2))
+  small <- bind(budget(inclusion = list(x = beta(1, 1e12), z = spike(1e-12)),
+                       total = prior_spike_and_slab(beta(2, 3), prior_inclusion = beta(1, 1e12))))$mu_R2
+  expect_identical(small$gates$law$pi, c(1 / (1 + 1e12), 1e-12))
 })

@@ -514,9 +514,12 @@
     )
   }
   samples <- extract(plan[["conditional"]])
-  if (inherits(samples, "BayesTools_no_inclusion_event")) {
+  if (inherits(samples, "BayesTools_no_inclusion_event") &&
+      !identical(samples[["event_probability"]], 0)) {
     # A quantity without an inclusion event is always present: its
     # conditional and unconditional posteriors are the same distribution.
+    # (An event of probability zero, such as the inclusion of an R-squared
+    # budget whose terms the formula all lacks, is refused below.)
     plan[["conditional"]] <- FALSE
     samples <- extract(FALSE)
   }
@@ -531,6 +534,14 @@
   R2      <- identical(source, "BayesTools::r2_budget")
   noun    <- if (R2) "R-squared budget quantity" else if (ordered) "ordered quantity" else "random-effect quantity"
   nouns   <- if (R2) "R-squared budget quantities" else if (ordered) "ordered quantities" else "random-effect quantities"
+  # an R-squared budget quantity whose support is one point (the realized
+  # total of the empty configuration of a budget, zero in every draw) is
+  # fixed; the support is structural, so a slab of tiny probability, whose
+  # point mass rounds to one, is not
+  if (R2 && identical(posterior_metadata(samples[[parameter]], "support")[["type"]], "points")) {
+    plan[["refusal"]] <- .hypothesis_model_plan_fixed_refusal(label)
+    return(plan)
+  }
   plan[["draws"]]         <- list(samples = samples, posterior = samples[[parameter]])
   plan[["prior_density"]] <- prior_density
   # Region probabilities need a prior density with deterministic provenance;

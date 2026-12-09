@@ -2175,7 +2175,7 @@ bayestools_semantic_fit_catalog_overrides <- function() {
       prior_features = "simple,formula,spike-and-slab,R2-budget",
       expected_monitor = c(
         "mu_intercept", "mu_x", "prior_par_z_mu_x", "mu_f[1]", "mu_f[2]", "prior_par_z_mu_f[1]",
-        "prior_par_z_mu_f[2]", "mu_R2", "mu_R2_indicator", "mu_R2_rate",
+        "prior_par_z_mu_f[2]", "mu_R2", "mu_R2_full", "mu_R2_indicator", "mu_R2_rate",
         .bayestools_indexed_monitors("mu_R2_gate", 2L), .bayestools_indexed_monitors("mu_R2_open", 2L),
         .bayestools_indexed_monitors("mu_R2_allocation", 2L),
         .bayestools_indexed_monitors("prior_par_eta_mu_R2_allocation", 2L), "mu_R2_variable", "sigma"

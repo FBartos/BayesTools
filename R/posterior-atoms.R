@@ -1095,7 +1095,7 @@ posterior_atoms_free <- function(x){
                                                 log_post_probs = NULL){
 
   priors <- as.list(priors)
-  gated <- vapply(priors, function(prior) is.prior.R2(prior) && .bt_R2_term_is_gated(prior), logical(1))
+  gated <- vapply(priors, function(prior) is.prior.R2(prior) && .bt_R2_term_has_core(prior), logical(1))
   if(!any(gated)){
     return(NULL)
   }
@@ -1269,7 +1269,7 @@ posterior_atoms_free <- function(x){
     # with 'R2_gates', the terms of a gated R-squared budget have two
     # components: closed (1, every coefficient exactly zero) and open (2)
     R2_gated <- if(R2_gates) parameter_names[vapply(prior_list[parameter_names], function(prior){
-      is.prior.R2(prior) && .bt_R2_term_is_gated(prior)
+      is.prior.R2(prior) && .bt_R2_term_has_core(prior)
     }, logical(1))] else character()
     # the component of each draw: of an ordered prior's total, or of a
     # mixture or spike-and-slab prior (one component otherwise)
@@ -1471,7 +1471,7 @@ posterior_atoms_free <- function(x){
   ordinary <- vapply(prior_list[missing_owners], function(prior){
     is.prior(prior) && !is.prior.mixture(prior) &&
       !is.prior.spike_and_slab(prior) && !is.prior.ordered(prior) &&
-      !(is.prior.R2(prior) && .bt_R2_term_is_gated(prior))
+      !(is.prior.R2(prior) && .bt_R2_term_has_core(prior))
   }, logical(1))
   if(!all(ordinary)){
     return(NULL)

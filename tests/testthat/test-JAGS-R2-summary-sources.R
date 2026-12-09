@@ -1,7 +1,9 @@
 skip_if_not_test_profile("unit")
 
 # One draw of each joint gate state, including a raw gate which is on
-# under the spike. The semantic table needs only the declared open flags.
+# under the spike. The semantic table needs only the declared open flags. The
+# draws are those of the redistributing budget (a closed term's share is
+# undefined).
 .R2_summary_source_fit <- function(parameters = "mu"){
 
   data <- data.frame(x = c(-1, -1, 1, 1), z = c(-1, 1, -1, 1))
@@ -9,7 +11,7 @@ skip_if_not_test_profile("unit")
   priors <- list(intercept = prior("normal", list(0, 1)),
                  signal = prior_R2(
                    total = prior_spike_and_slab(prior("beta", list(2, 2)), prior_inclusion = inclusion),
-                   inclusion = inclusion, model = R2_model(sigma = 1)
+                   inclusion = inclusion, gate_action = "redistribute", model = R2_model(sigma = 1)
                  ))
   compiled <- lapply(parameters, function(parameter) JAGS_formula(~ x + z, parameter, data, priors))
   rows <- cbind(

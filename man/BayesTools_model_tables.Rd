@@ -414,7 +414,9 @@ shares on the draws where their terms are open (reported with their
 defined draw counts), and with
 \code{conditional = TRUE} the coefficients of a gated term (and the total)
 on the draws where the term (the budget) is open. Both catalog extraction
-and tables normalize the declared Gamma weights over the open units. The
+and tables normalize the declared Gamma weights over the open retained
+units: a share is the term's share of the realized total under either
+\code{gate_action} of \code{\link[=prior_R2]{prior_R2()}}. The
 registered realized-open flags include the budget spike. An ungated member
 of a spiked budget reads the budget indicator. A view lacking a required
 source signals \code{BayesTools_draws_view_coordinate_unavailable} from
