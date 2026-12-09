@@ -1522,12 +1522,14 @@ an allocated SD squared by `posterior_transform()` with `exp_lin`, `b = 2`)
 takes these values next to 0 whatever its limit there, since its density changes
 within the first spacing (T^2 S, T ~ Gamma(2, 2): an unclassified infinite
 limit with a uniform share, the limit 8 with a Beta(2, 3) share, whose first
-segments drew 3.1 and 1.9 times their probability). Where such a variance
-is plotted at 0 with a finite value, the nearest value inside is a whole
-spacing away, so its steps start at 1e-5 of a displayed spacing from 0
-(the density changes like sqrt(v) there: the first segment of two Beta(2, 3)
-shares under Gamma(2, 2) drew 4.6 times its probability without the steps,
-1.06 from 1e-3 of a spacing and 1.006 from 1e-5). Distances and spacings
+segments drew 3.1 and 1.9 times their probability). This refinement applies
+to the variance as declared and to the square of an allocated SD, and holds
+each segment of the first two spacings of one share within 5% of its
+probability in the tests; a variance plotted at 0 with its finite limit,
+whose nearest value inside is a whole spacing away (two Beta(2, 3) shares
+under Gamma(2, 2) draw the first segment 4.6 times its probability, two
+Beta(5/4, 1) shares 8.9 times), and a variance mapped again by
+`posterior_transform()` keep the regular spacing. Distances and spacings
 are the strictly positive finite ones; a display without them (a saturating
 `tanh`, a single finite displayed value) keeps its plotted values. A grid
 without a route declares its bounds in its

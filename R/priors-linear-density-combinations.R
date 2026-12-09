@@ -5702,9 +5702,7 @@
 # spaced value overstated the probability of that segment up to 23 times. No
 # value comes closer to the bound than the plotted values already are (whose
 # height would then dominate the vertical axis), so the mass between the
-# bound and 'start' stays undrawn, except at the bound 0 of an allocated
-# variance that is plotted with its finite limit, where the steps start 1e-5
-# of a displayed spacing from it. Empty without such a bound, so that other
+# bound and 'start' stays undrawn. Empty without such a bound, so that other
 # densities finite at their displayed bounds keep their plotted values.
 .prior_linear_density_singular_edge_values <- function(route, dist, structural, raw,
                                                         transformation = NULL,
@@ -5730,7 +5728,6 @@
   if(length(c(bounds$lower, bounds$upper)) == 0L){
     return(numeric())
   }
-  variance <- FALSE
   if(structural){
     # an allocated variance whose support starts at 0 takes the values next to
     # 0 whatever its limit there: its density changes within the first
@@ -5793,16 +5790,6 @@
         next
       }
       start <- min(distance)
-      # the bound 0 of an allocated variance plotted with its finite limit has
-      # no value next to it that would dominate the axis: the steps start
-      # 1e-5 of a spacing from it (two Beta(2, 3) shares under Gamma(2, 2) drew
-      # 4.6 times the probability of the segment from 0 to the next knot; the
-      # density leaves its limit like sqrt(v), so the first segment holds its
-      # probability within 6% from 1e-3 of a spacing and 0.6% from 1e-5)
-      if(variance && bound == 0 && any(raw == 0) &&
-         isTRUE(is.finite(tryCatch(.prior_density_route_density(route, 0), error = function(e) NA_real_)))){
-        start <- min(start, 1e-5 * displayed_spacing)
-      }
       steps <- start * ratio^seq_len(floor(log(2 * displayed_spacing / start) / log(ratio)))
       direction <- sign(inside[which.min(distance)] - image)
       steps <- image + direction * steps

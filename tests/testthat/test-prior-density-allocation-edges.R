@@ -567,31 +567,6 @@ test_that("plotted densities infinite at a bound hold the probability of their f
     first_segments(density, route, TRUE, 2, paste("squared SD", shape[1L], shape[2L]))
   }
 
-  # allocated variances finite at 0, which is plotted with the limit: two
-  # Beta(2, 3) shares (the limit 32) and, plotted on [0, 4], the square of the
-  # SD with two Beta(2, 1) shares (the limit 8) draw their first segment from
-  # 0 and their whole curve with their probability within 2% (the segment from
-  # 0 to the next knot drew 4.6 and 1.23 times its probability, the curves
-  # 3.6 and 1.03 times their probability)
-  squared <- .prior_density_output_transform(build(2, FALSE, c(2, 1), 1),
-                                             .bt_posterior_transformation("exp_lin", list(a = 0, b = 2)))
-  for(case in list(list(build(2, TRUE, c(2, 3), 1), NULL, "variance 2 3"), list(squared, c(0, 4), "squared SD 2 1"))){
-    route <- .prior_density_route_from_adaptive(attr(case[[1L]], "adaptive_evaluation", exact = TRUE))
-    curve <- .prior_linear_density_to_plot_data(case[[1L]], x_range = case[[2L]])$density
-    x <- curve$x
-    y <- curve$y
-    probability <- function(lower, upper){
-      .prior_density_route_region(route, list(intervals = .prior_region_intervals(lower, upper),
-                                              indicator = function(v) v > lower & v < upper))$probability
-    }
-    first <- which(diff(x) > 0)[1L]
-    expect_identical(x[first], 0, label = case[[3L]])
-    expect_lt(abs((y[first] + y[first + 1L]) / 2 * x[first + 1L] / probability(0, x[first + 1L]) - 1), .02,
-              label = case[[3L]])
-    expect_lt(abs(sum((y[-1L] + y[-length(y)]) / 2 * diff(x)) / probability(x[1L], max(x)) - 1), .02,
-              label = case[[3L]])
-  }
-
   # the edge values come only at bounds of the complete law: point scales 0.6
   # and 1 times a Beta(1, 0.3) share (k = 3) have poles at 0.6 sqrt(3), inside
   # the support of the second component, and at sqrt(3), the end of the
