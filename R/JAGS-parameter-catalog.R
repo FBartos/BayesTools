@@ -988,7 +988,8 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       found <- c(colnames(state), .bt_parameter_coordinates_base(colnames(state)))
       if(!all(needed %in% found)){
         .bt_apply_modifiers_missing_stop(paste0("quantity '", quantities$canonical_name, "' is"),
-                                         setdiff(needed, found), declared = effective)
+                                         setdiff(needed, found),
+                                         declared = effective && !isTRUE(key$modifier$declared_law))
       }
       if(effective) modifier_state <- state
     }

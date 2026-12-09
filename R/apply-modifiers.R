@@ -260,6 +260,9 @@
     key <- quantities$extraction_key[[i]]
     key$modifier <- modifier
     quantities$extraction_key[[i]] <- key
+    if(isTRUE(modifier$declared_law)){
+      next
+    }
     quantities$display_scale[[i]] <- paste0(quantities$display_scale[[i]], " * ", modifier$label)
     constant <- .bt_apply_modifiers_constant(modifier)
     quantities$support[i] <- list(.bt_apply_modifiers_support(quantities$support[[i]], constant))
@@ -459,9 +462,11 @@
     return(NULL)
   }
   # (a multiplier of 1 is no modifier; an effective quantity of several
-  # multipliers names each of them, also 1)
+  # multipliers names each of them, also 1; an effective correlation keeps
+  # its route also without one, below)
+  effective_correlation <- identical(key$evaluator, "correlation") && identical(route, "effective")
   is_one <- vapply(declarations, .bt_apply_modifiers_is_one, logical(1))
-  if(all(is_one)){
+  if(all(is_one) && !effective_correlation){
     return(NULL)
   }
   states <- Filter(function(declaration) identical(declaration$type, "state"), declarations)
@@ -492,8 +497,23 @@
   }))
   gated <- any(constants == 0) ||
     any(vapply(laws, function(law) isTRUE(law$law %in% c("zero", "owner")), logical(1)))
+  nodes <- unique(unlist(lapply(states, function(declaration){
+    if(.bt_formula_multiplier_is_expression(declaration$name)){
+      setdiff(all.vars(str2lang(declaration$name)), "i")
+    }else declaration$name
+  }), use.names = FALSE))
   if(sign_free && !gated){
-    return(NULL)
+    # (an original-scale correlation equal to its declared one keeps the
+    # declared law, which the functions without applied modifiers serve,
+    # and is read from the effective covariance of its two rows: it needs
+    # the multipliers of the columns they combine, the declared route those
+    # of its whole block)
+    if(!effective_correlation){
+      return(NULL)
+    }
+    return(list(route = "effective", declared_law = TRUE, declarations = list(), owner = NA_character_,
+                power = 1L, sd = FALSE, sign = FALSE, nodes = if(is.null(nodes)) character() else nodes,
+                label = "", laws = laws, gated = FALSE, undefined = NULL))
   }
   text <- vapply(declarations, function(declaration){
     if(identical(declaration$type, "constant")) .JAGS_prior_number(declaration$value) else
@@ -503,11 +523,6 @@
   if(sd && power == 1L && length(text) == 1L && length(states) > 0L) label <- paste0("|", label, "|")
   if(power == 2L) label <- paste0(label, "^2")
   if(correlation && !identical(route, "effective")) label <- paste0("sign(", paste(text, collapse = " * "), ")")
-  nodes <- unique(unlist(lapply(states, function(declaration){
-    if(.bt_formula_multiplier_is_expression(declaration$name)){
-      setdiff(all.vars(str2lang(declaration$name)), "i")
-    }else declaration$name
-  }), use.names = FALSE))
 
   list(
     route        = route,
@@ -982,7 +997,9 @@
   if(!identical(.bt_parameter_selection_modifiers(selection), "applied")){
     return(selection)
   }
-  modified <- vapply(selection$quantities$extraction_key, function(key) !is.null(key$modifier), logical(1))
+  modified <- vapply(selection$quantities$extraction_key, function(key){
+    !is.null(key$modifier) && !isTRUE(key$modifier$declared_law)
+  }, logical(1))
   if(any(modified)){
     .bt_apply_modifiers_unsupported(caller, paste0(
       "the selection holds the applied quantity '", selection$quantities$canonical_name[modified][[1L]], "'",
@@ -1025,7 +1042,7 @@
 .bt_apply_modifiers_gate_states <- function(quantity, states){
 
   modifier <- quantity$extraction_key[[1L]]$modifier
-  if(is.null(modifier)){
+  if(is.null(modifier) || isTRUE(modifier$declared_law)){
     return(states)
   }
   atoms_at_zero <- is.null(states) || (isTRUE(states$known) &&

@@ -329,9 +329,10 @@ test_that("the SDs of a block with one multiplier are |m| * sd on both predictor
       am_expect_close(am_draws(fit, sd_name, scale, TRUE), sigma * am_draws(fit, sd_name, scale, FALSE))
       am_expect_close(am_draws(fit, var_name, scale, TRUE), sigma^2 * am_draws(fit, var_name, scale, FALSE))
     }
-    # the correlations are those of the declared covariance
+    # the correlations are those of the declared covariance (on the original
+    # scale read from the effective covariance of their rows, to rounding)
     for(name in am_catalog_name(parameter_catalog(fit, transform_scaled = scale), "correlation")){
-      expect_identical(am_draws(fit, name, scale, TRUE), am_draws(fit, name, scale, FALSE))
+      am_expect_close(am_draws(fit, name, scale, TRUE), am_draws(fit, name, scale, FALSE))
     }
   }
 })
@@ -361,10 +362,11 @@ test_that("the original-scale SDs of a block with two multipliers are those of t
   am_expect_close(am_draws(fit, "(mu) sd(x)", TRUE, TRUE), sd_slope, 1e-10)
   am_expect_close(am_draws(fit, "(mu) var(x)", TRUE, TRUE), sd_slope^2, 1e-10)
   # the original-scale correlation of the declared catalog is already that of
-  # the effective covariance, and the applied one is the same
+  # the effective covariance, and the applied one is the same (read from the
+  # effective covariance of its rows, to rounding)
   original_correlation <- am_catalog_name(parameter_catalog(fit), "correlation")
   am_expect_close(am_draws(fit, original_correlation, TRUE, TRUE), covariance / (sqrt(var_intercept) * sd_slope), 1e-10)
-  expect_identical(am_draws(fit, original_correlation, TRUE, TRUE), am_draws(fit, original_correlation, TRUE, FALSE))
+  am_expect_close(am_draws(fit, original_correlation, TRUE, TRUE), am_draws(fit, original_correlation, TRUE, FALSE))
 
   # an SD reads the multipliers of the columns its row combines: without the
   # draws of sigma, the slope SD (a row of one column) is still 2 * s1 / sd(x),
@@ -374,7 +376,7 @@ test_that("the original-scale SDs of a block with two multipliers are those of t
   supplied <- function(name) parameter_draws(fit, am_resolve(fit, name, TRUE, TRUE), model_samples = samples)
   am_expect_close(as.numeric(as.matrix(supplied("(mu) sd(x)"))), sd_slope, 1e-10)
   expect_error(supplied("(mu) sd(intercept)"), "'sigma'", class = "BayesTools_apply_modifiers_missing")
-  # the correlation (no modifier: its declared evaluation reads sigma) too
+  # the correlation (no modifier: its rows combine the intercept column) too
   expect_error(supplied(original_correlation), "'sigma'", class = "BayesTools_apply_modifiers_missing")
 
   # the fitted-scale SDs: each its own multiplier
@@ -466,6 +468,45 @@ test_that("an original-scale correlation reads only the multipliers of its two r
   without_t <- samples[, !grepl("^t($|_)", colnames(samples)), drop = FALSE]
   am_expect_close(as.numeric(as.matrix(supplied(without_t))), -declared, 1e-10)
   expect_error(supplied(samples[, colnames(samples) != "s", drop = FALSE]), "'s'", class = "BayesTools_apply_modifiers_missing")
+})
+
+test_that("a correlation without a modifier reads only the multipliers of its two rows", {
+
+  # positive multipliers 'sigma' and 2 on the intercept and the standardized
+  # x, the data 'j' and a sampled 's' on the unrelated z and w: cor(intercept,x)
+  # keeps its declared law (the declared route reads every multiplier of the
+  # block and refuses 'j') and is read from the effective covariance of its
+  # rows, e0 - c * e1 and e1 / sd(x) with e0 = sigma * s0 and e1 = 2 * s1
+  sd_prior <- am_sd_prior()
+  fit <- am_fit(~ x + z + w + (1 + x + z + w | g),
+    list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+         z = prior("normal", list(0, 1)), w = prior("normal", list(0, 1))),
+    prior_random(g = random_block(sd = sd_prior, parameterization = "noncentered", terms = list(
+      intercept = am_scaled(sd_prior, "sigma"), x = am_scaled(sd_prior, 2), z = am_scaled(sd_prior, "j"),
+      w = am_scaled(sd_prior, "s")))),
+    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), s = prior("gamma", list(2, 2))),
+    data = list(j = 1.5))
+  scale_x <- attr(fit, "formula_scale")$mu$mu_x
+  c_x <- scale_x$mean / scale_x$sd
+  e0 <- am_posterior(fit)[, "sigma"] * am_draws(fit, "(mu) sd(intercept)", FALSE)
+  e1 <- 2 * am_draws(fit, "(mu) sd(x)", FALSE)
+  rho <- am_draws(fit, "(mu) cor(intercept,x)", FALSE)
+  expected <- (e0 * rho - c_x * e1) / sqrt(e0^2 - 2 * c_x * e0 * e1 * rho + c_x^2 * e1^2)
+  name <- "(mu) cor(intercept,x)"
+  am_expect_close(am_draws(fit, name, TRUE, TRUE), expected, 1e-10)
+  samples <- am_posterior(fit)
+  am_expect_close(as.numeric(as.matrix(parameter_draws(fit, am_resolve(fit, name, TRUE, TRUE),
+                                                       model_samples = samples[, colnames(samples) != "s"]))),
+                  expected, 1e-10)
+  # its display is the declared one
+  catalogs <- lapply(c(declared = FALSE, applied = TRUE), function(applied) parameter_catalog(fit, apply_modifiers = applied))
+  displays <- lapply(catalogs, function(catalog) catalog$quantities$display_scale[catalog$quantities$canonical_name == name])
+  expect_identical(displays$applied, displays$declared)
+  # without the draws of 'sigma', which its rows combine, it is refused by
+  # name (the declared quantity reads it too)
+  expect_error(parameter_draws(fit, am_resolve(fit, name, TRUE, TRUE),
+                               model_samples = samples[, colnames(samples) != "sigma"]),
+               "'sigma'", class = "BayesTools_apply_modifiers_missing")
 })
 
 test_that("a block without an original-scale map stops only its applied quantities", {
@@ -633,11 +674,16 @@ test_that("applied correlations are those of the signed effective covariance", {
   }
 
   # multipliers certified positive (sigma and 2): the declared correlation,
-  # also for the functions without applied laws
+  # also for the functions without applied laws (on the original scale, it is
+  # read from the effective covariance of its rows)
   fit <- am_fits()$mixed
-  selection <- am_resolve(fit, correlation(fit, FALSE), FALSE, TRUE)
-  expect_identical(parameter_mixed_posterior(fit, selection, transform_scaled = FALSE),
-                   parameter_mixed_posterior(fit, am_resolve(fit, correlation(fit, FALSE), FALSE), transform_scaled = FALSE))
+  for(scale in c(TRUE, FALSE)){
+    selection <- am_resolve(fit, correlation(fit, scale), scale, TRUE)
+    declared <- am_resolve(fit, correlation(fit, scale), scale)
+    expect_identical(parameter_mixed_posterior(fit, selection, transform_scaled = scale),
+                     parameter_mixed_posterior(fit, declared, transform_scaled = scale))
+    expect_identical(parameter_transform(fit, selection), parameter_transform(fit, declared))
+  }
 })
 
 # ---------------------------------------------------------------------------- #
