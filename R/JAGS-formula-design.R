@@ -1066,9 +1066,10 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' the contrasts recorded for logical predictors), up to the order of the
 #' terms, and its random-effect blocks the carried grouping variables, SD
 #' sources (by their binding: an external source by its name, shape, and
-#' declared \code{inputs}), correlation settings (fixed correlations, but not
-#' the prior of a sampled correlation), known covariances of the groups (see
-#' [random_group_covariance()]), and covariance structures of their
+#' declared \code{inputs}), correlation settings (fixed correlations with
+#' their scale, but not the prior of a sampled correlation), known covariances
+#' of the groups (see [random_group_covariance()]), and covariance structures
+#' of their
 #' \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, and \code{car()}
 #' blocks. A one-column \code{diag()} block may be rebuilt as \code{us()} or
 #' \code{id()}; \code{id()} names its SD by the structure, so the draws are

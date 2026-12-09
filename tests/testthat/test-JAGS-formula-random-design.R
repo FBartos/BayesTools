@@ -661,6 +661,15 @@ test_that("a rebuild compares the grouping, SD sources, correlations, and group 
   expect_no_error(rebuild(~ x + hcs(t | g), fixed_correlation(0), ~ x + hcs(t | g), fixed_correlation(0L)))
   expect_error(rebuild(~ x + hcs(t | g), fixed_correlation(.4), ~ x + hcs(t | g), fixed_correlation(.2)),
                "other correlation settings", class = "BayesTools_refit_required")
+  # (a fixed correlation is a number on its scale: .4 on the Fisher-z scale is
+  # the correlation .38)
+  fixed_on_scale <- function(scale){
+    prior_random(g = random_block(sd = sd_prior, covariance = random_covariance(
+      cor = prior("spike", list(location = .4)), cor_scale = scale)))
+  }
+  expect_no_error(rebuild(~ x + ar1(t | g), fixed_on_scale("cor"), ~ x + ar1(t | g), fixed_on_scale("cor")))
+  expect_error(rebuild(~ x + ar1(t | g), fixed_on_scale("cor"), ~ x + ar1(t | g), fixed_on_scale("fisher_z")),
+               "other correlation settings", class = "BayesTools_refit_required")
   # the declared inputs of an SD callback decide what it receives
   row_source <- function(inputs){
     prior_random(g = random_block(sd_source = random_sd_source(parameter_source(

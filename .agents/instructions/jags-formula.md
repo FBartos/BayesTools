@@ -856,9 +856,10 @@ the structure: a one-column `diag()`, `us()` or `id()` block is one block, and
 an `id()` relabel is evaluated through monitored coefficients (latents alone
 stop with `BayesTools_refit_monitoring`). The correlation record keeps the
 type, structure, unit columns, rho and parameter names, a fixed correlation as
-a number, and the CAR fields; it leaves out `eta`, the prior and sample names,
-primitives, bounds and `rho_scale` (the draws hold the correlation, which both
-scale directions read exactly) and the node names a centered compilation
+a number with its `rho_scale`, and the CAR fields; it leaves out `eta`, the
+prior and sample names, primitives, bounds, the `rho_scale` of a sampled
+correlation (the draws hold the correlation, which both scale directions read
+exactly) and the node names a centered compilation
 derives. Before the check, each rebuilt `parameter_source(values = )` source
 with the name, shape and declared `inputs` of a carried one takes the fitted
 callback (`.bt_formula_rebuild_fitted_source_values()`): comparing functions

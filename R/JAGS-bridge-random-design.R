@@ -406,18 +406,19 @@
 
 # The correlation record a rebuild for existing draws compares: the structure,
 # the correlation parameters the draws hold, and a fixed correlation (as a
-# number), without the prior of a sampled correlation, its scale (the draws
-# hold the correlation on its own scale), or the nodes a centered compilation
-# derives.
+# number on its scale), without the prior of a sampled correlation, its scale
+# (the draws hold the correlation on its own scale), or the nodes a centered
+# compilation derives.
 .bt_random_effect_rebuilt_correlation_metadata <- function(random_term){
 
-  correlation <- .bt_JAGS_bridge_correlation_metadata(random_term)
-  correlation <- correlation[intersect(names(correlation), c(
+  record      <- .bt_JAGS_bridge_correlation_metadata(random_term)
+  correlation <- record[intersect(names(record), c(
     "type", "structure", "unit_columns", "rho_name", "parameter_name", "sample_fixed",
     "time_variable", "time_values", "distance_matrix"
   ))]
-  if(is.numeric(correlation$sample_fixed)){
-    correlation$sample_fixed <- as.double(correlation$sample_fixed)
+  if(is.numeric(correlation[["sample_fixed"]])){
+    correlation[["sample_fixed"]] <- as.double(correlation[["sample_fixed"]])
+    correlation[["rho_scale"]]    <- record[["rho_scale"]]
   }
   correlation
 }
