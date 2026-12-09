@@ -5708,49 +5708,55 @@
                                                         transformation = NULL,
                                                         transformation_arguments = NULL){
 
-  raw <- sort(unique(raw[is.finite(raw)]))
-  if(length(raw) < 2L){
-    return(numeric())
-  }
-  limits  <- range(raw)
-  display <- function(values){
-    if(is.null(transformation)) return(values)
-    suppressWarnings(.density.prior_transformation_x(values, transformation, transformation_arguments))
-  }
-  shown   <- display(raw)
-  spacing <- stats::median(diff(raw))
   bounds  <- if(structural){
     .prior_density_route_display_points(route)[c("lower", "upper")]
   }else{
     attr(dist, "singular_bounds", exact = TRUE)
   }
+  # nothing to add without a finite bound (and no plotted values to sort)
+  raw <- if(any(is.finite(unlist(bounds, use.names = FALSE)))) sort(unique(raw[is.finite(raw)]))
+  if(length(raw) < 2L){
+    return(numeric())
+  }
+  limits  <- range(raw)
+  spacing <- stats::median(diff(raw))
   near <- function(values){
     values <- unique(values)
     values[is.finite(values) & values >= limits[1L] - spacing & values <= limits[2L] + spacing]
   }
   bounds <- list(lower = near(bounds$lower), upper = near(bounds$upper))
-  if(structural && length(c(bounds$lower, bounds$upper)) > 0L){
-    # bounds of the complete law: no piece covers a lower bound from below or
-    # an upper bound from above
-    pieces <- .prior_density_route_support_intervals(route)
-    bounds$lower <- bounds$lower[!vapply(bounds$lower, function(bound){
-      any(pieces[, 1L] < bound & pieces[, 2L] >= bound)
-    }, logical(1))]
-    bounds$upper <- bounds$upper[!vapply(bounds$upper, function(bound){
-      any(pieces[, 1L] <= bound & pieces[, 2L] > bound)
-    }, logical(1))]
+  if(length(c(bounds$lower, bounds$upper)) == 0L){
+    return(numeric())
+  }
+  if(structural){
     # an allocated variance whose support starts at 0 takes the values next to
     # 0 whatever its limit there: its density changes within the first
     # spacing (T^2 S, T ~ Gamma(2, 2), drew 3.1 times the probability of the
     # first segment with a uniform share, whose infinite limit is not
-    # classified, and 1.9 times with a Beta(2, 3) share, whose limit is 8)
+    # classified, and 1.9 times with a Beta(2, 3) share, whose limit is 8),
+    # also an allocated SD squared by posterior_transform()
     evaluation <- attr(dist, "adaptive_evaluation", exact = TRUE)
     variance <- identical(evaluation$kind, "allocation_product") &&
-      identical(evaluation$arguments$output_transformation, "exp_lin")
+      identical(evaluation$arguments$output_transformation, "exp_lin") ||
+      identical(evaluation$kind, "output_transformation") &&
+      identical(evaluation$arguments$source$kind, "allocation_product") &&
+      identical(evaluation$arguments$output_transformation, "exp_lin") &&
+      isTRUE(evaluation$arguments$output_transformation_arguments$b == 2)
     singular <- .prior_linear_density_singular_bounds(route, unique(c(bounds$lower, bounds$upper)), transformation,
                                                       transformation_arguments)
     bounds <- list(lower = bounds$lower[(variance & bounds$lower == 0) | bounds$lower %in% singular],
                    upper = bounds$upper[bounds$upper %in% singular])
+    if(length(c(bounds$lower, bounds$upper)) > 0L){
+      # bounds of the complete law: no piece covers a lower bound from below
+      # or an upper bound from above
+      pieces <- .prior_density_route_support_intervals(route)
+      bounds$lower <- bounds$lower[!vapply(bounds$lower, function(bound){
+        any(pieces[, 1L] < bound & pieces[, 2L] >= bound)
+      }, logical(1))]
+      bounds$upper <- bounds$upper[!vapply(bounds$upper, function(bound){
+        any(pieces[, 1L] <= bound & pieces[, 2L] > bound)
+      }, logical(1))]
+    }
   }else if(!is.null(transformation)){
     # a declared bound with a regular Jacobian is singular on the displayed
     # scale as well; the displayed limit elsewhere is not known
@@ -5758,6 +5764,14 @@
                                                                              transformation_arguments)]
     bounds <- list(lower = regular(bounds$lower), upper = regular(bounds$upper))
   }
+  if(length(c(bounds$lower, bounds$upper)) == 0L){
+    return(numeric())
+  }
+  display <- function(values){
+    if(is.null(transformation)) return(values)
+    suppressWarnings(.density.prior_transformation_x(values, transformation, transformation_arguments))
+  }
+  shown <- display(raw)
   ratio <- 1.5
   values <- numeric()
   # strictly positive finite distances and spacings (a saturating or partly

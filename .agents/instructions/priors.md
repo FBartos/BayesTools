@@ -761,14 +761,25 @@ The band scales with the size of the end, not with the width of the support
 (it is 1e-4 of the width of U(1, 1 + 1e-6)). Every other value takes its
 ordinary route. The tolerance is applied once, in the units of the
 requested value: through a transformation the value is matched against the
-mapped ends, and a value outside the mapped support beyond the band is 0
-and is not matched to a source end again after the inverse map
+mapped ends, and a value outside the image of every piece of the support
+beyond the band (in a gap between pieces as well) is 0 and is not matched
+to a source end again after the inverse map
 (`.prior_density_ordinate_endpoint_source()`; U(1, 1 + 1e-6) centred and
 scaled to [0, 1] has the density 0 at -5e-5, whose inverse is within the
-band of the source end 1). The batched density of a transformation reads a
-value at the image of an end of its source's pieces at that end (the
-inverse 3.0000000000000004 of the variance 9 is read as the end 3 of
-U(1, 3)).
+band of the source end 1, and U(0, 1) and U(2, 3) shifted by -2 have it at
+-1e-11). The band of an affine image a + b s also includes the rounding of
+its computation, 4 eps max(|a|, |b s|): 3 X - 0.3, X ~ U(0.1, 1), maps the
+bound 0.1 to 5.6e-17, and 0 is read as that bound. Inside a piece the
+inverse is classified in source units with the band there, which a change
+of units can widen: Beta(1/2, 1) moved to [1000, 1001] and centred back has
+the infinite limit of its end 0 at 5e-5, whose inverse is within 1e-10 of
+the source bound 1000. In an allocation law
+(`.prior_density_route_allocation()`) the batched density of a
+transformation reads a value at the image of an end of its source's pieces
+at that end (the inverse 3.0000000000000004 of the variance 9 is read as
+the end 3 of U(1, 3)); other transformed laws evaluate the inverse as it
+is (read at the end, a mixture of declared priors that meet there would sum
+the closed ends of both components).
 
 In the law of an allocated SD or variance (the gate states and leaves of an
 allocation route, `.prior_density_route_side_limits()`), a value at an end
@@ -1424,8 +1435,9 @@ transformation, is infinite: the batched route density, with no per-value
 ordinate, where the Jacobian at the bound is finite and nonzero, and the
 limit of the transformed route at the bound's image where it is not
 (`exp_lin` at a source bound 0: the square root of Beta(0.5, 1) is uniform
-and gets no values). An allocated variance whose support starts at 0 takes
-these values next to 0 whatever its limit there, since its density changes
+and gets no values). An allocated variance whose support starts at 0 (also
+an allocated SD squared by `posterior_transform()` with `exp_lin`, `b = 2`)
+takes these values next to 0 whatever its limit there, since its density changes
 within the first spacing (T^2 S, T ~ Gamma(2, 2): an unclassified infinite
 limit with a uniform share, the limit 8 with a Beta(2, 3) share, whose first
 segments drew 3.1 and 1.9 times their probability). Distances and spacings

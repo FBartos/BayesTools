@@ -50,6 +50,31 @@ test_that("the stored grid of an allocation product holds its exact ordinates", 
   }
 })
 
+test_that("the stored grid of an allocated variance keeps the knots of its lattice", {
+
+  # The variance of a Gamma(2, 2) scale with a Beta(2, 3) share: the route
+  # density at the lower end 0 is not finite, so the first knot moves inward
+  # by 1e-3 of the spacing. The stored values are the knots of the equally
+  # spaced lattice (within 1e-3 of its spacing) with their heights: the route
+  # density is evaluated on the 256 knots, at the moved first knot and at the
+  # last stored value, and not a second time on the respaced grid (it
+  # evaluated 254 values again, which took about twice the time).
+  original <- .prior_density_route_density
+  batches <- integer()
+  local_mocked_bindings(.prior_density_route_density = function(route, x, batch_singular = FALSE){
+    if(.prior_density_route_side_limits(route)) batches <<- c(batches, length(x))
+    original(route, x, batch_singular)
+  })
+  multipliers <- list(.prior_allocation_share(2, 3, 1, 1))
+  density <- .prior_allocation_product_density(prior("gamma", list(2, 2)), multipliers, square = TRUE)
+  expect_identical(batches, c(256L, 1L, 1L))
+  limits <- .prior_allocation_product_range(list(source_prior = prior("gamma", list(2, 2)), multipliers = multipliers),
+                                            .prior_linear_density_tail_prob())^2
+  lattice <- seq(limits[1L], limits[2L], length.out = 256L)
+  x <- density$density$x
+  expect_lt(max(abs(x - lattice[seq_along(x)])) / diff(lattice[1:2]), 1e-3 * (1 + 1e-6))
+})
+
 test_that("a value at an end or a corner of the support takes the one-sided limit from inside", {
 
   # X = T sqrt(S), T ~ U(1, 2), S ~ Beta(a, b): the image of the bound 1 of T
@@ -195,6 +220,45 @@ test_that("a value at an end or a corner of the support takes the one-sided limi
     expect_lt(abs(exp(prior_density_ordinate(shifted, value)$log_density) / .1 - 1), 1e-12, label = value)
   }
 
+  # the band includes the rounding of the image's computation: 3 X - 0.3,
+  # X ~ U(0.1, 1), maps the bound 0.1 to 3 * 0.1 - 0.3 = 5.6e-17, and 0 is
+  # that bound, with the limit 1 / 2.7 (it was 0, and the point hypothesis
+  # refused), through posterior_transform() and the scalar affine route
+  # (0 - Y for a point Y at 0.3)
+  lowered <- mapped(prior("uniform", list(.1, 1)), list(a = -.3, b = 3))
+  affine <- .prior_linear_combination_density(list(x = prior("uniform", list(.1, 1)), y = prior("point", list(.3))),
+                                              c(x = 3, y = -1))
+  draws <- structure(seq(.1, 2.6, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
+  posterior_metadata(draws, "prior_density") <- lowered
+  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, 2.7))
+  for(density in list(lowered, affine)){
+    expect_lt(abs(exp(prior_density_ordinate(density, 0)$log_density) * 2.7 - 1), 1e-12)
+    expect_true(prior_ordinate_status(density, 0)$eligible)
+  }
+  point <- hypothesis_BF(draws, hypothesis = "x = 0", parameter = "x", include_densities = TRUE)
+  expect_lt(abs(point$prior_density * 2.7 - 1), 1e-12)
+
+  # a value is tested against the image of each piece of the support: in a
+  # gap next to the image of an end it is 0, as outside the hull (U(0, 1) and
+  # U(2, 3) shifted by -2 at -1e-11, next to the image 0 of the end 2, whose
+  # limit 0.5 is taken at 0; an allocated SD with pieces [0.25, 0.5] and
+  # [1, 2] shifted by -0.5 at 2e-11, next to the image 0 of the end 0.5,
+  # whose limit 2 is taken at 0 and -2e-11: each was read at the source end)
+  gap <- mapped(prior_mixture(list(prior("uniform", list(0, 1)), prior("uniform", list(2, 3)))), list(a = -2, b = 1))
+  allocation <- .prior_density_output_transform(
+    .prior_allocation_product_density(prior("uniform", list(1, 2)),
+                                      list(.prior_allocation_point(.25, .5), .prior_allocation_point(1, .5))),
+    .bt_posterior_transformation("lin", list(a = -.5, b = 1))
+  )
+  for(case in list(list(gap, -1e-11, 0, .5), list(allocation, 2e-11, c(0, -2e-11), 2))){
+    expect_identical(prior_density_ordinate(case[[1L]], case[[2L]])$log_density, -Inf, label = case[[2L]])
+    expect_false(prior_ordinate_status(case[[1L]], case[[2L]])$eligible, label = case[[2L]])
+    for(value in case[[3L]]){
+      expect_lt(abs(exp(prior_density_ordinate(case[[1L]], value)$log_density) / case[[4L]] - 1), 1e-12, label = value)
+    }
+  }
+
   # sqrt(9 X), X ~ Exp(1) on [1, Inf), at its lower end 3: 2 / 3
   root <- .bt_parameter_prior_density_transformed(prior("exp", list(1), truncation = list(lower = 1, upper = Inf)),
                                                   list(type = "sqrt_scale", scale = 9), 64L, 1e-4)
@@ -241,14 +305,19 @@ test_that("the law of an allocation takes the limits of the components that reac
 
   # through a transformation the refusal names the limits divided by the
   # Jacobian, on swapped sides for a decreasing map, and keeps its condition:
-  # the square jumps at 1 from 0.25 to 0.5 and -2 times the SD at -2 from 0.5
-  # to 0.25 (both named the SD's limits, and the condition was lost)
+  # the square jumps at 1 from 0.25 to 0.5, -2 times the SD at -2 from 0.5 to
+  # 0.25, exp at e from 0.5 / e to 1 / e, tanh at tanh(1) from 0.5 cosh(1)^2
+  # to cosh(1)^2, and the inverse square at 1 from 0.5 to 0.25 (all named the
+  # SD's limits, and the condition was lost)
   for(case in list(list("exp_lin", list(a = 0, b = 2), 1, "from the limit 0.25 on its left to 0.5 on its right"),
-                   list("lin", list(a = 0, b = -2), -2, "from the limit 0.5 on its left to 0.25 on its right"))){
+                   list("lin", list(a = 0, b = -2), -2, "from the limit 0.5 on its left to 0.25 on its right"),
+                   list("exp", NULL, exp(1), "from the limit 0.1839397 on its left to 0.3678794 on its right"),
+                   list("tanh", NULL, tanh(1), "from the limit 1.190549 on its left to 2.381098 on its right"),
+                   list("exp_lin", list(a = 0, b = -2), 1, "from the limit 0.5 on its left to 0.25 on its right"))){
     transformed <- .prior_density_output_transform(jump, .bt_posterior_transformation(case[[1L]], case[[2L]]))
     ordinate <- prior_density_ordinate(transformed, case[[3L]])
-    expect_false(ordinate$exact, label = case[[1L]])
-    expect_match(ordinate$reason, case[[4L]], fixed = TRUE, label = case[[1L]])
+    expect_false(ordinate$exact, label = case[[4L]])
+    expect_match(ordinate$reason, case[[4L]], fixed = TRUE, label = case[[4L]])
     expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
   }
 
@@ -287,6 +356,38 @@ test_that("the law of an allocation takes the limits of the components that reac
   # U(0, 1) and U(0, 0.5) at 0.5 is 0.5 * 1 + 0.5 * 2
   nested <- prior_mixture(list(prior("uniform", list(0, 1)), prior("uniform", list(0, .5))))
   expect_equal(exp(prior_density_ordinate(nested, .5)$log_density), 1.5, tolerance = 1e-12)
+})
+
+test_that("a transformed law without an allocation evaluates the inverse of a value as it is", {
+
+  # Only allocation laws read a value at the image of a source end as that
+  # end in the batched route (the previous test). An equal mixture of
+  # U(0, 1) and U(1, 2) is uniform on [0, 2]; under 0.1 + 0.3 X its plot is
+  # 1 / 0.6 at 0.4 and on both sides, with area 1 (it drew 1 / 0.3 at 0.4,
+  # the closed ends of both components summed, and the area of 41 points was
+  # 1.025). The variance of a random-effect SD drawn equally from U(1, 3) and
+  # U(3, 5) is 1/24 at 9 (it was 1/12).
+  meeting <- prior_mixture(list(prior("uniform", list(0, 1)), prior("uniform", list(1, 2))))
+  affine <- .prior_linear_combination_density(list(x = meeting), c(x = 1), output_transformation = "lin",
+                                              output_transformation_arguments = list(a = .1, b = .3))
+  curve <- .prior_linear_density_to_plot_data(affine, n_points = 41L, x_range = c(.1, .7))$density
+  at <- which(abs(curve$x - .4) < 1e-12)
+  expect_gt(length(at), 0L)
+  expect_lt(max(abs(curve$y[c(min(at) - 1L, at, max(at) + 1L)] * .6 - 1)), 1e-12)
+  expect_lt(abs(sum(diff(curve$x) * (curve$y[-1L] + curve$y[-length(curve$y)]) / 2) - 1), 1e-3)
+
+  data <- data.frame(id = factor(rep(1:4, each = 3)))
+  formula <- JAGS_formula(~ 1 + (1 | id), "mu", data, list(intercept = prior("normal", list(0, 1))),
+                          prior_random = prior_random(id = random_block(sd = prior_mixture(list(
+                            prior("uniform", list(1, 3)), prior("uniform", list(3, 5)))))))
+  fit <- .prior_monitor_test_fit(formula, unique(c("mu_intercept", JAGS_to_monitor(formula$prior_list),
+                                                   formula$formula_design$random_effects[[1L]]$sd_parameter_names)))
+  variance <- parameter_prior_density(
+    fit, parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = FALSE), "(mu) var(intercept)"),
+    n_grid = 65L
+  )
+  route <- .prior_density_route_from_adaptive(attr(variance, "adaptive_evaluation", exact = TRUE))
+  expect_lt(abs(.prior_density_route_density(route, 9) * 24 - 1), 1e-12)
 })
 
 test_that("a variance point hypothesis of a fit is classified at the written variance", {
@@ -357,24 +458,10 @@ test_that("plotted densities infinite at a bound hold the probability of their f
   set.seed(1)
   n <- 2e6
   draws <- stats::rgamma(n, 2, 2) * sqrt(stats::rbeta(n, .5, .5) * stats::rbeta(n, .5, .5) * stats::rbeta(n, .5, .5))
-  cases <- list(sd_2 = c(2, 1), sd_3 = c(3, 1), var_1 = c(1, 2), var_2 = c(2, 2), var_3 = c(3, 2),
-                var_1_uniform = c(1, 2, 1, 1, 1), var_1_beta_23 = c(1, 2, 2, 3, 1))
-  for(name in names(cases)){
-    n_shares <- cases[[name]][[1L]]
-    power <- cases[[name]][[2L]]
-    density <- if(length(cases[[name]]) > 2L){
-      build(n_shares, power == 2, cases[[name]][3:4], cases[[name]][[5L]])
-    }else{
-      build(n_shares, power == 2)
-    }
+  first_segments <- function(density, route, structural, power, name){
     curve <- .prior_linear_density_to_plot_data(density)$density
     x <- curve$x
     y <- curve$y
-    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation", exact = TRUE))
-    structural <- !is.null(route) && !identical(route$type, "unknown")
-    expect_identical(structural, n_shares < 3L, info = name)
-    expect_identical(attr(density, "singular_bounds", exact = TRUE),
-                     if(!structural) list(lower = 0, upper = numeric()), info = name)
     probability <- function(lower, upper){
       if(structural){
         return(.prior_density_route_region(route, list(
@@ -390,6 +477,32 @@ test_that("plotted densities infinite at a bound hold the probability of their f
       ratios <- vapply(seq_len(k - 1L), function(i) area[[i]] / probability(x[i], x[i + 1L]), numeric(1))
       expect_lt(max(abs(ratios - 1)), .05, label = name)
     }
+  }
+  cases <- list(sd_2 = c(2, 1), sd_3 = c(3, 1), var_1 = c(1, 2), var_2 = c(2, 2), var_3 = c(3, 2),
+                var_1_uniform = c(1, 2, 1, 1, 1), var_1_beta_23 = c(1, 2, 2, 3, 1))
+  for(name in names(cases)){
+    n_shares <- cases[[name]][[1L]]
+    power <- cases[[name]][[2L]]
+    density <- if(length(cases[[name]]) > 2L){
+      build(n_shares, power == 2, cases[[name]][3:4], cases[[name]][[5L]])
+    }else{
+      build(n_shares, power == 2)
+    }
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation", exact = TRUE))
+    structural <- !is.null(route) && !identical(route$type, "unknown")
+    expect_identical(structural, n_shares < 3L, info = name)
+    expect_identical(attr(density, "singular_bounds", exact = TRUE),
+                     if(!structural) list(lower = 0, upper = numeric()), info = name)
+    first_segments(density, route, structural, power, name)
+  }
+  # the one-share variances reached by squaring the SD law with
+  # posterior_transform(), an 'output_transformation' of the allocation (they
+  # drew 2.5 and 1.8 times the probability of the first segment)
+  for(shape in list(c(1, 1), c(2, 3))){
+    density <- .prior_density_output_transform(build(1, FALSE, shape, 1),
+                                               .bt_posterior_transformation("exp_lin", list(a = 0, b = 2)))
+    route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation", exact = TRUE))
+    first_segments(density, route, TRUE, 2, paste("squared SD", shape[1L], shape[2L]))
   }
 
   # the edge values come only at bounds of the complete law: point scales 0.6

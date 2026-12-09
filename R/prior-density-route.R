@@ -1400,7 +1400,8 @@
       source_provenance = .prior_density_route_provenance(route$source),
       transformation    = route$transformation,
       arguments         = route$arguments,
-      value             = value
+      value             = value,
+      pieces            = .prior_density_route_support_intervals(route$source)
     )
   )
   if(!is.null(route$context)){
@@ -1422,6 +1423,23 @@
 .prior_density_route_side_limits <- function(route){
 
   identical(route$provenance_extra$context, "allocation_product")
+}
+
+# Whether a route holds the law of an allocated SD or variance: such a law
+# (.prior_density_route_side_limits()), a transformation node of one of its
+# components (marked 'allocation' by .prior_allocation_leaf_route()), or a
+# transformation or a mixture (of fitted models) of routes that hold one.
+.prior_density_route_allocation <- function(route){
+
+  if(isTRUE(route$allocation) || .prior_density_route_side_limits(route)){
+    return(TRUE)
+  }
+  switch(
+    route$type,
+    "mixture"   = any(vapply(route$components, .prior_density_route_allocation, logical(1))),
+    "transform" = .prior_density_route_allocation(route$source),
+    FALSE
+  )
 }
 
 .prior_density_route_mixture_ordinate <- function(route, value){
@@ -2071,12 +2089,15 @@
   source <- suppressWarnings(.density.prior_transformation_inv_grid(
     x, route$transformation, arguments
   ))
-  # a value at the image of an end of the source's pieces (.prior_density_at_end(),
-  # in the units of 'x') is read at that end: the inverse of 9 under the
-  # square is 3.0000000000000004, outside U(1, 3)
-  ends <- unique(c(.prior_density_route_support_intervals(route$source)))
-  images <- suppressWarnings(.density.prior_transformation_x(ends, route$transformation, arguments))
-  for(i in which(is.finite(ends) & is.finite(images))) source[.prior_density_at_end(images[i], x)] <- ends[i]
+  # in an allocation law, a value at the image of an end of the source's
+  # pieces (.prior_density_at_end(), in the units of 'x') is read at that end:
+  # the inverse of 9 under the square is 3.0000000000000004, outside U(1, 3);
+  # other laws evaluate the inverse as it is
+  if(.prior_density_route_allocation(route)){
+    ends <- unique(c(.prior_density_route_support_intervals(route$source)))
+    images <- suppressWarnings(.density.prior_transformation_x(ends, route$transformation, arguments))
+    for(i in which(is.finite(ends) & is.finite(images))) source[.prior_density_at_end(images[i], x)] <- ends[i]
+  }
   out <- rep(0, length(x))
   inside <- is.finite(source)
   if(any(inside)){
