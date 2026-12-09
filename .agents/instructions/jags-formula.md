@@ -2077,7 +2077,8 @@ Every chain of `parameter_draws()` of an applied selection of a fit with a
 modifier (`.bt_fit_has_modifiers()`) records `apply_modifiers = TRUE` (the
 declared draws, and the draws of a fit without a modifier, keep the chains
 of the start commit), and draws or samples that record `TRUE`, on
-themselves or on an element of a list at any depth, are refused where
+themselves or on an element of a list at any depth (a fit: on itself or
+its chains `mcmc`, not its other fields such as observed data), are refused where
 supplied draws enter (`.bt_apply_modifiers_supplied_check()`, which reads
 the marker without the value fingerprint: `model_samples`,
 `JAGS_with_draws()`, the deterministic evaluator and

@@ -1092,10 +1092,11 @@
 }
 
 # Refuses supplied draws of the fitted coordinates (the argument 'argument' of
-# the caller: a matrix, an mcmc chain, an mcmc.list, or a list of them at any
-# depth) when they or any of their elements record applied quantities, which
-# are not the fitted coordinates the caller reads. (A marker the caller
-# stripped, as.matrix() of a list of chains, is the caller's.)
+# the caller: a matrix, an mcmc chain, an mcmc.list, a list of them at any
+# depth, or a fit, whose chains are its 'mcmc') when they or any of their
+# elements record applied quantities, which are not the fitted coordinates
+# the caller reads. (A marker the caller stripped, as.matrix() of a list of
+# chains, is the caller's.)
 .bt_apply_modifiers_supplied_check <- function(model_samples, argument = "model_samples"){
 
   if(.bt_apply_modifiers_marked(model_samples)){
@@ -1115,10 +1116,24 @@
 # quantities. The marker is read from the metadata container without the
 # check that the metadata describe the current values (an edited chain keeps
 # what it records; the consumers of value-dependent metadata check them).
+# A fit is its own marker and its chains ('mcmc'), not its other fields
+# (observed data, saved outputs); a list is walked as its elements
+# (unclassed: as.list() of a classed list such as POSIXlt returns the same
+# class), up to the first marker.
 .bt_apply_modifiers_marked <- function(x){
 
-  isTRUE(.bt_meta_container(x)[["apply_modifiers"]]) ||
-    (is.list(x) && any(vapply(x, .bt_apply_modifiers_marked, logical(1))))
+  if(isTRUE(.bt_meta_container(x)[["apply_modifiers"]])){
+    return(TRUE)
+  }
+  if(inherits(x, c("BayesTools_fit", "runjags"))){
+    return(.bt_apply_modifiers_marked(x[["mcmc"]]))
+  }
+  if(is.list(x)){
+    for(element in unclass(x)){
+      if(.bt_apply_modifiers_marked(element)) return(TRUE)
+    }
+  }
+  FALSE
 }
 
 # The value of 'apply_modifiers' for a table of the samples list 'samples'
