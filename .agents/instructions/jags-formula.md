@@ -930,8 +930,11 @@ refusal keeps every `prior_R2()` budget as fitted
 to a relative `1e-8` (a matrix as a whole, a logarithm by its difference) and
 the rest exactly, without the row weights themselves, the dilution
 diagnostics, callbacks, environments and source references, a field an
-earlier version did not record read as absent (only a non-default gate action
-is recorded), so reordered rows and proportionally rescaled weights pass and
+earlier version did not record read as this version reads it (an absent gate
+action as `"redistribute"`, an absent closed gate probability as `1 - p`), and
+the gate action compared where it binds (the units, core and gating records,
+not the budget and total records that also hold it where it has no effect),
+so reordered rows and proportionally rescaled weights pass and
 another total, allocation, gate, law, `sigma`, data constant, or order of a
 budget's terms or owned blocks is refused; a formula without a budget keeps
 accepting reordered terms. The SD record

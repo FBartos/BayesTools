@@ -668,8 +668,11 @@
 # in any units (a matrix as a whole, a logarithm by its difference), the rest
 # exactly, without the row weights themselves (their effect is in the
 # constants), the dilution diagnostics, callbacks, environments, and source
-# references. A field that an earlier version did not record is absent, as
-# this version records its default (the gate action "redistribute").
+# references. A field that an earlier version did not record reads as this
+# version reads it: an absent gate action as "redistribute", an absent closed
+# probability of a gate as 1 - p; the gate action is compared where it binds
+# (in the units, core and gating records), not in the budget and total records
+# that also hold it where it has no effect.
 .bt_formula_rebuilt_R2_budget_check <- function(stored, rebuilt, context){
 
   records <- function(design){
@@ -685,7 +688,13 @@
   fields <- function(x){
     if(inherits(x, "R2_model")) x$weights <- NULL
     if(inherits(x, "BayesTools_R2_budget")) x$terms <- sort(x$terms, method = "radix")
-    if(is.list(x) && "log_D" %in% names(x)) x[c("status", "error", "ambiguity", "geometry")] <- NULL
+    if(is.list(x)){
+      # (the gate action binds through the units, core and gating records)
+      if(inherits(x, "BayesTools_R2_budget") || identical(x[["role"]], "total")) x$gate_action <- NULL
+      if(is.numeric(x[["p"]]) && is.null(x[["q"]])) x$q <- 1 - x[["p"]]
+      if(is.numeric(x[["pi"]]) && is.null(x[["pi_closed"]])) x$pi_closed <- 1 - x[["pi"]]
+      if("log_D" %in% names(x)) x[c("status", "error", "ambiguity", "geometry")] <- NULL
+    }
     kept <- as.list(attributes(x))
     kept[c(if(is.list(x)) "names", "srcref", ".Environment")] <- NULL
     names(kept) <- sprintf("@%s", names(kept))
@@ -729,7 +738,7 @@
   # a total or allocation prior for its parameters)
   words <- list(
     "the constants from the data rows and their weights" = c("metric", "map", "second_moments", "log_D", "log_slab"),
-    "its residual scale 'sigma'" = c("sigma", "@multiply_by"),
+    "its residual scale 'sigma'" = c("sigma", "@multiply_by"), "its gate action" = "gate_action",
     "its gates" = c("gates", "gating", "inclusion", "inclusion_spec"),
     "its total" = c("source", "variance_source", "a", "b", "total_inclusion"),
     "its terms or their order" = c("terms", "implicit", "units", "unit_term", "budget_terms", "owned_fixed", "unit"),

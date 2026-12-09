@@ -467,6 +467,48 @@ test_that("a rebuild keeps the draws when the inputs give the fitted budget", {
   expect_lt(max(abs(conditional(rebuilt) - conditional(independent))), 1e-10)
 })
 
+test_that("a rebuild reads the fields that a design saved by BayesTools 0.5.0 lacks as this version reads them", {
+
+  # 0.5.0 recorded no gate action (its gated budgets redistribute) and no
+  # closed probabilities of the gates (read as 1 - p): its ungated budget,
+  # where the action has no effect, is kept under the default action, and its
+  # gated budget under "redistribute" only
+  unrecorded <- function(x){
+    if(is.list(x)){
+      x[intersect(names(x), c("gate_action", "q", "pi_closed"))] <- NULL
+      for(i in seq_along(x)) if(is.list(x[[i]])) x[[i]] <- unrecorded(x[[i]])
+    }
+    if(!is.null(attr(x, "R2_budget", exact = TRUE))) attr(x, "R2_budget") <- unrecorded(attr(x, "R2_budget"))
+    x
+  }
+  saved <- function(carrier){
+    design <- attr(carrier, "formula_design")
+    design$mu$prior_list <- lapply(design$mu$prior_list, unrecorded)
+    attr(carrier, "formula_design") <- design
+    carrier
+  }
+  data <- .wgt_data()
+  conditional <- function(draws){
+    JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "conditional")
+  }
+  kept <- function(carrier, formula, priors){
+    rebuilt <- JAGS_formula_draws(carrier, formula, "mu", data, priors)
+    expect_lt(max(abs(conditional(rebuilt) - conditional(carrier))), 1e-10)
+  }
+  plain <- list(intercept = prior("normal", list(0, 1)), R2 = prior_R2())
+  ungated <- saved(.wgt_carrier(~ x + f, data, plain))
+  expect_null(attr(ungated, "formula_design")$mu$prior_list$mu_x$budget$gate_action)
+  kept(ungated, ~ x + f, plain)
+  gated <- function(action){
+    list(intercept = prior("normal", list(0, 1)),
+         R2 = prior_R2(inclusion = prior("spike", list(0.5)), gate_action = action))
+  }
+  redistributed <- saved(.wgt_carrier(~ x + f + z, data, gated("redistribute")))
+  expect_null(attr(redistributed, "formula_design")$mu$prior_list$mu_R2$gates$law$pi_closed)
+  kept(redistributed, ~ x + f + z, gated("redistribute"))
+  .wgt_refused(JAGS_formula_draws(redistributed, ~ x + f + z, "mu", data, gated("remove")), "its gate action")
+})
+
 test_that("a rebuild whose inputs give another budget is refused, naming what changed", {
 
   data <- .wgt_data()
