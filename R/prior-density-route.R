@@ -1403,8 +1403,7 @@
       source_provenance = .prior_density_route_provenance(route$source),
       transformation    = route$transformation,
       arguments         = route$arguments,
-      value             = value,
-      pieces            = .prior_density_route_support_intervals(route$source)
+      value             = value
     )
   )
   if(!is.null(route$context)){
@@ -1428,20 +1427,26 @@
   identical(route$provenance_extra$context, "allocation_product")
 }
 
-# Whether a route holds the law of an allocated SD or variance: such a law
-# (.prior_density_route_side_limits()), a transformation node of one of its
-# components (marked 'allocation' by .prior_allocation_leaf_route()), or a
-# transformation or a mixture (of fitted models) of routes that hold one.
-.prior_density_route_allocation <- function(route){
+# The support intervals (.prior_density_route_support_intervals()) of the
+# laws of allocated SDs or variances that a route holds: such a law
+# (.prior_density_route_side_limits()) or a transformation node of one of its
+# components (marked 'allocation' by .prior_allocation_leaf_route()), found
+# through transformations and mixtures (of fitted models); the pieces of
+# other components are left out.
+.prior_density_route_allocation_intervals <- function(route){
 
   if(isTRUE(route$allocation) || .prior_density_route_side_limits(route)){
-    return(TRUE)
+    return(.prior_density_route_support_intervals(route))
   }
   switch(
     route$type,
-    "mixture"   = any(vapply(route$components, .prior_density_route_allocation, logical(1))),
-    "transform" = .prior_density_route_allocation(route$source),
-    FALSE
+    "mixture"   = do.call(rbind, c(list(matrix(numeric(), 0L, 2L)), lapply(
+      route$components[route$weights > 0], .prior_density_route_allocation_intervals
+    ))),
+    "transform" = .prior_density_route_transform_intervals(
+      route, .prior_density_route_allocation_intervals(route$source)
+    ),
+    matrix(numeric(), 0L, 2L)
   )
 }
 
@@ -2092,12 +2097,16 @@
   source <- suppressWarnings(.density.prior_transformation_inv_grid(
     x, route$transformation, arguments
   ))
-  # in an allocation law, a value at the image of an end of the source's
-  # pieces (.prior_density_at_end(), in the units of 'x') is read at that end:
+  # a value at the image of an end of the pieces of an allocation law in the
+  # source (.prior_density_at_end(), in the units of 'x') is read at that end:
   # the inverse of 9 under the square is 3.0000000000000004, outside U(1, 3);
-  # other laws evaluate the inverse as it is
-  if(.prior_density_route_allocation(route)){
-    ends <- unique(c(.prior_density_route_support_intervals(route$source)))
+  # other laws, and other components of a mixture, evaluate the inverse as it is
+  ends <- unique(c(if(isTRUE(route$allocation)){
+    .prior_density_route_support_intervals(route$source)
+  }else{
+    .prior_density_route_allocation_intervals(route$source)
+  }))
+  if(length(ends) > 0L){
     images <- suppressWarnings(.density.prior_transformation_x(ends, route$transformation, arguments))
     for(i in which(is.finite(ends) & is.finite(images))) source[.prior_density_at_end(images[i], x)] <- ends[i]
   }

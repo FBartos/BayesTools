@@ -224,38 +224,28 @@ test_that("a value at an end or a corner of the support takes the one-sided limi
   # X ~ U(0.1, 1), maps the bound 0.1 to 3 * 0.1 - 0.3 = 5.6e-17, and 0 is
   # that bound, with the limit 1 / 2.7 (it was 0, and the point hypothesis
   # refused), through posterior_transform() and the scalar affine route
-  # (0 - Y for a point Y at 0.3)
+  # (0 - Y for a point Y at 0.3); the Bayes factors are in the next test
   lowered <- mapped(prior("uniform", list(.1, 1)), list(a = -.3, b = 3))
   affine <- .prior_linear_combination_density(list(x = prior("uniform", list(.1, 1)), y = prior("point", list(.3))),
                                               c(x = 3, y = -1))
-  draws <- structure(seq(.1, 2.6, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
-  posterior_metadata(draws, "prior_density") <- lowered
-  posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
-  posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, 2.7))
   for(density in list(lowered, affine)){
     expect_lt(abs(exp(prior_density_ordinate(density, 0)$log_density) * 2.7 - 1), 1e-12)
     expect_true(prior_ordinate_status(density, 0)$eligible)
   }
-  point <- hypothesis_BF(draws, hypothesis = "x = 0", parameter = "x", include_densities = TRUE)
-  expect_lt(abs(point$prior_density * 2.7 - 1), 1e-12)
 
-  # a value is tested against the image of each piece of the support: in a
-  # gap next to the image of an end it is 0, as outside the hull (U(0, 1) and
-  # U(2, 3) shifted by -2 at -1e-11, next to the image 0 of the end 2, whose
-  # limit 0.5 is taken at 0; an allocated SD with pieces [0.25, 0.5] and
-  # [1, 2] shifted by -0.5 at 2e-11, next to the image 0 of the end 0.5,
-  # whose limit 2 is taken at 0 and -2e-11: each was read at the source end)
+  # a value at the image of the end of a piece next to a gap takes that end's
+  # limit: U(0, 1) and U(2, 3) shifted by -2 at 0 (0.5), and an allocated SD
+  # with pieces [0.25, 0.5] and [1, 2] shifted by -0.5 at 0 and at -2e-11,
+  # whose inverse is within the band of the end 0.5 in the source's units (2)
   gap <- mapped(prior_mixture(list(prior("uniform", list(0, 1)), prior("uniform", list(2, 3)))), list(a = -2, b = 1))
   allocation <- .prior_density_output_transform(
     .prior_allocation_product_density(prior("uniform", list(1, 2)),
                                       list(.prior_allocation_point(.25, .5), .prior_allocation_point(1, .5))),
     .bt_posterior_transformation("lin", list(a = -.5, b = 1))
   )
-  for(case in list(list(gap, -1e-11, 0, .5), list(allocation, 2e-11, c(0, -2e-11), 2))){
-    expect_identical(prior_density_ordinate(case[[1L]], case[[2L]])$log_density, -Inf, label = case[[2L]])
-    expect_false(prior_ordinate_status(case[[1L]], case[[2L]])$eligible, label = case[[2L]])
-    for(value in case[[3L]]){
-      expect_lt(abs(exp(prior_density_ordinate(case[[1L]], value)$log_density) / case[[4L]] - 1), 1e-12, label = value)
+  for(case in list(list(gap, 0, .5), list(allocation, c(0, -2e-11), 2))){
+    for(value in case[[2L]]){
+      expect_lt(abs(exp(prior_density_ordinate(case[[1L]], value)$log_density) / case[[3L]] - 1), 1e-12, label = value)
     }
   }
 
@@ -265,6 +255,35 @@ test_that("a value at an end or a corner of the support takes the one-sided limi
   ordinate <- prior_density_ordinate(root, 3)
   expect_true(ordinate$exact)
   expect_lt(abs(exp(ordinate$log_density) / (2 / 3) - 1), 1e-10)
+})
+
+test_that("a point hypothesis that the prior reads at an end is read at that end by the posterior", {
+
+  # Draws of X ~ U(0.1, 1) through posterior_transform() under 3 X - 0.3 and
+  # 0.3 - 3 X: their exact support ends at 5.6e-17 and -5.6e-17, the images
+  # of 0.1, where the prior ordinate reads the null 0 (1 / 2.7). Its Bayes
+  # factor is the one of the null 0.1 for X, through both functions (the
+  # posterior density was 0 below the bound and the Bayes factor Inf); so is
+  # the one of 0.1 (1 - 1e-11) for X, within the relative band of 0.1. A null
+  # beyond the band keeps the classed refusal of its zero prior ordinate.
+  values <- cbind(theta = seq(.1, 1, length.out = 501))
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)), list(theta = prior("uniform", list(.1, 1))))
+  source <- parameter_mixed_posterior(fit, parameter_catalog_resolve(parameter_catalog(fit), "theta"))
+  bayes_factors <- function(posterior, null){
+    c(Savage_Dickey_BF(posterior, null, silent = TRUE),
+      hypothesis_BF(posterior, hypothesis = sprintf("theta = %.17g", null), parameter = "theta")$BF)
+  }
+  reference <- bayes_factors(source, .1)
+  expect_true(all(is.finite(reference)))
+  expect_lt(max(abs(bayes_factors(source, .1 * (1 - 1e-11)) / reference - 1)), 1e-10)
+  for(map in list(list(a = -.3, b = 3), list(a = .3, b = -3))){
+    transformed <- posterior_transform(source, "lin", map)
+    expect_lt(max(abs(bayes_factors(transformed, 0) / reference - 1)), 1e-10, label = map$b)
+    beyond <- -sign(map$b) * 1e-12
+    expect_error(Savage_Dickey_BF(transformed, beyond, silent = TRUE), class = "BayesTools_zero_ordinate")
+    expect_error(hypothesis_BF(transformed, hypothesis = sprintf("theta = %.17g", beyond), parameter = "theta"),
+                 class = "BayesTools_zero_ordinate")
+  }
 })
 
 test_that("a corner whose limit is not established is refused", {
@@ -375,6 +394,25 @@ test_that("a transformed law without an allocation evaluates the inverse of a va
   expect_gt(length(at), 0L)
   expect_lt(max(abs(curve$y[c(min(at) - 1L, at, max(at) + 1L)] * .6 - 1)), 1e-12)
   expect_lt(abs(sum(diff(curve$x) * (curve$y[-1L] + curve$y[-length(curve$y)]) / 2) - 1), 1e-3)
+
+  # in a mixture of fitted models, only the model with an allocation reads
+  # values at the images of its ends: with equal weights, that mixture and a
+  # gated allocated SD with slab U(3, 4) (probability 0.75) under the same
+  # map are 0.5 / 0.6 at the junction 0.4 and beside it, and 0.5 0.75 / 0.3
+  # at the images 1 and 1.3 of the ends of U(3, 4) (the junction was read at
+  # both closed ends, 1 / 0.6, when the other model held an allocation)
+  models <- lapply(list(.prior_linear_combination_density(list(x = meeting), c(x = 1)),
+                        .prior_allocation_product_density(prior("uniform", list(3, 4)),
+                                                          list(.prior_allocation_point(0, .25),
+                                                               .prior_allocation_point(1, .75)))),
+                   .prior_linear_density_materialize)
+  ensemble <- .prior_linear_density_mix(models, c(.5, .5), dx = NA_real_, n_grid = 65L)
+  attr(ensemble, "adaptive_evaluation") <- list(kind = "density_mixture",
+                                                arguments = list(dists = models, weights = c(.5, .5), n_grid = 65L))
+  mapped <- .prior_density_output_transform(ensemble, .bt_posterior_transformation("lin", list(a = .1, b = .3)))
+  route <- .prior_density_route_from_adaptive(attr(mapped, "adaptive_evaluation", exact = TRUE))
+  expect_lt(max(abs(.prior_density_route_density(route, c(.39, .4, .41)) * 1.2 - 1)), 1e-12)
+  expect_lt(max(abs(.prior_density_route_density(route, c(.1 + .3 * 3, .1 + .3 * 4)) / 1.25 - 1)), 1e-12)
 
   data <- data.frame(id = factor(rep(1:4, each = 3)))
   formula <- JAGS_formula(~ 1 + (1 | id), "mu", data, list(intercept = prior("normal", list(0, 1))),
@@ -503,6 +541,31 @@ test_that("plotted densities infinite at a bound hold the probability of their f
                                                .bt_posterior_transformation("exp_lin", list(a = 0, b = 2)))
     route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation", exact = TRUE))
     first_segments(density, route, TRUE, 2, paste("squared SD", shape[1L], shape[2L]))
+  }
+
+  # allocated variances finite at 0, which is plotted with the limit: two
+  # Beta(2, 3) shares (the limit 32) and, plotted on [0, 4], the square of the
+  # SD with two Beta(2, 1) shares (the limit 8) draw their first segment from
+  # 0 and their whole curve with their probability within 2% (the segment from
+  # 0 to the next knot drew 4.6 and 1.23 times its probability, the curves
+  # 3.6 and 1.03 times their probability)
+  squared <- .prior_density_output_transform(build(2, FALSE, c(2, 1), 1),
+                                             .bt_posterior_transformation("exp_lin", list(a = 0, b = 2)))
+  for(case in list(list(build(2, TRUE, c(2, 3), 1), NULL, "variance 2 3"), list(squared, c(0, 4), "squared SD 2 1"))){
+    route <- .prior_density_route_from_adaptive(attr(case[[1L]], "adaptive_evaluation", exact = TRUE))
+    curve <- .prior_linear_density_to_plot_data(case[[1L]], x_range = case[[2L]])$density
+    x <- curve$x
+    y <- curve$y
+    probability <- function(lower, upper){
+      .prior_density_route_region(route, list(intervals = .prior_region_intervals(lower, upper),
+                                              indicator = function(v) v > lower & v < upper))$probability
+    }
+    first <- which(diff(x) > 0)[1L]
+    expect_identical(x[first], 0, label = case[[3L]])
+    expect_lt(abs((y[first] + y[first + 1L]) / 2 * x[first + 1L] / probability(0, x[first + 1L]) - 1), .02,
+              label = case[[3L]])
+    expect_lt(abs(sum((y[-1L] + y[-length(y)]) / 2 * diff(x)) / probability(x[1L], max(x)) - 1), .02,
+              label = case[[3L]])
   }
 
   # the edge values come only at bounds of the complete law: point scales 0.6
@@ -699,4 +762,47 @@ test_that("lattice grids of three shares stay inside their support and reach the
                      rep(list(share(2, .2, 1, 1)), 3), FALSE)
   expect_identical(attr(mixture, "singular_bounds", exact = TRUE)$upper, 1.02)
   expect_true(all(mixture$density$x < 1.02))
+})
+
+test_that("a lattice grid singular at a bound is mapped knot by knot or refused", {
+
+  # The SD of a Gamma(2, 2) scale with three Beta(1/2, 1/2) shares and a gate
+  # 0.3 has a lattice grid that declares its singular end 0. Its square,
+  # whose derivative at 0 is 0, is refused with a classed condition at every
+  # grid size (it drew 4746 times its mass at n_grid = 400 and was refused by
+  # accident at 1024); lin, exp and tanh map the knots and declare the image
+  # of 0, and draw their mass within 2% (lin and exp were refused at most
+  # grid sizes and drew up to 2.1 times it). Without a singular bound (Beta(2,
+  # 1) shares) the square is drawn from the grid as before.
+  lattice <- function(n_grid, shape){
+    share <- .prior_allocation_share(shape[1L], shape[2L], 1, 1)
+    .bt_parameter_prior_density_multiplier_measure(
+      source_prior = prior("gamma", list(2, 2)),
+      law = list(zero = .7, terms = list(list(weight = .3, shares = rep(list(share), 3L)))),
+      n_grid = n_grid, tail_prob = .prior_linear_density_tail_prob(), square = FALSE, what = "test")
+  }
+  posterior <- function(density){
+    draws <- structure(seq(.01, 3, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
+    posterior_metadata(draws, "prior_density") <- density
+    posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
+    posterior_metadata(draws, "support") <- posterior_support_attribute(c(.01, 3))
+    draws
+  }
+  for(n_grid in c(400L, 1024L)){
+    expect_error(posterior_transform(posterior(lattice(n_grid, c(.5, .5))), "exp_lin", list(a = 0, b = 2)),
+                 class = "BayesTools_transformation_domain", label = n_grid)
+  }
+  singular <- lattice(1024L, c(.5, .5))
+  for(map in list(list("lin", list(a = .1, b = 2), .1), list("exp", NULL, 1), list("tanh", NULL, 0))){
+    out <- .prior_density_output_transform(singular, .bt_posterior_transformation(map[[1L]], map[[2L]]))
+    expect_identical(attr(out, "singular_bounds", exact = TRUE), list(lower = map[[3L]], upper = numeric()), label = map[[1L]])
+    curve <- .prior_linear_density_to_plot_data(out)$density
+    area <- sum((curve$y[-1L] + curve$y[-length(curve$y)]) / 2 * diff(curve$x))
+    expect_lt(abs(area / out$density$mass - 1), .02, label = map[[1L]])
+  }
+  plain <- lattice(1024L, c(2, 1))
+  expect_null(attr(plain, "singular_bounds", exact = TRUE))
+  squared <- .prior_density_output_transform(plain, .bt_posterior_transformation("exp_lin", list(a = 0, b = 2)))
+  expect_gt(length(squared$density$x), 100L)
+  expect_lt(abs(max(squared$density$x) / max(plain$density$x)^2 - 1), 1e-12)
 })

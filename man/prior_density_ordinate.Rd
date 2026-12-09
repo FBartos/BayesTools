@@ -130,14 +130,17 @@ diagnostics (\code{converged = FALSE}) in \code{provenance}; requesting a densit
 height then rejects the result.
 
 A value within \code{1e-10} relative of an end of the support of any prior, or
-of the image of a truncation bound inside it (an end at 0 only at 0, or
-within the rounding of an affine image such as \code{3 * 0.1 - 0.3}), in the
-units of the requested value, is read as that end, and its ordinate is
-the one-sided limit of the density from inside the support. A transformed
-value outside the image of every piece of the support beyond that band
-has the density 0. Under a change of units the source's own band can be
-wider: a value inside the support whose inverse lies within \code{1e-10} of a
-source bound is read at that bound.
+of the image of a truncation bound (the tolerance is relative to the end:
+an end at 0 is matched only at 0, except within the rounding of an affine
+image such as \code{3 * 0.1 - 0.3}), in the units of the requested value, is
+read as that end, and its ordinate is the one-sided limit of the density
+from inside the support. A transformed value outside the image of the
+support beyond that band has the density 0. Inside the support, the
+source's own band applies as well, and can be wider: a value whose inverse
+lies within \code{1e-10} relative of a source bound, or of an end of an inner
+piece (such as a junction of a mixture, which is matched only in the
+source's units), is read at that end. A point hypothesis that is read as an
+end of the support is also evaluated by the posterior density at that end.
 
 Mixture ordinates (model-averaged and conditional mixtures, and linear
 combinations of mixture or spike-and-slab priors) are the probability-

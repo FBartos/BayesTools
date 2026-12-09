@@ -471,6 +471,16 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
     }
     return(BF)
   }
+  # the posterior density of a null that the prior ordinate reads at an end of
+  # the support is evaluated at that bound of the exact posterior support
+  # (.posterior_support_null_value()), not excluded by it: 0 is the bound
+  # 3 * 0.1 - 0.3 = 5.6e-17 of 3 X - 0.3, X ~ U(0.1, 1)
+  for(support in list(.posterior_support_get(posterior), stored_posterior_density_support)){
+    support <- .posterior_support_from_attribute(support)
+    if(!is.null(support) && isTRUE(support$exact) && .posterior_support_has_interval(support)){
+      null_hypothesis <- .posterior_support_null_value(support$bounds, null_hypothesis, support$rounding)
+    }
+  }
   continuous_posterior <- .Savage_Dickey_BF.continuous_posterior(
     posterior = posterior,
     posterior_atoms = posterior_atoms
@@ -539,21 +549,17 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
   }
   null_at_support_boundary <- FALSE
   if(!is.null(posterior_support_bounds)){
-    null_at_support_boundary <- any(
-      is.finite(posterior_support_bounds) &
-        null_hypothesis == posterior_support_bounds
-    )
+    null_at_support_boundary <- any(.prior_density_at_end(posterior_support_bounds, null_hypothesis))
   }
   if(!is.null(component_plan)){
     # only components whose support contains the null contribute an ordinate
     contains <- .Savage_Dickey_BF.component_contains(component_plan, null_hypothesis)
     if(any(contains)){
       posterior_range <- range(unlist(component_plan$draws[contains], use.names = FALSE))
-      null_at_support_boundary <- any(vapply(
-        component_plan$bounds[contains],
-        function(bounds) any(is.finite(bounds) & null_hypothesis == bounds),
-        logical(1)
-      ))
+      nulls <- .Savage_Dickey_BF.component_nulls(component_plan, null_hypothesis)
+      null_at_support_boundary <- any(vapply(which(contains), function(i){
+        any(is.finite(component_plan$bounds[[i]]) & nulls[i] == component_plan$bounds[[i]])
+      }, logical(1)))
     }
   }
   support_exclusion <- if(!normal_approximation &&
@@ -830,7 +836,9 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
 
   sample_values <- as.numeric(samples)
   sample_values <- sample_values[is.finite(sample_values)]
-  support_bounds <- .posterior_support_for_kde(samples)[["bounds"]]
+  support_info <- .posterior_support_for_kde(samples)
+  support_bounds <- support_info[["bounds"]]
+  null_hypothesis <- .posterior_support_null_value(support_bounds, null_hypothesis, support_info[["rounding"]])
   if(!is.null(support_bounds) &&
      (null_hypothesis < support_bounds[1] || null_hypothesis > support_bounds[2])){
     return(invisible(NULL))
@@ -877,6 +885,7 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
 
   draws  <- vector("list", length(ids))
   bounds <- vector("list", length(ids))
+  rounding <- vector("list", length(ids))
   for(i in seq_along(ids)){
     support <- components$supports[[ids[i]]]
     if(is.null(support) || !isTRUE(support$exact)){
@@ -892,6 +901,7 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
       )))
     }
     bounds[[i]] <- support_info[["bounds"]]
+    rounding[i] <- list(support_info[["rounding"]])
   }
 
   if(all(vapply(bounds, function(x) all(x == bounds[[1L]]), logical(1)))){
@@ -899,17 +909,26 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
   }
 
   list(
-    ids    = ids,
-    counts = vapply(draws, length, integer(1)),
-    draws  = draws,
-    bounds = bounds
+    ids      = ids,
+    counts   = vapply(draws, length, integer(1)),
+    draws    = draws,
+    bounds   = bounds,
+    rounding = rounding
   )
+}
+
+# The null of each component (.posterior_support_null_value(): read at an end
+# of the component's exact support as the prior ordinate reads it).
+.Savage_Dickey_BF.component_nulls <- function(plan, null_hypothesis){
+
+  mapply(.posterior_support_null_value, plan$bounds, null_hypothesis, plan$rounding)
 }
 
 .Savage_Dickey_BF.component_contains <- function(plan, null_hypothesis){
 
-  vapply(plan$bounds, function(bounds){
-    null_hypothesis >= bounds[1] && null_hypothesis <= bounds[2]
+  nulls <- .Savage_Dickey_BF.component_nulls(plan, null_hypothesis)
+  vapply(seq_along(plan$bounds), function(i){
+    nulls[i] >= plan$bounds[[i]][1] && nulls[i] <= plan$bounds[[i]][2]
   }, logical(1))
 }
 
@@ -921,6 +940,7 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
 .Savage_Dickey_BF.component_height <- function(plan, null_hypothesis, pooled_samples){
 
   contains <- .Savage_Dickey_BF.component_contains(plan, null_hypothesis)
+  nulls <- .Savage_Dickey_BF.component_nulls(plan, null_hypothesis)
   heights <- numeric(length(plan$ids))
   boundary_reflection <- FALSE
   pooled_bw <- NULL
@@ -928,10 +948,10 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
   for(i in which(contains)){
     if(plan$counts[i] >= 2L){
       # the component's own bandwidth needs draws with spread
-      .Savage_Dickey_BF.kde_check_draws(plan$draws[[i]], null_hypothesis)
+      .Savage_Dickey_BF.kde_check_draws(plan$draws[[i]], nulls[i])
       height <- .Savage_Dickey_BF.kd(
         samples            = plan$draws[[i]],
-        null_hypothesis    = null_hypothesis,
+        null_hypothesis    = nulls[i],
         support            = plan$bounds[[i]],
         warn_extrapolation = FALSE
       )
@@ -943,7 +963,7 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
       }
       height <- .density_kde_gaussian_height(
         x      = plan$draws[[i]],
-        value  = null_hypothesis,
+        value  = nulls[i],
         bw     = pooled_bw,
         bounds = plan$bounds[[i]]
       )
@@ -1022,6 +1042,7 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
   support_info <- .posterior_support_for_kde(samples, support = support)
   support_bounds <- support_info[["bounds"]]
   bounds <- c(-Inf, Inf)
+  null_hypothesis <- .posterior_support_null_value(support_bounds, null_hypothesis, support_info[["rounding"]])
 
   if(!is.null(support_bounds)){
     if(null_hypothesis < support_bounds[1] || null_hypothesis > support_bounds[2]){

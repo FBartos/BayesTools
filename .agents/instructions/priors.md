@@ -818,27 +818,47 @@ end (just outside a primitive bound the density 0 becomes the limit inside;
 just inside a singular end the finite density becomes the infinite limit).
 The band scales with the size of the end, not with the width of the support
 (it is 1e-4 of the width of U(1, 1 + 1e-6)). Every other value takes its
-ordinary route. The tolerance is applied once, in the units of the
-requested value: through a transformation the value is matched against the
-mapped ends, and a value outside the image of every piece of the support
-beyond the band (in a gap between pieces as well) is 0 and is not matched
+ordinary route. Through a transformation the value is matched against the
+mapped ends of the support hull in the units of the requested value, and a
+value outside the image of the hull beyond the band is 0 and is not matched
 to a source end again after the inverse map
 (`.prior_density_ordinate_endpoint_source()`; U(1, 1 + 1e-6) centred and
 scaled to [0, 1] has the density 0 at -5e-5, whose inverse is within the
-band of the source end 1, and U(0, 1) and U(2, 3) shifted by -2 have it at
--1e-11). The band of an affine image a + b s also includes the rounding of
-its computation, 4 eps max(|a|, |b s|): 3 X - 0.3, X ~ U(0.1, 1), maps the
-bound 0.1 to 5.6e-17, and 0 is read as that bound. Inside a piece the
+band of the source end 1). The band of an affine image a + b s also
+includes the rounding of its computation, 4 eps max(|a|, |b s|)
+(`.prior_density_affine_rounding()`): 3 X - 0.3, X ~ U(0.1, 1), maps the
+bound 0.1 to 5.6e-17, and 0 is read as that bound. Inside the hull the
 inverse is classified in source units with the band there, which a change
-of units can widen: Beta(1/2, 1) moved to [1000, 1001] and centred back has
-the infinite limit of its end 0 at 5e-5, whose inverse is within 1e-10 of
-the source bound 1000. In an allocation law
-(`.prior_density_route_allocation()`) the batched density of a
-transformation reads a value at the image of an end of its source's pieces
-at that end (the inverse 3.0000000000000004 of the variance 9 is read as
-the end 3 of U(1, 3)); other transformed laws evaluate the inverse as it
-is (read at the end, a mixture of declared priors that meet there would sum
-the closed ends of both components).
+of units can widen: Beta(1/2, 1) moved to [1000, 1000.001] and centred and
+scaled back has the infinite limit of its end 0 at 5e-5, whose inverse is
+within 1e-10 relative of the source bound 1000. The ends of inner pieces (a
+gap between the pieces of a mixture) are matched in source units only: U(0,
+1) and U(2, 3) shifted by -2 read -1e-11 at the end 0 of the upper piece (a
+test of every piece in the output units changed only values within about
+1e-11 of an inner end and made transformed ordinates 1.25 to 1.39 times
+slower). The batched density of a transformation reads a value at the
+image of an end of a piece of an allocation law inside its source at that
+end (`.prior_density_route_allocation_intervals()`: the pieces of the
+allocation routes, the gate states and leaves of
+`.prior_density_route_side_limits()`, found through mixtures and
+transformations; the inverse 3.0000000000000004 of the variance 9 is read
+as the end 3 of U(1, 3)). The ends of components without an allocation are
+not snapped, and transformed laws without an allocation evaluate the
+inverse as it is: read at the end, a mixture of declared priors that meet
+there would sum the closed ends of both components (an equal mixture of
+U(0, 1) and U(1, 2) beside an allocated model in a mixture of fitted models
+drew twice its density at the junction under 0.1 + 0.3 X).
+
+A point hypothesis that the prior reads at an end is evaluated by the
+posterior density at that end: `.posterior_support_null_value()` moves a
+null to an exact bound of the posterior support under the same rule
+(`.prior_density_at_end()`, with the band of a `lin` image, which
+`posterior_transform()` stores as the support's `rounding`), wherever a
+null is compared with posterior support bounds (`Savage_Dickey_BF()`, also
+per mixture component, the kernel heights of `hypothesis_BF()`, and stored
+posterior density heights). 3 X - 0.3 at 0 then has the Bayes factor of X
+at 0.1 (it was `Inf`: the transformed support starts at 5.6e-17); a null
+beyond the band stays outside the support.
 
 In the law of an allocated SD or variance (the gate states and leaves of an
 allocation route, `.prior_density_route_side_limits()`), a value at an end
@@ -1499,7 +1519,12 @@ an allocated SD squared by `posterior_transform()` with `exp_lin`, `b = 2`)
 takes these values next to 0 whatever its limit there, since its density changes
 within the first spacing (T^2 S, T ~ Gamma(2, 2): an unclassified infinite
 limit with a uniform share, the limit 8 with a Beta(2, 3) share, whose first
-segments drew 3.1 and 1.9 times their probability). Distances and spacings
+segments drew 3.1 and 1.9 times their probability). Where such a variance
+is plotted at 0 with a finite value, the nearest value inside is a whole
+spacing away, so its steps start at 1e-5 of a displayed spacing from 0
+(the density changes like sqrt(v) there: the first segment of two Beta(2, 3)
+shares under Gamma(2, 2) drew 4.6 times its probability without the steps,
+1.06 from 1e-3 of a spacing and 1.006 from 1e-5). Distances and spacings
 are the strictly positive finite ones; a display without them (a saturating
 `tanh`, a single finite displayed value) keeps its plotted values. A grid
 without a route declares its bounds in its
@@ -1866,7 +1891,19 @@ renormalized, and the continuous mass and the atoms come from the declared
 weights (a purely atomic term, a point T without shares, enters the atoms and
 not the lattice). Its ordinates are `unknown` with the reason recorded
 (`provenance_unavailable`), refused for heights and point hypotheses; their
-atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
+atoms stay exact. `posterior_transform()` maps a grid that declares
+`singular_bounds` point by point (each value mapped, its height divided by
+the absolute derivative, the bounds mapped with it, no resampling;
+`.prior_density_singular_grid_transform()`): resampling onto `n_grid`
+values drew a near-infinite height next to the bound (area 4745.84 for mass
+0.3 under `exp_lin`, `b = 2`, at `n_grid = 400`) or tied two knots, and
+`lin` and `exp` drew 1.04 to 2.08 times the mass where they were served. A
+map whose derivative is 0 or not finite at a declared bound
+(`.prior_linear_density_regular_jacobian()`; the square at 0) is refused
+with `BayesTools_transformation_domain`, naming the catalog's variance,
+built directly, as the remedy. Grids of three or more unreduced shares
+without a declared bound are resampled as other grids (a plotting
+approximation). A chain with a level of `gate_action = "redistribute"` is
 the product of per-level multiplier laws (the levels have their own weights
 and gates, so they are independent): a redistributing component is 0 with
 probability 1 - p_j, 1 with probability p_j prod_{k != j} (1 - p_k) (the sole

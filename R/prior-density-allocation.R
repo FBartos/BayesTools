@@ -263,7 +263,7 @@
     if(is.null(output)){
       return(route)
     }
-    # marked as part of an allocation law (.prior_density_route_allocation())
+    # marked as part of an allocation law (.prior_density_route_allocation_intervals())
     route <- .prior_density_route_transform(route, "exp_lin", output, function() hull)
     route$allocation <- TRUE
     route

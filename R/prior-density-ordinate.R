@@ -133,14 +133,17 @@
 #' height then rejects the result.
 #'
 #' A value within `1e-10` relative of an end of the support of any prior, or
-#' of the image of a truncation bound inside it (an end at 0 only at 0, or
-#' within the rounding of an affine image such as `3 * 0.1 - 0.3`), in the
-#' units of the requested value, is read as that end, and its ordinate is
-#' the one-sided limit of the density from inside the support. A transformed
-#' value outside the image of every piece of the support beyond that band
-#' has the density 0. Under a change of units the source's own band can be
-#' wider: a value inside the support whose inverse lies within `1e-10` of a
-#' source bound is read at that bound.
+#' of the image of a truncation bound (the tolerance is relative to the end:
+#' an end at 0 is matched only at 0, except within the rounding of an affine
+#' image such as `3 * 0.1 - 0.3`), in the units of the requested value, is
+#' read as that end, and its ordinate is the one-sided limit of the density
+#' from inside the support. A transformed value outside the image of the
+#' support beyond that band has the density 0. Inside the support, the
+#' source's own band applies as well, and can be wider: a value whose inverse
+#' lies within `1e-10` relative of a source bound, or of an end of an inner
+#' piece (such as a junction of a mixture, which is matched only in the
+#' source's units), is read at that end. A point hypothesis that is read as an
+#' end of the support is also evaluated by the posterior density at that end.
 #'
 #' Mixture ordinates (model-averaged and conditional mixtures, and linear
 #' combinations of mixture or spike-and-slab priors) are the probability-
@@ -2415,11 +2418,23 @@ prior_density_has_provenance <- function(x){
 
 # Whether the values 'value' are at the computed ends or images 'end'
 # (vectorized): within the relative .prior_density_end_tolerance() of a
-# finite end, and exactly 0 for an end at 0.
-.prior_density_at_end <- function(end, value){
+# finite end (exactly 0 for an end at 0), or within the absolute 'rounding' of
+# an end computed as an affine image (.prior_density_affine_rounding()). The
+# prior ordinates and the posterior support of a point hypothesis
+# (.posterior_support_null_value()) both read ends by this rule.
+.prior_density_at_end <- function(end, value, rounding = 0){
 
+  distance <- abs(value - end)
   is.finite(end) & is.finite(value) &
-    abs(value - end) <= .prior_density_end_tolerance() * abs(end)
+    (distance <= .prior_density_end_tolerance() * abs(end) | distance <= rounding)
+}
+
+# The rounding of the affine image a + b s of the source values 's': it
+# carries the rounding of its terms, not of its size (3 * 0.1 - 0.3 is
+# 5.6e-17, and 0 is the image of the bound 0.1).
+.prior_density_affine_rounding <- function(a, b, source){
+
+  4 * .Machine$double.eps * pmax(abs(a), abs(b * source))
 }
 
 .prior_density_ordinate_endpoint_matches <- function(output, value){
@@ -2430,27 +2445,19 @@ prior_density_has_provenance <- function(x){
 # The source value of the end of the source support whose image under the
 # transformation 'value' is at (.prior_density_at_end(), in the units of
 # 'value', or for 'lin' within the rounding of the image's computation); NA
-# when 'value' is outside the image of every piece of the support ('pieces',
-# the source's continuous pieces as rows of lower and upper values, with its
-# atoms; its hull when either is not given), and NULL otherwise.
+# when 'value' is outside the image of the support, and NULL otherwise.
 .prior_density_ordinate_endpoint_source <- function(source_provenance,
                                                      transformation,
-                                                     arguments, value,
-                                                     pieces = NULL){
+                                                     arguments, value){
 
   support <- .prior_density_ordinate_provenance_support(source_provenance)
   if(is.null(support)){
     return(NULL)
   }
-  # the image a + b s of a source end carries the rounding of its terms, not
-  # of its size: 3 * 0.1 - 0.3 is 5.6e-17, and 0 is the image of the bound 0.1
   at_image <- function(source, image){
-    near <- .prior_density_at_end(image, value)
-    if(identical(transformation, "lin")){
-      near <- near | is.finite(image) &
-        abs(value - image) <= 4 * .Machine$double.eps * pmax(abs(arguments$a), abs(arguments$b * source))
-    }
-    near
+    .prior_density_at_end(image, value, if(identical(transformation, "lin")){
+      .prior_density_affine_rounding(arguments$a, arguments$b, source)
+    }else 0)
   }
 
   source_values <- unname(support[is.finite(support)])
@@ -2516,22 +2523,14 @@ prior_density_has_provenance <- function(x){
     }
   }
 
-  # a value outside the image of every piece of the support beyond the
-  # tolerance, in its own units, is outside it (NA), and its inverse is not
-  # matched to a source end again: U(1, 1 + 1e-6) centred and scaled to
-  # [0, 1] has the density 0 at -5e-5, whose inverse 1 - 5e-11 is within the
-  # tolerance of the source end 1, and U(0, 1) and U(2, 3) shifted by -2 have
-  # it at -1e-11, in the gap next to the image 0 of the end 2
-  atoms <- if(!is.null(pieces)) .prior_density_ordinate_provenance_atoms(source_provenance)
-  pieces <- if(is.null(atoms)) matrix(support, 1L, 2L) else rbind(pieces, cbind(atoms, atoms))
-  mapped <- .prior_density_ordinate_provenance_image(c(pieces), transformation, arguments)
-  if(!is.null(mapped)){
-    mapped <- matrix(mapped, ncol = 2L)
-    inside <- value >= pmin(mapped[, 1L], mapped[, 2L]) & value <= pmax(mapped[, 1L], mapped[, 2L]) |
-      at_image(pieces[, 1L], mapped[, 1L]) | at_image(pieces[, 2L], mapped[, 2L])
-    if(!any(inside)){
-      return(NA_real_)
-    }
+  # a value outside the image of the support beyond the tolerance, in its own
+  # units, is outside it (NA), and its inverse is not matched to a source end
+  # again: U(1, 1 + 1e-6) centred and scaled to [0, 1] has the density 0 at
+  # -5e-5, whose inverse 1 - 5e-11 is within the tolerance of the source end 1
+  # (inner ends of pieces are matched in the source's units)
+  mapped <- .prior_density_ordinate_provenance_image(support, transformation, arguments)
+  if(!is.null(mapped) && (value < min(mapped) || value > max(mapped)) && !any(at_image(support, mapped))){
+    return(NA_real_)
   }
   NULL
 }
@@ -2573,7 +2572,7 @@ prior_density_has_provenance <- function(x){
 
 .prior_density_ordinate_named_transform <- function(classifier, source_provenance,
                                                     transformation, arguments,
-                                                    value, pieces = NULL){
+                                                    value){
 
   provenance <- list(
     kind           = "named_transform",
@@ -2624,8 +2623,7 @@ prior_density_has_provenance <- function(x){
       source_provenance,
       transformation,
       arguments,
-      value,
-      pieces
+      value
     )
     if(isTRUE(is.na(source_value))) return(.prior_density_ordinate_outside_image(value, "named_transform", provenance))
     if(is.null(source_value)){
@@ -2682,8 +2680,7 @@ prior_density_has_provenance <- function(x){
       source_provenance,
       transformation,
       arguments,
-      value,
-      pieces
+      value
     )
     if(isTRUE(is.na(source_value))) return(.prior_density_ordinate_outside_image(value, "named_transform", provenance))
     if(is.null(source_value)){
@@ -2733,8 +2730,7 @@ prior_density_has_provenance <- function(x){
       source_provenance,
       transformation,
       arguments,
-      value,
-      pieces
+      value
     )
     if(isTRUE(is.na(source_value))) return(.prior_density_ordinate_outside_image(value, "named_transform", provenance))
     if(is.null(source_value)){
@@ -2857,8 +2853,7 @@ prior_density_has_provenance <- function(x){
     source_provenance,
     transformation,
     arguments,
-    value,
-    pieces
+    value
   )
   if(isTRUE(is.na(source_value))) return(.prior_density_ordinate_outside_image(value, "named_transform", provenance))
   if(is.null(source_value)){
