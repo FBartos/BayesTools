@@ -617,6 +617,27 @@ rejection could silently truncate the target). With the defaults
 the model text and data handed to rjags are those of a fit without
 declarations.
 
+Prototype (unreleased, measured before it becomes a pull request): with the
+internal option `BayesTools.prototype_R2_orbit = TRUE` (default `FALSE`;
+dropped under `"jags"`), `JAGS_fit()` declares every R-squared core that
+removes and has at least two units, absent-only cores included, with
+`BayesTools_orbit_<k> ~ dbt_r2_orbit(<total>_variable, <eta>[1:U],
+c(<open_u>, ...), c(a, b), c(<alpha_u>, ...), <k>)`
+(`R/JAGS-sampler-r2-orbit.R`). The factory `BayesTools::R2Orbit`
+(`src/samplers/BTR2Orbit.h`), tried before the other module factories,
+verifies an untruncated `dbeta` total and `dgamma(shape, 1)` coordinates with
+fixed parameters equal to the declaration, embeds the samplers the later
+factories give the core (and the free nodes of its declared blocks), and after
+them proposes a move that keeps W_o and the open shares p_O: E' ~ Gamma(A),
+the open share S' from p(S | W_o) (an exact Beta draw at a = A, otherwise
+three slice steps in logit S), q_C' ~ Dirichlet, accepted with the
+likelihood ratio of the core's stochastic children (one when only the
+generated formula reads the core). It declines with a recorded reason
+otherwise. `attr(fit, "sampler_declarations")$r2_orbit` records each
+declaration, the decision, the embedded samplers and the move's counters
+(adaptation, burn-in and sampling; summed over workers and extensions). With
+the option off the model text, samplers and draws are those of `development`.
+
 The sampler policy (`sampler_policy` of `JAGS_fit()`,
 `R/JAGS-sampler-policy.R`; decided by the maintainer on 2026-12-04) is `NULL`,
 `"default"` or `"jags"`. `NULL`
@@ -628,7 +649,7 @@ functions (a `sampler_blocks` function, the `sampler_joint` callback) are not
 called. It names those set to a non-default value in the record, without a
 warning, and applies no rule. A model whose assembled syntax uses a sampler
 marker distribution of the module (`.bt_sampler_marker_distributions`:
-`dbt_gate`, `dbt_block`; after `~`, comments excluded) or calls a tag
+`dbt_gate`, `dbt_block`, `dbt_r2_orbit`; after `~`, comments excluded) or calls a tag
 function of its finite sampler (`.bt_sampler_finite_functions`) is refused under
 `"jags"` with `BayesTools_sampler_policy_error` before any backend work
 (`.bt_sampler_policy_check_markers()`); the scientific distributions of the

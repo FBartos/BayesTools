@@ -1215,7 +1215,8 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     prior_list = prior_list,
     add_parameters = add_parameters,
     sampler_gates = sampler_gates,
-    sampler_blocks = sampler_blocks
+    sampler_blocks = sampler_blocks,
+    r2_orbit = .bt_r2_orbit_enabled(policy)
   )
   # Package and readout markers are terminal. Gate analysis above concerns
   # dependencies in the scientific model.
@@ -1571,6 +1572,11 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
     sampler_declarations$declarations$gate_claims <- .bt_sampler_fit_gate_claims(
       sampler_declarations$declarations$gates, prior_list, fit)
   }
+  if(!is.null(sampler_declarations$declarations$r2_orbit)){
+    sampler_declarations$declarations$r2_orbit <- .bt_r2_orbit_record(
+      sampler_declarations$declarations$r2_orbit, attr(fit, "r2_orbit_report", exact = TRUE))
+  }
+  attr(fit, "r2_orbit_report") <- NULL
   attr(fit, "sampler_declarations") <- sampler_declarations$declarations
   if(!is.null(policy)){
     attr(fit, "sampler_policy") <- .bt_sampler_policy_record(
@@ -2511,6 +2517,11 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     sampler_declarations$gate_claims <- .bt_sampler_fit_gate_claims(
       sampler_declarations$gates, prior_list, fit)
   }
+  if(!is.null(sampler_declarations$r2_orbit)){
+    sampler_declarations$r2_orbit <- .bt_r2_orbit_record_extend(
+      sampler_declarations$r2_orbit, attr(fit, "r2_orbit_report", exact = TRUE))
+  }
+  attr(fit, "r2_orbit_report") <- NULL
   attr(fit, "sampler_declarations") <- sampler_declarations
   attr(fit, "sampler_policy") <- sampler_policy
   if(!is.null(formula_scale)){

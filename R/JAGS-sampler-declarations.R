@@ -14,8 +14,9 @@
 
 .bt_sampler_gate_prefix  <- "BayesTools_gate_"
 .bt_sampler_block_prefix <- "BayesTools_block_"
-# the marker distributions of the BayesTools JAGS module (src/distributions/DBTSamplerMarker.h)
-.bt_sampler_marker_distributions <- c("dbt_gate", "dbt_block")
+# the marker distributions of the BayesTools JAGS module (src/distributions/DBTSamplerMarker.h,
+# DBTR2OrbitMarker.h; the orbit marker is emitted by R/JAGS-sampler-r2-orbit.R)
+.bt_sampler_marker_distributions <- c("dbt_gate", "dbt_block", "dbt_r2_orbit")
 
 .bt_sampler_declaration_stop <- function(...){
 
@@ -76,13 +77,13 @@
 # marker was emitted (the fit then requires the BayesTools JAGS module). With
 # both arguments at their defaults the text and data are returned unchanged.
 .bt_sampler_declarations <- function(model_text, data, prior_list, add_parameters,
-                                     sampler_gates = FALSE, sampler_blocks = NULL){
+                                     sampler_gates = FALSE, sampler_blocks = NULL, r2_orbit = FALSE){
 
   .bt_check_sampler_declaration_arguments(sampler_gates, sampler_blocks)
-  if(!isTRUE(sampler_gates) && is.null(sampler_blocks)){
+  if(!isTRUE(sampler_gates) && is.null(sampler_blocks) && !isTRUE(r2_orbit)){
     return(list(model = model_text, data = data, declarations = NULL, uses_module = FALSE))
   }
-  .bt_sampler_check_reserved_names(model_text, data, prior_list, add_parameters)
+  .bt_sampler_check_reserved_names(model_text, data, prior_list, add_parameters, orbit = isTRUE(r2_orbit))
 
   gates <- if(isTRUE(sampler_gates)){
     .bt_sampler_gate_declarations(model_text, prior_list)
@@ -100,7 +101,10 @@
     paste0(gate_markers, " ~ dbt_gate(", gates$declared$node, ", ", gates$declared$active, ")", recycle0 = TRUE),
     paste0(block_markers, " ~ dbt_block(", blocks$declared$node, ", ", blocks$declared$block, ")", recycle0 = TRUE)
   )
-  markers <- c(gate_markers, block_markers)
+  # the orbit sampler of the full-model R-squared (prototype, R/JAGS-sampler-r2-orbit.R)
+  orbit <- if(isTRUE(r2_orbit)) .bt_sampler_r2_orbit_declarations(prior_list)
+  marker_lines <- c(marker_lines, orbit$line)
+  markers <- c(gate_markers, block_markers, orbit$marker)
   if(length(markers) > 0L){
     model_text <- .bt_sampler_insert_markers(model_text, marker_lines)
     if(is.null(data)){
@@ -115,7 +119,8 @@
     declarations = list(
       gates = gates$declared[, c("marker", "node", "active", "prior", "branch")],
       blocks = blocks$declared[, c("marker", "node", "block", "prior")],
-      declined = rbind(gates$declined, blocks$declined)
+      declined = rbind(gates$declined, blocks$declined),
+      r2_orbit = if(isTRUE(r2_orbit)) orbit[, c("id", "marker", "prior", "total", "units")]
     ),
     uses_module = length(markers) > 0L
   )
@@ -138,9 +143,9 @@
 # Marker node names are reserved: no data, prior, monitored parameter, or node
 # of the model may use them. The error also carries the class of the
 # generated-node check (.bt_generated_node_name_stop()).
-.bt_sampler_check_reserved_names <- function(model_text, data, prior_list, add_parameters){
+.bt_sampler_check_reserved_names <- function(model_text, data, prior_list, add_parameters, orbit = FALSE){
 
-  prefixes <- c(.bt_sampler_gate_prefix, .bt_sampler_block_prefix)
+  prefixes <- c(.bt_sampler_gate_prefix, .bt_sampler_block_prefix, if(orbit) .bt_sampler_orbit_prefix)
   sources <- list(
     data           = names(data),
     prior_list     = names(prior_list),

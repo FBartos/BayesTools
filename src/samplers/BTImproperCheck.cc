@@ -45,16 +45,18 @@ namespace jags {
         return true;
       }
 
-      // A sampler marker: the BayesTools gate and block markers
-      // (src/distributions/DBTSamplerMarker.h), whatever the validity of
-      // their declaration, and package markers, which JAGS_fit() requires to
-      // be normalized point masses at zero. Readout markers and package tags
-      // are terminal deterministic nodes, which never lead to data.
+      // A sampler marker: the BayesTools gate, block and orbit markers
+      // (src/distributions/DBTSamplerMarker.h, DBTR2OrbitMarker.h), whatever
+      // the validity of their declaration, and package markers, which
+      // JAGS_fit() requires to be normalized point masses at zero. Readout
+      // markers and package tags are terminal deterministic nodes, which
+      // never lead to data.
       bool is_sampler_marker(StochasticNode const *node)
       {
         std::string const &name = node->distribution()->name();
         return name == sampler_declarations::gate_marker_name() ||
                name == sampler_declarations::block_marker_name() ||
+               name == sampler_declarations::r2_orbit_marker_name() ||
                is_point_mass(node);
       }
 

@@ -712,7 +712,7 @@ during compilation it concerns a missing initial value), and the sampler
 factory `BayesTools::ImproperCheck` (`src/samplers/BTImproperCheck.cc`, moved
 to the front of JAGS's factories before such a model compiles) refuses a node
 whose observed descendants, reached through deterministic and unobserved
-stochastic nodes, are all sampler markers (`dbt_gate`, `dbt_block`, or a
+stochastic nodes, are all sampler markers (`dbt_gate`, `dbt_block`, `dbt_r2_orbit`, or a
 point mass with a fixed support, as package markers are). `JAGS_fit()` stops
 both as `BayesTools_prior_improper_unsupported` with the reason that no data
 depend on the parameter, so its posterior is improper. The
