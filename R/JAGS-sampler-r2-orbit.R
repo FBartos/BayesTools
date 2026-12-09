@@ -80,26 +80,30 @@
                          "moves_closed", "moves_open", "moves_orbit", "exact_draws", "evaluations", "exhausted")
 
 # The report of the parallel workers of one run (a list, NULL for a worker
-# without a report): the counters summed; where the workers' decisions on a
-# core differ, the status "mixed" with each worker's decision as the reason.
+# without a report): one row per core any worker reports, with the counters
+# summed; where the workers' decisions on a core differ (the status, the
+# reason, or an owner's embedded samplers and claimed nodes; a worker that
+# does not report it), the status "mixed" with each worker's decision as the
+# reason.
 .bt_r2_orbit_workers <- function(reports){
 
   present <- Filter(Negate(is.null), reports)
   if(length(present) == 0L){
     return(NULL)
   }
-  out <- present[[1L]]
-  for(report in present[-1L]){
-    matched <- match(out$id, report$id)
-    for(count in .bt_r2_orbit_counts){
-      out[[count]] <- out[[count]] + ifelse(is.na(matched), 0, report[[count]][matched])
-    }
+  rows <- do.call(rbind, present)
+  ids  <- sort(unique(rows$id))
+  out  <- rows[match(ids, rows$id), , drop = FALSE]
+  rownames(out) <- NULL
+  for(count in .bt_r2_orbit_counts){
+    out[[count]] <- vapply(ids, function(id) sum(rows[[count]][rows$id == id]), numeric(1))
   }
   for(i in seq_len(nrow(out))){
     decisions <- vapply(reports, function(report){
       k <- match(out$id[[i]], report$id)
       if(is.na(k)) return("not reported")
-      paste0(report$status[[k]], if(!is.na(report$reason[[k]])) paste0(" (", report$reason[[k]], ")"))
+      paste0(report$status[[k]], if(!is.na(report$reason[[k]])) paste0(" (", report$reason[[k]], ")"),
+             if(report$status[[k]] == "owned") paste0(" (", report$claimed[[k]], " nodes: ", report$embedded[[k]], ")"))
     }, character(1))
     if(length(unique(decisions)) > 1L){
       out$status[[i]] <- "mixed"

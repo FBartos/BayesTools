@@ -421,10 +421,30 @@ test_that("the record of a fit sums the counters of workers and runs and keeps t
   expect_identical(merged$status, c("owned", "declined"))
   expect_null(BayesTools:::.bt_r2_orbit_workers(list(NULL, NULL)))
   mixed <- BayesTools:::.bt_r2_orbit_workers(list(
-    report(c(10, 0), c(9, 0)), report(c(0, 7), c(0, 7), status = c("declined", "owned"), reason = c("y", NA))))
+    report(c(10, 0), c(9, 0)), report(c(0, 7), c(0, 7), status = c("declined", "owned"), reason = c("y", NA),
+                                      embedded = c(NA, "b"), claimed = c(4L, 3L))))
   expect_identical(mixed$status, c("mixed", "mixed"))
-  expect_identical(mixed$reason, c("worker 1: owned; worker 2: declined (y)", "worker 1: declined (x); worker 2: owned"))
+  expect_identical(mixed$reason, c("worker 1: owned (4 nodes: a); worker 2: declined (y)",
+                                   "worker 1: declined (x); worker 2: owned (3 nodes: b)"))
   expect_identical(mixed$proposals, c(10, 7))
+  # owners with other embedded samplers or claimed nodes
+  for(other in list(list(embedded = c("b", NA)), list(claimed = c(5L, 0L)))){
+    owners <- BayesTools:::.bt_r2_orbit_workers(list(report(c(10, 0), c(9, 0)),
+                                                     do.call(report, c(list(c(5, 0), c(5, 0)), other))))
+    expect_identical(owners$status, c("mixed", "declined"))
+    expect_identical(owners$proposals, c(15, 0))
+  }
+  # a core only one worker reports, in either order: every reported core,
+  # its counters summed
+  first_only <- report(c(4, 0), c(4, 0))[1L, ]
+  for(order in list(1:2, 2:1)){
+    overlap <- BayesTools:::.bt_r2_orbit_workers(list(first_only, report(c(10, 3), c(9, 3)))[order])
+    expect_identical(overlap$id, 1:2)
+    expect_identical(overlap$status, c("owned", "mixed"))
+    expect_identical(overlap$proposals, c(14, 3))
+    expect_identical(overlap$reason[2L], paste0("worker ", 1:2, ": ", c("not reported", "declined (x)")[order],
+                                                collapse = "; "))
+  }
 
   # runs: the decision of the latest run, counters summed (a run that declined
   # counts no moves)
