@@ -18,7 +18,7 @@ The prior can be visualized by the plot function."><meta name="robots" content="
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9039</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9040</span>
       </span>
     </div>
 
@@ -183,7 +183,14 @@ prior is written into JAGS with an error of class
 <dd><p>list with two elements, <code>lower</code> and
 <code>upper</code>, that define the lower and upper truncation of the
 distribution. Defaults to <code>list(lower = -Inf, upper = Inf)</code>.
-The truncation is automatically set to the bounds of the support.</p></dd>
+The truncation is automatically set to the bounds of the support.
+A truncation that keeps less than <code>1e-8</code> of the mass of a continuous
+prior, or whose kept mass cannot be computed, cannot be sampled reliably
+and stops with an error of class
+<code>BayesTools_prior_truncation_mass</code> (parent class
+<code>BayesTools_prior_input</code>); this is not checked for priors whose
+parameters are expressions, nor for point, discrete, multivariate or
+weight-function priors.</p></dd>
 
 
 <dt id="arg-prior-weights">prior_weights<a class="anchor" aria-label="anchor" href="#arg-prior-weights"></a></dt>
