@@ -4887,7 +4887,7 @@ test_that("BayesTools JAGS module initializes truncated nonlocal priors", {
     invmoment = prior(
       "invmoment",
       list(mode = .5, df = 6),
-      truncation = list(lower = -.1, upper = .1)
+      truncation = list(lower = -.2, upper = .2)
     )
   )
 
@@ -4959,13 +4959,14 @@ test_that("Gamma-coordinate priors compile and sample with automatic and manual 
   skip_on_cran()
   skip_if_not(isTRUE(BayesTools_load_JAGS_module(quiet = TRUE, warn = FALSE)))
 
+  # far-tail and vanishing central truncations keep too little mass
+  expect_error(prior("moment", list(mode = .5), list(lower = 14, upper = Inf)), class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("moment", list(tau = .125), list(lower = -1e-8, upper = 1e-8)), class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("invmoment", list(tau = 1, df = 3), list(lower = -.01, upper = .01)), class = "BayesTools_prior_truncation_mass")
   priors <- list(
     prior("invgamma", list(shape = 3, scale = 1e-310)),
-    prior("moment", list(mode = .5), list(lower = 14, upper = Inf)),
     prior("moment", list(mode = .5), list(lower = -1, upper = 1)),
-    prior("moment", list(mode = .5), list(lower = -1, upper = -.1)),
-    prior("moment", list(tau = .125), list(lower = -1e-8, upper = 1e-8)),
-    prior("invmoment", list(tau = 1, df = 3), list(lower = -.01, upper = .01))
+    prior("moment", list(mode = .5), list(lower = -1, upper = -.1))
   )
   for(p in priors){
     syntax <- JAGS_add_priors("model{}", list(theta = p))
@@ -5004,18 +5005,16 @@ test_that("JAGS numerical refusals leave the real backend session usable", {
     rjags::jags.model(con, data = data, inits = inits, n.chains = 1,
                       n.adapt = 0, quiet = TRUE)
   }
-  unresolved <- prior("invgamma", list(shape = .Machine$double.xmin * .Machine$double.eps, scale = 1),
-                       list(lower = .4, upper = .5))
-  # An observed child forces JAGS to initialize its parent at compilation.
-  expect_error(compile(unresolved, observed = TRUE), "numerically unavailable", fixed = TRUE)
-  manual_unresolved <- compile(unresolved, .45)
-  expect_error(rjags::coda.samples(manual_unresolved, "theta", n.iter = 2, progress.bar = "none"),
-               "numerically unavailable", fixed = TRUE)
+  # an unresolved truncation mass is refused before JAGS
+  expect_error(prior("invgamma", list(shape = .Machine$double.xmin * .Machine$double.eps, scale = 1),
+                     list(lower = .4, upper = .5)),
+               class = "BayesTools_prior_truncation_mass")
   central <- prior("moment", list(mode = .5), list(lower = -.1, upper = .1))
   # A prior-only model can accept an external start without evaluating its density.
   expect_identical(lpdf(central, 0), -Inf)
   manual_central <- compile(central, 0)
   expect_identical(manual_central$state()[[1L]]$theta, 0)
+  # An observed child forces JAGS to initialize its parent at compilation.
   automatic_central <- compile(central, observed = TRUE)
   automatic_value <- automatic_central$state()[[1L]]$theta
   expect_true(automatic_value >= central$truncation$lower && automatic_value <= central$truncation$upper)

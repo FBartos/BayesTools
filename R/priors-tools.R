@@ -815,6 +815,83 @@ is.prior.regularized_term <- function(x){
     class = c("BayesTools_mixture_weights_unnormalizable", "BayesTools_prior_input", "error", "condition")
   ))
 }
+# The smallest share of the untruncated mass that a truncation of a continuous
+# prior may keep. JAGS draws a truncated prior by inverting a rounded
+# probability: when the truncation keeps little mass, the draw can be the
+# bound, zero or an infinite value (JAGS 5.0.2).
+.prior_truncation_min_mass <- 1e-8
+
+# Refuses a continuous scalar prior with numeric parameters whose truncation
+# keeps less than .prior_truncation_min_mass of the untruncated mass, or a mass
+# that is not a positive finite number. Point, discrete and vector priors have
+# no such truncation, regularized terms are not constructed with one, and
+# parameters given as expressions have no mass here.
+.check_prior_truncation_mass <- function(prior){
+
+  # prior() runs this on every call: inherits() and the unclassed list, since
+  # each $ on the classed prior looks for a method first
+  if(!inherits(prior, "prior.simple") ||
+     inherits(prior, c("prior.point", "prior.discrete", "prior.regularized_term"))){
+    return(invisible(TRUE))
+  }
+  x      <- unclass(prior)
+  bounds <- c(x$truncation[["lower"]], x$truncation[["upper"]])
+  # (the whole support of the family keeps all of the mass)
+  if((bounds[1L] == -Inf && bounds[2L] == Inf) || .is_prior_expression(x) ||
+     isTRUE(.is_prior_default_range(x))){
+    return(invisible(TRUE))
+  }
+
+  if(x$distribution == "moment" || x$distribution == "invmoment"){
+    # the native log mass is the faster route for the nonlocal priors
+    mass <- exp(.prior_nonlocal_log_interval_mass(x, bounds[1L], bounds[2L]))
+  }else{
+    # F(upper) - F(lower), from the upper tails above the median; its rounding
+    # error (about 1e-16) is far below the threshold
+    # (an inverse-gamma variable is at most b where a Gamma(shape, rate =
+    # scale) variable is at least 1 / b)
+    base_p <- if(x$distribution == "invgamma") function(lower.tail){
+      stats::pgamma(1 / bounds, shape = x$parameters[["shape"]], rate = x$parameters[["scale"]],
+                    lower.tail = !lower.tail)
+    } else function(lower.tail) .prior_simple_base_p(x, bounds, lower.tail = lower.tail)
+    p <- base_p(TRUE)
+    if(isTRUE(p[1L] > .5)){
+      q    <- base_p(FALSE)
+      mass <- q[1L] - q[2L]
+    }else{
+      mass <- p[2L] - p[1L]
+    }
+  }
+  if(is.finite(mass) && mass >= .prior_truncation_min_mass){
+    return(invisible(TRUE))
+  }
+
+  # named as print() names it: a Cauchy prior is stored as t with df = 1
+  distribution <- x$distribution
+  parameters   <- x$parameters
+  if(distribution == "t" && parameters[["df"]] == 1){
+    distribution <- "Cauchy"
+    parameters   <- parameters[c("location", "scale")]
+  }
+  parameters <- paste0(names(parameters), " = ", vapply(parameters, format, character(1), digits = 15),
+                       collapse = ", ")
+  kept <- if(is.na(mass)) "a share of the mass of the untruncated distribution that cannot be computed" else
+    paste0(format(mass, digits = 3), " of the mass of the untruncated distribution")
+  stop(structure(
+    list(
+      message   = paste0(
+        "The truncation [", format(bounds[1L], digits = 15), ", ", format(bounds[2L], digits = 15),
+        "] of the '", distribution, "' prior distribution (", parameters, ") keeps ", kept, "; at least ",
+        format(.prior_truncation_min_mass), " is needed to sample it reliably. ",
+        "State the prior on the scale of the interval, for example a distribution with most of its ",
+        "mass in it (a uniform prior if the interval is bounded)."),
+      call      = NULL,
+      mass      = mass,
+      threshold = .prior_truncation_min_mass
+    ),
+    class = c("BayesTools_prior_truncation_mass", "BayesTools_prior_input", "error", "condition")
+  ))
+}
 .check_prior_list_unique_names <- function(prior_list, name = "prior_list"){
 
   prior_names <- names(prior_list)
