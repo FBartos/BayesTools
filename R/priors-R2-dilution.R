@@ -469,7 +469,7 @@
     )
     multiplier <- attr(role, "multiplier")
     location <- attr(role, "location")
-    printed <- attr(role, "prior")
+    printed <- attr(role, "prior", exact = TRUE)
     subject <- if(!is.null(printed)){
       paste0("its prior, ", printed, ",")
     }else if(is.null(location)){
