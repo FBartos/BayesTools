@@ -564,3 +564,27 @@ test_that("apply_modifiers follows the arguments of the 0.5.0 release", {
     expect_false(isTRUE(formals(get(name, envir = asNamespace("BayesTools")))$apply_modifiers), info = name)
   }
 })
+
+test_that("the state-dependent original-coefficient refusal stays under FALSE", {
+
+  # z times sigma and x:z times 2 with x scaled: the declared original z
+  # coefficient beta_z - 2 * beta_xz * mean_x / (sd_x * sigma) has a
+  # state-dependent map, so its prior law is refused (as at the start commit);
+  # the random-SD multiplier refusal is checked with the effective covariance
+  fit <- am_fit(~ x * z, list(
+    intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+    z = am_scaled(prior("normal", list(0, 1)), "sigma"),
+    "x:z" = am_scaled(prior("normal", list(0, 1)), 2)))
+  default <- tryCatch(hypothesis_BF_model(fit, "(mu) z = 0", transform_scaled = TRUE, seed = 1),
+                      error = identity)
+  declared <- tryCatch(hypothesis_BF_model(fit, "(mu) z = 0", transform_scaled = TRUE, seed = 1,
+                                           apply_modifiers = FALSE), error = identity)
+  expect_s3_class(default, "BayesTools_formula_measure_unavailable")
+  expect_match(conditionMessage(default), "state_dependent_map", fixed = TRUE)
+  expect_identical(class(declared), class(default))
+  expect_identical(conditionMessage(declared), conditionMessage(default))
+  expect_error(hypothesis_BF_model(fit, "(mu) z = 0", transform_scaled = TRUE, seed = 1, apply_modifiers = TRUE),
+               class = "BayesTools_apply_modifiers_unsupported")
+  # the fitted-scale hypothesis is unaffected
+  expect_s3_class(hypothesis_BF_model(fit, "(mu) z = 0", seed = 1), "BayesTools_hypothesis_BF")
+})
