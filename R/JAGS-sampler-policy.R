@@ -2,14 +2,15 @@
 #
 # NULL (the default) keeps the fit exactly as without the argument. "default"
 # applies BayesTools' current rule set, and "jags" is the way back to JAGS'
-# stock samplers: no sampler declaration of the caller and no policy
-# parameterization. A rule fills only what the caller left undeclared. The fit
-# records the policy (attr(fit, "sampler_policy")): its name, the rules that
-# applied, one row per choice a rule made, and, for "jags", the sampler
-# arguments it ignored. Nothing that rebuilds or extends a fit executes a rule
-# (the rule set may change between versions): JAGS_extend() keeps the compiled
-# model and the record, and the formula rebuilds of JAGS_bridgesampling() and
-# JAGS_formula_draws() read the parameterizations from the fitted design
+# stock samplers: no sampler declaration of the caller, no sampler of the
+# BayesTools module and no policy parameterization. A rule fills only what the
+# caller left undeclared. The fit records the policy (attr(fit,
+# "sampler_policy")): its name, the rules that applied, one row per choice a
+# rule made, and, for "jags", the sampler arguments it ignored. Nothing that
+# rebuilds or extends a fit executes a rule (the rule set may change between
+# versions): JAGS_extend() keeps the compiled model and the record, and the
+# formula rebuilds of JAGS_bridgesampling() and JAGS_formula_draws() read the
+# parameterizations from the fitted design
 # (.bt_formula_design_undeclared_parameterization()). The record is checked
 # (.bt_sampler_policy_fit_record()), not executed.
 
@@ -47,13 +48,14 @@
 }
 
 # The rule names of a policy, in the order in which they apply. "default" is
-# the current rule set: the whole-model mean-centering rule
-# ("mean_centered") joins it after a MetaCentrum run over glmmBMA's battery
-# and RoBMA's scenarios (the maintainer's decision P5 of 2026-12-04).
+# the current rule set: the orbit sampler of the full-model R-squared
+# ("r2_orbit"). The whole-model mean-centering rule ("mean_centered") joins
+# it after a MetaCentrum run over glmmBMA's battery and RoBMA's scenarios
+# (the maintainer's decision P5 of 2026-12-04).
 .bt_sampler_policy_rules <- function(policy){
 
   switch(policy,
-    default = character(),
+    default = "r2_orbit",
     jags    = character()
   )
 }
@@ -63,9 +65,25 @@
 .bt_sampler_policy_rule <- function(rule){
 
   switch(rule,
+    r2_orbit      = .bt_sampler_policy_rule_r2_orbit(),
     mean_centered = .bt_sampler_policy_rule_mean_centered(),
     stop("Internal error: unknown sampler policy rule '", rule, "'.", call. = FALSE)
   )
+}
+
+# Rule 'r2_orbit' (the orbit sampler of the full-model R-squared): every
+# budget core under gate_action = "remove" with at least two units is
+# declared to the sampler BayesTools::R2Orbit (R/JAGS-sampler-r2-orbit.R),
+# which after the core's ordinary samplers redraws the coordinates that the
+# likelihood does not read (the size and split of the closed and absent
+# units' share) from their conditional; the posterior is unchanged. A
+# caller's sampler_blocks, sampler_gates and sampler_joint keep their
+# samplers: the orbit sampler embeds the samplers of the core's nodes and of
+# any declared block that contains one. The fit records one choice per
+# declared core (.bt_sampler_policy_choices()).
+.bt_sampler_policy_rule_r2_orbit <- function(){
+
+  list(r2_orbit = TRUE)
 }
 
 # Rule 'mean_centered' (whole-model mean-centering): a formula whose
@@ -185,11 +203,29 @@
 # filled (its formula's prior_random() declared none; 'formula_random_prior_list'
 # as supplied). 'value' is the block's resolved parameterization, 'replaced'
 # what the block would have had without the policy, 'reason' the reason the
-# formula design records.
-.bt_sampler_policy_choices <- function(policy, formula_random_prior_list, formula_design){
+# formula design records. Then one row per budget core declared to the orbit
+# sampler ('r2_orbit', the declarations of attr(fit, "sampler_declarations"),
+# NULL without any; 'prior_list' the combined prior list): its formula
+# 'parameter', the core's prior name as 'target', 'value' "orbit", nothing
+# 'replaced' (the core keeps its other samplers) and the eligibility as
+# 'reason'. Whether the factory owned the core is recorded with the
+# declaration.
+.bt_sampler_policy_choices <- function(policy, formula_random_prior_list, formula_design,
+                                       r2_orbit = NULL, prior_list = NULL){
 
   choices <- .bt_sampler_policy_choices_table()
-  rule <- .bt_sampler_policy_fills(policy$rules)$rules[["parameterization"]]
+  fills <- .bt_sampler_policy_fills(policy$rules)
+  orbit_rule <- fills$rules[["r2_orbit"]]
+  if(!is.null(orbit_rule)){
+    for(i in seq_len(NROW(r2_orbit))){
+      core <- prior_list[[r2_orbit$prior[[i]]]]
+      choices[nrow(choices) + 1L, ] <- list(
+        orbit_rule, core$parameter, r2_orbit$prior[[i]], "orbit", NA_character_,
+        paste0("gate_action = \"remove\" with ", r2_orbit$units[[i]], " units")
+      )
+    }
+  }
+  rule <- fills$rules[["parameterization"]]
   if(is.null(rule)){
     return(choices)
   }
@@ -213,11 +249,17 @@
   choices
 }
 
+# The record of a fit under 'policy': the rules that applied (the rule
+# "r2_orbit" only when it declared a core) and the choices they made.
 .bt_sampler_policy_record <- function(policy, choices){
 
+  applied <- policy$rules
+  if(!"r2_orbit" %in% choices$rule){
+    applied <- setdiff(applied, "r2_orbit")
+  }
   list(
     name    = policy$name,
-    rules   = policy$rules,
+    rules   = applied,
     choices = choices,
     ignored = policy$ignored
   )
@@ -227,11 +269,13 @@
 # checked: its fields; the 'choices' columns are character vectors, without
 # NA in 'rule', 'parameter', 'target' and 'value', and each choice names a
 # rule of the record; 'ignored' names sampler arguments. With the fitted
-# formula designs 'formula_designs' (by parameter), each choice must name a
-# sampled block of the design of its parameter whose parameterization came
-# from the top-level default and resolved to the recorded value. A record
-# that fails asks for a refit. It is never executed: its rules may be
-# unknown to this version.
+# formula designs 'formula_designs' (by parameter), each choice of the rule
+# "r2_orbit" must name a formula with a fitted design and a budget core that
+# the fit declared to the orbit sampler, and each other choice a sampled
+# block of the design of its parameter whose parameterization came from the
+# top-level default and resolved to the recorded value. A record that fails
+# asks for a refit. It is never executed: its rules may be unknown to this
+# version.
 .bt_sampler_policy_fit_record <- function(fit, formula_designs = NULL){
 
   record <- attr(fit, "sampler_policy", exact = TRUE)
@@ -255,7 +299,10 @@
       is.character(record$ignored) && all(record$ignored %in% .bt_sampler_policy_ignorable)
   }
   if(valid && !is.null(formula_designs)){
-    valid <- all(.bt_sampler_policy_choices_fitted(choices, formula_designs))
+    orbit <- choices$rule == "r2_orbit"
+    valid <- all(.bt_sampler_policy_choices_fitted(choices[!orbit, , drop = FALSE], formula_designs)) &&
+      all(.bt_sampler_policy_orbit_fitted(choices[orbit, , drop = FALSE], formula_designs,
+                                          attr(fit, "sampler_declarations", exact = TRUE)$r2_orbit))
   }
   if(!valid){
     .bt_stop_refit_required(
@@ -282,5 +329,17 @@
         identical(random_term$parameterization_origin, "default") &&
         identical(random_term$parameterization_resolved, choices$value[[i]])
     }, logical(1)))
+  }, logical(1))
+}
+
+# Whether each orbit choice of a record ('choices', rule "r2_orbit") names a
+# formula with a fitted design ('formula_designs', by parameter) and a budget
+# core of the fit's orbit declarations ('declared'), with the value "orbit".
+.bt_sampler_policy_orbit_fitted <- function(choices, formula_designs, declared){
+
+  vapply(seq_len(nrow(choices)), function(i){
+    inherits(formula_designs[[choices$parameter[[i]]]], "BayesTools_formula_design") &&
+      identical(choices$value[[i]], "orbit") &&
+      isTRUE(choices$target[[i]] %in% declared$prior)
   }, logical(1))
 }

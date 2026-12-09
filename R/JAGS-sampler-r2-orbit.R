@@ -1,23 +1,24 @@
-# Prototype: the orbit sampler of the full-model R-squared of a budget core
-# under gate_action = "remove" (src/samplers/BTR2Orbit.h), behind the internal
-# option BayesTools.prototype_R2_orbit (default FALSE; measured on MetaCentrum
-# before it becomes a pull request). With the option set, JAGS_fit() declares
-# every core that removes and has at least two units with an observed marker
+# The orbit sampler of the full-model R-squared of a budget core under
+# gate_action = "remove" (src/samplers/BTR2Orbit.h), the rule "r2_orbit" of
+# sampler_policy = "default" (R/JAGS-sampler-policy.R). Under the rule,
+# JAGS_fit() declares every core that removes and has at least two units with
+# an observed marker
 #   BayesTools_orbit_<k> ~ dbt_r2_orbit(<r>, <eta>[1:U], c(<open_u>, ...),
 #                                       c(<a>, <b>), c(<alpha_u>, ...), <k>)
 # naming the full-model total r, the Gamma coordinates of all units (open,
 # gated and absent), each unit's effective open flag, the Beta parameters and
 # the shapes. The marker's density is 0 at 0 whatever its parents, so the
 # posterior is the same; the factory verifies the declaration on the graph.
-# sampler_policy = "jags" drops the declarations. The fit records the
+# Without a policy and under "jags" nothing is declared. The fit records the
 # declarations, the factory's decisions and the move's counters in
-# attr(fit, "sampler_declarations")$r2_orbit.
+# attr(fit, "sampler_declarations")$r2_orbit, and the policy record has one
+# choice per declared core.
 
 .bt_sampler_orbit_prefix <- "BayesTools_orbit_"
 
-# Whether the prototype is switched on for a fit (never under "jags").
+# Whether the policy of a fit (NULL without one) has the rule "r2_orbit".
 .bt_r2_orbit_enabled <- function(policy){
-  isTRUE(getOption("BayesTools.prototype_R2_orbit", FALSE)) && !identical(policy$name, "jags")
+  "r2_orbit" %in% policy$rules
 }
 
 # The declarations of the cores of a prior list: one row per core that

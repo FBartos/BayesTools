@@ -75,15 +75,20 @@
 # The sampler declarations of a fit: the model text and data with the marker
 # nodes, the record stored as attr(fit, "sampler_declarations"), and whether a
 # marker was emitted (the fit then requires the BayesTools JAGS module). With
-# both arguments at their defaults the text and data are returned unchanged.
+# 'r2_orbit' (the policy rule "r2_orbit") the eligible budget cores are
+# declared for the orbit sampler (R/JAGS-sampler-r2-orbit.R); a prior list
+# without one declares nothing. Without gates, blocks and orbit declarations
+# the text and data are returned unchanged.
 .bt_sampler_declarations <- function(model_text, data, prior_list, add_parameters,
                                      sampler_gates = FALSE, sampler_blocks = NULL, r2_orbit = FALSE){
 
   .bt_check_sampler_declaration_arguments(sampler_gates, sampler_blocks)
-  if(!isTRUE(sampler_gates) && is.null(sampler_blocks) && !isTRUE(r2_orbit)){
+  orbit <- if(isTRUE(r2_orbit)) .bt_sampler_r2_orbit_declarations(prior_list)
+  r2_orbit <- NROW(orbit) > 0L
+  if(!isTRUE(sampler_gates) && is.null(sampler_blocks) && !r2_orbit){
     return(list(model = model_text, data = data, declarations = NULL, uses_module = FALSE))
   }
-  .bt_sampler_check_reserved_names(model_text, data, prior_list, add_parameters, orbit = isTRUE(r2_orbit))
+  .bt_sampler_check_reserved_names(model_text, data, prior_list, add_parameters, orbit = r2_orbit)
 
   gates <- if(isTRUE(sampler_gates)){
     .bt_sampler_gate_declarations(model_text, prior_list)
@@ -101,8 +106,7 @@
     paste0(gate_markers, " ~ dbt_gate(", gates$declared$node, ", ", gates$declared$active, ")", recycle0 = TRUE),
     paste0(block_markers, " ~ dbt_block(", blocks$declared$node, ", ", blocks$declared$block, ")", recycle0 = TRUE)
   )
-  # the orbit sampler of the full-model R-squared (prototype, R/JAGS-sampler-r2-orbit.R)
-  orbit <- if(isTRUE(r2_orbit)) .bt_sampler_r2_orbit_declarations(prior_list)
+  # the orbit sampler of the full-model R-squared (R/JAGS-sampler-r2-orbit.R)
   marker_lines <- c(marker_lines, orbit$line)
   markers <- c(gate_markers, block_markers, orbit$marker)
   if(length(markers) > 0L){
@@ -120,7 +124,7 @@
       gates = gates$declared[, c("marker", "node", "active", "prior", "branch")],
       blocks = blocks$declared[, c("marker", "node", "block", "prior")],
       declined = rbind(gates$declined, blocks$declined),
-      r2_orbit = if(isTRUE(r2_orbit)) orbit[, c("id", "marker", "prior", "total", "units")]
+      r2_orbit = if(r2_orbit) orbit[, c("id", "marker", "prior", "total", "units")]
     ),
     uses_module = length(markers) > 0L
   )

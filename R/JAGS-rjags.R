@@ -84,7 +84,7 @@
     }
     if(!is.null(probability_plan)) .bt_rjags_prepare_finite_readout()
     if(grepl("dbt_jeffreys_", model, fixed = TRUE)) .bt_rjags_prepare_improper_check()
-    # the orbit sampler's report covers this model only (prototype)
+    # the orbit sampler's report covers this model only
     .bt_r2_orbit_reset()
     connection <- textConnection(model)
     on.exit(close(connection))
@@ -225,8 +225,8 @@
     out$sampler_probabilities <- attr(draws, "sampler_probabilities", exact = TRUE)
     attr(out$mcmc, "sampler_probabilities") <- NULL
   }
-  # the decisions and counters of the orbit sampler (prototype; NULL without
-  # its declarations)
+  # the decisions and counters of the orbit sampler (NULL without its
+  # declarations)
   out$r2_orbit <- .bt_r2_orbit_take()
   out
 }

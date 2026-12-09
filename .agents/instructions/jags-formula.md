@@ -621,16 +621,18 @@ rejection could silently truncate the target). With the defaults
 the model text and data handed to rjags are those of a fit without
 declarations.
 
-Prototype (unreleased, measured before it becomes a pull request): with the
-internal option `BayesTools.prototype_R2_orbit = TRUE` (default `FALSE`;
-dropped under `"jags"`), `JAGS_fit()` declares every R-squared core that
-removes and has at least two units, absent-only cores included, with
+The orbit sampler of the full-model R-squared is the rule `r2_orbit` of
+`sampler_policy = "default"` (the sampler policy paragraph below; measured on
+MetaCentrum, `research/budget-samplers/README.md`, "Orbit campaign"). Under the
+rule `JAGS_fit()` declares every R-squared core that removes and has at least
+two units, absent-only cores included, with
 `BayesTools_orbit_<k> ~ dbt_r2_orbit(<total>_variable, <eta>[1:U],
 c(<open_u>, ...), c(a, b), c(<alpha_u>, ...), <k>)`
-(`R/JAGS-sampler-r2-orbit.R`). The factory `BayesTools::R2Orbit`
-(`src/samplers/BTR2Orbit.h`), tried before the other module factories,
-verifies an untruncated `dbeta` total and `dgamma(shape, 1)` coordinates with
-fixed parameters equal to the declaration, embeds the samplers the later
+(`R/JAGS-sampler-r2-orbit.R`); without a policy and under `"jags"` nothing is
+declared, and a prior list without such a core declares nothing. The factory
+`BayesTools::R2Orbit` (`src/samplers/BTR2Orbit.h`), tried before the other
+module factories, verifies an untruncated `dbeta` total and `dgamma(shape, 1)`
+coordinates with fixed parameters equal to the declaration, embeds the samplers the later
 factories give the core (and the free nodes of its declared blocks), and after
 them proposes a move that keeps W_o and the open shares p_O: E' ~ Gamma(A),
 the open share S' from p(S | W_o) (an exact Beta draw at a = A, otherwise
@@ -639,8 +641,16 @@ likelihood ratio of the core's stochastic children (one when only the
 generated formula reads the core). It declines with a recorded reason
 otherwise. `attr(fit, "sampler_declarations")$r2_orbit` records each
 declaration, the decision, the embedded samplers and the move's counters
-(adaptation, burn-in and sampling; summed over workers and extensions). With
-the option off the model text, samplers and draws are those of `development`.
+(adaptation, burn-in and sampling; summed over workers and extensions).
+The posterior of the compiled model is unchanged: every likelihood child
+reads `(r, eta)` only through `(W_o, p_O)`, and the move changes only the
+coordinates these leave free (`E`, `S` at fixed `W_o`, `q_C`), drawing `E`
+and `q_C` exactly from their conditionals and `S` exactly at `a = A` or by
+slice steps that leave its conditional invariant. The proposal is reversible
+under the prior of `(r, eta)` and accepted with the likelihood ratio (one on
+every model BayesTools writes), so the move is a valid update of the full
+conditional. A fit without the rule has the model text, samplers and draws
+of a fit without the sampler.
 
 The sampler policy (`sampler_policy` of `JAGS_fit()`,
 `R/JAGS-sampler-policy.R`; decided by the maintainer on 2026-12-04) is `NULL`,
@@ -672,14 +682,21 @@ constructor's default): the formula compiles exactly as under
 filling rule `NULL` is resolved to `"noncentered"` at the entry of
 `.bt_JAGS_formula_compile()` (`.bt_prior_random_resolve()`), before any reader
 of the object; no fit stores a `prior_random()` object, so stored fits of calls
-without a policy are unchanged. The rule set of `"default"` is empty until
+without a policy are unchanged. The rule set of `"default"` lacks it until
 the maintainer adds the mean-centering rule after a MetaCentrum run over
 glmmBMA's battery and RoBMA's scenarios; tests reach it by mocking
-`.bt_sampler_policy_rules()`. A fit under a policy stores
-`attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
+`.bt_sampler_policy_rules()`. Rule `r2_orbit` (the rule set of `"default"`)
+declares the eligible R-squared cores to the orbit sampler (above); a model
+without one compiles as without a policy. A caller's `sampler_blocks`,
+`sampler_gates` and `sampler_joint` keep their samplers, which the orbit
+sampler embeds for the core's nodes and any declared block containing one.
+A fit under a policy stores `attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
 `choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
-row per sampled block that took a filled parameterization, in design order)
-and `ignored`; error fits keep it too. A choice of a rule is traced through
+row per core declared under `r2_orbit` with the formula `parameter`, the
+core's prior name as `target`, `value = "orbit"`, `replaced = NA` and the
+number of units in `reason`, then one row per sampled block that took a
+filled parameterization, in design order; `rules` names `r2_orbit` only when
+it declared a core) and `ignored`; error fits keep it too. A choice of a rule is traced through
 the record's `choices$rule`; `JAGS_sampler_sources()` is unchanged in step 1
 and does not report the policy. The rule set may change between
 versions, so no rebuild or extension executes a rule; the fitted design is
@@ -701,7 +718,9 @@ the bridge rebuild and the extension use the fit, with
 `BayesTools_refit_required` when it fails: the outer shape, character
 `choices` columns without `NA` in `rule`, `parameter`, `target` and `value`,
 each `choices$rule` in `rules`, `ignored` within the five argument names
-(`.bt_sampler_policy_ignorable`), and each choice row naming a sampled block
+(`.bt_sampler_policy_ignorable`), each `r2_orbit` row naming a formula with
+a fitted design and a core of `attr(fit, "sampler_declarations")$r2_orbit`
+with `value = "orbit"`, and each other choice row naming a sampled block
 of the fitted design of `parameter` with `parameterization_origin =
 "default"` and `parameterization_resolved` equal to `value`.
 

@@ -1,15 +1,16 @@
 skip_if_not_test_profile("unit")
 
 # The orbit sampler of the full-model R-squared under gate_action = "remove"
-# (prototype behind the internal option BayesTools.prototype_R2_orbit,
+# (the rule "r2_orbit" of sampler_policy = "default",
 # src/samplers/BTR2Orbit.h): its kernel for the open share S = E_o / E given
 # W_o = T / (1 - T), run through the package's test entry
 # BayesTools_r2_orbit_kernel (the C++ code the sampler runs, with R's
 # generator), against quadrature of the conditional density; the
-# declarations JAGS_fit() hands the backend with the option on; and their
-# absence with the option off and under sampler_policy = "jags". The live
-# fits (prior-only laws, a Gaussian model against the stock samplers, the
-# guard, extension and bridge sampling) are certified in the 'R2-orbit' case.
+# declarations JAGS_fit() hands the backend under "default", the policy
+# record and its check; and their absence without a policy and under "jags".
+# The live fits (prior-only laws, a Gaussian model against the fit without a
+# policy, the guard, extension, parallel workers, bridge sampling and the
+# draw rebuilds) are certified in the 'R2-orbit' case.
 
 # The log density of theta = logit(S) under p(S | W_o), Jacobian included:
 # (A_o + b) log S + A_c log(1 - S) - (a + b) log(S + W_o).
@@ -125,21 +126,20 @@ test_that("the kernel entry refuses invalid parameters", {
 })
 
 # The model text and data JAGS_fit() hands the backend (captured before any
-# sampling) for the list of its 'arguments', with the prototype option at
-# 'option' (NULL: unset).
-.orbit_capture <- function(option, arguments){
-  call <- NULL
+# sampling) for the list of its 'arguments' under the sampler policy 'policy'
+# (NULL: none), and the error fit JAGS_fit() returns with its records.
+.orbit_capture <- function(policy, arguments){
+  calls <- list()
   testthat::local_mocked_bindings(
     .JAGS_run_backend = function(fun, model_call){
-      call <<- model_call
-      stop(structure(class = c("captured_call", "condition"), list(message = "", call = NULL)))
+      calls[[length(calls) + 1L]] <<- model_call
+      structure(class = c("simpleError", "error", "condition"), list(message = "captured backend call", call = NULL))
     },
     .JAGS_load_modules = function(jags_modules, ...) invisible(TRUE),
     .package = "BayesTools"
   )
-  withr::local_options(BayesTools.prototype_R2_orbit = option)
-  tryCatch(do.call(JAGS_fit, arguments), captured_call = function(e) NULL)
-  call
+  fit <- do.call(JAGS_fit, c(arguments, list(sampler_policy = policy)))
+  c(calls[[1L]], list(fit = fit))
 }
 
 .orbit_data <- local({
@@ -162,50 +162,78 @@ test_that("the kernel entry refuses invalid parameters", {
   trimws(lines[grepl("dbt_r2_orbit", lines, fixed = TRUE)])
 }
 
-test_that("with the option off the backend input has no orbit declaration, and with it on only the marker is added", {
+# The parts of a backend call that define the model and its chains.
+.orbit_call <- function(call){
+  call[c("model", "data", "inits", "monitor")]
+}
+
+.orbit_models <- list(
+  gated = .orbit_arguments(prior_R2(inclusion = prior("spike", list(0.5)), gate_action = "remove")),
+  spike = .orbit_arguments(prior_R2(total = prior_spike_and_slab(prior("beta", list(1, 1)),
+                                                                 prior_inclusion = prior("spike", list(0.5))))),
+  absent = .orbit_arguments(prior_R2(terms = c("x1", "x2", "x3"), allocation = R2_dirichlet(c(x1 = 0.05, x2 = 1, x3 = 2)),
+                                     total = prior("beta", list(5, 2))), formula = ~ x1 + x3)
+)
+
+test_that("without a policy and under 'jags' the backend input has no orbit declaration, under 'default' only the marker is added", {
 
   skip_if_not_installed("rjags")
-  models <- list(
-    gated = .orbit_arguments(prior_R2(inclusion = prior("spike", list(0.5)), gate_action = "remove")),
-    spike = .orbit_arguments(prior_R2(total = prior_spike_and_slab(prior("beta", list(1, 1)),
-                                                                   prior_inclusion = prior("spike", list(0.5))))),
-    absent = .orbit_arguments(prior_R2(terms = c("x1", "x2", "x3"), allocation = R2_dirichlet(c(x1 = 0.05, x2 = 1, x3 = 2)),
-                                       total = prior("beta", list(5, 2))), formula = ~ x1 + x3)
-  )
-  for(name in names(models)){
-    arguments <- models[[name]]
-    unset <- .orbit_capture(NULL, arguments)
-    off <- .orbit_capture(FALSE, arguments)
-    on <- .orbit_capture(TRUE, arguments)
-    expect_identical(unset$model, off$model, label = name)
-    expect_identical(unset$data, off$data, label = name)
-    expect_length(.orbit_lines(off$model), 0L)
-    expect_false(any(startsWith(names(off$data), "BayesTools_")))
+  for(name in names(.orbit_models)){
+    arguments <- .orbit_models[[name]]
+    none <- .orbit_capture(NULL, arguments)
+    default <- .orbit_capture("default", arguments)
+    jags <- .orbit_capture("jags", arguments)
+    expect_length(.orbit_lines(none$model), 0L)
+    expect_false(any(startsWith(names(none$data), "BayesTools_")))
+    expect_null(attr(none$fit, "sampler_declarations", exact = TRUE))
 
-    marker <- .orbit_lines(on$model)
+    marker <- .orbit_lines(default$model)
     expect_length(marker, 1L)
-    expect_identical(sub(paste0("  ", marker, "\n"), "", on$model, fixed = TRUE), off$model, label = name)
-    expect_identical(on$data[names(on$data) != "BayesTools_orbit_1"], off$data, label = name)
-    expect_identical(on$data$BayesTools_orbit_1, 0)
+    expect_identical(sub(paste0("  ", marker, "\n"), "", default$model, fixed = TRUE), none$model, label = name)
+    expect_identical(default$data[names(default$data) != "BayesTools_orbit_1"], none$data, label = name)
+    expect_identical(default$data$BayesTools_orbit_1, 0)
+    expect_identical(default$inits, none$inits, label = name)
+    expect_identical(default$monitor, none$monitor, label = name)
 
-    # "jags" drops the declaration
-    jags_off <- .orbit_capture(FALSE, c(arguments, list(sampler_policy = "jags")))
-    jags_on <- .orbit_capture(TRUE, c(arguments, list(sampler_policy = "jags")))
-    expect_identical(jags_on$model, jags_off$model, label = name)
-    expect_identical(jags_on$data, jags_off$data, label = name)
+    # "jags" declares nothing
+    expect_identical(.orbit_call(jags), .orbit_call(none), label = name)
+    expect_null(attr(jags$fit, "sampler_declarations", exact = TRUE))
+  }
+})
+
+test_that("a fit without a policy never reaches the orbit declarations and equals the fit of a rule set without them", {
+
+  skip_if_not_installed("rjags")
+  for(name in names(.orbit_models)){
+    arguments <- .orbit_models[[name]]
+    none <- local({
+      testthat::local_mocked_bindings(
+        .bt_sampler_r2_orbit_declarations = function(prior_list) stop("the orbit declarations were read"),
+        .package = "BayesTools"
+      )
+      .orbit_capture(NULL, arguments)
+    })
+    # "default" with the rule set of development (no rule)
+    stock <- local({
+      testthat::local_mocked_bindings(.bt_sampler_policy_rules = function(policy) character(), .package = "BayesTools")
+      .orbit_capture("default", arguments)
+    })
+    expect_identical(.orbit_call(none), .orbit_call(stock), label = name)
+    expect_null(attr(none$fit, "sampler_policy", exact = TRUE))
+    expect_identical(attr(stock$fit, "sampler_policy")$rules, character())
   }
 })
 
 test_that("the declaration names the total, every Gamma coordinate, the open flags, the Beta parameters and the shapes", {
 
   skip_if_not_installed("rjags")
-  gated <- .orbit_capture(TRUE, .orbit_arguments(prior_R2(inclusion = prior("spike", list(0.5)), gate_action = "remove")))
+  gated <- .orbit_capture("default", .orbit_models$gated)
   expect_identical(.orbit_lines(gated$model), paste0(
     "BayesTools_orbit_1 ~ dbt_r2_orbit(mu_R2_variable, prior_par_eta_mu_R2_allocation[1:3], ",
     "c(mu_R2_gate[1], mu_R2_gate[2], mu_R2_gate[3]), c(1, 1), c(1, 1, 1), 1)"))
 
   # a spike on the total: every unit is open with the budget indicator
-  spike <- .orbit_capture(TRUE, .orbit_arguments(prior_R2(
+  spike <- .orbit_capture("default", .orbit_arguments(prior_R2(
     total = prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("spike", list(0.5))),
     allocation = R2_dirichlet(c(x1 = 0.5, x2 = 1, x3 = 2)))))
   expect_identical(.orbit_lines(spike$model), paste0(
@@ -213,34 +241,131 @@ test_that("the declaration names the total, every Gamma coordinate, the open fla
     "c(mu_R2_indicator, mu_R2_indicator, mu_R2_indicator), c(2, 3), c(0.5, 1, 2), 1)"))
 
   # an absent unit without gates: its open flag is 0
-  absent <- .orbit_capture(TRUE, .orbit_arguments(prior_R2(terms = c("x1", "x2", "x3")), formula = ~ x1 + x2))
+  absent <- .orbit_capture("default", .orbit_arguments(prior_R2(terms = c("x1", "x2", "x3")), formula = ~ x1 + x2))
   expect_match(.orbit_lines(absent$model), "c(1, 1, 0), c(1, 1), c(1, 1, 1), 1)", fixed = TRUE)
 })
 
-test_that("cores of one unit, cores that redistribute and budgets without a core are not declared", {
+test_that("the policy record has one choice per declared core, and the declaration is recorded", {
 
   skip_if_not_installed("rjags")
-  # a budget without gates, spike or absent term has no core: its total is the full-model R-squared
-  ungated <- .orbit_capture(TRUE, .orbit_arguments(prior_R2(allocation = R2_dirichlet(c(x1 = 0.05, x2 = 1, x3 = 2)))))
-  expect_identical(ungated, .orbit_capture(FALSE, .orbit_arguments(prior_R2(allocation = R2_dirichlet(c(x1 = 0.05, x2 = 1, x3 = 2))))))
-  one <- .orbit_capture(TRUE, .orbit_arguments(prior_R2(inclusion = prior("spike", list(0.5))), formula = ~ x1))
-  expect_length(.orbit_lines(one$model), 0L)
-  redistribute <- .orbit_capture(TRUE, .orbit_arguments(prior_R2(inclusion = prior("spike", list(0.5)),
-                                                                 gate_action = "redistribute")))
-  expect_length(.orbit_lines(redistribute$model), 0L)
-  expect_false(any(startsWith(names(redistribute$data), "BayesTools_")))
+  gated <- .orbit_capture("default", .orbit_models$gated)
+  expect_identical(attr(gated$fit, "sampler_policy", exact = TRUE), list(
+    name = "default", rules = "r2_orbit",
+    choices = data.frame(rule = "r2_orbit", parameter = "mu", target = "mu_R2", value = "orbit",
+                         replaced = NA_character_, reason = "gate_action = \"remove\" with 3 units",
+                         stringsAsFactors = FALSE),
+    ignored = character()
+  ))
+  declared <- attr(gated$fit, "sampler_declarations", exact = TRUE)$r2_orbit
+  expect_identical(declared[c("id", "marker", "prior", "total", "units")],
+                   data.frame(id = 1L, marker = "BayesTools_orbit_1", prior = "mu_R2", total = "mu_R2_variable",
+                              units = 3L, stringsAsFactors = FALSE))
+  # (no backend ran: no decision)
+  expect_identical(declared$status, "not reported")
+
+  # two formulas with an eligible budget each, and one whose budget has one unit
+  two <- .orbit_capture("default", list(
+    model_syntax = "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i] + nu[i] + lambda[i], 1)\n  }\n}\n",
+    data = list(y = .orbit_data$y, N = 20L),
+    formula_list = list(mu = ~ x1 + x2, nu = ~ x2 + x3, lambda = ~ x1),
+    formula_data_list = list(mu = .orbit_data, nu = .orbit_data, lambda = .orbit_data),
+    formula_prior_list = list(
+      mu  = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5)))),
+      nu  = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(terms = c("x1", "x2", "x3"))),
+      lambda = list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5))))
+    ),
+    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 1
+  ))
+  record <- attr(two$fit, "sampler_policy", exact = TRUE)
+  expect_identical(record$rules, "r2_orbit")
+  expect_identical(record$choices$parameter, c("mu", "nu"))
+  expect_identical(record$choices$target, c("mu_R2", "nu_R2"))
+  expect_identical(record$choices$reason, c("gate_action = \"remove\" with 2 units", "gate_action = \"remove\" with 3 units"))
+  expect_identical(.orbit_lines(two$model)[2L], paste0(
+    "BayesTools_orbit_2 ~ dbt_r2_orbit(nu_R2_variable, prior_par_eta_nu_R2_allocation[1:3], ",
+    "c(1, 1, 0), c(1, 1), c(1, 1, 1), 2)"))
 })
 
-test_that("the orbit marker name is reserved with the option on and refused under 'jags'", {
+test_that("cores of one unit, cores that redistribute and budgets without a core are not declared under 'default'", {
 
   skip_if_not_installed("rjags")
-  arguments <- .orbit_arguments(prior_R2(inclusion = prior("spike", list(0.5))))
+  ineligible <- list(
+    # a budget without gates, spike or absent term has no core: its total is the full-model R-squared
+    ungated = .orbit_arguments(prior_R2(allocation = R2_dirichlet(c(x1 = 0.05, x2 = 1, x3 = 2)))),
+    one = .orbit_arguments(prior_R2(inclusion = prior("spike", list(0.5))), formula = ~ x1),
+    redistribute = .orbit_arguments(prior_R2(inclusion = prior("spike", list(0.5)), gate_action = "redistribute"))
+  )
+  for(name in names(ineligible)){
+    none <- .orbit_capture(NULL, ineligible[[name]])
+    default <- .orbit_capture("default", ineligible[[name]])
+    expect_identical(.orbit_call(default), .orbit_call(none), label = name)
+    expect_null(attr(default$fit, "sampler_declarations", exact = TRUE))
+    expect_identical(attr(default$fit, "sampler_policy", exact = TRUE), list(
+      name = "default", rules = character(), choices = BayesTools:::.bt_sampler_policy_choices_table(),
+      ignored = character()
+    ), label = name)
+  }
+})
+
+test_that("the orbit marker name is reserved under 'default' and the marker is refused under 'jags'", {
+
+  skip_if_not_installed("rjags")
+  arguments <- .orbit_models$gated
   arguments$data$BayesTools_orbit_1 <- 1
-  expect_error(.orbit_capture(TRUE, arguments), "BayesTools_orbit_1",
+  expect_error(.orbit_capture("default", arguments), "BayesTools_orbit_1",
                class = "BayesTools_sampler_declaration_error")
   expect_error(BayesTools:::.bt_sampler_policy_check_markers(
     "model{ m ~ dbt_r2_orbit(r, eta[1:2], c(1, 1), c(1, 1), c(1, 1), 1) }"),
     "dbt_r2_orbit", class = "BayesTools_sampler_policy_error")
+  # a model syntax with a hand-written marker
+  manual <- .orbit_models$gated
+  manual$model_syntax <- paste0(
+    "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], 1)\n  }\n",
+    "  manual ~ dbt_r2_orbit(mu_R2_variable, prior_par_eta_mu_R2_allocation[1:3], ",
+    "c(mu_R2_gate[1], mu_R2_gate[2], mu_R2_gate[3]), c(1, 1), c(1, 1, 1), 1)\n}\n")
+  manual$data$manual <- 0
+  expect_error(.orbit_capture("jags", manual), "uses the BayesTools sampler marker distribution 'dbt_r2_orbit'",
+               fixed = TRUE, class = "BayesTools_sampler_policy_error")
+})
+
+test_that("an orbit choice of a record is checked against the fitted designs and the fit's declarations", {
+
+  skip_if_not_installed("rjags")
+  check <- BayesTools:::.bt_sampler_policy_fit_record
+  fit <- .orbit_capture("default", .orbit_models$gated)$fit
+  designs <- attr(fit, "formula_design", exact = TRUE)
+  record <- attr(fit, "sampler_policy", exact = TRUE)
+  expect_identical(check(fit, designs), record)
+  expect_identical(check(fit, BayesTools:::.bt_JAGS_bridge_formula_design_list(designs)), record)
+  # the record is checked, never executed: the rule may be unknown to this version
+  local({
+    testthat::local_mocked_bindings(
+      .bt_sampler_policy_rules = function(policy) character(),
+      .bt_sampler_policy_rule = function(rule) stop("a rule was executed"),
+      .package = "BayesTools"
+    )
+    expect_identical(check(fit, designs), record)
+  })
+  wrong <- list(
+    target    = within(record, choices$target <- "mu_R3"),
+    value     = within(record, choices$value <- "stock"),
+    parameter = within(record, choices$parameter <- "nu")
+  )
+  for(name in names(wrong)){
+    changed <- fit
+    attr(changed, "sampler_policy") <- wrong[[name]]
+    expect_identical(check(changed), wrong[[name]], label = name)
+    expect_error(check(changed, designs), "fitted formula designs", class = "BayesTools_refit_required",
+                 label = name)
+  }
+  # a fit without the declaration
+  undeclared <- fit
+  attr(undeclared, "sampler_declarations") <- NULL
+  expect_error(check(undeclared, designs), class = "BayesTools_refit_required")
+  # a choice without its rule in the record
+  unruled <- fit
+  attr(unruled, "sampler_policy")$rules <- character()
+  expect_error(check(unruled), "malformed", class = "BayesTools_refit_required")
 })
 
 test_that("the record of a fit sums the counters of workers and extensions", {

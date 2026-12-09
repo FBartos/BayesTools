@@ -173,9 +173,10 @@ test_that("an undeclared top-level parameterization compiles as 'noncentered' wi
   expect_null(attr(undeclared$fit, "sampler_policy", exact = TRUE))
 })
 
-test_that("'default' with the shipped rule set hands the backend what no policy does", {
+test_that("'default' with the shipped rule set hands the backend what no policy does for a model without an R-squared core", {
 
-  expect_identical(BayesTools:::.bt_sampler_policy_rules("default"), character())
+  # the shipped rule ("r2_orbit") declares only budget cores (test-JAGS-R2-orbit.R)
+  expect_identical(BayesTools:::.bt_sampler_policy_rules("default"), "r2_orbit")
   models <- list(
     plain  = c(.policy_gate_model[c("model_syntax", "data")], list(prior_list = .policy_gate_model$prior_list[c("mu", "sigma")])),
     gates  = c(.policy_gate_model, list(sampler_gates = TRUE)),

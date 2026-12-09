@@ -9,8 +9,8 @@ namespace jags {
     // Sampler "BayesTools::R2Orbit" for a budget core under gate_action =
     // "remove" declared by
     //   BayesTools_orbit_<k> ~ dbt_r2_orbit(r, eta[1:U], c(open), c(a, b), c(alpha), k)
-    // (src/distributions/DBTR2OrbitMarker.h; a prototype behind the option
-    // BayesTools.prototype_R2_orbit). A composite: it claims r, every eta of
+    // (src/distributions/DBTR2OrbitMarker.h; emitted by the rule "r2_orbit"
+    // of sampler_policy = "default"). A composite: it claims r, every eta of
     // the core and any node in a declared factor slice block with one of
     // them, embeds the samplers that the factories after it make for those
     // nodes, and in each update runs them first and then one orbit move of
