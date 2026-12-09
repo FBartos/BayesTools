@@ -36,7 +36,9 @@ quantities arrive in a later version: \code{TRUE} is refused for a fit that
 declares a modifier (class \code{BayesTools_apply_modifiers_unsupported}), as
 is a selection of an applied quantity; a fit without one, and the
 quantities of an applied selection that no modifier changes, give the
-declared result.}
+declared result. The samples of a fit that declares a modifier record it
+(draw metadata \code{declared_modifiers}), so that
+\code{ensemble_estimates_table(apply_modifiers = TRUE)} refuses them.}
 }
 \value{
 A named \code{as_mixed_posteriors} list with one scalar posterior.

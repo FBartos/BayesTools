@@ -373,7 +373,10 @@
 #'   `parameter_catalog_resolve()`.
 #' @param model_samples optional numeric matrix containing the declared fitted
 #'   source coordinates. This lets downstream summaries evaluate a selected semantic
-#'   quantity on an already materialized posterior sample.
+#'   quantity on an already materialized posterior sample. Draws that record
+#'   applied quantities (draw metadata `apply_modifiers = TRUE`, as every chain
+#'   of `parameter_draws()` of an applied selection does) are refused (class
+#'   `BayesTools_apply_modifiers_supplied`).
 #'   A single \code{coda::mcmc} matrix retains its recorded sampling timing;
 #'   plain matrices use the default timing.
 #'   Ordered quantities also require the total, Gamma allocation and component
@@ -818,6 +821,9 @@ parameter_draws.BayesTools_fit <- function(object, selection,
 
   object <- .bt_parameter_selection_fit(object, selection)
   quantities <- selection$quantities
+  if(!is.null(model_samples)){
+    .bt_apply_modifiers_supplied_check(model_samples)
+  }
 
   .bt_parameter_draws_from_quantities(
     object          = object,
@@ -865,6 +871,10 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }
   if(apply_modifiers){
     draws <- .bt_apply_modifiers_multiply(object, draws, quantities, model_samples)
+  }
+  # (on the list and on every chain, which can be supplied as draws again)
+  for(chain in seq_along(draws)){
+    draws[[chain]] <- .bt_meta_set(draws[[chain]], "apply_modifiers", apply_modifiers)
   }
   draws <- .bt_meta_set(draws, "apply_modifiers", apply_modifiers)
   supports <- stats::setNames(quantities$support, quantities$canonical_name)

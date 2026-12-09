@@ -182,6 +182,11 @@
   }
   elements <- if(is.list(samples) && !is.data.frame(samples)) c(list(samples), unname(samples)) else list(samples)
   for(element in elements){
+    # (the samples of parameter_mixed_posterior() and parameter_plot_samples()
+    # record the modifiers of their fit, .bt_apply_modifiers_mark_source())
+    if(isTRUE(tryCatch(.bt_meta_get(element, "declared_modifiers"), error = function(e) NULL))){
+      return(TRUE)
+    }
     for(prior_list in list(attr(element, "prior_list", exact = TRUE), attr(element, "prior", exact = TRUE))){
       if(is.list(prior_list) && has(prior_list)){
         return(TRUE)
@@ -971,6 +976,44 @@
   }
 
   .bt_meta_set(samples, "apply_modifiers", FALSE)
+}
+
+# The samples 'samples' (one posterior, or a list of them and each of its
+# elements) with the draw metadata 'declared_modifiers' when the fit 'fit'
+# declares a modifier: their priors no longer carry it (the element priors
+# of the declared quantities), and the functions without applied modifiers
+# refuse them under TRUE (.bt_samples_have_modifiers()).
+.bt_apply_modifiers_mark_source <- function(samples, fit){
+
+  if(!.bt_fit_has_modifiers(fit)){
+    return(samples)
+  }
+  if(is.list(samples)){
+    for(name in names(samples)){
+      samples[[name]] <- .bt_meta_set(samples[[name]], "declared_modifiers", TRUE)
+    }
+  }
+
+  .bt_meta_set(samples, "declared_modifiers", TRUE)
+}
+
+# Refuses supplied draws ('model_samples' of parameter_draws(): a matrix, an
+# mcmc chain or an mcmc.list) that record applied quantities, which are not
+# the fitted coordinates the extraction reads.
+.bt_apply_modifiers_supplied_check <- function(model_samples){
+
+  parts <- if(coda::is.mcmc.list(model_samples)) c(list(model_samples), unclass(model_samples)) else list(model_samples)
+  if(any(vapply(parts, function(part) isTRUE(.bt_meta_get(part, "apply_modifiers")), logical(1)))){
+    stop(.bt_apply_modifiers_condition(
+      paste0(
+        "The supplied 'model_samples' are draws of applied quantities ('apply_modifiers = TRUE'), not ",
+        "the fitted coordinates of the model. Supply the fitted draws of the model, or omit 'model_samples'."
+      ),
+      class = "BayesTools_apply_modifiers_supplied"
+    ))
+  }
+
+  invisible(TRUE)
 }
 
 # The value of 'apply_modifiers' for a table of the samples list 'samples'

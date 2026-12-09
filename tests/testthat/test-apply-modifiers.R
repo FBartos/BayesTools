@@ -360,6 +360,44 @@ test_that("the applied catalog has the identifiers of the declared one and names
   expect_identical(parameter_catalog_schema()$modifiers, c("declared", "applied"))
 })
 
+test_that("applied draws are marked on every chain and refused as supplied draws", {
+
+  fit <- am_fits()$applied
+  applied <- am_resolve(fit, "mu_z", FALSE, TRUE)
+  declared <- am_resolve(fit, "mu_z", FALSE)
+  draws <- parameter_draws(fit, applied)
+  for(chain in draws){
+    expect_true(posterior_metadata(chain, "apply_modifiers"))
+  }
+  expect_false(posterior_metadata(parameter_draws(fit, declared)[[1L]], "apply_modifiers"))
+  marked <- am_posterior(fit)
+  posterior_metadata(marked, "apply_modifiers") <- TRUE
+  for(selection in list(applied, declared)){
+    for(supplied in list(draws, draws[[1L]], marked)){
+      expect_error(parameter_draws(fit, selection, model_samples = supplied),
+                   class = "BayesTools_apply_modifiers_supplied")
+    }
+  }
+  # the fitted draws are the source of the applied quantities
+  am_expect_close(as.numeric(as.matrix(parameter_draws(fit, applied, model_samples = am_posterior(fit)))),
+                  2 * am_posterior(fit)[, "mu_z"])
+})
+
+test_that("the samples of a fit with modifiers record them and are refused by the tables under TRUE", {
+
+  fit <- am_fits()$applied
+  for(name in c("mu_z", "(mu) sd(x)")){
+    samples <- parameter_plot_samples(fit, am_resolve(fit, name, FALSE), transform_scaled = FALSE)
+    expect_true(posterior_metadata(samples[[name]], "declared_modifiers"))
+    expect_error(ensemble_estimates_table(samples, name, apply_modifiers = TRUE),
+                 class = "BayesTools_apply_modifiers_unsupported")
+    expect_s3_class(ensemble_estimates_table(samples, name), "BayesTools_table")
+  }
+  expect_true(posterior_metadata(parameter_mixed_posterior(fit, am_resolve(fit, "mu_z")), "declared_modifiers"))
+  plain <- am_fits()$plain
+  expect_null(posterior_metadata(parameter_mixed_posterior(plain, am_resolve(plain, "mu_x")), "declared_modifiers"))
+})
+
 test_that("selections without the modifiers are refused, and those of version 2 are declared", {
 
   fit <- am_fits()$applied

@@ -87,7 +87,8 @@ refused for a fit that declares a modifier (class
 \code{BayesTools_apply_modifiers_unsupported}), as is a selection of an
 applied quantity; a fit without one, and the quantities of an applied
 selection that no modifier changes, give the declared result. The draw
-metadata record the value (\code{apply_modifiers}).}
+metadata record the value (\code{apply_modifiers}), and that the fit declares
+a modifier (\code{declared_modifiers}).}
 }
 \value{
 A numeric vector of class \code{mixed_posteriors},

@@ -126,7 +126,10 @@ random-effect aliases. Defaults to \code{FALSE}.}
 
 \item{model_samples}{optional numeric matrix containing the declared fitted
 source coordinates. This lets downstream summaries evaluate a selected semantic
-quantity on an already materialized posterior sample.
+quantity on an already materialized posterior sample. Draws that record
+applied quantities (draw metadata \code{apply_modifiers = TRUE}, as every chain
+of \code{parameter_draws()} of an applied selection does) are refused (class
+\code{BayesTools_apply_modifiers_supplied}).
 A single \code{coda::mcmc} matrix retains its recorded sampling timing;
 plain matrices use the default timing.
 Ordered quantities also require the total, Gamma allocation and component

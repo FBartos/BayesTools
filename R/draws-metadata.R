@@ -175,6 +175,9 @@
     apply_modifiers = function(value){
       if(isTRUE(value) || isFALSE(value)) NULL else "it must be TRUE or FALSE"
     },
+    declared_modifiers = function(value){
+      if(isTRUE(value)) NULL else "it must be TRUE"
+    },
     condition = function(value){
       if(!is.list(value) || is.null(names(value)) ||
          !all(names(value) %in% .bt_meta_condition_names)){
@@ -342,7 +345,7 @@
   "formula_state", "measure_unavailable", "model_probabilities",
   "prior_context", "prior_densities", "posterior_density",
   "posterior_densities", "posterior_ordinate", "posterior_ordinates",
-  "formula_parameter", "log_intercept", "formula_scale", "transform_scaled", "apply_modifiers",
+  "formula_parameter", "log_intercept", "formula_scale", "transform_scaled", "apply_modifiers", "declared_modifiers",
   "condition", "linear_weights", "linear_weight_space", "linear_offset", "joint_prior_transformation", "hypothesis_evaluation",
   "quantities", "original_scale_quantities", "level_quantities",
   "output_transformations"
@@ -761,7 +764,7 @@
   "prior_context", "posterior_density", "posterior_densities",
   "posterior_ordinate", "posterior_ordinates", "condition", "linear_weights",
   "quantities", "output_transformations", "measure_unavailable", "linear_weight_space",
-  "ordered_source", "apply_modifiers"
+  "ordered_source", "apply_modifiers", "declared_modifiers"
 )
 
 .bt_formula_state_validate <- function(value){
@@ -1091,7 +1094,15 @@ posterior_measure_check <- function(x, measure, column = NULL){
 #'   with their formula modifiers (\code{multiply_by}) applied (a selection of
 #'   \code{parameter_catalog(fit, apply_modifiers = TRUE)}), \code{FALSE} when
 #'   they are the declared quantities. Draws with applied modifiers carry no
-#'   coefficient-space linear weights.}
+#'   coefficient-space linear weights. Every chain of the draws of
+#'   [parameter_draws()] records it, and [parameter_draws()] refuses supplied
+#'   draws that record \code{TRUE} (class
+#'   \code{BayesTools_apply_modifiers_supplied}).}
+#'   \item{\code{"declared_modifiers"}}{\code{TRUE} when the draws of
+#'   [parameter_mixed_posterior()] or [parameter_plot_samples()] come from a fit
+#'   that declares formula modifiers (\code{multiply_by}); the functions that do
+#'   not apply modifiers yet refuse such samples under
+#'   \code{apply_modifiers = TRUE}.}
 #'   \item{\code{"linear_weight_space"}}{\code{"coefficient"} for coefficient
 #'   recipes, or \code{"formula_contribution"} for fitted design rows and compiled
 #'   multipliers. Contribution weights never pass through coefficient C/A again.

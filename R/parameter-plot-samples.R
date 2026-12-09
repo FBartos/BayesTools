@@ -25,7 +25,9 @@
 #'   declares a modifier (class `BayesTools_apply_modifiers_unsupported`), as
 #'   is a selection of an applied quantity; a fit without one, and the
 #'   quantities of an applied selection that no modifier changes, give the
-#'   declared result.
+#'   declared result. The samples of a fit that declares a modifier record it
+#'   (draw metadata `declared_modifiers`), so that
+#'   `ensemble_estimates_table(apply_modifiers = TRUE)` refuses them.
 #' @return A named `as_mixed_posteriors` list with one scalar posterior.
 #' @seealso [parameter_mixed_posterior()], [parameter_relationships()]
 #' @export
@@ -61,8 +63,8 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
     owner <- if(identical(key$type, "coordinate") && length(key$dependencies) == 1L) key$dependencies
     if(length(owner) && owner %in% names(prior_list) && !is.prior.factor(prior_list[[owner]]) &&
        !is.prior.vector(prior_list[[owner]])){
-      return(as_mixed_posteriors(fit, parameters = owner,
-        conditional = if(conditional) owner, transform_scaled = TRUE, apply_modifiers = FALSE))
+      return(.bt_apply_modifiers_mark_source(as_mixed_posteriors(fit, parameters = owner,
+        conditional = if(conditional) owner, transform_scaled = TRUE, apply_modifiers = FALSE), fit))
     }
     if(!identical(.bt_R2_original_scale_factor(fit, q$formula_parameter, key$dependencies), 1)){
       stop(errorCondition(paste0("The original-scale plot of '", name,
@@ -78,5 +80,5 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
   }
   attr(out, "prior_list") <- stats::setNames(list(prior_none()), name)
   class(out) <- c("as_mixed_posteriors", "mixed_posteriors", "list")
-  .bt_apply_modifiers_mark_declared(out)
+  .bt_apply_modifiers_mark_source(.bt_apply_modifiers_mark_declared(out), fit)
 }

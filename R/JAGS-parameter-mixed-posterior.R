@@ -156,7 +156,8 @@
 #'   `BayesTools_apply_modifiers_unsupported`), as is a selection of an
 #'   applied quantity; a fit without one, and the quantities of an applied
 #'   selection that no modifier changes, give the declared result. The draw
-#'   metadata record the value (`apply_modifiers`).
+#'   metadata record the value (`apply_modifiers`), and that the fit declares
+#'   a modifier (`declared_modifiers`).
 #'
 #' @return A numeric vector of class `mixed_posteriors`,
 #'   `mixed_posteriors.simple`, `marginal_posterior.simple`, and
@@ -195,11 +196,11 @@ parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
     selection <- fitted$selection
   }
 
-  .bt_meta_set(.bt_parameter_mixed_posterior(
+  .bt_apply_modifiers_mark_source(.bt_meta_set(.bt_parameter_mixed_posterior(
     fit         = fit,
     selection   = selection,
     conditional = conditional
-  ), "apply_modifiers", FALSE)
+  ), "apply_modifiers", FALSE), fit)
 }
 
 #' Per-draw gate and point states of a catalog quantity

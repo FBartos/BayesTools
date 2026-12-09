@@ -2043,6 +2043,12 @@ selections follow the declared quantity only where no applied law is needed.
 Internal helpers take the switch without a default; bridge sampling, the SD
 and atom unscaling of the stored laws and the provider's prior draws pass
 `FALSE`. The fitted-scale map, plan and prior-density caches key on it.
+Every chain of `parameter_draws()` records `apply_modifiers`, and supplied
+`model_samples` that record `TRUE` are refused
+(`BayesTools_apply_modifiers_supplied`). The samples of
+`parameter_mixed_posterior()` and `parameter_plot_samples()` of a fit with a
+modifier record `declared_modifiers` (their element priors no longer carry
+`multiply_by`), which `.bt_samples_have_modifiers()` reads.
 Selections of schema version 2 are read as `"declared"`.
 Factor coordinates may share an indicator, and a certified single ordered
 increment uses the mixture indicator on its total.
