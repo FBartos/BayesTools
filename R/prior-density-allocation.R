@@ -450,6 +450,7 @@
 # spacing 'dx' of the display grid. The values are those of the earlier
 # display grid, which resampled the knots onto seq(min(x), max(x), by = dx)
 # (the plotted range is the range of the stored values, so plots keep it),
+# up to 1e-3 of the spacing (the knots themselves before the last value),
 # and each holds the route density there, the batched quadrature that plotted
 # curves evaluate (the ordinate itself where its integrand is singular),
 # without the rescaling by the grid's rectangle sum that made the heights of a
@@ -468,7 +469,13 @@
   if(length(grid) < 2L){
     grid <- seq(x_min, x_max, length.out = 2L)
   }
-  known <- match(grid, x)
+  # the values before the last are the knots of the same lattice index (the
+  # knots after a first one moved inward by 1e-3 of the spacing, and those
+  # rounded apart, are 1e-3 of the spacing or less from them), which keep
+  # their heights; the last value keeps the range
+  lattice <- function(values) round((values - x_min) / dx)
+  known <- c(match(lattice(grid[-length(grid)]), lattice(x)), match(grid[length(grid)], x))
+  grid[!is.na(known)] <- x[known[!is.na(known)]]
   values <- y[known]
   missing_values <- is.na(known)
   if(any(missing_values)){

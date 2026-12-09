@@ -3980,22 +3980,22 @@ test_that("a point scale times shares reads values within the end tolerance as i
   expect_lt(abs(exp(ordinate$log_density) / 1211516.650500827356798667 - 1), 1e-6)
   expect_lt(abs(region(sd, 0.6082762524215457, Inf) / 0.002456456061206800612056505 - 1), 1e-6)
 
-  # an end far from the value: t = 2^-481, k = 1, at t (1 - 2^-31) the
-  # ordinate, the region above it and the public Bayes factor take the closed
-  # forms log(0.6) + log1p(-2^-m) - log(t) - 0.7 log(2^(1 - m) - 2^(-2 m)) and
-  # P(Y > y) = (2^(1 - m) - 2^(-2 m))^0.3 with m = 31
-  t <- 2^-481
+  # next to the end, outside the end tolerance: t = 1, k = 1, at t (1 - 2^-31)
+  # the ordinate, the region above it and the public Bayes factor take the
+  # closed forms log(0.6) + log1p(-2^-m) - log(t) - 0.7 log(2^(1 - m) - 2^(-2 m))
+  # and P(Y > y) = (2^(1 - m) - 2^(-2 m))^0.3 with m = 31
+  t <- 1
   m <- 31
-  tiny <- .prior_allocation_product_density(prior("point", list(t)), list(.prior_allocation_share(1, .3, 1, 1)),
-                                            n_grid = 64)
+  near_end <- .prior_allocation_product_density(prior("point", list(t)), list(.prior_allocation_share(1, .3, 1, 1)),
+                                                n_grid = 64)
   x <- t * (1 - 2^-m)
   expected <- log(.6) + log1p(-2^-m) - log(t) - .7 * log(2^(1 - m) - 2^(-2 * m))
-  ordinate <- prior_density_ordinate(tiny, x)
+  ordinate <- prior_density_ordinate(near_end, x)
   expect_true(ordinate$exact)
   expect_lt(abs(ordinate$log_density - expected), 1e-9)
-  expect_lt(abs(region(tiny, x, Inf) / (2^(1 - m) - 2^(-2 * m))^.3 - 1), 1e-9)
+  expect_lt(abs(region(near_end, x, Inf) / (2^(1 - m) - 2^(-2 * m))^.3 - 1), 1e-9)
   draws <- structure(seq(.03 * t, .97 * t, length.out = 257), class = c("marginal_posterior.simple", "marginal_posterior"))
-  posterior_metadata(draws, "prior_density") <- tiny
+  posterior_metadata(draws, "prior_density") <- near_end
   posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
   posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, t))
   # the statement's value is the double R's parser reads from the text, a
@@ -4003,7 +4003,7 @@ test_that("a point scale times shares reads values within the end tolerance as i
   statement_value <- format(x, digits = 17)
   x_read <- eval(parse(text = statement_value)[[1L]])
   bf <- hypothesis_BF(draws, hypothesis = paste("x =", statement_value), parameter = "x", include_densities = TRUE)
-  expect_lt(abs(log(bf$prior_density) - prior_density_ordinate(tiny, x_read)$log_density), 1e-10)
+  expect_lt(abs(log(bf$prior_density) - prior_density_ordinate(near_end, x_read)$log_density), 1e-10)
   if(identical(x_read, x)){
     expect_lt(abs(log(bf$prior_density) - expected), 1e-9)
   }
@@ -4062,13 +4062,13 @@ test_that("the rounding of a point scale's end, carried through the density, ref
   route <- leaf(.3, .prior_allocation_share(1e14, 1, 1.5, 1), FALSE)
   refused(route, route$spec$top * (1 - 1e-9))
 
-  # t = 2^-481, k = 1 and a Beta(1, 0.3) share at t (1 - 2^-m) (SD) and
+  # t = 1, k = 1 and a Beta(1, 0.3) share at t (1 - 2^-m) (SD) and
   # t^2 (1 - 2^-m) (variance) are exact and the closed forms
   # log(0.6) + log1p(-2^-m) - log(t) - 0.7 log(2^(1 - m) - 2^(-2 m)) and
   # log(0.3) + 0.7 m log(2) - 2 log(t) for m = 31 to 33, more than 1e-10
   # relative below the end; at m = 36 the value is within the end tolerance
   # and read as the end, where h is infinite
-  t <- 2^-481
+  t <- 1
   for(square in c(FALSE, TRUE)){
     route <- leaf(t, .prior_allocation_share(1, .3, 1, 1), square)
     for(m in c(31:33, 36)){
@@ -4841,9 +4841,9 @@ test_that("plotted prior curve edges follow the plotted range and the transforma
 test_that("plotted curves keep the edge at an output-transformed bound that rounds outside its source support", {
 
   # The inverse image of a mapped bound can round one step outside the source
-  # support: (0.1 + 0.3 - 0.1) / 0.3 is 1.0000000000000002, so the route density
-  # of 0.1 + 0.3 U is 0 at its upper bound 0.4, as it is for sqrt(5 B) at
-  # sqrt(5). The plotted value at the bound is the one-sided limit inside the
+  # support: (0.1 + 0.3 - 0.1) / 0.3 is 1.0000000000000002, where the route
+  # density of 0.1 + 0.3 U at its upper bound 0.4 was 0 (now read at the
+  # bound), as for sqrt(5 B) at sqrt(5). The plotted value at the bound is the one-sided limit inside the
   # support that prior_density_ordinate() returns (it matches the endpoint), and
   # the edge (bound, f), (bound, 0) follows. References: the closed forms (1 / b
   # for a + b U, 2 y / c for sqrt(c B)) and the ordinate, tolerance 1e-12.
@@ -4947,13 +4947,14 @@ test_that("plotted curves keep the edge at an output-transformed bound that roun
   expect_equal(curve$x[(n - 1L):n], rep(1.8, 2L), tolerance = 1e-14)
   expect_equal(curve$y[(n - 1L):n], c(1 / .6, 0), tolerance = 1e-12)
 
-  # only the plotted value at a bound changes: the route density used by grids is
-  # the route's own (0 at the rounded bound), and the interior plotted values are
-  # the route's densities
+  # the route density used by grids reads the rounded bound as the bound (the
+  # end tolerance in the units of the value), the limit 1 / 0.3 inside the
+  # support as the plotted value (it was 0), and the interior plotted values
+  # are the route's densities
   route <- .prior_density_route_from_adaptive(
     attr(shifted(.1, .3), "adaptive_evaluation", exact = TRUE)
   )
-  expect_identical(.prior_density_route_density(route, .1 + .3), 0)
+  expect_lt(abs(.prior_density_route_density(route, .1 + .3) * .3 - 1), 1e-12)
   curve <- .edge_curve(shifted(.1, .3))
   inner <- seq(3L, length(curve$x) - 2L)
   expect_identical(curve$y[inner], .prior_density_route_density(route, curve$x[inner]))

@@ -1752,10 +1752,16 @@
       positive <- route$weights > 0
       weights <- route$weights[positive] / sum(route$weights[positive])
       components <- route$components[positive]
+      out <- numeric(length(x))
+      if(!.prior_density_route_side_limits(route)){
+        for(i in seq_along(weights)){
+          out <- out + weights[[i]] * .prior_density_route_density(components[[i]], x, batch_singular)
+        }
+        return(out)
+      }
       heights <- vapply(components, .prior_density_route_density, numeric(length(x)),
                         x = x, batch_singular = batch_singular)
       heights <- matrix(heights, nrow = length(x))
-      out <- numeric(length(x))
       for(i in seq_along(weights)){
         out <- out + weights[[i]] * heights[, i]
       }
@@ -1764,12 +1770,10 @@
       # the mixture (.prior_density_mixture_sides()): the limit of the side its
       # pieces reach, the common limit of both, and at a jump the larger
       # limit, which draws the jump as an edge at its value
-      if(!.prior_density_route_side_limits(route)){
-        return(out)
-      }
       intervals <- lapply(components, .prior_density_route_support_intervals)
-      ends <- unlist(intervals, use.names = FALSE)
-      for(j in which(vapply(x, function(value) any(.prior_density_at_end(ends, value)), logical(1)))){
+      ends <- unique(unlist(intervals, use.names = FALSE))
+      at_end <- outer(x, ends, function(value, end) .prior_density_at_end(end, value))
+      for(j in which(rowSums(at_end) > 0)){
         sides <- .prior_density_mixture_sides(heights[j, ], weights, intervals, x[j])
         if(!is.null(sides)){
           out[j] <- if(isTRUE(is.nan(sides$height))) max(sides$limits) else sides$height
@@ -2066,6 +2070,12 @@
   source <- suppressWarnings(.density.prior_transformation_inv_grid(
     x, route$transformation, arguments
   ))
+  # a value at the image of an end of the source's pieces (.prior_density_at_end(),
+  # in the units of 'x') is read at that end: the inverse of 9 under the
+  # square is 3.0000000000000004, outside U(1, 3)
+  ends <- unique(c(.prior_density_route_support_intervals(route$source)))
+  images <- suppressWarnings(.density.prior_transformation_x(ends, route$transformation, arguments))
+  for(i in which(is.finite(ends) & is.finite(images))) source[.prior_density_at_end(images[i], x)] <- ends[i]
   out <- rep(0, length(x))
   inside <- is.finite(source)
   if(any(inside)){

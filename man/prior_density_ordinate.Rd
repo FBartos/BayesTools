@@ -129,6 +129,11 @@ with \code{exact = FALSE}, \code{log_density = NA}, the rejection in \code{reaso
 diagnostics (\code{converged = FALSE}) in \code{provenance}; requesting a density
 height then rejects the result.
 
+A value within \code{1e-10} relative of an end of the support of any prior, or
+of the image of a truncation bound inside it (an end at 0 only at 0), in
+the units of the requested value, is read as that end, and its ordinate is
+the one-sided limit of the density from inside the support.
+
 Mixture ordinates (model-averaged and conditional mixtures, and linear
 combinations of mixture or spike-and-slab priors) are the probability-
 weighted sums of their component ordinates, each classified by its own

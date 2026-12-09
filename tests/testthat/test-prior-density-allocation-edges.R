@@ -171,8 +171,32 @@ test_that("a value at an end or a corner of the support takes the one-sided limi
   expect_identical(prior_density_ordinate(uniform, 2 * (1 + 1e-12))$log_density, 0)
   expect_identical(prior_density_ordinate(uniform, 2 * (1 + 1e-9))$log_density, -Inf)
 
-  # sqrt(9 X), X ~ Exp(1) on [1, 2^1023], at its lower end 3: 2 / 3
-  root <- .bt_parameter_prior_density_transformed(prior("exp", list(1), truncation = list(lower = 1, upper = 2^1023)),
+  # through a change of units the tolerance is tested in the units of the
+  # requested value: U(1, 1 + 1e-6) centred and scaled to [0, 1], and
+  # Y = X - 10 with X ~ U(10, 20), have the density 0 at -5e-5 and -5e-10,
+  # whose inverses lie within the tolerance of the source ends 1 and 10 (they
+  # were read as those ends, and Savage_Dickey_BF() was Inf); the bound
+  # itself, and a value within 1e-12 of the nonzero bound 10, take the limit
+  mapped <- function(source, ...){
+    density <- .prior_linear_combination_density(list(x = source), c(x = 1))
+    for(map in list(...)){
+      density <- .prior_density_output_transform(density, .bt_posterior_transformation("lin", map))
+    }
+    density
+  }
+  scaled <- mapped(prior("uniform", list(1, 1 + 1e-6)), list(a = -1, b = 1), list(a = 0, b = 1e6))
+  shifted <- mapped(prior("uniform", list(10, 20)), list(a = -10, b = 1))
+  for(case in list(list(scaled, -5e-5), list(shifted, -5e-10))){
+    expect_identical(prior_density_ordinate(case[[1L]], case[[2L]])$log_density, -Inf, label = case[[2L]])
+    expect_false(prior_ordinate_status(case[[1L]], case[[2L]])$eligible, label = case[[2L]])
+  }
+  expect_lt(abs(exp(prior_density_ordinate(scaled, 0)$log_density) - 1), 1e-9)
+  for(value in c(0, 10 - 1e-12, 10 + 1e-12)){
+    expect_lt(abs(exp(prior_density_ordinate(shifted, value)$log_density) / .1 - 1), 1e-12, label = value)
+  }
+
+  # sqrt(9 X), X ~ Exp(1) on [1, Inf), at its lower end 3: 2 / 3
+  root <- .bt_parameter_prior_density_transformed(prior("exp", list(1), truncation = list(lower = 1, upper = Inf)),
                                                   list(type = "sqrt_scale", scale = 9), 64L, 1e-4)
   ordinate <- prior_density_ordinate(root, 3)
   expect_true(ordinate$exact)
@@ -214,6 +238,30 @@ test_that("the law of an allocation takes the limits of the components that reac
   posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
   posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, 2))
   expect_error(hypothesis_BF(draws, hypothesis = "x = 1", parameter = "x"), class = "BayesTools_inexact_ordinate")
+
+  # through a transformation the refusal names the limits divided by the
+  # Jacobian, on swapped sides for a decreasing map, and keeps its condition:
+  # the square jumps at 1 from 0.25 to 0.5 and -2 times the SD at -2 from 0.5
+  # to 0.25 (both named the SD's limits, and the condition was lost)
+  for(case in list(list("exp_lin", list(a = 0, b = 2), 1, "from the limit 0.25 on its left to 0.5 on its right"),
+                   list("lin", list(a = 0, b = -2), -2, "from the limit 0.5 on its left to 0.25 on its right"))){
+    transformed <- .prior_density_output_transform(jump, .bt_posterior_transformation(case[[1L]], case[[2L]]))
+    ordinate <- prior_density_ordinate(transformed, case[[3L]])
+    expect_false(ordinate$exact, label = case[[1L]])
+    expect_match(ordinate$reason, case[[4L]], fixed = TRUE, label = case[[1L]])
+    expect_s3_class(ordinate$provenance$numerical_condition, "BayesTools_numerical_unavailable")
+  }
+
+  # the batched density reads a value at the image of a component's end at
+  # that end: the variance of a gated scale drawn from U(1, 3) or U(2, 4)
+  # jumps at 9 from 1/24 to 1/48, and is the larger limit there (the inverse
+  # 3.0000000000000004 of 9 dropped the component ending at 3, and stored
+  # grids and plots held 1/48)
+  scales <- prior_mixture(list(prior("uniform", list(1, 3)), prior("uniform", list(2, 4))))
+  variance <- .prior_allocation_product_density(scales, list(.prior_allocation_point(0, .5), .prior_allocation_point(1, .5)),
+                                                square = TRUE)
+  route <- .prior_density_route_from_adaptive(attr(variance, "adaptive_evaluation", exact = TRUE))
+  expect_lt(abs(.prior_density_route_density(route, 9) * 24 - 1), 1e-12)
 
   # point multipliers 1/4 and 1 of T with weights 1/2: the support [0.25, 0.5]
   # and [1, 2] has a gap, whose ends take their one-sided limits 2 and 0.5
@@ -294,22 +342,31 @@ test_that("plotted densities infinite at a bound hold the probability of their f
   # segment as well where the structural route gives exact probabilities; the
   # lattice of three shares against 2e6 Monte Carlo draws). Plotted with a
   # straight segment from the value next to zero to the first equally spaced
-  # value, it overstated that probability 1.3 to 23 times.
-  share <- .prior_allocation_share(.5, .5, 1, 1)
-  build <- function(n_shares, square){
+  # value, it overstated that probability 1.3 to 23 times. One-share
+  # variances without a gate whose limit at 0 is not classified infinite (a
+  # uniform share: infinite, unclassified; a Beta(2, 3) share: 8) change as
+  # fast within the first spacing, where it overstated the probability 3.1
+  # and 1.9 times.
+  build <- function(n_shares, square, shape = c(.5, .5), gate = .3){
+    share <- .prior_allocation_share(shape[1L], shape[2L], 1, 1)
     .bt_parameter_prior_density_multiplier_measure(
       source_prior = prior("gamma", list(2, 2)),
-      law = list(zero = .7, terms = list(list(weight = .3, shares = rep(list(share), n_shares)))),
+      law = list(zero = 1 - gate, terms = list(list(weight = gate, shares = rep(list(share), n_shares)))),
       n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = square, what = "test")
   }
   set.seed(1)
   n <- 2e6
   draws <- stats::rgamma(n, 2, 2) * sqrt(stats::rbeta(n, .5, .5) * stats::rbeta(n, .5, .5) * stats::rbeta(n, .5, .5))
-  cases <- list(sd_2 = c(2, 1), sd_3 = c(3, 1), var_1 = c(1, 2), var_2 = c(2, 2), var_3 = c(3, 2))
+  cases <- list(sd_2 = c(2, 1), sd_3 = c(3, 1), var_1 = c(1, 2), var_2 = c(2, 2), var_3 = c(3, 2),
+                var_1_uniform = c(1, 2, 1, 1, 1), var_1_beta_23 = c(1, 2, 2, 3, 1))
   for(name in names(cases)){
     n_shares <- cases[[name]][[1L]]
     power <- cases[[name]][[2L]]
-    density <- build(n_shares, power == 2)
+    density <- if(length(cases[[name]]) > 2L){
+      build(n_shares, power == 2, cases[[name]][3:4], cases[[name]][[5L]])
+    }else{
+      build(n_shares, power == 2)
+    }
     curve <- .prior_linear_density_to_plot_data(density)$density
     x <- curve$x
     y <- curve$y
@@ -356,7 +413,8 @@ test_that("plotted densities finite at their displayed bounds keep their plot da
   # displayed scale: a square root of Beta(0.5, 1) is uniform), and the plot
   # data are those of 48862e58 (BayesTools 0.5.0.9035, equal to development
   # in these paths) bit for bit: hashes of the values recorded there (on
-  # Windows, whose arithmetic they were recorded with).
+  # Windows, whose arithmetic they were recorded with). Allocated variances
+  # take values next to 0 (the previous test), so only the lattice one is here.
   share <- .prior_allocation_share
   gamma <- prior("gamma", list(2, 2))
   lattice <- function(shares, square, zero = 0){
@@ -380,12 +438,10 @@ test_that("plotted densities finite at their displayed bounds keep their plot da
   allocation <- function(...) plot_data(.prior_allocation_product_density(...))
   cases <- list(
     sd_one_22         = list(function() allocation(gamma, list(share(2, 2, 2, 1))), "15ca2303"),
-    var_one_22        = list(function() allocation(gamma, list(share(2, 2, 2, 1)), square = TRUE), "1c999201"),
     sd_one_hh         = list(function() allocation(gamma, list(share(.5, .5, 1, 1))), "39b889c9"),
     sd_gated_11       = list(function() allocation(gamma, list(.prior_allocation_point(0, .3), share(1, 1, 1, .7))),
                              "07ba678b"),
     sd_two_finite     = list(function() allocation(gamma, list(two)), "07aad342"),
-    var_two_finite    = list(function() allocation(gamma, list(two), square = TRUE), "06521dfc"),
     sd_halfnormal     = list(function() allocation(prior("normal", list(0, 1), list(0, Inf)), list(share(1, 2, 2, 1))),
                              "08f17f37"),
     sd_uniform_23     = list(function() allocation(prior("uniform", list(1, 2)), list(share(2, 3, 1, 1))), "40a3a162"),
@@ -446,6 +502,27 @@ test_that("plotted densities finite at their displayed bounds keep their plot da
   expect_identical(utils::tail(curve$y, 1L), 0)
   if(windows){
     expect_length(curve$x, 63L)
+  }
+})
+
+test_that("plots next to a singular bound without positive displayed distances keep their values", {
+
+  # The square root of Beta(1/4, 1) on the source range [-10, 1] with 2, 5 or
+  # 10 values has one finite displayed value, and tanh(19 sqrt(S)),
+  # S ~ Beta(2, 1/2), on [0, 19] displays its singular end 19 as tanh(19) = 1,
+  # as it does the values next to it: both failed with an unclassed error
+  # (a missing median spacing, a zero first distance); the square root of the
+  # negative part of the range warns
+  root <- .prior_linear_combination_density(list(x = prior("beta", list(.25, 1))), c(x = 1))
+  for(n in c(2L, 5L, 10L)){
+    expect_warning(plotted <- plot(root, plot_type = "ggplot", n_points = n, xlim = c(-10, 1),
+                                   transformation = "exp_lin", transformation_arguments = list(a = 0, b = .5)),
+                   "NaNs produced", fixed = TRUE)
+    expect_s3_class(plotted, "ggplot")
+  }
+  saturated <- .prior_allocation_product_density(prior("point", list(19)), list(.prior_allocation_share(2, .5, 1, 1)))
+  for(n in c(64L, 1000L)){
+    expect_s3_class(plot(saturated, plot_type = "ggplot", n_points = n, xlim = c(0, 19), transformation = "tanh"), "ggplot")
   }
 })
 

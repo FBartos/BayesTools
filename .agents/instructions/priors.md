@@ -669,7 +669,18 @@ the code computes one unit in the last place beside them); its cost is that
 a value closer than 1e-10 relative to an end, on either side, is read as the
 end (just outside a primitive bound the density 0 becomes the limit inside;
 just inside a singular end the finite density becomes the infinite limit).
-Every other value takes its ordinary route.
+The band scales with the size of the end, not with the width of the support
+(it is 1e-4 of the width of U(1, 1 + 1e-6)). Every other value takes its
+ordinary route. The tolerance is applied once, in the units of the
+requested value: through a transformation the value is matched against the
+mapped ends, and a value outside the mapped support beyond the band is 0
+and is not matched to a source end again after the inverse map
+(`.prior_density_ordinate_endpoint_source()`; U(1, 1 + 1e-6) centred and
+scaled to [0, 1] has the density 0 at -5e-5, whose inverse is within the
+band of the source end 1). The batched density of a transformation reads a
+value at the image of an end of its source's pieces at that end (the
+inverse 3.0000000000000004 of the variance 9 is read as the end 3 of
+U(1, 3)).
 
 In the law of an allocated SD or variance (the gate states and leaves of an
 allocation route, `.prior_density_route_side_limits()`), a value at an end
@@ -686,8 +697,12 @@ reached sides give their common limit, the mean, where they agree within the
 (gates of probability 0.5 on T and on T sqrt(S), S ~ U(0, 1), jump at 1 from
 0.5 to 1). The batched route density there is the common limit, or the
 larger limit at a jump, so stored grids and plotted curves draw a jump at its
-upper side. Mixtures of declared priors and model mixtures keep the weighted
-sum of their components' ordinates, each the limit inside its own closed
+upper side. Through a monotone transformation the refusal names the limits
+divided by the Jacobian, on swapped sides for a decreasing map, and keeps
+its condition (`.prior_density_ordinate_wrap()`; the squared SD of the
+gated example jumps from 0.125 to 0.25). Mixtures of declared priors and
+model mixtures keep the weighted sum of their components' ordinates, each
+the limit inside its own closed
 support at its bounds (N(0, 1) and N(0.5, 1) truncated to [0, Inf) at 0 sum
 both components), which their per-model posterior ordinates match.
 
@@ -1084,9 +1099,8 @@ is finite there (a or b at least 1): at an end of the hull it is 0, and at a
 corner where the curve L m(s) = d enters the support (the image of a lower
 bound at the upper end of a share) the density is continuous and the limit
 is the quadrature at the corner's distance q m(e) with the image of q fixed
-at e (q leaves the protected images and the location error, and a factor
-argument that rounds outside q by at most 16 eps, or the logarithmic width
-of the law's images, is q). Where both densities are infinite or
+at e (q leaves the protected images and the location error). Where both
+densities are infinite or
 unclassified, where the scale prior's density is infinite at q of an
 entering corner, or at a value that is several corners of different kinds,
 the ordinate stays unknown. A piece narrower than 4096 units of the resolution of its ends (a
@@ -1322,7 +1336,14 @@ transformation, is infinite: the batched route density, with no per-value
 ordinate, where the Jacobian at the bound is finite and nonzero, and the
 limit of the transformed route at the bound's image where it is not
 (`exp_lin` at a source bound 0: the square root of Beta(0.5, 1) is uniform
-and gets no values). A grid without a route declares its bounds in its
+and gets no values). An allocated variance whose support starts at 0 takes
+these values next to 0 whatever its limit there, since its density changes
+within the first spacing (T^2 S, T ~ Gamma(2, 2): an unclassified infinite
+limit with a uniform share, the limit 8 with a Beta(2, 3) share, whose first
+segments drew 3.1 and 1.9 times their probability). Distances and spacings
+are the strictly positive finite ones; a display without them (a saturating
+`tanh`, a single finite displayed value) keeps its plotted values. A grid
+without a route declares its bounds in its
 `singular_bounds` attribute, used where the Jacobian is regular; it
 resolves the rise with its own log-spaced values (below), which the plot
 interpolates linearly. Every drawn
@@ -1533,7 +1554,10 @@ its density is the `allocation_product` measure
 refused with `BayesTools_numerical_unavailable` when fewer than half of
 its values resolve within the budget `n_grid` (laws of two shares) or none
 does (the variance of T sqrt(S), T, S ~ Beta(1, 0.2), at `n_grid = 64`
-failed in `seq()`), holds the route density at its values, y * mass, the batched
+failed in `seq()`; its values are the knots of the display grid, within
+1e-3 of the spacing of an equally spaced grid from the first one, so that
+no knot is evaluated twice), holds the route density at its values,
+y * mass, the batched
 quadrature that plotted curves evaluate (the ordinate itself where the
 integrand is singular), within 1e-10 of the exact ordinates; it is not
 rescaled by its rectangle sum, which on the linear grid made the heights of
@@ -1674,7 +1698,10 @@ windows [0, w), w shrinking 16-fold, exact for sums below w since every
 deficit is nonnegative, read at 128 cells and more from 0
 (`.bt_parameter_prior_density_share_product_end_height()`); a height is kept
 where the two resolutions agree to 1e-2 relative and is left out otherwise,
-which the reason counts. The display heights next to finite ends are within
+which the reason counts. The windows stop after the 8 levels that reach the
+closest display value, 2e-10 of the end; a value closer to the end of a
+smaller piece is left out as unresolved. The display heights next to finite
+ends are within
 about 1e-2 relative (the reason states it); the heights are not
 renormalized, and the continuous mass and the atoms come from the declared
 weights (a purely atomic term, a point T without shares, enters the atoms and

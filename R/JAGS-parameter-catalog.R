@@ -2858,8 +2858,11 @@ parameter_prior_density.BayesTools_fit <- function(
 # cells, so the density's rise ~ v^(G - 1) next to the end is resolved at
 # every plotted value; the reading from 8192 cells is the value, and it is
 # resolved where the two readings differ by at most 1e-2 of it (the error of
-# the discretization falls with the cell width). The windows stop after 16
-# levels (a distance of 1e-21 of the window).
+# the discretization falls with the cell width). The windows stop after the 8
+# levels that the resolution of the display needs: they read every value from
+# 16^-7 / 32 of the window, which (128 lattice steps of at least 1/512) reaches
+# the closest display value, 2e-10 of the end; a value closer to an end (of a
+# piece below the largest one) stays unresolved.
 .bt_parameter_prior_density_share_product_deficit_density <- function(factors, v, window){
 
   out <- numeric(length(v))
@@ -2872,11 +2875,11 @@ parameter_prior_density.BayesTools_fit <- function(
     centres <- width * (seq_len(cells) - 1 + length(factors) / 2)
     stats::approx(centres, pmax(mass, 0) / width, xout = values, rule = 2)$y
   }
-  for(depth in seq_len(16L)){
+  for(depth in seq_len(8L)){
     if(length(open) == 0L){
       break
     }
-    use <- open[v[open] >= level / 32 | depth == 16L]
+    use <- open[v[open] >= level / 32]
     if(length(use) > 0L){
       coarse <- read(4096L, v[use])
       out[use] <- read(8192L, v[use])
@@ -2885,6 +2888,7 @@ parameter_prior_density.BayesTools_fit <- function(
     }
     level <- level / 16
   }
+  resolved[open] <- FALSE
   list(density = out, resolved = resolved)
 }
 

@@ -132,6 +132,11 @@
 #' diagnostics (`converged = FALSE`) in `provenance`; requesting a density
 #' height then rejects the result.
 #'
+#' A value within `1e-10` relative of an end of the support of any prior, or
+#' of the image of a truncation bound inside it (an end at 0 only at 0), in
+#' the units of the requested value, is read as that end, and its ordinate is
+#' the one-sided limit of the density from inside the support.
+#'
 #' Mixture ordinates (model-averaged and conditional mixtures, and linear
 #' combinations of mixture or spike-and-slab priors) are the probability-
 #' weighted sums of their component ordinates, each classified by its own
@@ -206,10 +211,6 @@ prior_density_ordinate <- function(x, value){
 
   if(is.prior.improper(x)){
     .bt_prior_improper_stop(x, "prior_density_ordinate()")
-  }
-  anchored <- .prior_density_ordinate_anchored(x, value)
-  if(!is.null(anchored)){
-    return(anchored)
   }
   if(is.prior(x)){
     return(.prior_density_ordinate_prior(x, value))
@@ -1087,51 +1088,32 @@ prior_density_has_provenance <- function(x){
       method = method, provenance = combined$provenance
     ))
   }
-  limits <- sides$limits
+  refusal <- .prior_density_jump_refusal(sides$limits)
+  combined$provenance$numerical_condition <- refusal$condition
+  .prior_density_ordinate_result(
+    value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
+    method = method, reason = refusal$reason, provenance = combined$provenance
+  )
+}
+
+# The reason and the numerical condition of the refusal of an ordinate at a
+# jump of the density from the limit limits[["left"]] to limits[["right"]].
+.prior_density_jump_refusal <- function(limits){
+
   reason <- paste0(
     "The density jumps at the requested value, an end of a component's support inside the support ",
     "of the mixture, from the limit ", format(limits[["left"]], digits = 7L), " on its left to ",
     format(limits[["right"]], digits = 7L), " on its right"
   )
-  combined$provenance$numerical_condition <- .prior_numerical_condition(
-    "ordinate", "finite mixture", "natural", 1L, reason, error = TRUE
-  )
-  .prior_density_ordinate_result(
-    value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
-    method = method, reason = paste0(reason, "."), provenance = combined$provenance
-  )
+  list(reason    = paste0(reason, "."),
+       condition = .prior_numerical_condition("ordinate", "finite mixture", "natural", 1L, reason, error = TRUE))
 }
 
-# The ordinate of a standard-deviation density at a value that stands for a
-# variance point written in the variance unit (the attribute
-# 'ordinate_anchors' of the density: the SD doubles 'values', the written
-# variances 'written' and their 'law', set by
-# .hypothesis_model_plan_random_sd_points()): the variance law's ordinate at
-# the written value v with the Jacobian 2 sqrt(v) of the square, so that the
-# prior is classified at the value as written; NULL at other values.
-.prior_density_ordinate_anchored <- function(x, value){
-
-  anchors <- attr(x, "ordinate_anchors", exact = TRUE)
-  if(!is.list(anchors) || length(anchors$values) == 0L){
-    return(NULL)
-  }
-  index <- match(value, anchors$values)
-  if(is.na(index)){
-    return(NULL)
-  }
-  written <- anchors$written[[index]]
-  source <- prior_density_ordinate(anchors$law, written)
-  result <- .prior_density_ordinate_wrap(source, value, -log(2 * sqrt(written)), "named_transform", list(
-    kind = "named_transform", transformation = "square_root", written_value = written,
-    source = source$provenance
-  ))
-  result$value <- value
-  class(result) <- c("prior_density_ordinate", "list")
-  result
-}
-
+# The ordinate of a monotone map of the source at 'value' from the source's
+# ordinate 'source' and the log Jacobian of the map ('decreasing' for a
+# decreasing map).
 .prior_density_ordinate_wrap <- function(source, value, log_jacobian,
-                                         method, provenance){
+                                         method, provenance, decreasing = FALSE){
 
   # a regular source whose log density is -Inf underflows (e.g. a t density,
   # which extraDistr::dlst() evaluates before its log); a Jacobian factor
@@ -1163,6 +1145,19 @@ prior_density_has_provenance <- function(x){
     provenance$source <- source$provenance
     provenance$integration_scale <- exp(-log_jacobian)
   }
+  # a refused jump of the source (.prior_density_ordinate_combine_sides())
+  # names its limits divided by the Jacobian, on swapped sides under a
+  # decreasing map, and keeps its condition
+  reason <- source$reason
+  limits <- source$provenance$one_sided_limits
+  if(!isTRUE(source$exact) && !is.null(limits) && !is.null(source$provenance$numerical_condition)){
+    limits <- limits / exp(log_jacobian)
+    if(decreasing) limits <- c(left = limits[["right"]], right = limits[["left"]])
+    refusal <- .prior_density_jump_refusal(limits)
+    reason <- refusal$reason
+    provenance$one_sided_limits <- limits
+    provenance$numerical_condition <- refusal$condition
+  }
 
   .prior_density_ordinate_result(
     value               = value,
@@ -1171,7 +1166,7 @@ prior_density_has_provenance <- function(x){
     point_mass          = source$point_mass,
     exact               = source$exact,
     method              = method,
-    reason              = source$reason,
+    reason              = reason,
     provenance          = provenance,
     continuous_behavior = continuous_behavior
   )
@@ -1337,6 +1332,9 @@ prior_density_has_provenance <- function(x){
   source_value <- .prior_density_ordinate_affine_endpoint(
     provenance$source, offset, scale, source_transform, value
   )
+  if(isTRUE(is.na(source_value))){
+    return(.prior_density_ordinate_outside_image(value, "scalar_affine", provenance))
+  }
   if(is.null(source_value)){
     # the inverse affine value, unless it is the offset's exact image 0, must
     # be representable at full precision: a subnormal one is rounded (a
@@ -1377,7 +1375,8 @@ prior_density_has_provenance <- function(x){
     value        = value,
     log_jacobian = log(abs(scale)),
     method       = "scalar_affine",
-    provenance   = provenance
+    provenance   = provenance,
+    decreasing   = scale < 0
   )
 }
 
@@ -2399,7 +2398,9 @@ prior_density_has_provenance <- function(x){
 # 3 T^2 S (T ~ U(1, 2), S ~ U(0, 1)) are computed one unit in the last place
 # beside them, so an exact match would put the written values 3 and 12 on
 # either side of their jump or kink. The cost: a value closer than 1e-10
-# relative to an end or image, on either side, is read as that end or image.
+# relative to an end or image, on either side, is read as that end or image;
+# the band scales with the size of the end, not with the width of the support
+# (1e-4 of the width of U(1, 1 + 1e-6)).
 .prior_density_end_tolerance <- function(){
 
   1e-10
@@ -2419,6 +2420,10 @@ prior_density_has_provenance <- function(x){
   isTRUE(.prior_density_at_end(output, value))
 }
 
+# The source value of the end of the source support whose image under the
+# transformation 'value' is at (.prior_density_at_end(), in the units of
+# 'value'); NA when 'value' is outside the image of the support, and NULL
+# otherwise.
 .prior_density_ordinate_endpoint_source <- function(source_provenance,
                                                      transformation,
                                                      arguments, value){
@@ -2496,13 +2501,31 @@ prior_density_has_provenance <- function(x){
     }
   }
 
+  # a value outside the mapped support beyond the tolerance, in its own units,
+  # is outside it (NA), and its inverse is not matched to a source end again:
+  # U(1, 1 + 1e-6) centred and scaled to [0, 1] has the density 0 at -5e-5,
+  # whose inverse 1 - 5e-11 is within the tolerance of the source end 1
+  mapped <- .prior_density_ordinate_provenance_image(support, transformation, arguments)
+  if(!is.null(mapped) && (value < min(mapped) || value > max(mapped))){
+    return(NA_real_)
+  }
   NULL
+}
+
+# The ordinate 0 of a value outside the mapped support of a transformation
+# (.prior_density_ordinate_endpoint_source() returned NA).
+.prior_density_ordinate_outside_image <- function(value, method, provenance){
+
+  .prior_density_ordinate_result(
+    value = value, behavior = "zero", log_density = -Inf, exact = TRUE, method = method,
+    reason = "The requested value is outside the transformed prior support.", provenance = provenance
+  )
 }
 
 # The source value (S, or log(T) for a log source transformation) of a bound of
 # the support of offset + scale * S that 'value' matches, as the endpoint of a
 # 'lin' transformation of the scalar prior with provenance 'source_provenance';
-# NULL when 'value' is not such a bound.
+# NA outside the mapped support, and NULL when 'value' is not such a bound.
 .prior_density_ordinate_affine_endpoint <- function(source_provenance, offset,
                                                     scale, source_transform,
                                                     value){
@@ -2579,6 +2602,7 @@ prior_density_has_provenance <- function(x){
       arguments,
       value
     )
+    if(isTRUE(is.na(source_value))) return(.prior_density_ordinate_outside_image(value, "named_transform", provenance))
     if(is.null(source_value)){
       # the inverse map of a value other than an exact support endpoint (as
       # the scalar affine route)
@@ -2596,7 +2620,8 @@ prior_density_has_provenance <- function(x){
       value,
       log(abs(arguments$b)),
       "named_transform",
-      provenance
+      provenance,
+      decreasing = arguments$b < 0
     ))
   }
 
@@ -2634,6 +2659,7 @@ prior_density_has_provenance <- function(x){
       arguments,
       value
     )
+    if(isTRUE(is.na(source_value))) return(.prior_density_ordinate_outside_image(value, "named_transform", provenance))
     if(is.null(source_value)){
       # always at full precision or the exact image 0 of the value 1: the log
       # of a positive double is finite, and |log(value)| >= 1.1e-16 otherwise
@@ -2683,6 +2709,7 @@ prior_density_has_provenance <- function(x){
       arguments,
       value
     )
+    if(isTRUE(is.na(source_value))) return(.prior_density_ordinate_outside_image(value, "named_transform", provenance))
     if(is.null(source_value)){
       source_value <- atanh(value)
       # atanh() returns a subnormal value itself (the rule as for the value)
@@ -2805,6 +2832,7 @@ prior_density_has_provenance <- function(x){
     arguments,
     value
   )
+  if(isTRUE(is.na(source_value))) return(.prior_density_ordinate_outside_image(value, "named_transform", provenance))
   if(is.null(source_value)){
     # exp() of the inverse map rounds to a subnormal, underflows to 0 or
     # overflows at extreme values (x = y^2 for b = 1/2 was off by 1.7e-5 in
@@ -2825,7 +2853,8 @@ prior_density_has_provenance <- function(x){
     value,
     log_jacobian,
     "named_transform",
-    provenance
+    provenance,
+    decreasing = arguments$b < 0
   )
 }
 
