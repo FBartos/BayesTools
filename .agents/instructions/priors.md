@@ -198,9 +198,10 @@ the random-intercept unit is keyed `(random intercept)`, which no term key
 can be, and keeps the public label `random_intercept`;
 the block's SD-spec step computes each child's second moment `m` (the sum
 over its columns of the mean of `z^2` over the fitted rows of the block's
-`model_matrix`, weighted by the budget's row weights) and asserts that the block's terms match the tree. A term
-with children reads its fixed share (a Beta or a point, its own prior-list
-entry `<budget>_fixed_share_<term>`) in its coefficient node; a unit with
+`model_matrix`, weighted by the budget's row weights) and asserts that the
+block's terms match the tree. A term with children reads its fixed share (a
+Beta or a point, its own prior-list entry `<budget>_fixed_share_<term>`) in
+its coefficient node; a unit with
 two or more children has a Dirichlet `<budget>_children_<unit>`. Every
 budget-owned SD is an `R2_random_sd` node,
 `sqrt(W phi_t (1 - lambda_t) omega_tc / m)`, which reads gamma coordinates
