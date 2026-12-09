@@ -923,3 +923,37 @@ test_that("caller gates and a sampler_joint callback beside the rule keep their 
                    sort(c("BayesTools::FactorSlice", rep("base::RealSlicer", 3L))))
   .orbit_cert_partition(orbit, "joint")
 })
+
+# A Gaussian model whose core the factory owns, and one whose core it
+# declines (an observed sum of two of its Gamma coordinates and h).
+.orbit_cert_record_cases <- list(
+  owned = list(syntax = .orbit_cert_gaussian, data = list()),
+  declined = list(syntax = paste0("model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], pow(sigma, -2))\n  }\n",
+                                  "  h ~ dgamma(2, 1)\n  total ~ sum(prior_par_eta_mu_R2_allocation[1:2], h)\n}\n"),
+                  data = list(total = 10))
+)
+.orbit_cert_sum_reason <- "a node of the core is a parent of an observed sum"
+
+test_that("a JAGS_extend() call whose extension fails returns the input fit with its record", {
+
+  # with the intercept's end state corrupted the rebuilt model cannot
+  # initialize, and the call returns the input fit with a warning; no draw
+  # comes from the failed run, so the record stays: the owner, the decline
+  # with its reason, the counters
+  R2 <- prior_R2(inclusion = prior("spike", list(0.5)))
+  control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, sample_extend = 100,
+                  restarts = 1, max_extend = 1)
+  for(case in names(.orbit_cert_record_cases)){
+    fit <- .orbit_cert_fit("default", R2, syntax = .orbit_cert_record_cases[[case]]$syntax,
+                           data = .orbit_cert_record_cases[[case]]$data, chains = 2, sample = 200, seed = 81)
+    orbit <- attr(fit, "sampler_declarations")$r2_orbit
+    expect_identical(orbit$status, case)
+    expect_identical(orbit$reason, if(case == "declined") .orbit_cert_sum_reason else NA_character_)
+    broken <- fit
+    broken$end_state[[1L]]$mu_intercept <- NaN
+    expect_warning(extended <- JAGS_extend(broken, autofit_control = control, silent = TRUE),
+                   "returning the last valid fit")
+    expect_identical(extended$mcmc, fit$mcmc, label = case)
+    expect_identical(attr(extended, "sampler_declarations")$r2_orbit, orbit, label = case)
+  }
+})

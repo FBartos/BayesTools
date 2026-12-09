@@ -2536,7 +2536,8 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
     sampler_declarations$gate_claims <- .bt_sampler_fit_gate_claims(
       sampler_declarations$gates, prior_list, fit)
   }
-  if(!is.null(sampler_declarations$r2_orbit)){
+  # (a call that returns the input fit, with no extension, keeps its record)
+  if(!is.null(sampler_declarations$r2_orbit) && captured_after_success){
     sampler_declarations$r2_orbit <- .bt_r2_orbit_record_extend(
       sampler_declarations$r2_orbit, attr(fit, "r2_orbit_report", exact = TRUE))
   }

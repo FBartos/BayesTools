@@ -481,8 +481,10 @@ test_that("the record of a fit sums the counters of workers and runs and keeps t
   expect_identical(record$reason, c(NA, "x"))
   extended <- BayesTools:::.bt_r2_orbit_record_extend(record, report(c(1, 0), c(1, 0)))
   expect_identical(extended$proposals, c(16, 0))
-  # owned, then an extension without a report: "not reported", the counters
-  # kept; not reported, then an owned extension: its counters
+  # owned, then a successful extension without a report: "not reported", the
+  # counters kept (a JAGS_extend() call whose extensions all failed returns
+  # the input fit with its record, certified in 'R2-orbit'); not reported,
+  # then an owned extension: its counters
   unreported <- BayesTools:::.bt_r2_orbit_record_extend(record, NULL)
   expect_identical(unreported$status, rep("not reported", 2L))
   expect_identical(c(unreported$reason, unreported$embedded), rep(NA_character_, 4L))
