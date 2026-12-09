@@ -1753,7 +1753,8 @@
       weights <- route$weights[positive] / sum(route$weights[positive])
       components <- route$components[positive]
       out <- numeric(length(x))
-      if(!.prior_density_route_side_limits(route)){
+      # a single component has no other side (.prior_density_mixture_sides())
+      if(!.prior_density_route_side_limits(route) || length(weights) == 1L){
         for(i in seq_along(weights)){
           out <- out + weights[[i]] * .prior_density_route_density(components[[i]], x, batch_singular)
         }

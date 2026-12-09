@@ -5726,11 +5726,10 @@
     evaluation <- attr(dist, "adaptive_evaluation", exact = TRUE)
     variance <- identical(evaluation$kind, "allocation_product") &&
       identical(evaluation$arguments$output_transformation, "exp_lin")
-    bounds <- list(lower = unique(c(if(variance) bounds$lower[bounds$lower == 0],
-                                    .prior_linear_density_singular_bounds(route, bounds$lower, transformation,
-                                                                          transformation_arguments))),
-                   upper = .prior_linear_density_singular_bounds(route, bounds$upper, transformation,
-                                                                 transformation_arguments))
+    singular <- .prior_linear_density_singular_bounds(route, unique(c(bounds$lower, bounds$upper)), transformation,
+                                                      transformation_arguments)
+    bounds <- list(lower = bounds$lower[(variance & bounds$lower == 0) | bounds$lower %in% singular],
+                   upper = bounds$upper[bounds$upper %in% singular])
   }else if(!is.null(transformation)){
     # a declared bound with a regular Jacobian is singular on the displayed
     # scale as well; the displayed limit elsewhere is not known
@@ -5873,14 +5872,26 @@
       )
     }, numeric(1))
   }
+  candidates <- lapply(candidates, function(bounds){
+    unique(bounds[is.finite(bounds) & bounds >= limits[1L] - tolerance & bounds <= limits[2L] + tolerance])
+  })
+  # the densities at both sides' bounds and 1e-6 of the range outside them in
+  # one evaluation, or per side where that fails
+  values <- c(candidates$lower, candidates$lower - 1e-6 * width, candidates$upper, candidates$upper + 1e-6 * width)
+  heights <- tryCatch(suppressWarnings(evaluate(values)), error = function(e) NULL)
+  batched <- length(values) > 0L && length(heights) == length(values)
   edge <- function(bounds, side){
-    bounds <- unique(bounds[is.finite(bounds) &
-                              bounds >= limits[1L] - tolerance & bounds <= limits[2L] + tolerance])
     if(length(bounds) == 0L){
       return(list(bounds = numeric(), y = numeric(), snapped = logical()))
     }
-    inside  <- density(bounds)
-    outside <- density(bounds + side * 1e-6 * width)
+    if(batched){
+      at <- if(side < 0) seq_along(bounds) else 2L * length(candidates$lower) + seq_along(bounds)
+      inside  <- heights[at]
+      outside <- heights[at + length(bounds)]
+    }else{
+      inside  <- density(bounds)
+      outside <- density(bounds + side * 1e-6 * width)
+    }
     snapped <- !is.na(inside) & inside == 0
     if(any(snapped)){
       inside[snapped] <- limit(bounds[snapped])
