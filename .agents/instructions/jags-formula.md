@@ -915,11 +915,13 @@ that is mean-centered or centered, other observed cells, also a subset of the
 fitted rows) the rebuild stops with `BayesTools_refit_required` naming the
 block and both layouts, and, for other observed cells, names the route for
 other rows (evaluating or predicting them from the draws with their design).
-The mean-centered first compilation of the
-top-level default is provisional: it compiles dense without a refusal, and the
-final compilation after the fallback pass is checked
-(`.bt_random_effect_rebuild_layout_check()`). Bridge sampling reports a
-refusal as a formula-input mismatch, as it reports any rebuild failure,
+The top-level mean-centering default compiles a structured block noncentered
+unless the block yields to another block's explicit request (the second plan,
+`mean_centering_serves`); that mean-centered compilation is provisional: it
+compiles dense without a refusal, and the final compilation after the plans
+and the fallback pass is checked (`.bt_random_effect_rebuild_layout_check()`):
+a group-local block that the kept plan leaves out keeps its layout, one it
+mean-centers is refused. Bridge sampling reports a refusal as a formula-input mismatch, as it reports any rebuild failure,
 keeping the `BayesTools_refit_required` class, and its comparison of the
 latent layout and parameterization is unchanged. The monitoring request
 decides no layout in a rebuild: a group-local block rebuilt with coefficient

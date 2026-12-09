@@ -67,8 +67,11 @@ dense (a standardized latent effect for every group and index level) or
 group-local (for the observed group and index cells only), whatever layout
 the supplied parameterization, monitoring, and complexity limits would give
 a new fit. A block sampled group-local that the inputs finally compile
-mean-centered or centered (after the top-level mean-centering default has
-made noncentered the blocks it cannot mean-center), or whose data observe
+mean-centered or centered (by its own
+\code{random_block(parameterization = "mean_centered")} request, or by the
+top-level mean-centering default when the block yields to another block's
+request; the default otherwise compiles these blocks noncentered, see
+\code{\link[=prior_random]{prior_random()}}), or whose data observe
 other cells (also a subset of the fitted rows: evaluate or predict other
 rows from the draws with their design instead), stops with an error of class
 \code{BayesTools_refit_required}. Draws without a design are compiled from

@@ -962,8 +962,9 @@
   # a rebuild for existing draws keeps the latent layout they were sampled
   # with (.bt_formula_rebuild_state()), whatever the parameterization,
   # monitoring, and complexity limits of the supplied inputs would choose; a
-  # mean-centered resolution of the top-level default is provisional until the
-  # formula's fallback pass (.bt_random_effect_rebuild_layout_check())
+  # mean-centered resolution of the top-level default (of a structured block,
+  # only when it yields to another block's request) is provisional until the
+  # formula's plans are final (.bt_random_effect_rebuild_layout_check())
   stored_layout <- if(isTRUE(sampled_random_effect)){
     rebuild$random_latent_layouts[[random_term$block_name]]
   }

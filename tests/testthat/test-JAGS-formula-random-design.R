@@ -361,7 +361,11 @@ test_that("a CAR fit with ordered-factor times stored under ',' bridge samples a
 # Sparse structured blocks: 20 groups observe 2 of 12 index positions each, so
 # a noncentered block is sampled with its group-local latent layout (the 40
 # observed cells) and a mean-centered block, or one that monitors its
-# coefficients, with the dense layout (240 cells). Both layouts name their
+# coefficients, with the dense layout (240 cells). The default and the
+# top-level "mean_centered" request compile a structured block noncentered;
+# its own random_block(parameterization = "mean_centered") mean-centers it,
+# as does the top-level default when the block yields to another block's
+# request (see prior_random()). Both layouts name their
 # latents '<stem>_xRE_Zx[group,column]', but the group-local latents are
 # innovations across the gaps of their group: a rebuild for existing draws
 # must evaluate them under the layout they were sampled with. Accepted
@@ -376,18 +380,23 @@ test_that("a CAR fit with ordered-factor times stored under ',' bridge samples a
   # cells (the groups 1 and 13 observe the positions 1 and 5)
   dat$site <- factor((as.integer(dat$g) - 1) %% 5 + 1)
   dat$reviewer <- factor(c(13, 2:12, 1, 14:20)[as.integer(dat$g)], levels = levels(dat$g))
+  # h nested in g (its groups at odd and even repetitions), k and q crossed
+  # with both
+  dat$h <- interaction(dat$g, (dat$rep - 1L) %% 2L, drop = TRUE)
+  dat$k <- factor((dat$rep - 1L) %% 3L)
+  dat$q <- factor((dat$visit + dat$rep) %% 2L)
   fixed_priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
   sd_prior <- prior("normal", list(.75, .3), list(.18, 1.7))
   list(
     data = dat,
     fixed_priors = fixed_priors,
-    request = function(top = NULL, block = NULL, monitor = random_monitor()){
-      if(is.null(block)){
-        prior_random(sd = sd_prior, parameterization = top, monitor = monitor)
-      }else{
-        prior_random(sd = sd_prior, parameterization = top, monitor = monitor,
-                     g = random_block(parameterization = block))
-      }
+    # the top-level parameterization 'top' and those of the blocks g and h
+    request = function(top = NULL, block = NULL, monitor = random_monitor(), h = NULL){
+      blocks <- list(g = block, h = h)
+      blocks <- lapply(Filter(Negate(is.null), blocks), function(parameterization){
+        random_block(parameterization = parameterization)
+      })
+      do.call(prior_random, c(list(sd = sd_prior, parameterization = top, monitor = monitor), blocks))
     },
     fit = function(formula, random_priors) JAGS_fit(
       model_syntax = "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 11.11111111111111) } }",
@@ -411,8 +420,14 @@ test_that("a CAR fit with ordered-factor times stored under ',' bridge samples a
       max(abs(JAGS_evaluate_formula(object, parameter = "mu", data = data, formula_target = "conditional") -
                 predictor))
     },
-    layout = function(object) attr(object, "formula_design")$mu$random_effects[[1]]$latent_layout
+    layout = function(object, block = "g") .rd_block(object, block)$latent_layout,
+    block = .rd_block
   )
+}
+
+.rd_block <- function(object, block){
+  Find(function(random_term) identical(random_term$block_name, block),
+       attr(object, "formula_design")$mu$random_effects)
 }
 
 test_that("a rebuild for existing draws keeps the latent layout of sparse AR(1) and CS blocks", {
@@ -423,45 +438,71 @@ test_that("a rebuild for existing draws keeps the latent layout of sparse AR(1) 
   local_fits <- list()
   for(structure in c("ar1", "cs")){
     formula <- stats::as.formula(sprintf("~ x + %s(t | g)", structure))
-    dense <- sparse$fit(formula, request("mean_centered"))
-    local <- sparse$fit(formula, request("noncentered"))
+    # the block's own mean-centering request samples it dense; the default
+    # request samples it group-local
+    dense <- sparse$fit(formula, request(block = "mean_centered"))
+    local <- sparse$fit(formula, request())
     local_fits[[structure]] <- list(fit = local, formula = formula)
     expect_null(sparse$layout(dense))
     expect_identical(sparse$layout(local)$n_local, 40L)
 
     # the fitted request, requests whose compilation of these inputs would be
-    # group-local (explicit noncentered, and the undeclared parameterization
-    # of a fit whose request was explicit), and a centered request
-    for(random_priors in list(request("mean_centered"), request("noncentered"),
-                              request(block = "noncentered"), request(), request("centered"))){
+    # group-local (the default, the top-level mean-centering default, which
+    # compiles the structured block noncentered, and explicit noncentered),
+    # and a centered request
+    for(random_priors in list(request(block = "mean_centered"), request(), request("mean_centered"),
+                              request("noncentered"), request(block = "noncentered"), request("centered"))){
       rebuilt <- sparse$rebuild(dense, formula, random_priors)
       expect_null(sparse$layout(rebuilt))
       expect_lt(sparse$error(rebuilt, dense), 1e-10)
     }
-    for(random_priors in list(request("noncentered"), request())){
-      expect_lt(sparse$error(sparse$rebuild(local, formula, random_priors), local), 1e-10)
+    for(random_priors in list(request(), request("mean_centered"), request("noncentered"))){
+      rebuilt <- sparse$rebuild(local, formula, random_priors)
+      expect_identical(sparse$layout(rebuilt)$n_local, 40L)
+      expect_lt(sparse$error(rebuilt, local), 1e-10)
     }
     # a group-local block has no mean-centered or centered compilation
-    for(random_priors in list(request("mean_centered"), request(block = "mean_centered"),
+    for(random_priors in list(request(block = "mean_centered"), request("mean_centered", block = "mean_centered"),
                               request("centered"))){
       expect_error(sparse$rebuild(local, formula, random_priors), "group-local latent layout (40 latent cells)",
                    fixed = TRUE, class = "BayesTools_refit_required")
     }
     # another structure of the same columns, SD and correlation parameters
     other <- stats::as.formula(sprintf("~ x + %s(t | g)", setdiff(c("ar1", "cs"), structure)))
-    expect_error(sparse$rebuild(dense, other, request("mean_centered")), "covariance structure",
+    expect_error(sparse$rebuild(dense, other, request(block = "mean_centered")), "covariance structure",
                  class = "BayesTools_refit_required")
 
     if(!identical(structure, "ar1")){
       next
     }
+    # a saved fit, and the bridge sampling of its rebuilt draws (which carry
+    # the fitted priors)
+    path <- tempfile(fileext = ".rds")
+    saveRDS(local, path)
+    rebuilt <- sparse$rebuild(readRDS(path), formula, request("mean_centered"))
+    expect_identical(sparse$layout(rebuilt)$n_local, 40L)
+    expect_lt(sparse$error(rebuilt, local), 1e-10)
+    bridge <- function(object){
+      suppressWarnings(JAGS_bridgesampling(object, data = list(y = sparse$data$y), prior_list = list(),
+        log_posterior = function(parameters, data){
+          sum(stats::dnorm(data$y, parameters[["mu"]], sqrt(1 / 11.11111111111111), log = TRUE))
+        }, maxiter = 200, seed = 1))$logml
+    }
+    reference <- bridge(local)
+    expect_true(is.finite(reference))
+    expect_equal(bridge(rebuilt), reference, tolerance = 1e-10)
+
     # draws without a design: the latents of the block are exactly the cells of
     # the compiled layout
-    expect_lt(sparse$error(sparse$rebuild(dense, formula, request("mean_centered"), carry = FALSE), dense), 1e-10)
-    expect_lt(sparse$error(sparse$rebuild(local, formula, request("noncentered"), carry = FALSE), local), 1e-10)
-    expect_error(sparse$rebuild(dense, formula, request("noncentered"), carry = FALSE),
-                 "200 outside and 0 missing", class = "BayesTools_refit_required")
-    expect_error(sparse$rebuild(local, formula, request("mean_centered"), carry = FALSE),
+    for(random_priors in list(request(block = "mean_centered"), request("mean_centered", block = "mean_centered"))){
+      expect_lt(sparse$error(sparse$rebuild(dense, formula, random_priors, carry = FALSE), dense), 1e-10)
+    }
+    for(random_priors in list(request(), request("mean_centered"), request("noncentered"))){
+      expect_lt(sparse$error(sparse$rebuild(local, formula, random_priors, carry = FALSE), local), 1e-10)
+      expect_error(sparse$rebuild(dense, formula, random_priors, carry = FALSE),
+                   "200 outside and 0 missing", class = "BayesTools_refit_required")
+    }
+    expect_error(sparse$rebuild(local, formula, request(block = "mean_centered"), carry = FALSE),
                  "0 outside and 200 missing", class = "BayesTools_refit_required")
     draws <- as.matrix(coda::as.mcmc.list(local))
     latents <- grep("_xRE_Zx[", colnames(draws), fixed = TRUE, value = TRUE)
@@ -605,11 +646,10 @@ test_that("a rebuild under the top-level mean-centering default keeps the layout
   skip_if_not_installed("rjags")
   sparse <- .rd_sparse_layout()
   request <- sparse$request
-  # next to (1 + x | site), the AR(1) block has nothing to absorb: its first,
-  # mean-centered compilation under the default is followed by a noncentered
-  # (group-local) one, which is the layout of the draws
+  # the top-level default mean-centers (1 + x | site) and compiles the AR(1)
+  # block noncentered (group-local), the layout of the draws
   formula <- ~ x + ar1(t | g) + (1 + x | site)
-  local <- sparse$fit(formula, request("noncentered"))
+  local <- sparse$fit(formula, request())
   expect_identical(sparse$layout(local)$n_local, 40L)
   for(carry in c(TRUE, FALSE)){
     rebuilt <- sparse$rebuild(local, formula, request("mean_centered"), carry = carry)
@@ -619,6 +659,36 @@ test_that("a rebuild under the top-level mean-centering default keeps the layout
   # an explicit request is final
   expect_error(sparse$rebuild(local, formula, request("mean_centered", block = "mean_centered")),
                "compile it mean-centered", class = "BayesTools_refit_required")
+
+  # the default mean-centers the AR(1) block g when it yields to the request on
+  # h (nested in g; leaving out k or q alone leaves h nothing to absorb): g is
+  # then the parent of h. A rebuild of group-local draws with these inputs
+  # compiles g mean-centered in that second plan without a refusal, and the
+  # final compilation refuses it; draws sampled under that plan (dense g) are
+  # exact under the fitted and the default request
+  formula <- ~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h)
+  yielding <- request("mean_centered", h = "mean_centered")
+  local <- sparse$fit(formula, request(h = "mean_centered"))
+  expect_identical(sparse$layout(local)$n_local, 40L)
+  for(random_priors in list(request(h = "mean_centered"), request())){
+    rebuilt <- sparse$rebuild(local, formula, random_priors)
+    expect_identical(sparse$layout(rebuilt)$n_local, 40L)
+    expect_lt(sparse$error(rebuilt, local), 1e-10)
+  }
+  expect_error(sparse$rebuild(local, formula, yielding), "compile it mean-centered",
+               class = "BayesTools_refit_required")
+  dense <- sparse$fit(formula, yielding)
+  expect_identical(sparse$block(dense, "g")$parameterization_resolved, "mean_centered")
+  expect_match(sparse$block(dense, "g")$parameterization_reason, "yields to the block 'h'", fixed = TRUE)
+  expect_null(sparse$layout(dense))
+  for(random_priors in list(yielding, request(), request("noncentered"))){
+    rebuilt <- sparse$rebuild(dense, formula, random_priors)
+    expect_null(sparse$layout(rebuilt))
+    expect_lt(sparse$error(rebuilt, dense), 1e-10)
+  }
+  expect_lt(sparse$error(sparse$rebuild(dense, formula, yielding, carry = FALSE), dense), 1e-10)
+  expect_error(sparse$rebuild(dense, formula, request(), carry = FALSE),
+               "200 outside and 0 missing", class = "BayesTools_refit_required")
 })
 
 test_that("a rebuild compares the grouping, SD sources, correlations, and group kernel of every block", {
@@ -636,11 +706,15 @@ test_that("a rebuild compares the grouping, SD sources, correlations, and group 
       fitted_formula, "mu", dat, fixed_priors, prior_random = fitted_priors)$formula_design)
     JAGS_formula_draws(draws, formula, "mu", dat, fixed_priors, prior_random = random_priors)
   }
-  # another grouping variable of the same block name, levels, and cells
-  grouping <- prior_random(sd = sd_prior, parameterization = "mean_centered")
-  expect_no_error(rebuild(~ x + ar1(t | g), grouping, ~ x + ar1(t | g, name = "g"), grouping))
-  expect_error(rebuild(~ x + ar1(t | g), grouping, ~ x + ar1(t | reviewer, name = "g"), grouping),
-               "another grouping variable", class = "BayesTools_refit_required")
+  # another grouping variable of the same block name, levels, and cells, of a
+  # group-local block (the top-level default compiles it noncentered) and a
+  # dense one (its own mean-centering request)
+  for(grouping in list(prior_random(sd = sd_prior, parameterization = "mean_centered"),
+                       prior_random(sd = sd_prior, g = random_block(parameterization = "mean_centered")))){
+    expect_no_error(rebuild(~ x + ar1(t | g), grouping, ~ x + ar1(t | g, name = "g"), grouping))
+    expect_error(rebuild(~ x + ar1(t | g), grouping, ~ x + ar1(t | reviewer, name = "g"), grouping),
+                 "another grouping variable", class = "BayesTools_refit_required")
+  }
   # an external SD source instead of the block's SD, also of a one-column
   # block relabelled as us() or id()
   own <- prior_random(sd = sd_prior)

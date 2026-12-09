@@ -227,10 +227,11 @@
 # the supplied inputs would choose. A dense layout stays dense; a group-local
 # layout is kept when the rebuilt block is sampled noncentered and its data
 # observe the stored cells, and is refused otherwise (BayesTools_refit_required).
-# A 'provisional' resolution (the mean-centered first compilation under the
-# top-level mean-centering default, which the formula's fallback pass may make
-# noncentered) compiles the block dense without a refusal; its final
-# compilation is checked by .bt_random_effect_rebuild_layout_check().
+# A 'provisional' resolution (a mean-centered compilation under the top-level
+# mean-centering default, which compiles a structured block so only when it
+# yields to another block's explicit request in the formula's second plan,
+# which may leave the block out) compiles the block dense without a refusal;
+# its final compilation is checked by .bt_random_effect_rebuild_layout_check().
 .bt_random_effect_rebuild_group_local <- function(stored, layout, parameterization,
                                                   n_groups, n_columns, block_name, rebuild,
                                                   provisional = FALSE){
@@ -268,9 +269,9 @@
 }
 
 # The final compilation of a block rebuilt for existing draws (after the
-# fallback pass of the top-level mean-centering default) keeps the stored
-# latent layout: refuses a block that this pass left mean-centered, whose
-# provisional first compilation did not refuse
+# plans and the fallback pass of the top-level mean-centering default) keeps
+# the stored latent layout: refuses a block that they left mean-centered, whose
+# provisional compilation did not refuse
 # (.bt_random_effect_rebuild_group_local()).
 .bt_random_effect_rebuild_layout_check <- function(random_term, rebuild){
 
