@@ -459,7 +459,14 @@
 #' parent block is already linked). The resulting blocks are
 #' mean-centered exactly as `random_block(parameterization = "mean_centered")`
 #' requests of their own would mean-center them, so the two specifications
-#' compile the same model. The fitted random-effect
+#' compile the same model. The noncentered default of structured blocks
+#' yields to these requests: when the steps above refuse a request, they are
+#' run once more with the structured blocks left to the default treated like
+#' the other blocks, and that result is used when it refuses no request; a
+#' structured block it mean-centers records the block it yields to
+#' (`~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h)`, with `h` nested in
+#' `g` and a request on `h`, mean-centers `g` around the intercept as the
+#' parent of `h`). The fitted random-effect
 #' metadata records `"mean_centered"` as requested for every such block, its
 #' resolved parameterization, that the request came from the top-level
 #' default (`parameterization_origin = "default"`; `"explicit"` for other

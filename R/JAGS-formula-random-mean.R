@@ -168,8 +168,9 @@
 
 # The blocks among 'blocks' (as for .bt_random_effect_mean_translations())
 # that the top-level mean-centering default of prior_random() (centering
-# metadata 'default') cannot mean-center, as a list of reasons named by their
-# position in 'blocks':
+# metadata 'default') cannot mean-center, as list(fallbacks = <a list of
+# reasons named by their position in 'blocks'>), or list(refusal = <the
+# failure of the explicit block refused>):
 # 1. the first such block in translation order that has a rank-deficient
 #    design or nothing to absorb is compiled noncentered and the others are
 #    translated again without it (leaving it out can change the translation
@@ -203,6 +204,12 @@
 # several blocks can absorb goes to the first, and a parent links one child,
 # the first. The blocks that remain are mean-centered exactly as when each of
 # them requests it with random_block().
+# The structured blocks that the default compiles noncentered are not among
+# 'blocks'. The structured default yields to explicit requests: when this
+# refuses one, the formula compiler plans the formula once more with those
+# blocks as ordinary default blocks, and keeps that plan when it refuses no
+# explicit request (each structured block it mean-centers names the refused
+# block in its reason; one it leaves out keeps the structured default).
 .bt_random_effect_mean_fallbacks <- function(blocks, fixed){
 
   default <- vapply(blocks, function(block) isTRUE(block$centering$default), logical(1))
@@ -250,7 +257,7 @@
       }
     }
     if(length(rescued) == 0L){
-      stop(stopped$refusal, call. = FALSE)
+      return(list(refusal = stopped))
     }
   }
   kept <- step$kept
@@ -276,7 +283,7 @@
         yields_to_failed = block %in% rescued && failed == stopped$block)
     }
     if(is.null(added)){
-      return(fallbacks)
+      return(list(fallbacks = fallbacks))
     }
     kept <- sort(c(kept, added))
     candidates <- setdiff(candidates, added)

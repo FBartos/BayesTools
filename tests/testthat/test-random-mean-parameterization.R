@@ -763,6 +763,81 @@ test_that("an explicit mean-centering request outranks blocks that only the top-
     k = block("mean_centered"), h = block("mean_centered"))), refusal("k"), fixed = TRUE)
 })
 
+# The reason of a structured block that the default mean-centers for the
+# explicit request of the block 'refused'.
+.mean_structured_yield_reason <- function(structure, refused){
+  paste0(.mean_default_reason, "; the default noncentered parameterization of its ",
+         sub("^default noncentered parameterization: ", "", .mean_structured_reason(structure)),
+         " yields to the block '", refused, "', which requests mean centering")
+}
+
+test_that("the noncentered default of structured blocks yields to an explicit request that it would refuse", {
+
+  unit <- prior("normal", list(0, 1))
+  data <- .mean_nested_crossed_data()
+  # s: the groups of g at each repetition (nested in h and in k); m: crossed
+  # with every other grouping
+  data$s <- interaction(data$g, data$rep, drop = TRUE)
+  data$m <- factor((data$t + 2L * data$rep + as.integer(data$g)) %% 3L)
+  compile <- function(formula, mean_centered){
+    JAGS_formula(formula, "mu", data, prior_list = list(intercept = unit, x = unit),
+      prior_random = do.call(prior_random, c(list(sd = prior("normal", list(0, 1), list(0, Inf)),
+        parameterization = "mean_centered"), lapply(stats::setNames(nm = mean_centered), function(name){
+          random_block(parameterization = "mean_centered")
+        }))))
+  }
+  # the same compilation, but for the reason and origin of the blocks 'named'
+  without <- function(result, named){
+    result$formula_design$random_effects <- lapply(result$formula_design$random_effects, function(term){
+      if(term$block_name %in% named){
+        term[c("parameterization_reason", "parameterization_origin")] <- NULL
+      }
+      term
+    })
+    result
+  }
+
+  # with the structured g noncentered, the request on h is refused (leaving
+  # out k lets q take the intercept, and leaving out q lets k take it); planned
+  # again with g as any default block, g takes the intercept and is the parent
+  # of h: the model of explicit requests on g and h. A structured block that
+  # this plan leaves out (m) keeps the structured default. With the structured
+  # h noncentered, the request on s is refused; h then takes the intercept and
+  # is the parent of s.
+  cases <- list(
+    list(formula = ~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h), explicit = "h", refused = "h",
+         structured = c(g = "ar1"), summary = c(g = "mean_centered[intercept]", k = "noncentered",
+                                                q = "noncentered", h = "mean_centered[] < g")),
+    list(formula = ~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h) + ar1(t | m), explicit = "h", refused = "h",
+         structured = c(g = "ar1"), summary = c(g = "mean_centered[intercept]", k = "noncentered",
+                                                q = "noncentered", h = "mean_centered[] < g", m = "noncentered")),
+    list(formula = ~ x + hcs(t | h) + hcs(t | s) + us(1 + x | k), explicit = c("s", "k"), refused = "s",
+         structured = c(h = "hcs"), summary = c(h = "mean_centered[intercept]", s = "mean_centered[] < h",
+                                                k = "mean_centered[x]")))
+  for(case in cases){
+    label <- deparse(case$formula)
+    result <- compile(case$formula, case$explicit)
+    expect_identical(.mean_block_summary(result), case$summary, label = label)
+    yielded <- names(case$structured)
+    expect_identical(.mean_resolutions(result)[[yielded]][["reason"]],
+                     .mean_structured_yield_reason(case$structured[[1L]], case$refused), label = label)
+    .expect_mean_translation_identity(result)
+    explicit <- compile(case$formula, c(yielded, case$explicit))
+    .expect_same_mean_model(result, explicit)
+    expect_identical(without(result, yielded), without(explicit, yielded), label = label)
+  }
+  expect_identical(.mean_resolutions(compile(cases[[2L]]$formula, "h"))$m,
+                   c(requested = "mean_centered", resolved = "noncentered", reason = .mean_structured_reason("ar1")))
+
+  # when the second plan refuses a request too, the refusal of the first
+  # stands: with requests on k and h, g would take the intercept and leave k
+  # nothing
+  expect_error(compile(~ x + ar1(t | g) + (1 | k) + ar1(t | h), c("k", "h")), paste0(
+    "Mean-centered parameterization is unavailable for random-effect block 'h': its random-effect design spans no ",
+    "fixed term that another mean-centered block does not already absorb, and no mean-centered parent block. Use ",
+    "parameterization = \"centered\" or \"noncentered\" for this block."), fixed = TRUE)
+})
+
 # crossed groupings k (three levels), q (two), and g (three), the halves h of
 # each group of g (nested in g, crossed with k and q), the grouping p that
 # merges two levels of k (k nested in p), an index t, and covariates x and v
@@ -1524,10 +1599,10 @@ test_that("the prior of an SD multiplier is found under its exact node name and 
 # The log marginal likelihood that JAGS_bridgesampling() estimates for 'fit'
 # from its stored design (or, with 'formula_args', from the supplied formula
 # inputs): y ~ Normal(mean, residual_sd), conditional on the random effects or
-# with block 'g' of 'mu' marginalized.
+# with block 'marginalized' of 'mu' marginalized.
 .mean_bridge_logml <- function(fit, y, formula_args = NULL, marginal = FALSE,
                                mean = function(parameters) parameters[["mu"]],
-                               residual_sd = function(parameters) 0.5){
+                               residual_sd = function(parameters) 0.5, marginalized = "g"){
 
   log_posterior <- function(parameters, data, bridge_context = NULL){
     location <- mean(parameters)
@@ -1542,7 +1617,7 @@ test_that("the prior of an SD multiplier is found under its exact node name and 
   args <- list(fit = fit, log_posterior = log_posterior, data = list(y = y), seed = 1)
   if(marginal){
     args$bridge_context <- "marginal"
-    args$formula_random_effects_marginalize_list <- list(mu = "g")
+    args$formula_random_effects_marginalize_list <- list(mu = marginalized)
   }
 
   do.call(JAGS_bridgesampling, c(args, formula_args))$logml
@@ -1969,6 +2044,85 @@ test_that("a rebuild replays the resolution saved for a structured block under t
         expect_identical(compiled[[1L]]$formula_design$random_effects, design$mu$random_effects, label = label)
         expect_identical(compiled[[1L]]$formula_design$model_matrix, design$mu$model_matrix, label = label)
       }
+    }
+  }
+})
+
+test_that("a rebuild replays a structured block that the default mean-centers for an explicit request", {
+
+  skip_if_not_installed("rjags")
+  skip_if_not_installed("bridgesampling")
+  data <- .mean_nested_crossed_data()
+  data$y <- 0.2 + 0.4 * data$x + c(-0.3, 0.1, 0.4, -0.2)[as.integer(data$g)] + cos(seq_len(nrow(data))) / 4
+  unit <- prior("normal", list(0, 1))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  formula <- ~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h)
+  priors <- list(intercept = unit, x = unit)
+  request <- random_block(parameterization = "mean_centered")
+  inputs <- list(default = prior_random(sd = sd, parameterization = "mean_centered", h = request),
+                 undeclared = prior_random(sd = sd, h = request))
+  fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 4) } }", list(y = data$y, N = nrow(data)),
+    formula_list = list(mu = formula), formula_data_list = list(mu = data), formula_prior_list = list(mu = priors),
+    formula_random_prior_list = list(mu = inputs$default),
+    chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 7, silent = TRUE)
+  path <- tempfile(fileext = ".rds")
+  on.exit(unlink(path), add = TRUE)
+  saveRDS(fit, path)
+  fit <- readRDS(path)
+
+  # g yields to the request on h; the saved reason is marked, so that only a
+  # replay of the saved record returns it
+  design <- attr(fit, "formula_design")
+  expect_identical(.mean_block_summary(list(formula_design = design$mu)),
+                   c(g = "mean_centered[intercept]", k = "noncentered", q = "noncentered", h = "mean_centered[] < g"))
+  expect_identical(design$mu$random_effects[[1L]]$parameterization_reason, .mean_structured_yield_reason("ar1", "h"))
+  saved_reason <- paste0(.mean_structured_yield_reason("ar1", "h"), " (as saved)")
+  design$mu$random_effects[[1L]]$parameterization_reason <- saved_reason
+  attr(fit, "formula_design") <- design
+  resolution <- c(requested = "mean_centered", resolved = "mean_centered", reason = saved_reason)
+  # the model of explicit requests on g and h
+  syntax <- JAGS_formula(formula, "mu", data, prior_list = priors,
+                         prior_random = prior_random(sd = sd, g = request, h = request))$formula_syntax
+
+  original <- BayesTools:::.bt_JAGS_formula_compile
+  compiled <- list()
+  testthat::local_mocked_bindings(
+    .bt_JAGS_formula_compile = function(...){
+      output <- original(...)
+      compiled[[length(compiled) + 1L]] <<- output
+      output
+    },
+    .package = "BayesTools"
+  )
+  draws <- suppressWarnings(as.matrix(coda::as.mcmc(fit)))
+  attr(draws, "formula_design") <- design
+  attr(draws, "prior_list") <- attr(fit, "prior_list")
+  for(input in names(inputs)){
+    compiled <- list()
+    carrier <- JAGS_formula_draws(draws, formula, "mu", data, priors, prior_random = inputs[[input]])
+    expect_identical(compiled[[1L]]$formula_syntax, syntax, label = input)
+    expect_identical(.mean_resolutions(compiled[[1L]])$g, resolution, label = input)
+    expect_identical(attr(carrier, "formula_design")$mu, design$mu, label = input)
+    expect_identical(JAGS_evaluate_formula(carrier, parameter = "mu", formula_target = "conditional"),
+                     JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional"), label = input)
+  }
+
+  # bridge sampling with the supplied formula inputs rebuilds the saved design
+  # and gives the estimate of the stored one, conditional on the random
+  # effects and with the noncentered k marginalized
+  for(marginal in c(FALSE, TRUE)){
+    stored <- .mean_bridge_logml(fit, data$y, marginal = marginal, marginalized = "k")
+    expect_true(is.finite(stored), label = paste("marginal", marginal))
+    for(input in names(inputs)){
+      label <- paste(input, if(marginal) "marginal" else "conditional")
+      compiled <- list()
+      rebuilt <- .mean_bridge_logml(fit, data$y, list(
+        formula_list = list(mu = formula), formula_data_list = list(mu = data),
+        formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = inputs[[input]])),
+        marginal = marginal, marginalized = "k")
+      expect_identical(rebuilt, stored, label = label)
+      expect_identical(.mean_resolutions(compiled[[1L]])$g, resolution, label = label)
+      expect_identical(compiled[[1L]]$formula_design$random_effects, design$mu$random_effects, label = label)
     }
   }
 })

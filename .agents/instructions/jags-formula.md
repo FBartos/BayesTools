@@ -2289,8 +2289,8 @@ checks). The default also compiles the structured blocks `cs`, `hcs`,
 reason `"default noncentered parameterization: <structure>"`
 (`.bt_random_effect_mean_default_structure_reason()`): their mean-centered
 conditionals mixed far worse than their noncentered latents (glmmBMA's
-sleepstudy runs), so they never enter the planner, which can then give
-their absorbable terms to other blocks. Their own `random_block()` request
+sleepstudy runs), so they enter the planner only through the second plan
+below, and it can give their absorbable terms to other blocks. Their own `random_block()` request
 still mean-centers them (unlike CAR, which it refuses); the parameterization
 changes only the sampling, not the model. The first block in translation order that
 cannot be mean-centered falls back and the rest are translated again without
@@ -2320,7 +2320,19 @@ explicit rank-deficient block and an explicit block whose terms another
 explicit block takes; there is no joint search, so `~ x + (1 + x | k) + (1
 | q) + (1 + x | g) + (1 | sub)` with only `sub` explicit is refused, as it
 is with `k` explicitly noncentered. Models that compiled without this step
-are unchanged. Then each block left out for having
+are unchanged. The structured default yields to explicit requests: when the
+planner (with its rescue) refuses one, the formula compiler plans the
+formula once more with the structured default blocks compiled as ordinary
+default blocks (`mean_centering_serves`; the plan made before the structured
+default existed) and keeps that plan when it refuses no explicit request;
+otherwise the first refusal stands. A structured block it mean-centers
+records `"default hierarchical centering around absorbed fixed terms; the
+default noncentered parameterization of its <structure> yields to the block
+'<name>', which requests mean centering"` (the refused block), and one it
+leaves out keeps the structured-default reason. In `~ x + ar1(t | g) + (1 |
+k) + (1 | q) + ar1(t | h)` with `h` nested in `g` and only `h` explicit,
+`g` takes the intercept and is the parent of `h`, the model of explicit
+requests on `g` and `h`. Then each block left out for having
 nothing to absorb is added back, the first in translation order (of the
 blocks other than the rescued one) first,
 whenever every block of the enlarged set can be mean-centered (it may take
