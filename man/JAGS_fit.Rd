@@ -571,9 +571,7 @@ terms, which the likelihood does not see. The posterior is the same, and
 the full-model R-squared \code{<name>{full}} mixes faster.
 \code{attr(fit, "sampler_declarations")$r2_orbit} records each such
 budget, whether the sampler took it (\code{"owned"}) or not
-(\code{"declined"}, with the \code{reason}), and the sampler's counters; a
-budget whose total the model syntax observes or fixes is not examined
-and has the status \code{"not reported"}, without a reason. Other fits
+(\code{"declined"}, with the \code{reason}), and the sampler's counters. Other fits
 under \code{"default"} equal the fit without a policy except for its
 record. \code{"jags"} is the way back to the stock samplers
 of JAGS: no sampler of the BayesTools JAGS module and no policy

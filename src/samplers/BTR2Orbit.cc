@@ -102,7 +102,6 @@ namespace jags {
       // ---- the core and its move
 
       struct Core {
-        int id = 0;
         unsigned int U = 0;
         StochasticNode *r = nullptr;
         std::vector<StochasticNode *> eta;
@@ -407,7 +406,6 @@ namespace jags {
 
         auto core = std::unique_ptr<Core>(new Core());
         Core &c = *core;
-        c.id = decision.id;
         c.r = dynamic_cast<StochasticNode *>(const_cast<Node *>(par[0]));
         if (!plain_node(c.r, "dbeta", 2)) {
           return decline("the total: not an untruncated dbeta with fixed parameters");

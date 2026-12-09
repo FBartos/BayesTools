@@ -638,24 +638,35 @@ them proposes a move that keeps W_o and the open shares p_O: E' ~ Gamma(A),
 the open share S' from p(S | W_o) (an exact Beta draw at a = A, otherwise
 three slice steps in logit S), q_C' ~ Dirichlet, accepted with the
 likelihood ratio of the core's stochastic children. The ratio is 1 when only
-the budget's own coefficients read the core, and below 1 where another node
-reads the full total, an `eta` or an allocation (such as
-`R2_model(sigma = "<total>_full")` of a second formula, or user syntax). It
-declines with a recorded reason otherwise. A declaration whose total is
-observed or fixed in the user's syntax is not examined (the factory starts
-from free totals): it leaves no decline, and its record has the status
-`"not reported"`. `attr(fit, "sampler_declarations")$r2_orbit` records each
+the budget's own coefficients read the core; another node that reads the
+full total, an `eta` or an allocation (such as
+`R2_model(sigma = "<total>_full")` of a second formula, or user syntax) can
+make the move reject (its ratio can also exceed 1). It
+declines with a recorded reason otherwise, also a core with a claimed node
+that is a parent of an observed `sum` or `dsum` (directly or through
+deterministic nodes): JAGS samples all the parents of such a constraint in
+one sampler of its own, which the factories offered only the claimed nodes
+cannot make. A hand-written declaration whose total is observed or fixed is
+not examined (the factory starts from free totals): it leaves no decline,
+and its record would have the status `"not reported"`; public inputs cannot
+produce one, since data or syntax that names a generated total is refused.
+`attr(fit, "sampler_declarations")$r2_orbit` records each
 declaration, the decision, the embedded samplers and the move's counters
-(adaptation, burn-in and sampling; summed over workers and runs). The
-decision is that of the latest run: an extension compiles the model again
-and the factory decides again; parallel workers of one run that decide
-differently give the status `"mixed"` with each worker's decision as the
-reason (`.bt_r2_orbit_workers()`, `.bt_r2_orbit_runs()`). The native store
+(adaptation, burn-in and sampling; summed over workers and the runs that
+report them). The decision is that of the latest run, `"not reported"` for
+a core it does not report: an extension compiles the model again and the
+factory decides again (a continued model keeps its decisions); parallel
+workers of one run that decide differently (status, reason, or an owner's
+embedded samplers and claimed nodes), or a core that only some workers
+report, give the status `"mixed"` with each worker's decision as the reason
+(`.bt_r2_orbit_workers()`, `.bt_r2_orbit_runs()`). A fit that ends with an
+error records every core as `"not reported"`. The native store
 keys decisions and counters by a compile generation that R starts before it
 compiles a model and keeps with it (`.bt_r2_orbit_reset()`, attribute
 `r2_orbit_generation`), so a model compiled in between, such as a fit inside a
 `runtime_report` callback, leaves another model's counters alone; markers that
-share an id are all declined.
+share an id are all declined (every marker of the model counts, on each of
+the factory's passes).
 The posterior of the compiled model is unchanged: every likelihood child
 reads `(r, eta)` only through `(W_o, p_O)`, and the move changes only the
 coordinates these leave free (`E`, `S` at fixed `W_o`, `q_C`), drawing `E`
