@@ -21,7 +21,7 @@ BayesTools_draws_view_unavailable); assess fit$original_fit."><meta name="robots
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9043</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9044</span>
       </span>
     </div>
 
@@ -263,8 +263,13 @@ constant slab is structural.</p></dd>
 </dl><p>Mirrored two-sided publication-weight bins are hidden in the same way.
 The default selection (<code>monitor = NULL</code>) consists of the sampled and
 structural parameters, and of the indicators when <code>check_indicators</code>
-is set. Automatic fitting in <code><a href="JAGS_fit.html">JAGS_fit()</a></code> and <code><a href="JAGS_fit.html">JAGS_extend()</a></code>
-uses the same selection.</p>
+is set. It leaves out the node <code>&lt;total&gt;_full</code> that holds the
+full-model R-squared <code>&lt;name&gt;{full}</code> of an R-squared budget under
+<code>gate_action = "remove"</code>: while a term is closed, <code>&lt;name&gt;{full}</code>
+is identified only through the realized total <code>&lt;name&gt;{total}</code>, which
+the default checks. A <code>monitor</code> that names the node (such as
+<code>"mu_R2_full"</code>) checks it. Automatic fitting in <code><a href="JAGS_fit.html">JAGS_fit()</a></code> and
+<code><a href="JAGS_fit.html">JAGS_extend()</a></code> uses the same selection.</p>
     </div>
     <div id="see-also">
     <h2>See also</h2>

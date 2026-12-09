@@ -18,7 +18,7 @@ a model and samples it using rjags."><meta name="robots" content="noindex"><!-- 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9043</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9044</span>
       </span>
     </div>
 
@@ -336,7 +336,9 @@ whose gate can be closed and that the model uses only through the gate
 (an auxiliary node). With an inclusion fixed at 1 or another use in the
 model, the slab draw keeps the role of its slab prior, and a constant
 slab is structural; the slab draw of an R-squared budget is private and
-cannot be named in <code>monitor</code>. The role of
+cannot be named in <code>monitor</code>. The node <code>&lt;total&gt;_full</code> of the
+full-model R-squared of an R-squared budget is checked only when
+<code>monitor</code> names it (see <code><a href="JAGS_check_convergence.html">JAGS_check_convergence()</a></code>). The role of
 every fitted coordinate is stored in the <code>convergence_role</code> column
 of <code><a href="parameter_map.html">parameter_coordinates()</a></code>.</p></dd>
 
