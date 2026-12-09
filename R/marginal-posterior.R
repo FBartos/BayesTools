@@ -570,7 +570,8 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
             prior_list  = prior_list,
             posterior   = posterior_samples_matrix,
             model_component = model_component,
-            simple_list = inherits(samples, "as_mixed_posteriors")
+            simple_list = inherits(samples, "as_mixed_posteriors"),
+            parameter   = formula_parameter
           )
         },
         data_of = function(term){
@@ -2369,7 +2370,8 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
 
 # The per-draw multipliers of a formula term (the 'multiply_by' of the term's
 # prior in the model of each draw), or NULL when no draw scales the term.
-.marginal_posterior_term_multiplier <- function(term, prior_list, posterior, model_component, simple_list = FALSE){
+.marginal_posterior_term_multiplier <- function(term, prior_list, posterior, model_component, simple_list = FALSE,
+                                               parameter = NA_character_){
 
   multiplier <- .get_combined_parameter_scaling_factor_matrix(
     term,
@@ -2377,7 +2379,8 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
     posterior   = posterior,
     model_component = model_component,
     nrow        = 1L,
-    simple_list = simple_list
+    simple_list = simple_list,
+    parameter   = parameter
   )[1L, ]
   if(isTRUE(all(multiplier == 1))){
     return(NULL)
@@ -2386,15 +2389,18 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
   multiplier
 }
 
-.get_combined_parameter_scaling_factor_matrix <- function(term, prior_list, posterior, model_component, nrow, simple_list = FALSE){
+.get_combined_parameter_scaling_factor_matrix <- function(term, prior_list, posterior, model_component, nrow, simple_list = FALSE,
+                                                          parameter = NA_character_){
 
   if(simple_list){
-    temp_multiply_by <- .get_parameter_scaling_factor_matrix(term, prior_list, posterior, nrow = nrow, ncol = nrow(posterior))
+    temp_multiply_by <- .get_parameter_scaling_factor_matrix(term, prior_list, posterior, nrow = nrow, ncol = nrow(posterior),
+                                                             parameter = parameter)
   }else{
     temp_multiply_by <- do.call(cbind, lapply(unique(model_component), function(m){
       temp_prior_list <- lapply(prior_list, function(parameter_priors) parameter_priors[[m]])
       temp_posterior  <- posterior[model_component == m,,drop=FALSE]
-      return(.get_parameter_scaling_factor_matrix(term, temp_prior_list, temp_posterior, nrow = nrow, ncol = sum(model_component == m)))
+      return(.get_parameter_scaling_factor_matrix(term, temp_prior_list, temp_posterior, nrow = nrow, ncol = sum(model_component == m),
+                                                  parameter = parameter))
     }))
   }
 

@@ -1379,20 +1379,295 @@
 
   bound
 }
-.bt_validate_formula_term_priors <- function(prior_list, model_terms,
-                                             model_terms_type){
+
+# The 'multiply_by' multiplier of a fixed-effect term prior is a number (also
+# written as the text of one finite decimal number, such as "2" or "-1.5e0",
+# which is that number: .bt_formula_multiplier_number()), a JAGS node
+# reference (a name, or an indexed element such as "tau[2]", which the R
+# consumers read by its coordinate name; the pattern of random-effect SD
+# multipliers, .bt_random_sd_prior_multiply_by()), or any other text, an
+# expression of model parameters, data and numbers such as "sigma + 1". The model holds an
+# expression in parentheses ('(sigma + 1) * mu_x * mu_data_x[i]';
+# .bt_dnode_linear_predictor_multiplier_syntax()); the R consumers that would
+# evaluate it (prediction, bridge sampling, original-scale conversions, prior
+# laws, hypothesis tests, mixed posteriors) refuse it instead
+# (.bt_formula_multiplier_expression_stop()), and none reads it as a node name.
+# A text that is not one such expression is refused when the formula is
+# compiled (.bt_formula_multiplier_check()).
+.bt_formula_multiplier_node_pattern <- "^[A-Za-z][A-Za-z0-9._]*(\\[[1-9][0-9]*(,[1-9][0-9]*)*\\])?$"
+.bt_formula_multiplier_number_pattern <- "^[[:space:]]*[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?[[:space:]]*$"
+
+# The number of a multiplier written as the text of one finite decimal number,
+# read as JAGS reads the text (.JAGS_read_number()); NULL for any other value.
+# The surrounding whitespace that the pattern admits is the whitespace that is
+# trimmed (also vertical tabs and form feeds, at either end).
+.bt_formula_multiplier_number <- function(multiply_by){
+
+  if(!is.character(multiply_by) || length(multiply_by) != 1L || is.na(multiply_by) ||
+     !grepl(.bt_formula_multiplier_number_pattern, multiply_by)){
+    return(NULL)
+  }
+  value <- .JAGS_read_number(trimws(multiply_by, whitespace = "[[:space:]]"))
+  if(is.finite(value)) value
+}
+
+# A fixed-term multiplier with the text of a number replaced by that number,
+# so that it has the meaning of the number wherever it is read: JAGS_formula()
+# stores it so (.bt_formula_multiplier_normalize_priors()), and the readers
+# of stored multipliers apply it as well.
+.bt_formula_multiplier_value <- function(multiply_by){
+
+  number <- .bt_formula_multiplier_number(multiply_by)
+  if(is.null(number)) multiply_by else number
+}
+
+.bt_formula_multiplier_normalize_priors <- function(prior_list, model_terms){
+
+  for(model_term in intersect(model_terms, names(prior_list))){
+    number <- .bt_formula_multiplier_number(attr(prior_list[[model_term]], "multiply_by", exact = TRUE))
+    if(!is.null(number)){
+      attr(prior_list[[model_term]], "multiply_by") <- number
+    }
+  }
+
+  prior_list
+}
+
+.bt_formula_multiplier_is_expression <- function(multiply_by){
+
+  is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+    !grepl(.bt_formula_multiplier_node_pattern, multiply_by) &&
+    is.null(.bt_formula_multiplier_number(multiply_by))
+}
+
+# Refuses an invalid fixed-term multiplier when the formula is compiled: one
+# finite number, or one text that is a node reference or parses as one
+# expression (a text such as "sigma) * (2" would not be multiplied as a whole
+# in the model even in parentheses) whose numbers JAGS reads as finite
+# numbers (.bt_formula_multiplier_jags_number_pattern; not "2L" or "1e400").
+# An expression of model parameters, model data or numbers ("sigma + 1",
+# "exp(k)", "exp(0)") multiplies the term in the model; where its role
+# matters, the R-squared dilution decides it from the laws of its nodes
+# (.bt_R2_dilution_multiplier_law()), and the R consumers that would
+# evaluate it refuse it
+# (.bt_formula_multiplier_expression_stop()).
+.bt_formula_multiplier_check <- function(multiply_by, model_term){
+
+  if(is.null(multiply_by)){
+    return(invisible(NULL))
+  }
+  valid <- if(is.numeric(multiply_by)){
+    length(multiply_by) == 1L && is.null(dim(multiply_by)) && is.finite(multiply_by)
+  }else if(is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+           nzchar(trimws(multiply_by))){
+    if(.bt_formula_multiplier_is_expression(multiply_by)){
+      .bt_formula_multiplier_expression_valid(multiply_by)
+    }else TRUE
+  }else FALSE
+  if(!valid){
+    stop(structure(
+      list(
+        message = paste0(
+          "The 'multiply_by' attribute of the prior of the formula term '", model_term,
+          "' must be one finite number, the name of a model parameter, or one ",
+          "expression of model parameters, model data and finite numbers."
+        ),
+        call = NULL,
+        term = model_term,
+        expression = if(.bt_formula_multiplier_is_expression(multiply_by)) multiply_by
+      ),
+      class = c("BayesTools_formula_multiplier_invalid", "BayesTools_formula_multiplier",
+                "error", "condition")
+    ))
+  }
+
+  invisible(multiply_by)
+}
+
+# The pattern of a number token of a multiplier expression that JAGS reads (a
+# decimal without sign, suffix or hexadecimal digits).
+.bt_formula_multiplier_jags_number_pattern <- "^([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$"
+
+# Whether the multiplier text 'multiply_by' parses as one expression whose
+# constants are numbers JAGS reads as finite numbers (no strings, logical or
+# missing values, integer or complex suffixes, or numbers that overflow).
+.bt_formula_multiplier_expression_valid <- function(multiply_by){
+
+  parsed <- tryCatch(parse(text = multiply_by, keep.source = TRUE), error = identity)
+  if(inherits(parsed, "error") || length(parsed) != 1L){
+    return(FALSE)
+  }
+  tokens <- utils::getParseData(parsed)
+  tokens <- tokens[tokens$terminal, , drop = FALSE]
+  if(any(tokens$token %in% c("STR_CONST", "NULL_CONST"))){
+    return(FALSE)
+  }
+  numbers <- tokens$text[tokens$token == "NUM_CONST"]
+  all(grepl(.bt_formula_multiplier_jags_number_pattern, numbers)) &&
+    all(is.finite(.JAGS_read_number(numbers)))
+}
+
+# An internal scale of the prior-density algebra (the Beta share of an
+# ordered level, named '.ordered_share' by .prior_ordered_share_terms()) is
+# a 'multiply_by' name whose prior in the same list carries the marker
+# 'ordered_allocation' that only that constructor sets. It is recognised by
+# that marker alone: a text that is not a node reference is an expression,
+# whatever the list or the draws hold under that name.
+.bt_prior_internal_scale <- function(multiply_by, prior_list){
+
+  is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+    is.list(prior_list) && isTRUE(attr(prior_list[[multiply_by]], "ordered_allocation", exact = TRUE))
+}
+
+# The name that a 'multiply_by' multiplier reads from 'prior_list': a node
+# reference, or an internal scale of the list (.bt_prior_internal_scale());
+# NULL for a number (also written as text) and for an expression, which is
+# never read as a name (the readers of the multiplier refuse it).
+.bt_prior_multiplier_node <- function(multiply_by, prior_list){
+
+  if(.bt_prior_internal_scale(multiply_by, prior_list)){
+    return(multiply_by)
+  }
+  if(is.character(multiply_by) && length(multiply_by) == 1L && !is.na(multiply_by) &&
+     grepl(.bt_formula_multiplier_node_pattern, multiply_by)){
+    multiply_by
+  }
+}
+
+# The refusal of an R consumer of a fixed-term multiplier that is an
+# expression: 'parameter' is the formula parameter, 'owner' the term's prior
+# node ('mu_x', 'mu_x__xXx__f') or its term ('x', 'x:f'), 'multiply_by' the
+# expression, and 'consumer' names what is unavailable. A caller that knows
+# only the prior node passes 'parameter = NA', and the message names the prior.
+.bt_formula_multiplier_expression_stop <- function(parameter, owner, multiply_by,
+                                                   consumer = "This result"){
+
+  term <- owner
+  known_parameter <- is.character(parameter) && length(parameter) == 1L && !is.na(parameter)
+  if(known_parameter && startsWith(owner, paste0(parameter, "_"))){
+    term <- format_parameter_names(owner, formula_parameters = parameter, formula_prefix = FALSE)
+  }
+  where <- if(known_parameter){
+    paste0("the term '", term, "' of formula '", parameter, "'")
+  }else{
+    paste0("the formula prior '", owner, "'")
+  }
+  stop(structure(
+    list(
+      message = paste0(
+        consumer, " is unavailable for ", where,
+        ": its 'multiply_by' multiplier '", multiply_by, "' is an expression, which only ",
+        "the JAGS model evaluates. Name a model parameter or a monitored node in ",
+        "'multiply_by' instead (such as a node defined as 'm <- ", multiply_by, "')."
+      ),
+      call = NULL,
+      parameter = parameter,
+      term = term,
+      expression = multiply_by
+    ),
+    class = c("BayesTools_formula_multiplier_expression", "BayesTools_formula_multiplier",
+              "error", "condition")
+  ))
+}
+
+# Refuses the first fixed-effect term of a formula prior list ('prior_list',
+# by node '<parameter>_<term>') whose multiplier is an expression; the
+# intercept and priors of other parameters are skipped.
+.bt_formula_multiplier_expressions_refuse <- function(prior_list, parameter,
+                                                      consumer = "This result"){
+
+  if(!is.list(prior_list) || is.null(names(prior_list))){
+    return(invisible(TRUE))
+  }
+  for(owner in names(prior_list)){
+    if(identical(owner, paste0(parameter, "_intercept")) || !startsWith(owner, paste0(parameter, "_"))){
+      next
+    }
+    multiply_by <- attr(prior_list[[owner]], "multiply_by", exact = TRUE)
+    if(.bt_formula_multiplier_is_expression(multiply_by)){
+      .bt_formula_multiplier_expression_stop(parameter, owner, multiply_by, consumer)
+    }
+  }
+
+  invisible(TRUE)
+}
+
+# The places nested in the prior of a formula term that carry a 'multiply_by'
+# attribute, each as list(placement = <text>, multiply_by = <value>): the
+# components of a mixture prior, the spike, the slab and the inclusion prior
+# of a spike-and-slab prior, and the total and the allocation priors of an
+# ordered prior, recursively ("the slab of component 2 of the mixture prior").
+.bt_formula_nested_multiplier_placements <- function(prior){
+
+  if(!is.prior(prior)){
+    return(list())
+  }
+  parts <- if(is.prior.ordered(prior)){
+    allocations <- .bt_prior_ordered_allocation_priors(prior$allocation)
+    c(list(`the total of the ordered prior` = prior$total),
+      stats::setNames(allocations, rep("the allocation prior of the ordered prior", length(allocations))))
+  }else if(is.prior.spike_and_slab(prior)){
+    components <- attr(prior, "components", exact = TRUE)
+    c(stats::setNames(unclass(prior), ifelse(components == "null", "the spike of the spike-and-slab prior",
+                                             "the slab of the spike-and-slab prior")),
+      list(`the inclusion prior of the spike-and-slab prior` = .get_spike_and_slab_inclusion(prior)))
+  }else if(is.prior.mixture(prior)){
+    stats::setNames(unclass(prior), paste0("component ", seq_along(prior), " of the mixture prior"))
+  }
+  placements <- list()
+  for(k in seq_along(parts)){
+    part <- parts[[k]]
+    if(!is.prior(part)){
+      next
+    }
+    multiply_by <- attr(part, "multiply_by", exact = TRUE)
+    if(!is.null(multiply_by)){
+      placements[[length(placements) + 1L]] <- list(placement = names(parts)[[k]], multiply_by = multiply_by)
+    }
+    for(nested in .bt_formula_nested_multiplier_placements(part)){
+      nested$placement <- paste(nested$placement, "of", names(parts)[[k]])
+      placements[[length(placements) + 1L]] <- nested
+    }
+  }
+
+  placements
+}
+
+# The refusal of a 'multiply_by' attribute on a prior nested in the prior of
+# the formula term 'model_term' ('nested', of
+# .bt_formula_nested_multiplier_placements()): numbers, names and expressions
+# alike, since the model applies only the multiplier of the whole term.
+.bt_formula_multiplier_placement_stop <- function(model_term, nested){
+
+  value <- if(is.numeric(nested$multiply_by)) .JAGS_prior_number(nested$multiply_by[[1L]]) else
+    paste0("'", nested$multiply_by[[1L]], "'")
+  stop(structure(
+    list(
+      message = paste0(
+        "The 'multiply_by' attribute ", value, " on ", nested$placement, " of the formula term '",
+        model_term, "' is not supported: a multiplier applies only to the prior of a whole term. ",
+        "Set 'multiply_by' on the prior of '", model_term, "' itself."
+      ),
+      call = NULL,
+      term = model_term,
+      placement = nested$placement,
+      multiply_by = nested$multiply_by
+    ),
+    class = c("BayesTools_formula_multiplier_placement", "BayesTools_formula_multiplier",
+              "error", "condition")
+  ))
+}
+
+.bt_validate_formula_term_priors <- function(prior_list, model_terms, model_terms_type){
 
   # The linear predictor enters the intercept unscaled; a 'multiply_by'
   # multiplier applies only to the coefficients of formula terms, as an
-  # attribute of the prior of a whole term: the components of a mixture or
-  # spike-and-slab prior do not carry their own (it would be ignored).
-  component_multiply_by <- function(this_prior){
-    is.prior.mixture(this_prior) && any(vapply(seq_along(this_prior), function(i){
-      !is.null(attr(this_prior[[i]], "multiply_by", exact = TRUE))
-    }, logical(1)))
-  }
+  # attribute of the prior of a whole term: a prior nested in it (a component
+  # of a mixture, the spike, slab or inclusion prior of a spike-and-slab
+  # prior, the total or an allocation prior of an ordered prior) does not
+  # carry its own, which the model would not apply.
   if(!is.null(attr(prior_list[["intercept"]], "multiply_by", exact = TRUE)) ||
-     component_multiply_by(prior_list[["intercept"]])){
+     length(.bt_formula_nested_multiplier_placements(prior_list[["intercept"]])) > 0L){
     stop(
       "The intercept prior 'prior_list[[\"intercept\"]]' has a 'multiply_by' ",
       "attribute, but intercept priors cannot be scaled. Remove 'multiply_by' ",
@@ -1402,15 +1677,11 @@
     )
   }
   for(model_term in model_terms){
-    if(component_multiply_by(prior_list[[model_term]])){
-      stop(
-        "A component of the mixture prior 'prior_list[[\"", model_term, "\"]]' ",
-        "has a 'multiply_by' attribute, which applies only to the prior of a ",
-        "whole term. Set 'multiply_by' on the mixture or spike-and-slab prior ",
-        "instead of on its components.",
-        call. = FALSE
-      )
+    placements <- .bt_formula_nested_multiplier_placements(prior_list[[model_term]])
+    if(length(placements) > 0L){
+      .bt_formula_multiplier_placement_stop(model_term, placements[[1L]])
     }
+    .bt_formula_multiplier_check(attr(prior_list[[model_term]], "multiply_by", exact = TRUE), model_term)
   }
 
   for(model_term in model_terms){

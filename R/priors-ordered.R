@@ -375,11 +375,15 @@ prior_ordered_total_name <- function(parameter_name){
   .prior_ordered_total_name(parameter_name)
 }
 
+# The JAGS text of a finite numeric constant of ordered and regularized
+# priors, also recorded in their metadata ('numeric_literals'): 17
+# significant digits where they read back as the same double, otherwise the
+# text of .JAGS_prior_number() (.JAGS_checked_number_text()).
 .prior_ordered_format_number <- function(x){
   if(length(x) != 1L || is.na(x) || !is.finite(x)){
     stop("Fixed ordered allocation weights must be finite.", call. = FALSE)
   }
-  format(x, digits = 17, scientific = FALSE, trim = TRUE, decimal.mark = ".")
+  .JAGS_checked_number_text(format(x, digits = 17, scientific = FALSE, trim = TRUE, decimal.mark = "."), x)
 }
 
 .bt_ordered_numeric_provenance <- function(total){

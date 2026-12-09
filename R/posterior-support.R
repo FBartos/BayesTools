@@ -996,6 +996,35 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
   support
 }
 
+# The support of the coordinates 'coordinates' (every coordinate when NULL)
+# of an ordered prior with bound metadata: each coordinate is the total of its
+# slice times its shares (.prior_ordered_coefficient_expression()), whose
+# support .posterior_support_group_ordered() gives for a unit weight (the
+# scaled support of the total for fixed shares, a hull with zero for Dirichlet
+# shares), and several coordinates give their union. NULL when the metadata or
+# the support of the total is not known (a point total at an expression).
+.posterior_support_ordered_coordinates <- function(prior, coordinates = NULL, source = "prior"){
+
+  metadata <- attr(prior, "ordered_metadata", exact = TRUE)
+  if(!is.prior.ordered(prior) || is.null(metadata)){
+    return(NULL)
+  }
+  dimension <- metadata$coefficient_dim
+  if(is.null(coordinates)){
+    coordinates <- seq_len(dimension)
+  }
+  if(length(coordinates) == 0L || any(coordinates < 1L | coordinates > dimension)){
+    return(NULL)
+  }
+
+  .posterior_support_union(lapply(coordinates, function(coordinate){
+    .posterior_support_group_ordered(
+      list(prior = prior, columns = seq_len(dimension), indices = coordinate, weights = 1),
+      source = source
+    )
+  }), source = source)
+}
+
 .posterior_support_group_linear <- function(group, source = "linear_prior"){
 
   prior <- group$prior

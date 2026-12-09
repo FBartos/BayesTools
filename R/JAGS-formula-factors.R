@@ -1,10 +1,19 @@
-.get_parameter_scaling_factor_matrix <- function(term, prior_list, posterior, nrow, ncol){
+# The per-draw multipliers of the formula term node 'term' (such as 'mu_x') of
+# formula 'parameter'; an expression multiplier is refused, and one stored as
+# the text of a number (a fit saved before multipliers were normalized) is
+# that number (.bt_formula_multiplier_value()), never a column of the draws.
+.get_parameter_scaling_factor_matrix <- function(term, prior_list, posterior, nrow, ncol,
+                                                 parameter = NA_character_){
 
-  if(!is.null(attr(prior_list[[term]], "multiply_by"))){
-    if(is.numeric(attr(prior_list[[term]], "multiply_by"))){
-      temp_multiply_by <- matrix(attr(prior_list[[term]], "multiply_by"), nrow = nrow, ncol = ncol)
+  multiply_by <- .bt_formula_multiplier_value(attr(prior_list[[term]], "multiply_by", exact = TRUE))
+  if(!is.null(multiply_by)){
+    if(.bt_formula_multiplier_is_expression(multiply_by)){
+      .bt_formula_multiplier_expression_stop(parameter, term, multiply_by, "The marginal posterior")
+    }
+    if(is.numeric(multiply_by)){
+      temp_multiply_by <- matrix(multiply_by, nrow = nrow, ncol = ncol)
     }else{
-      temp_multiply_by <- matrix(posterior[,JAGS_parameter_names(attr(prior_list[[term]], "multiply_by"))], nrow = nrow, ncol = ncol, byrow = TRUE)
+      temp_multiply_by <- matrix(posterior[,JAGS_parameter_names(multiply_by)], nrow = nrow, ncol = ncol, byrow = TRUE)
     }
   }else{
     temp_multiply_by <- matrix(1, nrow = nrow, ncol = ncol)

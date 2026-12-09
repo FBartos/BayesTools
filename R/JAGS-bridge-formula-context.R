@@ -235,7 +235,7 @@
     formula_output[parameter] <- .bt_R2_source_bind(formula_output[parameter], priors)
     rebuilt_priors <- formula_output[[parameter]]$prior_list
     priors <- c(rebuilt_priors, priors[setdiff(names(priors), names(rebuilt_priors))])
-    fitted_spec <- attr(fitted_design$formula_scale, "unscale_design", exact = TRUE)
+    fitted_spec <- .bt_formula_unscale_spec(fitted_design$formula_scale)
     completed_scale <- .bt_formula_scale_finalize(formula_output[[parameter]]$formula_scale,
       formula_output[[parameter]]$formula_design, priors,
       model_data = as.list(fitted_spec$state_constants), owner_scope = "fit")
@@ -615,8 +615,8 @@
 # are.
 .bt_JAGS_bridge_formula_scale_equal <- function(x, y){
 
-  x_spec <- attr(x, "unscale_design", exact = TRUE)
-  y_spec <- attr(y, "unscale_design", exact = TRUE)
+  x_spec <- .bt_formula_unscale_spec(x)
+  y_spec <- .bt_formula_unscale_spec(y)
   if(is.list(x_spec) && is.list(y_spec)){
     if(!identical(.bt_formula_design_coded_codes(x_spec), .bt_formula_design_coded_codes(y_spec))){
       return(FALSE)

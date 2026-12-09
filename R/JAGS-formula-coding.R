@@ -429,6 +429,7 @@
     no_intercept             = isTRUE(design$no_intercept),
     random_default_parameterizations = random_default_parameterizations,
     random_compile_modes     = .bt_random_effects_compile_modes_from_terms(random_effects),
+    R2_dilution_multipliers  = .bt_R2_dilution_recorded_multipliers(design$prior_list),
     random_latent_layouts    = random_latent_layouts
   )
 }

@@ -324,6 +324,28 @@ parameter_source <- function(name, shape = c("scalar", "row"),
 #'   strictly positive, at every row for a row-shaped source. A log-link
 #'   SD can make this declaration. The default allows a zero SD.
 #'
+#' @details A source whose node a declared prior of [JAGS_fit()] owns (a
+#' parameter of `prior_list` or a coefficient of a formula, an element of a
+#' vector, factor or ordered prior, or a node that a prior generates, such as
+#' the slab `tau_variable` of a spike and slab, the component
+#' `tau_component_2` of a mixture, the total `eta_f_ordered_total` of an
+#' ordered prior, the global or local scale of a regularized prior, a node of
+#' an R-squared budget such as `eta_R2_gate`, the scale `prior_par_s_tau` of a
+#' multivariate t prior, or the publication weights `omega` of a selection
+#' prior) must have support in \eqn{[0, \infty)} for every component
+#' it reaches under that prior; a coordinate of an ordered prior has the
+#' support of its total times its shares, and a node that a prior generates
+#' has, by coordinate, the support that the prior writes. A prior that admits
+#' negative values, such as an untruncated normal or the Normal latent
+#' coordinates of a multivariate t prior, or whose support cannot be
+#' established, such as a point at an expression, is refused before sampling
+#' with an error of class `BayesTools_random_sd_source_support` (also
+#' `BayesTools_random_effects_error`; fields `source`, `owner` and `prior`).
+#' Truncate such a prior at zero. A source that no declared prior owns (a
+#' node defined in the model syntax, the output of a formula) is not checked;
+#' its values must be nonnegative, and `positive` declares whether they can
+#' be zero.
+#'
 #' @return A list-like `random_sd_source` object.
 #' @export
 random_sd_source <- function(source, shape = c("scalar", "row"), positive = FALSE){

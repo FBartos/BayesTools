@@ -404,12 +404,16 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
       posterior[, columns, drop = FALSE]
     },
     multiplier_of = function(term){
-      multiply_by <- term$multiply_by
+      multiply_by <- .bt_formula_multiplier_value(term$multiply_by)
       if(is.null(multiply_by)){
         return(NULL)
       }
       if(is.numeric(multiply_by)){
         return(rep(multiply_by, nrow(posterior)))
+      }
+      if(.bt_formula_multiplier_is_expression(multiply_by)){
+        .bt_formula_multiplier_expression_stop(parameter, term$name, multiply_by,
+          "The evaluation of the formula's fixed terms")
       }
       name <- JAGS_parameter_names(multiply_by)
       constants <- .bt_formula_state_constants(fitted_design$formula_scale)

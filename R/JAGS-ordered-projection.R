@@ -881,7 +881,7 @@
         active <- names(target)[target != 0]
         folded <- character()
         for(scale in record$formula_scale){
-          declaration <- attr(scale, "unscale_design", exact = TRUE)
+          declaration <- .bt_formula_unscale_spec(scale)
           constants <- .bt_formula_state_constants(scale)
           for(column in intersect(active, names(declaration$multipliers))){
             multiplier <- .bt_formula_multiplier_constant(declaration$multipliers[[column]], constants)
