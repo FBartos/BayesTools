@@ -469,6 +469,30 @@ test_that("the record of a fit sums the counters of workers and runs and keeps t
   continued <- BayesTools:::.bt_r2_orbit_runs(owned_first, report(c(2, 0), c(2, 0))[1L, ], continued = TRUE)
   expect_identical(continued$status[order(continued$id)], c("owned", "declined"))
   expect_identical(continued$proposals[order(continued$id)], c(8, 0))
+  # a continued run keeps the earlier decision of every core and adds only
+  # its counters: a worker whose native store dropped a decline it reported
+  # omits the core, and the workers' report, in either order, has it "mixed"
+  both <- BayesTools:::.bt_r2_orbit_workers(list(owned_first, owned_first))
+  for(order in list(1:2, 2:1)){
+    fresh <- BayesTools:::.bt_r2_orbit_workers(list(report(c(2, 0), c(2, 0))[1L, ], report(c(3, 0), c(3, 0)))[order])
+    expect_identical(fresh$status, c("owned", "mixed"))
+    kept <- BayesTools:::.bt_r2_orbit_runs(both, fresh, continued = TRUE)
+    kept <- kept[order(kept$id), ]
+    expect_identical(kept$status, c("owned", "declined"))
+    expect_identical(kept$reason, c(NA, "x"))
+    expect_identical(kept$embedded, c("a", NA))
+    expect_identical(kept$claimed, c(4L, 0L))
+    expect_identical(kept$proposals, c(17, 0))
+    expect_identical(kept$accepted, c(15, 0))
+    # a run that compiled the models again: the decisions of its workers
+    rebuilt <- BayesTools:::.bt_r2_orbit_runs(both, fresh)
+    expect_identical(rebuilt$status[order(rebuilt$id)], c("owned", "mixed"))
+  }
+  # a core the earlier report lacks: the decision of the continued run
+  added <- BayesTools:::.bt_r2_orbit_runs(owned_first[1L, ], owned_first, continued = TRUE)
+  expect_identical(added$status[order(added$id)], c("owned", "declined"))
+  expect_identical(added$reason[order(added$id)], c(NA, "x"))
+  expect_identical(added$proposals[order(added$id)], c(12, 0))
   # a core first not reported, then owned: the counters of the run that has them
   not_first <- BayesTools:::.bt_r2_orbit_runs(owned_first[2L, ], owned_first)
   expect_identical(BayesTools:::.bt_r2_orbit_runs(BayesTools:::.bt_r2_orbit_runs(owned_first, NULL), owned_first)$proposals,

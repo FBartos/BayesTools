@@ -119,12 +119,17 @@
   ifelse(is.na(previous), latest, ifelse(is.na(latest), previous, previous + latest))
 }
 
+# The fields of a report that hold the factory's decision on a core.
+.bt_r2_orbit_decision <- c("status", "reason", "embedded", "claimed")
+
 # The report of successive runs of a fit (a run and its extension, NULL for
 # a run without a report): the decisions of the latest run, the status "not
 # reported" for a core it does not report, and the counters summed (a run
 # that declined a core counts no moves). A run that 'continued' the
-# compiled model of the previous one keeps its decisions (the native store
-# drops a decline R has read once another model is compiled).
+# compiled models of the previous one (no factory decided again) keeps the
+# earlier decision of every core the previous report has, and adds only its
+# counters: the native store drops a decline R has read once another model
+# is compiled, so a worker can omit a core it declined.
 .bt_r2_orbit_runs <- function(previous, latest, continued = FALSE){
 
   if(is.null(previous)){
@@ -133,22 +138,23 @@
   if(is.null(latest)){
     latest <- previous[0L, , drop = FALSE]
   }
+  matched <- match(latest$id, previous$id)
+  for(count in .bt_r2_orbit_counts){
+    latest[[count]] <- .bt_r2_orbit_add(previous[[count]][matched], latest[[count]])
+  }
   earlier <- previous[!previous$id %in% latest$id, , drop = FALSE]
-  if(!continued){
+  if(continued){
+    kept <- !is.na(matched)
+    for(field in .bt_r2_orbit_decision){
+      latest[[field]][kept] <- previous[[field]][matched[kept]]
+    }
+  }else{
     earlier$status   <- rep("not reported", nrow(earlier))
     earlier$reason   <- rep(NA_character_, nrow(earlier))
     earlier$embedded <- rep(NA_character_, nrow(earlier))
     earlier$claimed  <- rep(NA_integer_, nrow(earlier))
   }
-  for(count in .bt_r2_orbit_counts){
-    earlier[[count]] <- rep(NA_real_, nrow(earlier))
-  }
-  out <- rbind(latest, earlier)
-  matched <- match(out$id, previous$id)
-  for(count in .bt_r2_orbit_counts){
-    out[[count]] <- .bt_r2_orbit_add(previous[[count]][matched], out[[count]])
-  }
-  out
+  rbind(latest, earlier)
 }
 
 # The record of a fit: the declarations with the factory's decision and the
