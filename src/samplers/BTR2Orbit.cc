@@ -565,6 +565,8 @@ namespace jags {
       // the ids of more than one marker of the model: JAGS calls the factory
       // again with the nodes left, where a marker whose core another owner
       // claimed no longer shows, so the markers of the whole graph count
+      // (the sample graph holds the observed ones; `markers` also an
+      // unobserved one)
       std::set<StochasticNode const *> every(markers.begin(), markers.end());
       for (Node *node : graph) {
         auto const *marker = dynamic_cast<StochasticNode const *>(node);
@@ -572,7 +574,8 @@ namespace jags {
       }
       std::set<double> seen, shared;
       for (StochasticNode const *marker : every) {
-        if (!seen.insert(marker_id(marker)).second) shared.insert(marker_id(marker));
+        double const id = marker_id(marker);
+        if (!seen.insert(id).second) shared.insert(id);
       }
       try {
         for (StochasticNode const *marker : markers) {

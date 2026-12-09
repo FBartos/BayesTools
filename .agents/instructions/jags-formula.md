@@ -649,31 +649,44 @@ one sampler of its own, which the factories offered only the claimed nodes
 cannot make. A hand-written declaration whose total is observed or fixed is
 not examined (the factory starts from free totals): it leaves no decline,
 and its record would have the status `"not reported"`; public inputs cannot
-produce one, since data or syntax that names a generated total is refused.
+produce one, since data that supplies a generated total and syntax that
+defines one are refused (syntax may read it). A budget whose total or
+coordinates user syntax censors (`dinterval`) can fail to initialize under
+`"default"` ("Node inconsistent with parents"): JAGS's censoring sampler
+(`bugs::Censored`) needs the censored node to have no other stochastic
+child, and the marker is one; such a model is fitted with
+`sampler_policy = NULL` (a known limit, not handled).
 `attr(fit, "sampler_declarations")$r2_orbit` records each
 declaration, the decision, the embedded samplers and the move's counters
 (adaptation, burn-in and sampling; summed over workers and the runs that
 report them). The decision is that of the latest run, `"not reported"` for
 a core it does not report: an extension compiles the model again and the
-factory decides again (a continued model keeps its decisions); parallel
-workers of one run that decide differently (status, reason, or an owner's
-embedded samplers and claimed nodes), or a core that only some workers
-report, give the status `"mixed"` with each worker's decision as the reason
-(`.bt_r2_orbit_workers()`, `.bt_r2_orbit_runs()`). A fit that ends with an
-error records every core as `"not reported"`. The native store
+factory decides again; a run that continued the compiled models of the
+previous one keeps the earlier decision of every core and adds its
+counters (the native store drops a decline R has read once another model is
+compiled). Parallel workers of one run that decide differently (status,
+reason, or an owner's embedded samplers and number of claimed nodes), or a
+core that only some workers report, give the status `"mixed"` with each
+worker's decision as the reason, and no embedded samplers or claimed count
+where the workers' values differ (`.bt_r2_orbit_workers()`,
+`.bt_r2_orbit_runs()`). A fit that ends with an error records every core as
+`"not reported"`; a `JAGS_extend()` call that returns its input fit (no
+extension succeeded) keeps the input's record. The native store
 keys decisions and counters by a compile generation that R starts before it
 compiles a model and keeps with it (`.bt_r2_orbit_reset()`, attribute
 `r2_orbit_generation`), so a model compiled in between, such as a fit inside a
 `runtime_report` callback, leaves another model's counters alone; markers that
 share an id are all declined (every marker of the model counts, on each of
 the factory's passes).
-The posterior of the compiled model is unchanged: every likelihood child
-reads `(r, eta)` only through `(W_o, p_O)`, and the move changes only the
-coordinates these leave free (`E`, `S` at fixed `W_o`, `q_C`), drawing `E`
-and `q_C` exactly from their conditionals and `S` exactly at `a = A` or by
-slice steps that leave its conditional invariant. The proposal is reversible
-under the prior of `(r, eta)` and accepted with the likelihood ratio, so the
-move is a valid update of the full conditional. A fit without the rule has the
+The posterior of the compiled model is unchanged: every child of the
+budget's own likelihood reads `(r, eta)` only through `(W_o, p_O)`, and the
+move changes only the coordinates these leave free (`E`, `S` at fixed `W_o`,
+`q_C`), drawing `E` and `q_C` exactly from their conditionals and `S` exactly
+at `a = A` or by slice steps that leave its conditional invariant. The
+proposal is reversible under the prior of `(r, eta)` and accepted with the
+likelihood ratio of every stochastic child (also another node that reads the
+total or a coordinate), so the move is a valid update of the full
+conditional. A fit without the rule has the
 model text, samplers and draws of a fit without the sampler.
 
 The sampler policy (`sampler_policy` of `JAGS_fit()`,

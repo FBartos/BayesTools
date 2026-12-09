@@ -387,8 +387,14 @@
 #'   terms, which the likelihood does not see. The posterior is the same, and
 #'   the full-model R-squared \code{<name>{full}} mixes faster.
 #'   \code{attr(fit, "sampler_declarations")$r2_orbit} records each such
-#'   budget, whether the sampler took it (\code{"owned"}) or not
-#'   (\code{"declined"}, with the \code{reason}), and the sampler's counters. Other fits
+#'   budget, the sampler's decision in its \code{status} (\code{"owned"};
+#'   \code{"declined"}, with the \code{reason}; \code{"mixed"}, when parallel
+#'   workers decided differently; or \code{"not reported"}), and the sampler's
+#'   counters. A model whose syntax censors such a budget's full-model
+#'   R-squared or its coordinates with \code{dinterval} can fail to initialize
+#'   under \code{"default"}, because the censoring sampler of JAGS needs the
+#'   censored node to have no other stochastic child; fit it with
+#'   \code{sampler_policy = NULL}. Other fits
 #'   under \code{"default"} equal the fit without a policy except for its
 #'   record. \code{"jags"} is the way back to the stock samplers
 #'   of JAGS: no sampler of the BayesTools JAGS module and no policy
