@@ -688,8 +688,12 @@
   # ("@name") of an object, without what legitimately differs (and the terms
   # a budget declares as a set: the units hold their order)
   fields <- function(x){
-    if(inherits(x, "R2_model")) x$weights <- NULL
-    if(inherits(x, "BayesTools_R2_budget")) x$terms <- sort(x$terms, method = "radix")
+    if(inherits(x, c("R2_model", "R2_random"))) x$weights <- NULL
+    if(inherits(x, "BayesTools_R2_budget")){
+      x$terms <- sort(x$terms, method = "radix")
+      x$dilution <- .bt_R2_budget_dilution(x)
+      x[c("implicit", "allocation", "total_init_range")] <- NULL
+    }
     if(is.list(x)){
       # (the gate action binds through the units, core and gating records)
       if(inherits(x, "BayesTools_R2_budget") || identical(x[["role"]], "total")) x$gate_action <- NULL
@@ -698,7 +702,7 @@
       if("log_D" %in% names(x)) x[c("status", "error", "ambiguity", "geometry")] <- NULL
     }
     kept <- as.list(attributes(x))
-    kept[c(if(is.list(x)) "names", "srcref", ".Environment")] <- NULL
+    kept[c(if(is.list(x)) "names", "srcref", ".Environment", "init_range")] <- NULL
     names(kept) <- sprintf("@%s", names(kept))
     if(!is.list(x)){
       return(kept)
@@ -736,16 +740,21 @@
     }
     NULL
   }
-  # (plain words for the first differing field, else its name; the role of
-  # a total or allocation prior for its parameters)
+  # (plain words for the first differing field, by the first group, in this
+  # order, that holds a field of its path, else its name; the role of a
+  # total, allocation, fixed-share or children prior for its parameters)
   words <- list(
     "the constants from the data rows and their weights" = c("metric", "map", "second_moments", "log_D", "log_slab"),
     "its residual scale 'sigma'" = c("sigma", "@multiply_by"), "its gate action" = "gate_action",
+    "its fixed share" = c("fixed_share", "fixed_share_prior"),
+    "its random-effect split" = c("random", "weights"),
     "its gates" = c("gates", "gating", "inclusion", "inclusion_spec"),
     "its total" = c("source", "variance_source", "a", "b", "total_inclusion"),
-    "its terms or their order" = c("terms", "implicit", "units", "unit_term", "budget_terms", "owned_fixed", "unit"),
-    "its allocation" = c("allocation", "alpha", "unit_alpha"), "its random-effect split" = c("random", "children")
+    "its terms or their order" = c("terms", "units", "unit_term", "budget_terms", "owned_fixed", "unit", "children"),
+    "its allocation" = c("alpha", "unit_alpha")
   )
+  roles <- c(total = "its total", allocation = "its allocation", fixed_share = "its fixed share",
+             children = "its random-effect split")
   fitted <- records(stored)
   supplied <- records(rebuilt)
   for(name in union(names(fitted), names(supplied))){
@@ -754,7 +763,7 @@
     record <- if(is.null(fitted[[name]])) supplied[[name]] else fitted[[name]]
     owner <- attr(record, "R2_budget", exact = TRUE)
     what <- if(length(path) == 1L) "its terms or their order" else
-      if(path[[2L]] %in% c("parameters", "truncation") && !is.null(owner$role)) paste("its", gsub("_", " ", owner$role)) else
+      if(path[[2L]] %in% c("parameters", "truncation") && isTRUE(owner$role %in% names(roles))) roles[[owner$role]] else
         c(names(words)[vapply(words, function(group) any(path %in% group), logical(1))],
           paste("its", gsub("_", " ", path[[length(path)]])))[[1L]]
     .bt_stop_refit_required(

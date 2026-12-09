@@ -458,6 +458,36 @@ test_that("a rebuild keeps the draws when the inputs give the fitted budget", {
   kept(formula, transform(data, w = 3.7 * w))
   kept(~ 1 + x + f + (0 + x | g), data)
   kept(formula, data, prior_random(parameterization = "mean_centered"))
+  # the same weights under another column name (the weights are compared by
+  # their effect on the constants, not by their declaration)
+  renamed <- list(intercept = prior("normal", list(0, 1)),
+                  R2 = prior_R2(total = parameter_source("tau"), random = R2_random(), model = R2_model(weights = "v")))
+  rebuilt <- JAGS_formula_draws(carrier, formula, "mu", transform(data, v = w), renamed, prior_random = prior_random())
+  expect_lt(max(abs(conditional(rebuilt) - fitted)), 1e-10)
+
+  # the budget as resolved, not as written: terms resolved from the formula or
+  # declared (also in another order), a default concentration or dilution
+  # exponent written out, positional concentrations reordered with their
+  # terms, children weights of one, and a range of the chain starts
+  same <- function(carrier, formula, rows, written, random = NULL){
+    rebuilt <- JAGS_formula_draws(carrier, formula, "mu", rows, written, prior_random = random)
+    evaluate <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = rows, formula_target = "conditional")
+    expect_lt(max(abs(evaluate(rebuilt) - evaluate(carrier))), 1e-10)
+  }
+  budget <- function(...) list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(..., model = R2_model(sigma = 1, weights = "w")))
+  ranged <- prior("beta", list(1, 1))
+  attr(ranged, "init_range") <- c(0.1, 0.5)
+  implicit <- .wgt_carrier(~ x + f + z, data, budget())
+  for(written in list(budget(terms = c("x", "f", "z")), budget(terms = c("z", "x", "f")),
+                      budget(allocation = R2_dirichlet(alpha = 1)), budget(allocation = R2_dirichlet(c(x = 1, f = 1, z = 1))),
+                      budget(dilution = 0), budget(total = ranged))){
+    same(implicit, ~ x + f + z, data, written)
+  }
+  positional <- .wgt_carrier(~ x + f + z, data, budget(terms = c("x", "f", "z"), allocation = R2_dirichlet(c(2, 3, 4))))
+  same(positional, ~ x + f + z, data, budget(terms = c("z", "f", "x"), allocation = R2_dirichlet(c(4, 3, 2))))
+  data$h <- factor(rep(1:3, length.out = nrow(data)))
+  children <- .wgt_carrier(~ x + (1 | g) + (1 | h), data, budget(random = R2_random()), random = prior_random())
+  same(children, ~ x + (1 | g) + (1 | h), data, budget(random = R2_random(weights = 1)), prior_random())
 
   # another prior of an independently sampled SD (outside any budget)
   plain <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
@@ -545,6 +575,31 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
   # another gate inclusion probability or gate action
   .wgt_refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", balanced, diluted(inclusion = 0.3)), "its gates")
   .wgt_refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", balanced, diluted(action = "remove")), "its gate action")
+
+  # another convention or concentration of a gated budget, and another
+  # allocation, fixed share, or split of a term's random children
+  laws <- function(convention = "common", concentration = "inherited", allocation = R2_dirichlet()){
+    list(intercept = prior("normal", list(0, 1)),
+         R2 = prior_R2(total = prior("beta", list(3, 2)), allocation = allocation, inclusion = prior("spike", list(0.5)),
+                       gate_action = "redistribute", model = R2_model(sigma = 1, weights = "w", convention = convention,
+                                                                       concentration = concentration)))
+  }
+  gated_three <- .wgt_carrier(~ x + f + z, data, laws())
+  .wgt_refused(JAGS_formula_draws(gated_three, ~ x + f + z, "mu", data, laws(convention = "linked")), "its convention")
+  .wgt_refused(JAGS_formula_draws(gated_three, ~ x + f + z, "mu", data, laws(concentration = "fixed_total")),
+               "its concentration")
+  .wgt_refused(JAGS_formula_draws(gated_three, ~ x + f + z, "mu", data, laws(allocation = R2_dirichlet(c(x = 2, f = 1, z = 1)))),
+               "its allocation")
+  split <- function(random){
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(random = random, model = R2_model(sigma = 1, weights = "w")))
+  }
+  data$h <- factor(rep(1:3, length.out = nrow(data)))
+  children <- .wgt_carrier(~ x + (1 | g) + (1 | h), data, split(R2_random()), random = prior_random())
+  .wgt_refused(JAGS_formula_draws(children, ~ x + (1 | g) + (1 | h), "mu", data, split(R2_random(weights = c(g = 2, h = 1))),
+                                  prior_random = prior_random()), "its random-effect split")
+  .wgt_refused(JAGS_formula_draws(children, ~ x + (1 | g) + (1 | h), "mu", data,
+                                  split(R2_random(fixed_share = prior("beta", list(2, 1)))), prior_random = prior_random()),
+               "its fixed share")
 
   # another residual scale of the coefficients: a parameter or a number
   scaled <- function(sigma, law = "exact"){
