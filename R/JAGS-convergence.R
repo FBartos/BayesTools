@@ -108,8 +108,13 @@
 #' Mirrored two-sided publication-weight bins are hidden in the same way.
 #' The default selection (\code{monitor = NULL}) consists of the sampled and
 #' structural parameters, and of the indicators when \code{check_indicators}
-#' is set. Automatic fitting in \code{JAGS_fit()} and \code{JAGS_extend()}
-#' uses the same selection.
+#' is set. It leaves out the node \code{<total>_full} that holds the
+#' full-model R-squared \code{<name>{full}} of an R-squared budget under
+#' \code{gate_action = "remove"}: while a term is closed, \code{<name>{full}}
+#' is identified only through the realized total \code{<name>{total}}, which
+#' the default checks. A \code{monitor} that names the node (such as
+#' \code{"mu_R2_full"}) checks it. Automatic fitting in \code{JAGS_fit()} and
+#' \code{JAGS_extend()} uses the same selection.
 #'
 #' @examples \dontrun{
 #' # simulate data
@@ -337,7 +342,8 @@ JAGS_check_convergence <- function(
 # One convergence target per displayed parameter: the visible posterior
 # columns (labelled as in the summary tables) with the convergence role of
 # their coordinate, followed by the structural coordinates without draws.
-# Indicators are checked as state occupancies.
+# Indicators are checked as state occupancies. 'R2_full' marks the
+# full-model R-squared of an R-squared budget (see .bt_convergence_select()).
 .bt_convergence_prepare <- function(fit, coordinates, add_parameters, monitor){
 
   mcmc_samples_list <- .extract_posterior_samples(fit, as_list = TRUE)
@@ -347,9 +353,10 @@ JAGS_check_convergence <- function(
     columns <- character()
   }
 
+  prior_list <- attr(fit, "prior_list", exact = TRUE)
   visible <- .bt_convergence_visible_columns(
     columns = columns,
-    prior_list = attr(fit, "prior_list", exact = TRUE),
+    prior_list = prior_list,
     remove_parameters = .bt_convergence_excluded_add_parameters(
       add_parameters,
       monitor
@@ -363,15 +370,17 @@ JAGS_check_convergence <- function(
     coordinates$convergence_role == "structural" &
       !coordinates$coordinate_name %in% columns
   ]
+  R2_full_nodes <- .bt_convergence_R2_full_nodes(prior_list)
 
   samples  <- list()
   metadata <- list()
-  add_target <- function(parameter, source, values, role){
+  add_target <- function(parameter, source, values, role, R2_full = FALSE){
     samples[[length(samples) + 1L]] <<- values
     metadata[[length(metadata) + 1L]] <<- data.frame(
       parameter = parameter,
       source = source,
       role = role,
+      R2_full = R2_full,
       stringsAsFactors = FALSE
     )
   }
@@ -380,7 +389,8 @@ JAGS_check_convergence <- function(
     label  <- visible$label[[i]]
     values <- mcmc_samples[, visible$column[[i]]]
     if(!identical(roles[[i]], "indicator")){
-      add_target(label, label, values, roles[[i]])
+      add_target(label, label, values, roles[[i]],
+                 R2_full = visible$column[[i]] %in% R2_full_nodes)
       next
     }
 
@@ -422,6 +432,7 @@ JAGS_check_convergence <- function(
       parameter = character(),
       source = character(),
       role = character(),
+      R2_full = logical(),
       stringsAsFactors = FALSE
     )
   }else{
@@ -435,15 +446,27 @@ JAGS_check_convergence <- function(
   )
 }
 
+# The full-model R-squared nodes <total>_full that the R-squared budget cores
+# of a prior list declare (under gate_action = "remove"; the catalog quantity
+# <name>{full}). A budget without a core has no such node.
+.bt_convergence_R2_full_nodes <- function(prior_list){
+
+  cores <- Filter(is.prior.R2_budget, prior_list)
+  unlist(lapply(cores, function(core) .bt_R2_core_nodes(core)$full), use.names = FALSE)
+}
+
 # The parameters that a convergence check assesses: the sampled and structural
 # ones and, with 'check_indicators', the indicators; or those that 'monitor'
-# requests, with the indicators added under 'check_indicators'. The readiness
-# check between burn-in and sampling uses the same selection.
+# requests, with the indicators added under 'check_indicators'. The default
+# leaves out the full-model R-squared of a budget ({full}): while a term is
+# closed it is identified only through the realized total, which the default
+# checks, and it mixes slowly by construction. The readiness check between
+# burn-in and sampling uses the same selection.
 .bt_convergence_select <- function(metadata, monitor, check_indicators){
 
   if(is.null(monitor)){
     return(metadata$parameter[
-      metadata$role %in% c("sampled", "structural") |
+      (metadata$role %in% c("sampled", "structural") & !metadata$R2_full) |
         (check_indicators & metadata$role == "indicator")
     ])
   }

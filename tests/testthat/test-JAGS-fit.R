@@ -329,6 +329,55 @@ test_that("JAGS LKJ correlation diagonals are exactly 1 and structural in conver
   }
 })
 
+test_that("the default convergence selection leaves out only the full-model R-squared node", {
+
+  skip_if_not_installed("rjags")
+  fits <- c("fit_R2_levels_gated", "fit_R2_levels_treatment", "fit_simple_normal",
+            "fit_spike_slab_simple", "fit_weightfunction_onesided2")
+  skip_if_missing_fits(fits)
+
+  # (R-hat is not assessed: some fits have one chain)
+  selection <- function(fit, check_indicators){
+    diagnostics <- attr(JAGS_check_convergence(
+      fit, max_Rhat = NULL, check_indicators = check_indicators
+    ), "diagnostics")
+    diagnostics$parameter[diagnostics$state != "not_requested"]
+  }
+  # 'fit_R2_levels_gated' is a gated budget under gate_action = "remove": its
+  # realized total 'mu_R2' is selected, its full-model R-squared 'mu_R2_full'
+  # is not; the other fits have no such node and keep their selection
+  expected <- list(
+    fit_R2_levels_gated = list(
+      c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]", "mu_R2", "sigma"),
+      c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]", "mu_R2", "mu_R2_indicator",
+        "mu_R2_gate[1]", "mu_R2_gate[2]", "sigma")
+    ),
+    fit_R2_levels_treatment = list(
+      c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]", "mu_R2", "sigma"),
+      c("mu_intercept", "mu_x", "mu_f[1]", "mu_f[2]", "mu_R2", "sigma")
+    ),
+    fit_simple_normal = list(c("m", "s"), c("m", "s")),
+    fit_spike_slab_simple = list("mu", c("mu_indicator", "mu")),
+    fit_weightfunction_onesided2 = list(
+      c("omega[0,0.05]", "omega[0.05,1]"),
+      c("omega[0,0.05]", "omega[0.05,1]")
+    )
+  )
+  for(name in fits){
+    fit <- readRDS(file.path(temp_fits_dir, paste0(name, ".RDS")))
+    expect_identical(selection(fit, FALSE), expected[[name]][[1L]], info = name)
+    expect_identical(selection(fit, TRUE), expected[[name]][[2L]], info = name)
+  }
+
+  # a monitor that names the node checks it and returns its diagnostics
+  gated <- readRDS(file.path(temp_fits_dir, "fit_R2_levels_gated.RDS"))
+  requested <- attr(JAGS_check_convergence(gated, max_Rhat = NULL, monitor = "mu_R2_full"), "diagnostics")
+  requested <- requested[requested$state != "not_requested", ]
+  expect_identical(requested$parameter, "mu_R2_full")
+  expect_identical(requested$state, "assessable")
+  expect_true(is.finite(requested$ESS) && requested$ESS > 0)
+})
+
 
 # ============================================================================ #
 # SECTION 4: JAGS_to_monitor tests

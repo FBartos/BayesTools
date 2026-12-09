@@ -200,7 +200,9 @@ whose gate can be closed and that the model uses only through the gate
 (an auxiliary node). With an inclusion fixed at 1 or another use in the
 model, the slab draw keeps the role of its slab prior, and a constant
 slab is structural; the slab draw of an R-squared budget is private and
-cannot be named in \code{monitor}. The role of
+cannot be named in \code{monitor}. The node \code{<total>_full} of the
+full-model R-squared of an R-squared budget is checked only when
+\code{monitor} names it (see \code{\link[=JAGS_check_convergence]{JAGS_check_convergence()}}). The role of
 every fitted coordinate is stored in the \code{convergence_role} column
 of \code{\link[=parameter_coordinates]{parameter_coordinates()}}.}
 \item{burnin_max_Rhat}{the threshold of the readiness check between

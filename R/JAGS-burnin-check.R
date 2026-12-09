@@ -115,7 +115,8 @@
     for(i in which(labels %in% requested)){
       targets$samples[[length(targets$samples) + 1L]] <- as.numeric(draws[, indicator] == states[[i]])
       targets$metadata <- rbind(targets$metadata, data.frame(
-        parameter = labels[[i]], source = indicator, role = "indicator", stringsAsFactors = FALSE))
+        parameter = labels[[i]], source = indicator, role = "indicator", R2_full = FALSE,
+        stringsAsFactors = FALSE))
     }
   }
   targets
